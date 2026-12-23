@@ -21,6 +21,8 @@
 import { html, useEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, Twist, call,
          openMenu, pageZoom } from "../core/ui.js";
 import { keepOrder, nextSort, sortedOrder } from "../core/colsort.js";
+import { still } from "../core/motion.js";
+import { LINE, LINE_EMPTY, ROOM_MIN, roomFor, makeAim, aimY, landPath, lift, popSlot, stopLanding } from "../core/blockmotion.js";   // PAD-2349
 import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
@@ -599,7 +601,7 @@ function slotMenu(e, kind, ed, path) {
 }
 
 function Slot({ kind, value, path, ed, optional, empty }) {
-  const over = !!(ed.over && samePath(ed.over.slot, path));
+  const over = useLit(ed, (to) => !!(to && samePath(to.slot, path)));
   const drop = { "data-bk-slot": path.join("/"), "data-bk-kind": kind };   // dropZone finds it by these
   if (!value) {
     return html`<button type="button" class=${cx("bk-slot", kind, over && "over")} ...${drop}
@@ -905,9 +907,11 @@ function Stmt({ b, path, ed }) {
   const [stack, i] = [path.slice(0, -1), path[path.length - 1]];
   // only the grip drags (a drag that starts in a box would steal its text selection)
   const grip = html`<span class="bk-grip" draggable="true" aria-hidden="true" ...${tip(TIP.grip)}
-    onDragStart=${(e) => { e.stopPropagation(); dragging = { from: stack, i }; e.dataTransfer.effectAllowed = "copyMove";
-      e.dataTransfer.setData("text/plain", "block"); const el = e.currentTarget.closest(".bk"); if (el) e.dataTransfer.setDragImage(el, 12, 12); }}
-    onDragEnd=${() => { dragging = null; ed.setOver(null); }}>⋮⋮</span>`;
+    onDragStart=${(e) => { e.stopPropagation(); const el = e.currentTarget.closest(".bk");
+      const mine = dragging = { from: stack, i, el, high: el ? el.getBoundingClientRect().height / (pageZoom() || 1) : 0 };
+      e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("text/plain", "block"); if (el) e.dataTransfer.setDragImage(el, 12, 12);
+      setTimeout(() => { if (dragging === mine) dim(true); }, 0); }}
+    onDragEnd=${() => { dim(false); dragging = null; ed.setOver(null); }}>⋮⋮</span>`;
   if (b.op === "if") {
     const warn = rowOf(ed, path);
     return html`<div class=${cx("bk bk-flow bk-c", warn.length && "bk-marked")} data-bk-path=${path.join("/")}>
@@ -964,11 +968,14 @@ function ShowSteps({ steps, path, ed }) {
 // PAD-2306: a block dropped with Ctrl held (Option on a Mac) is copied, and the pointer says so on the way
 const copyKey = (e) => !!(e.ctrlKey || e.altKey);
 function dropCursor(e) { e.dataTransfer.dropEffect = dragging.from && !copyKey(e) ? "move" : "copy"; }
+// PAD-2349: the block being moved is dimmed where it stands, once the browser has taken its drag picture
+function dim(on) { if (dragging && dragging.el) dragging.el.classList.toggle("bk-moving", on); }
 
 // PAD-2322: a drag is taken by the whole area that holds the blocks, not by the thin lines between them: a block goes to
-// the line nearest the pointer, a value to the slot nearest it in the row under it. What is lit (ed.over: {path, i} a
-// line, {slot} a slot, {hat} the strip for a new script) is worked out from the pointer each time, so what is lit is
-// always where it lands.
+// the line nearest the pointer, a value to the slot nearest it in the row under it. What is lit (ed.aim: {path, i} a
+// line, {slot} a slot, {hat} the strip for a new script) is where it lands.
+// PAD-2349: open: the lit line opens to the block's height and the blocks part. Lines are compared where they are with
+// none open (aimY), measured once a drag and again when the editor is drawn anew (a script unfolds) or its width changes.
 const pathOf = (text) => text.split("/").map((k) => (/^\d+$/.test(k) ? Number(k) : k));
 export function nearestLine(y, lines) {
   let best = null;
@@ -994,6 +1001,28 @@ function slotAt(e, ed) {
   }
   return el ? { slot: pathOf(el.dataset.bkSlot) } : null;
 }
+function restLines(zone, ed) {
+  const ref = zone.querySelector(".bk-scripts") || zone;
+  const box = ref.getBoundingClientRect();
+  let m = dragging.lines;
+  if (!m || m.zone !== zone || m.ed !== ed || m.width !== box.width) {
+    stopLanding();                                                   // a block still sliding is not where it will be
+    const zoom = pageZoom() || 1;
+    let opened = 0;                                                  // how far the gaps above are open just now
+    const lines = [...zone.querySelectorAll("[data-bk-gap]")].map((el) => {
+      const r = el.getBoundingClientRect();
+      const folded = el.classList.contains("bk-shut");
+      const high = folded ? r.bottom - r.top : (el.parentElement.classList.contains("bk-empty") ? LINE_EMPTY : LINE) * zoom;
+      const top = r.top - box.top - opened;
+      opened += Math.max(0, r.bottom - r.top - high);
+      return { path: pathOf(el.dataset.bkGap), i: Number(el.dataset.i), top, bottom: top + high, folded };
+    });
+    const room = roomFor(dragging.high || ROOM_MIN);
+    zone.style.setProperty("--bk-room", room + "px");
+    m = dragging.lines = { zone, ed, width: box.width, lines, room: room * zoom };
+  }
+  return { ...m, top: box.top };
+}
 function aim(e, ed) {
   if (!dragging) return null;
   const { tpl, from, i } = dragging;
@@ -1001,26 +1030,47 @@ function aim(e, ed) {
   if (tpl && tpl.hat) return zone.querySelector(".bk-newscript") ? { hat: true } : null;
   if (tpl && !tpl.op) return slotAt(e, ed);
   const scripts = zone.querySelector(".bk-scripts");
-  if (scripts && e.clientY < scripts.getBoundingClientRect().top) return null;       // over the mode's settings
-  const lines = [...zone.querySelectorAll("[data-bk-gap]")]
-    .map((el) => { const r = el.getBoundingClientRect(); return { path: pathOf(el.dataset.bkGap), i: Number(el.dataset.i), top: r.top, bottom: r.bottom }; })
-    .filter((l) => !(from && within(l.path, [...from, i])));                         // not into itself
-  const l = nearestLine(e.clientY, lines);
-  if (l) return { path: l.path, i: l.i };
+  const { top, lines, room } = restLines(zone, ed);
+  if (scripts && e.clientY < top) return null;                                       // over the mode's settings
+  const now = ed.aim.get();
+  const lit = now && now.open && lines.find((l) => l.i === now.i && samePath(l.path, now.path));
+  const y = aimY(e.clientY - top, lit && { mid: (lit.top + lit.bottom) / 2, extra: room - (lit.bottom - lit.top) });
+  const l = nearestLine(y, lines.filter((q) => !(from && within(q.path, [...from, i]))));   // not into itself
+  if (l) {
+    const stays = from && !copyKey(e) && samePath(l.path, from) && (l.i === i || l.i === i + 1);   // it is there already
+    return { path: l.path, i: l.i, ...(stays || l.folded || still() ? {} : { open: true }) };
+  }
   return tpl && scripts ? { hat: true } : null;                                      // no script yet: it makes one
 }
-const sameAim = (a, b) => a === b || !!(a && b && a.i === b.i && !a.hat === !b.hat
+const sameAim = (a, b) => a === b || !!(a && b && a.i === b.i && !a.hat === !b.hat && !a.open === !b.open
   && (a.path ? samePath(a.path, b.path) : !b.path) && (a.slot ? samePath(a.slot, b.slot) : !b.slot));
+// Redraws what calls it only when its own answer about the lit place changes
+function useLit(ed, test) {
+  const [, redraw] = useState(0);
+  const last = useRef(null);
+  const now = test(ed.aim.get());
+  last.current = { test, now };
+  useEffect(() => {
+    const look = () => { if (last.current.test(ed.aim.get()) !== last.current.now) redraw((n) => n + 1); };
+    look();                                                          // it may have changed since this was drawn
+    return ed.aim.subscribe(look);
+  }, [ed.aim]);
+  return now;
+}
 export function dropZone(ed) {
+  const over = (e) => {
+    if (!dragging) return;
+    // taken even with nowhere to go: a text box under the pointer would take the drag itself, and type its text
+    e.preventDefault(); e.stopPropagation();
+    const to = aim(e, ed);
+    if (to) dropCursor(e); else e.dataTransfer.dropEffect = "none";
+    dim(!copyKey(e));
+    ed.setOver((now) => (sameAim(to, now) ? now : to));   // against what is set by now: a dragleave may have just cleared it
+  };
   return {
-    onDragOver: (e) => {
-      if (!dragging) return;
-      // taken even with nowhere to go: a text box under the pointer would take the drag itself, and type its text
-      e.preventDefault(); e.stopPropagation();
-      const to = aim(e, ed);
-      if (to) dropCursor(e); else e.dataTransfer.dropEffect = "none";
-      ed.setOver((now) => (sameAim(to, now) ? now : to));   // against what is set by now: a dragleave may have just cleared it
-    },
+    // entered counts as over: a gap that opens under a still pointer is entered, and a block let go right then must land
+    onDragEnter: over,
+    onDragOver: over,
     onDragLeave: (e) => {
       if (!dragging || e.currentTarget.contains(e.relatedTarget)) return;
       const r = e.currentTarget.getBoundingClientRect();
@@ -1029,22 +1079,32 @@ export function dropZone(ed) {
     onDrop: (e) => {
       if (!dragging) return;
       e.preventDefault(); e.stopPropagation();
-      const to = aim(e, ed), tpl = dragging.tpl;
-      if (to && to.path) { ed.dropAt(to.path, to.i, copyKey(e)); return; }
+      const to = ed.aim.get() || aim(e, ed), { tpl, from, i } = dragging;             // what is lit is where it lands
+      dim(false);
+      const zone = e.currentTarget, x = e.clientX, y = e.clientY;
+      const land = to && !to.slot ? lift(zone.closest(".bk-ws, .rc-grid") || zone, pageZoom() || 1) : null;
+      if (to && to.path) {
+        const move = { from: from && !copyKey(e) ? from : null, i, to: to.path, j: to.i };
+        ed.dropAt(to.path, to.i, copyKey(e));
+        if (land) land({ move, land: [landPath(move), ""], x, y, carried: !!from });
+        return;
+      }
       dragging = null;
       ed.setOver(null);
       if (!to) return;
-      if (to.slot) ed.set(to.slot, clone(tpl));
-      else if (tpl.hat) ed.addScript(clone(tpl.hat));
+      if (to.slot) { ed.set(to.slot, clone(tpl)); popSlot(zone, to.slot); return; }
+      const n = tpl.hat ? (ed.prog.scripts || []).length : 0;
+      if (tpl.hat) ed.addScript(clone(tpl.hat));
       else ed.addToTarget(clone(tpl));
+      if (land) land({ land: [["scripts", n], "script"], x, y });
     },
   };
 }
 
-// A drop line between two blocks of a stack: lit while a block let go now would land there.
+// A drop line between two blocks of a stack: lit while a block let go now would land there, and open to make room for it.
 function Gap({ path, i, ed }) {
-  const lit = ed.over && samePath(ed.over.path, path) && ed.over.i === i;
-  return html`<div class=${cx("bk-gap", lit && "on")} data-bk-gap=${path.join("/")} data-i=${i}></div>`;
+  const lit = useLit(ed, (to) => (to && to.i === i && samePath(to.path, path) ? (to.open ? "on open" : "on") : ""));
+  return html`<div class=${cx("bk-gap", lit)} data-bk-gap=${path.join("/")} data-i=${i}></div>`;
 }
 
 export function Stack({ list, path, ed }) {
@@ -1189,7 +1249,7 @@ function ShutBody({ s, si, ed, fold }) {
   for (const [k, list] of Object.entries(ed.marks || {})) {
     if (k.startsWith(path.join("/") + "/")) for (const m of list) if (!warn.some((x) => x.text === m.text)) warn.push(m);
   }
-  const lit = ed.over && samePath(ed.over.path, path);
+  const lit = useLit(ed, (to) => !!(to && samePath(to.path, path)));
   return html`<div class=${cx("bk-shut", lit && "over", ed.target && within(ed.target, path) && "picked")} data-bk-gap=${path.join("/")} data-i=${(s.do || []).length}
     onDragOver=${() => {
       if (!dragging || (dragging.tpl && dragging.tpl.hat)) return;
@@ -1436,6 +1496,12 @@ export function Script({ s, si, n, ed, fold }) {
     <div class="bk-body">${open ? html`<${Stack} list=${s.do || []} path=${["scripts", si, "do"]} ed=${ed} />`
       : html`<${ShutBody} s=${s} si=${si} ed=${ed} fold=${fold} />`}</div>
   </div>`;
+}
+
+// The strip under the scripts that takes a When block for a new one
+export function NewScript({ ed, any }) {
+  const over = useLit(ed, (to) => !!(to && to.hat));
+  return html`<div class=${cx("bk-newscript small muted", over && "over")}>${any ? "Drag a When block here, or press one on the left, for another script." : "Start with a When block from the left: drag it here or press it."}</div>`;
 }
 
 // ------------------------------------------------------------------ the palette
@@ -2039,13 +2105,15 @@ const flash = (path) => setTimeout(() => showRow([path], "nearest"), 50);   // o
 // block goes to) and drop line. Every view that shows blocks makes its own.
 export function useEd(pg, ch) {
   const [picked, setTarget] = useState(null);
-  const [over, setOver] = useState(null);
+  const lit = useRef(null);
+  const aim = lit.current || (lit.current = makeAim());               // PAD-2349: what a drag would drop on, see dropZone
+  const setOver = aim.set;
   const { prog, edit } = pg;
   // a stack that an undo (here or in another tab) took away is not picked
   const target = picked && Array.isArray(at(prog, picked)) ? picked : null;
   let opens = null;
   const ed = {
-    prog, ch, slug: pg.slug, vars: prog.vars || [], timers: prog.timers || [], target, over, setOver,
+    prog, ch, slug: pg.slug, vars: prog.vars || [], timers: prog.timers || [], target, aim, setOver,
     setTarget, edit,
     set: (path, v) => edit((d) => put(d, path, v), path.join("/")),
     remove: (stack, i) => edit((d) => { at(d, stack).splice(i, 1); }),
@@ -2145,11 +2213,11 @@ export function useEd(pg, ch) {
       if (!drag.from) return;
       if (copy) { edit((d) => { at(d, path).splice(i, 0, clone(at(d, drag.from)[drag.i])); }); setTarget(path); return; }   // PAD-2306
       edit((d) => {
-        const src = at(d, drag.from);
+        const src = at(d, drag.from), dst = at(d, path);             // before the splice: it moves the paths below it
         const [blk] = src.splice(drag.i, 1);
         let j = i;
         if (samePath(drag.from, path) && drag.i < i) j -= 1;       // the stack closed up above the gap
-        at(d, path).splice(j, 0, blk);
+        dst.splice(j, 0, blk);
       });
     },
   };
@@ -2222,7 +2290,7 @@ export function BlocksEditor({ s, c, pg }) {
           <${HiddenNotes} key=${"hidden " + c.slug} notes=${away}>${away.map((t) => note(t, false))}<//>`}>
       <div class="bk-scripts">
         ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
-        <div class=${cx("bk-newscript small muted", ed.over && ed.over.hat && "over")}>${scripts.length ? "Drag a When block here, or press one on the left, for another script." : "Start with a When block from the left: drag it here or press it."}</div>
+        <${NewScript} ed=${ed} any=${scripts.length > 0} />
       </div>
     <//>
   </div>`;

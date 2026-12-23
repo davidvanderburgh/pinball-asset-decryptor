@@ -6,7 +6,7 @@
 // once, as it always was, so Escape, "is a dialog open" and focus never meet a dialog on its way out.  watchLeaving() sees
 // the element go and puts it back as a picture for a tenth of a second: inert, without its class names, ids and role.
 
-const EASE_OUT = "cubic-bezier(.2,.75,.25,1)";
+export const EASE_OUT = "cubic-bezier(.2,.75,.25,1)";
 
 // Overlays that leave with a fade.  An inline .mh-wrap is part of its page, not an overlay.
 export const OVERLAYS = ".scrim, .mach-drop, .mach-drop-scrim, .mh-wrap:not(.mh-inline), .jjpm-scrim, .pf-pop, .plg-big, "

@@ -261,7 +261,7 @@ export default function PlayStats() {
     ${p && !p.games && !p.left ? html`<${Empty} icon="wave" title=${p.titles.length ? "No games in this time" : "No recorded games yet"}>
       ${p.titles.length ? "Pick All games to see the older ones." : "Play a game on the machine, then press Collect now."}<//>` : null}
     ${p && p.games ? html`
-      ${p.player ? html`<div class="row ps-one"><h2 class="h2">${p.player_name}</h2>
+      ${p.player ? html`<div class="row ps-one"><span class="muted">Name</span>
         <${Field} key=${p.player} sm width=${190} value=${p.player_name} maxLength=${24}
           title="Changes this player's name in every game. Giving two players the same name joins them."
           onCommit=${(v) => { if (v.trim() && v.trim() !== p.player_name) call("playstats.rename", p.player, v); }} />
@@ -280,6 +280,6 @@ export default function PlayStats() {
       </div>
       <${WhoPlayed} p=${p} />
       ${p.hits.length ? html`<${HeatMap} p=${p} pic=${s.pic} />` : null}` : null}
-    ${net.tl && net.tl.open ? html`<${GameTimeline} n=${net} />` : null}
-  </div>`;
+  </div>
+  ${net.tl && net.tl.open ? html`<${GameTimeline} n=${net} />` : null}`;
 }

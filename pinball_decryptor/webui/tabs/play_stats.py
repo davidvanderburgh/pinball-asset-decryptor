@@ -31,7 +31,7 @@ def machines(extra=()):
     for mid in others:
         if mid not in seen and MH._local(mid):
             game = MH.state(mid).get('game') or ''
-            out.append({'id': mid, 'address': '', 'label': '%s, no longer in My machines' % (
+            out.append({'id': mid, 'address': '', 'label': '%s, not in My machines' % (
                 P.title_name(game) if game else 'A machine')})
     return out
 

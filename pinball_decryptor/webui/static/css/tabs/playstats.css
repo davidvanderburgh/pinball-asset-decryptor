@@ -1,7 +1,8 @@
 /* The Play statistics tab (PAD-2341). network.css draws the game timeline that opens over the page. The four chart colours are told apart by colour-blind readers in both themes. */
 @import url("./network.css");
 
-.ps-page { --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; }
+/* a sized container, so the ball map can fit the height the log leaves */
+.ps-page { container-type: size; --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; }
 :root.light .ps-page { --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; }
 .ps-c1 { --c: var(--c1); } .ps-c2 { --c: var(--c2); } .ps-c3 { --c: var(--c3); } .ps-c4 { --c: var(--c4); }
 .ps-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
@@ -9,6 +10,7 @@
 .ps-tile span, .ps-tile em { font-size: 12px; font-style: normal; color: var(--ink-3); }
 .ps-tile b { font-size: 21px; font-weight: 600; overflow-wrap: anywhere; }
 .ps-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.ps-page > * { flex: none; }
 .ps-card { min-width: 0; }
 .ps-legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink-3); }
 .ps-legend i, .ps-say i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--c);
@@ -36,7 +38,7 @@
 .ps-say span { color: var(--ink-3); }
 .ps-heat { display: flex; gap: 18px; align-items: flex-start; }
 .ps-pf { position: relative; flex: 0 1 auto; border-radius: 8px; overflow: hidden; background: #000; }
-.ps-pf img { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 150px); opacity: .55; }
+.ps-pf img { display: block; width: auto; height: auto; max-width: 100%; max-height: max(320px, calc(100cqh - 100px)); opacity: .55; }
 .ps-dot { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid #fff;
   background: color-mix(in srgb, #0f4a96, #b6d5f8 var(--f)); opacity: .85; }
 .ps-hits { flex: 1; min-width: 0; columns: 300px; }
@@ -45,9 +47,10 @@ html.bp-1100 .ps-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1
 html.bp-1100 .ps-hits { width: 100%; }
 .ps-pick, .ps-one { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ps-scroll { overflow-x: auto; }
-.ps-who { font: inherit; color: var(--ink-1, inherit); background: none; border: 0; padding: 0; cursor: pointer; text-align: left;
+.ps-who { font: inherit; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; text-align: left;
   text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 .ps-who:hover { text-decoration-color: currentColor; }
 .ps-seats td { padding: 4px 10px 4px 0; vertical-align: top; min-width: 130px; }
 .ps-seats td .small { font-variant-numeric: tabular-nums; }
 .ps-seats th[scope="row"] { white-space: nowrap; }
+.ps-seats td > :first-child { max-width: 220px; }

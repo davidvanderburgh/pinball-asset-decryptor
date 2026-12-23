@@ -181,7 +181,7 @@ def test_the_cuts_are_not_game_files():
 
 # --------------------------------------------------------------------- the window
 def _cut(w):
-    return w.state("audio").get("cut")
+    return w.state("audio").get("song_cut")
 
 
 def _ready(w):
@@ -285,6 +285,50 @@ def test_closing_while_the_song_is_read(tmp_path, monkeypatch):
         w.call("ui.pick_manufacturer", "jjp")                       # another maker closes it as well
         assert stopped.wait(5) and not _cut(w)
         assert _wait(w, lambda: not os.path.exists(scratch)) and not _cut(w)
+
+
+# --------------------------------------------------------------------- PAD-2391
+@needs_ffmpeg
+@pytest.mark.parametrize("ticked", [False, True])
+def test_a_scan_leaves_the_window_open(tmp_path, monkeypatch, ticked):
+    """The window and the "Cut to the original's length" box shared one key: a scan that finished shut the window."""
+    folder = _project(tmp_path)
+    src = _song(tmp_path / "one.wav", 3)
+    with web_app(tmp_path, mfr="jjp") as w:
+        _open(w, folder)
+        w.call("audio.set_cut", ticked)
+        tab = _svc(w)
+        rel = next(iter(tab._by_rel))
+        monkeypatch.setattr(tab, "_ask_path", lambda *a, **k: src)
+        got = w.call("audio.cut_open", rel)
+        _ready(w)
+        shown = _cut(w)
+        # all the page needs to open it is in the state, not only in the call's answer
+        assert {k: shown[k] for k in ("rel", "slot", "stock", "limit")} == got
+        assert w.state("audio")["cut"] is ticked
+        _open(w, folder)                                            # the scan
+        assert _cut(w) == shown and w.state("audio")["cut"] is ticked
+        assert w.call("audio.cut_use", 1.0, 2.0) is True
+        assert song_cut.seconds(tab._assign[rel]) == 1 and not _cut(w)
+        assert w.state("audio")["cut"] is ticked
+
+
+def test_no_tab_sets_a_key_that_is_a_control(tmp_path):
+    """A control's key (``self.var``) is written through the control only: ``self.set`` of it, in the tab or one of its
+    mixins, is two things sharing a name."""
+    import ast
+    import inspect
+    with web_app(tmp_path, mfr="jjp") as w:
+        tabs = dict(w.window._by_ns)
+    assert "cut" in tabs["audio"]._vars
+    clash = set()
+    for ns, tab in tabs.items():
+        for cls in type(tab).__mro__[:-1]:
+            for node in ast.walk(ast.parse(inspect.getsource(inspect.getmodule(cls)))):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "set"
+                        and isinstance(node.func.value, ast.Name) and node.func.value.id == "self"):
+                    clash |= {(ns, k.arg) for k in node.keywords if k.arg in getattr(tab, "_vars", {})}
+    assert not clash
 
 
 # --------------------------------------------------------------------- what is typed

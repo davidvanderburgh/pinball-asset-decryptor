@@ -121,6 +121,7 @@ def got(tmp_path_factory):
     for name in ("colsort.js", "blockmotion.js", "motion.js"):
         shutil.copy(os.path.join(STATIC, "js", "core", name), str(tmp / "core" / name))
     (tmp / "tabs" / "modes_dialogs.js").write_text("export const PlayButton = () => null;\n", encoding="utf-8")
+    (tmp / "tabs" / "modes_watch.js").write_text("export const useWatching = () => null, VarNow = null, TimerNow = null, WatchStrip = null;\n", encoding="utf-8")
     (tmp / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     (tmp / "run.js").write_text(_RUN, encoding="utf-8")
     r = subprocess.run([node, "run.js"], cwd=str(tmp), capture_output=True, text=True, encoding="utf-8", timeout=60)

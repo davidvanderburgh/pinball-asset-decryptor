@@ -80,7 +80,8 @@ import tempfile
 import threading
 import time
 
-from ..core import config, pkgnames, prereqs, rigdata, rigslot, runtime
+from ..core import config, pkgnames, prereqs, rigdata, rigslot, runtime, \
+    sound_store
 # PAD-161's "which card is the set prepared FROM" moved to the plugin so Try
 # it (mode_write.build_tryit_set) can share it without importing Tk; both
 # names stay importable from here for the tests and callers that read them
@@ -456,12 +457,15 @@ def parse_cache_meta(text):
     used_kb, dir, store, kind}``, or None from an older rig without one.
     *kind* is ``store``, ``disk`` (a user's cache on its own disk, whose
     used_kb is the disk's real use with shared blocks counted once:
-    PAD-1459) or ``distro``."""
+    PAD-1459) or ``distro``.  ``sounds_kb``: how much of used_kb is sounds
+    the app keeps for faster extracts (PAD-2326)."""
+    sounds = re.search(r"^sounds\t(\d+)\r?$", text or "", re.M)
     for line in (text or "").splitlines():
         parts = line.rstrip("\r").split("\t")
         if parts[0] == "limit" and len(parts) >= 5:
             try:
                 return {"limit_gb": int(parts[1]), "used_kb": int(parts[2]),
+                        "sounds_kb": int(sounds.group(1)) if sounds else 0,
                         "dir": "\t".join(parts[3:-1]),
                         "store": parts[-1] == "store",
                         "kind": parts[-1]}
@@ -1367,7 +1371,20 @@ def _rig_env():
     # reach the same rig, and every window that rig opens is titled with it.
     # Empty on an ordinary install.
     return rigdata.rig_env("spike2", bool(d) and rigdata.exists()) \
-        + rigslot.rig_env() + _board_env() + _host_drive_env()
+        + rigslot.rig_env() + _board_env() + _host_drive_env() \
+        + _kept_sounds_env()
+
+
+def _kept_sounds_env():
+    """PAD_KEPT_SOUNDS (PAD-2326): the folder of sounds kept for faster
+    extracts, as the rig opens it: cardmount.sh counts it under the card
+    cache's limit.  Empty before anything is kept, and on a Mac, whose
+    container cannot see the folder."""
+    d = sound_store.root()
+    if sys.platform == "darwin" or not os.path.isdir(d):
+        return []
+    return ["PAD_KEPT_SOUNDS=%s" % (_wsl_path(d) if sys.platform == "win32"
+                                    else d)]
 
 
 _HOST_DRIVE = {}

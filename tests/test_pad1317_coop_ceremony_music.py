@@ -176,7 +176,7 @@ def test_the_runtime_wiring():
     assert "pm_sound_priority(ccer.request, CCER_PRIO_IDLE, 0);" in stop
     quiet = R._lift(src, "static void ccer_quiet(void)\n{")
     assert "reqs[i] == ccer.request" in quiet and "pm_sound_fade(reqs[i], CCER_QUIET_MS)" in quiet
-    look = R._lift(src, "static void on_sound_lookup(pm_reg *r)")
+    look = R._lift(src, "static void sound_lookup_ours(pm_reg *r)\n{")
     assert look.index("ccer_lookup(r)") < look.index("ci_lookup(r)")       # the same carrier key as the intro's
     assert 'str_eq(f[0], "ccer")' in src and "ccer_sound_arm();" in src
     assert "|| ci.request || cpk.request || ccer.request || cselm.request) return;" in src

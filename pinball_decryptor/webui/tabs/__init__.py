@@ -85,6 +85,8 @@ TABS = (
     # every copy since PAD-1136, core/preview.RELEASED "vpx")
     ("vpx", "vpx", "Visual Pinball", "Visual Pinball", "Play",
      "playfield"),
+    # PAD-2341: a machine's recorded games counted: shots made and missed, game lengths, scores, by player
+    ("play_stats", "playstats", "Play Statistics", "Play statistics", "Play", "wave"),
     # Not a tab: the app-wide menus, windows and banners (settings, help,
     # projects, updates).  Its key is empty, so the rail never shows it.
     ("shell_extras", "shellx", "", "", "", ""),

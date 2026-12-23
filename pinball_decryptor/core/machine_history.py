@@ -34,6 +34,10 @@ CAP_DEFAULT_MB = 256
 CAP_MIN_MB, CAP_MAX_MB = 16, 4096
 INDEX = "index.json"
 STATE = "state.json"
+#: what core/play_stats.py counted in each game, beside the index (PAD-2341)
+PLAY_STATS = "play_stats.json"
+#: PAD-2341: the names given to its players on this computer
+PLAYERS = "players.json"
 REMOTE = flight_record.HISTORY_DIR
 NAME = flight_record.HISTORY_NAME
 #: the files a pass fetches in one tar (a long command line is cut short by nothing on the card, but keep it sane)
@@ -347,6 +351,12 @@ def collect(machine, mid=None, cap_mb=CAP_DEFAULT_MB, game="", now=None, progres
               recorder=seen["recorder"], machine_state=seen["state"], machine_files=len(seen["files"]),
               machine_bytes=sum(seen["files"].values()))
     rows = {e["name"]: e for e in kept(mid)}
+    if new:
+        try:
+            from . import play_stats
+            play_stats.recordings(mid)              # counted now, so the Play statistics page opens at once
+        except Exception:                           # noqa: BLE001 - the games are collected whatever it says
+            pass
     done = [rows[n] for n in new if n in rows and not n.endswith(".part")]
     return {"new": new, "games": sum(1 for e in done if e["what"] == "game"),
             "crashes": sum(1 for e in done if e.get("crash")), "look": seen, "pruned": pruned, "held": len(rows),
@@ -406,6 +416,8 @@ def wipe(machine=None, mid=None, on_machine=True, on_pc=True):
                 _remove(mid, n)
                 n_pc += 1
             _remove(mid, INDEX)
+            _remove(mid, PLAY_STATS)
+            _remove(mid, PLAYERS)
             _note(mid, dropped=[], wiped=time.time())
     return n_machine or 0, n_pc
 

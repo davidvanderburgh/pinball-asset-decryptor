@@ -54,16 +54,22 @@ FAULT_WHAT = {1: 'no answer', 2: 'short answer', 3: 'bad checksum', 4: 'error st
 #: K_MARK's node byte: what the mode runtime marked
 MARKS = {1: 'game start', 2: 'game over', 3: 'ball start', 4: 'ball end', 5: 'tilt', 6: 'slam tilt',
          7: 'tech alert', 8: 'mode start', 9: 'mode stop', 10: 'refused', 11: 'player up',
-         12: 'crash', 13: 'hang', 14: 'hang over', 15: 'seed'}
+         12: 'crash', 13: 'hang', 14: 'hang over', 15: 'seed', 16: 'player'}
 MARK_GAME_START, MARK_GAME_OVER, MARK_BALL_START, MARK_BALL_END = 1, 2, 3, 4
+MARK_PLAYER_UP = 11
 #: PAD-1824: the seed of a game's random picks (id), at its start (a = 1) or a new one in it
 MARK_SEED = 15
+#: PAD-2341: who player `id` is (the mark's text), known from `a`: their Insider login (32 hex digits), the initials
+#: they entered for a high score (after the game over), or the login's own name
+MARK_PLAYER = 16
+PLAYER_LOGIN, PLAYER_INITIALS, PLAYER_NAME = 0, 1, 2
 STAT_LOST, STAT_COST, STAT_WRITTEN, STAT_THROTTLED, STAT_HISTORY = 1, 2, 3, 4, 5
 #: STAT_HISTORY's b: whether the history is written (a: the records skipped while it is not)
 HISTORY_STATE = {0: 'recording', 1: 'off', 2: 'paused: the card is nearly full', 3: 'paused: no history folder'}
-TEXT_TAGS = {'V': 'recorder', 'E': 'game program', 'G': 'game', 'M': 'mode', 'A': 'tech alert', 'R': 'refused'}
-#: these texts name the MARK that follows them (a mode's name), so they go on that mark, not the session
-MARK_TEXT_TAGS = ('M', 'R', 'A')
+TEXT_TAGS = {'V': 'recorder', 'E': 'game program', 'G': 'game', 'M': 'mode', 'A': 'tech alert', 'R': 'refused',
+             'P': 'player'}
+#: these texts name the MARK that follows them (a mode's name, a player's), so they go on that mark, not the session
+MARK_TEXT_TAGS = ('M', 'R', 'A', 'P')
 
 _REC = struct.Struct('<IBBHII')
 
@@ -214,6 +220,13 @@ def games(session: Session) -> list[dict]:
             cur['scores'] = [scores.get(p, 0) for p in range(1, 5)]
             cur = None
     return out
+
+
+def player_said(e: Event) -> str:
+    """A :data:`MARK_PLAYER` record in words."""
+    if e.a == PLAYER_LOGIN:
+        return 'signed in to Insider Connected'
+    return ('initials entered: %s' if e.a == PLAYER_INITIALS else 'signed in as %s') % e.text
 
 
 def switch_ids(session: Session) -> dict:

@@ -651,6 +651,10 @@ class DiskMixin:
         if e and e.get("cap"):
             bars[2]["extra"] = "%s used of its %s cap" % (
                 _fmt(e.get("cap_used") or 0), _fmt(e["cap"]))
+            # PAD-2326: they are on the Windows disk, and under this cap
+            if e.get("cap_sounds"):
+                bars[2]["extra"] += (", %s of it sounds kept for faster extracts"
+                                     % _fmt(e["cap_sounds"]))
         return bars
 
     def _disk_table(self):

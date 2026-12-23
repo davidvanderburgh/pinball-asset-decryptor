@@ -189,13 +189,13 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/plugins/bof/qoa_codec.py",
                   "pinball_decryptor/core/atomic_file.py",     # source_alias writes through it
                   "pinball_decryptor/core/audio.py",
+                  "pinball_decryptor/core/card_map.py",       # PAD-2341: rawdevice.py imports it (PAD-2347)
                   "pinball_decryptor/core/checksums.py",
                   "pinball_decryptor/core/extract_feed.py",
                   "pinball_decryptor/core/colour_profile.py",
                   "pinball_decryptor/core/ext4_used.py",
                   "pinball_decryptor/core/longpath.py",
                   "pinball_decryptor/core/pad_temp.py",
-                  "pinball_decryptor/core/card_map.py",        # rawdevice.py imports it
                   "pinball_decryptor/core/rawdevice.py",
                   "pinball_decryptor/core/source_alias.py",    # PAD-2022: engine.py imports it
                   "pinball_decryptor/plugins/stern/adjustments.py",

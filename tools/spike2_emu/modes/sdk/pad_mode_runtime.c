@@ -17753,15 +17753,18 @@ static void chg_pages_arm(void)
 static chg_fn4 scores_orig;
 static int chg_scores_on;
 static void rec_file(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3);   /* PAD-1280, below */
+static void who_scores(int after);                                 /* PAD-2341, below */
 static unsigned scores_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
 {
     unsigned ret;
+    who_scores(0);
     if (chg_scores_on) ret = chg_scores_wrap(r0, r1, r2, r3);
     else {
         chg_scores_running = 1;
         ret = scores_orig(r0, r1, r2, r3);
         chg_scores_running = 0;
     }
+    who_scores(1);                                               /* PAD-2341: whose initials went in */
     rec_file(r0, r1, r2, r3);                                    /* PAD-1280: then the owner's records */
     return ret;
 }
@@ -23818,6 +23821,108 @@ static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio)
     rec_event(0x60 /* MARK */, what, layer_of(m) >= 0 ? 1 : 0, prio, (unsigned)pm_ms());
 }
 
+/* ---- PAD-2341: WHO IS PLAYING, for the app's Play statistics (MODE_SDK.md "Who is playing") ------------------------
+ * A player is named in the flight recorder: a 'P' TEXT, then MARK 16 "player" with id = the player and a = where the
+ * name is from: 0 the Insider Connected login (its 32 hex digits), 1 the initials entered for a high score, 2 the
+ * login's own name. A login is marked once a game, when it is there at the start or when it comes in. The initials come
+ * after the game over: the record in HIGHEST SCORES that holds the player's final score and did not before. */
+static void (*who_text)(unsigned, const char *);
+static char who_had[5][36];
+static unsigned long long who_final[5];
+static struct { unsigned short id; unsigned long long score; } who_was[16];
+static unsigned who_was_n;
+static int who_login(unsigned p, char *out, unsigned cap);   /* with the saved progress code */
+static unsigned who_score_at = 72, who_score_size = 8;
+static int who_on;
+
+static void who_mark(unsigned p, unsigned from, const char *name)
+{
+    rec_mark(0, 0, 0, -1);                    /* looks the recorder up, marks nothing */
+    if (!rec_event) return;
+    if (!who_text) who_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
+    if (!who_text) return;
+    who_text('P', name);
+    rec_event(0x60 /* MARK */, 16, p, from, (unsigned)pm_ms());
+}
+
+static void who_logins(int start)
+{
+    char o[36];
+    unsigned p;
+    for (p = 1; p <= 4; p++) {
+        if (start) who_had[p][0] = 0;
+        if (!who_login(p, o, sizeof o) || str_eq(o, who_had[p])) continue;
+        str_copy(who_had[p], sizeof who_had[p], o, sizeof o);
+        who_mark(p, 0, o);
+    }
+}
+
+/* the records of HIGHEST SCORES (category 1): entry n's record, or 0 past the last one */
+static const unsigned char *who_record(unsigned n, unsigned *id)
+{
+    pm_addr table = data("challenge_scores_table"), *desc, *ent;
+    const unsigned short *l;
+    unsigned k;
+    if (!table || !fn("challenge_score_entry")) return 0;
+    desc = (pm_addr *)(unsigned long)(table + CHG_DESC_SIZE);
+    if (!maps_has((unsigned long)desc, CHG_DESC_SIZE, MAP_R) || !maps_has(desc[7], 2 * (n + 1), MAP_R)) return 0;
+    l = (const unsigned short *)(unsigned long)desc[7];
+    for (k = 0; k <= n; k++) if (!l[k]) return 0;
+    ent = ((pm_addr *(*)(unsigned, unsigned))(unsigned long)fn("challenge_score_entry"))(1, n);
+    if (!ent || !maps_has((unsigned long)ent, sizeof *ent, MAP_R) || !maps_has(ent[0], CHG_REC_SIZE, MAP_R)) return 0;
+    *id = l[n];
+    return (const unsigned char *)(unsigned long)ent[0];
+}
+
+static unsigned long long who_rec_score(const unsigned char *r)
+{
+    unsigned long long v = 0;
+    unsigned k;
+    for (k = who_score_size; k-- > 0; ) v = v << 8 | r[who_score_at + k];
+    return v;
+}
+
+static void who_scores(int after)
+{
+    unsigned n, k, p, id = 0, done = 0;
+    const unsigned char *r;
+    if (!who_on) return;
+    if (!after) {
+        for (p = 1; p <= 4; p++) who_final[p] = trace_score(p);
+        for (n = 0; n < 16 && (r = who_record(n, &id)) != 0; n++) { who_was[n].id = (unsigned short)id; who_was[n].score = who_rec_score(r); }
+        who_was_n = n;
+        return;
+    }
+    for (n = 0; n < 16 && (r = who_record(n, &id)) != 0; n++) {
+        unsigned long long v = who_rec_score(r);
+        char name[24];
+        for (k = 0; k < who_was_n && who_was[k].score != v; k++) ;
+        if (!v || k < who_was_n) continue;    /* a score that stood there before this game */
+        for (k = 0; k < 20 && r[32 + k] >= ' ' && r[32 + k] < 0x7f; k++) name[k] = (char)r[32 + k];
+        while (k && name[k - 1] == ' ') k--;
+        name[k] = 0;
+        for (p = 1; k && p <= 4; p++)
+            if (who_final[p] == v && !(done & 1u << p)) {
+                done |= 1u << p;
+                who_mark(p, 1, name);
+                say("play statistics: player %u's high score is under %s", p, name);
+                break;
+            }
+    }
+    if (done && rec_flush) rec_flush();
+}
+
+static void who_arm(void)
+{
+    long at = pm_port_value("challenge_record_score_at", 72), size = pm_port_value("challenge_record_score_size", 8);
+    if (!dlsym((void *)0, "pad_rec_version")) return;    /* no recorder: nobody to tell */
+    if (at < 32 || size < 1 || size > 8 || at + size > (long)CHG_REC_SIZE) return;
+    if (!data("challenge_scores_table") || !fn("challenge_score_entry") || !scores_wrap_arm()) return;
+    who_score_at = (unsigned)at;
+    who_score_size = (unsigned)size;
+    who_on = 1;
+}
+
 /* PAD-1813: where each of the game's switches comes in on the bus - one SWMAP record a switch (node = its board,
  * id = the game's switch id, a = its bit | the descriptor's polarity word << 8), sent at each game's start after a
  * 'G' text naming the game and its version. The
@@ -23976,6 +24081,7 @@ static void trace_tick(void)
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
         rec_swmap();                           /* PAD-1813: the flight record's switches by the game's id */
         rec_mark(1 /* game start */, (unsigned)trace_games, (unsigned)wall.s, 0);
+        who_logins(1);                         /* PAD-2341 */
     } else if (trace_game && (overs != trace_overs || (go < 0 && !player))) {
         trace_over("");
         ended = 1;
@@ -23995,6 +24101,7 @@ static void trace_tick(void)
     if (trace_game) {                          /* PAD-1824: a new seed in the game, a login */
         rand_trace((unsigned)pm_ms(), 0);
         trace_owners((unsigned)pm_ms(), 0);
+        who_logins(0);                         /* PAD-2341: a login that came in during the game */
     }
     trace_overs = overs;
     chip_tick(ended, trace_game);             /* PAD-1808: the chip's copy, at a ball's or the game's end */
@@ -24018,6 +24125,7 @@ static void trace_arm(void)
     say("input trace: every switch edge of a game goes to %s, written at each ball's end (a game starts %s, "
         "ends %s)", TRACE_FILE, pm_event("game_start") >= 0 ? "at its game_start event" : "when a player is up",
         pm_event("game_over") >= 0 ? "at its game_over event" : "when no player is up");
+    who_arm();                                /* PAD-2341: whose game it is */
     chip_arm();                               /* PAD-1808: the NVRAM chip, for the replay's boot */
     rnd_arm();                                /* PAD-1825: the game's random draws, seeded per game */
 }
@@ -40948,6 +41056,22 @@ static int sv_trace_owner(unsigned p, char *out, unsigned cap)
     return 1;
 }
 
+/* PAD-2341: player p's Insider login as 32 hex digits; 0: not logged in, or the login table is not known. saved.cfg
+ * carries `users` for this alone when no mode saves progress (no `on`) */
+static int who_login(unsigned p, char *out, unsigned cap)
+{
+    static const char hex[] = "0123456789abcdef";
+    unsigned char login[16];
+    unsigned k, any = 0;
+    if (!sv_mgr || cap < 33) return 0;
+    sv_login(p, login);
+    for (k = 0; k < 16; k++) any |= login[k];
+    if (!any) return 0;
+    for (k = 0; k < 16; k++) { out[2 * k] = hex[login[k] >> 4]; out[2 * k + 1] = hex[login[k] & 15]; }
+    out[32] = 0;
+    return 1;
+}
+
 /* PAD-1824: the store as a game starts, a [saved] line each, for a replay to start from (replayplan.py) */
 static void sv_trace_store(unsigned ms)
 {
@@ -41176,12 +41300,12 @@ static void saved_arm(void)
             saved_line(raw + start);
             start = i + 1;
         }
-    if (!sv_on) return;
     if (sv_mgr && !maps_has(sv_mgr + sv_off, sizeof(pm_addr), MAP_R)) {
         say("saved progress: the user manager 0x%08" PMA " is not mapped - every player's progress is their slot's",
             sv_mgr);
         sv_mgr = 0;
     }
+    if (!sv_on) return;                       /* PAD-2341: `users` alone is for the Play statistics' names */
     sv_len = pm_read_file(SAVED_FILE, sv_buf, SAVED_MAX);
     if (sv_len < 0) sv_len = 0;
     while (sv_len > 0 && sv_buf[sv_len - 1] != '\n') sv_len--;   /* a line cut off (a full disk) is not a value */

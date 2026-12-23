@@ -28,6 +28,12 @@ SHA256 = "eda8cb09e64a060728fa371aa80ae148d3c5584a7de2f553699936daa84e7b4e"
 SIZE_MB = 35
 SYSTEM_DIR = "/opt/gdre_tools"
 PROGRAM = "gdre_tools.x86_64"
+#: In front of a GDRE command in WSL (PAD-2325).  GDRE asks for the desktop
+#: folder over and over by running xdg-user-dir, which PAD-Runtime has not
+#: got; WSL adds the Windows PATH to its own, so each look for it went through
+#: every folder of that over the slow bridge to Windows, and a project of
+#: Pokemon's took 109 s where 45 s will do.
+WSL_PATH = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "
 _FILES = (PROGRAM, "gdre_tools.pck", "libGodotMonoDecompNativeAOT.so")
 _MARK = "pad_version.txt"
 

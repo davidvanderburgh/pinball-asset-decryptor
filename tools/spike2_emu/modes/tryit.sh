@@ -37,6 +37,8 @@
 #                                  <name>.replay, the steps it holds at (the match check's frames) to <name>.holds
 #   tryit.sh noreplay <name>       that recording taken back (its next start is played on the buttons)
 #   tryit.sh go <name>             a video mode held at a step goes on (<name>.go)
+#   tryit.sh watch                 PAD-2338: which blocks of the run's modes run, one JSON line a change; pause, step <slug>
+#                                  and resume on stdin (blkwatch.py). It ends when stdin does
 #   tryit.sh shot <png>            the machine's screen now, as a PNG (glshot.sh: the guest's own framebuffer)
 #   tryit.sh modelog [BYTES]       the runtime's log of this run (mode.log), from byte BYTES on, after a first line
 #                                  "@@modelog SIZE" (the file's size: where the next read starts; what WSL itself
@@ -143,7 +145,7 @@ case "$cmd" in
         # have a later stock run take THOSE out.
         rm -f "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP"/mode.start "$DUMP"/mode[1-7].start \
               "$DUMP"/mode.stop "$DUMP"/mode.clip "$DUMP"/mode.log "$DUMP"/cardmodes.from \
-              "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/wifiqr.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/videomodes.cfg "$DUMP"/battleidle.cfg "$DUMP"/battle[amrcpths]*.cfg "$DUMP"/buttons.cfg "$DUMP"/startmenu.cfg "$DUMP"/padmenu.cfg "$DUMP"/history.cfg "$DUMP"/modeselect.cfg "$DUMP"/gamecheck.on \
+              "$DUMP"/blk_* "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/wifiqr.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/videomodes.cfg "$DUMP"/battleidle.cfg "$DUMP"/battle[amrcpths]*.cfg "$DUMP"/buttons.cfg "$DUMP"/startmenu.cfg "$DUMP"/padmenu.cfg "$DUMP"/history.cfg "$DUMP"/modeselect.cfg "$DUMP"/gamecheck.on \
               "$DUMP"/census.mark "$DUMP"/soundlog.only
         put "$S/pad_mode.so" "$LIB/pad_mode.so" || die "could not copy the mode object into $LIB"
         put "$S/game.port" "$DUMP/game.port" || die "could not copy the port into $DUMP"
@@ -306,6 +308,10 @@ case "$cmd" in
         fi
         echo "[tryit] installed the mode object, the port, $n mode file(s) and $a code mode asset file(s) in $ROOT"
         ;;
+    watch)
+        # PAD-2338: says which blocks run, one JSON line a change, and pauses and steps on stdin's word (blkwatch.py)
+        exec python3 "$HERE/blkwatch.py"
+        ;;
     start)
         name=$(slot_name "${2:-0}" start) || exit 1
         touch "$DUMP/$name" || die "could not write $DUMP/$name"
@@ -441,6 +447,6 @@ case "$cmd" in
         exit 2
         ;;
     *)
-        die "usage: tryit.sh check | install <stage> | start [K] | start-code <name> | stop [NAME...] | push <file> <K> | armed | game | replay <name> <inputs> <seed> <level> <offset> [STEP...] | noreplay <name> | go <name> | shot <png> | modelog [BYTES]"
+        die "usage: tryit.sh check | install <stage> | start [K] | start-code <name> | stop [NAME...] | push <file> <K> | armed | game | replay <name> <inputs> <seed> <level> <offset> [STEP...] | noreplay <name> | go <name> | shot <png> | watch | modelog [BYTES]"
         ;;
 esac

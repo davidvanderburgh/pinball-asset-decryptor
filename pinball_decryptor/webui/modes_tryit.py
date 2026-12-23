@@ -732,7 +732,11 @@ class TryItMixin:
         if ts is None or self._tryit_cancelled():
             return self._tryit_cancelled_refuse()
         codes = MT.code_mode_sources(project)
-        if codes and not getattr(ts, "code_object", False):
+        # PAD-2338: this build says which blocks run; the plain one is made when that one is not
+        watch = self._watch_build(project, codes, ts.stage_dir)
+        if self._tryit_cancelled():
+            return self._tryit_cancelled_refuse()
+        if codes and not watch and not getattr(ts, "code_object", False):
             ok, out = self._run(self.compile_cmd(os.path.join(ts.stage_dir, MT.OBJECT_NAME),
                                                  [p for _s, p in codes]),
                                 cancel=self._tryit_cancelled)
@@ -763,6 +767,7 @@ class TryItMixin:
             "codes": self._tryit_code_triggers(codes),
             "codes_unreached": self._tryit_code_unreached(codes),
             "own": dict(getattr(ts, "own_sounds", None) or {}),
+            "watch": watch,
             "record_port": self._port_to_record(ts.game_dir, ts.version, ts.port),
         }
         if ts.slots:
@@ -883,9 +888,10 @@ class TryItMixin:
             shutil.copyfile(port, os.path.join(stage, MT.PORT_NAME))
         except OSError as e:
             return self._tryit_refuse("could not make the Try it folder %s: %s" % (stage, e))
-        ok, out = self._run(self.compile_cmd(os.path.join(stage, MT.OBJECT_NAME),
-                                             [p for _s, p in codes]),
-                            cancel=self._tryit_cancelled)
+        watch = self._watch_build(project, codes, stage)            # PAD-2338
+        ok, out = (True, "") if watch else self._run(
+            self.compile_cmd(os.path.join(stage, MT.OBJECT_NAME), [p for _s, p in codes]),
+            cancel=self._tryit_cancelled)
         if not ok:
             if out == "cancelled":
                 return self._tryit_cancelled_refuse()
@@ -899,7 +905,7 @@ class TryItMixin:
             return self._tryit_refuse("could not put the modes in the emulator: %s"
                                       % self._rig_sentence(out)[-400:])
         self._tryit_live = {"project": project, "slots": {}, "signatures": {},
-                            "stage": stage, "run": self._run_id_fn(),
+                            "stage": stage, "run": self._run_id_fn(), "watch": watch,
                             "codes": self._tryit_code_triggers(codes),
                             "codes_unreached": self._tryit_code_unreached(codes),
                             "record_port": self._port_to_record(
@@ -939,6 +945,7 @@ class TryItMixin:
             self._tryit_live = None
         if st == "live" and (run is None or serial == run):
             self._tryit_set("ended")
+            self._watch_follow()
             self._tryit_note("The run ended. Press Try it to run the modes again.")
         elif st in ("preflight", "starting") and run is None:
             self._tryit_set("failed", "not up")

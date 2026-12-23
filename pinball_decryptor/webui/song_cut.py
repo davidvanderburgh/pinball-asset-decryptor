@@ -1,7 +1,10 @@
 """PAD-2313: the Replace Audio tab's "Use part of a song" window.
 
 A song is read into a scratch file, the user keeps a stretch of it, and that is the sound's replacement
-(``core/song_cut.py``).  The song itself is never changed.  The window's state is the tab's ``cut`` key.
+(``core/song_cut.py``).  The song itself is never changed.
+
+The window is the tab's ``song_cut`` key, open while that is set (PAD-2391).  It was ``cut``, which is also the
+"Cut to the original's length" box: every scan that finished set the box and so shut the window.
 """
 
 import os
@@ -16,9 +19,9 @@ class SongCutMixin:
     _cut = None                         # the open window's things, or None
 
     def _cut_show(self, **values):
-        got = dict(self.get("cut") or {})
+        got = dict(self.get("song_cut") or {})
         got.update(values)
-        self.set(cut=got)
+        self.set(song_cut=got)
 
     def _cut_project(self):
         return self._scan_dir or self._assets()
@@ -77,16 +80,17 @@ class SongCutMixin:
         slot = self._by_rel[rel]
         self._cut = {"rel": rel, "project": self._cut_project(), "dir": pad_temp.mkdtemp(prefix="pad-songcut-"), "n": 0,
                      "stock": float(slot.duration or 0), "song": None, "source": "", "job": None}
-        self.set(cut={"busy": False, "error": "", "name": "", "song": None})
-        self._cut_read(path)
-        return {"rel": rel, "slot": os.path.splitext(os.path.basename(rel))[0], "stock": self._cut["stock"],
+        data = {"rel": rel, "slot": os.path.splitext(os.path.basename(rel))[0], "stock": self._cut["stock"],
                 "limit": self._compute_preview_limit(rel, float("inf"))}
+        self.set(song_cut={**data, "busy": False, "error": "", "name": "", "song": None})
+        self._cut_read(path)
+        return data
 
     @rpc
     def cut_pick(self):
         """Another song, picked from inside the window."""
         cut = self._cut
-        if cut is None or (self.get("cut") or {}).get("busy"):
+        if cut is None or (self.get("song_cut") or {}).get("busy"):
             return False
         path = self._cut_ask(cut["rel"])
         if not path or self._cut is not cut:
@@ -117,7 +121,7 @@ class SongCutMixin:
         cut, self._cut = self._cut, None
         if cut is None:
             return True
-        self.set(cut=None)
+        self.set(song_cut=None)
 
         def _run():
             if cut["job"] is not None:

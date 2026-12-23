@@ -118,6 +118,8 @@ box_exec() {
     [ -n "${PAD_RESTORE_KILL:-}" ] && e+=(-e "PAD_RESTORE_KILL=$PAD_RESTORE_KILL")
     # ${e[@]+...}: the Mac's bash 3.2 under set -u calls an EMPTY array
     # unbound and stops here, so no script ran in the box (PAD-856)
+    # PAD-2338: tryit.sh watch is told what to do, and when to end, on its stdin
+    [ "$1 ${2:-}" = "modes/tryit.sh watch" ] && e+=(-i)
     exec docker exec -u 0 ${e[@]+"${e[@]}"} "$NAME" bash "/pad/rig/$1" "${@:2}"
 }
 case "${1:-}" in

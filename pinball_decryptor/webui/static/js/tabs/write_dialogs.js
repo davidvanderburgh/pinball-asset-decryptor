@@ -3,7 +3,7 @@
 // every check live in Python (webui/write_dialogs.py); these only draw it
 // and send the edits back.
 
-import { html, useRef, useEffect, useLayoutEffect, Modal, Button, Field, Select, Check, Radio, Spinner, call, cx }
+import { html, useRef, useEffect, useLayoutEffect, Modal, Button, Chip, Empty, Field, Note, Select, Check, Radio, Spinner, call, cx }
   from "../core/ui.js";
 import { SkelKv } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
@@ -28,7 +28,8 @@ export function WriteOverlays() {
     }
     call("write.flash_host_ready");
   }, []);
-  return s.flash_dlg ? html`<${FlashDialog} f=${s.flash_dlg} />` : null;
+  return html`${s.flash_dlg ? html`<${FlashDialog} f=${s.flash_dlg} />` : null}
+    ${s.queue && s.queue.open ? html`<${QueueDialog} q=${s.queue} />` : null}`;
 }
 
 // Tk's Build / flash and Card diagnostics windows were grabbed modals: only
@@ -63,6 +64,69 @@ function driveOptions(drives, text) {
   if (!drives || !drives.length) return [{ value: "", label: text || "" }];
   const opts = drives.map((d) => ({ value: String(d.i), label: d.display }));
   return opts;
+}
+
+// ------------------------------------------------------------ Build queue (webui/write_queue.py)
+const QMark = ({ r }) => html`<${Chip} kind=${r.warned ? "warn" : r.kind} sm>${r.warned ? "Built, see note" : r.label}<//>`;
+
+function QueueRow({ r, first, last }) {
+  const iconBtn = (icon, title, method, args, off) => html`<${Button} kind="ghost" size="sm" icon=${icon} title=${title}
+    disabled=${off} onClick=${() => call(method, ...args)} />`;
+  const waiting = r.state === "waiting", building = r.state === "building";
+  return html`<div class=${cx("wq-row", building && "on")}>
+    <div class="wq-main">
+      <div class="row wq-top"><b>${r.name}</b><span class="dim small">${r.maker}</span>
+        ${building ? html`<${Spinner} />` : null}<${QMark} r=${r} />
+        ${r.took ? html`<span class="dim small">${r.took}</span>` : null}</div>
+      <div class="mono small muted wq-path">${r.output}</div>
+      ${r.note ? html`<div class="small wq-note">${r.note}</div>` : null}
+    </div>
+    <div class="row wq-acts">
+      ${waiting ? html`${iconBtn("up", "Build earlier", "write.queue_move", [r.id, -1], first)}
+        ${iconBtn("down", "Build later", "write.queue_move", [r.id, 1], last)}` : null}
+      ${r.can_agree ? html`<${Button} size="sm" onClick=${() => call("write.queue_again", r.id, true)}
+        title="Answers yes to this question and puts the build back in the queue.">Yes, build it<//>` : null}
+      ${r.state === "done" ? iconBtn("folder", "Open the folder the build is in", "write.queue_show", [r.id]) : null}
+      ${!waiting && !building ? iconBtn("refresh", "Build it again", "write.queue_again", [r.id]) : null}
+      ${!building ? iconBtn("x", "Take it off the list", "write.queue_remove", [r.id]) : null}
+    </div></div>`;
+}
+
+export function QueueDialog({ q }) {
+  const close = useCloser(() => call("write.queue_close"));
+  const rows = q.rows || [];
+  const wait = rows.filter((r) => r.state === "waiting");
+  const status = q.held ? "Starts when the running job ends."
+    : q.stopping ? "Stops after this build."
+      : q.active ? `Build ${q.at} of ${q.of}. The computer stays awake until the last one ends.` : "";
+  const footer = html`<span class="dim small grow">${status}</span>
+    ${q.ended && !q.active ? html`<${Button} kind="ghost" onClick=${() => call("write.queue_clear")}>Clear finished<//>` : null}
+    ${q.active
+      ? html`<${Button} icon="stop" onClick=${() => call("write.queue_stop_after", !q.stopping)}>${
+        q.held ? "Don't start" : q.stopping ? "Keep going" : "Stop after this build"}<//>`
+      : html`<${Button} kind="primary" icon="play" disabled=${!q.waiting} onClick=${() => call("write.queue_start")}>Start building<//>`}`;
+  return html`<div onMouseDownCapture=${keepOnBackdrop}><${Modal} title="Build queue" icon="list" wide onClose=${close}
+    remember="build-queue" cls="wq" footer=${footer}>
+    <p class="dim small wq-intro">Each project opens when its turn comes, with the changes it has then. Your own project opens again at
+      the end. If a build asks something, the queue leaves it for you and goes on to the next one.</p>
+    ${q.notices_off ? html`<${Note} kind="warn" icon="warn" action=${html`<${Button} size="sm"
+      onClick=${() => call("write.queue_notice_settings")}>Open Windows settings<//>`}>Windows notifications are off, so you won't see a notice when a build ends. The taskbar button flashes instead.<//>` : null}
+    <div class="wq-list">${rows.length
+      ? rows.map((r) => html`<${QueueRow} key=${r.id} r=${r} first=${r === wait[0]} last=${r === wait[wait.length - 1]} />`)
+      : html`<${Empty} icon="list">Nothing in the queue yet. Add this project or some of your others.<//>`}</div>
+    <div class="row wq-add">
+      ${q.here ? html`<${Button} icon="plus" onClick=${() => call("write.queue_add")}
+        title="Adds it with the file name, build location and options now on the Write tab.">Add ${q.here}<//>` : null}
+      <${Button} onClick=${() => call("write.queue_pick", !q.picking)}>${q.picking ? "Hide my projects" : "Add another project…"}<//>
+    </div>
+    ${q.picking ? html`<div class="wq-pick">${(q.projects || []).length
+      ? q.projects.map((p) => html`<div class="row wq-proj" key=${p.folder}>
+          <div class="grow"><b>${p.name}</b> <span class="dim small">${p.maker}</span>
+            <div class="mono small muted wq-path">${p.folder}</div></div>
+          ${p.queued ? html`<span class="dim small">In the queue</span>`
+            : html`<${Button} size="sm" onClick=${() => call("write.queue_add", p.folder)}>Add<//>`}</div>`)
+      : html`<span class="dim small">No other projects yet.</span>`}</div>` : null}
+  <//></div>`;
 }
 
 // ------------------------------------------------------------ Build / flash

@@ -14,6 +14,7 @@ import { FlashDialog, DiagDialog, InfoDialog, flashDialogHosted } from "./write_
 export const css = true;
 
 const T = {
+  queueTip: "Builds several projects one after another, so you can leave them running.",
   legend: "Pending = staged this session, applied when you Build · Modified = file on disk already differs from the extract",
   origTip: "The master card image — it is set on the Extract tab.",
   projTip: "Shared by every tab — it is set on the Extract tab. Click to open it.",
@@ -177,7 +178,10 @@ function Destination({ s }) {
       options=${[{ value: "iso", label: s.iso_label, title: s.iso_tip }, { value: "ssd", label: s.ssd_label, title: s.ssd_tip }]}
       onChange=${(v) => call("write.set_source", v)} />` : null}`;
   const note = primaryNote(s);
+  const q = s.write_cap && s.queue;
   const footer = html`<${PrimaryButton} s=${s} />
+    ${q ? html`<${Button} icon="list" onClick=${() => call("write.queue_open")} title=${T.queueTip}>${
+      q.active && q.of ? `Build queue: ${q.at} of ${q.of}` : q.waiting ? `Build queue (${q.waiting})…` : "Build queue…"}<//>` : null}
     ${note ? html`<span class="dim small grow wr-note">${note}</span>` : html`<span class="grow"></span>`}
     ${s.send_cap ? html`<${Button} icon="globe" onClick=${() => call("write.send_to_machine")} disabled=${s.running}
       title=${s.running ? T.busyTip : s.send_tip}>Send to machine<//>` : null}

@@ -21,6 +21,7 @@ from ...core import cloud_files, runtime
 from ...core.checksums import NON_ASSET_DIRS
 from ...core.ext4_grow import loop_unavailable_reason
 from ...core.extract_feed import NO_FEED, PREV_ORIG_DIR, HasFeed, active_feed
+from ...core.keep_awake import KeepAwake as _PreventSystemSleep
 from ...core import pad_temp
 from ...core.staged_originals import ORIG_DIR
 
@@ -994,103 +995,6 @@ def _ps_list(args):
     an argument it has never heard of.
     """
     return "@(" + ",".join("'%s'" % str(a).replace("'", "''") for a in args) + ")"
-
-
-class _PreventSystemSleep:
-    """Context manager that keeps the host awake during a long pipeline.
-
-    macOS idle-sleep was extending Direct-SSD runs from ~30 min to
-    2+ hours: subprocess pipes pause when the system sleeps and
-    resume on wake, so the wall-clock duration silently includes
-    however long the lid was shut.  Wrap the pipeline entry point
-    in ``with _PreventSystemSleep(): ...`` and the host stays
-    awake for the duration of the run only — sleep behaviour
-    reverts on exit (or process death, since we use lifetime-tied
-    mechanisms on every platform).
-
-    Per-platform mechanism:
-
-    * **macOS**: spawn ``caffeinate -dimsu -w <our pid>`` as a
-      child process.  The ``-w`` makes caffeinate auto-exit when
-      our PID does, so even if we crash without calling
-      ``__exit__`` the assertion lifts.
-    * **Windows**: ``SetThreadExecutionState`` with the
-      CONTINUOUS / SYSTEM_REQUIRED / AWAYMODE_REQUIRED flags.
-      Reverts when we clear the flag in ``__exit__``.
-    * **Linux**: best-effort ``systemd-inhibit --what=idle:sleep``
-      if available; no-op otherwise.
-
-    Failure to install the assertion is non-fatal — the pipeline
-    runs anyway, just at the user's mercy for sleep behaviour.
-    """
-
-    def __init__(self, reason="Pinball Asset Decryptor extraction"):
-        self.reason = reason
-        self._proc = None
-        self._prev_state = None
-
-    def __enter__(self):
-        platform = sys.platform
-        try:
-            if platform == "darwin":
-                # -d display, -i idle, -m disk, -s system, -u user-active.
-                # -w PID makes caffeinate die when our process dies.
-                self._proc = subprocess.Popen(
-                    ["caffeinate", "-dimsu", "-w", str(os.getpid())],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-            elif platform == "win32":
-                import ctypes
-                ES_CONTINUOUS = 0x80000000
-                ES_SYSTEM_REQUIRED = 0x00000001
-                ES_AWAYMODE_REQUIRED = 0x00000040
-                flags = (ES_CONTINUOUS | ES_SYSTEM_REQUIRED
-                         | ES_AWAYMODE_REQUIRED)
-                self._prev_state = (
-                    ctypes.windll.kernel32.SetThreadExecutionState(
-                        flags))
-            elif platform.startswith("linux"):
-                import shutil
-                if shutil.which("systemd-inhibit"):
-                    # systemd-inhibit holds the lock for the lifetime
-                    # of its child; use a sleep-forever child that
-                    # will be reaped when we terminate it.
-                    self._proc = subprocess.Popen(
-                        ["systemd-inhibit",
-                         "--what=idle:sleep",
-                         f"--why={self.reason}",
-                         "sleep", "infinity"],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                    )
-        except Exception:
-            # Best-effort — never let sleep-prevention break the run.
-            self._proc = None
-            self._prev_state = None
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        if self._proc is not None:
-            try:
-                self._proc.terminate()
-                self._proc.wait(timeout=2)
-            except Exception:
-                try:
-                    self._proc.kill()
-                except Exception:
-                    pass
-            self._proc = None
-        if self._prev_state is not None:
-            try:
-                import ctypes
-                ES_CONTINUOUS = 0x80000000
-                ctypes.windll.kernel32.SetThreadExecutionState(
-                    ES_CONTINUOUS)
-            except Exception:
-                pass
-            self._prev_state = None
-        return False  # never swallow exceptions
 
 
 def _find_native_debugfs():

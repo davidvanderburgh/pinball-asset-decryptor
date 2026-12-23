@@ -618,6 +618,30 @@ card image with every change since the extract, from every session.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the
   game's SSD. The tab's **?** has the steps.
 
+### Build queue (every maker)
+
+**Build queue…** under Destination builds several projects one after
+another, so you can leave them running overnight.
+
+- **Add** puts the open project on the list, with the file name, build
+  location and options you have on the Write tab. **Add another project…**
+  lists your other projects. If the file it makes is already there, the app
+  asks once, when you add it.
+- **Start building** works down the list. Changes you make to a project are
+  picked up when its turn comes. Your open project is back when it ends.
+- A build that fails doesn't stop the rest. Neither does one that needs an
+  answer from you: it is skipped, and its row shows the question. **Yes, build
+  it** puts it back in the queue.
+- **Stop after this build** or **Cancel** stops the queue. The rest stay on
+  the list, also after a restart. The queue only starts when you start it.
+- The queue makes image files. It doesn't write to SD cards or SSDs.
+
+**While any job runs** the computer doesn't go to sleep (the screen still can),
+and the app's taskbar button shows the progress on Windows. A desktop notice
+tells you when a job of more than a minute has ended while you were in another
+window, and after each build in the queue. Both can be turned off under
+**Jobs** in the gear menu.
+
 ### SD card size (Stern Spike 2)
 
 Videos and lengthened sounds go into the card's games partition, which has

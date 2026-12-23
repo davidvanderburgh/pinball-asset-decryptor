@@ -1,0 +1,53 @@
+/* The Play statistics tab (PAD-2341). network.css draws the game timeline that opens over the page. The four chart colours are told apart by colour-blind readers in both themes. */
+@import url("./network.css");
+
+.ps-page { --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; }
+:root.light .ps-page { --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; }
+.ps-c1 { --c: var(--c1); } .ps-c2 { --c: var(--c2); } .ps-c3 { --c: var(--c3); } .ps-c4 { --c: var(--c4); }
+.ps-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.ps-tile { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; }
+.ps-tile span, .ps-tile em { font-size: 12px; font-style: normal; color: var(--ink-3); }
+.ps-tile b { font-size: 21px; font-weight: 600; overflow-wrap: anywhere; }
+.ps-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.ps-card { min-width: 0; }
+.ps-legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink-3); }
+.ps-legend i, .ps-say i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--c);
+  margin-right: 6px; }
+.ps-shots { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ps-shots th { text-align: left; font-weight: 500; padding: 4px 8px 4px 0; }
+.ps-shots thead th { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.ps-shots .num { text-align: right; font-variant-numeric: tabular-nums; padding: 4px 0 4px 10px; }
+.ps-barcell { width: 42%; }
+.ps-bar { display: flex; gap: 2px; height: 14px; }
+.ps-bar i { background: var(--c); min-width: 2px; }
+.ps-bar i:last-child { border-radius: 0 4px 4px 0; }
+.ps-trend-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ps-trend h4 { margin: 8px 0 2px; font-size: 13px; }
+.ps-plot { position: relative; cursor: pointer; }
+.ps-plot svg { display: block; }
+.ps-grid { stroke: var(--line); }
+.ps-base, .ps-cross { stroke: var(--ink-3); }
+.ps-tick { font-size: 11px; fill: var(--ink-3); }
+.ps-line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; }
+.ps-pt { fill: var(--c); stroke: var(--bg); stroke-width: 2; }
+.ps-say { position: absolute; top: 4px; margin-left: 10px; padding: 6px 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--bg); font-size: 12px; white-space: nowrap; pointer-events: none; z-index: 1; }
+.ps-say.left { transform: translateX(calc(-100% - 20px)); }
+.ps-say span { color: var(--ink-3); }
+.ps-heat { display: flex; gap: 18px; align-items: flex-start; }
+.ps-pf { position: relative; flex: 0 1 auto; border-radius: 8px; overflow: hidden; background: #000; }
+.ps-pf img { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 150px); opacity: .55; }
+.ps-dot { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid #fff;
+  background: color-mix(in srgb, #0f4a96, #b6d5f8 var(--f)); opacity: .85; }
+.ps-hits { flex: 1; min-width: 0; columns: 300px; }
+html.bp-1100 .ps-grid2, html.bp-1100 .ps-heat { grid-template-columns: minmax(0, 1fr); flex-direction: column; }
+html.bp-1100 .ps-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+html.bp-1100 .ps-hits { width: 100%; }
+.ps-pick, .ps-one { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ps-scroll { overflow-x: auto; }
+.ps-who { font: inherit; color: var(--ink-1, inherit); background: none; border: 0; padding: 0; cursor: pointer; text-align: left;
+  text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.ps-who:hover { text-decoration-color: currentColor; }
+.ps-seats td { padding: 4px 10px 4px 0; vertical-align: top; min-width: 130px; }
+.ps-seats td .small { font-variant-numeric: tabular-nums; }
+.ps-seats th[scope="row"] { white-space: nowrap; }

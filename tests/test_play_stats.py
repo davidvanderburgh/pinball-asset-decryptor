@@ -243,7 +243,80 @@ def test_removing_the_history_removes_the_counts(store):
 
 # ---- the page ---------------------------------------------------------------------------------------------------
 
-def test_the_page_opens_picks_and_closes(store, tmp_path, monkeypatch):
+def text(ms, tag, words):
+    b = words.encode()
+    return b''.join(rec(ms, F.TEXT, ord(tag), i // 8, *struct.unpack('<II', b[i:i + 8].ljust(8, b'\0')))
+                    for i in range(0, len(b), 8))
+
+
+def who(ms, player, how, words):
+    """What the runtime writes when it learns who a player is."""
+    return text(ms, 'P', words) + rec(ms, F.MARK, F.MARK_PLAYER, player, how, ms)
+
+
+LOGIN = '39932beefbf74618a2a144ce4c455c9d'
+
+
+def two_players(store):
+    """Player 1 is signed in, makes 2 and misses 1; player 2 makes 1 and enters initials after the game."""
+    up = lambda ms, p: rec(ms, F.MARK, F.MARK_PLAYER_UP, p, 0, ms)              # noqa: E731
+    store(head() + game(1000, who(1010, 1, F.PLAYER_LOGIN, LOGIN) + up(1020, 1) + hit(MADE, 5000, 9000)
+                        + hit(ENTER, 15000), hi=None, ball_ends=((1, 30000),))
+          + up(31000, 2) + hit(MADE, 35000) + mark(60000, F.MARK_BALL_END, 2)
+          + rec(61000, F.SCORE, 1, 0, 5000) + rec(61000, F.SCORE, 2, 0, 9000) + mark(61000, F.MARK_GAME_OVER)
+          + who(70000, 1, F.PLAYER_INITIALS, 'AAA') + who(71000, 2, F.PLAYER_INITIALS, 'BOB'))
+
+
+def test_shots_balls_and_scores_go_to_the_player_who_was_up(store):
+    two_players(store)
+    page = P.page_state('id-test')
+    assert [(r['name'], r['games'], r['best'], r['made'], r['missed'], r['won'], r['against'])
+            for r in sorted(page['people'], key=lambda r: r['name'])] == [
+        ('AAA', 1, 5000, 2, 1, 0, 1), ('BOB', 1, 9000, 1, 0, 1, 1)]
+    assert shot(page, 'Left Ramp')['made'] == 3
+    one = P.page_state('id-test', player='bob')
+    assert (one['player_name'], one['best'], one['balls'], shot(one, 'Left Ramp')['made']) == ('BOB', 9000, 1, 1)
+    assert one['trend'][0]['scores'] == [9000] and one['trend'][0]['all'] == [5000, 9000]
+    assert P.page_state('id-test', player='nobody')['player'] == ''
+
+
+def test_initials_a_login_entered_are_that_login_in_other_games(store):
+    two_players(store)
+    store(head(start=START + 9000) + game(1000, hit(MADE, 5000), hi=61000, unix=START + 9001)
+          + who(65000, 1, F.PLAYER_INITIALS, 'aaa'), start=START + 9000)
+    people = {r['name']: r['games'] for r in P.page_state('id-test')['people']}
+    assert people == {'AAA': 2, 'BOB': 1}
+
+
+def test_names_the_owner_gives(store):
+    two_players(store)
+    assert P.rename('id-test', 'aaa', '  Alice   Archer ') == 'alice archer'
+    page = P.page_state('id-test')
+    assert {r['name'] for r in page['people']} == {'Alice Archer', 'BOB'}
+    game_id = page['trend'][0]['id']
+    P.seat('id-test', game_id, 2, 'Bobby')
+    assert [n for _, n in P.page_state('id-test')['trend'][0]['who']] == ['Alice Archer', 'Bobby']
+    P.rename('id-test', 'bobby', 'Rob')                      # a name typed for one game can be changed too
+    assert [n for _, n in P.page_state('id-test')['trend'][0]['who']] == ['Alice Archer', 'Rob']
+    P.seat('id-test', game_id, 2, '')                        # back to what the machine recorded
+    assert [n for _, n in P.page_state('id-test')['trend'][0]['who']] == ['Alice Archer', 'BOB']
+    P.rename('id-test', 'bob', 'alice archer')               # one name is one person
+    assert [r['games'] for r in P.page_state('id-test')['people']] == [2]
+    MH.wipe(mid='id-test')
+    assert not (store.dir / MH.PLAYERS).exists()
+
+
+def test_a_login_without_initials_gets_a_number_and_an_old_game_no_name(store):
+    store(head() + game(1000, who(1010, 1, F.PLAYER_LOGIN, LOGIN), hi=61000))
+    store(head(start=START + 9000) + game(1000, b'', hi=61000, unix=START + 9001), start=START + 9000)
+    page = P.page_state('id-test')
+    assert [r['name'] for r in page['people']] == ['Insider player 1']
+    assert [g['who'] for g in page['trend']] == [[('insider player 1', 'Insider player 1')], [('', '')]]
+
+
+# ---- the tab ----------------------------------------------------------------------------------------------------
+
+def test_the_tab_opens_picks_names_and_leaves(store, tmp_path, monkeypatch):
     from tests.webui_harness import web_app
     at = '192.168.1.77'
     mid = MH.id_for_address(at)
@@ -251,28 +324,32 @@ def test_the_page_opens_picks_and_closes(store, tmp_path, monkeypatch):
     (tmp_path / mid / ('%d-001.rec' % START)).write_bytes(head() + game(1000, hit(MADE, 5000), hi=61000))
     monkeypatch.setattr(P, 'picture', lambda title: None)
     with web_app(tmp_path / 'a', mfr='stern') as w:
-        net = w.window.service('network')
+        net, tab = w.window.service('network'), w.window.service('playstats')
 
         def until(ok):
             end = time.time() + 10
             while time.time() < end:
                 w.drain()
-                ps = net.get('ps')
-                if ok(ps):
-                    return ps
+                if tab.get('page') and not tab.get('busy') and ok(tab.get('page')):
+                    return tab.get('page')
                 time.sleep(.02)
-            raise AssertionError(net.get('ps'))
+            raise AssertionError(tab.get('page'), tab.get('why'))
         w.run(lambda: net.set(address=''))
         w.drain()
         assert w.call('network.stats_open') is False
         w.run(lambda: net.set(address=at))
         w.drain()
-        assert w.call('network.stats_open') is True
-        ps = until(lambda s: s and s.get('page') and not s['busy'])
-        assert ps['open'] and ps['page']['games'] == 1 and ps['page']['title'] == 'godzilla_le'
-        assert w.call('network.stats_pick', 'godzilla_le', 'ten') is True
-        until(lambda s: s['page']['span'] == 'ten' and not s['busy'])
-        # closed while it still reads: the answer that comes late does not open it again
+        assert w.call('network.stats_open') is True               # the Network tab's button goes to the tab
+        page = until(lambda p: p['games'] == 1)
+        assert w.window.ctx.store.get('shell', 'tab') == 'playstats'
+        assert tab.get('machine') == mid and page['title'] == 'godzilla_le'
+        assert w.call('playstats.name_seat', page['trend'][0]['id'], 1, 'Zed') is True
+        until(lambda p: [r['name'] for r in p['people']] == ['Zed'])
+        assert w.call('playstats.pick', 'godzilla_le', 'ten', 'zed') is True
+        until(lambda p: p['span'] == 'ten' and p['player'] == 'zed')
+        assert w.call('playstats.rename', 'zed', 'Zoe') is True
+        until(lambda p: p['player_name'] == 'Zoe' and p['span'] == 'ten')
+        # left while it still reads: the answer that comes late is dropped
         go, was = [], P.page_state
 
         def slow(*a, **k):
@@ -280,12 +357,12 @@ def test_the_page_opens_picks_and_closes(store, tmp_path, monkeypatch):
                 time.sleep(.01)
             return was(*a, **k)
         monkeypatch.setattr(P, 'page_state', slow)
-        assert w.call('network.stats_pick', '', 'all') is True
-        assert w.call('network.stats_close') is True
+        assert w.call('playstats.pick', '', 'all', '') is True
+        w.call('ui.select_tab', 'network')
         go.append(1)
         time.sleep(.3)
         w.drain()
-        assert net.get('ps') is None and w.call('network.stats_pick', '', 'all') is False
+        assert tab.get('page')['span'] == 'ten'
 
 
 def test_shot_names_read_well():
@@ -316,6 +393,6 @@ def test_a_shot_reached_often_and_never_made_is_pointed_out(store, monkeypatch, 
     monkeypatch.setattr(P, 'switch_names', lambda title: names)
     monkeypatch.setattr(P, 'recordings', lambda mid, within=None: ([{'title': 'x_le', 'files': [], 'games': [
         {'start': START, 'seconds': 60, 'finished': True, 'scores': [1], 'balls': [],
-         'shots': {'8/2': [made, entrances - made]}, 'hits': {}}]}], 0))
+         'players': 1, 'who': {}, 'by': {}, 'shots': {'8/2': [made, entrances - made]}, 'hits': {}}]}], 0))
     monkeypatch.setattr(P, '_file_of', lambda chain, start: '')
     assert [(s['name'], s['dead']) for s in P.page_state('id-test')['shots']] == [('Left Ramp', dead)]

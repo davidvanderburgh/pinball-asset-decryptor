@@ -10,7 +10,6 @@ import { MachCloud } from "../core/machine_cloud.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
 import { MachineCheck } from "./machine_check.js";
 import { GameTimeline } from "./game_timeline.js";
-import { PlayStats } from "./play_stats.js";
 
 export const css = true;
 
@@ -649,7 +648,7 @@ function GameHistory({ n, off }) {
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.history_collect")}>Collect now<//>
       <${Button} disabled=${!n.address} onClick=${() => call("network.stats_open")}
-        title="Shows which shots are made and missed, how long games and balls last, and how scores move, over every game this computer collected.">Play statistics<//>
+        title="Opens the Play statistics tab for this machine: shots made and missed, scores and players.">Play statistics<//>
       <${Button} disabled=${n.running || !n.address} onClick=${() => call("network.open_check", "history")}
         title="Looks for faults in the games this computer collected, and says whether each is most likely PAD's software, the game or the machine.">Check these games<//>
       <${Button} disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>
@@ -860,7 +859,6 @@ export default function NetworkTab() {
     </div>`}
     ${n.health_open && !n.health_inline ? html`<${MachineHealth} n=${n} />` : null}
     ${n.check_open ? html`<${MachineCheck} n=${n} />` : null}
-    ${n.ps && n.ps.open ? html`<${PlayStats} n=${n} />` : null}
     ${n.tl && n.tl.open ? html`<${GameTimeline} n=${n} />` : null}
   </div>`;
 }

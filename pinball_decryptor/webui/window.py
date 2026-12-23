@@ -55,12 +55,17 @@ PHASE_ROW_BY_KEY = {
     "Emulate PB": "emulate",
     "Multi-boot": "multiboot",
     "Replace Audio": None, "Replace Video": None,
-    "Replace Images": None, "Replace Text": None, "Scenes": None, "Network": None, "Plugins": None, "Key Server": None,
+    "Replace Images": None, "Replace Text": None, "Scenes": None, "Network": None, "Play Statistics": None, "Plugins": None, "Key Server": None,
     "Partition Explorer": None, "Default Settings": None, "Test Card": None,
 }
 
 def _ssh_offered(mfr):
     from ..core.ssh_card import offered
+    return offered(mfr)
+
+
+def _play_stats_offered(mfr):
+    from ..core.play_stats import offered
     return offered(mfr)
 
 
@@ -583,6 +588,7 @@ class WebWindow:
             # PAD-2101: and the score feed is JJP's and Spooky's too (kept with the title's modes); PAD-2120: and PB's; PAD-2156: and BoF's
             # PAD-2155: and American Pinball's and Dutch Pinball's (their modes are the Spooky P-ROC runtime's)
             "Network": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),
+            "Play Statistics": _play_stats_offered(mfr),       # PAD-2341
             # PAD-1554: add-ons from other people's projects, shown where one could go on this kind of card
             "Plugins": _plugins_offered(mfr),
             # PAD-1382: the service menu with the app's rows in it (Stern Spike 2, the mode runtime's)

@@ -13,6 +13,11 @@ switches and their names.
   after, and two balls up one ramp, both come out right.  A made visit just BEFORE the entrance is a ball coming back
   out of a loop shot from its other end, which is no miss.
 
+- **Who** played: the runtime names a player by their Insider login or by the initials they entered for a high score
+  (``MARK_PLAYER``).  Each switch, ball and score belongs to the player who was up.  Initials seen in the same seat as a
+  login are that login's in every other game too.  The owner can give anyone a name, or say who played a game; that is
+  kept in ``players.json``, on this computer only.
+
 The numbers of each game are kept in ``play_stats.json`` beside the history's index, so the page opens without
 reading the games again.  Nothing here is particular to a maker: any machine whose games are flight records reads.
 """
@@ -32,7 +37,7 @@ from .atomic_file import write_text_atomic
 
 CACHE = MH.PLAY_STATS
 #: raise it when the counting changes: every game is then counted again
-VERSION = 1
+VERSION = 2
 VISIT_MS = 1000
 MADE_WITHIN_MS = 3000
 BACK_WITHIN_MS = 1000
@@ -228,6 +233,7 @@ def _spans(session):
     """The session's games ``[{'lo', 'hi', 'finished', 'unix', 'balls': [[player, ms]], 'scores', 'players'}]``."""
     last = max((e.ms for e in session.events), default=0)
     out, cur, scores, ball_from = [], None, {}, 0
+    named = None                                          # the game a name belongs to: initials come after its end
     for e in session.events:
         if e.kind == FR.SCORE:
             scores[e.node] = e.a | e.b << 32
@@ -237,22 +243,30 @@ def _spans(session):
             if cur is not None:
                 cur["hi"] = e.ms                          # a new game over the old one: that one never ended
             cur = {"lo": e.ms, "hi": last, "finished": False, "balls": [], "players": 1,
+                   "who": {}, "turns": [], "up": 0,
                    "unix": e.a if e.a > 1000000000 else session.start + e.ms // 1000}
             scores = cur["scores"] = {}
             ball_from = e.ms
+            named = cur
             out.append(cur)
+        elif e.node == FR.MARK_PLAYER:
+            if named is not None and 1 <= e.id <= 4 and e.a <= FR.PLAYER_NAME and e.text:
+                named["who"].setdefault(str(e.id), ["", "", ""])[e.a] = e.text
         elif cur is None:
             continue
         elif e.node == FR.MARK_BALL_START:
             ball_from = e.ms
+        elif e.node == FR.MARK_PLAYER_UP:
+            cur["up"] = e.id
         elif e.node == FR.MARK_BALL_END:
             cur["balls"].append([e.a, max(0, e.ms - ball_from)])
+            cur["turns"].append((e.ms, e.a))
             ball_from = e.ms
         elif e.node == FR.MARK_GAME_OVER:
             cur["hi"], cur["finished"] = e.ms, True
             cur = None
     for g in out:
-        n = max([p for p, _ in g["balls"] if 1 <= p <= 4] + [p for p, v in g["scores"].items() if v and 1 <= p <= 4],
+        n = max([p for p, _ in g["balls"] if 1 <= p <= 4] + [int(p) for p in g["who"]] + [p for p, v in g["scores"].items() if v and 1 <= p <= 4],
                 default=1)
         g["players"], g["scores"] = n, [g["scores"].get(p, 0) for p in range(1, n + 1)]
     return out
@@ -266,16 +280,31 @@ def count_game(session, span, shots, names):
     """One game's numbers, as the cache keeps them.  *shots*: :func:`shot_map` of *names*."""
     at = closes(session, span["lo"], span["hi"])
     seen = {k: visits(t) for k, t in at.items() if not names or is_ball(k[0], names.get(k, "?"))}
-    made = {}
+    made, by = {}, {}
+    ends = span["turns"]
+
+    def add(what, key, times, col):
+        for ms in times:                                  # to the player whose ball it was
+            p = next((p for end, p in ends if ms <= end), span["up"])
+            by.setdefault(str(p), {"shots": {}, "hits": {}})[what].setdefault(key, [0, 0])[col] += 1
     for s in shots:
         hit, came = seen.get(s["made"], []), seen.get(s["enter"], [])
         if s["made"] and s["enter"]:
-            row = [len(hit), len(match(came, hit))]
+            miss = match(came, hit)
         else:
-            row = [len(hit or came), 0]
-        if any(row):
-            made[_key(s["made"] or s["enter"])] = row
-    return {"start": span["unix"], "seconds": (span["hi"] - span["lo"]) // 1000, "finished": span["finished"],
+            hit, miss = hit or came, []
+        if hit or miss:
+            key = _key(s["made"] or s["enter"])
+            made[key] = [len(hit), len(miss)]
+            if span["players"] > 1:
+                add("shots", key, [v[0] for v in hit], 0)
+                add("shots", key, [v[0] for v in miss], 1)
+    if span["players"] > 1:
+        for k, v in seen.items():
+            add("hits", _key(k), [x[0] for x in v], 0)
+            add("hits", _key(k), at[k], 1)
+    return {"who": span["who"], "by": by,
+            "start": span["unix"], "seconds": (span["hi"] - span["lo"]) // 1000, "finished": span["finished"],
             "players": span["players"], "scores": span["scores"], "balls": span["balls"], "shots": made,
             "hits": {_key(k): [len(v), len(at[k])] for k, v in sorted(seen.items())}}
 
@@ -433,7 +462,131 @@ def picture(title):
 def offered(mfr):
     """Whether a maker's machines record their games, which is all the page needs."""
     # parity: only Stern's mode runtime writes game recordings (core/flight_record.py), on Spike 2 and Spike 3
-    return mfr.key == "stern" and mfr.current_era in ("spike2", "spike3")
+    return getattr(mfr, "key", "") == "stern" and mfr.current_era in ("spike2", "spike3")
+
+
+# ---- who played --------------------------------------------------------------------------------------------------
+
+def _book(mid):
+    """``{'names': {person: name}, 'seats': {'<game's start>/<player>': name}}``: what the owner said."""
+    b = MH._json(os.path.join(MH.folder(mid), MH.PLAYERS))
+    return {k: dict(b.get(k) or {}) for k in ("names", "seats")}
+
+
+def _keep_book(mid, book):
+    where = MH.folder(mid)
+    os.makedirs(where, exist_ok=True)
+    write_text_atomic(os.path.join(where, MH.PLAYERS), json.dumps(book, indent=1, sort_keys=True))
+
+
+def _seat_key(who, linked):
+    login, initials = who[0], who[1].upper()
+    login = login or linked.get(initials, "")
+    return "login:" + login if login else "initials:" + initials if initials else ""
+
+
+def _seats(mid, games):
+    """Give every game its ``seats``: ``[(person, name)]`` by player, ``('', '')`` for one nobody named.  Two people of
+    one name are one person: giving someone another's name joins them."""
+    book = _book(mid)
+    logins = collections.defaultdict(set)                 # initials -> the logins that entered them
+    said = {}                                             # login -> its name or, failing that, its latest initials
+    for g in games:
+        for login, initials, name in g["who"].values():
+            if login:
+                logins[initials.upper()].add(login)
+                if name or initials and not said.get(login, ("", 0))[1]:
+                    said[login] = (name or initials.upper(), bool(name))
+    linked = {i: next(iter(ls)) for i, ls in logins.items() if i and len(ls) == 1}
+    order = []
+    for g in games:
+        g["seats"], g["keys"] = [], []
+        for p in range(1, g["players"] + 1):
+            key = _seat_key(g["who"].get(str(p), ["", "", ""]), linked)
+            name = book["names"].get(key, "")
+            hand = book["seats"].get("%d/%d" % (g["id"], p), "")
+            if hand:
+                key, name = "", hand
+            elif key and not name:
+                kind, what = key.split(":", 1)
+                if kind == "login":
+                    if what not in said and what not in order:
+                        order.append(what)
+                    what = said[what][0] if what in said else "Insider player %d" % (order.index(what) + 1)
+                name = what
+            g["seats"].append((name.casefold(), name))
+            g["keys"].append(key)
+
+
+def _clean(name):
+    return " ".join(str(name or "").split())[:24]
+
+
+def _games(mid, recs):
+    shift = MH._int(MH.state(mid).get("clock_shift") or 0) or 0
+    games = [dict(g, id=g["start"], start=g["start"] + shift, title=c["title"], file=_file_of(c, g["start"]))
+             for c in recs for g in c["games"]]
+    games.sort(key=lambda g: g["start"])
+    _seats(mid, games)
+    return games
+
+
+def rename(mid, person, name):
+    """Call *person* (a page's ``people`` id) *name* from now on, in every game.  Returns their new id."""
+    name, book = _clean(name), _book(mid)
+    if not name or not person:
+        return person
+    for g in _games(mid, recordings(mid, 0)[0]):
+        for key, (who, _) in zip(g["keys"], g["seats"]):
+            if who == person and key:
+                book["names"][key] = name
+    for seat, was in book["seats"].items():
+        if was.casefold() == person:
+            book["seats"][seat] = name
+    _keep_book(mid, book)
+    return name.casefold()
+
+
+def seat(mid, game, player, name):
+    """Say who *player* of the game with the id *game* was; '' goes back to what the machine knows."""
+    book, at = _book(mid), "%d/%d" % (int(game), int(player))
+    if _clean(name):
+        book["seats"][at] = _clean(name)
+    else:
+        book["seats"].pop(at, None)
+    _keep_book(mid, book)
+
+
+def _people(rows, two):
+    """A line for each person in *rows*, the one with the most games first.  *two*: the shots that can be missed."""
+    out = {}
+    for g in rows:
+        for p, (who, name) in enumerate(g["seats"], 1):
+            if not who:
+                continue
+            r = out.setdefault(who, {"id": who, "name": name, "games": 0, "scores": [], "balls": [], "made": 0,
+                                     "missed": 0, "won": 0, "against": 0})
+            r["games"] += 1
+            r["balls"] += [ms for q, ms in g["balls"] if q == p]
+            for k, (a, b) in _part(g, p)["shots"].items():
+                if k in two:
+                    r["made"] += a
+                    r["missed"] += b
+            if g["finished"]:
+                r["scores"].append(g["scores"][p - 1])
+                if g["players"] > 1:
+                    r["against"] += 1
+                    r["won"] += g["scores"][p - 1] == max(g["scores"]) and g["scores"][p - 1] > 0
+    for r in out.values():
+        scores, balls, tries = r.pop("scores"), r.pop("balls"), r["made"] + r["missed"]
+        r.update(best=max(scores, default=None), score=_mean(scores), ball_s=_mean(ms / 1000 for ms in balls),
+                 rate=round(100 * r["made"] / tries) if tries else None)
+    return sorted(out.values(), key=lambda r: (-r["games"], r["id"]))
+
+
+def _part(g, p):
+    """Player *p*'s part of game *g*'s shots and hits."""
+    return g if g["players"] == 1 else g["by"].get(str(p)) or {"shots": {}, "hits": {}}
 
 
 # ---- the page ----------------------------------------------------------------------------------------------------
@@ -455,30 +608,38 @@ def _mean(values):
     return sum(values) / len(values) if values else None
 
 
-def page_state(mid, title="", span="all", now=None, within=None):
+def page_state(mid, title="", span="all", now=None, within=None, player=""):
     """What the Play statistics page shows of machine *mid*: its *title* (the one played last when it is '' or not
-    there), over *span* (:data:`SPANS`).  *within*: as :func:`recordings`; ``left`` = recordings still to count."""
+    there), over *span* (:data:`SPANS`), for everyone or for one *player* (a ``people`` id).  *within*: as :func:`recordings`; ``left`` = recordings still to count."""
     now = time.time() if now is None else now
-    shift = MH._int(MH.state(mid).get("clock_shift") or 0) or 0
     recs, left = recordings(mid, within)
-    games = [dict(g, start=g["start"] + shift, title=c["title"], file=_file_of(c, g["start"]))
-             for c in recs for g in c["games"]]
-    games.sort(key=lambda g: g["start"])
+    games = _games(mid, recs)
     titles = sorted({g["title"] for g in games})
     if title not in titles:
         title = games[-1]["title"] if games else ""
     span = span if span in dict(SPANS) else "all"
-    rows = _pick([g for g in games if g["title"] == title], span, now)
-    done = [g for g in rows if g["finished"]]
     names = switch_names(title) if title else {}
+    smap = shot_map(names)
+    of_title = [g for g in games if g["title"] == title]
+    known = {who: name for g in of_title for who, name in g["seats"] if who}
+    player = player if player in known else ""
+    played = collections.Counter(who for g in of_title for who, _ in g["seats"] if who)
+    # the last ten games of a player are the last ten they played
+    rows = _pick([g for g in of_title if not player or player in (w for w, _ in g["seats"])], span, now)
+    done = [g for g in rows if g["finished"]]
+    people = _people(rows, {_key(s["made"]) for s in smap if s["made"] and s["enter"]})
+
+    def mine(g):
+        return [p for p, (who, _) in enumerate(g["seats"], 1) if not player or who == player]
     total, hits = collections.defaultdict(lambda: [0, 0]), collections.defaultdict(lambda: [0, 0])
     for g in rows:
-        for into, part in ((total, g["shots"]), (hits, g["hits"])):
-            for k, (a, b) in part.items():
-                into[k][0] += a
-                into[k][1] += b
+        for part in ([_part(g, p) for p in mine(g)] if player else [g]):
+            for into, what in ((total, "shots"), (hits, "hits")):
+                for k, (a, b) in part[what].items():
+                    into[k][0] += a
+                    into[k][1] += b
     shots = []
-    for s in shot_map(names):
+    for s in smap:
         k = _key(s["made"] or s["enter"])
         made, missed = total.get(k, (0, 0))
         both = bool(s["made"] and s["enter"])
@@ -492,17 +653,26 @@ def page_state(mid, title="", span="all", now=None, within=None):
             shots.append({"name": "%s bit %d" % (FR.board(node), bit), "made": n, "missed": None, "rate": None,
                           "reached": False, "dead": False, "spins": None})
     shots.sort(key=lambda s: (-s["made"] - (s["missed"] or 0), s["name"].lower()))
-    balls = [ms for g in rows for _, ms in g["balls"]]
+
+    def balls_of(g):
+        return [ms for p, ms in g["balls"] if not player or p in mine(g)]
+
+    def scores_of(g):
+        return [max(g["scores"][p - 1] for p in mine(g))] if player else g["scores"]
+    balls = [ms for g in rows for ms in balls_of(g)]
     return {
+        "player": player, "player_name": known.get(player, ""), "people": people,
+        "players": [[w, known[w]] for w, _ in played.most_common()],
         "mid": mid, "title": title, "span": span, "titles": titles,
         "title_names": {t: title_name(t) for t in titles}, "left": left, "named": bool(names),
         "games": len(rows), "unfinished": len(rows) - len(done), "balls": len(balls),
         "game_s": _mean(g["seconds"] for g in done), "longest_s": max((g["seconds"] for g in done), default=None),
-        "ball_s": _mean(ms / 1000 for ms in balls), "best": max((v for g in done for v in g["scores"]), default=None),
+        "ball_s": _mean(ms / 1000 for ms in balls), "best": max((v for g in done for v in scores_of(g)), default=None),
         "shots": shots,
         "trend": [{"start": g["start"], "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(g["start"])),
-                   "seconds": g["seconds"], "ball_s": _mean(ms / 1000 for _, ms in g["balls"]),
-                   "scores": g["scores"], "finished": g["finished"], "file": g["file"]} for g in rows],
+                   "seconds": g["seconds"], "ball_s": _mean(ms / 1000 for ms in balls_of(g)),
+                   "scores": scores_of(g), "id": g["id"], "all": g["scores"], "who": g["seats"],
+                   "finished": g["finished"], "file": g["file"]} for g in rows],
         "hits": [{"at": k, "name": _said(names.get(tuple(int(x) for x in k.split("/")), "")) or
                   "%s bit %s" % (FR.board(int(k.split("/")[0])), k.split("/")[1]), "n": n}
                  for k, (n, _) in sorted(hits.items(), key=lambda r: -r[1][0])],

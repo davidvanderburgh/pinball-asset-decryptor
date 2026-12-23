@@ -1,7 +1,14 @@
-// PAD-2341: a machine's play statistics (core/play_stats.py, NetworkTab.stats_*): the shots made and missed, how long
-// games and balls last, how scores move, and where the ball goes. Opened from the Network tab's Game history.
-import { html, useState, useEffect, useRef, Card, Button, Select, call, cx, tip } from "../core/ui.js";
+// The Play statistics tab (PAD-2341): the shots made and missed, how long games and balls last, how scores move and
+// where the ball goes, for everyone or for one player. Python: webui/tabs/play_stats.py; the counting:
+// core/play_stats.py.
+import { html, useState, useEffect, useRef, PageHead, Empty, Note, Field, Card, Button, Select, call, cx, tip } from "../core/ui.js";
+import { useNs } from "../core/store.js";
+import { TabSkeleton } from "../core/skeleton.js";
+import { GameTimeline } from "./game_timeline.js";
 
+export const css = true;
+
+const INTRO = "Which shots are made and missed, how long games last and how scores change, over the games recorded on a machine.";
 const SPANS = [{ value: "all", label: "All games" }, { value: "month", label: "Last 30 days" },
   { value: "ten", label: "Last 10 games" }];
 const NO_MISS = "This shot has no switch at its entrance, so the machine can't tell when it is missed.";
@@ -93,7 +100,7 @@ function Trend({ title, rows, series, say, axis, time }) {
     const px = e.clientX - box.current.getBoundingClientRect().left;
     return Math.min(rows.length - 1, Math.max(0, Math.round((px - L) / Math.max(1, w - L - R) * (rows.length - 1))));
   };
-  const open = (i) => rows[i] && call("network.timeline_open_history", rows[i].file);
+  const open = (i) => rows[i] && call("playstats.open_game", rows[i].file);
   const key = (e) => {
     if (e.key === "Enter" && at >= 0) open(at);
     else if (e.key === "ArrowLeft") setAt(Math.max(0, (at < 0 ? rows.length : at) - 1));
@@ -131,8 +138,19 @@ function Trend({ title, rows, series, say, axis, time }) {
 
 const LENGTH = [{ cls: "ps-c1", name: "Game", get: (g) => g.seconds }];
 const BALL = [{ cls: "ps-c1", name: "Ball", get: (g) => g.ball_s }];
-const PLAYERS = [1, 2, 3, 4].map((n) => ({ cls: `ps-c${n}`, name: `Player ${n}`,
+const SEATS = [1, 2, 3, 4].map((n) => ({ cls: `ps-c${n}`, name: `Player ${n}`,
   get: (g) => (g.scores[n - 1] == null ? null : g.scores[n - 1]) }));
+const ONE = [{ cls: "ps-c1", name: "Score", get: (g) => g.scores[0] }];
+
+// a line for each of the four people who played most, else for player 1 to 4
+function scoreLines(p) {
+  if (p.player) return ONE;
+  if (!p.players.length) return SEATS;
+  return p.players.slice(0, 4).map(([id, name], i) => ({ cls: `ps-c${i + 1}`, name, get: (g) => {
+    const v = g.all.filter((_, k) => g.who[k] && g.who[k][0] === id);
+    return v.length ? Math.max(...v) : null;
+  } }));
+}
 
 function Trends({ p }) {
   const rows = p.trend.filter((g) => g.finished);
@@ -140,8 +158,8 @@ function Trends({ p }) {
   return html`<${Card} cls="ps-card" title="Game by game">
     ${rows.length ? html`
       <p class="small muted">Oldest game on the left. Click a game to see it switch by switch.</p>
-      <${Trend} title="Score" rows=${rows} series=${PLAYERS} say=${num} axis=${short} />
-      <p class="small muted">The machine only knows player 1 to 4, not who was playing.</p>
+      <${Trend} title="Score" rows=${rows} series=${scoreLines(p)} say=${num} axis=${short} />
+      ${!p.player && p.players.length > 4 ? html`<p class="small muted">Shows the four players with the most games.</p>` : null}
       <${Trend} title="Game length (minutes)" rows=${rows} series=${LENGTH} say=${long} axis=${mins} time />
       <${Trend} title="Average ball (minutes)" rows=${rows} series=${BALL} say=${long} axis=${mins} time />`
       : html`<p class="muted">No game was played to its end yet.</p>`}
@@ -169,49 +187,99 @@ function HeatMap({ p, pic }) {
   <//>`;
 }
 
-export function PlayStats({ n }) {
-  const ps = n.ps || {};
-  const p = ps.page;
-  const under = !!(n.tl && n.tl.open);                       // a game's timeline is open over this page
-  useEffect(() => {
-    if (under) return undefined;
-    const onKey = (e) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (document.querySelector(".scrim, body > div > .menu")) return;
-      e.preventDefault();
-      call("network.stats_close");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [under]);
-  const pick = (title, span) => call("network.stats_pick", title, span);
-  return html`<div class="mh-wrap" role="dialog" aria-modal="true" aria-label="Play statistics">
-    <div class="mh-sheet ps-sheet">
-      <div class="row mh-hd">
-        <h2>Play statistics</h2>
-        ${p && p.titles.length > 1 ? html`<${Select} sm value=${p.title} options=${p.titles.map((t) => ({ value: t, label: p.title_names[t] }))} onChange=${(v) => pick(v, p.span)} />`
-          : p && p.title ? html`<span class="muted">${p.title_names[p.title]}</span>` : null}
-        ${p && p.titles.length ? html`<${Select} sm value=${p.span} options=${SPANS} onChange=${(v) => pick(p.title, v)} />` : null}
-        <span class=${cx("mh-state", ps.why && "bad")} role="status">${ps.why ? ps.why : p && p.left ? `Counting ${p.left} older recordings…`
-          : ps.busy ? "Counting the games…" : ""}</span>
-        <span class="grow"></span>
-        <${Button} onClick=${() => call("network.stats_close")}>Close<//>
-      </div>
-      ${p && !p.games ? html`<p class="muted">${p.titles.length ? "No games in this time."
-        : "No recorded games on this computer yet. Press Collect now on the Machine care page after a game, and it shows here."}</p>` : null}
-      ${p && p.games ? html`
-        <div class="ps-tiles">
-          <${Tile} label="Games" value=${num(p.games)} sub=${p.unfinished ? `${p.unfinished} without an end, left out of the averages` : ""} />
-          <${Tile} label="Average game" value=${long(p.game_s)} />
-          <${Tile} label="Longest game" value=${long(p.longest_s)} />
-          <${Tile} label="Average ball" value=${long(p.ball_s)} />
-          <${Tile} label="Best score" value=${num(p.best)} />
-        </div>
-        <div class="ps-grid2">
-          <${Shots} p=${p} />
-          <${Trends} p=${p} />
-        </div>
-        ${p.hits.length ? html`<${HeatMap} p=${p} pic=${ps.pic} />` : null}` : null}
+const pick = (p, to) => call("playstats.pick", to.title ?? p.title, to.span ?? p.span, to.player ?? p.player);
+
+function Players({ p }) {
+  return html`<${Card} cls="ps-card" title="Players">
+    ${p.people.length ? html`<div class="ps-scroll"><table class="ps-shots">
+      <thead><tr><th scope="col">Player</th><th class="num" scope="col">Games</th><th class="num" scope="col">Best score</th>
+        <th class="num" scope="col">Average score</th><th class="num" scope="col">Average ball</th>
+        <th class="num" scope="col">Shots made</th><th class="num" scope="col">Won</th></tr></thead>
+      <tbody>${p.people.map((r) => html`<tr key=${r.id} class=${r.id === p.player ? "ps-on" : ""}>
+        <th scope="row"><button type="button" class="ps-who" ...${tip(`Show only ${r.name}'s numbers.`)}
+          onClick=${() => pick(p, { player: r.id })}>${r.name}</button></th>
+        <td class="num">${num(r.games)}</td><td class="num">${num(r.best)}</td>
+        <td class="num">${r.score == null ? "–" : num(Math.round(r.score))}</td><td class="num">${long(r.ball_s)}</td>
+        <td class="num">${r.rate == null ? "–" : `${r.rate}%`}</td>
+        <td class="num">${r.against ? `${r.won} of ${r.against}` : "–"}</td></tr>`)}</tbody></table></div>
+      <p class="small muted">Shots made: out of the tries at shots that can be missed. Won: games against other players.</p>`
+      : html`<p class="muted">Nobody has a name yet. Sign in to Insider Connected before a game, or enter initials for a
+          high score, and that player shows here. You can also type names in under Who played.</p>`}
+  <//>`;
+}
+
+function WhoPlayed({ p }) {
+  const [all, setAll] = useState(false);
+  const games = p.trend.slice().reverse();
+  const rows = all ? games : games.slice(0, 8);
+  const wide = Math.max(1, ...rows.map((g) => g.all.length));
+  const save = (g, k, was) => (v) => { if (v.trim() !== was) call("playstats.name_seat", g.id, k + 1, v); };
+  return html`<${Card} cls="ps-card" title="Who played">
+    <p class="small muted">Type a name to say who played a game. Empty it to go back to the name the machine recorded.</p>
+    <datalist id="ps-names">${p.players.map(([id, name]) => html`<option key=${id} value=${name} />`)}</datalist>
+    <div class="ps-scroll"><table class="ps-shots ps-seats"><thead><tr><th scope="col">Game</th>
+      ${Array.from({ length: wide }, (_, k) => html`<th scope="col">Player ${k + 1}</th>`)}</tr></thead>
+      <tbody>${rows.map((g) => html`<tr key=${g.id}>
+        <th scope="row"><button type="button" class="ps-who" ...${tip("Show this game switch by switch.")}
+          onClick=${() => call("playstats.open_game", g.file)}>${g.when}</button></th>
+        ${g.all.map((v, k) => html`<td><${Field} sm value=${g.who[k][1]} placeholder="Name" list="ps-names" maxLength=${24}
+          title=${`Who was player ${k + 1} in this game.`} onCommit=${save(g, k, g.who[k][1])} />
+          <span class="small muted">${num(v)}</span></td>`)}</tr>`)}</tbody></table></div>
+    ${games.length > 8 ? html`<div class="row"><${Button} size="sm" onClick=${() => setAll(!all)}>
+      ${all ? "Show fewer" : `Show all ${games.length} games`}<//></div>` : null}
+  <//>`;
+}
+
+export default function PlayStats() {
+  const s = useNs("playstats");
+  const net = useNs("network");
+  const p = s.page;
+  const machine = (s.machines || []).find((m) => m.id === s.machine);
+  if (!p && s.busy) return html`<${TabSkeleton} ns="playstats" title="Play statistics" />`;
+  if (!machine) return html`<div class="page"><${PageHead} title="Play statistics" sub=${INTRO} />
+    <${Empty} icon="wave" title="No machine yet">Connect to a machine on the Network tab. The games it recorded are then
+      copied to this computer and counted here.<//></div>`;
+  const say = p && p.left ? `Counting ${p.left} older recordings…` : s.busy ? "Counting the games…" : "";
+  return html`<div class="page ps-page">
+    <${PageHead} title="Play statistics" sub=${INTRO}>
+      <${Button} disabled=${s.collecting || !machine.address} onClick=${() => call("playstats.collect")}
+        title="Copies the machine's new games to this computer and counts them.">${s.collecting ? "Collecting…" : "Collect now"}<//>
+    <//>
+    <div class="row ps-pick">
+      ${s.machines.length > 1 ? html`<${Select} sm value=${s.machine} options=${s.machines.map((m) => ({ value: m.id, label: m.label }))}
+          onChange=${(v) => call("playstats.pick_machine", v)} title="The machine whose games are counted." />`
+        : html`<span class="muted">${machine.label}</span>`}
+      ${p && p.titles.length > 1 ? html`<${Select} sm value=${p.title} options=${p.titles.map((t) => ({ value: t, label: p.title_names[t] }))}
+        onChange=${(title) => pick(p, { title })} title="The game to count. A multi-boot card has more than one." />` : null}
+      ${p && p.titles.length ? html`<${Select} sm value=${p.span} options=${SPANS} onChange=${(span) => pick(p, { span })} title="Which games to count." />` : null}
+      ${p && p.players.length ? html`<${Select} sm value=${p.player} title="Whose shots, balls and scores to count."
+        options=${[{ value: "", label: "Everyone" }, ...p.players.map(([id, name]) => ({ value: id, label: name }))]}
+        onChange=${(player) => pick(p, { player })} />` : null}
+      <span class="small muted" role="status">${say}</span>
     </div>
+    ${s.why ? html`<${Note} kind=${s.bad ? "err" : "info"}>${s.why}<//>` : null}
+    ${p && !p.games && !p.left ? html`<${Empty} icon="wave" title=${p.titles.length ? "No games in this time" : "No recorded games yet"}>
+      ${p.titles.length ? "Pick All games to see the older ones." : "Play a game on the machine, then press Collect now."}<//>` : null}
+    ${p && p.games ? html`
+      ${p.player ? html`<div class="row ps-one"><h2 class="h2">${p.player_name}</h2>
+        <${Field} key=${p.player} sm width=${190} value=${p.player_name} maxLength=${24}
+          title="Changes this player's name in every game. Giving two players the same name joins them."
+          onCommit=${(v) => { if (v.trim() && v.trim() !== p.player_name) call("playstats.rename", p.player, v); }} />
+        <${Button} size="sm" onClick=${() => pick(p, { player: "" })}>Show everyone<//></div>` : null}
+      <div class="ps-tiles">
+        <${Tile} label="Games" value=${num(p.games)} sub=${p.unfinished ? `${p.unfinished} without an end, left out of the averages` : ""} />
+        <${Tile} label="Average game" value=${long(p.game_s)} />
+        <${Tile} label="Longest game" value=${long(p.longest_s)} />
+        <${Tile} label="Average ball" value=${long(p.ball_s)} />
+        <${Tile} label="Best score" value=${num(p.best)} />
+      </div>
+      ${p.player ? null : html`<${Players} p=${p} />`}
+      <div class="ps-grid2">
+        <${Shots} p=${p} />
+        <${Trends} p=${p} />
+      </div>
+      <${WhoPlayed} p=${p} />
+      ${p.hits.length ? html`<${HeatMap} p=${p} pic=${s.pic} />` : null}` : null}
+    ${net.tl && net.tl.open ? html`<${GameTimeline} n=${net} />` : null}
   </div>`;
 }

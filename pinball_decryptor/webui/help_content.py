@@ -1688,6 +1688,27 @@ HELP_CONTENT = {
     # The key stays so every notebook tab has an entry.
     # PAD-1554: add-ons made by other people, pulled from their author's project (webui/tabs/plugins.py)
     # PAD-2288
+    "Play Statistics": [
+        ("What it shows",
+         "Every game a Stern Spike 2 or Spike 3 machine recorded, added up: which shots are made and missed, how long "
+         "games and balls last, how scores change, and where the ball goes. The card needs to be written or sent with "
+         "this app, which puts the game recorder on it.\n\n"
+         "**Collect now** copies the machine's new games to this computer and counts them. The app also does this by "
+         "itself when it finds the machine on your network.\n\n"
+         "A shot is missed when the ball reaches its entrance and does not come out where the shot is made. A shot with "
+         "no switch at its entrance shows a dash, because the machine can't tell when it is missed."),
+        ("Players",
+         "The machine names a player in two ways: they sign in to Insider Connected before the game, or they enter "
+         "initials for a high score. If someone does both in one game, the app knows those initials are theirs from "
+         "then on.\n\n"
+         "- **Pick a player** in the table or the list at the top to see only their shots, balls and scores.\n"
+         "- **Change a name** in the box beside it. Two players with the same name become one.\n"
+         "- **Who played** lists the games. Type a name there for anyone the machine didn't name, such as in games "
+         "recorded before this version.\n\n"
+         "The names stay on this computer."),
+        ("One game",
+         "Click a point on a chart, or a game under **Who played**, to see that game switch by switch."),
+    ],
     "Retheme Map": [
         ("What it shows",
          "How much of the game your project has replaced: callouts, music, other sounds, clips, pictures and text. "

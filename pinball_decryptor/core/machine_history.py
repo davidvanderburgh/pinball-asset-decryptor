@@ -36,6 +36,8 @@ INDEX = "index.json"
 STATE = "state.json"
 #: what core/play_stats.py counted in each game, beside the index (PAD-2341)
 PLAY_STATS = "play_stats.json"
+#: PAD-2341: the names given to its players on this computer
+PLAYERS = "players.json"
 REMOTE = flight_record.HISTORY_DIR
 NAME = flight_record.HISTORY_NAME
 #: the files a pass fetches in one tar (a long command line is cut short by nothing on the card, but keep it sane)
@@ -415,6 +417,7 @@ def wipe(machine=None, mid=None, on_machine=True, on_pc=True):
                 n_pc += 1
             _remove(mid, INDEX)
             _remove(mid, PLAY_STATS)
+            _remove(mid, PLAYERS)
             _note(mid, dropped=[], wiped=time.time())
     return n_machine or 0, n_pc
 

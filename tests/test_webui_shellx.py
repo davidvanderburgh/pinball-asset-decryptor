@@ -408,6 +408,25 @@ def test_discord_button_opens_the_pad_server(tmp_path, monkeypatch):
     assert "discord.gg" not in js
 
 
+def test_showcase_discord_buttons_open_the_channel_in_the_app(tmp_path, monkeypatch):
+    """PAD-2388: the Showcase's Open Discord goes to custom-code-list in the
+    Discord app, not to the server's invite in the browser."""
+    import pathlib
+    from pinball_decryptor.core import desktop
+    from pinball_decryptor.webui.tabs import shell_extras
+    opened = []
+    monkeypatch.setattr(desktop, "open_discord",
+                        lambda path, url: (opened.append((path, url)) or True, ""))
+    with web_app(tmp_path, mfr="stern") as w:
+        assert w.call("shellx.open_discord_games") is True
+        path = "channels/1550540055930732584/1568320788673863851"
+        assert until(w, lambda: opened == [(path, "https://discord.com/" + path)])
+    js = (pathlib.Path(shell_extras.__file__).parents[1] / "static" / "js"
+          / "custom_games.js").read_text(encoding="utf-8")
+    assert js.count('call("shellx.open_discord_games")') == 2
+    assert 'call("shellx.open_discord")' not in js
+
+
 def test_first_run_theme_follows_the_os(tmp_path, monkeypatch):
     """MainWindow: initial_theme or detect_system_theme(), persisted with
     the next save; a saved theme wins."""

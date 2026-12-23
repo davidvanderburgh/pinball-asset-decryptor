@@ -1937,3 +1937,198 @@ def test_the_confirm_dialog_counts_random_clips():
     assert "Random clips:  1 slot(s) matched, 1 dropped" in App._format_transfer_summary(plan)
     plan["video_variants"] = {"matched": [], "dropped": []}
     assert "Random clips" not in App._format_transfer_summary(plan)
+
+
+# ---- PAD-2395: several slots holding one stock clip, each with a mod of its own ----
+_S1 = "/kk/assets/lcd/auto_loaded/3270fd/scene.assets/"
+_S2 = "/kk/assets/lcd/auto_loaded/60ed7e/scene.assets/"
+
+
+def _clips(root, rows):
+    """An extract whose videos are *rows*: ``[(name, card path, bytes), ...]``."""
+    _mk_extract(root, {}, images={"video/" + n: data for n, _c, data in rows})
+    _write_manifest(root, [(n, c) for n, c, _d in rows])
+
+
+def _moved(plan, kind="video"):
+    return {e["src_rel"]: e.get("rel") or e["tgt_rel"]
+            for part in ("matched", "remapped") for e in plan[kind].get(part, ())}
+
+
+def _twin_plan(tmp_path, old, new, modded, **more):
+    src, tgt = str(tmp_path / "old"), str(tmp_path / "new")
+    _clips(src, old)
+    _clips(tgt, new)
+    staged_changes.save(src, dict({"video": {"video/" + n: "C:/m/" + n for n in modded}}, **more))
+    plan = mod_transfer.plan_transfer(src, tgt)
+    return src, tgt, plan
+
+
+def _applied(src, tgt, plan):
+    res = mod_transfer.apply_transfer(src, tgt, plan)
+    return res, staged_changes.load(tgt)
+
+
+def test_twin_clips_of_a_renumbered_group_pair_one_to_one(tmp_path):
+    # King Kong 1.00 to 1.03: list 780 became 794, the other scene stayed. Slots 2 and 10 catch text order.
+    old = [("a.mov", _S1 + "780.asset/2.asset", b"ONE"), ("b.mov", _S1 + "780.asset/10.asset", b"ONE"),
+           ("c.mov", _S2 + "2.asset/18.asset", b"ONE")]
+    new = [("p.mov", _S1 + "794.asset/2.asset", b"ONE"), ("q.mov", _S1 + "794.asset/10.asset", b"ONE"),
+           ("b.mov", _S2 + "2.asset/18.asset", b"ONE")]
+    src, tgt, plan = _twin_plan(tmp_path, old, new, ["a.mov", "b.mov", "c.mov"])
+    assert _moved(plan) == {"video/a.mov": "video/p.mov", "video/b.mov": "video/q.mov",
+                            "video/c.mov": "video/b.mov"}
+    res, saved = _applied(src, tgt, plan)
+    assert res["video"] == len(saved["video"]) == plan["totals"]["transfer"] == 3
+    assert saved["video"]["video/q.mov"] == "C:/m/b.mov"
+
+
+def test_a_lone_modded_twin_keeps_its_own_place(tmp_path):
+    old = [("a.mov", _S1 + "780.asset/0.asset", b"ONE"), ("b.mov", _S1 + "780.asset/1.asset", b"ONE")]
+    new = [("x.mov", _S1 + "794.asset/0.asset", b"ONE"), ("y.mov", _S1 + "794.asset/1.asset", b"ONE")]
+    _s, _t, plan = _twin_plan(tmp_path, old, new, ["b.mov"])
+    assert _moved(plan) == {"video/b.mov": "video/y.mov"}
+
+
+def test_neighbour_twins_dont_cross_when_their_list_shifts(tmp_path):
+    old = [("a.mov", _S1 + "7.asset/1.asset", b"ONE"), ("b.mov", _S1 + "7.asset/2.asset", b"ONE")]
+    new = [("n.mov", _S1 + "7.asset/1.asset", b"NEW"), ("x.mov", _S1 + "7.asset/2.asset", b"ONE"),
+           ("y.mov", _S1 + "7.asset/3.asset", b"ONE")]
+    _s, _t, plan = _twin_plan(tmp_path, old, new, ["a.mov", "b.mov"])
+    assert _moved(plan) == {"video/a.mov": "video/x.mov", "video/b.mov": "video/y.mov"}
+
+
+def test_twins_without_a_manifest_pair_by_name_then_order(tmp_path):
+    src, tgt = str(tmp_path / "old"), str(tmp_path / "new")
+    _mk_extract(src, {}, images={"video/a.mov": b"ONE", "video/b.mov": b"ONE", "video/c.mov": b"ONE"})
+    _mk_extract(tgt, {}, images={"video/b.mov": b"ONE", "video/x.mov": b"ONE", "video/y.mov": b"ONE"})
+    staged_changes.save(src, {"video": {"video/%s.mov" % n: n for n in "abc"}})
+    assert _moved(mod_transfer.plan_transfer(src, tgt)) == {
+        "video/a.mov": "video/x.mov", "video/b.mov": "video/b.mov", "video/c.mov": "video/y.mov"}
+
+
+def test_twins_with_too_few_places_are_reported_not_lost(tmp_path):
+    old = [("a.mov", _S1 + "7.asset/1.asset", b"ONE"), ("b.mov", _S1 + "7.asset/2.asset", b"ONE")]
+    src, tgt, plan = _twin_plan(tmp_path, old, [("x.mov", _S1 + "7.asset/2.asset", b"ONE")],
+                                ["a.mov", "b.mov"])
+    assert _moved(plan) == {"video/b.mov": "video/x.mov"}            # the one in the same place
+    gone, = plan["video"]["dropped"]
+    assert (gone["rel"], gone["taken_by"]) == ("video/a.mov", "video/b.mov")
+    assert plan["totals"] == {"transfer": 1, "flagged": 0, "dropped": 1}
+    res, saved = _applied(src, tgt, plan)
+    assert res["video"] == len(saved["video"]) == 1
+    lines = [t for lvl, t in mod_transfer.plan_detail_lines(plan) if lvl == "error"]
+    assert "1 video replacement(s) can NOT be carried — another of your replacements" in lines[0]
+    assert "video/a.mov  (its place went to video/b.mov)" in lines[1]
+    assert not any("has no matching clip" in t for t in lines)
+
+
+def test_a_mod_outranks_an_unmodded_twin_for_the_last_place(tmp_path):
+    old = [("a.mov", _S1 + "7.asset/1.asset", b"ONE"), ("b.mov", _S1 + "7.asset/2.asset", b"ONE")]
+    _s, _t, plan = _twin_plan(tmp_path, old, [("x.mov", _S1 + "7.asset/2.asset", b"ONE")], ["a.mov"])
+    assert _moved(plan) == {"video/a.mov": "video/x.mov"}
+
+
+def test_a_changed_clip_doesnt_take_the_place_of_a_paired_one(tmp_path):
+    # b is re-made in the new version, and the place it had now holds a's clip
+    old = [("a.mov", _S1 + "7.asset/1.asset", b"ONE"), ("b.mov", _S1 + "7.asset/2.asset", b"TWO")]
+    new = [("x.mov", _S1 + "7.asset/2.asset", b"ONE")]
+    _s, _t, plan = _twin_plan(tmp_path, old, new, ["b.mov", "a.mov"])
+    assert _moved(plan) == {"video/a.mov": "video/x.mov"}
+    assert plan["video"]["dropped"][0]["taken_by"] == "video/a.mov"
+
+
+def test_random_clips_stay_with_their_twins_replacement(tmp_path):
+    old = [("a.mov", _S1 + "780.asset/0.asset", b"ONE"), ("b.mov", _S1 + "780.asset/1.asset", b"ONE")]
+    new = [("x.mov", _S1 + "794.asset/0.asset", b"ONE")]
+    # one place for two: a's replacement and a's random clips go together, b's random clips are reported
+    _s, _t, plan = _twin_plan(tmp_path, old, new, ["a.mov"],
+                              video_variants={"video/b.mov": ["C:/r/1.mov"], "video/a.mov": ["C:/r/2.mov"]})
+    assert _moved(plan) == _moved(plan, "video_variants") == {"video/a.mov": "video/x.mov"}
+    assert [e["rel"] for e in plan["video_variants"]["dropped"]] == ["video/b.mov"]
+
+
+def test_a_modes_own_copy_is_no_twin(tmp_path):
+    old = [("a.mov", _S1 + "780.asset/0.asset", b"ONE"), ("b.mov", _S1 + "780.asset/1.asset", b"ONE")]
+    new = [("x.mov", _S1 + "794.asset/0.asset", b"ONE"), ("y.mov", _S1 + "794.asset/1.asset", b"ONE")]
+    src, tgt = str(tmp_path / "old"), str(tmp_path / "new")
+    _clips(src, old)
+    _clips(tgt, new)
+    os.remove(os.path.join(tgt, "video", "manifest.txt"))
+    with open(os.path.join(tgt, "video", "own__m.mov"), "wb") as f:
+        f.write(b"ONE")
+    rec = {"name": "own__m", "clip": "x", "mode": "m", "rel": "video/own__m.mov", "of": "video/x.mov",
+           "state": "own"}
+    staged_changes.save(tgt, {"own_clips": [rec]})
+    staged_changes.save(src, {"video": {"video/a.mov": "A", "video/b.mov": "B"}})
+    assert _moved(mod_transfer.plan_transfer(src, tgt)) == {"video/a.mov": "video/x.mov",
+                                                            "video/b.mov": "video/y.mov"}
+
+
+def test_twin_sounds_pair_one_to_one(tmp_path):
+    src, tgt = str(tmp_path / "old"), str(tmp_path / "new")
+    _mk_extract(src, {"audio/idx0002.wav": b"S", "audio/idx0010.wav": b"S", "audio/idx0030.wav": b"S"})
+    _mk_extract(tgt, {"audio/idx0010.wav": b"S", "audio/idx0044.wav": b"S", "audio/idx0101.wav": b"S"})
+    staged_changes.save(src, {"audio": {"audio/idx0002.wav": "A", "audio/idx0010.wav": "B",
+                                        "audio/idx0030.wav": "C"}})
+    plan = mod_transfer.plan_transfer(src, tgt)
+    assert _moved(plan, "audio") == {"audio/idx0002.wav": "audio/idx0044.wav",
+                                     "audio/idx0010.wav": "audio/idx0010.wav",
+                                     "audio/idx0030.wav": "audio/idx0101.wav"}
+    res, saved = _applied(src, tgt, plan)
+    assert res["audio"] == len(saved["audio"]) == 3
+
+
+def test_twin_sounds_follow_the_games_requests(tmp_path):
+    # the numbers of twins say nothing across versions; the request that plays each one does
+    src, tgt = str(tmp_path / "old"), str(tmp_path / "new")
+    _mk_extract(src, {"audio/idx0001.wav": b"S", "audio/idx0002.wav": b"S", "audio/idx0003.wav": b"T"})
+    _mk_extract(tgt, {"audio/idx0001.wav": b"T", "audio/idx0002.wav": b"S", "audio/idx0003.wav": b"S"})
+    for root, idx in ((src, (1, 2, 3)), (tgt, (3, 2, 1))):
+        with open(os.path.join(root, mod_transfer.REQUESTS_TSV), "w", encoding="utf-8") as f:
+            f.write("".join("%d\t%d\t\t\n" % (100 + n, i) for n, i in enumerate(idx)))
+    assert mod_transfer.request_sound_pairs(src, tgt) == {1: 3, 2: 2, 3: 1}
+    staged_changes.save(src, {"audio": {"audio/idx0001.wav": "A"}})
+    assert _moved(mod_transfer.plan_transfer(src, tgt), "audio") == {"audio/idx0001.wav": "audio/idx0003.wav"}
+
+
+def test_a_changed_sound_isnt_flagged_onto_a_taken_slot(tmp_path):
+    src, tgt = str(tmp_path / "old"), str(tmp_path / "new")
+    _mk_extract(src, {"audio/idx0001.wav": b"GONE", "audio/idx0002.wav": b"S"})
+    _mk_extract(tgt, {"audio/idx0001.wav": b"S"})
+    staged_changes.save(src, {"audio": {"audio/idx0001.wav": "A", "audio/idx0002.wav": "B"}})
+    plan = mod_transfer.plan_transfer(src, tgt)
+    assert _moved(plan, "audio") == {"audio/idx0002.wav": "audio/idx0001.wav"}
+    assert not plan["audio"]["flagged"]
+    assert plan["audio"]["dropped"][0]["taken_by"] == "audio/idx0002.wav"
+    res = mod_transfer.apply_transfer(src, tgt, plan, include_flagged=True)
+    assert res["audio"] == 1 and staged_changes.load(tgt)["audio"] == {"audio/idx0001.wav": "B"}
+
+
+def test_a_sounds_mode_files_and_settings_share_its_place(tmp_path):
+    src, tgt = str(tmp_path / "old"), str(tmp_path / "new")
+    _mk_extract(src, {"audio/idx0001.wav": b"S", "audio/idx0002.wav": b"S"})
+    _mk_extract(tgt, {"audio/idx0009.wav": b"S"})
+    # idx0001 only has a loudness: the replacement on its twin goes first
+    staged_changes.save(src, {"audio": {"audio/idx0002.wav": "B"}, "audio_levels": {"audio/idx0001.wav": 3.0}})
+    plan = mod_transfer.plan_transfer(src, tgt)
+    assert _moved(plan, "audio") == {"audio/idx0002.wav": "audio/idx0009.wav"}
+    assert plan["sound_settings"]["matched"] == []
+
+
+def test_two_images_that_became_one_file_are_reported(tmp_path):
+    src, tgt = str(tmp_path / "old"), str(tmp_path / "new")
+    st = "images/scene_textures/"
+    _mk_extract(src, {}, images={st + "a.png": b"A", st + "b.png": b"B"})
+    _mk_extract(tgt, {}, images={st + "z.png": b"B"})
+    _write_radium_manifest(src, [("scene_textures/a.png", "/r/one.radium"),
+                                 ("scene_textures/b.png", "/r/one.radium")])
+    _write_radium_manifest(tgt, [("scene_textures/z.png", "/r/one.radium"),
+                                 ("scene_textures/z.png", "/r/one.radium")])
+    staged_changes.save(src, {"image": {st + "a.png": "A", st + "b.png": "B"}})
+    plan = mod_transfer.plan_transfer(src, tgt)
+    assert [(e["rel"], e["repl"], e["content_changed"]) for e in plan["image"]["matched"]] == [
+        (st + "z.png", "B", False)]
+    assert plan["image"]["dropped"][0]["taken_by"] == st + "b.png"
+    res, saved = _applied(src, tgt, plan)
+    assert res["image"] == len(saved["image"]) == 1

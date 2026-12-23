@@ -8,8 +8,10 @@ CONTRACT (title_reader calls this; keep the signature):
 :class:`.title_reader.Cancelled`. The order is:
 
 1. a HAND table (:mod:`.stock_mode_tables`) for this exact program - it always wins;
-2. a table GENERATED earlier on this machine for this program (by its SHA-1);
-3. a program :data:`KNOWN_STOCK` names (as Stern shipped it): a table generated NOW from it
+2. a table GENERATED earlier on this machine for this program (by its SHA-1), or the one that
+   came with the app for a release Stern shipped (:mod:`.shipped_reads`: the same text);
+3. a program :data:`KNOWN_STOCK` or the shipped answers name (as Stern shipped it): a table
+   generated NOW from it
    by the readers in :mod:`.stock_scan_cpp` (C++ rule titles) or :mod:`.stock_scan_c`
    (plain-C titles), a second or two cold, and saved - never another program's table;
 4. any other program: the table of the same game and version when this program is that build
@@ -177,8 +179,10 @@ def stock_state(elf, sha1=None):
     it (a build this app knows), one this app changed (it holds the app's extension segment),
     or one it can't tell."""
     sha1 = sha1 or hashlib.sha1(elf).hexdigest()
-    if sha1 in KNOWN_STOCK:
-        return "known", "a build this app knows as Stern shipped it (%s)" % KNOWN_STOCK[sha1]
+    from . import shipped_reads
+    name = KNOWN_STOCK.get(sha1) or shipped_reads.label(sha1)
+    if name:
+        return "known", "a build this app knows as Stern shipped it (%s)" % name
     from .progreloc import EXT_MAGIC
     if EXT_MAGIC in elf:
         return "ours", ("this card's game program was changed by this app (it holds the "
@@ -187,11 +191,13 @@ def stock_state(elf, sha1=None):
 
 
 def known_build(game, version):
-    """The ``"<game> <version>"`` of a build :data:`KNOWN_STOCK` names for this title and
-    version (versions compared as the tables compare them: ``1.59`` is ``1.59.0``), or None."""
+    """The ``"<game> <version>"`` of a build :data:`KNOWN_STOCK` or the shipped answers
+    (:mod:`.shipped_reads`) name for this title and version (versions
+    compared as the tables compare them: ``1.59`` is ``1.59.0``), or None."""
+    from . import shipped_reads
     from .stock_modes import version_key
     want = version_key(version)
-    for name in KNOWN_STOCK.values():
+    for name in list(KNOWN_STOCK.values()) + shipped_reads.labels():
         g, _sp, v = name.partition(" ")
         if g == game and version_key(v) == want:
             return name
@@ -317,6 +323,31 @@ def older_tables(sha1):
     return out
 
 
+def take_shipped(sha1):
+    """Keep the table that came with the app for this program (:mod:`.shipped_reads`) as if it
+    had been read here. The :class:`.stock_modes.Build`, or None when there is none."""
+    from . import shipped_reads
+    text = shipped_reads.table(sha1)
+    if text is None:
+        return None
+    e = shipped_reads.builds()[sha1]
+    try:
+        save_table(text, e["game"], e["version"], sha1, "known")
+        return cached_table(sha1)
+    except OSError:                                 # a cache that can't be written: read it
+        return None
+
+
+def _take_shipped_for(game, version):
+    """The shipped tables of this title and version, kept unless they are already."""
+    from . import shipped_reads
+    from .stock_modes import version_key
+    for sha1, e in shipped_reads.builds().items():
+        if (e["game"] == game and version_key(e["version"]) == version_key(version)
+                and cached_table(sha1) is None):
+            take_shipped(sha1)
+
+
 # ---- the operator menu's words for a table's settings ---------------------------------------------
 def captions_for(elf, build, sha1=None):
     """``{AD_NAME: caption}``: what the operator menu prints for each setting *build*'s rows
@@ -338,9 +369,13 @@ def captions_for(elf, build, sha1=None):
     except (OSError, ValueError):
         pass
     try:
-        from . import adjustments as A
-        table = A.AdjustmentTable(bytes(elf))
-        out = {n: A.menu_label(table, table.by_name[n]) for n in names if n in table.by_name}
+        from . import adjustments as A, shipped_reads
+        came = shipped_reads.captions(sha1)
+        if came is not None and all(n in came for n in names):
+            out = {n: str(came[n]) for n in names}
+        else:
+            table = A.AdjustmentTable(bytes(elf))
+            out = {n: A.menu_label(table, table.by_name[n]) for n in names if n in table.by_name}
     except Exception:                               # noqa: BLE001 - words only
         return {}
     try:
@@ -382,6 +417,8 @@ def ensure_table(elf, game, version, progress=None, cancel=None):
         return done(TableResult(notes=("The game program can't be read: %s." % e,)))
     state, why = stock_state(elf, sha1)
     b = cached_table(sha1)
+    if b is None and state == "known":
+        b = take_shipped(sha1)
     if b is not None and state != "known" and (state == "ours" or known_build(game, version)):
         # kept from a program that is not Stern's (one this app changed, or not the stock
         # program of a build the app now knows): never served as the game's own numbers;
@@ -404,6 +441,7 @@ def ensure_table(elf, game, version, progress=None, cancel=None):
     if state != "known":
         # a card this app already wrote numbers into: the table of its original
         # (never this very program's own kept table: that is not its original's)
+        _take_shipped_for(game, version)
         cands = [x for x in hand + cached_builds() if x.same_title(game, version)
                  and x.sha1 != sha1]
         if cands:
@@ -413,6 +451,12 @@ def ensure_table(elf, game, version, progress=None, cancel=None):
                     build=found, origin="hand" if found in hand else "generated",
                     notes=("This card's game program holds numbers this app changed; the "
                            "table read from the original %s is used." % found.id,)))
+            # the original's table is here, so opening the original card would change nothing
+            if state == "ours" or known_build(game, version) is not None:
+                return done(TableResult(notes=(
+                    "The game's own modes can't be read from this card: its game program was "
+                    "changed, and it doesn't match the original %s, so its numbers can't be "
+                    "taken as the game's own." % cands[0].id,)))
         if state == "ours":
             return done(TableResult(notes=(
                 "The game's own modes can't be read from this card: %s, so its numbers "

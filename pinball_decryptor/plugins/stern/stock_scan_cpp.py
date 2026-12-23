@@ -644,9 +644,9 @@ def _award_rows(prog, m, r, k, t, seen_sites, award_off, layout, sh):
         feeds[sites] = got
     numbers = collections.OrderedDict()           # (part, level) -> [site set]
     for sites, got in feeds.items():
-        for pl in got:
-            if pl is not None:
-                numbers.setdefault(pl, []).append(sites)
+        # PAD-2331: sorted, as the first of them names the row and a set's own order changes every run
+        for pl in sorted((x for x in got if x is not None), key=str):
+            numbers.setdefault(pl, []).append(sites)
     for sites, got in feeds.items():              # words the reader cannot place: as before
         if None in got and len(got) == 1:
             _word_row(m, "%s.award_value" % r, lo_of[sites], _award_where(k, seen_sites[sites]), sh,

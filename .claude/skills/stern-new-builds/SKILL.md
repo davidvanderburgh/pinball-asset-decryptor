@@ -60,6 +60,16 @@ PAD-2016 (Pokemon 0.88, Spike 3: commits 5c72dbdb2 and 170580945) and
 PAD-2185 (Godzilla 1.17, Spike 2: commits b70b835a9, 949e8a5e2 and
 cf587f536). `git show --stat <commit>` lists every file a build touches.
 
+### First, both platforms: ship what the app works out
+
+`python scripts/make_shipped_reads.py D:\Pinball\images\Stern\spike2 D:\Pinball\images\Stern\spike3`
+reads each new card once and writes `plugins/stern/data/shipped_reads.json.xz`, so the build
+opens ready on the user's computer (PAD-2331, `docs/plans/pad2331_shipped_reads.md`). Do it
+before the proven port exists: a Spike 2 build then ships with its derived port, about a minute's
+work each user would otherwise wait for. Run it again after adding or changing any port, recipe,
+`portgen.REVISION` or `READER_REV` (`tests/test_pad2331_shipped_reads.py` fails until you do),
+then once with `--check`.
+
 ### Spike 3 (no in-app derive: an unknown build has no modes until its port ships)
 
 1. **Port.** Draft it from the build it replaces:
@@ -91,7 +101,8 @@ cf587f536). `git show --stat <commit>` lists every file a build touches.
    (MULTIBALL_PROVEN, BALL_SAVE_PROVEN, STACK_*, PLACE/DONE/WITH_PROVEN,
    WIZARDS, CHALLENGE*, HELD_COILS, TOYS, SPARE_IO, LAMPS, VIDEO_PROVEN_SPIKE3,
    SWITCH_SHOTS/EDGE, BUTTON_SHOTS, TITLE_SCENES), but only once proven.
-6. **Stock reader.** Add `/games/game`'s sha1 to `stock_reader.KNOWN_STOCK`.
+6. **Stock reader.** `make_shipped_reads.py` (above) covers it; `stock_reader.KNOWN_STOCK` is
+   only for older builds the shipped answers don't hold.
 7. **Editions, music, spoken scores.** Add the build to `editions.py`
    (SPIKE3_PROVEN / SPIKE3_FULL), `spike3_music.py` (PROVEN / NO_ROW) and
    `accessibility.py` (score carriers `<game>_<ver>_spike3`, measured with
@@ -107,7 +118,8 @@ cf587f536). `git show --stat <commit>` lists every file a build touches.
 
 1. Port and recipe: `ports/<game>-<ver>.port` and `ports/recipes/<game>-<ver>.recipe.gz`,
    made with the `newbuild/` rig jobs (`checkjob.sh`, `stamp.py`).
-2. `stock_reader.KNOWN_STOCK`, then `python scripts/make_stock_prints.py D:\Pinball\images\Stern\spike2`.
+2. `make_shipped_reads.py` (above) again, as the new port replaces the derived one, then
+   `python scripts/make_stock_prints.py D:\Pinball\images\Stern\spike2`.
 3. Proven tables in `mode_project.py`, `menu_settings.PROVEN`,
    `sound_modes.PROVEN / TURN_PROVEN`, `mode_sounds.TITLES`.
 4. Tests: `test_stern_game_rules`, `test_stern_mode_runtime`, `test_stern_stock_modes`.

@@ -276,6 +276,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.info" \
     --hidden-import "pinball_decryptor.plugins.stern.compare" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_prints" \
+    --hidden-import "pinball_decryptor.plugins.stern.shipped_reads" \
     `# My machines (PAD-783): imported function-locally by webui/shellx_machines.py` \
     --hidden-import "pinball_decryptor.plugins.stern.machine_info" \
     --hidden-import "pinball_decryptor.core.machines" \

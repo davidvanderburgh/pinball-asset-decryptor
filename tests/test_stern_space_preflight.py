@@ -1084,7 +1084,7 @@ def build(rig, monkeypatch):
     monkeypatch.setattr(cs, "offered", lambda p: ["16G", "32G"])
     copies = []
 
-    def copy(a, b):
+    def copy(a, b, cancel=None):
         copies.append(time.monotonic())
         open(b, "wb").close()
     monkeypatch.setattr(sparse_card, "sparse_copy", copy)

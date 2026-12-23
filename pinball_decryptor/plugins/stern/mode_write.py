@@ -3050,6 +3050,8 @@ def compose_manifest(stock, inplace=(), refreshed=(), new=(), expect_paths=()):
     recs, _crc, fmt = sidx.parse_records(bytes(man))
     if not recs:
         raise ModeWriteError("the card's .sidx manifest is not one this app can read")
+    refreshed, new = list(refreshed), list(new)
+    sidx.digests_ahead([src for _rel, src in refreshed + new])
     for rel, src in refreshed:
         if rel not in recs:
             raise ModeWriteError("the manifest has no record for %s" % rel)

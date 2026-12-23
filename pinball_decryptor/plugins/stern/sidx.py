@@ -168,6 +168,17 @@ def digests_file(path, chunk=1 << 20):
     return got
 
 
+def digests_ahead(paths):
+    """Hash *paths* side by side into the open build's memo, so each
+    :func:`digests_file` that follows finds its answer there (PAD-2327: a
+    fresh build with modes hashed 20 s of files one after another).  Outside
+    :class:`one_build` there is no memo to fill, and nothing is read."""
+    if not _BUILD_MEMOS:
+        return
+    from ...core import side_by_side
+    side_by_side.ahead(digests_file, paths, name="digests-ahead")
+
+
 def known_md5(path):
     """The hex MD5 of *path* if this build's :func:`digests_file` has
     already hashed this version of it, else ``None``: the build's record

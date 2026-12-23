@@ -116,6 +116,11 @@ def main():
                 last = now
             if t.get("state") in ("live", "ended", "failed"):
                 break
+            if t.get("state") == "idle":                     # refused: the slot's last run is still being noticed
+                e = tab("emulate")
+                say("refused; emulate up=%s busy=%s" % (e.get("up"), e.get("busy")))
+                time.sleep(8)
+                webui_shot.api(url, "modes.tryit")
             time.sleep(2)
         if last[0] != "live":
             return 2

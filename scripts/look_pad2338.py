@@ -67,7 +67,15 @@ def start_mode():
     print("on:", brief(until(lambda w: w.get("on"), 5)))
 
 
-def page_of(p, motion=False, size=(1440, 900)):
+def fresh(page):
+    """The mode ended and started again, so its timer is counting."""
+    if watch().get("on"):
+        page.click("button:has-text('End mode')")
+        print("ended:", brief(until(lambda w: not w.get("on"), 15)))
+    start_mode()
+
+
+def page_of(p, motion=False, size=(1440, 1560)):
     b = p.chromium.launch(channel="msedge")
     page = b.new_page(viewport={"width": size[0], "height": size[1]})
     page.errors = []
@@ -77,6 +85,8 @@ def page_of(p, motion=False, size=(1440, 900)):
     page.goto(URL + ("&motion=1" if motion else ""))
     page.wait_for_function("window.__padReady === true", timeout=60000)
     page.wait_for_selector(".bk-watch", timeout=30000)
+    if page.locator("button:has-text('Got it')").count():
+        page.locator("button:has-text('Got it')").first.click()
     page.evaluate("document.querySelector('.bk-vars').scrollIntoView({block: 'start'})")
     page.wait_for_timeout(500)
     return b, page
@@ -96,7 +106,7 @@ def main():
 
 def do_shots(page):
     out = sys.argv[3]
-    start_mode()
+    fresh(page)
     t = threading.Thread(target=ramp, args=(RIGHT,))
     n = page.evaluate("window.__glow.length")
     t.start()
@@ -113,30 +123,114 @@ def do_shots(page):
     print(brief(until(lambda w: not w.get("paused"))))
 
 
+def do_motion(page):
+    """What the page shows while two ramps are made and one step is taken: pictures as fast as they come, each with its time."""
+    from PIL import Image
+    out, frames, times = sys.argv[3], [], []
+    fresh(page)
+    page.wait_for_timeout(1500)
+    box = page.locator(".bk-watch").bounding_box()
+    clip = {"x": box["x"] - 8, "y": 250, "width": min(1000, 1440 - box["x"] + 8), "height": 1060}
+    def tap(word):              # from inside the page: a mouse click would hold the recording up for half a second
+        page.evaluate("(w) => [...document.querySelectorAll('.bk-watch button')].find((b) => b.textContent.includes(w)).click()", word)
+    cues = [(.5, lambda: threading.Thread(target=ramp, args=(RIGHT,)).start()),
+            (2.6, lambda: threading.Thread(target=ramp, args=(LEFT,)).start()),
+            (4.6, lambda: tap("Step")),
+            (5.0, lambda: threading.Thread(target=ramp, args=(RIGHT,)).start()),
+            (6.8, lambda: tap("Step")),
+            (8.0, lambda: tap("Step")),
+            (9.2, lambda: tap("Resume"))]
+    t0, said, over = time.time(), [], threading.Event()
+    page.evaluate("""() => { window.__saw = []; let was = ''; setInterval(() => {
+      const e = document.querySelector('[data-bk-held]'), s = document.querySelector('.bk-watch [role=status]').textContent.replace(/, .*/, '');
+      const k = s + ' | ' + (e ? e.getAttribute('data-bk-path') : ''); if (k !== was) window.__saw.push([Date.now(), was = k]); }, 15); }""")
+
+    def log():
+        while not over.is_set():
+            w = watch()
+            now = (w.get("paused"), w.get("stepping"), w.get("held"), (w.get("vars") or {}).get("combo"))
+            if not said or said[-1][1] != now:
+                said.append((round(time.time() - t0, 2), now))
+            time.sleep(.05)
+    threading.Thread(target=log, daemon=True).start()
+    while time.time() - t0 < 11:
+        while cues and time.time() - t0 > cues[0][0]:
+            cues.pop(0)[1]()
+        times.append(time.time())
+        frames.append(page.screenshot(clip=clip, type="jpeg", quality=88))
+    over.set()
+    print("\n".join(map(str, said)))
+    print("slow pictures:", [(round(a - t0, 2), round(b - a, 2)) for a, b in zip(times, times[1:]) if b - a > .15])
+    print("\n".join("page %.2f %s" % (a / 1000 - t0, k) for a, k in page.evaluate("window.__saw")))
+    import io
+    pics = [Image.open(io.BytesIO(f)).convert("RGB") for f in frames]
+    pics = [q.resize((q.width * 4 // 5, q.height * 4 // 5), Image.LANCZOS) for q in pics]
+    pal = pics[len(pics) // 2].quantize(128)
+    quant = [q.quantize(palette=pal, dither=0) for q in pics]
+    at = [round(100 * (x - times[0])) * 10 for x in times]            # a GIF counts in hundredths: rounded on the whole, not each
+    waits = [max(10, b - a) for a, b in zip(at, at[1:])] + [900]
+    path = os.path.join(out, "after_blocks-watch-motion.gif")
+    quant[0].save(path, save_all=True, append_images=quant[1:], duration=waits, loop=0, optimize=False)
+    print(len(pics), "pictures,", sum(waits) / 1000, "s,", os.path.getsize(path) // 1024, "KB")
+
+
 def do_measure(page):
-    """The press is timed on the rig's own clock by swpoke's start; WSL's and Windows' clocks are compared first."""
+    """Each press is timed inside the rig: it went down after ``before`` and at least its 60 ms hold ahead of ``after``,
+    so the true wait lies between the two figures. WSL's and Windows' clocks are compared first."""
     start_mode()
     skew = []
-    for _ in range(3):
+    for _ in range(5):
         a = time.time()
         g = float(subprocess.run(["wsl", "-d", "PAD-Runtime", "--", "date", "+%s.%N"], capture_output=True, text=True).stdout)
-        skew.append((g - (a + time.time()) / 2, time.time() - a))
-    print("clock difference, and its round trip:", ["%.3f %.3f" % s for s in skew])
-    took = []
-    for i in range(8):
+        skew.append((time.time() - a, g - (a + time.time()) / 2))
+    skew = min(skew)[1]
+    print("rig clock ahead by %.3f s" % skew)
+    slot = "date +%s.%N; bash " + RUN["helper"] + " press " + str(RIGHT) + " 60 >/dev/null; date +%s.%N"
+    lo, hi = [], []
+    for i in range(12):
         start_mode()
         page.evaluate("window.__glow.length = 0")
-        t = threading.Thread(target=ramp, args=(RIGHT,))
-        a = time.time()
-        t.start()
+        r = subprocess.run(["wsl", "-d", "PAD-Runtime", "-u", "root", "--", "bash", "-c", slot], capture_output=True, text=True)
+        before, after = [float(x) - skew for x in r.stdout.split()]
         page.wait_for_function("window.__glow.some(([p]) => p.startsWith('scripts/3'))", timeout=15000)
         lit = page.evaluate("window.__glow.find(([p]) => p.startsWith('scripts/3'))[1]") / 1000
-        t.join()
-        took.append(lit - a)
-        print("press command to light %.0f ms" % (1000 * took[-1]), "lit:", sorted({g[0] for g in page.evaluate("window.__glow")}),
-              "vars", watch().get("vars"), "shown", page.inner_text(".bk-vt-row .bk-now"), flush=True)
-        time.sleep(1)
-    print("worst %.0f ms, best %.0f ms (with starting the press through wsl.exe)" % (1000 * max(took), 1000 * min(took)))
+        lo.append(1000 * (lit - (after - .06)))
+        hi.append(1000 * (lit - before))
+        print("switch to light %.0f to %.0f ms" % (lo[-1], hi[-1]), "| lit", len({g[0] for g in page.evaluate("window.__glow")}),
+              "blocks | vars", watch().get("vars"), "shown", page.inner_text(".bk-vt-row .bk-now"), flush=True)
+        time.sleep(.6)
+    print("worst: between %.0f and %.0f ms" % (max(lo), max(hi)))
+
+
+def do_edges(page):
+    """The ways out of a held block other than Step and Resume, and that the game is going again after each."""
+    def hold():
+        start_mode()
+        page.click(".bk-watch button:has-text('Step')")
+        time.sleep(.3)
+        ramp(RIGHT)
+        return until(lambda w: w.get("paused") and w.get("held"), 15)
+
+    def going(name):
+        w = until(lambda w: not w.get("paused") and not w.get("held"), 8)
+        a = (w.get("secs"), (w.get("vars") or {}).get("combo"))
+        ramp(RIGHT)
+        time.sleep(1.5)
+        print(name, "| after", brief(w), "| a ramp later", brief(watch()), "| from", a, flush=True)
+    print("held", brief(hold()))
+    rig("f9")
+    going("F9 (the game window's own pause key)")
+    print("held", brief(hold()))
+    page.click("button:has-text('End mode')")
+    time.sleep(1)
+    print("End mode while held:", brief(watch()))
+    page.click(".bk-watch button:has-text('Resume')")
+    print("  and let go:", brief(until(lambda w: not w.get("paused") and not w.get("on"), 10)))
+    start_mode()
+    page.click(".bk-watch button:has-text('Pause')")
+    until(lambda w: w.get("paused"))
+    rig("f9")
+    going("Pause, then F9")
 
 
 def do_steps(page):
@@ -152,6 +246,7 @@ def do_steps(page):
     ramp(RIGHT)
     for _ in range(5):
         w = until(lambda w: w.get("paused") and w.get("held"), 40)
+        page.wait_for_timeout(400)
         held.append((w.get("held"), w.get("secs"), (w.get("vars") or {}).get("combo")))
         outlined = page.evaluate("[...document.querySelectorAll('[data-bk-held]')].map((e) => e.getAttribute('data-bk-path'))")
         print("held", held[-1], "outlined", outlined, "says", page.inner_text(".bk-watch [role=status]"), flush=True)

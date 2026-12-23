@@ -18,12 +18,15 @@ two hundred thousand five hundred"), from number words the Write makes with the 
 card's sounds (:data:`WORDS`, :func:`make_words`) on a request the game never plays; holding the left flipper button
 for two seconds in attract says each player's last score again. Off to start with: SPOKEN SCORES in the service menu.
 
+**Captions** (PAD-2337). Each callout's words on the game's screen while it plays (:mod:`.captions`).
+
 The project sidecar keys: ``colour_blind: {"on": true, "preset": "red_green"}``, ``spoken_scores: {"on": true}``. The
 runtime's file beside it on the card: ``access.cfg``."""
 
 #: the project sidecar's keys
 CVD_KEY = "colour_blind"
 SPOKEN_KEY = "spoken_scores"
+CAPTIONS_KEY = "captions"
 #: the runtime's file beside the mode runtime (/usr/local/padmode on a card, /dump in the rig)
 CFG_NAME = "access.cfg"
 
@@ -36,6 +39,7 @@ from ...core.accessibility import (  # noqa: F401
     CVD_MENU_VALUES,
     CVD_MENU_HELP,
     SPOKEN_MENU_HELP,
+    CAPTIONS_MENU_HELP,
     _tdiv,
     _anchors,
     remap,
@@ -115,11 +119,34 @@ def save_spoken(project, on):
     return was
 
 
+def load_captions(project):
+    """PAD-2337: whether the project's card shows the callouts' words."""
+    return bool(_raw(project, CAPTIONS_KEY).get("on"))
+
+
+def save_captions(project, on):
+    """Tick (or untick) captions; returns what it was."""
+    from ...core import staged_changes
+    data = staged_changes.load(project)
+    was = bool((data.get(CAPTIONS_KEY) or {}).get("on")) if isinstance(data.get(CAPTIONS_KEY), dict) else False
+    if on:
+        data[CAPTIONS_KEY] = {"on": True}
+    else:
+        data.pop(CAPTIONS_KEY, None)
+    staged_changes.save(project, data)
+    return was
+
+
 #: what each needs of the card's port (the runtime's lights and sounds)
 LAMP_DATA = ("lamp_layers",)
 SOUND_SITES = ("sound_lookup",)
+#: PAD-2337: a caption follows the request to the recording it plays, then that recording's channel
+CAPTION_SITES = ("sound_lookup", "sound_worker")
+CAPTION_DATA = ("sound_channels",)
 NO_TITLE = "The app cannot tell which game this project is for."
 NO_LAMPS = "The app does not know where %s keeps its insert lights yet, so it cannot recolor them."
+NO_CAPTIONS = "The app cannot follow which callout %s is playing yet, so it cannot show the words."
+NO_CAPTIONS_SPIKE3 = "Captions are not on Spike 3 games like %s yet."
 NO_SOUND = "The app cannot add sounds of its own to %s yet, so it cannot say the scores."
 #: PAD-1607: a title whose inserts each have one fixed color (its port names no RGB insert: Star Wars ELG, James Bond
 #: 60th LE, Jurassic Park): the runtime leaves those alone, so the colors would change nothing
@@ -185,15 +212,21 @@ def flipper_hold_ok(prof):
 
 
 def title_refusal(prof, what):
-    """Why ``prof``'s title cannot take *what* (``"cvd"``, ``"spoken"``), or ``""``. PAD-1607: a Spike 3 title by its
+    """Why ``prof``'s title cannot take *what* (``"cvd"``, ``"spoken"``, ``"captions"``), or ``""``. PAD-1607: a Spike 3 title by its
     64-bit port as a Spike 2 one by its own, and its spoken words need a carrier (:func:`carrier_calls`)."""
     if prof is None:
         return NO_TITLE
+    if what == "captions" and is_spike3(prof):  # parity: PAD-2337 ships on Spike 2 first, Spike 3 is its next step
+        return NO_CAPTIONS_SPIKE3 % prof.label
     from . import mode_project as MP
     try:
         port = MP.read_port(MP.port_path(prof))
     except (OSError, MP.ModeProjectError):
-        return (NO_LAMPS if what == "cvd" else NO_SOUND) % prof.label
+        return (NO_LAMPS if what == "cvd" else NO_CAPTIONS if what == "captions" else NO_SOUND) % prof.label
+    if what == "captions":
+        ok = all(s in port.get("site", {}) for s in CAPTION_SITES) and all(d in port.get("data", {})
+                                                                           for d in CAPTION_DATA)
+        return "" if ok else NO_CAPTIONS % prof.label
     if what == "cvd":
         if not all(d in port.get("data", {}) for d in LAMP_DATA) or not port.get("lamp"):
             return NO_LAMPS % prof.label
@@ -208,14 +241,19 @@ def title_refusal(prof, what):
     return ""
 
 
-def cfg_text(cvd_preset="", cvd_setting=0, spoken=False, spoken_setting=0, flippers=(0, 0), only=False):
+def cfg_text(cvd_preset="", cvd_setting=0, spoken=False, spoken_setting=0, flippers=(0, 0), only=False,
+             captions=False, captions_setting=0):
     """``access.cfg``: ``cvd <default value> <row address>`` (address 0: no row, the preset always on), ``spoken <row
-    address> <left flipper switch>,<right>`` (address 0: always on), ``only`` when the card carries no modes."""
+    address> <left flipper switch>,<right>`` (address 0: always on), ``captions <row address> <font set>`` (address 0:
+    always on; the words are in ``captions.cfg``), ``only`` when the card carries no modes."""
     lines = ["# PAD-1589: color-blind insert colors and spoken scores (pad_mode_runtime.c \"accessibility\")"]
     if cvd_preset:
         lines.append("cvd\t%d\t0x%x" % (preset_value(cvd_preset), int(cvd_setting or 0)))
     if spoken:
         lines.append("spoken\t0x%x\t%d,%d" % (int(spoken_setting or 0), int(flippers[0] or 0), int(flippers[1] or 0)))
+    if captions:
+        from .captions import FONT_NAME
+        lines.append("captions\t0x%x\t%s" % (int(captions_setting or 0), FONT_NAME))
     if only:
         lines.append("only")
     return "\n".join(lines) + "\n"

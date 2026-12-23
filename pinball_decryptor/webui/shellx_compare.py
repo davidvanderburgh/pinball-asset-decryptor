@@ -18,6 +18,8 @@ log = logging.getLogger(__name__)
 TITLE = "Compare projects"
 #: the folders last compared with, kept in the app's settings
 SETTING = "compare_projects"
+#: why Scenes and Themes cannot be ticked
+NO_SCENES = "This project has no scenes that can be compared."
 
 #: the window's fields -> what the folder picker is called
 FIELDS = {"there": "Project To Compare (B)",
@@ -59,6 +61,7 @@ class CompareMixin:
     def compare_open(self):
         """The window's first look; None (and a box saying why) without a project."""
         from ..core import project_compare as pc
+        from ..plugins.stern import scene_edit
         here = os.path.normpath(self._active_folder() or "")
         if here == "." or not os.path.isdir(os.path.join(here, "images")):
             compat.messagebox.showinfo(TITLE, "This project has no extracted pictures or scenes to compare.")
@@ -70,10 +73,15 @@ class CompareMixin:
         if not os.path.isdir(there) or os.path.normcase(there) == os.path.normcase(here):
             there = ""
         self._cmp, self._cmp_open = None, True
+        # Pictures compare on every maker's project. Scenes and themes are read from the scene list a Spike extract
+        # writes; the Godot scenes of BoF and Looney Tunes are another format.
+        scenes = bool(off_loop(self.ctx, lambda: scene_edit.trees_of(here)))
         self.set(compare={
             "here": here, "there": there, "stock_here": "", "stock_there": "",
             "recent": [f for f in folders if os.path.normcase(f) != os.path.normcase(here)][:12],
-            "kinds": [{"key": k, "label": label, "ready": ready} for k, label, ready in pc.KINDS],
+            "kinds": [{"key": k, "label": label, "ready": ready and (scenes or k not in ("scenes", "themes")),
+                       "why": NO_SCENES if ready and not scenes and k in ("scenes", "themes") else ""}
+                      for k, label, ready in pc.KINDS],
             "result": None, "undo": self._cmp_undo_name(here)})
         self._cmp_stock(("here", "there"))
         return self.get("compare")
@@ -372,8 +380,13 @@ class CompareMixin:
         if self._running():
             compat.messagebox.showwarning(TITLE, "Wait for the running job to finish first.")
             return False
-        self._flush_tabs()
         undo = u["undo"]
+        # the tabs show the open project: another one's files must not change under them
+        if os.path.normcase(undo.folder) != os.path.normcase(os.path.normpath(self._active_folder() or "")):
+            compat.messagebox.showwarning(TITLE, "Another project is open now. To take the merge back, open this project "
+                                                 "again:\n%s" % undo.folder)
+            return False
+        self._flush_tabs()
         text = "Take back the merge of %s?" % u["name"]
         if undo.changed_since():
             text += "\n\nYou have changed some of the merged pictures, scenes or text since. Those changes are lost too."

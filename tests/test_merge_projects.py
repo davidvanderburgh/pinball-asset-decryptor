@@ -140,6 +140,7 @@ def test_the_window_asks_merges_and_takes_it_back(make, monkeypatch):
     monkeypatch.setattr(SC, "off_loop", lambda _ctx, f: f())
     monkeypatch.setattr(SC.compat.messagebox, "askyesno", lambda _t, m, **k: asked.append(m) or say["yes"])
     monkeypatch.setattr(SC.compat.messagebox, "showinfo", lambda _t, m, **k: told.append(m))
+    monkeypatch.setattr(SC.compat.messagebox, "showwarning", lambda _t, m, **k: told.append(m))
 
     class Win(SC.CompareMixin):
         ctx = app = None
@@ -158,7 +159,7 @@ def test_the_window_asks_merges_and_takes_it_back(make, monkeypatch):
             return {}
 
         _running = _flush_tabs = lambda self: None
-        _active_folder = lambda self: a
+        _active_folder = lambda self: say.get("open", a)
         _cmp_reload = lambda self, folder, lines: None
 
         def _start_job(self, _title, _line, work, done):
@@ -171,6 +172,11 @@ def test_the_window_asks_merges_and_takes_it_back(make, monkeypatch):
     assert w.compare_merge(ids) and "Merged 1 picture" in told[0]
     st = w.st["compare"]
     assert st["undo"] == "1 picture" and st["result"]["parts"]["pictures"]["rows"] == []
+    merged, n = _stamp(a), len(asked)
+    say["open"] = b                                      # another project was opened meanwhile
+    assert not w.compare_undo_merge() and "Another project is open" in told[-1] and a in told[-1]
+    assert _stamp(a) == merged and len(asked) == n and w.st["compare"]["undo"] == "1 picture"
+    del say["open"]
     assert w.compare_undo_merge() and w.st["compare"]["undo"] == ""
     assert len(w.st["compare"]["result"]["parts"]["pictures"]["rows"]) == 1
     assert {p: v[0] for p, v in _stamp(a).items()} == {p: v[0] for p, v in was.items()}

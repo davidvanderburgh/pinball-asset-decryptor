@@ -10,7 +10,7 @@ import { FloatWin, useSingleton } from "./shellx_dialogs.js";
 const base = (f) => (f || "").replace(/[\\/]+$/, "").split(/[\\/]/).slice(-2).join(" / ");
 const TITLES = { pictures: "Pictures", scenes: "Scenes", themes: "Themes" };
 // Simon's words
-const REF_NOTE = "* Select an untouched (vanilla) extraction of Stern's original game, with the same Stern version number as the project itself. PAD uses the reference(s) to tell you who made each change. Leave them empty and PAD will still show the differences. Generally, just fill in Reference For (A). Fill in Reference For (B) as well if the two projects are not the same Stern version.";
+const REF_NOTE = "* Select an untouched (vanilla) extraction of the original game, with the same version number as the project itself. PAD uses the reference(s) to tell you who made each change. Leave them empty and PAD will still show the differences. Generally, just fill in Reference For (A). Fill in Reference For (B) as well if the two projects are not the same version.";
 const NOT_YET = "PAD can't compare this yet.";
 
 function FolderRow({ label, field, value, version, recent, placeholder, title, note }) {
@@ -120,15 +120,15 @@ function CompareDialog({ close }) {
       <${FolderRow} label="Project To Compare (B)" field="there" value=${st.there} version=${st.version_there} recent=${st.recent}
         title="Another extracted project of the same game." />
       <${FolderRow} label="Reference For (A) OPTIONAL*" field="stock_here" value=${st.stock_here} version=${st.version_stock_here}
-        note=${st.note_here} title="Stern's original game, in the same version as project (A)." />
+        note=${st.note_here} title="The original game, in the same version as project (A)." />
       <${FolderRow} label="Reference For (B) OPTIONAL*" field="stock_there" value=${st.stock_there} version=${st.version_stock_there}
         note=${st.note_there} placeholder=${st.one ? (st.stock_here ? "Empty: PAD uses Reference For (A)" : "")
           : st.version_there && st.version_here && st.version_there !== st.version_here ? "The versions differ: pick a " + st.version_there + " reference" : ""}
-        title="Stern's original game, in the same version as project (B)." />
+        title="The original game, in the same version as project (B)." />
       <div class="small muted sxc-wide">${REF_NOTE}</div>
     </div>
     <div class="row sxc-kinds"><span class="lbl nw">Compare</span>${st.kinds.map((k) => html`<${Check} key=${k.key} label=${k.label}
-      checked=${k.ready && !!on[k.key]} disabled=${!k.ready} title=${k.ready ? undefined : NOT_YET}
+      checked=${k.ready && !!on[k.key]} disabled=${!k.ready} title=${k.ready ? undefined : k.why || NOT_YET}
       onChange=${(v) => setOn({ ...on, [k.key]: v })} />`)}</div>
     ${!res ? html`<div class="empty small sxc-fill">Pick a Project To Compare (B) and press Compare. Comparing changes nothing in either project.</div>` : html`
       <div class="row sxc-bar">
@@ -144,7 +144,7 @@ function CompareDialog({ close }) {
       <div class="sxc-body">
         <${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.id} selected=${row && row.id} onSelect=${(r) => setSel(r.id)}
           cls="card sx-fill" resizable widths=${widths} onResize=${setWidths}
-          empty=${html`<div class="empty small">${all.length ? "Nothing matches." : "No differences."}</div>`} />
+          empty=${html`<div class="empty small">${all.length ? "Nothing matches." : parts[cur].same || parts[cur].unread ? "No differences." : "There is nothing here to compare."}</div>`} />
         <div class="card sxc-detail">${row ? html`<div class="h3 ellip" title=${row.name}>${row.name}</div>
           ${cur === "themes" && row.versus ? html`<div class="small muted">Theme ${row.theme} of Project B, compared with ${row.versus}.</div>` : null}
           ${row.say ? html`<${Said} say=${row.say} />` : html`<${Pair} row=${row} part=${cur} names=${res.names} />`}

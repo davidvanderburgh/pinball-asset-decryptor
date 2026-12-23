@@ -5576,9 +5576,9 @@ GENERAL_CONTENT = [
      "project differ from another project of the same game, side by side.\n\n"
      "1. Pick the **Project To Compare (B)**. The open project is **(A)**.\n"
      "2. Pick a **Reference For (A)** if you have one: an untouched extraction of "
-     "Stern's original game, in the same version as the project. PAD can then say who "
+     "the original game, in the same version as the project. PAD can then say who "
      "made each change: A, B, both, or the game's maker.\n"
-     "3. Pick a **Reference For (B)** too if the two projects are not the same Stern "
+     "3. Pick a **Reference For (B)** too if the two projects are not the same "
      "version.\n"
      "4. Tick what to compare and press **Compare**.\n\n"
      "**Save report…** saves the list as a web page with the pictures in it. "
@@ -5591,8 +5591,8 @@ GENERAL_CONTENT = [
      "**Themes** lists what each theme of (B) shows in its own way: scenes, fonts, video look, videos and music mode. "
      "It is compared with your theme of the same name, or with theme 1 if you have none. Tick what you want and PAD asks "
      "which theme it goes into, or makes a new one.\n\n"
-     "PAD makes a backup first, **Undo merge** takes the merge back, and "
-     "(B) is never changed. To go the other way, open project (B) and compare "
+     "If (A) already has changes of its own, PAD makes a backup of them first. "
+     "**Undo merge** takes the merge back until you close PAD, and (B) is never changed. To go the other way, open project (B) and compare "
      "again."),
     ("Moved to another PC?",
      "A project records WHERE each replacement came from, not a copy. Move the "

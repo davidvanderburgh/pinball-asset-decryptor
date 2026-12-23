@@ -1,0 +1,63 @@
+# PAD-2329: multi-boot build and update in minutes
+
+A two-image Spike 2 card took 15 min to build (11 compact) and 14 min to update to a new Stern release
+(6.5 compact, `pad1585_own_update.md`). Goal: build under 6 min, update under 3.
+
+## Where the time went
+
+- **Free space was copied.** A King Kong LE games partition is 14.5 GB and its filesystem uses 4.8 GB.
+- **The same data was read again and again**: hashed file by file, copied whole, read back whole, then hashed
+  file by file once more, for each image.
+- **An update that moved image 1 to a new release built the whole card again**, though only 32 of 1341 files
+  (1.36 of 4.15 GB) differ between King Kong LE 1.00 and 1.01.
+
+## What changed
+
+- `core/used_copy.py` (shared by every maker): works out which blocks an ext filesystem uses, copies those in disk
+  order, and in the same pass takes a digest of every 8 MiB piece and the sha256 of every file. Four reads are under
+  way at once. A filesystem not cleanly unmounted is copied whole.
+- `mkmulticard.py build` copies each games partition that way and leaves `<card>.pN.used.json` (the pieces and their
+  digests) where `<card>.pN.md5` used to be for p3 and p7 up. p2 keeps its `.p2.md5`.
+- `verify` drops the page cache, reads the card's used blocks off the disk once, and holds them to those digests and
+  the files' hashes to `trees.json`. It is a full read-back, not a sample. Cards with the old sidecars are checked
+  as before.
+- `mkmulticard.py update` carries a new release's system partitions into the card (`carry_system`) and writes only the
+  files that differ. p2 is backed up first, and an update stopped at any step is finished by running it again. On a
+  normal card the new release must have the same partition table; if it does not, the app builds a new card beside
+  the old one, as it used to for every new release.
+- An update that first mixes game versions on a card asks before it goes ahead, as a build does.
+
+An app from before this change that checks a card built after it can report a difference in free space.
+
+## Measured
+
+King Kong LE, two images, 2026-12-23. Sources and cards on this PC's SSD, read from WSL, file cache emptied and no
+stored hashes before each run. Build is [modded 1.00, Stern 1.01]. Update is [1.00, 1.00] to [modded 1.01, Stern 1.01].
+
+| | Old tool | New tool |
+|---|---|---|
+| Normal card: plan | 2 s | 3 s |
+| Normal card: build | 326 s | 87 s |
+| Normal card: verify | 384 s | 28 s |
+| **Normal card, all** | **11.9 min** | **2.0 min** |
+| Compact card: plan | 77 s | 21 s |
+| Compact card: build | 227 s | 57 s |
+| Compact card: verify | 94 s | 37 s |
+| **Compact card, all** | **6.6 min** | **1.9 min** |
+| Update, normal card, with its check | a new card: as above | 1.9 min |
+| Update, compact card, with its check | a new card: as above | 1.7 min |
+
+The cards David keeps are on D:, a spinning disk that other jobs shared all day, so there is no clean time
+for the new tool there. The old tool's build alone took 831 s on it. The new one reads and writes about 9.6 GB
+instead of about 29 GB each way.
+
+The app's update also makes the modded image before the card is touched. Copying the stock image for that takes 9 s on
+the SSD. Writing the mod's own files into it comes on top and depends on the mod; it was not timed here.
+
+`mkmulticard.py selftest` (as root, about 4 min) holds a card updated in place to a fresh build of
+the same images, and stops the update after every step.
+
+## Not done here
+
+Spike 3 (`mks3multi.py`) and Jersey Jack (`mkjjpmulti.py`) have their own copy and check code and do not use
+`used_copy.py` yet. The one-game card writer is unchanged.

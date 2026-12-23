@@ -264,21 +264,29 @@ _ILLEGAL_FN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _BARE_WAV = re.compile(r"^(?:\d+m\d+s\d+ - )?idx0*(\d+)\.wav$", re.IGNORECASE)  # PAD-1998: length-prefixed too
 
 
+def named_file(fn, name_map):
+    """What the bare ``idxNNNN.wav`` *fn* is called with its name from *name_map*
+    (``idxNNNN - <NAME>.wav``), or ``None`` when the map does not name it."""
+    m = _BARE_WAV.match(fn)
+    name = name_map.get(int(m.group(1))) if m else None
+    if not name:
+        return None
+    safe = _ILLEGAL_FN.sub("", name).strip().rstrip(".")[:80] or "sound"
+    return fn[:-4] + " - " + safe + ".wav"
+
+
 def apply_names(audio_dir, name_map, log=None):
-    """Rename each bare ``idxNNNN.wav`` the map names to ``idxNNNN - <NAME>.wav`` (Spike 2's
-    menu-named files, ``engine._apply_sfx_names``).  Returns the count renamed."""
+    """Rename each bare ``idxNNNN.wav`` the map names to ``idxNNNN - <NAME>.wav`` (as Spike 2's
+    menu-named files are).  Returns the count renamed."""
     if not name_map or not os.path.isdir(audio_dir):
         return 0
     renamed = 0
     for fn in sorted(os.listdir(audio_dir)):
-        m = _BARE_WAV.match(fn)
-        name = name_map.get(int(m.group(1))) if m else None
-        if not name:
+        named = named_file(fn, name_map)
+        if not named:
             continue
-        safe = _ILLEGAL_FN.sub("", name).strip().rstrip(".")[:80] or "sound"
         try:
-            os.replace(os.path.join(audio_dir, fn),
-                       os.path.join(audio_dir, fn[:-4] + " - " + safe + ".wav"))
+            os.replace(os.path.join(audio_dir, fn), os.path.join(audio_dir, named))
             renamed += 1
         except OSError:
             pass
@@ -398,20 +406,25 @@ def resolve(lists, parts):
 
 
 def seconds_by_idx(image_path):
-    """``{idx: seconds}`` of the container's recordings (44100 Hz frames)."""
+    """``{idx: seconds}`` of the container's recordings (44100 Hz frames).  *image_path* may be
+    an open binary file."""
     from .spike3_sound import ImageSound
-    return {r.index: r.duration_s for r in ImageSound(image_path).records}
+    img = (ImageSound.from_file(image_path) if hasattr(image_path, "read")
+           else ImageSound(image_path))
+    return {r.index: r.duration_s for r in img.records}
 
 
-def map_sounds(game_raw, image_path, output_dir, audio_dir=None, log=None):
+def map_sounds(game_raw, image_path, output_dir, audio_dir=None, log=None, names=None):
     """From the Spike 3 game program's bytes *game_raw* and its ``image.bin`` at *image_path*:
     write :data:`.clip_sounds.REQUESTS_TSV` into *output_dir* (the Audio tab's Requests column;
-    ``None``: no map; *image_path* may be an open binary file when *audio_dir* is not given) and,
+    ``None``: no map; *image_path* may be an open binary file) and,
     with *audio_dir* (the folder its ``idxNNNN.wav`` were decoded to), name the sounds the
     game's Sound Test names, as a Spike 2 extract does, and the music its DJ Mixer names
     (:mod:`.dj_mixer`; a Sound Test name wins).  Returns ``(requests mapped, sounds
     named)``; ``(0, 0)`` writes nothing, and the Audio tab then says it could not be read.
-    ``PINBALL_SOUND_REQUESTS=0`` / ``PINBALL_SFX_NAMES=0`` turn either off (Spike 2's)."""
+    ``PINBALL_SOUND_REQUESTS=0`` / ``PINBALL_SFX_NAMES=0`` turn either off (Spike 2's).
+    With the dict *names* the sounds are not written yet (PAD-2280): it gets ``{idx: name}``
+    for :func:`named_file` and no file is renamed."""
     from . import clip_sounds as _cs
     from .info import container_counts
     mapped = named = 0
@@ -461,8 +474,13 @@ def map_sounds(game_raw, image_path, output_dir, audio_dir=None, log=None):
             elif log:
                 log("The game's sound requests couldn't be matched to its sounds.", "info")
         if audio_dir and os.environ.get("PINBALL_SFX_NAMES") != "0":
-            names = sound_names(entries, lists, parts, seconds_by_idx(image_path), log)
-            named = apply_names(audio_dir, {**songs, **names}, log)
+            found = {**songs, **sound_names(entries, lists, parts,
+                                            seconds_by_idx(image_path), log)}
+            if names is None:
+                named = apply_names(audio_dir, found, log)
+            else:
+                names.update(found)
+                named = len(found)
     except Exception as e:                                   # noqa: BLE001
         if log:
             log("The sound request map couldn't be written (%s)." % e, "info")

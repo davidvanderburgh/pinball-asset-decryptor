@@ -18,6 +18,7 @@ import threading
 import time
 
 from ..core import see_in_game as SIG
+from .emulate_modestart import BUSY
 from .tabs.base import rpc
 
 #: how long a started mode has to play the asset by itself, and the direct request to be seen
@@ -38,6 +39,7 @@ TEXT_STARTING = "Starting the emulator with your edits. %s plays when the game i
 TEXT_BOOTING = "Waiting for the game to start up…"
 TEXT_COIN = "Starting a game first…"
 TEXT_ASKING = "Starting %s…"
+TEXT_EXTRACTING = "The Extract is still running. Try again when it is done."
 TEXT_OTHER_CARD = ("The emulator is running another card. Stop it, then click See it in the game again.")
 TEXT_STOPPING = "The emulator is still stopping. Try again in a moment."
 TEXT_NO_START = "The emulator did not start. The log below says why."
@@ -84,6 +86,9 @@ def go(window, kind, rel, project, edited=False):
     if emu is None or not project:
         return False
     window.select_tab(name)
+    from ..core.extract_feed import active_feed
+    if active_feed(project) is not None:        # PAD-2280: the tabs list files the Extract has yet to write
+        return emu._see_begin(os.path.splitext(os.path.basename(rel))[0], run=lambda alive, say: TEXT_EXTRACTING)
     return emu.see_asset(kind, rel, project, edited)
 
 
@@ -274,14 +279,15 @@ class SeeInGameMixin(SeeCard):
     def _see_request(self, alive, say, target):
         """Ask the runtime for *target* until it says yes or no: ``(state, line, since)``, *since*
         where its answers begin in mode.log; ``("ended", "", 0)`` when the run went down."""
-        end = time.monotonic() + TRIES_S
+        end, busy = time.monotonic() + TRIES_S, False
         while alive() and time.monotonic() < end:
             if not (self._last_up or self._launched()):
                 return "ended", "", 0
-            say(TEXT_ASKING % target.label)
+            say(TEXT_BOOTING if busy else TEXT_ASKING % target.label)
             self._see_clips_from = self._see_clip_end()
             ok, out = self._gms_tryit("startmode", *target.args)
             m = re.search(r"@@modelog (\d+)", out) if ok else None
+            busy = BUSY in out                   # the rig saves its boot, or loads a saved one: not now
             if m is None:
                 time.sleep(3.0)
                 continue

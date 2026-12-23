@@ -284,6 +284,14 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-sec-h { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin: 5px 0 0; padding: 4px 3px; border: 0; border-radius: 6px; background: none;
   color: var(--ink-3); font: inherit; cursor: pointer; }
 .bk-sec.shut .bk-sec-h { flex: 1 1 auto; margin: -3px 0; text-align: left; }
+/* PAD-2304: the notes put away, one quiet line that opens */
+.bk-note-acts { display: flex; gap: 2px; flex: 0 0 auto; }
+.bk-hidden { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.bk-hidden-h { display: flex; align-items: center; gap: 6px; align-self: flex-start; margin: -4px 0; padding: 3px 6px; border: 0; border-radius: 6px;
+  background: none; color: var(--ink-3); font-family: inherit; cursor: pointer; }
+.bk-hidden-h:hover { color: var(--ink); }
+.bk-hidden-h svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.bk-hidden .note { opacity: .75; }
 .bk-shut { display: flex; align-items: center; gap: 6px; border-radius: 6px; padding: 4px 0; }
 .bk-shut-n { border: 1px dashed var(--line-2); border-radius: 6px; padding: 3px 12px; background: none; color: var(--ink-2); font: 500 12.5px var(--sans); cursor: pointer; }
 .bk-shut-n:hover { color: var(--ink); border-color: var(--ink-3); }

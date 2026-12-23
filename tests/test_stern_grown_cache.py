@@ -318,7 +318,8 @@ def test_the_preview_switch_off_keeps_the_cache_out(monkeypatch, tmp_path):
     cache's replay is proven on the synthetic card only, so until a real-card Write has
     taken the hit path and booted it stays behind the switch: off, a plain build that
     grows the bank for a longer replacement (PAD_STERN_AUDIO_GROW=1, no modes) never even
-    opens the cache, and a second one derives again."""
+    opens the cache, and a second one derives again (the counted stand-in here is always asked;
+    the app's own derive is kept by the staged bank's bytes, switch or no switch, PAD-2275)."""
     from tests.test_stern_audio_grow import BLOCK, _edits, _grow_card, _params, _run
     monkeypatch.setenv("PAD_STERN_AUDIO_GROW", "1")
     monkeypatch.setattr(engine, "_mode_family_on", lambda: False)

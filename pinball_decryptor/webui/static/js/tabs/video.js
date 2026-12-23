@@ -4,8 +4,10 @@
 // webui/tabs/video.py (every rule, message and file operation lives there).
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Check, Seg, Chip,
-         Note, Table, useLanding, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, Twist, mediaUrl }
+         Note, Table, useLanding, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, Twist, mediaUrl,
+         WAITING_TIP }
   from "../core/ui.js";
+import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
 import { skelRows } from "../core/skeleton.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { useNs } from "../core/store.js";
@@ -14,6 +16,7 @@ import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { LookGL } from "./video_gl.js";
 import { testCol } from "../core/testtick.js";
 import { UnlockBox } from "../core/unlock_box.js";
+import { ContentSearch } from "../core/content_search.js";
 import { goTo } from "../core/goto.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 
@@ -240,9 +243,9 @@ function clock(pos, dur) {
 // Tk tree's minwidth.  Measured over every slot, not only the filtered view,
 // so typing in Search doesn't make the columns jump.
 const FIT_MAX = 480;
-const COL_MIN = { rel: 160, len: 46, res: 70, imp: 64, cur: 64, wri: 64, keep: 64, fmt: 80, aud: 70, org: 58, rep: 110, fit: 70, col: 56, conv: 60, modes: 110, seen: 120 };
+const COL_MIN = { rel: 160, len: 46, res: 70, imp: 64, cur: 64, wri: 64, keep: 64, fmt: 80, aud: 70, org: 58, mark: 58, rep: 110, fit: 70, col: 56, conv: 60, modes: 110, seen: 120 };
 const HEADS = { rel: "Original Video", len: "Length", res: "Original", imp: "Imported", cur: "Current", wri: "Written", keep: "Imported size", fmt: "Format",
-                aud: "Audio", org: "Origin", rep: "Replacement", fit: "Vs stock", col: "Color", conv: "Convert", modes: "Played in",
+                aud: "Audio", org: "Origin", mark: "Mark", rep: "Replacement", fit: "Vs stock", col: "Color", conv: "Convert", modes: "Played in",
                 seen: "When it plays" };
 // Simon (2026-11-21): "another column (Probably audio, video, images and even text) to account for whether the
 // asset is original or custom (custom being an asset that isn't original but has been extracted from the current
@@ -328,7 +331,7 @@ function rowFit(r, f) {
     w = { rel: textWidth(r.dir, f.mono) + textWidth(r.name, f.body), len: textWidth(r.len, f.mono) + (r.scr ? textWidth(r.scr, f.body) + 34 : 0),
           res: textWidth(r.ro || r.res, f.body), imp: textWidth(r.ri || "", f.body), cur: textWidth(r.rc || "", f.body),
           wri: textWidth(r.rw || "", f.body), fmt: textWidth(r.fmt, f.body), aud: textWidth(r.aud, f.body),
-          org: textWidth(r.og || "—", f.body),
+          org: textWidth(r.og || "—", f.body), mark: textWidth(markWord(r.mk), f.body) + 20,
           rep: textWidth(r.rep, f.body), fit: textWidth(r.fit || "", f.mono), col: 0, conv: textWidth(r.conv, f.body),
           modes: textWidth(modesText(r), f.body), seen: textWidth(r.seen || "", f.body) };
     rowFits.set(r, w);
@@ -1069,6 +1072,7 @@ export default function VideoTab() {
   const q = s.quality || {};
   const best = s.best || {};
   const undo = s.undo || {};
+  useEffect(() => { call("video.gpu_check"); }, []);
   const [sel, setSel] = useState(() => new Set());
   const anchor = useRef(null);
   const selectJob = useRef(null);
@@ -1215,6 +1219,7 @@ export default function VideoTab() {
     const at = { x: e.clientX, y: e.clientY };
     const info = await call("video.row_menu", rels);
     if (!info) return;
+    const marked = (ids) => markMenu("video", ids, ids.map((k) => (allRows.find((q) => q.rel === k) || {}).mk));
     if (info.multi) {
       openMenu(at, [
         { label: `${info.rows} slot${info.rows === 1 ? "" : "s"} selected`, disabled: true },
@@ -1226,6 +1231,7 @@ export default function VideoTab() {
           : { label: "No replacements in this selection", disabled: true },
         info.csave && { sep: true },
         info.csave && { label: info.csave, title: T.csave, onClick: () => call("video.colour_save", rels) },
+        { sep: true }, marked(rels),
       ]);
       return;
     }
@@ -1279,6 +1285,7 @@ export default function VideoTab() {
       info.open_rep && { label: "Open replacement in default app", onClick: () => call("video.open_default", rel, "rep") },
       { label: info.reveal, onClick: () => call("video.reveal", rel) },
       info.partition && { label: "Find in Partition Explorer", onClick: () => call("video.find_in_partition", rel) },
+      { sep: true }, marked([rel]),
     ]);
   };
 
@@ -1310,7 +1317,7 @@ export default function VideoTab() {
   const modesCol = !!(md.ready && (md.list || []).length);
   // PAD-1232: Vs stock, once a clip has a replacement to compare
   const fitCol = allRows.some((r) => r.fit);
-  const minWidth = 30 + ["rel", "len", "res", "fmt", "aud", "org", "rep"].concat(fitCol ? ["fit"] : [], modesCol ? ["modes"] : []).reduce((a, k) =>
+  const minWidth = 30 + ["rel", "len", "res", "fmt", "aud", "org", "rep"].concat(showMarks(s) ? ["mark"] : [], fitCol ? ["fit"] : [], modesCol ? ["modes"] : []).reduce((a, k) =>
     a + (tuned[k] ? Math.max(36, tuned[k]) : FLEX.includes(k) ? COL_MIN[k] : fit[k]), 0) + fit.conv
     + (colorCol ? fit.col + 10 : 0) + (modesCol ? 8 : 7) * 10 + 20;
   const dragFrom = useRef(null);
@@ -1351,6 +1358,8 @@ export default function VideoTab() {
     { key: "org", label: "Origin", width: width("org"), sort: "org", title: ORG_TIP,
       render: (r) => (!r.og ? html`<span class="muted">—</span>`
         : html`<span class=${r.og === "Custom" ? "vid-org-custom" : "dim"} ...${tip(ORG_TIP)}>${r.og}</span>`) },
+    ...(showMarks(s) ? [{ key: "mark", label: "Mark", width: width("mark"), sort: "mark", title: MARK_TIP,
+      render: (r) => html`<${MarkCell} mk=${r.mk} />` }] : []),
     // PAD-1115: a clip a game screen shows for a fixed time: that time, amber when the clip freezes or is cut
     { key: "len", label: "Length", width: width("len"), num: true, sort: "len",
       render: (r) => (r.scr
@@ -1379,8 +1388,8 @@ export default function VideoTab() {
       render: (r) => (r.rw ? html`<span class=${cx(r.rd && "vid-res-down")} ...${tip(r.rd
         ? { head: RES_TIPS.wri, lines: [{ text: "Smaller than you imported it: the screen never shows more, or the machine can't play more.", tone: "accent" }] }
         : RES_TIPS.wri)}>${r.rw}</span>` : "") },
-    { key: "fmt", label: "Format", width: width("fmt"), sort: "fmt", titleOf: (r) => r.fmt,
-      render: (r) => html`<span class=${r.fmt_bad ? "err-ink" : "dim"}>${r.fmt}</span>` },
+    { key: "fmt", label: "Format", width: width("fmt"), sort: "fmt", titleOf: (r) => (r.w ? undefined : r.fmt),
+      render: (r) => html`<span class=${r.fmt_bad ? "err-ink" : "dim"} ...${r.w ? tip(WAITING_TIP) : null}>${r.fmt}</span>` },
     { key: "aud", label: "Audio", width: width("aud"), sort: "aud", render: (r) => html`<span class="dim">${r.aud}</span>` },
     { key: "keep", label: "Imported size", width: width("keep"), cls: "vid-keepcell", title: KEEP_TIP,
       render: (r) => (!r.kr ? ""
@@ -1539,6 +1548,7 @@ export default function VideoTab() {
     <//>
     ${s.ffmpeg_missing ? html`<${Note} kind="err">${T.ffmpeg}<//>` : null}
     <section class="card vid-card" ref=${cardRef}>
+      <${PickBar} ns="video" s=${s} />
       <div class="toolbar">
         <${Field} ns="video" k="search" value=${s.search} placeholder="Search" cls="search"
           prefix=${html`<${Icon} name="search" />`} />
@@ -1546,6 +1556,7 @@ export default function VideoTab() {
           onChange=${(v) => call("video.set_change_filter", v)} /></span>
         ${md.ready ? html`<${Check} checked=${!s.hide_unused} label="Show unused" title=${T.unused}
           onChange=${(v) => call("video.set_hide_unused", !v)} />` : null}
+        <${ContentSearch} ns="video" content=${s.content} />
         ${modesCol ? html`<${Select} cls="vid-modefilter" sm value=${md.filter || ""} title=${T.modeFilter}
           options=${[{ value: "", label: "Every mode" }].concat((md.list || []).map((m) => ({ value: m.id, label: `${m.label} (${m.n})` })))}
           onChange=${(v) => call("video.set_mode_filter", v)} />`
@@ -1561,6 +1572,8 @@ export default function VideoTab() {
             onChange=${(v) => call("video.set_trim", v)} />
           ${s.best_supported && (s.words || {}).best_tick !== false ? html`<${Check} checked=${s.best_quality} label="Best quality" title=${s.best_tip} cls="small"
             onChange=${(v) => call("video.set_best_quality", v)} />` : null}
+          <${Check} checked=${s.gpu && s.gpu_ok !== false} label="Use graphics card" title=${s.gpu_tip} cls="small" disabled=${s.gpu_ok === false}
+            onChange=${(v) => call("video.set_gpu", v)} />
         </span>
       </div>
       <${SetStrip} what="clips" />
@@ -1569,7 +1582,7 @@ export default function VideoTab() {
           selected=${selected} onSelect=${onSelect} onActivate=${(r) => choose(r.rel)} onContext=${onContext}
           sort=${s.sort} onSort=${(k) => call("video.sort", k)}
           resizable widths=${tuned} onResize=${onResize} style=${`--vid-minw:${Math.round(minWidth)}px`}
-          rowClass=${(r) => cx(r.rep_cls === "stray" && "vid-foreign")}
+          rowClass=${(r) => cx(r.w && "row-waiting", r.rep_cls === "stray" && "vid-foreign")}
           onFileDrop=${(r) => dropOn(r.rel)} landing=${landing}
           empty=${emptyNode} />
       </div>

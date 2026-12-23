@@ -40,7 +40,7 @@ const PACED = ["blink", "pulse", "chase"];
 const LIT_PATTERNS = PATTERNS.filter(([p]) => p !== "hurry" && p !== "off");   // PAD-503: no clock runs while a mode is lit
 const LIT_INSERTS_MAX = 8;                                        // PAD-521: block_modes.LIT_INSERTS_MAX
 const OPS = [["+", "+"], ["-", "−"], ["*", "×"], ["/", "÷"],
-  ["&", "AND"], ["|", "OR"], ["^", "XOR"], ["&~", "AND NOT"], ["<<", "<<"], [">>", ">>"]];   // PAD-2267: bits (core/block_change.py)
+  ["&", "AND"], ["|", "OR"], ["^", "XOR"], ["&~", "AND NOT"], ["<<", "shift left"], [">>", "shift right"]];   // PAD-2267: bits (core/block_change.py)
 const CMPS = [["<", "<"], ["<=", "≤"], ["=", "="], ["!=", "≠"], [">=", "≥"], [">", ">"]];
 const TRUTHS = [["true", "is true"], ["false", "is false"]];   // PAD-2267: after bits, saved as != 0 and = 0
 const SCOOP_WHICH = [["next", "the next ball"], ["every", "every ball"]];   // PAD-395
@@ -61,11 +61,11 @@ const MERGE_MS = 1000;        // the same box changed again within this is the s
 
 // PAD-2235: what a Change block does with its number (none = add, as every Change block saved before it)
 const CHANGE_HOWS = [["add", "up by"], ["sub", "down by"], ["mul", "times"], ["div", "divided by"],
-  ["and", "AND with"], ["or", "OR with"], ["xor", "XOR with"], ["clear", "clear bits"], ["shl", "shift left by"], ["shr", "shift right by"]];   // PAD-2267
+  ["and", "AND with"], ["or", "OR with"], ["xor", "XOR with"], ["clear", "AND NOT with"], ["shl", "shift left by"], ["shr", "shift right by"]];   // PAD-2267
 const TIP = {
   grip: "Drag to move this block. Hold Ctrl (Option on a Mac) as you drop it to leave this one here and drop a copy.",   // PAD-2306
-  changeHow: "What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by drops any fraction, so 7 divided by 2 is 3, and dividing by 0 gives 0. The rest work on bits, so one variable can remember many targets (worth 1, 2, 4, 8 and so on). OR with 4 marks the third target, clear bits 4 unmarks it, XOR with 4 flips it, AND with 4 keeps only that one.",
-  opPick: "+ − × ÷ do sums. The rest work on bits, for a variable that remembers many targets (worth 1, 2, 4, 8 and so on). targets AND 4 is 0 until the third target is marked. OR marks, AND NOT unmarks, XOR flips. << and >> move every bit left or right.",
+  changeHow: "What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by drops any fraction, so 7 divided by 2 is 3, and dividing by 0 gives 0. The rest work on bits, so one variable can remember many targets (worth 1, 2, 4, 8 and so on). OR with 4 marks the third target, AND NOT with 4 unmarks it, XOR with 4 flips it, AND with 4 keeps only that one.",
+  opPick: "+ − × ÷ do sums. The rest work on bits, for a variable that remembers many targets (worth 1, 2, 4, 8 and so on). targets AND 4 is 0 until the third target is marked. OR marks, AND NOT unmarks, XOR flips. Shift left and shift right move every bit along.",
   truePick: "Is true: at least one of the bits you check is on. Is false: none of them is. Or compare with a number: (targets AND 3) = 3 needs both of the first two targets.",
   meters: "Bars it shows while it runs, each filled with a value out of the most it can be (a health bar per character, an energy meter), its label over it. Up to four, down the right edge of the screen. Hidden under the game's own displays and gone at its end.",
   meterNumbers: "Show the value and its most after the label: CYCLOPS 3/5.",
@@ -637,7 +637,7 @@ function Val({ e, path, ed }) {
     case "weapon_mult": return html`<span class="bk-w" ...${tip(JTIP.weaponMult)}>the weapon multiplier</span>`;
     case "combo_steps": return html`<span class="bk-w" ...${tip(TIP.comboSteps)}>shots made of</span><${Pick} value=${e.combo} options=${comboNames(ed.prog)} missing="(no combo has that name)" onChange=${(v) => set("combo", v)} />`;
     case "op": return html`<span class="bk-w">(</span><${Slot} kind="num" value=${e.a} path=${[...path, "a"]} ed=${ed} />
-      <${Pick} value=${e.op} options=${OPS} width=${e.op === "&~" ? 104 : /[&|^]/.test(e.op) ? 78 : 58} title=${TIP.opPick} onChange=${(v) => set("op", v)} />
+      <${Pick} value=${e.op} options=${OPS} width=${/<<|>>/.test(e.op) ? undefined : e.op === "&~" ? 104 : /[&|^]/.test(e.op) ? 78 : 58} title=${TIP.opPick} onChange=${(v) => set("op", v)} />
       <${Slot} kind="num" value=${e.b} path=${[...path, "b"]} ed=${ed} /><span class="bk-w">)</span>`;
     default: return html`<span class="bk-w" ...${tip(TIP[e.k] || "")}>${valueWord(ed.ch, e.k)}</span>`;
   }
@@ -713,7 +713,7 @@ function StmtBody({ b, path, ed }) {
     case "set": return html`<span class="bk-w">Set</span><${Pick} value=${b.var} options=${ed.vars.map((v) => v.name)} missing="(no such variable)" onChange=${(v) => set("var", v)} />
       <span class="bk-w">to</span><${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} />`;
     case "change": return html`<span class="bk-w">Change</span><${Pick} value=${b.var} options=${ed.vars.map((v) => v.name)} missing="(no such variable)" onChange=${(v) => set("var", v)} />
-      <${Pick} value=${b.how || "add"} options=${CHANGE_HOWS} width=${120} title=${TIP.changeHow}
+      <${Pick} value=${b.how || "add"} options=${CHANGE_HOWS} width=${/^sh/.test(b.how) ? undefined : 134} title=${TIP.changeHow}
         onChange=${(v) => set("how", v === "add" ? undefined : v)} /><${Slot} kind="num" value=${b.by} path=${[...path, "by"]} ed=${ed} />`;   // PAD-2235
     case "callout": {
       const opts = az(ed.ch.callouts, byLabel).map((c) => ({ value: c.role || String(c.id), label: c.label }));
@@ -891,8 +891,9 @@ export function showRow(paths, block = "center") {
   el.classList.remove("bk-flash"); void el.offsetWidth; el.classList.add("bk-flash");
   setTimeout(() => el.classList.remove("bk-flash"), 1600);
 }
-// A note at the top, with a way to its row when it is about one.  reveal opens the script the row is folded into.
-export function MarkNote({ text, kind, paths, reveal }) {
+// A note at the top, with a way to its row when it is about one.  reveal opens the script the row is folded into;
+// extra: another button after it (PAD-2304: Hide, Show again).
+export function MarkNote({ text, kind, paths, reveal, extra }) {
   const show = () => {
     if (!reveal) { showRow(paths); return; }
     reveal(paths);
@@ -900,7 +901,7 @@ export function MarkNote({ text, kind, paths, reveal }) {
   };
   const go = (paths || []).length ? html`<${Button} size="xs" kind="ghost" title="Scroll to the row this is about"
     onClick=${show}>Show the row<//>` : null;
-  return html`<${Note} kind=${kind} action=${go}>${text}<//>`;
+  return html`<${Note} kind=${kind} action=${extra ? html`<span class="bk-note-acts">${go}${extra}</span>` : go}>${text}<//>`;
 }
 export function notePaths(marks, text) {
   return (marks || []).filter((m) => m.text === text).flatMap((m) => m.paths || []);
@@ -1019,6 +1020,52 @@ function useFolds(key) {
       setShut(next);
       try { localStorage.setItem(key, JSON.stringify(next)); } catch (e) { /* private window */ }
     } };
+}
+
+// ------------------------------------------------------------------ hidden notes (PAD-2304)
+// Ben: a note can be right and still not matter for a mode. Hide puts it (and its row's icon) away behind one line under
+// the notes, for that project's mode, kept for good. By the note's own words, so one that comes to say something else
+// shows again. Only notes: a problem stops a build, so it always shows.
+const HIDDEN_NOTES = "pad.blocks.hidden_notes";
+const HIDDEN_MAX = 200, HIDDEN_CHARS = 48000;                    // ui_prefs keeps at most 64 KB a key
+export function readHidden(text) {
+  try {
+    const v = JSON.parse(text || "[]");
+    return Array.isArray(v) ? v.filter((x) => Array.isArray(x) && x.length === 3 && x.every((t) => typeof t === "string")) : [];
+  } catch (e) { return []; }
+}
+// The list with a note of a mode hidden (as its newest) or shown again; the oldest go when it is full.
+export function flipHidden(list, project, slug, text, hide) {
+  const next = list.filter((x) => !(x[0] === project && x[1] === slug && x[2] === text));
+  if (hide) next.push([project, slug, text]);
+  while (next.length > HIDDEN_MAX || JSON.stringify(next).length > HIDDEN_CHARS) next.shift();
+  return next;
+}
+// A mode's notes and marks as [notes shown, notes hidden, marks shown]
+export function splitNotes(list, project, slug, notes, marks) {
+  const off = new Set(list.filter((x) => x[0] === project && x[1] === slug).map((x) => x[2]));
+  return [(notes || []).filter((t) => !off.has(t)), (notes || []).filter((t) => off.has(t)),
+    (marks || []).filter((m) => m.kind !== "note" || !off.has(m.text))];
+}
+function useHiddenNotes(project, slug) {
+  const read = () => { try { return readHidden(localStorage.getItem(HIDDEN_NOTES)); } catch (e) { return []; } };
+  const [list, setList] = useState(read);
+  return { list, flip: (text, hide) => {
+    const next = flipHidden(read(), project, slug, text, hide);
+    setList(next);
+    try { localStorage.setItem(HIDDEN_NOTES, JSON.stringify(next)); } catch (e) { /* private window */ }
+  } };
+}
+// The one line the hidden notes fold into; shut each time the mode is opened.
+function HiddenNotes({ notes, children }) {
+  const [open, setOpen] = useState(false);
+  if (!notes.length) return null;
+  return html`<div class="bk-hidden">
+    <button type="button" class="bk-hidden-h small" aria-expanded=${open ? "true" : "false"}
+      ...${tip(open ? "Folds the hidden notes away" : "Shows the notes you hid on this mode")}
+      onClick=${(e) => { e.stopPropagation(); setOpen(!open); }}><${Twist} open=${open} />${notes.length === 1 ? "1 hidden note" : `${notes.length} hidden notes`}</button>
+    ${open ? children : null}
+  </div>`;
 }
 
 function FoldAll({ onAll, openTip, shutTip }) {
@@ -2048,7 +2095,9 @@ export function BlocksEditor({ s, c, pg }) {
   const b = c.blocks || {};
   const { prog } = pg;
   const ed = useEd(pg, { ...(b.choices || {}), mode_shows: s.mode_shows || [], show_pick: s.show_pick || {} });   // PAD-1476; PAD-1475 reopened
-  ed.marks = rowMarks(b.marks);   // PAD-2223
+  const hidden = useHiddenNotes(s.project || "", c.slug);   // PAD-2304
+  const [shown, away, marks] = splitNotes(hidden.list, s.project || "", c.slug, b.notes, b.marks);
+  ed.marks = rowMarks(marks);   // PAD-2223
   ed.varUses = b.var_uses || [];   // PAD-2269
   // a hat dropped on the workspace starts a new script
   const wsDrop = {
@@ -2102,10 +2151,14 @@ export function BlocksEditor({ s, c, pg }) {
     ["Its own clips and sounds", html`<${OwnMedia} prog=${prog} ed=${ed} s=${s} folder=${c.folder} />`,
       n([...(prog.clips || []), ...(prog.sounds || []), ...(prog.beds || []), ...(prog.music ? [prog.music] : [])])],
   ];
+  const note = (t, hide) => html`<${MarkNote} key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal}
+    extra=${html`<${Button} size="xs" kind="ghost" title=${hide ? "Hides this note on this mode. It stays in the hidden notes line below."
+      : "Puts this note back with the others"} onClick=${(e) => { e.stopPropagation(); hidden.flip(t, hide); }}>${hide ? "Hide" : "Show again"}<//>`} />`;
   return html`<div class="bk-editor">
     <${Palette} ed=${ed} />
     <${Workspace} pg=${pg} ed=${ed} wsDrop=${wsDrop} sections=${sections}
-        notes=${(b.notes || []).map((t) => html`<${MarkNote} key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal} />`)}>
+        notes=${html`${shown.map((t) => note(t, true))}
+          <${HiddenNotes} key=${"hidden " + c.slug} notes=${away}>${away.map((t) => note(t, false))}<//>`}>
       <div class="bk-scripts">
         ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
         <div class="bk-newscript small muted">${scripts.length ? "Drag a When block here, or press one on the left, for another script." : "Start with a When block from the left: drag it here or press it."}</div>

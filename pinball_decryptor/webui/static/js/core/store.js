@@ -3,11 +3,11 @@
 //   state[ns]   one object per tab / the shell ("shell", "extract", ...)
 //   logLines    the current manufacturer's log
 //
-// Python publishes "state" patches (only the keys that changed), "item"
-// updates (one row of a list), log lines and a few one-off events; this
-// module applies them and re-renders whoever uses the namespace.
+// Python publishes "state" patches (only the keys that changed), "item" and
+// "items" updates (rows of a list), log lines and a few one-off events; this
+// module applies them and re-renders whoever uses the keys that changed.
 //
-//   const s = useNs("extract")        // re-renders when extract changes
+//   const s = useNs("extract")        // re-renders when a key it reads changes
 //   const shell = useNs("shell")
 //   onEvent("open_dialog", e => ...)  // one-off events
 
@@ -26,24 +26,56 @@ const eventListeners = new Map();  // type -> Set(fn)
 let connected = false;
 const connListeners = new Set();
 
-// PAD-1546: how many times each namespace (and "*", any of them) has changed,
-// so a component that subscribes after its render can tell it missed one
-const nsVersion = new Map();
+// PAD-1546: when each namespace, and each key of it, last changed (a count of
+// all changes), so a component that subscribes after its render can tell it
+// missed one
+let changes = 0;
+const nsChanged = new Map();       // ns -> count at its last change
+const keyChanged = new Map();      // ns -> Map(key -> count at its last change)
 let logVersion = 0;
 
-function emitNs(ns) {
-  nsVersion.set(ns, (nsVersion.get(ns) || 0) + 1);
-  if (ns !== "*") nsVersion.set("*", (nsVersion.get("*") || 0) + 1);
+// The keys in *keys* of *ns* are new: tell whoever listens to the namespace.
+function emitNs(ns, keys) {
+  changes += 1;
+  nsChanged.set(ns, changes);
+  if (!keyChanged.has(ns)) keyChanged.set(ns, new Map());
+  const at = keyChanged.get(ns);
+  for (const k of keys) at.set(k, changes);
   const set = nsListeners.get(ns);
-  if (set) for (const fn of [...set]) fn();
-  const all = nsListeners.get("*");
-  if (all) for (const fn of [...all]) fn();
+  if (set) for (const fn of [...set]) fn(keys);
 }
 
 export function subscribe(ns, fn) {
   if (!nsListeners.has(ns)) nsListeners.set(ns, new Set());
   nsListeners.get(ns).add(fn);
   return () => nsListeners.get(ns).delete(fn);
+}
+
+// What a component gets from useNs (PAD-2283): the namespace as it is NOW,
+// noting each key it is asked for in *sub*.  A spread or Object.keys asks for
+// all of them.  The notes only grow, so a part of the page that is shut for a
+// moment, or a handler that read a key once, costs a redraw and never misses
+// one.  A child given this object notes its keys for the component it is from:
+// one that shows something busy calls useNs itself.
+function watched(ns, sub) {
+  const space = () => state[ns] || {};
+  return new Proxy({}, {
+    get(_, k) {
+      if (typeof k === "string") sub.keys.add(k);
+      return space()[k];
+    },
+    has(_, k) {
+      if (typeof k === "string") sub.keys.add(k);
+      return k in space();
+    },
+    ownKeys() { sub.all = true; return Reflect.ownKeys(space()); },
+    getOwnPropertyDescriptor(_, k) {
+      if (typeof k === "string") sub.keys.add(k);
+      const d = Reflect.getOwnPropertyDescriptor(space(), k);
+      return d && { ...d, configurable: true };
+    },
+    set(_, k, v) { (state[ns] || (state[ns] = {}))[k] = v; return true; },
+  });
 }
 
 // PAD-1546: the subscription is made in the same task as the render (a layout
@@ -53,14 +85,23 @@ export function subscribe(ns, fn) {
 // gap, until some later change happened to re-render it.
 export function useNs(ns) {
   const [, force] = useState(0);
-  const seen = useRef(0);
-  seen.current = nsVersion.get(ns) || 0;
+  const ref = useRef(null);
+  let sub = ref.current;
+  if (!sub || sub.ns !== ns) sub = ref.current = { ns, keys: new Set(), all: false, view: null, made: -1, drawn: 0 };
+  sub.drawn = changes;
+  // a new object only when the namespace changed, for whoever compares it
+  const now = nsChanged.get(ns) || 0;
+  if (!sub.view || sub.made !== now) { sub.view = watched(ns, sub); sub.made = now; }
   useLayoutEffect(() => {
-    const off = subscribe(ns, () => force((n) => n + 1));
-    if ((nsVersion.get(ns) || 0) !== seen.current) force((n) => n + 1);
+    const off = subscribe(ns, (keys) => {
+      if (sub.all || keys.some((k) => sub.keys.has(k))) force((n) => n + 1);
+    });
+    const at = keyChanged.get(ns) || new Map();
+    const missed = (k) => (at.get(k) || 0) > sub.drawn;
+    if (sub.all ? (nsChanged.get(ns) || 0) > sub.drawn : [...sub.keys].some(missed)) force((n) => n + 1);
     return off;
   }, [ns]);
-  return state[ns] || {};
+  return sub.view;
 }
 
 export function useLog() {
@@ -145,6 +186,76 @@ function dropPendingUpTo(maxId) {
   logPending = logPending.filter((l) => l.id > maxId);
 }
 
+// ROWS WAIT FOR THE FRAME TOO (PAD-2283).  Each row update copied its whole
+// list and redrew the tab: a scan reading the lengths of 6,000 sounds did that
+// 6,000 times.  They now go in together, once a frame, with one copy of the
+// list.  Whatever else arrives keeps its place: a "state" for the same
+// namespace, or a one-off event, puts the waiting rows in first.
+let rowsPending = [];              // {ns, key, rows: [[index, row], ...]}
+let rowsFlushDue = false;
+// On a slow computer one redraw of a tab takes many frames, and rows landing
+// every frame left no time for a click.  The next rows wait three times as long
+// as the last ones took to draw (half a second at most).
+let rowsReadyAt = 0;
+
+let rowsFrame = 0, rowsTimer = 0;
+
+function queueRows(ns, key, rows) {
+  rowsPending.push({ ns, key, rows });
+  if (!rowsFlushDue) rowsSoon();
+}
+
+function rowsSoon() {
+  rowsFlushDue = true;
+  const wait = rowsReadyAt - performance.now();
+  if (wait <= 16 && typeof requestAnimationFrame === "function") rowsFrame = requestAnimationFrame(landRows);
+  rowsTimer = setTimeout(landRows, wait > 16 ? wait : 100);
+}
+
+function landRows() {
+  if (rowsFrame) cancelAnimationFrame(rowsFrame);
+  clearTimeout(rowsTimer);
+  rowsFrame = 0;
+  const t0 = performance.now();
+  flushRows();
+  // the redraw is a microtask of this task: a new task starts after it
+  setTimeout(() => {
+    const now = performance.now();
+    rowsReadyAt = now + Math.min(500, 3 * (now - t0));
+    rowsFlushDue = false;
+    if (rowsPending.length) rowsSoon();
+  }, 0);
+}
+
+function flushRows(only) {
+  if (!rowsPending.length) return;
+  const mine = only === undefined ? rowsPending : rowsPending.filter((p) => p.ns === only);
+  if (!mine.length) return;
+  rowsPending = only === undefined ? [] : rowsPending.filter((p) => p.ns !== only);
+  const byNs = new Map();
+  for (const p of mine) {
+    if (!byNs.has(p.ns)) byNs.set(p.ns, {});
+    putRows(p.ns, byNs.get(p.ns), p.key, p.rows);
+  }
+  for (const [ns, lists] of byNs) {
+    const keys = Object.keys(lists);
+    if (!keys.length) continue;
+    state[ns] = { ...state[ns], ...lists };
+    emitNs(ns, keys);
+  }
+}
+
+// *rows* into a copy of the list state[ns][key]; *lists* holds the copies made so far
+function putRows(ns, lists, key, rows) {
+  const old = (state[ns] || {})[key];
+  if (!lists[key]) {
+    if (!Array.isArray(old)) return;
+    lists[key] = old.slice();
+  }
+  const list = lists[key];
+  for (const [i, row] of rows) if (i >= 0 && i < list.length) list[i] = row;
+}
+
 function currentMfr() {
   return (state.shell && state.shell.mfr && state.shell.mfr.key) || "";
 }
@@ -152,20 +263,23 @@ function currentMfr() {
 function apply(e) {
   switch (e.t) {
     case "state": {
-      if (e.replace) state[e.ns] = { ...e.patch };
-      else state[e.ns] = { ...(state[e.ns] || {}), ...e.patch };
-      emitNs(e.ns);
+      flushRows(e.ns);
+      const old = state[e.ns] || {};
+      const patch = { ...e.patch };
+      // a long list with few rows changed comes as those rows
+      const lists = {};
+      for (const [key, rows] of Object.entries(e.items || {})) putRows(e.ns, lists, key, rows);
+      Object.assign(patch, lists);
+      state[e.ns] = e.replace ? patch : { ...old, ...patch };
+      emitNs(e.ns, e.replace ? [...new Set([...Object.keys(old), ...Object.keys(patch)])] : Object.keys(patch));
       break;
     }
     case "item": {
-      const space = state[e.ns] || (state[e.ns] = {});
-      const list = space[e.key];
-      if (Array.isArray(list) && e.index >= 0 && e.index < list.length) {
-        const copy = list.slice();
-        copy[e.index] = e.value;
-        state[e.ns] = { ...space, [e.key]: copy };
-        emitNs(e.ns);
-      }
+      queueRows(e.ns, e.key, [[e.index, e.value]]);
+      break;
+    }
+    case "items": {
+      queueRows(e.ns, e.key, e.rows);
       break;
     }
     case "log": {
@@ -195,6 +309,7 @@ function apply(e) {
       break;
     }
     default:
+      flushRows();
       break;
   }
   const set = eventListeners.get(e.t);
@@ -282,6 +397,8 @@ export async function loadAll() {
   if (!r.ok) throw new Error("state " + r.status);
   const j = await r.json();
   flushHold();            // older than what was just read
+  rowsPending = [];
+  const before = new Map(Object.keys(state).map((ns) => [ns, Object.keys(state[ns] || {})]));
   for (const k of Object.keys(state)) delete state[k];
   Object.assign(state, j.state || {});
   seq = j.seq || 0;
@@ -289,8 +406,9 @@ export async function loadAll() {
   logMaxId = logLines.reduce((m, l) => Math.max(m, l.id || 0), 0);
   dropPendingUpTo(logMaxId);
   logMaxId = logPending.reduce((m, l) => Math.max(m, l.id || 0), logMaxId);
-  for (const ns of Object.keys(state)) emitNs(ns);
-  emitNs("*");
+  for (const ns of new Set([...before.keys(), ...Object.keys(state)])) {
+    emitNs(ns, [...new Set([...(before.get(ns) || []), ...Object.keys(state[ns] || {})])]);
+  }
   emitLog();
 }
 

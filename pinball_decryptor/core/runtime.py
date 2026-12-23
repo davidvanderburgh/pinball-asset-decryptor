@@ -504,6 +504,11 @@ def install(log=None, progress=None, runner=None, opener=None,
         # _why, not stderr: wsl.exe writes its errors to STDOUT, so a full
         # disk read "exit 4294967295" here and the reason was lost (PAD-840)
         from . import prereqs
+        if prereqs._hypervisor_off():
+            # PAD-2316: wsl.exe's error for this blames the feature or the
+            # BIOS, and both are on.
+            raise RuntimeError("could not import the runtime: %s\n%s"
+                               % (_why(out), prereqs.vm_platform_reason()))
         if prereqs.vm_platform_error(_why(out)):
             # PAD-1564: WSL from the Store, the feature under it off.  The
             # import cannot work until that changes, and "if WSL 2 is not

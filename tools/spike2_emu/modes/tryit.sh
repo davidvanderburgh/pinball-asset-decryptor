@@ -332,6 +332,13 @@ case "$cmd" in
             case "$k" in *[!0-9A-Fa-f]*) die "a recording's key is 16 hex digits, not '$k'" ;; esac
             n="$n $k"
         fi
+        # PAD-2289: not while the boot is being saved or a saved one loaded (watch.sh, PAD-2281): the request would
+        # be saved with it and come back at every later start, or be lost with the game that is replaced
+        warm=$(cat "$PAD_LOGDIR/padwarm.pid" 2>/dev/null)
+        if [ -n "$warm" ] && tr '\0' ' ' < "/proc/$warm/cmdline" 2>/dev/null | grep -q 'watch[.]sh'; then
+            echo "@@busy"
+            exit 4
+        fi
         # where mode.log ends before the request: the app reads the runtime's answer from there (modelog)
         size=$( [ -f "$DUMP/mode.log" ] && wc -c < "$DUMP/mode.log" | tr -d ' ' )
         echo "@@modelog ${size:-0}"

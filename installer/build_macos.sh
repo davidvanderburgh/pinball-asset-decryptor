@@ -424,6 +424,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.audio_profiles" \
     --hidden-import "pinball_decryptor.plugins.stern.theme_readback" \
     --hidden-import "pinball_decryptor.plugins.stern.theme_file" \
+    --hidden-import "pinball_decryptor.plugins.stern.warm_start" \
     --hidden-import "pinball_decryptor.plugins.stern.prolonged_comp" \
     --hidden-import "pinball_decryptor.plugins.stern.score_feed" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_shows" \
@@ -480,6 +481,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.music_gain" \
     --hidden-import "pinball_decryptor.plugins.stern.ret_use" \
+    --hidden-import "pinball_decryptor.plugins.stern.retheme_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --collect-all "unicorn" \
     --collect-all "capstone" \
@@ -491,6 +493,10 @@ pyinstaller \
     ${WHISPER_METAL_ARGS[@]+"${WHISPER_METAL_ARGS[@]}"} \
     --collect-all "ctranslate2" \
     --collect-all "onnxruntime" \
+    `# The Voice studio records with sounddevice; PortAudio is in its data package (PAD-2284).` \
+    --hidden-import "sounddevice" \
+    --hidden-import "_cffi_backend" \
+    --collect-all "_sounddevice_data" \
     --collect-all "av" \
     --collect-all "tokenizers" \
     --collect-all "huggingface_hub" \
@@ -534,6 +540,12 @@ for t in debugfs e2fsck dumpe2fs mke2fs; do
 done
 env -i PATH=/usr/bin:/bin "$APP_PATH/Contents/Frameworks/e2fsprogs/debugfs" -V
 env -i PATH=/usr/bin:/bin "$APP_PATH/Contents/Frameworks/chromaprint/fpcalc" -version
+
+# --- What macOS shows when the app first asks for the microphone ---------
+# Without this line macOS ends the app instead of asking (PAD-2284). Before signing: the signature covers Info.plist.
+plutil -replace NSMicrophoneUsageDescription \
+    -string "The Voice studio records your callouts from the microphone." \
+    "$APP_PATH/Contents/Info.plist"
 
 # --- Ad-hoc code signing so macOS doesn't flag the app as "damaged" ------
 echo "Ad-hoc code signing..."

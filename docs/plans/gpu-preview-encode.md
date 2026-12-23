@@ -14,7 +14,8 @@ the only place changed.
 Untouched on purpose, so their bytes do not change:
 
 - everything that goes onto a card (`core.video._ENCODERS`, `transcode_video_to`,
-  mode assets, attract items);
+  mode assets, attract items). PAD-2279 later added an option for
+  converted H.264 clips, on by default for Spike 2 (`gpu-build-encode.md`);
 - files the user keeps: scene video export, machine-screen recordings,
   extraction outputs (DP ProRes/cdmd, Williams, Spooky).
 

@@ -36,16 +36,16 @@ def godzilla(tmp_path):
 
 
 @pytest.mark.parametrize("mfr,pages", [
-    ("stern", ["feed", "wifi", "remote", "screen", "care"]),
-    ("jjp", ["remote", "care"]), ("spooky", ["remote", "care"]), ("bof", ["remote", "care"]),
-    ("pb", ["remote", "care"]), ("ap", ["remote", "care"]), ("dp", ["remote", "care"]), ("williams", [])])
+    ("stern", ["feed", "wifi", "remote", "screen", "phone", "care"]),
+    ("jjp", ["remote", "phone", "care"]), ("spooky", ["remote", "phone", "care"]), ("bof", ["remote", "phone", "care"]),
+    ("pb", ["remote", "phone", "care"]), ("ap", ["remote", "phone", "care"]), ("dp", ["remote", "phone", "care"]), ("williams", [])])
 def test_each_maker_lists_the_pages_it_has(tmp_path, mfr, pages):
     with web_app(tmp_path, mfr=mfr) as w:
         w.call("network.open_sub", "")
         w.drain()
         assert _keys(w) == pages
         assert (w.state("network")["offered"] is not False) == ("remote" in pages)
-        for key in ("feed", "wifi", "remote", "screen", "care", "nothing"):
+        for key in ("feed", "wifi", "remote", "screen", "phone", "care", "nothing"):
             w.call("network.open_sub", key)             # one that is not there opens the tab's own page
             assert w.state("network")["sub"] == (key if key in pages else "")
 
@@ -54,13 +54,13 @@ def test_a_spike_3_card_has_no_card_settings(tmp_path):
     with web_app(tmp_path, mfr="stern", era="spike3") as w:
         w.call("network.open_sub", "")
         w.drain()
-        assert [k for k in _keys(w) if k != "feed"] == ["remote", "screen", "care"]
+        assert [k for k in _keys(w) if k != "feed"] == ["remote", "screen", "phone", "care"]
 
 
 def test_a_dot_follows_its_option(godzilla):
     w = godzilla
-    assert _keys(w) == ["feed", "wifi", "remote", "screen", "care"]
-    assert [x.get("on") for x in w.state("network")["subs"]] == [False, False, False, False, None]
+    assert _keys(w) == ["feed", "wifi", "remote", "screen", "phone", "care"]
+    assert [x.get("on") for x in w.state("network")["subs"]] == [False, False, False, False, False, None]
     assert _row(w, "screen")["what"] == "Remote buttons"        # "Off" alone would read as the screen's
     w.call("modes.set_score_feed", True, "http://192.168.1.20:8080/scores")
     assert _row(w, "feed")["on"] is True and _row(w, "feed")["note"] == "Write puts it on the card"

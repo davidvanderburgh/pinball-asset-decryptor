@@ -316,6 +316,7 @@ input[type=range] { accent-color: var(--accent); }
 .list .li.sel { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
 .list .li .r { margin-left: auto; }
 .spin { width: 14px; height: 14px; border: 2px solid var(--line-2); border-top-color: var(--accent); border-radius: 50%; animation: rot .8s linear infinite; display: inline-block; flex: 0 0 14px; }
+.cs-line { display: inline-flex; align-items: center; gap: 6px; }
 @keyframes rot { to { transform: rotate(360deg); } }
 
 /* ----------------------------------------------------------------- tables */
@@ -336,6 +337,9 @@ input[type=range] { accent-color: var(--accent); }
 .tbl .tr.drop-on, .tbl .tr.drop-on:hover { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
 /* PAD-2297 (js/core/dropmotion.js): while a file is over the window, everything that takes it lifts off the page, the one
    under the file most; the dropped file's name flies to its row; the row is swept once when its replacement is set */
+/* PAD-2280: a file the running Extract has still to write; it brightens as it lands */
+:where(.tbl .tr) > * { transition: opacity var(--dur) var(--ease-out); }
+.tbl .tr.row-waiting > * { opacity: .5; }
 .tbl .tr.takes-file, [data-drop] { transition: transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
 html[data-files="page"] .tbl .tr.takes-file, html[data-files="dialog"] .scrim .tbl .tr.takes-file { transform: translateY(-2px); border-bottom-color: transparent; }
 html[data-files="page"] .tbl .tr.takes-file::before, html[data-files="dialog"] .scrim .tbl .tr.takes-file::before { content: ""; position: absolute;
@@ -487,6 +491,9 @@ html.still .toast-time { display: none; }
 .tip .tip-cp b { font-weight: 600; }
 .tip .tip-k { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; color: var(--accent); padding-top: 1px; }
 /* PAD-1005: {sec} a small heading, {li} a bulleted line, {bar} parts of a whole with a key */
+.tip .tip-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: .4em; }
+.tip .tip-dot.err { background: var(--err); }
+.tip .tip-dot.warn { background: var(--warn); }
 .tip .tip-sec { margin-top: 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
 .tip .tip-li { color: var(--ink-2); margin-top: 2px; padding-left: 12px; position: relative; }
 .tip .tip-li::before { content: "•"; position: absolute; left: 1px; color: var(--ink-3); }
@@ -866,3 +873,12 @@ html.bp-1100 .sub-tiles { grid-template-columns: 1fr; }
 .tbl .scroller:has(> .skel-rows) { overflow: hidden; }
 html.w-stack .skel-split { grid-template-columns: minmax(0, 1fr); }
 html.w-stack .skel-split.skel-fill { flex: none; }
+/* PAD-2288: a list opened from the Retheme map, and the Mark column (js/core/marks.js) */
+.pick-bar { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 12px; border: 1px solid var(--accent-line);
+  border-radius: 8px; background: var(--accent-soft); }
+.pick-bar .grow { flex: 1 1 auto; }
+.pick-name { font-weight: 600; }
+.mark-cell { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mark-cell svg { width: 14px; height: 14px; flex: none; }
+.mark-checked svg { color: var(--ok); }
+.mark-needs svg { color: var(--warn); }

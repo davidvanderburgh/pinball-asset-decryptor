@@ -1559,6 +1559,9 @@ teardown() {
     rm -f "$BOARD_RUN" 2>/dev/null
     # the lease's idle clock starts now, not when the slot was taken
     touch -c "$(pad_board_dir)/slot-$PAD_SLOT.lock" 2>/dev/null
+    # PAD-2281: what the game is set to, read while it is still up; `close`
+    # below pairs it with the machine's memory for the next cold start
+    [ -n "${WARM:-}" ] && warm settings
     [ -n "$GAMEPG" ] && kill -9 -"$GAMEPG" 2>/dev/null
     # The only two patterns that actually match the guest; see alive.sh for why
     # the rig's historic 'godzilla_pro/game' pattern never could.
@@ -1567,6 +1570,7 @@ teardown() {
     # The boot selector (item 90), in case the run ends while the menu is up:
     # arm-binfmt reaches it on WSL, its comm is the only handle elsewhere.
     pad_pkill -9 -x codeselect
+    [ -n "${WARM:-}" ] && warm close
     # PAD_PIVOT runs exec qemu explicitly (no binfmt) and fold the guest log in
     # through a tail; kill it too. -F holds the file open forever otherwise.
     [ -n "$GAMEOUTTAIL" ] && kill -9 "$GAMEOUTTAIL" 2>/dev/null
@@ -2567,7 +2571,24 @@ launch_game() {
         tail -F "$ROOT/dump/game.out" >> "$LOG" 2>/dev/null &
         GAMEOUTTAIL=$!
     fi
+    # PAD-2281: beside the guest, start from the saved boot if this one would
+    # be the same (a cold start only: Restart game has asked already), or save
+    # this boot when it reaches attract.
+    if [ -n "$WARM" ]; then
+        if [ "${BOOT_KIND:-start}" = restart ]; then warm keep "$GAMEPG" boot & else warm keep "$GAMEPG" cold & fi
+        echo $! > "$PAD_LOGDIR/padwarm.pid"      # PAD-2289: tryit.sh startmode waits for it
+    fi
 }
+# PAD-2281: START FROM THE BOOT SAVED LAST TIME (warmstart.py). On a run with
+# your edits that can be checkpointed; PAD_WARM=0 turns it off. Not with the
+# boot selector: which game boots is chosen after this.
+WARM=""
+if [ -n "${PAD_OVERRIDE_DIR:-}" ] && [ -n "${PAD_PIVOT:-}" ] && ! [ "${PAD_SELECT:-}" = 1 ] \
+        && [ "${PAD_WARM:-1}" != 0 ]; then
+    WARM=1
+fi
+warm() { PAD_GAME="$GAME" PAD_HOME="$PAD_HOME" PAD_WARM_WATCH=$$ python3 "$S/warmstart.py" "$@" 2>> "$PAD_LOGDIR/padwarm.log"; }
+[ -n "$WARM" ] && warm open
 launch_game
 
 # The virtual playfield: clickable switches, inserts lit from the wire.
@@ -3426,8 +3447,26 @@ fi
 # game is the one it froze), and a sped-up one boots at 1x as every start does.
 REBOOT_REQ=$ROOT/dump/reboot.req
 rm -f "$REBOOT_REQ"
+# PAD-2281: Restart game with edits that a saved boot can take: the edits are
+# staged with the old game still up, then that boot is loaded in its place.
+warm_restart() {
+    [ -n "$WARM" ] || return 1
+    bash "$S/overrides.sh" "$PAD_OVERRIDE_DIR" > /dev/null || return 1
+    local rc=0
+    echo $$ > "$PAD_LOGDIR/padwarm.pid"
+    warm restart || rc=1
+    rm -f "$PAD_LOGDIR/padwarm.pid"
+    [ "$rc" = 0 ] || return 1
+    if [ -n "$BALLPG" ]; then
+        kill -9 -"$BALLPG" 2>/dev/null
+        pad_pkill -9 -f 'ballfeed[.]py'
+        launch_ballfeed
+    fi
+    echo "[watch] Restart game: the game is up"
+}
 reboot_game() {
     local i
+    rm -f "$REBOOT_REQ"
     echo "[watch] Restart game: booting the game again (the game window and"
     echo "[watch]   the playfield stay open)"
     if [ -f "$SW_HOST" ]; then
@@ -3599,7 +3638,7 @@ while :; do
     # (removed) first, which is that script's answer that a session has it.
     if [ -f "$REBOOT_REQ" ]; then
         rm -f "$REBOOT_REQ"
-        reboot_game
+        warm_restart || reboot_game
         continue
     fi
     # A DEAD GUEST THAT IS STILL A PROCESS (led_zeppelin_le, item 80,

@@ -160,6 +160,12 @@ class JJPReplayMixin:
         iso = self._mr["iso"]
         if g is None or not iso or self._mr_running():
             return False
+        from . import multiboot_docker as D
+        # parity: a Mac's container has no USB, so no security key, and none of the game's Linux devices
+        if D.enabled():
+            self._mr_push(why="Jersey Jack games do not run in the app on a Mac, and the replay records its own "
+                              "game. Use the app on Windows or Linux for this.")
+            return False
         if self._busy or self._last_up:
             self._mr_push(why="Stop the game on the rig first. The replay needs the rig to itself.")
             return False

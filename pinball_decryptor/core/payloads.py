@@ -61,6 +61,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
@@ -221,6 +222,159 @@ register_host(Payload(
     url=_DCS_RELEASE + "DCSEncoder.exe",
 ))
 
+# PAD-2284 Voice studio: the voice that speaks a typed line.  Kokoro-82M v1.0 (Apache-2.0) in its half-precision
+# ONNX form, nine of its stock voices, and the word lists out of the misaki wheel (Apache-2.0; it is read as a zip,
+# never imported).  Fetched when somebody first asks for a voice: most people never need the 170 MB.
+_KOKORO = ("https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/"
+           "1939ad2a8e416c0acfeecc08a694d14ef25f2231/")
+
+register_host(Payload(
+    key="KokoroModel",
+    filename="kokoro-v1.0-fp16.onnx",
+    release_tag="onnx-community/Kokoro-82M-v1.0-ONNX",
+    sha256="ba4527a874b42b21e35f468c10d326fdff3c7fc8cac1f85e9eb6c0dfc35c334a",
+    size=163234740,
+    version="Kokoro-82M v1.0 (hexgrad, Apache-2.0)",
+    what="speaks a line typed in the Voice studio",
+    dest="",
+    url=_KOKORO + "onnx/model_fp16.onnx",
+))
+
+#: the stock voices the Voice studio offers -> the pinned hash of each voice file
+KOKORO_VOICES = {
+    "af_heart": "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b",
+    "af_bella": "f69d836209b78eb8c66e75e3cda491e26ea838a3674257e9d4e5703cbaf55c8b",
+    "af_nicole": "cd2191ab31b914ed7b318416b0e4440fdf392ddad9106a060819aa600a64f59a",
+    "am_fenrir": "c27989f741f7ee34d273a39d8a595cc0837d35f5ced9a29b7cc162614616df43",
+    "am_michael": "1d1f21dd8da39c30705cd4c75d039d265e9bc4a2a93ed09bc9e1b1225eb95ba1",
+    "am_puck": "fcf73c989033e9233e0b98713eca600c8c74dcc1614b37009d5450ff4a2274a0",
+    "bf_emma": "669fe0647f9dd04fcab92f1439a40eeb4c8b4ab1f82e4996fe3d918ce4a63b73",
+    "bf_isabella": "3754352c4aaa46d17f27654ab7518d65b62ad6163a0f55a5f4330c2da2c4e94f",
+    "bm_george": "c4b235a4c1f2cd3b939fed08b899ce9385638b763f7b73a59616c4fc9bd6c9bc",
+}
+
+for _voice, _sha in KOKORO_VOICES.items():
+    register_host(Payload(
+        key="KokoroVoice-" + _voice,
+        filename="kokoro-%s.bin" % _voice,
+        release_tag="onnx-community/Kokoro-82M-v1.0-ONNX",
+        sha256=_sha,
+        size=522240,
+        version="Kokoro-82M v1.0 (hexgrad, Apache-2.0)",
+        what="a stock voice of the Voice studio",
+        dest="",
+        url=_KOKORO + "voices/%s.bin" % _voice,
+    ))
+
+register_host(Payload(
+    key="VoiceWords",
+    filename="misaki-0.9.4-py3-none-any.whl",
+    release_tag="misaki 0.9.4",
+    sha256="90e2eeb169786c014c429e5058d2ea6bcd02d651f2a24450ba6c9ffc0f8da15a",
+    size=3617774,
+    version="misaki 0.9.4 (hexgrad, Apache-2.0)",
+    what="how English words are said, for the Voice studio",
+    dest="",
+    url="https://files.pythonhosted.org/packages/82/ec/0ee4110ddb54278b8f21c40a140370ae8f687036c4edf578316602697c56/"
+        "misaki-0.9.4-py3-none-any.whl",
+))
+
+# Only the Windows app, and only when its Python has no onnxruntime of its own (the Mac and Linux builds carry it, and
+# so does a PC with Auto-name call-outs installed).  For Python 3.12, which is the one the app ships.
+register_host(Payload(
+    key="VoiceRuntime",
+    filename="onnxruntime-1.23.2-cp312-cp312-win_amd64.whl",
+    release_tag="onnxruntime 1.23.2",
+    sha256="25de5214923ce941a3523739d34a520aac30f21e631de53bba9174dc9c004435",
+    size=13470528,
+    version="ONNX Runtime 1.23.2 (Microsoft, MIT)",
+    what="runs the Voice studio's voice",
+    dest="",
+    url="https://files.pythonhosted.org/packages/c0/b4/569d298f9fc4d286c11c45e85d9ffa9e877af12ace98af8cab52396e8f46/"
+        "onnxruntime-1.23.2-cp312-cp312-win_amd64.whl",
+))
+
+
+class DownloadCancelled(Exception):
+    """A download was stopped, by its *cancel* saying so or its *progress* callback raising this: it comes out as it is,
+    and leaves no part file."""
+
+
+# PAD-2286: "Split vocals and music" (core.stem_split) runs a voice model on
+# this PC.  Both halves are upstream files fetched on first use: the model
+# (Meta's Demucs v4, the vocals specialist, as ONNX with half-size weights)
+# and Microsoft's onnxruntime, of which only the native library is used, from
+# whichever archive the platform's official release ships it in.
+register_host(Payload(
+    key="stem-model",
+    filename="htdemucs_ft_vocals_fp16weights.onnx",
+    release_tag="StemSplitio/htdemucs-ft-vocals-onnx 2ef0d757",
+    sha256="0cbe651f535415c9d26a7bb614f7d322dd5a080fa0298f2e50f478030a994dce",
+    size=165612636,
+    version="Demucs v4 htdemucs_ft vocals (Meta, MIT)",
+    what="tells the vocals and the music of a song apart",
+    dest="",
+    url="https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx/resolve/"
+        "2ef0d757d3e226d0da85fb8c71514f464fcabdd0/"
+        "htdemucs_ft_vocals_fp16weights.onnx",
+))
+
+# The model behind "Search by content" (PAD-2285): SigLIP turns a picture and
+# a few words into numbers that can be compared.  It runs in the same
+# onnxruntime as the song splitter.
+_SIGLIP = ("https://huggingface.co/Xenova/siglip-base-patch16-224/resolve/"
+           "4649052661e53c7000355844105f8a1792088239/")
+for _key, _file, _path, _sha, _size, _what in (
+        ("picture-model", "siglip_vision_quantized.onnx",
+         "onnx/vision_model_quantized.onnx",
+         "ef14a954f3d57e1806666432bd9785004c1dc27100aa260eee0cb0f10a5de058",
+         99499129, "tells what a picture shows"),
+        ("picture-words", "siglip_text_quantized.onnx",
+         "onnx/text_model_quantized.onnx",
+         "ad0329b1f35acc66d8953ff2559ce358da8eb0a7011794cf951523d63a4dbce2",
+         111475220, "reads the words a picture is searched by"),
+        ("picture-tokenizer", "siglip_tokenizer.json", "tokenizer.json",
+         "4a17c975210be5ab4c36b47d8dae4eefb866dbfb1e676e394aad85dc30a3ae08",
+         2398744, "cuts the words a picture is searched by into pieces")):
+    register_host(Payload(
+        key=_key, filename=_file,
+        release_tag="Xenova/siglip-base-patch16-224 46490526",
+        sha256=_sha, size=_size,
+        version="SigLIP base patch16 224 (Google, Apache-2.0)",
+        what=_what, dest="", url=_SIGLIP + _path))
+
+_ORT_RELEASE = "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/"
+
+for _plat, _name, _url, _size, _sha in (
+        ("win-x64", "onnxruntime-1.23.2-cp312-cp312-win_amd64.whl",
+         "https://files.pythonhosted.org/packages/c0/b4/"
+         "569d298f9fc4d286c11c45e85d9ffa9e877af12ace98af8cab52396e8f46/",
+         13470528,
+         "25de5214923ce941a3523739d34a520aac30f21e631de53bba9174dc9c004435"),
+        ("linux-x64", "onnxruntime-linux-x64-1.23.2.tgz", _ORT_RELEASE,
+         8309231,
+         "1fa4dcaef22f6f7d5cd81b28c2800414350c10116f5fdd46a2160082551c5f9b"),
+        ("linux-arm64", "onnxruntime-linux-aarch64-1.23.2.tgz", _ORT_RELEASE,
+         7254068,
+         "7c63c73560ed76b1fac6cff8204ffe34fe180e70d6582b5332ec094810241e5c"),
+        ("mac-arm64", "onnxruntime-osx-arm64-1.23.2.tgz", _ORT_RELEASE,
+         9999931,
+         "b4d513ab2b26f088c66891dbbc1408166708773d7cc4163de7bdca0e9bbb7856"),
+        ("mac-x64", "onnxruntime-osx-x86_64-1.23.2.tgz", _ORT_RELEASE,
+         11676322,
+         "d10359e16347b57d9959f7e80a225a5b4a66ed7d7e007274a15cae86836485a6")):
+    register_host(Payload(
+        key="onnxruntime-" + _plat,
+        filename=_name,
+        release_tag="microsoft/onnxruntime v1.23.2",
+        sha256=_sha,
+        size=_size,
+        version="onnxruntime 1.23.2 (Microsoft, MIT)",
+        what="runs the models that split a song and search pictures",
+        dest="",
+        url=_url + _name,
+    ))
+
 
 def is_published(payload: Payload) -> bool:
     """False while a payload has no pinned hash yet - the app then builds from
@@ -301,8 +455,12 @@ def download(payload: Payload, dest: Optional[str] = None,
              log: Optional[Callable[[str], None]] = None,
              progress: Optional[Callable[[int, int], None]] = None,
              opener: Optional[Callable] = None,
-             repo: str = GITHUB_REPO) -> str:
+             repo: str = GITHUB_REPO,
+             cancel: Optional[Callable[[], bool]] = None) -> str:
     """Fetch one payload into the host cache and return its path.
+
+    *cancel* is asked between blocks; once it says yes the partial file goes
+    and :class:`DownloadCancelled` is raised.
 
     Writes ``<dest>.part`` and renames only after :func:`verify` passes, so a
     failed or tampered download leaves NOTHING that a later run could mistake
@@ -316,10 +474,12 @@ def download(payload: Payload, dest: Optional[str] = None,
         log("Downloading %s (%s)…" % (payload.filename, payload.version))
     part = dest + ".part"
     with in_use(dest):
-        return _download(payload, dest, part, url, log, progress, opener)
+        return _download(payload, dest, part, url, log, progress, opener,
+                         cancel)
 
 
-def _download(payload, dest, part, url, log, progress, opener) -> str:
+def _download(payload, dest, part, url, log, progress, opener,
+              cancel=None) -> str:
     do_open = opener or net.urlopen
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "pad-payloads"})
@@ -327,6 +487,8 @@ def _download(payload, dest, part, url, log, progress, opener) -> str:
                 open(part, "wb") as out:
             done = 0
             while True:
+                if cancel and cancel():
+                    raise DownloadCancelled(payload.filename)
                 block = resp.read(_CHUNK)
                 if not block:
                     break
@@ -334,14 +496,23 @@ def _download(payload, dest, part, url, log, progress, opener) -> str:
                 done += len(block)
                 if progress:
                     progress(done, payload.size)
+    except DownloadCancelled:
+        _unlink(part)
+        raise
     except Exception as exc:                                   # noqa: BLE001
         _unlink(part)
+        host = urllib.parse.urlsplit(url).hostname or "github.com"
+        if host != "github.com":        # a file its own makers publish: there is no "Install from file" for these
+            raise RuntimeError(
+                "could not download %s: %s\n"
+                "Check that this computer is online and that a firewall is not blocking %s."
+                % (payload.filename, exc, host)) from exc
         raise RuntimeError(
             "could not download %s: %s\n"
             "If this machine is behind a firewall, %s and "
             "objects.githubusercontent.com need to be reachable on 443 — or "
             "download the file on another machine and use \"Install from "
-            "file\"." % (payload.filename, exc, "github.com")) from exc
+            "file\"." % (payload.filename, exc, host)) from exc
 
     ok, why = verify(part, payload)
     if not ok:
@@ -357,7 +528,7 @@ def _download(payload, dest, part, url, log, progress, opener) -> str:
 
 
 def ensure_cached(payload: Payload, log=None, progress=None, opener=None,
-                  repo: str = GITHUB_REPO) -> str:
+                  repo: str = GITHUB_REPO, cancel=None) -> str:
     """The cached payload, downloading it only if what is cached is not it.
 
     A cached file that fails verification is re-downloaded rather than trusted
@@ -373,7 +544,7 @@ def ensure_cached(payload: Payload, log=None, progress=None, opener=None,
                 % payload.filename)
         _unlink(path)
     return download(payload, path, log=log, progress=progress, opener=opener,
-                    repo=repo)
+                    repo=repo, cancel=cancel)
 
 
 def install_from_file(payload: Payload, path: str, installer=None, log=None) -> str:

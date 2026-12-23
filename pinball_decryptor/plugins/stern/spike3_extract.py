@@ -444,6 +444,7 @@ class Spike3ExtractPipeline(BasePipeline):
                       % (vol.size / 1e9), "success")
             self._check_cancel()
             os.makedirs(self.output_dir, exist_ok=True)
+            self.feed.begin()
             from .ext4 import Ext4Reader
             counts = self._extract_project(Ext4Reader(vol, 0, vol.size))
         finally:
@@ -465,11 +466,17 @@ class Spike3ExtractPipeline(BasePipeline):
         """The Spike 2 extractors over the decrypted games volume, then the
         sounds.  Returns the per-category counts for the summary."""
         from . import engine
-        out = self.output_dir
+        import threading
+        import time
+        out, feed = self.output_dir, self.feed
         log, cancel = self._log, (lambda: self._cancelled)
+        me, since = threading.get_ident(), time.time()
+        sounds = None
 
         def prog(c, t, d=""):
             self._progress(c, max(t, 1), d)
+            if sounds and threading.get_ident() == me:
+                sounds.serve()
 
         def step(what, fn, *a, **k):
             try:
@@ -479,10 +486,35 @@ class Spike3ExtractPipeline(BasePipeline):
                 return None
 
         counts = {"video": 0, "images": 0, "scenes": 0, "audio": 0}
+        if self._want("audio"):
+            self._progress(0, 1, "Reading the card's sound list")
+            sounds = _CardSounds(self, reader)
+            feed.expect("audio", sounds.rows())
+            self._check_cancel()
+        packs = []
+        if self._want("images") or self._want("video") or self._want("godot"):
+            # PAD-1621: the Godot game's pictures and clips (Pokemon's pokedex,
+            # battles, arenas), in its resource pack, not the Spike 2 tree
+            from . import spike3_godot
+            packs = [(p, spike3_godot.node_reader(reader, n))
+                     for p, n in step("Godot pack search",
+                                      spike3_godot.card_packs, reader) or ()]
         if self._want("video"):
             self._set_phase(2)
-            step("Video extraction", engine.extract_videos, reader, out,
-                 log=log, progress=prog, cancel=cancel)
+            log("Scanning for video assets...", "info")
+            plan = step("Video extraction", engine.plan_videos, reader, out,
+                        cancel)
+            self._check_cancel()
+            rows = (plan.rows() if plan else []) + (
+                step("Godot extraction", spike3_godot.clip_rows, packs) or [])
+            if rows:
+                feed.expect("video", rows)
+            if plan:
+                step("Video extraction", engine.extract_videos, reader, out,
+                     log=log, progress=prog, cancel=cancel, plan=plan,
+                     feed=feed)
+            else:
+                log("No video assets found.", "info")
             counts["video"] = _count_files(os.path.join(out, "video"),
                                            (".mov", ".mp4"))
             self._check_cancel()
@@ -494,25 +526,16 @@ class Spike3ExtractPipeline(BasePipeline):
                                             (".png",), skip=("scene_textures",))
             self._check_cancel()
         if self._want("images") or self._want("video"):
-            # PAD-1621: the Godot game's pictures and clips (Pokemon's pokedex,
-            # battles, arenas), in its resource pack, not the Spike 2 tree
-            from . import spike3_godot
-            packs = [(p, spike3_godot.node_reader(reader, n))
-                     for p, n in step("Godot pack search",
-                                      spike3_godot.card_packs, reader) or ()]
             got = step("Godot extraction", spike3_godot.extract_packs, packs,
                        out, want_images=self._want("images"),
                        want_video=self._want("video"), log=log, progress=prog,
-                       cancel=cancel) or (0, 0)
+                       cancel=cancel, feed=feed) or (0, 0)
             counts["images"] += got[0]
             counts["video"] += got[1]
             self._check_cancel()
         if self._want("godot"):
             # PAD-2090: the Godot game as a project the Godot editor opens
-            from . import spike3_godot, spike3_godot_project
-            packs = [(p, spike3_godot.node_reader(reader, n))
-                     for p, n in step("Godot pack search",
-                                      spike3_godot.card_packs, reader) or ()]
+            from . import spike3_godot_project
             counts["godot"] = step(
                 "Godot project", spike3_godot_project.extract_projects, packs,
                 out, log=log, progress=prog, cancel=cancel) or 0
@@ -535,79 +558,135 @@ class Spike3ExtractPipeline(BasePipeline):
                 os.path.join(out, "images", "scene_textures"), (".png",),
                 skip=("glyphs",))
             self._check_cancel()
-        if self._want("audio"):
+            feed.landed_tree("text", final=True, since=since)
+            feed.kind_done("text")
+        if self._want("images") or self._want("scenes"):
+            feed.landed_tree("images", final=True, since=since)
+            feed.kind_done("images")
+        if sounds:
             self._set_phase(5)
-            counts["audio"], counts["seconds"] = self._extract_sounds(reader)
+            counts["audio"], counts["seconds"] = sounds.write_all()
         return counts
 
     def _extract_sounds(self, reader):
-        """Every sound container to WAVs in its project folder (spike3_write's
-        :func:`.spike3_write.sound_dir`): ``audio/`` for the game's own, its
-        music banks beside them as ``music_catNN_NNNN.wav``."""
-        from . import spike3_write
-        import tempfile
-        sounds, seconds = 0, 0.0
-        for card_path, node, folder, stem in spike3_write.project_sound_dirs(
-                reader):
-            self._check_cancel()
-            dest = os.path.join(self.output_dir, folder)
-            fd, tmp = tempfile.mkstemp(prefix="pad_s3_snd_", suffix=".bin")
-            os.close(fd)
-            try:
-                self._progress(0, 1, "%s: copying the sound container" % folder)
-                reader.extract_file(node, tmp)
-
-                def prog(done, total, folder=folder):
-                    if done == total or done % 25 == 0:
-                        self._progress(done, total, "%s: %d/%d"
-                                       % (folder, done, total))
-                try:
-                    got = spike3_sound.decode_container(
-                        tmp, dest, progress=prog, cancel=self._check_cancel,
-                        stem=stem, duration_names=self.duration_names)
-                except ValueError as e:
-                    self._log("%s could not be decoded to WAVs (%s)."
-                              % (card_path, e), "warn")
-                    continue
-                if stem is None:
-                    self._map_sounds(reader, card_path, tmp, dest,
-                                     folder == spike3_write.GAME_SOUNDS)
-            finally:
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
-            sounds += got["sounds"]
-            seconds += got["seconds"]
-            self._log("%s: %d sounds (%d mono, %d stereo, %.1f min) -> %s"
-                      % (card_path.lstrip("/"), got["sounds"], got["mono"],
-                         got["stereo"], got["seconds"] / 60.0, folder),
-                      "success")
-        return sounds, seconds
-
-    def _map_sounds(self, reader, card_path, image_path, audio_dir, main):
-        """PAD-1244: an ``image.bin``'s sounds as a Spike 2 extract leaves them - named from
-        the Sound Test menu of the ``game`` program beside it and, for the game's own (*main*),
-        ``sound_requests.tsv`` for the Audio tab's Requests column (:mod:`.spike3_requests`).
-        A previous extract's map goes first, so a card it cannot be read from says so."""
-        from . import clip_sounds
-        if main:
-            try:
-                os.remove(os.path.join(self.output_dir, clip_sounds.REQUESTS_TSV))
-            except OSError:
-                pass
-        node = _node_at(reader, os.path.dirname(card_path.rstrip("/")) + "/game")
-        _name_sounds(self, reader.read_file_bytes(node) if node else None, image_path,
-                     audio_dir, self.output_dir if main else None)
+        """Every sound of the card's containers as WAVs.  Returns how many and
+        their seconds."""
+        return _CardSounds(self, reader).write_all()
 
     def _summary(self, counts):
         return summary(counts, self.output_dir)
 
 
-def _name_sounds(pipe, game_raw, image_path, audio_dir, map_dir=None):
+class _CardSounds:
+    """The card's sounds, listed and named from their containers' headers
+    before any is written (PAD-2280), then read straight off the volume one by
+    one.  Each container goes to its project folder (spike3_write's
+    :func:`.spike3_write.sound_dir`): ``audio/`` for the game's own, its music
+    banks beside them as ``music_catNN_NNNN.wav``."""
+
+    def __init__(self, pipe, reader):
+        from . import spike3_modes, spike3_write
+        self.pipe, self.reader = pipe, reader
+        self.conts = []             # [{"path", "node", "folder", "records"}]
+        self.todo = {}              # {rel: (container, record)}
+        for card_path, node, folder, stem in spike3_write.project_sound_dirs(
+                reader):
+            pipe._check_cancel()
+            fh = spike3_modes._NodeFile(reader, node)
+            try:
+                img = spike3_sound.ImageSound.from_file(fh, node["size"])
+                img.validate()
+            except ValueError as e:
+                pipe._log("%s could not be decoded to WAVs (%s)."
+                          % (card_path, e), "warn")
+                continue
+            dest = os.path.join(pipe.output_dir, folder)
+            os.makedirs(dest, exist_ok=True)
+            spike3_sound.clear_old(dest, stem)
+            names = {} if stem else self._names(
+                card_path, fh, dest, folder == spike3_write.GAME_SOUNDS)
+            cont = {"path": card_path, "node": node, "folder": folder,
+                    "records": img.records, "left": len(img.records)}
+            self.conts.append(cont)
+            from .spike3_requests import named_file
+            named = 0
+            for r in img.records:
+                fn = spike3_sound.sound_file_name(img, r, stem,
+                                                  pipe.duration_names)
+                better = named_file(fn, names)
+                named += bool(better)
+                self.todo[folder + "/" + (better or fn)] = (cont, r)
+            if named:
+                pipe._log("Named %d sounds with the names the game gives them."
+                          % named, "success")
+        self.total = len(self.todo)
+
+    def _names(self, card_path, image, audio_dir, main):
+        """PAD-1244: an ``image.bin``'s sounds as a Spike 2 extract leaves them - named from
+        the Sound Test menu of the ``game`` program beside it and, for the game's own (*main*),
+        ``sound_requests.tsv`` for the Audio tab's Requests column (:mod:`.spike3_requests`).
+        A previous extract's map goes first, so a card it cannot be read from says so."""
+        from . import clip_sounds
+        out = self.pipe.output_dir
+        if main:
+            try:
+                os.remove(os.path.join(out, clip_sounds.REQUESTS_TSV))
+            except OSError:
+                pass
+        node = _node_at(self.reader, os.path.dirname(card_path.rstrip("/")) + "/game")
+        names = {}
+        _name_sounds(self.pipe, self.reader.read_file_bytes(node) if node else None,
+                     image, audio_dir, out if main else None, names)
+        return names
+
+    def rows(self):
+        """For :meth:`core.extract_feed.ExtractFeed.expect`."""
+        return [(rel, r.duration_s, 44 + r.body_bytes)
+                for rel, (_cont, r) in self.todo.items()]
+
+    def write(self, rel):
+        cont, r = self.todo.pop(rel)
+        out = os.path.join(self.pipe.output_dir, *rel.split("/"))
+        spike3_sound.write_pcm(out + ".part", r, self.reader.read_range(
+            cont["node"], r.offset, r.body_bytes))
+        os.replace(out + ".part", out)
+        self.pipe.feed.landed(rel, final=True)
+        cont["left"] -= 1
+        if not cont["left"]:
+            mono = sum(1 for x in cont["records"] if x.channels == 1)
+            self.pipe._log(
+                "%s: %d sounds (%d mono, %d stereo, %.1f min) -> %s"
+                % (cont["path"].lstrip("/"), len(cont["records"]), mono,
+                   len(cont["records"]) - mono,
+                   sum(x.duration_s for x in cont["records"]) / 60.0,
+                   cont["folder"]), "success")
+
+    def serve(self):
+        """The sounds somebody pressed Play on, ahead of their turn."""
+        while True:
+            rel = self.pipe.feed.next_wanted(self.todo)
+            if rel is None:
+                return
+            self.write(rel)
+
+    def write_all(self):
+        while self.todo:
+            self.pipe._check_cancel()
+            self.write(self.pipe.feed.next_wanted(self.todo)
+                       or next(iter(self.todo)))
+            done = self.total - len(self.todo)
+            if not self.todo or done % 25 == 0:
+                self.pipe._progress(done, self.total, "Sounds: %d/%d"
+                                    % (done, self.total))
+        return (sum(len(c["records"]) for c in self.conts),
+                sum(r.duration_s for c in self.conts for r in c["records"]))
+
+
+def _name_sounds(pipe, game_raw, image_path, audio_dir, map_dir=None, names=None):
     """Name the sounds decoded from *image_path* into *audio_dir* from the Sound Test menu of
     the game program *game_raw* (``None``: none beside it), and with *map_dir* write the
-    request map there (:func:`.spike3_requests.map_sounds`)."""
+    request map there (:func:`.spike3_requests.map_sounds`).  *names*: a dict to put the names
+    in instead, for sounds not written yet."""
     from . import spike3_requests
     if not game_raw:
         pipe._log("No game program beside %s, so its sounds keep their idx names."
@@ -615,7 +694,7 @@ def _name_sounds(pipe, game_raw, image_path, audio_dir, map_dir=None):
         return
     pipe._progress(0, 1, "Reading the game's Sound Test names")
     spike3_requests.map_sounds(game_raw, image_path, map_dir, audio_dir=audio_dir,
-                               log=pipe._log)
+                               log=pipe._log, names=names)
 
 
 def _node_at(reader, path):

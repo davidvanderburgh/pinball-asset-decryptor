@@ -45,6 +45,7 @@ const placeOf = (n, m) => {
   const has = (k) => (function walk(x, d) { return x && (x.kind === k || (d < 8 && (x.items || []).some((y) => walk(y, d + 1)))); })(n, 0);
   if (tags.includes("coop") && !scr.coop_on) return { go: { tab: "playopts", sub: "coop", sel: ".goto-coop-play", ms: 3000 }, words: "Co-op & Teams in Play options (co-op is off)" };
   if (needsIn(n, m) === "battle") return { go: { tab: "playopts", sub: "battle", sel: ".goto-battle", ms: 3000 }, words: "Split Flipper Battle in Play options (it is off)" };
+  if (needsIn(n, m) === "tourney" || isTourney(n, scr)) return { go: { tab: "playopts", sub: "battle", sel: ".goto-battle-tourney", ms: 3000 }, words: "the tournament, in Play options > Split Flipper Battle" };
   if (has("flipper") || (has("time") && !m.flipper)) return { go: { tab: "playopts", sub: "flipper", sel: ".goto-flipper", ms: 3000 }, words: "Flipper Techniques in Play options" };
   if (scr.topper_game && n.game === scr.topper_game) return { go: { tab: "defaults", sel: ".dflt-card-topper", ms: 3000 }, words: "the topper, on the Defaults tab" };
   const links = tags.every((t) => ["standard", "competition", "challenge"].includes(t)) ? [] : linksOf(n, m);   // the game's own: always on
@@ -125,14 +126,20 @@ const NEEDS = {
   flipper: "Flipper Techniques is off (Play options > Flipper Techniques)",
   coop: "Co-op is off (Play options > Co-op & Teams)",
   battle: "Split Flipper Battle is off (Play options > Split Flipper Battle)",
+  tourney: "The Split Flipper Battle has no tournament (Play options > Split Flipper Battle)",
 };
+// Simon (2026-12-22): the Split Flipper Battle's own boxes among the challenges - the battle, and its tournament
+const isBattle = (n, scr) => n.kind === "pmode" && !!(scr && scr.battle) && (n.orig || n.name) === scr.battle.name;
+const isTourney = (n, scr) => n.kind === "pmode" && !!(scr && scr.battle) && (n.orig || n.name) === scr.battle.tourney;
+const boxTip = (n, scr) => (isTourney(n, scr) ? "The Split Flipper Battle's tournament. Start on it plays the tournament. While it has its own box, the battle's entry no longer offers it."
+  : isBattle(n, scr) ? "The Split Flipper Battle. Start on it plays the battle." : KIND_TIP[n.kind]);
 function needsOf(node, m) {
   const scr = m.screen || {};
   if (node.len || node.of) return "";                   // a length of a timed entry: its entry's
   if (node.kind === "time") return !m.flipper ? "flipper" : m.practice ? "" : "practice";
   if (node.kind === "mode" || node.kind === "hold") return m.practice ? "" : "practice";
   if (node.kind === "coop") return scr.coop_on || GAME_OWN(node.game || "coop") ? "" : "coop";
-  if (node.kind === "pmode") return scr.battle && !scr.battle.on && (node.orig || node.name) === scr.battle.name ? "battle" : "";
+  if (isBattle(node, scr) || isTourney(node, scr)) return !scr.battle.on ? "battle" : isTourney(node, scr) && !scr.battle.tournament ? "tourney" : "";
   return "";
 }
 function needsIn(node, m) {                             // a folder's: what all it holds waits for
@@ -1857,7 +1864,7 @@ export function PracticeMap({ m }) {
             const n = t.node, bad = problems[fullOf(n)];
             return html`<div key=${t.id} draggable=${edit !== n}
                 class=${cx("mm-tile", flash === n && "flash", drag && drag.node === n && "dragging", ring(n), isSel(n) && "pm-picked", bad && "pm-bad", needsOf(n, m) && "pm-unlisted")}
-                style=${style} title=${bad || (needsOf(n, m) ? notOnTip(n, m) : n.kind !== "hold" ? KIND_TIP[n.kind] : (n.times || []).length ? "A timed practice. The player picks a length and gets a ball save for it." : KIND_TIP.hold)}
+                style=${style} title=${bad || (needsOf(n, m) ? notOnTip(n, m) : n.kind !== "hold" ? boxTip(n, scr) : (n.times || []).length ? "A timed practice. The player picks a length and gets a ball save for it." : KIND_TIP.hold)}
                 onClick=${() => show(n)} ...${grab({ kind: "node", node: n })} ...${target(n)} ...${hoverOn({ node: n })}>
               ${boxIcon(n)}
               ${nameEl(n)}
@@ -1903,6 +1910,7 @@ export function PracticeMap({ m }) {
                 title=${(u.kind === "coop" && scr.topper_game && u.game === scr.topper_game ? "The game lists this challenge only with a topper fitted. Drag it onto the map to list it on this card."
                   : needsIn(u, m) ? `${NEEDS[needsIn(u, m)]}. You can still drag it onto the map to have it ready.`
                   : u.kind === "folder" ? "A folder, with what is in it. Drag it onto the map to use it again."
+                  : isTourney(u, scr) ? "The player gets to the tournament with Action on the battle's entry. Drag it onto the map to give it an entry of its own."
                   : u.kind === "mode" ? "One of the game's own modes, left off the card. Drag it onto the map to use it again."
                   : "An entry. Drag it onto the map to use it again.") + placeTip(u, m)}
                 onClick=${() => showPlace(u, m)}

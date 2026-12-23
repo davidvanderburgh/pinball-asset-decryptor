@@ -150,6 +150,52 @@ def bank_own_key(cache, job, params, loops, gains, level_refs):
         return None
 
 
+#: Files read side by side: past this the disk is the limit, not the checksum.
+_READERS = 6
+
+
+def _side_by_side(fn, items):
+    """``[fn(item), ...]`` in order, on a few threads: reading, writing and
+    checksumming a file all run outside the interpreter lock."""
+    items = list(items)
+    if len(items) < 2:
+        return [fn(it) for it in items]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(_READERS, len(items)),
+                            thread_name_prefix="kept-banks") as pool:
+        return list(pool.map(fn, items))
+
+
+def _read_ahead(cache, img_path, jobs):
+    """Checksum every file the banks' keys are made of side by side (PAD-2276):
+    ``image.bin``, the staged banks and their sounds.  Only the time changes:
+    :func:`.bank_build.bank_key` asks for the same checksums, by each file's own
+    stamp, and one that couldn't be read here is read again there."""
+    def one(path):
+        try:
+            cache.file_md5(path)
+        except Exception:                               # noqa: BLE001
+            pass
+    # the biggest first, so the others go by while it is read
+    _side_by_side(one, dict.fromkeys(
+        [img_path] + [j.path for j in jobs] + [w for j in jobs for w in j.wavs.values()]))
+
+
+def _kept_files(cache, own, jobs, which):
+    """``{i: result}`` of the jobs *which* whose bank came out of *cache* whole,
+    copied to its place side by side (PAD-2276), its checksum checked on the way
+    as ever.  Banks kept under one key go one after another: the first may still
+    rename that entry from an earlier release's key."""
+    groups = {}
+    for i in which:
+        groups.setdefault(own[i], []).append(i)
+
+    def one(idxs):
+        return [(i, cache.get(own[i], file_to=jobs[i].path)) for i in idxs]
+    return {i: got for part in _side_by_side(one, groups.values())
+            for i, got in part if got is not None}
+
+
 def encode_banks(gr_path, img_path, jobs, params, np, log, loops=(), gains=None,
                  level_refs=None, progress=None, cancel=None, body_cache=None):
     """``[(rows, revalidate), ...]``: :func:`.bank_build.encode_and_verify` for
@@ -169,25 +215,24 @@ def encode_banks(gr_path, img_path, jobs, params, np, log, loops=(), gains=None,
         return BB._encode_banks_run(gr_path, img_path, jobs, params, np, log, loops, gains,
                                     level_refs, progress, cancel, body_cache)
     loops = set(loops or ())
+    _read_ahead(cache, img_path, jobs)
     keys = [BB.bank_key(cache, gr_path, img_path, j, params, loops, gains, level_refs)
             for j in jobs]
     own = [bank_own_key(cache, j, params, loops, gains, level_refs) for j in jobs]
     out = [None] * len(jobs)
-    for i, (j, k) in enumerate(zip(jobs, keys)):
-        if k is None:
-            continue
-        note = cache.get(k)
-        got = None
-        if isinstance(note, dict):
-            # PAD-2063: a note an earlier release kept names the bank's own key as it
-            # was then (one of own[i].carried_all); it is written again under today's
-            if note.get("own") and (note.get("own") == own[i] or note.get("own") in
-                                    getattr(own[i], "carried_all", ())):
-                got = cache.get(own[i], file_to=j.path)
-                if got is not None and note.get("own") != own[i]:
-                    cache.put(k, {"own": own[i]})
-        if got is not None:
-            out[i] = got
+    noted = {}
+    for i, k in enumerate(keys):
+        note = cache.get(k) if k is not None else None
+        # PAD-2063: a note an earlier release kept names the bank's own key as it
+        # was then (one of own[i].carried_all); it is written again under today's
+        if isinstance(note, dict) and note.get("own") and (
+                note.get("own") == own[i] or note.get("own") in
+                getattr(own[i], "carried_all", ())):
+            noted[i] = note
+    for i, got in _kept_files(cache, own, jobs, noted).items():
+        out[i] = got
+        if noted[i].get("own") != own[i]:
+            cache.put(keys[i], {"own": own[i]})
     kept = [i for i, r in enumerate(out) if r is not None]
     if kept:
         log("Sound bank(s) %s: encoded and verified by an earlier build from the same sounds "

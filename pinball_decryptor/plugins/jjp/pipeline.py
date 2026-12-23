@@ -17,10 +17,12 @@ from .resources import DECRYPT_C_SOURCE, ENCRYPT_C_SOURCE, STUB_C_SOURCE
 from .executor import (CommandError, create_executor, find_usbipd,
                        _decode_output as _exec_decode_output,
                        _CREATE_FLAGS as _exec_create_flags)
-from ...core import runtime
+from ...core import cloud_files, runtime
 from ...core.checksums import NON_ASSET_DIRS
 from ...core.ext4_grow import loop_unavailable_reason
+from ...core.extract_feed import NO_FEED, PREV_ORIG_DIR, HasFeed, active_feed
 from ...core import pad_temp
+from ...core.staged_originals import ORIG_DIR
 
 # Where the decrypt shim writes what it learns about the running game (inside
 # the chroot).  Deliberately not the asset output dir: a successful run's
@@ -40,7 +42,8 @@ def _is_non_asset_dir(root, dirpath, name):
     itself, so it has to ask the same question here.
     """
     rel = os.path.relpath(dirpath, root).replace(os.sep, "/")
-    return rel in (".", "") and name in NON_ASSET_DIRS
+    return rel in (".", "") and (name in NON_ASSET_DIRS
+                                 or name in (ORIG_DIR, PREV_ORIG_DIR))
 
 
 # ---------------------------------------------------------------------------
@@ -1629,7 +1632,7 @@ def _fl_text(path):
 # globals (MP, OUT_DIR, PREFIX, HAS_FL_DAT) set before the pool is created,
 # without re-pickling them.
 _DECRYPT_SCRIPT = r'''
-import sys, os, struct, hashlib
+import sys, os, struct, hashlib, errno, tempfile
 import multiprocessing as _mp
 sys.path.insert(0, "/tmp")
 from jjp_crypto import decrypt_file, detect_filler_size, crc32_buf, xor_keystream, PRNG
@@ -1679,6 +1682,9 @@ def _out_rel(crypto_path):
 # inherit it.
 PREFIX = ""
 
+# True while the app is listing the files as they land.
+TELL_FILES = {tell_files}
+
 # path -> asset-crypto scheme, filled by the dongle-free scan and read by the
 # decrypt workers.  Sonic-era images use scheme 3 (see crypto_v3.py); every
 # older title stays on scheme 2.  Titles that come in with a decryptable
@@ -1719,10 +1725,46 @@ def _scan_one(task):
     return (crypto_path, filler_size, crc32_buf(enc_data), scheme)
 
 
+# Where a file goes when the project folder refuses it (PAD-2320); the app
+# moves it into the project from the Mac's side.  Empty: nowhere.
+SPILL_DIR = os.environ.get("JJP_SPILL_DIR", "")
+
+
+def _write_out(rel, data):
+    """Write one file of the extract.  True if it had to go to SPILL_DIR."""
+    path = OUT_DIR + "/" + rel
+    refused = None
+    for again in (False, True):
+        try:
+            if again:
+                # An old copy whose content is only in a cloud drive cannot be
+                # opened, but it can be replaced.
+                os.unlink(path)
+        except OSError:
+            pass
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+            return False
+        except OSError as ex:
+            if ex.errno != errno.EDEADLK:
+                raise
+            refused = ex
+    if not SPILL_DIR:
+        raise refused
+    path = SPILL_DIR + "/" + rel
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+    return True
+
+
 def _decrypt_one(task):
     """Decrypt + write one file. Returns (status, info, crc_decrypted, md5).
 
-    md5 is the MD5 of the decrypted bytes, computed here while the content
+    status is "ok", "spill" (ok, but the app has to move the file into the
+    project), "skip" or "fail".  md5 is the MD5 of the decrypted bytes, computed here while the content
     is already in memory so the checksum phase never has to read every
     asset back off disk a second time.
     """
@@ -1741,17 +1783,15 @@ def _decrypt_one(task):
         else:
             content = decrypt_file(enc_data, filler_size, crypto_path)
         rel = _out_rel(crypto_path)
-        out_path = OUT_DIR + "/" + rel
-        os.makedirs(os.path.dirname(out_path), exist_ok=True)
-        with open(out_path, "wb") as f:
-            f.write(content)
+        spilled = _write_out(rel, content)
         # Shared engine assets are in no fl.dat, so their decrypted CRC has to
         # be computed here even in dongle mode — Write forges against it, and
         # a zero here would re-encrypt every replacement to a checksum the
         # machine rejects.
         crc = (crc32_buf(content)
                if (not HAS_FL_DAT or _is_shared(crypto_path)) else 0)
-        return ("ok", crypto_path, crc, hashlib.md5(content).hexdigest())
+        return ("spill" if spilled else "ok", crypto_path, crc,
+                hashlib.md5(content).hexdigest())
     except Exception as ex:
         return ("fail", crypto_path + ": " + str(ex), 0, "")
 
@@ -1877,6 +1917,13 @@ def main():
 
     if HAS_FL_DAT:
         print("TOTAL_FILES={{}}".format(total), flush=True)
+    # What is about to be written, for the app's tabs (PAD-2280): the list
+    # first, then a line per file as it lands.
+    if TELL_FILES:
+        _write_out(".extract_plan.txt", "\n".join(
+            _out_rel(e.path) for e in entries).encode(
+                "utf-8", "surrogateescape"))
+        print("FILES_LISTED", flush=True)
     print("Decrypting ({{}} workers)...".format(N_WORKERS), flush=True)
 
     ok = fail = skip = 0
@@ -1893,13 +1940,16 @@ def main():
         for status, info, crc, md5 in pool.imap_unordered(
                 _decrypt_one, tasks, chunksize=8):
             done += 1
-            if status == "ok":
+            if status in ("ok", "spill"):
                 ok += 1
                 if not HAS_FL_DAT:
                     crc_by_path[info] = crc
-                rel = (info[len(PREFIX):]
-                       if PREFIX and info.startswith(PREFIX) else info)
+                rel = _out_rel(info)
                 ck_lines.append(md5 + "  ./" + rel)
+                if status == "spill":
+                    print("[SPILL] " + md5 + "  " + rel, flush=True)
+                elif TELL_FILES:
+                    print("[DONE] " + md5 + "  " + rel, flush=True)
             elif status == "skip":
                 skip += 1
             else:
@@ -1912,10 +1962,9 @@ def main():
     # Hand the edata checksums to the host so the checksum phase only has to
     # hash the (far fewer) non-edata system files.  Written to a per-run
     # sidecar; the host merges it into .checksums.md5 and deletes it.
-    ck_path = OUT_DIR + "/.checksums.edata.md5"
-    with open(ck_path, "w") as ckf:
-        if ck_lines:
-            ckf.write("\n".join(ck_lines) + "\n")
+    _write_out(".checksums.edata.md5",
+               "".join(ln + "\n" for ln in ck_lines).encode(
+                   "utf-8", "surrogateescape"))
     print("Wrote edata checksums: {{}} entries".format(len(ck_lines)),
           flush=True)
 
@@ -1932,8 +1981,14 @@ def main():
             for e in entries
             if e.path in crc_by_path or e.crc_decrypted
         ]
-        fl_out = OUT_DIR + "/fl_decrypted.dat"
-        write_filelist(computed_entries, fl_out)
+        fd, fl_tmp = tempfile.mkstemp(prefix="jjp_fl_")
+        os.close(fd)
+        try:
+            write_filelist(computed_entries, fl_tmp)
+            with open(fl_tmp, "rb") as f:
+                _write_out("fl_decrypted.dat", f.read())
+        finally:
+            os.unlink(fl_tmp)
         print("Generated fl_decrypted.dat with {{}} entries".format(
             len(computed_entries)), flush=True)
 
@@ -2033,7 +2088,7 @@ class PipelineError(Exception):
         super().__init__(f"[{phase}] {message}")
 
 
-class DecryptionPipeline:
+class DecryptionPipeline(HasFeed):
     """Runs the full decryption workflow across 7 phases.
 
     Callbacks:
@@ -2042,6 +2097,9 @@ class DecryptionPipeline:
         progress_cb(current, total, desc) - progress update
         done_cb(success, summary) - pipeline finished
     """
+
+    #: copy the card's whole file system next to the decrypted files
+    full_dump = False
 
     def __init__(self, image_path, output_path, log_cb, phase_cb, progress_cb, done_cb):
         self.image_path = image_path
@@ -2089,6 +2147,23 @@ class DecryptionPipeline:
         if dt >= 5:
             self.log(f"[{label}] phase took {dt // 60}m {dt % 60:02d}s", "info")
 
+    def _decrypt_feed(self):
+        """Who hears about the decrypted files as they land.  Nobody when the
+        whole file system is copied next to them afterwards: the lists open
+        once that is there too."""
+        return NO_FEED if self.full_dump else self.feed
+
+    def _read_plan(self, feed):
+        """The decrypt worker's list of the files it is about to write."""
+        path = os.path.join(self.output_path, ".extract_plan.txt")
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                rels = f.read().splitlines()
+            os.remove(path)
+        except OSError:
+            return
+        feed.plan((rel, 0) for rel in rels)
+
     def _generate_checksums(self, wsl_out=None):
         """Write .checksums.md5 for asset tracking (host-side, parallel).
 
@@ -2123,6 +2198,8 @@ class DecryptionPipeline:
         import hashlib
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
+        # every file is there now, so every tab can open (PAD-2280)
+        (active_feed(out_dir) or NO_FEED).all_listed()
         checksum_file = os.path.join(out_dir, ".checksums.md5")
         partial = os.path.join(out_dir, ".checksums.edata.md5")
 
@@ -2181,7 +2258,8 @@ class DecryptionPipeline:
 
         n_workers = min(16, max(1, os.cpu_count() or 4))
         done = len(prehashed_lines)
-        with open(checksum_file, "w", encoding="utf-8") as out:
+        # whole or not at all: this file is what says the extract is complete
+        with open(checksum_file + ".part", "w", encoding="utf-8") as out:
             if prehashed_lines:
                 out.write("\n".join(prehashed_lines) + "\n")
             if to_hash:
@@ -2200,6 +2278,7 @@ class DecryptionPipeline:
                                     f.cancel()
                                 raise PipelineError(
                                     "Canceled", "Operation canceled by user.")
+        os.replace(checksum_file + ".part", checksum_file)
         self.on_progress(total, total, "Checksums complete")
 
         # Consume the per-run sidecar so a later run can't merge a stale one.
@@ -2668,8 +2747,14 @@ class DecryptionPipeline:
         # partclone stops early, exits 0, and we mount a filesystem that is
         # missing most of its files (seen in the field as a decrypt run that
         # walks a fraction of the assets).
+        #
+        # The empty file is made first because partclone looks at the target
+        # before it opens it and does not notice when it is not there: it then
+        # goes by leftover memory, which can read as "this is a disk", and it
+        # gives up on the missing file instead of making it (PAD-2320).
         cmd = (
-            f"set -o pipefail; cat {cat_parts} | gunzip -c | "
+            f"set -o pipefail; : > '{self._raw_img_path}' && "
+            f"cat {cat_parts} | gunzip -c | "
             f"partclone.restore -C -s - -O '{self._raw_img_path}' 2>&1"
         )
 
@@ -3891,6 +3976,7 @@ class DecryptionPipeline:
         except CommandError as e:
             raise PipelineError("Copy",
                 f"Failed to create output folder: {e.output}") from e
+        self.feed.begin()
 
         # Count total files for progress reporting
         try:
@@ -5570,6 +5656,11 @@ class ModPipeline(DecryptionPipeline):
         self._discard_iso_scratch()
 
         # Remove existing output ISO — xorriso refuses to write to non-empty -outdev
+        # (from the Mac's side first: its container may be refused, PAD-2320)
+        from .executor import DockerExecutor
+        if isinstance(self.executor, DockerExecutor):
+            cloud_files.remove_file(os.path.join(
+                self.assets_folder, f"{iso_basename}_modified.iso"))
         try:
             self.executor.run(f"rm -f '{output_iso}'", timeout=10)
         except CommandError:
@@ -5870,6 +5961,12 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
 
             # Start Docker container if on macOS
             if isinstance(self.executor, DockerExecutor):
+                try:
+                    cloud_files.ensure_local(self.image_path, self.log,
+                                             lambda: self.cancelled)
+                except cloud_files.CloudFileError as e:
+                    raise PipelineError("Extract", str(e)) from e
+                self._check_cancel()
                 self.log("Starting Docker container...", "info")
                 cache_dir = self.executor._cache_dir()
                 self._docker_partclone_path = _stage_project_file(
@@ -5889,6 +5986,8 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             self._detect_game()
 
             self.on_phase(2)  # Decrypt
+            if not getattr(self, "videos_only", False):
+                self.feed.begin()
             if self.extract_graphics or self.extract_sounds:
                 self._phase_decrypt_standalone()
             else:
@@ -6009,7 +6108,23 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
 
         has_fl_dat = self.fl_dat_path and os.path.isfile(self.fl_dat_path)
 
-        if has_fl_dat:
+        spill = self._spill()
+
+        if has_fl_dat and spill is not None:
+            # Copied by the Mac itself: the container may be refused the file,
+            # and can only see it at all when it is in the project folder.
+            dest = os.path.join(self.output_path, "fl_decrypted.dat")
+            try:
+                shutil.copyfile(self.fl_dat_path, os.path.join(
+                    self.executor.host_tmp_dir(), "fl_decrypted.dat"))
+                if os.path.normpath(os.path.abspath(self.fl_dat_path)) != \
+                        os.path.normpath(os.path.abspath(dest)):
+                    shutil.copyfile(self.fl_dat_path, dest)
+            except OSError as e:
+                raise PipelineError("Decrypt",
+                    f"Could not copy the file list: {e}") from e
+            self.log("Using cached fl_decrypted.dat", "info")
+        elif has_fl_dat:
             # Copy cached fl.dat (skip if already in the output folder)
             wsl_fl = self.executor.to_exec_path(self.fl_dat_path)
             wsl_fl_dest = f"{wsl_out}/fl_decrypted.dat"
@@ -6033,6 +6148,7 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
         shared_prefixes = [ecoredata.GEN1_PREFIX + t + "/"
                            for t in ecoredata.SHARED_TREES]
 
+        feed = self._decrypt_feed()
         script = _DECRYPT_SCRIPT.format(
             has_fl_dat="True" if has_fl_dat else "False",
             mp=mp,
@@ -6045,6 +6161,7 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             extract_sounds="True" if self.extract_sounds else "False",
             videos_only=repr(bool(getattr(self, "videos_only", False))),
             video_exts=repr(tuple(sorted(_video_exts()))),
+            tell_files=repr(feed.begun),
         )
 
         # Write script to WSL /tmp
@@ -6055,6 +6172,8 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             timeout=10)
 
         cmd = "PYTHONUNBUFFERED=1 python3 /tmp/jjp_decrypt_run.py 2>&1"
+        if spill is not None:
+            cmd = f"JJP_SPILL_DIR={spill.exec_dir} {cmd}"
 
         total_files = 0
         final_ok = 0
@@ -6075,6 +6194,21 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
                 if self.cancelled:
                     self.executor.kill()
                     raise PipelineError("Decrypt", "Canceled by user.")
+
+                if line.startswith("[DONE] "):
+                    md5, _sep, rel = line[7:].rstrip("\r\n").partition("  ")
+                    feed.landed(rel, final=True, md5=md5)
+                    continue
+                if line.startswith("[SPILL] "):
+                    md5, _sep, rel = line[8:].rstrip("\r\n").partition("  ")
+                    self._collect_spill(spill, rel)
+                    feed.landed(rel, final=True, md5=md5)
+                    continue
+                if line.startswith("FILES_LISTED"):
+                    if spill is not None:
+                        self._collect_spill(spill, ".extract_plan.txt")
+                    self._read_plan(feed)
+                    continue
 
                 level = "info"
                 if "[FAIL]" in line:
@@ -6112,6 +6246,12 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             else:
                 raise PipelineError("Decrypt",
                     f"Decryption process failed: {e.output}") from e
+        finally:
+            if spill is not None and (self.cancelled or final_total == 0):
+                spill.clean()
+
+        if spill is not None:
+            self._collect_spill(spill)
 
         if final_total == 0 and total_files == 0:
             raise PipelineError("Decrypt",
@@ -6137,6 +6277,35 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
         # decrypted file) — tell the checksum phase to merge it instead of
         # re-hashing the assets off disk.
         self._edata_checksum_partial = True
+
+    def _spill(self):
+        """A fresh :class:`Spill` for the project folder, or None when the
+        commands do not run in a Mac's container."""
+        from .executor import DockerExecutor
+        if not isinstance(self.executor, DockerExecutor):
+            return None
+        spill = cloud_files.Spill(self.executor, "jjp_spill",
+                                  self.output_path)
+        spill.clean()
+        return spill
+
+    def _collect_spill(self, spill, rel=None):
+        """Move what the project folder refused into it from the Mac's side:
+        the file *rel*, or all that is left."""
+        first = spill.moved == 0
+        try:
+            if rel is None:
+                spill.collect_all()
+                spill.clean()
+            else:
+                spill.collect(rel)
+        except cloud_files.CloudFileError as e:
+            self.executor.kill()
+            spill.clean()
+            raise PipelineError("Decrypt", str(e)) from e
+        if first and spill.moved:
+            self.log("Docker could not write to the project folder. The app "
+                     "is moving the files there itself.", "info")
 
     def _phase_copy_full_filesystem(self):
         """Copy all non-edata files from the mounted filesystem to output/system/.
@@ -6215,29 +6384,46 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             tar_warn = "--warning=no-file-changed "
         except CommandError:
             pass
-        tar_cmd = (
-            f"cd '{mp}' && tar cf - "
-            f"{tar_excludes} "
-            f"{tar_warn}"
-            f". 2>/tmp/jjp_tar_err.log "
-            f"| tar xvf - -C '{sys_out}/' 2>&1; true"
-        )
-        try:
-            copied = 0
-            for line in self.executor.stream(
-                tar_cmd, timeout=config.COPY_TIMEOUT,
-            ):
-                self._check_cancel()
-                if line.strip():
-                    copied += 1
-                    if total_entries > 0 and copied % 200 == 0:
-                        pct = min(int(copied * 100 / total_entries), 99)
-                        self.on_progress(
-                            min(copied, total_entries), total_entries,
-                            f"Copying system files ({pct}%)")
-        except CommandError:
-            self.log("Some files could not be copied (permission errors "
-                     "or special files skipped).", "info")
+
+        def copy_to(dest):
+            """(entries copied, whether *dest* refused any of them)"""
+            copied, refused = 0, False
+            tar_cmd = (
+                f"cd '{mp}' && tar cf - "
+                f"{tar_excludes} "
+                f"{tar_warn}"
+                f". 2>/tmp/jjp_tar_err.log "
+                f"| tar xvf - -C '{dest}/' 2>&1; true"
+            )
+            try:
+                for line in self.executor.stream(
+                    tar_cmd, timeout=config.COPY_TIMEOUT,
+                ):
+                    self._check_cancel()
+                    if cloud_files.REFUSED_TEXT in line:
+                        refused = True
+                    if line.strip():
+                        copied += 1
+                        if total_entries > 0 and copied % 200 == 0:
+                            pct = min(int(copied * 100 / total_entries), 99)
+                            self.on_progress(
+                                min(copied, total_entries), total_entries,
+                                f"Copying system files ({pct}%)")
+            except CommandError:
+                self.log("Some files could not be copied (permission errors "
+                         "or special files skipped).", "info")
+            return copied, refused
+
+        copied, refused = copy_to(sys_out)
+        spill = self._spill() if refused else None
+        if spill is not None:
+            try:
+                self.executor.run(f"mkdir -p {spill.exec_dir}/system",
+                                  timeout=10)
+                copied, _ = copy_to(f"{spill.exec_dir}/system")
+                self._collect_spill(spill)
+            finally:
+                spill.clean()
 
         # Report any tar errors for diagnostics
         if copied == 0:
@@ -6314,6 +6500,9 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
                 self.executor.stop_container()
             except Exception:
                 pass
+            # A stopped run's workers write until the container is gone.
+            cloud_files.Spill(self.executor, "jjp_spill",
+                              self.output_path).clean()
 
         self.log("Cleanup complete.", "success")
 
@@ -6416,6 +6605,12 @@ class StandaloneModPipeline(ModPipeline):
 
             # Start Docker container if on macOS
             if isinstance(self.executor, DockerExecutor):
+                try:
+                    cloud_files.ensure_local(self.image_path, self.log,
+                                             lambda: self.cancelled)
+                except cloud_files.CloudFileError as e:
+                    raise PipelineError("Scan", str(e)) from e
+                self._check_cancel()
                 self.log("Starting Docker container...", "info")
                 cache_dir = self.executor._cache_dir()
                 self._docker_partclone_path = _stage_project_file(
@@ -8408,6 +8603,7 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
                 # Game detection already done in _mount_ssd.
 
                 self.on_phase(1)  # Decrypt
+                self.feed.begin()
                 self._phase_decrypt_native()
                 self._check_cancel()
 
@@ -8421,6 +8617,7 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
                 self._detect_game()
 
                 self.on_phase(1)  # Decrypt
+                self.feed.begin()
                 self._phase_decrypt_standalone()
                 self._check_cancel()
 
@@ -8563,6 +8760,13 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
         self.log(f"TOTAL_FILES={total}", "info")
         self.on_progress(0, total, "Decrypting...")
 
+        feed = self._decrypt_feed()
+
+        def _rel_of(item):
+            return ecoredata.output_rel_for_image_path(_path_of(item), prefix)
+
+        feed.plan((_rel_of(e), 0) for e in entries)
+
         ok = fail = skip = n_v3 = 0
         computed_entries = []
         tmp_file = os.path.join(tempfile.gettempdir(),
@@ -8577,7 +8781,7 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
         last_log_ts = time.monotonic()
 
         try:
-            for i, item in enumerate(entries):
+            for i, item in enumerate(feed.in_order(entries, rel=_rel_of)):
                 self._check_cancel()
                 path = _path_of(item)
                 # filler_size is known when we came from fl_dat;
@@ -8639,6 +8843,7 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
                     os.makedirs(os.path.dirname(out_path), exist_ok=True)
                     with open(out_path, "wb") as f:
                         f.write(content)
+                    feed.landed(rel, final=True)
 
                     # Shared engine assets are in no fl.dat, so their CRCs are
                     # always recorded — Write forges against them, and without

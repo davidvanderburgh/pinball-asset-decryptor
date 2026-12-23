@@ -36,6 +36,8 @@ import os
 import re
 import struct
 
+from ...core.extract_feed import NO_FEED
+
 
 # Folder name for the player/editor-friendly decoded copies.  Picked
 # for visibility: leading underscore sorts to the top of Windows
@@ -610,7 +612,44 @@ a human-friendly view that gets re-encoded back into them on Write.
 """
 
 
-def convert_imported_tree(pck_dir, source_dir, log_cb=None, progress_cb=None):
+def _sound_guess(path):
+    """``(extension, seconds)`` a sound resource will be converted to, from its
+    first bytes."""
+    if path.lower().endswith(".oggvorbisstr"):
+        return ".ogg", 0.0
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(4096)
+    except OSError:
+        return ".wav", 0.0
+    if b"OggS" in head:
+        return ".ogg", 0.0
+    at = head.find(b"qoaf")
+    if at < 0:
+        return ".wav", 0.0
+    from .qoa_codec import length
+    return ".wav", length(head[at:at + 16])
+
+
+def _output_rel(name, new_ext):
+    """Where the converted *name* goes under the editable folder."""
+    orig_base, hash6 = _parse_imported_name(name)
+    if orig_base is None:
+        # Filename doesn't match the imported pattern — fall back
+        # to the file's own basename without extension.
+        orig_base = os.path.splitext(name)[0]
+        hash6 = "xxxxxx"
+    # Drop the original extension (BOF stores .png → OGV under
+    # foo.png-HASH.ctex; the meaningful name is just "foo")
+    out_name = f"{os.path.splitext(orig_base)[0]}-{hash6}{new_ext}"
+    # Bucket into the right subfolder by output extension.  Falls
+    # back to the top level if the extension isn't recognised.
+    sub = EXT_FOLDERS.get(new_ext, "")
+    return f"{sub}/{out_name}" if sub else out_name
+
+
+def convert_imported_tree(pck_dir, source_dir, log_cb=None, progress_cb=None,
+                          feed=NO_FEED, feed_sub="", cancel_cb=None):
     """Walk ``pck_dir`` for every imported asset and decode each into a
     source-format file under ``source_dir``.  Returns a stats dict
     ``{success: N, failed: N, by_ext: {".wav": N, ".webp": N, ...}}``.
@@ -620,6 +659,11 @@ def convert_imported_tree(pck_dir, source_dir, log_cb=None, progress_cb=None):
 
     ``progress_cb(current, total, label)`` is optional and is called
     on every batch during the conversion loop.
+
+    *feed* (:class:`core.extract_feed.ExtractFeed`; *feed_sub* is where
+    ``source_dir`` sits in its folder) hears of every sound before any is
+    converted, and picks which one goes next (PAD-2280).  *cancel_cb* returning
+    True stops between two files.
     """
     import sys
     long_prefix = "\\\\?\\" if sys.platform == "win32" else ""
@@ -707,79 +751,97 @@ def convert_imported_tree(pck_dir, source_dir, log_cb=None, progress_cb=None):
     total = len(candidates)
     _progress(0, total, "Decoding to source formats...")
     BATCH = max(1, total // 50)
+    done = 0
 
-    for idx, (dp, f) in enumerate(candidates):
+    def _feed_rel(rel):
+        return f"{feed_sub}/{rel}" if feed_sub else rel
+
+    def _convert(dp, f):
+        """Decode one file and write it; its path under *source_dir*, or None."""
         ext_lower = os.path.splitext(f)[1].lower()
-        decoder = DECODERS.get(ext_lower)
-        if decoder is None:
-            continue
-        in_path = os.path.join(dp, f)
         try:
-            with open(long_prefix + os.path.abspath(in_path), "rb") as fh:
+            with open(long_prefix + os.path.abspath(os.path.join(dp, f)),
+                      "rb") as fh:
                 data = fh.read()
         except OSError as e:
-            stats["failed"] += 1
             stats["failures"].append((f, f"read error: {e}"))
-            continue
-
+            return None
         try:
             # The .sample decoder takes a per-game fallback sample rate;
             # everything else is a single-arg callable.
+            decoder = DECODERS[ext_lower]
             if ext_lower == ".sample":
                 new_ext, new_data = decoder(data, fallback_rate=consensus_rate)
             else:
                 new_ext, new_data = decoder(data)
         except Exception as e:
-            new_ext, new_data = None, None
             stats["failures"].append((f, f"decode crash: {e}"))
-
+            return None
         if new_ext is None or new_data is None:
-            stats["failed"] += 1
-            if (idx + 1) % BATCH == 0:
-                _progress(idx + 1, total,
-                          f"Decoding to source formats... {idx+1}/{total}")
-            continue
-
-        orig_base, hash6 = _parse_imported_name(f)
-        if orig_base is None:
-            # Filename doesn't match the imported pattern — fall back
-            # to the file's own basename without extension.
-            orig_base = os.path.splitext(f)[0]
-            hash6 = "xxxxxx"
-        # Drop the original extension (BOF stores .png → OGV under
-        # foo.png-HASH.ctex; the meaningful name is just "foo")
-        stem = os.path.splitext(orig_base)[0]
-        out_name = f"{stem}-{hash6}{new_ext}"
-        # Bucket into the right subfolder by output extension.  Falls
-        # back to the top level if the extension isn't recognised.
-        sub = EXT_FOLDERS.get(new_ext, "")
-        if sub:
-            sub_dir = os.path.join(source_dir, sub)
-            try:
-                os.makedirs(long_prefix + os.path.abspath(sub_dir),
-                            exist_ok=True)
-            except OSError:
-                pass
-            out_path = os.path.join(sub_dir, out_name)
-        else:
-            out_path = os.path.join(source_dir, out_name)
+            return None
+        rel = _output_rel(f, new_ext)
+        out_path = long_prefix + os.path.abspath(os.path.join(source_dir, rel))
         try:
-            with open(long_prefix + os.path.abspath(out_path), "wb") as fh:
+            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+            # a tab may be reading the folder: a file is there whole or not
+            with open(out_path + ".part", "wb") as fh:
                 fh.write(new_data)
+            os.replace(out_path + ".part", out_path)
         except OSError as e:
-            stats["failed"] += 1
             stats["failures"].append((f, f"write error: {e}"))
-            if (idx + 1) % BATCH == 0:
-                _progress(idx + 1, total,
-                          f"Decoding to source formats... {idx+1}/{total}")
-            continue
-
+            return None
         stats["success"] += 1
         stats["by_ext"][new_ext] = stats["by_ext"].get(new_ext, 0) + 1
+        return rel
 
-        if (idx + 1) % BATCH == 0:
-            _progress(idx + 1, total,
-                      f"Decoding to source formats... {idx+1}/{total}")
+    def _step(dp, f):
+        nonlocal done
+        rel = _convert(dp, f)
+        if rel is None:
+            stats["failed"] += 1
+        done += 1
+        if done % BATCH == 0:
+            _progress(done, total,
+                      f"Decoding to source formats... {done}/{total}")
+        return rel
+
+    # The sounds are named first and converted last: the long ones are the
+    # slow part.  Files that end up under one name stay together and in order,
+    # so the last of them wins whichever sound is asked for first.
+    sounds, others = {}, []
+    for dp, f in candidates:
+        if os.path.splitext(f)[1].lower() in (".sample", ".oggvorbisstr"):
+            ext, seconds = _sound_guess(
+                long_prefix + os.path.abspath(os.path.join(dp, f)))
+            sounds.setdefault(_feed_rel(_output_rel(f, ext)),
+                              []).append((dp, f, seconds))
+        else:
+            others.append((dp, f))
+    feed.expect("audio", [(rel, files[-1][2], 0)
+                          for rel, files in sounds.items()])
+    todo = dict(sounds)
+
+    def _convert_sound(rel):
+        made = {_feed_rel(r) for r in
+                [_step(dp, f) for dp, f, _s in todo.pop(rel)] if r}
+        for name in made:
+            feed.landed(name, final=True)
+        if rel not in made:
+            feed.failed(rel)
+
+    stop = cancel_cb or (lambda: False)
+    for dp, f in others:
+        if stop():
+            return stats
+        rel = _step(dp, f)
+        if rel is not None:
+            feed.landed(_feed_rel(rel), final=True)
+        asked = feed.next_wanted(todo)
+        if asked:
+            _convert_sound(asked)
+    feed.kind_done("images")
+    while todo and not stop():
+        _convert_sound(feed.next_wanted(todo) or next(iter(todo)))
 
     _progress(total, total,
               f"Decoded {stats['success']} files")

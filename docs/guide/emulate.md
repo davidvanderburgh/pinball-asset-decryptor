@@ -78,8 +78,8 @@ Right-click a sound, clip or picture on the Audio, Video or Images tab and
 pick **See it in the game**. The app opens the Emulate tab, starts the game
 and brings it up. No card is built.
 
-- **Stern Spike 2.** The game runs with your edits. The app starts the mode
-  that uses the file. A sound or clip no mode is known for is played by
+- **Stern Spike 2.** The game runs with your edits, and the app starts the
+  mode that uses the file. A sound or clip no mode is known for is played by
   itself. A picture no mode is known for can't be shown, and the menu says
   so.
 - **Stern Spike 3, Jersey Jack, Barrels of Fun, Spooky, American Pinball,
@@ -99,6 +99,9 @@ is never written to.
 - **Your picks count.** Start first applies the picks waiting on the
   Replace tabs to the project folder, as a build would, and the log says
   so.
+- **A change to videos or sounds can skip the boot.** The next Start or
+  Restart game loads the game saved after its last boot. Other changes boot
+  in full, and the log says which happened.
 - **Videos and pictures are converted first.** Start says how many and
   about how long, and asks first when it is a minute or more. Converted
   files are kept, so the next Start redoes only what changed.

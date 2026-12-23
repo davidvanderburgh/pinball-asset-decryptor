@@ -15,16 +15,19 @@ first mod](getting-started.md) is a shorter walk through one song swap, and
 3. **Replace**: swap the sounds, videos, pictures and text you want.
 4. **Write**: build a new card image, then flash it.
 
-The **?** menu in the top bar has **Tips for this tab** on every tab.
+The **?** in the top bar opens the tips for the tab you are on.
 
 ## Getting started
 
 - **The Getting started page** opens the first time the app starts: a short
   video and a few steps for each common job (extract a card, swap a song,
   build and flash, write an image to an SD card, a multi-boot card, trying
-  it in the emulator, moving mods to a new game version). **?** >
-  **Getting started** in the top bar brings it back, and a tick on the page
+  it in the emulator, moving mods to a new game version). **Getting started**
+  in the top bar brings it back, and a tick on the page
   opens it at every start.
+- **To keep the top bar clean**, untick **Show Getting started in the top bar**
+  on the page or under **Appearance** in the gear menu. **Getting started…** in
+  the gear menu still opens the page.
 - **The picker** shows a card per manufacturer with its games. A greyed,
   struck-through game can't be decrypted yet (Spooky's Total Nuclear
   Annihilation: its key is unknown). Click a card to open that
@@ -99,6 +102,9 @@ that project instead.
 Choose an output folder and press **Extract**. That folder becomes your
 project: the Replace, Write and Mod Pack tabs all work out of it.
 
+- **Work while it runs.** The Audio, Video, Images and Text tabs open before
+  Extract ends. You can pick replacements for files still **Waiting…**, and
+  **Play** gets that file next. Write needs a finished Extract.
 - **Which game is this card?** In **From SD card** mode (Stern Spike 2)
   the line under the dropdown names the game on the card, read in place.
   Plug cards in one by one to sort a stack.
@@ -137,9 +143,26 @@ Pick a new sound for any slot. Almost any file works (mp3, wav, ogg, flac,
 m4a…), and it is fitted to the slot's codec, rate and loudness when you
 build.
 
+- **Voice studio…** makes a callout in the app. Type a line and a stock voice on
+  your computer speaks it, or record one from a microphone. Drag the two handles
+  to the part to keep, then **Use in this slot**.
+  - The voices are a 172 MB download the first time, and work offline after that.
+  - The takes are kept in the project's `Voice studio` folder.
 - **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces.
+- **Use part of a song...** (right-click a sound, or **Use part...** above the replacement) keeps only a section of a song, such as 29 seconds from the middle.
+  - Type where it starts and how long it is, or drag the ends on the waveform. **Play** plays only that part.
+  - **As long as the original** makes it the length of the sound it replaces.
+  - The part is saved in the project's `Cut songs` folder. Your own file is not changed.
+- **Split vocals and music...** (right-click a sound) makes two files from a song: the vocals on their own, and the music without them. Both are saved in the project's `Split songs` folder, and either one can be the replacement.
 
 ![The Replace Audio tab: 2,540 sound slots from a Godzilla LE card with a spectrogram preview of the selected sound](../../docs/screenshots/replace-audio.png)
+
+### Splitting a song
+
+- Your PC does the work: no account, and nothing is uploaded.
+- The first split downloads the song splitter (about 180 MB).
+- It needs about 5 GB of free memory, and takes a few minutes at most on most PCs.
+- It uses [Demucs](https://github.com/facebookresearch/demucs) and [ONNX Runtime](https://github.com/microsoft/onnxruntime), both under the MIT license.
 
 ### Finding and naming sounds
 
@@ -356,6 +379,10 @@ The **Convert** column says it before you build:
   log says which property forced it.
 - **Best quality** (Stern Spike 2) gives each re-encoded clip the bits its
   picture needs instead. Build for a bigger SD card if they don't fit.
+- **Use graphics card** converts replacement clips on an NVIDIA graphics card,
+  which takes about half to two thirds of the time. Clips the card can't match
+  still use the processor. On by default for Stern Spike 2 only, and your
+  choice is saved on this computer.
 - **Best quality…** on the toolbar finds your original files for a card
   built elsewhere, by how they look, not by name.
 - **Check card…** lists the clips on any built card whose bitrate is low
@@ -440,6 +467,7 @@ lasts until the app closes or another project opens.
 tab, and Write puts it on the card. Which of them you see depends on the
 machine, and each tab's **?** explains its own controls.
 
+- **Search by content (Images and Video):** tick it, then type what a picture or clip shows, like *explosion* or a character's name. PAD looks at every picture and clip once, on your computer, and keeps what it learned in the project folder.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
 
@@ -490,6 +518,19 @@ waits before it closes. The tab's **?** explains each control.
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.
 
+## Retheme Map tab
+
+The last tab in the Replace group shows how much of the game your project has
+replaced, and what is left.
+
+- **What it counts.** Callouts, music, other sounds, clips, pictures and text.
+  It counts them overall, by kind, and by mode where the mode is known.
+- **Open a number.** Click it to see those rows on their own tab. **Show every
+  row** puts your filters back.
+- **Mark as.** Right-click rows on Audio, Video, Images or Text and pick To do,
+  Checked or Needs work. The marks are saved in the project and never go on
+  the card.
+
 ## Bulk picks and clearing
 
 These work on the Audio, Video and Images tabs.
@@ -535,6 +576,11 @@ card image with every change since the extract, from every session.
   ticks. Flashing erases the whole card.
 - **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
 - **Wi-Fi start-up** (Network tab, Stern Spike 2) makes a machine on a USB Wi-Fi adapter join your Wi-Fi at the first attempt when it starts, in place of the minutes of failed tries the shipped set-up can take. It is one settings file on the card; the network, password and band stay as they are.
+- **Phone page** (Network tab, every machine with Remote access) puts the machine on your phone: turn it on and scan the code.
+  It shows the scores of the game being played, the machine's screen (Stern Spike 2) and the remote buttons (Stern Spike 2 and Spike 3).
+  It works on your home network only, while PAD is open, and only for phones that have the code.
+- **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
+  **New code** shuts out phones that used the old one.
 - **Building again** onto this app's own untouched build updates it in
   place, so only what changed is written.
 - **Picks made in another folder?** The warning names both folders and says

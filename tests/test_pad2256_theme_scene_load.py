@@ -96,7 +96,7 @@ def test_a_file_loads_into_the_theme_picked_and_no_other(tmp_path):
         assert w.call("text_scenes.edits_load") is None
         spec = w.asked[-1]
         assert spec["kind"] == "pick" and [o["label"] for o in spec["options"]] == [
-            "Theme 1: %s" % SV.set_names(str(mine))[0], "Theme 2: DARK", "Theme 3: LIGHT"]
+            "Theme 1: %s" % SV.set_names(str(mine))[0], "Theme 2: DARK", "Theme 3: LIGHT", "New theme..."]
         assert _others(mine, 2) == before and not SV.scene_edits(str(mine), 2)
 
         # nothing in DARK is the user's own yet, so nothing else is asked
@@ -161,21 +161,138 @@ def test_the_editor_changes_the_theme_s_own_scene(tmp_path):
         assert SV.scene_edits(p, 2) == {} and scene_edit.load(p) == {CARD: MINE}
 
 
-def test_a_project_without_themes_is_not_asked(tmp_path):
+def _no_themes(project):
+    side = staged_changes.load(str(project))
+    side.pop("scene_variants")
+    staged_changes.save(str(project), side)
+
+
+def test_a_project_without_themes_can_load_into_a_new_one(tmp_path):
+    """Simon (2026-12-22): an old file "brought in as a THEME rather than a replacement scene for ... Theme 1"; a
+    project with no themes yet took it into theme 1 without asking."""
     from tests.test_gui_scene_editor import CARD, _open
     from tests.webui_harness import web_app
+    mine, friend, rel = _projects(tmp_path)
+    _no_themes(mine)
+    p, path, elsewhere = str(mine), str(tmp_path / "f.zip"), str(tmp_path / "elsewhere.zip")
+    with web_app(tmp_path, mfr="stern") as w:
+        _saved(w, friend, path)
+        scene_edit.export_edits(str(friend), elsewhere)
+        import zipfile
+        with zipfile.ZipFile(elsewhere) as z:
+            doc = json.loads(z.read(scene_edit.SHARE_MANIFEST))
+        doc = {"format": doc["format"], "kind": doc["kind"],
+               "scenes": {"/g/lcd/auto_loaded/%s/scene.radium" % ("f" * 40): THEIRS}}
+        with zipfile.ZipFile(elsewhere, "w") as z:
+            z.writestr(scene_edit.SHARE_MANIFEST, json.dumps(doc))
+        _open(w, mine)
+        before = staged_changes.load(p)
+
+        # cancelled at the name, or nothing in the file is on this card: no theme is left behind
+        w.answers.extend([path, "new", "cancel"])
+        assert w.call("text_scenes.edits_load") is None
+        assert [o["value"] for o in next(a for a in w.asked if a["kind"] == "pick")["options"]] == [1, "new"]
+        assert SV.set_names(p) == ["Standard"] and not SV.themes_on(p)
+        w.answers.extend([elsewhere, "new", "OLD ONE", "ok"])
+        assert w.call("text_scenes.edits_load") is None
+        assert SV.set_names(p) == ["Standard"] and not SV.themes_on(p)
+        assert "scene_variants" not in staged_changes.load(p)
+
+        # a name theme 1 has is asked for again
+        w.answers.extend([path, "new", "Standard", "OLD ONE"])
+        assert w.call("text_scenes.edits_load") == [CARD]
+        assert "already a theme called Standard" in w.asked[-1]["message"]
+        assert SV.set_names(p) == ["Standard", "OLD ONE"]
+        assert scene_edit.ops_for(scene_edit.theme_dir(p, 2), CARD) == THEIRS
+        assert scene_edit.ops_for(p, CARD) == MINE and staged_changes.load(p)["image"] == before["image"]
+        assert "into theme 2 (OLD ONE)" in w.state("text_scenes")["caption_full"]
+        assert w.state("text_scenes")["preview_theme"] == 2 and w.state("imgsets")["enabled"]
+
+        # theme 1 is still a choice, and the one a project without themes starts on
+        assert next(a for a in w.asked if a["kind"] == "pick")["value"] == 1
+        w.answers.extend([path, "1", {"choice": "replace", "backup": False}])
+        assert w.call("text_scenes.edits_load") == [CARD]
+        assert scene_edit.ops_for(p, CARD) == THEIRS
+
+
+def test_a_full_set_of_themes_offers_no_new_one(tmp_path):
+    from tests.test_gui_scene_editor import _open
+    from tests.webui_harness import web_app
     mine, friend, _rel = _projects(tmp_path)
-    side = staged_changes.load(str(mine))
-    side.pop("scene_variants")
-    staged_changes.save(str(mine), side)
+    while len(SV.set_names(str(mine))) < SV.MAX_SETS:
+        SV.add_set(str(mine))
     path = str(tmp_path / "f.zip")
     with web_app(tmp_path, mfr="stern") as w:
         _saved(w, friend, path)
         _open(w, mine)
-        w.answers.extend([path, {"choice": "replace", "backup": False}])
+        w.answers.extend([path, "cancel"])
+        assert w.call("text_scenes.edits_load") is None
+        spec = w.asked[-1]
+        assert [o["value"] for o in spec["options"]] == list(range(1, SV.MAX_SETS + 1))
+        assert "the most it can have" in spec["message"]
+
+
+def test_a_theme_does_not_take_theme_1_s_size_mark_or_pictures(tmp_path):
+    """Simon (2026-12-22): theme 1's picture placed pixel for pixel made the loaded theme's draw far too big, and a
+    picture only theme 1 replaced showed in the file's scene."""
+    from tests.test_gui_scene_editor import CARD, _open
+    from tests.webui_harness import web_app
+    mine, friend, rel = _projects(tmp_path)
+    p, path, plain = str(mine), str(tmp_path / "f.zip"), str(tmp_path / "plain.zip")
+    trees = json.loads((mine / "images" / "scene_textures" / "scene_tree.json").read_text(encoding="utf-8"))
+    others = sorted("images/" + r for r in scene_share.manifest_drawers(trees[CARD]) if "images/" + r != rel)
+    side = staged_changes.load(p)
+    side[scene_edit.PLACE_KEY] = [rel]
+    staged_changes.save(p, side)
+    with web_app(tmp_path, mfr="stern") as w:
+        _saved(w, friend, path)
+        side = staged_changes.load(str(friend))
+        side.pop("image")
+        staged_changes.save(str(friend), side)
+        _saved(w, friend, plain)
+        _open(w, mine)
+        w.answers.extend([path, "2"])
         assert w.call("text_scenes.edits_load") == [CARD]
-        assert not any(a.get("kind") == "pick" for a in w.asked)
-        assert scene_edit.ops_for(str(mine), CARD) == THEIRS
+        dark, light = scene_edit.theme_dir(p, 2), scene_edit.theme_dir(p, 3)
+        assert scene_edit.placed_rels(p) == {rel} and scene_edit.placed_rels(dark) == frozenset()
+        assert scene_edit.placed_rels(light) == {rel}         # picked on the Images tab: placed as theme 1's is
+
+        # the file has no picture of its own there: the game's, in this theme only
+        SV.set_picture(p, 2, rel, None)
+        w.answers.extend([plain, "2"])
+        assert w.call("text_scenes.edits_load") == [CARD]
+        got = SV.set_pictures(p, 2)
+        assert list(got) == [rel] and os.path.dirname(got[rel]) != os.path.dirname(os.path.join(p, rel))
+        with PIL.open(got[rel]) as a, PIL.open(os.path.join(p, *rel.split("/"))) as b:
+            assert a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes()
+        assert "1 picture theme 1 has replaced is the game's own here" in w.state("text_scenes")["caption_full"]
+        assert os.path.basename(staged_changes.load(p)["image"][rel]) == "mine.png"
+        assert not set(others) & set(got)
+
+    # both survive a save of every scene, a theme file, and a theme removed before this one
+    SV.set_picture(p, 2, rel, None)
+    SV.load_pictures(p, 3, {rel: (SV.set_pictures(p, 3)[rel], False, False)})
+    out = str(tmp_path / "all.zip")
+    scene_share.export_all(p, out, None, trees)
+    themes = scene_share.read_extras(out)["themes"]
+    assert themes["pictures"][rel]["themes"]["3"]["place"] is False
+    from pinball_decryptor.plugins.stern import theme_file as TF
+    tf = str(tmp_path / "light.padtheme")
+    TF.save(p, 3, tf)
+    n = TF.load(p, tf)["n"]
+    assert rel in SV.set_pictures(p, n) and rel not in scene_edit.placed_rels(scene_edit.theme_dir(p, n))
+    SV.remove_set(p, 2)
+    assert scene_edit.placed_rels(scene_edit.theme_dir(p, 2)) == frozenset()
+
+
+def test_a_file_saved_without_pictures_leaves_theme_1_s(tmp_path):
+    from tests.test_gui_scene_editor import CARD
+    mine, friend, _rel = _projects(tmp_path)
+    path = str(tmp_path / "edits.zip")
+    scene_edit.export_edits(str(friend), path)
+    trees = json.loads((mine / "images" / "scene_textures" / "scene_tree.json").read_text(encoding="utf-8"))
+    dark = scene_edit.theme_dir(str(mine), 2)
+    assert scene_share.game_pictures(dark, path, scene_share.read_extras(path), [CARD], trees) == ([], [])
 
 
 def test_a_file_of_every_scene_carries_the_themes_scenes(tmp_path):

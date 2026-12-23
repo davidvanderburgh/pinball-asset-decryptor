@@ -12,6 +12,9 @@ from tests import _temp_hygiene, _worker_budget
 # PAD-1606: the DCS tools download on first use on Windows; no test may
 # reach the network for them by accident.  Tests of the fetch delenv this.
 os.environ.setdefault("PAD_NO_TOOL_DOWNLOAD", "1")
+# PAD-2279: "Use graphics card" is on by default for Spike 2. A test's clips
+# are made by libx264 on every PC, unless the test asks for the card.
+os.environ.setdefault("PAD_BUILD_ENCODER", "x264")
 
 
 # ---------------------------------------------------------------------------
@@ -503,6 +506,8 @@ def _isolate_title_cache_session(tmp_path_factory):
     derived is never read by a test (every port lookup reads that folder) and a test's
     is never left in ``%LOCALAPPDATA%``. A test that wants its own sets the variable."""
     os.environ["PAD_TITLE_CACHE"] = str(tmp_path_factory.mktemp("title_cache"))
+    # PAD-2282: the picture lists' small pictures
+    os.environ["PAD_THUMB_CACHE"] = str(tmp_path_factory.mktemp("thumbs"))
     # PAD-1307: a test that starts a rig must never turn off timesyncd in the
     # developer's own distros (core/timesync.py runs real wsl.exe calls).
     os.environ["PAD_KEEP_TIMESYNC"] = "1"

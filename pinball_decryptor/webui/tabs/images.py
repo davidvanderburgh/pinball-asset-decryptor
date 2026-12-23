@@ -28,8 +28,11 @@ import time
 from .. import compat, look_switches, see_in_game
 from ..colour_save import ColourSaveMixin
 from ..find_originals import FindOriginalsMixin
+from ..live_extract import LiveExtractMixin
+from ..picture_index import ContentSearchMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
+from ..list_pick import ListPickMixin
 from .pixel_edit import PixelEditMixin
 
 #: the sidecar key of the pictures placed pixel for pixel from the original's origin (the same as
@@ -52,7 +55,7 @@ SORT_CFG = (("#0", "Original Image", False), ("n", "Images", True),
             ("res", "Original", True), ("imp", "Imported", True),
             ("cur", "Current", True), ("wri", "Written", True),
             ("fmt", "Format", False), ("src", "Source", False),
-            ("org", "Origin", False), ("keep", "Imported size", True),
+            ("org", "Origin", False), ("mark", "Mark", False), ("keep", "Imported size", True),
             ("color", "Color", True), ("rep", "Replacement", False))
 CHUNK = 256
 #: pictures side by side in Compare (PAD-463, as the Video tab's PAD-440)
@@ -351,7 +354,8 @@ def same_picture(a, b):
 
 
 # ---------------------------------------------------------------------------
-class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, TabService):
+class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin,
+                ContentSearchMixin, TabService):
     _tc_kind = "image"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -442,6 +446,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._cmp_ids = 0
         self._cmp_open = False
         self._same_cancel = None
+        self._ci_init()                 # PAD-2285: Search by content
         for v in (self.image_search_var, self.image_source_filter_var,
                   self.image_change_filter_var,
                   self.image_group_by_scene_var):
@@ -505,6 +510,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._color_all = False
         self._color_unlocked = False
         self._scan_dir = ""
+        self._ci.forget()
         self._changed_on_disk = set()
         self._foreign_rels = set()
         self._foreign_twins = {}
@@ -534,6 +540,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._refresh_pillow()
         self._tc_publish()           # PAD-1279: the TEST column
         self._maybe_rescan_image()
+        self.restamp()
         self.set(pex=self._pex_available())
         # the Color profile tab's profiles change elsewhere (PAD-463)
         self.publish_look()
@@ -542,6 +549,20 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._running = bool(running)
         self.set(running=bool(running))
         self._update_clear_all()
+        self._ci.set_running(running)
+
+    # PAD-2285: Search by content (picture_index.py)
+    def _ci_project(self):
+        return self._scan_dir if self._slots else ""
+
+    def _ci_files(self):
+        # a glyph is one letter of a font: there is nothing to see in it
+        return [(s.rel_path, s.abs_path, "image") for s in self._slots
+                if source_label(s.rel_path) != "Glyph"]
+
+    def _ci_relist(self):
+        if (self.image_search_var.get() or "").strip():
+            self._refresh_image_list()
 
     def _refresh_pillow(self):
         from ...core import image as _image
@@ -595,7 +616,9 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             self._refresh_image_list()
             self.set(empty={"text": EMPTY_NO_FOLDER, "busy": False})
             return
-        self._clear_preview()
+        quiet = self._live_take_quiet(scan_id)          # PAD-2280
+        if not quiet:
+            self._clear_preview()
         mfr = self.mfr
 
         def _work():
@@ -626,7 +649,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             self.ctx.loop.post(self._populate_image_after_scan, slots,
                                scan_id, assets_path, groups, occ, where)
 
-        self._set_scanning(True)
+        if not quiet:
+            self._set_scanning(True)
         threading.Thread(target=_work, daemon=True,
                          name="images-scan").start()
 
@@ -666,6 +690,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         if self._scan_id != scan_id:
             return
         from ...core import staged_changes
+        quiet = self._live_populate(slots, scan_id, scan_dir)
         self._set_scanning(False)
         self._slots = slots
         self._by_rel = {s.rel_path: s for s in slots}
@@ -726,7 +751,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                         del self._missing[rel]
         finally:
             self._quiet -= 1
-        folder_changed = scan_dir != self._scan_dir
+        folder_changed = scan_dir != self._scan_dir and not quiet
         self._scan_dir = scan_dir
         self._changed_on_disk = set()
         self._foreign_rels = set()
@@ -740,12 +765,13 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         rel, self._reveal_after_scan = self._reveal_after_scan, None
         if rel in self._by_rel:
             self._reveal(rel)
-        else:
+        elif not (quiet and self._current_rel in self._by_rel):
             self._select_first_row()
         self._start_change_scan()
         listed = getattr(self.window, "picks_listed", None)
         if listed is not None:
             listed()
+        self._ci.kick(self)
         self._probe_image_metadata_async(scan_id)
         self._targets_read()                # the Colors bar's Copy count, asked before this tab had opened
 
@@ -823,7 +849,9 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         rels = [s.rel_path for s in self._slots]
         self._change_scan_id += 1
         scan_id = self._change_scan_id
-        if not assets_path or not os.path.isdir(assets_path) or not rels:
+        # (PAD-2280: a running Extract writes these files; it is asked at its end)
+        if (not assets_path or not os.path.isdir(assets_path) or not rels
+                or self._live_on()):
             self._changed_on_disk = set()
             self._foreign_rels = set()
             self._foreign_twins = {}
@@ -1666,6 +1694,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             if stock:
                 self._put_back_originals(
                     self._applied_replacement_rels(stock))
+            if not before:
+                self.restamp()
         if before:
             self._save_staged_changes()
             self._publish_chunks()
@@ -2150,6 +2180,50 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             self.on_image_set(n)
         return len(gone)
 
+    # -- the small picture's version (PAD-2282): a cell asks for its picture by address, and a browser shows the copy it
+    # holds for an address it knows, so the address changes with the file ------------------------------------------
+    def _stamps(self, slots, whole):
+        """``{rel: stamp}`` of the picture files of *slots*. *whole*: all of them, read a folder at a time (a stat
+        each is a third of a second over Godzilla's 5,800)."""
+        from ...core.thumb_cache import stamp
+        root, out = self._scan_dir, {}
+        if not root:
+            return out
+        if not whole:
+            for s in slots:
+                try:
+                    out[s.rel_path] = stamp(os.stat(os.path.join(root, s.rel_path)))
+                except OSError:
+                    pass
+            return out
+        for folder in {s.rel_path.rpartition("/")[0] for s in slots}:
+            try:
+                with os.scandir(os.path.join(root, folder)) as entries:
+                    for e in entries:
+                        try:
+                            out[folder + "/" + e.name if folder else e.name] = stamp(e.stat())
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+        return out
+
+    @rpc
+    def restamp(self):
+        """Send again the rows whose picture file changed since they were sent: by another program, or by a step here
+        that puts pictures back without a new list. Called when the tab opens and when the window is come back to."""
+        if not self._slots or self.get("scanning"):
+            return 0
+        now, sent = self._stamps(self._slots, True), getattr(self, "_stamp_now", None) or {}
+        dirty = {i // CHUNK for i, s in enumerate(self._slots) if now.get(s.rel_path, "") != sent.get(s.rel_path, "")}
+        if dirty:
+            self._publish_chunks(dirty, now)
+        return len(dirty)
+
+    def _stamped(self, row):
+        row["m"] = (getattr(self, "_stamp_now", None) or {}).get(row["r"], "")
+        return row
+
     def _row(self, s):
         rel = s.rel_path
         state = getattr(self, "_set_state", None)       # (a test's stand-in borrows _row alone)
@@ -2272,16 +2346,41 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             og = asset_origin.origin_of(info, s.rel_path)
             if og:
                 out["og"] = og
+        mk = self._mark_of(s.rel_path)
+        if mk:
+            out["mk"] = mk
         return out
 
-    def _publish_chunks(self, which=None):
-        """Send the rows (all chunks, or the chunk numbers in *which*)."""
+    # -- a list opened from the Retheme map (PAD-2288) -------------------
+    PICK_VARS = (("image_search_var", ""), ("image_source_filter_var", "All sources"),
+                 ("image_change_filter_var", "All"), ("image_group_by_scene_var", False))
+
+    def _pick_refresh(self):
+        self._refresh_image_list()
+
+    def _pick_landed(self):
+        self._select_first_row()
+
+    def _publish_chunks(self, which=None, stamps=None):
+        """Send the rows (all chunks, or the chunk numbers in *which*); *stamps*: every row's, when just read."""
         n = (len(self._slots) + CHUNK - 1) // CHUNK
         out = {}
         ks = range(n) if which is None else sorted(k for k in which if k < n)
         self._res_now = self._res_table()
+        ks = list(ks)
+        if stamps is not None:
+            self._stamp_now = stamps
+        elif which is None:
+            self._stamp_now = self._stamps(self._slots, True)
+        else:
+            some = [s for k in ks for s in self._slots[k * CHUNK:(k + 1) * CHUNK]]
+            kept = dict(getattr(self, "_stamp_now", None) or {})
+            for s in some:
+                kept.pop(s.rel_path, None)
+            kept.update(self._stamps(some, False))
+            self._stamp_now = kept
         for k in ks:
-            out["rows_%d" % k] = [self._row(s) for s in
+            out["rows_%d" % k] = [self._stamped(self._row(s)) for s in
                                   self._slots[k * CHUNK:(k + 1) * CHUNK]]
         if which is None:
             for k in range(n, self._nchunks):
@@ -2303,6 +2402,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         if self._quiet or self.get("scanning"):
             # a scan in flight owns the (blanked) list; it refreshes on landing
             return
+        if self._pick_gate():
+            return
         query = (self.image_search_var.get() or "").strip().lower()
         grouped = bool(self.image_group_by_scene_var.get())
         changed = self._changed_on_disk
@@ -2313,6 +2414,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         srcf = self.image_source_filter_var.get()
         if srcf and srcf != "All sources":
             slots = [s for s in slots if source_label(s.rel_path) == srcf]
+        slots = [s for s in slots if self._pick_ok(s.rel_path)]
 
         def _matched_group(s):
             for g in self._groups_of(s.rel_path):
@@ -2323,8 +2425,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         def _match(s):
             return slot_search_hit(
                 s.rel_path, query, lambda: _matched_group(s) is not None)
-        if query:
-            slots = [s for s in slots if _match(s)]
+        slots, hits, rank = self._ci_order(query, slots, _match)
         col, desc = self._sort
         res_now = self._res_table() if col in ("imp", "cur", "wri", "org") else {}
 
@@ -2380,12 +2481,18 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                     by_grp, key=lambda k: (len(by_grp[k][1]),
                                            _disp(k).lower(), k),
                     reverse=desc)
+            elif rank:                  # the group with the best match first
+                group_order = sorted(
+                    by_grp, key=lambda k: (min(rank(s)[0] for s in by_grp[k][1]),
+                                           _disp(k).lower(), k))
             else:
                 group_order = sorted(by_grp,
                                      key=lambda k: (_disp(k).lower(), k))
             for key in group_order:
                 members = by_grp[key][1]
-                if col in ("#0", "n"):
+                if rank:
+                    members.sort(key=rank)
+                elif col in ("#0", "n"):
                     members.sort(
                         key=lambda s: (disp[s.rel_path][2],
                                        s.rel_path.lower()),
@@ -2401,7 +2508,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                 if is_open:
                     view.extend(self._idx[s.rel_path] for s in members)
         else:
-            slots = sorted(slots, key=_key, reverse=desc)
+            slots = sorted(slots, key=rank or _key, reverse=desc)
             view = [self._idx[s.rel_path] for s in slots]
         self._view_groups = view_groups
         self._shown = len(slots)
@@ -2414,7 +2521,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             empty = {"text": text, "busy": False}
         else:
             shown = len(slots)
-            extra = "  (%d shown)" % shown if shown != total else ""
+            extra = self._ci_shown(slots, hits) if hits else \
+                "  (%d shown)" % shown if shown != total else ""
             self.image_status_var.set(
                 "%d images, %d changed%s" % (total, changed_total, extra)
                 + self._change_scan_note())
@@ -2422,7 +2530,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._publish_chunks()
         self.set(view=view, total=total, shown=len(slots),
                  changed=changed_total,
-                 sort={"key": col, "desc": bool(desc)},
+                 sort={"key": "" if rank else col, "desc": bool(desc)},
                  cols={"n": grouped, "keep": self._offers_keep_size(),
                        "color": self._offers_color()},
                  color_unlock={"offered": self._per_file_colour(),
@@ -2457,6 +2565,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         if default is None:
             return False
         cur = self._sort
+        if self._ci_click(col, (self.image_search_var.get() or "").strip().lower()):
+            cur = None
         self._sort = (col, not cur[1]) if cur and cur[0] == col \
             else (col, default)
         self._refresh_image_list()
@@ -3769,6 +3879,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._reveal(rel)
 
     def _reveal(self, rel):
+        self._pick_reveal(rel)
         if rel not in self._shown_rels():
             self._quiet += 1
             try:
@@ -3810,6 +3921,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                 frozenset(r for r in self._keep_size if r in assignments))
 
     def invalidate_asset_scans(self, rescan_visible=True):
+        if rescan_visible and self._live_invalidate():      # PAD-2280
+            return
         if self._scan_dir:
             self._scan_dir_prev = self._scan_dir
         self._scan_dir = ""
@@ -3891,7 +4004,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
     #: A key of its own: Tk's "image" widths are Tk pixels for another font
     #: and a table without the thumbnail column (the Audio port's rule).
     _WIDTHS_KEY = "image_web"
-    _WIDTH_COLS = ("th", "#0", "n", "res", "imp", "cur", "wri", "fmt", "src", "org", "keep", "color",
+    _WIDTH_COLS = ("th", "#0", "n", "res", "imp", "cur", "wri", "fmt", "src", "org", "mark", "keep", "color",
                    "rep")
 
     def _all_widths(self):
@@ -3932,6 +4045,22 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         if cb is not None:
             cb(allw)
         return True
+
+    # ------------------------------------------------------------------
+    # PAD-2280: the list while the Extract still runs (live_extract.py).
+    # The pictures are all there when the tab opens: none is waited for.
+    # ------------------------------------------------------------------
+    LIVE_KIND = "images"
+    LIVE_SHOWS_WAITING = False
+
+    def _live_path(self):
+        return self._assets_dir()
+
+    def _live_scan(self):
+        self._scan_image_slots_async()
+
+    def _live_pick(self, rel):
+        return self._assignments.get(rel)
 
 
 TAB = ImagesTab

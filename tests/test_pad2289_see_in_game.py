@@ -438,3 +438,61 @@ def test_heard_reads_both_logs_from_their_offsets(tmp_path):
     assert run("end", "end") == "@@modelog 8\n@@cliplog %d\n" % size
     assert run("4", "25") == "@@modelog 8\ntwo\n@@cliplog %d\n[padvid 3] ch0 serving y\n" % size
     assert "old serving" in run("8", "99999")       # a restarted video host's log is shorter
+
+
+def test_nothing_is_asked_while_the_rig_saves_or_loads_its_boot(monkeypatch):
+    """PAD-2281: a request waiting then would be saved with the boot."""
+    said, emu = [], _Emu(_plan(), [OK], [True], up=True)
+    asks, plain = [], emu._gms_tryit
+    monkeypatch.setattr(WSG.time, "sleep", lambda s: None)
+    emu.set = lambda see=None: (said.append(see and see["text"]), emu.state.update(see=see))
+
+    def tryit(*args, timeout=60):
+        if args[0] == "startmode":
+            asks.append(args)
+            if len(asks) < 4:
+                return False, "@@busy"
+        return plain(*args, timeout=timeout)
+    emu._gms_tryit = tryit
+    assert emu.click() == "Roar is playing now, in Agony."
+    assert len(asks) == 4 and WSG.TEXT_BOOTING in said
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runs tryit.sh with bash")
+def test_startmode_is_refused_only_while_the_saved_boot_is_at_work(tmp_path):
+    (tmp_path / "root" / "dump").mkdir(parents=True)
+    rig = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu")
+    env = dict(os.environ, PAD_HOME=str(tmp_path), PAD_ROOT=str(tmp_path / "root"), PAD_LOGDIR=str(tmp_path),
+               PAD_SLOT="0", PAD_PATHS_SLOT="0")
+    go = tmp_path / "root" / "dump" / "startmode.go"
+
+    def ask():
+        return subprocess.run(["bash", os.path.join(rig, "modes", "tryit.sh"), "startmode", "rule", "3"], env=env,
+                              capture_output=True, text=True)
+    fake = tmp_path / "watch.sh"
+    fake.write_text("sleep 60 & wait\n")
+    held = subprocess.Popen(["bash", str(fake)], start_new_session=True)
+    try:
+        (tmp_path / "padwarm.pid").write_text("%d\n" % held.pid)
+        r = ask()
+        assert r.returncode == 4 and r.stdout == "@@busy\n" and not go.exists()
+    finally:
+        os.killpg(held.pid, 9)
+        held.wait()
+    assert ask().returncode == 0 and go.read_text() == "rule 3\n"
+
+
+def test_a_project_still_being_extracted_starts_nothing(monkeypatch):
+    """PAD-2280 lists files the Extract has yet to write."""
+    from pinball_decryptor.core import extract_feed
+    emu, went = _Emu(_plan(), [OK], [True]), []
+    emu.see_asset = lambda *a: went.append(a)
+    monkeypatch.setattr(WSG, "_tab", lambda window: ("emulate", emu))
+    window = types.SimpleNamespace(select_tab=lambda name: None)
+    monkeypatch.setattr(extract_feed, "active_feed", lambda folder: object())
+    emu._see_begin = lambda name, run: went.append(run(None, None))
+    WSG.go(window, "audio", "a.wav", "proj")
+    assert went == [WSG.TEXT_EXTRACTING]
+    monkeypatch.setattr(extract_feed, "active_feed", lambda folder: None)
+    WSG.go(window, "audio", "a.wav", "proj")
+    assert went[1:] == [("audio", "a.wav", "proj", False)]

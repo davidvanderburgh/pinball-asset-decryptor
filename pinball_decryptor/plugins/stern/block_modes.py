@@ -1689,6 +1689,11 @@ def note_marks(program, white_shots=()):
     return [{"text": t, "paths": paths} for t, paths in _note_pairs(program) + _white_shot_pairs(program, white_shots)]
 
 
+#: The note on a mode with no Start the mode of its own. PAD-2304: the page drops it when :func:`started_by` finds one.
+NOTHING_STARTS = ("No block starts the mode yet: put Start the mode in a script, or in another of your modes "
+                  "(Start mode now starts it for a test either way).")
+
+
 def _note_pairs(program):
     """:func:`notes` as ``(text, paths)``: see :func:`note_marks`."""
     program = normalize(program)
@@ -1724,8 +1729,7 @@ def _note_pairs(program):
             if b.get("op") == "light_shot" and b.get("pattern") == "hurry":
                 ops.add("hurry")
     if not {"start_mode", "light_mode"} & ops:
-        add("No block starts the mode yet: put Start the mode in a script, or in another of your modes "
-            "(Start mode now starts it for a test either way).")
+        add(NOTHING_STARTS)
     if not program["seconds"] and "end_mode" not in ops and not program["ends_on_drain"]:
         add("Nothing ends this mode: it has no clock, the ball draining does not end it, "
                    "and no End the mode block.")
@@ -3417,6 +3421,23 @@ def start_ident(name):
     """PAD-2266: the C global where a shared variable starts, ``{number, 1 once a mode gave it}``. Not under
     ``pad_shared_``, where a variable called "<name> start" lives."""
     return "pad_start_" + shared_ident(name)[len("pad_shared_"):]
+
+
+def started_by(project, slugs, slug):
+    """PAD-2304: the project's other blocks modes (*slugs*) with a Start the mode block that starts *slug*. A mode whose
+    blocks cannot be read is left out."""
+    out = []
+    for other in slugs or ():
+        if other == slug:
+            continue
+        try:
+            p = load(project, other)
+        except (OSError, ValueError):
+            continue
+        if any(b.get("op") == "start_mode" and b.get("mode") == slug
+               for s in p["scripts"] for b in _walk(s.get("do") or [])):
+            out.append(other)
+    return out
 
 
 def start_clashes(project, slugs, slug, program):

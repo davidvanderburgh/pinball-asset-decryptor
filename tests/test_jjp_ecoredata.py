@@ -189,7 +189,8 @@ def _format_script():
         shared_prefixes=repr([ec.GEN1_PREFIX + t + "/"
                               for t in ec.SHARED_TREES]),
         game_name="Pirates", extract_graphics="True", extract_sounds="True",
-        videos_only="False", video_exts=repr((".mp4", ".webm")))
+        videos_only="False", video_exts=repr((".mp4", ".webm")),
+        tell_files="True")
 
 
 def test_decrypt_script_is_valid_python():

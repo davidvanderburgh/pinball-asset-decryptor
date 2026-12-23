@@ -25,8 +25,10 @@ from __future__ import annotations
 import itertools
 import os
 import time
+from functools import partial
 
 from ...core.extract_feed import NO_FEED
+from ...core.ordered_threads import OrderedThreads
 from . import godot_pck as G
 
 IMAGE_DIR = ("images", "godot")
@@ -84,11 +86,29 @@ def clip_rows(packs):
     return rows
 
 
+def _save_picture(data, out):
+    """A texture's bytes as the PNG *out*; its size, or ``None`` when it is
+    not a picture PAD can decode.  Runs on a thread."""
+    try:
+        im = G.decode_texture(data)
+    except Exception:                                      # noqa: BLE001
+        im = None
+    if im is None:
+        return None
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    im.save(out, "PNG", compress_level=1)
+    return im.width, im.height
+
+
 def extract_packs(packs, output_dir, want_images=True, want_video=True,
                   log=None, progress=None, cancel=None, feed=None):
     """Every picture and clip of the Godot *packs* (``[(card path, read)]``,
     ``read(offset, n)`` reading the pack) into the project, the clips first.
-    Returns ``(pictures, clips)``."""
+    Returns ``(pictures, clips)``.
+
+    The pack is read here, one entry at a time; the pictures are decoded and
+    saved on threads, their manifest rows kept in the pack's order
+    (PAD-2325)."""
     feed = feed or NO_FEED
     log = log or (lambda *a, **k: None)
     progress = progress or (lambda *a, **k: None)
@@ -120,30 +140,38 @@ def extract_packs(packs, output_dir, want_images=True, want_video=True,
         clip_dir = "/".join(VIDEO_DIR + sub) + "/"
         skipped = 0
         taken = set()
-        for i, (kind, entry, source) in enumerate(itertools.chain(
-                feed.in_order(clips, lambda job: clip_dir + job[2]), jobs)):
-            if cancel():
-                return n_img, n_vid
-            e = pack.by_path[entry]
-            if kind == "img":
-                rel = "/".join(IMAGE_DIR[1:] + sub) + "/" + _picture_name(source)
-                if rel.lower() in taken:
-                    stem, ext = os.path.splitext(rel)
-                    rel = "%s_%s%s" % (stem, os.path.basename(entry)[-13:-5], ext)
-                taken.add(rel.lower())
-                try:
-                    im = G.decode_texture(read(e.offset, e.size))
-                except Exception:                          # noqa: BLE001
-                    im = None
-                if im is None:
-                    skipped += 1
+
+        def picture_done(size, rel, entry, n):
+            nonlocal skipped, n_img
+            if size is None:
+                skipped += 1
+                return
+            img_rows.append((rel, card_path, entry) + size)
+            n_img += 1
+            progress(n, total, "Godot %d/%d" % (n, total))
+
+        with OrderedThreads() as pool:
+            for i, (kind, entry, source) in enumerate(itertools.chain(
+                    feed.in_order(clips, lambda job: clip_dir + job[2]), jobs)):
+                if cancel():
+                    pool.drop()
+                    return n_img, n_vid
+                e = pack.by_path[entry]
+                if kind == "img":
+                    rel = "/".join(IMAGE_DIR[1:] + sub) + "/" + _picture_name(source)
+                    if rel.lower() in taken:
+                        stem, ext = os.path.splitext(rel)
+                        rel = "%s_%s%s" % (stem, os.path.basename(entry)[-13:-5], ext)
+                    taken.add(rel.lower())
+                    try:
+                        data = read(e.offset, e.size)
+                    except Exception:                      # noqa: BLE001
+                        data = b""                         # skipped, below
+                    pool.submit(
+                        _save_picture, data,
+                        os.path.join(output_dir, IMAGE_DIR[0], *rel.split("/")),
+                        done=partial(picture_done, rel=rel, entry=entry, n=i + 1))
                     continue
-                out = os.path.join(output_dir, IMAGE_DIR[0], *rel.split("/"))
-                os.makedirs(os.path.dirname(out), exist_ok=True)
-                im.save(out, "PNG", compress_level=1)
-                img_rows.append((rel, card_path, entry, im.width, im.height))
-                n_img += 1
-            else:
                 rel = "/".join(VIDEO_DIR[1:] + sub) + "/" + source
                 out = os.path.join(output_dir, VIDEO_DIR[0], *rel.split("/"))
                 os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -160,7 +188,7 @@ def extract_packs(packs, output_dir, want_images=True, want_video=True,
                 feed.landed(VIDEO_DIR[0] + "/" + rel, final=True)
                 vid_rows.append((rel, card_path, entry))
                 n_vid += 1
-            progress(i + 1, total, "Godot %d/%d" % (i + 1, total))
+                progress(i + 1, total, "Godot %d/%d" % (i + 1, total))
         if skipped:
             log("Godot pack %s: %d texture(s) are not pictures PAD can "
                 "rebuild (GPU-compressed), left out." % (card_path, skipped),

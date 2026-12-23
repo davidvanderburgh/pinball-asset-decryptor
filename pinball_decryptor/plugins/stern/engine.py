@@ -1728,7 +1728,51 @@ def _write_scene_layouts(tex_dir, layouts, log):
     return True
 
 
+def _decode_block_image(raw, im):
+    """The RGBA array of an inline scene image's block data *raw*."""
+    from . import dds as _dds
+    decode = _dds.decode_bc1 if im["fmt"] == _DXT1_FORMAT else _dds.decode_bc3
+    return decode(raw, im["pad_w"], im["pad_h"])
+
+
+def _save_radium_image(raw, im, out):
+    """Decode one scene image into the PNG *out*, on a thread.  ``None``, or
+    why it does not decode; an error saving it is raised."""
+    from PIL import Image
+    try:
+        pic = Image.fromarray(_decode_block_image(raw, im), "RGBA")
+    except Exception as e:                                  # noqa: BLE001
+        return str(e) or type(e).__name__
+    pic.save(out)
+    return None
+
+
+def _save_glyphs(raw, im, cuts):
+    """Decode one font atlas and save its characters, on a thread: *cuts* is
+    ``[(x, y, w, h, out), ...]``."""
+    from PIL import Image
+    rgba = _decode_block_image(raw, im)
+    for folder in {os.path.dirname(c[4]) for c in cuts}:
+        os.makedirs(folder, exist_ok=True)
+    for x, y, w, h, out in cuts:
+        Image.fromarray(rgba[y:y + h, x:x + w], "RGBA").save(out)
+
+
+#: decoding a scene image takes up to 60 bytes a pixel of memory for a moment
+_RADIUM_THREADS = 4
+
+
 def extract_radium_images(reader, output_dir, log=None, progress=None,
+                          cancel=None):
+    """:func:`_extract_radium_images`, its PNGs decoded and saved on threads
+    while the scenes are read and listed here in card order (PAD-2325)."""
+    from ...core.ordered_threads import OrderedThreads, workers
+    with OrderedThreads(workers(_RADIUM_THREADS)) as pool:
+        return _extract_radium_images(reader, output_dir, pool, log, progress,
+                                      cancel)
+
+
+def _extract_radium_images(reader, output_dir, pool, log=None, progress=None,
                           cancel=None):
     """Decode every inline DXT5 image from the card's ``scene.radium`` files to
     ``output_dir/images/scene_textures/`` as RGBA PNG (full padded grid, so a
@@ -1749,13 +1793,12 @@ def extract_radium_images(reader, output_dir, log=None, progress=None,
     slices are pasted into their atlas before the normal atlas re-encode."""
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
-    from . import dds as _dds
     from . import radium as _radium
     from . import scene_layout as _scene_layout
     from ...core.checksums import md5_file  # noqa: F401  (kept for parity)
     import hashlib
     try:
-        from PIL import Image
+        from PIL import Image  # noqa: F401
     except Exception:
         log("Pillow not available; radium-image extraction skipped.", "warning")
         return 0
@@ -1792,20 +1835,13 @@ def extract_radium_images(reader, output_dir, log=None, progress=None,
             continue
         imgs = parse_radium_images(data)
         off2rel = {}              # this radium's image offsets -> atlas PNG rel
+        jobs = {}                 # content hash -> (its PNG's rel, the job)
+        hashes = []
         for im in imgs:
             raw = data[im["data_off"]:im["data_off"] + im["length"]]
             h = hashlib.md5(raw).hexdigest()
-            out_rel = by_hash.get(h)
-            if out_rel is None:
-                try:
-                    decode = (_dds.decode_bc1 if im["fmt"] == _DXT1_FORMAT
-                              else _dds.decode_bc3)
-                    rgba = decode(raw, im["pad_w"], im["pad_h"])
-                    pic = Image.fromarray(rgba, "RGBA")
-                except Exception as e:
-                    log("Radium image %s: decode failed (%s); skipped."
-                        % (h[:8], e), "warning")
-                    continue
+            hashes.append(h)
+            if h not in by_hash and h not in jobs:
                 # Name by nearest scene-element id + dimensions + a short content
                 # hash: the element id (e.g. "Song_Progress") organizes the slot
                 # list, the dims separate text banners (462x66) from atlases
@@ -1817,8 +1853,19 @@ def extract_radium_images(reader, output_dir, log=None, progress=None,
                 bits.append("%dx%d" % (im["tex_w"], im["tex_h"]))
                 bits.append(h[:8])
                 out_rel = "scene_textures/%s.png" % "_".join(bits)
-                pic.save(_lp(os.path.join(output_dir, "images",
-                                          *out_rel.split("/"))))
+                jobs[h] = (out_rel, pool.submit(
+                    _save_radium_image, raw, im,
+                    _lp(os.path.join(output_dir, "images",
+                                     *out_rel.split("/")))))
+        for im, h in zip(imgs, hashes):
+            out_rel = by_hash.get(h)
+            if out_rel is None:
+                out_rel, job = jobs[h]
+                why = job.result()
+                if why:
+                    log("Radium image %s: decode failed (%s); skipped."
+                        % (h[:8], why), "warning")
+                    continue
                 by_hash[h] = out_rel
                 n_unique += 1
             off2rel[im["data_off"]] = out_rel
@@ -1858,7 +1905,7 @@ def extract_radium_images(reader, output_dir, log=None, progress=None,
             # TITLE / LINE 0..8" screen wants 45px and was rendering at the
             # 150px another scene had already claimed.
             table_px = _radium.table_size_px(table)
-            rgba_cache = {}
+            cuts = {}             # atlas offset -> (the atlas, its new slices)
             for g in table["glyphs"]:
                 px = _radium.glyph_px_rect(g)
                 if px is None:
@@ -1886,23 +1933,9 @@ def extract_radium_images(reader, output_dir, log=None, progress=None,
                 # "Level 4 Award" into "Le el 4 A ard" (David).
                 if atlas_rel not in sliced_atlases:
                     a = g["atlas"]
-                    rgba = rgba_cache.get(a["data_off"])
-                    if rgba is None:
-                        try:
-                            decode = (_dds.decode_bc1
-                                      if a["fmt"] == _DXT1_FORMAT
-                                      else _dds.decode_bc3)
-                            rgba = decode(
-                                data[a["data_off"]:a["data_off"] + a["length"]],
-                                a["pad_w"], a["pad_h"])
-                        except Exception:
-                            continue
-                        rgba_cache[a["data_off"]] = rgba
-                    g_abs = os.path.join(output_dir, "images",
-                                         *g_rel.split("/"))
-                    os.makedirs(_lp(os.path.dirname(g_abs)), exist_ok=True)
-                    Image.fromarray(rgba[y:y + hh, x:x + w],
-                                    "RGBA").save(_lp(g_abs))
+                    cuts.setdefault(a["data_off"], (a, []))[1].append(
+                        (x, y, w, hh, _lp(os.path.join(
+                            output_dir, "images", *g_rel.split("/")))))
                 # Trailing metrics columns (rot + the record's layout floats
                 # -- see radium.py's format comment) feed the Font Preview /
                 # Import renderer; older readers only parse the first 8.
@@ -1917,6 +1950,10 @@ def extract_radium_images(reader, output_dir, log=None, progress=None,
                        table["name"], int(g["rot"]), gw, gh, bx, by, adv,
                        table_key, kern, table_px))
                 n_glyphs += 1
+            for a, slices in cuts.values():
+                pool.submit(
+                    _save_glyphs,
+                    data[a["data_off"]:a["data_off"] + a["length"]], a, slices)
             # every glyph of a table shares its per-atlas dedupe fate; mark
             # the table's atlases done only after the whole table is sliced
             sliced_atlases.update(

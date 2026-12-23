@@ -35,8 +35,10 @@ own).  See :mod:`.spike3_keys`.
 
 from __future__ import annotations
 
+import copy
 import os
 import struct
+import threading
 
 from . import ext4 as _ext4
 
@@ -274,12 +276,34 @@ class DecryptingSegmentReader:
     BULK_SECTORS = 64
     READ_AHEAD = 128
 
+    #: held around a seek and its read of the card once :meth:`view` has been
+    #: asked for (one file, several readers)
+    _io_lock = None
+
+    def view(self):
+        """Another reader of this segment, for a thread of its own: its own
+        position and cache, the same open card.  The card is read by one of
+        them at a time; the decrypting runs side by side (PAD-2325).  For
+        reading only, and not while anything writes the segment."""
+        if self._io_lock is None:
+            self._io_lock = threading.Lock()
+        other = copy.copy(self)
+        other._pos, other._cache = 0, {}
+        return other
+
     # -- decrypting runs of sectors ------------------------------------------
+    def _read_run(self, first, count):
+        self._f.seek(self._phys_base + first * self._sector)
+        return self._f.read(count * self._sector)
+
     def _plain_run(self, first, count):
         """Plaintext of *count* sectors from *first*, in one read + one decrypt."""
         ss = self._sector
-        self._f.seek(self._phys_base + first * ss)
-        ct = self._f.read(count * ss)
+        if self._io_lock is None:
+            ct = self._read_run(first, count)
+        else:
+            with self._io_lock:
+                ct = self._read_run(first, count)
         if len(ct) < count * ss:
             ct = ct + b"\x00" * (count * ss - len(ct))
         return self._xts(self._mk, ct, first * self._iv_step, ss, self._iv_step)

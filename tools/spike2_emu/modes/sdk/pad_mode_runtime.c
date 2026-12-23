@@ -46625,7 +46625,8 @@ static void ftq_after_arm(void)
 /* ---- THE INSIDER NOTICE (PAD-2389) ------------------------------------------------------------------------------
  * David: "Users may not understand why IC was disabled on their image or what 'disabled' even means. Especially if they
  * got the image from somewhere else and didn't make it themselves." For ICN_MS at each power-up a panel says what
- * of Insider Connected is off and why, over whatever the game shows.
+ * of Insider Connected is off and why, over whatever the game shows. Only time the panel is on the glass counts
+ * (icn_seen): a game still loading ticks for many seconds without showing a frame.
  * icnotice.cfg beside the runtime (core/ic_notice.py has the words, plugins/stern/ic_notice.py writes the file):
  *   only                       the card carries nothing that holds Insider back but Offline Insider
  *   gfx <file>                 the picture set with the font
@@ -46635,15 +46636,18 @@ static void ftq_after_arm(void)
  * Which of the four shows is not the file's to say: it is read off the gate itself, so a card whose gate never went in,
  * or whose CO-OP PLAY is Off, shows nothing. Start, a game, or anybody else drawing ends it. */
 #define ICN_MS     15000ul
+#define ICN_FRAME_MS 250ul                 /* the most one frame counts for */
 #define ICN_LINES  48
 #define ICN_AGENT  "/usr/local/padinsider/padagent"          /* core/offline_insider.py's BIN */
 enum { ICN_NONE, ICN_EVERY, ICN_ROW, ICN_GAME, ICN_OFFLINE };
 static const char *const ICN_FILES[] = { "/usr/local/padmode/icnotice.cfg", "/dump/icnotice.cfg" };
 static const char *const ICN_WHEN[] = { "", "every ", "row ", "game ", "offline " };
 static const struct pm_mode *gfx_drawer;                     /* the drawn screens' section, below */
+static volatile unsigned gfx_drawn;                          /* the same: frames shown with a mode's pictures on them */
 static struct {
-    int on, only, done, n, idle;
-    unsigned long began;
+    int on, only, done, n, idle, asked;
+    unsigned drawn;                                          /* gfx_drawn at the last new frame */
+    unsigned long last, seen;                                /* when that was; ms the panel was on the glass */
     char gfx[64];
     struct { unsigned char when, kind; const char *s; } line[ICN_LINES];      /* kind 0 title, 1 text, 2 why */
 } icn;
@@ -46730,18 +46734,31 @@ static void icn_draw(int when)
     if (!drew) icn_live = 0;
 }
 
+/* every tick: a new frame adds the ms since the frame before it (many ticks go by between two), ICN_FRAME_MS at most,
+ * so a game that stalls on one frame does not use the notice's time up */
+static void icn_seen(unsigned drawn, unsigned long now)
+{
+    unsigned long ms = now - icn.last;
+    if (drawn == icn.drawn) return;
+    icn.seen += ms > ICN_FRAME_MS ? ICN_FRAME_MS : ms;
+    icn.drawn = drawn;
+    icn.last = now;
+}
+
 /* every tick, before gfx_tick (which takes an ended drawer's pictures down) */
 static void icn_tick(void)
 {
     unsigned st;
     const char *why;
     if (!icn.on || icn.done) return;
-    if (!icn.began) {
+    if (!icn.asked) {
         int fd = open(ICN_AGENT, O_RDONLY), row = insider_while != 0, when;
         if (fd >= 0) close(fd);
         when = icn_pick(fd >= 0, insider_gated, msel.armed && msel.only, row,
                         row && insider_holding(1, *(volatile const unsigned *)(unsigned long)insider_while), insider_per_game);
-        icn.began = pm_ms() | 1;
+        icn.asked = 1;
+        icn.last = pm_ms();
+        icn.drawn = gfx_drawn;
         if (when && !gfx_drawer) icn_draw(when);   /* the game has only just started: nobody can be playing yet */
         say("insider notice: %s%s", when ? "shown for: " : "none - nothing holds Insider Connected back now",
             when ? ICN_WHEN[when] : "");
@@ -46751,14 +46768,15 @@ static void icn_tick(void)
         }
         return;
     }
+    icn_seen(gfx_drawn, pm_ms());
     st = in_id[PM_BTN_START];
     if (!pm_in_game()) icn.idle = 1;            /* attract was seen: from here a game is one that started */
     why = gfx_drawer != &icn_owner ? "another screen is drawn" : icn.idle && pm_in_game() ? "a game started"
-        : st && prc_sw(st) ? "Start" : pm_ms() - icn.began >= ICN_MS ? "its time is up" : 0;
+        : st && prc_sw(st) ? "Start" : icn.seen >= ICN_MS ? "its time is up" : 0;
     if (!why) return;
     icn_live = 0;
     icn.done = 1;
-    say("insider notice: over (%s)", why);
+    say("insider notice: over (%s), %lu ms on the glass", why, icn.seen);
 }
 
 /* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The

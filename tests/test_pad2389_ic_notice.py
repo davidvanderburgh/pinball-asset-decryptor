@@ -130,3 +130,29 @@ def test_which_notice_the_runtime_picks(tmp_path):
     assert pick(0, -1, 0, 0, 0, 1) == 0          # a flipper code's set alone
     assert pick(0, 1, 1, 0, 0, 0) == 0           # PRACTICE MODE alone
     assert pick(1, 1, 0, 0, 0, 0) == 4           # Offline Insider says it for both
+
+
+@pytest.mark.skipif(not shutil.which("gcc"), reason="needs gcc")
+def test_only_time_on_the_glass_counts(tmp_path):
+    """A card that loads for 15 s without showing a frame must not use the notice up (the built cards on the rig did)."""
+    rt = _rt()
+    c = tmp_path / "s.c"
+    c.write_text("static struct { unsigned drawn; unsigned long last, seen; } icn;\n"
+                 + re.search(r"#define ICN_FRAME_MS \d+ul", rt).group(0) + "\n"
+                 + re.search(r"static void icn_seen\(.*?\n}\n", rt, re.S).group(0)
+                 + "unsigned long tick(unsigned d, unsigned long t) { icn_seen(d, t); return icn.seen; }\n")
+    so = tmp_path / ("s.dll" if os.name == "nt" else "s.so")
+    if subprocess.run(["gcc", "-shared", "-fPIC", "-o", str(so), str(c)]).returncode:
+        pytest.skip("gcc cannot build here")
+    try:
+        tick = ctypes.CDLL(str(so)).tick
+    except OSError:
+        pytest.skip("a gcc for another machine")
+    tick.argtypes, tick.restype = [ctypes.c_uint, ctypes.c_ulong], ctypes.c_ulong
+    for t in range(0, 15000, 5):
+        assert tick(0, t) == 0                   # the game ticks, no frame yet
+    assert tick(1, 15000) == 250                 # the first frame after a stall
+    for t in range(15005, 25001, 5):             # 10 s at 25 frames a second, 8 ticks to a frame
+        seen = tick(1 + (t - 15000) // 40, t)
+    assert seen == 250 + 10000
+    assert "icn.seen >= ICN_MS" in _rt()

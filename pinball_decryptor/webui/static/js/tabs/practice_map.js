@@ -334,7 +334,22 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
   // Simon (2026-12-18: "What I should see is that with it's first option below it"): a folder shows its first option
   // under its name (pad_mode_runtime.c frame_first_in)
   const firstOf = (f) => { const k = kidsOf(f, m).filter((x) => !x.kind || listed(x, m)); return k.length ? k[0].name : ""; };
-  const smallLine = inside ? topShown : opens ? firstOf(cur) : second;
+  // Simon (2026-12-23): a folder with its text swapping - closed, this line takes turns with PRESS ACTION; open, the
+  // button hint takes turns with how to go back (pad_mode_runtime.c falt_open_now, frame_remind_now)
+  const swaps = (f) => !!f && f.kind === "folder" && !!f.alt && styleAt([f]) !== "list" && opts.remind !== false;
+  const altSmall = !inList && opens && swaps(cur) ? wordHere("alt_open")[0] || "PRESS ACTION" : "";
+  const altHint = inside && swaps(openF) ? { both: "HOLD BOTH FLIPPERS TO GO BACK", left: "HOLD LEFT FLIPPER TO GO BACK",
+    right: "HOLD RIGHT FLIPPER TO GO BACK", action: "HOLD ACTION TO GO BACK" }[opts.hold || "both"] || "" : "";
+  const [turn, setTurn] = useState(false);
+  useEffect(() => {
+    setTurn(false);
+    if (!altSmall && !altHint) return undefined;
+    const t = setInterval(() => setTurn((v) => !v), 3000);
+    return () => clearInterval(t);
+  }, [curKey, altSmall, altHint]);
+  const ownSmall = inside ? topShown : opens ? firstOf(cur) : second;
+  const smallLine = turn && altSmall ? altSmall : ownSmall;
+  const hintShown = turn && altHint ? altHint : hint;
   // Simon (2026-12-18: "we should not show the sub folders help text until we are within that folder. Outside it should
   // show the parent folders help text"): a folder not yet opened shows the open folder's help (pad_mode_runtime.c
   // frame_open_help); an entry, or a folder at the top, its own
@@ -354,7 +369,7 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
   const trackPct = lopt.track == null ? 100 : lopt.track;   // (2026-12-19: the bar's background, how solid)
   const mvBoxes = moveBoxes(mv.parts, { inList, helpOn: !!helpLine, width: scr.width || 75, barOn: lopt.holdbar !== false && (lopt.bar_menu !== false || lopt.bar_attract !== false), barW });
   const dimPct = lopt.dim == null ? 60 : lopt.dim, seePct = lopt.see == null ? 100 : lopt.see;   // as solid, a timer
-  const shot = useShot(inList ? { dim: true, dim_pct: dimPct, count, title, rev: moveRev } : { entry: bigLine, sub: smallLine, hint, count, title, help: helpLine, rev: moveRev });
+  const shot = useShot(inList ? { dim: true, dim_pct: dimPct, count, title, rev: moveRev } : { entry: bigLine, sub: smallLine, hint: hintShown, count, title, help: helpLine, rev: moveRev });
   useEffect(() => {                                     // the other phrases' pictures made ahead, so the swap is quick
     if (phr.length < 2 || inList) return;
     for (const p of phr) call("attractmenu.screen_picture", inside ? { entry: bigLine, sub: p, hint, count, title }
@@ -490,7 +505,7 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
       ${/* Simon (2026-12-19: "make it visible and moveable in the preview window"): the hold's bar, part filled */""}
       ${inList || lopt.holdbar === false || lopt.bar_menu === false ? null : html`<div class="pm-s-holdbar" style=${`${vars0};--track:${trackPct}%;left:${(680 + barAt[0] - barW / 2) * 100 / 1360}%;top:${(516 + barAt[1]) * 100 / 768}%;width:${barW * 100 / 1360}%`}
         title="The bar that fills while the player holds to go back (shown part filled here). It goes full in its gone back color once it has gone back. Move it with ENABLE MOVEABLE ASSETS."><i></i></div>`}
-      <div class="pm-s-hint">${inList || shot ? "" : hint}</div>
+      <div class="pm-s-hint">${inList || shot ? "" : hintShown}</div>
       ${listView}
     </div>
     <div class="pm-pad">
@@ -595,11 +610,10 @@ export function StyleBar({ m }) {
           title="On this game, this hold time works inside the start menu but not in attract.">⚠ Partly</span>` : ""}</div>
       <${HoldNotMapped} ah=${m.attract_hold} ms=${opts.hold_ms} />
       ${/* Simon (2026-12-19: "We don't tell people in the mid sized text that they can back out with both flippers") */""}
-      <label class="pm-gbox pm-gtick" title=${opts.hold === "none" ? "There is no hold to go back."
-          : "Inside a folder on a step screen, the button hint takes turns with how to go back, 3 seconds each."}>
-        <input type="checkbox" checked=${opts.remind !== false} disabled=${opts.hold === "none"}
+      <label class="pm-gbox pm-gtick" title=${"Lets folders swap their text, 3 seconds each.\nOnly folders with ⇄ Text switched on use it.\nOff: no folder swaps its text."}>
+        <input type="checkbox" checked=${opts.remind !== false}
           onChange=${(e) => set("remind", e.currentTarget.checked)} />
-        <span>Tell players how to go back</span></label>
+        <span>Swap text in folders</span></label>
       ${/* Simon (2026-12-19: "Make the progress bar work by default but allow user to turn it off") */""}
       <label class="pm-gbox pm-gtick" title=${opts.hold === "none" ? "There is no hold to go back."
           : "A bar fills while the player holds to go back, then flashes green for a quarter of a second once it has gone back. Its colors are in List colors."}>
@@ -753,7 +767,7 @@ const LOZ_H = 22;                                     // a help / alternative te
 // .mm-node), more than the map's row for it, so its help box goes under its real bottom, clear of the picked outline
 const NODE_H = 40, LOZ_GAP = 4;
 const OFF_COLOUR = "#7a7f88";
-const FOLDER_CHROME = 200, TILE_CHROME = 170;     // a folder box: icon, count, ×, and its style chip
+const FOLDER_CHROME = 252, TILE_CHROME = 170;     // a folder box: icon, count, ×, its Swap button and style chip
 const HOVER_IN_MS = 350, HOVER_OUT_MS = 250;
 let hoverTimer = null;
 const PAD_FOLDERS = [];   // (2026-12-20: no folders PAD fills - every mode and length is an entry on the map)
@@ -772,7 +786,7 @@ const GAME_OWN = (k) => k === "own" || k === "comp" || /^chal\d+$/.test(k);
 // kept under a name of the user's (every project offers it), the user's own scheme removed, saved to a file to share,
 // or loaded from one
 const HINT_ROWS = {
-  step: [["hint_open", "On a folder"], ["hint_play", "On an entry that plays"], ["hint_hold", "On an entry not set up yet"], ["hint_back", "On the BACK step"]],
+  step: [["hint_open", "On a folder"], ["hint_play", "On an entry that plays"], ["hint_hold", "On an entry not set up yet"], ["hint_back", "On the BACK step"], ["alt_open", "Swapping text on a folder"]],
   list: [["help_folder", "On a folder"], ["help_entry", "On an entry that plays"], ["help_hold", "On an entry not set up yet"], ["help_back", "On the BACK row"]],
 };
 function HintWords({ m, words, onSave }) {
@@ -996,6 +1010,17 @@ function BackTag({ on, onOff }) {
   return html`<span class="pm-chip pm-chip-back" title="This level ends with a BACK step: Action on it goes back a level.">↩ BACK<button
     type="button" class="mm-x" title="Take the BACK step off" onClick=${(e) => { e.stopPropagation(); onOff(); }}>×</button></span>`;
 }
+// Simon (2026-12-23: "Add a button on any folder (that can have the step function) to take the global switch for alt
+// text ... by default step folders do NOT accept the alt text"): node.alt (card line `falt <path>`)
+function SwapChip({ n, m, onPick }) {
+  const list = (n.style || (m.options || {}).style) === "list", all = (m.options || {}).remind !== false;
+  return html`<button type="button" class=${cx("pm-swap", n.alt && !list && "on", n.alt && !list && !all && "held")} disabled=${list}
+    title=${list ? "Swapping text works in Step folders only."
+      : !n.alt ? "Swapping text is off for this folder.\nClick to switch it on."
+      : `Swapping text is on for this folder.\nBefore it opens, its text swaps with PRESS ACTION.\nInside it, the button hint swaps with how to go back.${
+        all ? "" : "\nIt won't show: Swap text in folders is off in the Buttons box."}`}
+    onMouseDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); onPick(!n.alt); }}>⇄ Text</button>`;
+}
 function StyleChip({ value, top, m, onPick }) {
   const noStep = (m.options || {}).hold === "none";     // no hold and no BACK step: no way back
   // Simon (2026-12-17: "we don't need a step plus back because the user can just drag back on as an option"): Step or
@@ -1102,7 +1127,7 @@ function PhraseBox({ sel, max, most, swaps, gap, onRename, onSave }) {
 // Simon (2026-12-15: "We also need the helper text ... This also needs to be editable and per folder"): the open
 // folder's hint lines (Step styles) or its List's bottom line, each its own or its parent's (the top: the menu's)
 const WORD_ROWS = {
-  step: [["hint_open", "A folder"], ["hint_play", "An entry that plays"], ["hint_hold", "An entry not set up yet"], ["hint_back", "The BACK step"]],
+  step: [["hint_open", "A folder"], ["hint_play", "An entry that plays"], ["hint_hold", "An entry not set up yet"], ["hint_back", "The BACK step"], ["alt_open", "A folder's swapping text"]],
   list: [["help_folder", "A folder"], ["help_entry", "An entry that plays"], ["help_hold", "An entry not set up yet"], ["help_back", "The BACK row"]],
 };
 // the words key k has in the open folders (outermost first): [text, where from] - the innermost folder with its own,
@@ -1822,6 +1847,8 @@ export function PracticeMap({ m }) {
       <p class="small muted">This is the whole start menu, in the order the machine lists it. STANDARD, COMPETITION and the
         challenges are ordinary entries. Pick what each entry plays on its box. Drop a box on the top or bottom edge of
         another box to put it above or below. Drop it on the middle of a folder to put it inside. Click a name to rename it.</p>
+      <p class="small muted">Step folders don't use swapping text unless you switch it on. Click ⇄ Text on a folder's box to use it there.
+        Swap text in folders, in the Buttons box, must be on too.</p>
       <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
       <div class="mm-wrap">
         <div class="mm-scroll" ref=${fitRef}><div class="mm-fit" style=${{ width: W * fit + "px", height: H * fit + "px", position: "relative" }}><div class="mm" style=${{ width: W + "px", height: H + "px", transform: fit < 1 ? `scale(${fit})` : "", transformOrigin: "0 0" }}
@@ -1878,6 +1905,7 @@ export function PracticeMap({ m }) {
               ${Object.keys(n.words || {}).length ? html`<span class="pm-chip pm-chip-help" title=${"This folder has its own button help. The folders inside it use it too, unless they have their own. Open the folder on the machine screen to change it."}>own help</span>` : null}
               <${BackTag} on=${n.style === "back"} onOff=${() => edit2(n, (_t, x) => { x.style = "step"; return null; })} />
               <${SvcLink} links=${linksOf(n, m)} />
+              <${SwapChip} n=${n} m=${m} onPick=${(v) => edit2(n, (_t, x) => { if (v) x.alt = true; else delete x.alt; return null; })} />
               <${StyleChip} value=${n.style || (m.options || {}).style || "step"} m=${m}
                 onPick=${(v) => edit2(n, (_t, x) => { if (v) x.style = v; else delete x.style; return null; })} />
               <span class="small mm-count" title="What it holds">${countOf(n)}</span>

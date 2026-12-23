@@ -315,13 +315,15 @@ WORDS = (("group", "PRACTICE", 16), ("back", "BACK", 16),
          ("help_hold", "FLIPPERS: UP / DOWN   NOT SET UP YET", 60),
          ("help_back", "FLIPPERS: UP / DOWN   ACTION: BACK", 60),
          # Simon (2026-12-15: helper text per folder): the hint on an entry that plays - none = the game's own line
-         ("hint_play", "", 42))
+         ("hint_play", "", 42),
+         # Simon (2026-12-23): what a closed folder's line takes turns with, where the folder's text swaps (``alt``)
+         ("alt_open", "PRESS ACTION", 32))
 WORD_KEYS = tuple(k for k, _w, _n in WORDS)
 #: Simon (2026-12-15: "We also need the helper text ... This also needs to be editable and per folder"): the words a
 #: folder may have of its own (``fword <folder path>|<key>|<text>``); a folder with none uses its parent's, the top the
 #: menu's own (``word``)
 FOLDER_WORD_KEYS = ("hint_open", "hint_play", "hint_hold", "hint_back", "help_entry", "help_folder", "help_hold",
-                    "help_back")
+                    "help_back", "alt_open")
 #: Simon (2026-12-15: "how would we implement a cycle on any menu - max three phrases", "set a cycle time 1-5
 #: seconds"): an entry's or folder's name line swaps between its name and up to two more phrases, each shown SWAP seconds
 PHRASES_MAX = 2                                     # more phrases after the name
@@ -502,6 +504,10 @@ def clean(tree):
         # own menu style (none: the menu's style)
         if kind in ("folder", "flipper", "modes") and node.get("style") in STYLES:
             made["style"] = node["style"]
+        # Simon (2026-12-23: "Add a button on any folder (that can have the step function) to take the global switch for
+        # alt text"): off unless the owner switched it on, kept through a change to List and back
+        if kind == "folder" and node.get("alt") is True:
+            made["alt"] = True
         # Simon (2026-12-14: "the user yes needs to be able to edit these timers"): an entry's lengths in minutes - a
         # placeholder's (a timed free practice), Flipper Techniques' own (in place of PAD's 10, 5, 1), and per game mode
         # Simon (2026-12-20: "we must always have the option to add a timer if possible"): an entry that plays a game
@@ -1022,7 +1028,7 @@ def expand(project, tree, unused, modes=None, flipper=None, practice=None):
 
     def folder_of(f, items):
         out = {"name": f["name"], "kind": "folder", "items": items}
-        for k in ("words", "style", "phrases", "phrase_secs"):
+        for k in ("words", "style", "phrases", "phrase_secs", "alt"):
             if f.get(k):
                 out[k] = f[k]
         return out
@@ -1136,7 +1142,8 @@ def clean_options(raw):
            "see": raw.get("see") if raw.get("see") in SEES else SEE_DEFAULT,
            "timer": raw.get("timer") is not False,
            # Simon (2026-12-19: "We don't tell people ... that they can back out with both flippers"): inside a folder
-           # on a Step screen the hint line takes turns with how to go back (pad_mode_runtime.c frame_remind_now)
+           # on a Step screen the hint line takes turns with how to go back (pad_mode_runtime.c frame_remind_now).
+           # Simon (2026-12-23): the switch over every folder's swapping text; each folder takes it with its ``alt``
            "remind": raw.get("remind") is not False,
            # Simon (2026-12-19: "Make the progress bar work by default but allow user to turn it off")
            "holdbar": raw.get("holdbar") is not False,
@@ -1403,7 +1410,7 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
                   "list_ends ", "list_top ", "help ", "back_hold ", "back_ms ", "action_entry ", "color ",
                   "list_width ", "list_rows ", "list_text ", "list_dim ", "list_see ", "list_timer ", "remind ", "holdbar ", "holdbar_attract ", "holdbar_menu ", "barpos ", "bar_track ", "helppos ", "listpos ", "phrase ", "fword ", "swap_ms ", "coopgame ",
                   "coop_own ", "fcaption ", "coophint ", "own_order ", "own_hide ", "ownword ", "sname ", "sorder ", "shorder ",
-                  "ours_pos ", "takeover", "compflag ", "coopname ", "fstyle ", "word ", "unplace ", "etime ")
+                  "ours_pos ", "takeover", "compflag ", "coopname ", "fstyle ", "falt ", "word ", "unplace ", "etime ")
     head = [ln for ln in lines if not ln.startswith(tree_words)]
     modes = [ln for ln in lines if ln.startswith(("mode ", "mode\t"))]
     times = [ln for ln in lines if ln.startswith("ftq_time ")]
@@ -1471,6 +1478,9 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
     for full, st in [(_path(p, n), n["style"]) for p, n in _walk(tree) if n.get("style")]:   # each folder's own style
         if len(full) <= PATH_MAX:
             out.append("fstyle %s|%s" % (full, st))
+    for p, n in _walk(tree):                            # Simon (2026-12-23): the Step folders whose text swaps
+        if n.get("alt") and n.get("style") != "list" and len(_path(p, n)) <= PATH_MAX:
+            out.append("falt %s" % _path(p, n))
     for path, node in _walk(tree):                      # Simon (2026-12-15): each folder's own helper text
         for k, w in (node.get("words") or {}).items():
             if len(_path(path, node)) <= PATH_MAX:

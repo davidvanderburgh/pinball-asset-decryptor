@@ -19366,9 +19366,10 @@ static int flist_n_helps;
 #define PW_HELP_HOLD 7
 #define PW_HELP_BACK 8
 #define PW_HINT_PLAY 9                          /* Simon (2026-12-15): on an entry that plays - none: the game's own */
-#define PW_N 10
+#define PW_ALT_OPEN 10                          /* Simon (2026-12-23): a closed folder's swapping text */
+#define PW_N 11
 static const char *const pw_keys[PW_N] = { "group", "back", "hint_open", "hint_back", "hint_hold", "help_entry",
-                                           "help_folder", "help_hold", "help_back", "hint_play" };
+                                           "help_folder", "help_hold", "help_back", "hint_play", "alt_open" };
 static char pw_words[PW_N][64];
 static const char *pw_word(int k, const char *pad)
 {
@@ -19767,6 +19768,43 @@ static void fstyle_line(const char *p)          /* fstyle <path>|<style> */
     fstyles[fstyles_n].path[l] = 0;
     fstyles[fstyles_n].style = (char)(str_eq(st, "list") ? 3 : str_eq(st, "back") ? 2 : str_eq(st, "step") ? 1 : 0);
     if (fstyles[fstyles_n].style) fstyles_n++;
+}
+/* Simon (2026-12-23: "Add a button on any folder (that can have the step function) to take the global switch for alt
+ * text ... by default step folders do NOT accept the alt text"): modeselect.cfg `falt <folder path>` - that folder's
+ * text swaps: closed, the line under its name takes turns with PRESS ACTION; open, the hint line takes turns with how to
+ * go back (frame_remind_now). `remind off` switches both off for every folder */
+#define FALTS 64
+#define FALT_MS 3000ul
+static char falts[FALTS][64];
+static int falts_n;
+static void falt_line(const char *p)
+{
+    if (falts_n < FALTS && p[0]) str_copy(falts[falts_n++], sizeof falts[0], p, sizeof falts[0]);
+}
+static int falt_is(const char *path)
+{
+    int k;
+    for (k = 0; k < falts_n; k++)
+        if (str_eq(falts[k], path)) return 1;
+    return 0;
+}
+/* the closed folder `name`'s other words when it is their turn, else 0: its own line first each time it is reached */
+static const char *falt_open_now(const char *name)
+{
+    static char was[FRAME_PATH_MAX];
+    static unsigned long since, last;
+    char path[FRAME_PATH_MAX];
+    unsigned long now = pm_ms();
+    if (!fremind || !falts_n || !name) return 0;
+    if (frame_path[0]) pm_snprintf(path, sizeof path, "%s/%s", frame_path, name);
+    else str_copy(path, sizeof path, name, sizeof path);
+    if (!falt_is(path)) return 0;
+    if (!str_eq(path, was) || now - last > 1000ul) {
+        str_copy(was, sizeof was, path, sizeof was);
+        since = now;
+    }
+    last = now;
+    return ((now - since) / FALT_MS) % 2ul ? pw_word_at(PW_ALT_OPEN, "PRESS ACTION") : 0;
 }
 static int frame_backs(void)
 {
@@ -20610,7 +20648,8 @@ static void challenge_menu_frame(pm_reg *r)
         if (msg > 0 && leaving) pm_message_restore((unsigned)msg);
         else if (msg > 0 && flist_up) pm_message_set((unsigned)msg, " ");   /* under the list: blank */
         else if (msg > 0 && msel_takeover && frame_path[0])  /* Simon (2026-12-18): inside a folder, the item under */
-            pm_message_set((unsigned)msg, fver.base ? frame_ver_line(name) : name);   /* the folder's name */
+            pm_message_set((unsigned)msg, fver.base ? frame_ver_line(name)   /* the folder's name */
+                           : item < 0 && !back_row && falt_open_now(name) ? falt_open_now(name) : name);
         if (msel_takeover)                                   /* Simon (2026-12-18): the picked item's help, smaller,
                                                               * on a line of its own above the button hint */
             shelp_show(leaving || listing || back_row ? 0
@@ -20620,7 +20659,8 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && flist_up) ;
         else if (msg > 0 && msel_takeover && frame_path[0]) ;   /* (set above) */
         else if (msg > 0 && msel_takeover && item < 0 && !back_row)   /* 2026-12-18: a folder, its first option under */
-            pm_message_set((unsigned)msg, frame_first_in(n, own, folders, name));
+            pm_message_set((unsigned)msg, falt_open_now(name) ? falt_open_now(name)   /* (2026-12-23: its turns) */
+                           : frame_first_in(n, own, folders, name));
         else if (msg > 0 && msel_takeover) {                 /* 2026-12-18: nothing under an entry (its help is its own */
             pm_message_set((unsigned)msg, fver.base ? frame_ver_line(0) : " ");   /* line, shelp_show) */
             frame_help_now = 0;                              /* (the hint line keeps the buttons' words) */
@@ -20764,7 +20804,8 @@ static void challenge_menu_frame(pm_reg *r)
 #define FREMIND_MS 3000ul
 static const char *frame_remind_now(void)
 {
-    if (!fremind || !msel_takeover || !frame_path[0] || flist_up || fhold_side == FHOLD_NONE || frame_released)
+    if (!fremind || !msel_takeover || !frame_path[0] || flist_up || fhold_side == FHOLD_NONE || frame_released
+        || !falt_is(frame_path))                             /* Simon (2026-12-23): the folder's own switch */
         return 0;
     if (!(frame_on && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul)) return 0;
     if ((pm_ms() / FREMIND_MS) % 2ul == 0ul) return 0;
@@ -44326,6 +44367,8 @@ static void msel_arm(void)
                 flist_color_line(p + 6);
             } else if (str_starts(p, "fstyle ")) {           /* Simon (2026-12-14): a folder's own style */
                 fstyle_line(p + 7);
+            } else if (str_starts(p, "falt ")) {             /* Simon (2026-12-23): a folder whose text swaps */
+                falt_line(p + 5);
             } else if (str_eq(p, "style back")) {            /* Simon (2026-12-14): Step through with BACK */
                 fback_on = 1;
             } else if (str_eq(p, "list_top one")) {          /* the folders in one PRACTICE folder of their own */

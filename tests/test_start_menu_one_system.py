@@ -103,3 +103,41 @@ def test_the_previews_action_button_plays_an_entry_as_the_machine_does():
     js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
     assert 'opts.action !== "none"' in js and "else if (actPlays) start();" in js
     assert "disabled=${!opens && !actPlays &&" in js and "Action opens folders only" not in js
+
+
+# ---- Simon (2026-12-23: "Add a button on any folder (that can have the step function) to take the global switch for alt
+# text ... by default step folders do NOT accept the alt text") -------------------------------------------------------
+
+def test_a_folder_swaps_its_text_only_when_the_owner_switched_it_on(project):
+    tree = PMn.load(project)
+    assert not any(n.get("alt") for _p, n in PMn._walk(tree))
+    assert not [ln for ln in _card(project) if ln.startswith("falt")]                       # off by default
+    folder = next(n for n in tree if n["name"] == PMn.SPLIT_FOLDER)
+    folder["items"].append({"name": "INNER", "kind": "folder", "style": "step", "alt": True,
+                            "items": [_entry("X", "SOME MODE", alt=True)]})
+    folder.update(alt=True, style="step")
+    PMn.save(project, tree, unused=[], from_map=True)
+    assert [ln for ln in _card(project) if ln.startswith("falt")] == ["falt SPLIT FLIPPER", "falt SPLIT FLIPPER/INNER"]
+    tree = PMn.load(project)                                                                # a List has its own lines
+    next(n for n in tree if n["name"] == PMn.SPLIT_FOLDER)["style"] = "list"
+    PMn.save(project, tree, unused=[], from_map=True)
+    assert [ln for ln in _card(project) if ln.startswith("falt")] == ["falt SPLIT FLIPPER/INNER"]
+    assert next(n for n in PMn.load(project) if n["name"] == PMn.SPLIT_FOLDER)["alt"] is True   # kept for Step again
+
+
+def test_the_machine_swaps_only_a_folder_the_card_names():
+    src = _read(os.path.join(SDK, "pad_mode_runtime.c"))
+    remind = src[src.index("static const char *frame_remind_now(void)\n{"):]
+    assert "|| !falt_is(frame_path)" in remind[:remind.index("\n}")]
+    closed = src[src.index("static const char *falt_open_now("):]
+    closed = closed[:closed.index("\n}")]
+    assert "if (!fremind || !falts_n || !name) return 0;" in closed and "if (!falt_is(path)) return 0;" in closed
+    assert 'pw_word_at(PW_ALT_OPEN, "PRESS ACTION")' in closed and 'str_starts(p, "falt ")' in src
+    keys = re.search(r"pw_keys\[PW_N\] = \{(.*?)\};", src, re.S).group(1)
+    assert re.findall(r'"(\w+)"', keys)[10] == "alt_open" and dict((k, w) for k, w, _n in PMn.WORDS)["alt_open"] == "PRESS ACTION"
+
+
+def test_the_map_offers_the_switch_on_every_folder_and_says_it_is_needed():
+    js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
+    assert js.count("<${SwapChip} ") == 1 and "disabled=${list}" in js
+    assert "Step folders don't use swapping text unless you switch it on." in js

@@ -281,7 +281,7 @@ def test_the_runtime_swaps_phrases_and_reads_folder_words():
     assert "phrase_now(item >= 0 ? own_challenge[own[item]].folder : frame_path, name)" in src
     for k in ("PW_HINT_OPEN", "PW_HINT_BACK", "PW_HINT_HOLD", "PW_HINT_PLAY", "PW_HELP_FOLDER", "PW_HELP_ENTRY"):
         assert "pw_word_at(%s" % k in src
-    assert '"hint_play" }' in src
+    assert '"hint_play", "alt_open" }' in src
 
 
 def test_the_page_has_the_phrase_times_and_helper_text():

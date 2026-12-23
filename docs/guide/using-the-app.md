@@ -606,7 +606,9 @@ card image with every change since the extract, from every session.
   **New code** shuts out phones that used the old one.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
-- **Play statistics** (Network tab, Stern Spike 2 and Spike 3) shows how a machine has been played: which shots were made and missed, how long games and balls last, and how each player's scores change over time. It counts the games this computer has collected from the machine. A miss can only be counted on a shot with a switch at its entrance. Click a game to open it on the timeline.
+- **Play statistics** (Network tab, under **Machine care**, Stern Spike 2 and Spike 3) shows which shots were made and missed,
+  how long games and balls last, and how scores change over time. It counts the games this computer has collected from the machine.
+  Click a game to open it on the timeline.
 - **Building again** onto this app's own untouched build updates it in
   place, so only what changed is written.
 - **Picks made in another folder?** The warning names both folders and says

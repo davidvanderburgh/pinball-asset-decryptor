@@ -17,6 +17,7 @@ const GOTO = {
   handicap: { tab: "playopts", sub: "handicap", sel: ".goto-handicap" },
   colour_blind: { tab: "playopts", sub: "", sel: ".goto-colour_blind" },
   spoken_scores: { tab: "playopts", sub: "", sel: ".goto-spoken_scores" },
+  captions: { tab: "playopts", sub: "", sel: ".goto-captions" },
   prolonged_comp: { tab: "playopts", sub: "", sel: ".goto-prolonged_comp" },
   alt_avail: { tab: "playopts", sub: "coop", sel: ".goto-coop-rows", also: ".goto-coop-play" },
   alt_style: { tab: "playopts", sub: "coop", sel: ".goto-coop-rows", also: ".goto-coop-play" },

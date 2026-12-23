@@ -98,6 +98,48 @@ def refusal(project):
     return "" if CS.read_keys(project) else NO_KEYS
 
 
+# ---- the app's list ----------------------------------------------------------------------------------------------
+def replaced(project):
+    """``{idx: wav}`` of the sounds the user replaced, as Write finds them."""
+    from ...core.checksums import read_checksums
+    from .engine import _select_changed_idx_wavs
+    try:
+        return dict(_select_changed_idx_wavs(project, read_checksums(project)))
+    except Exception:                                   # noqa: BLE001 - no baseline: nothing is known to be replaced
+        return {}
+
+
+def word_list(project):
+    """The app's list of the callouts' words, the ones that need a look first: ``[{"idx", "rel", "text", "sec",
+    "why"}]``. *why* is ``"old"`` for a replaced sound with the words of the old recording, ``"takes"`` for a sound
+    the game picks one of several takes of, else ``""``; Write leaves both of those without a caption."""
+    from . import clip_sounds as CS
+    words = callouts(project)
+    old = stale(project, {i: w for i, w in replaced(project).items() if i in words})
+    takes = set(CS.sound_variants(project))
+    rows = [{"idx": i, "rel": w["rel"], "text": w["text"], "sec": round(w["ms"] / 1000.0, 1),
+             "why": "old" if i in old else "takes" if i in takes else ""} for i, w in words.items()]
+    return sorted(rows, key=lambda r: (r["why"] != "old", r["idx"]))
+
+
+def save_words(project, idx, text):
+    """Give sound *idx* the words *text* in ``callouts.csv`` and mark them checked; the file name stays. ``False``
+    when the sound has no row there."""
+    from ...core.caption_words import mark
+    from ...core.transcribe import CALLOUTS_CSV, CalloutsFile
+    f = CalloutsFile(os.path.join(project, CALLOUTS_CSV))
+    hits = [r for r in f.rows if _idx(f.get(r, "file")) == idx]
+    if not hits:
+        return False
+    for row in hits:
+        row[f.key("text")] = " ".join(str(text or "").split())
+    f.save()
+    word = callouts(project).get(idx)
+    if word:
+        mark(project, [os.path.join(project, *word["rel"].split("/"))])
+    return True
+
+
 # ---- the card ----------------------------------------------------------------------------------------------------
 def collect(project, edits=None, hosts=(), params=None):
     """``(rows, left_out)`` for a Write. *rows* is ``{16 hex digits: (ms, words)}``, by the keys the card's sounds have

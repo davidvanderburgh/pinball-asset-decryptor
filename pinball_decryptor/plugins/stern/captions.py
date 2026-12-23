@@ -141,6 +141,17 @@ def save_words(project, idx, text):
 
 
 # ---- the card ----------------------------------------------------------------------------------------------------
+def impossible(ms, text):
+    """Whether *text* is more than anyone can say in *ms*: a transcriber making words up over a noise or a short shout
+    (327 letters for one second on a King Kong LE 1.01 card). Real callouts stay well under 20 letters a second."""
+    return len(text) > 40 + ms * 0.04
+
+
+def impossible_words(project):
+    """The sounds whose words cannot be what is said, which a Write leaves out until they are corrected."""
+    return sorted(i for i, w in callouts(project).items() if impossible(w["ms"], clean(w["text"])))
+
+
 def collect(project, edits=None, hosts=(), params=None):
     """``(rows, left_out)`` for a Write. *rows* is ``{16 hex digits: (ms, words)}``, by the keys the card's sounds have
     in the end; *left_out* the replaced sounds with words of the old recording. *edits* are the project's replaced
@@ -169,6 +180,8 @@ def collect(project, edits=None, hosts=(), params=None):
         ms = w["ms"]
         if idx in (edits or {}):
             ms = _wav_ms(edits[idx]) or ms
+        if impossible(ms, text):
+            continue
         for key in keys.get(idx, ()):
             if re.fullmatch(r"[0-9a-f]{16}", key):
                 rows.setdefault(key, (ms, text))

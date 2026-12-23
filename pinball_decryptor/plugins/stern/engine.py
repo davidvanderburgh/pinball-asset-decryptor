@@ -14350,6 +14350,11 @@ def _captions_rows(assets_dir, edits, params, used, log):
         log("Captions: %d replaced callout%s without a caption (%s), because the words are still the old recording's. "
             "Transcribe them again, or type their words under Play options > Captions > Check the words."
             % (len(old), " goes" if len(old) == 1 else "s go", names), "warning")
+    bad = [] if why else _CAP.impossible_words(assets_dir)
+    if bad:
+        log("Captions: %d callout%s without a caption (%s), because the words are too many for so short a sound. "
+            "Correct them under Play options > Captions > Check the words."
+            % (len(bad), " goes" if len(bad) == 1 else "s go", ", ".join("idx%04d" % i for i in bad[:8])), "warning")
     if not rows:
         log("Captions: left out of this build: no callout on the card has words that fit it.", "warning")
     return rows
@@ -14546,7 +14551,7 @@ class _CaptionsMenu(_MusicModeMenu):
 
     def done(self):
         self.ok = True
-        self.log("Captions: CAPTIONS is in the operator menu (%s), Off to start with: set it to On and each callout's "
+        self.log("Captions: CAPTIONS is in the operator menu (%s), Off by default. Set it to On and each callout's "
                  "words show on the screen while it plays." % self.setting.where, "info")
 
     def fail(self, why):

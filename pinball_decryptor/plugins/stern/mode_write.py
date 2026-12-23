@@ -1822,7 +1822,7 @@ def _captions_into(result, scratch, rows, setting):
         return {}
     result.asset_files = list(getattr(result, "asset_files", None) or ()) + [(CAP.CFG_NAME, cfg), (CAP.FONT_NAME, font)]
     result.lines.append("captions: the words of %d recordings, %s" % (
-        text.count("\n"), "switched in the service menu (CAPTIONS), Off to start with" if setting
+        text.count("\n"), "switched in the service menu (CAPTIONS), Off by default" if setting
         else "always on (no CAPTIONS row in the service menu)"))
     return rows
 

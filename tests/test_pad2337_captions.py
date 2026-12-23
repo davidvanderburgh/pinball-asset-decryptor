@@ -102,6 +102,15 @@ def test_cleared_words_give_no_caption(project):
     assert not CAP.save_words(project, 99, "no such sound")
 
 
+def test_words_nobody_can_say_in_time_are_left_out_until_corrected(project):
+    CAP.save_words(project, 1, "Let's just grab a camera and we'll see. " * 8)
+    assert CAP.impossible_words(project) == [1]
+    assert "00000000000000a1" not in CAP.collect(project)[0]
+    CAP.save_words(project, 1, "Grab a camera!")
+    assert CAP.impossible_words(project) == []
+    assert CAP.collect(project)[0]["00000000000000a1"] == (1000, "Grab a camera!")
+
+
 def test_a_stock_sound_needs_no_mark(project):
     assert caption_words.mark(project, [os.path.join(project, "audio", "idx0001.wav")]) == {}
 

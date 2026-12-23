@@ -749,6 +749,7 @@ const FIXED = { play: 30, len: 96, fmt: 184, type: 92, org: 76, mark: MARK_W, rq
 // card)" - the Images tab's Origin column and words
 const ORG_TIP = "Origin: Original is the official card's asset; Custom is not the official card's, but was on the card this project was extracted from.";
 const ROW_H = 32;
+const isWaiting = (r) => !!r.w;      // PAD-2280: its file is still to come
 const MIN_W = { "#0": 80, rep: 110, cm: 90 };    // the Tk columns' minwidth (cm: PAD-1069's Comment)
 // A control inside a row: its second click of a double-click does nothing
 // (one picker, one play, one toggle), and the double-click never reaches the
@@ -1314,6 +1315,7 @@ export default function AudioTab() {
 
   return html`<div class="page aud-page">
     <${PageHead} title="Audio" sub=${T.intro}>
+      ${s.arrived ? html`<${Chip} title="Files this Extract has written so far."><${Roll}>${s.arrived}<//><//>` : null}
       ${s.status ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
       ${s.mem ? html`<${Chip} kind=${s.mem.kind} dot=${!!s.mem.kind} title=${{ head: s.mem.head, lines: s.mem.lines }}><${Roll}>${s.mem.text}<//><//>` : null}
       <${Button} onClick=${() => call("audio.scan")} icon=${s.scanning ? "x" : "refresh"}>${s.scanning ? "Cancel scan" : "Scan"}<//>
@@ -1400,7 +1402,7 @@ export default function AudioTab() {
           onSelect=${onSelect} onActivate=${(r) => { if (!r.g) choose(r.k); }} onContext=${onContext}
           sort=${s.sort || {}} onSort=${(k) => call("audio.sort", k)}
           resizable widths=${tblWidths} onResize=${onResize}
-          rowClass=${(r) => cx(r.g && "aud-grp", r.w && "row-waiting", r.t === "stray" && "aud-stray")} empty=${empty} rowHeight=${ROW_H}
+          rowClass=${(r) => cx(r.g && "aud-grp", r.w && "row-waiting", r.t === "stray" && "aud-stray")} empty=${empty} rowHeight=${ROW_H} waiting=${isWaiting}
           fileDropOk=${(r) => !r.g} onFileDrop=${(r) => { selectOne(r.k); choose(r.k); }} landing=${landing} />
       </div>
     <//>

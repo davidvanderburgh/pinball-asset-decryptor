@@ -19,6 +19,9 @@ if (typeof window !== "undefined" && window.addEventListener) {
   }
 }
 
+// a click or a key is behind the change being drawn
+export const byHand = () => performance.now() - touched <= RECENT_MS;
+
 // a system asking for less motion, a test or a capture
 export function lessMotion() {
   try {
@@ -58,7 +61,7 @@ export function rowSlider() {
   function capture(next, wrap, scroller) {
     const o = shown;
     if (!o || !wrap || !scroller || !next.rows || !o.rows || next.rows === o.rows || !o.rows.length
-      || o.rowHeight !== next.rowHeight || performance.now() - touched > RECENT_MS || lessMotion()) return null;
+      || o.rowHeight !== next.rowHeight || !byHand() || lessMotion()) return null;
     const at = (l, i) => (i < l.rows.length ? l.rowKey(l.rows[i], i) : undefined);
     let same = true;
     for (let i = o.first; same && i < Math.max(o.last, next.last); i++) same = at(o, i) === at(next, i);
@@ -70,7 +73,7 @@ export function rowSlider() {
       const copy = el.cloneNode(true);       // now: Preact empties the cells of a row it takes away
       copy.removeAttribute("id");
       copy.removeAttribute("data-rk");         // a dropped file flies to the row itself (dropmotion.js), not to its copy
-      copy.classList.remove("row-set");        // nor does the copy sweep again
+      copy.classList.remove("row-set", "row-landed");        // nor does the copy sweep again
       copy.style.background = copy.style.zIndex = "";          // a slide still running had set them
       drawn.set(at(o, i), { copy, i, y: i * o.rowHeight - top + offset(el) });
     }

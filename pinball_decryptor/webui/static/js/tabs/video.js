@@ -305,6 +305,7 @@ const colorTip = (r, cs) => (r.col_lock
 // shortens names, never "MP4 h264 30fps" or a length.
 const FLEX = ["rel", "rep", "modes", "seen"];
 const ROW_H = 34;
+const isWaiting = (r) => !!r.w;      // PAD-2280: its file is still to come
 let measurer = null;
 const textCache = new Map();
 function textWidth(text, font) {
@@ -1511,6 +1512,7 @@ export default function VideoTab() {
     <${PageHead} title="Video" sub=${html`${T.intro}<span class="vid-project small"><span class="lbl0">Project folder:</span>
         <button type="button" class=${cx("vid-link", !s.project && "none")} onClick=${() => call("video.open_project_folder")}
           ...${tip(T.project)}>${s.project_text}</button></span>`}>
+      ${s.arrived ? html`<${Chip} title="Files this Extract has written so far."><${Roll}>${s.arrived}<//><//>` : null}
       ${s.status ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
       <${ThemeLooks} />
       ${s.csave ? html`<${Chip} kind="acc">${s.csave.text}<//>
@@ -1589,7 +1591,7 @@ export default function VideoTab() {
           sort=${s.sort} onSort=${(k) => call("video.sort", k)}
           resizable widths=${tuned} onResize=${onResize} style=${`--vid-minw:${Math.round(minWidth)}px`}
           rowClass=${(r) => cx(r.w && "row-waiting", r.rep_cls === "stray" && "vid-foreign")}
-          onFileDrop=${(r) => dropOn(r.rel)} landing=${landing}
+          onFileDrop=${(r) => dropOn(r.rel)} landing=${landing} waiting=${isWaiting}
           empty=${emptyNode} />
       </div>
       <div class="vid-preview">

@@ -177,6 +177,8 @@ your own build on 1.16. It works, but there is a catch.
 - **The card in the reader:** **From SD card…** reads just the boot menu
   (and writes your changes back onto that card), or reads the whole card
   into a `.raw` file.
+- **Menu sounds on a loaded card:** a sound you leave unchanged stays as the
+  card had it, even if its source file is gone.
 - **A card someone else built:** it loads and draws its menu, but its files
   point at their PC. **Recover images…** writes each game back out as a
   normal card image, copies the pictures and sounds out beside them, and

@@ -238,7 +238,7 @@ def test_as_is_pick_of_the_wrong_type_offers_to_convert(tmp_path):
         w.call("video.choose", "video/attract.mp4")
         q = w.asked[-1]
         assert q["title"] == "Using your files as-is"
-        assert "needs a .mp4 file, but clip.mov is .mov" in q["message"]
+        assert "can't tell what kind of video clip.mov is" in q["message"]
         side = json.loads((proj / ".staged_changes.json")
                           .read_text(encoding="utf-8"))
         assert side["video_asis_slots"] == {"video/attract.mp4": False}

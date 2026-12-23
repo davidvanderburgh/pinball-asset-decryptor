@@ -631,6 +631,57 @@ _ISOBMFF_FIRST_BOXES = frozenset((b"ftyp", b"styp", b"moov", b"mdat", b"wide",
                                   b"free", b"skip", b"pnot"))
 
 
+#: The kinds of video file :func:`container_kind` tells apart, in the words a
+#: message uses, and the names each goes by.  MP4 and QuickTime are one kind:
+#: the same boxes, which a player reads by content, whatever the name says.
+MP4_KIND = "MP4 or QuickTime"
+WEBM_KIND = "WebM"
+MKV_KIND = "Matroska (MKV)"
+_KIND_BY_EXT = {
+    ".mp4": MP4_KIND, ".mov": MP4_KIND, ".m4v": MP4_KIND, ".3gp": MP4_KIND,
+    ".webm": WEBM_KIND, ".mkv": MKV_KIND, ".ogv": "Ogg", ".avi": "AVI",
+    ".mpg": "MPEG", ".mpeg": "MPEG", ".ts": "MPEG transport stream",
+    ".wmv": "Windows Media", ".flv": "Flash video", ".gif": "GIF",
+}
+
+
+def named_kind(path):
+    """The kind of video file *path*'s NAME says it is, or ``None``."""
+    return _KIND_BY_EXT.get(os.path.splitext(path or "")[1].lower())
+
+
+def container_kind(path):
+    """The kind of video file *path* IS, by its first bytes, or ``None`` when
+    they are none this knows (or it can't be read).  One short read, no
+    ffmpeg."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return None
+    if head[4:8] in _ISOBMFF_FIRST_BOXES:
+        return MP4_KIND             # an old QuickTime file has no ftyp
+    if head[:4] == _EBML_MAGIC:
+        # the DocType element (0x4282), a one-byte length, then the word
+        return WEBM_KIND if re.search(rb"\x42\x82.webm", head[:256], re.S) \
+            else MKV_KIND
+    if head[:4] == b"OggS":
+        return "Ogg"
+    if head[:4] == b"RIFF" and head[8:12] == b"AVI ":
+        return "AVI"
+    if head[:4] in (b"\x00\x00\x01\xba", b"\x00\x00\x01\xb3"):
+        return "MPEG"
+    if head[:1] == b"G" and head[188:189] == b"G" and head[376:377] == b"G":
+        return "MPEG transport stream"
+    if head[:4] == b"\x30\x26\xb2\x75":
+        return "Windows Media"
+    if head[:4] == b"FLV\x01":
+        return "Flash video"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return "GIF"
+    return None
+
+
 def _read_ebml_size(data, off):
     """``(value, length)`` of the EBML variable-length size at *off*; value is
     None for the "unknown size" encoding or an unreadable one."""

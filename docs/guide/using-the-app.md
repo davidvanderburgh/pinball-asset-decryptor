@@ -580,6 +580,11 @@ waits before it closes. The tab's **?** explains each control.
 
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.
+- **Try the example.** **Example layout** puts a sample menu on the map with
+  everything this game can have. It switches nothing on, and **Undo** brings
+  yours back.
+- **Split Flipper** has a folder of its own, with the normal battle and the
+  tournament as separate entries.
 
 ## Play statistics tab
 

@@ -250,7 +250,7 @@ def test_the_mode_script_reads_back_what_it_writes():
 def test_the_words_for_each():
     assert D.val(OP("&~", VAR("x"), NUM(4))) == "(x AND NOT 4)"
     say = lambda **how: D.SAY["change"](dict({"op": "change", "var": "x", "by": NUM(4)}, **how))       # noqa: E731
-    assert [say(how=h) for h in HOWS] == ["AND x with 4", "OR x with 4", "XOR x with 4", "Clear in x the bits 4",
+    assert [say(how=h) for h in HOWS] == ["AND x with 4", "OR x with 4", "XOR x with 4", "AND NOT x with 4",
                                           "Shift x left by 4", "Shift x right by 4"]
     assert say() == say(how="add") == "Add 4 to x" and say(how="sub") == "Take 4 from x"
 
@@ -314,3 +314,12 @@ def test_is_true_and_bens_equals_the_bit_agree():
             assert runs(CMP("=", mask, NUM(bit)), x) == runs(CMP("!=", mask, NUM(0)), x) == want
             assert runs(CMP("=", mask, NUM(0)), x) == 1 - want
         assert runs(CMP("!=", OP("&", VAR("x"), NUM(3)), NUM(0)), x) == (1 if x & 3 else 0)
+
+
+def test_the_check_and_the_change_block_name_each_operator_alike():
+    """Ben took AND NOT to be missing from Change: it was there as "clear bits"."""
+    js = _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes_blocks.js")
+    names = [dict(re.findall(r'\["([^"]+)", "([^"]+)"\]', re.search(r"const %s = \[(.*?)\];" % n, js, re.S).group(1)))
+             for n in ("OPS", "CHANGE_HOWS")]
+    for how, op in HOWS.items():
+        assert names[1][how] == names[0][op] + (" by" if how in ("shl", "shr") else " with")

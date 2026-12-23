@@ -30,9 +30,9 @@ python scripts/mod_library.py check
 script leaves out the name of the card and the history of the author's project. Give an update a higher
 `--version`.
 
-## List a custom game
+## List a game
 
-`games` in `index.json` is the "Shared by creators" shelf of the Custom games page. A game is a title, a picture
+`games` in `index.json` is the "Shared by creators" shelf of the Showcase page. A game is a title, a picture
 and a link to its creator's own web page. No game is kept here, and no entry links to a download.
 
 - [ ] Its creator asked for it to be listed.

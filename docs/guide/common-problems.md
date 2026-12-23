@@ -7,7 +7,7 @@ with [Getting started: your first mod](getting-started.md), or the app's own
 **Getting started** page (in the top bar), which has a short
 video of each common job and the first-day problems below it.
 
-Not listed here? **Report a problem** in the top bar sends the developer
+Not listed here? **Report a problem** (the flag in the top bar) sends the developer
 what happened, with the app's log, after showing you exactly what goes.
 
 ## Installing and starting

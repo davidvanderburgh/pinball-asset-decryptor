@@ -603,8 +603,8 @@ def test_the_top_bar_shows_my_machines_by_the_project():
     bar = js[js.index("function TopBar("):js.index("// ------------------------------------------------------------------ rail")]
     assert bar.index('aria-label="Project menu"') < bar.index('aria-label="My machines"') < bar.index('<span class="grow"></span>')
     assert 'nOn} on</span>' in bar and "Object.values(mm.online || {}).filter((v) => v === true)" in bar
-    # Report a problem, Discord and Donate stay as they were, on the right
-    for label in ('aria-label="Report a problem"', 'aria-label="Join our Discord"', 'aria-label="Donate to an animal shelter"'):
+    # Report a problem, Discord and Donate are on the right (PAD-2287: each an icon whose name slides out)
+    for label in (' label="Report a problem"', ' label="Join our Discord"', ' label="Donate to an animal shelter"'):
         assert bar.index('<span class="grow"></span>') < bar.index(label)
     assert 'const HINT_KEY = "pad.hint.mymachines"' in js and "MachHint.done()" in bar
     assert "${machOpen ? null : html`<${MachHint} />`}" in bar

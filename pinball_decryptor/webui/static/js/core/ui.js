@@ -115,6 +115,8 @@ const P = {
   image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5h.01",
   film: "M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4",
   save: "M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 3v5h8V3M7 21v-7h10v7",
+  // PAD-2287: the Showcase, a cover in front of two more
+  shelf: "M4 11h16v10H4zM6 7h12M8 3h8",
   flag: "M5 21V4M5 4h12l-2 4 2 4H5",
   // PAD-370: the board and its paint dots apart, so a colored palette can be filled in
   palette: ["M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.8 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z",

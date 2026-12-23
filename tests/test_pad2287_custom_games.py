@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import struct
 import zipfile
 
@@ -344,3 +345,27 @@ def test_listing_a_game_from_its_file(tmp_path):
     CG.write_file(f, rec(page=""), b"")
     with pytest.raises(SystemExit):
         script.add_game(args, str(lib))
+
+
+# ---- the top bar ---------------------------------------------------------------------------------
+def test_the_top_bar_keeps_the_quiet_buttons_to_an_icon_with_a_name():
+    """David: "it feels far too cluttered". Four buttons are icons whose name slides out; the two that people could
+    not find before (My machines, Getting started) keep their words."""
+    static = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor", "webui", "static")
+    with open(os.path.join(static, "js", "shell.js"), encoding="utf-8") as f:
+        js = f.read()
+    with open(os.path.join(static, "css", "tabs", "shellx.css"), encoding="utf-8") as f:
+        css = f.read()
+    bar = js[js.index("function TopBar("):js.index("const HINT_KEY")]
+    folds = re.findall(r'<\$\{Fold\} icon="(\w+)" side="start" cls="[\w-]+" text="([^"]+)" label="([^"]+)"', bar)
+    assert [(i, t) for i, t, _l in folds] == [("flag", "Report a problem"), ("discord", "Discord"), ("paw", "Donate")]
+    assert "<${ShowcaseBtn} games=${sx.games} />" in bar and 'icon="shelf" text="Showcase" label="Showcase"' in js
+    assert '<span class="tight-5">My machines</span>' in bar and "<span>Getting started</span>" in bar
+    fold = js[js.index("function Fold("):js.index("function ShowcaseBtn(")]
+    assert "aria-label=${label}" in fold and "tip({ head: text" in fold        # said by a screen reader, and by the tooltip
+    # it opens for the keyboard as for the mouse, and only where the bar has room for the name
+    assert re.search(r'\.topbar:is\(\[data-room="1"\], \[data-room="2"\]\) \.sx-fold:is\(:hover, :focus-visible\) \.sx-fold-name', css)
+    # the bar is measured right after it changes a width: a width that took its time made it flicker between two sizes
+    assert re.search(r"\.topbar, \.topbar :where\(:not\(\.sx-fold, \.sx-fold \*\)\) \{ transition-property: color, [^}]*opacity; \}", css)
+    # PAD-1877: a user never noticed a quiet Donate, so it is the bar's one filled button
+    assert re.search(r"\.btn\.sx-don-btn, [^{]*\{ background: var\(--accent\);", css)

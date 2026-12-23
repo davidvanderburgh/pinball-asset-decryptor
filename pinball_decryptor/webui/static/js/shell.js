@@ -417,11 +417,47 @@ function settingsMenu(anchor, shell) {
 // PAD-2311: when the bar's buttons are wider than the window, it lets go of words one step at a time (shellx.css
 // ".topbar[data-tight~=...]"), least needed first, so the gear is never pushed off the edge.  Getting started keeps
 // its words at every step: a user told to open it has to be able to find it.
-const TIGHT_STEPS = 7;
+const TIGHT_STEPS = 5;
+// PAD-2287: a Fold's name may be sliding out or in while this measures, so the names are left out of the sum. A name
+// slides out under the pointer when the widest fits (data-room 1); one is held out when two fit (2).  The project's
+// caption gives way for that; nothing else does.
 function fitTopBar(bar) {
+  const gap = bar.querySelector(":scope > .grow"), names = [...bar.querySelectorAll(".sx-fold-in")];
+  const spare = () => bar.clientWidth - bar.scrollWidth + (gap ? gap.offsetWidth : 0) + names.reduce((n, e) => n + e.parentElement.offsetWidth, 0);
+  const wide = names.map((e) => e.scrollWidth).sort((a, b) => b - a), one = wide[0] || 0, two = one + (wide[1] || 0);
   let on = "";
   bar.dataset.tight = on;
-  for (let i = 1; i <= TIGHT_STEPS && bar.scrollWidth > bar.clientWidth; i++) bar.dataset.tight = on += " " + i;
+  for (let i = 1; i <= TIGHT_STEPS && spare() < (i === 1 ? two : 0); i++) bar.dataset.tight = on += " " + i;
+  bar.dataset.room = spare() >= two ? "2" : spare() >= one ? "1" : "";
+}
+
+// PAD-2287 (David: "it feels far too cluttered"): a top-bar button that is only its icon until it is pointed at or
+// tabbed to; then its name slides out.  The tooltip says the name
+// too, for a window with no room for it.  `side` "start" puts the name before the icon: the buttons right of the bar's
+// gap grow to the left, so the icon stays under the pointer.  `show` holds the name out.
+function Fold({ icon, text, label, tipText, onClick, cls = "", side = "end", show, pressed, badge }) {
+  const name = html`<span class="sx-fold-name"><span class="sx-fold-in"><span>${text}</span></span></span>`;
+  return html`<button type="button" class=${cx("btn ghost sm sx-fold", side, cls, show && "show", pressed && "on")} onClick=${onClick}
+    aria-pressed=${pressed == null ? undefined : pressed ? "true" : "false"} ...${tip({ head: text, lines: [tipText] })} aria-label=${label}>
+    ${side === "start" ? name : null}<${Icon} name=${icon} />${side === "start" ? null : name}
+    ${badge ? html`<span class="sx-cg-new">${badge}</span>` : null}</button>`;
+}
+
+// Showcase (PAD-2287): its name slides out by itself for a few seconds when a game someone sent arrives.
+function ShowcaseBtn({ games }) {
+  const g = games || {}, fresh = g.fresh || 0, was = useRef(0);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const more = fresh > was.current;
+    was.current = fresh;
+    if (!more) { if (!fresh) setShow(false); return; }
+    setShow(true);
+    const id = setTimeout(() => setShow(false), 6000);
+    return () => clearTimeout(id);
+  }, [fresh]);
+  return html`<${Fold} icon="shelf" text="Showcase" label="Showcase" cls="sx-cg-open" pressed=${!!g.open} show=${show || !!g.open} badge=${fresh}
+    onClick=${() => call(g.open ? "shellx.games_close" : "shellx.games_open")}
+    tipText="Games people made: the ones you got, yours, and the ones their creators share." />`;
 }
 
 // PAD-2229: the gear's tooltip says what each lit dot means (the dots let the pointer through to the gear, so a
@@ -449,7 +485,6 @@ function TopBar({ shell }) {
   const working = shell.view === "mfr";
   const gsOpen = !!(sx.getting_started && sx.getting_started.open);
   const machOpen = !!(sx.machines && sx.machines.open);
-  const cgOpen = !!(sx.games && sx.games.open);
   const dots = shell.gear_dots || {};
   const connectedNow = useConnected();
   const [connected, setShown] = useState(true);
@@ -491,16 +526,12 @@ function TopBar({ shell }) {
       return html`<span class="sx-mach-wrap"><button type="button" class=${cx("btn sm sx-mach-open sx-mach-lead", machOpen && "on")}
         onClick=${() => { MachHint.done(); call(machOpen ? "shellx.machines_close" : "shellx.machines_open"); }}
         ...${tip(MACH.header(mm))} aria-label="My machines">
-        <${Icon} name="sd" /><span class="tight-7">My machines</span>
+        <${Icon} name="sd" /><span class="tight-5">My machines</span>
         ${nOn ? html`<span class="sx-mach-on hide-narrow"><span class="mach-dot on"></span>${nOn} on</span>` : null}
         ${mm.newer_count ? html`<span class="sx-mach-badge">${mm.newer_count}</span>` : null}</button>
         ${machOpen ? null : html`<${MachHint} />`}</span>`;
     })()}
-    <button type="button" class=${cx("btn ghost sm sx-cg-open", cgOpen && "on")} aria-pressed=${cgOpen ? "true" : "false"}
-        onClick=${() => call(cgOpen ? "shellx.games_close" : "shellx.games_open")}
-        ...${tip("Games people made: the ones you got, yours, and the ones their creators share.")} aria-label="Custom games">
-        <${Icon} name="star" /><span class="tight-7">Custom games</span>
-        ${sx.games && sx.games.fresh ? html`<span class="sx-cg-new">${sx.games.fresh}</span>` : null}</button>
+    <${ShowcaseBtn} games=${sx.games} />
     <span class="grow"></span>
     ${working && sx.team_news ? html`<${Chip} kind="acc" dot onClick=${() => openDialog("project_team")}
         title=${{ head: "Team", lines: [["Click", "open Project > Team: other people shared new parts of this project"]] }}>Team: ${sx.team_news} new<//>` : null}
@@ -509,14 +540,12 @@ function TopBar({ shell }) {
     ${!connected ? html`<${Chip} kind="err" dot>Reconnecting…<//>` : null}
     ${upd && upd.available ? html`<${Chip} kind="info" dot onClick=${() => call("ui.settings_action", "install_update")}
         title=${upd.tip || "Pinball Asset Decryptor v" + upd.version + " is available — you're on v" + (shell.version || "") + "."}>${upd.label || ("v" + upd.version + " available")}<//>`
-      : html`<span class="hide-narrow tight-1"><${Chip} kind="ok" dot title=${sx.update_state === "latest" ? "You're on the latest version." : "This version"}>v${shell.version || ""}${sx.update_state === "latest" ? ", latest" : ""}<//></span>`}
-    <button type="button" class="btn sm sx-rep-btn" onClick=${() => openDialog("report")} ...${tip("Something went wrong? Send the developer what happened, with the log and the card's details.")} aria-label="Report a problem">
-        <${Icon} name="flag" /><span class="hide-narrow tight-2">Report a problem</span></button>
-    <button type="button" class="btn sm sx-discord-btn" onClick=${() => call("shellx.open_discord")}
-        ...${tip("Join the PAD Discord server: ask questions, share what you made and hear about new releases.")} aria-label="Join our Discord">
-        <${Icon} name="discord" /><span class="hide-narrow tight-3">Discord</span></button>
-    ${sx.donations ? html`<button type="button" class="btn sm sx-don-btn" onClick=${() => openDialog("donations")} ...${tip(sx.donations.tip)} aria-label="Donate to an animal shelter">
-        <${Icon} name="paw" /><span class="tight-4">Donate</span></button>` : null}
+      : html`<span class="sx-ver hide-narrow tight-2 notr" ...${tip(sx.update_state === "latest" ? "You're on the latest version." : "This version")}>v${shell.version || ""}</span>`}
+    <${Fold} icon="flag" side="start" cls="sx-rep-btn" text="Report a problem" label="Report a problem" onClick=${() => openDialog("report")}
+        tipText="Something went wrong? Send the developer what happened, with the log and the card's details." />
+    <${Fold} icon="discord" side="start" cls="sx-discord-btn" text="Discord" label="Join our Discord" onClick=${() => call("shellx.open_discord")}
+        tipText="Join the PAD Discord server: ask questions, share what you made and hear about new releases." />
+    ${sx.donations ? html`<${Fold} icon="paw" side="start" cls="sx-don-btn" text="Donate" label="Donate to an animal shelter" onClick=${() => openDialog("donations")} tipText=${sx.donations.tip} />` : null}
     <span class="sep" aria-hidden="true"></span>
     ${gsInBar(sx) ? html`<button type="button" class=${cx("btn ghost sm sx-gs-open", gsOpen && "on")} aria-pressed=${gsOpen ? "true" : "false"}
         onClick=${() => call(gsOpen ? "shellx.getting_started_close" : "shellx.getting_started_open")}
@@ -1616,7 +1645,7 @@ function Picker({ shell }) {
         <p class="dim" style="margin:6px 0 0">Pick the maker of the game you are working on. You can switch at any time from the manufacturer menu in the top bar.</p>
         <div class="row wrap" style="margin:12px 0 0;gap:8px 12px"><${Button} icon="play" cls="sx-gs-start" onClick=${() => call("shellx.getting_started_open")}>Getting started<//>
           <span class="dim">New here? Short videos show the common jobs.</span>
-          <${Button} icon="star" onClick=${() => call("shellx.games_open")}>Custom games<//></div></div>
+          <${Button} icon="shelf" onClick=${() => call("shellx.games_open")}>Showcase<//></div></div>
       ${shell.mfr ? html`<${Button} onClick=${() => call("ui.pick_manufacturer", shell.mfr.key)}>Back to ${shell.mfr.display}<//>` : null}
     </div>
     <div class="grid">

@@ -1,4 +1,4 @@
-// Custom games (PAD-2287, webui/shellx_games.py): the games people made.  A
+// Showcase (PAD-2287, webui/shellx_games.py): the games people made.  A
 // shelf like a game library's: covers, one picked game large on top with its
 // buttons, and the games creators asked to be listed below it.  A listed game
 // opens its creator's own web page; PAD downloads no game.
@@ -129,9 +129,9 @@ export function CustomGames({ useSheetClose }) {
     const h = document.querySelector(".cg .cg-hero");
     if (h) h.scrollIntoView({ block: "nearest" });
   };
-  return html`<div class="picker sx-sheet-wrap cg"><div class="inner sx-sheet" role="region" aria-label="Custom games">
+  return html`<div class="picker sx-sheet-wrap cg"><div class="inner sx-sheet" role="region" aria-label="Showcase">
     <div class="row" style="align-items:flex-start;gap:12px">
-      <div class="grow"><h1 class="h1">Custom games</h1>
+      <div class="grow"><h1 class="h1">Showcase</h1>
         <p class="dim cg-intro">Games people made with new art, sound and rules. A game someone sends you shows up here when you open its image in PAD.</p></div>
       <${Button} icon="plus" onClick=${() => call("shellx.games_add")} title="Pick an image or a .padgame file someone sent you.">Add a game…<//>
       <${Button} kind="primary" icon="flag" onClick=${() => openDialog("game_register", {})} title="Give your finished game a title, a picture and a page, so people see it here when they get it.">Register your game…<//>
@@ -178,7 +178,7 @@ function RegisterDialog({ close, id }) {
   };
   if (done) return html`<${Modal} title="Game registered" onClose=${close}
       footer=${html`<${Button} icon="discord" onClick=${() => { close(); openDialog("game_share", { id: done.id }); }}>Share on Discord…<//><${Button} kind="primary" onClick=${close}>Done<//>`}>
-      <p class="sx-p">${done.note}</p><p class="sx-p">Anyone who opens it in PAD sees your game on their Custom games page.</p><//>`;
+      <p class="sx-p">${done.note}</p><p class="sx-p">Anyone who opens it in PAD sees your game in their Showcase.</p><//>`;
   const pickImage = async () => {
     const r = await call("shellx.games_pick_image");
     if (r) setV({ ...v, image: r.image, maker: r.maker || v.maker, era: r.maker ? r.era : v.era, base: v.base || r.base || "" });
@@ -190,7 +190,7 @@ function RegisterDialog({ close, id }) {
   const ready = (v.title || "").trim() && (v.creator || "").trim() && (v.image || v.in_project);
   return html`<${Modal} title=${v.id ? "Edit your game" : "Register your game"} wide sticky cls="cg-reg" onClose=${close}
     footer=${html`<${Button} onClick=${close}>Cancel<//><${Button} kind="primary" disabled=${!ready || busy} onClick=${save}>${v.id ? "Save" : "Register"}<//>`}>
-    <p class="sx-p">PAD puts these details on your game. Whoever opens it in PAD then sees it on their Custom games page. Nothing is uploaded.</p>
+    <p class="sx-p">PAD puts these details on your game. Whoever opens it in PAD then sees it in their Showcase. Nothing is uploaded.</p>
     <div class="cg-form">
       <div class="cg-side"><${Cover} g=${{ id: v.id || "new", title: v.title || "Your game", picture: v.picture }} />
         <div class="row wrap" style="gap:6px"><${Button} size="sm" onClick=${pickPicture}>Pick a picture…<//>

@@ -1,6 +1,6 @@
-# Custom games
+# Showcase
 
-**Custom games** at the top of the window is a shelf of the games people made. It works for every maker.
+**Showcase** (the shelf icon at the top of the window) is a shelf of the games people made. It works for every maker.
 
 ## Games you got
 

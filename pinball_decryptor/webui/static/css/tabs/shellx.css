@@ -222,17 +222,28 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 @keyframes sx-slide { 0% { left: -30%; } 100% { left: 100%; } }
 
 /* ------------------------------- PAD-754: the Animal shelters window */
-/* the top bar's Donate button */
-/* PAD-1877: filled with the app's amber so it is seen (a user never noticed
-   the quiet one); Discord's blue is the bar's only other filled button */
-.btn.sx-don-btn { gap: 7px; font-weight: 600; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.btn.sx-don-btn:hover { filter: brightness(1.1); color: var(--accent-ink); }
-.sx-don-btn svg { width: 19px; height: 19px; flex: 0 0 19px; color: currentColor; }
-/* PAD-815: the top bar's Discord button dressed as Discord's own: its
-   blurple, white text and the filled logo (like pad-triage's thread link) */
-.btn.sx-discord-btn { gap: 7px; font-weight: 600; background: #5865f2; border-color: #5865f2; color: #fff; }
-.btn.sx-discord-btn:hover { background: #4752c4; border-color: #4752c4; color: #fff; }
-.btn.sx-discord-btn svg { width: 18px; height: 18px; flex: 0 0 18px; fill: currentColor; stroke: none; }
+/* PAD-2287: the top bar's quiet buttons, an icon whose name slides out (Fold in shell.js) */
+/* fitTopBar measures the bar right after it changes a width, so nothing in it but a name may take time over one */
+.topbar, .topbar :where(:not(.sx-fold, .sx-fold *)) { transition-property: color, background-color, border-color, opacity; }
+.btn.sx-fold { gap: 0; padding: 0 7px; font-weight: 600; transition: background var(--dur) var(--ease-out), color var(--dur) var(--ease-out); }
+.btn.sx-fold svg { width: 17px; height: 17px; flex: 0 0 17px; }
+.sx-fold-name { display: grid; grid-template-columns: 0fr; opacity: 0;
+  transition: grid-template-columns var(--dur-slow) var(--ease-out), opacity var(--dur) var(--ease-out); }
+.sx-fold-in { min-width: 0; overflow: hidden; white-space: nowrap; }
+.sx-fold-in > span { display: inline-block; padding: 0 1px 0 7px; }
+.sx-fold.start .sx-fold-in > span { padding: 0 7px 0 1px; }
+.topbar:is([data-room="1"], [data-room="2"]) .sx-fold:is(:hover, :focus-visible) .sx-fold-name,
+.topbar[data-room="2"] .sx-fold.show .sx-fold-name { grid-template-columns: 1fr; opacity: 1; }
+/* a pointer passing over the bar does not set the names off */
+.topbar .sx-fold:hover:not(.show) .sx-fold-name { transition-delay: 70ms; }
+.sx-fold .sx-cg-new { margin-left: 6px; }
+/* Discord in its own blurple under the pointer (PAD-815) */
+.btn.sx-discord-btn svg { fill: currentColor; stroke: none; }
+.btn.sx-discord-btn:is(:hover, :focus-visible) { background: #5865f2; color: #fff; }
+/* PAD-1877: Donate is the bar's one filled button, in the app's amber, so it is seen (a user never noticed a quiet one) */
+.btn.sx-don-btn, .btn.sx-don-btn:is(:hover, :focus-visible) { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.sx-ver { font-size: 12px; color: var(--ink-3); white-space: nowrap; margin-right: 2px; }
+@media (prefers-reduced-motion: reduce) { .btn.sx-fold, .sx-fold-name { transition: none; } }
 .topbar .chip svg { width: 14px; height: 14px; }
 /* PAD-2307: nearly the whole screen (David).  Left, the show: the dot
    display, the total with its milestones, then the proof (recent gifts,
@@ -655,17 +666,16 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .btn.ghost.sx-gs-open.on { color: var(--accent); }
 /* what the bar lets go of when it does not fit, a step at a time (fitTopBar in shell.js) */
 .topbar .sx-proj-btn { max-width: 420px; }
-.topbar[data-tight~="1"] .tight-1, .topbar[data-tight~="2"] .tight-2, .topbar[data-tight~="3"] .tight-3,
-.topbar[data-tight~="4"] .tight-4 { display: none; }
+.topbar[data-tight~="1"] .tight-1, .topbar[data-tight~="2"] .tight-2 { display: none; }
 /* the names, not their buttons: a button's width animates, and the fit is measured in the same frame */
-.topbar[data-tight~="5"] .sx-proj-btn .mono { max-width: 90px; }
-.topbar[data-tight~="6"] { gap: 6px; }
-.topbar[data-tight~="6"] .sx-mfr-name { max-width: 90px; }
-.topbar[data-tight~="7"] .tight-7 { display: none; }
+.topbar[data-tight~="3"] .sx-proj-btn .mono { max-width: 90px; }
+.topbar[data-tight~="4"] { gap: 6px; }
+.topbar[data-tight~="4"] .sx-mfr-name { max-width: 90px; }
+.topbar[data-tight~="5"] .tight-5 { display: none; }
 /* PAD-2311: the page's two ticks, one under the other */
 .sx-gs-ticks { display: grid; gap: 4px; }
 
-/* Custom games (PAD-2287): covers, the picked game large on top */
+/* Showcase (PAD-2287): covers, the picked game large on top */
 .cg .inner { gap: 18px; }
 .cg-intro { margin: 6px 0 0; max-width: 70ch; }
 .cg-none { margin: 4px 0 8px; }

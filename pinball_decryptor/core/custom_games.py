@@ -1,4 +1,4 @@
-"""Custom games (PAD-2287): a finished game its creator put a name, a picture and a page to.
+"""Showcase (PAD-2287): a finished game its creator put a name, a picture and a page to.
 
 People mostly pass a whole card image around, and an image says nothing about itself.  A creator
 registers the game here, and what they typed travels two ways:
@@ -104,16 +104,16 @@ def page_refusal(url):
 def clean(raw):
     """A record, checked, or a :class:`GameError`.  A page that is not allowed is left out."""
     if not isinstance(raw, dict):
-        raise GameError("This is not a custom game's description.")
+        raise GameError("This is not a game's description.")
     gid = raw.get("id")
     if not isinstance(gid, str) or not _ID.match(gid):
-        raise GameError("This custom game has no id.")
+        raise GameError("This game has no id.")
     out = {"id": gid}
     for k, most in FIELDS.items():
         out[k] = _text(raw.get(k), most)
     out["maker"], out["era"] = out["maker"].lower(), out["era"].lower()
     if not out["title"] or not out["creator"]:
-        raise GameError("A custom game needs a title and a creator.")
+        raise GameError("A game needs a title and a creator.")
     if page_refusal(out["page"]):
         out["page"] = ""
     return out
@@ -177,7 +177,7 @@ def read_file(path):
     """``(record, picture bytes or b"")`` of a ``.padgame``, or a :class:`GameError`."""
     try:
         if os.path.getsize(path) > MAX_FILE:
-            raise GameError("This file is too large to be a custom game's description.")
+            raise GameError("This file is too large to be a game's description.")
         with zipfile.ZipFile(path) as zf:
             def _member(name, most):
                 try:
@@ -185,7 +185,7 @@ def read_file(path):
                 except KeyError:
                     return b""
                 if info.file_size > most:
-                    raise GameError("This file is too large to be a custom game's description.")
+                    raise GameError("This file is too large to be a game's description.")
                 with zf.open(info) as f:
                     return f.read(most)
             raw = json.loads(_member("game.json", MAX_JSON).decode("utf-8"))
@@ -193,9 +193,9 @@ def read_file(path):
     except GameError:
         raise
     except Exception:                                   # noqa: BLE001 - not a zip, damaged, encrypted...
-        raise GameError("PAD could not read this custom game file.")
+        raise GameError("PAD could not read this game file.")
     if isinstance(raw, dict) and isinstance(raw.get("format"), int) and raw["format"] > FORMAT:
-        raise GameError("This custom game file needs a newer version of PAD.")
+        raise GameError("This game file needs a newer version of PAD.")
     rec = clean(raw)
     if pic:
         try:
@@ -547,7 +547,7 @@ def post_text(rec, maker=""):
         lines.append(rec["about"])
     if rec["page"]:
         lines.append(rec["page"])
-    lines.append("To see it in PAD: save the attached file and open it with Custom games > Add a game.")
+    lines.append("To see it in PAD: save the attached file and open it with Showcase > Add a game.")
     return "\n".join(lines)
 
 

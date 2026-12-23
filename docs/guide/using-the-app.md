@@ -755,8 +755,8 @@ Lists packs other owners made for your maker's games. **Install** downloads
 one and adds it to the open project, after showing what it changes. See
 [Mod library](mod-library.md) for the rules and how to share yours.
 
-**Custom games** at the top of the window shows whole games people made: the ones you got, yours, and the ones
-their creators share. See [Custom games](custom-games.md).
+**Showcase** (the shelf icon at the top of the window) shows whole games people made: the ones you got, yours, and the ones
+their creators share. See [Showcase](showcase.md).
 
 ### Port + build
 
@@ -911,7 +911,7 @@ about new releases.
 
 ## Report a problem
 
-**Report a problem** in the top bar (also ⚙ > **Report a problem…**, and a
+**Report a problem** (the flag in the top bar, also ⚙ > **Report a problem…**, and a
 link on every error box) sends what happened straight to the developer.
 Write what you did and what you expected; the app fills in the rest.
 

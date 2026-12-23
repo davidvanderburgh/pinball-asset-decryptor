@@ -1,4 +1,4 @@
-"""Custom games (PAD-2287): the page of games people made, and registering one.
+"""Showcase (PAD-2287): the page of games people made, and registering one.
 
 Mixed into the ``shellx`` service.  Two shelves: the games this user made or received (an image or a
 ``.padgame`` they opened, ``core/custom_games.py``) and the public list creators asked to be on (the
@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 #: settings.json: the name a creator registered their last game under
 CREATOR_SETTING = "custom_game_creator"
 
-_IMAGE_TYPES = [("Custom games and card images", "*.padgame *.raw *.img *.iso *.bin *.upd *.fun *.pkg"),
+_IMAGE_TYPES = [("Games and card images", "*.padgame *.raw *.img *.iso *.bin *.upd *.fun *.pkg"),
                 ("All files", "*.*")]
 
 
@@ -168,13 +168,13 @@ class GamesMixin:
     def _games_arrived(self, g, what):
         if what == "new":
             self._games_fresh += 1
-            self.window.append_log("%s by %s was added to Custom games." % (g["title"], g["creator"]), "info")
+            self.window.append_log("%s by %s was added to the Showcase." % (g["title"], g["creator"]), "info")
         self._games_publish()
 
     @rpc
     def games_add(self):
         """Add a game: pick a ``.padgame`` or an image that holds one."""
-        path = compat.filedialog.askopenfilename(title="Add a custom game", filetypes=_IMAGE_TYPES)
+        path = compat.filedialog.askopenfilename(title="Add a game to the Showcase", filetypes=_IMAGE_TYPES)
         return self.games_add_file(path) if path else False
 
     def games_add_file(self, path):
@@ -189,7 +189,7 @@ class GamesMixin:
         if got is None:
             compat.messagebox.showinfo(
                 "Add a game",
-                "%s does not say which custom game it is. Its creator has not registered it, or the "
+                "%s does not say which game it is. Its creator has not registered it, or the "
                 ".padgame file that came with it is not in the same folder." % os.path.basename(path))
             return False
         image = "" if path.lower().endswith(CG.EXT) else path
@@ -280,7 +280,7 @@ class GamesMixin:
     def games_remove(self, gid):
         g = self._shelf().get(gid)
         if g is None or not compat.messagebox.askyesno(
-                "Remove from Custom games",
+                "Remove from the Showcase",
                 "Take %s off this page?\n\nThe image stays where it is." % g["title"]):
             return False
         self._shelf().remove(gid)

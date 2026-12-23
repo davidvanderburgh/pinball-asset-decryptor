@@ -1,4 +1,4 @@
-r"""PAD-2287 proof shots: the Custom games page, both sides of it.
+r"""PAD-2287 proof shots: the Showcase page, both sides of it.
 
     python scripts/shot_pad2287_games.py <out_dir> <image to register>
 

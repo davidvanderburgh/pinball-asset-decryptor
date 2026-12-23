@@ -7104,7 +7104,7 @@ class App:
             self.window.games_built(folder, output)
         except Exception:       # noqa: BLE001 - the build itself is fine
             log.exception("could not name the build as a custom game")
-            self.window.append_log("PAD could not put the custom game's name on this build.", "error")
+            self.window.append_log("PAD could not put the game's name on this build.", "error")
 
     def _on_done(self, success, summary):
         if not success:

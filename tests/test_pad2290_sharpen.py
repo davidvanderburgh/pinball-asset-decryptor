@@ -322,7 +322,8 @@ def test_a_ticked_clip_is_sharpened_into_every_kind_of_slot(clip, tool, ext):
     after = detect_video_info(slot)
     assert (after.width, after.height) == (320, 240)
     assert after.vcodec == before.vcodec
-    assert abs(after.duration - before.duration) < 0.25
+    if ext != "ogv":    # ffmpeg 6's Theora leaves out frames that repeat, so a still clip reads short, sharpened or not
+        assert abs(after.duration - before.duration) < 0.25
     size, colour = _middle(slot)
     assert size == (320, 240) and _reddish(colour)
     assert {m for m, _s, _i in tool} == {sharpen.CLIP_MODEL}

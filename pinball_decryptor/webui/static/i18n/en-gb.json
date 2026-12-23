@@ -137,6 +137,7 @@
 "Blue-yellow: the RGB inserts as a card with Color-blind insert colors (Play options) shows them on the blue-yellow preset. One-color inserts keep their own color. The emulator's playfield window shows the same.": "Blue-yellow: the RGB inserts as a card with Colour-blind insert colours (Play options) shows them on the blue-yellow preset. One-colour inserts keep their own colour. The emulator's playfield window shows the same.",
 "Build canceled at {}. {} is unfinished - it is not a card; building again writes over it.": "Build cancelled at {}. {} is unfinished - it is not a card; building again writes over it.",
 "Build canceled.": "Build cancelled.",
+"CENTER": "CENTRE",
 "Canceled": "Cancelled",
 "Canceled before anything was written.": "Cancelled before anything was written.",
 "Canceled before the rest.": "Cancelled before the rest.",

@@ -123,6 +123,7 @@ export const SHAPES = {
     <div class="cols c75"><${SkCard} title=${80} extra=${230}><${Pic} h=${300} /><//>
     <div class="stack skel-stack"><${SkCard} title=${100}><${Btns} ws=${[110, 110, 100]} /><${Line} w="70%" /><//><${SkCard} title=${70}><${Form} n=${6} /><//></div></div>` },
   themes: { body: () => html`<${SkCard} title=${120}><${List} n=${5} /><//><${SkCard} title=${150}><${Form} n=${3} /><//>` },
+  playstats: { head: [110], body: () => html`<${SkCard}><${Line} w="60%" /><//><${SkCard} title=${70}><${List} n=${4} /><//><div class="cols"><${SkCard} title=${60}><${List} n=${10} /><//><${SkCard} title=${110}><${Pic} h=${190} /><${Pic} h=${190} /><//></div>` },
   retheme: { head: [120], body: () => html`<${SkCard}><${Line} w="60%" /><${Line} w="40%" /><//><${SkCard} title=${70}><${List} n=${6} /><//><${SkCard} title=${80}><${List} n=${8} /><//>` },
   modes: { body: () => html`<div class="skel-split skel-fill" style="--skel-split:236px minmax(0, 1fr)">
     <${SkCard} title=${60} extra=${104}><${List} n=${8} /><//><${ModeBones} /></div>

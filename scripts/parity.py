@@ -164,6 +164,7 @@ CORE_ROWS = [
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
+    ("Play statistics", _core("play_stats")),   # PAD-2341 the shots, game lengths and scores of recorded games
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
 ]

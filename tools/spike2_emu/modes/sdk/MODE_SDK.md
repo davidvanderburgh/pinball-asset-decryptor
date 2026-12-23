@@ -8443,6 +8443,25 @@ fixed amount of work a step. Two things to know:
 `tests/test_video_mode_rules.py::test_the_step_hook_runs_a_makers_own_c` builds the example above with the engine
 and plays it.
 
+## Who is playing (PAD-2341)
+
+The app's Play statistics tab keeps each player's shots and scores apart, so the flight recorder writes down who the
+players are. Nothing to call: the runtime does it on every card that carries modes. Each name is a `P` text, then
+`MARK` 16 with id = the player (1 to 4) and a = where the name comes from:
+
+| a | The text | When |
+|---|---|---|
+| 0 | the Insider Connected login, 32 hex digits | at the game's start, or when the login comes in during the game |
+| 1 | the initials entered for a high score | after the game over |
+| 2 | the login's own name | not written yet: the game keeps no copy of it at an address we know |
+
+The logins are read from the game's user manager (the `users` line saved progress uses; a card without saved progress
+gets a `saved.cfg` with only that line). The initials come from the HIGHEST SCORES table: an entry that holds a player's
+final score and wasn't there before the game is that player's. Two players with the same score are told apart by order.
+
+The names stay in the recordings on the machine and on the computer that collects them. The score feed and the crash
+report don't carry them.
+
 ## Crash records (PAD-1788)
 
 Every card PAD sets up with modes or remote access records each time the game crashes, starts or hangs, in

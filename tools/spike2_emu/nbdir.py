@@ -274,7 +274,12 @@ SCREEN_NAMED_ON_ST = 0x8
 
 
 def load_segments(elf):
-    """(rx, rw) as (file_off, file_size, vaddr) triples from program headers."""
+    """(rx, rw) as (file_off, file_size, vaddr) triples from program headers.
+
+    The FIRST of each: those are the game's own. A program PAD has grown
+    (longer display text, blip-free callouts) carries further ones after them,
+    and keeping the last read the catalog out of the added piece, found
+    nothing, and left the slot on the previous game's boards (PAD-2336)."""
     if elf[:4] != b"\x7fELF":
         raise SystemExit("not an ELF: %r" % elf[:4])
     if elf[4] != 1:
@@ -289,9 +294,9 @@ def load_segments(elf):
         if p_type != 1:          # PT_LOAD
             continue
         if p_flags & 2:          # writable -> RW (.data)
-            rw = (p_offset, p_filesz, p_vaddr)
+            rw = rw or (p_offset, p_filesz, p_vaddr)
         else:                    # RX (text + rodata)
-            rx = (p_offset, p_filesz, p_vaddr)
+            rx = rx or (p_offset, p_filesz, p_vaddr)
     if not rx or not rw:
         raise SystemExit("missing LOAD segment (rx=%r rw=%r)" % (rx, rw))
     return rx, rw

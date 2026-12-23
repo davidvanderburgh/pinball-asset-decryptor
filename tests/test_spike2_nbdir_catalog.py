@@ -84,3 +84,19 @@ def test_emit_writes_partno_beside_the_mcu_part_id(nbdir, tmp_path):
     assert " part=0x2c40102b " in line          # the MCU id keeps its key
     assert " partno=520853000 " in line         # the Stern number, decimal
     assert "variant_guess" not in line
+
+
+def test_a_grown_program_keeps_the_games_own_segments(nbdir):
+    """PAD-2336: Write gives longer display text a segment of its own, after
+    the game's two. The reader kept the last one, found no catalog in it, and
+    the slot ran on with the previous game's boards ("node in boot mode")."""
+    segs = [(0x0, 0x8000, 0x8000, 5), (0x8000, 0x18000, 0x9000, 6),
+            (0x11000, 0x10000, 0x4000, 4)]          # off, va, size, flags
+    elf = bytearray(b"\x7fELF\x01\x01\x01".ljust(52, b"\0"))
+    struct.pack_into("<I", elf, 28, 52)
+    struct.pack_into("<HH", elf, 42, 32, len(segs))
+    for off, va, size, flags in segs:
+        elf += struct.pack("<8I", 1, off, va, va, size, size, flags, 0x1000)
+    rx, rw = nbdir.load_segments(bytes(elf))
+    assert rx == (0x0, 0x8000, 0x8000)
+    assert rw == (0x8000, 0x9000, 0x18000)

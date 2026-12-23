@@ -563,7 +563,7 @@ function TopBar({ shell }) {
     <${Fold} icon="discord" side="start" cls="sx-discord-btn" text="Discord" label="Join our Discord" onClick=${() => call("shellx.open_discord")}
         tipText="Join the PAD Discord server: ask questions, share what you made and hear about new releases." />
     ${sx.donations ? html`<${Fold} icon="paw" side="start" cls="sx-don-btn" text="Donate" label="Donate to an animal shelter" onClick=${() => openDialog("donations")} tipText=${sx.donations.tip} />` : null}
-    <span class="sep" aria-hidden="true"></span>
+    <span class="sep sx-end-sep" aria-hidden="true"></span>
     ${gsInBar(sx) ? html`<button type="button" class=${cx("btn ghost sm sx-gs-open", gsOpen && "on")} aria-pressed=${gsOpen ? "true" : "false"}
         onClick=${() => call(gsOpen ? "shellx.getting_started_close" : "shellx.getting_started_open")}
         ...${tip("Short videos and steps for the common jobs: extract a card, swap a song, build and flash, multi-boot.")} aria-label="Getting started">

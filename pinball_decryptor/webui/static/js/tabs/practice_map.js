@@ -835,18 +835,17 @@ const GAME_OWN = (k) => k === "own" || k === "comp" || /^chal\d+$/.test(k);
 // or loaded from one
 // Simon (2026-12-23: "I'm not sure whether this panel ... really explains to the user what each item does"): each line of
 // the start menu that tells the player what to press - [key, when the player sees it, where it is and what it is for]
+// (a blank entry's own line is left out - Simon, 2026-12-23: "I don't think we need this?" - and keeps PAD's words)
 const HINT_ROWS = {
   step: [
     ["hint_open", "A folder is showing", "Bottom line. Tells the player how to open the folder."],
     ["hint_play", "A game or mode is showing", "Bottom line. Tells the player how to start it."],
-    ["hint_hold", "A blank entry is showing", "Bottom line. An entry is blank until you pick its game. Tells the player there is nothing to play yet."],
     ["hint_back", "The BACK step is showing", "Bottom line. Tells the player how to go back."],
     ["alt_open", "A folder with SWAP TEXT on is showing", "Under the folder's name. Takes turns with the first item in the folder, 3 seconds each."],
   ],
   list: [
     ["help_folder", "A folder is picked", "Bottom of the list. Tells the player how to open the folder."],
     ["help_entry", "A game or mode is picked", "Bottom of the list. Tells the player how to start it."],
-    ["help_hold", "A blank entry is picked", "Bottom of the list. An entry is blank until you pick its game. Tells the player there is nothing to play yet."],
     ["help_back", "The BACK row is picked", "Bottom of the list. Tells the player how to go back."],
   ],
 };
@@ -863,8 +862,8 @@ function hintsInUse(m) {
     const isList = style === "list", kids = (list || []).filter((n) => listed(n, m));
     if (kids.length && style !== "step") seen.add(isList ? "help_back" : "hint_back");
     for (const n of kids) {
-      const kind = opensAt(n) ? 0 : n.kind === "hold" && !(n.times || []).length ? 2 : 1;
-      seen.add((isList ? ["help_folder", "help_entry", "help_hold"] : ["hint_open", "hint_play", "hint_hold"])[kind]);
+      if (opensAt(n)) seen.add(isList ? "help_folder" : "hint_open");
+      else if (n.kind !== "hold" || (n.times || []).length) seen.add(isList ? "help_entry" : "hint_play");
       if (n.kind !== "folder") continue;
       const own = n.style || o.style || "step";
       if (n.alt && own !== "list" && o.remind !== false) { if (!isList) seen.add("alt_open"); seen.add("goback"); }
@@ -880,10 +879,9 @@ function demoOf(k, tree, m) {
   const f = all.find((n) => n.kind === "folder" && listed(n, m)) || { name: "A FOLDER", kind: "folder", items: [{ name: "A GAME", kind: "hold", items: [] }] };
   const folder = { ...f, style: "step", alt: k === "alt_open" || k === "goback" };
   const entry = all.find((n) => n.kind !== "folder" && n.kind !== "hold" && !opensAt(n) && listed(n, m)) || { name: "A GAME", kind: "mode", items: [] };
-  const hold = all.find((n) => n.kind === "hold" && !(n.times || []).length) || { name: "NEW ENTRY", kind: "hold", items: [] };
   const isList = k.startsWith("help_");
-  return { tree: [folder, entry, hold], style: isList ? "list" : k === "hint_back" ? "back" : "step",
-    nav: { folders: k === "goback" ? [folder] : [], i: { hint_play: 1, help_entry: 1, hint_hold: 2, help_hold: 2, hint_back: 3, help_back: 3 }[k] || 0 } };
+  return { tree: [folder, entry], style: isList ? "list" : k === "hint_back" ? "back" : "step",
+    nav: { folders: k === "goback" ? [folder] : [], i: { hint_play: 1, help_entry: 1, hint_back: 2, help_back: 2 }[k] || 0 } };
 }
 function HintWords({ m, words, onSave }) {
   const list = ((m.screen || {}).word_list || []);
@@ -1239,8 +1237,8 @@ function PhraseBox({ sel, max, most, swaps, gap, onRename, onSave }) {
 // Simon (2026-12-15: "We also need the helper text ... This also needs to be editable and per folder"): the open
 // folder's hint lines (Step styles) or its List's bottom line, each its own or its parent's (the top: the menu's)
 const WORD_ROWS = {
-  step: [["hint_open", "A folder"], ["hint_play", "An entry that plays"], ["hint_hold", "An entry not set up yet"], ["hint_back", "The BACK step"], ["alt_open", "A folder's swapping text"]],
-  list: [["help_folder", "A folder"], ["help_entry", "An entry that plays"], ["help_hold", "An entry not set up yet"], ["help_back", "The BACK row"]],
+  step: [["hint_open", "A folder"], ["hint_play", "An entry that plays"], ["hint_back", "The BACK step"], ["alt_open", "A folder's swapping text"]],
+  list: [["help_folder", "A folder"], ["help_entry", "An entry that plays"], ["help_back", "The BACK row"]],
 };
 // the words key k has in the open folders (outermost first): [text, where from] - the innermost folder with its own,
 // else the menu's own, else PAD's (none: the game's own line)

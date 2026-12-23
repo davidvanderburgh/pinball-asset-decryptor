@@ -183,7 +183,8 @@ def test_every_line_that_helps_the_player_is_explained_and_can_be_shown():
     js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
     rows = js[js.index("const HINT_ROWS = {"):js.index("const GO_BACK_WORDS")]
     got = re.findall(r'\["(\w+)", "([^"]+)", "([^"]+)"\]', rows)
-    assert sorted(k for k, _when, _what in got) == sorted(PMn.FOLDER_WORD_KEYS)       # every line the owner can write
+    # every line the owner can write but a blank entry's (Simon, 2026-12-23: "I don't think we need this?")
+    assert sorted(k for k, _when, _what in got) == sorted(set(PMn.FOLDER_WORD_KEYS) - {"hint_hold", "help_hold"})
     assert "Start menu user help text" in js and "Button hints" not in js
     assert "showOnPreview(k, when)" in js and "setTimeout(() => setDemo(null)" in js   # its own screen comes back
 

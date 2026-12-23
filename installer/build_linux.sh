@@ -309,6 +309,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.battle_select" \
     --hidden-import "pinball_decryptor.plugins.stern.scene_variants" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_project" \
+    --hidden-import "pinball_decryptor.plugins.stern.see_in_game" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
     --hidden-import "pinball_decryptor.plugins.stern.flipper_techniques" \
     --hidden-import "pinball_decryptor.plugins.stern.start_screen" \

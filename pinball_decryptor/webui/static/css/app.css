@@ -141,6 +141,25 @@ svg.i.twist.open { transform: rotate(90deg); }
 html.dragging-rail, html.dragging-rail * { cursor: ew-resize !important; user-select: none; }
 html.dragging-log, html.dragging-log * { cursor: ns-resize !important; user-select: none !important; }
 .logbar { display: flex; align-items: center; gap: 12px; padding: 0 12px 7px 16px; }
+/* PAD-2347: the card a flash or a card save fills in (core/cardpicture.js): a dot display in a memory card, dark in both themes.
+   84 x 63: an SD card is 32 x 24 mm, here on its side */
+.cardpic { --card-new: #d9862a; --card-new-ok: #ffc25e; --card-had: #3f6c95; --card-had-ok: #7fb6ea; --card-todo: #3d2b13; --card-free: #1d140b;
+  --card-hot: #fff3d6; flex: 0 0 auto; margin-top: 5px; }
+.cardpic-body { box-sizing: border-box; width: 84px; height: 63px; display: flex; align-items: center; gap: 5px; padding: 5px 6px 5px 5px; border-radius: 4px; background: var(--line-2);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%); }
+.cardpic-dots { display: grid; grid-auto-flow: column; grid-template-rows: repeat(12, 3px); grid-auto-columns: 3px; gap: 1px; padding: 3px;
+  border-radius: 2px; background: #140e07; }
+.cardpic-dots i { border-radius: 1px; background: var(--card-free); transition: background-color var(--dur) var(--ease-out); }
+.cardpic-dots .todo { background: var(--card-todo); }
+.cardpic-dots .new { background: var(--card-new); }
+.cardpic-dots .had { background: var(--card-had); }
+.cardpic-dots .new.ok { background: var(--card-new-ok); }
+.cardpic-dots .had.ok { background: var(--card-had-ok); }
+.cardpic-dots i.at { background: var(--card-hot); }
+.cardpic-dots .free.at { background: var(--card-free); }
+.cardpic-pins { width: 7px; height: 43px; margin-top: 8px; background: repeating-linear-gradient(#cfa24a 0 3px, transparent 3px 5px); border-radius: 1px; }
+.cardpic.flash .cardpic-dots { animation: card-finish calc(var(--dur-slow) * 3) var(--ease-out); }
+@keyframes card-finish { 0% { filter: none; } 25% { filter: brightness(2.1) saturate(.7); } 100% { filter: none; } }
 .lprog { flex: 1 1 auto; display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12.5px; }
 .lprog-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
 /* DragonRR (2026-12-07, PLAN-progress-bar.md): the step a planned run is in, under the bar */
@@ -150,6 +169,16 @@ html.dragging-log, html.dragging-log * { cursor: ns-resize !important; user-sele
 .lstep-pct { color: var(--ink); white-space: nowrap; }
 .lstep .eta { white-space: nowrap; }
 .lstep-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+/* PAD-2347: the tip about card images in Explorer (core/cardtip.js); it fades in a moment after the run has settled */
+.cardtip { display: flex; align-items: center; gap: 8px; min-width: 0; height: 18px; font-size: 12px; color: var(--ink-3); animation: cardtip-in var(--dur-slow) var(--ease-out) 2.5s backwards; }
+@keyframes cardtip-in { from { opacity: 0; visibility: hidden; } to { opacity: 1; visibility: visible; } }
+.cardtip-ic { flex: 0 0 auto; width: 13px; height: 10px; border-radius: 1px; background: linear-gradient(90deg, transparent 9px, var(--accent) 9px 11px, transparent 11px), var(--line-2); clip-path: polygon(0 0, 10px 0, 100% 3px, 100% 100%, 0 100%); }
+.cardtip-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cardtip button { flex: 0 0 auto; padding: 0 2px; border: 0; background: none; font: inherit; line-height: 18px; color: var(--ink-3); cursor: pointer; border-radius: 3px; }
+.cardtip .cardtip-on { color: var(--accent); font-weight: 600; }
+.cardtip .cardtip-on:hover { text-decoration: underline; }
+.cardtip .cardtip-x { padding: 0 5px; font-size: 14px; }
+.cardtip .cardtip-x:hover { color: var(--ink); }
 .pbar { flex: 1 1 auto; min-width: 80px; height: 10px; border-radius: 5px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; position: relative; }
 .pbar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; transition: width var(--dur-slow) var(--ease-out); }
 .pbar.live i { background-image: linear-gradient(135deg, rgba(255,255,255,.22) 25%, transparent 25%, transparent 50%, rgba(255,255,255,.22) 50%, rgba(255,255,255,.22) 75%, transparent 75%, transparent); background-size: 20px 20px; animation: pbar-stripes .9s linear infinite; }

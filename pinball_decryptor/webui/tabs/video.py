@@ -47,7 +47,7 @@ from dataclasses import replace
 from .. import compat
 from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
                                  LENGTH_STRETCH, length_seconds)
-from .. import look_switches
+from .. import look_switches, see_in_game
 from .. import video_helpers as vh
 from ..colour_save import ColourSaveMixin
 from ..video_best import BEST_TIP, BestQualityMixin, image_words
@@ -3127,12 +3127,21 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             "partition": bool(self.window.tab_visible("Partition Explorer")
                               and getattr(self.window, "find_in_partition",
                                           None) is not None),
+            "see": see_in_game.menu_entry(self.window),       # PAD-2289
             # PAD-444: a mode's own clip an earlier build made plays the shared one again
             "back": (self._m_preview(rel) or {}).get("back") or "",
             "back_label": (self._m_preview(rel) or {}).get("back_label") or "",
             "csave": (self._cs_menu_label(1) if self._per_file_colour()
                       else None),
         }
+
+    @rpc
+    def see_game(self, rel):
+        """PAD-2289: the row menu's "See it in the game"."""
+        if rel not in self._by_rel:
+            return False
+        return see_in_game.go(self.window, "video", rel, self._scan_dir,
+                              bool(self._assign.get(rel)) or self._slot_changed_on_disk(rel))
 
     # -- random clips (PAD-446) ---------------------------------------------
     def _variant_menu(self, rel):

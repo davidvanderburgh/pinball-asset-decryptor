@@ -1,0 +1,118 @@
+r"""PAD-2289: the right-click menus that carry "See it in the game", and the click itself on a hidden rig.
+
+    python scripts/shot_pad2289.py <app tree> <out dir> <prefix> <project> [--rig SLOT --click KIND=ROW ...]
+
+Serves <app tree> on scratch settings with <project> open and shoots the open menu of a row on the Audio, Video
+and Images tabs (<prefix>_audio-menu.png ...). With --rig the app really starts the emulator, on that slot,
+hidden and muted, and each --click (audio=<text in the row>) is clicked there; the strip's words are printed and
+the tab is shot when it is done (<prefix>_emulate-<kind>.png).
+"""
+import argparse
+import json
+import os
+import shutil
+import site
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import webui_shot  # noqa: E402
+
+LAUNCHER = "import sys\nsys.path.insert(0, %r)\nfrom pinball_decryptor.webui import host\n" \
+           "sys.argv = ['host'] + sys.argv[1:]\nsys.exit(host.main())\n"
+ENTRY = "See it in the game"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("tree"), ap.add_argument("out"), ap.add_argument("prefix"), ap.add_argument("project")
+    ap.add_argument("--mfr", default="stern")
+    ap.add_argument("--rig", default="")
+    ap.add_argument("--click", action="append", default=[])
+    ap.add_argument("--menus", action="append", default=[], help="kind=row text, for the menu shots")
+    ap.add_argument("--wait", type=float, default=540)
+    a = ap.parse_args()
+    out = os.path.abspath(a.out)
+    os.makedirs(out, exist_ok=True)
+    scratch = os.path.join(os.environ.get("PAD_SHOT_SCRATCH", "C:/tmp/pad2289"), "_scratch_" + a.prefix)
+    shutil.rmtree(scratch, ignore_errors=True)
+    os.makedirs(scratch)
+    launcher = os.path.join(scratch, "launch.py")
+    with open(launcher, "w", encoding="utf-8") as f:
+        f.write(LAUNCHER % os.path.abspath(a.tree))
+    settings = os.path.join(scratch, "settings.json")
+    project = os.path.abspath(a.project)
+    with open(settings, "w", encoding="utf-8") as f:
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": a.mfr,
+                   "manufacturers": {a.mfr: {"extract_output": project, "write_assets": project}}}, f)
+    env = {"PYTHONPATH": site.getusersitepackages(), "PAD_SPACE_KEEPER": "0", "PAD_DISK_GIVEBACK": "0"}
+    if a.rig:
+        env.update(PAD_UI_NO_RIG="0", PAD_UI_CAPTURE="", PAD_SLOT=a.rig, PAD_LABEL="PAD-2289", PAD_HIDDEN="1")
+    _proc, url = webui_shot.start_server(settings, scratch, extra_env=env, app_cmd=[sys.executable, launcher])
+    api = lambda m, *x: webui_shot.api(url, m, *x)                  # noqa: E731
+    from playwright.sync_api import sync_playwright
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="msedge")
+            page = browser.new_page(viewport={"width": 1400, "height": 950})
+            page.on("pageerror", lambda e: print("PAGE ERROR", e, flush=True))
+            page.add_init_script("try { localStorage.setItem('pad.log.open', '0');"
+                                 " localStorage.setItem('pad.colorbar.open', '0');"
+                                 " localStorage.setItem('pad.hint.mymachines', '1'); } catch (e) {}")
+            page.goto(url)
+            page.wait_for_function("window.__padReady === true", timeout=60000)
+            api("ui.set", "write", "assets", project)
+
+            def menu(kind, text):
+                api("ui.select_tab", kind)
+                row = page.locator(".tr", has_text=text).first
+                row.wait_for(timeout=120000)
+                time.sleep(2)
+                row.click(button="right")
+                page.locator(".menu [role=menuitem]").first.wait_for(timeout=20000)
+                time.sleep(0.6)
+
+            for pair in a.menus:
+                kind, text = pair.split("=", 1)
+                menu(kind, text)
+                items = page.locator(".menu [role=menuitem]").all_inner_texts()
+                hit = page.locator(".menu [role=menuitem]", has_text=ENTRY)
+                if hit.count():
+                    hit.first.hover()
+                    time.sleep(1.2)
+                path = os.path.join(out, "%s_%s-menu.png" % (a.prefix, kind))
+                page.screenshot(path=path)
+                print("shot", path, [i.strip() for i in items], flush=True)
+                page.keyboard.press("Escape")
+            for pair in a.click:
+                kind, text = pair.split("=", 1)
+                menu(kind, text)
+                t0 = time.time()
+                page.locator(".menu [role=menuitem]", has_text=ENTRY).first.click()
+                last = ""
+                while time.time() - t0 < a.wait:
+                    box = page.locator(".emu-see")
+                    now = page.locator(".emu-see-msg").first.inner_text() if box.count() else ""
+                    if now != last:
+                        last = now
+                        print("%5.1fs %s: %s" % (time.time() - t0, kind, now), flush=True)
+                    if now and box.get_by_role("button", name="Close").count():
+                        break
+                    time.sleep(0.3)
+                page.screenshot(path=os.path.join(out, "%s_emulate-%s.png" % (a.prefix, kind)))
+                print("DONE", kind, flush=True)
+                flag = os.path.join(scratch, "next_%s" % kind)       # the caller looks at the game first
+                end = time.time() + 40
+                while not os.path.exists(flag) and time.time() < end:
+                    time.sleep(0.5)
+            if a.rig:
+                api("emulate.toggle")
+                time.sleep(12)
+            browser.close()
+    finally:
+        webui_shot.stop_all()
+
+
+if __name__ == "__main__":
+    main()

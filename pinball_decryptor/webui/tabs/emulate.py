@@ -43,6 +43,7 @@ from .. import compat
 from .. import emulate_rig as rig
 from ..emulate_log import EmulateLogMixin
 from ..emulate_modestart import EmulateModeStartMixin
+from ..see_in_game import SeeInGameMixin
 from ..emulate_replay import MachineReplayMixin
 from .base import TabService, rpc
 from ...core import pad_temp
@@ -298,7 +299,8 @@ def _on_mac():
     return sys.platform == "darwin"
 
 
-class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, TabService):
+class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, SeeInGameMixin,
+                 TabService):
     ns = "emulate"
     key = "Emulate"
     label = "Emulate"
@@ -529,6 +531,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             self._on_volume_change()
         self._mr_init()     # PAD-1786: Replay a machine game (emulate_replay.py)
         self._gms_init()    # PAD-1988: Start a mode (emulate_modestart.py)
+        self._see_init()    # PAD-2289: See it in the game (webui/see_in_game.py)
         # build(): the probes and the poll start once the window is up.
         self.ctx.loop.post(self._build)
 
@@ -3462,6 +3465,8 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             self._log("[emulate] " + self._mains_note)
         ovr_request = self._overrides_wanted()
         self._live_ovr = None
+        self._live_set = None               # PAD-2289: a run without edits has no set of the last one
+        self._see_started()
         ovr_selector = bool(self._select_var.get())
         prepare_card = self._card()
         self._select_probe_kick()

@@ -1235,6 +1235,7 @@ export default function VideoTab() {
       { label: "Choose replacement…", onClick: () => choose(rel) },
       info.has_pick && { label: "▶  Play replacement", onClick: () => playRow(rel, "rep") },
       { label: "Compare side by side", onClick: () => openCompare([rel]) },
+      info.see && { label: info.see.label, title: info.see.tip, onClick: () => call("video.see_game", rel) },
       info.can_clear && { sep: true },
       info.can_clear && { label: "Clear replacement", onClick: () => call("video.clear", [rel]) },
       info.stern && info.scenes && { sep: true },

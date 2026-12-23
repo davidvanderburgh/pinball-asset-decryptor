@@ -494,7 +494,7 @@ export default function ImagesTab() {
       ? `Compare ${Math.min(pics.length, cmp.max || 4)} pictures side by side` : "Compare side by side",
       onClick: () => openCompare(pics) }] : [];
     openMenu(at, items.map((it) => (it.sep ? { sep: true }
-      : { label: it.label, disabled: !!it.disabled, onClick: it.act ? () => runAct(it.act, id, selIds) : undefined }))
+      : { label: it.label, title: it.title, disabled: !!it.disabled, onClick: it.act ? () => runAct(it.act, id, selIds) : undefined }))
       .concat(more));
   };
 

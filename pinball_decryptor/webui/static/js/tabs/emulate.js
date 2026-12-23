@@ -4,7 +4,7 @@
 // the clicks back.
 
 import { html, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check,
-  Chip, Note, Table, Modal, InfoBadge, Icon, tip, call, setField, cx } from "../core/ui.js";
+  Chip, Note, Table, Modal, InfoBadge, Icon, Spinner, tip, call, setField, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 
@@ -398,6 +398,21 @@ function GameDisplay({ s }) {
   <//>`;
 }
 
+// PAD-2289: how far "See it in the game" (a sound's, clip's or picture's menu) has got
+// (webui/see_in_game.py).
+function SeeInGame({ s }) {
+  const g = s.see;
+  if (!g) return null;
+  return html`<${Card} title="See it in the game" cls="emu-see">
+    <div class="row wrap">
+      ${g.busy ? html`<${Spinner} />` : null}
+      <span class="small emu-see-msg" style="flex:1;min-width:160px">${g.text}</span>
+      <${Button} size="sm" onClick=${() => call("emulate.see_dismiss")}
+        title=${g.busy ? "Stops waiting for it. The emulator keeps running." : "Hides this message."}>${g.busy ? "Cancel" : "Close"}<//>
+    </div>
+  <//>`;
+}
+
 // PAD-1988: start one of the game's own modes at once, without playing up to it
 // (webui/emulate_modestart.py), to see and hear what the project does in it.
 function StartMode({ s }) {
@@ -554,6 +569,7 @@ export default function EmulateTab() {
       <div class="stack emu-col">
         <${Status} s=${s} />
         <${WindowsCard} s=${s} />
+        <${SeeInGame} s=${s} />
         <${StartMode} s=${s} />
         <${GameDisplay} s=${s} />
       </div>

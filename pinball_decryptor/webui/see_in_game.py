@@ -1,0 +1,286 @@
+"""PAD-2289: "See it in the game" - from a sound, clip or picture row to the running game playing it.
+
+One entry in the right-click menu of the Audio, Video and Images tabs (:func:`menu_entry`,
+:func:`go`), and the run behind it, mixed into the Emulate tab: work out what plays the asset
+(``plugins/stern/see_in_game.py``), start the emulator with the project's edits unless it is up,
+put a game in play, start the mode that plays it, and watch the game's own log for the asset. A
+mode that has not played it in :data:`MODE_SEEN_S` seconds (it waits for a shot, or picks another
+clip) is followed by the game being asked for that one sound or clip, so a click ends with the
+asset playing either way.
+
+A click while one is waiting takes its place. Nothing here stops or restarts a run: an emulator
+that is up on the project's card is used as it is, and the text says when it lacks the last edits.
+"""
+import os
+import re
+import threading
+import time
+
+from ..core import see_in_game as SIG
+from .tabs.base import rpc
+
+#: how long a started mode has to play the asset by itself, and the direct request to be seen
+MODE_SEEN_S = 15.0
+DIRECT_SEEN_S = 15.0
+#: how long one request waits for the runtime's answer, and all the tries together (a cold boot
+#: answers when the game program is up; an attract clip can hold Start back)
+ANSWER_S = 8.0
+IN_PLAY_S = 25.0
+TRIES_S = 420.0
+
+TEXT_FINDING = "Finding what plays %s…"
+TEXT_STARTING = "Starting the emulator with your edits. %s plays when the game is up."
+TEXT_BOOTING = "Waiting for the game to start up…"
+TEXT_COIN = "Starting a game first…"
+TEXT_ASKING = "Starting %s…"
+TEXT_OTHER_CARD = ("The emulator is running another card. Stop it, then click See it in the game again.")
+TEXT_STOPPING = "The emulator is still stopping. Try again in a moment."
+TEXT_NO_START = "The emulator did not start. The log below says why."
+TEXT_ENDED = "The emulator stopped before %s played."
+TEXT_NO_ANSWER = "The game did not answer. Restart the emulator and try again."
+TEXT_STALE = "The emulator started before your last edits. Stop it and click again to %s them."
+
+
+def offered(mfr):
+    """Whether *mfr* (its picked era included) can bring its running game to one asset."""
+    # parity: dispatch, each maker's games are asked in their own way
+    return getattr(mfr, "key", "") == "stern" and (getattr(mfr, "_era", "") or "") == "spike2"
+
+
+def menu_entry(window):
+    """The menu row for a single asset, or None where the platform has none. It is always live:
+    what plays the asset is worked out at the click, and the Emulate tab says so if nothing does."""
+    if not offered(window.current_mfr) or window.service("emulate") is None:
+        return None
+    return {"label": SIG.MENU_LABEL, "tip": SIG.MENU_TIP}
+
+
+def go(window, kind, rel, project, edited=False):
+    """The menu entry's click (on the UI loop)."""
+    emu = window.service("emulate")
+    if emu is None or not project or not offered(window.current_mfr):
+        return False
+    window.select_tab("emulate")
+    return emu.see_asset(kind, rel, project, edited)
+
+
+class SeeInGameMixin:
+    """Mixed into the Emulate tab service (tabs/emulate.py), beside EmulateModeStartMixin."""
+
+    def _see_init(self):
+        self._see_token = 0
+        self._see_ran = {}                   # the picks this run was started with
+        self.set(see=None)
+
+    def _see_picks(self):
+        """``{(kind, rel): replacement path}``: what is assigned on the Replace tabs now. A pick is
+        written to the project by a Start, so the project alone does not show a newer one."""
+        out = {}
+        for kind, attr in ((SIG.AUDIO, "_assign"), (SIG.VIDEO, "_assign"), (SIG.IMAGE, "_assignments")):
+            svc = self.window.service({SIG.IMAGE: "images"}.get(kind, kind))
+            out.update({(kind, r): p for r, p in (getattr(svc, attr, None) or {}).items() if p})
+        return out
+
+    def _see_started(self):
+        """A run is starting (tabs/emulate.py): remember the picks it gets."""
+        self._see_ran = self._see_picks()
+
+    def see_asset(self, kind, rel, project, edited=False):
+        """Bring the game to *rel*; a wait already going on is dropped for it."""
+        self._see_token += 1
+        token = self._see_token
+        name = os.path.splitext(os.path.basename(rel))[0]
+        repicked = self._see_picks().get((kind, rel)) != self._see_ran.get((kind, rel))
+        self._see_show(token, TEXT_FINDING % name, True)
+        threading.Thread(target=self._see_work, args=(token, kind, rel, project, bool(edited), repicked), daemon=True,
+                         name="emulate-see-in-game").start()
+        return True
+
+    @rpc
+    def see_dismiss(self):
+        """The strip's Cancel / Close: the wait ends, the emulator is left as it is."""
+        self._see_token += 1
+        self.set(see=None)
+        return True
+
+    # -- on the loop ---------------------------------------------------
+    def _see_show(self, token, text, busy):
+        if token == self._see_token:
+            self.set(see={"text": text, "busy": busy})
+
+    def _see_launch(self, card, project):
+        """``(why not, reused)``: the emulator up, or on its way, on the project's card with its edits."""
+        if self._stopping:
+            return TEXT_STOPPING, False
+        if self._last_up or self._starting or self._launched():
+            same = os.path.normcase(os.path.abspath(self._card() or ".")) == os.path.normcase(os.path.abspath(card))
+            return ("", True) if same else (TEXT_OTHER_CARD, True)
+        self.emulate_card_var.set(card)
+        if not self.emulate_overrides_var.get():
+            self.emulate_overrides_var.set(True)
+        self._last_refusal = ""
+        self.start()
+        return "", False
+
+    # -- on the worker -------------------------------------------------
+    def _see_call(self, fn, *args):
+        """*fn* run on the UI loop, its answer waited for."""
+        done, got = threading.Event(), []
+
+        def run():
+            try:
+                got.append(fn(*args))
+            finally:
+                done.set()
+        self._post(run)
+        done.wait(60)
+        return got[0] if got else None
+
+    def _see_resolve(self, project, kind, rel, cancel):
+        from ..plugins.stern import see_in_game as SSG
+        return SSG.resolve(project, kind, rel, cancel=cancel)
+
+    def _see_work(self, token, kind, rel, project, edited, repicked=False):
+        def alive():
+            return token == self._see_token
+
+        def say(text, busy=True):
+            self._post(self._see_show, token, text, busy)
+
+        try:
+            text = self._see_run(alive, say, kind, rel, project, edited, repicked)
+        except Exception as exc:                         # noqa: BLE001 - said on the strip
+            self._log("[emulate] See it in the game: %s" % exc)
+            text = "This could not be shown in the game: %s" % exc
+        if alive() and text:
+            self._log("[emulate] See it in the game: %s" % text)
+            say(text, False)
+
+    def _see_run(self, alive, say, kind, rel, project, edited, repicked=False):
+        card, plan = self._see_resolve(project, kind, rel, lambda: not alive())
+        if not alive():
+            return ""
+        if not plan.targets:
+            return plan.why
+        why, reused = self._see_call(self._see_launch, card, project) or (TEXT_NO_START, False)
+        if why:
+            return why
+        if not reused:
+            say(TEXT_STARTING % plan.name)
+        why = self._see_wait_up(alive)
+        if why:
+            return why
+        stale = reused and edited and (repicked or self._see_stale(project))
+        text = self._see_play(alive, say, plan, project)
+        return "%s %s" % (text, TEXT_STALE % SIG.verb(kind)) if text and stale else text
+
+    def _see_wait_up(self, alive):
+        """Until the run is up: "" then, else why it never will be. A first start copies the card
+        and converts the edits, so there is no time limit while the tab is busy with it."""
+        idle = 0
+        while alive():
+            if self._last_up:
+                return ""
+            busy = self._starting or self._stopping or self._launched() or self._preparing is not None
+            idle = 0 if busy else idle + 1
+            if idle >= 4:
+                return self._start_error or getattr(self, "_last_refusal", "") or TEXT_NO_START
+            time.sleep(1.0)
+        return ""
+
+    def _see_stale(self, project):
+        """Whether the run that is up lacks edits of *project*."""
+        from ..plugins.stern import engine
+        from . import emulate_rig as rig
+        ran = self._live_set
+        if not ran or os.path.normcase(os.path.abspath(ran["assets"])) != os.path.normcase(os.path.abspath(project)):
+            return True
+        had = str((engine.read_override_manifest(ran["out"]) or {}).get("assets_fingerprint") or "")
+        return had != rig.assets_fingerprint(project)
+
+    def _see_play(self, alive, say, plan, project):
+        why = ""
+        for target in plan.targets:
+            seen = self._see_watch(project, plan.rel)
+            state, line, since = self._see_request(alive, say, target)
+            if not alive():
+                return ""
+            if state == "ended":
+                return TEXT_ENDED % plan.name
+            if state != "started":
+                why = line or TEXT_NO_ANSWER
+                if not line:                             # no runtime to ask for the next one either
+                    return why
+                self._log("[emulate] See it in the game: %s" % line)
+                continue
+            self._log("[emulate] %s" % line)
+            if plan.kind == SIG.IMAGE:
+                return SIG.started_text(plan, target)
+            say(SIG.started_text(plan, target))
+            if self._see_seen(alive, seen, since, target):
+                return SIG.seen_text(plan, target)
+            why = SIG.missed_text(plan)
+        return why if why.startswith("The game") else "%s did not come up: %s." % (
+            plan.name, why.split(" not started - ", 1)[-1].rstrip("."))
+
+    def _see_request(self, alive, say, target):
+        """Ask the runtime for *target* until it says yes or no: ``(state, line, since)``, *since*
+        where its answers begin in mode.log; ``("ended", "", 0)`` when the run went down."""
+        end = time.monotonic() + TRIES_S
+        while alive() and time.monotonic() < end:
+            if not self._last_up:
+                return "ended", "", 0
+            say(TEXT_ASKING % target.label)
+            ok, out = self._gms_tryit("startmode", *target.args)
+            m = re.search(r"@@modelog (\d+)", out) if ok else None
+            if m is None:
+                time.sleep(3.0)
+                continue
+            since = int(m.group(1))
+            state, line = self._gms_answer(since, ANSWER_S)
+            if state == "waiting":
+                say(TEXT_COIN)
+                self._gms_tryit("game", timeout=120)
+                state, line = self._gms_answer(since, IN_PLAY_S, want=("started", "refused"))
+            elif not state:
+                say(TEXT_BOOTING)
+            if state:
+                return state, line, since
+        return "", "", 0
+
+    def _see_watch(self, project, rel):
+        """A reader of the run's own sound and clip log from here on: a function that says whether
+        *rel* played since."""
+        from ..plugins.stern import emulator_log as EL
+        d, n = self._elog_dir_slot()
+        log = EL.Log(d, n, project)
+        log.poll()
+        at = [log.first + len(log.rows) + len(log.pending)]
+
+        def seen():
+            log.poll()
+            for r in log.rows:
+                if r["i"] < at[0]:
+                    continue
+                if r["rel"] == rel or (r["kind"] == "sound" and r.get("played") is None
+                                       and not log.keyed and rel in r["rels"][:r["firsts"]]):
+                    return True
+            return False
+        return seen
+
+    def _see_seen(self, alive, seen, since, target):
+        """Whether the asset came up: in the run's log, or in the runtime's word on a direct request."""
+        end = time.monotonic() + (MODE_SEEN_S if target.how == SIG.MODE else DIRECT_SEEN_S)
+        while alive() and self._last_up:
+            if seen():
+                return True
+            if target.how == SIG.DIRECT:
+                ok, out = self._gms_tryit("modelog", str(since), timeout=30)
+                if ok and re.search(r"start a mode: .*(plays the recording asked for|is on the screen)", out):
+                    return True
+                if ok and re.search(r"start a mode: .*(was not played by the game|did not come up on the screen)", out):
+                    return False
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.7)
+        return False

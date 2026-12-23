@@ -10,7 +10,7 @@ import os
 import threading
 import time
 
-from ...core import asset_marks, retheme_map as RM
+from ...core import asset_marks, retheme_map as RM, share_reel
 from .base import TabService, rpc
 
 log = logging.getLogger(__name__)
@@ -20,7 +20,7 @@ WHAT_WORDS = {RM.TOTAL: "All", RM.REPLACED: "Replaced", RM.LEFT: "Left to do", R
               RM.NEEDS: "Needs work", RM.UNUSED: "Never used"}
 #: the kind -> the kind of file asset_origin answers for
 _ORIGIN_OF = {"audio": "audio", "video": "video", "images": "images", "text": "text"}
-_EMPTY = {"all": None, "kinds": [], "modes": [], "blind": [], "mode_note": ""}
+_EMPTY = {"all": None, "kinds": [], "modes": [], "blind": [], "mode_note": "", "reel": False}
 
 
 def _same(a, b):
@@ -129,7 +129,7 @@ class RethemeService(TabService):
         # the kinds whose files the card's own changes could not be told for: only this project's are counted
         blind = [] if d["official"] else [k["label"] for k in s["kinds"] if RM.TAB_OF[k["kind"]] not in known]
         self.set(project=self._dir, all=s["all"], kinds=s["kinds"], modes=s["modes"], blind=blind,
-                 mode_note=d["mode_note"])
+                 mode_note=d["mode_note"], reel=share_reel.offered(self.mfr))
 
     def marks_changed(self):
         """A mark was set on one of the lists: count again, nothing read but the marks."""

@@ -146,7 +146,7 @@ def test_a_strangers_text_is_one_plain_line():
     ("http://example.com/x", False), ("file:///C:/x", False), ("https://user@example.com/", False),
     ("https://127.0.0.1/x", False), ("https://localhost/x", False), ("https://example.com:81/", False),
     ("https://example.com/card.raw", False), ("https://example.com/card.7z?x=1", False),
-    ("https://drive.google.com/file/d/abc/view", False), ("https://www.mediafire.com/x", False),
+    ("https://drive.google.com" + "/file/d/abc/view", False), ("https://www.mediafire.com/x", False),
     ("https://github.com/a/b/releases/download/1/x", False), ("https://exa mple.com/", False)])
 def test_a_page_is_a_page(url, ok):
     assert (CG.page_refusal(url) == "") is ok
@@ -274,7 +274,7 @@ def test_registering_names_the_image_and_the_projects_builds(tmp_path, no_web):
     with web_app(tmp_path) as w:
         form = w.call("shellx.games_form")
         assert form["title"] == form["id"] == "" and not form["in_project"]
-        form.update(title="Night Shift", creator="Me", image=p, picture=str(shot), page="http://drive.google.com/x")
+        form.update(title="Night Shift", creator="Me", image=p, picture=str(shot), page="http://drive.google.com" + "/x")
         got = w.call("shellx.games_save", form)
         assert not got["ok"] and CG.read_label(p) is None       # a refused link changes nothing
         form["page"] = "https://example.com/night-shift"

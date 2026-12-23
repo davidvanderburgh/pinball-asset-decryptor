@@ -23135,6 +23135,19 @@ _ENCODER_KEY_CARRIED = {
             "spike2/category.py": "26ef13d452b8838ecffc3ebdb322cd95e6f38918",
             "spike2/parallel.py": "3e5823ec317e3cf67eb7e9d0324acbefb7e5b860"},
          "mine": "0c5ebff63a4a8715771143eeaa316022"},
+    # PAD-2406: v2.9.1 on to v2.9.0 (its key is v1.930.0's, above): PAD-2327 writes
+    # a sound bank's file on another thread, the same bytes; the chain key, which
+    # is of the code that encodes, never moved.  3.12, then 3.14.
+    "85d40023873a2cfdf1c4ed05dc080720986fbf9f":
+        {"files": {
+            "spike2/soundbank.py": "6100468a76c19210b8ad3404ee095936fcc46111",
+            "bank_build.py": "f50a4f97fe21eb31df5fd23ccd950922b3f1f433"},
+         "mine": "eea3643557715b5f4d8addaa592299cb"},
+    "cde5a3f98efdab62ebc68b77edd4d6466a25b32a":
+        {"files": {
+            "spike2/soundbank.py": "f5c2bbd9f423d21effba48961f6a7131fe55a7f9",
+            "bank_build.py": "73afa5d1244772c1eb3d67086452fa33c2c0c219"},
+         "mine": "ac2f189317f029d6c4249e00bd2a1cfb"},
 }
 
 #: ``{sha1 of the chain key's code part: the code part of the key an earlier

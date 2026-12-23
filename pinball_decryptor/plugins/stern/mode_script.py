@@ -21,6 +21,9 @@ PAD-2041: a Jersey Jack, Pinball Brothers or Spooky blocks mode is written the s
 ``to_script(program, kit=M)`` / ``from_script(text, kit=M)`` with ``M`` the maker's block_modes module (its ``HATS``
 and ``OPS``), so its blocks are written plainly and a block it does not have is an error on its line.
 
+PAD-2404: a block's comment (its ``comment`` key, or its hat's) is written as ``# ...`` lines over it, and ``#`` lines
+over a block, or one at the end of its line, are read back as its comment.
+
 The text is parsed with Python's own parser (``ast``), never run. A block, hat or value the plain form cannot carry
 exactly (a key the page does not know, a value of an unusual kind) is written as ``block({...})`` /
 ``expr({...})`` / ``script({...})`` with its JSON in full, so the round trip is exact for any program.
@@ -29,9 +32,11 @@ from __future__ import annotations
 
 import ast
 import contextvars
+import io
 import json
 import keyword
 import re
+import tokenize
 
 from . import block_modes as BM
 
@@ -79,6 +84,10 @@ OPS = frozenset(BM.STATEMENTS)
 HAT_KINDS = frozenset(BM.HATS)
 #: PAD-2041: the catalogue this call writes and reads (OPS, HAT_KINDS): Spike 2's, or a kit's (see :func:`_catalogue`)
 _CAT = contextvars.ContextVar("mode_script_catalogue", default=(OPS, HAT_KINDS))
+
+
+#: PAD-2404: the comments of the text being read, {line: (words, alone on the line)}
+_COMMENTS = contextvars.ContextVar("mode_script_comments", default={})
 
 
 def _catalogue(kit):
@@ -164,7 +173,25 @@ def _top(s):
     return s
 
 
+def _split_comment(b):
+    """(b without its comment, the comment's lines) for a comment ``#`` lines carry exactly; (b, []) for any other."""
+    words = b.get("comment") if isinstance(b, dict) else None
+    if not isinstance(words, str) or not words.strip() \
+            or any(ord(c) < 32 and c not in "\n\t" for c in words):
+        return b, []
+    return {k: v for k, v in b.items() if k != "comment"}, words.split("\n")
+
+
+def _hashes(lines, pad):
+    return [pad + ("# " + x if x else "#") for x in lines]
+
+
 def statement(b, depth):
+    b, words = _split_comment(b)
+    return _hashes(words, INDENT * depth) + _statement(b, depth)
+
+
+def _statement(b, depth):
     pad = INDENT * depth
     if not isinstance(b, dict) or not isinstance(b.get("op"), str) or not (_kw_ok(b["op"]) or b["op"] == "if"):
         return [pad + "block(%s)" % lit(b)]
@@ -239,11 +266,13 @@ def _to_script(program, defaults):
     for s in program.get("scripts") or []:
         out.append("")
         hat, do = (s.get("hat"), s.get("do")) if isinstance(s, dict) else (None, None)
+        hat, words = _split_comment(hat)
         if not (isinstance(s, dict) and set(s) == {"hat", "do"} and isinstance(hat, dict) and isinstance(do, list)
                 and hat.get("kind") in _hats() and all(_kw_ok(x) for x in hat if x != "kind")
                 and not any(_is_expr(hat[x]) for x in hat if x != "kind")):
             out.append("script(%s)" % lit(s))
             continue
+        out += _hashes(words, "")
         out.append("with on.%s(%s):" % (hat["kind"], ", ".join("%s=%s" % (x, lit(hat[x])) for x in hat if x != "kind")))
         out += body(do, 1)
     return "\n".join(out) + "\n"
@@ -308,6 +337,35 @@ def read_expr(node, value_ctx=True):
     _err(node, "not a value the blocks have")
 
 
+def _read_comments(text):
+    """{line: (words, alone on its line)} of the text's comments (PAD-2404)."""
+    out = {}
+    try:
+        for t in tokenize.generate_tokens(io.StringIO(text).readline):
+            if t.type == tokenize.COMMENT:
+                words = t.string[1:]
+                out[t.start[0]] = (words[1:] if words.startswith(" ") else words, not t.line[:t.start[1]].strip())
+    except (tokenize.TokenError, SyntaxError):           # what ast took and this does not: no comments then
+        pass
+    return out
+
+
+def _with_comment(b, st, head=None):
+    """``b`` with the comment the text gives the statement ``st``: the ``#`` lines right over it, then one at the end
+    of its own line (``head``: the end of an if's or a with's first line)."""
+    notes = _COMMENTS.get()
+    lines, n = [], st.lineno - 1
+    while notes.get(n, ("", False))[1]:
+        lines.insert(0, notes[n][0])
+        n -= 1
+    tail = notes.get((head or st).end_lineno)
+    if tail and not tail[1]:
+        lines.append(tail[0])
+    if isinstance(b, dict) and "comment" not in b and any(x.strip() for x in lines):
+        b["comment"] = "\n".join(lines)
+    return b
+
+
 def read_stack(stmts):
     out = []
     for st in stmts:
@@ -316,7 +374,7 @@ def read_stack(stmts):
         if isinstance(st, ast.If):
             b = {"op": "if", "cond": read_expr(st.test), "then": read_stack(st.body),
                  "else": read_stack(st.orelse) if st.orelse else None}
-            out.append(b)
+            out.append(_with_comment(b, st, st.test))
             continue
         if not (isinstance(st, ast.Expr) and isinstance(st.value, ast.Call) and isinstance(st.value.func, ast.Name)):
             _err(st, "a block (a call such as score(points=1000)) or an if was expected")
@@ -324,7 +382,7 @@ def read_stack(stmts):
         if op == "block":
             if len(call.args) != 1 or call.keywords:
                 _err(st, "block() takes one {...}")
-            out.append(_literal(call.args[0]))
+            out.append(_with_comment(_literal(call.args[0]), st))
             continue
         if op not in _ops():
             _err(st, "there is no block called %s()" % op)
@@ -336,17 +394,19 @@ def read_stack(stmts):
             if kw.arg is None:
                 _err(st, "%s() takes its settings by name (field=value)" % op)
             b[kw.arg] = read_expr(kw.value, value_ctx=kw.arg in vals)
-        out.append(b)
+        out.append(_with_comment(b, st))
     return out
 
 
 def from_script(text, kit=None):
     """The program the script text is (a blocks.json dict). Raises :class:`ScriptError`. ``kit``: as
     :func:`to_script`'s."""
-    tok = _CAT.set(_catalogue(kit))
+    text = text.replace("\r\n", "\n")
+    tok, notes = _CAT.set(_catalogue(kit)), _COMMENTS.set(_read_comments(text))
     try:
         return _from_script(text)
     finally:
+        _COMMENTS.reset(notes)
         _CAT.reset(tok)
 
 
@@ -378,7 +438,7 @@ def _from_script(text):
                 if kw.arg is None:
                     _err(st, "on.%s() takes its settings by name (field=value)" % call.func.attr)
                 hat[kw.arg] = _literal(kw.value)
-            scripts.append({"hat": hat, "do": read_stack(st.body)})
+            scripts.append({"hat": _with_comment(hat, st, call), "do": read_stack(st.body)})
         else:
             _err(st, "a setting (name = value) or a script (with on....:) was expected")
     program["scripts"] = scripts

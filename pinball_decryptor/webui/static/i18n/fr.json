@@ -1,4 +1,8 @@
 {
+"Add a comment": "Ajouter un commentaire",
+"Change this comment": "Modifier ce commentaire",
+"What this does, or why it is here…": "Ce que cela fait, ou pourquoi c'est ici…",
+"The game never shows comments.": "Le jeu n'affiche jamais les commentaires.",
 "**Speak callouts** makes each ticked line its sound's replacement. To take one back, untick it and press the button again.": "**Prononcer les annonces** fait de chaque ligne cochée le remplacement de son son. Pour revenir en arrière, décochez-la et appuyez à nouveau sur le bouton.",
 "**Translate…** proposes German, French, Spanish or Italian words for every line on the display.": "**Traduire…** propose un texte allemand, français, espagnol ou italien pour chaque ligne de l'écran.",
 "**Translate…** puts the callouts in German, French, Spanish or Italian and speaks them. Run **Auto-name call-outs** on the Extract tab first, so the app knows what each callout says.": "**Traduire…** met les annonces en allemand, français, espagnol ou italien et les prononce. Lancez d'abord **Nommer les annonces automatiquement** dans l'onglet Extraire, pour que l'application sache ce que dit chacune.",

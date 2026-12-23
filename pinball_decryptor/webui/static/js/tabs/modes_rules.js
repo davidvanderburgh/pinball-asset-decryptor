@@ -7,7 +7,7 @@
 // as sentences, the other views open the rule they point at beside or under themselves.
 
 import { html, useEffect, useRef, useState, Button, tip, cx, openMenu } from "../core/ui.js";
-import { Script, Stack, HatBody, Dup, useEd, dropZone, hatTemplates, paletteHatLabel } from "./modes_blocks.js";
+import { Script, Stack, HatBody, Dup, Pen, useEd, dropZone, hatTemplates, paletteHatLabel } from "./modes_blocks.js";
 import { paletteHelp } from "./modes_palette_help.js";   // PAD-2195: what each When block does, on hover
 import { lights, hatWords, countBlocks, ruleLines, storyOf, storyArrows, MOVABLE, BOX_WHEN, shotGrid, cellHat,
   timelineOf, LANES, sharedUses, withForm } from "./modes_views.js";
@@ -96,6 +96,7 @@ function RuleCard({ sc, si, n, ed }) {
       <span class="rc-tools">
         <button type="button" class="bk-x" disabled=${si === 0} aria-label="Move this rule earlier" ...${tip(TIP.earlier)} onClick=${() => ed.moveScript(si, -1)}>↑</button>
         <button type="button" class="bk-x" disabled=${si === n - 1} aria-label="Move this rule later" ...${tip(TIP.later)} onClick=${() => ed.moveScript(si, 1)}>↓</button>
+        <${Pen} b=${sc.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} />
         <${Dup} title="Duplicate this rule" onClick=${() => ed.duplicateScript(si)} />
         <button type="button" class="bk-x" aria-label="Take this rule out" ...${tip(TIP.drop)} onClick=${() => ed.removeScript(si)}>×</button>
       </span></div>

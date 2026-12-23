@@ -794,6 +794,16 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
   badly. With remote access set up (Network tab), **Check it on the machine** on this tab switches it back on.
 - Paired headphones and their settings are kept on the machine, not on the card.
 
+## Compare two projects
+
+**Project ▾ > Compare projects…** lists how the open project (A) differs from another project (B) of the same game.
+
+- **Compare:** pictures, scenes and themes side by side, with search, filters and a web page report. Comparing changes nothing in either project.
+- **Scenes and themes:** these need a Stern scene list. On other projects only pictures are compared.
+- **Reference:** add an untouched extract of the original game to see who made each change.
+- **Merge into (A):** brings the ticked rows in as ordinary edits and lists what it could not match.
+- **Undo merge:** takes the merge back until you close PAD.
+
 ## Mod Pack tab
 
 A mod pack is a small zip of only your changed files, to share.

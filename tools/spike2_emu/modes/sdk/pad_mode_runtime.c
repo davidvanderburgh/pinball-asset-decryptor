@@ -4081,6 +4081,7 @@ void pm_set_text(void *text, const char *words)
  * the display is immediate-mode, so the runtime advances and draws the video player every
  * tick while the surface plays, as the game's own clip loop does. Proven: item 132. */
 static struct { int on, seen; unsigned long started, last; } clip;
+static int clip_full;                     /* PAD-2289: this run armed the clip code (0: a stock card's sound log only) */
 /* PAD-733: when a pick's selection screen last closed (pm_ms | 1; 0 = none since boot), and the close a full-screen clip
  * was last played again for - the game pauses its video player a moment after its close effect ends (Premium/LE 1.16:
  * within ~45 ms), taking a picked mode's start clip with it (run g_kumonga: the intro "over" 44 ms in, the loop in its
@@ -4771,12 +4772,9 @@ static void flist_stale(void);               /* Simon (2026-12-13): the practice
 static void own_text_stale(void);            /* Simon (2026-12-15): the game's own entries' words back, below */
 static void own_menu_forget(void);           /* ... and a start menu opened again arranged again, below */
 static void ait_tick(void);                   /* PAD-782 */
+static void clip_watch(void);                 /* the clip that plays: drawn, watched, over (below) */
 static void clip_tick(void)
 {
-    void *player, *surface, *display;
-    int state;
-    unsigned long now;
-    long playing = pm_port_value("surface_playing", 2);
     display_tick();                           /* item 154 display: the hold, the covered state */
     sf_tick();                                /* PAD-1464: the game's start film */
     gw_tick();                                /* PAD-662: the game's own words up or gone, said as they change */
@@ -4799,6 +4797,17 @@ static void clip_tick(void)
         frame_minute = pm_ms();
         frame_loops = frame_builds = 0;
     }
+    clip_watch();
+}
+
+/* the clip of ours that plays, each tick: drawn where the hand-over is not hooked, watched, and over. PAD-2289: the
+ * stock-card runs call it too, for a clip the Video tab asked for (see_tick) */
+static void clip_watch(void)
+{
+    void *player, *surface, *display;
+    int state;
+    unsigned long now;
+    long playing = pm_port_value("surface_playing", 2);
     if (!clip.on) { clip_frames_said(); return; }
     if (disp_clip_lost) {                     /* item 154 display: the game played a clip of its own */
         clip.on = 0;
@@ -4899,6 +4908,37 @@ static void on_frame_kick(pm_reg *r)
      * (value clip_draw_at_kick 0) can be measured against this one */
     frame_n++;
     if (!((unsigned char *)player)[8 + (unsigned)pm_port_value("clip_layer", 0)]) frame_bare++;
+}
+
+/* which of the three clip players this port can use (PM_CAN_CLIPS, clip_layer, clip_v2). From the constructor, and
+ * PAD-2289 from the first clip the Video tab asks for on a run that carries no modes (see_clip) */
+static int have_sites(const char *const *names);
+static int have_data(const char *const *names);
+static int have_values(const char *const *names);
+static void clip_can_arm(void)
+{
+    if (can & PM_CAN_CLIPS) return;
+    static const char *const clip_s[] = { "clip_play", "clip_stop", "video_player", "video_surface",
+                                          "surface_state", "player_advance", "display_draw", 0 };
+    static const char *const clip_d[] = { "display_holder", 0 };
+    static const char *const clip_v[] = { "display_at", "surface_playing", 0 };
+    static const char *const clip2_s[] = { "surface_find", "surface_set_video", "surface_play", "surface_stop",
+                                           "surface_state", PM_STRING_SITE, "resource_get", "dynamic_cast", 0 };
+    static const char *const clip2_d[] = { "resource_manager", "typeinfo_resource", "typeinfo_scene_player", 0 };
+    static const char *const clip2_v[] = { "surface_playing", "scene_player_scene", 0 };
+    static const char *const clip3_s[] = { "layer_add", "layer_remove", "layer_video", "layer_playing",
+                                           PM_STRING_SITE, 0 };
+    static const char *const clip3_d[] = { "layer_stack", "video_layer", 0 };
+    static const char *const clip3_v[] = { "clip_layer_priority", "layer_video_at", 0 };
+    if (have_sites(clip_s) && have_data(clip_d) && have_values(clip_v)) can |= PM_CAN_CLIPS;
+    else if (have_sites(clip3_s) && have_data(clip3_d) && have_values(clip3_v)) {
+        can |= PM_CAN_CLIPS;          /* item 164: clip layer, the game's full-screen video layer */
+        clip_layer = 1;
+    } else if (have_sites(clip2_s) && have_data(clip2_d) && have_values(clip2_v)
+             && (pm_scene_id("video_bank") || site("video_surface"))) {
+        can |= PM_CAN_CLIPS;          /* item 164: clip v2, the surface itself */
+        clip_v2 = 1;
+    }
 }
 
 static void frame_arm(void)
@@ -33825,6 +33865,8 @@ static void comp_arm(void)
  *   users <manager> <A> <B>            optional: the logins' tables (coop_play.insider_users)
  *   type <flag> <name>                 optional, up to FEED_TYPES (PAD-1344): a start-menu game type's flag id and
  *                                      the report's name for it, the first the strongest (score_feed.type_lines)
+ *   board <what the app wrote>         optional, up to MB_BOARDS (PAD-2293): a mode board this machine is on
+ *                                      (mode_board.h); boards work with no feed line too
  *   only                               the card carries no modes: armed before the score gate with nothing else (the
  *                                      scores stay on Insider Connected too; the feed changes no score)
  * It scores nothing, so it arms before the score gate. */
@@ -33878,6 +33920,7 @@ struct feed_report {
 
 static struct {
     int armed, only, over_named;
+    int post;                                   /* PAD-2293: there is a feed address (0: armed for mode boards alone) */
     char host[FEED_HOST_MAX], path[FEED_PATH_MAX], title[64];
     unsigned port;
     pm_addr mgr;                                /* the logins' tables (0: not known; a PIE's moved by game_base) */
@@ -34121,6 +34164,22 @@ static int feed_scores_fell(const uint64_t *kept, const uint64_t *now, unsigned 
     return 0;
 }
 
+/* PAD-2293: MODE BOARDS - the best run of a shared mode each player made, posted to the board of that mode when the game
+ * is over, on its own and signed (mode_board.h: the lines, the post, the signature). The posts wait in a queue of
+ * their own and go out by the feed's own send step, after its reports. */
+#define MB_FMT feed_fmt
+#include "mode_board.h"
+#define MB_QUEUE 8
+static struct {
+    struct mb_post {
+        unsigned board, number, len;
+        char body[MB_JSON_MAX];
+    } q[MB_QUEUE];
+    unsigned head, tail;                        /* added at head, sent from tail (both on the tick) */
+    int sending;                                /* the send under way is a board's, not a report's */
+    int refused_said;                           /* this game's handicap / co-op line is in the log */
+} mbq;
+
 static int feed_errno(void)
 {
     return __errno_location ? *__errno_location() : 0;
@@ -34165,10 +34224,57 @@ static int feed_status(const char *resp, unsigned len)
 
 static int live_holds_report(unsigned long now);   /* PAD-1575, below */
 
+/* PAD-2293: the signed request for a board's post into feed.req; 0 when it does not fit. */
+static int mb_request(const struct mb_post *q)
+{
+    const struct mb_board *b = &mb.b[q->board];
+    char sign[65];
+    int m;
+    mb_sign(q->board, q->body, q->len, sign);
+    m = b->port == 80 ? feed_fmt(feed.req, sizeof feed.req, "POST %s HTTP/1.0\r\nHost: %s\r\n", b->path, b->host)
+                      : feed_fmt(feed.req, sizeof feed.req, "POST %s HTTP/1.0\r\nHost: %s:%u\r\n", b->path, b->host,
+                                 b->port);
+    if (m <= 0 || (unsigned)m >= sizeof feed.req) return 0;
+    m += feed_fmt(feed.req + m, sizeof feed.req - (unsigned)m, "User-Agent: PAD-score-feed\r\nX-PAD-Sign: %s\r\n"
+                  "Content-Type: application/json\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s", sign, q->len,
+                  q->body);
+    if (m <= 0 || (unsigned)m >= sizeof feed.req) return 0;
+    feed.req_len = (unsigned)m;
+    return 1;
+}
+
+/* PAD-2293: the try at a board's post ended: a server that said no is not asked again, one that is not there is. */
+static void mb_try_done(const char *why)
+{
+    const struct mb_post *q = &mbq.q[mbq.tail % MB_QUEUE];
+    const struct mb_board *b = &mb.b[q->board];
+    int again = why && mb_again(feed.status) && feed.tries < FEED_TRIES;
+    feed_close();
+    if (!why)
+        say("mode boards: game %u posted to the board of %s at http://%s:%u (HTTP %d): %s", q->number, b->mode, b->host,
+            b->port, feed.status, q->body);
+    else
+        say("mode boards: game %u not taken by the board of %s on try %d of %d - %s (HTTP %d)%s", q->number, b->mode,
+            feed.tries, FEED_TRIES, feed.status ? mb_why(feed.status) : why, feed.status, again ? "" : " - DROPPED");
+    if (again) {
+        feed.state = FEED_WAIT;
+        feed.state_ms = pm_ms();
+        return;
+    }
+    mbq.tail++;
+    mbq.sending = 0;
+    feed.tries = 0;
+    feed.state = FEED_IDLE;
+}
+
 /* The try at the report at tail ended: taken (why 0), another try later, or the report dropped. */
 static void feed_try_done(const char *why)
 {
     const struct feed_report *r = &feed.queue[feed.tail % FEED_QUEUE];
+    if (mbq.sending) {                                  /* PAD-2293 */
+        mb_try_done(why);
+        return;
+    }
     feed_close();
     if (!why)
         say("score feed: game %u posted to http://%s:%u%s (HTTP %d): %s", r->number, feed.host, feed.port, feed.path,
@@ -34196,16 +34302,23 @@ static void feed_send_step(void)
     unsigned long now;
     long got;
     int k, e;
-    if (feed.state == FEED_IDLE && feed.tail == feed.head) return;     /* nothing to send: the usual tick */
+    if (feed.state == FEED_IDLE && feed.tail == feed.head && mbq.tail == mbq.head) return;   /* nothing: the usual tick */
     now = pm_ms();
     switch (feed.state) {
     case FEED_WAIT:
         if (now - feed.state_ms < FEED_RETRY_MS) return;
         /* fall through - the next try */
     case FEED_IDLE:
-        if (feed.tail == feed.head) return;
-        if (!feed.tries && live_holds_report(now)) return;  /* PAD-1575: the live game_end goes out first */
-        if (!feed.tries && !feed_request(&feed.queue[feed.tail % FEED_QUEUE])) {
+        if (!feed.tries) mbq.sending = feed.tail == feed.head;          /* PAD-2293: the reports first */
+        if (mbq.sending ? mbq.tail == mbq.head : feed.tail == feed.head) return;
+        if (!feed.tries && !mbq.sending && live_holds_report(now)) return;  /* PAD-1575: the live game_end goes out first */
+        if (!feed.tries && mbq.sending && !mb_request(&mbq.q[mbq.tail % MB_QUEUE])) {
+            feed.tries = FEED_TRIES;
+            feed.status = 0;
+            feed_try_done("the post did not fit");
+            return;
+        }
+        if (!feed.tries && !mbq.sending && !feed_request(&feed.queue[feed.tail % FEED_QUEUE])) {
             feed.tries = FEED_TRIES;
             feed_try_done("the report did not fit");
             return;
@@ -34222,11 +34335,15 @@ static void feed_send_step(void)
         feed.state_ms = now;
         /* fall through - the first connect */
     case FEED_CONNECTING:
-        for (k = 0; k < 16; k++) sa[k] = 0;
-        sa[0] = 2;                                      /* AF_INET (a little-endian u16); the port and address big-endian */
-        sa[2] = (unsigned char)(feed.port >> 8);
-        sa[3] = (unsigned char)(feed.port & 255u);
-        for (k = 0; k < 4; k++) sa[4 + k] = feed.ip[k];
+        {
+            const struct mb_board *b = mbq.sending ? &mb.b[mbq.q[mbq.tail % MB_QUEUE].board] : 0;   /* PAD-2293 */
+            unsigned to = b ? b->port : feed.port;
+            for (k = 0; k < 16; k++) sa[k] = 0;
+            sa[0] = 2;                                  /* AF_INET (a little-endian u16); the port and address big-endian */
+            sa[2] = (unsigned char)(to >> 8);
+            sa[3] = (unsigned char)(to & 255u);
+            for (k = 0; k < 4; k++) sa[4 + k] = b ? b->ip[k] : feed.ip[k];
+        }
         if (connect(feed.fd, sa, 16) != 0) {
             e = feed_errno();
             if (e == FEED_EINPROGRESS || e == FEED_EALREADY || e == FEED_EINTR) {
@@ -34322,6 +34439,8 @@ static void feed_counts_clear(void)
 {
     feed.cur.n_counts = 0;
     feed.counts_full_said = 0;
+    mb_new_game();                                      /* PAD-2293: and so do its runs */
+    mbq.refused_said = 0;
 }
 
 static void feed_snapshot(struct feed_report *r)
@@ -34337,10 +34456,57 @@ static void feed_snapshot(struct feed_report *r)
     }
 }
 
+/* PAD-2293: the game is over - a post for each board whose mode was played in it, made whole now (its time and its own
+ * id must not change from one try to the next) */
+static void mb_queue(const struct feed_report *r, unsigned number)
+{
+    struct { unsigned char rnd[16]; struct { long s, ns; } now; unsigned long ms; unsigned number; } seed;
+    long long scores[4];
+    char id[33], pn[64];
+    unsigned b, k, any = 0;
+    for (b = 0; b < mb.n; b++) any |= (unsigned)mb_played(b);
+    if (!any) return;
+    if (str_eq(r->type, "cooperation") || str_eq(r->type, "team")) {
+        say("mode boards: game %u was a %s game - its runs are not for a board", number, r->type);
+        return;
+    }
+    __builtin_memset(&seed, 0, sizeof seed);
+    pm_read_file("/dev/urandom", (char *)seed.rnd, sizeof seed.rnd);
+    clock_gettime(0 /* CLOCK_REALTIME */, &seed.now);
+    seed.ms = pm_ms();
+    seed.number = number;
+    mb_game_id(id, &seed, sizeof seed);
+    for (k = 0; k < 4; k++) scores[k] = k < r->players ? (long long)r->scores[k] : 0ll;
+    feed_fmt(pn, sizeof pn, "%s %s", port.game, port.version);
+    for (b = 0; b < mb.n; b++) {
+        struct mb_post *q = &mbq.q[mbq.head % MB_QUEUE];
+        if (!mb_played(b)) continue;
+        if (mbq.head - mbq.tail >= MB_QUEUE) {
+            say("mode boards: a run of %s dropped - %d posts are waiting to be sent already", mb.b[b].mode, MB_QUEUE);
+            continue;
+        }
+        q->len = mb_json(q->body, sizeof q->body, b, feed.title, pn, number, r->type,
+                         seed.now.s > 1500000000l ? seed.now.s : 0, id, r->players, scores);
+        if (!q->len) {
+            say("mode boards: a run of %s dropped - its post does not fit", mb.b[b].mode);
+            continue;
+        }
+        q->board = b;
+        q->number = number;
+        mbq.head++;
+    }
+}
+
 static void live_game_end(const struct feed_report *r);   /* PAD-1575, below */
 static void feed_queue(const struct feed_report *r, const char *why)
 {
     struct feed_report *q;
+    if (!feed.post) {                                   /* PAD-2293: no feed address - the boards alone */
+        say("mode boards: game %u over (%s)", ++feed.number, why);
+        mb_queue(r, feed.number);
+        return;
+    }
+    mb_queue(r, feed.number + 1u);
     if (feed.head - feed.tail >= FEED_QUEUE) {
         say("score feed: a game's report dropped - %d are waiting to be sent already", FEED_QUEUE);
         return;
@@ -35073,11 +35239,37 @@ static void on_feed_tick(pm_reg *regs)
     }
 }
 
+/* PAD-2293: a run of a mode ended (pad_mode.h pm_board_result) - kept as the player's best of this game when the mode is
+ * on a board. A run made easier or harder than the other machines' (a handicap, a GAME DIFFICULTY preset) or by a
+ * team does not count: a board compares like with like. */
+static int coop_game_now(void);          /* PAD-1443, below */
+int pm_board_result(const char *mode, unsigned player, long long points, int won, unsigned seconds)
+{
+    const char *no = 0;
+    int preset;
+    if (!feed.armed || mb_of(mode) < 0) return 0;
+    if (feed.reported) return 0;                        /* the game it belongs to is posted already */
+    preset = diff_preset();
+    if (player < 1 || player > 4) return 0;
+    if (hand.on && !hand.nopick && hand_switched_on() && hand.level[player]) no = "the player has a handicap";
+    else if (preset >= 0 && preset != 2) no = "GAME DIFFICULTY is not Normal";
+    else if (coop_game_now()) no = "it is a co-op game";
+    if (no) {
+        if (!mbq.refused_said) say("mode boards: player %u's run of %s does not count - %s", player, mode, no);
+        mbq.refused_said = 1;
+        return 0;
+    }
+    if (mb_note(mode, player, points, won, seconds))
+        say("mode boards: player %u's best run of %s this game: %lld, %u s%s", player, mode, points > 0 ? points : 0ll,
+            seconds, won ? ", won" : "");
+    return 1;
+}
+
 /* PAD-1479: online co-op counts (pad_mode.h pm_online_add) - added to this game's report; only while the feed is on
  * and a game is being played */
 int pm_online_add(const char *name, long long n)
 {
-    if (!feed.armed || !pm_in_game()) return 0;
+    if (!feed.post || !pm_in_game()) return 0;
     if (!feed_count_add(&feed.cur, name, n)) {
         if (!feed.counts_full_said) {
             feed.counts_full_said = 1;
@@ -35103,7 +35295,7 @@ long long pm_online_count(const char *name)
 int pm_online(void)
 {
     if (feed.online_row && !*(volatile const unsigned *)(unsigned long)feed.online_row) return 0;   /* Simon: Off */
-    return feed.armed && feed.cur.campaign[0];
+    return feed.post && feed.cur.campaign[0];
 }
 
 /* PAD-1479: the rest of a scorefeed.cfg line (to its end, trailing spaces dropped) into out */
@@ -35118,7 +35310,7 @@ static void feed_cfg_word(const char *p, char *out, unsigned cap)
 
 static void feed_arm(void)
 {
-    static char raw[1024];
+    static char raw[4096];                              /* PAD-2293: room for the boards' lines */
     char url[FEED_HOST_MAX + FEED_PATH_MAX + 16];
     struct site *bus = site("hook_dispatch");
     long n = -1, i;
@@ -35142,6 +35334,10 @@ static void feed_arm(void)
             else lv.player_at += (pm_addr)game_base, lv.count_at += (pm_addr)game_base;
         }
         else if (str_starts(raw + i, "feed ")) word(raw + i + 5, url, sizeof url);
+        else if (str_starts(raw + i, "board ")) {                       /* PAD-2293 */
+            const char *bad = mb_line(raw + i + 6);
+            if (bad) say("mode boards: a board line was left out - %s", bad);
+        }
         else if (str_starts(raw + i, "title ")) {
             unsigned m = 0;
             for (p = raw + i + 6; *p && *p != '\n' && *p != '\r' && m + 1 < sizeof feed.title; p++)
@@ -35179,14 +35375,17 @@ static void feed_arm(void)
             }
         }
     }
-    if (!feed_parse_url(url, feed.host, sizeof feed.host, &feed.port, feed.path, sizeof feed.path)) {
+    if (!url[0] && mb.n) {                              /* PAD-2293: the boards alone, no feed */
+        lv.wanted = 0;
+    } else if (!feed_parse_url(url, feed.host, sizeof feed.host, &feed.port, feed.path, sizeof feed.path)) {
         say("score feed: off - scorefeed.cfg's feed line is not an http:// address (%s)", url[0] ? url : "none");
-        return;
-    }
-    if (!feed_ipv4(feed.host, feed.ip)) {
+        if (!mb.n) return;
+        lv.wanted = 0;
+    } else if (!feed_ipv4(feed.host, feed.ip)) {
         say("score feed: off - %s is not an IPv4 address (a name lookup would hold the game up)", feed.host);
-        return;
-    }
+        if (!mb.n) return;
+        lv.wanted = 0;
+    } else feed.post = 1;
     if (!socket || !connect || !send || !__errno_location) {
         say("score feed: off - the game's process has no network calls");
         return;
@@ -35213,6 +35412,10 @@ static void feed_arm(void)
         return;
     }
     feed.armed = 1;
+    for (k = 0; k < mb.n; k++)
+        say("mode boards: the best run of %s goes to http://%s:%u as %s", mb.b[k].mode, mb.b[k].host, mb.b[k].port,
+            mb.b[k].machine);
+    if (!feed.post) return;                             /* PAD-2293: no feed, nothing more to say */
     if (lv.wanted) {                                    /* PAD-1575: the events while a game is played */
         static const char *const ev[LV_KINDS] = { 0, "game_start", "ball_start", "ball_end", "multiball_start",
                                                   "multiball_end", "bonus_start", "bonus_end", "tilt" };
@@ -43258,6 +43461,121 @@ static void cr_arm(void)
     feed(&cr_feed);                               /* the recorder says its "crash records: game start N" line */
 }
 
+/* ---- PAD-2289: See it in the game - one sound or one clip of the game's, played now ----------------------------------
+ * The Audio and Video tabs start the emulator where a sound or clip plays. Most play in a mode, started as PAD-1988
+ * starts it (below); the rest, and one its mode did not get to, are asked for here through the same startmode.go:
+ *   sound <request> [<16 hex>]  the game's own play of that request (`site sound_play`); with a record key, of that
+ *                               recording out of the several a request picks from (`site sound_lookup`)
+ *   clip <name>                 the clip on the game's own video surface (pm_clip)
+ * On a stock card's run nothing of the clip code is armed, so the first clip asked for arms what it needs (see_lean).
+ * Answered with "start a mode:" lines like a mode; a line more says what was then heard or shown. */
+#define SEE_ASKS 4u                       /* a sound the game drops (its channels busy) is asked for this many times */
+#define SEE_ASK_MS 1500u
+static struct {
+    int clip, sound;                      /* watched: the clip on the glass, the recording taken */
+    int lean;                             /* the clip code runs from see_tick: this run armed none of it */
+    unsigned request, asks;
+    unsigned long at;
+    unsigned char key[8];
+    char name[96];
+} see;
+
+static void on_see_clip_play(pm_reg *r)
+{
+    const char *name = (const char *)(unsigned long)r[0];
+    unsigned i;
+    if (disp_clip_ours || !clip.on) return;
+    for (i = 0; name && name[i] && i + 1 < sizeof disp_lost_name; i++) disp_lost_name[i] = name[i];
+    disp_lost_name[i] = 0;
+    disp_clip_lost = 1;
+}
+
+static int see_clip(const char *name, const char **why)
+{
+    unsigned i;
+    if (!clip_full && !see.lean) {
+        clip_can_arm();
+        if (can & PM_CAN_CLIPS) {
+            if (!clip_v2 && !clip_layer) hook(fn("clip_play"), on_see_clip_play);
+            frame_arm();
+            see.lean = 1;
+        }
+    }
+    if (!(can & PM_CAN_CLIPS)) {
+        *why = "this game's port cannot play a clip by itself";
+        return 0;
+    }
+    if (!pm_clip(name)) {
+        *why = "the game has no such clip ready";
+        return 0;
+    }
+    for (i = 0; name[i] && i + 1 < sizeof see.name; i++) see.name[i] = name[i];
+    see.name[i] = 0;
+    see.at = pm_ms();
+    see.clip = 1;
+    return 1;
+}
+
+static int see_hex(char c)
+{
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+static int see_sound(unsigned request, const char *hex, const char **why)
+{
+    unsigned i, keyed = 0;
+    see.sound = 0;
+    if (*hex) {
+        for (i = 0; i < 16 && see_hex(hex[i]) >= 0; i++)
+            see.key[i / 2] = (unsigned char)(see.key[i / 2] << 4 | (unsigned)see_hex(hex[i]));
+        if (i < 16 || hex[16]) { *why = "the recording's key is not 16 hex digits"; return 0; }
+        keyed = lookup_hooked;
+    }
+    if (keyed) {
+        sound_key = see.key;
+        sound_armed = 1;
+    }
+    if (!pm_sound(request)) {
+        sound_armed = 0;
+        *why = "this game's port cannot play a sound by itself";
+        return 0;
+    }
+    see.request = request;
+    see.asks = 1;
+    see.at = pm_ms();
+    see.sound = (int)keyed;
+    return 1;
+}
+
+/* every tick of the game while a sound or clip asked for is watched */
+static void see_tick(void)
+{
+    if (see.lean && clip.on) clip_watch();
+    if (see.clip) {
+        if (clip.on && clip.seen) {
+            see.clip = 0;
+            say("start a mode: clip %s is on the screen", see.name);
+        } else if (!clip.on && !ck_wait.name[0]) {
+            see.clip = 0;
+            say("start a mode: clip %s did not come up on the screen", see.name);
+        }
+    }
+    if (see.sound) {
+        if (!sound_armed) {
+            see.sound = 0;
+            say("start a mode: sound %u plays the recording asked for", see.request);
+        } else if (pm_ms() - see.at > SEE_ASK_MS) {
+            see.at = pm_ms();
+            if (see.asks++ < SEE_ASKS) pm_sound(see.request);
+            else {
+                see.sound = 0;
+                sound_armed = 0;
+                say("start a mode: sound %u was not played by the game", see.request);
+            }
+        }
+    }
+}
+
 /* ---- PAD-1988: the Emulate tab's Start a mode --------------------------------------------------------------------
  * DoomWalrus666: "I want to test Planet X videos. I don't want to do all the qualifying modes and shots, I want to
  * start the mode immediately". /dump/startmode.on (modes/soundlog.sh writes it for the Emulate tab's runs only, never
@@ -43272,6 +43590,7 @@ static void cr_arm(void)
  *   go <n>        a plain-C title's mini-wizard start function (`site wizard_go_<n>`, r0 `value wizard_arg_<n>`)
  *   block <id>    a named mode's start (`site block_start_<id>`) with its object (`data block_obj_<id>`); never one
  *                 without an object (a plain-C start's arguments are its own)
+ *   sound / clip  PAD-2289, above
  * A request with no player up waits up to STARTM_WAIT_MS for one: the app puts a game in play when it sees the wait.
  * Every outcome is one "start a mode:" line in mode.log, which the tab shows.
  * PAD-2141: Spike 3 too. Its `rule` route reads the port's rule table (s3rule_obj, below): the manager's getter is a
@@ -43279,13 +43598,15 @@ static void cr_arm(void)
 #define STARTM_WAIT_MS 90000u
 #define STARTM_POLL_TICKS 8u
 /* PAD-2004: `after` - a start-menu pick's start waits this long after its ball starts (the game's own ball start first) */
-static struct { int on, pending, waited; char route[8]; unsigned n; unsigned long at, after; unsigned ticks; } startm;
+static struct { int on, pending, waited; char route[8]; unsigned n; unsigned long at, after; unsigned ticks;
+                char text[96]; } startm;              /* PAD-2289: `text` - a clip's name, a sound's record key */
 
 static const char *startm_name(const char *route, unsigned n, char *buf, unsigned cap)
 {
     char key[32];
     const char *t = 0;
     struct stock_rule *x;
+    if (str_eq(route, "clip")) { pm_snprintf(buf, cap, "clip %s", startm.text); return buf; }
     if (str_eq(route, "rule") && (x = stock_rule(n)) != 0) return x->label;
     if (str_eq(route, "wizard") || str_eq(route, "go")) {
         pm_snprintf(key, sizeof key, "wizard_name_%u", n);
@@ -43422,18 +43743,28 @@ static void prc_tick(void);              /* PAD-2004 round 2, below */
 static void ftq_tick(void);              /* Simon (2026-12-12), below */
 static void on_startm_tick(pm_reg *regs)
 {
-    char b[40], nm[24];
+    char b[112], nm[104];
     const char *a = b, *why;
     unsigned i;
     int ok = 0;
     (void)regs;
+    see_tick();                                               /* PAD-2289 */
     if (++startm.ticks % STARTM_POLL_TICKS) return;
     if (pm_trigger_text("startmode.go", b, sizeof b) == 1 && b[0]) {
         for (i = 0; b[i] && b[i] != ' ' && i < sizeof startm.route - 1; i++) startm.route[i] = b[i];
         startm.route[i] = 0;
         a = b + i;
         while (*a == ' ') a++;
-        startm.n = (unsigned)number(&a, &ok);
+        startm.text[0] = 0;
+        if (str_eq(startm.route, "clip")) {                   /* PAD-2289: a name, spaces and all */
+            startm.n = 0;
+            ok = *a != 0;
+        } else {
+            startm.n = (unsigned)number(&a, &ok);
+            while (*a == ' ') a++;
+        }
+        for (i = 0; a[i] && i + 1 < sizeof startm.text; i++) startm.text[i] = a[i];
+        startm.text[i] = 0;
         startm.pending = ok && startm.route[0];
         if (!startm.pending) say("start a mode: the request \"%s\" was not understood", b);
         startm.waited = 0;
@@ -43457,6 +43788,14 @@ static void on_startm_tick(pm_reg *regs)
         return;
     }
     startm.pending = 0;
+    if (str_eq(startm.route, "sound") || str_eq(startm.route, "clip")) {      /* PAD-2289 */
+        if (startm.route[0] == 's' ? see_sound(startm.n, startm.text, &why) : see_clip(startm.text, &why))
+            say("start a mode: %s started (played by itself, player %u)",
+                startm_name(startm.route, startm.n, nm, sizeof nm), pm_player());
+        else
+            say("start a mode: %s not started - %s", startm_name(startm.route, startm.n, nm, sizeof nm), why);
+        return;
+    }
     if (startm_call(startm.route, startm.n, &why))
         say("start a mode: %s started (the game's own start, %s %u, player %u)", startm_name(startm.route, startm.n, nm, sizeof nm),
             startm.route, startm.n, pm_player());
@@ -46394,9 +46733,6 @@ static void pad_mode_start(void)
                                                 "find_node", "find_text", "set_text", 0 };
         static const char *const screen_d[] = { "resource_manager", "typeinfo_resource",
                                                 "typeinfo_scene_player", 0 };
-        static const char *const clip_s[] = { "clip_play", "clip_stop", "video_player", "video_surface",
-                                              "surface_state", "player_advance", "display_draw", 0 };
-        static const char *const clip_d[] = { "display_holder", 0 };
         static const char *const sound_s[] = { "sound_lookup", "callout", 0 };
         static const char *const msg_d[] = { "message_count", "message_remap", "message_table", 0 };
         static const char *const award_s[] = { "award_screen", 0 };
@@ -46404,28 +46740,11 @@ static void pad_mode_start(void)
         static const char *const light_v[] = { "event_next", "event_flags", "event_show_flag",
                                                "event_show_id", "light_owner", 0 };
         static const char *const screen_v[] = { "scene_player_scene", "node_visible_vfn", 0 };
-        static const char *const clip_v[] = { "display_at", "surface_playing", 0 };
         static const char *const award_v[] = { "award_message_at", "award_value_at", "award_count_at", 0 };
         if (have_sites(callout_s)) can |= PM_CAN_CALLOUT;
         if (have_sites(light_s) && have_data(light_d) && have_values(light_v)) can |= PM_CAN_LIGHTS;
         if (have_sites(screen_s) && have_data(screen_d) && have_values(screen_v)) can |= PM_CAN_SCREENS;
-        static const char *const clip2_s[] = { "surface_find", "surface_set_video", "surface_play", "surface_stop",
-                                               "surface_state", PM_STRING_SITE, "resource_get", "dynamic_cast", 0 };
-        static const char *const clip2_d[] = { "resource_manager", "typeinfo_resource", "typeinfo_scene_player", 0 };
-        static const char *const clip2_v[] = { "surface_playing", "scene_player_scene", 0 };
-        static const char *const clip3_s[] = { "layer_add", "layer_remove", "layer_video", "layer_playing",
-                                               PM_STRING_SITE, 0 };
-        static const char *const clip3_d[] = { "layer_stack", "video_layer", 0 };
-        static const char *const clip3_v[] = { "clip_layer_priority", "layer_video_at", 0 };
-        if (have_sites(clip_s) && have_data(clip_d) && have_values(clip_v)) can |= PM_CAN_CLIPS;
-        else if (have_sites(clip3_s) && have_data(clip3_d) && have_values(clip3_v)) {
-            can |= PM_CAN_CLIPS;          /* item 164: clip layer, the game's full-screen video layer */
-            clip_layer = 1;
-        } else if (have_sites(clip2_s) && have_data(clip2_d) && have_values(clip2_v)
-                 && (pm_scene_id("video_bank") || site("video_surface"))) {
-            can |= PM_CAN_CLIPS;          /* item 164: clip v2, the surface itself */
-            clip_v2 = 1;
-        }
+        clip_can_arm();
         if (have_sites(sound_s)) can |= PM_CAN_OWN_SOUND;
         if (have_data(msg_d)) can |= PM_CAN_MESSAGES;
         if (have_sites(award_s) && have_data(award_d) && have_values(award_v)) can |= PM_CAN_AWARD_SCREEN;
@@ -46439,6 +46758,7 @@ static void pad_mode_start(void)
         say("ball end: the game's event 0x%x, from its dispatch (the port has no ball_end site)",
             (unsigned)ball_end_event);
     }
+    clip_full = 1;                            /* PAD-2289: the clip code's own tick and hooks run from here */
     display_arm();                            /* item 154 display: the clip_play hook, display priority */
     sf_arm();                                 /* PAD-1464: the game's start film, for a menu at its start */
     block_arm();                              /* PAD-347: a mode may keep the game's modes from starting */

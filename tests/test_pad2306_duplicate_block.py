@@ -85,4 +85,4 @@ def test_every_block_script_and_rule_card_has_the_button():
     src = _src("modes_blocks.js")
     assert src.count('title="Duplicate this block"') == 2       # an If, and every other block
     assert "ed.duplicateScript(si)" in src and "ed.duplicateScript(si)" in _src("modes_rules.js")
-    assert len(re.findall(r"ed\.dropAt\([^;]*copyKey\(e\)\)", src)) == 2      # a drop line, and a folded script
+    assert len(re.findall(r"ed\.dropAt\([^;]*copyKey\(e\)\)", src)) == 1      # every drop goes through one place (PAD-2322)

@@ -213,6 +213,7 @@ func _ready() -> void:
 	if _Ev.has_signal("quick_clip"):
 		_Ev.quick_clip.connect(_on_quick_clip)
 	_feed_join()       # PAD-2101: the score feed, modes or none
+	_board_join()      # PAD-2293: the mode boards, with a feed or without
 	_Ev.ball_ending.connect(pr_ball_end)      # PAD-2132: practice mode, the flippers back on
 	_Ev.ball_ended.connect(pr_ball_end)
 	_Ev.game_ended.connect(pr_game_end)      # after the feed, which posts no practice game
@@ -1237,6 +1238,7 @@ func _start(m: Dictionary) -> void:
 	plog("%s: STARTED (%s)" % [m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends"])
 	_sound(m, "sound_start")
 	m["started_at"] = Time.get_ticks_msec() / 1000.0
+	m["run_player"] = int(_Game.current_player_index)      # PAD-2293
 	m["mb_served"] = false
 	m["one_since"] = 0.0
 	m["added"] = 0
@@ -1329,6 +1331,8 @@ func _stop(m: Dictionary, why: String) -> void:
 	if m["blocks"] != null and blocks != null:      # PAD-2039: its end blocks, then what it took goes back
 		blocks.ended(m)
 		_b_release(m)
+	if board_http != null:
+		_board_result(m, won)      # PAD-2293
 	_lamps_off(m)
 	_music(m, false)
 	_media(m, false)
@@ -1392,6 +1396,8 @@ func _process(delta: float) -> void:
 		at_tick()
 	if feed_http != null:
 		_feed_tick()
+	if board_http != null:
+		_board_tick()
 	if not place_early.is_empty() and Time.get_ticks_msec() - place_early_at > 2000:     # PAD-2042
 		_place_early(false)
 	if trace_in_game:
@@ -2939,6 +2945,249 @@ func _place_go(key: String) -> void:
 	place_letting = key
 	_Modes.add(key)
 	place_letting = ""
+
+
+# ------------------------------------------------------------------ mode boards (PAD-2293)
+# A mode a group shares can have a board: a page on a server of the group's own (pinball_decryptor/mode_board_server.py)
+# that ranks each machine by its best run.  scorefeed.cfg has a line for each board this machine joined:
+#   board <http://a.b.c.d[:port][/path]>|<board id>|<the machine's key>|<the mode's rules>|<machine>|<mode>
+# At a game's end each board whose mode was played gets one signed post, apart from the feed's report.  The contract is
+# tools/jjp_emu/mode_board.h's.  The key is never sent and never logged.
+const BOARDS_MAX := 4
+const BOARD_POINTS := 10000000000000
+const BOARD_SECONDS := 86400
+const BOARD_TRIES := 3
+const BOARD_WHY := {403: "the board does not know this machine or its key",
+	409: "this copy of the mode has other rules than the board's", 422: "the run does not count on this board",
+	429: "too many posts at once"}
+var board_http: HTTPRequest = null
+var boards := []              # {url, id, key (32 bytes), rules, machine, mode}
+var board_title := ""
+var board_port := ""
+var board_games := 0
+var board_in_game := false
+var board_best := {}          # this game's best runs: board id -> {player (1 up): [points, won, seconds]}
+var board_scores := [0, 0, 0, 0]
+var board_players := 0
+var board_said := 0           # the game whose refusal was logged
+var board_queue := []         # [board, game number, body]
+var board_item = null         # the one being sent: [board, game number, body, tries]
+var board_busy := false
+var board_retry_at := 0
+
+
+static func board_sha(data: PackedByteArray) -> PackedByteArray:
+	var h := HashingContext.new()
+	h.start(HashingContext.HASH_SHA256)
+	h.update(data)
+	return h.finish()
+
+
+# The hex HMAC-SHA256 of body under a 32-byte key (RFC 2104)
+static func board_sign(key: PackedByteArray, body: PackedByteArray) -> String:
+	var a := PackedByteArray()
+	var b := PackedByteArray()
+	for i in range(64):
+		var k: int = key[i] if i < key.size() else 0
+		a.append(k ^ 0x36)
+		b.append(k ^ 0x5c)
+	a.append_array(body)
+	b.append_array(board_sha(a))
+	return board_sha(b).hex_encode()
+
+
+# What follows "board " on a line -> the board, or what is wrong with it (never the key)
+static func board_line(text: String):
+	var p := text.split("|", true, 5)
+	var re := RegEx.new()
+	if p.size() != 6 or "" in p:
+		return "the line is not one the app writes"
+	for x in [[1, 16], [2, 64], [3, 16]]:
+		re.compile("^[0-9a-f]{%d}$" % x[1])
+		if re.search(p[x[0]]) == null:
+			return "its id, rules or key is not one"
+	re.compile("^http://(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(:(\\d{1,5}))?(/\\S*)?$")
+	var m := re.search(p[0])
+	var good := m != null
+	if good:
+		for i in range(1, 5):
+			good = good and int(m.get_string(i)) <= 255
+		good = good and (m.get_string(6) == "" or (int(m.get_string(6)) > 0 and int(m.get_string(6)) < 65536))
+	if not good:
+		return "its address is not an http:// one with an IPv4 server"
+	return {"url": p[0], "id": p[1], "key": p[2].hex_decode(), "rules": p[3], "machine": p[4], "mode": p[5]}
+
+
+func _board_join() -> void:
+	var p := dir.path_join("scorefeed.cfg")
+	if not FileAccess.file_exists(p):
+		return
+	for raw in FileAccess.get_file_as_string(p).split("\n"):
+		var ln: String = raw.strip_edges()
+		if ln.begins_with("title "):
+			board_title = ln.substr(6).strip_edges()
+		elif ln.begins_with("port "):
+			board_port = ln.substr(5).strip_edges()
+		elif ln.begins_with("board "):
+			var b = board_line(ln.substr(6).strip_edges()) if boards.size() < BOARDS_MAX \
+					else "a machine is on up to %d boards" % BOARDS_MAX
+			if b is String:
+				plog("mode boards: a board line was left out - %s" % b)
+				continue
+			boards.append(b)
+			plog('mode boards: runs of "%s" are posted to %s as "%s"' % [b["mode"], b["url"], b["machine"]])
+	if boards.is_empty():
+		return
+	if board_title == "":
+		board_title = str(_Game.game_title)
+	board_http = HTTPRequest.new()
+	board_http.use_threads = true
+	board_http.timeout = 5.0
+	add_child(board_http)
+	board_http.request_completed.connect(_board_done)
+	_Ev.game_started.connect(_board_game_start)
+	_Ev.game_ended.connect(_board_game_end)
+
+
+func _board_game_start() -> void:
+	board_games += 1
+	board_in_game = true
+	board_best = {}
+	board_scores = [0, 0, 0, 0]
+	board_players = 1
+
+
+# The highest score seen for each player (the game empties its players before game_ended)
+func _board_read() -> void:
+	var n_players: int = mini(4, _Game.players.size())
+	for n in range(n_players):
+		board_scores[n] = maxi(board_scores[n], int(_Game.players[n].data.score))
+	board_players = maxi(board_players, n_players)
+
+
+# A run of mode m ended: its player's best of the game is kept for the board the mode is on
+func _board_result(m: Dictionary, won: bool) -> void:
+	if not board_in_game:
+		return
+	var said := false
+	for b in boards:      # every board it is on: two groups can share one mode
+		if b["mode"] != m["name"]:
+			continue
+		var p: int = m.get("run_player", 0)
+		var lv := level_of(p)
+		if lv[0] != 0 or lv[1] != DF_MEDIUM:
+			if board_said != board_games:
+				board_said = board_games
+				plog("mode boards: player %d's run of %s does not count - %s" % [p + 1, m["name"],
+					"the player has a handicap" if lv[0] != 0 else "Custom Mode Difficulty is not Medium"])
+			return
+		if p < 0 or p > 3:
+			return
+		var run := [clampi(int(m["total"]), 0, BOARD_POINTS), won,
+			clampi(int(Time.get_ticks_msec() / 1000.0 - m["started_at"]), 0, BOARD_SECONDS)]
+		if not board_best.has(b["id"]):
+			board_best[b["id"]] = {}
+		var old = board_best[b["id"]].get(p + 1)
+		if old == null or run[0] > old[0] or (run[0] == old[0] and won and not old[1]):
+			board_best[b["id"]][p + 1] = run
+			if not said:
+				plog("mode boards: player %d's best run of %s this game: %d, %d s%s" % [p + 1, m["name"], run[0], run[2],
+					", won" if won else ""])
+			said = true
+
+
+func _board_game_end() -> void:
+	if not board_in_game:
+		return
+	_board_read()
+	board_in_game = false
+	if board_best.is_empty() or pr_game != null:      # PAD-2132: a practice game's runs are nobody's
+		return
+	var type := "competition" if cp_game else feed_game_type(co_game, board_players)
+	if type in ["cooperation", "team"]:
+		plog("mode boards: game %d was a %s game - its runs are not for a board" % [board_games, type])
+		return
+	var id := PackedByteArray()      # this game's own id
+	for i in range(16):
+		id.append(randi() & 255)
+	id = board_sha(id + ("%d %d %s" % [Time.get_ticks_usec(), board_games, Time.get_unix_time_from_system()]).to_utf8_buffer())
+	for b in boards:
+		if board_best.has(b["id"]):
+			_board_put([b, board_games, _board_json(b, type, id.slice(0, 16).hex_encode())])
+
+
+func _board_json(b: Dictionary, type: String, run: String) -> String:
+	var best: Dictionary = board_best[b["id"]]
+	var n := board_players
+	var results := PackedStringArray()
+	for p in range(1, 5):
+		if best.has(p):
+			n = maxi(n, p)
+			results.append('{"player":%d,"points":%d,"won":%s,"seconds":%d}' % [p, best[p][0],
+				"true" if best[p][1] else "false", best[p][2]])
+	var scores := PackedStringArray()
+	for i in range(n):
+		scores.append(str(board_scores[i]))
+	var t := int(Time.get_unix_time_from_system())
+	return ('{"source":"PAD mode board","v":1,"board":"%s","machine":%s,"rules":"%s","mode":%s,"game":%s,"port":%s,' +
+		'"game_number":%d,"game_type":"%s","time":%d,"run":"%s","scores":[%s],"results":[%s]}') % [b["id"],
+		JSON.stringify(b["machine"]), b["rules"], JSON.stringify(b["mode"]), JSON.stringify(board_title),
+		JSON.stringify(board_port), board_games, type, t if t > 1000000000 else 0, run, ",".join(scores),
+		",".join(results)]
+
+
+func _board_put(item: Array) -> void:
+	if board_queue.size() < 16:
+		board_queue.append(item)
+	else:
+		plog("mode boards: game %d DROPPED - 16 posts wait already" % item[1])
+
+
+func _board_tick() -> void:
+	if board_in_game:
+		_board_read()
+	if board_busy:
+		return
+	if board_item == null:
+		if board_queue.is_empty():
+			return
+		var it: Array = board_queue.pop_front()
+		board_item = [it[0], it[1], it[2], 0]
+		board_retry_at = 0
+	if Time.get_ticks_msec() < board_retry_at:
+		return
+	var b: Dictionary = board_item[0]
+	var err := board_http.request(b["url"], PackedStringArray(["Content-Type: application/json",
+		"User-Agent: PAD-score-feed", "X-PAD-Sign: " + board_sign(b["key"], board_item[2].to_utf8_buffer())]),
+		HTTPClient.METHOD_POST, board_item[2])
+	if err == OK:
+		board_busy = true
+	else:
+		_board_done(-err, 0, PackedStringArray(), PackedByteArray())
+
+
+# Up to 3 tries: a server that said no is not asked again, one that is not there (or busy) is
+func _board_done(result: int, code: int, _headers, _body) -> void:
+	board_busy = false
+	var it = board_item
+	if it == null:
+		return
+	if result != HTTPRequest.RESULT_SUCCESS:
+		code = 0
+	it[3] += 1
+	if code >= 200 and code < 300:
+		plog("mode boards: game %d posted to the board of %s at %s (HTTP %d): %s" % [it[1], it[0]["mode"], it[0]["url"],
+			code, it[2]])
+		board_item = null
+		return
+	var again: bool = it[3] < BOARD_TRIES and (code == 0 or code >= 500 or code == 429)
+	plog("mode boards: game %d not taken by the board of %s on try %d of %d - %s (HTTP %d)%s" % [it[1], it[0]["mode"],
+		it[3], BOARD_TRIES, BOARD_WHY.get(code, "the server refused it") if code != 0 else "no answer (result %d)" % result,
+		code, "" if again else " - DROPPED"])
+	if again:
+		board_retry_at = Time.get_ticks_msec() + 10000
+	else:
+		board_item = null
 
 
 # ------------------------------------------------------------------ the score feed (PAD-2101)

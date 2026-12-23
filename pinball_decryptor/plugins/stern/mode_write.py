@@ -807,14 +807,15 @@ def _share_swapped(entries, c, taken):
     return kept, dropped
 
 
-def choose_own_sounds(project, modes, sound_ok, end_sound=None, log=None):
+def choose_own_sounds(project, modes, sound_ok, end_sound=None, log=None, carriers=None):
     """The start sounds, shot sounds and music a card built from *modes* carries:
     ``[{"slug", "name", "key", "request", "wav", "music"}]`` in slot order, each on its own
     carrier (:func:`.mode_sounds.assign`, one sound at a time with every carrier already
     chosen - the end sound's request too - taken, so no carrier gets two sounds). A sound
     that cannot be carried is left out and logged: the gate closed, a title with no measured
     carriers, or the carriers run out (Godzilla has ONE music carrier, so a second mode's
-    music). Nothing is built here."""
+    music). Nothing is built here. *carriers* stands in for the title's measured ones
+    (:func:`.spike3_modes.any_call`)."""
     log = log or (lambda *a, **k: None)
     if not modes:
         return []
@@ -837,7 +838,7 @@ def choose_own_sounds(project, modes, sound_ok, end_sound=None, log=None):
         return []
     from . import mode_sounds as MS
     game, version = MS.title_version(prof.key)
-    c = MS.profile_carriers(prof.key)
+    c = carriers or MS.profile_carriers(prof.key)
     if c is None:
         log("Modes: the start sound, shot sound and music of %s are not put on this card: no "
             "stock requests to carry them have been measured for %s yet."
@@ -1232,6 +1233,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         screen_into(result, os.path.join(scratch, "screens"), screen_times, only=False)
     if score_feed:                                   # PAD-1204
         feed_into(result, game_elf, scratch, score_feed, only=False, online_setting=online_setting)
+    from . import mode_boards as MBS                 # PAD-2293: the boards this project's modes are on
+    MBS.into_plan(result, game_elf, scratch)
     if records:                                      # PAD-1280
         records_into(result, game_elf, scratch, records)
     if saved:                                        # PAD-1402

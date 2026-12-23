@@ -5,7 +5,7 @@
  * The folder holds scorefeed.cfg.  The script, one step a line, runs the game's hooks as the game would:
  *   start | ball <player> | players <n> | score <player> <points> | scorehook | ballend | attract | diag | zero
  *   | sleep <ms> | noattract (before anything: the title has no attract list, so the state says it) | state <n>
- *   | inplay <0|1>
+ *   | inplay <0|1> | result <player> <points> <won> <ms> <mode> (PAD-2293: a mode ended) | nocount <the same>
  * At its end it waits till every report and event was sent (or 40 s).  Log lines go to stderr. */
 #define _GNU_SOURCE
 #include <pthread.h>
@@ -95,6 +95,11 @@ int main(int argc, char **argv)
         else if (!strcmp(w, "state")) g_state = (int)a;
         else if (!strcmp(w, "inplay")) g_inplay = (int)a;
         else if (!strcmp(w, "diag")) run("HookDiagStart_");
+        else if (!strcmp(w, "result") || !strcmp(w, "nocount")) {
+            int p = 0, won = 0; long long pts = 0; long ms = 0; char name[64] = "";
+            sscanf(line, "%*s %d %lld %d %ld %63[^\n]", &p, &pts, &won, &ms, name);
+            feed_board_result(name, 48, p, pts, won, ms, w[0] == 'n' ? "the player has a handicap" : NULL);
+        }
         else if (!strcmp(w, "zero")) memset(g_score, 0, sizeof g_score);
         else if (!strcmp(w, "sleep")) usleep((useconds_t)(a * 1000));
     }

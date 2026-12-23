@@ -2576,6 +2576,7 @@ launch_game() {
     # this boot when it reaches attract.
     if [ -n "$WARM" ]; then
         if [ "${BOOT_KIND:-start}" = restart ]; then warm keep "$GAMEPG" boot & else warm keep "$GAMEPG" cold & fi
+        echo $! > "$PAD_LOGDIR/padwarm.pid"      # PAD-2289: tryit.sh startmode waits for it
     fi
 }
 # PAD-2281: START FROM THE BOOT SAVED LAST TIME (warmstart.py). On a run with
@@ -3451,7 +3452,11 @@ rm -f "$REBOOT_REQ"
 warm_restart() {
     [ -n "$WARM" ] || return 1
     bash "$S/overrides.sh" "$PAD_OVERRIDE_DIR" > /dev/null || return 1
-    warm restart || return 1
+    local rc=0
+    echo $$ > "$PAD_LOGDIR/padwarm.pid"
+    warm restart || rc=1
+    rm -f "$PAD_LOGDIR/padwarm.pid"
+    [ "$rc" = 0 ] || return 1
     if [ -n "$BALLPG" ]; then
         kill -9 -"$BALLPG" 2>/dev/null
         pad_pkill -9 -f 'ballfeed[.]py'

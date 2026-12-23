@@ -91,6 +91,10 @@ DISK_WARNING_TIP = (
     "Shows a warning each time PAD's disk space passes another %d GiB. "
     "On by default.")
 
+KEEP_AWAKE_TIP = ("Stops the computer going to sleep until the job ends. The screen can still turn off. On by "
+                  "default.")
+JOB_NOTICE_TIP = ("Shows a desktop notice when a job of more than a minute ends and this window is not in front. Every "
+                  "build in the build queue gets one. On by default.")
 CARD_IMAGES_TIP = (
     "Double-click a .raw card image, or right-click a .raw, .img or .iso "
     "and pick Write to a card with PAD: PAD opens on that machine's write "
@@ -132,7 +136,7 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
     exports = (
         "voice_quality_var", "update_interval_var", "autosave_interval_var",
         "old_versions_var", "update_auto_download_var",
-        "show_log_history_var",
+        "show_log_history_var", "keep_awake_var", "job_notice_var",
         "scenes_own_colours_var", "agent_access_var", "card_images_var",
         "set_update_check_running", "show_update_banner",
         "show_up_to_date_toast", "open_update_download_dialog",
@@ -164,6 +168,9 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
         self.show_log_history_var = self.var(
             "show_log_history", "bool",
             bool(cb.get("initial_show_log_history", True)))
+        # PAD-2291: jobs nobody is watching
+        self.keep_awake_var = self.var("keep_awake", "bool", bool(cb.get("initial_keep_awake", True)))
+        self.job_notice_var = self.var("job_notice", "bool", bool(cb.get("initial_job_notice", True)))
         # PAD-325: with the Machine screen previewed, a picture whose colour switch is off
         # shows its own colours in Scenes instead of passing through the machine screen
         self.scenes_own_colours_var = self.var(
@@ -265,6 +272,8 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
             "toggle_scenes_own_colours": self._toggle_scenes_own_colours,
             "toggle_agent_access": self._toggle_agent_access,
             "toggle_card_images": self._toggle_card_images,
+            "toggle_keep_awake": lambda: self._toggle_job(self.keep_awake_var, "on_keep_awake_change"),
+            "toggle_job_notice": lambda: self._toggle_job(self.job_notice_var, "on_job_notice_change"),
             "toggle_disk_warning": self._toggle_disk_warning,
             "agent_setup": self._show_agent_setup,
             "voice_quality": self._pick_voice_quality,
@@ -444,6 +453,11 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
             {"id": "autosave_interval", "args": [minutes], "label": label,
              "checked": cur == minutes, "radio": True, "title": AUTOSAVE_TIP}
             for minutes, label in AUTOSAVE_INTERVAL_CHOICES]})
+        items.append({"label": "Jobs", "submenu": [
+            {"id": "toggle_keep_awake", "label": "Keep the computer awake while a job runs",
+             "checked": bool(self.keep_awake_var.get()), "title": KEEP_AWAKE_TIP},
+            {"id": "toggle_job_notice", "label": "Notice when a job finishes",
+             "checked": bool(self.job_notice_var.get()), "title": JOB_NOTICE_TIP}]})
         items.append({"label": "Logs", "submenu": [
             {"id": "log_history", "label": "View log history…"},
             {"id": "project_log", "label": "View this project's log…"},
@@ -683,6 +697,24 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
                    "full history in the log file) · this session below "
                    "────────────" % LOG_SEED_LINES)
         self.set(log_seed={"lines": lines, "cut": cut})
+
+    def _toggle_job(self, var, change):
+        """⚙ → Jobs (PAD-2291)."""
+        on = not bool(var.get())
+        var.set(on)
+        fn = self.window.cb.get(change)
+        if fn is not None:
+            fn(on)
+        self.publish_settings_items()
+        return True
+
+    @rpc
+    def window_focus(self, on):
+        """The page got or lost the keyboard: how macOS and Linux tell whether anyone is looking (PAD-2291)."""
+        jobs = getattr(self.app, "jobs", None)
+        if jobs is not None:
+            jobs.page_in_front = bool(on)
+        return True
 
     def _toggle_card_images(self):
         """⚙ → Card images → Open card images with PAD (PAD-1514): Explorer

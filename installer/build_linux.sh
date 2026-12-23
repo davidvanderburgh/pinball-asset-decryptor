@@ -98,6 +98,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/tools/ap_emu:tools/ap_emu" \
     --add-data "$ROOT_DIR/tools/proc_emu:tools/proc_emu" \
     --add-data "$ROOT_DIR/tools/rigboard.sh:tools" \
+    --add-data "$ROOT_DIR/tools/see_over_game.sh:tools" \
     `# The JJP rig, for the same reason: the JJP Multi-boot tab and installing` \
     `# an ISO onto a game SSD both run tools/jjp_emu/mkjjpmulti.py with python3` \
     `# from beside the package, exactly as they run Spike 2's mkmulticard.py.` \
@@ -167,6 +168,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.game_history" \
     --hidden-import "pinball_decryptor.plugins.stern.start_menu" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
+    --hidden-import "pinball_decryptor.plugins.stern.mode_boards" \
     --hidden-import "pinball_decryptor.plugins.stern.flipper_techniques" \
     --hidden-import "pinball_decryptor.plugins.stern.start_screen" \
     --hidden-import "pinball_decryptor.plugins.stern.practice_menu" \
@@ -309,6 +311,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.battle_select" \
     --hidden-import "pinball_decryptor.plugins.stern.scene_variants" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_project" \
+    --hidden-import "pinball_decryptor.plugins.stern.see_in_game" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
     --hidden-import "pinball_decryptor.plugins.stern.flipper_techniques" \
     --hidden-import "pinball_decryptor.plugins.stern.start_screen" \
@@ -334,6 +337,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.clip_seen" \
     --hidden-import "pinball_decryptor.plugins.stern.clip_static" \
     --hidden-import "pinball_decryptor.plugins.stern.clip_variants" \
+    --hidden-import "pinball_decryptor.plugins.stern.kept_staging" \
     --hidden-import "pinball_decryptor.plugins.stern.sound_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.jukebox" \
     --hidden-import "pinball_decryptor.plugins.stern.attract_items" \

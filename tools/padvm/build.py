@@ -31,6 +31,7 @@ def sources(name):
     extra = [os.path.join(HERE, "pbio_fast.h"), os.path.join(HERE, "pbmodes.h"), os.path.join(HERE, "pbblocks.h"),
              os.path.join(HERE, "pb_feed.h"), os.path.join(HERE, "pb_lights.h"), os.path.join(HERE, "pbsounds.h"),
              os.path.join(HERE, "..", "jjp_emu", "lightshow.h"), os.path.join(HERE, "..", "jjp_emu", "jjp_feed.c"),
+             os.path.join(HERE, "..", "jjp_emu", "mode_board.h"),   # PAD-2293
              os.path.join(HERE, "..", "jjp_emu", "padclips.h"),
              os.path.join(HERE, "..", "jjp_emu", "padsaved.h")] if name == "pbio" else []   # PAD-2133
     if name in ("fast", "pbio"):

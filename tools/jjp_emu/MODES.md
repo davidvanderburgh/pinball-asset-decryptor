@@ -1547,6 +1547,19 @@ owner's own feed on a `# own <url> [live]` line, which comes back when online co
 
 pinHeck titles have no network connection, so they get co-op and teams but no online co-op.
 
+## Mode boards (PAD-2293)
+
+Owners who share a mode can rank their machines' best runs of it on a server one of them keeps
+(`docs/plans/mode_boards.md` has the design and the message). The Network tab's Mode boards card adds up to 4 lines to
+`scorefeed.cfg`:
+
+    board <http url>|<board id>|<this machine's key>|<the mode's rules>|<this machine's name>|<the mode's name>
+
+The runtime keeps each player's best run of the mode in a game and posts them at the game's end, signed with the key.
+This works with the score feed off. Not posted: a player with a handicap, a Custom Mode Difficulty other than Medium,
+co-op, teams and practice games. The log's lines start with `mode boards:`. pinHeck titles have no network connection,
+so they have no boards.
+
 ## Light shows (PAD-2139)
 
 `lights.show` in a title's folder (the Hot rails page writes it: the app names the page as JJP names these lights) holds shows for the cabinet lights: rails,

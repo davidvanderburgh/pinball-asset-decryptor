@@ -39,6 +39,7 @@ WRITTEN_KEYS = frozenset({"score_colors_written", "modes_let_go"})
 #: sections keyed by a picture's or clip's slot (a rel path): carried for the slots the new extract has
 MEDIA_SLOT_KEYS = frozenset({
     "image_keep_size", "image_place_own", "video_asis_slots", "video_length_slots", "video_keep_size_slots",
+    "image_sharpen", "video_sharpen",
     "image_color_slots", "video_color_slots", "image_color_profiles", "video_color_profiles",
     "color_locked_switches", "replacement_names"})
 #: sections keyed by a sound's slot: carried through the sounds the transfer matched (an index can hold another sound)
@@ -60,7 +61,8 @@ NAMES = {"coop_play": "co-op and team play", "battle": "split flipper", "practic
          "service_menu": "the Service menu rows", "stock_modes": "the game's own modes' changes",
          "editions": "the editions", "cab_shows": "the cabinet light shows", "jukebox": "the jukebox",
          "idle_pause": "idle pause", "scene_variants": "the themes", "extras": "remote access",
-         "online_coop": "online co-op", "score_feed": "the score feed", "mode_records": "mode records",
+         "online_coop": "online co-op", "score_feed": "the score feed", "mode_boards": "the mode boards",
+         "mode_records": "mode records",
          "insider": "Insider Connected", "boot_show": "the boot show", "boot_timer": "the boot timer",
          "boot_flip": "the boot picture", "picture_settings": "the picture settings",
          "score_colors": "the score colors", "own_clips": "added clips", "spoken_scores": "spoken scores",

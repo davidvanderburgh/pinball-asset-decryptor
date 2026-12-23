@@ -50,6 +50,7 @@ import time
 import subprocess
 import sys
 
+from pinball_decryptor.core import rigslot
 from pinball_decryptor.webui import rig as _rig
 # The Volume / Mute knob is the other Emulate tabs' own: one control file for
 # every rig, so the level is the same whichever tab starts a game (item 118).
@@ -77,12 +78,19 @@ def rig_available():
                for s in ("watch.sh", "stop.sh", "status.sh"))
 
 
+def _rig_kw(kw):
+    """*kw* for webui/rig.py: the rig slot this app drives first in the env
+    (``rigslot.rig_env``: empty on an ordinary install)."""
+    kw["env"] = rigslot.rig_env() + list(kw.get("env") or ())
+    return kw
+
+
 def rig_cmd(*args, **kw):
-    return _rig.rig_cmd(rig_dir(), *args, **kw)
+    return _rig.rig_cmd(rig_dir(), *args, **_rig_kw(kw))
 
 
 def rig_cmd_root(*args, **kw):
-    return _rig.rig_cmd_root(rig_dir(), *args, **kw)
+    return _rig.rig_cmd_root(rig_dir(), *args, **_rig_kw(kw))
 
 
 #: usbipd lives here on a default install; found on PATH first.
@@ -786,7 +794,6 @@ def probe_candidates(current, history=(), guesses=(), scan_dirs=True):
 def probe_cmd(iso):
     """The rig command that tries the key on *iso* (watch.sh, JJP_PROBE=1:
     a private display, no sound)."""
-    from ..core import rigslot
     return rig_cmd_root("watch.sh", iso,
                         env=["JJP_PROBE=1"] + rigslot.board_env()
                         + rigslot.quiet_env())

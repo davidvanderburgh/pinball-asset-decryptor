@@ -43,6 +43,7 @@ from .. import compat
 from .. import emulate_rig as rig
 from ..emulate_log import EmulateLogMixin
 from ..emulate_modestart import EmulateModeStartMixin
+from ..see_in_game import SeeInGameMixin
 from ..emulate_replay import MachineReplayMixin
 from .base import TabService, rpc
 from ...core import pad_temp
@@ -298,7 +299,8 @@ def _on_mac():
     return sys.platform == "darwin"
 
 
-class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, TabService):
+class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, SeeInGameMixin,
+                 TabService):
     ns = "emulate"
     key = "Emulate"
     label = "Emulate"
@@ -532,6 +534,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             self._on_volume_change()
         self._mr_init()     # PAD-1786: Replay a machine game (emulate_replay.py)
         self._gms_init()    # PAD-1988: Start a mode (emulate_modestart.py)
+        self._see_init()    # PAD-2289: See it in the game (webui/see_in_game.py)
         # build(): the probes and the poll start once the window is up.
         self.ctx.loop.post(self._build)
 
@@ -3474,6 +3477,8 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         ovr_request = self._overrides_wanted()
         self._live_ovr = None
         self._run_ovr = None
+        self._live_set = None               # PAD-2289: a run without edits has no set of the last one
+        self._see_started()
         ovr_selector = bool(self._select_var.get())
         prepare_card = self._card()
         self._select_probe_kick()
@@ -3854,6 +3859,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             os.remove(stop_req_file(slot))
         except OSError:
             pass
+        self._see_started()
         self._starting = True
         self._cancel_prepare = False
         self._s3_slot = slot
@@ -3911,6 +3917,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                                             self._paint_run_btn()))
                         return
                     mode_so, mode_files = got
+                walk = False
                 if prepare is not None:
                     more = self._s3_prepare(prepare, card)
                     if more is None:
@@ -3922,6 +3929,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                         return
                     kv = dict(e.split("=", 1) for e in more if "=" in e)
                     mode_so, mode_files = kv.get("PAD_S3_MODE_SO"), kv.get("PAD_S3_MODE_FILES")
+                    walk = kv.get("PAD_S3_AUTOGUIDE") == "walk"
                 restore, self._s3_restore = self._s3_restore, None
                 # PAD-2149: "Show it through the machine's screen" - the same renderer
                 # filter as a Spike 2 run's (PAD-408), handed through the launcher
@@ -3931,7 +3939,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                                             audio_ctl=audio_ctl_file() if audio else None,
                                             restore=None if (mode_so or mode_files) else restore,
                                             mode_so=mode_so, mode_files=mode_files,
-                                            screen_glsl=screen)
+                                            screen_glsl=screen, walk_setup=walk)
                 self._log("[emulate] %s" % " ".join(str(c) for c in cmd))
                 self._proc = self._popen(cmd, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT)
@@ -4238,6 +4246,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         ran, wanted = self._run_ovr, self._overrides_wanted()
         if ran is not None and ran[0] != self._card():
             ran = None      # another card is picked now: this run's stays as is
+        picks = self._see_picks()           # PAD-2289: what a restart with the edits gets
 
         def run():
             fallback = False
@@ -4247,6 +4256,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                     if took is not True:
                         self._post(self._rebooted, took is None)
                         return
+                    self._see_ran = picks
                 out = self._run(self._reboot_cmd(), stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, timeout=60)
                 for line in (out.stdout or b"").decode(

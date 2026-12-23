@@ -26,7 +26,7 @@ import shutil
 from dataclasses import dataclass, replace
 from typing import Callable, Optional
 
-from . import background, staged_originals
+from . import background, sharpen, staged_originals
 
 log = logging.getLogger(__name__)
 
@@ -117,6 +117,7 @@ class Item:
     cache: object                   # the project's staging cache for the kind
     convert: Callable               # convert(out, cancel_cb) -> (ok, detail)
     plain_copy: Callable = lambda: False    # the staging would only copy it
+    sharpens: bool = False          # it is sharpened first (PAD-2290)
 
 
 class _Pristine:
@@ -198,6 +199,7 @@ def _video_items(assets_dir, staging, colour, pristine):
     lengths = staging.get("length_overrides") or {}
     best = staging.get("best_quality", False)
     cache = V.StagedCache(assets_dir)
+    ticked = staging.get("sharpen") or frozenset()
 
     for rel, rep in items:
         slot = staging["slots_by_rel"][rel]
@@ -210,10 +212,12 @@ def _video_items(assets_dir, staging, colour, pristine):
             continue
         clip_colour = colour or chosen.get(rel)
         size = (staging.get("sizes") or {}).get(rel)
+        sharpens = V._wants_sharpen(ticked, rel, slot, rep, orig, False, size)
         trim, seconds, budget, rate, recipe = V._conversion(
             cache, slot, rep, orig, False, lengths.get(rel),
             staging.get("trim_to_length", False),
-            staging.get("pin_byte_size", False), best, clip_colour, size)
+            staging.get("pin_byte_size", False), best, clip_colour, size,
+            sharpens)
         if not recipe:
             continue
 
@@ -222,17 +226,31 @@ def _video_items(assets_dir, staging, colour, pristine):
 
         def convert(out, cancel, target=target, rep=rep, trim=trim,
                     budget=budget, rate=rate, colour=clip_colour,
-                    fill=V.fill_kwargs(lengths.get(rel))):
-            return V.stage_replacement(
-                target(), rep, trim_to_length=trim, cancel_cb=cancel,
-                byte_budget=budget, match_bitrate=rate, best_quality=best,
-                colour=colour, out=out, **fill)
+                    fill=V.fill_kwargs(lengths.get(rel)), sharpens=sharpens):
+            return _with_sharpen(assets_dir, sharpens, lambda more: (
+                V.stage_replacement(
+                    target(), rep, trim_to_length=trim, cancel_cb=cancel,
+                    byte_budget=budget, match_bitrate=rate, best_quality=best,
+                    colour=colour, out=out, **fill, **more)))
 
         def plain_copy(target=target, rep=rep, trim=trim, colour=clip_colour):
             return colour is None and V._already_matches(
                 target(), rep, os.path.splitext(rep)[1].lower(),
                 match_length=trim)
-        yield Item("video", rel, slot, recipe, cache, convert, plain_copy)
+        yield Item("video", rel, slot, recipe, cache, convert, plain_copy,
+                   sharpens)
+
+
+def _with_sharpen(assets_dir, sharpens, stage):
+    """``stage(more)``, *more* asking for the AI sharpening (PAD-2290) when
+    *sharpens*.  Done plainly instead is no result to keep for later: the
+    build tries again, and says why.  Nothing is downloaded for it here."""
+    if not sharpens:
+        return stage({})
+    from .sharpen import Want
+    want = Want(assets_dir, fetch=False)
+    ok, detail = stage({"sharpen": want})
+    return ok and not want.failed, want.failed or detail
 
 
 def _image_items(assets_dir, staging, colour, pristine):
@@ -243,22 +261,27 @@ def _image_items(assets_dir, staging, colour, pristine):
         assets_dir, "images", [rel for rel, _rep, _slot in picks]))
     keep_size = staging.get("keep_size") or frozenset()
     cache = I.PictureCache(assets_dir)
+    ticked = staging.get("sharpen") or frozenset()
 
     for rel, rep, slot in picks:
         orig = pristine(slot)
         if not orig:
             continue
         prof = colour or chosen.get(rel)
-        recipe = cache.recipe(rep, orig, rel in keep_size, prof)
+        sharpens = rel in ticked and I.wants_sharpen(rep, orig,
+                                                     rel in keep_size)
+        recipe = cache.recipe(rep, orig, rel in keep_size, prof, sharpens)
         if not recipe:
             continue
 
-        def convert(out, _cancel, slot=slot, rep=rep, orig=orig, prof=prof,
-                    keep=rel in keep_size):
-            return I.stage_replacement(
-                slot, rep, keep_size=keep, colour=prof,
-                original_info=detect_image_info(orig), out=out)
-        yield Item("image", rel, slot, recipe, cache, convert)
+        def convert(out, cancel, slot=slot, rep=rep, orig=orig, prof=prof,
+                    keep=rel in keep_size, sharpens=sharpens):
+            return _with_sharpen(assets_dir, sharpens, lambda more: (
+                I.stage_replacement(
+                    slot, rep, keep_size=keep, colour=prof, cancel_cb=cancel,
+                    original_info=detect_image_info(orig), out=out, **more)))
+        yield Item("image", rel, slot, recipe, cache, convert,
+                   sharpens=sharpens)
 
 
 def _picks(staging):
@@ -329,6 +352,8 @@ def run(assets_dir, stagings, colour, cancel_cb, stop_cb=lambda: False,
                 return made
             if item.recipe in failed or store.path(item.recipe, item.slot.ext):
                 continue
+            if item.sharpens and not sharpen.ready():
+                continue            # once the tool is there (PAD-2290)
             t0 = time.monotonic()
             done = _convert(item, store, stop_cb, scope_cb)
             if done:

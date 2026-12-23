@@ -385,6 +385,7 @@ The **Convert** column says it before you build:
   choice is saved on this computer.
 - **Best quality…** on the toolbar finds your original files for a card
   built elsewhere, by how they look, not by name.
+- **Sharpen with AI**, under the preview, is there when your clip is smaller than its slot. It redraws the clip with sharper edges when it is made bigger. See [Sharpen with AI](#sharpen-with-ai-small-clips-and-pictures).
 - **Check card…** lists the clips on any built card whose bitrate is low
   enough to look blocky. It opens the card read-only.
 - **More > Export compare report (CSV)…** writes one row per replacement, random clip and mode copy beside the game's own clip: lengths, the length after Write, resolution, fps and a note when Write cuts, pads or scales.
@@ -471,6 +472,28 @@ machine, and each tab's **?** explains its own controls.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
 
+### Sharpen with AI (small clips and pictures)
+
+A clip or picture smaller than its slot has to be made bigger, and that can
+look soft on the machine. Tick **Sharpen with AI** under the preview on
+**Replace Video** or **Replace Images** and it is redrawn with sharper edges
+first. It is off by default, and offered only where your file is smaller than
+its slot, for every maker with those tabs.
+
+- The first time, PAD asks to download the tool (about 45 MB).
+- It runs on this computer's graphics card. Your files are not sent anywhere.
+- **As picked** and **Sharpened** switch the preview between the two. Small
+  faces and lettering can change, so look before you build.
+- It is made once and kept with the project. If you build before it is ready,
+  the build makes it.
+- On a computer that can't run it, the build makes the file bigger the plain
+  way and the log says why.
+- On Images, ticking it turns **Imported size** off for that picture.
+
+The tool is [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) by Xintao
+Wang and others (BSD 3-Clause), with its ncnn/Vulkan program (MIT). PAD
+downloads it from its own release page.
+
 ### Edit pixels (small pictures, Sonic's ring displays)
 
 Right-click a small PNG on the Images tab (up to 256 x 256) and pick **Edit
@@ -540,6 +563,9 @@ These work on the Audio, Video and Images tabs.
 - **Select several rows** (Shift-click a range, Ctrl-click to add) and
   right-click to drop or revert them together. Sort by **Replacement** to
   see your picks side by side.
+- **See it in the game** (right-click a sound, clip or picture) starts the
+  emulator and plays it in a running game. No card is built. See
+  [Hear or see one replacement in the game](emulate.md#hear-or-see-one-replacement-in-the-game).
 - **Clear replacements…** drops every pick on the tab. A slot a build or an
   emulator Start already wrote gets the card's own file back too.
 - **Clear replacements identical to the original…** (Images tab, More
@@ -578,6 +604,8 @@ card image with every change since the extract, from every session.
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
+- **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
+  Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
 - **Building again** onto this app's own untouched build updates it in
   place, so only what changed is written.
 - **Picks made in another folder?** The warning names both folders and says
@@ -591,6 +619,30 @@ card image with every change since the extract, from every session.
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the
   game's SSD. The tab's **?** has the steps.
+
+### Build queue (every maker)
+
+**Build queue…** under Destination builds several projects one after
+another, so you can leave them running overnight.
+
+- **Add** puts the open project on the list, with the file name, build
+  location and options you have on the Write tab. **Add another project…**
+  lists your other projects. If the file it makes is already there, the app
+  asks once, when you add it.
+- **Start building** works down the list. Changes you make to a project are
+  picked up when its turn comes. Your open project is back when it ends.
+- A build that fails doesn't stop the rest. Neither does one that needs an
+  answer from you: it is skipped, and its row shows the question. **Yes, build
+  it** puts it back in the queue.
+- **Stop after this build** or **Cancel** stops the queue. The rest stay on
+  the list, also after a restart. The queue only starts when you start it.
+- The queue makes image files. It doesn't write to SD cards or SSDs.
+
+**While any job runs** the computer doesn't go to sleep (the screen still can),
+and the app's taskbar button shows the progress on Windows. A desktop notice
+tells you when a job of more than a minute has ended while you were in another
+window, and after each build in the queue. Both can be turned off under
+**Jobs** in the gear menu.
 
 ### SD card size (Stern Spike 2)
 

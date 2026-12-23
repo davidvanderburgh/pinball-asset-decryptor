@@ -52,10 +52,11 @@ from ...core import build_encoder
 from ...core.video import find_ffmpeg
 from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
                                  LENGTH_STRETCH, length_seconds)
-from .. import look_switches
+from .. import look_switches, see_in_game
 from ..live_extract import WAITING, LiveExtractMixin
 from .. import video_helpers as vh
 from ..colour_save import ColourSaveMixin
+from ..sharpen_ui import SharpenMixin
 from ..picture_index import ContentSearchMixin
 from ..video_best import BEST_TIP, BestQualityMixin, image_words
 from ..video_modes import ModesMixin
@@ -144,7 +145,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, UndoMixin,
+class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, UndoMixin,
                ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -200,6 +201,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         self._missing = {}
         self._asis = {}                  # rel -> per-clip as-is override
         self._keep = {}                  # rel -> Imported size (Simon, 2026-11-21; core/video_sizes.py)
+        self._sh_init()                  # PAD-2290: the clips ticked "Sharpen with AI"
         self._length = {}                # rel -> per-clip length choice
         self._color = {}                 # rel -> per-clip colour switch (PAD-312)
         self._variants = {}              # rel -> [extra clip, ...] (PAD-446)
@@ -309,6 +311,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         self._missing = {}
         self._asis = {}
         self._keep = {}
+        self._sharp = set()
         self._length = {}
         self._color = {}
         self._color_all = False
@@ -691,7 +694,8 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
                 {rel: bool(v) for rel, v in dict(self._asis).items()
                  if rel in assignments},
                 {rel: v for rel, v in dict(self._length).items()
-                 if rel in assignments})
+                 if rel in assignments},
+                frozenset(rel for rel in set(self._sharp) if rel in assignments))
 
     def replacement_folder_mismatches(self, assets_dir):
         """The video part of MainWindow.replacement_folder_mismatches."""
@@ -743,6 +747,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         self._missing = {}
         self._asis = {}
         self._keep = {}
+        self._sharp = set()
         self._length = {}
         self._color = {}
         self._color_stock = False
@@ -765,6 +770,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
             self._missing = {}
             self._asis = {}
             self._length = {}
+            self._sharp = set()
             self._variants = {}
         if "colours" in kinds:
             self._color = {}
@@ -953,6 +959,8 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
                     rel: bool(v) for rel, v in
                     (staged.get(KEEP_KEY) or {}).items()
                     if rel in self._by_rel}
+                self._sharp = {rel for rel in staged.get("video_sharpen") or ()
+                               if rel in self._by_rel}
                 self._color = {
                     rel: bool(v) for rel, v in
                     (staged.get("video_color_slots") or {}).items()
@@ -996,6 +1004,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
                            if rel in self._by_rel}
             self._stock_on = {rel for rel in self._stock_on
                               if rel in self._by_rel}
+            self._sharp = {rel for rel in self._sharp if rel in self._by_rel}
             self._variants = {rel: v for rel, v in self._variants.items()
                               if rel in self._by_rel}
         folder_changed = scan_dir != self._scan_dir and not quiet
@@ -1036,6 +1045,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         listed = getattr(self.window, "picks_listed", None)
         if listed is not None:
             listed()
+        self._sh_kick()                     # PAD-2290
         self._probe_metadata_async(scan_id)
         self._screens_async(scan_id, scan_dir)
         self._targets_read()                # the Colors bar's Copy count, asked before this tab had opened
@@ -1259,6 +1269,10 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         if i is not None:
             self._put_row(i, self._row(slot))
         self._m_meta(rel)
+        if rel in self._sharp:              # PAD-2290: its size is known now
+            self._sh_kick()
+        if rel == self._current:
+            self._sh_publish()
         if self._assign.get(rel) and not self._conv_kick:
             # its Convert answer can be worked out properly now
             self._conv_kick = True
@@ -2482,6 +2496,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
             data[KEEP_KEY] = {rel: bool(v) for rel, v in self._keep.items()}
         else:
             data.pop(KEEP_KEY, None)
+        self._sh_write(data, "video_sharpen", picks, self._theme_clips)
         # PAD-446: the slots' random clips, and one history line per slot
         old_var = data.get("video_variants")
         old_var = old_var if isinstance(old_var, dict) else {}
@@ -2518,6 +2533,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         if names:
             data["replacement_names"] = names
         staged_changes.save(assets_dir, data)
+        self._sh_kick()                     # PAD-2290
         history_log.record(assets_dir, [h for h in hist if h])
         cb = self.window.cb.get("on_folder_state_written")
         if cb is not None:
@@ -3234,6 +3250,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         if len(rows) >= 2:
             return {"multi": True, "rows": len(rows),
                     "targets": len(self._targets(rows)),
+                    "sharp": self._sh_menu(rows),
                     "csave": (self._cs_menu_label(len(rows))
                               if self._per_file_colour() else None)}
         if not rows:
@@ -3245,6 +3262,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
             "has_pick": bool(self._assign.get(rel)),
             "open_rep": bool(self._open_target(rel, "rep")),
             "can_clear": bool(self._targets([rel])),
+            "sharp": self._sh_menu([rel]),
             # parity: Video extras (scenes, modes, themes) read the Stern game program
             "stern": self._mfr_key() == "stern",
             "scenes": self._scene_browser() is not None,
@@ -3265,12 +3283,21 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
             "partition": bool(self.window.tab_visible("Partition Explorer")
                               and getattr(self.window, "find_in_partition",
                                           None) is not None),
+            "see": see_in_game.menu_entry(self.window),       # PAD-2289
             # PAD-444: a mode's own clip an earlier build made plays the shared one again
             "back": (self._m_preview(rel) or {}).get("back") or "",
             "back_label": (self._m_preview(rel) or {}).get("back_label") or "",
             "csave": (self._cs_menu_label(1) if self._per_file_colour()
                       else None),
         }
+
+    @rpc
+    def see_game(self, rel):
+        """PAD-2289: the row menu's "See it in the game"."""
+        if rel not in self._by_rel:
+            return False
+        return see_in_game.go(self.window, "video", rel, self._scan_dir,
+                              bool(self._assign.get(rel)) or self._slot_changed_on_disk(rel))
 
     # -- random clips (PAD-446) ---------------------------------------------
     def _variant_menu(self, rel):
@@ -3809,8 +3836,10 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         if n > 1:                                       # Simon (2026-12-16): the theme's own clip, else theme 1's
             rpath = self._theme_clips(n).get(rel) or rpath
         if rpath and os.path.isfile(rpath):
-            pane = self._pane("rep", "Replacement", rpath,
-                              label=os.path.basename(rpath))
+            shown = self._sh_shown(rel, rpath)          # PAD-2290
+            pane = self._pane("rep", "Replacement" if shown == rpath else "Replacement (sharpened)",
+                              shown, label=os.path.basename(rpath))
+            pane["pick"] = None if shown == rpath else rpath
             # PAD-1232: a clip set to fit by speed plays at that speed here,
             # the page working the rate out from its own length
             if self._length.get(rel) == LENGTH_STRETCH:
@@ -3836,6 +3865,51 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
                                   rel, "no replacement assigned"))
         pane["seq"] = self._pane_seq
         return pane
+
+    # -- PAD-2290: "Sharpen with AI" (webui/sharpen_ui.py) -------------------
+    _sh_word = "clip"
+
+    def _sh_save(self):
+        self._save_staged()
+
+    def _sh_refresh(self, rel):
+        self._reload_rep_pane(rel)
+
+    def _sh_current(self):
+        return self._current
+
+    def _sh_pick(self, rel):
+        if rel in self._m_virtual:
+            return None
+        n = self._video_theme()
+        return (self._theme_clips(n).get(rel) if n > 1 else None) or self._assign.get(rel)
+
+    def _sh_how(self, rel):
+        slot = self._by_rel.get(rel)
+        return (self._length.get(rel), bool(self.video_trim_var.get()), self._keep.get(rel),
+                # a clip still to be extracted has details but no size
+                bool(slot is not None and slot.info is not None
+                     and slot.info.width))
+
+    def _sh_make_job(self, rel, pick):
+        from ...core import sharpen, video_slots
+        slot, folder = self._by_rel[rel], self._scan_dir
+        size = self.mfr.video_sizes(folder, {rel: slot}, {rel: pick}).get(rel)
+        job = video_slots.sharpen_job(folder, slot, pick, self._length.get(rel),
+                                      bool(self.video_trim_var.get()), size)
+        if job is None:
+            return None, None, None
+        mine = sharpen._clip_info(pick)
+        return job, (int(mine.width), int(mine.height)), job.target
+
+    def _sh_blocked(self, rel):
+        return ("This clip goes on as-is, so it can't be sharpened."
+                if self._asis_for(rel) else "")
+
+    def _sh_ticked(self, rels):
+        pass
+
+    _sh_put = undoable("the AI sharpening of %s")(SharpenMixin._sh_put)
 
     def _reload_rep_pane(self, rel):
         if rel != self._current:
@@ -4134,6 +4208,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
     def _update_note(self, rel=None):
         """MainWindow._video_update_preview_note: the big callout under the
         panes (nothing here probes a file)."""
+        self._sh_publish()
         if rel is None:
             rel = self._current
         slot = self._by_rel.get(rel) if rel else None
@@ -4194,7 +4269,12 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         """Simon (2026-11-21): "Your image/video is nnnn x nnnn. The original image size is nnnn x nnnn. PAD will
         limit your image to nnnn x nnnn" - a replacement of another size or frame rate is converted to the slot's
         (core/video_slots.stage_replacement), once its file has been read (the Replacement player's facts)."""
-        facts = ((self.get("preview") or {}).get("rep") or {}).get("facts") or {}
+        pane = (self.get("preview") or {}).get("rep") or {}
+        facts = pane.get("facts") or {}
+        if pane.get("pick"):                            # PAD-2290: the words are about the clip as picked
+            from ...core import sharpen
+            own = sharpen._clip_info(pane["pick"])
+            facts = {"width": own.width, "height": own.height, "fps": own.fps} if own else {}
         info = slot.info
         if not (facts.get("width") and info and info.width and info.height):
             return None

@@ -67,7 +67,11 @@ int main(int argc, char **argv)
             g_up = (uint8_t)up;
             pb_feed_tick(g, t, bo, up, bu, pf);
         } else if (sscanf(ln, "score %d %ld", &p, &v) == 2) set_score(p, v);
-        else if (sscanf(ln, "sleep %ld", &v) == 1) usleep((useconds_t)v * 1000);
+        else if (!strncmp(ln, "result ", 7)) {               /* PAD-2293: a mode ended */
+            char name[64] = ""; int won = 0; long ms = 0;
+            sscanf(ln, "result %d %ld %d %ld %63[^\n]", &p, &v, &won, &ms, name);
+            feed_board_result(name, sizeof name, p, v, won, ms, NULL);
+        } else if (sscanf(ln, "sleep %ld", &v) == 1) usleep((useconds_t)v * 1000);
     }
     fclose(f);
     for (int i = 0; i < 400; i++) {

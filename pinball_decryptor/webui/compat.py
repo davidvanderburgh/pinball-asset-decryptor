@@ -17,6 +17,7 @@ module provides each of them, backed by the page:
 """
 
 import itertools
+import contextlib
 import threading
 import types
 
@@ -57,7 +58,25 @@ _RETRY_CANCEL = [{"id": "retry", "label": "Retry", "style": "primary"},
                  {"id": "cancel", "label": "Cancel"}]
 
 
+_policy = threading.local()
+
+
+@contextlib.contextmanager
+def unattended(answer):
+    """Inside the block, on this thread, a dialog is answered by ``answer(title, message, buttons, default)`` (a button
+    id) instead of being shown: nobody is there to press it (PAD-2291's build queue)."""
+    before = getattr(_policy, "answer", None)
+    _policy.answer = answer
+    try:
+        yield answer
+    finally:
+        _policy.answer = before
+
+
 def _box(default_icon, buttons, title, message, options):
+    answer = getattr(_policy, "answer", None)
+    if answer is not None:
+        return answer(title, message, buttons, options.get("default"))
     icon = options.get("icon") or default_icon
     default = options.get("default")
     answer = ctx().dialogs.message(icon, title, message, buttons,

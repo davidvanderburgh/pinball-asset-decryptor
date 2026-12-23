@@ -1162,7 +1162,7 @@ export default function AudioTab() {
     // (PAD-638: a header names a part of a submenu, "Mode 2 (Custom A): Orch.wav")
     const item = (it) => it.sep ? { sep: true } : it.header ? { header: it.header } : ({
       label: it.checked == null ? it.label : (it.checked ? "☑  " : "☐  ") + it.label,
-      icon: it.icon, kbd: it.kbd, disabled: it.disabled,
+      icon: it.icon, kbd: it.kbd, disabled: it.disabled, title: it.title,
       submenu: it.submenu ? it.submenu.map(item) : undefined,
       onClick: it.action ? () => doAction(it.action, r.k, cur) : undefined });
     const have = new Map((s.rows || []).map((q) => [q.k, q.mk]));

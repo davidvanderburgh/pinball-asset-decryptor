@@ -389,6 +389,15 @@ HELP_CONTENT = {
          "- Amber rows are worth a listen: ▶ plays the copy and the file found. "
          "Nothing changes until **Use these files**, and what comes back are "
          "ordinary picks."),
+        ("See it in the game",
+         "Right-click a sound > **See it in the game** starts the emulator and plays it "
+         "in a running game. No card is built.\n\n"
+         "- **Stern Spike 2:** the game runs with your edits. The app starts the mode that "
+         "plays this sound, or plays it by itself when no mode is known for it.\n"
+         "- **Stern Spike 3 and the other makers:** the app starts a ball and plays "
+         "this file over the game.\n"
+         "- **The message on the Emulate tab** says what is playing, or why it "
+         "could not be played."),
         ("Clearing and undo",
          "Your picks are saved in the project folder itself, so they survive "
          "closing the app and changing the card. They never vanish on their own.\n\n"
@@ -650,6 +659,15 @@ HELP_CONTENT = {
          "([more](#random-clips)) |\n"
          "| Remove / revert | drops a pick, or puts back a file a build changed "
          "([more](#clearing-and-undoing)) |"),
+        ("See it in the game",
+         "Right-click a slot > **See it in the game** starts the emulator and plays it "
+         "in a running game. No card is built.\n\n"
+         "- **Stern Spike 2:** the game runs with your edits. The app starts the mode that "
+         "plays this clip, or plays it by itself when no mode is known for it.\n"
+         "- **Stern Spike 3 and the other makers:** the app starts a ball and plays "
+         "this file over the game.\n"
+         "- **The message on the Emulate tab** says what is playing, or why it "
+         "could not be played."),
         ("Clearing and undoing",
          "Right-click a slot, or a selection (Shift-click a range, Ctrl-click to add), "
          "to drop picks. **Clear replacements…** (More menu, the ⋯ button at the top) "
@@ -665,6 +683,18 @@ HELP_CONTENT = {
          "- A slot changed some other way (copied over by hand, or built before the "
          "app kept a saved original) keeps what it has: **Revert all changes…** on the "
          "Write tab restores it."),
+        # PAD-2290
+        ("Sharpen with AI (small clips)",
+         "A clip smaller than its slot is made bigger, and can look soft on the machine. "
+         "**Sharpen with AI**, under the preview, redraws it with sharper edges first.\n\n"
+         "- It is offered only where your clip is smaller than its slot. Off by default.\n"
+         "- The first time, PAD asks to download the tool (Real-ESRGAN, about 45 MB). It runs on this "
+         "computer's graphics card, and your files are not sent anywhere.\n"
+         "- Fine detail is guessed: small faces and lettering can change. **As picked** and **Sharpened** "
+         "switch the preview between the two.\n"
+         "- A long clip takes a while: a 3 second clip about 5 seconds on a gaming card, and "
+         "about half a minute on a built-in graphics chip. It is made once and kept.\n"
+         "- If it can't run on this computer, the build makes the clip bigger the plain way and the log says why."),
         ("Convert column", [
             "**Convert** says what the build will do with each pick (a row can read "
             "\"…\" while it works it out). Export CSV carries it too.",
@@ -1157,6 +1187,17 @@ HELP_CONTENT = {
             "Font and sprite atlases in scenes are the exception: they are re-encoded "
             "losslessly at the slot's exact size, with no byte limit.",
         ]),
+        # PAD-2290
+        ("Sharpen with AI (small pictures)",
+         "A picture smaller than its slot is made bigger, and can look soft on the machine. "
+         "**Sharpen with AI**, under the preview, redraws it with sharper edges first.\n\n"
+         "- It is offered only where your picture is smaller than its slot. Off by default.\n"
+         "- The first time, PAD asks to download the tool (Real-ESRGAN, about 45 MB). It runs on this "
+         "computer's graphics card, and your files are not sent anywhere.\n"
+         "- Fine detail is guessed: small faces and lettering can change. **As picked** and **Sharpened** "
+         "switch the preview between the two.\n"
+         "- **Imported size** keeps a picture as small as it is, so ticking this turns that off.\n"
+         "- If it can't run on this computer, the build makes the picture bigger the plain way and the log says why."),
         # Simon (2026-11-21): written for the screen, not "as big as possible"
         ("A bigger picture (Spike 2)",
          "On Stern Spike 2 a picture inside a game scene (Source **Radium**, not a "
@@ -1237,6 +1278,15 @@ HELP_CONTENT = {
             "from another font) can stand in when the real file isn't in the folder. "
             "Nothing changes until **Use these files**.",
         ]),
+        ("See it in the game",
+         "Right-click a picture > **See it in the game** starts the emulator and plays it "
+         "in a running game. No card is built.\n\n"
+         "- **Stern Spike 2:** the game runs with your edits. The app starts the mode that "
+         "shows this picture.\n"
+         "- **Stern Spike 3 and the other makers:** the app starts a ball and plays "
+         "this file over the game.\n"
+         "- **The message on the Emulate tab** says what is playing, or why it "
+         "could not be played."),
         ("Clearing and undo", [
             "Your picks are saved in the project folder itself, so they survive "
             "closing the app (even with another card picked on Extract) and never "
@@ -1737,7 +1787,8 @@ HELP_CONTENT = {
             "Everything for a machine connected to your home network, by the same cable or Wi-Fi Insider Connected "
             "uses. Click Network and its pages show under it in the left menu. A green dot means that page's option "
             "is on. You only see the pages your machine can use.",
-            "- **Score feed** sends each game's final scores to a computer of yours. Online co-op is set up here too.",
+            "- **Score feed** sends each game's final scores to a computer of yours. Online co-op and mode boards are "
+            "set up here too.",
             "- **Wi-Fi** makes a machine on Wi-Fi join your network at the first attempt and, with a second tick, on "
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
@@ -1788,6 +1839,21 @@ HELP_CONTENT = {
             "**Save the sample overlay...** saves a small server and a page that shows the live scores, the "
             "player up, the ball and the modes running: run the server on the computer at your address, then add "
             "its page to OBS as a Browser source or open it in a browser on a second screen. Its README says how.",
+        ]),
+        ("Mode boards", [
+            "**Mode boards** compares scores on a custom mode you share with other owners. Each machine sends its best "
+            "run of the mode, and the board ranks the machines. It works with the score feed off.\n\n"
+            "- **To join:** ask the board's owner for an invite file. Click **Join a board...**, open the file, then "
+            "Write the card. You need the same mode on your card.\n"
+            "- **To start one:** open **Keep a board for others to join**, pick the mode and type the address of the "
+            "computer that will run the board. Save an invite for each machine, and run the command the card shows on "
+            "that computer.\n"
+            "- **To see it:** open the board's address in a web browser.",
+            "A run counts when the mode's rules are the same as the board's. Its name, pictures and sounds can differ. "
+            "Runs with a handicap or a changed difficulty don't count, and neither do co-op, team and practice games.",
+            {"note": "Each machine signs its scores with its own key, so nobody can post as another machine. A "
+                     "machine's own owner could still send a made-up score. The board's owner can remove any machine.",
+             "kind": "warn"},
         ]),
         ("Remote access (SSH)", [
             "**Remote access** lets a computer on your home network log in to the machine and copy files to and "
@@ -2213,6 +2279,12 @@ HELP_CONTENT = {
          "or remove a mode.\n"
          "- A different original, a file changed since or a failed copy starts over from "
          "the original; the log says why."),
+        ("Several builds in a row",
+         "**Build queue…** builds several projects one after another, so you can leave "
+         "them running.\n\n"
+         "- A build that fails, or needs an answer from you, doesn't stop the rest.\n"
+         "- The computer stays awake until the last one ends, and a desktop notice "
+         "tells you about each one."),
         ("Building from a multi-boot card",
          "A multi-boot original gives a multi-boot build: the **first** game carries "
          "your changes, the other games and the menu are copied as they were. To "
@@ -5472,7 +5544,7 @@ GENERAL_CONTENT = [
      "- **Changed files** holds the extract's files you changed, such as font letters.\n"
      "- **Project files** holds files you added to the project, such as lights "
      "recordings, co-op pictures and pixel edits.\n\n"
-     "Remote access keys and online connection details are left out.\n\n"
+     "Remote access keys, mode board keys and online connection details are left out.\n\n"
      "With **Use the copies in this project** on, the project builds from that folder "
      "from then on.\n\n"
      "To rebuild the project, extract the stock card, open the new project and pick "

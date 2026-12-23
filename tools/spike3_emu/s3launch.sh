@@ -14,6 +14,10 @@
 #                                           build into the game (PAD-1272)
 #   ... --screen-glsl FILE                  (with the run) draw the window through
 #                                           the Machine screen (PAD-408, PAD-2149)
+#   ... --walk-setup                        (with the run) press Guided Setup away by
+#                                           itself, nobody being asked to (PAD-2289)
+#   s3launch.sh --see SLOT press|plunge|log NAME   See it in the game's presses
+#                                           and log reader (../see_over_game.sh)
 #   s3launch.sh --load SLOT NAME            load save state NAME into the run
 #                                           on rig slot SLOT
 #   s3launch.sh --slots list|label|delete ...   the Spike 3 save states
@@ -168,12 +172,15 @@ case "${1:-}" in
     --load)
         exec bash "$S/s3state.sh" load "${2:?usage: s3launch.sh --load SLOT NAME}" "${3:?}"
         ;;
+    --see)
+        PAD_SLOT=${2:?usage: s3launch.sh --see SLOT ACT} exec bash "$S/../see_over_game.sh" spike3 "${@:3}"
+        ;;
     --slots)
         shift
         PAD_S3_SAVES_LIST=1 exec bash "$S/../spike2_emu/slots.sh" "$@"
         ;;
     ""|-*)
-        sed -n 2,28p "$0"
+        sed -n 2,32p "$0"
         exit 2
         ;;
 esac
@@ -193,6 +200,7 @@ while [ $# -gt 0 ]; do
         # s3run.sh's PAD_S3_MODE_SO / PAD_S3_MODE_FILES (both Linux paths)
         --mode-so) export PAD_S3_MODE_SO=${2:-}; shift ;;
         --mode-files) export PAD_S3_MODE_FILES=${2:-}; shift ;;
+        --walk-setup) export PAD_S3_AUTOGUIDE=walk ;;
         # PAD-2149: the Machine screen's GLSL (a Linux path), padglhost's PAD_SCREEN_GLSL
         --screen-glsl) export PAD_SCREEN_GLSL=${2:-}; shift ;;
     esac

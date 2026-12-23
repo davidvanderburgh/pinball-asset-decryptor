@@ -66,6 +66,8 @@ def score_feed(key):
         mod._F = f
         mod.cfg_path, mod._read, mod.load, mod.live_on, mod.wanted = f.cfg_path, f.read, f.load, f.live_on, f.wanted
         mod.cfg_text, mod._write, mod.save, mod.save_live = f.cfg_text, f.write, f.save, f.save_live
+        mod.online_load, mod.online_save, mod.online_wanted, mod.online_counts = (
+            f.online_load, f.online_save, f.online_wanted, f.online_counts)     # PAD-2293: not Spooky's folders
         mod.NO_TITLE = ("Pick the %s game's update first: the feed goes on the machine with that game's modes."
                         % MAKERS[key]["name"])
         _FEEDS[key] = mod
@@ -137,6 +139,8 @@ def _adapt(M, key):
         out = set(mk().keys_not_here(port)) | {"video_mode"}
         if (port or {}).get("screen") == "apiav":
             out |= set(APIAV_NOT)
+        if (port or {}).get("screen") in mk().ms().NO_MEDIA_SCREENS:
+            out |= {"picture", "picture_at", "video", "video_at", "video_loop"}
         return out
 
     def install_note(label):

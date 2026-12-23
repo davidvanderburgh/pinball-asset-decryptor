@@ -295,7 +295,7 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-shut { display: flex; align-items: center; gap: 6px; border-radius: 6px; padding: 4px 0; }
 .bk-shut-n { border: 1px dashed var(--line-2); border-radius: 6px; padding: 3px 12px; background: none; color: var(--ink-2); font: 500 12.5px var(--sans); cursor: pointer; }
 .bk-shut-n:hover { color: var(--ink); border-color: var(--ink-3); }
-.bk-shut.picked .bk-shut-n { border: 1px solid var(--accent); }
+.bk-shut.picked .bk-shut-n, .bk-shut.over .bk-shut-n { border: 1px solid var(--accent); }
 .bk-pal { text-align: left; border: 0; border-radius: 6px; padding: 5px 9px; font: 500 12.5px var(--sans); color: #fff;
   cursor: grab; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
 .bk-pal:hover { filter: brightness(1.08); }
@@ -325,6 +325,7 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-vt-in .warn { color: var(--warn); }
 .bk-scripts { display: flex; flex-direction: column; gap: 14px; }
 .bk-newscript { padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; }
+.bk-newscript.over { border: 1px solid var(--accent); color: var(--ink); }
 
 /* the blocks: Scratch's idea, the app's type. White words on a solid colour read in both themes. */
 .bk { color: #fff; border-radius: 7px; font: 500 13px var(--sans); box-shadow: inset 0 -2px 0 rgba(0,0,0,.2); }
@@ -402,6 +403,8 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-c-src { margin: 0; padding: 12px 14px; background: var(--log-bg); color: var(--log-ink); border: 1px solid var(--line);
   border-radius: 8px; font-size: 12px; line-height: 1.45; overflow: auto; max-height: 100%; white-space: pre; }
 .bk-pane .modes-editor-bd .stack { padding: 12px 16px; min-height: 0; }
+/* PAD-2322: this page scrolls as one, so its palette stays beside the scripts and scrolls by itself: a block low in it can still be dragged to the first script */
+html:not(.bp-860) .jjpm-blocks .bk-palette { position: sticky; top: 0; align-self: flex-start; max-height: calc(60vh - 120px); }
 html.bp-1100 .bk-palette { flex-basis: 160px; }
 html.bp-860 .bk-editor { flex-direction: column; }
 html.bp-860 .bk-palette .bk-foldall, html.bp-860 .bk-pal-h { flex: 1 0 100%; }

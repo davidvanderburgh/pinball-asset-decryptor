@@ -22,7 +22,7 @@ import os
 import pathlib
 import sys
 
-from pinball_decryptor.core import runtime
+from pinball_decryptor.core import rigslot, runtime
 from pinball_decryptor.webui import rig as _rig
 from ..core import wsl_up as _wsl_up
 
@@ -81,14 +81,20 @@ def rig_distro():
     return runtime.distro_for("bof")
 
 
-def rig_cmd(*args, **kw):
+def _rig_kw(kw):
+    """*kw* for webui/rig.py: the distro, and the rig slot this app drives first in the env
+    (``rigslot.rig_env``: empty on an ordinary install)."""
     kw.setdefault("distro", rig_distro())
-    return _rig.rig_cmd(rig_dir(), *args, **kw)
+    kw["env"] = rigslot.rig_env() + list(kw.get("env") or ())
+    return kw
+
+
+def rig_cmd(*args, **kw):
+    return _rig.rig_cmd(rig_dir(), *args, **_rig_kw(kw))
 
 
 def rig_cmd_root(*args, **kw):
-    kw.setdefault("distro", rig_distro())
-    return _rig.rig_cmd_root(rig_dir(), *args, **kw)
+    return _rig.rig_cmd_root(rig_dir(), *args, **_rig_kw(kw))
 
 
 def title_keys():

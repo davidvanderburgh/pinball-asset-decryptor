@@ -677,6 +677,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         modes = self._try_modes
         stop_first = bool(modes) and self._last_up
         self._busy = True
+        self._see_rig_starting()         # PAD-2289: whose run this is
         self._go_busy = True
         self._started_here = True
         self._wrong_key = False       # a new attempt clears the last verdict

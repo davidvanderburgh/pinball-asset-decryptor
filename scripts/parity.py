@@ -98,6 +98,18 @@ def _score_feed(mfr):
         return False
 
 
+def _mode_boards(mfr):
+    """Boards for shared custom modes (PAD-2293): every maker whose runtime plays modes and has the score feed."""
+    if mfr.key == "stern":
+        return bool(mfr.capabilities.modes)
+    if not _score_feed(mfr):
+        return False
+    from pinball_decryptor.plugins import proc_modes
+    m = (proc_modes.score_feed(mfr.key) if mfr.key in proc_modes.MAKERS
+         else importlib.import_module("pinball_decryptor.plugins.%s.score_feed" % mfr.key))
+    return hasattr(getattr(m, "_F", None), "boards_load")
+
+
 def _music_modes(mfr):
     """Music modes and the other Audio-tab sound options (PAD-494, PAD-2134): a maker whose plugin
     offers them (Stern's run on Spike 2's sound banks only)."""
@@ -105,6 +117,13 @@ def _music_modes(mfr):
     if mfr.key == "stern":                      # parity: Stern's music modes ride Spike 2's sound banks and records
         return mfr.current_era == "spike2"
     return type(mfr).sound_modes_offer is not Manufacturer.sound_modes_offer
+
+
+def _see_in_game(mfr):
+    """See it in the game (PAD-2289): a sound, clip or picture row whose right-click menu plays it in the
+    running game. It runs in the Emulate tab, so the web app has the check."""
+    from pinball_decryptor.webui import see_in_game
+    return see_in_game.offered(mfr)
 
 
 def _split_battle(mfr):
@@ -133,14 +152,17 @@ CORE_ROWS = [
     ("Wi-Fi options", _core("wifi_card")),
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
+    ("Mode boards", _mode_boards),
     ("Phone page", _core("phone_page")),
     ("Music modes", _music_modes),
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
     ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB
+    ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Pick while extracting", _while_extracting),
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
+    ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
 ]
 
@@ -169,6 +191,9 @@ CANT = [
      "Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, "
      "and Dutch Pinball's screens are Python code and encoded clips, so there is no "
      "layout file to edit (PAD-2160)"),
+    ("See it in the game", {"Spike 1"},
+     "a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it "
+     "is, without the project's edits"),
 ]
 
 

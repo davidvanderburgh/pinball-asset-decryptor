@@ -21,6 +21,10 @@ import time
 from ..plugins.stern import game_mode_start as GMS
 from .tabs.base import rpc
 
+# PAD-2289: what tryit.sh says while the rig saves its boot or loads a saved one, and the longest to wait for that
+BUSY = "@@busy"
+BUSY_S = 420.0
+
 #: how long Start waits for the runtime's first answer, and for a game to be put in play
 FIRST_ANSWER_S = 6.0
 GAME_ANSWER_S = 45.0
@@ -160,7 +164,13 @@ class EmulateModeStartMixin:
     def _gms_work(self, mode):
         label = mode["label"]
         try:
-            ok, out = self._gms_tryit("startmode", mode["route"], str(mode["n"]))
+            end = time.monotonic() + BUSY_S
+            while True:
+                ok, out = self._gms_tryit("startmode", mode["route"], str(mode["n"]))
+                if BUSY not in out or time.monotonic() > end or not (self._last_up or self._launched()):
+                    break
+                self._post(self._gms_say, "Waiting for the game to start up…")
+                time.sleep(2.0)
             if not ok:
                 self._log("[emulate] Start a mode: could not reach the emulator: %s" % out[-300:])
                 self._post(self._gms_say, "Could not reach the emulator: %s" % (out.splitlines() or [""])[-1])

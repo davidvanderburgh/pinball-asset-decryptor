@@ -337,6 +337,7 @@ typedef struct {
     int tick_ms;                          /* tick() every this many ms (jm_tick_rate) */
     char ctitle[64];                      /* jm_title: the panel's title this run */
     long started_at, code_tick_at;
+    int run_player;                       /* PAD-2293: who is playing this run (1 up; 0 not known) */
     const char *end_why;                  /* why it is ending (for the code's end()) */
     unsigned short sw_hits[MAX_SW];       /* each switch's hits this run */
     /* Spike 2's rules, carried over (PAD-1508) */
@@ -411,6 +412,8 @@ static void ac_cfg(const char *k, const char *v);
 static void ac_media(void);
 static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
 static long long co_side_score(int p);
+static int feed_board_result(const char *name, size_t cap, int player, long long points, int won, long ms, const char *no);
+static const char *board_no(int p);      /* PAD-2293: jjp_feed.c's mode boards; why player p's run does not count */
 static int feed_online_add(const char *name, long long n);   /* PAD-2137: jjp_feed.c's online counts */
 static long long feed_online_count(const char *name);
 static int feed_online(void), feed_count_name_ok(const char *s);
@@ -4393,7 +4396,7 @@ static void start_mode(pm_t *m, int idx)
 {
     hc_apply(m, hc_player());                    /* PAD-2130: the player up's handicap and the difficulty */
     if (!build_mode(m, idx)) return;
-    m->hits = 0; m->total = 0; m->paused = 0; m->ended_logged = 0; m->running_seen = 1;
+    m->hits = 0; m->total = 0; m->paused = 0; m->ended_logged = 0; m->running_seen = 1; m->run_player = player_now();
     m->mb_served = m->mb_seen2 = m->adds = m->saver_ours = m->saver_cs = m->mb_checked = 0; m->mb_served_at = m->one_ball_since = 0; m->one_ball_logged = 0;
     m->pending = NULL; m->combo_pos = 0; m->runs_ball++; m->runs_game++;
     for (int k = 0; k < m->nat; k++) m->at[k].done = 0;
@@ -7112,12 +7115,10 @@ static void mode_over(pm_t *m)
     if (!m->running_seen || running(m)) return;
     m->running_seen = 0; m->paused = 0; m->p_on = 0;
     m->ended_at = now_ms() | 1;                  /* cooldown (PAD-1508): never 0 */
-    {                                            /* PAD-2137: online won / end */
-        const char *ow = m->end_why ? m->end_why : in_game() ? "time" : "ball end";
-        if (!strcmp(ow, "completion") || !strcmp(ow, "end shot") || (!strcmp(ow, "time") && !m->nend && m->complete <= 0))
-            on_fire(m, 2, NULL);
-        on_fire(m, 3, NULL);
-    }
+    const char *ow = m->end_why ? m->end_why : in_game() ? "time" : "ball end";   /* PAD-2137: online won / end */
+    int won = !strcmp(ow, "completion") || !strcmp(ow, "end shot") || (!strcmp(ow, "time") && !m->nend && m->complete <= 0);
+    if (won) on_fire(m, 2, NULL);
+    on_fire(m, 3, NULL);
     code_over(m, m->end_why ? m->end_why : in_game() ? "time" : "ball end");
     code14_over(m);                              /* PAD-2040: flippers, buttons and music back */
     lamps_release(m);
@@ -7127,6 +7128,8 @@ static void mode_over(pm_t *m)
     play(m->snd_end);
     lg("\"%s\" over: %d hits, mode total %lld", m->name, m->hits, m->total);
     ch_over(m);                                  /* PAD-1992: a challenge game's challenge */
+    feed_board_result(m->name, sizeof m->name, m->run_player, m->total, won, m->started_at ? now_ms() - m->started_at : 0,
+                      board_no(m->run_player));  /* PAD-2293: its board, when it has one */
     if (!m->stage) ov_report(m->name);           /* PAD-1991; a stage's waits for its total screen to go */
 }
 
@@ -10129,6 +10132,14 @@ JMAPI long long jm_setting(const char *key)
     return v;
 }
 
+/* PAD-2293: a board compares like with like: a run made easier or harder than the other machines' does not count */
+static const char *board_no(int p)
+{
+    if (hc_level(p)) return "the player has a handicap";
+    if (df_level() != 2) return "Custom Mode Difficulty is not Medium";
+    if (co_game && co_players >= 2) return "it is a co-op game";
+    return NULL;
+}
 /* PAD-2101: the score feed (jjp_feed.c) - what the start menu made the game: a game type of ours (PAD-1512) is
  * reported as a challenge game, by its line on the menu; any other game is a standard one */
 static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)

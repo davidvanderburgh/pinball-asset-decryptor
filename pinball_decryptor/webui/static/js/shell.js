@@ -1756,6 +1756,11 @@ export function Shell() {
   const paged = { playopts: useNs("playopts"), network: useNs("network") };
   useNavHistory(shell.tab, (paged[shell.tab] || {}).sub);
   useEffect(() => applyTheme(shell.theme), [shell.theme]);
+  useEffect(() => {       // PAD-2291: a job's notice is for someone who is not looking
+    const say = () => call("shellx.window_focus", document.hasFocus());
+    window.addEventListener("focus", say); window.addEventListener("blur", say);
+    return () => { window.removeEventListener("focus", say); window.removeEventListener("blur", say); };
+  }, []);
   useEffect(() => { setLanguage(shell.lang || "en"); }, [shell.lang]);
   useEffect(() => { document.title = shell.title || "Pinball Asset Decryptor"; }, [shell.title]);
   // The starting screen (index.html's bouncing ball, PAD-1628) leaves once a

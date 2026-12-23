@@ -1348,14 +1348,19 @@ def _stage(project, rel, info, src, out, cancel=None):
     target = VS.VideoSlot(rel_path="%s#attract" % rel, abs_path=out, ext=ext, info=info,
                           size=os.path.getsize(pristine), probed=True)
     rate = VS._clip_bitrate(pristine)
+    from ...core import staged_changes
+    from .clip_variants import _sharpen
+    want = _sharpen(project, (staged_changes.peek(project) or {}).get("video_sharpen"), rel, src, target, False)
     recipe = VS.StagedCache.recipe(target, src, pristine, attract=1, rate=round(rate or 0),
-                                   colour=colour.key() if colour is not None else "")
+                                   colour=colour.key() if colour is not None else "",
+                                   **({"sharpen": want.rev} if want else {}))
     kept = _staged_kept(project)
     key = os.path.basename(out)
     if recipe and _staged_fresh(kept.get(key), recipe, out):
         return out
     ok, detail = VS.stage_replacement(target, src, trim_to_length=False, no_conversion=False, cancel_cb=cancel,
-                                      match_bitrate=rate, **({"colour": colour} if colour is not None else {}))
+                                      match_bitrate=rate, **({"colour": colour} if colour is not None else {}),
+                                      **({"sharpen": want} if want else {}))
     if not ok:
         kept.pop(key, None)
         _staged_save(project, kept)
@@ -1365,6 +1370,8 @@ def _stage(project, rel, info, src, out, cancel=None):
         kept[key] = {"recipe": recipe, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
         if build_encoder.made_by(detail):
             kept[key]["enc"] = "gpu"
+        if want and want.failed:
+            del kept[key]                               # made plainly: the next build tries again
     except OSError:
         kept.pop(key, None)
     _staged_save(project, kept)

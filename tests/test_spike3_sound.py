@@ -127,6 +127,11 @@ class _FakeReader:
     def extract_file(self, node, out):
         shutil.copyfile(node["src"], out)
 
+    def read_range(self, node, off, n):
+        with open(node["src"], "rb") as f:
+            f.seek(off)
+            return f.read(n)
+
 
 def _pipe(cls, out, cats=None):
     logs = []

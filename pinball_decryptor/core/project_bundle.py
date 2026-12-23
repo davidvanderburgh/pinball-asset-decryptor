@@ -564,7 +564,8 @@ SETTINGS_TRIM = {
     # themes: their names, switch and Keep size ticks go; their pictures come back out of the card
     # (plugins/stern/theme_readback.py); a whole-scene variant of the author's own file cannot come back.
     # Simon (2026-12-21): their own clips come back out of the card too (theme_readback.restore_theme_clips)
-    "scene_variants": ("images", "scenes", "force", "colour", "clips", "place", "looks", "scene_carried"),
+    "scene_variants": ("images", "scenes", "force", "colour", "clips", "place", "fit", "looks",
+                       "scene_carried"),
 }
 
 

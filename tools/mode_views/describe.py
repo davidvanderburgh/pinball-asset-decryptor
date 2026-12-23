@@ -75,6 +75,10 @@ def cond(e):
         return "?"
     k = e.get("k")
     if k == "cmp":
+        a, b = e.get("a") or {}, e.get("b") or {}
+        if (a.get("k") == "op" and a.get("op") in ("&", "|", "^", "&~") and e.get("op") in ("!=", "=")
+                and b.get("k") == "num" and b.get("v") == 0):                      # PAD-2267
+            return "%s is %s" % (val(a), "true" if e["op"] == "!=" else "false")
         sym = {">=": "≥", "<=": "≤", "!=": "≠", "=": "="}.get(e.get("op"), e.get("op"))
         return "%s %s %s" % (val(e.get("a")), sym, val(e.get("b")))
     if k == "and":

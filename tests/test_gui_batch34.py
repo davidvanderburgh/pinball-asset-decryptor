@@ -115,6 +115,9 @@ def _extract(tmp_path, name="lz"):
 # ---------------------------------------------------------------------------
 
 class _TabStub:
+    def _live_on(self):          # no Extract is filling the folder
+        return False
+
     def __init__(self, assets_dir, loop, logs, refreshed):
         self._assets = assets_dir
         self.ctx = type("Ctx", (), {"loop": loop})()

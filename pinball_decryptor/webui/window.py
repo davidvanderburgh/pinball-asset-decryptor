@@ -952,6 +952,12 @@ class WebWindow:
                    for svc in list(self.tabs)
                    for flag in ("_last_up", "_starting", "_preparing"))
 
+    def on_extract_progress(self, feed, fresh):
+        """The running Extract listed or wrote some files (*fresh*, their
+        rel paths), or ended (``feed.finished``).  PAD-2280: the tabs that
+        can already work on them open, and list them."""
+        self._fan("on_extract_progress", feed, fresh)
+
     def folder_staged(self, folder):
         """Tell the Replace tabs that their picks were just written over
         the files in *folder* by something that is not a build (Emulate's

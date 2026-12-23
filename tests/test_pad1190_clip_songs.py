@@ -143,8 +143,9 @@ def test_the_video_tab_names_a_jjp_clips_song_and_offers_to_play_it(tmp_path):
 def test_the_page_plays_the_song_along_with_the_players():
     js = open(os.path.join(os.path.dirname(__file__), os.pardir, "pinball_decryptor", "webui",
                            "static", "js", "tabs", "video.js"), encoding="utf-8").read()
-    for bit in ('songFollow(e.currentTarget, "play")', 'songFollow(e.currentTarget, "pause")',
-                'songFollow(e.currentTarget, "seek")', 'songFollow(v, "stop")',
+    # PAD-2298: a player's events go through moved(), which tells the song and then the wipe
+    for bit in ("songFollow(v, kind);", 'moved(e.currentTarget, "play")', 'moved(e.currentTarget, "pause")',
+                'moved(e.currentTarget, "seek")', 'moved(e.currentTarget, "time")', 'songFollow(v, "stop")',
                 "pv.sounds.sync", "<${SongSync}", "T.songSync",
                 "pv.sounds.inline", "tip(pv.sounds.head_tip)"):
         assert bit in js, bit

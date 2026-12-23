@@ -195,13 +195,13 @@ def gather(project, n):
     side = _side(project)
     raw = side.get(SV.STAGED_KEY) if isinstance(side.get(SV.STAGED_KEY), dict) else {}
     keep = set((raw.get("keep") or {}).get(str(n)) or ())
-    placed = SV.placed_pictures(project, n)
+    from . import scene_edit
+    placed = scene_edit.placed_rels(scene_edit.theme_dir(project, n))
     out = {"kind": KIND, "v": VERSION, "name": names[n - 1], "game": _game(project), "from_theme": n,
            "pictures": [], "colours": {}, "look": None, "clips": [], "music": None}
     for rel, path in sorted(SV.set_pictures(project, n).items()):
         out["pictures"].append(dict(_ref(path), rel=rel, keep=rel in keep))
-        if rel in placed:
-            out["pictures"][-1]["place"] = True
+        out["pictures"][-1]["place"] = rel in placed
     scenes = _scenes_of(project, n)
     if scenes:                                          # only then: a theme saved before PAD-2256 stays as saved
         out["scenes"] = scenes
@@ -526,8 +526,8 @@ def load(project, path, into=0, answers=None):
                 SV.set_keep_size(project, n, rel, True)
             except SV.SceneVariantError:
                 pass
-        if n >= 2 and bool(p.get("place")) != (rel in SV.placed_pictures(project, n)):
-            SV.set_placed(project, n, (rel,), bool(p.get("place")))
+        if "place" in p and src:                        # (a file from before 2026-12-22 says only True)
+            SV.set_placed(project, n, (rel,), bool(p["place"]))
         done.append("picture " + rel)
     scenes = _file_scenes(man) if n >= 2 else {}
     if scenes:

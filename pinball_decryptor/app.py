@@ -506,18 +506,18 @@ class App:
             on_manufacturer_change=self._on_manufacturer_change,
             on_extract=self._start_extract,
             on_extract_cancel=self._cancel,
-            on_autoname=self._start_autoname,
-            on_write=self._start_write,
+            on_autoname=self._needs_whole_extract(self._start_autoname),
+            on_write=self._needs_whole_extract(self._start_write),
             on_write_cancel=self._cancel,
-            on_apply_delta=self._start_apply_delta,
-            on_revert_all=self._start_revert_all,
-            on_reset=self._start_reset,
-            on_flash_image=self._start_flash_image,
-            on_read_card=self._start_read_card,
-            on_build_flash=self._on_build_flash_request,
-            on_build_send=self._on_build_send_request,
-            on_send_image=self._start_send,
-            on_grow_test_card=self._start_grow,
+            on_apply_delta=self._needs_whole_extract(self._start_apply_delta),
+            on_revert_all=self._needs_whole_extract(self._start_revert_all),
+            on_reset=self._needs_whole_extract(self._start_reset),
+            on_flash_image=self._needs_whole_extract(self._start_flash_image),
+            on_read_card=self._needs_whole_extract(self._start_read_card),
+            on_build_flash=self._needs_whole_extract(self._on_build_flash_request),
+            on_build_send=self._needs_whole_extract(self._on_build_send_request),
+            on_send_image=self._needs_whole_extract(self._start_send),
+            on_grow_test_card=self._needs_whole_extract(self._start_grow),
             on_save_project=self._save_project,
             on_load_project=self._load_project,
             on_close_project=self._close_project,
@@ -548,10 +548,10 @@ class App:
             on_recheck_prereqs=self._recheck_prereqs,
             on_install_prereqs=self._launch_install_prereqs,
             on_back=self._on_back_to_picker,
-            on_export=self._start_export,
-            on_import=self._start_import,
-            on_transfer_mods=self._start_transfer_mods,
-            on_port_mods=self._start_port_mods,
+            on_export=self._needs_whole_extract(self._start_export),
+            on_import=self._needs_whole_extract(self._start_import),
+            on_transfer_mods=self._needs_whole_extract(self._start_transfer_mods),
+            on_port_mods=self._needs_whole_extract(self._start_port_mods),
             on_whats_new=self._start_whats_new,
             on_theme_change=self._on_theme_change,
             initial_theme=saved_theme,
@@ -1554,6 +1554,9 @@ class App:
         if not rows and not wsl_rescue.failed_recently():
             return prereq_launch.ROUTE_SCRIPT, rows, ""
         self._install_vm_off = prereqs._vm_platform_off()
+        self._install_hypervisor_off = prereqs._hypervisor_off()
+        self._install_hypervisor_tried = (
+            prereqs._wsl_restart_done_for() == "hypervisor")
         restart = self._wsl_restart_needed(prereqs)
         if restart is not None:
             self._install_restart = restart
@@ -1564,7 +1567,8 @@ class App:
         route = prereq_launch.pick_route(
             True, prereqs._wsl_status_ok(), state,
             restart_pending=prereqs._wsl_restart_pending(),
-            vm_off=self._install_vm_off)
+            vm_off=self._install_vm_off,
+            hypervisor_off=self._install_hypervisor_off)
         return route, rows, state
 
     def _wsl_restart_needed(self, prereqs):
@@ -1575,7 +1579,8 @@ class App:
         from .core import runtime, wsl_rescue
         # None from wsl --status is no answer in time: not "no WSL", and
         # quite likely the very stuck WSL this is looking for
-        if self._install_vm_off or prereqs._wsl_status_ok() is False:
+        if (self._install_vm_off or self._install_hypervisor_off
+                or prereqs._wsl_status_ok() is False):
             return None
         # the Linux the app's commands run in: its own, else the default
         distro = runtime.wsl_distro()
@@ -1639,7 +1644,11 @@ class App:
         if route == prereq_launch.ROUTE_WSL:
             # the worker's answer: sc.exe is never asked on the UI thread
             if messagebox.askyesno(title, prereq_launch.wsl_setup_text(
-                    rows, vm_off=getattr(self, "_install_vm_off", False))):
+                    rows, vm_off=getattr(self, "_install_vm_off", False),
+                    hypervisor_off=getattr(
+                        self, "_install_hypervisor_off", False),
+                    tried=getattr(self, "_install_hypervisor_tried", False),
+                    has_linux=state == "ready")):
                 threading.Thread(target=self._run_install_prereqs_win,
                                  args=(script, True), daemon=True).start()
             return
@@ -2060,6 +2069,64 @@ class App:
         if hasattr(pipeline, "set_step_cb"):
             pipeline.set_step_cb(self._post_step)
 
+    # -- a running Extract the tabs can already use (PAD-2280) ----------
+    def _extract_feed(self, folder, done_cb, restore=None):
+        """``(feed, done_cb)`` for an Extract into *folder*: the live record
+        the Replace tabs list from while it runs.  The record closes as soon
+        as the pipeline is done, before a chained Auto-name renames files.
+        A run that brings a project's own edits back gets none: its tabs
+        open when the edits are in place."""
+        self._feed = None
+        if restore or getattr(self, "_pending_post_hydrate", None):
+            return None, done_cb
+        from .core.extract_feed import ExtractFeed
+
+        def changed(feed, fresh):
+            self.msg_queue.put(UiCallMsg(
+                lambda: self.window.on_extract_progress(feed, fresh)))
+
+        feed = ExtractFeed(folder, listener=changed)
+
+        def done(success, *args, **kwargs):
+            feed.finish(bool(success))
+            done_cb(success, *args, **kwargs)
+        self._feed = feed
+        return feed, done
+
+    @staticmethod
+    def _give_feed(pipeline, feed):
+        if feed is not None and hasattr(pipeline, "set_feed"):
+            pipeline.set_feed(feed)
+
+    def _needs_whole_extract(self, action):
+        """*action* as the window calls it: refused while an Extract runs."""
+        def guarded(*args, **kwargs):
+            if self._extract_in_the_way():
+                return None
+            return action(*args, **kwargs)
+        return guarded
+
+    def _extract_in_the_way(self, folder=None):
+        """True, after saying so, when an Extract is running or (with
+        *folder*) the last one into that folder did not finish."""
+        from .core import extract_feed
+        if (self.window._run_mode == "extract"
+                or folder and extract_feed.active_feed(folder)):
+            messagebox.showinfo(
+                "Still extracting",
+                "The Extract is still running. Try again when it has "
+                "finished.\n\nYou can keep choosing replacements while it "
+                "runs.")
+            return True
+        if folder and extract_feed.is_incomplete(folder):
+            messagebox.showinfo(
+                "The Extract did not finish",
+                "The last Extract into this folder was stopped before the "
+                "end, so some of the card's files are missing. Extract the "
+                "card again first.\n\nThe replacements you chose are kept.")
+            return True
+        return False
+
     # ------------------------------------------------------------------
     # Extract
     # ------------------------------------------------------------------
@@ -2196,6 +2263,7 @@ class App:
         self.window.reset_steps(mode="extract")
 
         log_cb, phase_cb, progress_cb, done_cb = self._make_callbacks()
+        feed = None
 
         # Williams-only branch: two independent toggles drive which
         # half(s) of the extract run.
@@ -2233,6 +2301,7 @@ class App:
                 self.window.reset_dmd_preview()
             capture_ready_cb = getattr(
                 self.window, "on_capture_ready", None)
+            feed, done_cb = self._extract_feed(output_path, done_cb, restore)
             self.pipeline = self._current_mfr.make_capture_pipeline(
                 in_path, output_path,
                 log_cb, phase_cb, progress_cb, done_cb,
@@ -2258,6 +2327,8 @@ class App:
                 done_cb, output_path)
             chained_done_cb = self._maybe_wrap_done_for_transcribe(
                 chained_done_cb, output_path)
+            feed, chained_done_cb = self._extract_feed(
+                output_path, chained_done_cb, restore)
             extra_kwargs = self._collect_asset_filter_kwargs()
             extra_kwargs.update(self._collect_extract_category_kwargs())
             extra_kwargs.update(self._collect_duration_names_kwargs())
@@ -2300,6 +2371,7 @@ class App:
         # raised AttributeError here on the main thread *before* the worker
         # thread started, leaving a phantom "running" UI (no worker, no log).
         self._wire_pipeline(self.pipeline)
+        self._give_feed(self.pipeline, feed)
         if restore and hasattr(self.pipeline, "restore_project"):
             self.pipeline.restore_project = dict(restore, built=in_path)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
@@ -2615,6 +2687,8 @@ class App:
             done_cb, output_path)
         chained_done_cb = self._maybe_wrap_done_for_transcribe(
             chained_done_cb, output_path)
+        feed, chained_done_cb = self._extract_feed(
+            output_path, chained_done_cb)
         # PAD-2232: on Windows without Administrator the card work runs in the elevated helper and the window
         # stays as it is (core/elevated_pipeline.py); Windows asks once, as the read starts
         from .core.elevated_pipeline import make_pipeline
@@ -2629,6 +2703,7 @@ class App:
         # Guard: non-BasePipeline plugins (e.g. JJP) lack this hook — see the
         # matching call in the basic-extract path above.
         self._wire_pipeline(self.pipeline)
+        self._give_feed(self.pipeline, feed)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
 
     def _collect_asset_filter_kwargs(self):
@@ -2827,6 +2902,8 @@ class App:
         if not os.path.isdir(assets_dir):
             messagebox.showerror("Invalid Folder",
                 f"Folder not found:\n{assets_dir}")
+            return
+        if self._extract_in_the_way(assets_dir):
             return
         from .core.ssh_card import validate_request
         from .core.card_extras import ExtrasError
@@ -3212,6 +3289,8 @@ class App:
             messagebox.showerror(
                 "Invalid Folder",
                 f"Folder not found:\n{assets_dir}")
+            return
+        if self._extract_in_the_way(assets_dir):
             return
 
         partition_override = None
@@ -3818,6 +3897,8 @@ class App:
         if not assets_dir or not os.path.isdir(assets_dir):
             messagebox.showwarning("Missing Input",
                 "Select an assets folder on the Write tab first.")
+            return
+        if self._extract_in_the_way(assets_dir):
             return
         if not os.path.isfile(os.path.join(assets_dir, ".checksums.md5")):
             messagebox.showerror("No Baseline Checksums",
@@ -4887,6 +4968,7 @@ class App:
                           then):
         """Main-thread tail of :meth:`_confirm_apply_transfer` once the
         transferred mods are written."""
+        from .core import mod_transfer
         tags_note = ("" if not res.get("group_tags")
                      else ", %d group name(s)" % res["group_tags"])
         if res.get("video_variants"):
@@ -5348,7 +5430,7 @@ class App:
             try:
                 new_label, plan = game_update.multiboot_plan(rows, raw)
             except game_update.UpdateRefused as e:
-                ui(lambda: messagebox.showwarning("Update", str(e)))
+                ui(lambda why=str(e): messagebox.showwarning("Update", why))
                 return
             names = {i: (panel._rows[i].title or os.path.basename(panel._rows[i].path or "")
                          or "image %d" % (i + 1)) for i, _p, _g in rows}

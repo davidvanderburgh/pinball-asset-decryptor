@@ -34,6 +34,7 @@ import time
 from .. import compat
 from .. import game_filled
 from .. import text_rules as R
+from ..live_extract import LiveExtractMixin
 from ..list_pick import ListPickMixin
 from .base import TabService, rpc
 
@@ -73,7 +74,7 @@ def reveal_in_file_manager(path):
             raise RuntimeError(err)
 
 
-class TextTab(ListPickMixin, TabService):
+class TextTab(LiveExtractMixin, ListPickMixin, TabService):
     ns = "text"
     key = "Replace Text"
     label = "Text"
@@ -210,6 +211,8 @@ class TextTab(ListPickMixin, TabService):
 
     # cross-tab calls the run logic fans out ----------------------------
     def invalidate_asset_scans(self, rescan_visible=True):
+        if rescan_visible and self._live_invalidate():      # PAD-2280
+            return
         self._text_scan_dir = ""
         if rescan_visible and self.window.current_tab_key() == self.key:
             self._scan_text_strings()
@@ -524,9 +527,10 @@ class TextTab(ListPickMixin, TabService):
         if rebuild_rows:
             self.set(rows=[self._row_view(r) for r in rows])
         elif changed:
-            for i in changed:
-                if 0 <= i < len(rows):
-                    self.set_item("rows", i, self._row_view(rows[i]))
+            with self.row_batch("rows"):
+                for i in changed:
+                    if 0 <= i < len(rows):
+                        self.set_item("rows", i, self._row_view(rows[i]))
         query = (self.text_search_var.get() or "").strip().lower()
         mode = self.text_change_filter_var.get()
         want_changed = (mode == "Changed") if mode in (
@@ -1509,6 +1513,30 @@ class TextTab(ListPickMixin, TabService):
         """The Scan button."""
         self._scan_text_strings()
         return True
+
+    # ------------------------------------------------------------------
+    # PAD-2280: the list while the Extract still runs (live_extract.py).
+    # The text is one file, whole when the tab opens.
+    # ------------------------------------------------------------------
+    LIVE_KIND = "text"
+
+    def _live_path(self):
+        return self._assets_path()
+
+    def _live_dir(self):
+        return self._text_scan_dir
+
+    def _live_set_dir(self, value):
+        self._text_scan_dir = value
+
+    def _live_scan(self):
+        self._scan_text_strings()
+
+    def _live_has(self, rel):
+        return True
+
+    def _live_again(self, reload=False):
+        """Nothing the rest of the run does changes the text: it stays."""
 
 
 def _same_folder(a, b):

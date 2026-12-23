@@ -4,6 +4,7 @@ import os
 import zipfile
 
 from ...core.checksums import CHECKSUMS_FILE
+from ...core.extract_feed import NO_FEED
 from .crypto import looks_like_ap_pkg
 from .games import GAME_DB, PKG_FILENAME_PATTERNS
 
@@ -55,18 +56,24 @@ def _detect_pkg(path, basename):
 # ZIP helpers (extract / create)
 # ---------------------------------------------------------------------------
 
-def extract_zip(zip_path, output_dir, progress_cb=None):
+def extract_zip(zip_path, output_dir, progress_cb=None, feed=NO_FEED):
     """Extract a ZIP archive into *output_dir*; return the member list.
 
     ``ZipFile.extract`` sanitises member paths (strips leading slashes and
     rejects ``..`` traversal), so this is safe against malicious archives.
+
+    *feed* (:class:`core.extract_feed.ExtractFeed`) hears what is in the
+    archive before any of it is unpacked, and may ask for a file sooner.
     """
     extracted = []
     with zipfile.ZipFile(zip_path, "r") as zf:
         members = zf.namelist()
         total = len(members)
-        for i, member in enumerate(members):
+        feed.plan((m.filename, m.file_size) for m in zf.infolist())
+        for i, member in enumerate(feed.in_order(members, rel=str)):
             zf.extract(member, output_dir)
+            if not member.endswith("/"):
+                feed.landed(member, final=True)
             extracted.append(member)
             if progress_cb and (i % 50 == 0 or i == total - 1):
                 progress_cb(i + 1, total, member)

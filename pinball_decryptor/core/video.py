@@ -1540,6 +1540,10 @@ def transcode_video_to(src_path, dst_path, original_info,
     """Transcode *src_path* into *dst_path*, whose extension selects the
     output container / codec.
 
+    With the graphics card turned on (:mod:`core.build_encoder`), a clip it
+    can match is encoded there, and by libx264 when that fails or comes out
+    above the slot's profile or level.
+
     Resolution, frame rate, and (where the format allows) the alpha channel
     are matched to *original_info* so the result drops into the slot it
     replaces.  When *match_length* is set, the result is trimmed or padded to
@@ -1591,6 +1595,52 @@ def transcode_video_to(src_path, dst_path, original_info,
 
     Requires ffmpeg.
     """
+    from . import build_encoder
+    options = dict(match_length=match_length, cancel_cb=cancel_cb,
+                   max_bytes=max_bytes, match_bitrate=match_bitrate,
+                   best_quality=best_quality, colour=colour, loop=loop,
+                   stretch=stretch)
+    if build_encoder.enabled():
+        ffmpeg = find_ffmpeg()
+        codec = encoder_codec(
+            os.path.splitext(dst_path)[1].lower(),
+            bool(original_info and original_info.has_alpha),
+            (original_info.vcodec or "") if original_info else "")
+        if (build_encoder.suits(original_info, codec, max_bytes, match_bitrate,
+                                best_quality, short_keyint(original_info))
+                and build_encoder.available(ffmpeg)):
+            with build_encoder.encoding():
+                ok, detail = _transcode_with(
+                    src_path, dst_path, original_info,
+                    build_encoder.encoder_args(original_info), **options)
+            if ok and not _above_slot(dst_path, original_info):
+                return True, ", ".join(
+                    a for a in (detail, build_encoder.NOTE) if a)
+            if detail == "cancelled":
+                return False, detail
+            if not ok:
+                build_encoder.failed(ffmpeg)
+    return _transcode_with(src_path, dst_path, original_info, None, **options)
+
+
+def _above_slot(path, slot_info):
+    """Whether the H.264 clip at *path* came out at a higher profile or level
+    than the slot's own, or can't be read back at all."""
+    made = detect_video_info(path)
+    rank, slot_rank = profile_rank(made), profile_rank(slot_info)
+    if rank is None or (slot_rank is not None and rank > slot_rank):
+        return True
+    return bool(slot_info.level and slot_info.level > 9
+                and (made.level or 0) > slot_info.level)
+
+
+def _transcode_with(src_path, dst_path, original_info, gpu_args,
+                    match_length=False, cancel_cb=None, max_bytes=None,
+                    match_bitrate=None, best_quality=False, colour=None,
+                    loop=False, stretch=False):
+    """One go at :func:`transcode_video_to`: by *gpu_args*, the graphics
+    card's H.264 flags, or with ``None`` by the processor."""
+    from . import build_encoder
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         return False, "need ffmpeg to convert video"
@@ -1600,6 +1650,9 @@ def transcode_video_to(src_path, dst_path, original_info,
     vargs, aargs = _video_codec_args(ext, alpha, slot_codec)
     if vargs is None:
         return False, f"unsupported target format {ext}"
+    h264 = "libx264" in vargs
+    if gpu_args:
+        vargs = list(gpu_args)
 
     actions = []
     # Worth one word in the log when the slot's own codec is what we encoded
@@ -1699,7 +1752,7 @@ def transcode_video_to(src_path, dst_path, original_info,
     vmatch = None
     best = bool(best_quality and not budget)
     best_cap = best_quality_cap(original_info) if best else 0
-    if (not budget and "libx264" in vargs
+    if (not budget and h264
             and match_bitrate and match_bitrate > 0):
         floor = 0
         if (original_info and original_info.width > 0
@@ -1736,8 +1789,11 @@ def transcode_video_to(src_path, dst_path, original_info,
                 if original_info and original_info.fps > 0:
                     cmd += ["-r", f"{original_info.fps:.4f}"]
                 cmd += vargs
-                if "libx264" in vargs:
-                    cmd += _h264_profile_args(original_info, scaled_to_slot)
+                if h264:
+                    pinned = _h264_profile_args(original_info,
+                                                scaled_to_slot)
+                    cmd += (build_encoder.level_args(pinned, original_info)
+                            if gpu_args else pinned)
                 cmd += _keyint_args(original_info)
                 if budget:
                     cmd += ["-b:v", str(_vbps)]
@@ -1747,8 +1803,10 @@ def transcode_video_to(src_path, dst_path, original_info,
                 elif vmatch and (_floored or not best):
                     cmd += ["-b:v", str(vmatch), "-maxrate", str(vmatch),
                             "-bufsize", str(vmatch * 2)]
-                elif best and "libx264" in vargs:
-                    cmd += ["-crf", str(BEST_CRF), "-maxrate", str(best_cap),
+                elif best and h264:
+                    cmd += (["-cq", str(build_encoder.BEST_CQ), "-b:v", "0"]
+                            if gpu_args else ["-crf", str(BEST_CRF)])
+                    cmd += ["-maxrate", str(best_cap),
                             "-bufsize", str(best_cap * 2)]
                 elif best and _is_vpx(vargs):
                     cmd += ["-crf", "20", "-b:v", "0"]

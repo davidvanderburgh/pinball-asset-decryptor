@@ -54,6 +54,7 @@ class ExtractPipeline(BasePipeline):
         self._check_cancel()
 
         os.makedirs(self.output_dir, exist_ok=True)
+        self.feed.begin()
 
         self._set_phase(1)
         self._log("Extracting archive...", "info")
@@ -63,6 +64,7 @@ class ExtractPipeline(BasePipeline):
                 members = tar.getmembers()
                 total = len(members)
                 self._log(f"  {total} entries found.", "info")
+                self.feed.plan((m.name, m.size) for m in members if m.isfile())
                 for i, m in enumerate(members):
                     self._check_cancel()
                     safe = safe_member(m, self.output_dir)
@@ -70,6 +72,8 @@ class ExtractPipeline(BasePipeline):
                         self._log(f"  Skipping unsafe entry: {m.name}", "error")
                         continue
                     tar.extract(safe, self.output_dir, set_attrs=True)
+                    if safe.isfile():
+                        self.feed.landed(safe.name, final=True)
                     if i % 25 == 0 or i == total - 1:
                         self._progress(i + 1, total, safe.name)
         except (tarfile.TarError, EOFError) as e:
@@ -140,6 +144,7 @@ class IsoExtractPipeline(BasePipeline):
                 f"  wsl -u root apt-get install -y e2fsprogs gzip")
 
         os.makedirs(self.output_dir, exist_ok=True)
+        self.feed.begin()
 
         self._set_phase(1)
         try:

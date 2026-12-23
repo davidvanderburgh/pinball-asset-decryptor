@@ -176,6 +176,8 @@ def test_every_view_edits_one_program_with_one_history(tmp_path):
     names = set().union(*stubs.values()) - {"useState", "useRef", "useEffect", "call", "html"}
     (tmp_path / "core" / "ui.js").write_text(_UI + "".join("export const %s = () => null;\n" % n for n in sorted(names)),
                                               encoding="utf-8")
+    shutil.copy(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "core", "colsort.js"),
+                tmp_path / "core" / "colsort.js")         # PAD-2269
     (tmp_path / "tabs" / "modes_dialogs.js").write_text("export const PlayButton = () => null;\n", encoding="utf-8")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     (tmp_path / "run.js").write_text(_RUN, encoding="utf-8")

@@ -62,9 +62,41 @@ among it. One mode more changes all three things at once:
 
 ## What this does not change
 
+Since PAD-2274 a build with modes is updated in place too: see
+[pad2274_mode_update.md](pad2274_mode_update.md). As it stood here:
+
 A build that carries modes is always made from the original (item 149: modes
 change the system partition and the manifest's shape). Both builds in the
 ticket carried modes, so the version gate was not what cost them the rebuild;
 the sound banks were. The five minutes an unchanged build still takes are
 reading the card, checking the kept banks, the modes' files, growing to 32 GB
 and copying about 550 files on.
+
+## The bank step of an unchanged build now (PAD-2276)
+
+The 1 min 6 s in the table is out of date. When every input of a bank and the
+build's `image.bin` have the checksums they had at the last check, the bank is
+not derived again: it is copied out of the cache, its own checksum checked on
+the way, with no firmware run to check it. Any other change goes the long way: a
+changed `image.bin` or bank number derives the kept bank again, a changed
+sound or staged bank encodes it.
+
+What was left was reading: `image.bin`, the staged banks and the kept banks,
+one after another. They are now read side by side (`bank_reuse._read_ahead`,
+`_kept_files`). Measured on a copy of the Heisei project, 35 banks, nothing
+changed, 32 GB, files already in the system's cache:
+
+| Part | Before | After (two runs) |
+|---|---|---|
+| Checksums and copies of the kept banks | 9.9 s | 4.0 s, 3.9 s |
+| Whole bank step | 18.5 s | 13.0 s, 11.9 s |
+
+The first unchanged build straight after the full encode took 24.4 s before
+the change. The rest of the step stages the banks, writes their tables and
+resolves every sound id in them, which still runs on every build.
+
+| Platform | Kept banks derived again on a Write? |
+|---|---|
+| Stern Spike 2 | No, when nothing changed (above) |
+| Stern Spike 3 | Nothing to skip: its Write has no firmware derive or sound bank check |
+| Other makers | Nothing to skip: only the Spike 2 code derives sound banks |

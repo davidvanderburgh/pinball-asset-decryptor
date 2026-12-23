@@ -973,7 +973,8 @@ function dim(on) { if (dragging && dragging.el) dragging.el.classList.toggle("bk
 
 // PAD-2322: a drag is taken by the whole area that holds the blocks, not by the thin lines between them: a block goes to
 // the line nearest the pointer, a value to the slot nearest it in the row under it. What is lit (ed.aim: {path, i} a
-// line, {slot} a slot, {hat} the strip for a new script) is where it lands.
+// line, {slot} a slot, {hat} the strip for a new script) is where it lands. A block let go on that strip, or under it,
+// asks for its When and starts a script.
 // PAD-2349: open: the lit line opens to the block's height and the blocks part. Lines are compared where they are with
 // none open (aimY), measured once a drag and again when the editor is drawn anew (a script unfolds) or its width changes.
 const pathOf = (text) => text.split("/").map((k) => (/^\d+$/.test(k) ? Number(k) : k));
@@ -1019,7 +1020,9 @@ function restLines(zone, ed) {
     });
     const room = roomFor(dragging.high || ROOM_MIN);
     zone.style.setProperty("--bk-room", room + "px");
-    m = dragging.lines = { zone, ed, width: box.width, lines, room: room * zoom };
+    const strip = zone.querySelector(".bk-newscript");
+    m = dragging.lines = { zone, ed, width: box.width, lines, room: room * zoom,
+      strip: strip ? strip.getBoundingClientRect().top - box.top - opened : Infinity };
   }
   return { ...m, top: box.top };
 }
@@ -1030,11 +1033,12 @@ function aim(e, ed) {
   if (tpl && tpl.hat) return zone.querySelector(".bk-newscript") ? { hat: true } : null;
   if (tpl && !tpl.op) return slotAt(e, ed);
   const scripts = zone.querySelector(".bk-scripts");
-  const { top, lines, room } = restLines(zone, ed);
+  const { top, lines, room, strip } = restLines(zone, ed);
   if (scripts && e.clientY < top) return null;                                       // over the mode's settings
   const now = ed.aim.get();
   const lit = now && now.open && lines.find((l) => l.i === now.i && samePath(l.path, now.path));
   const y = aimY(e.clientY - top, lit && { mid: (lit.top + lit.bottom) / 2, extra: room - (lit.bottom - lit.top) });
+  if (scripts && y >= strip) return { hat: true };
   const l = nearestLine(y, lines.filter((q) => !(from && within(q.path, [...from, i]))));   // not into itself
   if (l) {
     const stays = from && !copyKey(e) && samePath(l.path, from) && (l.i === i || l.i === i + 1);   // it is there already
@@ -1082,6 +1086,13 @@ export function dropZone(ed) {
       const to = ed.aim.get() || aim(e, ed), { tpl, from, i } = dragging;             // what is lit is where it lands
       dim(false);
       const zone = e.currentTarget, x = e.clientX, y = e.clientY;
+      if (to && to.hat && !(tpl && tpl.hat) && (ed.prog.scripts || []).length) {
+        const taken = from && !copyKey(e) ? { stack: from, i } : null;
+        dragging = null;
+        ed.setOver(null);
+        openMenu({ x, y }, hatMenu(ed, clone(from ? at(ed.prog, from)[i] : tpl), taken));
+        return;
+      }
       const land = to && !to.slot ? lift(zone.closest(".bk-ws, .rc-grid") || zone, pageZoom() || 1) : null;
       if (to && to.path) {
         const move = { from: from && !copyKey(e) ? from : null, i, to: to.path, j: to.i };
@@ -1115,6 +1126,13 @@ export function Stack({ list, path, ed }) {
     <button type="button" class="bk-add" onClick=${(e) => { e.stopPropagation(); ed.setTarget(path); openMenu(e.currentTarget, addMenu(ed, path)); }}
       ...${tip("Add a block at the end of this stack")}>+ ${list.length ? "" : "add a block"}</button>
   </div>`;
+}
+
+// The When blocks to start a new script with, holding blk when one is given; taken: {stack, i}, where blk is moved from
+function hatMenu(ed, blk, taken) {
+  return [{ header: "Pick what starts this script" },
+    ...hatTemplates(ed.ch, ed.timers, ed.prog.menus || [], ed.vars)
+      .map((h) => ({ label: paletteHatLabel(ed.ch, h), onClick: () => ed.startScript(clone(h), blk, taken) }))];
 }
 
 function addMenu(ed, path) {
@@ -1498,10 +1516,14 @@ export function Script({ s, si, n, ed, fold }) {
   </div>`;
 }
 
-// The strip under the scripts that takes a When block for a new one
+// The strip under the scripts that starts a new one: with a When block, or with any other and the When picked for it
 export function NewScript({ ed, any }) {
   const over = useLit(ed, (to) => !!(to && to.hat));
-  return html`<div class=${cx("bk-newscript small muted", over && "over")}>${any ? "Drag a When block here, or press one on the left, for another script." : "Start with a When block from the left: drag it here or press it."}</div>`;
+  return html`<div class=${cx("bk-newscript small muted", over && "over")}>
+    <button type="button" class="bk-add" aria-label="New script" onClick=${(e) => { e.stopPropagation(); openMenu(e.currentTarget, hatMenu(ed)); }}
+      ...${tip("Starts a new script. Pick what starts it from the list.")}>+</button>
+    <span>${any ? "Drag a block here, or press +, for another script." : "Start with a When block from the left: drag it here or press it."}</span>
+  </div>`;
 }
 
 // ------------------------------------------------------------------ the palette
@@ -2125,6 +2147,24 @@ export function useEd(pg, ch) {
     },
     insert: (stack, i, blk) => edit((d) => { at(d, stack).splice(i, 0, blk); }),
     addScript: (hat) => edit((d) => { d.scripts = [...(d.scripts || []), { hat, do: [] }]; setTarget(["scripts", d.scripts.length - 1, "do"]); }),
+    startScript: (hat, blk, taken) => {
+      let n = 0;
+      edit((d) => {
+        if (taken) {
+          const l = at(d, taken.stack);
+          if (l && JSON.stringify(l[taken.i]) === JSON.stringify(blk)) l.splice(taken.i, 1);   // an undo may have come between
+        }
+        n = (d.scripts || []).length;
+        d.scripts = [...(d.scripts || []), { hat, do: blk ? [blk] : [] }];
+        setTarget(["scripts", n, "do"]);
+      });
+      pg.folds.set(n, true);
+      setTimeout(() => {                                             // once it is drawn: all of it, not its When alone
+        showRow([["scripts", n, "hat"]], "nearest");
+        const el = document.querySelector(`[data-bk-path="scripts/${n}/hat"]`);
+        if (el) el.closest(".bk-script").scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }, 50);
+    },
     addToTarget: (blk) => { edit((d) => {
       let path = target && at(d, target) ? target : null;
       if (!path) {

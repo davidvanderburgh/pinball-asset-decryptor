@@ -14,18 +14,21 @@ Routes
   GET  /events?since=N        Server-Sent Events after N (or ?poll=1: JSON)
   GET  /media?p=<path>        a local file (audio, video, picture) with Range
   GET  /thumb?p=&w=&h=        a small copy of a picture file for a list cell (core/thumb_cache.py)
+  GET  /clip?p=&w=&h=[&strip=1&d=]  a clip's first frame, or a sheet of frames through it (core/clip_strip.py)
 """
 
 import json
 import os
 import re
+import select
+import socket
 import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from ..core import thumb_cache
+from ..core import clip_strip, thumb_cache
 from . import ui_prefs
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -133,6 +136,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._media((query.get("p") or [""])[0], _keep(query))
         if path == "/thumb":
             return self._thumb((query.get("p") or [""])[0], query)
+        if path == "/clip":
+            return self._clip((query.get("p") or [""])[0], query)
         if path == "/screen":
             return self._screen()
         return self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
@@ -281,15 +286,46 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         return True
 
-    def _thumb(self, raw_path, query):
-        path = os.path.normpath(raw_path) if raw_path else ""
-
+    @staticmethod
+    def _box(query):
         def side(name):
             try:
                 return max(16, min(512, int((query.get(name) or ["64"])[0])))
             except ValueError:
                 return 64
-        w, h = side("w"), side("h")
+        return side("w"), side("h")
+
+    def _clip(self, raw_path, query):
+        """PAD-2345: the pictures a Video row shows under the pointer."""
+        path = os.path.normpath(raw_path) if raw_path else ""
+        w, h = self._box(query)
+        sheet = (query.get("strip") or ["0"])[0] == "1"
+        try:
+            st = os.stat(path)
+            dur = float((query.get("d") or ["0"])[0])
+        except (OSError, ValueError):
+            return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+        keep = _keep(query)
+        etag = '"c%d-%s-%dx%d-%d"' % (clip_strip.VERSION, clip_strip.stamp(st), w, h, sheet)
+        if self._unchanged(etag, keep):
+            return None
+        data = (clip_strip.strip(path, w, h, dur if 0 < dur < 1e6 else 0.0, wanted=self._still_there) if sheet
+                else clip_strip.first(path, w, h))
+        if data is None:
+            return self._send(HTTPStatus.NOT_FOUND, b"no picture", "text/plain")
+        return self._send(HTTPStatus.OK, data, "image/jpeg", {"ETag": etag, "Cache-Control": keep})
+
+    def _still_there(self):
+        """False when the page has dropped the request (the pointer moved on before its turn came)."""
+        try:
+            gone, _w, _x = select.select([self.connection], [], [], 0)
+            return not gone or bool(self.connection.recv(1, socket.MSG_PEEK))
+        except (OSError, ValueError):
+            return False
+
+    def _thumb(self, raw_path, query):
+        path = os.path.normpath(raw_path) if raw_path else ""
+        w, h = self._box(query)
         try:
             st = os.stat(path)
         except (OSError, ValueError):

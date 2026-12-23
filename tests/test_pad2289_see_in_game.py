@@ -155,6 +155,7 @@ class _Emu(WSG.SeeInGameMixin):
         self._last_up, self._starting, self._stopping, self._preparing = up, False, False, None
         self._start_error = self._last_refusal = ""
         self._live_set = None
+        self._last_info, self.launcher = {"running": "1"}, False
         self.emulate_card_var, self.emulate_overrides_var = _Var(card if up else ""), _Var(False)
         self.window = types.SimpleNamespace(service=lambda ns: None)
         self.state, self.logs, self.asked, self.started, self.boots = {}, [], [], 0, True
@@ -173,7 +174,7 @@ class _Emu(WSG.SeeInGameMixin):
         return self.emulate_card_var.get()
 
     def _launched(self):
-        return False
+        return self.launcher
 
     def start(self):
         self.started += 1
@@ -275,6 +276,20 @@ def test_a_start_that_fails_gives_its_reason():
     emu.boots = False
     emu.start = lambda: setattr(emu, "_last_refusal", "No checksums in this project.")
     assert emu.click() == "No checksums in this project."
+
+
+def test_nothing_is_asked_of_the_game_while_its_card_is_still_being_copied(monkeypatch):
+    emu = _Emu(_plan(), [OK], [True])
+    emu._last_info, waits = {"running": "0"}, []
+
+    def sleep(s):                                # the tab is up, and the count of its parts drops out once
+        waits.append(emu.asked[:])
+        emu._last_up, emu.launcher = len(waits) != 3, True
+        if len(waits) == 9:
+            emu._last_info = {"running": "1"}
+    monkeypatch.setattr(WSG.time, "sleep", sleep)
+    emu.click()
+    assert len(waits) >= 9 and not any(waits[:9]) and [a[0] for a in emu.asked].count("startmode") == 1
 
 
 def test_cancel_ends_the_wait():

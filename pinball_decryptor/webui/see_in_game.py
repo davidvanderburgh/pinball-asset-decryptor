@@ -215,14 +215,19 @@ class SeeInGameMixin(SeeCard):
         text = self._see_play(alive, say, plan, project)
         return "%s %s" % (text, TEXT_STALE) if text and stale else text
 
+    def _see_game_up(self):
+        """Whether the game itself runs. ``_last_up`` is True as soon as any part of the rig does,
+        and copying a card onto the rig is a part of it that can take half an hour."""
+        return bool(self._last_up) and (self._last_info or {}).get("running") == "1"
+
     def _see_wait_up(self, alive):
         """Until the run is up: "" then, else why it never will be. A first start copies the card
         and converts the edits, so there is no time limit while the tab is busy with it."""
         idle = 0
         while alive():
-            if self._last_up:
+            if self._see_game_up():
                 return ""
-            busy = self._starting or self._stopping or self._launched() or self._preparing is not None
+            busy = self._last_up or self._starting or self._stopping or self._launched() or self._preparing is not None
             idle = 0 if busy else idle + 1
             if idle >= 4:
                 return self._start_error or getattr(self, "_last_refusal", "") or TEXT_NO_START
@@ -270,7 +275,7 @@ class SeeInGameMixin(SeeCard):
         where its answers begin in mode.log; ``("ended", "", 0)`` when the run went down."""
         end = time.monotonic() + TRIES_S
         while alive() and time.monotonic() < end:
-            if not self._last_up:
+            if not (self._last_up or self._launched()):
                 return "ended", "", 0
             say(TEXT_ASKING % target.label)
             self._see_clips_from = self._see_clip_end()

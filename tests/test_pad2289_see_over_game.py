@@ -289,9 +289,10 @@ class _SternTab:
         self.window = types.SimpleNamespace(current_mfr=types.SimpleNamespace(key="stern", _era="spike3"))
         self._starting = self._stopping = self._last_up = False
         self._preparing, self._s3_slot, self.accepts, self.begun = None, None, accepts, []
+        self._s3_foot, self.launcher = None, False
 
     def _launched(self):
-        return self._starting
+        return self._starting or self.launcher
 
     def _see_call(self, fn, *a):
         return fn(*a)
@@ -325,6 +326,22 @@ def test_a_spike3_run_is_its_own_until_the_user_starts_one():
     tab._starting, tab._last_up = False, True
     assert see._see_state() == "own"
     see._see_rig_starting()
+    assert see._see_state() == "user"
+
+
+def test_a_spike3_game_is_up_once_its_launcher_says_it_runs():
+    tab = _SternTab()
+    see = WOG.Spike3Run(tab)
+    tab.launcher = True
+    for up in (True, False, True):               # the tab's count comes and goes while the card is unpacked
+        tab._last_up, tab._s3_foot = up, ("copy", 40, "Preparing the Spike 3 card")
+        assert see._busy and not see._last_up
+    tab._s3_foot = ("run", 100, "Running")
+    for tab._last_up in (True, False):
+        assert see._last_up and not see._busy
+    tab.launcher, tab._s3_foot = False, None
+    assert not see._last_up and not see._busy
+    tab._last_up = True                          # a run left by an earlier start of the app
     assert see._see_state() == "user"
 
 

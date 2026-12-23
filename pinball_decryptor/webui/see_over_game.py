@@ -198,12 +198,15 @@ class Spike3Run(OverGameMixin):
 
     @property
     def _last_up(self):
-        return self._emu._last_up
+        """The game is running. While the tab's own launcher runs, its last word says so: the tab
+        itself counts as up from the moment the launcher starts unpacking the card."""
+        e = self._emu
+        return (e._s3_foot or ("",))[0] == "run" if e._launched() else bool(e._last_up)
 
     @property
     def _busy(self):
         e = self._emu
-        return bool(e._starting or e._stopping or e._preparing is not None or (e._launched() and not e._last_up))
+        return bool(e._starting or e._stopping or e._preparing is not None or (e._launched() and not self._last_up))
 
     def _stop_async(self):
         self._emu.stop()

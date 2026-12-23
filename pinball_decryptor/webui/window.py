@@ -1238,12 +1238,12 @@ class WebWindow:
         })
         return answer == "yes"
 
-    def ask_pick(self, title, message, options, value=None):
+    def ask_pick(self, title, message, options, value=None, ok="Load"):
         """One choice from a list (PAD-2256: the theme a file goes into). *options* ``[{"value", "label", "note"}]``;
-        the note under the list is the one of the option picked. Returns the value, or None (Cancel)."""
+        the note under the list is the one of the option picked; *ok* is the button's name. Returns the value, or None (Cancel)."""
         answer = self.ctx.dialogs.ask({
             "kind": "pick", "title": title or "", "message": str(message or ""), "options": options,
-            "value": value})
+            "value": value, "ok": ok})
         values = {str(o["value"]): o["value"] for o in options}
         return values.get(str(answer))
 

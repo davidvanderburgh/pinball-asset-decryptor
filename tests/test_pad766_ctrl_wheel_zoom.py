@@ -66,6 +66,8 @@ def _imports(src):
     for m in re.finditer(r"import \{([^}]*)\}\s*from \"\./([\w/.-]+)\"", src):
         mods.setdefault(m.group(2), set()).update(
             n.strip() for n in m.group(1).split(",") if n.strip())
+    for name in re.findall(r"^import \"\./([\w/.-]+)\"", src, re.M):     # imported for its side effects only
+        mods.setdefault(name, set())
     return mods
 
 

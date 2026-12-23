@@ -27,6 +27,7 @@ import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from 
 // progress windows the shellx service drives (docs/plans/web_ui_tabs/shellx.md).
 import { ShellxOverlays } from "./shellx_dialogs.js";
 import { CustomGames } from "./custom_games.js";
+import "./shellx_compare.js";   // Project > Compare projects
 // The Build / flash dialog floats over any tab (Write, and Multi-boot's
 // Build / flash card...), so opening it no longer switches tabs.
 import { WriteOverlays } from "./tabs/write_dialogs.js";
@@ -298,6 +299,8 @@ export function projectMenuItems(shell) {
     { label: "Properties…", disabled: running || !have, onClick: () => call("ui.call_back", "on_project_properties") },
     { label: "Change history…", disabled: running || !have, onClick: () => call("shellx.change_history") },
     { label: "Relink moved files…", disabled: running || !have, onClick: () => call("ui.call_back", "on_relink_project") },
+    { label: "Compare projects…", disabled: running || !have, onClick: () => openDialog("project_compare"),
+      title: { head: "Compare projects", lines: ["Shows how the pictures and scenes of this project differ from another project of the same game.", "Comparing changes nothing. You can then bring the changes you want from the other project into this one."] } },
     // PAD-1015: every replacement file in one folder, and back onto a fresh extract
     // PAD-2073: a backup of the whole project, put back in full on a fresh extract
     { label: "Export replacements / backup modpack…", disabled: running || !have, onClick: () => openDialog("project_export_files"),

@@ -547,6 +547,7 @@ SETTINGS_LEFT = {
     "project_on_card_battle": "the Write's own choice of what goes on the card",
     "extras": "private: remote access and its keys",
     "wifi_qr": "private: the Wi-Fi's name and password",
+    "mode_boards": "private: the boards this machine joined, with the secret each one takes its scores by",
     "pokemon_pools": "written into the game program itself; not proven safe to write a second time over a card "
                      "already written with them",
     "jukebox_music": "the game songs a jukebox off Stern plays in place of: only Stern cards carry their settings",

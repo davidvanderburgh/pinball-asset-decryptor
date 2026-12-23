@@ -5584,8 +5584,9 @@ GENERAL_CONTENT = [
      "**Save report…** saves the list as a web page with the pictures in it. "
      "Comparing changes nothing in either project.\n\n"
      "To bring changes from **(B)** into **(A)**, tick the rows you want and press "
-     "**Merge into (A)…**. A scene brings the pictures it draws, and its lines' "
-     "colors and words. The letters of a font are a row of their own under "
+     "**Merge into (A)…**. A scene brings the pictures and animation frames it "
+     "draws, and its lines' colors and words. If (B) has themes that show the scene in "
+     "their own way, PAD asks which of your themes each one goes into. The letters of a font are a row of their own under "
      "Pictures. PAD makes a backup first, **Undo merge** takes the merge back, and "
      "(B) is never changed. To go the other way, open project (B) and compare "
      "again."),

@@ -9,7 +9,10 @@ tabs, so each can be changed or cleared there and a Write builds them; (B) is on
   profile on brings the file and the profile.
 * A scene is made to look as in (B): its parts placed, shown and tinted by the Scenes tab's own
   load (:func:`..plugins.stern.scene_edit.look_plan`), then its lines' colours, layout and words.
-  The pictures its parts draw come with it.
+  The pictures its parts draw come with it, an animation's frame by frame.
+* The themes (B) shows a ticked scene in otherwise go into themes of (A), those the user says
+  (Simon, 2026-12-23: "it should ask if we want to do the theme for that scene here too"): the same
+  merge, with both projects read as the theme shows them (``scene_edit.ThemeDir``).
 
 A scene is then compared again, and what is still different is said rather than assumed.  A backup
 is made first, a merge that fails or is cancelled is taken back, and :meth:`Undo.put_back` takes
@@ -145,14 +148,18 @@ class _Pictures:
         from ..plugins.stern import scene_edit
         self.sa, self.sb, self.z = sa, sb, z
         self.data = staged_changes.load(sb.folder) or {}
-        self.placed = set(self.data.get(scene_edit.PLACE_KEY) or ())
-        self.members, self.take, self.letters = {}, {}, set()
+        self.placed = set(scene_edit.placed_rels(sb.folder))
+        self.members, self.take, self.colored = {}, {}, {}
 
     def color(self, rel_b):
         """The colour switch and profile (B) has on its picture."""
+        from . import colour_profile as cp
         from ..plugins.stern import scene_share
-        if (self.sb.picks.get(rel_b) or {}).get("colour") is None:
+        prof = (self.sb.picks.get(rel_b) or {}).get("colour")
+        if prof is None:
             return {"color": False, "profile": None}
+        if getattr(self.sb.folder, "theme", 1) > 1:      # the theme's own, else the one it shares
+            return {"color": True, "profile": cp._profile_dict(prof)}
         return {"color": True, "profile": scene_share._profile_raw(self.data, "images/" + rel_b)}
 
     def add(self, rel_a, rel_b):
@@ -172,6 +179,113 @@ class _Pictures:
         self.take[key] = dict(self.color(rel_b), file=self.members[src], name=os.path.basename(src), keep=keep)
         if mine:
             self.take[key]["place_own"] = "images/" + rel_b in self.placed
+
+    def drawn(self, a, b, by_look):
+        """What scene *a* of (A) draws otherwise than *b* of (B) and :func:`scene_edit.look_plan` does
+        not bring: the pictures of an animation or a filled shape, and one whose file (A) has too but
+        shows in other colours.  *by_look*: the pictures it does bring are left to it."""
+        pa, pb = PC.both_parts(self.sa, a, self.sb, b) or (({}, {}), ({}, {}))
+        for i, p in pa[0].items():
+            q = pb[0].get(i)
+            if q is None or q["name"] != p["name"]:
+                continue
+            pairs = [(x, y, False) for x, y in zip(p["frames"], q["frames"])
+                     if x and y] if len(p["frames"]) == len(q["frames"]) else []
+            if p["rel"] and q["rel"]:
+                pairs.append((p["rel"], q["rel"], by_look))
+            for x, y, look in pairs:
+                if "images/" + x in self.take or "images/" + x in self.colored:
+                    continue
+                theirs, project = _bytes(self.sb.file(y)), os.path.join(self.sa.folder, "images", *x.split("/"))
+                pick = self.sb.picks.get(y) or {}
+                if theirs is None or look and theirs != _bytes(project) and (
+                        pick.get("path") or os.path.basename(x) != os.path.basename(y)):
+                    continue
+                off = PC._apart(self.sa, x, self.sb, y)
+                if off is not None and not off[0]:
+                    continue
+                c = self.color(y)
+                if getattr(self.sa.folder, "theme", 1) > 1 and c["color"] and theirs == _bytes(self.sa.file(x)):
+                    self.colored["images/" + x] = c      # the same file: the theme only colors it
+                else:
+                    self.add(x, y)
+
+
+def _bytes(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+# ------------------------------------------------------------------ animations
+def _pulse(loop):
+    """The ``pulse`` and ``period`` of an ``anim`` edit that gives *loop* its fades, or {}."""
+    import math
+    from ..plugins.stern import scene_edit as SE
+    alpha, frames = loop["alpha"], loop["frames"]
+    if not alpha:
+        return {}
+    for period in range(2, frames + 1):
+        if period < frames and abs(alpha[period] - 1.0) > 0.002:
+            continue
+        c = min(0.5 + 0.5 * math.cos(2 * math.pi * f / period) for f in range(period))
+        low = max(0.0, min(1.0, (min(alpha) - c) / (1.0 - c)))
+        op = {"pulse": round(low, 4), "period": period}
+        got = SE.anim_loop(dict(op, images=loop["images"][1:], every=loop["every"]))
+        if got["frames"] == frames and all(abs(x - y) < 0.004 for x, y in zip(got["alpha"], alpha)):
+            return op
+    return {}
+
+
+def _as_pictures(man, mine):
+    """*man* with each group that is a loop of pictures (an animated picture of a card PAD built)
+    read as that picture, but for the ones scene *mine* has as well; and ``{node id: loop}`` of the
+    animated pictures among its parts."""
+    import copy
+    from ..plugins.stern import scene_edit as SE
+    man = copy.deepcopy(man)
+    here = {n["id"]: n.get("name") for n, _p, _i in SE._look_walk(mine)}
+    loops = {}
+    for n, _parent, _i in SE._look_walk(man):
+        loop = PC.loop_of(man, n)
+        if loop is None or not n.get("loop") and here.get(n["id"], _NONE) == n.get("name"):
+            continue
+        if not n.get("loop"):
+            kid = (man["objects"][str(n["comps"][0][1])]["kids"])[0]
+            n["comps"] = [list(c) for c in kid["comps"]]
+        n["loop"] = loop
+        loops[int(n["id"])] = loop
+    return man, loops
+
+
+def _anim_op(add, loop, pics, added):
+    """The ``anim`` edit that plays *loop* on the picture the edit *add* brings, which keeps when it
+    shows and fades: that goes from *add* into the edit's own timeline."""
+    from ..plugins.stern import scene_edit as SE
+
+    def at(steps, frame, default):
+        got = [s for s in steps if s[0] <= frame]        # each key holds until the next
+        return got[-1][1] if got else default
+    kf, col = add.get("kf") or [[1, 1]], add.get("col") or []
+    alphas = [[f, float(m[3])] for f, m, _a in col]
+    op = {"op": "anim", "node": add["id"],
+          "track": [[f, int(at(kf, f, 0)), at(alphas, f, 1.0)] for f in sorted({k[0] for k in kf + alphas})]}
+    if col:
+        add["col"] = [[1, [float(v) for v in col[0][1][:3]] + [1.0], list(col[0][2])]]
+    if len(loop["images"]) > 1:
+        op.update(images=[], every=loop["every"])
+        for im in loop["images"][1:]:
+            blob = _bytes(pics.sb.file(im["image"]))
+            if blob is None:
+                continue
+            rel = SE._copy_in(pics.sa.folder, blob, im["image"])
+            w, h = pics.sb.size(im["image"]) or (int(im["w"]), int(im["h"]))
+            op["images"].append({"image": rel, "w": w, "h": h})
+            added[rel] = pics.color(im["image"])
+    op.update(_pulse(loop))
+    return op
 
 
 # ------------------------------------------------------------------ scenes
@@ -224,6 +338,43 @@ def _white(node):
     return all(abs(v - 1.0) < 0.005 for step in node.get("col") or () for v in step[1][:3])
 
 
+def _theme_lines(sb, card, here, there, shown):
+    """What the lines *here* need to look as a theme of (B) shows them: ``({node id: {"color",
+    "profile"}}, [Font bar edits])``.  The Text tab's colours are every theme's, so a line takes the
+    theme's colour profile, or where its colour before the profile is another one too, the colour
+    itself.  *there*: (B)'s lines before their profiles, *shown* after."""
+    from . import colour_profile as cp, staged_changes
+    from ..plugins.stern import text_colour, text_colors
+    folder, looks, ops = sb.folder, {}, []
+    data, man, edits = staged_changes.load(folder) or {}, sb.scene(card, False), sb.edits.get(card) or ()
+    fonts, resolve = text_colour.fonts_by_key(folder), cp.asset_resolver(folder, data, identity=True)
+    own = text_colour.own_colours(edits)
+
+    def rgb(o, tint=(1.0, 1.0, 1.0)):
+        return tuple(max(0, min(255, round(float(v) * t * 255)))
+                     for v, t in zip((o.get("rgba") or (1, 1, 1))[:3], tint))
+    for nid, (_oid, o, _n) in here.items():
+        if nid not in there or nid in own:
+            continue
+        _o, w, n = there[nid]
+        sw = text_colour.line_switch(folder, card, man, n, edits, data, fonts) or {}
+        prof = resolve("text", sw["rel"]) if sw.get("on") else None
+        if prof is None and sw.get("art") and text_colour.font_on(sw, data, folder):
+            got = text_colour.font_looks(sw, data, resolve, folder, identity=True)
+            prof = got[0] if got and all(p == got[0] for p in got) else None
+        if o.get("styled") or rgb(o) == rgb(w):
+            if prof is not None:
+                looks[nid] = {"color": True, "profile": cp._profile_dict(prof)}
+            continue
+        _t, t, tn = shown.get(nid) or there[nid]
+        tints = {tuple(round(float(v), 4) for v in step[1][:3]) for step in tn.get("col") or ()} or {(1.0, 1.0, 1.0)}
+        if len(tints) == 1:                              # one that fades through colors is left, and said
+            to = rgb(t, next(iter(tints)))
+            ops.append({"op": "text_colour", "node": nid, "rgb": [v / 255.0 for v in to],
+                        "pick": text_colors.to_hex(to), "bright": 100})
+    return looks, ops
+
+
 def _line_colors(here, there):
     """``(Text tab colours {line: (from, to)}, Font bar edits)`` that give the lines *here* the
     colour they have *there*.  The Text tab's changes a line's own colour and leaves its fades
@@ -272,8 +423,17 @@ def _clean_lines(folder, cards):
     edits = scene_edit.load(folder)
     for card in cards:
         if edits.get(card):
-            edits[card] = [op for op in edits[card] if op.get("op") != "text_colour"]
+            # the pictures added here go as well: the ones coming in are added as (B) has them
+            gone = {op.get("id") for op in edits[card] if op.get("op") == "add_picture"}
+            edits[card] = [op for op in edits[card] if op.get("op") not in ("text_colour", "add_picture")
+                           and op.get("node") not in gone]
     scene_edit.save(folder, edits)
+    if getattr(folder, "theme", 1) > 1:                  # the Text tab is every theme's
+        from ..plugins.stern import scene_variants as SV
+        mine = SV.scene_looks(folder.project, folder.theme)
+        SV.put_scene_looks(folder.project, folder.theme,
+                           {rel: None for rel in mine if rel.rpartition("#")[0] in cards})
+        return
     colors = text_colors.load(folder)
     if any(colors.pop(card, None) for card in cards):
         text_colors.save(folder, colors)
@@ -313,22 +473,26 @@ def _words(sa, rows, card, here, sb, other, there, fits):
 
 
 def _plan_scenes(sa, sb, cards, z, path, pics, fits, meter):
-    """The edits of *cards* (``[(card in A, card in B), ...]``), saved into (A); returns
-    ``{card: [(part, why it was left)]}`` and the pictures added with them."""
+    """The edits of *cards* (``[(card in A, card in B), ...]``), saved into (A) or the theme of it
+    *sa* is; returns ``{card: [(part, why it was left)]}``, the pictures added with them, and a
+    theme's ``{card: {line: its colour switch and profile}}``."""
     from . import text_manifest
     from ..plugins.stern import scene_edit as SE, scene_share, text_colors, text_layout
     folder = sa.folder
     _clean_lines(folder, {a for a, _b in cards})
-    looks = {}
+    theme = getattr(folder, "theme", 1) > 1
+    looks, loops = {}, {}
     for i, (a, b) in enumerate(cards):
         meter.step(i, len(cards), "Reading the scenes of B: %d of %d" % (i, len(cards)))
-        looks[a] = SE.look_of(sb.scene(b), sb.folder)
+        pics.drawn(a, b, True)
+        man, loops[a] = _as_pictures(sb.scene(b, not theme), sa.trees[a])
+        looks[a] = SE.look_of(man, sb.folder)
     SE.write_looks(z, sb.folder, looks)
     z.close()                                            # look_plan reads it
     source = {pic["file"]: pic["rel"] for look in looks.values() for rec in look["nodes"]
               for pic in [rec.get("pic")] if pic and pic.get("file")}
     edits = SE.load(folder)
-    left, added, colors_all, layout_all = {}, {}, text_colors.load(folder), text_layout.load(folder)
+    left, added, lines, colors_all, layout_all = {}, {}, {}, text_colors.load(folder), text_layout.load(folder)
     rows = text_manifest.load(folder)
     text_pairs = []
     for i, (a, b) in enumerate(cards):
@@ -349,14 +513,26 @@ def _plan_scenes(sa, sb, cards, z, path, pics, fits, meter):
         for rec, op in zip(fresh, [op for op in plan["ops"] if op["op"] == "add_picture"]):
             c = pics.color(rec["pic"]["rel"])
             op["color"] = c["color"]
-            added["images/" + op["image"]] = c
+            added[op["image"]] = c
         gone = set(plan["fresh"])
         ops = [op for op in edits.get(a) or () if not (op.get("node") in gone and op.get("op") not in SE._MAKES)]
         ops += plan["ops"]
+        for rec, op in zip(fresh, [op for op in plan["ops"] if op["op"] == "add_picture"]):
+            if rec["id"] in loops[a]:
+                ops.append(_anim_op(op, loops[a][rec["id"]], pics, added))
         man = SE.apply_manifest(tree, SE.to_apply(folder, a, tree, ops))[0]
-        here, there = _texts(man), _texts(sb.scene(b))
+        here, there = _texts(man), _texts(sb.scene(b, not theme))
         there = {nid: v for nid, v in there.items() if nid in here and (v[2].get("name") or "") == (here[nid][2].get("name") or "")}
         ops += _text_ops(here, there, man)
+        if theme:
+            for _oid, o, _n in here.values():            # the Text tab's colours, which every theme shows
+                pick = colors_all.get(a) and text_colors.colors_for(folder, a).get(o.get("text"))
+                if pick and not o.get("styled"):
+                    o["rgba"] = [c / 255.0 for c in pick[:3]] + list(o.get("rgba") or (1, 1, 1, 1))[3:]
+            lines[a], own = _theme_lines(sb, b, here, there, _texts(sb.scene(b)))
+            ops += own + [dict(op) for nid, op in _own_colors(sb, b).items() if nid in there]
+            left[a], edits[a] = list(plan["left"]), ops
+            continue
         art = {nid for nid, (_oid, o, _n) in there.items() if o.get("art")}
         ops += [dict(op) for nid, op in _own_colors(sb, b).items() if nid in art]
         want, own = _line_colors({n: v for n, v in here.items() if n not in art}, there)
@@ -372,19 +548,110 @@ def _plan_scenes(sa, sb, cards, z, path, pics, fits, meter):
         edits[a] = ops
     SE.save(folder, edits)
     SE.note_shown(folder, {a: sa.trees[a] for a, _b in cards}, edits=edits)
+    if theme:                                            # its words and their places are theme 1's
+        return left, added, lines
     text_colors.save(folder, colors_all)
     text_layout.save(folder, layout_all)
     scene_share.import_text(folder, rows, text_pairs)
-    return left, added
+    return left, added, lines
+
+
+# ------------------------------------------------------------------ the themes of a scene
+def themes_of(cmp, ids):
+    """The themes (2 and up) of (B) that show a ticked scene otherwise than its theme 1 does:
+    ``[{"n", "name", "cards": [(card in A, card in B), ...]}, ...]``."""
+    from . import staged_changes
+    from ..plugins.stern import scene_share, scene_variants as SV
+    folder = str(cmp.b.folder)
+    cards = [(r["a"], r["b"]) for r in (cmp.row(i) for i in ids)
+             if r is not None and r["id"].startswith("s") and not why_not(r)]
+    names = SV.set_names(folder) if cards else ()
+    colored = SV.theme_colour_rels(staged_changes.load(folder) or {}) if len(names) > 1 else {}
+    out, draws = [], {}
+    for n in range(2, len(names) + 1):
+        edits, looks = SV.scene_edits(folder, n), SV.scene_looks(folder, n)
+        lines = {rel.rpartition("#")[0] for rel in looks}
+        pics = set(SV.set_pictures(folder, n)) | colored.get(n, set())
+        mine = []
+        for a, b in cards:
+            if b not in draws:
+                draws[b] = {"images/" + r for r in scene_share.manifest_pictures(cmp.b.trees.get(b))
+                            | _art_of(cmp.b, b)}
+            if b in edits or b in lines or pics & draws[b]:
+                mine.append((a, b))
+        if mine:
+            out.append({"n": n, "name": names[n - 1], "cards": mine})
+    return out
+
+
+def _art_of(side, card):
+    """The pictures the colored letters of a scene's lines are cut from."""
+    from ..plugins.stern import text_colour
+    fonts, out = text_colour.fonts_by_key(side.folder), set()
+    for key in {o.get("font") for o in (side.trees.get(card) or {}).get("objects", {}).values()
+                if o and o.get("kind") == "Text"}:
+        if fonts.get(key or "") is not None:
+            out.update(text_colour.font_pictures(side.folder, fonts[key]))
+    return out
+
+
+def _free_theme(folder, name):
+    from ..plugins.stern import scene_variants as SV
+    names = SV.set_names(folder)
+    try:
+        return SV._clean_name(name, names)
+    except SV.SceneVariantError:
+        return next(x for x in ("Theme %d" % i for i in range(len(names) + 1, 99))
+                    if x.lower() not in {n.lower() for n in names})
+
+
+def _merge_theme(sa1, sb1, entry, into, stem, tmp, fits, meter):
+    """The scenes of *entry* (:func:`themes_of`) as (B)'s theme shows them, into theme *into* of (A)
+    (0: a new one).  Theme 1 of (A) has the scenes already."""
+    from ..plugins.stern import scene_edit as SE, scene_share, scene_variants as SV
+    folder = str(sa1.folder)
+    if not into:
+        SV.set_themes_on(folder, True)
+        into = SV.add_set(folder, _free_theme(folder, entry["name"]))
+    names = SV.set_names(folder)
+    if not 2 <= into <= len(names):
+        raise PC.CompareError("There is no theme %d in this project." % into)
+    where, cards = SE.theme_dir(folder, into), entry["cards"]
+    for a, _b in cards:
+        SE.own_copy(where, a)
+    sa, sb = PC.Side(where, trees=sa1.trees), PC.Side(SE.theme_dir(sb1.folder, entry["n"]), trees=sb1.trees)
+    path = os.path.join(tmp, "theme %d" % entry["n"], stem + ".zip")
+    os.makedirs(os.path.dirname(path))
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
+        pics = _Pictures(sa, sb, z)
+        left, added, lines = _plan_scenes(sa, sb, cards, z, path, pics, fits, meter)
+    _loaded, missing = scene_share.import_extras(where, path, {
+        "pictures": pics.take, "added": added, "lines": lines, "colored": pics.colored, "overlay": None,
+        "files_profile": None}, overlay=False, files_profile=False, replaced_too=True)
+    now, still = PC.Side(where, trees=sa1.trees), {}
+    for i, (a, b) in enumerate(cards):
+        meter.step(i, len(cards), "Checking theme %d" % into)
+        off = PC.scene_apart(now, a, sb, b)
+        if off:
+            still[a] = _said(off.values(), left.get(a, ()))
+    return {"n": into, "name": names[into - 1], "from": entry["name"], "scenes": len(cards), "left": still}
+
+
+def _said(details, left):
+    why = {part: reason for part, reason in left}
+    return list(dict.fromkeys("%s: %s%s" % (d["part"], d["text"], " (%s)" % why[d["part"]] if d["part"] in why else "")
+                              for d in details))
 
 
 # ------------------------------------------------------------------ the merge
-def merge(cmp, ids, fits=None, progress=None, cancel=None):
+def merge(cmp, ids, fits=None, progress=None, cancel=None, themes=None):
     """Bring the rows *ids* of the comparison *cmp* from its (B) into its (A).
 
     Returns ``{"undo": :class:`Undo`, "pictures": n, "scenes": n, "with_scenes": pictures that came
     with a scene, "left": {row id: [what is still different]}, "cmp": the comparison as it is now}``.
-    *fits* ``(Text tab row, new words) -> bool``: whether the words fit the line."""
+    *fits* ``(Text tab row, new words) -> bool``: whether the words fit the line.  *themes* ``{theme
+    of B: theme of A, or 0 for a new one}``: the ticked scenes as those themes show them go in too
+    (:func:`themes_of`); ``"themes"`` says ``[{"n", "name", "from", "scenes", "left": {card: [...]}}]``."""
     meter = PC._Meter(progress, cancel)
     rows = [r for r in (cmp.row(i) for i in ids) if r is not None and not why_not(r)]
     if not rows:
@@ -394,7 +661,7 @@ def merge(cmp, ids, fits=None, progress=None, cancel=None):
     sa, sb = PC.Side(cmp.a.folder), PC.Side(cmp.b.folder)
     undo = Undo(sa.folder)
     try:
-        report = _merge(cmp, sa, sb, rows, fits or (lambda _r, _new: True), meter)
+        report = _merge(cmp, sa, sb, rows, fits or (lambda _r, _new: True), meter, themes or {})
         undo.done()
     except BaseException:
         undo.put_back()
@@ -402,7 +669,7 @@ def merge(cmp, ids, fits=None, progress=None, cancel=None):
     return dict(report, undo=undo)
 
 
-def _merge(cmp, sa, sb, rows, fits, meter):
+def _merge(cmp, sa, sb, rows, fits, meter, themes=()):
     from ..plugins.stern import scene_share
     ticked = [r for r in rows if r["id"].startswith("p")]
     scenes = [(r["a"], r["b"]) for r in rows if r["id"].startswith("s")]
@@ -418,15 +685,17 @@ def _merge(cmp, sa, sb, rows, fits, meter):
                 for a, b in r.get("letters") or [(r["a"], r["b"])]:
                     pics.add(a, b)
             n_ticked = len(pics.take)
-            left, added = _plan_scenes(sa, sb, scenes, z, path, pics, fits, meter) if scenes else ({}, {})
+            left, added = (_plan_scenes(sa, sb, scenes, z, path, pics, fits, meter)[:2] if scenes else ({}, {}))
         finally:
             z.close()
         meter.step(1, 1, "Putting the pictures in")
         _loaded, missing = scene_share.import_extras(sa.folder, path, {
             "pictures": pics.take, "added": added, "lines": {}, "colored": {}, "overlay": None,
             "files_profile": None}, overlay=False, files_profile=False)
+        went = [_merge_theme(sa, sb, e, themes[e["n"]], os.path.basename(path)[:-4], tmp, fits, meter)
+                for e in (themes_of(cmp, [r["id"] for r in rows]) if themes else ()) if e["n"] in themes]
     return dict(_after(cmp, sb, rows, pics.take, left, missing, meter), pictures=n_ticked, scenes=len(scenes),
-                with_scenes=len(pics.take) - n_ticked, name=name)
+                with_scenes=len(pics.take) - n_ticked, name=name, themes=went)
 
 
 def _after(cmp, sb, rows, took, left, missing, meter):
@@ -467,7 +736,7 @@ def _after(cmp, sb, rows, took, left, missing, meter):
                 out.append(r)
                 continue
             was = {(d["part"], d["key"]): d["who"] for d in r["details"]}
-            off = PC.scene_parts_apart(PC._parts(new.a, r["a"]), PC._parts(new.b, r["b"]))
+            off = PC.scene_apart(new.a, r["a"], new.b, r["b"])
             if new.a.text_looks(r["a"])[1] != new.b.text_looks(r["b"])[1]:
                 off[(-1, "text_tab")] = {"part": "The Text tab", "key": "text_tab",
                                          "text": "Other place or size edits on this scene's lines"}
@@ -481,9 +750,7 @@ def _after(cmp, sb, rows, took, left, missing, meter):
                     twin["n"] += 1
                 else:
                     details.append(dict(d, who=was.get((d["part"], d["key"]), ""), n=1))
-            why = {part: reason for part, reason in left.get(r["a"], ())}
-            still[r["id"]] = ["%s: %s%s" % (d["part"], d["text"], " (%s)" % why[d["part"]] if d["part"] in why else "")
-                              for d in details]
+            still[r["id"]] = _said(details, left.get(r["a"], ()))
             out.append(dict(r, details=details))
         new.scenes = dict(cmp.scenes, rows=out, same=same)
     return {"cmp": new, "left": still}

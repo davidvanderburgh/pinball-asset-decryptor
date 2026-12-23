@@ -207,6 +207,38 @@ class CompareMixin:
             self.window.append_log(line, "success")
         self._scenes_reload(folder)
         self.window.reload_assets_tabs()
+        sets = self.window.service("imgsets")
+        if sets is not None and hasattr(sets, "publish"):
+            sets.publish()
+
+    def _cmp_ask_themes(self, folder, found):
+        """Simon (2026-12-23): "it should ask if we want to do the theme for that scene here too".
+        *found* (``project_merge.themes_of``); returns ``{theme of B: theme of A, 0 a new one}``, or
+        None when cancelled."""
+        from ..plugins.stern import scene_variants as SV
+        names, into, made = SV.set_names(folder), {}, 0
+        for e in found:
+            n = len(e["cards"])
+            free = [i for i in range(2, len(names) + 1) if i not in into.values()]
+            options = [{"value": "no", "label": "Do not bring this theme", "note": "Only the scenes themselves come in."}]
+            options += [{"value": i, "label": "Theme %d: %s" % (i, names[i - 1]),
+                         "note": "This theme of Project A shows %s as Project B's theme does. Its other scenes stay as "
+                                 "they are." % ("the scene" if n == 1 else "these scenes")} for i in free]
+            if len(names) + made < SV.MAX_SETS:
+                options.append({"value": "new", "label": "New theme: %s" % e["name"],
+                                "note": "Makes a new theme in Project A. The themes it has do not change."})
+            twin = next((i for i in free if names[i - 1].lower() == e["name"].lower()), None)
+            got = self.window.ask_pick(
+                TITLE, "Theme %d of Project B (%s) shows %s of the ticked scenes in its own way.\n\n"
+                "Bring that into Project A too?" % (e["n"], e["name"], n), options,
+                twin or ("new" if options[-1]["value"] == "new" else "no"))
+            if got is None:
+                return None
+            if got == "new":
+                into[e["n"]], made = 0, made + 1
+            elif got != "no":
+                into[e["n"]] = int(got)
+        return into
 
     @rpc
     def compare_merge(self, ids):
@@ -227,17 +259,25 @@ class CompareMixin:
         if not rows:
             return False
         ids = [r["id"] for r in rows]
+        names = {r["a"]: r["name"] for r in rows}
 
         def count():
-            return pm.shared_with(res, ids), pm.fonts_left(res, ids)
-        shared, fonts = off_loop(self.ctx, count)
+            return pm.shared_with(res, ids), pm.fonts_left(res, ids), pm.themes_of(res, ids)
+        shared, fonts, found = off_loop(self.ctx, count)
+        themes = self._cmp_ask_themes(folder, found) if found else {}
+        if themes is None:
+            return False
         n_s = sum(r["id"].startswith("s") for r in rows)
         n_p = len(rows) - n_s
         what = " and ".join(_n(n, w) for n, w in ((n_p, "picture"), (n_s, "scene")) if n)
         text = ["Bring %s from Project B into Project A?" % what,
                 "Project A: %s\nProject B: %s" % (folder, res.b.folder)]
         if n_s:
-            text.append("A scene brings the pictures it draws. It replaces the changes you made to that scene.")
+            text.append("A scene brings the pictures and animation frames it draws. It replaces the changes you made to "
+                        "that scene.")
+        coming = [e["name"] for e in found if e["n"] in themes]
+        if coming:
+            text.append("%s of Project B: %s." % ("Theme" if len(coming) == 1 else "Themes", ", ".join(coming)))
         if shared:
             text.append("%s not ticked will change too, because they draw the same pictures." % _n(shared, "scene"))
         if fonts:
@@ -261,7 +301,7 @@ class CompareMixin:
             kept = scene_share.backup(folder, "Before merging %s.zip" % res.b.name, res.a.trees,
                                       project_backups.keep_of(self._settings()))
             try:
-                return dict(pm.merge(res, ids, fits, progress, cancel), backup=kept)
+                return dict(pm.merge(res, ids, fits, progress, cancel, themes), backup=kept)
             except pc.Cancelled:
                 return None
 
@@ -281,6 +321,13 @@ class CompareMixin:
             said = [line]
             if out["with_scenes"]:
                 said.append("%s came in with the scenes." % _n(out["with_scenes"], "picture"))
+            for t in out["themes"]:
+                said.append("Theme %d (%s) now shows %s as theme %s of Project B does.%s" % (
+                    t["n"], t["name"], _n(t["scenes"], "scene"), t["from"],
+                    " %s could not be made exactly the same:\n%s" % (_n(len(t["left"]), "scene"), "\n".join(
+                        "%s: %s" % (names.get(card, card), why[0] if len(why) == 1 else "%d differences left" % len(why))
+                        for card, why in list(t["left"].items())[:4]) + (
+                            "\nand %d more" % (len(t["left"]) - 4) if len(t["left"]) > 4 else "")) if t["left"] else ""))
             if out["left"]:
                 said.append("%s could not be made exactly the same and stayed in the list:\n%s" % (
                     _n(len(out["left"]), "row"), "\n".join(

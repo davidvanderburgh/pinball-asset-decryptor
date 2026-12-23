@@ -79,6 +79,18 @@ def test_a_picture_is_judged_by_eye_not_by_its_bytes(make):
     assert {n: r["what"] for n, r in _rows(c.pictures).items()} == {"tint.png": "colors", "pic.png": "picture"}
 
 
+def test_a_small_colored_part_of_a_dark_picture_is_seen():
+    def desk(lamp):
+        im = Image.new("RGBA", (400, 300), (40, 40, 40, 255))
+        ImageDraw.Draw(im).ellipse((20, 20, 45, 45), fill=lamp)
+        return im
+    gray, lit = desk((190, 190, 190, 255)), desk((240, 200, 60, 255))
+    assert PC.look_apart(gray, lit)[0] == "colors" and PC.look_apart(lit, lit)[0] == ""
+    # gray against faintly colored all over; a card's own rounding of a color stays the same picture
+    assert PC.look_apart(Image.new("RGB", (64, 64), (60, 60, 60)), Image.new("RGB", (64, 64), (64, 60, 57)))[0] == "colors"
+    assert PC.look_apart(Image.new("RGB", (64, 64), (80, 160, 90)), Image.new("RGB", (64, 64), (84, 158, 90)))[0] == ""
+
+
 def test_who_made_a_change_needs_the_stock_project(make):
     gray, red, blue = (_pic(c) for c in ((90, 90, 90, 255), (170, 20, 20, 255), (20, 20, 170, 255)))
     a = make("a", one=red, two=gray, three=red, four=gray)

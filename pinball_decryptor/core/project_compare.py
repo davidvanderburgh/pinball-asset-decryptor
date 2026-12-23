@@ -45,6 +45,8 @@ EYE = 256
 #: how far apart (0-255, over the pixels either picture covers) reads as another picture: a card's
 #: own picture format and a re-save stay under both
 MEAN_OFF, FAR_OFF, FAR_SHARE = 9.0, 48, 0.04
+#: and how much of a picture can be another tint: a lit button on a dark, gray desk is little of it
+TINT_OFF, TINT_SHARE, TINT_FAINT = 24, 0.002, 2.0
 #: shapes this alike (correlation of brightness) with other colours are a recolour
 ALIKE = 0.80
 #: a place or a size is another one past this many pixels, or this share of the part's size
@@ -62,14 +64,15 @@ class Cancelled(Exception):
 # ------------------------------------------------------------------ one project
 class Side:
     """One project folder as a comparison reads it.  *as_extracted*: as it came off its card,
-    whatever was edited in it since (a stock project is a reference, not a mod)."""
+    whatever was edited in it since (a stock project is a reference, not a mod).  *folder* can be the
+    project as one of its themes shows it (``scene_edit.ThemeDir``); *trees* its scenes, read already."""
 
-    def __init__(self, folder, as_extracted=False):
+    def __init__(self, folder, as_extracted=False, trees=None):
         from ..plugins.stern import scene_edit, scene_render
-        self.folder = os.path.normpath(folder)
+        self.folder = scene_edit.theme_dir(os.path.normpath(folder), getattr(folder, "theme", 1))
         self.as_extracted = as_extracted
-        self.trees = scene_edit.trees_of(self.folder)
-        self.edits = {} if as_extracted else scene_edit.load(self.folder)
+        self.trees = scene_edit.trees_of(self.folder) if trees is None else trees
+        self.edits = {} if as_extracted else scene_edit.load_shown(self.folder)
         self.sizes = scene_render.picture_sizes(self.folder)
         if as_extracted:
             self.picks = {}
@@ -116,9 +119,10 @@ class Side:
         return self._size[rel]
 
     # -- scenes
-    def scene(self, card):
-        """*card*'s scene with this project's edits on it, or None."""
-        if card not in self._man:
+    def scene(self, card, profiled=True):
+        """*card*'s scene with this project's edits on it, or None.  *profiled* False: its lines
+        before the colour profiles switched on for them."""
+        if (card, profiled) not in self._man:
             man = self.trees.get(card)
             if isinstance(man, dict) and man.get("root"):
                 from ..plugins.stern import scene_edit
@@ -130,13 +134,13 @@ class Side:
                         import copy
                         man = copy.deepcopy(man)         # mark_own writes on it
                     man = scene_edit.mark_own_of(man, self.folder, card) or man
-                    man = self._line_colors(man, card, ops or ())
+                    man = self._line_colors(man, card, ops or (), profiled)
             else:
                 man = None
-            self._man[card] = man
-        return self._man[card]
+            self._man[card, profiled] = man
+        return self._man[card, profiled]
 
-    def _line_colors(self, man, card, ops):
+    def _line_colors(self, man, card, ops, profiled=True):
         """*man* with the colours its lines are given in PAD: the Text tab's, the Font bar's and a
         colour profile's, which the Scenes tab and a Write put on the same way."""
         from ..plugins.stern import scene_edit, text_colour
@@ -144,7 +148,7 @@ class Side:
         if self._line_fonts is None:
             self._line_fonts = (text_colour.fonts_by_key(self.folder), text_colour.load_record(self.folder))
         lines, _written = text_colour.line_ops(self.folder, card, man, ops, fonts=self._line_fonts[0],
-                                               record=self._line_fonts[1])
+                                               record=self._line_fonts[1], bake=profiled)
         for o in man["objects"].values():
             if o and o.get("kind") == "Text" and not o.get("styled") and picks.get(o.get("text")):
                 o["rgba"] = [c / 255.0 for c in picks[o["text"]][:3]] + list(o.get("rgba") or (1, 1, 1, 1))[3:]
@@ -193,7 +197,7 @@ def _edits_to_draw(folder, card, man, ops):
     """``scene_edit.to_apply`` that keeps nothing in the project: *ops* less the leading ones the
     scene, read off a card built with them, already shows."""
     from ..plugins.stern import scene_edit as SE
-    data = SE._carried_load(folder)
+    data = SE._carried_load(SE._whose(folder, card))
     base = SE._Base.of_manifest(man)
     rec = data["carried"].get(card)
     if rec is not None and SE._same_base(base, rec):
@@ -289,6 +293,18 @@ def _small(img):
     return lambda size: np.asarray(img.convert("RGBA").resize(size, Image.BOX), dtype=np.float32)
 
 
+def _tinted(x, y, cover):
+    """Whether two pictures of the same brightness (*x*, *y* as :func:`_small` has them) are not the same
+    color: a part of one is, or one is gray and the other faintly colored all over."""
+    import numpy as np
+    seen = np.minimum(x[..., 3], y[..., 3])[..., None] / 255.0
+    cx, cy = ((v[..., :3] - v[..., :3].mean(axis=2, keepdims=True)) * seen for v in (x, y))
+    if float((np.abs(cx - cy).max(axis=2)[cover] > TINT_OFF).mean()) > TINT_SHARE:
+        return True
+    low, high = sorted(float(np.abs(c).max(axis=2)[cover].mean()) for c in (cx, cy))
+    return high >= TINT_FAINT and low < high / 2
+
+
 def look_apart(a, b):
     """``(how, far)``: *how* two pictures differ to the eye - ``""`` not at all, ``"colors"`` the
     same picture in other colours, ``"picture"`` another one - and how far, for sorting."""
@@ -303,7 +319,7 @@ def look_apart(a, b):
     off = np.abs(x - y).max(axis=2)[cover]
     mean = float(off.mean())
     if mean <= MEAN_OFF and float((off > FAR_OFF).mean()) <= FAR_SHARE:
-        return "", mean
+        return ("colors" if _tinted(x, y, cover) else ""), mean
     lum = np.array([0.299, 0.587, 0.114], dtype=np.float32)
     p, q = (x[..., :3] @ lum)[cover], (y[..., :3] @ lum)[cover]
     shape = float((np.abs(x[..., 3] - y[..., 3])[cover] > FAR_OFF).mean())
@@ -567,10 +583,65 @@ def _mul(m, k):
     return (a * e + c * f, b * e + d * f, a * g + c * h, b * g + d * h, a * u + c * v + x, b * u + d * v + y)
 
 
+def _changes(steps):
+    """A track less the keys that repeat the one before: each holds until the next."""
+    out = []
+    for step in steps:
+        if not out or not _near(list(step[1:]), list(out[-1][1:]), 1e-4):
+            out.append(step)
+    return out
+
+
 def _tints(steps):
     """A colour track, or [] for one that changes nothing: a part without one looks the same."""
     same = all(all(abs(v - 1.0) < 0.005 for v in mul) and all(abs(v) < 0.005 for v in add) for _f, mul, add in steps)
     return [] if same else steps
+
+
+def loop_of(man, n):
+    """The loop of pictures the part *n* plays (``scene_edit.anim_loop``: an added picture animated in
+    PAD), or None.  A card built with one holds it as a group of its pictures, each shown in turn."""
+    if n.get("loop"):
+        return n["loop"]
+    objs = [man["objects"].get(str(oid)) or {} for _s, oid in n["comps"]]
+    if len(objs) != 1 or objs[0].get("kind") != "Sprite" or not n.get("name"):
+        return None
+    from ..plugins.stern import scene_edit as SE
+    kids, frames, pics = objs[0].get("kids") or (), int(objs[0].get("frames") or 0), []
+    for i, k in enumerate(kids):
+        pic = SE._look_pic(man, k)
+        if not pic or k.get("name") != "%s_%d" % (n["name"], i + 1) or any(
+                [round(float(v), 4) for v in m[:6]] != [1, 0, 0, 1, 0, 0] for _f, m in k.get("tr") or ()):
+            return None
+        pics.append({"image": pic[0], "w": pic[1], "h": pic[2]})
+    if not pics or frames < 1:
+        return None
+    first = [[int(f), int(v)] for f, v in kids[0].get("kf") or ()]
+    every = next((f - 1 for f, v in first if not v), frames)
+    alpha = [round(float(m[3]), 4) for _f, m, _a in kids[0].get("col") or ()] or None
+    loop = {"frames": frames, "every": every, "count": len(pics), "alpha": alpha, "images": pics}
+    if every < 1 or (alpha and len(alpha) != frames):
+        return None
+    for (kf, _col), k in zip(SE._loop_children(loop), kids):
+        if [[int(f), int(v)] for f, v in k.get("kf") or ()] != kf:
+            return None
+    return loop
+
+
+def _frames(man, n):
+    """The pictures the part *n* draws besides a plain one: an animation's, frame by frame, or the
+    one its shape is filled with."""
+    loop = loop_of(man, n)
+    if loop:
+        return [im["image"] for im in loop["images"]]
+    out = []
+    for _s, oid in n["comps"]:
+        o = man["objects"].get(str(oid)) or {}
+        if o.get("kind") == "StreamingFlipbook":
+            out += [fr.get("image") if isinstance(fr, dict) else None for fr in o.get("seq") or ()]
+        elif o.get("kind") == "Shape" and o.get("fill") is not None:
+            out.append((man["objects"].get(str(o["fill"])) or {}).get("image"))
+    return out
 
 
 def _part(side, man, n, parent):
@@ -578,7 +649,11 @@ def _part(side, man, n, parent):
     from ..plugins.stern import scene_edit as SE
     objs = [man["objects"].get(str(oid)) or {} for _s, oid in n["comps"]]
     texts = [o for o in objs if o.get("kind") == "Text"]
+    loop = loop_of(man, n)
     pic = SE._look_pic(man, n)
+    if loop and not pic:                                 # placed and named as the picture it was made from
+        kid = objs[0]["kids"][0]
+        pic, objs = SE._look_pic(man, kid), [man["objects"].get(str(kid["comps"][0][1])) or {}]
     fit, box = None, None
     if pic:
         rel, w, h = pic
@@ -599,9 +674,9 @@ def _part(side, man, n, parent):
         track.append((int(f), _mul(m, fit) if fit else m))
     videos = sorted({c for o in objs if o.get("kind") == "Video" for c in o.get("clips") or ()})
     return {"id": int(n["id"]), "name": n.get("name") or "", "parent": parent, "track": track, "box": box,
-            "show": [(int(f), int(v)) for f, v in n.get("kf") or ()],
+            "show": _changes([(int(f), int(v)) for f, v in n.get("kf") or ()]),
             "color": ([[round(float(v), 2) for v in o.get("rgba") or ()] for o in texts],
-                      _tints(SE._col_fp(n.get("col")) if n.get("col") else []),
+                      _tints(_changes(SE._col_fp(n.get("col"))) if n.get("col") else []),
                       [o.get("art") for o in texts]),
             "words": [str(o.get("text") or "") for o in texts],
             "text_box": [[float(v) for v in o.get("rect") or ()] for o in texts],
@@ -609,7 +684,8 @@ def _part(side, man, n, parent):
             "lines": [(o.get("align"), o.get("valign"), o.get("line"), tuple(o.get("spacing") or ()), o.get("fit"))
                       for o in texts],
             "videos": videos, "kinds": sorted(str(o.get("kind")) for o in objs),
-            "rel": pic[0] if pic else None}
+            "rel": pic[0] if pic else None, "frames": _frames(man, n),
+            "loop": (loop["every"], loop["alpha"]) if loop else None}
 
 
 def _parts(side, card):
@@ -620,7 +696,12 @@ def _parts(side, card):
         return None
     parts, kids = {}, {}
     words = side.words(card)
+    inside = set()                                       # the pictures of a loop are the loop's
     for n, parent, _i in SE._look_walk(man):
+        if n["id"] in inside:
+            continue
+        if not n.get("loop") and loop_of(man, n):
+            inside.update(k["id"] for k in man["objects"][str(n["comps"][0][1])]["kids"])
         p = _part(side, man, n, parent)
         p["words"] = [words.get(t, t) for t in p["words"]]
         parts[p["id"]] = p
@@ -755,6 +836,9 @@ def scene_parts_apart(a, b):
             add(p, "font", "Another font, letter size or line spacing")
         if p["videos"] != q["videos"]:
             add(p, "videos", "Plays other videos")
+        if len(p["frames"]) != len(q["frames"]) or p["loop"] != q["loop"]:
+            add(p, "loop", "Another animation: %d frame%s in A; %d in B" % (
+                len(p["frames"]), "" if len(p["frames"]) == 1 else "s", len(q["frames"])))
         if p["parent"] != q["parent"]:
             add(p, "group", "In another group")
     for parent, ids in ka.items():                       # the order among the parts both have
@@ -774,6 +858,68 @@ def scene_parts_apart(a, b):
     return out
 
 
+def both_parts(sa, a, sb, b):
+    """:func:`_parts` of scene *a* of *sa* and *b* of *sb*, or None when one of them has no such
+    scene.  A part PAD added has whatever number was free in its own project, so one that only (B)
+    has goes by (A)'s number for the part of the same name in the same group."""
+    pa, pb = _parts(sa, a), _parts(sb, b)
+    if pa is None or pb is None:
+        return None
+    (pa, ka), (pb, kb) = pa, pb
+    kind = lambda p, parent: (parent, p["name"], tuple(p["kinds"]))                       # noqa: E731
+    twin = {i for i, p in pa.items() if i in pb and kind(p, 0) == kind(pb[i], 0)}
+    spare, ids = {}, {}
+    for i, p in pa.items():
+        if i not in twin and p["name"]:
+            spare.setdefault(kind(p, p["parent"]), []).append(i)
+    if spare:
+        want = {}
+        for i, q in pb.items():                          # a group before what is in it
+            if i not in twin and q["name"]:
+                want.setdefault(kind(q, ids.get(q["parent"], q["parent"])), []).append(i)
+                mine = spare.get(kind(q, ids.get(q["parent"], q["parent"])), ())
+                at = len(want[kind(q, ids.get(q["parent"], q["parent"]))]) - 1
+                if at < len(mine):
+                    ids[i] = mine[at]
+        taken = set(ids.values())
+        for i in pb:                                     # the number given away: its owner gets a free one
+            if i in taken and i not in ids:
+                ids[i] = -1 - i
+        pb = {ids.get(i, i): dict(q, id=ids.get(i, i), parent=ids.get(q["parent"], q["parent"]))
+              for i, q in pb.items()}
+        kb = {ids.get(k, k): [ids.get(i, i) for i in v] for k, v in kb.items()}
+    return (pa, ka), (pb, kb)
+
+
+def scene_apart(sa, a, sb, b):
+    """:func:`scene_parts_apart` of scene *a* of *sa* and *b* of *sb*, and the pictures of their
+    animations and filled shapes, judged by eye.  None when one of them has no such scene."""
+    got = both_parts(sa, a, sb, b)
+    if got is None:
+        return None
+    pa, pb = got
+    out = scene_parts_apart(pa, pb)
+    seen = {}
+    for i, p in pa[0].items():
+        q = pb[0].get(i)
+        if not p["frames"] or q is None or q["name"] != p["name"] or len(q["frames"]) != len(p["frames"]):
+            continue
+        n = 0
+        for pair in zip(p["frames"], q["frames"]):
+            if None in pair:
+                n += pair[0] != pair[1]
+                continue
+            if pair not in seen:
+                off = _apart(sa, pair[0], sb, pair[1])
+                seen[pair] = off is None or bool(off[0])
+            n += seen[pair]
+        if n:
+            out[(i, "frames")] = {"part": _call(p), "key": "frames", "text": (
+                "Filled with another picture" if "Shape" in p["kinds"] else
+                "Other pictures in %d of its %d animation frames" % (n, len(p["frames"])))}
+    return out
+
+
 def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
     """``{"rows": [...], "same": n}``: a row is a scene, ``{"id", "a", "b", "name", "who",
     "details": [{"part", "key", "text", "who", "n": parts alike}, ...]}``."""
@@ -788,21 +934,19 @@ def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
     def unlike_stock(side, ref, card):
         if ref is None:
             return None
-        a = _parts(side, card)
-        b = _parts(ref, MT._model_remap(side.folder, ref.folder)(card))
-        return None if a is None or b is None else set(scene_parts_apart(a, b))
+        off = scene_apart(side, card, ref, MT._model_remap(side.folder, ref.folder)(card))
+        return None if off is None else set(off)
 
     for i, card in enumerate(cards):
         if i % 10 == 0:
             meter.step(i, len(cards), "Comparing scenes: %d of %d" % (i, len(cards)))
         other = to_there(card)
         seen.add(other)
-        a, b = _parts(sa, card), _parts(sb, other)
-        if b is None:
+        off = scene_apart(sa, card, sb, other)
+        if off is None:
             rows.append({"a": card, "b": None, "name": label_of(card), "who": "", "details": [
                 {"part": "The scene", "key": "only", "text": "Only in A", "who": "", "n": 1}]})
             continue
-        off = scene_parts_apart(a, b)
         ta, tb = sa.text_looks(card)[1], sb.text_looks(other)[1]       # their colours are in the parts
         if ta != tb:
             off[(-1, "text_tab")] = {"part": "The Text tab", "key": "text_tab",

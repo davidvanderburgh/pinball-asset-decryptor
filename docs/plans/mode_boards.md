@@ -1,0 +1,65 @@
+# Mode boards (PAD-2293): one score board per shared custom mode
+
+Owners who run the same custom mode can join one board. Each machine posts its runs of that mode, and the board ranks
+the machines by their best run. It is off until an owner joins a board, and a card can be on up to 4.
+
+## Decided
+
+1. **The group runs its own server** (`python -m pinball_decryptor.mode_board_server --board <file>`), as online co-op
+   does. The mode runtimes post plain http to an IPv4 address: they have no DNS and no TLS, so they cannot reach a
+   hosted one, and PAD would have to police strangers' scores.
+2. **What stops made-up scores:** each machine has its own key and signs every post with it, the server checks what it
+   is sent, and the board's owner can remove a machine or clear its score. The limit, said on the card too: the owner
+   of a machine has its key, so they can still send a made-up score **for that machine**. Nobody can post as another
+   one. It is a board for people who invited each other.
+3. **"The same mode" is a fingerprint of its rules** (`plugins/mode_boards.py`): the first 16 hex digits of a SHA-256 of
+   every rule field. The name, pictures, sounds, colors and lights do not count, so copies already shared match. An
+   edited copy does not. A new field counts as a rule until it is listed as cosmetic. The board's owner can let a
+   second fingerprint in ("Count my copy too"): the same mode made for another model.
+4. **One entry per machine:** its best run, with the player number.
+5. **Not counted:** a player with a handicap, a changed custom mode difficulty, a co-op or teams game, a practice game.
+   A competition game counts.
+
+A standalone video mode has no board. A hand-written C mode has one when it calls `pm_board_result`.
+
+## What a machine posts
+
+At a game's end, one POST per board whose mode was played, apart from the score feed's report (which is unchanged, and
+may be off). Header `X-PAD-Sign`: the hex HMAC-SHA256 of the raw body under the machine's 32-byte key. The key itself is
+never sent or logged.
+
+    {"source":"PAD mode board","v":1,"board":"<16 hex>","machine":"Shop","rules":"<16 hex>","mode":"KAIJU RUSH",
+     "game":"Godzilla LE 1.17","port":"godzilla_le 1.17","game_number":3,"game_type":"standard","time":1790000000,
+     "run":"<32 hex, this game's own>","scores":[5273940,23940],
+     "results":[{"player":1,"points":50000,"won":true,"seconds":21}]}
+
+`results` has each player's best run of the game. `time` is 0 on a machine whose clock is not set. `scorefeed.cfg` holds
+a line for each board, written with the card:
+
+    board <http url>|<board id>|<key, 64 hex>|<rules, 16 hex>|<machine>|<the mode's name>
+
+## What the server answers
+
+| Code | Why |
+| --- | --- |
+| 200 | taken, and the machine's new best |
+| 202 | taken; its best stands, or the game was sent before |
+| 400 | over 4 KB, or not a post it can read |
+| 403 | unknown board or machine, or a wrong signature (the same words for each) |
+| 409 | the mode's rules are not the board's |
+| 422 | a co-op or teams game, or points over that player's own score or the board's `max_points` |
+| 429 | too many posts from one address |
+
+The signature is checked before anything in the body is trusted. A machine tries 3 times when there is no answer, a 5xx
+or a 429, and drops the post on any other no. The board file is read again when it changes, so inviting or removing
+needs no restart.
+
+## Where it is
+
+- Server: `pinball_decryptor/mode_board_server.py`. App: `plugins/mode_boards.py` (shared), `plugins/stern/mode_boards.py`,
+  `plugins/mode_feed.py` (the other makers), `webui/tabs/network_boards.py` (the card on Network > Score feed).
+- Machines: `tools/jjp_emu/mode_board.h`, the same file as `tools/spike2_emu/modes/sdk/mode_board.h` (Stern Spike 2 and
+  3, JJP, Pinball Brothers); `padmodes_proc.py` (Spooky P-ROC, American Pinball, Dutch Pinball); `pad_modes.gd` (Spooky
+  Godot, Barrels of Fun); `PadModes.cs` (Spooky Unity).
+- Not offered: pinHeck, Chicago Gaming and Spike 1, which have no score feed.
+- Tests: `tests/test_pad2293_*.py`. Each maker's own runtime code posts to a real board server.

@@ -89,10 +89,25 @@ def _score_feed(mfr):
     in its plugin (Stern's goes through the mode runtime)."""
     if mfr.key == "stern":
         return bool(mfr.capabilities.modes)
+    from pinball_decryptor.plugins import proc_modes
+    if mfr.key in proc_modes.MAKERS:            # American and Dutch Pinball: Spooky's P-ROC feed (PAD-2155)
+        return True
     try:
         return importlib.util.find_spec("pinball_decryptor.plugins.%s.score_feed" % mfr.key) is not None
     except ModuleNotFoundError:                 # a maker inside another plugin (capcom)
         return False
+
+
+def _mode_boards(mfr):
+    """Boards for shared custom modes (PAD-2293): every maker whose runtime plays modes and has the score feed."""
+    if mfr.key == "stern":
+        return bool(mfr.capabilities.modes)
+    if not _score_feed(mfr):
+        return False
+    from pinball_decryptor.plugins import proc_modes
+    m = (proc_modes.score_feed(mfr.key) if mfr.key in proc_modes.MAKERS
+         else importlib.import_module("pinball_decryptor.plugins.%s.score_feed" % mfr.key))
+    return hasattr(getattr(m, "_F", None), "boards_load")
 
 
 def _music_modes(mfr):
@@ -118,6 +133,7 @@ CORE_ROWS = [
     ("Wi-Fi options", _core("wifi_card")),
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
+    ("Mode boards", _mode_boards),
     ("Music modes", _music_modes),
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB

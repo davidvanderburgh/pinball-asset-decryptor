@@ -188,4 +188,57 @@ def test_a_new_release_as_the_first_image_builds_a_fresh_card_beside_the_old(tmp
     assert done.wait(5)
     assert built["out"] == str(tmp_path / "kk (King Kong LE 1.01).multi.raw") and built.get("built")
     assert not panel.updated and panel.replaced == [(0, "new.raw")] and got["c"] == built["out"]
-    assert "built again beside the old one" in asked[0] and "updated in place" not in asked[0]
+    assert "a new card is then built beside the old one" in asked[0] and "updated in place" not in asked[0]
+
+
+def _image(path, starts=(8192, 10240, 12288), p3=2046, p5=2046, p6=2046):
+    """A partition table as Stern's cards have it, and nothing else: three primaries, an extended one, p5, p6."""
+    import struct
+
+    def entry(kind, start, count):
+        return bytes([0, 0, 0, 0, kind, 0, 0, 0]) + struct.pack("<II", start, count)
+
+    def sector(*entries):
+        return (bytes(446) + b"".join(entries)).ljust(510, b"\0") + b"\x55\xaa"
+    ext = starts[2] + p3 + 2
+    second = 2048 + p5 + 2
+    with open(path, "wb") as f:
+        f.write(sector(entry(0x0C, starts[0], 2048), entry(0x83, starts[1], 2048), entry(0x83, starts[2], p3),
+                       entry(0x0F, ext, 8192)))
+        f.seek(ext * 512)
+        f.write(sector(entry(0x83, 2048, p5), entry(0x05, second, 4096)))
+        f.seek((ext + second) * 512)
+        f.write(sector(entry(0x83, 2, p6)))
+    return str(path)
+
+
+def test_a_new_release_fits_a_card_only_when_its_partitions_do(tmp_path):
+    card, same = _image(tmp_path / "card.raw"), _image(tmp_path / "same.raw")
+    bigger_games, bigger_p6 = _image(tmp_path / "p3.raw", p3=4094), _image(tmp_path / "p6.raw", p6=3000)
+    for layout in ("parts", "multi", "store", None):
+        assert G.release_fits_in_place(card, same, layout)
+        assert not G.release_fits_in_place(card, bigger_p6, layout)
+        assert G.release_fits_in_place(card, bigger_games, layout) == (layout == "store")
+    (tmp_path / "text.raw").write_bytes(b"not a card" * 100)
+    assert not G.release_fits_in_place(card, str(tmp_path / "text.raw"), "store")
+    assert not G.release_fits_in_place(card, str(tmp_path / "gone.raw"), "store")
+
+
+def test_a_new_release_as_the_first_image_goes_onto_the_same_card_when_it_fits(tmp_path, monkeypatch):
+    from pinball_decryptor import app as A
+    from pinball_decryptor.webui import multiboot_core
+    card, new = _image(tmp_path / "kk.multi.raw"), _image(tmp_path / "new.raw")
+    panel = _Panel([("stock100.raw", "KING KONG"), ("gz.raw", "GODZILLA")])
+    panel._loaded_info = {"layout": "parts"}
+    panel._build_card = lambda after=None: pytest.fail("built again")
+    monkeypatch.setattr(G, "multiboot_plan", lambda rows, raw: ("King Kong LE 1.01", [(0, "stock", ""),
+                                                                                      (1, "keep", "another game")]))
+    monkeypatch.setattr(multiboot_core, "is_group", lambda r: False)
+    done, got, asked = threading.Event(), {}, []
+    app = SimpleNamespace(window=SimpleNamespace(_multiboot_panel=panel, select_tab=lambda t: None),
+                          msg_queue=SimpleNamespace(put=lambda m: getattr(m, "fn", lambda: None)()))
+    app._ask_on_ui = lambda t, m: asked.append(m) or True
+    assert A.App._start_multiboot_update(app, card, new, lambda c, rep, plan: got.update(c=c) or done.set())
+    assert done.wait(5)
+    assert panel.updated == [True] and panel.replaced == [(0, new)] and got["c"] == card
+    assert "updated in place" in asked[0]

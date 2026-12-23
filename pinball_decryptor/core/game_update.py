@@ -15,6 +15,7 @@ The app downloads nothing: the owner fetches the new image from Stern and points
 from __future__ import annotations
 
 import os
+import struct
 
 
 class UpdateRefused(Exception):
@@ -222,6 +223,45 @@ def carry_modes(project, workspace, slugs, log=None):
 
 
 # ---- a multi-boot card: every image of the game, the rest left alone ------------------------------------
+def _table(path):
+    """{number: (start, sectors)} of an image's partitions, 5 and up the logical ones in chain order."""
+    out = {}
+    with open(path, "rb") as f:
+        def entries(sector):
+            f.seek(sector * 512)
+            raw = f.read(512)
+            if len(raw) != 512 or raw[510:] != b"\x55\xaa":
+                raise ValueError("no partition table at sector %d" % sector)
+            return [(raw[446 + i * 16 + 4],) + struct.unpack_from("<II", raw, 446 + i * 16 + 8) for i in range(4)]
+        extended = 0
+        for i, (kind, start, count) in enumerate(entries(0)):
+            if kind in (0x05, 0x0F, 0x85):
+                extended = start
+            elif count:
+                out[i + 1] = (start, count)
+        at, n = extended, 5
+        while at and n < 64:
+            (_k, start, count), (_k2, following, more) = entries(at)[:2]
+            if count:
+                out[n] = (at + start, count)
+                n += 1
+            at = extended + following if more else 0
+    return out
+
+
+def release_fits_in_place(card, new_card, layout):
+    """Can *card*'s first image become the release *new_card* is without building the card again?  Its system
+    goes into the partitions the card has, so they must be the new release's sizes; a *layout* other than the
+    compact one ("store") also holds each image's games partition as the release laid it out."""
+    try:
+        have, want = _table(card), _table(new_card)
+    except (OSError, ValueError, struct.error):
+        return False
+    if any(n not in have or n not in want or have[n][1] != want[n][1] for n in (1, 2, 5, 6)):
+        return False
+    return layout == "store" or all(have.get(n) == want.get(n) for n in (1, 2, 3, 5, 6))
+
+
 def multiboot_plan(rows, new_card, reader=None, project_of=None):
     """What an update does to each image of a multi-boot card, before anything runs.
 

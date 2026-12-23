@@ -229,7 +229,7 @@ class _Panel:
 
 
 def _run(monkeypatch, cmds, preview=False):
-    for name in ("_run_commands", "_start_worker", "_ask_root_first"):
+    for name in ("_run_commands", "_start_worker", "_ask_root_first", "_let_container_go"):
         monkeypatch.setattr(_Panel, name, getattr(mt.MultibootPanel, name), raising=False)
     monkeypatch.setattr(mt._mac, "enabled", lambda: False)
     p, res = _Panel(), {}

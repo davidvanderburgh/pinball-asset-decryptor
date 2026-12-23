@@ -1501,7 +1501,9 @@ def wsl(path):
     if sp:
         return wsl(sp[0]) + EDITS_JOIN + wsl(sp[1])
     if _mac.enabled():
-        return _mac.container_path(path) if path else path
+        # a file the app ships is read from the staged copy (PAD-2321)
+        return (_mac.container_path(_mac.staged_path(path, rig_repo_dir())
+                                    or path) if path else path)
     return _rig.wsl_path(path)
 
 
@@ -9231,6 +9233,8 @@ class MultibootPanel:
             return False
         self._cancel_pending = True
         self._cancelled = True
+        if self._pending_run is not None:
+            self._let_container_go()    # the run it was held for is dropped
         self._pending_run = None
         self._write("canceling - stopping the tool now.")
         self._ok("Canceling\u2026")
@@ -15249,6 +15253,8 @@ class MultibootPanel:
                         self._pv_say("")
                         return
                 else:
+                    # before on_done, which may start the next run
+                    self._let_container_go()
                     cancelled = self._cancelled
                     self._cancel_pending = False
                     self._set_busy(False)
@@ -15273,6 +15279,14 @@ class MultibootPanel:
                 pass
             self._drain_job = None
         self._drain()
+
+    def _let_container_go(self):
+        """This tab's run no longer needs the Mac's container (see
+        :func:`multiboot_docker.hold`)."""
+        release = getattr(self, "_container_release", None)
+        self._container_release = None
+        if release is not None:
+            release()
 
     def _prepare_container(self, run):
         """Bring the Mac's container up for *run* on a worker, then start it.
@@ -15301,18 +15315,24 @@ class MultibootPanel:
 
         def work():
             try:
-                _mac.ensure_container(paths, rig_repo_dir(),
-                                      log=self._append)
-                # PAD-1630: a card it sees but cannot read is read through a
-                # clone, or the run stops here saying why (Unreadable)
-                _mac.settle_reads(reads, log=self._append)
+                with _mac._LOCK:
+                    _mac.ensure_container(paths, rig_repo_dir(),
+                                          log=self._append)
+                    # PAD-1630: a card it sees but cannot read is read through
+                    # a clone, or the run stops here saying why (Unreadable)
+                    _mac.settle_reads(reads, log=self._append)
+                    # another page may not restart it under this run (PAD-2321)
+                    box["release"] = _mac.hold()
             except Exception as exc:                    # noqa: BLE001
                 box["exc"] = exc
 
             def back():
                 self._set_busy(False)
                 exc = box.get("exc")
+                self._let_container_go()
+                self._container_release = box.get("release")
                 if self._cancelled:
+                    self._let_container_go()
                     self._cancelled = self._cancel_pending = False
                     self._phase_cancelled()
                     return
@@ -15328,8 +15348,9 @@ class MultibootPanel:
                     self._error(str(exc))
                     return
                 cmds, on_step, on_done, quiet, on_tick = run
-                self._run_commands(cmds, on_step, on_done, quiet,
-                                   on_tick=on_tick, _ready=True)
+                if self._run_commands(cmds, on_step, on_done, quiet,
+                                      on_tick=on_tick, _ready=True) is False:
+                    self._let_container_go()
             self._ui(back)
 
         threading.Thread(target=work, daemon=True).start()

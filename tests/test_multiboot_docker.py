@@ -30,6 +30,12 @@ ISO0 = "/Volumes/Mac SSD/Sonichedge/Sonic-v00.930.iso"
 ISO1 = "/Volumes/Mac SSD/sonichedgehogcode/build/Sonic-v00.930-modified.iso"
 
 
+@pytest.fixture(autouse=True)
+def _nothing_holds_the_container(monkeypatch):
+    """The stand-in panels never finish a run, so none lets go of it."""
+    monkeypatch.setattr(D, "_HELD", {"runs": 0})
+
+
 @pytest.fixture
 def mac(monkeypatch, tmp_path):
     """Pretend to be macOS, with the cache somewhere harmless."""
@@ -351,8 +357,8 @@ def test_the_image_carries_the_arm_toolchain_and_qemu_for_stern_spike2():
 #: package list under an unchanged tag reaches nobody who needs it - which is
 #: the mistake PAD-194's fix would have made.  Change one, change both.
 _IMAGE_AS_AGREED = (
-    "pad-multiboot:7",
-    "4d22f0616bdd7334a74042773ba3598a7806f3ba08d58bd2fb8b9543f9e50a66",
+    "pad-multiboot:8",
+    "bb368ffb46f325dabf3664da93aa2b51af9c76adf3c564b500bf6e468de4bf4e",
 )
 
 
@@ -913,13 +919,15 @@ def test_folders_it_shares_run_as_before(unix_paths, monkeypatch):
 
 def test_a_kept_container_is_checked_too(unix_paths, monkeypatch):
     """The one a failed run left would be "already right" next time: same
-    mounts, same image.  So the check is on every run, not only a new one."""
+    mounts, same image.  So the check is on every run, not only a new one.
+    It gets one restart, as a disk plugged in later shows only then
+    (PAD-2321); still blind after that, the run stops."""
     mounts = {D.cache_root(), "/Volumes/Mac SSD/Sonichedge"}
     eng = _Engine(_cache_only, container=("sha256:new", mounts))
     monkeypatch.setattr(D, "_docker", eng)
     with pytest.raises(RuntimeError, match="cannot see"):
         D.ensure_container([ISO0], "/repo")
-    assert not any(c[0] == "run" for c in eng.calls)
+    assert sum(c[0] == "run" for c in eng.calls) == 1
 
 
 def test_a_colima_profile_gets_its_own_commands(mac, monkeypatch):
@@ -1107,7 +1115,8 @@ def _panel_run(monkeypatch, times, answer, shared_ok=True):
     """A build whose first *times* container checks say the ISO folder is
     unseen, the user answering *answer* to the offer."""
     p = _Panel()
-    for name in ("_run_commands", "_share_and_retry", "_prepare_container"):
+    for name in ("_run_commands", "_share_and_retry", "_prepare_container",
+                 "_let_container_go"):
         monkeypatch.setattr(_Panel, name, getattr(mt.MultibootPanel, name),
                             raising=False)
     monkeypatch.setattr(D, "enabled", lambda: True)
@@ -1195,7 +1204,8 @@ def _held_panel(monkeypatch, ensure):
     """A Build press whose worker thread is HELD, not run: what the main
     thread has done by the time the button handler returns."""
     p = _Panel()
-    for name in ("_run_commands", "_share_and_retry", "_prepare_container"):
+    for name in ("_run_commands", "_share_and_retry", "_prepare_container",
+                 "_let_container_go"):
         monkeypatch.setattr(_Panel, name, getattr(mt.MultibootPanel, name),
                             raising=False)
     monkeypatch.setattr(D, "enabled", lambda: True)

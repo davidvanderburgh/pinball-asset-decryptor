@@ -365,7 +365,20 @@ class TestCardTab(TabService):
                 proc.kill()
             except Exception:                                   # noqa: BLE001
                 pass
+        from .. import multiboot_docker as mac
+        if mac.enabled() and self._busy:
+            threading.Thread(target=self._stop_container, args=(mac,), daemon=True).start()
         return True
+
+    def _stop_container(self, mac):
+        """The Mac half of Cancel: killing the ``docker exec`` client leaves the tool running in the
+        container, and before the first step the container itself is being set up."""
+        if not getattr(self, "_in_container", False):
+            mac.cancel_build()
+        elif mac.held() <= 1:
+            mac.kill_running()
+        else:                       # another page's run is in there too: only this card's tools
+            mac.signal_running("[p]ad_testcard_")
 
     def _redraw_open_scenes(self, lst):
         """A ticked scene of the open project is drawn again now, so the card has its edits
@@ -391,7 +404,9 @@ class TestCardTab(TabService):
 
     def _run(self, source, out, items, net=None):
         from .. import multiboot_core as mbc
-        work = pad_temp.mkdtemp(prefix="pad_testcard_")
+        # on a Mac the container sees the app's cache folder, not the system's temp folder
+        work = pad_temp.mkdtemp(prefix="pad_testcard_",
+                                **({"dir": mbc._mac.cache_root()} if mbc._mac.enabled() else {}))
         ok, why = False, ""
         try:
             s3 = tc.is_spike3_source(source)  # parity: dispatch, each era has its own test card builder
@@ -422,7 +437,18 @@ class TestCardTab(TabService):
             media = os.path.join(work, "media")
             cmds = mbc.testcard_commands(form, out, media, test_specs=tc.test_specs(staged, mbc.wsl),
                                          p3_mib=tc.room_mib(net))
-            ok, why = self._steps(mbc, cmds)
+            if mbc._mac.enabled():
+                self._step = "Getting the Linux toolbox ready (the first time takes a few minutes)"
+                self._pub_soon()
+            try:
+                with mbc._mac.session((source, out), (source,), mbc.rig_repo_dir(), log=self._say,
+                                      cancelled=lambda: self._cancel):
+                    self._in_container = True
+                    ok, why = self._steps(mbc, cmds)
+            except mbc._mac.Cancelled:
+                why = "canceled"
+            finally:
+                self._in_container = False
             if ok and not self._cancel:
                 ok, why = self._extras(source, out, tc.clean_network(net))
         except Exception as exc:                                # noqa: BLE001
@@ -492,9 +518,8 @@ class TestCardTab(TabService):
                 argv = argv(texts)
             root_line = argv if isinstance(argv, mbc._root.RootLine) else None
             argv = mbc.runtime.rehead(argv)
-            if mbc._mac.enabled() and len(argv) >= 2 and argv[1] == "exec":
-                if not mbc._mac.ensure_ready_container((), mbc.rig_repo_dir(), log=self._say):
-                    return False, mbc.container_note("No such container")
+            if mbc._mac.enabled():
+                argv = mbc._mac.remap_argv(argv)
             self._say("$ " + argv[-1])
             if root_line is not None:
                 proc = mbc._root.start(root_line, preview=False)

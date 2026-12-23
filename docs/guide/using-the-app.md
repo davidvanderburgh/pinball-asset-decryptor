@@ -753,6 +753,9 @@ Lists packs other owners made for your maker's games. **Install** downloads
 one and adds it to the open project, after showing what it changes. See
 [Mod library](mod-library.md) for the rules and how to share yours.
 
+**Custom games** at the top of the window shows whole games people made: the ones you got, yours, and the ones
+their creators share. See [Custom games](custom-games.md).
+
 ### Port + build
 
 Pick one or more stock card images (the .raw from the manufacturer: a new

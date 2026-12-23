@@ -12,6 +12,10 @@
         big for the repository (over 5 MB) goes up as a file of the ``mod-library`` release: give its
         address with --url, and the pack is written to --out for the upload.
 
+    python scripts/mod_library.py add-game game.padgame [--added 2026-12-23]
+        List a custom game whose creator asked for it: its details, its web page and its picture, from the
+        file PAD's "Share on Discord" makes.  Never a download.  An entry with the same id is replaced.
+
 Look at and listen to every pack before adding it: ``modlibrary/README.md`` has the rules.
 """
 
@@ -28,7 +32,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from pinball_decryptor.core import mod_library, modpack   # noqa: E402
+from pinball_decryptor.core import custom_games, mod_library, modpack   # noqa: E402
 
 LIBRARY = os.path.join(os.path.dirname(HERE), "modlibrary")
 #: the biggest pack kept in the repository itself
@@ -112,6 +116,17 @@ def check(library=LIBRARY):
                     out.append("%s: over 5 MB, so it goes up as a release file" % e["id"])
                 out += ["%s: %s" % (e["id"], b) for b in mod_library.check_pack(path)]
                 out += ["%s: %s" % (e["id"], b) for b in private_words(path)]
+    games, wrong = custom_games.parse_list(data)
+    out += ["%s: %s" % b for b in wrong]
+    for g in games:
+        f = g["preview"]
+        if not f or not f["url"].startswith(base):
+            continue
+        rel = urllib.parse.unquote(f["url"][len(base):])
+        used.add(rel)
+        path = os.path.join(library, *rel.split("/"))
+        if not os.path.isfile(path) or facts(path) != {"size": f["size"], "sha256": f["sha256"]}:
+            out.append("%s: %s is not there, or not the size or SHA-256 the list gives" % (g["id"], rel))
     for sub in ("packs", "previews"):
         folder = os.path.join(library, sub)
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
@@ -168,6 +183,27 @@ def add(args, library=LIBRARY):
     return entry
 
 
+def add_game(args, library=LIBRARY):
+    """List a creator's custom game from its ``.padgame``; returns the entry."""
+    rec, picture = custom_games.read_file(args.file)
+    entry = {k: rec[k] for k in ("id",) + tuple(custom_games.FIELDS) if rec.get(k)}
+    entry["added"] = args.added or datetime.date.today().isoformat()
+    if picture:
+        rel = "previews/game-%s.jpg" % rec["id"]
+        path = os.path.join(library, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(picture)
+        entry["preview"] = dict({"url": rel}, **facts(path))
+    wrong = custom_games.parse_list({"games": [entry]})[1]
+    if wrong:
+        raise SystemExit("%s: %s" % wrong[0])
+    data = read_index(library)
+    data["games"] = [g for g in data.get("games", []) if g.get("id") != entry["id"]] + [entry]
+    write_index(data, library)
+    return entry
+
+
 def parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -182,6 +218,9 @@ def parser():
     a.add_argument("--version", default="1")
     for k in ("note", "added", "url", "out"):
         a.add_argument("--" + k, default="")
+    g = sub.add_parser("add-game")
+    g.add_argument("file")
+    g.add_argument("--added", default="")
     return ap
 
 
@@ -189,6 +228,8 @@ def main(argv=None):
     args = parser().parse_args(argv)
     if args.cmd == "add":
         print("Added %s." % add(args)["id"])
+    if args.cmd == "add-game":
+        print("Listed %s." % add_game(args)["id"])
     bad = check()
     print("\n".join(bad) if bad else "The library is in order.")
     return 1 if bad else 0

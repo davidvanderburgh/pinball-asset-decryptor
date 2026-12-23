@@ -701,6 +701,8 @@ class App:
                 self.ctx.host.bring_to_front()
         except Exception:                               # noqa: BLE001
             pass
+        if path.lower().endswith(".padgame"):           # PAD-2287: a custom game's details, no image
+            return bool(self.window.games_add_file(path))
         from .webui import open_image as _oi
         mfr, game = _oi.detect(self._manufacturers, path)
         name = os.path.basename(path)
@@ -3151,6 +3153,7 @@ class App:
                                         if chain_send else None)
         # what _offer_bigger_card needs if this build is refused for room
         self._last_build_output = output_path
+        self._custom_game_build = (assets_dir, output_path)     # PAD-2287, for _job_done
         self._space_refusal = None
         self.pipeline = self._current_mfr.make_write_pipeline(
             original, assets_dir, output_path,
@@ -7072,6 +7075,7 @@ class App:
     def _job_done(self, success, summary):
         """A run ended: the taskbar button and the notice first (the dialogs of :meth:`_on_done` wait for a click), and a
         queued build goes on to the next one (PAD-2291)."""
+        self._name_custom_game(success)
         canceled = bool(getattr(self, "_cancel_requested", False))
         builds, jobs = getattr(self, "builds", None), getattr(self, "jobs", None)
         if builds is not None and builds.owns_run():
@@ -7085,6 +7089,22 @@ class App:
             jobs.finished(self._job_name(), success, canceled, summary,
                           time.time() - started if started else 0)
         self._on_done(success, summary)
+
+    def _name_custom_game(self, success):
+        """PAD-2287: a finished build of a project registered as a custom game carries its name, before
+        anything writes or sends it."""
+        built, self._custom_game_build = getattr(self, "_custom_game_build", None), None
+        if not built or not success:
+            return
+        folder, output = built
+        output = (getattr(getattr(self, "pipeline", None), "output_upd", None)
+                  or getattr(getattr(self, "pipeline", None), "output_fun_path", None) or output)
+        self._custom_game_last = (folder, output)
+        try:
+            self.window.games_built(folder, output)
+        except Exception:       # noqa: BLE001 - the build itself is fine
+            log.exception("could not name the build as a custom game")
+            self.window.append_log("PAD could not put the custom game's name on this build.", "error")
 
     def _on_done(self, success, summary):
         if not success:
@@ -7457,7 +7477,7 @@ class App:
                     address, image_path = chain_send
                     # PAD-2157: a Pinball Brothers build from a restore image names its update itself
                     # (a Barrels of Fun one its .fun)
-                    image_path = (getattr(self.pipeline, "output_upd", None)
+                    image_path = (getattr(getattr(self, "pipeline", None), "output_upd", None)
                                   or getattr(self.pipeline, "output_fun_path", None) or image_path)
                     self.window.append_log("Build complete — sending its changes to the machine...", "info")
                     self.root.after(0, lambda: self._start_send(image_path, address))

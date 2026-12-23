@@ -143,6 +143,8 @@ function LibraryCard({ s }) {
         ${s.project ? null : html`<div class="small muted">${T.libNoProject}</div>`}`
     : lib.loading || lib.error ? null
     : html`<${Empty} icon="modpack" title="No packs for this maker yet">Share yours and it can be the first.<//>`}
+    <div class="row wrap small muted" style="gap:8px"><span>Looking for whole games people made?</span>
+      <${Button} size="sm" kind="ghost" icon="star" onClick=${() => call("shellx.games_open")}>Custom games<//></div>
   <//>`;
 }
 

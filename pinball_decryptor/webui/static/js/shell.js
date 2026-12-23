@@ -24,6 +24,7 @@ import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from 
 // menu's windows) register themselves on import; ShellxOverlays draws the
 // progress windows the shellx service drives (docs/plans/web_ui_tabs/shellx.md).
 import { ShellxOverlays } from "./shellx_dialogs.js";
+import { CustomGames } from "./custom_games.js";
 // The Build / flash dialog floats over any tab (Write, and Multi-boot's
 // Build / flash card...), so opening it no longer switches tabs.
 import { WriteOverlays } from "./tabs/write_dialogs.js";
@@ -448,6 +449,7 @@ function TopBar({ shell }) {
   const working = shell.view === "mfr";
   const gsOpen = !!(sx.getting_started && sx.getting_started.open);
   const machOpen = !!(sx.machines && sx.machines.open);
+  const cgOpen = !!(sx.games && sx.games.open);
   const dots = shell.gear_dots || {};
   const connectedNow = useConnected();
   const [connected, setShown] = useState(true);
@@ -494,6 +496,11 @@ function TopBar({ shell }) {
         ${mm.newer_count ? html`<span class="sx-mach-badge">${mm.newer_count}</span>` : null}</button>
         ${machOpen ? null : html`<${MachHint} />`}</span>`;
     })()}
+    <button type="button" class=${cx("btn ghost sm sx-cg-open", cgOpen && "on")} aria-pressed=${cgOpen ? "true" : "false"}
+        onClick=${() => call(cgOpen ? "shellx.games_close" : "shellx.games_open")}
+        ...${tip("Games people made: the ones you got, yours, and the ones their creators share.")} aria-label="Custom games">
+        <${Icon} name="star" /><span class="tight-7">Custom games</span>
+        ${sx.games && sx.games.fresh ? html`<span class="sx-cg-new">${sx.games.fresh}</span>` : null}</button>
     <span class="grow"></span>
     ${working && sx.team_news ? html`<${Chip} kind="acc" dot onClick=${() => openDialog("project_team")}
         title=${{ head: "Team", lines: [["Click", "open Project > Team: other people shared new parts of this project"]] }}>Team: ${sx.team_news} new<//>` : null}
@@ -1608,7 +1615,8 @@ function Picker({ shell }) {
       <div class="grow"><div class="eyebrow">Pinball Asset Decryptor</div><h1 class="h1" style="font-size:28px">Choose a manufacturer</h1>
         <p class="dim" style="margin:6px 0 0">Pick the maker of the game you are working on. You can switch at any time from the manufacturer menu in the top bar.</p>
         <div class="row wrap" style="margin:12px 0 0;gap:8px 12px"><${Button} icon="play" cls="sx-gs-start" onClick=${() => call("shellx.getting_started_open")}>Getting started<//>
-          <span class="dim">New here? Short videos show the common jobs.</span></div></div>
+          <span class="dim">New here? Short videos show the common jobs.</span>
+          <${Button} icon="star" onClick=${() => call("shellx.games_open")}>Custom games<//></div></div>
       ${shell.mfr ? html`<${Button} onClick=${() => call("ui.pick_manufacturer", shell.mfr.key)}>Back to ${shell.mfr.display}<//>` : null}
     </div>
     <div class="grid">
@@ -1748,6 +1756,7 @@ export function Shell() {
   const sx = useNs("shellx");
   const gsOpen = !!(sx.getting_started && sx.getting_started.open);
   const machOpen = !!(sx.machines && sx.machines.open);
+  const cgOpen = !!(sx.games && sx.games.open);
   const [logOpen, setLogOpen] = useState(() => { try { return localStorage.getItem("pad.log.open") !== "0"; } catch (e) { return true; } });
   const [logH, setLogH] = useState(() => { try { return Number(localStorage.getItem("pad.log.h")) || 150; } catch (e) { return 150; } });
   useEffect(() => { try { localStorage.setItem("pad.log.open", logOpen ? "1" : "0"); localStorage.setItem("pad.log.h", String(Math.round(logH))); } catch (e) {} }, [logOpen, logH]);
@@ -1768,7 +1777,7 @@ export function Shell() {
   // when the first tab is in for a project (TabHost; the timer is only the
   // net under it).
   const started = !!shell.disclaimer || (!!shell.view && !shell.opening);
-  const ownScreen = !!shell.disclaimer || gsOpen || shell.view === "picker";
+  const ownScreen = !!shell.disclaimer || gsOpen || cgOpen || shell.view === "picker";
   useEffect(() => {
     if (!started) return undefined;
     if (ownScreen) { dismissPageBoot(); return undefined; }
@@ -1821,7 +1830,7 @@ export function Shell() {
   return html`<div class="app">
     <${TopBar} shell=${shell} />
     <${Banners} shell=${shell} />
-    ${gsOpen ? html`<${GettingStarted} shell=${shell} />` : shell.view === "picker" ? html`<${Picker} shell=${shell} />` : html`
+    ${gsOpen ? html`<${GettingStarted} shell=${shell} />` : cgOpen ? html`<${CustomGames} useSheetClose=${useSheetClose} />` : shell.view === "picker" ? html`<${Picker} shell=${shell} />` : html`
       <${Prereqs} shell=${shell} />
       <div class="body">
         <${Rail} shell=${shell} />

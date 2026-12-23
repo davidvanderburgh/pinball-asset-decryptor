@@ -33,6 +33,7 @@ import threading
 
 from .. import compat
 from .. import extract_helpers as H
+from ..shellx_games import look as look_for_game
 from .base import TabService, rpc
 from ...core import project_vcs
 from ...core.checksums import CHECKSUMS_FILE
@@ -571,6 +572,7 @@ class ExtractTab(TabService):
         if mfr is None:
             return
         path = self.extract_input_var.get()
+        look_for_game(self.window, path)
         mfrs = list(self.window.manufacturers)
 
         def _work():

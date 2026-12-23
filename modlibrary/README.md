@@ -5,7 +5,7 @@ soon as its change is merged, with no release. Owners' side: [docs/guide/mod-lib
 
 - `index.json`: the list
 - `packs/`: packs up to 5 MB. A bigger one is a file of the `mod-library` release.
-- `previews/`: one picture each, at most 640 pixels wide
+- `previews/`: one picture for each pack or game, at most 640 pixels wide
 
 ## Before a pack is listed
 
@@ -29,6 +29,21 @@ python scripts/mod_library.py check
 `--match` is the start of the card's file name; leave it out for a pack that fits every game of the maker. The
 script leaves out the name of the card and the history of the author's project. Give an update a higher
 `--version`.
+
+## List a custom game
+
+`games` in `index.json` is the "Shared by creators" shelf of the Custom games page. A game is a title, a picture
+and a link to its creator's own web page. No game is kept here, and no entry links to a download.
+
+- [ ] Its creator asked for it to be listed.
+- [ ] The page is public and is about that game.
+- [ ] The picture and the text are fit for everyone.
+
+Save the `.padgame` file from the creator's Discord post, then:
+
+```
+python scripts/mod_library.py add-game my-game.padgame
+```
 
 ## Remove one
 

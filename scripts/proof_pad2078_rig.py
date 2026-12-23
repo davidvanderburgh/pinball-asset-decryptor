@@ -1393,9 +1393,10 @@ def pr107_walk(rig, wait, shot, result, keep):
     result["pr107_top"] = top
     checks.append(("the folder listed", bool(top) and top[-1].startswith("SPLIT FLIPPER") and "NORMAL" not in top[-1]
                    and "KAIJU" not in top[-1]))
-    for k in range(5):                                       # both turns of the text, 3 s each
+    for k in range(2):                                       # both turns of the text, 3 s each: no more than two
+        t0 = time.time()                                     # pictures, the menu's countdown starts a plain game
         shot("pr107_folder_%d" % k)
-        time.sleep(1.2)
+        time.sleep(max(0, 3.0 - (time.time() - t0)) if k == 0 else 0)
     inside = press(ACTION)
     shot("pr107_inside")
     inside += press(RIGHT)

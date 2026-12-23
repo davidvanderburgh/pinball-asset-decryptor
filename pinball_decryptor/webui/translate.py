@@ -122,13 +122,12 @@ class TranslateMixin:
         threading.Thread(target=_run, daemon=True, name="pad-translate-end").start()
         return True
 
-    @staticmethod
-    def _tr_keep(tr):
+    def _tr_keep(self, tr):
         """Save translation.json.  A run never fails for it; the words are still on the screen."""
         if not any(p for v in tr["book"].langs.values() for p in v.values()):
             return ""
         try:
-            tr["book"].save()
+            tr["book"].save(self._TR_HALF)
         except OSError as exc:
             return "The translation could not be saved in the project folder: %s" % (exc.strerror or exc)
         return ""
@@ -333,6 +332,8 @@ class TranslateMixin:
 class TranslateTextMixin(TranslateMixin):
     """The on-screen lines, on the Text tab."""
 
+    _TR_HALF = "text"
+
     def _tr_project(self):
         return self._text_scan_dir if self._text_rows else ""
 
@@ -441,6 +442,8 @@ class TranslateTextMixin(TranslateMixin):
 class TranslateCalloutsMixin(TranslateMixin):
     """The callouts, on the Audio tab."""
 
+    _TR_HALF = "callouts"
+
     def _tr_project(self):
         return self._scan_dir if self._by_rel else ""
 
@@ -500,8 +503,8 @@ class TranslateCalloutsMixin(TranslateMixin):
         for rel, label, (words, sure) in zip(rels, labels, voice_groups.spoken_words(labels)):
             text = heard.get(rel) or ""
             if voice_groups.code_words(label) is not None:
+                sure = not doubtful(text) if text else sure
                 text = text or words
-                sure = sure or bool(heard.get(rel))
             elif not text or _CODE_NAME.match(label):
                 continue
             else:

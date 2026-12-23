@@ -443,7 +443,12 @@ class Translation:
     def callouts(self):
         return self._of("callouts")
 
-    def save(self):
+    def save(self, half=""):
+        """Write it.  *half* (``text`` or ``callouts``): only that half is ours, the other stays as the file has it now."""
+        if half and os.path.isfile(self.path):
+            other = "callouts" if half == "text" else "text"
+            for lang, v in Translation(os.path.dirname(self.path)).langs.items():
+                self.langs.setdefault(lang, {"text": {}, "callouts": {}})[other] = v[other]
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             json.dump({"language": self.lang, "voices": self.voices, "languages": self.langs}, f,

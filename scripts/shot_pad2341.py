@@ -90,6 +90,7 @@ def main():
                                            /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = 1e6 }""")
                 time.sleep(.4)
                 page.screenshot(path=name("play_stats_rest"))
+                page.locator(".ps-card").last.screenshot(path=name("ball_map"))
             print("page errors:", errors)
             browser.close()
     finally:

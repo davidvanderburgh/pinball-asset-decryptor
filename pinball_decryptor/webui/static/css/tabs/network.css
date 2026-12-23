@@ -162,7 +162,7 @@ html.bp-1100 .mh-wrap { padding: 8px; }
 .ps-say span { color: var(--ink-3); }
 .ps-heat { display: flex; gap: 18px; align-items: flex-start; }
 .ps-pf { position: relative; flex: 0 1 auto; border-radius: 8px; overflow: hidden; background: #000; }
-.ps-pf img { display: block; max-width: 100%; height: auto; opacity: .55; }
+.ps-pf img { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 150px); opacity: .55; }
 .ps-dot { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid #fff;
   background: color-mix(in srgb, #0f4a96, #b6d5f8 var(--f)); opacity: .85; }
 .ps-hits { flex: 1; min-width: 0; columns: 300px; }

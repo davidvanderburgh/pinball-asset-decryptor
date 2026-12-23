@@ -190,6 +190,22 @@ def test_only_words_a_player_reads_are_lines():
     assert [(ln.en, len(ln.rows)) for ln in got] == [("BALL ONE", 2), ("SHOWN", 1)]
 
 
+def test_a_program_word_that_names_a_text_box_stays(tmp_path):
+    """The game looks the box up by that word: translated, it finds none and crashes.  A scene's own line is safe."""
+    from pinball_decryptor.plugins.stern import scene_render
+    folder = tmp_path / "images" / "scene_textures"
+    folder.mkdir(parents=True)
+    (folder / "scene_tree.json").write_text(json.dumps(
+        {"/g/a/scene.radium": {"objects": {"1": {"name": "Bar.Region", "kids": [{"name": "Country"}]}}}}), "utf-8")
+    fit = _Fit()
+    fit.names = scene_render.box_names(str(tmp_path))
+    assert {"Country", "Bar", "Region", "Bar.Region"} == set(fit.names)
+    prog = [{"path": "/g/game", "original": w, "replacement": "", "budget": 20} for w in ("Country", "COUNTRY")]
+    got = X.lines(prog + [_scene("Country")], None, fit)
+    assert {ln.en: [r["path"] for r in ln.rows] for ln in got} == {
+        "COUNTRY": ["/g/game"], "Country": [_scene("")["path"]]}
+
+
 def test_a_shorter_wording_is_taken_before_small_letters():
     line = X.lines([_scene("BALL ONE")], None, _Fit())[0]
     assert X.land(line, ["ACHTZEHN BUCHSTABEN", "KUGEL 1"], "de", _Fit())["to"] == "KUGEL 1"

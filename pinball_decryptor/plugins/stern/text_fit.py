@@ -33,6 +33,8 @@ class Fitter:
         self._fonts = {f["key"]: f for f in fontrender.load_fonts(assets_dir)}
         self._draws = {}
         self._scenes = scene_render.load_layouts(assets_dir)
+        #: words the game program may also find a text box by: they stay English there
+        self.names = scene_render.box_names(assets_dir)
         for path, layout in self._scenes.items():
             for d in (layout or {}).get("texts") or ():
                 if d.get("text"):

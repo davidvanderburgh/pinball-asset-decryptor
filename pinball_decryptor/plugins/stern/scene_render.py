@@ -74,6 +74,46 @@ def load_layouts(assets_dir):
     return got if isinstance(got, dict) else {}
 
 
+_box_names = {}
+
+
+def box_names(assets_dir):
+    """The names of every node in this project's scenes, and each part of a dotted one (PAD-2336).
+
+    A game program finds the box it writes in by such a name, and keeps one copy of a word: "Country" can be both
+    the word it shows and the box it looks for.  Changed there, the box is not found and the game crashes."""
+    folder = os.path.join(assets_dir, os.path.dirname(SCENE_LAYOUT_MANIFEST))
+    files = [os.path.join(folder, n) for n in ("scene_tree.json", os.path.basename(SCENE_LAYOUT_MANIFEST))]
+    stamp = []
+    for path in files:
+        try:
+            st = os.stat(path)
+            stamp.append((path, st.st_mtime_ns, st.st_size))
+        except OSError:
+            stamp.append((path, None, None))
+    if _box_names.get("stamp") == stamp:
+        return _box_names["names"]
+    names, todo = set(), []
+    for path in files:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                todo.append(json.load(f))
+        except (OSError, ValueError):
+            pass
+    while todo:
+        o = todo.pop()
+        if isinstance(o, dict):
+            name = o.get("name")
+            if isinstance(name, str) and name:
+                names.add(name)
+                names.update(p for p in name.split(".") if p)
+            todo.extend(o.values())
+        elif isinstance(o, list):
+            todo.extend(o)
+    _box_names.update(stamp=stamp, names=frozenset(names))
+    return _box_names["names"]
+
+
 def text_tints(layouts):
     """``{font key: {(r, g, b) 0-255: how many lines}}`` over every layout.
 

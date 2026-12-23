@@ -26,7 +26,9 @@ def lines(rows, shown=None, fitter=None, locked=lambda r: False):
 
     Left out: a scene's names that it never draws, boxes the game writes over, lines it does not use, and, where
     *shown* (the lines the game program is known to show) says something, every other word of the program: its log
-    messages and the names it finds things by must stay as they are."""
+    messages and the names it finds things by must stay as they are.  So must a word of the program that is also the
+    name of a text box (``fitter.names``): the game would look for a box that is not there, and crash."""
+    names = getattr(fitter, "names", None) or ()
     drawn = getattr(fitter, "drawn", None) or (lambda path, original: True)
     out, boxes, scenes = {}, {}, []
     for r in rows:
@@ -40,7 +42,7 @@ def lines(rows, shown=None, fitter=None, locked=lambda r: False):
         en = r.get("original") or ""
         scene = R.row_is_scene(r)
         if (r.get("unused") or R.row_part(r) or R.is_placeholder(en) or not any(c.isalpha() for c in en)
-                or (scene and id(r) not in keep) or (not scene and shown and en not in shown) or locked(r)):
+                or (scene and id(r) not in keep) or (not scene and shown and en not in shown) or (not scene and en in names) or locked(r)):
             continue
         line = out.get(en)
         if line is None:

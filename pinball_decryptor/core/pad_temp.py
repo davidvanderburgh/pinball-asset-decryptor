@@ -182,6 +182,7 @@ NAMES = (
     _n("pad_bof_", "Barrels of Fun", "game program staging"),
     _n("pad-update-", APP, "update download staging"),
     _n("pad-voice-", APP, "Voice studio takes"),
+    _n("pad-translate-", APP, "Translate: callouts spoken before they are applied"),
     _n("pad-voices-", APP, "Lines spoken for a group of callouts"),
     _n("pad-swap-", APP, "update swap staging"),
     _n("pad-splash-", APP, "update splash"),

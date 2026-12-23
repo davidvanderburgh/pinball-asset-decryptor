@@ -6049,6 +6049,13 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
     if not edits:
         return [], 0, {}, {}, grown
     nodes = _resolve_card_nodes(reader, list(edits.keys()), cancel)
+    # PAD-2336: a program word that is also a text box's name may be how the game finds that box
+    from .scene_render import box_names as _box_names
+    _named = _box_names(assets_dir)
+    for o in sorted({o for p, prs in edits.items() if not p.lower().endswith(".radium")
+                     for o, n in prs if o in _named and n != o}):
+        log("Display text: \"%s\" is also the name of a text box. If the game crashes with this card, put that "
+            "word back on the Text tab." % o, "warning")
     # the rows the user edited; any other scene row in *edits* is an old padding's repair
     edited_rows = {p: {o for o, _r in prs} for p, prs in _tm_parts.changed(assets_dir).items()}
 

@@ -664,6 +664,8 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
             note = R.scene_note(r, self._scene_name(r["path"]))
         else:
             note = R.program_note(r)
+            if self._names_a_box(r):
+                note = R.BOX_NAME_NOTE + " " + note
         # Pre-fill with the current effective text so the user edits from
         # what's shown today.
         self.set(sel=i, orig=r["original"], scene_note=note, can_edit=True,
@@ -726,6 +728,14 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
     def _note_dir(self):
         """The project folder the rows came from, for :func:`.game_filled.locked_note` (its clip names)."""
         return self._text_scan_dir or self._assets_path()
+
+    def _names_a_box(self, r):
+        """Is program row *r* a word the game may also find a text box by (PAD-2336)?"""
+        folder = self._note_dir()
+        if not folder or not R.row_in_stern_program(r):
+            return False
+        from ...plugins.stern import scene_render
+        return r["original"] in scene_render.box_names(folder)
 
     def _locked(self, r):
         """PAD-513 (DragonRR): a scene line every box of which the game writes as it plays

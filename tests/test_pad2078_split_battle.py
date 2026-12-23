@@ -1528,8 +1528,8 @@ def test_the_rows_help_fits_the_machine():
 def test_battle_carries_the_tournament_and_allies():
     src = open(bb.source_file(), encoding="utf-8").read()
     sync = _fn(src, "tourney_sync")
-    assert '#define TOURNEY_WORDS "BATTLE TOURNAMENT"' in src and "TOURNEY_WORDS" in sync and 'pm_cfg_setting("battletourney.cfg", 1)' in sync
-    assert "pm_challenge_version(" in sync and "pm_challenge_folder(" not in sync and "pm_challenge_release(" in sync
+    assert '#define TOURNEY_WORDS "SPLIT FLIPPER TOURNAMENT"' in src and "TOURNEY_WORDS" in sync and 'pm_cfg_setting("battletourney.cfg", 1)' in sync
+    assert "pm_challenge_version(" not in src and "pm_challenge_folder(" in sync and "pm_challenge_release(" in sync
     assert "tourney_sync(" in _fn(src, "menu_sync")
     fight = _fn(src, "begin_fight")
     assert 'pm_cfg_setting("battleallies.cfg", 1)' in fight
@@ -1695,8 +1695,8 @@ def test_round20_battle_source():
     assert "PM_RGB(1, 1, 1)" in src and "rtext(" in _fn(src, "draw_helper")      # a black rim whatever the battle's is
 
 
-def test_round20_the_tournament_is_a_step_of_the_battles_entry():
-    """Action on the entry opens NORMAL / TOURNAMENT; Start alone is NORMAL, and leaving the entry forgets the pick."""
+def test_round20_an_entrys_versions_are_a_step_of_it():
+    """pm_challenge_version (no mode uses it since 2026-12-23, when the tournament became an entry of its own): Action on the entry opens NORMAL / TOURNAMENT; Start alone is NORMAL, and leaving the entry forgets the pick."""
     rt = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8").read()
     i = rt.index("static int frame_ver_now(void)")
     assert "fver.open ? fver.at : fver.taken ? fver.taken - 1 : 0" in rt[i:i + 120]

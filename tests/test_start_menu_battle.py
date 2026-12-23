@@ -44,32 +44,72 @@ def test_the_battle_is_an_entry_at_the_end(project):
                         "items": []}
 
 
-def test_with_its_tournament_it_is_still_one_entry(project):
-    """PAD-2078 round 20: the tournament is a step of the battle's entry, so the map has the battle alone until the
-    owner places the tournament."""
+def test_with_its_tournament_the_two_are_in_a_folder(project):
+    """Simon (2026-12-23): two ordinary entries in an ordinary folder, on the map and on the card."""
     _battle(project, tournament=True)
-    names = _names(PMn.shown_tree(project))
-    assert names.count(("pmode", "SPLIT FLIPPER KAIJU BATTLE")) == 1
-    assert ("pmode", "BATTLE TOURNAMENT") not in names and ("folder", "SPLIT FLIPPER KAIJU") not in names
+    for tree in (PMn.shown_tree(project), PMn.load(project)):
+        assert _names(tree)[-3:] == [("folder", "SPLIT FLIPPER"), ("pmode", "SPLIT FLIPPER NORMAL"),
+                                     ("pmode", "SPLIT FLIPPER TOURNAMENT")]
+    got = _cfg(project, PMn.load(project))
+    assert "place SPLIT FLIPPER|SPLIT FLIPPER NORMAL" in got and "place SPLIT FLIPPER|SPLIT FLIPPER TOURNAMENT" in got
+    _battle(project, tournament=False)
+    assert _names(PMn.shown_tree(project))[-1] == ("pmode", "SPLIT FLIPPER KAIJU BATTLE")
 
 
 def _pmode(name):
     return {"name": name, "kind": "pmode", "orig": name, "items": []}
 
 
-def test_a_map_kept_with_the_tournaments_entry_loses_it(project):
-    _battle(project, tournament=True)
-    battle, tour = _pmode("SPLIT FLIPPER KAIJU BATTLE"), _pmode("BATTLE TOURNAMENT")
-    pads = {"name": "SPLIT FLIPPER KAIJU", "kind": "folder", "items": [battle, tour]}
-    own = {"name": "TRAINING", "kind": "folder", "items": [battle, tour]}
-    assert PMn.without_tourney([pads]) == [battle]                       # PAD's own folder goes with it
-    assert PMn.without_tourney([own]) == [dict(own, items=[battle])]     # one the owner made stays
-    assert PMn.without_tourney([dict(pads, items=[tour])]) == []         # no empty folder is left behind
-    data = staged_changes.load(project)                                  # (kept by a PAD that had it as an entry)
-    data[PMn.STAGED_KEY] = {"v": PMn.LAYOUT_V, "tree": [own], "unused": [tour]}
+BATTLE, TOUR = "SPLIT FLIPPER KAIJU BATTLE", "BATTLE TOURNAMENT"
+
+
+def _kept(project, tree, unused=(), **mark):
+    data = staged_changes.load(project)
+    data[PMn.STAGED_KEY] = dict({"v": PMn.LAYOUT_V, "tree": tree, "unused": list(unused)}, **mark)
     staged_changes.save(project, data)
-    assert "BATTLE TOURNAMENT" not in [n for _k, n in _names(PMn.shown_tree(project))]
-    assert [n.get("auto") for n in PMn.load_unused(project) if n["name"] == "BATTLE TOURNAMENT"] == [True]
+    return _names(PMn.shown_tree(project))
+
+
+def test_a_layout_kept_while_it_was_a_step_gets_the_tournament(project):
+    """Such a layout never had it as an entry, or in Not used as the battle's step."""
+    _battle(project, tournament=True)
+    pair = [("pmode", "SPLIT FLIPPER NORMAL"), ("pmode", "SPLIT FLIPPER TOURNAMENT")]
+    own = {"name": "TRAINING", "kind": "folder", "items": [_pmode(BATTLE), _pmode("MY MODE")]}
+    for unused in ([], [_pmode(TOUR)]):
+        assert _kept(project, [_pmode(BATTLE), _pmode("MY MODE")], unused, tour=True) == \
+            [("folder", "SPLIT FLIPPER")] + pair + [("pmode", "MY MODE")]           # where the battle was
+        assert _kept(project, [own], unused, tour=True) == [("folder", "TRAINING")] + pair + [("pmode", "MY MODE")]
+        assert TOUR not in [n["orig"] for n in PMn.load_unused(project) if n["kind"] == "pmode"]
+    named = dict(_pmode(BATTLE), name="KAIJU")
+    assert ("pmode", "KAIJU") in _kept(project, [named], tour=True)                  # the owner's name stays
+    assert _kept(project, [], [_pmode(BATTLE)], tour=True) == []                     # the battle left off: both are
+    assert _unused(project).count("SPLIT FLIPPER TOURNAMENT") == 1
+
+
+def test_a_layout_that_had_it_as_an_entry_keeps_it(project):
+    _battle(project, tournament=True)
+    own = {"name": "TRAINING", "kind": "folder", "items": [_pmode(BATTLE), _pmode(TOUR)]}
+    for mark in ({}, {"tour": True}, {"tour": PMn.TOUR_SEEN}):
+        assert _kept(project, [own], **mark) == [("folder", "TRAINING"), ("pmode", BATTLE), ("pmode", TOUR)]
+    # the battle nowhere: it goes beside it
+    assert _kept(project, [_pmode(TOUR)], tour=True) == [("pmode", "SPLIT FLIPPER NORMAL"), ("pmode", TOUR)]
+
+
+def test_left_off_it_stays_off(project):
+    _battle(project, tournament=True)
+    PMn.save(project, [_pmode(BATTLE)], unused=[_pmode(TOUR)], from_map=True)
+    assert _names(PMn.shown_tree(project)) == [("pmode", BATTLE)] and _unused(project).count(TOUR) == 1
+    PMn.save(project, [_pmode(BATTLE)], unused=[], from_map=True)                     # deleted there: back in Not used
+    assert _names(PMn.shown_tree(project)) == [("pmode", BATTLE)]
+    assert _unused(project).count("SPLIT FLIPPER TOURNAMENT") == 1
+    # ticked after a layout was kept without it: it is new, so it goes on
+    _battle(project, tournament=False)
+    data = staged_changes.load(project)
+    data.pop(PMn.STAGED_KEY)
+    staged_changes.save(project, data)
+    PMn.save(project, [_pmode(BATTLE)], unused=[], from_map=True)
+    _battle(project, tournament=True)
+    assert _names(PMn.shown_tree(project))[0] == ("folder", "SPLIT FLIPPER")
 
 
 # ---- Simon (2026-12-22: "check why the flipper tournament mode is not in the start menu"): the tournament in Not used,
@@ -79,13 +119,14 @@ def _unused(project):
 
 
 def _cfg(project, tree, unused=()):
-    return PMn.arrange("", PMn.without_off_battle(project, PMn.clean(tree)), unused=list(unused)).splitlines()
+    return PMn.arrange("", PMn.without_off_battle(project, PMn.clean(tree)), unused=list(unused),
+                       keys=PMn.card_keys(project)).splitlines()
 
 
-def test_not_used_lists_the_tournament_whatever_is_on(project):
-    for raw in ({"on": False}, {"on": True}, {"on": True, "tournament": True}):
+def test_not_used_lists_the_tournament_until_it_is_on(project):
+    for raw, n in (({"on": False}, 1), ({"on": True}, 1), ({"on": True, "tournament": True}, 0)):
         _battle(project, **raw)
-        assert _unused(project).count("BATTLE TOURNAMENT") == 1, raw
+        assert _unused(project).count("SPLIT FLIPPER TOURNAMENT") == n, raw
     assert PMn.battle_entry(project) == {"name": "SPLIT FLIPPER KAIJU BATTLE", "on": True, "tournament": True,
                                          "tourney": "BATTLE TOURNAMENT"}
 
@@ -97,17 +138,31 @@ def test_the_owner_places_the_tournament_and_it_stays(project):
              unused=[], from_map=True)
     tree = PMn.shown_tree(project)
     assert _names(tree) == [("folder", "TRAINING"), ("pmode", "BIG FIGHT"), ("pmode", "SPLIT FLIPPER KAIJU BATTLE")]
-    assert "BATTLE TOURNAMENT" not in _unused(project)
-    assert "place TRAINING|BATTLE TOURNAMENT|BIG FIGHT" in _cfg(project, tree)
+    assert not [n for n in _unused(project) if "TOURNAMENT" in n]
+    assert "place TRAINING|SPLIT FLIPPER TOURNAMENT|BIG FIGHT" in _cfg(project, tree)
 
 
-def test_off_the_map_it_stays_the_battles_step(project):
-    """No `unplace`: that would take it off the machine altogether."""
+def test_in_not_used_it_is_off_the_machine(project):
     _battle(project, tournament=True)
-    tour, battle = _pmode("BATTLE TOURNAMENT"), _pmode("SPLIT FLIPPER KAIJU BATTLE")
-    got = _cfg(project, [battle], [tour])
-    assert not [ln for ln in got if "BATTLE TOURNAMENT" in ln]
-    assert "unplace SPLIT FLIPPER KAIJU BATTLE" in _cfg(project, [], [battle])
+    assert "unplace SPLIT FLIPPER TOURNAMENT" in _cfg(project, [_pmode(BATTLE)], [_pmode(TOUR)])
+    assert "unplace SPLIT FLIPPER NORMAL" in _cfg(project, [], [_pmode(BATTLE)])
+    _battle(project, tournament=False)
+    assert "unplace SPLIT FLIPPER KAIJU BATTLE" in _cfg(project, [], [_pmode(BATTLE)])
+
+
+def test_the_card_and_the_battle_use_the_same_names(project):
+    with open(os.path.join(os.path.dirname(RUNTIME), "battle_mode.c"), encoding="utf-8") as f:
+        c = f.read()
+    for name, words in (("SPLIT_FOLDER", PMn.SPLIT_FOLDER), ("NORMAL_WORDS", PMn.SPLIT_NORMAL),
+                        ("TOURNEY_WORDS", PMn.SPLIT_TOURNEY)):
+        assert '#define %s "%s"' % (name, words) in c
+
+
+def test_the_map_scrolls_while_a_box_is_dragged():
+    """Simon (2026-12-23): near the top or bottom of the map, over a box too (capture)."""
+    with open(os.path.join(HERE, "..", "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"),
+              encoding="utf-8") as f:
+        assert 'document.addEventListener("dragover", onOver, true);' in f.read()
 
 
 def test_the_card_leaves_out_what_is_off(project):

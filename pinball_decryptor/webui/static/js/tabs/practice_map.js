@@ -131,7 +131,7 @@ const NEEDS = {
 // Simon (2026-12-22): the Split Flipper Battle's own boxes among the challenges - the battle, and its tournament
 const isBattle = (n, scr) => n.kind === "pmode" && !!(scr && scr.battle) && (n.orig || n.name) === scr.battle.name;
 const isTourney = (n, scr) => n.kind === "pmode" && !!(scr && scr.battle) && (n.orig || n.name) === scr.battle.tourney;
-const boxTip = (n, scr) => (isTourney(n, scr) ? "The Split Flipper Battle's tournament. Start on it plays the tournament. While it has its own box, the battle's entry no longer offers it."
+const boxTip = (n, scr) => (isTourney(n, scr) ? "The Split Flipper Battle's tournament. Start on it plays the tournament."
   : isBattle(n, scr) ? "The Split Flipper Battle. Start on it plays the battle." : KIND_TIP[n.kind]);
 function needsOf(node, m) {
   const scr = m.screen || {};
@@ -1236,17 +1236,36 @@ export function PracticeMap({ m }) {
       const oy = getComputedStyle(el).overflowY;
       if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) { scroller = el; break; }
     }
-    let vy = 0, raf = 0;
-    const EDGE = 80;
+    // Simon (2026-12-23: "when a user drags a folder to the top or bottom of the layout panel we need the area to scroll
+    // at a medium pace"): the map is a scrolling box of its own (playopts.css .mm-scroll), so beside it that box
+    // scrolls first, then the page until the box's edge is in view. Pixels a second, so every screen scrolls at the same pace
+    const map = board && board.querySelector(".mm-scroll");
+    const EDGE = 70, SLOW = 220, FAST = 700;
+    let dir = 0, speed = 0, onMap = false, raf = 0, last = 0;
+    const pageBox = () => (scroller === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect());
     const onOver = (e) => {
-      const r = scroller === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
-      vy = e.clientY < r.top + EDGE ? -Math.ceil((r.top + EDGE - e.clientY) / 4)
-        : e.clientY > r.bottom - EDGE ? Math.ceil((e.clientY - (r.bottom - EDGE)) / 4) : 0;
+      const page = pageBox();
+      const box = map && map.getBoundingClientRect();
+      onMap = !!box && e.clientX >= box.left && e.clientX <= box.right;
+      const top = onMap ? Math.max(page.top, box.top) : page.top, bottom = onMap ? Math.min(page.bottom, box.bottom) : page.bottom;
+      const up = top + EDGE - e.clientY, down = e.clientY - (bottom - EDGE);
+      dir = up > 0 && up >= down ? -1 : down > 0 ? 1 : 0;
+      speed = SLOW + (FAST - SLOW) * Math.min(1, Math.max(up, down, 0) / EDGE);
     };
-    const tick = () => { if (vy) scroller.scrollTop += vy; raf = requestAnimationFrame(tick); };
-    document.addEventListener("dragover", onOver);
+    const canGo = (el) => (dir < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    const tick = (now) => {
+      const px = last ? speed * Math.min(50, now - last) / 1000 : 0;
+      last = now;
+      if (dir) {
+        const box = onMap && map.getBoundingClientRect(), page = pageBox();
+        const el = !onMap ? scroller : canGo(map) ? map : (dir < 0 ? box.top < page.top : box.bottom > page.bottom) ? scroller : null;
+        if (el) el.scrollTop += dir * Math.max(1, Math.round(px));
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    document.addEventListener("dragover", onOver, true);   // capture: the boxes keep their own dragover to themselves
     raf = requestAnimationFrame(tick);
-    return () => { document.removeEventListener("dragover", onOver); cancelAnimationFrame(raf); };
+    return () => { document.removeEventListener("dragover", onOver, true); cancelAnimationFrame(raf); };
   }, [drag]);
   // a click away from a lozenge's editor closes it
   useEffect(() => {
@@ -1910,7 +1929,7 @@ export function PracticeMap({ m }) {
                 title=${(u.kind === "coop" && scr.topper_game && u.game === scr.topper_game ? "The game lists this challenge only with a topper fitted. Drag it onto the map to list it on this card."
                   : needsIn(u, m) ? `${NEEDS[needsIn(u, m)]}. You can still drag it onto the map to have it ready.`
                   : u.kind === "folder" ? "A folder, with what is in it. Drag it onto the map to use it again."
-                  : isTourney(u, scr) ? "The player gets to the tournament with Action on the battle's entry. Drag it onto the map to give it an entry of its own."
+                  : isTourney(u, scr) ? "The Split Flipper Battle's tournament, left off the start menu. Drag it onto the map to use it."
                   : u.kind === "mode" ? "One of the game's own modes, left off the card. Drag it onto the map to use it again."
                   : "An entry. Drag it onto the map to use it again.") + placeTip(u, m)}
                 onClick=${() => showPlace(u, m)}

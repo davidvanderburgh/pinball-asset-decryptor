@@ -398,7 +398,7 @@ export function FightersDialog({ b, onClose }) {
 }
 
 // round 18 (DoomWalrus666: "Allies - 3 per side to choose from, each player picks 1"; "a tournament, 1 character per
-// round"): the allies each player picks from, and the tournament, a step of the battle's entry on the start menu
+// round"): the allies each player picks from, and the tournament, in a folder of the start menu with the battle
 // round 19 (DoomWalrus666: "a drop-down selector, like audio profiles, where all the game elements can be set
 // differently for tournament setup"): which set of fight numbers the cards below show and change
 function SetPicker({ b, view, onView }) {
@@ -429,7 +429,7 @@ function ExtrasCard({ b, onAllies }) {
       <span class="small muted">${c.allies[0].length} for player 1, ${c.allies[1].length} for player 2</span>
     </div>` : null}
     <${Check} checked=${c.tournament} wrap label="Tournament"
-      title="Adds a tournament to the battle. On the start menu, press Action on the battle, pick TOURNAMENT with the flippers and press Action again. Without that, the normal battle starts. The Start menu tab can give it an entry of its own instead. Each player picks 3 fighters in order and uses one per round. Health is full again each round, and the player who wins more rounds wins. The card gets a Battle Tournament row in the operator menu (On by default)."
+      title="Adds a tournament to the battle. The start menu gets a Split Flipper folder with the normal battle and the tournament in it. You can move and rename them on the Start menu tab. Each player picks 3 fighters in order and uses one per round. Health is full again each round, and the player who wins more rounds wins. The card gets a Battle Tournament row in the operator menu (On by default)."
       onChange=${(v) => set("tournament", v)} />
   <//>`;
 }

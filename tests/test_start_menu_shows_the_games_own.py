@@ -43,7 +43,7 @@ def test_the_map_is_the_games_own_menu_and_not_used_has_the_rest(game):
         ("STANDARD", "coop", "own"), ("COMPETITION", "coop", "comp"), ("CHALLENGE", "coop", "chal0")]
     dock = P.load_unused(game)
     assert names(dock)[:5] == DOCK and [n["kind"] for n in dock[5:]] == ["pmode", "pmode"]   # the battle, then its
-    assert dock[6]["name"] == "BATTLE TOURNAMENT"                                            # tournament, last
+    assert dock[6]["name"] == "SPLIT FLIPPER TOURNAMENT"                                     # tournament, last
     assert names(dock[1]["items"]) == MODES
     assert P.shown_tree(game) == tree                    # a battle that is off is not put on the map
     assert P.screen(game)["topper_game"] == "chal1" and P.screen(game)["battle"]["on"] is False

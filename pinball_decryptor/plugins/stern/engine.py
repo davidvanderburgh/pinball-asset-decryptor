@@ -15515,7 +15515,7 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
                     menu.log("Practice menu: PAD's lettering for the list could not be made, so the folders step "
                              "through one at a time.", "warning")
                 cfg = _PMn.arrange(cfg, tree, start, menu.log, opts, unused=_PMn.load_unused(project),
-                                   own_words=_PMn.own_words_now(project),   # Simon (2026-12-15): own entries' lines
+                                   own_words=_PMn.own_words_now(project), keys=_PMn.card_keys(project),   # Simon (2026-12-15): own entries' lines
                                    comp_flag=_PMn.comp_flag_of(game_elf))   # Simon (2026-12-17): COMPETITION's flag
                 menu.log("Start menu: PAD draws the whole start menu: %s." % _PMn.summary(tree, opts), "info")
                 if no_practice:

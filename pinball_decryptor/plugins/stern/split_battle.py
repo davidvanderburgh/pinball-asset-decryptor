@@ -304,8 +304,7 @@ ROWS = {
                       "ally, which comes in to help when its trigger happens. On the card when the battle has allies."),
     "battle_tourney": ("BATTLE TOURNAMENT", "Battle Tournament", "battletourney.cfg", 2, 2, {"onoff": True},
                        "On: the start menu also offers the 3 fighter tournament",
-                       "Lets the operator take the battle tournament off the start menu. On by default. Players press "
-                       "Action on the battle's entry and pick TOURNAMENT. In the "
+                       "Lets the operator take the battle tournament off the start menu. On by default. In the "
                        "tournament each player picks 3 fighters, one for each round, with full health every round. "
                        "On the card when the battle has a tournament."),
     "battle_simple": ("BATTLE SIMPLE COLORS", "Battle Simple Colors", "battlesimple.cfg", 2, 2, {"onoff": True},

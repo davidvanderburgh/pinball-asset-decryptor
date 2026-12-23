@@ -441,7 +441,7 @@ class AttractMenuTab(TabService):
             return False
         tree = PMn.load(project)
         out = {"kind": self.LAYOUT_FILE_KIND, "version": 1, "v": PMn.LAYOUT_V,     # v: the tree is the whole menu
-               PMn.TOUR_KEY: True,
+               PMn.TOUR_KEY: PMn.TOUR_SEEN,
                "tree": tree if tree is not None else PMn.clean(PMn.PLAIN), "options": PMn.options(project),
                "unused": PMn.load_unused(project),
                "countdown": SMn.load(project).get("count")}
@@ -484,8 +484,7 @@ class AttractMenuTab(TabService):
             unused = st["unused"] if isinstance(st.get("unused"), list) else []
             if st.get("v") == PMn.LAYOUT_V or PMn.has_own_entries(st["tree"]) or PMn.has_own_entries(unused):
                 tree, unused = PMn.clean(st["tree"]), PMn.clean(unused)
-                if not st.get(PMn.TOUR_KEY):            # Simon (2026-12-22): as an old map in a project
-                    tree, unused = PMn.without_tourney(tree), PMn.without_tourney(unused)
+                tree, unused = PMn.with_tournament(project, tree, unused, st.get(PMn.TOUR_KEY) == PMn.TOUR_SEEN)
             else:
                 tree, unused = PMn.takeover_tree(project, dict(opts, v=None, tree=st["tree"], unused=unused))
             opts = {k: v for k, v in PMn.clean_options(opts).items() if k in PMn.OPTION_KEYS and k in opts}

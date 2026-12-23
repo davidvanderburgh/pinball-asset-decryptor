@@ -54,6 +54,11 @@ codec parameters - a cold card is REFUSED, not derived for minutes):
                    (not the primary's), 'auto@IDX' another index of the same
                    catalog, and 'none' means "no sound of its own" - image N
                    falls back to confirm.wav.  Both forms may be given together.
+            --keep-sound SLOT=WAV   take that finished WAV as it is: no source is
+                   opened, nothing is cut, faded or levelled.  SLOT is move,
+                   confirm, music:N, confirm:N, gmusic:G or gconfirm:G.  The app
+                   passes it for a sound of the loaded card the user has not
+                   changed; the slot's own spec is only recorded, never read
           --visual-only skips the sounds (sound_move/sound_confirm null, no WAV
           work; --music entries are still honoured) - the GUI's preview path.
           Every art<N>.png / anim<N>.gif / confirm<N>.wav gets a sidecar
@@ -519,9 +524,12 @@ def parse_sound_spec(spec, idx=None):
     if tail is None:
         return {"kind": "file", "source": spec, "idx": None, "spec": spec}
     if not SOUND_AT_RE.match(tail):
-        raise Refused("sound %r: after '@' comes the catalog index, not %r" % (spec, tail))
+        raise Refused("sound %r: only auto takes a number after '@' (auto@12 is the card's own "
+                      "sound 12), and a sound file always plays from its start; use the file's "
+                      "name without '@%s'" % (spec, tail))
     if head != "auto":
-        raise Refused("sound %r: '@IDX' picks a sound off the card, so it needs 'auto'" % (spec,))
+        raise Refused("sound %r: only auto takes a number after '@' (auto@12 is the card's own "
+                      "sound 12); use the file's name without '@%s'" % (spec, tail))
     return {"kind": "auto", "source": None, "idx": int(tail), "spec": spec}
 
 
@@ -2034,6 +2042,57 @@ def _card_sound(card, idx, out, max_seconds, fade_ms, synth_kind, sources, name,
     return True
 
 
+KEEP_SLOT_RE = re.compile(r"^(move|confirm|(?:music|confirm|gmusic|gconfirm):\d+)$")
+
+
+def parse_keep_specs(specs, n, groups, log=say):
+    """--keep-sound's 'SLOT=WAV' entries -> {slot: path}, only the ones that can be used.
+
+    A WAV that is gone or that the menu cannot play is said out loud and left out, so
+    that slot is made from its own spec as if nothing had been asked.  A slot that does
+    not exist is a mistake in the call and refused."""
+    keep = {}
+    for spec in specs or []:
+        slot, sep, path = str(spec).partition("=")
+        slot = slot.strip()
+        kind, _, num = slot.partition(":")
+        if (not sep or not KEEP_SLOT_RE.match(slot)
+                or (kind in ("music", "confirm") and num and int(num) >= n)
+                or (kind in ("gmusic", "gconfirm") and int(num) not in groups)):
+            raise Refused("--keep-sound %r: expected SLOT=WAV, SLOT one of move, confirm, music:N, "
+                          "confirm:N, gmusic:G, gconfirm:G" % (spec,))
+        if num:
+            slot = "%s:%d" % (kind, int(num))
+        try:
+            why = wav_contract_error(wav_info(path))
+        except (OSError, EOFError, wave.Error) as e:
+            why = "it does not read (%s)" % e
+        if why:
+            log("  %s: the loaded card's sound %s cannot be kept: %s; making it again"
+                % (slot, path, why))
+            keep.pop(slot, None)
+            continue
+        keep[slot] = path
+    return keep
+
+
+def _keep_sound(src, name, out, log=say):
+    """*src* as out/<name>, byte for byte; returns the name."""
+    target = os.path.join(out, name)
+    if not (os.path.exists(target) and os.path.samefile(src, target)):
+        shutil.copyfile(src, target + ".part")
+        os.replace(target + ".part", target)
+    drop_sidecar(target)
+    log("  %s: kept from the loaded card" % name)
+    return name
+
+
+def _kept_source(spec):
+    """What media.json records for a kept sound: the spec as given.  A card that
+    recorded no source gives none, and none is recorded again."""
+    return None if spec in (None, "", "none") else spec
+
+
 def _sound_default(spec, sources, primary, idx, max_seconds, fade_ms, synth_kind, out, log,
                    file_seconds=None, file_fade_ms=0):
     """Resolve PATH|auto|auto@IDX|synth|none for a MENU-WIDE sound into *out*; returns
@@ -3308,10 +3367,11 @@ def cmd_prepare(a):
     musics = parse_index_spec(a.music, n, "none")
     # --sound-confirm's bare value is the menu-wide fallback; 'N=' entries are per image
     confirm_wide, confirm_each = parse_sound_specs(a.sound_confirm, n, "auto")
-    for spec in confirm_each:
-        if spec is not None:
-            parse_sound_spec(spec, CONFIRM_IDX)          # refuse a bad one before any work
     group_members = parse_group_members(getattr(a, "group_members", None))
+    keep = parse_keep_specs(getattr(a, "keep_sound", None), n, group_members)
+    for i, spec in enumerate(confirm_each):
+        if spec is not None and "confirm:%d" % i not in keep:
+            parse_sound_spec(spec, CONFIRM_IDX)          # refuse a bad one before any work
     group_art = parse_group_specs(getattr(a, "group_art", None), "group-art")
     group_anim = parse_group_specs(getattr(a, "group_anim", None), "group-anim")
     group_music = parse_group_specs(getattr(a, "group_music", None), "group-music")
@@ -3366,27 +3426,47 @@ def cmd_prepare(a):
             groups_out[g] = _prepare_group(
                 g, group_members[g], group_art.get(g), group_anim.get(g),
                 images, size, out, work, card, logo_files=logo_files,
-                music=None if visual_only else group_music.get(g),
-                confirm=None if visual_only else group_confirm.get(g),
+                music=(None if visual_only or "gmusic:%d" % g in keep
+                       else group_music.get(g)),
+                confirm=(None if visual_only or "gconfirm:%d" % g in keep
+                         else group_confirm.get(g)),
                 sources=sources)
+            for what in () if visual_only else ("music", "confirm"):
+                src = keep.get("g%s:%d" % (what, g))
+                if src:
+                    groups_out[g][what] = _keep_sound(src, "g%s%d.wav" % (what, g), out)
         for i, img in enumerate(images):
             art = _prepare_art(i, img, arts[i], size, out, work, card)
             anim = _prepare_anim(i, img, anims[i], size, out, work, card=card)
-            music = _prepare_music(i, musics[i], out)
+            if "music:%d" % i in keep:
+                music = _keep_sound(keep["music:%d" % i], "music%d.wav" % i, out)
+                musics[i] = _kept_source(musics[i])
+            else:
+                music = _prepare_music(i, musics[i], out)
             rows.append([art, anim, music, None])
-            specs.append((arts[i]["spec"], anims[i]["spec"], confirm_each[i],
-                          musics[i]))
+            specs.append((arts[i]["spec"], anims[i]["spec"],
+                          _kept_source(confirm_each[i]) if "confirm:%d" % i in keep
+                          else confirm_each[i], musics[i]))
         if visual_only:
             move = confirm = None
             say("  sounds: skipped (--visual-only)")
         else:
-            move = _sound_default(a.sound_move, sources, a.primary, MOVE_IDX, MOVE_MAX_SECONDS, 0,
-                                  "click", os.path.join(out, "move.wav"), say,
-                                  MOVE_FILE_MAX_SECONDS, MOVE_FILE_FADE_MS)
-            confirm = _sound_default(confirm_wide, sources, a.primary, CONFIRM_IDX, CONFIRM_SECONDS,
-                                     CONFIRM_FADE_MS, "chime", os.path.join(out, "confirm.wav"), say)
+            if "move" in keep:
+                move = _keep_sound(keep["move"], "move.wav", out)
+            else:
+                move = _sound_default(a.sound_move, sources, a.primary, MOVE_IDX, MOVE_MAX_SECONDS, 0,
+                                      "click", os.path.join(out, "move.wav"), say,
+                                      MOVE_FILE_MAX_SECONDS, MOVE_FILE_FADE_MS)
+            if "confirm" in keep:
+                confirm = _keep_sound(keep["confirm"], "confirm.wav", out)
+            else:
+                confirm = _sound_default(confirm_wide, sources, a.primary, CONFIRM_IDX, CONFIRM_SECONDS,
+                                         CONFIRM_FADE_MS, "chime", os.path.join(out, "confirm.wav"), say)
             for i, img in enumerate(images):
-                rows[i][3] = _prepare_confirm(i, img, confirm_each[i], out, sources, say)
+                if "confirm:%d" % i in keep:
+                    rows[i][3] = _keep_sound(keep["confirm:%d" % i], "confirm%d.wav" % i, out)
+                else:
+                    rows[i][3] = _prepare_confirm(i, img, confirm_each[i], out, sources, say)
         # THE TEST PICTURES (PAD-1279): a visual-only run (the GUI's preview) has no use
         # for them - the menu's own picture never shows them
         tests_out = []
@@ -3415,12 +3495,14 @@ def cmd_prepare(a):
     # ONE PEAK FOR EVERY SOUND (--peak-dbfs; mkjjpmulti.py passes it for a JJP machine,
     # item 120): the move and confirm sounds, each image's own confirm and music, and a
     # random card's - whatever this run wrote or kept.  A cached file was levelled when
-    # it was written and reads as already at the mark.
+    # it was written and reads as already at the mark.  A sound kept off the loaded card
+    # stays as the card had it.
     if getattr(a, "peak_dbfs", None) is not None:
         names = [move, confirm] + [r[2] for r in rows] + [r[3] for r in rows]
         for g in sorted(groups_out):
             names += [groups_out[g].get("music"), groups_out[g].get("confirm")]
-        for nm in sorted(set(x for x in names if x)):
+        kept = set(k.replace(":", "") + ".wav" for k in keep)
+        for nm in sorted(set(x for x in names if x and x not in kept)):
             say("  " + level_wav(os.path.join(out, nm), a.peak_dbfs))
     # The two menu sounds' own sources, so a set whose sound was CHANGED (the
     # file is still there, from a different source) reads as stale.  None on a
@@ -3432,12 +3514,18 @@ def cmd_prepare(a):
                    "confirm": groups_out[g].get("confirm"),
                    "art_source": group_art.get(g),
                    "anim_source": group_anim.get(g),
-                   "music_source": None if visual_only else group_music.get(g),
-                   "confirm_source": None if visual_only else group_confirm.get(g)}
+                   "music_source": (None if visual_only else
+                                    _kept_source(group_music.get(g)) if "gmusic:%d" % g in keep
+                                    else group_music.get(g)),
+                   "confirm_source": (None if visual_only else
+                                      _kept_source(group_confirm.get(g)) if "gconfirm:%d" % g in keep
+                                      else group_confirm.get(g))}
                   for g in sorted(group_members)]
     m = build_manifest(rows, move, confirm, a.volume, sources=specs,
-                       sound_move_source=(None if visual_only else a.sound_move),
-                       sound_confirm_source=(None if visual_only else confirm_wide),
+                       sound_move_source=(None if visual_only else _kept_source(a.sound_move)
+                                          if "move" in keep else a.sound_move),
+                       sound_confirm_source=(None if visual_only else _kept_source(confirm_wide)
+                                             if "confirm" in keep else confirm_wide),
                        groups=man_groups)
     if tests_out:
         m["tests"] = tests_out
@@ -3534,6 +3622,10 @@ def main(argv=None):
                    help="the menu-wide confirm sound (a bare value, the default 'auto'); "
                         "'N=...' gives image N its own confirm<N>.wav ('auto' = that image's "
                         "own card, 'none' = it falls back to the menu-wide one)")
+    s.add_argument("--keep-sound", action="append", default=[], metavar="SLOT=WAV",
+                   help="take this finished WAV for SLOT exactly as it is, whatever that slot's own "
+                        "option says (that is only recorded): move, confirm, music:N, confirm:N, "
+                        "gmusic:G or gconfirm:G")
     s.add_argument("--cards", type=int, default=0, metavar="N",
                    help="how many CARDS the menu draws (default: one per image) - a random "
                         "card stands for several images, and the pictures are sized for the "

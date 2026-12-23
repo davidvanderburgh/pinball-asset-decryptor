@@ -1302,6 +1302,8 @@ def cmd_media(a):
     argv += ["--sound-move", "synth" if a.sound_move == "auto" else a.sound_move]
     for s in (a.sound_confirm or ["synth"]):
         argv += ["--sound-confirm", re.sub(r"(^|=)auto$", r"\1synth", s)]
+    for k in getattr(a, "keep_sound", None) or []:
+        argv += ["--keep-sound", k]
     volume = VOLUME_DEFAULT if a.volume is None else a.volume
     if not 0 <= volume <= 100:
         raise Refused("--volume %d: 0-100" % volume)
@@ -1384,6 +1386,8 @@ def main(argv=None):
     s.add_argument("--anim", action="append", default=[])
     s.add_argument("--music", action="append", default=[])
     s.add_argument("--sound-move", default="none")
+    s.add_argument("--keep-sound", action="append", default=[], metavar="SLOT=WAV",
+                   help="the loaded card's own finished sound for SLOT (move, confirm, music:N, confirm:N), taken as it is")
     s.add_argument("--sound-confirm", action="append", default=[])
     s.add_argument("--cards", type=int, default=0)
     s.add_argument("--volume", type=int)

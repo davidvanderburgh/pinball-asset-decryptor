@@ -679,6 +679,19 @@ class ImageRow:
     #: HOW IT PICKS: one of ROLL_MODES.  "" reads as the card's own default,
     #: which is what a card built before there was a choice does.
     roll: str = ""
+    #: THE CARD'S OWN FINISHED SOUNDS (PAD-2397), set by a load: the copy of
+    #: the card's WAV (:func:`snapshot_sounds`), the field's value at that
+    #: moment and the image the row had.  While the field still says the same,
+    #: a build carries that WAV over instead of making it again - see
+    #: :func:`kept_sound`.  ``remake_*`` = the owner picked a file with Browse
+    #: since, so it is made again even when it is the same file.
+    kept_from: str = ""
+    kept_music: str = ""
+    kept_music_spec: str = ""
+    kept_confirm: str = ""
+    kept_confirm_spec: str = ""
+    remake_music: bool = False
+    remake_confirm: bool = False
 
 
 #: HOW A RANDOM CARD PICKS (David, 2026-09-11: "so is it truly random if it is
@@ -883,7 +896,8 @@ def card_media_names(form):
     for img, _p, ri, _mi in form_trees(form):
         first.setdefault(ri, img)
     gi_of = {ri: gi for gi, ri, _row, _imgs in form_groups(form)}
-    bof = backend_for(form).key == "bof"
+    be = backend_for(form).key
+    bof = be == "bof"
     out = []
     for ri, row in enumerate(form.images):
         if is_group(row):
@@ -892,9 +906,11 @@ def card_media_names(form):
                 "gart%d.png" % gi if group_art_spec(row) != "none" else "")
             anim = (row.anim or "").strip() if row.anim_on_card else (
                 "ganim%d.gif" % gi if group_anim_spec(row) != "none" else "")
-            music = (row.music or "").strip() if row.music_on_card else (
+            music = (row.music or "").strip() if (
+                row.music_on_card and not kept_sound(row, "music", be)) else (
                 "gmusic%d.wav" % gi if _media_value(row.music) != "none" else "")
-            confirm = (row.confirm or "").strip() if row.confirm_on_card else (
+            confirm = (row.confirm or "").strip() if (
+                row.confirm_on_card and not kept_sound(row, "confirm", be)) else (
                 "gconfirm%d.wav" % gi if confirm_spec(row) != "none" else "")
             if bof and not row.music_on_card and _media_value(row.music).lower().startswith("auto"):
                 music = ""                # a random card has no build of its own to take a bed from
@@ -985,12 +1001,238 @@ def on_card_fields(row):
              ("confirm sound", row.confirm, row.confirm_on_card)) if flag]
 
 
+#: The folder in a loaded card's media directory that holds an untouched copy
+#: of the card's sounds.  The preview renders into the directory itself, so
+#: the files beside it stop being the card's own at the first render.
+KEPT_SOUNDS_DIR = "from-card"
+#: ``kept_menu['from']`` for a sound whose maker the card does not record: the
+#: box shows 'auto', but the sound is the card's whatever the images are.
+KEPT_ANY_GAME = "*"
+_KEPT_ROW_KEYS = ("kept_from", "kept_music", "kept_music_spec",
+                  "kept_confirm", "kept_confirm_spec")
+_VERSION_TAIL_RE = re.compile(r"[-_ ]+(?:v\d|\d+[._]\d).*$", re.I)
+
+
+_EDITION_WORDS = frozenset(("pro", "le", "premium", "prem", "ltd", "spike2"))
+
+
+def _game_words(path, platform):
+    path = (path or "").strip().strip('"')
+    title = suggest_title(path, platform)[0] if path else ""
+    words = re.split(r"[-_ ]+", _VERSION_TAIL_RE.sub("", title).lower())
+    return [w for w in words if w and w not in _EDITION_WORDS]
+
+
+def _same_game(a, b, platform="stern"):
+    """Whether two image files' names say the same game: ``godzilla_pro-1_20_0``,
+    ``godzilla_le-1_30_0`` and ``Godzilla Premium 1.16 Heisei`` all do.  Names
+    are all there is to go by before the new image is read; one that tells
+    nothing counts as another game."""
+    if _norm(a or "") == _norm(b or ""):
+        return True
+    a, b = sorted((_game_words(a, platform), _game_words(b, platform)), key=len)
+    return bool(a) and b[:len(a)] == a
+
+
+def _kept_wav(value, wav, was, was_from, now_from, remake=False,
+              unrecorded=False, platform="stern"):
+    """The loaded card's WAV for a sound field, or "" when the sound has to be
+    made: the field was changed, its file was picked again or edited since the
+    load, or it is 'auto' (the game's own sound) and the image is another
+    game now."""
+    v = _media_value(value)
+    if (remake or not wav or v.lower() in ("", "none")
+            or v != _media_value(was) or not os.path.isfile(wav)):
+        return ""
+    if unrecorded:
+        return wav
+    if v.lower() == "auto" or _AUTO_IDX_RE.match(v):
+        return wav if _same_game(was_from, now_from, platform) else ""
+    if is_file_choice(value):
+        src = value.strip().strip('"')
+        if not os.path.isfile(src):
+            src = src.rpartition("@")[0]
+        try:
+            if src and os.path.getmtime(src) > os.path.getmtime(wav):
+                return ""
+        except OSError:
+            pass                       # not on this machine: the card's stands
+    return wav
+
+
+def kept_sound(row, key, platform="stern"):
+    """The loaded card's own WAV for a row's *key* ('music' / 'confirm') when a
+    build should carry it over as it is, else "" (PAD-2397)."""
+    value = getattr(row, key) or ""
+    if key == "confirm" and inherits_confirm(value):
+        return ""
+    paths = row_paths(row)
+    return _kept_wav(value, getattr(row, "kept_" + key),
+                     getattr(row, "kept_%s_spec" % key), row.kept_from,
+                     paths[0] if paths else "", getattr(row, "remake_" + key),
+                     getattr(row, key + "_on_card"), platform)
+
+
+def kept_menu_sound(form, key):
+    """:func:`kept_sound` for the menu-wide sounds: *key* is 'move' / 'confirm'."""
+    kept = form.kept_menu or {}
+    paths = [p for r in form.images[:1] for p in row_paths(r)]
+    return _kept_wav(getattr(form, "sound_" + key), kept.get(key, ""),
+                     kept.get(key + "_spec", ""), kept.get("from", ""),
+                     paths[0] if paths else "", kept.get("remake_" + key, False),
+                     kept.get(key + "_from") == KEPT_ANY_GAME,
+                     backend_for(form).key)
+
+
+def _row_sound_arg(form, row, key):
+    """A row's music / confirm value for the media tools.  A kept sound whose
+    maker the card never recorded has only a file name off the card to show,
+    which is not a source: 'none' records that nothing is known, as before."""
+    if getattr(row, key + "_on_card") and kept_sound(row, key, backend_for(form).key):
+        return "none"
+    return _media_value(row.music) if key == "music" else confirm_spec(row)
+
+
+def _menu_sound_arg(form, key):
+    """...and the menu-wide move / confirm value."""
+    if ((form.kept_menu or {}).get(key + "_from") == KEPT_ANY_GAME
+            and kept_menu_sound(form, key)):
+        return "none"
+    return _media_value(getattr(form, "sound_" + key))
+
+
+def kept_sounds(form, visual_only=False):
+    """``[(slot, wav), ...]`` - every sound the build carries over from the
+    loaded card, by selectmedia's slot names.  *visual_only* is the preview's
+    half, which makes the music but no move / confirm sounds."""
+    be, out = backend_for(form).key, []
+    if not visual_only:
+        out += [(key, kept_menu_sound(form, key)) for key in ("move", "confirm")]
+    slots = [("", i, form.images[ri]) for i, _p, ri, mi in form_trees(form) if mi is None]
+    slots += [("g", gi, row) for gi, _ri, row, imgs in form_groups(form) if imgs]
+    for pre, n, row in slots:
+        for key in ("music",) if visual_only else ("music", "confirm"):
+            out.append(("%s%s:%d" % (pre, key, n), kept_sound(row, key, be)))
+    return [(slot, wav) for slot, wav in out if wav]
+
+
+def keep_sound_args(form, visual_only=False):
+    """``--keep-sound SLOT=WAV`` for each of :func:`kept_sounds`."""
+    args = []
+    for slot, wav in kept_sounds(form, visual_only):
+        args += ["--keep-sound", "%s=%s" % (slot, wsl(wav))]
+    return args
+
+
+def snapshot_sounds(form, media_dir):
+    """Copy the sounds a load just extracted into ``from-card/`` and point the
+    form's kept_* fields (bare card file names until now) at the copies.
+
+    NAMED BY CONTENT, not by slot: an update that reorders the card gives
+    music1.wav to another image, and a saved form still pointing at the old
+    name would carry the wrong song.  A copy already there is left alone, so
+    its date still tells whether a source was edited after the first load."""
+    folder = os.path.join(media_dir or "", KEPT_SOUNDS_DIR)
+    seen = {}
+
+    def copy(name):
+        name = os.path.basename((name or "").replace("\\", "/"))
+        if not name or not media_dir:
+            return ""
+        if name not in seen:
+            seen[name] = ""
+            try:
+                with open(os.path.join(media_dir, name), "rb") as f:
+                    data = f.read()
+                to = os.path.join(folder, "%s-%s" % (hashlib.sha1(data).hexdigest()[:12], name))
+                if not (os.path.isfile(to) and os.path.getsize(to) == len(data)):
+                    os.makedirs(folder, exist_ok=True)
+                    with open(to + ".part", "wb") as f:
+                        f.write(data)
+                    os.replace(to + ".part", to)
+                seen[name] = to
+            except OSError:
+                pass                   # no copy: the sound is made as before
+        return seen[name]
+
+    for row in form.images:
+        row.kept_music, row.kept_confirm = copy(row.kept_music), copy(row.kept_confirm)
+    kept = dict(form.kept_menu or {})
+    for key in ("move", "confirm"):
+        kept[key] = copy(kept.get(key))
+    form.kept_menu = kept
+
+
+def _kept_paths(rows, kept_menu):
+    out = {p for r in rows for p in (r.kept_music, r.kept_confirm) if p}
+    return out | {(kept_menu or {}).get(k) for k in ("move", "confirm")} - {None, ""}
+
+
+def prune_snapshots(media_dir, used):
+    """Drop the copies no field points at any more (an older load's)."""
+    folder = os.path.join(media_dir or "", KEPT_SOUNDS_DIR)
+    used = {_norm(p) for p in used}
+    try:
+        for name in os.listdir(folder) if media_dir else ():
+            path = os.path.join(folder, name)
+            if _norm(path) not in used:
+                os.remove(path)
+    except OSError:
+        pass
+
+
+def adopt_kept(rows, card_rows):
+    """Give a saved form's rows the card sounds the load has just read: from
+    the card's row for the same image, else the one in the same place.  A
+    field changed since keeps what it had, which :func:`kept_sound` judges."""
+    free, pairs = list(range(len(card_rows))), []
+    for row in rows:
+        hit = next((i for i in free if _row_key(card_rows[i]) == _row_key(row)), None)
+        pairs.append(hit)
+        if hit is not None:
+            free.remove(hit)
+    for i, (row, hit) in enumerate(zip(rows, pairs)):
+        moved = hit is None and i in free and len(rows) == len(card_rows)
+        if hit is None and not moved:
+            continue
+        src = card_rows[i if moved else hit]
+        for key in ("music", "confirm"):
+            if (not getattr(src, "kept_" + key)
+                    or (moved and getattr(row, "kept_" + key))
+                    or _media_value(getattr(row, key)) != _media_value(getattr(src, key))):
+                continue
+            for name in ("kept_" + key, "kept_%s_spec" % key):
+                setattr(row, name, getattr(src, name))
+            row.kept_from = src.kept_from
+
+
+def sounds_written(rows, kept_menu):
+    """After an update wrote re-made sounds onto the card: they are the card's
+    now, and the copies of the ones they replaced are not.  Changes *rows* and
+    returns the new kept_menu."""
+    for row in rows:
+        for key in ("music", "confirm"):
+            if getattr(row, "remake_" + key):
+                setattr(row, "remake_" + key, False)
+                setattr(row, "kept_" + key, "")
+    kept = dict(kept_menu or {})
+    for key in ("move", "confirm"):
+        if kept.pop("remake_" + key, False):
+            kept[key] = ""
+    return kept
+
+
 @dataclass
 class MultibootForm:
     images: list = field(default_factory=list)
     out: str = ""
     sound_move: str = "auto"       # auto | synth | none | <wav>
     sound_confirm: str = "auto"
+    #: The loaded card's own move / confirm WAVs (PAD-2397), the menu-wide twin
+    #: of ImageRow's kept_* fields: ``from``, ``move``, ``move_spec``,
+    #: ``confirm``, ``confirm_spec``, ``remake_move``, ``remake_confirm``.
+    #: Always replaced, never changed in place: forms share it.
+    kept_menu: dict = field(default_factory=dict)
     volume: int = 50
     #: On the machine, play at ITS OWN volume setting - the coin-door MASTER
     #: VOLUME the owner set, read off the card's /data/nv mirror by the
@@ -2061,7 +2303,7 @@ def validate_form(form, sources=True):
                                 % (i, what))
             on_card = dict(on_card_fields(row))
             for what, val in media_fields_to_check(row):
-                if what in on_card:
+                if what in on_card or (what == "music" and kept_sound(row, "music", be.key)):
                     continue
                 if is_file_choice(val) and not os.path.isfile(val.strip()):
                     errs.append("Image %d: %s file not found: %s"
@@ -2090,8 +2332,9 @@ def validate_form(form, sources=True):
         for what, val in media_fields_to_check(row):
             # A file name a load read off the card is not a path on this
             # machine and is not looked for: it is already in the media dir
-            # the load extracted, and the preview draws it from there.
-            if what in on_card:
+            # the load extracted, and the preview draws it from there.  A
+            # music bed the card already holds finished needs no source.
+            if what in on_card or (what == "music" and kept_sound(row, "music", be.key)):
                 continue
             if is_file_choice(val) and not os.path.isfile(val.strip()):
                 errs.append("Image %d: %s file not found: %s"
@@ -2120,6 +2363,8 @@ def validate_form(form, sources=True):
                         "extracted from the game works)." % i)
     for what, val in (("move sound", form.sound_move),
                       ("confirm sound", form.sound_confirm)):
+        if kept_menu_sound(form, what.split()[0]):
+            continue
         if is_file_choice(val) and not os.path.isfile(val.strip()):
             errs.append("The %s file was not found: %s" % (what, val))
     if not 0 <= int(form.volume) <= backend_for(form).volume_max:
@@ -2172,9 +2417,11 @@ def rebuild_blockers(form):
     :func:`validate_form` - the media a load read off a card and nothing can
     re-render.  Injecting the same form back into the card it came from is
     fine; writing a fresh card from it is not."""
-    errs = []
+    errs, be = [], backend_for(form).key
     for i, row in enumerate(form.images):
         for what, val in on_card_fields(row):
+            if what in ("music", "confirm sound") and kept_sound(row, what.split()[0], be):
+                continue               # carried over as it is (PAD-2397)
             errs.append(
                 "Image %d: the %s (%s) is a file on the loaded card, not on "
                 "this machine - pick something else for it in Edit image… "
@@ -2602,8 +2849,8 @@ def group_media_args(form):
                  # own, not its first member's (David, 2026-09-11: "i'm not
                  # hearing music that i selected when hovering over the random
                  # card").
-                 "--group-music", "%d=%s" % (gi, _media_value(row.music)),
-                 "--group-confirm", "%d=%s" % (gi, confirm_spec(row))]
+                 "--group-music", "%d=%s" % (gi, _row_sound_arg(form, row, "music")),
+                 "--group-confirm", "%d=%s" % (gi, _row_sound_arg(form, row, "confirm"))]
     return args
 
 
@@ -2956,13 +3203,13 @@ def _jjp_media_args(form, media_dir, visual_only=False):
             anim = "none"
         args += ["--art", "%d=%s" % (i, art_spec(row)),
                  "--anim", "%d=%s" % (i, anim),
-                 "--music", "%d=%s" % (i, _media_value(row.music))]
+                 "--music", "%d=%s" % (i, _row_sound_arg(form, row, "music"))]
     if not visual_only:
-        args += ["--sound-move", _jjp_sound(form.sound_move),
-                 "--sound-confirm", _jjp_sound(form.sound_confirm)]
+        args += ["--sound-move", _jjp_sound(_menu_sound_arg(form, "move")),
+                 "--sound-confirm", _jjp_sound(_menu_sound_arg(form, "confirm"))]
         for i, _path, ri, _mi in form_trees(form):
-            args += ["--sound-confirm", "%d=%s" % (i, _jjp_sound(confirm_spec(form.images[ri])))]
-    args += ["--volume", str(int(form.volume))]
+            args += ["--sound-confirm", "%d=%s" % (i, _jjp_sound(_row_sound_arg(form, form.images[ri], "confirm")))]
+    args += keep_sound_args(form, visual_only) + ["--volume", str(int(form.volume))]
     return args
 
 
@@ -2982,16 +3229,16 @@ def _bof_media_args(form, media_dir, visual_only=False):
         if mi is None:
             args += ["--art", "%d=%s" % (i, art_spec(row)),
                      "--anim", "%d=%s" % (i, anim_spec(row)),
-                     "--music", "%d=%s" % (i, _media_value(row.music))]
+                     "--music", "%d=%s" % (i, _row_sound_arg(form, row, "music"))]
         else:                             # a group's member: the card is the group's
             args += ["--art", "%d=none" % i, "--anim", "%d=none" % i, "--music", "%d=none" % i]
     if not visual_only:
-        args += ["--sound-move", _media_value(form.sound_move),
-                 "--sound-confirm", _media_value(form.sound_confirm)]
+        args += ["--sound-move", _menu_sound_arg(form, "move"),
+                 "--sound-confirm", _menu_sound_arg(form, "confirm")]
         for i, _path, ri, mi in form_trees(form):
             args += ["--sound-confirm", "%d=%s"
-                     % (i, confirm_spec(form.images[ri]) if mi is None else "none")]
-    args += ["--volume", str(int(form.volume))]
+                     % (i, _row_sound_arg(form, form.images[ri], "confirm") if mi is None else "none")]
+    args += keep_sound_args(form, visual_only) + ["--volume", str(int(form.volume))]
     return args
 
 
@@ -3077,7 +3324,7 @@ def prepare_args(form, media_dir, visual_only=False):
         if mi is None:
             args += ["--art", "%d=%s" % (i, art_spec(row)),
                      "--anim", "%d=%s" % (i, anim_spec(row)),
-                     "--music", "%d=%s" % (i, _media_value(row.music))]
+                     "--music", "%d=%s" % (i, _row_sound_arg(form, row, "music"))]
         else:
             # ...and nothing to HEAR either: the card's own bed is prepared
             # against the card (see group_media_args), so a member carrying one
@@ -3085,20 +3332,20 @@ def prepare_args(form, media_dir, visual_only=False):
             args += ["--art", "%d=none" % i, "--anim", "%d=none" % i,
                      "--music", "%d=none" % i]
     if not visual_only:
-        args += ["--sound-move", _media_value(form.sound_move),
-                 "--sound-confirm", _media_value(form.sound_confirm)]
+        args += ["--sound-move", _menu_sound_arg(form, "move"),
+                 "--sound-confirm", _menu_sound_arg(form, "confirm")]
         # ...then each image's own, after the menu-wide one: the bare value
         # and the N= values are one appending option, and the tool tells
         # them apart by the prefix, not by the order.
         for i, _path, ri, mi in form_trees(form):
             args += ["--sound-confirm", "%d=%s"
-                     % (i, confirm_spec(form.images[ri]) if mi is None else "none")]
+                     % (i, _row_sound_arg(form, form.images[ri], "confirm") if mi is None else "none")]
         # the menu's own picture never shows them: the preview leaves them out
         args += test_args(form)
         # the TEST CARD entry's files (the Test card tab's list, staged by the panel)
         if getattr(form, "test_entry", False):
             args += list(getattr(form, "test_specs", ()) or ())
-    args += ["--volume", str(int(form.volume))]
+    args += keep_sound_args(form, visual_only) + ["--volume", str(int(form.volume))]
     return args
 
 
@@ -4425,7 +4672,7 @@ def media_fingerprint(form):
               row_paths(r) if is_group(r) else None)
              for r in form.images],
             _media_value(form.sound_move), _media_value(form.sound_confirm),
-            int(form.volume)]
+            kept_sounds(form), int(form.volume)]
     return hashlib.sha1(json.dumps(data).encode("utf-8")).hexdigest()[:12]
 
 
@@ -4439,10 +4686,14 @@ def media_source_paths(form):
     file" to the prepare inside the container, no media.json was written, and
     the build went on to make a text-only menu for somebody who had picked a
     picture and a song for each image."""
+    be = backend_for(form).key
     vals = []
     for r in form.images:
-        vals += [r.art, r.art_video, r.anim, r.music, r.confirm]
-    vals += [form.sound_move, form.sound_confirm]
+        # a sound carried over is read from the card's copy, not its source
+        vals += [r.art, r.art_video, r.anim, kept_sound(r, "music", be) or r.music,
+                 kept_sound(r, "confirm", be) or r.confirm]
+    vals += [kept_menu_sound(form, "move") or form.sound_move,
+             kept_menu_sound(form, "confirm") or form.sound_confirm]
     out = []
     for v in vals:
         v = (v or "").strip().strip('"')
@@ -4793,6 +5044,8 @@ def recover_rows(rows, mapping, media_dir="", info=None):
     images = (info or {}).get("images") or []
     for i, row in enumerate(rows or ()):
         if i in mapping:
+            if _norm(row.kept_from or "") == _norm(row.path or ""):
+                row.kept_from = mapping[i]     # the same image, somewhere else
             row.path = mapping[i]
             notes.append("image %d: %s" % (i, mapping[i]))
         if not media_dir:
@@ -4801,6 +5054,8 @@ def recover_rows(rows, mapping, media_dir="", info=None):
             else {}
         for what, key in (("art", "art"), ("animation", "anim"),
                           ("music", "music"), ("confirm sound", "confirm")):
+            if key in ("music", "confirm") and kept_sound(row, key):
+                continue                    # the card's own is carried over already
             val = (getattr(row, key) or "").strip().strip('"')
             if getattr(row, key + "_on_card"):
                 name = val
@@ -5138,9 +5393,8 @@ def split_sound_source(spec, what, source=None):
 
     Without one (a card built before media.json carried them) a bare name
     still means 'this card has a move sound, and which file made it is not
-    written down': the field shows the tab's default and says so.  Nothing
-    acts on it until a media change makes the tools run again, and the sound
-    already on the card is untouched until then."""
+    written down': the field shows the tab's default and says so.  The sound
+    on the card is carried over until another one is picked (PAD-2397)."""
     src = (source or "").strip()
     if src:
         if src.lower() in _WORDS or _AUTO_IDX_RE.match(src):
@@ -5156,9 +5410,9 @@ def split_sound_source(spec, what, source=None):
     if s.lower() in _WORDS:
         return s.lower(), ""
     if "/" not in s and "\\" not in s:
-        return "auto", ("The %s on this card is %s; which file made it is "
-                        "not recorded, so the field shows 'auto'. It is only "
-                        "re-made if you change some media." % (what, s))
+        return "auto", ("The card does not say which file made its %s (%s), "
+                        "so the box shows 'auto'. The card's own sound is "
+                        "kept until you pick another." % (what, s))
     return host_path(s), ""
 
 
@@ -5270,6 +5524,11 @@ def rows_from_inspect(info):
             row.confirm, row.confirm_on_card = im["confirm"], True
         else:
             row.confirm = ""
+        # the card's own finished sounds, by file name until the load copies
+        # them aside (snapshot_sounds)
+        row.kept_from = row.path
+        row.kept_music, row.kept_music_spec = im.get("music") or "", row.music
+        row.kept_confirm, row.kept_confirm_spec = im.get("confirm") or "", row.confirm
         # A SOURCE THAT IS ON SOMEBODY ELSE'S MACHINE (a card downloaded
         # from another user records the videos and WAVs its pictures were
         # made from on THEIR disk) comes back AS RECORDED, like a drive that
@@ -5284,6 +5543,12 @@ def rows_from_inspect(info):
                 val = row.art_video
             if (getattr(row, key + "_on_card") or not is_file_choice(val)
                     or os.path.isfile((val or "").strip().strip('"'))):
+                continue
+            if key in ("music", "confirm") and im.get(key):
+                warnings.append(
+                    "Image %d: its %s was made from %s, which is not on this "
+                    "machine. The card's own %s is kept."
+                    % (i, what, (val or "").strip(), im[key]))
                 continue
             warnings.append(
                 "Image %d: its %s was made from %s, which is not on this "
@@ -5352,6 +5617,9 @@ def group_rows(rows, groups):
             if val:
                 setattr(card, key, val)
                 setattr(card, key + "_on_card", True)
+        card.kept_from = members[0].path
+        card.kept_music = card.kept_music_spec = g.get("music") or ""
+        card.kept_confirm = card.kept_confirm_spec = g.get("confirm") or ""
         return card
 
     # a group's card sits where the card says it does: `pos` is the image its
@@ -5413,8 +5681,18 @@ def form_from_inspect(info, card, media_dir="", selector_dir=None, platform="ste
         except (TypeError, ValueError):
             return default
     theme, colors = theme_from_card(info.get("theme"), info.get("colors"))
+    # the two menu-wide sounds' files on the card (see ImageRow.kept_music)
+    kept_menu = {"from": (row_paths(rows[0]) or [""])[0] if rows else ""}
+    for key, value in (("move", move), ("confirm", confirm)):
+        name = info.get("sound_" + key) or ""
+        if name.lower() in _WORDS or "/" in name or "\\" in name:
+            name = ""                      # a word or a source, not a card file
+        kept_menu[key], kept_menu[key + "_spec"] = name, value
+        if name and not (info.get("sound_%s_source" % key) or "").strip():
+            kept_menu[key + "_from"] = KEPT_ANY_GAME
     form = MultibootForm(
         images=rows, out=card, sound_move=move, sound_confirm=confirm,
+        kept_menu=kept_menu,
         volume=_int_of("volume", 50), timeout=_int_of("timeout", 15),
         back_hold=_int_of("back_hold", 3),
         boot_menu=(info.get("boot_menu") if info.get("boot_menu") in BOOT_MENUS else "menu"),
@@ -5510,19 +5788,23 @@ def _menu_fields(before, after):
         if anim_spec(b) != anim_spec(a) or b.anim_on_card != a.anim_on_card:
             changed.add("animation")
         if (_media_value(b.music) != _media_value(a.music)
-                or b.music_on_card != a.music_on_card):
+                or b.music_on_card != a.music_on_card
+                or b.remake_music != a.remake_music):
             changed.add("music")
         if (confirm_spec(b) != confirm_spec(a)
-                or b.confirm_on_card != a.confirm_on_card):
+                or b.confirm_on_card != a.confirm_on_card
+                or b.remake_confirm != a.remake_confirm):
             changed.add("confirm sound")
         # PAD-226: images.conf's scores= lines, which an inject rewrites
         if ((b.own_scores or "").strip() != (a.own_scores or "").strip()
                 or row_table(b) != row_table(a)):
             changed.add("high scores")
-    if _media_value(before.sound_move) != _media_value(after.sound_move):
-        changed.add("move sound")
-    if _media_value(before.sound_confirm) != _media_value(after.sound_confirm):
-        changed.add("confirm sound")
+    for key in ("move", "confirm"):
+        if (_media_value(getattr(before, "sound_" + key))
+                != _media_value(getattr(after, "sound_" + key))
+                or bool((before.kept_menu or {}).get("remake_" + key))
+                != bool((after.kept_menu or {}).get("remake_" + key))):
+            changed.add(key + " sound")
     for name, b, a in (("volume", before.volume, after.volume),
                        ("machine volume", before.machine_volume,
                         after.machine_volume),
@@ -6106,7 +6388,37 @@ STATE_VERSION = 1
 #: A row's fields that hold a PATH when they are not one of the words -
 #: the ones a restore has to run resolve_mapped_drive over.  ``art_video``
 #: is always a path when it is anything.
-_STATE_ROW_PATHS = ("art", "anim", "music", "confirm")
+_STATE_ROW_PATHS = ("art", "anim", "music", "confirm", "kept_music", "kept_music_spec",
+                    "kept_confirm", "kept_confirm_spec")
+
+
+def kept_from_state(kept, resolve=None):
+    """A saved menu's ``kept`` block (MultibootForm.kept_menu), sanitised."""
+    resolve = resolve or (lambda p: p)
+    out = {}
+    for name, val in (kept.items() if isinstance(kept, dict) else ()):
+        if name.startswith("remake_"):
+            out[name] = bool(val)
+        elif isinstance(val, str):
+            out[name] = resolve(val) if is_file_choice(val) and val != KEPT_ANY_GAME \
+                and not _AUTO_IDX_RE.match(val.strip()) else val
+    return out
+
+
+def _state_edits(doc):
+    """A state document's images and menu without the record of the card's own
+    sounds, which a load writes and nobody edits: two forms that differ only
+    there are the same form.  A sound picked again with Browse still counts."""
+    def strip(d):
+        return {k: v for k, v in d.items() if k not in _KEPT_ROW_KEYS
+                and not (k.startswith("remake_") and not v)}
+    images = [strip(r) if isinstance(r, dict) else r for r in doc.get("images") or ()]
+    menu = dict(doc.get("menu") or {}) if isinstance(doc.get("menu"), dict) else doc.get("menu")
+    if isinstance(menu, dict):
+        kept = menu.pop("kept", None)
+        menu["kept"] = sorted(k for k, v in kept.items() if k.startswith("remake_") and v) \
+            if isinstance(kept, dict) else []
+    return images, menu
 
 
 def rows_from_state(images, resolve=None):
@@ -6162,7 +6474,7 @@ def rows_from_state(images, resolve=None):
     return out[:MAX_IMAGES]
 
 
-def menu_from_state(menu):
+def menu_from_state(menu, resolve=None):
     """A saved menu block, sanitised: the two sound specs as strings, the
     three numbers as ints.  Anything missing or unreadable keeps the tab's
     own default rather than raising (an older state's ``bypass`` key is
@@ -6179,6 +6491,7 @@ def menu_from_state(menu):
         theme = DEFAULT_THEME
     return {"move": str(menu.get("move") or "auto"),
             "confirm": str(menu.get("confirm") or "auto"),
+            "kept": kept_from_state(menu.get("kept"), resolve),
             "volume": max(0, min(100, _as_int("volume", 50))),
             "machine_volume": bool(menu.get("machine_volume", True)),
             "compact": bool(menu.get("compact", False)),
@@ -7968,6 +8281,10 @@ class MultibootPanel:
         #: (PAD-1544): ``(member, its path, its version)`` to put back.
         self._edit_repath = []
         self._menu_backup = None
+        #: The loaded card's own move / confirm sounds (MultibootForm.kept_menu),
+        #: and what a cancelled Menu settings puts back.
+        self._kept_menu = {}
+        self._kept_backup = {}
         #: Widgets that live only while a dialog is up: the Edit image…
         #: dialog's picture / video entries by kind, and its clip fields.
         self._media_entries = {}
@@ -8908,17 +9225,24 @@ class MultibootPanel:
                 self._error("The recovery printed no image paths - see the "
                             "Log.")
                 return
+            first = ([p for r in self._rows[:1] for p in row_paths(r)] or [""])[0]
+            kept_here = _norm(self._kept_menu.get("from") or "") == _norm(first)
             notes = recover_rows(self._rows, mapping, media, self._loaded_info)
+            if kept_here and self._rows and row_paths(self._rows[0]):
+                self._kept_menu = dict(self._kept_menu, **{"from": row_paths(self._rows[0])[0]})
             if self._loaded_form is not None:
                 # the baseline moves with the rows: a recovery is not a
                 # change to the card, and must not read as one
                 recover_rows(self._loaded_form.images, mapping, media,
                              self._loaded_info)
+                self._loaded_form.kept_menu = dict(self._kept_menu)
             # ...and the two menu-wide sounds, made from WAVs that are not
             # here: the card's own copies, in the field and the baseline
             for attr, var, name in (("sound_move", self._move_var, "move.wav"),
                                     ("sound_confirm", self._confirm_var,
                                      "confirm.wav")):
+                if kept_menu_sound(self.form(), attr.split("_")[1]):
+                    continue
                 got = recover_sound(var.get(), media, name)
                 if got:
                     self._loading = True
@@ -10349,6 +10673,7 @@ class MultibootPanel:
         path to retype it, and there has to be exactly one way to start
         over."""
         self._rows = []
+        self._kept_menu = {}
         self._loaded_card = ""
         self._built = None
         self._unreadable = None
@@ -10941,6 +11266,7 @@ class MultibootPanel:
         beside it already says what they are (:func:`menu_summary`)."""
         if self._menu_dialog is not None:
             return self._menu_dialog
+        self._kept_backup = self._kept_menu
         self._menu_backup = (self._move_var.get(), self._confirm_var.get(),
                              self._volume_var.get(),
                              self._machine_vol_var.get(),
@@ -10978,6 +11304,7 @@ class MultibootPanel:
              theme, colors, tests, back_hold, boot_menu, flip_guard, test_entry, menu_rows) = self._menu_backup
             self._menu_rows_var.set(menu_rows)
             self._menu_backup = None
+            self._kept_menu = self._kept_backup
             self._move_var.set(move)
             self._confirm_var.set(confirm)
             self._volume_var.set(vol)
@@ -11184,6 +11511,7 @@ class MultibootPanel:
             custom_modes=(self._cmodes_var.get().strip() if hasattr(self, "_cmodes_var") else ""),
             sound_move=self._move_var.get().strip() or "none",
             sound_confirm=self._confirm_var.get().strip() or "none",
+            kept_menu=self._kept_menu,
             volume=_int(self._volume_var, self._backend.volume_default),
             machine_volume=bool(self._machine_vol_var.get()),
             compact=bool(self._compact_var.get()),
@@ -11382,6 +11710,7 @@ class MultibootPanel:
             "images": [asdict(r) for r in self._rows],
             "menu": {"move": self._move_var.get().strip(),
                      "confirm": self._confirm_var.get().strip(),
+                     "kept": dict(self._kept_menu),
                      "volume": _int(self._volume_var, 50),
                      "machine_volume": bool(self._machine_vol_var.get()),
                      "compact": bool(self._compact_var.get()),
@@ -11452,7 +11781,7 @@ class MultibootPanel:
                 return p
         card = _rmd(str(doc.get("card") or "")) if doc.get("card") else ""
         rows = rows_from_state(doc.get("images"), resolve=_rmd)
-        menu = menu_from_state(doc.get("menu"))
+        menu = menu_from_state(doc.get("menu"), resolve=_rmd)
         # THE MEDIA DIR IS PER CARD (loaded_media_dir), so one saved for a
         # different card would send a build's prepare into the wrong extract
         # directory.  When it does not belong to this card, drop it and let
@@ -11510,6 +11839,7 @@ class MultibootPanel:
         try:
             self._out_var.set(card)
             self._out_auto_value = ""   # a restored path is the USER'S path
+            self._kept_menu = menu["kept"]
             self._move_var.set(menu["move"])
             self._confirm_var.set(menu["confirm"])
             self._volume_var.set(str(min(int(menu["volume"]),
@@ -12236,6 +12566,7 @@ class MultibootPanel:
             else loaded_media_dir(card)
         form, warnings = form_from_inspect(
             info, card, media_dir, self._selector_var.get().strip(), **self._pk())
+        snapshot_sounds(form, media_dir)
         self._rows = list(form.images)
         # What the CARD holds, kept before anything can be put back on top of
         # it (_carry_restored_edits): the headline is about the card that was
@@ -12249,6 +12580,7 @@ class MultibootPanel:
         try:
             self._out_var.set(card)
             self._out_auto_value = ""
+            self._kept_menu = form.kept_menu
             self._move_var.set(form.sound_move)
             self._confirm_var.set(form.sound_confirm)
             self._volume_var.set(str(int(form.volume)))
@@ -12304,6 +12636,8 @@ class MultibootPanel:
         # ...and it is the baseline whether or not the person's own form goes
         # back on top of it, which is why this comes straight after (PAD-188).
         carried = self._carry_restored_edits()
+        prune_snapshots(media_dir, _kept_paths(self._rows, self._kept_menu)
+                        | _kept_paths(self._loaded_form.images, self._loaded_form.kept_menu))
         # The preview's frames were drawn for the form that was there before;
         # the media dir has changed under them, so none of them is this card.
         self._pv_cache.clear()
@@ -12390,9 +12724,8 @@ class MultibootPanel:
         # Identical is the common case (nothing was touched last session),
         # and the state document is what both sides are written as, so it is
         # what they are compared as.
-        here = self.state()
-        if (doc.get("images") == here.get("images")
-                and doc.get("menu") == here.get("menu")):
+        # (The record of the card's own sounds aside: the read wrote it.)
+        if _state_edits(doc) == _state_edits(self.state()):
             return 0
         try:
             from ..core.admin import resolve_mapped_drive as _rmd
@@ -12405,10 +12738,21 @@ class MultibootPanel:
             # that has just been read: it is what a half-written state file
             # looks like.
             return 0
-        menu = menu_from_state(doc.get("menu"))
+        menu = menu_from_state(doc.get("menu"), resolve=_rmd)
+        # the sounds the card had, as this read copied them aside; a sound the
+        # person changed keeps what the saved form knew
+        adopt_kept(rows, self._loaded_form.images)
+        read, kept = self._loaded_form.kept_menu, dict(menu["kept"])
+        for key in ("move", "confirm"):
+            if read.get(key) and _media_value(menu[key]) == _media_value(read.get(key + "_spec")):
+                for name in (key, key + "_spec", key + "_from"):
+                    kept[name] = read.get(name, "")
+                kept["from"] = read.get("from", "")
+        menu["kept"] = kept
         self._rows = rows
         self._loading = True
         try:
+            self._kept_menu = menu["kept"]
             self._move_var.set(menu["move"])
             self._confirm_var.set(menu["confirm"])
             self._volume_var.set(str(min(int(menu["volume"]),
@@ -12467,6 +12811,9 @@ class MultibootPanel:
                                 "or `." % (i, what))
             on_card = dict(on_card_fields(row))
             for what, val in media_fields_to_check(row):
+                if (what in ("music", "confirm sound")
+                        and kept_sound(row, what.split()[0], self._backend.key)):
+                    continue               # carried over as it is (PAD-2397)
                 if what in on_card:
                     if prepare:
                         errs.append(
@@ -12625,6 +12972,8 @@ class MultibootPanel:
             # phantom changes for the media it cannot describe (a music bed
             # is a file name on the card, whatever file it came from).
             self._loaded_form = form
+            form.kept_menu = sounds_written(form.images, form.kept_menu)
+            self._kept_menu = sounds_written(self._rows, self._kept_menu)
             if prepare:
                 # Apply's prepare is the FULL one (apply_commands), so the
                 # sounds are in that set - see _render_frames' third field.
@@ -12733,6 +13082,8 @@ class MultibootPanel:
                 self._update_edit_status()
                 return
             self._loaded_form = form
+            form.kept_menu = sounds_written(form.images, form.kept_menu)
+            self._kept_menu = sounds_written(self._rows, self._kept_menu)
             self._update_info = None
             self._plan_for = None                   # measure the card again
             if prepare:
@@ -13604,6 +13955,17 @@ class MultibootPanel:
         self._media_say("audio", "loading…")
         return True
 
+    def sound_picked(self, field):
+        """Browse chose a file for a sound box: that sound is made from it,
+        even when it is the file the card's own was made from (PAD-2397) -
+        picking it again is how somebody says they have edited it."""
+        if field.startswith("ed_"):
+            i = getattr(self._image_dialog, "_index", None)
+            if i is not None and 0 <= i < len(self._rows):
+                setattr(self._rows[i], "remake_" + field[3:], True)
+        else:
+            self._kept_menu = dict(self._kept_menu, **{"remake_" + field: True})
+
     def _sounds_missing(self):
         """Every sound the FORM asks the menu to play that this media set has
         not got, named, in the order the menu uses them.
@@ -13626,7 +13988,7 @@ class MultibootPanel:
         manifest = self._manifest(media) if media else {}
         _UNSET = object()
 
-        def gone(asked, name, was=_UNSET, now=None):
+        def gone(asked, name, was=_UNSET, now=None, remake=False):
             """Whether a sound the form asks for is not ready: not asked for
             is never missing; asked but no file (or no manifest) is; and a
             file that IS there but was rendered from a DIFFERENT source than
@@ -13640,6 +14002,10 @@ class MultibootPanel:
                 return True
             if not os.path.isfile(os.path.join(media, name)):
                 return True
+            # picked again with Browse: the card's own (nothing beside it says
+            # what made it) is not the one asked for any more
+            if remake and not os.path.isfile(os.path.join(media, name + ".src.json")):
+                return True
             if was is not _UNSET and was is not None and was != now:
                 return True
             return False
@@ -13649,12 +14015,14 @@ class MultibootPanel:
         move_now = sound_as_rendered(plat, "sound", _media_value(self._move_var.get().strip() or "none"),
                                      manifest.get("sound_move_source"))
         if gone(move_now != "none", manifest.get("sound_move"),
-                manifest.get("sound_move_source"), move_now):
+                manifest.get("sound_move_source"), move_now,
+                self._kept_menu.get("remake_move")):
             missing.append("the move sound")
         confirm_now = sound_as_rendered(plat, "sound", _media_value(self._confirm_var.get().strip() or "none"),
                                         manifest.get("sound_confirm_source"))
         if gone(self._menu_confirm() != "none", manifest.get("sound_confirm"),
-                manifest.get("sound_confirm_source"), confirm_now):
+                manifest.get("sound_confirm_source"), confirm_now,
+                self._kept_menu.get("remake_confirm")):
             missing.append("the confirm sound")
         # A ROW IS A CARD, and the manifest has two kinds of row: one per GAME
         # and one per RANDOM CARD.  Reading the games' rows at a card's number
@@ -13679,11 +14047,11 @@ class MultibootPanel:
                 else {}
             music_now = sound_as_rendered(plat, "music", _media_value(row.music), entry.get("music_source"))
             if gone(music_now not in ("", "none"), entry.get("music"),
-                    entry.get("music_source"), music_now):
+                    entry.get("music_source"), music_now, row.remake_music):
                 missing.append("%s music" % what)
             confirm_now = sound_as_rendered(plat, "sound", confirm_spec(row), entry.get("confirm_source"))
             if gone(confirm_now != "none", entry.get("confirm"),
-                    entry.get("confirm_source"), confirm_now):
+                    entry.get("confirm_source"), confirm_now, row.remake_confirm):
                 missing.append("%s confirm sound" % what)
         return missing
 

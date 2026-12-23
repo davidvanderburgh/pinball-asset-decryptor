@@ -770,7 +770,12 @@ class MultibootTab(TabService):
             title="Pick a media file",
             filetypes=[("WAV audio", "*.wav"), ("All files", "*.*")])
         if path and self._dialog_var(panel, field)[1] is not None:
+            panel.sound_picked(field)
+            same = var.get() == path
             var.set(path)
+            if same:                    # no change for the box to announce
+                panel._update_edit_status()
+                panel.schedule_preview()
         return True
 
     @rpc

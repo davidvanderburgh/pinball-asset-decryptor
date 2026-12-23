@@ -169,6 +169,7 @@ CORE_ROWS = [
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
+    ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
 ]
 
 #: rows that belong to one platform by nature: (row, platforms it is for, why)

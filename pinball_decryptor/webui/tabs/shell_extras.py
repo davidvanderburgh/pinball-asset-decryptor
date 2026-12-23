@@ -44,6 +44,7 @@ from ..shellx_games import GamesMixin
 from ..shellx_getting_started import GettingStartedMixin
 from ..shellx_compare import CompareMixin
 from ..shellx_projects import ProjectsMixin
+from ..shellx_reel import ReelMixin
 from ..shellx_report import ReportMixin
 from ..shellx_reset import ResetMixin
 from ..shellx_team import TeamMixin
@@ -133,7 +134,7 @@ def _visuals():
     return dict(MFR_VISUALS)
 
 
-class ShellExtras(ProjectsMixin, CompareMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin,
+class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin,
                   DonationsMixin, ReportMixin, GettingStartedMixin, GamesMixin, TabService):
     ns = "shellx"
     key = ""

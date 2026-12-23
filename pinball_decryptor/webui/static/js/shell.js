@@ -28,6 +28,7 @@ import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from 
 import { ShellxOverlays } from "./shellx_dialogs.js";
 import { CustomGames } from "./custom_games.js";
 import "./shellx_compare.js";   // Project > Compare projects
+import "./shellx_reel.js";      // Retheme map > Share reel
 // The Build / flash dialog floats over any tab (Write, and Multi-boot's
 // Build / flash card...), so opening it no longer switches tabs.
 import { WriteOverlays } from "./tabs/write_dialogs.js";

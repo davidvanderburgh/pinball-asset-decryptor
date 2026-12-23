@@ -1453,6 +1453,19 @@ class SternManufacturer(Manufacturer):
         from .retheme_modes import read
         return read(assets_dir, rels, cancel=cancel)
 
+    def stock_clips(self, assets_dir, card, rels, out_dir, cancel=None):
+        # PAD-2342: the original halves of a share reel, off the official card
+        if self._era != "spike2":  # parity: only Spike 2 cards have a release table to check a clip against
+            return {}
+        from .stock_clips import stock_clips
+        return stock_clips(assets_dir, card, rels, out_dir, cancel=cancel)
+
+    def find_stock_card(self, assets_dir, folders):
+        if self._era != "spike2":  # parity: only Spike 2 cards have a release table to check a clip against
+            return None
+        from .stock_clips import find_stock_card
+        return find_stock_card(assets_dir, folders)
+
     def mode_name(self, mode):
         from .clip_modes import mode_label
         return mode_label(mode)

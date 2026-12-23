@@ -250,8 +250,8 @@ def test_the_mode_script_reads_back_what_it_writes():
 def test_the_words_for_each():
     assert D.val(OP("&~", VAR("x"), NUM(4))) == "(x AND NOT 4)"
     say = lambda **how: D.SAY["change"](dict({"op": "change", "var": "x", "by": NUM(4)}, **how))       # noqa: E731
-    assert [say(how=h) for h in HOWS] == ["AND x with 4", "OR x with 4", "XOR x with 4", "AND NOT x with 4",
-                                          "Shift x left by 4", "Shift x right by 4"]
+    assert [say(how=h) for h in HOWS] == ["Change x AND 4", "Change x OR 4", "Change x XOR 4", "Change x AND NOT 4",
+                                          "Change x shift left 4", "Change x shift right 4"]
     assert say() == say(how="add") == "Add 4 to x" and say(how="sub") == "Take 4 from x"
 
 
@@ -322,4 +322,8 @@ def test_the_check_and_the_change_block_name_each_operator_alike():
     names = [dict(re.findall(r'\["([^"]+)", "([^"]+)"\]', re.search(r"const %s = \[(.*?)\];" % n, js, re.S).group(1)))
              for n in ("OPS", "CHANGE_HOWS")]
     for how, op in HOWS.items():
-        assert names[1][how] == names[0][op] + (" by" if how in ("shl", "shr") else " with")
+        assert names[1][how] == names[0][op]
+    assert [names[1][h] for h in ("add", "sub", "mul", "div")] == ["plus", "minus", "multiply by", "divide by"]
+    words = _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes_views.js")
+    said = dict(re.findall(r'(\w+): "([^"]+)"', re.search(r'case "change": return .*?\(\{(.*?)\}\)', words).group(1)))
+    assert dict(said, add="plus") == names[1]

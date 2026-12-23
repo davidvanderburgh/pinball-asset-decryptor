@@ -262,7 +262,7 @@ export function stmtWords(b, ch = {}) {
     case "spare_drive": return `Drive spare output ${b.node}:${b.output} at ${b.power} for ${b.ms} ms${+b.hold_power ? `, then ${b.hold_power} for ${b.hold_ms} ms` : ""}`;   // PAD-826
     case "score": return `Score ${valWords(b.points)} points`;
     case "set": return `Set ${b.var || "?"} to ${valWords(b.value)}`;
-    case "change": return `Change ${b.var || "?"} ${({ sub: "down by", mul: "times", div: "divided by", and: "AND with", or: "OR with", xor: "XOR with", clear: "AND NOT with", shl: "shift left by", shr: "shift right by" })[b.how] || "up by"} ${valWords(b.by)}`;   // PAD-2235
+    case "change": return `Change ${b.var || "?"} ${({ sub: "minus", mul: "multiply by", div: "divide by", and: "AND", or: "OR", xor: "XOR", clear: "AND NOT", shl: "shift left", shr: "shift right" })[b.how] || "plus"} ${valWords(b.by)}`;   // PAD-2235
     case "online_add": return `Add ${valWords(b.by)} to the online count ${b.count || "?"}`;   // PAD-1479
     case "set_hits": return `Set the hits of ${b.shot || "?"} to ${valWords(b.value)}`;
     case "timer_start": return `Start timer ${b.timer || "?"} at ${msWords(b.ms)}`;

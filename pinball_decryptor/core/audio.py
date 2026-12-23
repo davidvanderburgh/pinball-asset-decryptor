@@ -95,41 +95,58 @@ def _ffmpeg_candidates(name):
         cands.append(rf"C:\ffmpeg\bin\{exe}")
         return cands
     if sys.platform == "darwin":
-        return [f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}"]
+        # ffmpeg-full is keg-only: brew never links it into bin (PAD-2398).
+        return [f"{root}/{name}" for root in (
+            "/opt/homebrew/bin", "/usr/local/bin",
+            "/opt/homebrew/opt/ffmpeg-full/bin",
+            "/usr/local/opt/ffmpeg-full/bin")]
     return [f"/usr/bin/{name}", f"/usr/local/bin/{name}"]
+
+
+def _writes_ogg(exe):
+    """Can this ffmpeg encode Ogg Vorbis?  False too when it will not run."""
+    try:
+        r = subprocess.run([exe, "-hide_banner", "-encoders"],
+                           capture_output=True, text=True, errors="replace",
+                           timeout=20, creationflags=_CREATE_FLAGS)
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return r.returncode == 0 and " libvorbis " in r.stdout
+
+
+def _pick_ffmpeg():
+    """The ffmpeg to use, uncached, or None: the first of PATH, the OS's
+    install locations and the bundled one that can write Ogg Vorbis.
+
+    Being installed is not enough (PAD-2398): Homebrew's plain ``ffmpeg``
+    dropped libvorbis (it moved to ``ffmpeg-full``), so on a Mac with brew
+    every .ogg replacement failed while the app's own bundled ffmpeg, which
+    has it, sat unused.  When none can, the first one found is still right
+    for everything that isn't .ogg."""
+    found = []
+    for exe in (shutil.which("ffmpeg"), *_ffmpeg_candidates("ffmpeg"),
+                _imageio_ffmpeg_exe()):
+        if exe and exe not in found and os.path.isfile(exe):
+            found.append(exe)
+    if len(found) > 1:
+        for exe in found:
+            if _writes_ogg(exe):
+                return exe
+    return found[0] if found else None
 
 
 def find_ffmpeg():
     """Find the ffmpeg executable -- the single source of truth for the whole
     app (every plugin's finder delegates here).  Checks PATH, the OS's common
     install locations, then the ffmpeg bundled via imageio-ffmpeg (shipped in
-    the frozen macOS/Linux apps so ffmpeg features work with no system
-    install)."""
+    the frozen apps so ffmpeg features work with no system install), and
+    takes the first that can write .ogg (:func:`_pick_ffmpeg`)."""
     global _ffmpeg_path
     if _ffmpeg_path is not None:
         return _ffmpeg_path if _ffmpeg_path else None
 
-    path = shutil.which("ffmpeg")
-    if path:
-        _ffmpeg_path = path
-        return path
-
-    for c in _ffmpeg_candidates("ffmpeg"):
-        if os.path.isfile(c):
-            _ffmpeg_path = c
-            return c
-
-    # Last resort: the ffmpeg bundled via imageio-ffmpeg (shipped inside the
-    # frozen macOS/Linux apps so the audio tab works without a system ffmpeg).
-    # A pure fallback -- a real ffmpeg on PATH or in the brew/Program Files
-    # locations above always wins, so this never shadows a fuller system build.
-    bundled = _imageio_ffmpeg_exe()
-    if bundled:
-        _ffmpeg_path = bundled
-        return bundled
-
-    _ffmpeg_path = ""
-    return None
+    _ffmpeg_path = _pick_ffmpeg() or ""
+    return _ffmpeg_path or None
 
 
 def ffmpeg_sibling_dirs():
@@ -197,27 +214,19 @@ def ensure_bundled_ffmpeg_on_path():
     everyone: prepend its real directory when it's a normally-named binary, or
     symlink/copy a version-stamped one into a temp dir as ``ffmpeg``.
 
-    Idempotent; call once at startup.  A real ffmpeg already on PATH always
-    wins (early return), and when nothing is found this is a no-op."""
+    Idempotent; call once at startup.  An ffmpeg already on PATH stays the
+    one used unless it can't write .ogg and another can (PAD-2398); when
+    nothing is found this is a no-op."""
     global _ffmpeg_shimmed
     if _ffmpeg_shimmed:
         return
     _ffmpeg_shimmed = True
-    if shutil.which("ffmpeg"):
-        return  # a real ffmpeg is already discoverable
-    # Resolve the same way find_ffmpeg() does -- the OS install locations
-    # (winget/scoop/Program Files on Windows, brew on macOS) then the bundled
-    # imageio binary -- but WITHOUT find_ffmpeg()'s module-level cache, which an
-    # earlier no-ffmpeg lookup can have already pinned to "not found" before we
-    # run at startup.
-    exe = None
-    for c in _ffmpeg_candidates("ffmpeg"):
-        if os.path.isfile(c):
-            exe = c
-            break
-    if exe is None:
-        exe = _imageio_ffmpeg_exe()
-    if not exe:
+    # Resolve the same way find_ffmpeg() does, but WITHOUT its module-level
+    # cache, which an earlier no-ffmpeg lookup can have already pinned to "not
+    # found" before we run at startup.
+    on_path = shutil.which("ffmpeg")
+    exe = _pick_ffmpeg()
+    if not exe or exe == on_path:
         return
     plain = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
     # A normally-named binary in a real directory (a winget/scoop/Program Files
@@ -1090,7 +1099,17 @@ def _process_ogg(path, original, keep_length):
 # Transcoding arbitrary input -> the original's container/codec
 # ---------------------------------------------------------------------------
 
-def transcode_to(src_path, dst_path, original_info, af=None):
+def _ffmpeg_reason(ffmpeg, stderr):
+    """Why an ffmpeg run failed, in one line for the user, or ``""``."""
+    text = (stderr or b"").decode("utf-8", "replace")
+    if "Unknown encoder 'libvorbis'" in text:
+        return f"this ffmpeg can't write Ogg Vorbis files ({ffmpeg})"
+    lines = [ln.strip() for ln in text.splitlines()
+             if ln.strip() and ln.strip() != "Conversion failed!"]
+    return lines[-1][:200] if lines else ""
+
+
+def transcode_to(src_path, dst_path, original_info, af=None, why=None):
     """Transcode *src_path* (any audio format ffmpeg understands) into
     *dst_path*, whose extension (.wav / .ogg) selects the output codec.
 
@@ -1105,6 +1124,8 @@ def transcode_to(src_path, dst_path, original_info, af=None):
 
     *af*, when given, is an ffmpeg audio filter chain run on the way (the
     sound's EQ, PAD-1774: :func:`core.audio_eq.filter_chain`).
+
+    *why*, when given, is a list that gets the reason of a failed run.
     """
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
@@ -1140,9 +1161,16 @@ def transcode_to(src_path, dst_path, original_info, af=None):
         result = subprocess.run(
             _clean_args(cmd), capture_output=True, timeout=300,      # no hidden personal data
             creationflags=_CREATE_FLAGS)
-        return result.returncode == 0 and os.path.isfile(dst_path)
-    except (subprocess.TimeoutExpired, OSError):
-        return False
+        if result.returncode == 0 and os.path.isfile(dst_path):
+            return True
+        reason = _ffmpeg_reason(ffmpeg, result.stderr)
+    except subprocess.TimeoutExpired:
+        reason = "it took longer than 5 minutes"
+    except OSError as e:
+        reason = str(e)
+    if why is not None and reason:
+        why.append(reason)
+    return False
 
 
 # ---------------------------------------------------------------------------

@@ -66,23 +66,25 @@ function useWidth(ref) {
   return w;
 }
 
-function ticks(most) {
+const TIME_STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];     // seconds, as a clock is read
+
+function ticks(most, time) {
   const raw = most / 4, p = 10 ** Math.floor(Math.log10(raw || 1));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw) || raw;
+  const step = (time && TIME_STEPS.find((s) => s >= raw)) || [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw) || raw;
   const out = [];
   for (let v = 0; v <= most * 1.0001 + step * 0.999; v += step) out.push(v);
   return out;
 }
 
 // One line per series over the games, oldest on the left. `rows`: the games; a series' `get` gives its value or null.
-function Trend({ title, rows, series, say, axis }) {
+function Trend({ title, rows, series, say, axis, time }) {
   const box = useRef(null);
   const w = useWidth(box);
   const [at, setAt] = useState(-1);
   const H = 190, L = 48, R = 12, T = 10, B = 26;
   const used = series.filter((s) => rows.some((r) => s.get(r) != null));
   const most = Math.max(1, ...used.flatMap((s) => rows.map((r) => s.get(r) || 0)));
-  const ys = ticks(most), top = ys[ys.length - 1];
+  const ys = ticks(most, time), top = ys[ys.length - 1];
   const x = (i) => (rows.length < 2 ? L + (w - L - R) / 2 : L + (w - L - R) * i / (rows.length - 1));
   const y = (v) => T + (H - T - B) * (1 - v / top);
   const near = (e) => {
@@ -138,8 +140,8 @@ function Trends({ p }) {
       <p class="small muted">Oldest game on the left. Click a game to see it switch by switch.</p>
       <${Trend} title="Score" rows=${rows} series=${PLAYERS} say=${num} axis=${short} />
       <p class="small muted">The machine only knows player 1 to 4, not who was playing.</p>
-      <${Trend} title="Game length (minutes)" rows=${rows} series=${LENGTH} say=${long} axis=${mins} />
-      <${Trend} title="Average ball (minutes)" rows=${rows} series=${BALL} say=${long} axis=${mins} />`
+      <${Trend} title="Game length (minutes)" rows=${rows} series=${LENGTH} say=${long} axis=${mins} time />
+      <${Trend} title="Average ball (minutes)" rows=${rows} series=${BALL} say=${long} axis=${mins} time />`
       : html`<p class="muted">No game was played to its end yet.</p>`}
   <//>`;
 }

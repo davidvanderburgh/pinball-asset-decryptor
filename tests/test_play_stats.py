@@ -286,3 +286,20 @@ def test_the_page_opens_picks_and_closes(store, tmp_path, monkeypatch):
         time.sleep(.3)
         w.drain()
         assert net.get('ps') is None and w.call('network.stats_pick', '', 'all') is False
+
+
+def test_shot_names_read_well():
+    """An all-capitals name is written normally, hyphens too; lit letters stay; two like names both stay whole."""
+    assert [P._said(n) for n in ("GROOT TARGET-LEFT", "DUNGEON OPTO-LOWER", "(B)ATTLE TARGET", "LEFT RAMP OPTO")] == [
+        "Groot Target-Left", "Dungeon Lower", "(B)ATTLE Target", "Left Ramp"]
+    got = {s["name"] for s in P.shot_map(P.switch_names("fallout_le"))}
+    assert {"Outer Loop", "Outer Loop Exit"} <= got
+    assert not any("10 PT" in n or " bit " in n for n in got)
+
+
+def test_offered_on_spike_2_and_3():
+    class M:
+        key, current_era = "stern", "spike3"
+    assert P.offered(M)
+    M.current_era = "sam"
+    assert not P.offered(M)

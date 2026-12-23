@@ -57,7 +57,7 @@ _MOVES = re.compile(r"\b(UP|DOWN|MID|OPEN|CLOSED?|FLIPPER|FLIP|INDEX)\b")
 _PLACE = re.compile(r"\b(RAMP|TARGET|TGT|ORBIT|LOOP|SCOOP|SPINNER|LANE|PF|BANK|DROP|SAUCER|HOLE)\b")
 #: the ball is there, but nobody aims at it: counted on the heat map, never as a shot
 _NOT_SHOT = re.compile(r"\b(SLINGSHOT|SLING|OUTLANE|OUT LANE|RETURN|INLANE|SHOOTER|PLUNGER|BUMPER|"
-                       r"VUK EXIT|U/P EXIT|DRAIN|MAG|MAGNET|POP|POPS)\b")
+                       r"VUK EXIT|U/P EXIT|DRAIN|MAG|MAGNET|POP|POPS|10 ?PT|10 POINT)\b")
 _TARGET = re.compile(r"\b(TARGET|TGT)\b")
 _ROUTE = {"RAMP", "ORBIT", "LOOP", "SCOOP", "LANE", "SPINNER", "SUBWAY"}
 
@@ -86,10 +86,13 @@ _CAPS = {"VUK", "UFO", "TV", "DR", "DP", "PF", "DB5", "PT", "JP"}
 
 def _said(name):
     """A switch's name as a person writes it: "LEFT RAMP OPTO" is "Left Ramp"; mixed case is left alone."""
-    text = re.sub(r"\s+", " ", re.sub(r"\b(OPTO|SWITCH|SW)\b", "", name, flags=re.I)).strip(" -")
+    text = re.sub(r"\s+", " ", re.sub(r"\b(OPTO|SWITCH|SW)\b(-(?=\w))?", "", name, flags=re.I)).strip(" -")
     if not name.isupper():
         return text
-    return " ".join(w if w in _CAPS or not w.isalpha() else w.capitalize() for w in text.split(" "))
+    # a lit letter's word, "(B)ATTLE" or "B(A)TTLE", stays in capitals; "TARGET-LEFT" is "Target-Left"
+    return " ".join(w if re.search(r"\(\w\)", w) else
+                    re.sub(r"[A-Z]+", lambda m: m[0] if m[0] in _CAPS else m[0].capitalize(), w)
+                    for w in text.split(" "))
 
 
 def shot_map(names):
@@ -124,6 +127,10 @@ def shot_map(names):
             add(short if base & _ROUTE else _said(names[key]), key, None)
     for key in plain:
         add(_said(names[key]), key, None)
+    seen = collections.Counter(s["name"] for s in out)
+    for s in out:                                          # "Outer Loop" and "Outer Loop Exit" are two switches
+        if seen[s["name"]] > 1 and not (s["made"] and s["enter"]):
+            s["name"] = _said(names[s["made"] or s["enter"]])
     seen = collections.Counter(s["name"] for s in out)
     for s in out:
         if seen[s["name"]] > 1:
@@ -401,6 +408,12 @@ def picture(title):
         except OSError:
             pass
     return pic
+
+
+def offered(mfr):
+    """Whether a maker's machines record their games, which is all the page needs."""
+    # parity: only Stern's mode runtime writes game recordings (core/flight_record.py), on Spike 2 and Spike 3
+    return mfr.key == "stern" and mfr.current_era in ("spike2", "spike3")
 
 
 # ---- the page ----------------------------------------------------------------------------------------------------

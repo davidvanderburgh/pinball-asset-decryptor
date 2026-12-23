@@ -38,7 +38,7 @@ def _arg(name, default):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 
 
-def film(pg, seconds, path):
+def film(pg, seconds, path, nth=6):
     """<seconds> of the page as it plays, at its own speed."""
     cdp = pg.context.new_cdp_session(pg)
     frames = []
@@ -47,7 +47,7 @@ def film(pg, seconds, path):
         cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]})
         frames.append((e["metadata"]["timestamp"], e["data"]))
     cdp.on("Page.screencastFrame", got)
-    cdp.send("Page.startScreencast", {"format": "png", "everyNthFrame": 6})
+    cdp.send("Page.startScreencast", {"format": "png", "everyNthFrame": nth})
     pg.wait_for_timeout(int(seconds * 1000))
     cdp.send("Page.stopScreencast")
     ims = []

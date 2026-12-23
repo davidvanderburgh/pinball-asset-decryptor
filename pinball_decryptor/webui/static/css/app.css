@@ -345,6 +345,16 @@ input[type=range] { accent-color: var(--accent); }
 /* PAD-2280: a file the running Extract has still to write; it brightens as it lands */
 :where(.tbl .tr) > * { transition: opacity var(--dur) var(--ease-out); }
 .tbl .tr.row-waiting > * { opacity: .5; }
+/* PAD-2346: its file is here (js/core/arrivals.js): one sweep, and what it says of itself fills in.  The sweep is a
+   strip that slides, so nothing is painted again while hundreds land */
+.tbl .tr.row-landed { isolation: isolate; overflow: hidden; }
+.tbl .tr.row-landed > * { transition-delay: var(--land); }
+.tbl .tr.row-landed > .fills { animation: row-fill var(--dur-slow) var(--ease-out) calc(var(--land) + 140ms) backwards; }
+.tbl .tr.row-landed:not(.row-set)::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 45%; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--accent-line) 60%, transparent); transform: translateX(-100%);
+  animation: row-land .75s ease-in-out var(--land) both; }
+@keyframes row-land { to { transform: translateX(225%); } }
+@keyframes row-fill { from { opacity: 0; transform: translateX(-6px); } }
 .tbl .tr.takes-file, [data-drop] { transition: transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
 html[data-files="page"] .tbl .tr.takes-file, html[data-files="dialog"] .scrim .tbl .tr.takes-file { transform: translateY(-2px); border-bottom-color: transparent; }
 html[data-files="page"] .tbl .tr.takes-file::before, html[data-files="dialog"] .scrim .tbl .tr.takes-file::before { content: ""; position: absolute;
@@ -361,6 +371,9 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 @keyframes row-sweep { to { background-position: 180% 0; } }
 @media (prefers-reduced-motion: reduce) {
   .tbl .tr.takes-file, [data-drop] { transition: none; transform: none !important; }
+  :where(.tbl .tr) > *, .tbl .tr.row-landed > * { transition: none; }
+  .tbl .tr.row-landed > .fills { animation: none; }
+  .tbl .tr.row-landed:not(.row-set)::after { content: none; }
   .tbl .tr.row-set::after { animation: none; background: var(--accent-soft); }
 }
 .tbl .c { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

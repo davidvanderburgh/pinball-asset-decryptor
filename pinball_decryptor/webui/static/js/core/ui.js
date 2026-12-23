@@ -7,7 +7,8 @@
 import { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback }
   from "../vendor/preact-htm.js";
 import { call, setField } from "./rpc.js";
-import { rowSlider } from "./rowslide.js";
+import { byHand, rowSlider } from "./rowslide.js";
+import { arrivals, shiftOf } from "./arrivals.js";
 import { dropLeavingMenus, enterPage, leaveMenu, pictureOf, worked } from "./motion.js";
 import { fileHeld, filesOver, flyTo, holdFile, letGo, useLanding } from "./dropmotion.js";
 
@@ -670,10 +671,12 @@ window.addEventListener("drop", async (e) => {
 // they are over it; fileDropOk(row, i) says which rows take them.
 // landing: a useLanding() (dropmotion.js): the dropped file flies to the row's "rep" column and
 // the row is swept once its replacement is set.
+// waiting(row): its file is still to come (PAD-2280).  The row is swept once when it lands (arrivals.js), and the row at
+// the top of the view stays where it is when others come in above it.
 export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect, onActivate,
                         rowClass, sort, onSort, empty, rowHeight = 34, cls = "", style,
                         onContext, header = true, multi, resizable, widths, onResize,
-                        onFileDrop, fileDropOk, landing }) {
+                        onFileDrop, fileDropOk, landing, waiting }) {
   const scroller = useRef(null);
   const headRef = useRef(null);
   const [view, setView] = useState({ top: 0, h: 600 });
@@ -725,6 +728,29 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
   if (!slider.current) slider.current = rowSlider();
   const list = { rows, rowKey, rowHeight, first, last };
   slider.current.before(list, wrap.current, scroller.current);
+  // PAD-2346: files landing
+  const came = useRef(null);
+  if (!came.current) came.current = arrivals();
+  const now = performance.now();
+  const landed = waiting ? came.current.see(slice.map((i) => ({ id: rowKey(rows[i], i), row: rows[i], waiting: !!waiting(rows[i]),
+    inView: (i + 1) * rowHeight > view.top && i * rowHeight < view.top + view.h })), now) : null;
+  const [, tidy] = useState(0);
+  useEffect(() => {                // a sweep that is over leaves no class behind
+    if (!landed || !landed.size) return;
+    const t = setTimeout(() => tidy((x) => x + 1), came.current.left(now) + 20);
+    return () => clearTimeout(t);
+  });
+  const before = useRef(null);     // the list as last drawn
+  const topWas = waiting && before.current && before.current.rows !== rows && scroller.current ? scroller.current.scrollTop : 0;
+  useLayoutEffect(() => {
+    const old = before.current;
+    before.current = waiting && rows ? { rows, rowKey } : null;
+    if (!topWas || !old || !rows || !scroller.current) return;
+    const hand = byHand();         // a sort or a filter does as it always did; rows of a running Extract still hold
+    if (hand && !old.rows.some(waiting)) return;
+    const by = shiftOf(old, { rows, rowKey }, Math.floor(topWas / rowHeight), hand);
+    if (by) { scroller.current.scrollTop = topWas + by * rowHeight; onScroll(); }
+  });
   useLayoutEffect(() => { if (!slider.current.after(list, wrap.current, scroller.current, view.top)) onScroll(); });
   useLayoutEffect(() => () => slider.current.stop(), []);
   // keep the selected row in view when it changes from outside
@@ -779,15 +805,16 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
         ${slice.map((i) => {
           const r = rows[i];
           const id = rowKey(r, i);
+          const land = landed && landed.get(id);
           return html`<div key=${id} class=${cx("tr", (onSelect || onActivate) && "click", isSel(id) && "sel", dropOn === id && "drop-on",
-              takesFile(r, i) && "takes-file", landing && landing.row === id && "row-set", rowClass && rowClass(r, i))}
+              takesFile(r, i) && "takes-file", landing && landing.row === id && "row-set", land && "row-landed", rowClass && rowClass(r, i))}
             data-rk=${landing ? id : undefined}
-            style=${`grid-template-columns:${template};position:absolute;left:0;right:0;top:${i * rowHeight}px;height:${rowHeight}px`}
+            style=${`grid-template-columns:${template};position:absolute;left:0;right:0;top:${i * rowHeight}px;height:${rowHeight}px${land ? `;--land:${land.delay}ms` : ""}`}
             onClick=${(e) => { atRef.current = id; if (onSelect) onSelect(r, i, e); }}
             onDblClick=${() => onActivate && onActivate(r, i)}
             onContextMenu=${onContext ? (e) => { e.preventDefault(); onContext(r, i, e); } : undefined}
             ...${fileDrop(r, i, id)}>
-            ${columns.map((c) => html`<span class=${cx("c", c.num && "num", c.cls)} title=${c.titleOf ? c.titleOf(r) : undefined}>${c.render ? c.render(r, i) : r[c.key]}</span>`)}
+            ${columns.map((c) => html`<span class=${cx("c", c.num && "num", c.cls, land && land.filled.has(c.key) && "fills")} title=${c.titleOf ? c.titleOf(r) : undefined}>${c.render ? c.render(r, i) : r[c.key]}</span>`)}
           </div>`;
         })}
       </div>`}

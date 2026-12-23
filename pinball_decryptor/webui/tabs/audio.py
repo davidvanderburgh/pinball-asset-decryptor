@@ -632,7 +632,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                        "rep": self._blank_pane("Replacement",
                                                "no replacement assigned")}
         self._pane_ids = {"orig": 0, "rep": 0}
-        self.set(rows=[], sel=[], cur=None, status="", empty="",
+        self.set(rows=[], sel=[], cur=None, status="", arrived="", empty="",
                  scanning=False, folder="", folder_note=_NO_PROJECT_NOTE,
                  ffmpeg_missing=False, ffmpeg_text=_FFMPEG_WARN,
                  col=None, level_cap=False, level_staged=False, dups_cap=False, adv_cap=False,
@@ -7746,6 +7746,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     # PAD-2280: the list while the Extract still runs (live_extract.py)
     # ------------------------------------------------------------------
     LIVE_KIND = "audio"
+    LIVE_COUNTS = True
 
     def _live_path(self):
         return self._assets()

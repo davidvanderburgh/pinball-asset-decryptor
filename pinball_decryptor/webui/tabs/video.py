@@ -279,7 +279,7 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
         for v in (self.video_trim_var, self.video_no_conversion_var):
             v.trace_add("write", lambda *_a: self._on_option_var())
         self.set(rows=[], view=[], sort={"key": "#0", "desc": False},
-                 status="", empty=NO_PROJECT_TEXT, scanning=False,
+                 status="", arrived="", empty=NO_PROJECT_TEXT, scanning=False,
                  ffmpeg_missing=False, project="", project_text=
                  NO_PROJECT_MIRROR, can_clear=False, running=False,
                  trim_enabled=True, trim_tip="", quality_report=False,
@@ -4567,6 +4567,7 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
     # PAD-2280: the list while the Extract still runs (live_extract.py)
     # ==================================================================
     LIVE_KIND = "video"
+    LIVE_COUNTS = True
 
     def _live_path(self):
         return self._assets_path()

@@ -742,6 +742,8 @@ def check(label):
     """(modes, problems) - the build's own check of the title's folder against its port
     report.  Its video modes are built for the machine first where they changed (PAD-1674), so
     every path that checks (the tab, Try it, Build, the stick) carries them as they are now."""
+    from .. import mode_feed
+    mode_feed.refresh_boards(globals(), label)       # PAD-2293
     from . import video_modes as JV
     first = []
     try:

@@ -279,6 +279,8 @@ def delete_mode(label, fn):
 
 
 def check(label):
+    from .. import mode_feed
+    mode_feed.refresh_boards(globals(), label)       # PAD-2293
     try:
         return mk().check(title_dir(label), load_port(label))
     except ms().Refused as e:

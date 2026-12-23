@@ -57,7 +57,7 @@ SKIP_FILES = frozenset({".history.log", ".hashcache.json", ".probecache.json", "
                         ".gitignore", ".gitattributes", ".hgignore", ".p4ignore"})
 SKIP_EXTS = frozenset({".img", ".raw", ".part", ".tmp", ".stage"})
 # sidecar keys that never travel: the SSH keys and remote-access settings
-SIDECAR_DROP = frozenset({"extras"})
+SIDECAR_DROP = frozenset({"extras", "mode_boards"})
 # connection details inside a sidecar record: dropped, the rest of the record kept
 CONNECTION_KEYS = frozenset({"url", "key", "token", "machine", "secret", "password", "campaign", "team", "host",
                              "address", "user", "email", "server", "join_key"})

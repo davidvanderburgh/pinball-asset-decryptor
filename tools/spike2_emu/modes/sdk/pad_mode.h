@@ -1320,6 +1320,14 @@ int pm_online_add(const char *name, long long n);
 long long pm_online_count(const char *name);
 int pm_online(void);
 
+/* ---- PAD-2293: mode boards - one score board for the machines that run the same mode ---------------------------
+ * When the owner has joined a board for your mode (the app's Network tab), tell the runtime how each run went as the
+ * mode ends: its name as in the app's Modes list, the player (1 up), the points it made, 1 when it was won, and how
+ * long it ran. The best run of each player goes to the board when the game is over. Mode files and blocks modes do
+ * this by themselves. 1: it counts; 0: it does not (no board for this mode, the player has a handicap, GAME DIFFICULTY
+ * is not Normal, a co-op or team game). Nothing on the machine changes either way. */
+int pm_board_result(const char *mode, unsigned player, long long points, int won, unsigned seconds);
+
 /* ---- PAD-1655: moving pictures on the glass (MODE_SDK.md "Moving pictures") --------------------------------------
  * Your mode draws pictures of its own over the game's display, placed freely every frame: what a video mode is built
  * from. Pictures come in a SET, one file the app packs (PNGs and the card's own fonts, `.padgfx`; gfx_set.py), beside

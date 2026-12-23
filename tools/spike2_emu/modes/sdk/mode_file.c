@@ -3003,6 +3003,27 @@ static void mode_start_in(struct slot *M, const char *why)
     own_lights_start(M);                     /* item mode-leds: its inserts, while it runs */
 }
 
+/* PAD-2293: the run for the mode's board (pm_board_result: nothing without one). A mode that is the whole game ends for
+ * each player who had a turn in it. */
+static void board_ended(struct slot *M, const char *why)
+{
+    int won = name_is(why, "end shot") || (!cfg.end_shot_bits && name_is(why, "time ran out"));
+    unsigned secs = (unsigned)((pm_ms() - run.started_ms) / 1000u), q;
+    (void)M;
+    if (cfg.game_modes != GM_OWN) {
+        pm_board_result(cfg.name, run.player, (long long)run.total - (long long)run.lost, won, secs);
+        return;
+    }
+    if (run.player >= 1 && run.player <= 4) {
+        own_p[run.player].hits = run.hits;
+        own_p[run.player].total = run.total;
+        own_p[run.player].lost = run.lost;
+        own_p[run.player].seen = 1;
+    }
+    for (q = 1; q <= 4; q++)
+        if (own_p[q].seen) pm_board_result(cfg.name, q, (long long)own_p[q].total - (long long)own_p[q].lost, 0, secs);
+}
+
 static void mode_end(const char *why)
 {
     struct slot *M = run.slot;
@@ -3054,6 +3075,7 @@ static void mode_end(const char *why)
            why, run.hits, (unsigned long long)run.total, (unsigned long long)run.lost,
            run.total >= run.lost ? "" : "-", (unsigned long long)net, (unsigned long long)run.score_at_start,
            (unsigned long long)pm_score(run.player), pm_ms() - run.started_ms);
+    board_ended(M, why);
 }
 
 /* ---- item 146: a mode in Godzilla's battle roster --------------------------------------- */

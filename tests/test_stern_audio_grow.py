@@ -859,7 +859,7 @@ def test_the_replace_tab_hands_a_longer_clip_to_the_build_whole(
         # Stern's forced trim, exactly as the tab reports it.
         pending_audio_assignments=lambda d: (
             slots, {"audio/idx1145.wav": song}, True, frozenset()),
-        _audio_grow_active=lambda: grow)
+        _audio_grow_active=lambda folder=None: grow)
 
     pending, staged, failures = App._stage_pending_audio(app, str(assets))
 

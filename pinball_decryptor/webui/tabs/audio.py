@@ -948,6 +948,15 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         return (dict(self._by_rel), assignments,
                 bool(self.audio_trim_var.get()), keep_full)
 
+    @staticmethod
+    def _saved_picks(assets_dir):
+        """The folder's staged changes, for a write of a project this tab has not listed (it was opened a moment ago, by
+        the build queue or by a quick press of Build): its Loop and length ticks count all the same (PAD-2291)."""
+        from ...core import staged_changes
+        saved = staged_changes.load(assets_dir)
+        saved["audio"] = {rel: rep for rel, rep in (saved.get("audio") or {}).items() if rep}
+        return saved
+
     def audio_keep_full_rels(self, assets_dir):
         mfr = self.mfr
         if mfr is None or not getattr(
@@ -955,7 +964,13 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 or not assets_dir:
             return frozenset()
         if not self._folder_matches(assets_dir):
-            return frozenset()
+            saved = self._saved_picks(assets_dir)
+            if not self._audio_grow_active(assets_dir):
+                keep = saved.get("audio_keep") or {}
+                return frozenset(rel for rel in saved["audio"] if keep.get(rel))
+            if saved.get("audio_cut"):
+                return frozenset()
+            return frozenset(saved["audio"]) - frozenset(saved.get("audio_cut_rels") or ())
         if self._audio_grow_active():
             # PAD-2161: every replacement keeps its own length unless it is
             # cut to the original's (the box, or the right-click tick)
@@ -973,13 +988,16 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 or not assets_dir:
             return frozenset()
         if not self._folder_matches(assets_dir):
-            return frozenset()
+            saved = self._saved_picks(assets_dir)
+            loops = saved.get("audio_loop") or {}
+            return frozenset(os.path.basename(rel) for rel in saved["audio"]
+                             if loops.get(rel, "loop" in os.path.basename(rel).lower()))
         return frozenset(os.path.basename(rel)
                          for rel, rep in self._assign.items()
                          if rep and rel in self._by_rel
                          and self._loop.get(rel))
 
-    def _audio_grow_active(self):
+    def _audio_grow_active(self, folder=None):
         """Does this maker's Write play a longer replacement at its own length
         (PAD-1186 Spike 3, PAD-843 Spike 2, PAD-2161 the rest)?  Then the tab
         offers "Cut to the original's length" instead of Trim / pad."""
@@ -988,7 +1006,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if grows is None:
             return False
         try:
-            return bool(grows(self._scan_dir or None))
+            return bool(grows(folder or self._scan_dir or None))
         except Exception:                               # noqa: BLE001 - a plugin's guess is not fatal
             return False
 

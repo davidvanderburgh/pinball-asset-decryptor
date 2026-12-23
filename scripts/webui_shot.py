@@ -91,6 +91,7 @@ def start_server(settings_src, scratch, extra_env=None, app_cmd=None):
             json.dump({"disclaimer_accepted": True}, f)
     env = dict(os.environ)
     env["APPDATA"] = cfg
+    env.setdefault("PAD_NO_NOTICES", "1")
     env["XDG_CONFIG_HOME"] = cfg
     if sys.platform == "darwin":
         home = os.path.join(scratch, "home")

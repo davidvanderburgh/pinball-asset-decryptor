@@ -28,7 +28,9 @@ _MD5SUM_LINE = re.compile(r'^([a-f0-9]{32})\s+\*?(.+)$')
 # video's ".probecache.json", PAD-797) are named too: dot-files are skipped
 # by every walk anyway, but the name says so.
 TRACKING_SIDECARS = frozenset({"callouts.csv", "music_titles.csv",
-                               ".hashcache.json", ".probecache.json"})
+                               ".hashcache.json", ".probecache.json",
+                               # core.asset_marks (PAD-2288)
+                               ".asset_marks.json"})
 
 # Top-level folders inside a project that hold generated or staged state rather
 # than card assets: the build output, the hydrate parking lot, and the copies a
@@ -137,7 +139,9 @@ FINGERPRINT_SKIP_FILES = frozenset({".hashcache.json", ".probecache.json",
                                     # core.extract_feed's: an Extract's own notes
                                     ".extracting.json", ".checksums.prev",
                                     # core.team_sync's record of the project's team
-                                    ".team_sync.json"})
+                                    ".team_sync.json",
+                                    # core.asset_marks: a mark changes nothing a build makes
+                                    ".asset_marks.json", ".asset_marks.json.bak"})
 
 
 def is_other_extract(path):

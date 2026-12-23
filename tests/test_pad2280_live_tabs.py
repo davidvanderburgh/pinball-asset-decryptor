@@ -92,6 +92,22 @@ def test_a_pick_for_a_sound_not_written_yet_survives_the_end(live, tmp_path):
     assert set(checksums.read_baseline_any(run.folder)) == {A, B, C}
 
 
+def test_a_mark_on_a_sound_not_written_yet_survives_the_end_and_the_map_counts_it(live):
+    """PAD-2288's marks: they are in the project, not in the file that is still to come."""
+    w, run = live
+    assert w.call("audio.set_mark", [B], "checked") is True
+    assert _rows(w)[B]["w"] and _rows(w)[B]["mk"] == "checked"
+    for rel in (A, B, C):
+        run.land(rel)
+    assert _wait(w, lambda: not any(r.get("w") for r in _rows(w).values()))
+    assert _rows(w)[B]["mk"] == "checked"
+    run.end()
+    w.call("ui.select_tab", "retheme")
+    assert _wait(w, lambda: w.state("retheme").get("all") and not w.state("retheme")["busy"])
+    counts = w.state("retheme")["all"]
+    assert (counts["total"], counts["checked"], counts["left"]) == (3, 1, 2), counts
+
+
 def test_play_on_a_waiting_sound_puts_it_next_and_plays_it(live):
     w, run = live
     svc = w.window.service("audio")

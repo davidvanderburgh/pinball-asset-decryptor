@@ -250,6 +250,7 @@ from ..song_cut import SongCutMixin
 from ..split_song import SplitSongMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
+from ..list_pick import ListPickMixin
 from ..voice_studio import VoiceStudioMixin
 
 #: The tail the count line wears while the change diff runs.
@@ -393,7 +394,7 @@ _JUKE_TIP = ("A jukebox for the song modes: each time a song mode starts, the ga
 # card)" - Origin (core/asset_origin.py), as the Images tab's.
 _SORT_CFG = (("#0", "Original Track", False), ("len", "Length", True),
              ("fmt", "Format", False), ("type", "Type", False),
-             ("org", "Origin", False),
+             ("org", "Origin", False), ("mark", "Mark", False),
              ("rep", "Replacement", False), ("loop", "Loop", True),
              ("keep", "Full", True), ("lvl", "Level", True),
              ("rq", "Requests", True), ("cm", "Comment", False))
@@ -463,7 +464,7 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin,
+class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin,
                TabService):
     _tc_kind = "sound"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -1500,7 +1501,14 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, SplitSongMixi
         self._reveal_rel = rel if self._scanning else None
         return self._scanning
 
+    PICK_VARS = (("audio_search_var", ""), ("audio_type_var", "All types"), ("audio_change_filter_var", "All"),
+                 ("audio_hide_unused_var", False), ("audio_group_dups_var", False))
+
+    def _pick_landed(self):
+        self._select_first_row()
+
     def _reveal_now(self, rel):
+        self._pick_reveal(rel)
         if rel not in (self._visible_rels or ()) or self.audio_group_dups_var.get():
             self.audio_search_var.set("")
             self.audio_type_var.set("All types")
@@ -2022,6 +2030,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, SplitSongMixi
             og = asset_origin.origin_of(info, rel)
             if og:
                 row["og"] = og
+        mk = self._mark_of(rel)
+        if mk:
+            row["mk"] = mk
         if depth:
             row["d"] = depth
         return row
@@ -2044,6 +2055,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, SplitSongMixi
 
     def _refresh_list(self):
         """The Tk ``_refresh_audio_list``: filter, sort, (group), count."""
+        if self._pick_gate():
+            return
         query = (self.audio_search_var.get() or "").strip().lower()
         type_key = _TYPE_KEYS.get(self.audio_type_var.get())
         change_ok = self._change_filter_pred()
@@ -2057,6 +2070,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, SplitSongMixi
             return _CAT_DISP.get(_cat_key(s), "Other")
 
         def _passes(s):
+            if not self._pick_ok(s.rel_path):
+                return False
             if query and query not in s.rel_path.lower() and query not in (
                     comments.get(s.rel_path) or "").lower():
                 return False
@@ -2098,6 +2113,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, SplitSongMixi
                 return (_cat_disp(s), s.rel_path.lower())
             if col == "org":
                 return (self._origin_word(s.rel_path), s.rel_path.lower())
+            if col == "mark":
+                return (self._mark_sort(s.rel_path), s.rel_path.lower())
             if col == "cm":
                 # the sounds with a comment first, A to Z
                 cm = comments.get(s.rel_path)
@@ -7620,7 +7637,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, SplitSongMixi
     #: Each column's Tk ``minwidth`` (``_build_audio_tab``): a saved width
     #: never shows narrower than the Tk tree let it be dragged.
     _MIN_WIDTHS = {"#0": 80, "len": 66, "fmt": 104, "rep": 110, "loop": 40,
-                   "keep": 40, "type": 64, "lvl": 58, "cm": 90, "org": 58}
+                   "keep": 40, "type": 64, "lvl": 58, "cm": 90, "org": 58, "mark": 58}
 
     def _all_widths(self):
         s = getattr(self.app, "_settings", None) if self.app else None

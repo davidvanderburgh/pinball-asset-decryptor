@@ -546,6 +546,7 @@ class WebWindow:
             # Simon (2026-12-16): themes are Stern Spike 2's (scene_variants), where Scenes is
             # parity: themes are Stern Spike 2 scene variants
             "Themes": g("scenes") and not g("dmd_shades") and getattr(mfr, "key", "") == "stern",
+            "Retheme Map": g("replace_audio") or g("replace_video") or g("replace_image") or g("replace_text"),
             "Write": g("write"),
             "Mod Pack": g("modpack"),
             "Partition Explorer": g("partition_explorer"),

@@ -6761,6 +6761,10 @@ class App:
         from .core import colour_profile
         if colour_profile.for_project(assets_dir) is not None:
             cleared.append("the color profile")
+        from .core import asset_marks
+        n_marks = len(asset_marks.load(assets_dir))
+        if n_marks:
+            cleared.append("%d mark(s) (Checked, Needs work)" % n_marks)
         if cleared:
             bullets.append("  •  clears " + " and ".join(cleared))
         bullets.append("  •  restores every modified file to the original "
@@ -6797,6 +6801,10 @@ class App:
         try:
             text_manifest.revert_all(assets_dir)
         except Exception:
+            pass
+        try:
+            asset_marks.clear(assets_dir)
+        except OSError:
             pass
         # 2) Instant snapshot restores (the common, going-forward case).
         try:

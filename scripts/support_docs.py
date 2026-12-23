@@ -76,6 +76,7 @@ TAB_LABELS = {
     "Scenes": ("Scenes", "Scenes"),
     "Color Profile": ("Color Profile", None),
     "Themes": ("Themes", None),                 # Simon (2026-12-16): the Themes tab
+    "Retheme Map": ("Retheme Map", None),       # PAD-2288
     "Write": ("Write", "Write"),
     "Mod Pack": ("Mod Pack", "Mod Pack"),
     "Partition Explorer": ("Partition Explorer", "Partition Explorer"),

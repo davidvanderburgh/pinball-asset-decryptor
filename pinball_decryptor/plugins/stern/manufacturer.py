@@ -1424,6 +1424,17 @@ class SternManufacturer(Manufacturer):
         from .clip_sounds import sound_uses_why
         return sound_uses_why(assets_dir)
 
+    def asset_modes(self, assets_dir, rels, cancel=None):
+        # PAD-2288: which mode plays each clip and sound, off the card's game program
+        if not self.capabilities.modes:
+            return None
+        from .retheme_modes import read
+        return read(assets_dir, rels, cancel=cancel)
+
+    def mode_name(self, mode):
+        from .clip_modes import mode_label
+        return mode_label(mode)
+
     def sound_variant_counts(self, assets_dir, rels):
         # PAD-637: Extract's sound_variants.json - the decoded sounds whose
         # file is several variants of one sound, one after another

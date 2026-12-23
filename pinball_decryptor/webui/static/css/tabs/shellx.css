@@ -644,10 +644,10 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 .md-tabs .md-handle.on { box-shadow: -3px 3px 12px rgba(0, 0, 0, .55), inset 4px 0 0 rgba(0, 0, 0, .35); }
 .md-tabs .md-handle:hover { filter: brightness(1.08); }
-/* Simon (2026-12-13): the top bar's My machines - by the project, in the accent, with how many machines are on */
+/* the top bar's My machines - its first button, in the accent, with how many machines are on */
 .sx-mach-wrap { position: relative; display: inline-flex; }
-.btn.sx-mach-lead { gap: 8px; font-weight: 600; border-color: var(--accent-line); color: var(--accent); }
-.btn.sx-mach-lead:hover { background: var(--accent-soft); }
+.btn.ghost.sx-mach-lead { gap: 8px; margin-left: -8px; font-weight: 600; color: var(--accent); }
+.btn.ghost.sx-mach-lead:hover { background: var(--accent-soft); color: var(--accent); }
 .sx-mach-on { display: inline-flex; align-items: center; gap: 2px; font-weight: 500; color: var(--ink-2); padding-left: 8px;
   border-left: 1px solid var(--line-2); }
 .sx-hint { position: absolute; top: calc(100% + 10px); left: 0; z-index: 30; width: 290px; padding: 10px 12px; border-radius: 10px;
@@ -665,12 +665,19 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .btn.ghost.sx-gs-open { gap: 7px; font-weight: 600; color: var(--ink); }
 .btn.ghost.sx-gs-open.on { color: var(--accent); }
 /* what the bar lets go of when it does not fit, a step at a time (fitTopBar in shell.js) */
-.topbar .sx-proj-btn { max-width: 420px; }
-.topbar[data-tight~="1"] .tight-1, .topbar[data-tight~="2"] .tight-2 { display: none; }
+/* PAD-2287: the one switcher, the project over the manufacturer and era it is for; quiet until it is pointed at */
+.sx-bar-sep { margin: 0 4px; }
+.btn.ghost.sx-proj-btn { gap: 12px; min-height: 40px; margin-right: 10px; text-align: left; color: var(--ink); }
+.sx-where { display: grid; line-height: 1.25; }
+.sx-where > .ellip { max-width: 260px; }
+.sx-where-proj { font-weight: 600; }
+.sx-where-mfr { font-size: 11.5px; font-weight: 400; color: var(--ink-2); }
+.topbar[data-tight~="1"] .sx-where > .ellip { max-width: 170px; }
+.topbar[data-tight~="2"] .tight-2 { display: none; }
 /* the names, not their buttons: a button's width animates, and the fit is measured in the same frame */
-.topbar[data-tight~="3"] .sx-proj-btn .mono { max-width: 90px; }
+.topbar[data-tight~="3"] .sx-where > .ellip { max-width: 110px; }
 .topbar[data-tight~="4"] { gap: 6px; }
-.topbar[data-tight~="4"] .sx-mfr-name { max-width: 90px; }
+.topbar[data-tight~="4"] .btn.sx-proj-btn { margin-right: 0; }
 .topbar[data-tight~="5"] .tight-5 { display: none; }
 /* PAD-2311: the page's two ticks, one under the other */
 .sx-gs-ticks { display: grid; gap: 4px; }

@@ -311,11 +311,14 @@ export function projectMenuItems(shell) {
       title: { head: "Reset this project", lines: [["Click", "put images, videos, sounds, text, fonts, scenes, colors, modes or remote access back as extracted, or everything at once"]] } },
   ];
 }
+// The bar's one switcher: the manufacturer and era as its first row's cascade, then the project's own entries.
 function projectMenu(anchor, shell) {
-  openShellMenu(anchor, projectMenuItems(shell));
+  const mfr = shell.view === "mfr" && shell.mfr;
+  openShellMenu(anchor, [...(mfr ? [{ label: mfr.eras && mfr.eras.length > 1 ? "Switch manufacturer or era" : "Switch manufacturer",
+    submenu: eraItems(shell) }, { sep: true }] : []), ...projectMenuItems(shell)]);
 }
 
-function eraMenu(anchor, shell) {
+function eraItems(shell) {
   const mfr = shell.mfr || {};
   const items = [];
   if (mfr.eras && mfr.eras.length > 1) {
@@ -337,7 +340,7 @@ function eraMenu(anchor, shell) {
   items.push({ sep: true });
   items.push({ label: "My machines and manufacturers…", icon: "home", disabled: locked,
     onClick: () => call("ui.back_to_picker") });
-  openShellMenu(anchor, items);
+  return items;
 }
 
 // The gear menu's prerequisite line (Tk _prereq_menu_summary): the live
@@ -419,8 +422,8 @@ function settingsMenu(anchor, shell) {
 // its words at every step: a user told to open it has to be able to find it.
 const TIGHT_STEPS = 5;
 // PAD-2287: a Fold's name may be sliding out or in while this measures, so the names are left out of the sum. A name
-// slides out under the pointer when the widest fits (data-room 1); one is held out when two fit (2).  The project's
-// caption gives way for that; nothing else does.
+// slides out under the pointer when the widest fits (data-room 1); one is held out when two fit (2).  A long project
+// name is cut short for that; nothing else gives way.
 function fitTopBar(bar) {
   const gap = bar.querySelector(":scope > .grow"), names = [...bar.querySelectorAll(".sx-fold-in")];
   const spare = () => bar.clientWidth - bar.scrollWidth + (gap ? gap.offsetWidth : 0) + names.reduce((n, e) => n + e.parentElement.offsetWidth, 0);
@@ -502,28 +505,15 @@ function TopBar({ shell }) {
     for (const n of [el, ...el.children]) ro.observe(n);
     return () => ro.disconnect();
   });
-  // broad to specific, left to right: manufacturer (and era), then project
+  // My machines first, then one switcher for the project and the manufacturer it is for (David, PAD-2287)
   const pyChanged = shell.dev_py_changed || [];
   return html`<header class="topbar" ref=${bar}>
-    ${mfr && working ? html`<button type="button" class="btn sm" style="gap:8px" onClick=${(e) => eraMenu(e.currentTarget, shell)}
-        ...${tip("Switch manufacturer" + (eraLabel ? " or era" : ""))}
-        aria-label=${"Manufacturer " + mfr.display + (eraLabel ? ", era " + eraLabel : "")}>
-        <span class="ellip sx-mfr-name notr">${mfr.display}</span>${eraLabel ? html`<span class="chip acc sm">${eraLabel}</span>` : null}<span class="muted">▾</span>
-      </button>
-      <span class="crumb" aria-hidden="true">›</span>` : null}
-    <button type="button" class="btn sm sx-proj-btn" style="gap:10px" disabled=${!!shell.running && false}
-      onClick=${(e) => projectMenu(e.currentTarget, shell)} ...${tip(proj.folder || "Project")} aria-label="Project menu">
-      <${Icon} name="folder" />
-      <span class=${cx("mono ellip", proj.name && "notr")} style="color:var(--accent)">${proj.name || "No project"}</span>
-      ${proj.caption ? html`<span class="dim ellip hide-narrow tight-1 notr">${proj.caption}</span>` : null}
-      <span class="muted">▾</span>
-    </button>
     ${(() => {
-      // Simon (2026-12-13): "I struggle to 'see' the top menu ... I didn't even know My Machines existed". It sits by
-      // the project (a project is the work for a machine), in the accent, and says how many machines are on.
+      // Simon (2026-12-13): "I struggle to 'see' the top menu ... I didn't even know My Machines existed". It is
+      // the bar's first button (David, PAD-2287), in the accent, and says how many machines are on.
       const mm = sx.machines || {};
       const nOn = Object.values(mm.online || {}).filter((v) => v === true).length;
-      return html`<span class="sx-mach-wrap"><button type="button" class=${cx("btn sm sx-mach-open sx-mach-lead", machOpen && "on")}
+      return html`<span class="sx-mach-wrap"><button type="button" class=${cx("btn ghost sm sx-mach-open sx-mach-lead", machOpen && "on")}
         onClick=${() => { MachHint.done(); call(machOpen ? "shellx.machines_close" : "shellx.machines_open"); }}
         ...${tip(MACH.header(mm))} aria-label="My machines">
         <${Icon} name="sd" /><span class="tight-5">My machines</span>
@@ -531,6 +521,13 @@ function TopBar({ shell }) {
         ${mm.newer_count ? html`<span class="sx-mach-badge">${mm.newer_count}</span>` : null}</button>
         ${machOpen ? null : html`<${MachHint} />`}</span>`;
     })()}
+    <span class="sep sx-bar-sep" aria-hidden="true"></span>
+    <button type="button" class="btn ghost sm sx-proj-btn" aria-haspopup="menu" onClick=${(e) => projectMenu(e.currentTarget, shell)}
+      ...${tip({ head: proj.name || "No project", lines: [proj.caption, proj.folder, ["Click", working && mfr ? "open or manage a project, or switch manufacturer" : "open or manage a project"]].filter(Boolean) })} aria-label="Project menu">
+      <span class="sx-where"><span class=${cx("ellip sx-where-proj", proj.name && "notr")}>${proj.name || "No project"}</span>
+        ${mfr && working ? html`<span class="ellip sx-where-mfr notr">${mfr.display}${eraLabel ? " · " + eraLabel : ""}</span>` : null}</span>
+      <span class="muted" aria-hidden="true">▾</span>
+    </button>
     <${ShowcaseBtn} games=${sx.games} />
     <span class="grow"></span>
     ${working && sx.team_news ? html`<${Chip} kind="acc" dot onClick=${() => openDialog("project_team")}
@@ -1642,7 +1639,7 @@ function Picker({ shell }) {
   return html`<div class="picker"><div class="inner">
     <div class="row" style="align-items:flex-end;gap:16px">
       <div class="grow"><div class="eyebrow">Pinball Asset Decryptor</div><h1 class="h1" style="font-size:28px">Choose a manufacturer</h1>
-        <p class="dim" style="margin:6px 0 0">Pick the maker of the game you are working on. You can switch at any time from the manufacturer menu in the top bar.</p>
+        <p class="dim" style="margin:6px 0 0">Pick the maker of the game you are working on. You can switch at any time from the project menu in the top bar.</p>
         <div class="row wrap" style="margin:12px 0 0;gap:8px 12px"><${Button} icon="play" cls="sx-gs-start" onClick=${() => call("shellx.getting_started_open")}>Getting started<//>
           <span class="dim">New here? Short videos show the common jobs.</span>
           <${Button} icon="shelf" onClick=${() => call("shellx.games_open")}>Showcase<//></div></div>

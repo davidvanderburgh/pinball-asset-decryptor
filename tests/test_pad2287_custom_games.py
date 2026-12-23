@@ -367,5 +367,9 @@ def test_the_top_bar_keeps_the_quiet_buttons_to_an_icon_with_a_name():
     assert re.search(r'\.topbar:is\(\[data-room="1"\], \[data-room="2"\]\) \.sx-fold:is\(:hover, :focus-visible\) \.sx-fold-name', css)
     # the bar is measured right after it changes a width: a width that took its time made it flicker between two sizes
     assert re.search(r"\.topbar, \.topbar :where\(:not\(\.sx-fold, \.sx-fold \*\)\) \{ transition-property: color, [^}]*opacity; \}", css)
+    # David: "the drop-downs are compacted together": one switcher, its menu's first row the manufacturer's own
+    assert bar.count("▾") == 1 and 'class="btn ghost sm sx-proj-btn"' in bar
+    menu = js[js.index("function projectMenu(anchor"):js.index("function eraItems(")]
+    assert "submenu: eraItems(shell)" in menu and "...projectMenuItems(shell)" in menu and "openShellMenu(anchor, eraItems" not in js
     # PAD-1877: a user never noticed a quiet Donate, so it is the bar's one filled button
     assert re.search(r"\.btn\.sx-don-btn, [^{]*\{ background: var\(--accent\);", css)

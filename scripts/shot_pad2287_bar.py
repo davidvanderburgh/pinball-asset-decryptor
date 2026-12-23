@@ -1,4 +1,4 @@
-"""PAD-2287 proof shots: the top bar, its fit at several widths, and its names sliding out.
+"""PAD-2287 proof shots: the top bar, its fit at several widths, its switcher's menu, and its names sliding out.
 
     python scripts/shot_pad2287_bar.py <out dir> <before|after>
 
@@ -31,12 +31,13 @@ def main():
     out, prefix = os.path.abspath(sys.argv[1]), sys.argv[2]
     os.makedirs(out, exist_ok=True)
     scratch = tempfile.mkdtemp(prefix="pad2287bar_")
-    project = os.path.join(scratch, "Godzilla Pro 1.12 my music")
+    project = os.path.join(scratch, "Godzilla Pro 1.12 my music" if prefix != "long" else
+                           "Godzilla Premium 1.12 with every song from my record collection v7")
     os.makedirs(project)
     settings = os.path.join(scratch, "s.json")
     with open(settings, "w", encoding="utf-8") as f:
         json.dump({"disclaimer_accepted": True, "getting_started_at_launch": False, "last_manufacturer": "stern",
-                   "manufacturers": {"stern": {"extract_output": project, "write_assets": project}}}, f)
+                   "manufacturers": {"stern": {"extract_output": project, "write_assets": project}} if prefix != "none" else {}}, f)
     url = webui_shot.start_server(settings, scratch, extra_env={
         "PYTHONPATH": site.getusersitepackages(), "PAD_SPACE_KEEPER": "0", "PAD_DISK_GIVEBACK": "0",
         "PAD_UI_NO_UPDATE_CHECK": "1"})[1]
@@ -78,14 +79,28 @@ def main():
                                             " b.dataset.tight, e.matches(':hover')]; }", sel)
                         print(w, sel, "width/over/tight/still under pointer", got)
                 page.set_viewport_size({"width": 1300, "height": 860})
+                sw = page.locator("[aria-label='Project menu']")
+                sw.hover()
+                time.sleep(1.2)
+                page.screenshot(path=os.path.join(out, "tip.png"), clip={"x": 0, "y": 0, "width": 700, "height": 200})
+                sw.click()
+                page.get_by_text("Switch manufacturer or era").hover()
+                time.sleep(.7)
+                page.screenshot(path=os.path.join(out, "after_topbar_menu.png"))
+                page.keyboard.press("Escape")
+                page.click("[aria-label='My machines']")
+                time.sleep(1)
+                page.screenshot(path=os.path.join(out, "machines.png"))
+                page.click("[aria-label='My machines']")
                 page.mouse.move(400, 500)
+                time.sleep(.5)
                 page.add_style_tag(content=".tip, .tipbox, [role=tooltip] { visibility: hidden !important; }")
                 page.evaluate(CURSOR)
                 cdp = page.context.new_cdp_session(page)
                 cdp.send("Animation.enable")
                 cdp.send("Animation.setPlaybackRate", {"playbackRate": 1 / SLOW})
                 frames, times = [], []
-                clip = {"x": 0, "y": 0, "width": 1300, "height": 56}
+                clip = {"x": 0, "y": 0, "width": 1300, "height": 520}
 
                 def grab(sec):
                     end = time.time() + sec * SLOW
@@ -100,6 +115,16 @@ def main():
                     r = page.locator(sel).bounding_box()
                     page.mouse.move(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2)
                 grab(.4)
+                go(".sx-proj-btn")
+                grab(.4)
+                page.mouse.down()
+                page.mouse.up()
+                grab(.6)
+                r = page.get_by_text("Switch manufacturer or era").bounding_box()
+                page.mouse.move(r["x"] + 60, r["y"] + 8)
+                grab(1.1)
+                page.keyboard.press("Escape")
+                grab(.4)
                 for sel in (".sx-cg-open", ".sx-don-btn", ".sx-discord-btn", ".sx-rep-btn"):
                     if page.locator(sel).count():
                         go(sel)
@@ -112,9 +137,9 @@ def main():
                                duration=ms, loop=0, optimize=False)
                 print("gif frames", len(frames), "ms", sum(ms))
                 pick = [frames[int(len(frames) * k / 11)] for k in range(11)]
-                sheet = Image.new("RGB", (1300, 56 * 11))
+                sheet = Image.new("RGB", (1300, 520 * 11))
                 for k, im in enumerate(pick):
-                    sheet.paste(im, (0, 56 * k))
+                    sheet.paste(im, (0, 520 * k))
                 sheet.save(os.path.join(out, "sheet.png"))
                 cdp.send("Animation.setPlaybackRate", {"playbackRate": 1})
                 page.mouse.move(400, 500)

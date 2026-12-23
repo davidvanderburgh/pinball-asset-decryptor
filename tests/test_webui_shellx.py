@@ -418,13 +418,8 @@ def test_showcase_discord_buttons_open_the_channel_in_the_app(tmp_path, monkeypa
     monkeypatch.setattr(desktop, "open_discord",
                         lambda path, url: (opened.append((path, url)) or True, ""))
     with web_app(tmp_path, mfr="stern") as w:
-        monkeypatch.setattr(shell_extras, "CUSTOM_CODE_CHANNEL_ID", "")
         assert w.call("shellx.open_discord_games") is True
-        assert until(w, lambda: opened == [("invite/343hTHykka", shell_extras.DISCORD_URL)])
-        opened.clear()
-        monkeypatch.setattr(shell_extras, "CUSTOM_CODE_CHANNEL_ID", "42")
-        w.call("shellx.open_discord_games")
-        path = "channels/%s/42" % shell_extras.DISCORD_SERVER_ID
+        path = "channels/1550540055930732584/1568320788673863851"
         assert until(w, lambda: opened == [(path, "https://discord.com/" + path)])
     js = (pathlib.Path(shell_extras.__file__).parents[1] / "static" / "js"
           / "custom_games.js").read_text(encoding="utf-8")

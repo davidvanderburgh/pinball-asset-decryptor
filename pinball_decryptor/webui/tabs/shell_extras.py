@@ -78,9 +78,9 @@ LOG_SEED_LINES = 600
 #: no use limit) into #read-me-first, made by the PAD bot.
 DISCORD_URL = "https://discord.gg/343hTHykka"
 #: the PAD server, and its custom-code-list channel where games are shared
-#: (PAD-2388).  With no channel id the Showcase opens the server's invite.
+#: (PAD-2388)
 DISCORD_SERVER_ID = "1550540055930732584"
-CUSTOM_CODE_CHANNEL_ID = ""
+CUSTOM_CODE_CHANNEL_ID = "1568320788673863851"
 #: PAD's GitHub page (PAD-1865): the Animal shelters window's Star on GitHub.
 GITHUB_URL = "https://github.com/davidvanderburgh/pinball-asset-decryptor"
 
@@ -1044,13 +1044,8 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
     def open_discord_games(self):
         """The Showcase's Open Discord buttons (PAD-2388): the
         custom-code-list channel, in the Discord app when it is installed."""
-        if CUSTOM_CODE_CHANNEL_ID:
-            path = "channels/%s/%s" % (DISCORD_SERVER_ID,
-                                       CUSTOM_CODE_CHANNEL_ID)
-            url = "https://discord.com/" + path
-        else:
-            path = "invite/" + DISCORD_URL.rsplit("/", 1)[1]
-            url = DISCORD_URL
+        path = "channels/%s/%s" % (DISCORD_SERVER_ID, CUSTOM_CODE_CHANNEL_ID)
+        url = "https://discord.com/" + path
         self.open_link_checked(
             url, what="the custom-code-list channel",
             opener=lambda desktop: desktop.open_discord(path, url))

@@ -252,6 +252,7 @@ from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
 from ..list_pick import ListPickMixin
 from ..voice_studio import VoiceStudioMixin
+from ..voices import VoicesMixin
 
 #: The tail the count line wears while the change diff runs.
 _CHANGE_SCAN_NOTE = "  ·  still checking…"
@@ -393,7 +394,7 @@ _JUKE_TIP = ("A jukebox for the song modes: each time a song mode starts, the ga
 # asset is original or custom (custom being an asset that isn't original but has been extracted from the current
 # card)" - Origin (core/asset_origin.py), as the Images tab's.
 _SORT_CFG = (("#0", "Original Track", False), ("len", "Length", True),
-             ("fmt", "Format", False), ("type", "Type", False),
+             ("fmt", "Format", False), ("type", "Type", False), ("voice", "Voice", False),
              ("org", "Origin", False), ("mark", "Mark", False),
              ("rep", "Replacement", False), ("loop", "Loop", True),
              ("keep", "Full", True), ("lvl", "Level", True),
@@ -464,7 +465,7 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin,
+class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin, VoicesMixin,
                TabService):
     _tc_kind = "sound"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -727,6 +728,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     def on_manufacturer(self, mfr):
         caps = mfr.capabilities
         self.voice_close()
+        self.voices_say_close()
+        self._vg_forget()
         self.cut_close()
         self._watch_assets()
         # the Tk apply_manufacturer's clean slate
@@ -810,6 +813,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._split_quit()
         self.stop_all_preview_playback()
         self.voice_close()
+        self.voices_say_close()
+        self._vg_stop()
         self.cut_close()
         try:
             from .. import audio_media
@@ -1188,6 +1193,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             want = self._pref("audio_type", str)
             self.audio_type_var.set(want if want in _TYPE_KEYS else "All types")
         self._refresh_type_filter()
+        self._vg_load(scan_dir)                     # PAD-2335: who says what
         if scan_dir == self._scan_dir:
             old = self._by_rel
             for s in slots:
@@ -1528,6 +1534,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     def _reveal_now(self, rel):
         self._pick_reveal(rel)
         if rel not in (self._visible_rels or ()) or self.audio_group_dups_var.get():
+            self._vg_pick = None
             self.audio_search_var.set("")
             self.audio_type_var.set("All types")
             self.audio_change_filter_var.set("All")
@@ -2051,6 +2058,11 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         mk = self._mark_of(rel)
         if mk:
             row["mk"] = mk
+        vid = self._vg_ids.get(rel)
+        if vid is not None:                         # PAD-2335
+            row["vo"] = self._vg.label(vid)
+            if not self._vg.names.get(vid):
+                row["vn"] = True                    # nobody named it: drawn dim
         if depth:
             row["d"] = depth
         return row
@@ -2075,6 +2087,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         """The Tk ``_refresh_audio_list``: filter, sort, (group), count."""
         if self._pick_gate():
             return
+        self._vg_index()
         query = (self.audio_search_var.get() or "").strip().lower()
         type_key = _TYPE_KEYS.get(self.audio_type_var.get())
         change_ok = self._change_filter_pred()
@@ -2094,6 +2107,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                     comments.get(s.rel_path) or "").lower():
                 return False
             if change_ok is not None and not change_ok(s.rel_path):
+                return False
+            if not self._vg_ok(s.rel_path):
                 return False
             if uses_map and uses_map.get(s.rel_path, None) == []:
                 return False
@@ -2129,6 +2144,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 return (-1 if uses is None else len(uses), s.rel_path.lower())
             if col == "type":
                 return (_cat_disp(s), s.rel_path.lower())
+            if col == "voice":
+                return self._vg_sort(s.rel_path) + (s.rel_path.lower(),)
             if col == "org":
                 return (self._origin_word(s.rel_path), s.rel_path.lower())
             if col == "mark":
@@ -2198,7 +2215,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             if shown_n == 0:
                 hint = ("Nothing matches the Search / Show / Type filters%s."
                         % (" or Show unused" if uses_map else ""))
-                if not query and type_key == "callouts":
+                if self._vg_pick is not None:
+                    hint = "No line of this voice matches the other filters."
+                elif not query and type_key == "callouts":
                     hint = ("No call-outs identified in this folder yet.\n"
                             "Tick \"Auto-name call-outs\" on the Extract tab "
                             "and press Auto-name now to transcribe and name "
@@ -2344,6 +2363,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             return False
         self.audio_type_var.set(value)
         self._remember_pref("audio_type", value)
+        if value not in ("All types", "Callouts"):
+            self._vg_pick = None                    # a voice's lines are callouts: nothing would be left
         self._refresh_list()
         return True
 
@@ -4043,6 +4064,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         return {"modes": [{"m": m, "label": self._mode_label(m), "files": n.get(m, 0)}
                           for m in range(1, self._modes_max() + 1)],
                 "shown": len(self._visible_rels), "type": self.audio_type_var.get(),
+                "voice": "" if self._vg_pick is None else self._vg.label(self._vg_pick),
                 "search": (self.audio_search_var.get() or "").strip()}
 
     @rpc
@@ -4490,11 +4512,17 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
 
     @rpc
     def replace_from_folder(self):
+        return self._replace_from_folder(
+            [rel for rel in self._by_rel if rel not in self._foreign])
+
+    def _replace_from_folder(self, slot_rels, voice=""):
+        """Pick a folder's files for the slots *slot_rels* by name.  *voice*:
+        the name of the voice they are the lines of (PAD-2335)."""
         from ...core import folder_match
         if self._running():
             return False
         label = "Replace Audio"
-        slot_rels = [rel for rel in self._by_rel if rel not in self._foreign]
+        where = "in the voice %s" % voice if voice else "on this tab"
         if not slot_rels:
             compat.messagebox.showinfo(
                 "Replace from folder",
@@ -4538,9 +4566,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             compat.messagebox.showinfo(
                 "Replace from folder",
                 "None of the %d file(s) in that folder is named like a slot "
-                "on this tab. Files pair by name: the file type and capital "
+                "%s. Files pair by name: the file type and capital "
                 "letters don't matter, and subfolders are fine.%s"
-                % (found["files"], fingerprint_note))
+                % (found["files"], where, fingerprint_note))
             return False
         n = len(pairs)
         lines = ["Use %d file(s) from\n%s\nas replacements, each for the slot "
@@ -4576,8 +4604,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 "slot)" % len(found["retyped"])) if found["retyped"] else ""),
             "info")
         if found["unmatched"]:
-            self.log("%s: %d file(s) named like no slot on this tab: %s"
-                     % (label, len(found["unmatched"]),
+            self.log("%s: %d file(s) named like no slot %s: %s"
+                     % (label, len(found["unmatched"]), where,
                         self._folder_match_list(found["unmatched"])),
                      "warning")
         if found["ambiguous"]:
@@ -4678,9 +4706,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             else:
                 items.append({"label": "No replacements in this selection",
                               "disabled": True})
-            tm = self._type_menu(sel)
+            tm = [m for m in (self._type_menu(sel), self._voice_menu(sel)) if m]
             if tm:
-                items[2:2] = [tm, {"sep": True}]
+                items[2:2] = tm + [{"sep": True}]
             cm = self._cut_menu(rel)
             if cm:
                 items += [{"sep": True}, cm]
@@ -4698,9 +4726,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         else:
             items.append({"label": "Comment…", "action": "props",
                           "kbd": "F2", "icon": "edit"})
-        tym = self._type_menu([rel])
-        if tym:
-            items.append(tym)
+        items += [m for m in (self._type_menu([rel]), self._voice_menu([rel])) if m]
         has_assignment = bool(self._assign.get(rel))
         is_built = rel in self._changed
         if has_assignment:
@@ -4777,6 +4803,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             sel = [r for r in (sel or []) if r in self._by_rel]
             rels = sel if rel in sel and len(sel) >= 2 else [rel]
             return self._set_types(rels, action[len("settype_"):])
+        if action.startswith("voice_"):             # PAD-2335
+            sel = [r for r in (sel or []) if r in self._by_rel]
+            rels = sel if rel in sel and len(sel) >= 2 else [rel]
+            return self._voice_action(action, rels) if rel in self._by_rel else False
         if rel not in self._by_rel:
             return False
         if action.startswith("mode_"):
@@ -7662,7 +7692,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
     #: Each column's Tk ``minwidth`` (``_build_audio_tab``): a saved width
     #: never shows narrower than the Tk tree let it be dragged.
     _MIN_WIDTHS = {"#0": 80, "len": 66, "fmt": 104, "rep": 110, "loop": 40,
-                   "keep": 40, "type": 64, "lvl": 58, "cm": 90, "org": 58, "mark": 58}
+                   "keep": 40, "type": 64, "lvl": 58, "cm": 90, "org": 58, "mark": 58, "voice": 64}
 
     def _all_widths(self):
         s = getattr(self.app, "_settings", None) if self.app else None

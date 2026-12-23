@@ -44,6 +44,10 @@ if __name__ == "__main__":
         from pinball_decryptor.core.voice_tts import worker_main
         sys.exit(worker_main(sys.argv[2:]))
 
+    if sys.argv[1:2] == ["--voice-groups-worker"]:      # PAD-2335: Find voices' model
+        from pinball_decryptor.core.voice_groups import worker_main
+        sys.exit(worker_main(sys.argv[2:]))
+
     # Elevated flash-helper re-invocation (see core.elevated_flash): the frozen
     # binary re-execs itself as root to run the raw card write, with no GUI.
     if "--flash-helper" in sys.argv:

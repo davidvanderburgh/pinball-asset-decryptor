@@ -27,11 +27,14 @@ _MD5SUM_LINE = re.compile(r'^([a-f0-9]{32})\s+\*?(.+)$')
 # The app's own cache sidecars (core.hashcache's ".hashcache.json", core.
 # video's ".probecache.json", PAD-797) are named too: dot-files are skipped
 # by every walk anyway, but the name says so.
+VOICES_FILE = "voices.json"             # core.voice_groups (PAD-2335): who says each callout
+VOICE_PRINTS = ".voiceprints.npz"       # what it heard, so another run is quick
 TRACKING_SIDECARS = frozenset({"callouts.csv", "music_titles.csv",
                                ".hashcache.json", ".probecache.json",
                                ".picsearch.npz",
                                # core.asset_marks (PAD-2288)
-                               ".asset_marks.json"})
+                               ".asset_marks.json",
+                               VOICES_FILE, VOICE_PRINTS})
 
 # Top-level folders inside a project that hold generated or staged state rather
 # than card assets: the build output, the hydrate parking lot, and the copies a
@@ -142,7 +145,8 @@ FINGERPRINT_SKIP_FILES = frozenset({".hashcache.json", ".probecache.json",
                                     # core.team_sync's record of the project's team
                                     ".team_sync.json",
                                     # core.asset_marks: a mark changes nothing a build makes
-                                    ".asset_marks.json", ".asset_marks.json.bak"})
+                                    ".asset_marks.json", ".asset_marks.json.bak",
+                                    VOICES_FILE, VOICE_PRINTS})
 
 
 def is_other_extract(path):

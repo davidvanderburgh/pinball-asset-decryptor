@@ -152,6 +152,14 @@ build.
   to the part to keep, then **Use in this slot**.
   - The voices are a 172 MB download the first time, and work offline after that.
   - The takes are kept in the project's `Voice studio` folder.
+- **Find voices** listens to every callout and groups them by who is speaking. It
+  runs on your computer and sends nothing out.
+  - Name a voice once and all its lines have the name, in the **Voice** column.
+  - Pick a voice to show only its lines.
+  - **Replace lines…** replaces them together, from a folder of your recordings
+    or spoken by a stock voice.
+  - One character can come out as several voices. Give them the same name to make
+    them one. Right-click a line to move it to another voice.
 - **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces.
 - **Use part of a song...** (right-click a sound, or **Use part...** above the replacement) keeps only a section of a song, such as 29 seconds from the middle.
   - Type where it starts and how long it is, or drag the ends on the waveform. **Play** plays only that part.

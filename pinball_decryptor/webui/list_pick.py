@@ -98,6 +98,7 @@ class ListPickMixin:
             elif self._pick_old is None:
                 self._pick_busy = True
                 try:
+                    self._vg_pick = None            # the Audio tab's voice filter (PAD-2335)
                     old = {name: getattr(self, name).get() for name, _plain in self.PICK_VARS}
                     self._pick_old = {"vars": old, "extra": self._pick_extra()}
                     for name, plain in self.PICK_VARS:

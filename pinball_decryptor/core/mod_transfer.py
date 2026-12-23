@@ -2610,6 +2610,9 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     n_marks = project_carry.carry_marks(source_dir, target_dir, carried)
     if n_marks:
         carry_lines.append(("info", "Carried %d mark(s) (Checked, Needs work)." % n_marks))
+    n_voices = project_carry.carry_voices(source_dir, target_dir, carried)
+    if n_voices:
+        carry_lines.append(("info", "Carried the voices of %d callout(s)." % n_voices))
     own_old = {r["rel"] for r in _own_records(src_saved)}      # PAD-2209: made again above, not carried
     moved = project_carry.carry_files(
         source_dir, target_dir,

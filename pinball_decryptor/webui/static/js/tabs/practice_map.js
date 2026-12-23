@@ -842,12 +842,12 @@ const HINT_ROWS = {
   step: [
     ["hint_open", "Tells the player how to open a menu item", "Shows on the bottom line."],
     ["hint_play", "Tells the player how to start a game mode/setting", "Shows on the bottom line."],
-    ["hint_back", "Tells the player how to go back", "Shows on the bottom line, on the BACK step."],
+    ["hint_back", "Tells the player how to use the BACK step", "Shows on the bottom line, on the BACK step."],
     ["alt_open", "Provides the player with help by swapping text (only for step items!)", "Shows under the name of a folder with SWAP TEXT on. Takes turns with the first item in the folder, 3 seconds each."],
   ],
   list: [
     ["help_folder", "Tells the player how to open a folder/menu item", "Shows at the bottom of the list."],
-    ["help_entry", "Tells the player how to start a game and how to back up one level", "Shows at the bottom of the list."],
+    ["help_entry", "Tells the player how to start a game mode/setting", "Shows at the bottom of the list."],
     ["help_back", "Tells the player how to select back (alternate method)", "Shows at the bottom of the list, on the BACK row."],
   ],
 };

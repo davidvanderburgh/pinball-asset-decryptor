@@ -546,6 +546,7 @@ class WebWindow:
             # Simon (2026-12-16): themes are Stern Spike 2's (scene_variants), where Scenes is
             # parity: themes are Stern Spike 2 scene variants
             "Themes": g("scenes") and not g("dmd_shades") and getattr(mfr, "key", "") == "stern",
+            "Retheme Map": g("replace_audio") or g("replace_video") or g("replace_image") or g("replace_text"),
             "Write": g("write"),
             "Mod Pack": g("modpack"),
             "Partition Explorer": g("partition_explorer"),
@@ -871,7 +872,11 @@ class WebWindow:
             pct = max(0.0, min(100.0, round(100.0 * current / total, 1)))
             self._set_footer(pct=pct, busy=False)
         else:
+            pct = None
             self._set_footer(pct=None, busy=True)
+        cb = self.cb.get("on_progress")
+        if cb and self._running:
+            cb(pct)
         if desc:
             self.set_status(desc)
 
@@ -934,6 +939,28 @@ class WebWindow:
                 svc.on_running(self._running, mode)
             except Exception:                        # noqa: BLE001
                 log.exception("on_running %s", svc.ns)
+        cb = self.cb.get("on_running_change")
+        if cb:
+            cb(self._running)
+
+    def picks_listed(self):
+        """A Replace tab listed a project's files with the picks saved for
+        them (PAD-2278: those may be converted ahead of the build)."""
+        cb = self.cb.get("on_picks_listed")
+        if cb:
+            cb()
+
+    def emulator_up(self):
+        """Is any Emulate tab's game running, starting or being prepared?"""
+        return any(getattr(svc, flag, None)
+                   for svc in list(self.tabs)
+                   for flag in ("_last_up", "_starting", "_preparing"))
+
+    def on_extract_progress(self, feed, fresh):
+        """The running Extract listed or wrote some files (*fresh*, their
+        rel paths), or ended (``feed.finished``).  PAD-2280: the tabs that
+        can already work on them open, and list them."""
+        self._fan("on_extract_progress", feed, fresh)
 
     def folder_staged(self, folder):
         """Tell the Replace tabs that their picks were just written over

@@ -10,7 +10,7 @@ import threading
 import time
 
 from . import __version__
-from .core import build_output, desktop, modpack, update_slots, update_splash
+from .core import build_output, build_queue, desktop, modpack, update_slots, update_splash
 from .core.atomic_file import write_json_atomic
 from .core.config import APP_NAME, SETTINGS_FILE
 from .core.extract_source import write_extract_source
@@ -426,6 +426,11 @@ class App:
         self._need_disclaimer = (not skip_disclaimer and not
                                  self._settings.get("disclaimer_accepted"))
 
+        from .unattended import JobWatch, QueueRunner
+        self.jobs = JobWatch(self)
+        self.builds = QueueRunner(
+            self, os.path.join(os.path.dirname(SETTINGS_FILE), build_queue.FILE_NAME),
+            save=not self._capture_run())
         from .webui.window import WebWindow, _system_theme
         self.window = WebWindow(ctx, self, self._manufacturers,
                                 self._window_callbacks(saved_theme))
@@ -506,18 +511,18 @@ class App:
             on_manufacturer_change=self._on_manufacturer_change,
             on_extract=self._start_extract,
             on_extract_cancel=self._cancel,
-            on_autoname=self._start_autoname,
-            on_write=self._start_write,
+            on_autoname=self._needs_whole_extract(self._start_autoname),
+            on_write=self._needs_whole_extract(self._start_write),
             on_write_cancel=self._cancel,
-            on_apply_delta=self._start_apply_delta,
-            on_revert_all=self._start_revert_all,
-            on_reset=self._start_reset,
-            on_flash_image=self._start_flash_image,
-            on_read_card=self._start_read_card,
-            on_build_flash=self._on_build_flash_request,
-            on_build_send=self._on_build_send_request,
-            on_send_image=self._start_send,
-            on_grow_test_card=self._start_grow,
+            on_apply_delta=self._needs_whole_extract(self._start_apply_delta),
+            on_revert_all=self._needs_whole_extract(self._start_revert_all),
+            on_reset=self._needs_whole_extract(self._start_reset),
+            on_flash_image=self._needs_whole_extract(self._start_flash_image),
+            on_read_card=self._needs_whole_extract(self._start_read_card),
+            on_build_flash=self._needs_whole_extract(self._on_build_flash_request),
+            on_build_send=self._needs_whole_extract(self._on_build_send_request),
+            on_send_image=self._needs_whole_extract(self._start_send),
+            on_grow_test_card=self._needs_whole_extract(self._start_grow),
             on_save_project=self._save_project,
             on_load_project=self._load_project,
             on_close_project=self._close_project,
@@ -548,11 +553,11 @@ class App:
             on_recheck_prereqs=self._recheck_prereqs,
             on_install_prereqs=self._launch_install_prereqs,
             on_back=self._on_back_to_picker,
-            on_export=self._start_export,
-            on_import=self._start_import,
-            on_import_file=self._import_pack_file,
-            on_transfer_mods=self._start_transfer_mods,
-            on_port_mods=self._start_port_mods,
+            on_export=self._needs_whole_extract(self._start_export),
+            on_import=self._needs_whole_extract(self._start_import),
+            on_import_file=self._needs_whole_extract(self._import_pack_file),
+            on_transfer_mods=self._needs_whole_extract(self._start_transfer_mods),
+            on_port_mods=self._needs_whole_extract(self._start_port_mods),
             on_whats_new=self._start_whats_new,
             on_theme_change=self._on_theme_change,
             initial_theme=saved_theme,
@@ -607,6 +612,13 @@ class App:
             initial_report=s.get("report") or {},
             on_report_change=self._on_report_change,
             on_ui_zoom_change=self._on_ui_zoom_change,
+            on_running_change=self._on_running_change,
+            on_progress=self.jobs.progress,
+            initial_keep_awake=bool(s.get("keep_awake", True)),
+            on_keep_awake_change=self._on_keep_awake_change,
+            initial_job_notice=bool(s.get("job_notice", True)),
+            on_job_notice_change=self._on_job_notice_change,
+            on_picks_listed=self._early_poke,
             initial_language=s.get("ui_language"),
             on_language_change=self._on_language_change,
         )
@@ -637,6 +649,7 @@ class App:
         else:
             self.window.show_picker()
         self._session_started = True
+        self._early_start()
         self._poll_queue()
         # Compose (not overwrite) the title: the manufacturer restore above
         # may already have detected the saved card and set its caption —
@@ -793,7 +806,17 @@ class App:
         # from the session that updated was never written).
         #
         # Nothing below changes anything this writes, so first costs nothing.
+        # (A build queue leaves its own project out of it: PAD-2291.)
+        builds, jobs = getattr(self, "builds", None), getattr(self, "jobs", None)
+        if builds is not None:
+            builds.close()
         self._save_session_state()
+        if jobs is not None:
+            jobs.close()
+        try:
+            self._early_stop()
+        except Exception:
+            pass
         # Stop any preview that's still playing -- an ffplay child is a
         # separate OS process and keeps playing the sound after the window
         # is gone unless we kill it first.
@@ -904,7 +927,7 @@ class App:
                     elif isinstance(msg, StepMsg):
                         self.window.set_step(msg.no, msg.of, msg.label, msg.pct, mode=self._active_mode)
                     elif isinstance(msg, DoneMsg):
-                        self._on_done(msg.success, msg.summary)
+                        self._job_done(msg.success, msg.summary)
                     elif isinstance(msg, UiCallMsg):
                         # A UI call whose target went away while it was queued
                         # must not stop the polling.
@@ -941,7 +964,8 @@ class App:
             # card, Multi-boot form...): the switch restores the other
             # manufacturer's project straight over it.
             App.save_project_state(self, self._project_path)
-            self._save_manufacturer_paths(self._current_mfr.key)
+            if not App._queue_driving(self):
+                self._save_manufacturer_paths(self._current_mfr.key)
         self._apply_manufacturer(mfr)
         # Persist immediately so a crash before _on_close doesn't lose
         # the user's most-recent manufacturer choice.
@@ -1120,6 +1144,8 @@ class App:
             # cost the project everything else on screen
             get_opts = getattr(self.window, "get_extract_options", None)
             name_var = getattr(self.window, "write_filename_var", None)
+            if App._queue_driving(self):
+                name_var = None         # the queue's file name, not the project's
             for key, read in (
                     ("extract_options", get_opts),
                     ("write_filename",
@@ -1548,6 +1574,9 @@ class App:
         if not rows and not wsl_rescue.failed_recently():
             return prereq_launch.ROUTE_SCRIPT, rows, ""
         self._install_vm_off = prereqs._vm_platform_off()
+        self._install_hypervisor_off = prereqs._hypervisor_off()
+        self._install_hypervisor_tried = (
+            prereqs._wsl_restart_done_for() == "hypervisor")
         restart = self._wsl_restart_needed(prereqs)
         if restart is not None:
             self._install_restart = restart
@@ -1558,7 +1587,8 @@ class App:
         route = prereq_launch.pick_route(
             True, prereqs._wsl_status_ok(), state,
             restart_pending=prereqs._wsl_restart_pending(),
-            vm_off=self._install_vm_off)
+            vm_off=self._install_vm_off,
+            hypervisor_off=self._install_hypervisor_off)
         return route, rows, state
 
     def _wsl_restart_needed(self, prereqs):
@@ -1569,7 +1599,8 @@ class App:
         from .core import runtime, wsl_rescue
         # None from wsl --status is no answer in time: not "no WSL", and
         # quite likely the very stuck WSL this is looking for
-        if self._install_vm_off or prereqs._wsl_status_ok() is False:
+        if (self._install_vm_off or self._install_hypervisor_off
+                or prereqs._wsl_status_ok() is False):
             return None
         # the Linux the app's commands run in: its own, else the default
         distro = runtime.wsl_distro()
@@ -1633,7 +1664,11 @@ class App:
         if route == prereq_launch.ROUTE_WSL:
             # the worker's answer: sc.exe is never asked on the UI thread
             if messagebox.askyesno(title, prereq_launch.wsl_setup_text(
-                    rows, vm_off=getattr(self, "_install_vm_off", False))):
+                    rows, vm_off=getattr(self, "_install_vm_off", False),
+                    hypervisor_off=getattr(
+                        self, "_install_hypervisor_off", False),
+                    tried=getattr(self, "_install_hypervisor_tried", False),
+                    has_linux=state == "ready")):
                 threading.Thread(target=self._run_install_prereqs_win,
                                  args=(script, True), daemon=True).start()
             return
@@ -2054,6 +2089,64 @@ class App:
         if hasattr(pipeline, "set_step_cb"):
             pipeline.set_step_cb(self._post_step)
 
+    # -- a running Extract the tabs can already use (PAD-2280) ----------
+    def _extract_feed(self, folder, done_cb, restore=None):
+        """``(feed, done_cb)`` for an Extract into *folder*: the live record
+        the Replace tabs list from while it runs.  The record closes as soon
+        as the pipeline is done, before a chained Auto-name renames files.
+        A run that brings a project's own edits back gets none: its tabs
+        open when the edits are in place."""
+        self._feed = None
+        if restore or getattr(self, "_pending_post_hydrate", None):
+            return None, done_cb
+        from .core.extract_feed import ExtractFeed
+
+        def changed(feed, fresh):
+            self.msg_queue.put(UiCallMsg(
+                lambda: self.window.on_extract_progress(feed, fresh)))
+
+        feed = ExtractFeed(folder, listener=changed)
+
+        def done(success, *args, **kwargs):
+            feed.finish(bool(success))
+            done_cb(success, *args, **kwargs)
+        self._feed = feed
+        return feed, done
+
+    @staticmethod
+    def _give_feed(pipeline, feed):
+        if feed is not None and hasattr(pipeline, "set_feed"):
+            pipeline.set_feed(feed)
+
+    def _needs_whole_extract(self, action):
+        """*action* as the window calls it: refused while an Extract runs."""
+        def guarded(*args, **kwargs):
+            if self._extract_in_the_way():
+                return None
+            return action(*args, **kwargs)
+        return guarded
+
+    def _extract_in_the_way(self, folder=None):
+        """True, after saying so, when an Extract is running or (with
+        *folder*) the last one into that folder did not finish."""
+        from .core import extract_feed
+        if (self.window._run_mode == "extract"
+                or folder and extract_feed.active_feed(folder)):
+            messagebox.showinfo(
+                "Still extracting",
+                "The Extract is still running. Try again when it has "
+                "finished.\n\nYou can keep choosing replacements while it "
+                "runs.")
+            return True
+        if folder and extract_feed.is_incomplete(folder):
+            messagebox.showinfo(
+                "The Extract did not finish",
+                "The last Extract into this folder was stopped before the "
+                "end, so some of the card's files are missing. Extract the "
+                "card again first.\n\nThe replacements you chose are kept.")
+            return True
+        return False
+
     # ------------------------------------------------------------------
     # Extract
     # ------------------------------------------------------------------
@@ -2190,6 +2283,7 @@ class App:
         self.window.reset_steps(mode="extract")
 
         log_cb, phase_cb, progress_cb, done_cb = self._make_callbacks()
+        feed = None
 
         # Williams-only branch: two independent toggles drive which
         # half(s) of the extract run.
@@ -2227,6 +2321,7 @@ class App:
                 self.window.reset_dmd_preview()
             capture_ready_cb = getattr(
                 self.window, "on_capture_ready", None)
+            feed, done_cb = self._extract_feed(output_path, done_cb, restore)
             self.pipeline = self._current_mfr.make_capture_pipeline(
                 in_path, output_path,
                 log_cb, phase_cb, progress_cb, done_cb,
@@ -2252,6 +2347,8 @@ class App:
                 done_cb, output_path)
             chained_done_cb = self._maybe_wrap_done_for_transcribe(
                 chained_done_cb, output_path)
+            feed, chained_done_cb = self._extract_feed(
+                output_path, chained_done_cb, restore)
             extra_kwargs = self._collect_asset_filter_kwargs()
             extra_kwargs.update(self._collect_extract_category_kwargs())
             extra_kwargs.update(self._collect_duration_names_kwargs())
@@ -2294,6 +2391,7 @@ class App:
         # raised AttributeError here on the main thread *before* the worker
         # thread started, leaving a phantom "running" UI (no worker, no log).
         self._wire_pipeline(self.pipeline)
+        self._give_feed(self.pipeline, feed)
         if restore and hasattr(self.pipeline, "restore_project"):
             self.pipeline.restore_project = dict(restore, built=in_path)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
@@ -2609,6 +2707,8 @@ class App:
             done_cb, output_path)
         chained_done_cb = self._maybe_wrap_done_for_transcribe(
             chained_done_cb, output_path)
+        feed, chained_done_cb = self._extract_feed(
+            output_path, chained_done_cb)
         # PAD-2232: on Windows without Administrator the card work runs in the elevated helper and the window
         # stays as it is (core/elevated_pipeline.py); Windows asks once, as the read starts
         from .core.elevated_pipeline import make_pipeline
@@ -2623,6 +2723,7 @@ class App:
         # Guard: non-BasePipeline plugins (e.g. JJP) lack this hook — see the
         # matching call in the basic-extract path above.
         self._wire_pipeline(self.pipeline)
+        self._give_feed(self.pipeline, feed)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
 
     def _collect_asset_filter_kwargs(self):
@@ -2821,6 +2922,8 @@ class App:
         if not os.path.isdir(assets_dir):
             messagebox.showerror("Invalid Folder",
                 f"Folder not found:\n{assets_dir}")
+            return
+        if self._extract_in_the_way(assets_dir):
             return
         from .core.ssh_card import validate_request
         from .core.card_extras import ExtrasError
@@ -3206,6 +3309,8 @@ class App:
             messagebox.showerror(
                 "Invalid Folder",
                 f"Folder not found:\n{assets_dir}")
+            return
+        if self._extract_in_the_way(assets_dir):
             return
 
         partition_override = None
@@ -3812,6 +3917,8 @@ class App:
         if not assets_dir or not os.path.isdir(assets_dir):
             messagebox.showwarning("Missing Input",
                 "Select an assets folder on the Write tab first.")
+            return
+        if self._extract_in_the_way(assets_dir):
             return
         if not os.path.isfile(os.path.join(assets_dir, ".checksums.md5")):
             messagebox.showerror("No Baseline Checksums",
@@ -4914,6 +5021,7 @@ class App:
                           then):
         """Main-thread tail of :meth:`_confirm_apply_transfer` once the
         transferred mods are written."""
+        from .core import mod_transfer
         tags_note = ("" if not res.get("group_tags")
                      else ", %d group name(s)" % res["group_tags"])
         if res.get("video_variants"):
@@ -5375,7 +5483,7 @@ class App:
             try:
                 new_label, plan = game_update.multiboot_plan(rows, raw)
             except game_update.UpdateRefused as e:
-                ui(lambda: messagebox.showwarning("Update", str(e)))
+                ui(lambda why=str(e): messagebox.showwarning("Update", why))
                 return
             names = {i: (panel._rows[i].title or os.path.basename(panel._rows[i].path or "")
                          or "image %d" % (i + 1)) for i, _p, _g in rows}
@@ -6181,10 +6289,93 @@ class App:
                      if rel in assignments},
                     {rel: v for rel, v
                      in (saved.get("video_length_slots") or {}).items()
-                     if rel in assignments})
+                     if rel in assignments},
+                    frozenset(r for r in (saved.get("video_sharpen") or ())
+                              if r in assignments))
         return (slots_by_rel, assignments,
                 frozenset(r for r in (saved.get("image_keep_size") or ())
+                          if r in assignments),
+                frozenset(r for r in (saved.get("image_sharpen") or ())
                           if r in assignments))
+
+    # ------------------------------------------------------------------
+    # PAD-2278: picks are converted before the build asks for them
+    # ------------------------------------------------------------------
+    def _early_start(self):
+        """The worker that does it (webui/early_convert.py), and what tells
+        it to look."""
+        from .core import staged_changes
+        from .webui.early_convert import EarlyConverter
+        self._early = EarlyConverter(self.root, self._early_job,
+                                     self.window.emulator_up)
+        staged_changes.watch(self._early.poke)
+
+    def _early_stop(self):
+        early = getattr(self, "_early", None)
+        if early is not None:
+            from .core import staged_changes
+            staged_changes.unwatch(early.poke)
+            early.close()
+
+    def _early_poke(self):
+        early = getattr(self, "_early", None)
+        if early is not None:
+            early.poke()
+
+    def _on_running_change(self, running):
+        self._early_running(running)
+        self.jobs.running(running)
+
+    def _early_running(self, running):
+        early = getattr(self, "_early", None)
+        if early is not None:
+            early.set_running(running)
+
+    def _early_paused(self):
+        """Held around whatever writes the project's own files."""
+        import contextlib
+        early = getattr(self, "_early", None)
+        return contextlib.nullcontext() if early is None else early.pause()
+
+    def _early_job(self):
+        """The open project's picks, for the worker; on the window's loop.
+        A kind whose tab has not listed this folder yet is left out."""
+        from .core import staged_changes
+        from .webui.early_convert import Job
+        folder = (self.window.write_assets_var.get() or "").strip()
+        if not folder or not os.path.isdir(folder) or not self._current_mfr:
+            return None
+        saved = staged_changes.load(folder) or {}
+        options = [v for k, v in sorted(saved.items())
+                   if k not in ("audio", "video", "image")]
+        options.append(self._audio_level_rule())
+        stagings, facts = {}, {}
+        for kind, pending, staging in (
+                ("audio", self.window.pending_audio_assignments,
+                 self._audio_staging),
+                ("video", self.window.pending_video_assignments,
+                 self._video_staging),
+                ("image", self.window.pending_image_assignments,
+                 self._image_staging)):
+            pend = pending(folder)
+            if pend:
+                stagings[kind] = (lambda s=staging, p=pend: s(folder, pend=p))
+                facts[kind] = list(pend[1:]) + options
+            elif not saved.get(kind):
+                stagings[kind] = None
+        return Job(folder, stagings, facts, self._colour_on_display())
+
+    def _use_converted_ahead(self, kind, assets_dir, staging, cancel_cb=None):
+        """Put what was converted ahead over its slots, just before the
+        staging that would convert it (and that then keeps it)."""
+        from .core import colour_profile, convert_ahead
+        n = convert_ahead.adopt(kind, assets_dir, staging,
+                                colour_profile.active(assets_dir),
+                                cancel_cb=cancel_cb)
+        if n:
+            self.msg_queue.put(LogMsg(
+                f"{n} of them {'was' if n == 1 else 'were'} already "
+                f"converted while you worked.", "info"))
 
     def _stage_pending_audio(self, assets_dir, progress_cb=None):
         """Convert + write the user's assigned replacement tracks over the
@@ -6195,43 +6386,21 @@ class App:
         replacements were assigned for this folder, *staged* how many landed on
         disk, *failures* a list of ``(label, error)``.  ``(0, 0, [])`` when
         nothing is assigned for this folder."""
-        pend = (self.window.pending_audio_assignments(assets_dir)
-                or self._sidecar_pending(assets_dir, "audio"))
-        if not pend:
+        staging = self._audio_staging(assets_dir)
+        if not staging:
             return (0, 0, [])
-        slots_by_rel, assignments, trim, keep_full = pend
-        if trim and self.window._audio_grow_active():
-            # A longer replacement is the engine's to place: it grows the
-            # sound bank, or, when this write can't, fits the clip to its slot
-            # itself (and pads a shorter one).  Trimming it here first threw
-            # away the very part the growth was for, so a whole song assigned
-            # to a 38 s music loop still went on the card at 38 s with the
-            # option ticked (PAD-174).
-            trim = False
+        assignments = staging["assignments"]
         from .core.audio_slots import stage_replacements
         log_cb = lambda t, l="info": self.msg_queue.put(LogMsg(t, l))
         self.msg_queue.put(LogMsg(
             f"Applying {len(assignments)} audio replacement(s) to the "
             f"assets folder...", "info"))
         try:
-            # PAD-1774: each sound's EQ, as the Replace Audio tab saved it
-            from .core import staged_changes as _sc
-            sidecar = _sc.load(assets_dir) or {}
-            eqs = sidecar.get("audio_eq") or {}
-            levels, rule = None, None
-            mfr = getattr(self, "_current_mfr", None)
-            if mfr is not None and getattr(mfr.capabilities,
-                                           "audio_level_at_staging", False):
-                # PAD-2124: these makers' games play the staged file as it
-                # is, so it is leveled here, as a Stern encoder levels it
-                from .plugins.stern import audio_profiles as _APr
-                levels, eqs = _APr.shown_set(sidecar)
-                rule = self._audio_level_rule()
-            staged, failures = stage_replacements(
-                slots_by_rel, assignments, trim_to_length=trim, log_cb=log_cb,
-                assets_dir=assets_dir, keep_full_rels=keep_full,
-                eq_by_rel=eqs, progress_cb=progress_cb,
-                level_by_rel=levels, level_rule=rule)
+            with self._early_paused():
+                self._use_converted_ahead("audio", assets_dir, staging)
+                staged, failures = stage_replacements(
+                    log_cb=log_cb, assets_dir=assets_dir,
+                    progress_cb=progress_cb, **staging)
             self.msg_queue.put(LogMsg(
                 f"Applied {staged} audio replacement(s)."
                 + (f"  {len(failures)} could not be converted (see above)."
@@ -6248,6 +6417,40 @@ class App:
             self.msg_queue.put(LogMsg(
                 f"Audio replacement failed: {e}", "error"))
             return (len(assignments), 0, [("audio replacements", str(e))])
+
+    def _audio_staging(self, assets_dir, pend=None):
+        """:meth:`_video_staging` for the sounds, or ``None``.  *pend*: the
+        tab's own answer when the caller has it (PAD-2278)."""
+        if pend is None:
+            pend = (self.window.pending_audio_assignments(assets_dir)
+                    or self._sidecar_pending(assets_dir, "audio"))
+        if not pend:
+            return None
+        slots_by_rel, assignments, trim, keep_full = pend
+        if trim and self.window._audio_grow_active(assets_dir):
+            # A longer replacement is the engine's to place: it grows the
+            # sound bank, or, when this write can't, fits the clip to its slot
+            # itself (and pads a shorter one).  Trimming it here first threw
+            # away the very part the growth was for, so a whole song assigned
+            # to a 38 s music loop still went on the card at 38 s with the
+            # option ticked (PAD-174).
+            trim = False
+        # PAD-1774: each sound's EQ, as the Replace Audio tab saved it
+        from .core import staged_changes as _sc
+        sidecar = _sc.load(assets_dir) or {}
+        eqs = sidecar.get("audio_eq") or {}
+        levels, rule = None, None
+        mfr = getattr(self, "_current_mfr", None)
+        if mfr is not None and getattr(mfr.capabilities,
+                                       "audio_level_at_staging", False):
+            # PAD-2124: these makers' games play the staged file as it
+            # is, so it is leveled here, as a Stern encoder levels it
+            from .plugins.stern import audio_profiles as _APr
+            levels, eqs = _APr.shown_set(sidecar)
+            rule = self._audio_level_rule()
+        return dict(slots_by_rel=slots_by_rel, assignments=assignments,
+                    trim_to_length=trim, keep_full_rels=keep_full,
+                    eq_by_rel=eqs, level_by_rel=levels, level_rule=rule)
 
     def _audio_level_rule(self):
         """PAD-2124: how staging levels replacements, from the Advanced Audio
@@ -6289,7 +6492,9 @@ class App:
         options = {k: v for k, v in staging.items()
                    if k not in ("slots_by_rel", "assignments")}
         try:
-            with self._colour_assets_scope():
+            with self._early_paused(), self._colour_assets_scope():
+                self._use_converted_ahead("video", assets_dir, staging,
+                                          cancel_cb)
                 staged, failures = stage_replacements(
                     staging["slots_by_rel"], assignments, log_cb=log_cb,
                     cancel_cb=cancel_cb, progress_cb=progress_cb, **options)
@@ -6314,17 +6519,20 @@ class App:
                 f"Video replacement failed: {e}", "error"))
             return (len(assignments), 0, [("video replacements", str(e))])
 
-    def _video_staging(self, assets_dir):
+    def _video_staging(self, assets_dir, pend=None):
         """What staging *assets_dir*'s videos is: the keyword arguments of
         :func:`core.video_slots.stage_replacements` (all but its callbacks),
         or ``None`` when there is nothing to stage.  One answer for the
-        staging and for the count of it before it starts (PAD-489)."""
-        pend = (self.window.pending_video_assignments(assets_dir)
-                or self._sidecar_pending(assets_dir, "video"))
+        staging and for the count of it before it starts (PAD-489).
+        *pend*: the tab's own answer when the caller has it (PAD-2278)."""
+        if pend is None:
+            pend = (self.window.pending_video_assignments(assets_dir)
+                    or self._sidecar_pending(assets_dir, "video"))
         if not pend:
             return None
         slots_by_rel, assignments, trim, no_conversion, asis = pend[:5]
         lengths = pend[5] if len(pend) > 5 else {}
+        sharpen = pend[6] if len(pend) > 6 else frozenset()
         from .core.video_slots import STOCK_SOURCE
         from .core import colour_profile, staged_changes
         # the game's own clips switched on for color (PAD-336): each one is
@@ -6374,20 +6582,24 @@ class App:
                     assets_dir=assets_dir, pin_byte_size=pin_size,
                     asis_overrides=asis, best_quality=best,
                     length_overrides=lengths,
-                    **({"sizes": sizes} if sizes else {}))
+                    **({"sizes": sizes} if sizes else {}),
+                    **({"sharpen": sharpen} if sharpen else {}))
 
-    def _image_staging(self, assets_dir):
+    def _image_staging(self, assets_dir, pend=None):
         """:meth:`_video_staging` for the pictures: ``slots_by_rel``,
         ``assignments`` and ``keep_size``, or ``None``."""
-        pend = (self.window.pending_image_assignments(assets_dir)
-                or self._sidecar_pending(assets_dir, "image")
-                or self._stock_colour_pending(assets_dir))
+        if pend is None:
+            pend = (self.window.pending_image_assignments(assets_dir)
+                    or self._sidecar_pending(assets_dir, "image")
+                    or self._stock_colour_pending(assets_dir))
         if not pend:
             return None
         # Pictures the user kept at their own size (PAD-154); the Write
         # re-serialises their scene around them.
         return dict(slots_by_rel=pend[0], assignments=pend[1],
-                    keep_size=pend[2] if len(pend) > 2 else frozenset())
+                    keep_size=pend[2] if len(pend) > 2 else frozenset(),
+                    **({"sharpen": pend[3]}
+                       if len(pend) > 3 and pend[3] else {}))
 
     def _stage_pending_image(self, assets_dir, cancel_cb=None,
                              progress_cb=None, staging=None):
@@ -6409,11 +6621,15 @@ class App:
             f"Applying {len(assignments)} image replacement(s) to the "
             f"assets folder...", "info"))
         try:
-            with self._colour_assets_scope():
+            with self._early_paused(), self._colour_assets_scope():
+                self._use_converted_ahead("image", assets_dir, staging,
+                                          cancel_cb)
                 staged, failures = stage_replacements(
                     slots_by_rel, assignments, log_cb=log_cb,
                     assets_dir=assets_dir, keep_size=keep_size,
-                    progress_cb=progress_cb, cancel_cb=cancel_cb)
+                    progress_cb=progress_cb, cancel_cb=cancel_cb,
+                    **({"sharpen": staging["sharpen"]}
+                       if staging.get("sharpen") else {}))
             self.msg_queue.put(LogMsg(
                 f"Applied {staged} image replacement(s)."
                 + (f"  {len(failures)} could not be converted (see above)."
@@ -6468,14 +6684,16 @@ class App:
         apply it twice), so staging runs with it held off."""
         import contextlib
         from .core import colour_profile
+        return (colour_profile.forced(False) if self._colour_on_display()
+                else contextlib.nullcontext())
+
+    def _colour_on_display(self):
+        """Does the open maker's game correct its display by itself?"""
         mfr = self._current_mfr
         try:
-            on_display = bool(mfr is not None
-                              and mfr.colour_profile_on_display())
+            return bool(mfr is not None and mfr.colour_profile_on_display())
         except Exception:                               # noqa: BLE001
-            on_display = False
-        return (colour_profile.forced(False) if on_display
-                else contextlib.nullcontext())
+            return False
 
     def stage_pending_replacements(self, assets_dir, cancel_cb=None,
                                    progress_cb=None, confirm_cb=None,
@@ -6548,17 +6766,29 @@ class App:
         """PAD-489: what staging :meth:`_video_staging`'s *video* and
         :meth:`_image_staging`'s *image* comes to, counted as the staging
         will see it (under the same colour scope), nothing written."""
-        from .core import image_slots, video_slots
+        from .core import (colour_profile, convert_ahead, image_slots,
+                           video_slots)
         from .core.staging_work import Work
         clips, coloured, pictures = {}, frozenset(), 0
         try:
             with self._colour_assets_scope():
                 if video:
                     clips, coloured = video_slots.conversions_due(**video)
+                    # PAD-2278: those wait converted, only to be moved in
+                    done = convert_ahead.ready(
+                        "video", assets_dir, video,
+                        colour_profile.active(assets_dir))
+                    clips = {r: n for r, n in clips.items() if r not in done}
+                    coloured = frozenset(coloured) - done
                 if image:
                     pictures = image_slots.pictures_due(
                         image["slots_by_rel"], image["assignments"],
-                        assets_dir=assets_dir, keep_size=image["keep_size"])
+                        assets_dir=assets_dir, keep_size=image["keep_size"],
+                        **({"sharpen": image["sharpen"]}
+                           if image.get("sharpen") else {}))
+                    pictures -= len(convert_ahead.ready(
+                        "image", assets_dir, image,
+                        colour_profile.active(assets_dir)))
         except Exception:                               # noqa: BLE001
             log.exception("counting the staging")
         return Work(clips=clips, coloured=coloured, pictures=pictures)
@@ -6600,6 +6830,10 @@ class App:
         from .core import colour_profile
         if colour_profile.for_project(assets_dir) is not None:
             cleared.append("the color profile")
+        from .core import asset_marks
+        n_marks = len(asset_marks.load(assets_dir))
+        if n_marks:
+            cleared.append("%d mark(s) (Checked, Needs work)" % n_marks)
         if cleared:
             bullets.append("  •  clears " + " and ".join(cleared))
         bullets.append("  •  restores every modified file to the original "
@@ -6637,9 +6871,14 @@ class App:
             text_manifest.revert_all(assets_dir)
         except Exception:
             pass
+        try:
+            asset_marks.clear(assets_dir)
+        except OSError:
+            pass
         # 2) Instant snapshot restores (the common, going-forward case).
         try:
-            instant = len(staged_originals.revert_all(assets_dir))
+            with self._early_paused():
+                instant = len(staged_originals.revert_all(assets_dir))
         except Exception:
             instant = 0
 
@@ -6677,7 +6916,8 @@ class App:
             # as Revert all: every Replace tab drops what else it holds of the sidecar
             self.window.clear_replace_assignments(assets_dir)
         try:
-            instant = len(project_reset.restore_snapshots(assets_dir, kinds))
+            with self._early_paused():
+                instant = len(project_reset.restore_snapshots(assets_dir, kinds))
         except Exception:
             instant = 0
         for line in said:
@@ -6813,6 +7053,38 @@ class App:
                 name, False, message, results[name].install_hint)
             red.append(name)
         return red
+
+    def _queue_driving(self):
+        """Is the window showing the build queue's projects (PAD-2291)?  Then what is on screen is not the user's, and
+        is not saved as if it were."""
+        builds = getattr(self, "builds", None)
+        return builds is not None and builds.driving
+
+    def _job_name(self):
+        """What the run that just ended is called in its notice."""
+        for flag, name in (("_send_active", "Send"), ("_port_active", "Port"), ("_revert_active", "Revert"),
+                           ("_read_card_active", "Card read"), ("_autoname_active", "Auto-name"),
+                           ("_flash_run_active", "Card write")):
+            if getattr(self, flag, False):
+                return name
+        return "Extract" if self._active_mode == "extract" else "Build"
+
+    def _job_done(self, success, summary):
+        """A run ended: the taskbar button and the notice first (the dialogs of :meth:`_on_done` wait for a click), and a
+        queued build goes on to the next one (PAD-2291)."""
+        canceled = bool(getattr(self, "_cancel_requested", False))
+        builds, jobs = getattr(self, "builds", None), getattr(self, "jobs", None)
+        if builds is not None and builds.owns_run():
+            builds.finished(success, summary, canceled)
+            return
+        # a build that goes straight on to the card or the machine is not the end of the job
+        goes_on = success and any(getattr(self, flag, False) for flag in (
+            "_chain_flash_after_build", "_chain_send_after_build", "_chain_extract_next"))
+        if jobs is not None and not goes_on:
+            started = getattr(self.window, "_start_time", None)
+            jobs.finished(self._job_name(), success, canceled, summary,
+                          time.time() - started if started else 0)
+        self._on_done(success, summary)
 
     def _on_done(self, success, summary):
         if not success:
@@ -8640,6 +8912,14 @@ class App:
     def _save_settings(self):
         if self._capture_run():
             return
+        if App._queue_driving(self):
+            # the fields on screen are the queue's: keep the user's, as they were when it started
+            try:
+                os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+                write_json_atomic(SETTINGS_FILE, self._settings)
+            except OSError:
+                pass
+            return
         if self._current_mfr is not None:
             self._save_manufacturer_paths(self._current_mfr.key)
             self._settings["last_manufacturer"] = self._current_mfr.key
@@ -8791,6 +9071,8 @@ class App:
     def _registry_touch(self, folder):
         """Upsert *folder* in the known-projects registry.  Persistence
         rides on the caller's _save_settings()."""
+        if App._queue_driving(self):
+            return                      # opened by the build queue, not by the user
         from .core import project_registry
         project_registry.touch(
             self._settings, folder,
@@ -8829,8 +9111,9 @@ class App:
                     folder,
                     manufacturer=self._current_mfr.key,
                     stock_image=paths["extract_input"],
-                    paths=paths,
-                    write_filename=write_filename,
+                    # (the queue's own file name and build location stay out of the project: PAD-2291)
+                    **({} if App._queue_driving(self) else
+                       {"paths": paths, "write_filename": write_filename}),
                     extract_options=opts,
                     multiboot=multiboot,
                     saved_with=__version__,
@@ -9241,6 +9524,17 @@ class App:
     def _on_agent_access_change(self, on):
         """Persist the ⚙ "Let AI agents control PAD" toggle (PAD-844)."""
         self._settings["agent_access"] = bool(on)
+        self._save_settings()
+
+    def _on_keep_awake_change(self, on):
+        """Persist the gear's "Keep the PC awake while a job runs" (PAD-2291); a running job follows at once."""
+        self._settings["keep_awake"] = bool(on)
+        self._save_settings()
+        self.jobs.settle()
+
+    def _on_job_notice_change(self, on):
+        """Persist the gear's "Notice when a job finishes" (PAD-2291)."""
+        self._settings["job_notice"] = bool(on)
         self._save_settings()
 
     def _on_card_images_change(self, on):
@@ -9721,6 +10015,7 @@ class App:
         self._settings["audio_advanced"] = dict(cfg or {})
         self._apply_audio_advanced_env(cfg)
         self._save_settings()
+        self._early_poke()
 
     #: Settings key for the Write tab's "grow the game program for longer
     #: text" option (the old spike2 longer program text notes).  Default ON.
@@ -9743,7 +10038,8 @@ class App:
 
     def _on_text_grow_change(self, on):
         """Persist + apply the Write tab's grow option."""
-        self._settings[self._TEXT_GROW_KEY] = bool(on)
+        if not App._queue_driving(self):
+            self._settings[self._TEXT_GROW_KEY] = bool(on)
         self._apply_text_grow_env(bool(on))
         self._save_settings()
 
@@ -9788,7 +10084,8 @@ class App:
     def _on_card_size_change(self, choice):
         """Persist + apply the Write tab's SD card size."""
         choice = self._norm_card_size(choice)
-        self._settings[self._CARD_SIZE_KEY] = choice
+        if not App._queue_driving(self):
+            self._settings[self._CARD_SIZE_KEY] = choice
         self._apply_card_size_env(choice)
         self._save_settings()
 
@@ -9817,7 +10114,8 @@ class App:
 
     def _on_card_fit_change(self, on):
         """Persist + apply the Write tab's "as small as it can be"."""
-        self._settings[self._CARD_FIT_KEY] = bool(on)
+        if not App._queue_driving(self):
+            self._settings[self._CARD_FIT_KEY] = bool(on)
         self._apply_card_fit_env(bool(on))
         self._save_settings()
 
@@ -9848,7 +10146,8 @@ class App:
         """Persist + apply the Write tab's free room to keep."""
         from .plugins.stern.card_size import norm_fit_spare
         choice = norm_fit_spare(choice)
-        self._settings[self._CARD_FIT_SPARE_KEY] = choice
+        if not App._queue_driving(self):
+            self._settings[self._CARD_FIT_SPARE_KEY] = choice
         self._apply_card_fit_spare_env(choice)
         self._save_settings()
 

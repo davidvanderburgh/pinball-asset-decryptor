@@ -574,13 +574,46 @@ def shown_tree(project, challenges=None):
     return tree
 
 
-#: battle_mode.c TOURNEY_WORDS: the tournament's own entry on a map kept before round 20 (PAD-2078)
+#: battle_mode.c TOURNEY_WORDS: the battle's tournament (PAD-2078). A step of the battle's entry (round 20: Action on
+#: it), and Simon (2026-12-22: "every possible setting listed", every outcome movable) an entry of its own where the
+#: owner puts it on the map. The record's :data:`TOUR_KEY` says the map was kept since then
 BATTLE_TOURNEY = "BATTLE TOURNAMENT"
+TOUR_KEY = "tour"
+
+
+def is_challenge(node, name):
+    """Whether *node* is the map's box of the own challenge *name* (whatever the owner calls it)."""
+    return node.get("kind") == "pmode" and (node.get("orig") or node.get("name")) == name
+
+
+def without_off_battle(project, tree):
+    """Simon (2026-12-22: a box may stand on the map ready, and the card leaves it out until what it needs is on):
+    *tree* without the battle's box while the battle is off, and without its tournament's while the battle has none, nor
+    a folder that held only those."""
+    battle = battle_entry(project)
+    if not battle:
+        return tree
+    off = ([] if battle["on"] else [battle["name"]]) + ([] if battle["on"] and battle["tournament"] else [BATTLE_TOURNEY])
+
+    def walk(nodes):
+        out = []
+        for n in nodes:
+            if any(is_challenge(n, name) for name in off):
+                continue
+            if n.get("items"):
+                kept = walk(n["items"])
+                if not kept:
+                    continue
+                n = dict(n, items=kept)
+            out.append(n)
+        return out
+    return walk(tree) if off else tree
 
 
 def without_tourney(tree):
-    """PAD-2078 round 20: *tree* without the tournament's own entry - it is a step of the battle's entry now (Action on
-    it: battle_mode.c tourney_sync). The folder PAD had put the two in goes too, when only the battle is left in it."""
+    """PAD-2078 round 20: *tree*, kept before the owner could place the tournament (:data:`TOUR_KEY`), without the
+    entry PAD had put there - it is a step of the battle's entry now (Action on it: battle_mode.c tourney_sync). The
+    folder PAD had put the two in goes too, when only the battle is left in it."""
     out = []
     for n in tree:
         if n.get("kind") == "pmode" and (n.get("orig") or n["name"]) == BATTLE_TOURNEY:
@@ -602,14 +635,15 @@ def without_tourney(tree):
 def battle_challenges(project):
     """Simon (2026-12-21: Split Flipper Battle "must be movable" on the map, as every outcome): the entry the
     project's Split Flipper Battle (PAD-2169) adds to the start menu while it is switched on (``[{name, folder}]`` as
-    :func:`shown_tree` takes them); none when it is off. Its tournament is a step of that entry, not one of its own."""
+    :func:`shown_tree` takes them); none when it is off. Its tournament is a step of that entry until the owner puts it on
+    the map (:func:`_docked` has it in Not used)."""
     got = battle_entry(project)
     return [{"name": got["name"], "folder": ""}] if got and got["on"] else []
 
 
 def battle_entry(project):
-    """``{name, on}`` - the Split Flipper Battle's entry and whether the project has it switched on; None for a game that
-    has none (and it is not on)."""
+    """``{name, on, tournament, tourney}`` - the Split Flipper Battle's entry, whether the project has it switched on,
+    whether it has a tournament and that one's own name; None for a game that has none (and it is not on)."""
     if not project:
         return None
     try:
@@ -622,7 +656,8 @@ def battle_entry(project):
         title = ((SB.load(project, game) or {}).get("title") if SB.offered(game) else "") or "SPLIT FLIPPER BATTLE"
     except Exception:                                   # noqa: BLE001 - an unreadable battle: none
         return None
-    return {"name": pmode_name(title[:31]), "on": bool(on)}
+    return {"name": pmode_name(title[:31]), "on": bool(on), "tournament": SB.tourney_on_of(project),
+            "tourney": BATTLE_TOURNEY}
 
 
 def _raw(project):
@@ -724,9 +759,10 @@ def game_entries(project, opts=None):
 
 
 def takeover_tree(project, raw):
-    """:func:`_takeover_tree`, without an entry PAD no longer has (:func:`without_tourney`)."""
+    """:func:`_takeover_tree`, without the tournament's entry of an old map (:func:`without_tourney`)."""
     tree, unused = _takeover_tree(project, raw)
-    tree, unused = without_tourney(tree), without_tourney(unused)
+    if not raw.get(TOUR_KEY):
+        tree, unused = without_tourney(tree), without_tourney(unused)
     return tree, unused + _docked(project, tree, unused, raw)
 
 
@@ -897,9 +933,10 @@ def _docked(project, tree, unused, raw=None):
                                                for m in (10, 5, 1)]))
     out += missing(coop_today(project, opts, every=True))
     battle = battle_entry(project)
-    if battle and not battle["on"] and not any(n["kind"] == "pmode" and (n.get("orig") or n["name"]) == battle["name"]
-                                               for n in everything):
-        out.append({"name": battle["name"], "kind": "pmode", "orig": battle["name"], "items": []})
+    if battle:                                          # (switched on, the battle goes on the map: shown_tree)
+        out += [{"name": name, "kind": "pmode", "orig": name, "items": []}
+                for name in ([] if battle["on"] else [battle["name"]]) + [BATTLE_TOURNEY]
+                if not any(is_challenge(n, name) for n in everything)]
     out = _styled(clean(out), opts["style"])
     for n in out:
         n.pop("from", None)
@@ -1204,6 +1241,7 @@ def _store(data, project, opts, tree, unused):
     version, and whether co-op's games went in (so they are added once only)."""
     rec = {k: v for k, v in clean_options(opts).items() if k not in OLD_KEYS}
     rec.update(tree=clean(tree), v=LAYOUT_V)
+    rec[TOUR_KEY] = True                                # Simon (2026-12-22): a tournament on it is the owner's
     unused = [n for n in unused or [] if not n.get("auto")]     # PAD's own there is worked out at each read (_docked)
     if has_coop_games(tree) or has_coop_games(unused or []) or (opts or {}).get("coop_added"):
         rec["coop_added"] = True
@@ -1464,7 +1502,7 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
         out += rest
         entries += len(rest)
     for path, node in _walk(clean(unused or [])):      # Simon (2026-12-20): a mode's own challenge in Not used
-        if node["kind"] == "pmode":
+        if node["kind"] == "pmode" and node["orig"] != BATTLE_TOURNEY:   # (2026-12-22: it stays the battle's step)
             out.append("unplace %s" % node["orig"])
     if entries > ENTRIES_MAX:
         say("Practice menu: %d entries, but the machine shows only the first %d." % (entries, ENTRIES_MAX), "warning")

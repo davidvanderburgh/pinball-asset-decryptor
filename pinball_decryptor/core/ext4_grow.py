@@ -898,6 +898,22 @@ _PINNED_MKDIR = r'''if [ -z "${FST[@KDIR@]}" ] && [ -n "${FST[@KUP@]}" ]; then
 fi
 '''
 
+# PAD-2274: a file (or an emptied folder) the last build added and this one does
+# not use comes off first, so its room is there for the copies; one that is not
+# there is already what was asked for
+_PINNED_FREED = r'''v=${FST[@KTGT@]}; v=${v%% *}; need=$((need - ${v:-0}))
+'''
+
+_PINNED_REMOVE = r'''if [ -n "${FST[@KTGT@]}" ]; then
+    printf '@CMD@ "%s"\n' @TGT@ >> "$LOG.cmd"
+    FST[@KTGT@]=
+fi
+'''
+
+_PINNED_GONE = r'''if [ -n "${FST[@KTGT@]}" ]; then echo "PAD_GROW_STILL "@REL@ >&2; exit 6; fi
+echo "PAD_GROW_GONE "@REL@
+'''
+
 _PINNED_SPACE = r'''avail=$((fb * bs))
 if [ "$need" -gt "$avail" ]; then echo "PAD_GROW_ENOSPC need=$need avail=$avail" >&2; exit 3; fi
 echo "PAD_GROW_SPACE need=$need avail=$avail"
@@ -1001,7 +1017,7 @@ def _stat_lines(paths):
 
 
 def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=None,
-                   dev=None, new_mode=PINNED_NEW_MODE):
+                   dev=None, new_mode=PINNED_NEW_MODE, remove=(), rmdirs=()):
     """The bash script :func:`grow_files_pinned` runs: one read-only debugfs
     session statting every path it needs (with the free-space ``stats``), a
     free-space check, every job's commands (kill_file/rm when the file
@@ -1016,7 +1032,10 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
     in bytes) are the sources' sizes as the caller sees them, said in the
     script rather than asked of ``stat`` file by file; without them it asks.
     *dev*, when given, is the shell word the script works on instead of the
-    image at *part_offset* (PAD-1798's Linux-local copy)."""
+    image at *part_offset* (PAD-1798's Linux-local copy).
+    *remove* (files) and *rmdirs* (folders empty once those are gone) come off
+    before anything is written, in the same session, a ``PAD_GROW_GONE`` marker
+    each (PAD-2274)."""
     q = shlex.quote
     native = frozenset(native)
 
@@ -1029,8 +1048,12 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
         if "\n" in src or "\n" in rel:
             raise Ext4GrowError("a path contains a line break, which debugfs "
                                 "cannot take: %r" % (src if "\n" in src else rel))
-    targets = ["/" + rel for rel, _src in jobs_exec]
-    looked = []
+    off = [("rm", rel) for rel in remove] + [("rmdir", rel) for rel in rmdirs]
+    for _cmd, rel in off:
+        if '"' in rel or "\n" in rel:
+            raise Ext4GrowError("a path debugfs cannot take: %r" % rel)
+    targets = ["/" + rel for _cmd, rel in off] + ["/" + rel for rel, _src in jobs_exec]
+    looked = ["/" + rel for _cmd, rel in off]
     for rel, _src in jobs_exec:
         tgt = "/" + rel
         looked += [tgt, tgt.rsplit("/", 1)[0] or "/"]
@@ -1050,7 +1073,13 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
     for i, (rel, src) in enumerate(jobs_exec):
         out.append(_PINNED_NEED.replace("@KTGT@", k("/" + rel)).replace("@TGT@", q("/" + rel))
                    .replace("@SIZE@", size(i, src)).replace("@REL@", q(rel)))
+    for cmd, rel in off:
+        if cmd == "rm":
+            out.append(_PINNED_FREED.replace("@KTGT@", k("/" + rel)))
     out.append(_PINNED_SPACE)
+    for cmd, rel in off:
+        out.append(_PINNED_REMOVE.replace("@KTGT@", k("/" + rel)).replace("@CMD@", cmd)
+                   .replace("@TGT@", q("/" + rel)))
     for i, (rel, src) in enumerate(jobs_exec):
         tgt = "/" + rel
         made = _makes_dir(rel)
@@ -1069,6 +1098,8 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
                    .replace("@REL@", q(rel))
                    .replace("@NEWMODE@", "%o" % new_mode))
     out.append(_PINNED_WRITE.replace("@STATS@", _stat_lines(targets)))
+    for _cmd, rel in off:
+        out.append(_PINNED_GONE.replace("@KTGT@", k("/" + rel)).replace("@REL@", q(rel)))
     if native:
         out.append(_PINNED_EXQ.replace("@EXQ@", "\n".join(
             'ex "/%s"' % jobs_exec[i][0] for i in sorted(native))))
@@ -1108,12 +1139,16 @@ def partition_epoch(image_path, part_offset):
 
 
 def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
-                      timeout=3600):
+                      timeout=3600, remove=(), rmdirs=()):
     """:func:`grow_files` with every clock pinned to *epoch*, so the same jobs
     into the same original give the same bytes (item 149).  Same contract:
     returns how many files landed, in order; raises :class:`Ext4GrowError`
     (with ``grown``) or :class:`Ext4GrowNoSpace`.  Runs through e2fsprogs in the
-    executor's Linux (PAD-Runtime on Windows) - no mount, no loop device."""
+    executor's Linux (PAD-Runtime on Windows) - no mount, no loop device.
+
+    *remove* names files to take off the card first, *rmdirs* folders that are
+    empty without them (PAD-2274); one that is not there is fine.  Returning at
+    all means every one of them is gone."""
     log = log or (lambda *a, **k: None)
     missing = [rel for rel, src in jobs if not (src and os.path.isfile(src))]
     for rel in missing:
@@ -1125,7 +1160,10 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
                             "when it was time to copy them onto the card."
                             % len(missing))
     jobs = [(rel.lstrip("/"), src) for rel, src in jobs]
-    if not jobs:
+    jobbed = {rel for rel, _src in jobs}
+    remove = [r for r in (p.strip("/") for p in remove) if r not in jobbed]
+    rmdirs = [p.strip("/") for p in rmdirs]
+    if not (jobs or remove or rmdirs):
         return 0
     ex = create_executor()
     ok, msg = ex.check_available()
@@ -1135,16 +1173,19 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
             "their stock content on the card." % msg)
     image_exec = ex.to_exec_path(os.path.abspath(image_path))
     jobs_exec = [(rel, ex.to_exec_path(os.path.abspath(src))) for rel, src in jobs]
-    log("Writing %d file(s) onto the card with a fixed clock, so the next "
-        "build of the same project is byte-identical..." % len(jobs), "info")
+    if remove:
+        log("Taking %d file(s) the last build added off the card..." % len(remove), "info")
+    if jobs:
+        log("Writing %d file(s) onto the card with a fixed clock, so the next "
+            "build of the same project is byte-identical..." % len(jobs), "info")
     native = _native_jobs(image_path, jobs)
     sizes = [os.path.getsize(src) for _rel, src in jobs]
     out = None
     if _local_copy_wanted(image_path):
         out = _pinned_local(ex, image_path, part_offset, jobs_exec, epoch,
-                            native, sizes, log, timeout)
+                            native, sizes, log, timeout, remove, rmdirs)
     script = _pinned_script(part_offset, jobs_exec, image_exec, epoch,
-                            native=native, sizes=sizes)
+                            native=native, sizes=sizes, remove=remove, rmdirs=rmdirs)
     import tempfile
     b64 = base64.b64encode(script.encode("utf-8")).decode("ascii")
     fd, tmp = tempfile.mkstemp(suffix=".b64", prefix="pad_pinned_")
@@ -1330,7 +1371,7 @@ def apply_back(image_path, part_offset, back_path):
 
 
 def _pinned_local(ex, image_path, part_offset, jobs_exec, epoch, native, sizes,
-                  log, timeout):
+                  log, timeout, remove=(), rmdirs=()):
     """The pinned script on a Linux-local copy of the card's metadata, its
     written blocks put back in the card.  Returns the script's output, or
     ``None`` (the card untouched) when the copy must go the old way."""
@@ -1354,7 +1395,8 @@ def _pinned_local(ex, image_path, part_offset, jobs_exec, epoch, native, sizes,
             log("Copying onto the card the slower way: %s." % e, "info")
             return None
         script = _pinned_script(part_offset, jobs_exec, "", epoch, native=native,
-                                sizes=sizes, dev='"$PAD_Z/fs.img"')
+                                sizes=sizes, dev='"$PAD_Z/fs.img"',
+                                remove=remove, rmdirs=rmdirs)
         with open(sfile, "wb") as f:
             f.write(base64.b64encode(script.encode("utf-8")))
         with open(wfile, "wb") as f:

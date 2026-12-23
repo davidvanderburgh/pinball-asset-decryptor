@@ -5,6 +5,7 @@ Pinball Brothers' and Spooky's interpreters (C, P-ROC Python, Unity C#, Godot an
 shipped text, compiled here (WSL's Ubuntu on Windows), and must give the same answers.
 """
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -249,7 +250,7 @@ def test_the_mode_script_reads_back_what_it_writes():
 def test_the_words_for_each():
     assert D.val(OP("&~", VAR("x"), NUM(4))) == "(x AND NOT 4)"
     say = lambda **how: D.SAY["change"](dict({"op": "change", "var": "x", "by": NUM(4)}, **how))       # noqa: E731
-    assert [say(how=h) for h in HOWS] == ["AND x with 4", "OR x with 4", "XOR x with 4", "Clear in x the bits 4",
+    assert [say(how=h) for h in HOWS] == ["AND x with 4", "OR x with 4", "XOR x with 4", "AND NOT x with 4",
                                           "Shift x left by 4", "Shift x right by 4"]
     assert say() == say(how="add") == "Add 4 to x" and say(how="sub") == "Take 4 from x"
 
@@ -260,3 +261,65 @@ def test_the_editor_offers_what_the_builders_know():
     hows = re.search(r"const CHANGE_HOWS = \[(.*?)\];", js, re.S).group(1)
     assert re.findall(r'\["([^"]+)", "', ops) == list(BM.OPS) == list(JB.ARITH) == list(PB.ARITH)
     assert re.findall(r'\["([^"]+)", "', hows) == list(BC.HOWS)
+
+
+# ---- "is true" / "is false" after a bit operator (Ben, on the reopened ticket)
+
+def CMP(op, a, b):
+    return {"k": "cmp", "op": op, "a": a, "b": b}
+
+
+def test_a_check_of_bits_is_true_or_false(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    bit = OP("&", VAR("x"), NUM(4))
+    cmps = [CMP("!=", bit, NUM(0)), CMP("=", bit, NUM(0)), CMP("=", bit, NUM(4)), CMP("!=", VAR("x"), NUM(0)),
+            CMP("!=", OP("+", VAR("x"), NUM(4)), NUM(0)), CMP("!=", bit, None), CMP(">", bit, NUM(0)), CMP("=", None, NUM(0))]
+    views = os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "modes_views.js")
+    shutil.copy(views, str(tmp_path / "views.mjs"))
+    (tmp_path / "t.mjs").write_text(
+        'import { bitTruth, pickTruth, condWords } from "./views.mjs";\n'
+        "const cmps = %s;\n"
+        "const pick = (i, ...vs) => vs.reduce(pickTruth, cmps[i]);\n"
+        "console.log(JSON.stringify({ truth: cmps.map(bitTruth), words: cmps.slice(0, 5).map(condWords),\n"
+        "  typed: pick(2, 'true'), no: pick(2, 'false'), back: pick(0, '='), more: pick(0, '>='), open: pick(5, 'true'),\n"
+        "  kept: pick(6, '!='), was: cmps[2] }));\n" % json.dumps(cmps), encoding="utf-8")
+    run = subprocess.run([node, str(tmp_path / "t.mjs")], capture_output=True, text=True, encoding="utf-8")
+    assert run.returncode == 0, run.stderr
+    got = json.loads(run.stdout)
+    assert got["truth"] == ["true", "false"] + [None] * 6
+    assert got["words"] == ["(x AND 4) is true", "(x AND 4) is false", "(x AND 4) = 4", "x ≠ 0", "(x + 4) ≠ 0"]
+    assert [D.cond(c) for c in cmps[:4]] == got["words"][:4]                     # the rules sheet says the same
+    # picked, it is a plain compare with 0, which every maker's runtime knows already
+    assert got["typed"] == got["open"] == cmps[0] and got["no"] == cmps[1]
+    # a number again: = starts at the bits checked, and no other pick touches the number
+    assert got["back"] == cmps[2] and got["more"] == CMP(">=", bit, NUM(0)) and got["kept"] == cmps[0]
+    assert got["was"] == cmps[2]
+
+
+def test_is_true_and_bens_equals_the_bit_agree():
+    """(x AND bit) = bit, as Ben wrote it, and "is true" are the same check for one bit; a mask is true with any bit."""
+    def runs(cond, x):
+        prog = _prog({"op": "set", "var": "x", "value": NUM(x)},
+                     {"op": "if", "cond": cond, "then": [{"op": "set", "var": "y", "value": NUM(1)}],
+                      "else": [{"op": "set", "var": "y", "value": NUM(0)}]})
+        s = SIM.Sim(prog)
+        s.start()
+        return s.vars["y"]
+    for x in range(8):
+        for bit in (1, 2, 4):
+            mask = OP("&", VAR("x"), NUM(bit))
+            want = 1 if x & bit else 0
+            assert runs(CMP("=", mask, NUM(bit)), x) == runs(CMP("!=", mask, NUM(0)), x) == want
+            assert runs(CMP("=", mask, NUM(0)), x) == 1 - want
+        assert runs(CMP("!=", OP("&", VAR("x"), NUM(3)), NUM(0)), x) == (1 if x & 3 else 0)
+
+
+def test_the_check_and_the_change_block_name_each_operator_alike():
+    """Ben took AND NOT to be missing from Change: it was there as "clear bits"."""
+    js = _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes_blocks.js")
+    names = [dict(re.findall(r'\["([^"]+)", "([^"]+)"\]', re.search(r"const %s = \[(.*?)\];" % n, js, re.S).group(1)))
+             for n in ("OPS", "CHANGE_HOWS")]
+    for how, op in HOWS.items():
+        assert names[1][how] == names[0][op] + (" by" if how in ("shl", "shr") else " with")

@@ -134,7 +134,9 @@ def test_start_without_a_file_asks_and_runs_nothing(rig, monkeypatch, tmp_path):
     with web_app(tmp_path, mfr="spooky") as w:
         _spooky(w)
         w.call(NS + ".toggle")
-        assert ran == [] and not _svc(w)._busy
+        # another thread may be listing the PC's Linux installs meanwhile; that is not a start
+        started = [a for a in ran if list(a[0])[1:] != ["-l", "-q"]]
+        assert started == [] and not _svc(w)._busy
 
 
 # ------------------------------------------------------------ the poll

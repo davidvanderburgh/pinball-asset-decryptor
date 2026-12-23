@@ -3,7 +3,7 @@
 // Python: webui/text_scenes.py (ns "text_scenes").
 
 import { html, useState, useEffect, useLayoutEffect, useRef, Button, Field, Select, Seg, Table, Modal, openMenu, InfoBadge, Check,
-         Icon, Progress, Spinner, tip, call, mediaUrl, cx, Twist } from "../core/ui.js";
+         Icon, Progress, Spinner, tip, call, mediaUrl, thumbUrl, cx, Twist } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { arrive, growFrom } from "../core/morph.js";
 import { LookRow } from "../core/look.js";
@@ -679,7 +679,7 @@ export function ScenesPage({ colorsOpen = false, openColors, openFont } = {}) {
 function Preparing({ p }) {
   const pct = p.total ? Math.round((100 * p.cur) / p.total) : 0;
   return html`<div class="scenes-preparing" role="status" aria-live="polite">
-    <div class="scenes-shimmer"></div>
+    <div class="scenes-shimmer skel-sweep"></div>
     <div class="scenes-prep-body">
       <div class="row" style="gap:10px"><${Spinner} /><span class="h2">Getting the scene editor ready</span></div>
       <p class="small muted">This project was extracted before the scene editor existed, so its scenes are being read off the card once (about ten seconds). The list on the left already works.</p>
@@ -691,7 +691,7 @@ function Preparing({ p }) {
 
 // While a picture is being drawn: the canvas keeps its shape and says so.
 function Drawing({ label }) {
-  return html`<div class="scenes-drawing" role="status"><div class="scenes-shimmer"></div>
+  return html`<div class="scenes-drawing" role="status"><div class="scenes-shimmer skel-sweep"></div>
     <span class="row small" style="gap:8px"><${Spinner} />${label || "Drawing the scene…"}</span></div>`;
 }
 
@@ -742,7 +742,7 @@ function Contents({ s, onMenu }) {
             onDblClick=${() => it.id && call("text_scenes.activate", it.id)}
             onContextMenu=${(e) => { e.preventDefault(); onMenu(it, e); }}
             ...${tip({ head: it.text, lines: [it.info] })}>
-          ${it.thumb ? html`<span class="sc-pic"><img src=${mediaUrl(it.thumb)} alt="" loading="lazy" decoding="async" /></span>`
+          ${it.thumb ? html`<span class="sc-pic"><img src=${thumbUrl(it.thumb, 22, 22, it.tv)} alt="" loading="lazy" decoding="async" /></span>`
             : it.swatch ? html`<span class="swatch sc-sw" style=${`background:${it.swatch}`}></span>` : html`<span></span>`}
           <span class="sc-t ellip notr">${it.text}</span>
         </div>`) : null}

@@ -549,13 +549,22 @@ def _edge_fades(pcm16, ch, ms):
     """*pcm16* (int16 bytes, *ch* channels) with a raised-cosine fade in over its first *ms* and out
     over its last, both edges landing on zero."""
     import numpy as np
-    a = np.frombuffer(pcm16, "<i2").reshape(-1, ch).astype(np.float64)
+    a = np.frombuffer(bytearray(pcm16), "<i2").reshape(-1, ch)
     n = min(len(a) // 2, int(round(ms * 44.1)))
     if n > 1:
+        # PAD-2275: only the two edges go through float, the minutes between them are as they were
         ramp = (0.5 - 0.5 * np.cos(np.linspace(0.0, np.pi, n)))[:, None]
-        a[:n] *= ramp
-        a[len(a) - n:] *= ramp[::-1]
-    return np.clip(np.round(a), -32768, 32767).astype("<i2").tobytes()
+        a[:n] = _pcm16(a[:n] * ramp)
+        a[len(a) - n:] = _pcm16(a[len(a) - n:] * ramp[::-1])
+    return a.tobytes()
+
+
+def _pcm16(a):
+    """*a* rounded and held to the 16-bit range, as 16-bit samples."""
+    import numpy as np
+    if a.dtype.kind == "f":
+        a = np.round(a)
+    return np.clip(a, -32768, 32767).astype("<i2")
 
 
 def loop_wav(src, dst, min_frames_44k, xfade_ms=LOOP_XFADE_MS, edge_ms=0.0, floor_frames=None):
@@ -583,7 +592,9 @@ def loop_wav(src, dst, min_frames_44k, xfade_ms=LOOP_XFADE_MS, edge_ms=0.0, floo
 
     from . import engine as E
     a, ch, rate = E._read_wav_any(src, np)
-    a = np.asarray(a[: len(a) // ch * ch], np.float64).reshape(-1, ch)
+    # PAD-2275: a song at 44.1 kHz stays in whole samples; only its seam goes through float (a build
+    # of 25 modes spent 3 s taking every song there and back)
+    a = np.asarray(a[: len(a) // ch * ch]).reshape(-1, ch)
     if ch > 2:
         a, ch = a[:, :2], 2
     if not len(a) or not rate:
@@ -595,28 +606,27 @@ def loop_wav(src, dst, min_frames_44k, xfade_ms=LOOP_XFADE_MS, edge_ms=0.0, floo
     if n < 22050:
         raise ModeSoundError("%s is %.2f s: too short to loop (0.5 s at least)" % (src, n / 44100.0))
     x = int(round(xfade_ms * 44.1))
-    if n % LOOP_STEP == 0 and _seam_ok(a / 32768.0):
-        body = a
+    if n % LOOP_STEP == 0 and _seam_ok(np.concatenate([a[:1], a[-221:]]) / 32768.0):
+        body = _pcm16(a)
     else:
-        head = a[:x].ravel()
+        head = a[:x].astype(np.float64).ravel()
         best, best_l = -2.0, None
         hi = (n - x) // LOOP_STEP * LOOP_STEP
         lo = max(LOOP_STEP, hi - 200 * LOOP_STEP)          # search the last ~2 s of cut points
         for cut in range(hi, lo - 1, -LOOP_STEP):
-            tail = a[cut:cut + x].ravel()
+            tail = a[cut:cut + x].astype(np.float64).ravel()
             den = float(np.linalg.norm(head) * np.linalg.norm(tail))
             score = float(np.dot(head, tail)) / den if den > 0 else 0.0
             if score > best + 1e-9:
                 best, best_l = score, cut
-        body = a[:best_l].copy()
+        body = _pcm16(a[:best_l])
         w = np.linspace(0.0, 1.0, x)[:, None]
-        body[:x] = a[:x] * np.sqrt(w) + a[best_l:best_l + x] * np.sqrt(1.0 - w)
+        body[:x] = _pcm16(a[:x] * np.sqrt(w) + a[best_l:best_l + x] * np.sqrt(1.0 - w))
     loop = len(body)
     reps = max(1, int(math.ceil(min_frames_44k / float(loop))))
     if floor_frames is not None and loop >= LONG_LOOP_S * 44100:
         reps = max(1, int(math.ceil(int(floor_frames) / float(loop))))
-    pcm = np.clip(np.round(body), -32768, 32767).astype("<i2").tobytes()
-    whole = pcm * reps
+    whole = body.tobytes() * reps
     if edge_ms:
         whole = _edge_fades(whole, ch, edge_ms)
     with wave.open(dst, "wb") as w:

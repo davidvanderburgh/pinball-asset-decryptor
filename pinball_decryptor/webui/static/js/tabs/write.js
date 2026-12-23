@@ -6,6 +6,7 @@
 
 import { html, Roll, useState, useEffect, useMemo, PageHead, Card, Button, Field, Select, Seg, Check, Chip, Note, Table, Empty,
          Icon, InfoBadge, tip, call, cx } from "../core/ui.js";
+import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { openDialog } from "../core/dialogs.js";
 import { FlashDialog, DiagDialog, InfoDialog, flashDialogHosted } from "./write_dialogs.js";
@@ -13,6 +14,7 @@ import { FlashDialog, DiagDialog, InfoDialog, flashDialogHosted } from "./write_
 export const css = true;
 
 const T = {
+  queueTip: "Builds several projects one after another, so you can leave them running.",
   legend: "Pending = staged this session, applied when you Build · Modified = file on disk already differs from the extract",
   origTip: "The master card image — it is set on the Extract tab.",
   projTip: "Shared by every tab — it is set on the Extract tab. Click to open it.",
@@ -94,16 +96,16 @@ function ModifiedFiles({ s }) {
   const modes = s.direct && rows.some((r) => r.type === "mode")
     ? " · modes go on an image build and are left out of a direct " + (s.medium === "SD card" || !s.medium ? "SD" : s.medium) + " write"
     : "";
-  const footer = count
+  // the last list stays up while a new scan runs; the footer says so
+  const footer = scanning && rows.length ? html`<span class="small muted" role="status">${s.scan_msg || "Scanning for modified files…"}</span>` : count
     ? html`<span class="small muted"><${Roll}>Total changes: ${count} · click a column header to sort${modes}<//></span>`
     : null;
   return html`<${Card} cls="wr-files" head=${head} bodyCls="flush wr-files-bd" footer=${footer}>
-    ${scanning
-      ? html`<div class="wr-scan" role="status"><span class="spin"></span><div class="msg">${s.scan_msg || "Scanning for modified files…"}</div></div>`
-      : html`<${Table} columns=${columns(dragged || saved)} rows=${rows} rowKey=${(r) => keys.get(r)}
-          sort=${s.sort || null} onSort=${(k) => call("write.sort", k)} resizable onResize=${onResize}
-          rowClass=${(r) => (r.tag === "pending" ? "wr-pending" : "wr-modified")}
-          empty=${html`<${Empty} icon=${s.empty && s.empty.startsWith("Scan paused") ? "pause" : "list"}>${s.empty || ""}<//>`} />`}
+    <${Table} columns=${columns(dragged || saved)} rows=${rows} rowKey=${(r) => keys.get(r)}
+      sort=${s.sort || null} onSort=${(k) => call("write.sort", k)} resizable onResize=${onResize}
+      rowClass=${(r) => (r.tag === "pending" ? "wr-pending" : "wr-modified")}
+      empty=${scanning ? skelRows(s.scan_msg || "Scanning for modified files…", 14)
+        : html`<${Empty} icon=${s.empty && s.empty.startsWith("Scan paused") ? "pause" : "list"}>${s.empty || ""}<//>`} />
   <//>`;
 }
 
@@ -176,7 +178,10 @@ function Destination({ s }) {
       options=${[{ value: "iso", label: s.iso_label, title: s.iso_tip }, { value: "ssd", label: s.ssd_label, title: s.ssd_tip }]}
       onChange=${(v) => call("write.set_source", v)} />` : null}`;
   const note = primaryNote(s);
+  const q = s.write_cap && s.queue;
   const footer = html`<${PrimaryButton} s=${s} />
+    ${q ? html`<${Button} icon="list" onClick=${() => call("write.queue_open")} title=${T.queueTip}>${
+      q.active && q.of ? `Build queue: ${q.at} of ${q.of}` : q.waiting ? `Build queue (${q.waiting})…` : "Build queue…"}<//>` : null}
     ${note ? html`<span class="dim small grow wr-note">${note}</span>` : html`<span class="grow"></span>`}
     ${s.send_cap ? html`<${Button} icon="globe" onClick=${() => call("write.send_to_machine")} disabled=${s.running}
       title=${s.running ? T.busyTip : s.send_tip}>Send to machine<//>` : null}

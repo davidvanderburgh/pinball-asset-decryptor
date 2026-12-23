@@ -46,9 +46,11 @@ import os
 import re
 import struct
 import tempfile
+import time
 import wave
 
 from ...core import checksums, staged_changes
+from ...core.extract_feed import NO_FEED
 from ...core.longpath import ext as _lp
 from . import sidx as sidx_mod
 from .ext4 import Ext4Reader
@@ -636,7 +638,7 @@ def extract_pictures(reader, game_dir, m, output_dir, log=None,
 
 def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 cancel=None, phase=None, open_disk=None, duration_names=False,
-                do_text=True, do_images=True):
+                do_text=True, do_images=True, feed=None):
     """Decode every Spike 1 sound to ``audio/idxNNNN[-tK].wav``, (with
     *do_text*) the game program's display text to ``text/strings.tsv``
     (:func:`extract_text`), and (with *do_images*) every DMD picture, font
@@ -645,7 +647,9 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
     Mirrors the Spike 2 engine's contract: *partitions* is the
     ``[(byte_offset, byte_size), ...]`` list the pipeline located, *open_disk*
     optionally supplies the disk file object (the Direct-SD hook), and *phase*
-    is called with the pipeline's phase index when decoding starts.
+    is called with the pipeline's phase index when decoding starts.  *feed*
+    (:mod:`core.extract_feed`) hears about each file: the sounds are listed
+    before any is written, and the pictures, seconds of work, go first.
     Returns ``{"sounds": n, "tracks": n, "seconds": float}``, plus
     ``"pictures"`` (:func:`.spike1_images.extract_all`'s counts, or None
     when they couldn't be read) when pictures were asked for.
@@ -655,6 +659,7 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
 
     log = log or (lambda *a, **k: None)
     check = cancel or (lambda: False)
+    feed = feed or NO_FEED
 
     f = open_disk() if open_disk else open(_lp(image_path), "rb")
     tmp_dir = None
@@ -662,8 +667,12 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         reader, game_dir, image_node, _sp, _sn = locate_assets(f, partitions)
         log("Game folder: %s (image.bin %.1f MB)"
             % (game_dir, image_node["size"] / 1e6))
+        feed.begin()
+        since = time.time()
         if do_text:
             extract_text(reader, game_dir, output_dir, log)
+            feed.landed_tree("text", final=True, since=since)
+            feed.kind_done("text")
 
         # Stream image.bin out to a flat temp file first: the per-body reads
         # are random-access, and ext2's one-block runs make random access
@@ -696,41 +705,55 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 n_tracks = sum(len(r["tracks"]) for r in records)
                 log("Master directory: %d sounds, %d tracks"
                     % (len(records), n_tracks))
-                if phase:
-                    phase(2)
-
                 audio_dir = os.path.join(output_dir, "audio")
                 os.makedirs(audio_dir, exist_ok=True)
                 done = 0
                 seconds = 0.0
                 total_size = image_node["size"]
-                for rec in records:
+                jobs = [("audio/" + wav_name(rec["idx"], t, track[1],
+                                             _BASE_RATE // track[3],
+                                             duration_names), track)
+                        for rec in records
+                        for t, track in enumerate(rec["tracks"])]
+                feed.expect("audio", [
+                    (rel, frames * div / _BASE_RATE, 44 + 2 * ch * frames)
+                    for rel, (_off, frames, ch, div) in jobs])
+                pictures = None
+                if do_images and not check():
+                    if phase:
+                        phase(2)
+                    since = time.time()
+                    pictures = extract_pictures(
+                        reader, game_dir, m, output_dir, log, progress,
+                        check)
+                    if not check():
+                        feed.landed_tree("images", final=True, since=since)
+                        feed.kind_done("images")
+                if phase:
+                    phase(3)
+                for rel, (body_off, frames, ch, div) in feed.in_order(
+                        jobs, lambda job: job[0]):
                     if check():
                         break
-                    for t, (body_off, frames, ch, div) in \
-                            enumerate(rec["tracks"]):
-                        name = wav_name(rec["idx"], t, frames,
-                                        _BASE_RATE // div, duration_names)
-                        _write_wav_from(m, os.path.join(audio_dir, name),
-                                        body_off, frames, ch, div)
-                        seconds += frames / (_BASE_RATE / div)
-                        done += 1
-                        if progress:
-                            progress(
-                                total_size
-                                + done * total_size // max(n_tracks, 1),
-                                total_size * 2,
-                                "Decoding audio (%d/%d)" % (done, n_tracks))
+                    path = os.path.join(audio_dir, rel[len("audio/"):])
+                    _write_wav_from(m, path + ".part", body_off, frames, ch,
+                                    div)
+                    os.replace(_lp(path + ".part"), _lp(path))
+                    feed.landed(rel, final=True)
+                    seconds += frames / (_BASE_RATE / div)
+                    done += 1
+                    if progress:
+                        progress(
+                            total_size
+                            + done * total_size // max(n_tracks, 1),
+                            total_size * 2,
+                            "Decoding audio (%d/%d)" % (done, n_tracks))
                 log("Decoded %d WAVs (%.1f minutes of audio)"
                     % (done, seconds / 60.0))
                 result = {"sounds": len(records), "tracks": done,
                           "seconds": seconds}
-                if do_images and not check():
-                    if phase:
-                        phase(3)
-                    result["pictures"] = extract_pictures(
-                        reader, game_dir, m, output_dir, log, progress,
-                        check)
+                if do_images:
+                    result["pictures"] = pictures
                 return result
             finally:
                 m.close()

@@ -27,7 +27,7 @@ from .rpc import rpc
 UNDO_STEPS = 100
 
 #: the picks' per-slot parts, and the boxes over the list
-SLOT_PARTS = ("assign", "asis", "length", "color", "stock_on", "variants", "missing")
+SLOT_PARTS = ("assign", "asis", "length", "color", "stock_on", "sharp", "variants", "missing")
 BOXES = ("trim", "no_conversion", "best_quality", "color_stock")
 
 #: a slot a part had no entry for
@@ -78,6 +78,7 @@ class UndoMixin:
             "length": dict(self._length),
             "color": dict(self._color),
             "stock_on": dict.fromkeys(self._stock_on, True),
+            "sharp": dict.fromkeys(self._sharp, True),     # PAD-2290
             "variants": {rel: tuple(v) for rel, v in self._variants.items() if v},
             "missing": dict(self._missing),        # Simon (2026-12-21): picks whose file is gone
             "trim": bool(self.video_trim_var.get()),
@@ -168,11 +169,13 @@ class UndoMixin:
                     have.pop(rel, None)
                 elif rel in self._by_rel:
                     have[rel] = list(value) if part == "variants" else value
-        for rel, pair in (slots.get("stock_on") or {}).items():
-            if pair[side] is _NONE:
-                self._stock_on.discard(rel)
-            elif rel in self._by_rel:
-                self._stock_on.add(rel)
+        for part in ("stock_on", "sharp"):
+            have = getattr(self, "_" + part)
+            for rel, pair in (slots.get(part) or {}).items():
+                if pair[side] is _NONE:
+                    have.discard(rel)
+                elif rel in self._by_rel:
+                    have.add(rel)
         rels = sorted({rel for moved in slots.values() for rel in moved})
         # a slot left with nothing to build gets its original back, as Clear gives it
         bare = [rel for rel in rels

@@ -584,6 +584,12 @@ def test_a_clip_cut_off_by_cancel_is_not_called_a_failure(tmp_path, monkeypatch)
         def _colour_assets_scope(self):
             return contextlib.nullcontext()
 
+        def _early_paused(self):
+            return contextlib.nullcontext()
+
+        def _use_converted_ahead(self, *_a):
+            pass
+
     monkeypatch.setattr(video_slots, "stage_replacements",
                         lambda slots, picks, **kw: (2, [("video/c.mp4", "cancelled")]))
     staging = {"slots_by_rel": {}, "assignments": {"video/a.mp4": "x", "video/b.mp4": "x",

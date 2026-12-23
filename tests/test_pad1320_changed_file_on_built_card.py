@@ -96,7 +96,7 @@ def test_the_page_loads_only_what_the_card_lacks(tmp_path):
     assert X.export_edits(str(src), zip_path) == 1
     with web_app(tmp_path, mfr="stern") as w:
         _open(w, card)
-        w.answers.append(zip_path)
+        w.answers.extend([zip_path, "1"])
         assert w.call("text_scenes.edits_load") == [GCARD]
         cap = w.state("text_scenes")["caption_full"]
         assert "start out" not in cap, cap

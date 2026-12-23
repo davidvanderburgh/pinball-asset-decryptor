@@ -75,6 +75,10 @@ def cond(e):
         return "?"
     k = e.get("k")
     if k == "cmp":
+        a, b = e.get("a") or {}, e.get("b") or {}
+        if (a.get("k") == "op" and a.get("op") in ("&", "|", "^", "&~") and e.get("op") in ("!=", "=")
+                and b.get("k") == "num" and b.get("v") == 0):                      # PAD-2267
+            return "%s is %s" % (val(a), "true" if e["op"] == "!=" else "false")
         sym = {">=": "≥", "<=": "≤", "!=": "≠", "=": "="}.get(e.get("op"), e.get("op"))
         return "%s %s %s" % (val(e.get("a")), sym, val(e.get("b")))
     if k == "and":
@@ -138,7 +142,7 @@ SAY = {
     "set": lambda b: "Set %s to %s" % (b.get("var"), val(b.get("value"))),
     "change": lambda b: {"sub": "Take %s from %s", "mul": "Multiply %s by %s", "div": "Divide %s by %s (dropping any fraction)",   # PAD-2235
                          "and": "AND %s with %s", "or": "OR %s with %s", "xor": "XOR %s with %s",       # PAD-2267
-                         "clear": "Clear in %s the bits %s", "shl": "Shift %s left by %s", "shr": "Shift %s right by %s"}.get(
+                         "clear": "AND NOT %s with %s", "shl": "Shift %s left by %s", "shr": "Shift %s right by %s"}.get(
         b.get("how"), "Add %s to %s") % ((b.get("var"), val(b.get("by"))) if b.get("how") not in (None, "", "add", "sub") else (val(b.get("by")), b.get("var"))),
     "online_add": lambda b: "Add %s to the online count %s" % (val(b.get("by")), b.get("count")),   # PAD-1479
     "set_hits": lambda b: "Set the hits of %s to %s" % (b.get("shot"), val(b.get("value"))),

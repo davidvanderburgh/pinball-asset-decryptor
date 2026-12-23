@@ -21,6 +21,7 @@ its source image is already tracked separately by ``.extract_source.json``.
 here.)
 """
 
+import contextlib
 import json
 import marshal
 import os
@@ -122,9 +123,47 @@ def _remember(path, entry):
     return entry
 
 
+_HELD = threading.local()
+
+
+@contextlib.contextmanager
+def held():
+    """While this is open, this thread checks each project's file once and
+    keeps what it found: thousands of look-ups for one answer are one read.
+    A file saved less than :data:`_RACY_NS` ago is otherwise read again for
+    every look-up (PAD-2312).  This thread's own :func:`save` is seen at once,
+    another's change by the next one opened, or after :func:`look_again`.
+    :func:`load`, what a change starts from, always checks the file."""
+    if getattr(_HELD, "got", None) is not None:          # one is open already
+        yield
+        return
+    _HELD.got = {}
+    try:
+        yield
+    finally:
+        _HELD.got = None
+
+
+def look_again():
+    """Let go of what :func:`held` keeps: for a reader that may save what it
+    reads next, so another thread's save is not undone."""
+    if getattr(_HELD, "got", None):
+        _HELD.got.clear()
+
+
 def _entry(assets_dir):
     """The cache entry of *assets_dir*'s file, read again only when it
     changed; ``None`` when there is no file to read."""
+    kept = getattr(_HELD, "got", None)
+    if kept is None:
+        return _fresh_entry(assets_dir)
+    key = str(assets_dir)
+    if key not in kept:
+        kept[key] = _fresh_entry(assets_dir)
+    return kept[key]
+
+
+def _fresh_entry(assets_dir):
     path = _cache_path(assets_dir)
     try:
         st = os.stat(path)
@@ -186,8 +225,45 @@ def load(assets_dir):
     """
     if not assets_dir:
         return {}
+    look_again()
     got = _entry(assets_dir)
-    return marshal.loads(got.frozen) if got is not None else {}
+    return _own_files(marshal.loads(got.frozen), assets_dir) if got is not None else {}
+
+
+#: the project folders the app keeps files it made for the user in (checksums.PIXEL_EDITS_DIR, VOICE_STUDIO_DIR,
+#: SPLIT_SONGS_DIR, CUT_SONGS_DIR)
+_OWN_FILE = re.compile(r"[\\/]((?:Pixel edits|Voice studio|Split songs|Cut songs)[\\/].+)$")
+
+
+def _own_files(data, assets_dir):
+    """A project that was moved or copied (PAD-2284): a pick whose file is gone from where it was, but which the app
+    saved inside the project, is the one in this folder."""
+    for kind in ("audio", "video", "images"):
+        picks = data.get(kind)
+        if not isinstance(picks, dict):
+            continue
+        for rel, path in picks.items():
+            m = _OWN_FILE.search(path) if isinstance(path, str) else None
+            if m and not os.path.isfile(path):
+                here = os.path.join(assets_dir, *re.split(r"[\\/]", m.group(1)))
+                if os.path.isfile(here):
+                    picks[rel] = here
+    return data
+
+
+#: Called with the folder after each :func:`save` (any thread)
+_WATCHERS = []
+
+
+def watch(fn):
+    """Have *fn(assets_dir)* called whenever a folder's sidecar was saved:
+    every pick and every option of the Replace tabs goes through it."""
+    _WATCHERS.append(fn)
+
+
+def unwatch(fn):
+    if fn in _WATCHERS:
+        _WATCHERS.remove(fn)
 
 
 def save(assets_dir, payload, *, strict=False):
@@ -201,6 +277,7 @@ def save(assets_dir, payload, *, strict=False):
         return
     text = json.dumps(payload, indent=2)
     path = _cache_path(assets_dir)
+    look_again()
     now = time.time_ns()
     try:
         write_text_atomic(os.path.join(assets_dir, SIDE_CAR), text)
@@ -215,6 +292,8 @@ def save(assets_dir, payload, *, strict=False):
     raw = text.replace("\n", os.linesep).encode("utf-8")
     _remember(path, _Entry((st.st_mtime_ns, st.st_size), now, raw,
                            _parsed(raw)))
+    for fn in list(_WATCHERS):
+        fn(assets_dir)
 
 
 def live_assignments(saved, slots_by_rel):

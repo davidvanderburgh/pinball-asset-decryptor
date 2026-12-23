@@ -24,6 +24,7 @@ import time
 from .. import compat
 from .. import write_scan
 from ..write_dialogs import DiagnoseDialog, FlashDialog, ImageInfo
+from ..write_queue import QueueMixin
 from .base import TabService, rpc
 
 log = logging.getLogger(__name__)
@@ -521,7 +522,7 @@ SHARE_NOTE = ("Build for sharing is on (Network tab): cards and images from this
               "and none of the machine's own settings, scores or logs.")
 
 
-class WriteTab(TabService):
+class WriteTab(QueueMixin, TabService):
     ns = "write"
     key = "Write"
     label = "Write"
@@ -586,6 +587,7 @@ class WriteTab(TabService):
         self._small_hint_seen = {}
         self._suggested_mfr = None
         self._rows = []                  # [(file, type, status, tag)]
+        self._rows_folder = None         # the folder the list on screen belongs to
         self._sort = (None, False)
         self._scan_id = 0
         self._scan_t0 = None
@@ -613,6 +615,7 @@ class WriteTab(TabService):
         self._flash_hosted = False
         self._diag = None
         self._info = ImageInfo(self.ctx.loop, lambda d: self.set(info=d))
+        self._init_queue()
 
         self.write_upd_var.trace_add("write", lambda *_a: self._on_upd())
         self.write_assets_var.trace_add("write", lambda *_a: self._on_assets())
@@ -2166,7 +2169,8 @@ class WriteTab(TabService):
     def _log_scan(self, text):
         self.log(text, "info")
 
-    def _begin_scan_ui(self):
+    def _begin_scan_ui(self, keep=False):
+        """*keep*: the list on screen stays until the new one replaces it (PAD-2300)."""
         if self._scan_t0 is not None:
             self._log_scan("Write change scan replaced after %.1f s by a "
                            "newer scan." % (time.monotonic() - self._scan_t0))
@@ -2179,7 +2183,8 @@ class WriteTab(TabService):
         self._scanning = True
         self.set(scanning=True, scan_msg="Scanning for modified files…",
                  empty="Scanning for modified files…")
-        self._publish_rows()
+        if not keep:
+            self._publish_rows()
 
     def _end_scan_ui(self):
         if self._scan_t0 is not None:
@@ -2198,7 +2203,8 @@ class WriteTab(TabService):
         assets_path = (self.write_assets_var.get() or "").strip()
         self._scan_id += 1
         scan_id = self._scan_id
-        self._begin_scan_ui()
+        self._begin_scan_ui(keep=assets_path == self._rows_folder)
+        self._rows_folder = assets_path
         self._sync_buttons()
         mfr = self.mfr
         hide_imported_cache = mfr is not None and mfr.key == "bof"
@@ -2394,7 +2400,11 @@ class WriteTab(TabService):
             self._sort = (col, True)
         else:
             self._sort = (None, False)
-        self._publish_rows()
+        if self._scanning:              # the list on screen is the last scan's; the new one lands in this order
+            col, desc = self._sort
+            self.set(sort={"key": col, "desc": desc} if col else None)
+        else:
+            self._publish_rows()
         return True
 
     @rpc
@@ -2601,6 +2611,15 @@ class WriteTab(TabService):
         caps = getattr(mfr, "capabilities", None)
         can_build = (not missing and bool(caps is not None
                                           and getattr(caps, "write", False)))
+        if can_build:
+            # PAD-2280: an image built earlier can still be written
+            from ...core import extract_feed
+            if extract_feed.is_incomplete(self.write_assets_var.get().strip()):
+                can_build = False
+                reason = (
+                    "The last Extract into this folder was stopped before the "
+                    "end, so some of the card's files are missing. Extract the "
+                    "card again first.\n\nThe replacements you chose are kept.")
         initial = target if (target and os.path.isfile(target)) else None
         mfr_key = getattr(mfr, "key", "")
         choices = self._saved_flash_choices.get(mfr_key)

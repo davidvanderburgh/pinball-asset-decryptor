@@ -522,11 +522,18 @@ def _coil(name, port, hold):
     return "%s is not one of %s's coils a mode may fire" % (name, port.get("title", "this game"))
 
 
+#: screens that show the game's own pictures and videos and none of a mode's own -> why
+NO_MEDIA_SCREENS = {
+    "unity_player": "its Unity player shows the game's own by name only",
+    # The Big Lebowski: PAD's runtime there (padmodes_dp.py) draws lines of text and nothing else
+    "dp_display_controller": "a mode there puts only text on the screen",
+}
+
+
 def media_exts(port, kind):
     """The file endings this title's runtime plays for *kind* (sound_file, picture_file,
-    video_file); () when it cannot show that at all (Alice Cooper's Unity player loads its own
-    pictures and videos by name only)."""
-    if (port or {}).get("screen") == "unity_player" and kind in ("picture_file", "video_file"):
+    video_file); () when it cannot show that at all (NO_MEDIA_SCREENS)."""
+    if (port or {}).get("screen") in NO_MEDIA_SCREENS and kind in ("picture_file", "video_file"):
         return ()
     if engine(port or {}) == "pinheck":
         return ()
@@ -557,8 +564,8 @@ def check_value(kind, v, port):
             return ("%s plays only the sounds on its own card, by their three-letter names (SFX/_F?/xxx.wav); "
                     "no %s file of a mode's own" % ((port or {}).get("title", "this game"), what))
         if not exts:
-            return ("%s's screen cannot show a %s of a mode's own (its Unity player shows the game's "
-                    "own by name only)" % ((port or {}).get("title", "this game"), what))
+            return "%s's screen cannot show a %s of a mode's own (%s)" % (
+                (port or {}).get("title", "this game"), what, NO_MEDIA_SCREENS[port["screen"]])
         if "/" in v or "\\" in v or "." not in v or v.rsplit(".", 1)[1].lower() not in exts:
             return "must be a %s file in the mode folder ending .%s" % (what, ", .".join(exts))
         return None

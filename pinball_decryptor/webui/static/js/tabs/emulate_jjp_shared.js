@@ -3,7 +3,7 @@
 // (The save-state name prompts are Tk's simpledialog.askstring, asked from
 // Python through compat.simpledialog: the app's own prompt dialog.)
 
-import { html, useEffect, useRef, useState, Check, Chip, tip, setField } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Button, Card, Check, Chip, Spinner, tip, call, setField } from "../core/ui.js";
 
 // The Tk intro was one label with a line break; keep the break.
 export function introLines(text) {
@@ -32,4 +32,19 @@ export function VolumeControl({ ns, s, title }) {
 export function StateChip({ tone, label }) {
   if (!label) return null;
   return html`<${Chip} kind=${tone || ""} dot>${label}<//>`;
+}
+
+// PAD-2289: how far "See it in the game" (a sound's, clip's or picture's menu) has got
+// (webui/see_in_game.py).
+export function SeeInGame({ ns, s }) {
+  const g = s.see;
+  if (!g) return null;
+  return html`<${Card} title="See it in the game" cls="emu-see">
+    <div class="row wrap">
+      ${g.busy ? html`<${Spinner} />` : null}
+      <span class="small emu-see-msg" style="flex:1;min-width:160px">${g.text}</span>
+      <${Button} size="sm" onClick=${() => call(ns + ".see_dismiss")}
+        title=${g.busy ? "Stops waiting for it. The emulator keeps running." : "Hides this message."}>${g.busy ? "Cancel" : "Close"}<//>
+    </div>
+  <//>`;
 }

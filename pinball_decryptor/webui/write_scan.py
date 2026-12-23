@@ -994,6 +994,7 @@ def fingerprint(window, assets_path, epoch, grow_on):
                       sorted((n, sorted(p.items())) for n, p in (sets.get("clips") or {}).items()),
                       _image_set_off(assets_path),
                       [(n, sorted(scene_variants.placed_pictures(assets_path, n)),       # PAD-2256
+                        sorted(scene_variants.fitted_pictures(assets_path, n)),
                         repr(sorted(scene_variants.scene_looks(assets_path, n).items())))
                        for n in range(2, len(sets.get("names") or ()) + 1)]))
     except Exception:                                   # noqa: BLE001

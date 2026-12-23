@@ -18,6 +18,7 @@ seconds report — so the hundreds of short callouts stay silent and only the lo
 music tracks (the ones that look "stuck") surface live progress.
 """
 
+import os
 import time
 import wave
 
@@ -202,10 +203,11 @@ def decode_to_wav(task):
         for i, c in enumerate(chans):
             inter[i::len(chans)] = np.clip(c, -32768, 32767).astype(np.int16)
         del L, R, chans, r
-        w = wave.open(out_path, "wb")
+        w = wave.open(out_path + ".part", "wb")
         w.setnchannels(2 if stereo else 1)
         w.setsampwidth(2); w.setframerate(44100)
         w.writeframes(inter.tobytes()); w.close()
+        os.replace(out_path + ".part", out_path)
     except Exception as e:                              # noqa: BLE001
         return (idx, NO_MEMORY if out_of_memory(e) else False)
     _put(("done", idx, length, chan))

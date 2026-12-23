@@ -70,6 +70,10 @@ HELP_CONTENT = {
          "the Replace, Write and Mod Pack tabs all work out of.\n\n"
          "- **Change** goes back to Select card.\n"
          "- The ticks and auto-name options are remembered per manufacturer."),
+        ("Working while it runs",
+         "The **Audio**, **Video**, **Images** and **Text** tabs open while Extract is still running. A file not ready yet shows as **Waiting…**, and you can already pick its replacement. Press **Play** on one to get its file next."
+         "\n\n"
+         "**Write** needs a finished Extract. After a canceled or failed one, run Extract again before building; an image built earlier can still be written."),
         ("Which game is this card?",
          "In **From SD card** mode, the line under the dropdown names the game on the "
          "card (and how many games a boot menu holds), read in place with nothing "
@@ -170,6 +174,29 @@ HELP_CONTENT = {
             "that row's replacement.\n"
             "- Any sample rate or bit depth (16, 24 or 32-bit, float or integer). "
             "Length, rate and volume are fitted for you when you build.",
+        ]),
+        ("Use part of a song", [
+            "**Use part of a song…** keeps only a section of a song, without another program. "
+            "Right-click a sound and pick it, or press **Use part…** above the replacement.",
+            "- Type **Starts at** and **Length**, or drag the two handles on the waveform. "
+            "Drag the part between them to move it along the song.\n"
+            "- **Play** plays only the part you keep.\n"
+            "- **As long as the original** makes the part the length of the sound it replaces.\n"
+            "- **Use in this slot** saves the part in the project's **Cut songs** folder and "
+            "makes it the sound's replacement. Your own file is not changed.\n"
+            "- To change it later, open **Use part of a song…** on the same sound again.",
+        ]),
+        ("Voice studio", [
+            "**Voice studio…** makes a callout for the selected sound, without another program.",
+            "- **Type a line**: a voice on this computer speaks it. Pick the voice and "
+            "how fast it talks. The first time, the voices are downloaded; after that "
+            "they work offline.\n"
+            "- **Record**: say it yourself into a microphone, up to two minutes.\n"
+            "- Drag the two handles on the waveform to the part to keep. The arrow keys "
+            "move a handle in small steps.\n"
+            "- **Use in this slot** saves the take in the project's **Voice studio** "
+            "folder and makes it the sound's replacement.\n"
+            "- A name said wrong? Spell it the way it sounds.",
         ]),
         ("Loudness", [
             "Each replacement is matched to the loudness of the sound it replaces, "
@@ -362,6 +389,15 @@ HELP_CONTENT = {
          "- Amber rows are worth a listen: ▶ plays the copy and the file found. "
          "Nothing changes until **Use these files**, and what comes back are "
          "ordinary picks."),
+        ("See it in the game",
+         "Right-click a sound > **See it in the game** starts the emulator and plays it "
+         "in a running game. No card is built.\n\n"
+         "- **Stern Spike 2:** the game runs with your edits. The app starts the mode that "
+         "plays this sound, or plays it by itself when no mode is known for it.\n"
+         "- **Stern Spike 3 and the other makers:** the app starts a ball and plays "
+         "this file over the game.\n"
+         "- **The message on the Emulate tab** says what is playing, or why it "
+         "could not be played."),
         ("Clearing and undo",
          "Your picks are saved in the project folder itself, so they survive "
          "closing the app and changing the card. They never vanish on their own.\n\n"
@@ -409,6 +445,13 @@ HELP_CONTENT = {
          "- **Play replacements** (turns Play sequentially on too) plays your "
          "replacement wherever a row has one, so the list sounds like the built "
          "card. Anything still stock-sounding is a clip you haven't replaced."),
+        ("Splitting a song",
+         "Right-click a sound and pick **Split vocals and music…** to make two "
+         "files from its song: the vocals on their own, and the music without "
+         "them. Play each one, then press **Use as replacement** on the one you "
+         "want. Both stay in your project's Split songs folder.\n\n"
+         "The first split downloads the song splitter (about 180 MB). Your PC "
+         "does the work, and nothing is uploaded."),
         ("Finding things",
          "Click a column header to sort (again to flip). **Search** filters by "
          "name, including transcribed callout words and matched song titles.\n\n"
@@ -578,6 +621,16 @@ HELP_CONTENT = {
             "stops at the end, on ■, on a click on another row, when you open a "
             "replacement picker, or when you go to another tab.",
         ]),
+        ("Search by content",
+         "Tick **Search by content** and the search box also finds clips by what "
+         "they show: type *explosion*, *a red car* or a character's name. The "
+         "clearest matches come first, after the ones whose name matches.\n\n"
+         "The first time, PAD downloads a search model (about 210 MB) and looks "
+         "at every picture and clip once. That takes a few minutes, and you can "
+         "keep working. What it learned is kept in the project folder, so next "
+         "time it is ready at once and only new or changed files are looked at. "
+         "Everything stays on your computer. Famous characters are found by "
+         "name; one the model has never seen is not, so describe it instead."),
         ("Wipe: before and after",
          "**Wipe**, on the switch over the preview, lays your clip over the original: drag the line to compare them. One **Play** button runs both in step, and you hear only your clip."),
         ("Replace from a folder", [
@@ -606,6 +659,15 @@ HELP_CONTENT = {
          "([more](#random-clips)) |\n"
          "| Remove / revert | drops a pick, or puts back a file a build changed "
          "([more](#clearing-and-undoing)) |"),
+        ("See it in the game",
+         "Right-click a slot > **See it in the game** starts the emulator and plays it "
+         "in a running game. No card is built.\n\n"
+         "- **Stern Spike 2:** the game runs with your edits. The app starts the mode that "
+         "plays this clip, or plays it by itself when no mode is known for it.\n"
+         "- **Stern Spike 3 and the other makers:** the app starts a ball and plays "
+         "this file over the game.\n"
+         "- **The message on the Emulate tab** says what is playing, or why it "
+         "could not be played."),
         ("Clearing and undoing",
          "Right-click a slot, or a selection (Shift-click a range, Ctrl-click to add), "
          "to drop picks. **Clear replacements…** (More menu, the ⋯ button at the top) "
@@ -621,6 +683,18 @@ HELP_CONTENT = {
          "- A slot changed some other way (copied over by hand, or built before the "
          "app kept a saved original) keeps what it has: **Revert all changes…** on the "
          "Write tab restores it."),
+        # PAD-2290
+        ("Sharpen with AI (small clips)",
+         "A clip smaller than its slot is made bigger, and can look soft on the machine. "
+         "**Sharpen with AI**, under the preview, redraws it with sharper edges first.\n\n"
+         "- It is offered only where your clip is smaller than its slot. Off by default.\n"
+         "- The first time, PAD asks to download the tool (Real-ESRGAN, about 45 MB). It runs on this "
+         "computer's graphics card, and your files are not sent anywhere.\n"
+         "- Fine detail is guessed: small faces and lettering can change. **As picked** and **Sharpened** "
+         "switch the preview between the two.\n"
+         "- A long clip takes a while: a 3 second clip about 5 seconds on a gaming card, and "
+         "about half a minute on a built-in graphics chip. It is made once and kept.\n"
+         "- If it can't run on this computer, the build makes the clip bigger the plain way and the log says why."),
         ("Convert column", [
             "**Convert** says what the build will do with each pick (a row can read "
             "\"…\" while it works it out). Export CSV carries it too.",
@@ -746,7 +820,9 @@ HELP_CONTENT = {
                          "gets the bits its picture needs."}]},
             "- Too big? Build for a 16, 32 or 64 GB SD card on the Write tab; a build that "
             "won't fit says so before copying.\n"
-            "- Converted clips are kept, so a rebuild converts only what changed.",
+            "- Converted clips are kept, so a rebuild converts only what changed.\n"
+            "- **Use graphics card** converts clips faster on an NVIDIA graphics card. "
+            "On by default for Stern Spike 2 only.",
             "### Finding your original files\n"
             "Card built on another PC, or from oddly named files? **Best quality…** finds "
             "them by how they look, not by name or file type.",
@@ -1070,6 +1146,16 @@ HELP_CONTENT = {
         ]),
         ("Wipe: before and after",
          "**Wipe**, on the switch over the preview, lays your picture over the original: drag the line to compare them. On the **Scenes** tab, **Wipe** lays your version over the scene as it came off the card."),
+        ("Search by content",
+         "Tick **Search by content** and the search box also finds pictures by what "
+         "they show: type *explosion*, *a red car* or a character's name. The "
+         "clearest matches come first, after the ones whose name matches.\n\n"
+         "The first time, PAD downloads a search model (about 210 MB) and looks "
+         "at every picture and clip once. That takes a few minutes, and you can "
+         "keep working. What it learned is kept in the project folder, so next "
+         "time it is ready at once and only new or changed files are looked at. "
+         "Everything stays on your computer. Famous characters are found by "
+         "name; one the model has never seen is not, so describe it instead."),
         ("Where pictures come from",
          "The **Source** column says where a picture lives. They all replace the "
          "same way.\n\n"
@@ -1101,6 +1187,17 @@ HELP_CONTENT = {
             "Font and sprite atlases in scenes are the exception: they are re-encoded "
             "losslessly at the slot's exact size, with no byte limit.",
         ]),
+        # PAD-2290
+        ("Sharpen with AI (small pictures)",
+         "A picture smaller than its slot is made bigger, and can look soft on the machine. "
+         "**Sharpen with AI**, under the preview, redraws it with sharper edges first.\n\n"
+         "- It is offered only where your picture is smaller than its slot. Off by default.\n"
+         "- The first time, PAD asks to download the tool (Real-ESRGAN, about 45 MB). It runs on this "
+         "computer's graphics card, and your files are not sent anywhere.\n"
+         "- Fine detail is guessed: small faces and lettering can change. **As picked** and **Sharpened** "
+         "switch the preview between the two.\n"
+         "- **Imported size** keeps a picture as small as it is, so ticking this turns that off.\n"
+         "- If it can't run on this computer, the build makes the picture bigger the plain way and the log says why."),
         # Simon (2026-11-21): written for the screen, not "as big as possible"
         ("A bigger picture (Spike 2)",
          "On Stern Spike 2 a picture inside a game scene (Source **Radium**, not a "
@@ -1181,6 +1278,15 @@ HELP_CONTENT = {
             "from another font) can stand in when the real file isn't in the folder. "
             "Nothing changes until **Use these files**.",
         ]),
+        ("See it in the game",
+         "Right-click a picture > **See it in the game** starts the emulator and plays it "
+         "in a running game. No card is built.\n\n"
+         "- **Stern Spike 2:** the game runs with your edits. The app starts the mode that "
+         "shows this picture.\n"
+         "- **Stern Spike 3 and the other makers:** the app starts a ball and plays "
+         "this file over the game.\n"
+         "- **The message on the Emulate tab** says what is playing, or why it "
+         "could not be played."),
         ("Clearing and undo", [
             "Your picks are saved in the project folder itself, so they survive "
             "closing the app (even with another card picked on Extract) and never "
@@ -1581,6 +1687,27 @@ HELP_CONTENT = {
     # the mode maker is in every copy since PAD-763 (core/preview.RELEASED).
     # The key stays so every notebook tab has an entry.
     # PAD-1554: add-ons made by other people, pulled from their author's project (webui/tabs/plugins.py)
+    # PAD-2288
+    "Retheme Map": [
+        ("What it shows",
+         "How much of the game your project has replaced: callouts, music, other sounds, clips, pictures and text. "
+         "Below that, the same for each of the game's modes, when the app can tell which mode uses what.\n\n"
+         "- **Replaced**: changed in this project, or already changed on the card it came from.\n"
+         "- **Left to do**: not replaced yet, or marked Needs work.\n"
+         "- **Never used**: on the card, but the game never plays or shows it. Not counted in the shares.\n\n"
+         "An asset that two modes use counts in both, so the modes add up to more than the whole."),
+        ("Opening a list",
+         "Click any number to see those rows on their own tab. A number that adds up several kinds asks which "
+         "one you want. The list stays the same while you work through it. **Show every row** closes it and "
+         "puts your filters back."),
+        ("Marks",
+         "Right-click a row on the Audio, Video, Images or Text tab and pick **Mark as**. You can mark several "
+         "selected rows at once.\n\n"
+         "- **To do**: every row starts as this.\n"
+         "- **Checked**: you are happy with it. It is no longer counted as left, even if you kept the original.\n"
+         "- **Needs work**: it counts as left, even if it is replaced.\n\n"
+         "The marks are saved in the project. They never go on the card."),
+    ],
     # Simon (2026-12-16): the Themes tab
     "Themes": [
         ("What a theme is",
@@ -1591,7 +1718,8 @@ HELP_CONTENT = {
          "- **Pictures**: choose them on the Images tab with the theme picked (**Edit pictures** takes you there).\n"
          "- **Picture colors**: a color profile of its own for a picture, in the Colors bar on Images or Scenes.\n"
          "- **Scenes**: its own version of a scene, with things moved, resized, hidden or added (**Edit scenes** "
-         "takes you there). Loading a scene edits file asks which theme it goes into.\n"
+         "takes you there). Loading a scene edits file asks which theme it goes into, "
+         "or makes a new theme for it.\n"
          "- **Video look**: a color look over every video the game plays, such as black and white or sepia.\n"
          "- **Music**: one of the project's Music modes.\n\n"
          "A theme can hold any of these alone. A theme with only a video look, or only music, is fine."),
@@ -1664,6 +1792,8 @@ HELP_CONTENT = {
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
+            "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
+            "remote buttons, on your home network only.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
             "Tick what you want on the first three, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
@@ -2129,8 +2259,16 @@ HELP_CONTENT = {
          "back. Minutes, not hours, on a big mod.\n\n"
          "- Its record is the **.pad-build.json** beside it. Answer **No**, or delete "
          "it, to build from the original.\n"
-         "- A different original, a file changed since, a failed copy or an app update "
-         "starts over from the original; the log says why."),
+         "- A build with modes (Stern Spike 2) is updated too, also when you add, change "
+         "or remove a mode.\n"
+         "- A different original, a file changed since or a failed copy starts over from "
+         "the original; the log says why."),
+        ("Several builds in a row",
+         "**Build queue…** builds several projects one after another, so you can leave "
+         "them running.\n\n"
+         "- A build that fails, or needs an answer from you, doesn't stop the rest.\n"
+         "- The computer stays awake until the last one ends, and a desktop notice "
+         "tells you about each one."),
         ("Building from a multi-boot card",
          "A multi-boot original gives a multi-boot build: the **first** game carries "
          "your changes, the other games and the menu are copied as they were. To "
@@ -3335,9 +3473,13 @@ HELP_CONTENT = {
          "core running, plus 1–2 GB of memory, shown live in the status line.\n"
          "- **No time limit:** it runs until you press Stop emulator or close its "
          "window.\n"
-         "- **Restart game**, beside Stop emulator, boots the game again, as "
-         "switching the machine off and on does: the game window goes back to the "
-         "boot screen and the virtual playfield stays open."),
+         "- **Restart game**, beside Stop emulator, starts the game again with "
+         "the edits you have made since. The virtual playfield stays open.\n"
+         "- **Faster starts after an edit.** With \"Apply my replaced assets\" "
+         "ticked, the emulator saves the game once it has booted. If you then "
+         "change only videos, or replace sounds, the next start skips the boot. "
+         "Anything else you change boots the game as usual. The log says which "
+         "one happened. If nothing changed, Restart game does a full boot."),
         ("Sound and video",
          "- **Volume** and **Mute** set the emulator's own sound, live, and are "
          "remembered. They are not the game's volume (the coin door's -/+), which "
@@ -3783,6 +3925,20 @@ HELP_CONTENT = {
          "share one settings store.\n"
          "- No random card and no image with its own settings on such a card.\n"
          "- Untick it to give the card its menu back."),
+        ("Two code versions on one card",
+         "Factory 1.17 beside your own build on 1.16 works, but there is a "
+         "catch.\n\n"
+         "- Each code version brings its own node board firmware. Node boards run "
+         "the flippers, coils and switches. Godzilla LE 1.16 has firmware 1.36.0 "
+         "and 1.17 has 1.44.0, so the machine can reflash its node boards every "
+         "time you switch between them.\n"
+         "- A setting that only one version has goes back to its default when you "
+         "boot the other one.\n"
+         "- A note under the list tells you when the images you added have "
+         "different firmware.\n"
+         "- To avoid it, put every image on the same version: **Update to** on the "
+         "machine's row in **My machines** moves your changes onto the newer "
+         "code."),
         ("Settings, audits and high scores", [
             "A Stern Spike 2 machine keeps its settings, audits and high scores on "
             "the SD card, in the card's data partition, apart from the game "
@@ -4513,6 +4669,10 @@ PREVIEW_HELP = {
                              "ball, points so far, seconds left, sums, compare, and, or, not."}]},
                 "- Drag a block from the left into a script, or press it to add it to "
                 "the script picked last. A stack's own + adds one too.\n"
+                "- The copy button on a block makes another right under it, with "
+                "everything inside it. A script's copy button copies the whole script. To "
+                "copy a block to another place, drag it by its dots and hold Ctrl "
+                "(Option on a Mac) as you drop it.\n"
                 "- The arrow on a palette group, a section or a script folds it. **Expand all** and "
                 "**Collapse all** do the whole palette or workspace.\n"
                 "- A variable holds a number for each player, and resets each ball, each "

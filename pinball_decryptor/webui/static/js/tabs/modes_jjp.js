@@ -767,9 +767,6 @@ function JjpBlocks({ j, pg }) {
   const ed = useEd(pg, b.choices || {});
   ed.marks = rowMarks(b.marks);   // PAD-2223
   const scripts = pg.prog.scripts || [];
-  const wsDrop = {
-    onDragOver: (e) => { if (e.dataTransfer && e.dataTransfer.types.includes("text/plain")) e.preventDefault(); },
-  };
   const n = (list) => (list || []).length || "";
   const sections = [                                              // PAD-2268: each folds away
     ["Variables", html`<${Variables} prog=${pg.prog} ed=${ed} />`, n(pg.prog.vars)],
@@ -779,11 +776,11 @@ function JjpBlocks({ j, pg }) {
   ];
   return html`<div class="bk-editor">
       <${Palette} ed=${ed} />
-      <${Workspace} pg=${pg} ed=${ed} wsDrop=${wsDrop} sections=${sections}
+      <${Workspace} pg=${pg} ed=${ed} sections=${sections}
           notes=${(b.problems || []).map((t) => html`<${MarkNote} kind="warn" key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal} />`)}>
         <div class="bk-scripts">
           ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
-          <div class="bk-newscript small muted">${scripts.length ? "Press a When block on the left for another script." : "Start with a When block from the left: press it."}</div>
+          <div class=${`bk-newscript small muted ${ed.over && ed.over.hat ? "over" : ""}`}>${scripts.length ? "Drag a When block here, or press one on the left, for another script." : "Start with a When block from the left: drag it here or press it."}</div>
         </div>
       <//>
     </div>`;

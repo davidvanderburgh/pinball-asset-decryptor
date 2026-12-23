@@ -181,7 +181,7 @@ def test_read_card_reads_a_spike3_card(monkeypatch):
     _elf, names, dirs = _read("ac_dc_remastered")
     rows = {"video/%d.mp4" % i: "/" + d.lstrip("/") + "/scene.assets/0.asset"
             for i, d in enumerate(dirs)}
-    monkeypatch.setattr(CM, "_cache_path", lambda c: None)
+    monkeypatch.setattr(CM, "_cache_path", lambda *a: None)
     got = CM.read_card(card, rows)
     assert got.note == "" and got.game == "ac_dc_remastered" and got.version == "0.87.0"
     assert set(got.bank_of) == names

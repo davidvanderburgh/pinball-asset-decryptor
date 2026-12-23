@@ -40,13 +40,16 @@ FACTORIES = ("make_direct_ssd_extract_pipeline",
 #: the events file: one JSON line per callback, in the order they were made
 _EVENTS = "events.jsonl"
 _CANCEL = "cancel"
+#: the files somebody pressed Play on during an Extract, a JSON string a line
+_WANTS = "wants.jsonl"
 _RESULT = "result.json"
 _POLL_SECS = 0.15
 #: progress ticks the helper keeps back (the newest is always sent before the next other event and at the end)
 _PROGRESS_MIN_INTERVAL = 0.1
 
 #: the app side's own attributes; everything else is read off the pipeline it built
-_OWN = frozenset(("_shadow", "_job", "_cbs", "_cancelled", "_cancel_path", "_ended", "_attrs"))
+_OWN = frozenset(("_shadow", "_job", "_cbs", "_cancelled", "_cancel_path", "_ended", "_attrs",
+                  "_feed", "_ipc"))
 #: names the stand-in never lends from the pipeline it built: a plan started on that one would never see the run
 _NOT_LENT = frozenset(("begin_plan", "use_plan", "plan_phases", "progress_plan"))
 
@@ -123,6 +126,8 @@ class ElevatedPipeline:
         self._cancel_path = None
         self._ended = False
         self._attrs = {}
+        self._feed = None
+        self._ipc = None
 
     def __setattr__(self, name, value):
         # the app sets a few things on a pipeline after making it (restore_project): the helper's copy gets them too
@@ -143,6 +148,21 @@ class ElevatedPipeline:
     def set_step_cb(self, cb):
         self._cbs["step"] = cb
 
+    def set_feed(self, feed):
+        """The app's record of a running Extract (core/extract_feed.py): the helper keeps the real one, this
+        one follows it."""
+        self._feed = feed
+        feed.follow(self._ask)
+        self._job["feed"] = feed.folder
+
+    def _ask(self, rel):
+        if self._ipc:
+            try:
+                with open(os.path.join(self._ipc, _WANTS), "a", encoding="utf-8") as f:
+                    f.write(json.dumps(rel) + "\n")
+            except OSError:
+                pass
+
     def cancel(self):
         self._cancelled = True
         if self._cancel_path:
@@ -158,6 +178,10 @@ class ElevatedPipeline:
         name, args = rec.get("cb"), rec.get("a") or []
         if name == "done":
             self._done(*args[:2])
+            return
+        if name == "feed":
+            if self._feed is not None:
+                self._feed.heard(*args)
             return
         cb = self._cbs.get(name)
         if cb is None and name == "log_line" and len(args) >= 2:
@@ -176,6 +200,7 @@ class ElevatedPipeline:
             ipc = ef._ipc_dir("pad_job_")
             with open(os.path.join(ipc, ef._JOB), "w", encoding="utf-8") as f:
                 json.dump(dict(self._job, attrs=_encode(self._attrs)), f)
+            self._ipc = ipc
             self._cancel_path = os.path.join(ipc, _CANCEL)
             if self._cancelled:
                 _touch(self._cancel_path)
@@ -286,8 +311,12 @@ def run_in_helper(job, ipc):
             if finished or now - state["last"] >= _PROGRESS_MIN_INTERVAL:
                 _flush_progress()
 
+    feed = None
+
     def done(ok, summary=""):
         state["done"] = True
+        if feed is not None:
+            feed.finish(bool(ok))
         emit("done", bool(ok), summary)
 
     try:
@@ -312,15 +341,24 @@ def run_in_helper(job, ipc):
             pipeline.set_log_line_cb(lambda *a: emit("log_line", *a))
         if hasattr(pipeline, "set_step_cb"):
             pipeline.set_step_cb(lambda *a: emit("step", *a))
+        if job.get("feed") and hasattr(pipeline, "set_feed"):
+            from .extract_feed import RelayFeed
+            feed = RelayFeed(job["feed"], lambda *a: emit("feed", *a))
+            pipeline.set_feed(feed)
 
         stop = threading.Event()
 
-        def _watch_cancel():
+        def _watch_app():
+            wants, offset = os.path.join(ipc, _WANTS), 0
             while not stop.wait(_POLL_SECS):
+                if feed is not None:
+                    lines, offset = _read_new_lines(wants, offset)
+                    for line in lines:
+                        feed.want(json.loads(line))
                 if os.path.exists(cancel_path):
                     pipeline.cancel()
                     return
-        threading.Thread(target=_watch_cancel, daemon=True).start()
+        threading.Thread(target=_watch_app, daemon=True).start()
         try:
             pipeline.run()
         finally:

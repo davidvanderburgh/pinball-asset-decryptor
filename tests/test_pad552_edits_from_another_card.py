@@ -73,7 +73,7 @@ def test_the_page_says_so_when_it_loads_them(tmp_path):
     _without_looks(new_path, zip_path)
     with web_app(tmp_path, mfr="stern") as w:
         _open(w, mine)
-        w.answers.append(zip_path)
+        w.answers.extend([zip_path, "1"])
         assert w.call("text_scenes.edits_load") == [CARD]
         cap = w.state("text_scenes")["caption_full"]
         assert "1 scene here does not start out the way it did" in cap, cap
@@ -86,7 +86,7 @@ def test_the_page_says_so_when_it_loads_them(tmp_path):
         assert "node 53 Title: off by -300.0,+0.0 px" in report, report
 
         _open(w, same)
-        w.answers.append(zip_path)
+        w.answers.extend([zip_path, "1"])
         assert w.call("text_scenes.edits_load") == [CARD]
         cap = w.state("text_scenes")["caption_full"]
         assert "start out" not in cap, cap
@@ -95,7 +95,7 @@ def test_the_page_says_so_when_it_loads_them(tmp_path):
         # stock card's project its parts land where they were saved
         X.clear(str(mine))
         _open(w, mine)
-        w.answers.append(new_path)
+        w.answers.extend([new_path, "1"])
         assert w.call("text_scenes.edits_load") == [CARD]
         cap = w.state("text_scenes")["caption_full"]
         assert "start out" not in cap, cap
@@ -216,7 +216,7 @@ def test_the_page_puts_them_after_mine(tmp_path):
     with web_app(tmp_path, mfr="stern") as w:
         _open(w, b)
         for _round in range(2):                       # the second load adds nothing
-            w.answers.append(zip_path)
+            w.answers.extend([zip_path, "1"])
             assert w.call("text_scenes.edits_load") == [CARD]
             assert X.ops_for(str(b), CARD) == EARLIER + MOVES
             cap = w.state("text_scenes")["caption_full"]

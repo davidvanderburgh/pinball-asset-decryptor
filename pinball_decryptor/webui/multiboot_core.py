@@ -1501,7 +1501,9 @@ def wsl(path):
     if sp:
         return wsl(sp[0]) + EDITS_JOIN + wsl(sp[1])
     if _mac.enabled():
-        return _mac.container_path(path) if path else path
+        # a file the app ships is read from the staged copy (PAD-2321)
+        return (_mac.container_path(_mac.staged_path(path, rig_repo_dir())
+                                    or path) if path else path)
     return _rig.wsl_path(path)
 
 
@@ -6224,6 +6226,14 @@ _TOTAL_RE = re.compile(r"^image:\s+\d+\s+sectors\s+=\s+(\d+)\s+bytes")
 _VERSION_ROW_RE = re.compile(
     r"^\s*(\d+)\s+\S+\s+.*?\s(\d+\.\d+\.\d+|UNKNOWN)(?:\s|$)")
 
+#: ...the last column of the same row, the node board firmware (PAD-2305):
+#:     ... sidx + ELF             1.36.0 (17 hex)
+_NODE_FW_RE = re.compile(r"\s(\d+\.\d+\.\d+) \(\d+ hex\)\s*$")
+#: ...and the tool's own verdict that the images' firmware sets differ: a WARNING
+#: under the table, or a line of the "build will REFUSE" block below it
+_NODE_FW_DIFF_RE = re.compile(
+    r"^(?:WARNING: )?the images ship DIFFERENT NODE BOARD FIRMWARE")
+
 #: ...and a line of its ``== custom modes`` block (PAD-226):
 #:     modes image 2: 2 mode files, 0 code modes (carried to ...)
 _MODES_ROW_RE = re.compile(r"^modes image (\d+): (.+?) \(")
@@ -6251,7 +6261,8 @@ def parse_plan(text, platform="stern"):
     nothing and is the same number by the same route (David: "the code
     column is not being populated for me when i load in images")."""
     info = {"bytes": None, "fits": {}, "versions": {}, "sizes": [],
-            "overhead": None, "free": None, "shared": None, "modes": {}}
+            "overhead": None, "free": None, "shared": None, "modes": {},
+            "node_fw": {}, "node_fw_differs": False}
     be = backend_for(platform)
     fits_re, total_re = be.fits_re, be.total_re
     for line in (text or "").splitlines():
@@ -6288,12 +6299,46 @@ def parse_plan(text, platform="stern"):
         if m:
             info["fat32"] = m.group(1) == "fits"
             continue
+        if _NODE_FW_DIFF_RE.match(line.strip()):
+            info["node_fw_differs"] = True
+            continue
         m = _VERSION_ROW_RE.match(line)
         if m and not line.lstrip().startswith("NOTE"):
             version = m.group(2)
             info["versions"][int(m.group(1))] = (
                 "" if version == "UNKNOWN" else version)
+            fw = _NODE_FW_RE.search(line)
+            if fw:
+                info["node_fw"][int(m.group(1))] = fw.group(1)
     return info
+
+
+#: The tooltip behind :func:`firmware_note`.
+FIRMWARE_TIP = (
+    "Node boards run the flippers, coils and switches. Each game code "
+    "version brings its own firmware for them, and the machine loads it when "
+    "that game boots. If these images are the same game, put them all on the "
+    "same code version to avoid this. Update to, in My machines, moves your "
+    "changes onto newer code.")
+
+
+def firmware_note(info):
+    """The note under the image list when the images ship different node
+    board firmware, or "" (PAD-2305).  *info* is :func:`parse_plan`'s answer.
+
+    The tool decides whether the sets differ; the numbers only name them.
+    Two sets can differ without two numbers to show (a set whose files
+    disagree among themselves has none), and then the note goes without."""
+    if not info or not info.get("node_fw_differs"):
+        return ""
+    found = sorted(set((info.get("node_fw") or {}).values()),
+                   key=lambda v: [int(n) for n in v.split(".")])
+    if len(found) < 2:
+        return ("These images have different node board firmware. The machine "
+                "can reflash its node boards each time you switch games.")
+    return ("These images have different node board firmware: %s. The machine "
+            "can reflash its node boards each time you switch games."
+            % ", ".join(found))
 
 
 # ---------------------------------------------------------------------------
@@ -9188,6 +9233,8 @@ class MultibootPanel:
             return False
         self._cancel_pending = True
         self._cancelled = True
+        if self._pending_run is not None:
+            self._let_container_go()    # the run it was held for is dropped
         self._pending_run = None
         self._write("canceling - stopping the tool now.")
         self._ok("Canceling\u2026")
@@ -15206,6 +15253,8 @@ class MultibootPanel:
                         self._pv_say("")
                         return
                 else:
+                    # before on_done, which may start the next run
+                    self._let_container_go()
                     cancelled = self._cancelled
                     self._cancel_pending = False
                     self._set_busy(False)
@@ -15230,6 +15279,14 @@ class MultibootPanel:
                 pass
             self._drain_job = None
         self._drain()
+
+    def _let_container_go(self):
+        """This tab's run no longer needs the Mac's container (see
+        :func:`multiboot_docker.hold`)."""
+        release = getattr(self, "_container_release", None)
+        self._container_release = None
+        if release is not None:
+            release()
 
     def _prepare_container(self, run):
         """Bring the Mac's container up for *run* on a worker, then start it.
@@ -15258,18 +15315,24 @@ class MultibootPanel:
 
         def work():
             try:
-                _mac.ensure_container(paths, rig_repo_dir(),
-                                      log=self._append)
-                # PAD-1630: a card it sees but cannot read is read through a
-                # clone, or the run stops here saying why (Unreadable)
-                _mac.settle_reads(reads, log=self._append)
+                with _mac._LOCK:
+                    _mac.ensure_container(paths, rig_repo_dir(),
+                                          log=self._append)
+                    # PAD-1630: a card it sees but cannot read is read through
+                    # a clone, or the run stops here saying why (Unreadable)
+                    _mac.settle_reads(reads, log=self._append)
+                    # another page may not restart it under this run (PAD-2321)
+                    box["release"] = _mac.hold()
             except Exception as exc:                    # noqa: BLE001
                 box["exc"] = exc
 
             def back():
                 self._set_busy(False)
                 exc = box.get("exc")
+                self._let_container_go()
+                self._container_release = box.get("release")
                 if self._cancelled:
+                    self._let_container_go()
                     self._cancelled = self._cancel_pending = False
                     self._phase_cancelled()
                     return
@@ -15285,8 +15348,9 @@ class MultibootPanel:
                     self._error(str(exc))
                     return
                 cmds, on_step, on_done, quiet, on_tick = run
-                self._run_commands(cmds, on_step, on_done, quiet,
-                                   on_tick=on_tick, _ready=True)
+                if self._run_commands(cmds, on_step, on_done, quiet,
+                                      on_tick=on_tick, _ready=True) is False:
+                    self._let_container_go()
             self._ui(back)
 
         threading.Thread(target=work, daemon=True).start()

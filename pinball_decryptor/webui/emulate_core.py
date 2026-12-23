@@ -1651,7 +1651,7 @@ def spike3_keyfile(card, project=None):
 
 def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
                       audio_ctl=None, restore=None, mode_so=None,
-                      mode_files=None, screen_glsl=None):
+                      mode_files=None, screen_glsl=None, walk_setup=False):
     """The run: the card into the Spike 3 store if needed (decrypted with
     *keyfile*, the user's padkeys.json), then the game in a window on rig
     slot *slot* for *minutes* - started from save state *restore*
@@ -1660,7 +1660,8 @@ def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
     preloaded into the game with its files in /dump.  PAD-2115: *mode_files*
     alone is an override set with no modes (its games.patch only).  PAD-2149: *screen_glsl*
     (a path the rig reads, already converted) - the Machine screen the window is drawn
-    through (PAD_SCREEN_GLSL, PAD-408)."""
+    through (PAD_SCREEN_GLSL, PAD-408).  PAD-2289: *walk_setup* - Guided Setup is
+    pressed away by the rig, as in a run with nobody at the buttons."""
     conv = _wsl_path if sys.platform == "win32" else (lambda p: p)
     args = [conv(card), int(slot), int(minutes)] + (["--audio"] if audio else [])
     if keyfile:
@@ -1677,7 +1678,14 @@ def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
         args += ["--mode-files", conv(mode_files)]
     if screen_glsl:
         args += ["--screen-glsl", screen_glsl]
+    if walk_setup:
+        args += ["--walk-setup"]
     return _s3_argv(*args)
+
+
+def spike3_see_cmd(slot, act, *args):
+    """``see_over_game.sh spike3 ACT ARGS`` on the Spike 3 run on rig slot *slot* (PAD-2289)."""
+    return _s3_argv("--see", int(slot), act, *args)
 
 
 def spike3_load_cmd(slot, name):

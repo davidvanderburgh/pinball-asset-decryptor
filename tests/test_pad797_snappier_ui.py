@@ -476,12 +476,14 @@ def test_the_probe_cache_sidecar_never_enters_a_baseline_or_a_write_scan(tmp_pat
 
 def _probe_tab(tmp_path, slots, scan_id=7):
     """A stand-in for the Video tab around _probe_metadata_async."""
+    import contextlib
     import time as _time
     import types as _types
     from pinball_decryptor.webui.tabs.video import TAB
     timers, applied = [], []
     stub = _types.SimpleNamespace(
         _slots=slots, _scan_dir=str(tmp_path), _scan_id=scan_id,
+        row_batch=lambda key: contextlib.nullcontext(),
         ctx=_types.SimpleNamespace(loop=_types.SimpleNamespace(
             after=lambda ms, fn: timers.append(fn))),
         _apply_meta=lambda sid, rel, info: applied.append((rel, info)))

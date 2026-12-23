@@ -287,6 +287,11 @@ input[type=range] { accent-color: var(--accent); }
 .drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 .prog { height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
 .prog i { display: block; height: 100%; background: var(--accent); }
+/* "Sharpen with AI" under a preview (core/sharpen.js, PAD-2290) */
+.sharp-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 2px; min-width: 0; min-height: 30px; }
+.sharp-row > .chk { min-height: 26px; }
+.sharp-text { line-height: 1.4; min-width: 0; }
+.sharp-prog { flex: 0 1 160px; min-width: 80px; }
 .thumb { background: #0a0c10; border-radius: 6px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: #6d7480; font-family: var(--cond); overflow: hidden; }
 .thumb img, .thumb video { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 
@@ -316,6 +321,7 @@ input[type=range] { accent-color: var(--accent); }
 .list .li.sel { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
 .list .li .r { margin-left: auto; }
 .spin { width: 14px; height: 14px; border: 2px solid var(--line-2); border-top-color: var(--accent); border-radius: 50%; animation: rot .8s linear infinite; display: inline-block; flex: 0 0 14px; }
+.cs-line { display: inline-flex; align-items: center; gap: 6px; }
 @keyframes rot { to { transform: rotate(360deg); } }
 
 /* ----------------------------------------------------------------- tables */
@@ -336,6 +342,9 @@ input[type=range] { accent-color: var(--accent); }
 .tbl .tr.drop-on, .tbl .tr.drop-on:hover { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
 /* PAD-2297 (js/core/dropmotion.js): while a file is over the window, everything that takes it lifts off the page, the one
    under the file most; the dropped file's name flies to its row; the row is swept once when its replacement is set */
+/* PAD-2280: a file the running Extract has still to write; it brightens as it lands */
+:where(.tbl .tr) > * { transition: opacity var(--dur) var(--ease-out); }
+.tbl .tr.row-waiting > * { opacity: .5; }
 .tbl .tr.takes-file, [data-drop] { transition: transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
 html[data-files="page"] .tbl .tr.takes-file, html[data-files="dialog"] .scrim .tbl .tr.takes-file { transform: translateY(-2px); border-bottom-color: transparent; }
 html[data-files="page"] .tbl .tr.takes-file::before, html[data-files="dialog"] .scrim .tbl .tr.takes-file::before { content: ""; position: absolute;
@@ -430,8 +439,6 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 .leaving { animation: fade-out var(--dur-fast) var(--ease-in) forwards !important; }
 .leaving > :is(.modal, .jjpm-picker, .vme-palette, figure) { animation: pop-out var(--dur-fast) var(--ease-in) forwards !important; }
 .leaving > .vms-sheet { animation: slide-out var(--dur-fast) var(--ease-in) forwards !important; }
-/* a page still loading says so only when it takes a moment */
-.page-wait { animation: fade-in var(--dur) var(--ease-out) 200ms backwards; }
 
 /* a toast slides in from the right while its row opens, so the ones above move up; leaving is the same backwards */
 .toast-slot { display: grid; grid-template: 1fr / minmax(0, 1fr); animation: toast-in var(--dur-slow) var(--ease-out); }
@@ -489,6 +496,9 @@ html.still .toast-time { display: none; }
 .tip .tip-cp b { font-weight: 600; }
 .tip .tip-k { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; color: var(--accent); padding-top: 1px; }
 /* PAD-1005: {sec} a small heading, {li} a bulleted line, {bar} parts of a whole with a key */
+.tip .tip-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: .4em; }
+.tip .tip-dot.err { background: var(--err); }
+.tip .tip-dot.warn { background: var(--warn); }
 .tip .tip-sec { margin-top: 8px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
 .tip .tip-li { color: var(--ink-2); margin-top: 2px; padding-left: 12px; position: relative; }
 .tip .tip-li::before { content: "•"; position: absolute; left: 1px; color: var(--ink-3); }
@@ -817,3 +827,63 @@ html.bp-1100 .sub-tiles { grid-template-columns: 1fr; }
 .snd-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .snd-wave .lit { clip-path: inset(0 calc((1 - var(--at, 0)) * 100%) 0 0); }
 @media (prefers-reduced-motion: reduce) { .snd-bars i::after { display: none; } }
+
+/* ---------------------------------------------------------------- skeletons
+   PAD-2300: what a tab shows while it loads (js/core/skeleton.js).  Bones stand still; one band of the surface's own
+   colour crosses them, so it shows on the bones and not between them.  The band moves by transform alone: the
+   compositor keeps it going while the page is busy reading the tab's code.  This is the app's one shimmer. */
+.bone { display: block; flex: none; max-width: 100%; border-radius: 4px; background: var(--panel-3); }
+.skel-btn { border-radius: 7px; }
+.skel-pic { border-radius: 8px; }
+.skel-sweep { position: relative; overflow: hidden; --sheen: color-mix(in srgb, var(--panel) 62%, transparent); }
+.skel-sweep.skel-bare { --sheen: color-mix(in srgb, var(--bg) 62%, transparent); }
+.skel-sweep::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; transform: translateX(-100%);
+  background: linear-gradient(100deg, transparent 25%, var(--sheen) 50%, transparent 75%);
+  animation: skel-shimmer 1.6s ease-in-out infinite; }
+.skel-sweep .skel-sweep::after { display: none; }
+@keyframes skel-shimmer { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .skel-sweep::after { display: none; } }
+.skel-page { overflow: hidden; }
+.skel-page > * { flex: none; }
+.skel-page > .skel-fill, .skel-page .card > .bd.skel-fill, .skel-page .bd > .tbl.skel-fill { flex: 1 1 0; min-height: 0; }
+.skel-page .card.skel-fill, .skel-page .bd.skel-fill { display: flex; flex-direction: column; }
+.skel-fill > .skel-fill { min-height: 0; }
+.skel-under { flex-basis: 100%; }
+.skel-under.skel-end { justify-content: flex-end; }
+.skel-wide { flex: 1 1 auto; min-width: 0; }
+.skel-page .bd.flush { gap: 0; }
+.skel-more { flex: 1 0 100%; height: 32px; display: flex; align-items: center; justify-content: flex-end; }
+.skel-bar { flex: none; padding: 10px 14px 0; border-top: 1px solid var(--line); }
+.skel-bar + .skel-panes { border-top: 0; }
+.skel-page > .card > .ft > .skel-col { flex: 1; }
+.skel-line { height: 21px; display: flex; align-items: center; }
+.skel-text { display: flex; align-items: center; color: var(--ink-2); }
+.skel-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.skel-field { display: flex; flex-direction: column; gap: 7px; }
+.skel-field > .bone:first-child { max-width: 220px; }
+.skel-field + .skel-field { margin-top: 12px; }
+.skel-item { display: flex; align-items: center; gap: 10px; height: 34px; }
+.skel-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: hidden; }
+.skel-col .skel-item { height: 24px; }
+.skel-split { display: grid; gap: 16px; grid-template-columns: var(--skel-split); }
+.skel-grid, .skel-panes { display: grid; gap: 14px; width: 100%; grid-template-columns: repeat(var(--skel-cols), minmax(0, 1fr)); }
+.skel-panes > div { display: flex; flex-direction: column; gap: 10px; }
+.bd > .skel-panes { flex: none; padding: 12px 14px; border-top: 1px solid var(--line); }
+.skel-kv { display: flex; flex-direction: column; gap: 14px; }
+.skel-kv-g { display: flex; flex-direction: column; gap: 9px; }
+.skel-kv-r { display: grid; grid-template-columns: minmax(80px, 200px) minmax(0, 1fr); gap: 14px; }
+.skel-rows { -webkit-mask-image: linear-gradient(#000 25%, transparent); mask-image: linear-gradient(#000 25%, transparent); }
+.skel-rows > .skel-text { padding: 0 14px; border-bottom: 1px solid var(--line); }
+.skel-rows .num .bone { margin-left: auto; }
+.tbl .scroller:has(> .skel-rows) { overflow: hidden; }
+html.w-stack .skel-split { grid-template-columns: minmax(0, 1fr); }
+html.w-stack .skel-split.skel-fill { flex: none; }
+/* PAD-2288: a list opened from the Retheme map, and the Mark column (js/core/marks.js) */
+.pick-bar { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 12px; border: 1px solid var(--accent-line);
+  border-radius: 8px; background: var(--accent-soft); }
+.pick-bar .grow { flex: 1 1 auto; }
+.pick-name { font-weight: 600; }
+.mark-cell { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mark-cell svg { width: 14px; height: 14px; flex: none; }
+.mark-checked svg { color: var(--ok); }
+.mark-needs svg { color: var(--warn); }

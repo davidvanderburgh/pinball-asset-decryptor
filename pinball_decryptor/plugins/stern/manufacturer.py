@@ -611,8 +611,8 @@ class SternManufacturer(Manufacturer):
               "(.bin or .zip) or MAME ROM zip (Whitestar)",
         extensions=(".img", ".bin", ".raw", ".iso", ".zip", ".ebi", ".spk"),
     )
-    _SPIKE2_EXTRACT_PHASES = ("Detect", "Locate partitions", "Extract video",
-                              "Extract images", "Decode audio", "Checksums")
+    _SPIKE2_EXTRACT_PHASES = ("Detect", "Locate partitions", "Extract images",
+                              "Extract video", "Decode audio", "Checksums")
     _SPIKE1_EXTRACT_PHASES = Spike1ExtractPipeline.PHASES
     _SPIKE2_WRITE_PHASES = ("Detect", "Stage", "Re-encode", "Patch image")
     _SPIKE1_WRITE_PHASES = Spike1WritePipeline.PHASES
@@ -624,7 +624,7 @@ class SternManufacturer(Manufacturer):
     # Direct-SD extract drives the same engine phases as the file Extract (its
     # phase indices 2-5 must line up), with phase 0/1 reworded for the card.
     _SPIKE2_DIRECT_PHASES = ("Read SD card", "Locate partitions",
-                             "Extract video", "Extract images",
+                             "Extract images", "Extract video",
                              "Decode audio", "Checksums")
 
     @property
@@ -1424,6 +1424,17 @@ class SternManufacturer(Manufacturer):
         from .clip_sounds import sound_uses_why
         return sound_uses_why(assets_dir)
 
+    def asset_modes(self, assets_dir, rels, cancel=None):
+        # PAD-2288: which mode plays each clip and sound, off the card's game program
+        if not self.capabilities.modes:
+            return None
+        from .retheme_modes import read
+        return read(assets_dir, rels, cancel=cancel)
+
+    def mode_name(self, mode):
+        from .clip_modes import mode_label
+        return mode_label(mode)
+
     def sound_variant_counts(self, assets_dir, rels):
         # PAD-637: Extract's sound_variants.json - the decoded sounds whose
         # file is several variants of one sound, one after another
@@ -1589,10 +1600,10 @@ class SternManufacturer(Manufacturer):
     # patch only what changed since (engine.write_image).  The Build button
     # asks these two before its overwrite prompt.
     def supports_build_update(self):
-        return self._era == "spike2"  # parity: gap, not ported yet: build update (patch only what changed) on Spike 1 and Spike 3
+        return self._era == "spike2"  # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build (PAD-2274)
 
     def build_update_reason(self, original_path, assets_dir, output_path):
-        # parity: gap, not ported yet: build update (patch only what changed) on Spike 1 and Spike 3
+        # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build (PAD-2274)
         if self._era != "spike2":
             return super().build_update_reason(original_path, assets_dir,
                                                output_path)

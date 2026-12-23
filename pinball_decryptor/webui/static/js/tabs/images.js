@@ -8,9 +8,12 @@
 // Colors bar, and several pictures selected are one target for the bar.
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Select, Seg,
-         Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx, Twist }
+         Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, thumbUrl, cx, Twist }
   from "../core/ui.js";
+import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
+import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
+import { SharpenRow } from "../core/sharpen.js";
 import { arrive, growFrom } from "../core/morph.js";
 import { LookRow } from "../core/look.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
@@ -18,6 +21,7 @@ import { OriginalsWindow } from "./originals.js";
 import { testCol } from "../core/testtick.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 import { UnlockBox } from "../core/unlock_box.js";
+import { ContentSearch } from "../core/content_search.js";
 import { PixelEditor } from "./pixel_edit.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 
@@ -91,8 +95,8 @@ const TAG_CLS = { assigned: "img-picked", changed: "img-ondisk", foreign: "img-s
 // Image and Replacement share what is left, as the design has it.
 const AUTOSIZE_MAX = 480;
 // the Tk tree's minwidths
-const MIN_W = { th: 36, "#0": 160, n: 50, res: 64, imp: 64, cur: 64, wri: 64, fmt: 80, src: 70, org: 58, keep: 64, color: 56, rep: 110 };
-const FIT_COLS = [["n", "Images"], ["res", "Original"], ["imp", "Imported"], ["cur", "Current"], ["wri", "Written"], ["fmt", "Format"], ["src", "Source"], ["org", "Origin"], ["keep", "Imported size"], ["color", "Color"]];
+const MIN_W = { th: 36, "#0": 160, n: 50, res: 64, imp: 64, cur: 64, wri: 64, fmt: 80, src: 70, org: 58, mark: 58, keep: 64, color: 56, rep: 110 };
+const FIT_COLS = [["n", "Images"], ["res", "Original"], ["imp", "Imported"], ["cur", "Current"], ["wri", "Written"], ["fmt", "Format"], ["src", "Source"], ["org", "Origin"], ["mark", "Mark"], ["keep", "Imported size"], ["color", "Color"]];
 let measureCtx = null;
 function textWidth(font, text, spacing = 0) {
   if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
@@ -345,6 +349,13 @@ export default function ImagesTab() {
 
   const idOf = (e) => (typeof e === "number" ? ((slotAt(s, e) || {}).r || "#" + e) : GROUP + e.g);
 
+  // PAD-2282: a picture changed in another program shows once this window is come back to
+  useEffect(() => {
+    const back = () => call("images.restamp");
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
+
   // Python moves the selection (a fresh scan, a pick, a clear, a jump here)
   const focusN = s.focus && s.focus.n;
   useEffect(() => {
@@ -450,6 +461,7 @@ export default function ImagesTab() {
     const resW = widest(`12.5px ${f.mono}`, res);
     for (const k of ["res", "imp", "cur", "wri"]) out[k] = Math.max(out[k], resW);
     out.org = Math.max(out.org, widest(`13.5px ${f.sans}`, org));
+    out.mark = Math.max(out.mark, widest(`13.5px ${f.sans}`, new Set(["Needs work"])) + 20);
     out.fmt = Math.max(out.fmt, widest(`13.5px ${f.sans}`, fmt));
     out.src = Math.max(out.src, widest(`13.5px ${f.sans}`, src));
     out.keep = Math.max(out.keep, 22);
@@ -492,9 +504,13 @@ export default function ImagesTab() {
     const more = pics.length ? [{ sep: true }, { label: pics.length > 1
       ? `Compare ${Math.min(pics.length, cmp.max || 4)} pictures side by side` : "Compare side by side",
       onClick: () => openCompare(pics) }] : [];
+    const markOf = (k) => {
+      for (const c of chunks) for (const q of c || []) if (q.r === k) return q.mk;
+      return "";
+    };
     openMenu(at, items.map((it) => (it.sep ? { sep: true }
-      : { label: it.label, disabled: !!it.disabled, onClick: it.act ? () => runAct(it.act, id, selIds) : undefined }))
-      .concat(more));
+      : { label: it.label, title: it.title, disabled: !!it.disabled, onClick: it.act ? () => runAct(it.act, id, selIds) : undefined }))
+      .concat(more, pics.length ? [{ sep: true }, markMenu("images", pics, pics.map(markOf))] : []));
   };
 
   const thumbCol = {
@@ -508,7 +524,7 @@ export default function ImagesTab() {
       if (!row) return null;
       const ext = extOf(row.r);
       if (!WEB_PICTURES.has(ext) || !s.dir) return html`<span class="img-mini img-ext">${ext.toUpperCase()}</span>`;
-      return html`<span class="img-mini"><img loading="lazy" decoding="async" alt="" src=${mediaUrl(s.dir + "/" + row.r)} /></span>`;
+      return html`<span class="img-mini"><img loading="lazy" decoding="async" alt="" src=${thumbUrl(s.dir + "/" + row.r, 36, 28, row.m)} /></span>`;
     },
   };
   const nameCol = {
@@ -552,6 +568,10 @@ export default function ImagesTab() {
   const impCol = { key: "imp", label: "Imported", sort: "imp", width: autoW("imp"), title: RES_TIPS.imp, render: resCell("ri", "imp") };
   const curCol = { key: "cur", label: "Current", sort: "cur", width: autoW("cur"), title: RES_TIPS.cur, render: resCell("rc", "cur") };
   const wriCol = { key: "wri", label: "Written", sort: "wri", width: autoW("wri"), title: RES_TIPS.wri, render: resCell("rw", "wri") };
+  const markCol = showMarks(s) && {
+    key: "mark", label: "Mark", sort: "mark", width: autoW("mark"), title: MARK_TIP,
+    render: (e) => (typeof e !== "number" ? "" : html`<${MarkCell} mk=${(slotAt(s, e) || {}).mk} />`),
+  };
   const orgCol = {
     key: "org", label: "Origin", sort: "org", width: autoW("org"), title: RES_TIPS.org,
     render: (e) => {
@@ -640,7 +660,7 @@ export default function ImagesTab() {
   // then what PAD does with it
   // the space left over goes after the last column (Simon, 2026-11-21)
   const fillCol = { key: "_fill", label: "", width: "minmax(0,1fr)", render: () => "" };
-  const columns = [thumbCol, nameCol, orgCol, grouped && countCol, resCol, repCol, impCol, curCol, wriCol, fmtCol, srcCol, keepCol && keepColDef, colorCol && colorColDef, s.test_on && testColDef, fillCol].filter(Boolean);
+  const columns = [thumbCol, nameCol, orgCol, markCol, grouped && countCol, resCol, repCol, impCol, curCol, wriCol, fmtCol, srcCol, keepCol && keepColDef, colorCol && colorColDef, s.test_on && testColDef, fillCol].filter(Boolean);
 
   // the dragged widths (never below the Tk tree's minwidths); Replacement and
   // the last column take none (Replacement takes what is left)
@@ -684,12 +704,12 @@ export default function ImagesTab() {
 
   const status = s.status || "";
   const empty = s.empty;
-  const tableEmpty = empty
-    ? html`<${Empty} icon=${empty.busy ? "refresh" : "images"}>
-        ${empty.busy ? html`<span class="row" style="justify-content:center"><${Spinner} /><span>${empty.text}</span></span>` : empty.text}<//>`
+  const tableEmpty = empty && empty.busy ? skelRows(empty.text)
+    : empty ? html`<${Empty} icon="images">${empty.text}<//>`
     : html`<${Empty} icon="search">No image matches the search and filters.<//>`;
 
   const prevRel = p.rel;
+  const sharp = s.sharp && s.sharp.rel === prevRel ? s.sharp : null;      // PAD-2290
   // PAD-463 (DragonRR): the rows by slot path, for the selected pictures' palettes and Compare
   const byRel = useMemo(() => {
     const m = new Map();
@@ -788,6 +808,7 @@ export default function ImagesTab() {
 
     <${SetStrip} />
     <section class="card img-card" onMouseDownCapture=${onCardMouseDown} onKeyDown=${onTreeKey}>
+      <${PickBar} ns="images" s=${s} />
       <div class="toolbar">
         <${Field} ns="images" k="search" value=${s.search} placeholder="Search" cls="search"
           prefix=${html`<${Icon} name="search" />`} />
@@ -797,6 +818,7 @@ export default function ImagesTab() {
           <${Seg} value=${s.show || "All"} options=${s.shows || []} onChange=${(v) => call("images.set_show", v)} />
         </span>
         ${s.shades_only || !s.scenes ? null : html`<${Check} checked=${!!s.grouped} onChange=${(v) => call("images.set_grouped", v)} label="Group by scene" title=${GROUP_TIP} />`}
+        <${ContentSearch} ns="images" content=${s.content} />
         <${SetPicker} />
         <span class="sp"></span>
       </div>
@@ -832,7 +854,8 @@ export default function ImagesTab() {
           ${p.scenes ? html`<div class="muted img-scenes" ...${tip(SCENES_TIP)}>${p.scenes}</div>` : null}
           ${p.anim ? html`<div class="img-anim">${p.anim.text}</div>` : null}
         </div>` : null}
-        ${p.keep || p.color ? html`<div class="img-rk img-opts">
+        ${p.keep || p.color || sharp ? html`<div class="img-rk img-opts">
+          ${sharp ? html`<${SharpenRow} ns="images" s=${sharp} word="picture" disabled=${running} />` : null}
           ${p.keep ? html`<div class="img-keeprow">
             <${Check} checked=${!!p.keep.on} onChange=${(v) => call("images.set_keep", prevRel, v)}
               label="Imported size: keep the size and shape you imported, written for the screen" title=${KEEP_TIP} />

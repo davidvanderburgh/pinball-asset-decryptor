@@ -13,63 +13,42 @@ from pinball_decryptor.plugins.stern import engine
 from pinball_decryptor.core import transcribe
 
 
-# ---- _apply_sfx_names: rename bare decode WAVs to their menu names -----------
-
 def _touch(path):
     with open(path, "wb") as f:
         f.write(b"RIFF....WAVE")
 
 
+# ---- _sound_file_names: each sound's file name, before any is decoded --------
+
 def _params(*idxs):
     return [{"idx": i, "length": 44100, "chan": 1} for i in idxs]
 
 
-def test_apply_names_renames_bare_files(tmp_path):
-    ad = tmp_path
-    for i in (1, 2, 3):
-        _touch(os.path.join(ad, "idx%04d.wav" % i))
-    n = engine._apply_sfx_names(
-        str(ad), {1: "SE FX ZEPPELIN JACKPOT", 3: "SE FX TOUR ADVANCE"},
-        _params(1, 2, 3), duration_names=False)
-    assert n == 2
-    got = set(os.listdir(ad))
-    assert "idx0001 - SE FX ZEPPELIN JACKPOT.wav" in got
-    assert "idx0003 - SE FX TOUR ADVANCE.wav" in got
-    assert "idx0002.wav" in got                       # unnamed left bare
+def test_file_names_carry_the_menu_names():
+    assert engine._sound_file_names(
+        _params(1, 2, 3), {1: "SE FX ZEPPELIN JACKPOT", 3: "SE FX TOUR ADVANCE"},
+        False) == {1: "idx0001 - SE FX ZEPPELIN JACKPOT.wav",
+                   2: "idx0002.wav",                       # unnamed left bare
+                   3: "idx0003 - SE FX TOUR ADVANCE.wav"}
 
 
-def test_apply_names_respects_duration_prefix(tmp_path):
-    # With length-prefix naming the decode file leads with the duration; the
-    # name is appended after the idx, preserving the sort-by-length prefix.
-    ad = tmp_path
-    base = engine._wav_basename({"idx": 7, "length": 44100, "chan": 1},
-                                duration_names=True)
-    _touch(os.path.join(ad, base))
-    engine._apply_sfx_names(str(ad), {7: "SE FX SONG AWARD"},
-                            _params(7), duration_names=True)
-    out = os.listdir(ad)
-    assert out == [base[:-4] + " - SE FX SONG AWARD.wav"]
-    assert out[0].startswith(base[:-4])               # duration prefix intact
+def test_file_names_keep_the_duration_prefix():
+    # With length-prefix naming the file leads with the duration; the name is
+    # appended after the idx, preserving the sort-by-length prefix.
+    base = engine._wav_basename(_params(7)[0], duration_names=True)
+    assert engine._sound_file_names(_params(7), {7: "SE FX SONG AWARD"}, True) == {
+        7: base[:-4] + " - SE FX SONG AWARD.wav"}
 
 
-def test_apply_names_sanitizes_illegal_chars(tmp_path):
-    ad = tmp_path
-    _touch(os.path.join(ad, "idx0001.wav"))
-    engine._apply_sfx_names(str(ad), {1: 'SE FX A/B:C*?"<>|D'},
-                            _params(1), duration_names=False)
-    out = os.listdir(ad)[0]
-    assert not any(c in out for c in '/\\:*?"<>|')
-    assert out == "idx0001 - SE FX ABCD.wav"
+def test_file_names_drop_illegal_characters():
+    assert engine._sound_file_names(
+        _params(1, 2), {1: 'SE FX A/B:C*?"<>|D', 2: "???"}, False) == {
+            1: "idx0001 - SE FX ABCD.wav", 2: "idx0002 - sound.wav"}
 
 
-def test_apply_names_skips_missing_and_empty(tmp_path):
-    ad = tmp_path
-    _touch(os.path.join(ad, "idx0001.wav"))
-    # idx 2 named but never decoded (no bare file) -> skipped, no crash.
-    assert engine._apply_sfx_names(
-        str(ad), {1: "SE FX X", 2: "SE FX Y"}, _params(1, 2),
-        duration_names=False) == 1
-    assert engine._apply_sfx_names(str(ad), {}, _params(1), False) == 0
+def test_file_names_with_no_menu():
+    for none in ({}, None):
+        assert engine._sound_file_names(_params(1), none, False) == {1: "idx0001.wav"}
 
 
 def test_apply_names_reextract_twin_removal_pattern(tmp_path):

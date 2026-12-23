@@ -202,7 +202,7 @@ def test_the_page_loads_it_after_mine_with_their_logo(tmp_path):
     X.save(proj_b, {GCARD: _mine()})
     with web_app(tmp_path, mfr="stern") as w:
         _open(w, b)
-        w.answers.append(zp)
+        w.answers.extend([zp, "1"])
         assert w.call("text_scenes.edits_load") == [GCARD]
         ops = X.ops_for(proj_b, GCARD)
         cap = w.state("text_scenes")["caption_full"]

@@ -62,9 +62,97 @@ among it. One mode more changes all three things at once:
 
 ## What this does not change
 
+Since PAD-2274 a build with modes is updated in place too: see
+[pad2274_mode_update.md](pad2274_mode_update.md). As it stood here:
+
 A build that carries modes is always made from the original (item 149: modes
 change the system partition and the manifest's shape). Both builds in the
 ticket carried modes, so the version gate was not what cost them the rebuild;
 the sound banks were. The five minutes an unchanged build still takes are
 reading the card, checking the kept banks, the modes' files, growing to 32 GB
 and copying about 550 files on.
+
+## The bank step of an unchanged build now (PAD-2276)
+
+The 1 min 6 s in the table is out of date. When every input of a bank and the
+build's `image.bin` have the checksums they had at the last check, the bank is
+not derived again: it is copied out of the cache, its own checksum checked on
+the way, with no firmware run to check it. Any other change goes the long way: a
+changed `image.bin` or bank number derives the kept bank again, a changed
+sound or staged bank encodes it.
+
+What was left was reading: `image.bin`, the staged banks and the kept banks,
+one after another. They are now read side by side (`bank_reuse._read_ahead`,
+`_kept_files`). Measured on a copy of the Heisei project, 35 banks, nothing
+changed, 32 GB, files already in the system's cache:
+
+| Part | Before | After (two runs) |
+|---|---|---|
+| Checksums and copies of the kept banks | 9.9 s | 4.0 s, 3.9 s |
+| Whole bank step | 18.5 s | 13.0 s, 11.9 s |
+
+The first unchanged build straight after the full encode took 24.4 s before
+the change. The rest of the step stages the banks, writes their tables and
+resolves every sound id in them, which still runs on every build.
+
+| Platform | Kept banks derived again on a Write? |
+|---|---|
+| Stern Spike 2 | No, when nothing changed (above) |
+| Stern Spike 3 | Nothing to skip: its Write has no firmware derive or sound bank check |
+| Other makers | Nothing to skip: only the Spike 2 code derives sound banks |
+
+## The staging of an unchanged build now (PAD-2275)
+
+The 1 min 1 s in the table is also out of date: earlier tickets had brought it
+to about 37 s. What was left was mostly answers worked out from the same bytes
+every time. They are now kept under the checksum of the bytes and of the code
+that reads them (`plugins/stern/kept_staging.py`): the staged bank's derived
+table, the sound descriptors, the codec check and the place of the program's
+sound request table. A changed card, sound or app version has another key and
+is worked out again. A damaged kept file is ignored. Only the derived table
+lives in the project (`.write_cache/grown_derive.bin`), so it goes with it.
+
+Measured on a copy of the Heisei project, 22 modes, nothing changed, 32 GB:
+
+| Part | Before | After |
+|---|---|---|
+| From the start until the sound banks are in place | 36.8 s | 21.7 s |
+| Whole build, updating the last card | 109.2 s, 127.8 s | 98.4 s, 94.6 s |
+| Whole build, card made afresh | 174.7 s, 174.3 s | 175.0 s |
+
+A card made afresh gains nothing you can see in the total: copying it takes
+most of that time and varies more from run to run than the saving. The build
+after a change of app version works everything out again (176.1 s).
+
+Of the 21.7 s, reading the card is 2.9 s, making the music loops 2.9 s, staging
+the bank 0.6 s, and copying the kept banks and writing their tables 5.2 s.
+
+The games partition is byte for byte the same with and without the kept
+answers. The cards differ only in a few blocks of the system partition, as two
+builds in a row of the same code do. The card also booted in the emulator, and
+two of its modes played their own music.
+
+Left alone on purpose: the sound parameter integrity check (3.9 s) runs on
+every build, as the last guard. The biggest repeat left is not staging: the
+operator menu and program text scans, 7.5 s (`menu_settings.py`).
+
+### Other platforms
+
+Only work that depends on the original alone, and is thrown away after the
+Write, could be kept. "Again" is with the file already in the system's cache.
+
+| Platform | That work | Time | Kept? |
+|---|---|---|---|
+| Stern Spike 2 | The four answers above | about 15 s | Yes |
+| Stern Spike 3 | Unlock and open the games volume | 1.6 s, again 0.1 s | Nothing to skip |
+| Stern Spike 1 | Find the sounds and read their directory | 16.5 s off a cold hard disk, again 0.1 s | Nothing to skip: the Write has just copied the card, so it is in the cache |
+| Stern SAM | Read the ROM | 1.3 s, again 0.03 s | Nothing to skip |
+| Chicago Gaming | Copy the 3.6 GB partition out | 55 s cold, again 1.1 s | No: gigabytes per card to save a file copy |
+| Barrels of Fun | Decrypt and unpack the update | over 100 s (stopped at 1.9 GB) | No: gigabytes per game |
+| Jersey Jack | Unpack the game partition | over 100 s (stopped at 2.1 GB) | No: many gigabytes per game |
+| Dutch Pinball, Pinball Brothers | None: the original is repacked straight into the output | not timed | Nothing to skip |
+| American Pinball, Spooky | None | not timed | Nothing to skip |
+| Pedretti | One pass over the update | not timed, no update file at hand | No |
+
+The Barrels of Fun and Jersey Jack times are of the same data through gpg and
+gunzip on Windows, not of the app's own step.

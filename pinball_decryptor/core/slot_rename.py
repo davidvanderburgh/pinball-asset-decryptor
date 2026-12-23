@@ -18,7 +18,7 @@ import os
 import re
 import threading
 
-from . import checksums, staged_changes, staged_originals
+from . import asset_marks, checksums, staged_changes, staged_originals
 
 #: the staged changes' sections that are ``{sound: value}``
 MAP_KEYS = ("audio", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "replacement_names")
@@ -252,6 +252,10 @@ def _record(folder, renames):
         failed = e
     try:
         checksums.rename_in_baseline(folder, renames)
+    except OSError as e:
+        failed = failed or e
+    try:
+        asset_marks.rekey(folder, renames)
     except OSError as e:
         failed = failed or e
     if failed is not None:

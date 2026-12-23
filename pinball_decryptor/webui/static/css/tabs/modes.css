@@ -284,10 +284,18 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-sec-h { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin: 5px 0 0; padding: 4px 3px; border: 0; border-radius: 6px; background: none;
   color: var(--ink-3); font: inherit; cursor: pointer; }
 .bk-sec.shut .bk-sec-h { flex: 1 1 auto; margin: -3px 0; text-align: left; }
+/* PAD-2304: the notes put away, one quiet line that opens */
+.bk-note-acts { display: flex; gap: 2px; flex: 0 0 auto; }
+.bk-hidden { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.bk-hidden-h { display: flex; align-items: center; gap: 6px; align-self: flex-start; margin: -4px 0; padding: 3px 6px; border: 0; border-radius: 6px;
+  background: none; color: var(--ink-3); font-family: inherit; cursor: pointer; }
+.bk-hidden-h:hover { color: var(--ink); }
+.bk-hidden-h svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.bk-hidden .note { opacity: .75; }
 .bk-shut { display: flex; align-items: center; gap: 6px; border-radius: 6px; padding: 4px 0; }
 .bk-shut-n { border: 1px dashed var(--line-2); border-radius: 6px; padding: 3px 12px; background: none; color: var(--ink-2); font: 500 12.5px var(--sans); cursor: pointer; }
 .bk-shut-n:hover { color: var(--ink); border-color: var(--ink-3); }
-.bk-shut.picked .bk-shut-n { border: 1px solid var(--accent); }
+.bk-shut.picked .bk-shut-n, .bk-shut.over .bk-shut-n { border: 1px solid var(--accent); }
 .bk-pal { text-align: left; border: 0; border-radius: 6px; padding: 5px 9px; font: 500 12.5px var(--sans); color: #fff;
   cursor: grab; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
 .bk-pal:hover { filter: brightness(1.08); }
@@ -310,11 +318,14 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-vt-head, .bk-vt-row { display: grid; align-items: center; gap: 12px; padding: 3px 6px 3px 8px; }
 .bk-vt-head { min-height: 28px; padding-top: 0; padding-bottom: 0; font-size: 12px; color: var(--ink-3); border-bottom: 1px solid #c8553a66; }
 .bk-vt-head .c { position: relative; align-self: stretch; display: flex; align-items: center; min-width: 0; white-space: nowrap; }
+.bk-vt-head button { all: unset; cursor: pointer; }
+.bk-vt-head button:hover, .bk-vt-head button:focus-visible { color: var(--ink); }
 .bk-vt-row > * { min-width: 0; }
 .bk-vt-in { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
 .bk-vt-in .warn { color: var(--warn); }
 .bk-scripts { display: flex; flex-direction: column; gap: 14px; }
 .bk-newscript { padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; }
+.bk-newscript.over { border: 1px solid var(--accent); color: var(--ink); }
 
 /* the blocks: Scratch's idea, the app's type. White words on a solid colour read in both themes. */
 .bk { color: #fff; border-radius: 7px; font: 500 13px var(--sans); box-shadow: inset 0 -2px 0 rgba(0,0,0,.2); }
@@ -360,6 +371,8 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
   padding: 0; cursor: pointer; font-size: 13px; flex: 0 0 auto; }
 .bk-x:hover:not(:disabled) { background: rgba(0,0,0,.4); }
 .bk-x:disabled { opacity: .35; cursor: default; }
+.bk-dup { display: inline-flex; align-items: center; justify-content: center; }   /* PAD-2306 */
+.bk-dup svg { width: 13px; height: 13px; }
 /* PAD-2223: a checker warning on its own row */
 .bk-warn-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; border-radius: 5px;
   background: #ffb000; color: #1a1200; cursor: help; flex: none; }
@@ -368,7 +381,7 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-warn-icon:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .bk.bk-marked { outline: 2px solid #ffb000; outline-offset: 1px; }
 .bk.bk-marked:has(> .bk-line .bk-warn-icon.bad) { outline-color: #e5484d; }
-.bk.bk-flash { animation: bk-flash 1.5s ease-out; }
+.bk.bk-flash, .rc-card.bk-flash { animation: bk-flash 1.5s ease-out; }
 @keyframes bk-flash { 0%, 40% { box-shadow: 0 0 0 5px rgba(255,176,0,.75); } 100% { box-shadow: 0 0 0 0 rgba(255,176,0,0); } }
 .bk-x.bk-pic { width: auto; padding: 0 8px; font-size: 12px; }   /* PAD-707: a new monster's Picture… */
 /* slots: a hole for a value (round) or a condition (pointed), filled by a reporter block */
@@ -390,6 +403,8 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-c-src { margin: 0; padding: 12px 14px; background: var(--log-bg); color: var(--log-ink); border: 1px solid var(--line);
   border-radius: 8px; font-size: 12px; line-height: 1.45; overflow: auto; max-height: 100%; white-space: pre; }
 .bk-pane .modes-editor-bd .stack { padding: 12px 16px; min-height: 0; }
+/* PAD-2322: this page scrolls as one, so its palette stays beside the scripts and scrolls by itself: a block low in it can still be dragged to the first script */
+html:not(.bp-860) .jjpm-blocks .bk-palette { position: sticky; top: 0; align-self: flex-start; max-height: calc(60vh - 120px); }
 html.bp-1100 .bk-palette { flex-basis: 160px; }
 html.bp-860 .bk-editor { flex-direction: column; }
 html.bp-860 .bk-palette .bk-foldall, html.bp-860 .bk-pal-h { flex: 1 0 100%; }

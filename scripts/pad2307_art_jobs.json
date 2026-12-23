@@ -1,0 +1,224 @@
+[
+ {
+  "name": "pupw1",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   22,
+   23,
+   24
+  ],
+  "prompt": "side view, full body, a happy scruffy puppy with floppy ears and a collar, walking to the right, left front paw lifted high mid-step, tail up, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "pupw2",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   22,
+   23,
+   24
+  ],
+  "prompt": "side view, full body, a happy scruffy puppy with floppy ears and a collar, walking to the right, all four paws on the ground mid-stride, tail up, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "pupw3",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   22,
+   23,
+   24
+  ],
+  "prompt": "side view, full body, a happy scruffy puppy with floppy ears and a collar, walking to the right, right front paw lifted high mid-step, tail up, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "pupr1",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   22,
+   23,
+   24
+  ],
+  "prompt": "side view, full body, a happy scruffy puppy with floppy ears and a collar, running fast to the right, legs stretched out wide in a leap, ears flying back, tongue out, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "pupr2",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   22,
+   23,
+   24
+  ],
+  "prompt": "side view, full body, a happy scruffy puppy with floppy ears and a collar, running fast to the right, legs gathered together under the body, ears flying back, tongue out, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "catw1",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   22,
+   23,
+   24
+  ],
+  "prompt": "side view, full body, a small striped tabby kitten with pointy ears and a collar, walking to the right, left front paw lifted high mid-step, tail straight up, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "catw2",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   22,
+   23,
+   24
+  ],
+  "prompt": "side view, full body, a small striped tabby kitten with pointy ears and a collar, walking to the right, all four paws on the ground mid-stride, tail straight up, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "catw3",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   22,
+   23,
+   24
+  ],
+  "prompt": "side view, full body, a small striped tabby kitten with pointy ears and a collar, walking to the right, right front paw lifted high mid-step, tail straight up, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "pets",
+  "w": 640,
+  "h": 512,
+  "seeds": [
+   71,
+   72,
+   73,
+   74
+  ],
+  "prompt": "front view, a happy scruffy puppy with floppy ears and a collar and a small striped tabby kitten with pointy ears and a collar sitting side by side, both looking at the viewer and smiling, full bodies, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "hug",
+  "w": 640,
+  "h": 512,
+  "seeds": [
+   51,
+   52,
+   53,
+   54
+  ],
+  "prompt": "a happy scruffy puppy with floppy ears and a collar and a small striped tabby kitten with pointy ears and a collar hugging each other with eyes closed and big smiles, three small hearts floating above them, full bodies, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "note",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   61,
+   62,
+   63,
+   64
+  ],
+  "prompt": "front view, a happy scruffy puppy with floppy ears and a collar sitting and holding a large blank white sheet of paper in its mouth, head tilted, looking at the viewer, full body, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "pupface",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   81,
+   82,
+   83,
+   84
+  ],
+  "prompt": "close-up of the face of a happy scruffy puppy with floppy ears and a collar, front view, big happy open mouth smile, tongue out, head only, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "catface",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   81,
+   82,
+   83,
+   84
+  ],
+  "prompt": "close-up of the face of a small striped tabby kitten with pointy ears and a collar, front view, happy smile, whiskers, head only, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "rosette",
+  "w": 512,
+  "h": 640,
+  "seeds": [
+   31,
+   32,
+   33,
+   34
+  ],
+  "prompt": "a single award ribbon rosette, pleated ruffle around a large blank plain white circle in the centre, two ribbon tails hanging below, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "trophy",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   31,
+   32,
+   33
+  ],
+  "prompt": "a single trophy cup with two handles and a paw print on the front, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "heart",
+  "w": 256,
+  "h": 256,
+  "seeds": [
+   41,
+   42
+  ],
+  "prompt": "a single plump heart with a small shine, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "paw",
+  "w": 256,
+  "h": 256,
+  "seeds": [
+   41,
+   42
+  ],
+  "prompt": "a single paw print, one big pad and four toe pads, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "star",
+  "w": 256,
+  "h": 256,
+  "seeds": [
+   41,
+   42
+  ],
+  "prompt": "a single chubby five pointed star, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "bone",
+  "w": 256,
+  "h": 256,
+  "seeds": [
+   41,
+   42
+  ],
+  "prompt": "a single dog bone treat, horizontal, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ },
+ {
+  "name": "house",
+  "w": 512,
+  "h": 512,
+  "seeds": [
+   91,
+   92,
+   93
+  ],
+  "prompt": "a small cozy animal shelter house with a paw print sign above the door and a heart on the roof, isolated on a plain flat solid bright green chroma key background, no shadow, no ground, bold black and white cartoon mascot art, very thick black outlines, flat white fill with a little light grey shading, simple chunky shapes, big head, large solid black eyes, 1990s arcade game sprite look, high contrast, monochrome, no colour except the background, no text, no letters"
+ }
+]

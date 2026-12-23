@@ -73,6 +73,15 @@ class TabService:
     def patch_item(self, key, index, **fields):
         return self.store.patch_item(self.ns, key, index, **fields)
 
+    def patch_items(self, key, rows):
+        """``{index: {field: value}}`` into the rows at ``key``, one event."""
+        return self.store.patch_items(self.ns, key, rows)
+
+    def row_batch(self, key):
+        """``with self.row_batch("rows"):`` the row updates inside go to the
+        page together (PAD-2283)."""
+        return self.store.batch(self.ns, key)
+
     def var(self, key, kind="str", value=None):
         """A Tk-variable look-alike mirrored at ``<ns>.<key>``; the page's
         edits of that key come back through its ``set`` (traces fire)."""

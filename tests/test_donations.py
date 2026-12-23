@@ -614,3 +614,91 @@ def test_every_request_names_the_app_not_python(worker):
     assert len(seen) >= 4
     for h in seen:
         assert h.get("user-agent") == D.USER_AGENT, h.get("user-agent")
+
+
+# ------------------------------------------------ the dot display (PAD-2307)
+def test_the_view_says_what_is_left_and_which_milestone_to_cheer():
+    summary = {"total_usd": 512, "count": 13,
+               "milestones": [{"usd": 200, "at": 1700000000}, {"usd": 500, "at": 1725000000}]}
+    v = D.view(summary)
+    assert v["to_go_amount"] == "$488" and v["to_go_text"] == "$488 to go"
+    assert v["next_text"] == "$1,000"
+    assert v["newest"] == {"usd": 500, "text": "$500", "date": D.fmt_date(1725000000)}
+    assert v["cheer"] == v["newest"]                 # nobody here has seen it yet
+    assert D.view(summary, cheered=500)["cheer"] is None
+    assert D.view(summary, cheered=200)["cheer"]["usd"] == 500
+    assert D.view(summary, cheered=500)["newest"]["usd"] == 500
+    # nothing reached, or no total yet: nothing to cheer
+    assert D.view({"total_usd": 40, "count": 2})["cheer"] is None
+    assert D.view({"total_usd": 40, "count": 2})["to_go_amount"] == "$60"
+    assert D.view(None)["cheer"] is None and D.view(None)["newest"] is None
+    # past the last rung there is nothing left to count down to
+    top = D.view({"total_usd": 5_000_000, "count": 1})
+    assert top["to_go_text"] == "" and top["to_go_amount"] == ""
+
+
+def test_the_cache_remembers_the_milestone_already_cheered(tmp_path):
+    path = str(tmp_path / "donations.json")
+    D.save_cache(path, {"summary": {"ok": True, "total_usd": 512, "count": 3}, "cheered": 500})
+    assert D.load_cache(path)["cheered"] == 500
+    D.save_cache(path, {"cheered": "junk"})
+    assert not D.load_cache(path).get("cheered")
+
+
+def test_a_milestone_is_cheered_once_per_install(app_with_worker, tmp_path):
+    w, worker = app_with_worker
+    assert until(w, lambda: w.state("shellx")["donations"]["known"])
+    w.call("shellx.donations_submit", "250", "USD", "", "", False, "US", "")
+    assert until(w, lambda: (w.state("shellx")["donations"].get("cheer") or {}).get("usd") == 200)
+    w.call("shellx.donations_cheered", 200)
+    assert until(w, lambda: w.state("shellx")["donations"]["cheer"] is None)
+    assert w.state("shellx")["donations"]["newest"]["usd"] == 200
+    cache = D.load_cache(D.cache_path(str(tmp_path / "cfg" / "settings.json")))
+    assert cache["cheered"] == 200
+    w.call("shellx.donations_refresh")
+    time.sleep(0.5)
+    assert w.state("shellx")["donations"]["cheer"] is None
+
+
+def test_the_display_art_is_small_finished_sprites():
+    """Every picture the display names is shipped, as a strip of equal cells
+    in the display's own four shades, and the whole set stays tiny."""
+    import re
+    from PIL import Image
+    here = os.path.join(os.path.dirname(os.path.abspath(D.__file__)), "..", "webui", "static")
+    js = open(os.path.join(here, "js", "shellx_dmd.js"), encoding="utf-8").read()
+    table = re.search(r"export const DMD_SPRITES = \{(.*?)\};", js, re.S).group(1)
+    want = {m.group(1): int(m.group(2)) for m in re.finditer(r"(\w+):\s*(\d+)", table)}
+    art = os.path.join(here, "img", "donate")
+    assert {f[:-4] for f in os.listdir(art) if f.endswith('.png')} == set(want) and len(want) >= 10
+    total = 0
+    for name, cells in want.items():
+        path = os.path.join(art, name + ".png")
+        total += os.path.getsize(path)
+        im = Image.open(path)
+        assert im.mode == "LA" and im.width % cells == 0 and im.height <= 32, name
+        assert im.width // cells <= 128, name
+        grey, alpha = (band.tobytes() for band in im.split())
+        lit = {g for g, a in zip(grey, alpha) if a}
+        assert lit and lit <= {85, 170, 255}, name
+    assert total < 40_000
+    # the LCD look's pictures: the same cells, six times the detail
+    fine = os.path.join(art, 'lcd')
+    assert {f[:-4] for f in os.listdir(fine)} == set(want)
+    for name in want:
+        small, big = Image.open(os.path.join(art, name + '.png')), Image.open(os.path.join(fine, name + '.png'))
+        assert big.mode == 'LA' and big.size == (small.width * 6, small.height * 6), name
+    assert sum(os.path.getsize(os.path.join(fine, f)) for f in os.listdir(fine)) < 250_000
+    # three looks, each with a palette for every sprite, and the attract show's controls
+    assert re.search(r'DMD_LOOKS = \["amber", "color", "lcd"\]', js)
+    inks = set(re.findall(r'^  (\w+): \["#', js, re.M))
+    used = dict(re.findall(r'(\w+): "(\w+)"', re.search(r'const SPRITE_INK = \{(.*?)\};', js, re.S).group(1)))
+    assert set(used) == set(want) and set(used.values()) <= inks
+    for words in ('Previous screen', 'Next screen', 'Pause the display', 'Play the display'):
+        assert words in js
+    assert 'title=' not in js
+    # the display's words are capitals the 5x7 font has
+    words = re.findall(r'\.(?:c?text|line|big)\("([^"]+)"', js)
+    assert len(words) >= 8
+    for text in words:
+        assert re.fullmatch(r"[A-Z0-9 !?,.+$'-]+", text), text

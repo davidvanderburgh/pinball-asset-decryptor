@@ -26,6 +26,7 @@ from __future__ import annotations
 import os
 import re
 import struct
+import types
 
 #: the project sidecar's key
 STAGED_KEY = "scene_variants"
@@ -1100,8 +1101,9 @@ def theme_sources(project, sets, work, log=None):
         return {}
     rows = picture_rows(project)
     os.makedirs(work, exist_ok=True)
-    from ...core import colour_profile as cp, staged_changes
+    from ...core import colour_profile as cp, sharpen, staged_changes
     side = staged_changes.peek(project)
+    ticked = set((side or {}).get("image_sharpen") or ())
     settings = cp.asset_settings(project)
     out = {}
     for n in sorted(set(picks_by_set) | set(colour_by_set)):
@@ -1110,6 +1112,14 @@ def theme_sources(project, sets, work, log=None):
         got = {}
         for rel in sorted(set(own) | set(colour_by_set.get(n) or ())):
             src = own.get(rel) or theme1_source(project, rel)
+            keep = keeps_size(project, n, rel, own)
+            if own.get(rel) and rel in ticked and not keep and rows.get(rel) and os.path.isfile(src):
+                w, h = rows[rel][0][3:5]                # PAD-2290: sharpened before its colours
+                want = sharpen.Want(project, log=lambda line: log(*line))
+                src = want.picture(src, types.SimpleNamespace(width=w, height=h))
+                if want.failed:
+                    log("Themes: theme %d (%s)'s picture for %s was made bigger without the AI sharpening: %s"
+                        % (n, name, rel, want.failed), "warning")
             if rows.get(rel) and os.path.isfile(src):
                 try:
                     on, prof = theme_colour(project, n, rel, side, settings)
@@ -1121,7 +1131,7 @@ def theme_sources(project, sets, work, log=None):
                 except Exception as e:                  # noqa: BLE001
                     log("Themes: theme %d (%s)'s color profile could not be baked into %s (%s); it goes in "
                         "without it." % (n, name, rel, e), "warning")
-            got[rel] = (src, keeps_size(project, n, rel, own))
+            got[rel] = (src, keep)
         if got:
             out[n] = got
     return out

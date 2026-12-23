@@ -6154,9 +6154,13 @@ class App:
                      if rel in assignments},
                     {rel: v for rel, v
                      in (saved.get("video_length_slots") or {}).items()
-                     if rel in assignments})
+                     if rel in assignments},
+                    frozenset(r for r in (saved.get("video_sharpen") or ())
+                              if r in assignments))
         return (slots_by_rel, assignments,
                 frozenset(r for r in (saved.get("image_keep_size") or ())
+                          if r in assignments),
+                frozenset(r for r in (saved.get("image_sharpen") or ())
                           if r in assignments))
 
     # ------------------------------------------------------------------
@@ -6389,6 +6393,7 @@ class App:
             return None
         slots_by_rel, assignments, trim, no_conversion, asis = pend[:5]
         lengths = pend[5] if len(pend) > 5 else {}
+        sharpen = pend[6] if len(pend) > 6 else frozenset()
         from .core.video_slots import STOCK_SOURCE
         from .core import colour_profile, staged_changes
         # the game's own clips switched on for color (PAD-336): each one is
@@ -6438,7 +6443,8 @@ class App:
                     assets_dir=assets_dir, pin_byte_size=pin_size,
                     asis_overrides=asis, best_quality=best,
                     length_overrides=lengths,
-                    **({"sizes": sizes} if sizes else {}))
+                    **({"sizes": sizes} if sizes else {}),
+                    **({"sharpen": sharpen} if sharpen else {}))
 
     def _image_staging(self, assets_dir, pend=None):
         """:meth:`_video_staging` for the pictures: ``slots_by_rel``,
@@ -6452,7 +6458,9 @@ class App:
         # Pictures the user kept at their own size (PAD-154); the Write
         # re-serialises their scene around them.
         return dict(slots_by_rel=pend[0], assignments=pend[1],
-                    keep_size=pend[2] if len(pend) > 2 else frozenset())
+                    keep_size=pend[2] if len(pend) > 2 else frozenset(),
+                    **({"sharpen": pend[3]}
+                       if len(pend) > 3 and pend[3] else {}))
 
     def _stage_pending_image(self, assets_dir, cancel_cb=None,
                              progress_cb=None, staging=None):
@@ -6480,7 +6488,9 @@ class App:
                 staged, failures = stage_replacements(
                     slots_by_rel, assignments, log_cb=log_cb,
                     assets_dir=assets_dir, keep_size=keep_size,
-                    progress_cb=progress_cb, cancel_cb=cancel_cb)
+                    progress_cb=progress_cb, cancel_cb=cancel_cb,
+                    **({"sharpen": staging["sharpen"]}
+                       if staging.get("sharpen") else {}))
             self.msg_queue.put(LogMsg(
                 f"Applied {staged} image replacement(s)."
                 + (f"  {len(failures)} could not be converted (see above)."
@@ -6634,7 +6644,9 @@ class App:
                 if image:
                     pictures = image_slots.pictures_due(
                         image["slots_by_rel"], image["assignments"],
-                        assets_dir=assets_dir, keep_size=image["keep_size"])
+                        assets_dir=assets_dir, keep_size=image["keep_size"],
+                        **({"sharpen": image["sharpen"]}
+                           if image.get("sharpen") else {}))
                     pictures -= len(convert_ahead.ready(
                         "image", assets_dir, image,
                         colour_profile.active(assets_dir)))

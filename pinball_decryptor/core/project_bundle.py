@@ -535,6 +535,7 @@ SETTINGS_LEFT = {
         "audio", "video", "image", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "audio_cut",
         "audio_cut_rels", "audio_trim", "grow_keep_whole", "video_trim", "video_no_conversion", "video_best_quality",
         "video_asis_slots", "video_length_slots", "video_keep_size_slots", "image_keep_size", "image_place_own",
+        "image_sharpen", "video_sharpen",
         "image_color_slots", "image_color_profiles", "color_locked_switches", "replacement_names",
         "coin_door", "final_wizard", "topper"), _BAKED),
     **dict.fromkeys(("sound_modes", "jukebox", "video_variants"), _READ_BACK),

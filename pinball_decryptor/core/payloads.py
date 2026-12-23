@@ -222,6 +222,30 @@ register_host(Payload(
 ))
 
 
+_ESRGAN = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
+
+# PAD-2290: the AI sharpening (core/sharpen.py), the makers' own portable build
+# with its models inside, one zip per system.
+for _key, _name, _size, _sha in (
+        ("sharpen-windows", "windows", 45474481,
+         "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d"),
+        ("sharpen-macos", "macos", 51817124,
+         "e0ad05580abfeb25f8d8fb55aaf7bedf552c375b5b4d9bd3c8d59764d2cc333a"),
+        ("sharpen-linux", "ubuntu", 46931474,
+         "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96")):
+    register_host(Payload(
+        key=_key,
+        filename="realesrgan-ncnn-vulkan-20220424-%s.zip" % _name,
+        release_tag="xinntao/Real-ESRGAN v0.2.5.0",
+        sha256=_sha,
+        size=_size,
+        version="Real-ESRGAN v0.2.5.0 (xinntao, BSD-3-Clause and MIT)",
+        what="sharpens clips and pictures smaller than the one they replace",
+        dest="",
+        url=_ESRGAN + "realesrgan-ncnn-vulkan-20220424-%s.zip" % _name,
+    ))
+
+
 def is_published(payload: Payload) -> bool:
     """False while a payload has no pinned hash yet - the app then builds from
     source as it always did.  This is what lets the mechanism ship before the

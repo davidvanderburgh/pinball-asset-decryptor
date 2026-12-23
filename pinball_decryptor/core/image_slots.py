@@ -142,7 +142,8 @@ def _same_bytes(a, b):
 def stage_replacement(slot: ImageSlot, replacement_path: str,
                       keep_size: bool = False,
                       original_info: Optional[ImageInfo] = None,
-                      colour=None, out: Optional[str] = None):
+                      colour=None, out: Optional[str] = None, sharpen=None,
+                      cancel_cb=None):
     """Stage a single replacement over *slot*.
 
     The replacement is scaled to the slot's pixel dimensions (unless
@@ -150,7 +151,9 @@ def stage_replacement(slot: ImageSlot, replacement_path: str,
     ``slot.abs_path``.  *original_info* describes the slot's PRISTINE file
     when the caller has it (the slot's own file may already hold an earlier
     replacement).  *out*, when given, is the file the conversion goes to
-    instead of the slot's own (:mod:`core.convert_ahead`).
+    instead of the slot's own (:mod:`core.convert_ahead`).  *sharpen*, a
+    :class:`core.sharpen.Want`, has a picture smaller than the slot made
+    bigger by the AI sharpening (PAD-2290).
     Returns ``(ok, detail)`` — on success *detail*
     summarises the conversions (may be empty); on failure it's an error
     message.
@@ -171,8 +174,15 @@ def stage_replacement(slot: ImageSlot, replacement_path: str,
     try:
         info = (original_info or slot.info
                 or detect_image_info(slot.abs_path))
-        ok, detail = transcode_image_to(replacement_path, tmp, info,
+        source = replacement_path
+        if sharpen is not None and not keep_size:
+            source = sharpen.picture(source, info, cancel=cancel_cb)
+            if cancel_cb is not None and cancel_cb():
+                return False, "cancelled"
+        ok, detail = transcode_image_to(source, tmp, info,
                                         keep_size=keep_size, colour=colour)
+        if ok and sharpen is not None and sharpen.note:
+            detail = ", ".join(d for d in (sharpen.note, detail) if d)
         if ok and keep_size:
             detail = ", ".join(d for d in (detail, "own size kept") if d)
         if not ok:
@@ -256,7 +266,7 @@ class PictureCache(_StagedCache):
     FILE = PICTURE_CACHE
 
     @staticmethod
-    def recipe(rep, orig=None, keep_size=False, colour=None):
+    def recipe(rep, orig=None, keep_size=False, colour=None, sharpen=False):
         import hashlib
         import json
         try:
@@ -274,23 +284,40 @@ class PictureCache(_StagedCache):
                            # PAD-2022: an exported copy is the file it was copied from
                            os.path.normcase(_source_origin(rep)),
                            st.st_size, st.st_mtime_ns, shape, bool(keep_size),
-                           colour.key() if colour is not None else None])
+                           colour.key() if colour is not None else None]
+                          # PAD-2290: every other recipe is what it was
+                          + ([["sharpen", _sharpen_rev()]] if sharpen else []))
         return hashlib.sha1(blob.encode("utf-8")).hexdigest()
 
-    def kept(self, assets_dir, slot, rep, keep_size, colour):
+    def kept(self, assets_dir, slot, rep, keep_size, colour, sharpen=False):
         """Is *slot* already what staging *rep* into it would make?  Only a
         slot with its ``.orig/`` snapshot (staged before) can be."""
         from . import staged_originals
         snap = staged_originals.snapshot_path(assets_dir, slot.rel_path)
         if not snap:
             return False
-        return self.fresh(slot, self.recipe(rep or snap, snap, keep_size,
-                                            colour))
+        return self.fresh(slot, self.recipe(
+            rep or snap, snap, keep_size, colour,
+            sharpen and wants_sharpen(rep, snap, keep_size)))
+
+
+def _sharpen_rev():
+    from .sharpen import REV
+    return REV
+
+
+def wants_sharpen(rep, orig, keep_size=False):
+    """Is picture *rep*, ticked to be sharpened, small enough beside the
+    slot's stock file *orig* for that to change anything?"""
+    if not rep or keep_size:
+        return False
+    from .sharpen import picture_worth_it
+    return picture_worth_it(rep, detect_image_info(orig))
 
 
 def pictures_due(slots_by_rel: Dict[str, ImageSlot],
                  assignments: Dict[str, str], assets_dir=None,
-                 keep_size=frozenset()):
+                 keep_size=frozenset(), sharpen=frozenset()):
     """How many pictures :func:`stage_replacements` would stage if it ran
     now with the same arguments (PAD-489): the picks, the game's own
     pictures switched on behind the unlock, and the built pictures switched
@@ -309,7 +336,7 @@ def pictures_due(slots_by_rel: Dict[str, ImageSlot],
     def kept(rel, rep):
         return cache is not None and cache.kept(
             assets_dir, slots_by_rel[rel], rep, rel in keep_size,
-            colour or chosen.get(rel))
+            colour or chosen.get(rel), rel in sharpen)
 
     n = sum(1 for rel in picked if not kept(rel, assignments[rel]))
     if colour is None and assets_dir:
@@ -363,12 +390,14 @@ def picture_workers(pictures: int) -> int:
 def stage_replacements(slots_by_rel: Dict[str, ImageSlot],
                        assignments: Dict[str, str],
                        log_cb=None, progress_cb=None, assets_dir=None,
-                       keep_size=frozenset(), cancel_cb=None):
+                       keep_size=frozenset(), cancel_cb=None,
+                       sharpen=frozenset()):
     """Stage every assignment in *assignments* (rel_path -> replacement path).
 
     *slots_by_rel* maps the same rel_path keys to their ImageSlot.  Returns
     ``(staged, failures)`` where *failures* is a list of ``(rel_path, error)``.
-    Rel paths in *keep_size* are staged at the replacement's own dimensions.
+    Rel paths in *keep_size* are staged at the replacement's own dimensions;
+    those in *sharpen* are made bigger by the AI sharpening (PAD-2290).
 
     *assets_dir*, when given, snapshots each slot's pristine bytes under
     ``.orig/`` before the first overwrite so the edit can be reverted without a
@@ -429,7 +458,7 @@ def stage_replacements(slots_by_rel: Dict[str, ImageSlot],
         todo = []
         for rel, rep in items:
             if cache.kept(assets_dir, slots_by_rel[rel], rep, rel in keep_size,
-                          colour or chosen.get(rel)):
+                          colour or chosen.get(rel), rel in sharpen):
                 n_kept += 1
             else:
                 todo.append((rel, rep))
@@ -445,7 +474,7 @@ def stage_replacements(slots_by_rel: Dict[str, ImageSlot],
     try:
         staged += _stage_items(items, slots_by_rel, baseline, failures, cache,
                                colour, chosen, log_cb, progress_cb,
-                               assets_dir, keep_size, cancel_cb)
+                               assets_dir, keep_size, cancel_cb, sharpen)
     finally:
         if cache is not None:
             cache.save()
@@ -456,7 +485,7 @@ def stage_replacements(slots_by_rel: Dict[str, ImageSlot],
 
 def _stage_items(items, slots_by_rel, baseline, failures, cache, colour,
                  chosen, log_cb, progress_cb, assets_dir, keep_size,
-                 cancel_cb):
+                 cancel_cb, sharpen=frozenset()):
     """:func:`stage_replacements`' loop over the pictures it converts;
     returns how many it staged, *failures* gets the rest."""
     from . import staged_originals
@@ -473,6 +502,7 @@ def _stage_items(items, slots_by_rel, baseline, failures, cache, colour,
                      "its own picture, its own colors (No change)"),
                   "info")]
         original = snap = None
+        picked = bool(rep)
         if assets_dir:
             staged_originals.snapshot(assets_dir, rel, baseline.get(rel))
             # Fitted to the PRISTINE picture's size, which slot.info is only
@@ -486,13 +516,24 @@ def _stage_items(items, slots_by_rel, baseline, failures, cache, colour,
                 original = detect_image_info(snap)
             if rep is None:
                 rep = snap or slot.abs_path
+        want = None
+        if picked and assets_dir and rel in sharpen and wants_sharpen(
+                rep, snap or slot.abs_path, rel in keep_size):
+            from .sharpen import Want
+            want = Want(assets_dir, log=lines.append)
         ok, detail = stage_replacement(slot, rep, keep_size=rel in keep_size,
                                        original_info=original,
-                                       colour=colour or chosen.get(rel))
+                                       colour=colour or chosen.get(rel),
+                                       **({"sharpen": want,
+                                           "cancel_cb": cancel_cb}
+                                          if want else {}))
         if ok:
-            if cache is not None:
+            if cache is not None and not (want and want.failed):
                 cache.record(slot, cache.recipe(rep, snap, rel in keep_size,
-                                                colour or chosen.get(rel)))
+                                                colour or chosen.get(rel),
+                                                want is not None))
+            elif cache is not None:
+                cache.forget(rel)
             lines.append((f"  ✓ {rel}" + (f"  ({detail})" if detail else ""),
                           "success"))
         else:

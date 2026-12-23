@@ -53,8 +53,9 @@ LABELS = {k: label for k, label, _d in KINDS}
 _SIDECAR = {
     "extras": ("extras",),
     "scenes": ("score_colors",),
-    "images": ("image", "image_keep_size", "image_place_own"),
+    "images": ("image", "image_keep_size", "image_place_own", "image_sharpen"),
     "videos": ("video", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_variants",
+               "video_sharpen",
                "own_clips"),
     "sounds": ("audio", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole",
                "audio_cut_rels", "sound_modes", "audio_profiles"),

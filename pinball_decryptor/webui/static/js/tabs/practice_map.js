@@ -1973,7 +1973,7 @@ export function PracticeMap({ m }) {
   const countOf = (n) => kidsOf(n, m).filter((x) => !x.kind || listed(x, m)).length;
   return html`<div>
     ${askEl}
-    <${Card} cls="sm-board-card pm-board" title="Arrange the menu" sub="Drag a box to move it. Click a box to see it on the machine."
+    <${Card} cls="sm-board-card pm-board" title="Arrange the menu" sub="Build the start menu your players will see."
       extra=${html`<div class="row sm-jump">
         <${Button} size="sm" onClick=${() => back("undo", "redo")} disabled=${!hist.undo.length}
           title=${hist.undo.length ? "Undo the last change (Ctrl+Z)" : "Nothing to undo yet"}>↶ Undo<//>
@@ -1994,12 +1994,18 @@ export function PracticeMap({ m }) {
         <${Button} size="sm" kind="ghost" icon="x" onClick=${() => { remember(); call("attractmenu.clear_layout"); }}
           title=${"Take every folder and entry off the map. Undo puts them back."}>Clear<//>
       </div>`}>
-      <p class="small muted">This is the whole start menu, in the order the machine lists it. STANDARD, COMPETITION and the
-        challenges are ordinary entries. Pick the game on a new entry's box. Drop a box on the top or bottom edge of
-        another box to put it above or below. Drop it on the middle of a folder to put it inside. Click a name to rename it.</p>
-      <p class="small muted">Step folders don't use swapping text unless you switch it on. Click ⇄ SWAP TEXT on a folder's box to use it there.
-        Swap text in folders, in the Buttons box, must be on too.</p>
-      <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
+      ${""/* Simon (2026-12-23: "condense the space used here and make the whole lot a bit clearer - there is just no call to
+           action"): what to do, in four steps. A warning covers them for a moment, so it needs no room of its own */}
+      <div class="pm-how">
+        <ol class="pm-how-steps">
+          <li><b>Add</b><span>Drag a folder or an entry from the panel on the right. Pick the game on a new entry's box.</span></li>
+          <li><b>Move</b><span>Drag any box. Drop it on the edge of a box to go above or below it. Drop it on the middle of a folder to go inside.</span></li>
+          <li><b>Change</b><span>Click a name to rename it. Click ⇄ SWAP TEXT on a folder to show the player extra help. It is off by default.${
+            (m.options || {}).remind === false ? " Turn on Swap text in folders, in the Buttons box, first." : ""}</span></li>
+          <li><b>Check</b><span>Click a box, then See it on the machine ↓.</span></li>
+        </ol>
+        <div class="pm-how-warn" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
+      </div>
       <div class="mm-wrap">
         <div class="mm-scroll" ref=${fitRef}><div class="mm-fit" style=${{ width: W * fit + "px", height: H * fit + "px", position: "relative" }}><div class="mm" style=${{ width: W + "px", height: H + "px", transform: fit < 1 ? `scale(${fit})` : "", transformOrigin: "0 0" }}
             onDragLeave=${(e) => { if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget)) setOver(null); }}

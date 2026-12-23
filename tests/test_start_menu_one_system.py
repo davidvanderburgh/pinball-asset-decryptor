@@ -140,7 +140,7 @@ def test_the_machine_swaps_only_a_folder_the_card_names():
 def test_the_map_offers_the_switch_on_every_folder_and_says_it_is_needed():
     js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
     assert js.count("<${SwapChip} ") == 1 and "disabled=${list}" in js
-    assert "Step folders don't use swapping text unless you switch it on." in js
+    assert "Click ⇄ SWAP TEXT on a folder to show the player extra help. It is off by default." in js
 
 
 def test_switching_it_on_shows_the_folder_closed_in_the_preview():

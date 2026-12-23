@@ -81,7 +81,7 @@ def test_the_jjp_emulators_own_files_are_never_leftovers():
                       ("/var/tmp/jjp_run", GB, 60 * DAY)])
     assert sk.plan_wsl(s, NOW) == []
     assert wsl_disk._jjp_detail("jjp_GunsNRoses-v03.03") == \
-        "Emulator image: GunsNRoses-v03.03"
+        "Unpacked game: GunsNRoses-v03.03"
     assert wsl_disk._jjp_detail("jjp_devices.json") == \
         "the emulator's own files"
     assert wsl_disk._jjp_detail("jjp_verify_ab12") == "extract / write staging"
@@ -111,7 +111,7 @@ def test_an_emulator_game_goes_after_30_days_unplayed():
         "/var/tmp/pad_bofmulti_cache/BoF_lab.fun-29-17"]
     assert {p["why"] for p in plan} == {"unused"}
     assert plan[2]["what"] == \
-        "Jersey Jack Pinball: emulator image GunsNRoses-v03.03"
+        "Jersey Jack Pinball: unpacked game GunsNRoses-v03.03"
 
 
 def test_nothing_of_a_running_or_open_emulator_goes():
@@ -395,7 +395,8 @@ def test_the_window_explains_the_automatic_clean_up_and_runs_it(
         w.call("shellx.disk_open")
         assert until(w, lambda: not w.state("shellx")["disk"]["busy"])
         d = w.state("shellx")["disk"]
-        assert "after 30 days unplayed" in d["auto_note"]
+        assert "after 30 days unused" in d["auto_note"]
+        assert "more than 40 GB together" in d["auto_note"]
         assert "under 15 GB of room" in d["auto_note"]
         assert d["can_tidy"] is True
         assert w.call("shellx.disk_tidy_now") is True

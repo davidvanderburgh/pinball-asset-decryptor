@@ -918,6 +918,7 @@ def test_a_torn_cached_root_is_restored_again_not_trusted(mj, tmp_path, monkeypa
         def piece_bytes(self, part):
             return 1
     iso = str(tmp_path / "Sonic-v00.940.iso")
+    monkeypatch.setattr(mj.jjpstore, "identity", lambda i: "sonic-940")
     # a lookup that cannot restore hands back what is there (plan, the budget)
     assert mj.cached_root_raw(iso, str(tmp_path)) == str(raw)
     assert restored == []

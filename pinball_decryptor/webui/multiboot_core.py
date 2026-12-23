@@ -206,7 +206,7 @@ import types
 from dataclasses import (asdict, dataclass, field, fields as dc_fields,
                          replace)
 
-from ..core import config, runtime
+from ..core import config, runtime, space_keeper
 from . import compat
 from . import rig as _rig
 from . import multiboot_docker as _mac
@@ -11959,6 +11959,7 @@ class MultibootPanel:
                 self._ok("Card built and verified: %s%s" % (
                     form.out, "" if form.media_dir else
                     " (no prepared media - text-only menu)"))
+                space_keeper.trim_games_soon()  # it may have kept one more unpacked game
                 if after is not None:
                     after()
                 else:

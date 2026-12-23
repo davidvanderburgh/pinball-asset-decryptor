@@ -62,12 +62,32 @@ touch "$BASE/.used"
 # newer than its restore, and booting the old restore would run the old modes
 # with no error (PAD-1350).  Such a cache is dropped and restored again; never
 # while a game runs (it may be on it).
-if [ -s "$BASE/sda3.raw" ] && [ "$ISO" -nt "$BASE/sda3.raw" ]; then
+#
+# PAD-2328: builds share this copy, so it also says which game it is
+# (jjpstore.py).  Another ISO under the same name is told by that whatever its
+# date, and a build that restored it again has left the mounted root standing
+# on a deleted file: harmless while a game runs, dropped before the next one.
+JJP_STALE=""
+if [ -s "$BASE/sda3.raw" ]; then
+    if [ "$ISO" -nt "$BASE/sda3.raw" ]; then
+        JJP_STALE="the ISO is newer than its cached restore"
+    elif [ "$(python3 "$HERE/jjpstore.py" state --iso "$ISO" --base "$BASE" 2>/dev/null)" = "other" ]; then
+        JJP_STALE="the cached restore is not this ISO's game"
+    fi
+fi
+if [ -z "$JJP_STALE" ] && mountpoint -q "$JJP_ROOT" && [ "$(jjp_game_count)" = 0 ] \
+        && ! jjp_image_used_elsewhere "$BASE"; then
+    JJP_LOOP=$(findmnt -no SOURCE "$JJP_ROOT" 2>/dev/null)
+    case "$(cat "/sys/block/${JJP_LOOP##*/}/loop/backing_file" 2>/dev/null)" in
+        *"(deleted)") JJP_STALE="a build has restored this game again" ;;
+    esac
+fi
+if [ -n "$JJP_STALE" ]; then
     if [ "$(jjp_game_count)" != 0 ] || jjp_image_used_elsewhere "$BASE"; then
-        echo "mount.sh: $ISO was written after its cached restore, and a game is running; stop it first" >&2
+        echo "mount.sh: $JJP_STALE, and a game is running; stop it first" >&2
         exit 6
     fi
-    echo "the ISO is newer than its cached restore: restoring it again"
+    echo "$JJP_STALE: restoring it again"
     if [ "$(cat "$JJP_CURRENT" 2>/dev/null)" = "$BASE" ]; then
         bash "$HERE/stop.sh" >/dev/null 2>&1
         bash "$HERE/unjail.sh" >/dev/null 2>&1
@@ -75,7 +95,7 @@ if [ -s "$BASE/sda3.raw" ] && [ "$ISO" -nt "$BASE/sda3.raw" ]; then
     for m in "$BASE/root" "$BASE/rootb" "$BASE/boot" "$BASE/perm" "$BASE/iso"; do
         mountpoint -q "$m" && umount -l "$m" 2>/dev/null
     done
-    rm -f "$BASE"/sda*.raw
+    rm -f "$BASE"/sda*.raw "$BASE/sda3.id"
 fi
 
 # ROOT ONLY (2026-09-15).  The JJP menu program links against a handful of the
@@ -183,6 +203,11 @@ restore_one() {
     # $dest.part into place when it finished first.
     local tmp="$dest.part.$$"
     rm -f "$dest.part" "$tmp"
+    # A killed run's part is several GB nobody names again: gone with its run.
+    local old
+    for old in "$dest".part.*; do
+        [ -e "$old" ] && ! kill -0 "${old##*.}" 2>/dev/null && rm -f "$old"
+    done
     cat "$IMG/$part".*-ptcl-img.gz.* | gunzip -c \
         | partclone.restore -C -f 1 -B -s - -o "$tmp" 2>&1 >/dev/null \
         | tr '\r' '\n' \
@@ -222,7 +247,11 @@ PY
     mv -f "$tmp" "$dest"
 }
 
+JJP_FRESH=1; [ -s "$BASE/sda3.raw" ] && JJP_FRESH=0
 restore_one sda3 "$BASE/sda3.raw" || { echo "mount.sh: sda3 is required" >&2; exit 7; }
+# Say which game it is, so a build can start from it (PAD-2328).  Never for a
+# copy that was already here: nothing says what that one is.
+[ "$JJP_FRESH" = 1 ] && python3 "$HERE/jjpstore.py" stamp --iso "$ISO" --base "$BASE"
 if [ "$ROOT_ONLY" = "1" ]; then
     umount "$ISOMNT" 2>/dev/null || umount -l "$ISOMNT" 2>/dev/null
     echo "root: $BASE/sda3.raw"

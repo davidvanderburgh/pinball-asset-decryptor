@@ -13,6 +13,9 @@ from tests import _temp_hygiene, _worker_budget
 # reach the network for them by accident.  Tests of the fetch delenv this.
 os.environ.setdefault("PAD_NO_TOOL_DOWNLOAD", "1")
 os.environ.setdefault("PAD_NO_NOTICES", "1")
+# PAD-2328: a build under test must not hold the cap on this computer's real
+# emulator games.  A test of the space keeper takes this away for itself.
+os.environ.setdefault("PAD_SPACE_KEEPER", "0")
 # PAD-2279: "Use graphics card" is on by default for Spike 2. A test's clips
 # are made by libx264 on every PC, unless the test asks for the card.
 os.environ.setdefault("PAD_BUILD_ENCODER", "x264")

@@ -12,6 +12,9 @@ an extract names a picture after its bytes.  So here
   the part of a scene that draws it, and the two are compared by eye: their pixels, small;
 * a scene is paired by its path and its parts by their id, and a part is compared by what it draws
   on the screen: a 632 pixel picture at 100% and a 416 pixel one at 152% are the same size;
+* a theme is paired by its name, and compared by what it shows in its own way: its scenes, fonts,
+  video look, videos and music mode (Simon, 2026-12-23: "we should have a facility to compare and
+  merge themes too");
 * with a project of the stock game beside each, a difference also says who made it: this project,
   the other one, both, or the maker between two versions of the game.
 
@@ -31,7 +34,7 @@ from . import mod_transfer as MT
 from . import staged_originals
 
 #: what a comparison can take in, in the order the window lists them: ``(key, label, ready)``
-KINDS = (("pictures", "Pictures", True), ("scenes", "Scenes", True), ("text", "Text", False),
+KINDS = (("pictures", "Pictures", True), ("scenes", "Scenes", True), ("themes", "Themes", True), ("text", "Text", False),
          ("video", "Videos", False), ("audio", "Audio and music modes", False),
          ("service", "Service menu", False), ("modes", "Modes", False))
 
@@ -83,7 +86,7 @@ class Side:
                                            "keep": True}
         else:
             self.picks = scene_render.pending_pictures(self.folder) or {}
-        self._man, self._size, self._fonts, self._line_fonts = {}, {}, None, None
+        self._man, self._size, self._ink, self._fonts, self._line_fonts = {}, {}, {}, None, None
         self._texts = None
 
     @property
@@ -117,6 +120,31 @@ class Side:
             except Exception:                            # noqa: BLE001
                 self._size[rel] = None
         return self._size[rel]
+
+    def ink(self, font, art):
+        """The color the letters of *font* have on the whole, (red, green, blue), in a line drawn with *art* (its
+        own copy of the font: the profile and color baked into it), None for the font as it is."""
+        key = (font, repr(art))
+        if key not in self._ink:
+            import numpy as np
+            from PIL import Image
+            from ..plugins.stern import scene_render
+            rel, own, got = "scene_textures/%s.png" % font, scene_render._own_art(art), None
+            try:
+                im = self.image(rel) if own is None else Image.open(self.file(rel))
+                if im is not None:
+                    px = np.asarray(im.convert("RGBA"), dtype=np.float32)
+                    if own is not None:
+                        px = px.copy()
+                        px[..., :3] = np.clip(px[..., :3] * np.asarray((own[1] or (1, 1, 1))[:3], np.float32), 0, 255)
+                        px = np.asarray(own[0].apply_image(Image.fromarray(px.astype(np.uint8))).convert("RGBA"),
+                                        dtype=np.float32)
+                    px = px[px[..., 3] > 128][:, :3]
+                    got = tuple(float(v) for v in px.mean(axis=0)) if len(px) else None
+            except Exception:                            # noqa: BLE001 - not to be read: cannot tell
+                got = None
+            self._ink[key] = got
+        return self._ink[key]
 
     # -- scenes
     def scene(self, card, profiled=True):
@@ -678,6 +706,7 @@ def _part(side, man, n, parent):
             "color": ([[round(float(v), 2) for v in o.get("rgba") or ()] for o in texts],
                       _tints(_changes(SE._col_fp(n.get("col"))) if n.get("col") else []),
                       [o.get("art") for o in texts]),
+            "inks": [(side, o.get("font"), o.get("art")) for o in texts],
             "words": [str(o.get("text") or "") for o in texts],
             "text_box": [[float(v) for v in o.get("rect") or ()] for o in texts],
             "font": [(re.sub(r"_[0-9a-f]{8}$", "", str(o.get("font") or "")), o.get("font_px")) for o in texts],
@@ -796,8 +825,22 @@ def _quoted(words):
     return ", ".join("\"%s\"" % w.replace("\n", " ") for w in words) or "nothing"
 
 
-def scene_parts_apart(a, b):
-    """``{(part id, key): {"part", "key", "text"}}`` of two scenes read by :func:`_parts`."""
+def _same_ink(p, q):
+    """Whether two lines that differ only in what is baked into their own copy of the font come out alike: black
+    and white over colored letters is what a font whose letters are gray already shows."""
+    if not (_near(p["color"][:2], q["color"][:2], 0.011) and len(p["inks"]) == len(q["inks"])):
+        return False
+    for (sa, fa, ta), (sb, fb, tb) in zip(p["inks"], q["inks"]):
+        if not _near(ta, tb, 0.011):
+            x, y = sa.ink(fa, ta), sb.ink(fb, tb)
+            if x is None or y is None or not _near(x, y, 4.0):
+                return False
+    return True
+
+
+def scene_parts_apart(a, b, inks=False):
+    """``{(part id, key): {"part", "key", "text"}}`` of two scenes read by :func:`_parts`.  *inks*: a
+    line's own copy of its font counts by how its letters come out (:func:`_same_ink`)."""
     (pa, ka), (pb, kb) = a, b
     out = {}
 
@@ -822,7 +865,7 @@ def scene_parts_apart(a, b):
             add(p, key, text)
         if p["show"] != q["show"]:
             add(p, "show", "Shown or hidden at other times")
-        if not _near(p["color"], q["color"], 0.011):
+        if not _near(p["color"], q["color"], 0.011) and not (inks and _same_ink(p, q)):
             ca, cb = p["color"][0], q["color"][0]
             if len(ca) == len(cb) == 1 and ca != cb and len(ca[0]) >= 3 and len(cb[0]) >= 3:
                 add(p, "color", "Color %s in A; %s in B" % (_hex(ca[0]), _hex(cb[0])))
@@ -891,14 +934,14 @@ def both_parts(sa, a, sb, b):
     return (pa, ka), (pb, kb)
 
 
-def scene_apart(sa, a, sb, b):
+def scene_apart(sa, a, sb, b, inks=False):
     """:func:`scene_parts_apart` of scene *a* of *sa* and *b* of *sb*, and the pictures of their
     animations and filled shapes, judged by eye.  None when one of them has no such scene."""
     got = both_parts(sa, a, sb, b)
     if got is None:
         return None
     pa, pb = got
-    out = scene_parts_apart(pa, pb)
+    out = scene_parts_apart(pa, pb, inks)
     seen = {}
     for i, p in pa[0].items():
         q = pb[0].get(i)
@@ -982,11 +1025,196 @@ def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
     return {"rows": rows, "same": same}
 
 
+# ------------------------------------------------------------------ the themes
+def own_cards(side, n):
+    """The scenes theme *n* (2 and up) of the project *side* shows in its own way."""
+    from . import staged_changes
+    from ..plugins.stern import scene_share, scene_variants as SV
+    folder = str(side.folder)
+    pics = set(SV.set_pictures(folder, n)) | SV.theme_colour_rels(staged_changes.load(folder) or {}).get(n, set())
+    out = set(SV.scene_edits(folder, n)) | {rel.rpartition("#")[0] for rel in SV.scene_looks(folder, n)}
+    if pics:
+        out |= {card for card, man in side.trees.items() if card not in out and pics & {
+            "images/" + r for r in scene_share.manifest_pictures(man) | art_of(side, card)}}
+    return {c for c in out if (side.trees.get(c) or {}).get("root")}
+
+
+def art_of(side, card):
+    """The pictures the colored letters of a scene's lines are cut from."""
+    from ..plugins.stern import text_colour
+    fonts, out = text_colour.fonts_by_key(side.folder), set()
+    for key in {o.get("font") for o in (side.trees.get(card) or {}).get("objects", {}).values()
+                if o and o.get("kind") == "Text"}:
+        if fonts.get(key or "") is not None:
+            out.update(text_colour.font_pictures(side.folder, fonts[key]))
+    return out
+
+
+def theme_twins(here, there):
+    """``{theme of (B): the theme of (A) of the same name, else 0}``; theme 1 is each project itself."""
+    from ..plugins.stern import scene_variants as SV
+    mine = [x.strip().lower() for x in SV.set_names(str(here))]
+    return {n: 1 if n == 1 else next((m for m, x in enumerate(mine, 1) if m > 1 and x == name.strip().lower()), 0)
+            for n, name in enumerate(SV.set_names(str(there)), 1)}
+
+
+def _look(folder, n):
+    """Theme *n*'s video look as ``(profile dict or None, its name)``."""
+    from . import colour_profile as cp
+    from ..plugins.stern import scene_variants as SV
+    prof = SV.video_look(folder, n) if n else None
+    if prof is None:
+        return None, ""
+    raw = cp._profile_dict(prof)
+    return {k: v for k, v in raw.items() if k != "name"}, str(raw.get("name") or "")
+
+
+def _music(folder, n):
+    """The name of the music mode theme *n* picks, "" for none."""
+    from ..plugins.stern import scene_variants as SV
+    m = SV.music_of(folder, n) if n else 0
+    names = SV.music_modes(folder) if m else ()
+    return "" if not m else str(names[m - 1]).strip() if m <= len(names) else "Mode %d" % m
+
+
+def _same_file(a, b):
+    try:
+        if os.path.normcase(a) == os.path.normcase(b):
+            return True
+        if os.path.getsize(a) != os.path.getsize(b):
+            return False
+        with open(a, "rb") as f, open(b, "rb") as g:
+            while True:
+                x, y = f.read(1 << 20), g.read(1 << 20)
+                if x != y:
+                    return False
+                if not x:
+                    return True
+    except OSError:
+        return False
+
+
+def _same_layout(a, b):
+    """Whether two sheets of a font have their letters in the same places."""
+    import numpy as np
+    if a is None or b is None or a.size != b.size:
+        return False
+    x, y = (np.asarray(im.convert("RGBA"), dtype=np.float32)[..., 3] for im in (a, b))
+    return float((np.abs(x - y) > FAR_OFF).mean()) <= 0.02
+
+
+def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
+    """``{"rows": [...], "same": n, "twins": {theme of B: theme of A or 0}}``.  A row is one thing a theme
+    shows in its own way: ``{"id", "a", "b", "kind": "scene" | "font" | "look" | "clip" | "music" | "whole",
+    "n": the theme in B (0: only in A), "m": in A (0: none, and it is compared with theme 1), "theme": its
+    name, "name", "details", "sheets": a font's pictures in A, "say": [in A, in B] in words, "no": why it cannot be merged}``.
+    *side_of* ``("a" | "b", theme) -> Side``."""
+    from ..plugins.stern import scene_variants as SV
+    meter = meter or _Meter(None, None)
+    label_of = label_of or _short
+    here, there = str(sa.folder), str(sb.folder)
+    names_a, names_b = SV.set_names(here), SV.set_names(there)
+    twins = {n: m if m <= len(names_a) else 0
+             for n, m in {**theme_twins(here, there), **(twins or {})}.items() if n <= len(names_b)}
+    to_there = MT._model_remap(here, there)
+    cards = {to_there(c): c for c, m in sa.trees.items() if isinstance(m, dict) and m.get("root")}
+    sheets = {}
+    for x, ys in (_letter_pairs(sa, sb, to_there) if len(names_b) > 1 else {}).items():
+        if _font_of(x) and _font_of(ys[0]):
+            sheets["scene_textures/%s.png" % _font_of(x)] = "scene_textures/%s.png" % _font_of(ys[0])
+    rows, same = [], 0
+
+    def add(n, m, kind, key, name, text="", details=None, say=None, no=""):
+        rows.append({"a": key[0], "b": key[1], "kind": kind, "n": n, "m": m, "who": "", "name": name, "no": no,
+                     "theme": names_b[n - 1] if n else names_a[m - 1], "say": say,
+                     "details": details or [{"part": name, "key": kind, "text": text, "who": "", "n": 1}]})
+
+    for n, m in sorted(twins.items()):
+        first = len(rows)
+        if n > 1:
+            ta, tb = side_of("a", m or 1), side_of("b", n)
+            theirs, mine = own_cards(sb, n), own_cards(sa, m) if m else set()
+            todo = [(cards[c], c) for c in sb.trees if c in cards and (c in theirs or cards[c] in mine)]
+            for i, (a, b) in enumerate(todo):
+                meter.step(i, len(todo), "Comparing theme %s: %d of %d" % (names_b[n - 1], i, len(todo)))
+                off = scene_apart(ta, a, tb, b, inks=True) or {}
+                # the words of a line are every theme's: they are in the scene's own row
+                off = [d for k, d in sorted(off.items(), key=lambda z: (z[0][0], z[0][1])) if d["key"] != "words"]
+                if not off:
+                    same += 1
+                    continue
+                details = []
+                for d in off:
+                    twin = next((x for x in details if (x["part"], x["text"]) == (d["part"], d["text"])), None)
+                    if twin:
+                        twin["n"] += 1
+                    else:
+                        details.append(dict(d, who="", n=1))
+                add(n, m, "scene", (a, b), label_of(a), details=details)
+            own = {r[7:] for r in _theme_rels(there, n)} | ({r[7:] for r in _theme_rels(here, m)} if m else set())
+            fonts = {}
+            for x, y in sorted(sheets.items()):
+                if x not in own and y not in own:
+                    continue
+                off = _apart(ta, x, tb, y)
+                if off is not None and not off[0]:
+                    same += 1
+                    continue
+                fonts.setdefault((y, _font_name(os.path.basename(y)[:-4])), []).append(
+                    (x, off, _same_layout(ta.image(x), tb.image(y))))
+            for (y, name), got in fonts.items():         # a font a card has many copies of is one row
+                fit = [x for x, _off, ok in got if ok]
+                text = "Other colors" if all(off and off[0] == "colors" for _x, off, _ok in got) else "Other letters"
+                add(n, m, "font", (fit[0] if fit else got[0][0], y), name,
+                    text + (", %d copies of the font" % len(got) if len(got) > 1 else ""),
+                    no="" if fit else "This font's letters are in other places in Project A.")
+                rows[-1]["sheets"] = fit
+            clips_a, clips_b = SV.set_clips(here, m) if m else {}, SV.set_clips(there, n)
+            for rel in sorted(set(clips_a) | set(clips_b)):
+                x, y = clips_a.get(rel), clips_b.get(rel)
+                if x and y and _same_file(x, y):
+                    same += 1
+                    continue
+                stem = os.path.splitext(os.path.basename(rel))[0]
+                add(n, m, "clip", (rel, rel), "Video " + stem, "Plays another video",
+                    say=["Plays " + os.path.basename(p) if p else "The same video as theme 1" for p in (x, y)],
+                    no="" if not y or os.path.isfile(y) and os.path.isfile(os.path.join(here, *rel.split("/"))) else
+                    "Its file is missing: %s" % y if not os.path.isfile(y) else "Project A has no such video.")
+        look_a, look_b = _look(here, m), _look(there, n)
+        if look_a[0] != look_b[0]:
+            add(n, m, "look", ("look", "look"), "Video look", "Another color profile over the videos",
+                say=["Off" if p is None else name or "Its own color profile" for p, name in (look_a, look_b)])
+        play_a, play_b = _music(here, m), _music(there, n)
+        if play_a.lower() != play_b.lower():
+            have = [x.strip().lower() for x in SV.music_modes(here)]
+            add(n, m, "music", ("music", "music"), "Music mode", "Plays another music mode",
+                say=[x or "None of its own" for x in (play_a, play_b)],
+                no="" if not play_b or play_b.lower() in have else
+                "Project A has no music mode called %s. Make it first, then compare again." % play_b)
+        if n > 1 and not m and len(rows) == first:
+            add(n, 0, "whole", ("theme", "theme"), "The theme itself", "Only in B. It looks like theme 1 of Project A.",
+                say=["Not in this project", names_b[n - 1]])
+    for m in range(2, len(names_a) + 1):
+        if m not in twins.values():
+            add(0, m, "whole", ("theme", None), "The theme itself", "Only in A",
+                say=[names_a[m - 1], "Not in this project"])
+    for i, r in enumerate(rows):
+        r["id"] = "t%d" % i
+    return {"rows": rows, "same": same, "twins": twins}
+
+
+def _theme_rels(folder, n):
+    """The pictures theme *n* picks or colors."""
+    from . import staged_changes
+    from ..plugins.stern import scene_variants as SV
+    return set(SV.set_pictures(folder, n)) | SV.theme_colour_rels(staged_changes.load(folder) or {}).get(n, set())
+
+
 # ------------------------------------------------------------------ the whole comparison
 class Comparison:
     """The result, which can still draw what its rows are about."""
 
-    def __init__(self, here, there, stock_here="", stock_there="", kinds=("pictures", "scenes"), label_of=None,
+    def __init__(self, here, there, stock_here="", stock_there="", kinds=("pictures", "scenes", "themes"), label_of=None,
                  progress=None, cancel=None):
         check(here, there)
         for f in (stock_here, stock_there):
@@ -1005,14 +1233,27 @@ class Comparison:
         self.stock = (stock_here, stock_there)
         ref_a = Side(stock_here, True) if stock_here else None
         ref_b = (ref_a if stock_there == stock_here else Side(stock_there, True)) if stock_there else None
-        self.pictures = self.scenes = None
+        self.pictures = self.scenes = self.themes = None
+        self.label_of, self._sides = label_of, {}
         if "pictures" in self.kinds:
             self.pictures = compare_pictures(self.a, self.b, ref_a, ref_b, label_of, meter)
         if "scenes" in self.kinds:
             self.scenes = compare_scenes(self.a, self.b, ref_a, ref_b, label_of, meter)
+        if "themes" in self.kinds:
+            self.themes = compare_themes(self.a, self.b, self.side_of, label_of, meter)
+
+    def side_of(self, side, n):
+        """The project *side* (``"a"`` / ``"b"``) as its theme *n* shows it."""
+        one = self.a if side == "a" else self.b
+        if n < 2:
+            return one
+        if (side, n) not in self._sides:
+            from ..plugins.stern import scene_edit
+            self._sides[side, n] = Side(scene_edit.theme_dir(one.folder, n), trees=one.trees)
+        return self._sides[side, n]
 
     def row(self, rid):
-        for part in (self.pictures, self.scenes):
+        for part in (self.pictures, self.scenes, self.themes):
             for r in (part or {}).get("rows", ()):
                 if r["id"] == rid:
                     return r
@@ -1025,7 +1266,10 @@ class Comparison:
         s = self.a if side == "a" else self.b
         if r is None or not r.get(side):
             return None
-        if rid.startswith("s"):
+        if rid.startswith("t"):
+            s = self.side_of(side, (r["m"] if side == "a" else r["n"]) or 1)
+            img = s.draw_scene(r[side]) if r["kind"] == "scene" else s.image(r[side]) if r["kind"] == "font" else None
+        elif rid.startswith("s"):
             img = s.draw_scene(r[side])
         elif r.get("letters"):
             img = _letters(s, [x[0 if side == "a" else 1] for x in r["letters"]])
@@ -1110,7 +1354,8 @@ def write_report(cmp, path, ids=None, progress=None, cancel=None):
     for word, side, ver in (("Project A", cmp.a, cmp.versions[0]), ("Project B", cmp.b, cmp.versions[1])):
         out.append("<tr><th>%s</th><td>%s%s</td></tr>" % (word, esc(side.name), " (game version %s)" % esc(ver) if ver else ""))
     out.append("</table>")
-    parts = [(k, title, p) for k, title, p in (("pictures", "Pictures", cmp.pictures), ("scenes", "Scenes", cmp.scenes)) if p]
+    parts = [(k, title, p) for k, title, p in (("pictures", "Pictures", cmp.pictures), ("scenes", "Scenes", cmp.scenes),
+                                               ("themes", "Themes", cmp.themes)) if p]
     rows = {k: [r for r in p["rows"] if ids is None or r["id"] in ids] for k, _t, p in parts}
     total = sum(len(v) for v in rows.values())
     done = 0
@@ -1123,7 +1368,8 @@ def write_report(cmp, path, ids=None, progress=None, cancel=None):
         for r in rows[key]:
             meter.step(done, total, "Writing the report: %d of %d" % (done, total))
             done += 1
-            out.append("<section class=\"item\"><h3>%s</h3>" % esc(r["name"]))
+            out.append("<section class=\"item\"><h3>%s</h3>" % esc(
+                "%s: %s" % (r["theme"], r["name"]) if key == "themes" else r["name"]))
             who = "Changed by: %s" % WHO[r["who"]] if r["who"] else ""
             if key == "pictures":
                 bits = [what_words(r), who, "Scenes: " + ", ".join(r["scenes"]) if r["scenes"] else ""]
@@ -1133,6 +1379,9 @@ def write_report(cmp, path, ids=None, progress=None, cancel=None):
                     "<li><b>%s</b>%s: %s%s</li>" % (esc(d["part"]), " (%d alike)" % d["n"] if d["n"] > 1 else "", esc(d["text"]),
                                                   " (%s)" % esc(WHO[d["who"]]) if d["who"] else "")
                     for d in r["details"]))
+            if r.get("say"):
+                out.append("<p>Project A: %s. Project B: %s.</p></section>" % tuple(esc(x) for x in r["say"]))
+                continue
             out.append("<div class=\"pair\">")
             for word, side in (("Project A", "a"), ("Project B", "b")):
                 try:

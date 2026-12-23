@@ -354,6 +354,207 @@ def test_undo_drops_the_names_the_images_tab_gave_the_merged_pictures(make):
         k: v for k, v in before.items() if k != "replacement_names"}
 
 
+# ---- whole themes (Simon, 2026-12-23: "we should have a facility to compare and merge themes too")
+def _modes(root, *names):
+    data = staged_changes.load(root) or {}
+    data["sound_modes"] = {"names": list(names), "slots": {
+        "audio/idx0001.wav": {str(m): "C:/m%d.wav" % m for m in range(2, len(names) + 1)}}}
+    staged_changes.save(root, data)
+
+
+def _clip(root, n, rel, blob):
+    from pinball_decryptor.plugins.stern import scene_variants as SV
+    src = os.path.join(root, "%d_%s" % (n, os.path.basename(rel)))
+    with open(src, "wb") as f:
+        f.write(blob)
+    SV.set_clip(root, n, rel, src)
+
+
+def _slot(*roots):
+    for root in roots:
+        os.makedirs(os.path.join(root, "video"), exist_ok=True)
+        with open(os.path.join(root, "video", "intro.mp4"), "wb") as f:
+            f.write(b"stock")
+
+
+def _look(root, n, on=True):
+    from pinball_decryptor.plugins.stern import scene_variants as SV
+    data = staged_changes.load(root) or {}
+    data["video_color_profiles"] = {**(data.get("video_color_profiles") or {}), SV.video_key(n): GRAY_LOOK}
+    staged_changes.save(root, data)
+    SV.set_video_on(root, n, on)
+
+
+def _by_kind(cmp):
+    return {(r["theme"], r["kind"]): r for r in cmp.themes["rows"]}
+
+
+def test_a_scene_only_a_theme_shows_otherwise_has_a_row(make):
+    from pinball_decryptor.plugins.stern import scene_edit as SE
+    a, b = make("a"), make("b")
+    _theme(a, "Night"), _theme(b, "Other"), _theme(b, "night", ops=[MOVE])
+    cmp = PC.Comparison(a, b)
+    assert not cmp.scenes["rows"] and not cmp.pictures["rows"]
+    rows = _by_kind(cmp)
+    # a theme with nothing of its own is listed too, and one is paired by its name whatever its number
+    assert set(rows) == {("night", "scene"), ("Other", "whole")}
+    row = rows["night", "scene"]
+    assert (row["n"], row["m"]) == (3, 2) and row["details"]
+    before = _stamp(a)
+    out = PM.merge(cmp, [row["id"]])
+    assert out["themes"][0]["left"] == {} and [r["kind"] for r in out["cmp"].themes["rows"]] == ["whole"]
+    assert not SE.load(a)                                # theme 1 is as it was
+    assert not PC.scene_apart(_seen(a, 2), CARD, _seen(b, 3), CARD)
+    out["undo"].put_back()
+    assert {p: v[0] for p, v in _stamp(a).items()} == {p: v[0] for p, v in before.items()}
+
+
+def test_a_whole_theme_comes_in_as_a_new_one(make):
+    from pinball_decryptor.plugins.stern import scene_variants as SV
+    a, b = make("a"), make("b")
+    _slot(a, b), _modes(a, "Standard", "Heisei"), _modes(b, "Standard", "Showa", "Heisei")
+    n = _theme(b, "Mono", ops=[MOVE])
+    _clip(b, n, "video/intro.mp4", b"mono"), _look(b, n), SV.set_music(b, n, 3)
+    before, was_b = _stamp(a), _stamp(b)
+    cmp = PC.Comparison(a, b, kinds=("themes",))
+    assert {r["kind"] for r in cmp.themes["rows"]} == {"scene", "clip", "look", "music"}
+    assert not any(PM.why_not(r) for r in cmp.themes["rows"])
+    out = PM.merge(cmp, [r["id"] for r in cmp.themes["rows"]])
+    assert out["cmp"].themes["rows"] == [] and SV.set_names(a) == ["Standard", "Mono"]
+    # the music mode goes by its name, the video is a copy in the project
+    assert SV.music_of(a, 2) == 2 and SV.video_look(a, 2) is not None
+    own = SV.set_clips(a, 2)["video/intro.mp4"]
+    assert own.startswith(a) and open(own, "rb").read() == b"mono"
+    assert _stamp(b) == was_b
+    out["undo"].put_back()
+    assert {p: v[0] for p, v in _stamp(a).items()} == {p: v[0] for p, v in before.items()}
+
+
+def test_a_theme_goes_back_to_what_b_has(make):
+    from pinball_decryptor.plugins.stern import scene_variants as SV
+    a, b = make("a"), make("b")
+    _slot(a, b), _modes(a, "Standard", "Heisei")
+    n = _theme(a, "Mono", ops=[MOVE])
+    _clip(a, n, "video/intro.mp4", b"mono"), _look(a, n), SV.set_music(a, n, 2)
+    _theme(b, "Mono"), _theme(a, "Mine")
+    cmp = PC.Comparison(a, b, kinds=("themes",))
+    alone = _by_kind(cmp)["Mine", "whole"]
+    assert PM.why_not(alone).startswith("Only in A")
+    out = PM.merge(cmp, [r["id"] for r in cmp.themes["rows"]])
+    assert [r["theme"] for r in out["cmp"].themes["rows"]] == ["Mine"]
+    assert (SV.set_clips(a, n), SV.video_look(a, n), SV.music_of(a, n)) == ({}, None, 0)
+
+
+def test_theme_ones_look_and_what_a_has_no_place_for(make):
+    from pinball_decryptor.plugins.stern import scene_variants as SV
+    a, b = make("a"), make("b")
+    _slot(b), _modes(b, "Standard", "Showa"), _look(b, 1)
+    n = _theme(b, "Mono")
+    _clip(b, n, "video/intro.mp4", b"mono"), SV.set_music(b, n, 2)
+    cmp = PC.Comparison(a, b, kinds=("themes",))
+    rows = _by_kind(cmp)
+    assert PM.why_not(rows["Mono", "clip"]) == "Project A has no such video."
+    assert "no music mode called Showa" in PM.why_not(rows["Mono", "music"])
+    out = PM.merge(cmp, [rows["Standard", "look"]["id"]])
+    assert SV.video_look(a, 1) is not None and len(SV.set_names(a)) == 1 and out["themes"][0]["n"] == 1
+
+
+def test_a_theme_row_can_go_into_a_theme_of_another_name(make):
+    from pinball_decryptor.plugins.stern import scene_variants as SV
+    a, b = make("a"), make("b")
+    _theme(a, "Dark"), _theme(b, "Night", ops=[MOVE])
+    cmp = PC.Comparison(a, b)
+    ids = [r["id"] for r in cmp.themes["rows"] if r["n"]]
+    out = PM.merge(cmp, ids, themes={2: 2})
+    # from then on the two are compared with each other
+    assert SV.set_names(a) == ["Standard", "Dark"] and out["cmp"].themes["rows"] == []
+
+
+def _font(root, key, im):
+    sheets = os.path.join(root, "images", "scene_textures")
+    os.makedirs(os.path.join(sheets, "glyphs", key))
+    im.save(os.path.join(sheets, "glyphs", key, "U+0048_H.png"))
+    im.save(os.path.join(sheets, key + ".png"))
+    with open(os.path.join(sheets, "glyph_images.txt"), "w", encoding="utf-8") as f:
+        f.write("\t".join(["scene_textures/glyphs/%s/U+0048_H.png" % key, "scene_textures/%s.png" % key, "0x48",
+                           "0", "0", "64", "32", "F"]) + "\n")
+
+
+def test_a_line_keeps_its_look_when_its_font_comes_in(make, monkeypatch):
+    """(B)'s theme shows a line gray by a look of its own, over letters that stay red. (A)'s letters are gray, so the line
+    looks right; with (B)'s font it needs (B)'s look too."""
+    from pinball_decryptor.plugins.stern import text_colour
+    ta, tb = _tree(), _tree()
+    fa, fb = "radimg_F_8x8_aaaaaaaa", "radimg_F_8x8_bbbbbbbb"
+    ta[CARD]["objects"]["12"].update(font=fa, styled=True), tb[CARD]["objects"]["12"].update(font=fb, styled=True)
+    a, b = make("a", ta), make("b", tb)
+    _font(a, fa, _pic(RED).convert("L").convert("RGBA")), _font(b, fb, _pic(RED))
+    monkeypatch.setattr(text_colour, "font_pictures", lambda _d, font: ["images/scene_textures/%s.png" % font["key"]])
+    monkeypatch.setattr(text_colour, "fonts_by_key", lambda d: {k: {"key": k, "name": "F"} for k in (fa, fb)
+                                                                if os.path.isfile(os.path.join(d, "images", "scene_textures", k + ".png"))})
+    node = next(i for i, p in PC._parts(PC.Side(b), CARD)[0].items() if p["words"])
+    warm = dict(GRAY_LOOK, name="Warm", saturation=1.0, gain=[1.0, 0.8, 0.8])
+    _theme(b, "Mono", colors={"images/scene_textures/%s.png" % fb: {"color": True, "profile": warm}},
+           looks={"%s#%d" % (CARD, node): {"on": True, "profile": GRAY_LOOK}})
+    cmp = PC.Comparison(a, b, kinds=("themes",))
+    assert [r["kind"] for r in cmp.themes["rows"]] == ["font"]
+    out = PM.merge(cmp, [cmp.themes["rows"][0]["id"]])
+    assert out["cmp"].themes["rows"] == []
+
+
+def test_a_themes_font_is_a_row_of_its_own(make):
+    from pinball_decryptor.plugins.stern import scene_variants as SV
+    ta, tb = _tree(), _tree()
+    fa, fb = "radimg_F_8x8_aaaaaaaa", "radimg_F_8x8_bbbbbbbb"
+    ta[CARD]["objects"]["12"]["font"], tb[CARD]["objects"]["12"]["font"] = fa, fb
+    a, b = make("a", ta), make("b", tb)
+    _font(a, fa, _pic(RED)), _font(b, fb, _pic(RED))
+    n = _theme(b, "Mono", colors={"images/scene_textures/%s.png" % fb: {"color": True, "profile": GRAY_LOOK}})
+    cmp = PC.Comparison(a, b, kinds=("themes",))
+    row = _by_kind(cmp)["Mono", "font"]
+    assert (row["name"], row["sheets"], PM.why_not(row)) == ("Font F", ["scene_textures/%s.png" % fa], "")
+    out = PM.merge(cmp, [row["id"]])
+    assert out["themes"][0]["left"] == {} and not [r for r in out["cmp"].themes["rows"] if r["kind"] == "font"]
+    # the font is the same file in both: only the color comes in, for the theme alone
+    assert not SV.set_pictures(a, 2) and n == 2 and not staged_changes.load(a).get("image")
+
+
+def test_letters_that_come_out_alike_are_the_same(make):
+    """Black and white over colored letters, against a font whose letters are gray already: nothing to see."""
+    red, gray = make("a"), make("b")
+    grays = _pic(RED).convert("L").convert("RGBA")
+    for root, im in ((red, _pic(RED)), (gray, grays)):
+        im.save(os.path.join(root, "images", "scene_textures", "F.png"))
+    part = lambda side, art: {"color": ([[1.0] * 4], [], [art]), "inks": [(side, "F", art)]}      # noqa: E731
+    a, b, art = PC.Side(red), PC.Side(gray), {"profile": GRAY_LOOK, "mul": None}
+    assert PC._same_ink(part(a, art), part(b, None))
+    assert not PC._same_ink(part(a, None), part(a, art))
+    assert not PC._same_ink(part(a, dict(art, mul=[0.5, 0.5, 0.5])), part(b, None))
+
+
+def test_the_window_asks_where_a_ticked_theme_goes():
+    from pinball_decryptor.webui import shellx_compare as SC
+    from pinball_decryptor.plugins.stern import scene_variants as SV
+    asked = []
+
+    class Win(SC.CompareMixin):
+        class window:
+            @staticmethod
+            def ask_pick(_t, message, options, value=None, ok="Load"):
+                asked.append((message, [o["value"] for o in options], value))
+                return value
+    mp = pytest.MonkeyPatch()
+    mp.setattr(SV, "set_names", lambda _f: ["Standard", "Dark", "Night"])
+    found = [{"n": 2, "name": "Night", "cards": [], "ticked": 3, "into": 3}, {"n": 3, "name": "Dusk", "cards": [], "ticked": 1, "into": 0}]
+    try:
+        # there is no "do not bring" for what was ticked
+        assert Win()._cmp_ask_themes("x", found) == {2: 3, 3: 0}
+        assert [(o, v) for _m, o, v in asked] == [([2, 3, "new"], 3), ([2, "new"], "new")]
+        assert asked[0][0].startswith("You ticked 3 rows of theme 2 of Project B (Night).")
+    finally:
+        mp.undo()
+
+
 def test_the_window_asks_about_each_theme():
     from pinball_decryptor.webui import shellx_compare as SC
     from pinball_decryptor.plugins.stern import scene_variants as SV

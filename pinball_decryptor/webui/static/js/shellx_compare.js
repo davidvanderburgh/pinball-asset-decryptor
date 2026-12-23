@@ -8,7 +8,7 @@ import { registerDialog } from "./core/dialogs.js";
 import { FloatWin, useSingleton } from "./shellx_dialogs.js";
 
 const base = (f) => (f || "").replace(/[\\/]+$/, "").split(/[\\/]/).slice(-2).join(" / ");
-const TITLES = { pictures: "Pictures", scenes: "Scenes" };
+const TITLES = { pictures: "Pictures", scenes: "Scenes", themes: "Themes" };
 // Simon's words
 const REF_NOTE = "* Select an untouched (vanilla) extraction of Stern's original game, with the same Stern version number as the project itself. PAD uses the reference(s) to tell you who made each change. Leave them empty and PAD will still show the differences. Generally, just fill in Reference For (A). Fill in Reference For (B) as well if the two projects are not the same Stern version.";
 const NOT_YET = "PAD can't compare this yet.";
@@ -47,11 +47,17 @@ function Pair({ row, part, names }) {
         <div class="small muted ellip" title=${names[i]}>${names[i]}</div></figcaption></figure>`)}</div>`;
 }
 
+// a theme's video look, video or music mode: words, not pictures
+function Said({ say }) {
+  return html`<div class="sxc-pair">${["Project A", "Project B"].map((w, i) => html`<div key=${w} class="sxc-say"><b>${w}</b>
+    <div>${say[i]}</div></div>`)}</div>`;
+}
+
 function CompareDialog({ close }) {
   const dup = useSingleton("project_compare", close);
   const sx = useNs("shellx");
   const [ready, setReady] = useState(false);
-  const [on, setOn] = useState({ pictures: true, scenes: true });
+  const [on, setOn] = useState({ pictures: true, scenes: true, themes: true });
   const [part, setPart] = useState("pictures");
   const [who, setWho] = useState("");
   const [find, setFind] = useState("");
@@ -70,8 +76,8 @@ function CompareDialog({ close }) {
   const all = (cur && parts[cur].rows) || [];
   const rows = useMemo(() => {
     const t = find.trim().toLowerCase();
-    return all.filter((r) => (!who || (who === "?" ? !r.who : r.who === who))
-      && (!t || (r.name + " " + r.what + " " + (r.scenes || []).join(" ") + " "
+    return all.filter((r) => (!who || (cur === "themes" ? r.theme === who.slice(1) : who === "?" ? !r.who : r.who === who))
+      && (!t || (r.name + " " + (r.theme || "") + " " + r.what + " " + (r.scenes || []).join(" ") + " "
         + (r.details || []).map((d) => d.part + " " + d.text).join(" ")).toLowerCase().includes(t)));
   }, [all, who, find]);
   useEffect(() => { setSel(null); setWho(""); setFind(""); setTicks({}); }, [res]);
@@ -79,7 +85,9 @@ function CompareDialog({ close }) {
   const row = rows.find((r) => r.id === sel) || rows[0] || null;
   const picked = st.kinds.filter((k) => k.ready && on[k.key]).map((k) => k.key);
   const count = (w) => all.filter((r) => (w === "?" ? !r.who : r.who === w)).length;
-  const whos = res ? [{ value: "", label: "Changed by anyone (" + all.length + ")" },
+  const whos = cur === "themes" ? [{ value: "", label: "Every theme (" + all.length + ")" },
+    ...[...new Set(all.map((r) => r.theme))].map((t) => ({ value: "=" + t, label: t + " (" + all.filter((r) => r.theme === t).length + ")" }))]
+    : res ? [{ value: "", label: "Changed by anyone (" + all.length + ")" },
     ...["here", "there", "both", "game"].map((w) => ({ value: w, label: res.who[w] + " (" + count(w) + ")" })),
     { value: "?", label: "Not known (" + count("?") + ")" }].filter((o) => !o.value || count(o.value)) : [];
   const filtered = !!(who || find.trim());
@@ -90,9 +98,10 @@ function CompareDialog({ close }) {
   const cols = [
     { key: "tick", label: "", width: "34px", render: (r) => html`<span onClick=${(e) => e.stopPropagation()}><${Check} label="" checked=${!!ticks[r.id]}
       disabled=${!!r.no} title=${r.no || "Bring this into Project A."} onChange=${(v) => setTicks({ ...ticks, [r.id]: v })} /></span>` },
-    { key: "name", label: cur === "scenes" ? "Scene" : "Picture", width: "minmax(0,1.5fr)", render: (r) => html`<span class="ellip sx-cell" title=${r.name}>${r.name}</span>` },
+    { key: "name", label: { scenes: "Scene", themes: "What" }[cur] || "Picture", width: "minmax(0,1.5fr)", render: (r) => html`<span class="ellip sx-cell" title=${r.name}>${r.name}</span>` },
     { key: "what", label: "Difference", width: "minmax(0,1fr)", render: (r) => html`<span class="small ellip sx-cell" title=${r.what}>${r.what}</span>` },
-    { key: "who", label: "Changed by", width: "minmax(0,0.8fr)", render: (r) => html`<span class=${cx("small ellip sx-cell", !r.who && "muted")}>${res.who[r.who] || "Not known"}</span>` },
+    cur === "themes" ? { key: "theme", label: "Theme", width: "minmax(0,0.8fr)", render: (r) => html`<span class="small ellip sx-cell" title=${r.theme}>${r.theme}</span>` }
+      : { key: "who", label: "Changed by", width: "minmax(0,0.8fr)", render: (r) => html`<span class=${cx("small ellip sx-cell", !r.who && "muted")}>${res.who[r.who] || "Not known"}</span>` },
   ];
   return html`<${FloatWin} title="Compare projects" icon="compare" onClose=${close} cls="sx-compare"
     footer=${html`<${Button} icon="download" disabled=${!res || !rows.length}
@@ -131,16 +140,18 @@ function CompareDialog({ close }) {
       <div class="row sxc-bar"><${Check} label=${filtered ? "Tick these " + can.length : "Tick all " + can.length} checked=${allOn} disabled=${!can.length}
           title="Ticks every row listed now that can be merged." onChange=${tickAll} />
         <span class="small muted">${ticked.length ? ticked.length + " ticked to merge into Project A." : "Tick what you want Project A to take from Project B."}</span>
-        <span class="grow"></span><span class="small muted">${parts[cur].same} ${cur} are the same.${parts[cur].unread ? " " + parts[cur].unread + " could not be read." : ""}${res.stock ? "" : " Add a reference to see who made each change."}</span></div>
+        <span class="grow"></span><span class="small muted">${cur === "themes" ? parts[cur].same + " parts of the themes are the same." : parts[cur].same + " " + cur + " are the same."}${parts[cur].unread ? " " + parts[cur].unread + " could not be read." : ""}${res.stock || cur === "themes" ? "" : " Add a reference to see who made each change."}</span></div>
       <div class="sxc-body">
         <${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.id} selected=${row && row.id} onSelect=${(r) => setSel(r.id)}
           cls="card sx-fill" resizable widths=${widths} onResize=${setWidths}
           empty=${html`<div class="empty small">${all.length ? "Nothing matches." : "No differences."}</div>`} />
         <div class="card sxc-detail">${row ? html`<div class="h3 ellip" title=${row.name}>${row.name}</div>
-          <${Pair} row=${row} part=${cur} names=${res.names} />
+          ${cur === "themes" && row.versus ? html`<div class="small muted">Theme ${row.theme} of Project B, compared with ${row.versus}.</div>` : null}
+          ${row.say ? html`<${Said} say=${row.say} />` : html`<${Pair} row=${row} part=${cur} names=${res.names} />`}
+          ${cur === "themes" && row.no ? html`<${Note} kind="warn">${row.no}<//>` : null}
           ${cur === "pictures" ? html`<div class="small">${row.what}${row.who ? ". Changed by: " + res.who[row.who] : ""}</div>
             ${row.scenes.length ? html`<div class="small muted">Scenes: ${row.scenes.join(", ")}</div>` : null}`
-          : html`<ul class="sxc-list">${row.details.map((d, i) => html`<li key=${i}><b>${d.part}</b>${d.n > 1 ? " (" + d.n + " alike)" : ""}
+          : row.say ? null : html`<ul class="sxc-list">${row.details.map((d, i) => html`<li key=${i}><b>${d.part}</b>${d.n > 1 ? " (" + d.n + " alike)" : ""}
               <div class="small">${d.text}${d.who ? html` <span class="muted">· ${res.who[d.who]}</span>` : ""}</div></li>`)}</ul>`}`
           : html`<div class="empty small">Pick a row to see both.</div>`}</div>
       </div>`}

@@ -5587,7 +5587,11 @@ GENERAL_CONTENT = [
      "**Merge into (A)…**. A scene brings the pictures and animation frames it "
      "draws, and its lines' colors and words. If (B) has themes that show the scene in "
      "their own way, PAD asks which of your themes each one goes into. The letters of a font are a row of their own under "
-     "Pictures. PAD makes a backup first, **Undo merge** takes the merge back, and "
+     "Pictures.\n\n"
+     "**Themes** lists what each theme of (B) shows in its own way: scenes, fonts, video look, videos and music mode. "
+     "It is compared with your theme of the same name, or with theme 1 if you have none. Tick what you want and PAD asks "
+     "which theme it goes into, or makes a new one.\n\n"
+     "PAD makes a backup first, **Undo merge** takes the merge back, and "
      "(B) is never changed. To go the other way, open project (B) and compare "
      "again."),
     ("Moved to another PC?",

@@ -12,7 +12,8 @@ tabs, so each can be changed or cleared there and a Write builds them; (B) is on
   The pictures its parts draw come with it, an animation's frame by frame.
 * The themes (B) shows a ticked scene in otherwise go into themes of (A), those the user says
   (Simon, 2026-12-23: "it should ask if we want to do the theme for that scene here too"): the same
-  merge, with both projects read as the theme shows them (``scene_edit.ThemeDir``).
+  merge, with both projects read as the theme shows them (``scene_edit.ThemeDir``).  A row of a
+  theme itself brings that thing alone: a scene, a font, its video look, a video or its music mode.
 
 A scene is then compared again, and what is still different is said rather than assumed.  A backup
 is made first, a merge that fails or is cancelled is taken back, and :meth:`Undo.put_back` takes
@@ -40,7 +41,7 @@ def why_not(row):
     if not row.get("a"):
         return ("Only in B: this project has no place for it. It comes in with a scene that draws it."
                 if row["id"].startswith("p") else "Only in B: this project has no such scene.")
-    return ""
+    return row.get("no") or ""
 
 
 # ------------------------------------------------------------------ taking it back
@@ -105,7 +106,8 @@ class Undo:
 
     def _listing(self):
         from ..plugins.stern.scene_share import SHARED_DIR
-        return {os.path.join(d, f) for top in ("images", SHARED_DIR)
+        from ..plugins.stern.theme_file import FILES_DIR
+        return {os.path.join(d, f) for top in ("images", SHARED_DIR, FILES_DIR)
                 for d, _dirs, files in os.walk(os.path.join(self.folder, top)) for f in files}
 
     def done(self):
@@ -574,40 +576,27 @@ def _plan_scenes(sa, sb, cards, z, path, pics, fits, meter):
 
 # ------------------------------------------------------------------ the themes of a scene
 def themes_of(cmp, ids):
-    """The themes (2 and up) of (B) that show a ticked scene otherwise than its theme 1 does:
-    ``[{"n", "name", "cards": [(card in A, card in B), ...]}, ...]``."""
-    from . import staged_changes
-    from ..plugins.stern import scene_share, scene_variants as SV
+    """The themes of (B) that show a ticked scene otherwise than its theme 1 does, or have a ticked row
+    of their own (*ticked*: how many): ``[{"n", "name", "into": (A)'s theme of that name or 0, "cards":
+    [(card in A, card in B), ...], "ticked", "fonts", "clips", "look", "music"}, ...]``."""
+    from ..plugins.stern import scene_variants as SV
     folder = str(cmp.b.folder)
-    cards = [(r["a"], r["b"]) for r in (cmp.row(i) for i in ids)
-             if r is not None and r["id"].startswith("s") and not why_not(r)]
-    names = SV.set_names(folder) if cards else ()
-    colored = SV.theme_colour_rels(staged_changes.load(folder) or {}) if len(names) > 1 else {}
-    out, draws = [], {}
-    for n in range(2, len(names) + 1):
-        edits, looks = SV.scene_edits(folder, n), SV.scene_looks(folder, n)
-        lines = {rel.rpartition("#")[0] for rel in looks}
-        pics = set(SV.set_pictures(folder, n)) | colored.get(n, set())
-        mine = []
-        for a, b in cards:
-            if b not in draws:
-                draws[b] = {"images/" + r for r in scene_share.manifest_pictures(cmp.b.trees.get(b))
-                            | _art_of(cmp.b, b)}
-            if b in edits or b in lines or pics & draws[b]:
-                mine.append((a, b))
-        if mine:
-            out.append({"n": n, "name": names[n - 1], "cards": mine})
-    return out
-
-
-def _art_of(side, card):
-    """The pictures the colored letters of a scene's lines are cut from."""
-    from ..plugins.stern import text_colour
-    fonts, out = text_colour.fonts_by_key(side.folder), set()
-    for key in {o.get("font") for o in (side.trees.get(card) or {}).get("objects", {}).values()
-                if o and o.get("kind") == "Text"}:
-        if fonts.get(key or "") is not None:
-            out.update(text_colour.font_pictures(side.folder, fonts[key]))
+    rows = [r for r in (cmp.row(i) for i in ids) if r is not None and not why_not(r)]
+    cards = [(r["a"], r["b"]) for r in rows if r["id"].startswith("s")]
+    picked = [r for r in rows if r["id"].startswith("t")]
+    names, out = SV.set_names(folder) if cards or picked else (), []
+    for n in range(1, len(names) + 1):
+        own = PC.own_cards(cmp.b, n) if cards and n > 1 else ()
+        mine = [r for r in picked if r["n"] == n]
+        scenes = [c for c in cards if c[1] in own]
+        scenes += [c for c in ((r["a"], r["b"]) for r in mine if r["kind"] == "scene") if c not in scenes]
+        if scenes or mine:
+            out.append({"n": n, "name": names[n - 1], "cards": scenes, "ticked": len(mine),
+                        "into": mine[0]["m"] if mine else (cmp.themes or {}).get("twins", {}).get(n, 0),
+                        "fonts": [(x, r["b"]) for r in mine if r["kind"] == "font" for x in r["sheets"]],
+                        "clips": [r["b"] for r in mine if r["kind"] == "clip"],
+                        "look": any(r["kind"] == "look" for r in mine),
+                        "music": any(r["kind"] == "music" for r in mine)})
     return out
 
 
@@ -622,35 +611,134 @@ def _free_theme(folder, name):
 
 
 def _merge_theme(sa1, sb1, entry, into, stem, tmp, fits, meter):
-    """The scenes of *entry* (:func:`themes_of`) as (B)'s theme shows them, into theme *into* of (A)
-    (0: a new one).  Theme 1 of (A) has the scenes already."""
+    """What *entry* (:func:`themes_of`) has, as (B)'s theme shows it, into theme *into* of (A) (0: a
+    new one).  A scene of it leaves theme 1 of (A) alone."""
     from ..plugins.stern import scene_edit as SE, scene_share, scene_variants as SV
     folder = str(sa1.folder)
     if not into:
         SV.set_themes_on(folder, True)
-        into = SV.add_set(folder, _free_theme(folder, entry["name"]))
+        try:
+            into = SV.add_set(folder, _free_theme(folder, entry["name"]))
+        except SV.SceneVariantError as e:
+            raise PC.CompareError("Project A has no room for the theme %s: %s." % (entry["name"], e))
     names = SV.set_names(folder)
-    if not 2 <= into <= len(names):
+    if not (into == entry["n"] == 1 or 2 <= into <= len(names) and entry["n"] > 1):
         raise PC.CompareError("There is no theme %d in this project." % into)
+    out = {"n": into, "name": names[into - 1], "b": entry["n"], "from": entry["name"], "scenes": len(entry["cards"]),
+           "fonts": len({y for _x, y in entry["fonts"]}), "clips": len(entry["clips"]), "look": entry["look"], "music": entry["music"],
+           "left": {}}
+    if entry["cards"] or entry["fonts"]:
+        beside = _in_fonts(sa1, sb1, entry, into)        # scenes that look right now and use a font that changes
+        out["left"] = _merge_shown(sa1, sb1, entry, into, stem, tmp, fits, meter)
+        moved = _still_alike(sa1, sb1, entry["n"], into, beside, False)
+        if moved:
+            _merge_shown(sa1, sb1, dict(entry, cards=moved, fonts=[]), into, stem + " (2)", tmp, fits, meter)
+    _merge_media(folder, str(sb1.folder), entry, into, names[into - 1], meter)
+    return out
+
+
+def _in_fonts(sa1, sb1, entry, into):
+    """The scenes (B)'s theme shows in its own way that are not ticked, look the same in theme *into* already and
+    have a line in a font of *entry*.  A line can look as in (B) only because the font here had other colors
+    (letters red already, against yellow ones (B) turns red): once the font is as (B)'s, it needs (B)'s own look."""
+    from ..plugins.stern import text_colour
+    sheets = {x[len("scene_textures/"):-4] for x, _y in entry["fonts"]}
+    if not sheets:
+        return []
+    fonts = text_colour.fonts_by_key(sa1.folder)
+    keys = {k for k in fonts if k in sheets or sheets & {
+        os.path.basename(p)[:-4] for p in text_colour.font_pictures(sa1.folder, fonts[k])}}
+    ticked, own, there = {b for _a, b in entry["cards"]}, PC.own_cards(sb1, entry["n"]), MT._model_remap(
+        str(sa1.folder), str(sb1.folder))
+    cards = [(a, there(a)) for a, man in sa1.trees.items() if isinstance(man, dict) and man.get("root") and any(
+        o and o.get("kind") == "Text" and o.get("font") in keys for o in man["objects"].values())]
+    return _still_alike(sa1, sb1, entry["n"], into, [c for c in cards if c[1] in own and c[1] not in ticked], True)
+
+
+def _still_alike(sa1, sb1, n, into, cards, alike):
+    """Those of *cards* that look the same (*alike*) or not in theme *into* of (A) and theme *n* of (B)."""
+    from ..plugins.stern import scene_edit as SE
+    if not cards:
+        return []
+    sa, sb = PC.Side(SE.theme_dir(sa1.folder, into), trees=sa1.trees), PC.Side(SE.theme_dir(sb1.folder, n), trees=sb1.trees)
+    out = []
+    for a, b in cards:
+        off = PC.scene_apart(sa, a, sb, b, inks=True)
+        if off is not None and (not [d for d in off.values() if d["key"] != "words"]) == alike:
+            out.append((a, b))
+    return out
+
+
+def _merge_media(folder, there, entry, into, name, meter):
+    """The theme's own videos, video look and music mode."""
+    import shutil
+    from . import colour_profile as cp, staged_changes
+    from ..plugins.stern import scene_variants as SV, theme_file
+    n = entry["n"]
+    clips = SV.set_clips(there, n) if entry["clips"] else {}
+    for i, rel in enumerate(entry["clips"]):
+        meter.step(i, len(entry["clips"]), "Copying the videos of %s" % entry["name"])
+        src = clips.get(rel)
+        if src:                                          # a copy: (B) may be moved or changed later
+            home = os.path.join(folder, theme_file.FILES_DIR, theme_file._safe(name))
+            os.makedirs(home, exist_ok=True)
+            stem, ext = os.path.splitext(os.path.basename(src))
+            dst, k = os.path.join(home, stem + ext), 2
+            while os.path.exists(dst) and not PC._same_file(src, dst):
+                dst, k = os.path.join(home, "%s (%d)%s" % (stem, k, ext)), k + 1
+            if not os.path.exists(dst):
+                shutil.copyfile(src, dst + ".part")
+                os.replace(dst + ".part", dst)
+            src = dst
+        SV.set_clip(folder, into, rel, src)
+    if entry["look"] or entry["music"]:
+        SV.set_themes_on(folder, True)
+    if entry["look"]:
+        prof = SV.video_look(there, n)
+        if prof is not None:
+            data = staged_changes.load(folder) or {}
+            key = SV.video_key(into)
+            data["video_color_profiles"] = dict(data.get("video_color_profiles") or {}, **{key: cp._profile_dict(prof)})
+            staged_changes.save(folder, data)
+        SV.set_video_on(folder, into, prof is not None)
+    if entry["music"]:
+        want = PC._music(there, n).lower()
+        SV.set_music(folder, into, [x.strip().lower() for x in SV.music_modes(folder)].index(want) + 1 if want else 0)
+
+
+def _merge_shown(sa1, sb1, entry, into, stem, tmp, fits, meter):
+    """The scenes and fonts of *entry* into theme *into*; returns ``{card: [what is still different]}``."""
+    from ..plugins.stern import scene_edit as SE, scene_share
+    folder = str(sa1.folder)
     where, cards = SE.theme_dir(folder, into), entry["cards"]
     for a, _b in cards:
         SE.own_copy(where, a)
     sa, sb = PC.Side(where, trees=sa1.trees), PC.Side(SE.theme_dir(sb1.folder, entry["n"]), trees=sb1.trees)
     path = os.path.join(tmp, "theme %d" % entry["n"], stem + ".zip")
-    os.makedirs(os.path.dirname(path))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
         pics = _Pictures(sa, sb, z)
-        left, added, lines = _plan_scenes(sa, sb, cards, z, path, pics, fits, meter)
+        for x, y in entry["fonts"]:
+            c = pics.color(y)
+            if c["color"] and _bytes(sb.file(y)) == _bytes(sa.file(x)):
+                pics.colored["images/" + x] = c
+            else:
+                pics.add(x, y)
+        left, added, lines = _plan_scenes(sa, sb, cards, z, path, pics, fits, meter) if cards else ({}, {}, {})
     _loaded, missing = scene_share.import_extras(where, path, {
         "pictures": pics.take, "added": added, "lines": lines, "colored": pics.colored, "overlay": None,
         "files_profile": None}, overlay=False, files_profile=False, replaced_too=True)
     now, still = PC.Side(where, trees=sa1.trees), {}
     for i, (a, b) in enumerate(cards):
         meter.step(i, len(cards), "Checking theme %d" % into)
-        off = PC.scene_apart(now, a, sb, b)
+        off = PC.scene_apart(now, a, sb, b, inks=True)
         if off:
             still[a] = _said(off.values(), left.get(a, ()))
-    return {"n": into, "name": names[into - 1], "from": entry["name"], "scenes": len(cards), "left": still}
+    for x, y in entry["fonts"]:
+        off = PC._apart(now, x, sb, y)
+        if off is None or off[0]:
+            still[x] = ["%s: still looks different" % PC._font_name(os.path.basename(x)[:-4])]
+    return still
 
 
 def _said(details, left):
@@ -677,7 +765,7 @@ def merge(cmp, ids, fits=None, progress=None, cancel=None, themes=None):
     sa, sb = PC.Side(cmp.a.folder), PC.Side(cmp.b.folder)
     undo = Undo(sa.folder)
     try:
-        report = _merge(cmp, sa, sb, rows, fits or (lambda _r, _new: True), meter, themes or {})
+        report = _merge(cmp, sa, sb, rows, fits or (lambda _r, _new: True), meter, dict(themes or {}))
         undo.done()
     except BaseException:
         undo.put_back()
@@ -685,7 +773,7 @@ def merge(cmp, ids, fits=None, progress=None, cancel=None, themes=None):
     return dict(report, undo=undo)
 
 
-def _merge(cmp, sa, sb, rows, fits, meter, themes=()):
+def _merge(cmp, sa, sb, rows, fits, meter, themes):
     from ..plugins.stern import scene_share
     ticked = [r for r in rows if r["id"].startswith("p")]
     scenes = [(r["a"], r["b"]) for r in rows if r["id"].startswith("s")]
@@ -708,17 +796,20 @@ def _merge(cmp, sa, sb, rows, fits, meter, themes=()):
         _loaded, missing = scene_share.import_extras(sa.folder, path, {
             "pictures": pics.take, "added": added, "lines": {}, "colored": {}, "overlay": None,
             "files_profile": None}, overlay=False, files_profile=False)
-        went = [_merge_theme(sa, sb, e, themes[e["n"]], os.path.basename(path)[:-4], tmp, fits, meter)
-                for e in (themes_of(cmp, [r["id"] for r in rows]) if themes else ()) if e["n"] in themes]
-    return dict(_after(cmp, sb, rows, pics.take, left, missing, meter), pictures=n_ticked, scenes=len(scenes),
+        went = []
+        for e in themes_of(cmp, [r["id"] for r in rows]):
+            if e["ticked"] or e["n"] in themes:
+                into = 1 if e["n"] == 1 else themes.get(e["n"], e["into"])
+                went.append(_merge_theme(sa, sb, e, into, os.path.basename(path)[:-4], tmp, fits, meter))
+    return dict(_after(cmp, sb, rows, pics.take, left, missing, meter, {t["b"]: t["n"] for t in went}), pictures=n_ticked, scenes=len(scenes),
                 with_scenes=len(pics.take) - n_ticked, name=name, themes=went)
 
 
-def _after(cmp, sb, rows, took, left, missing, meter):
+def _after(cmp, sb, rows, took, left, missing, meter, into):
     """The comparison as it is now: every row the merge can have changed looked at again."""
     import copy
     new = copy.copy(cmp)
-    new.a, new.b = PC.Side(cmp.a.folder), sb
+    new.a, new.b, new._sides = PC.Side(cmp.a.folder), sb, {}
     merged = {r["id"] for r in rows}
     still = {}
     if cmp.pictures:
@@ -769,6 +860,9 @@ def _after(cmp, sb, rows, took, left, missing, meter):
             still[r["id"]] = _said(details, left.get(r["a"], ()))
             out.append(dict(r, details=details))
         new.scenes = dict(cmp.scenes, rows=out, same=same)
+    if cmp.themes:                                       # a theme shows theme 1 where it has nothing of its own
+        new.themes = PC.compare_themes(new.a, new.b, new.side_of, cmp.label_of, meter,
+                                       {n: m for n, m in {**cmp.themes["twins"], **into}.items() if m})
     return {"cmp": new, "left": still}
 
 
@@ -776,14 +870,30 @@ def fonts_left(cmp, ids):
     """The names of the changed fonts the ticked scenes' lines are drawn in that are not ticked
     themselves: a font's letters are shared by many scenes, so a scene does not bring them."""
     ids = set(ids)
+    themed = _theme_fonts_left(cmp, ids)
     used = {o.get("font") for r in (cmp.row(i) for i in ids) if r and r["id"].startswith("s") and r.get("a")
             for o in (cmp.a.trees.get(r["a"]) or {}).get("objects", {}).values() if o and o.get("kind") == "Text"}
     if not used:
-        return []
+        return themed
     font_of = {rel: font for font, per in PC._font_letters(cmp.a.folder).items() for rel in per.values()}
     return sorted({r["name"] for r in (cmp.pictures or {}).get("rows", ())
                    if r["what"] == "font" and r["id"] not in ids
-                   and used & {font_of.get(a) for a, _b in r["letters"]}})
+                   and used & {font_of.get(a) for a, _b in r["letters"]}}) + themed
+
+
+def _theme_fonts_left(cmp, ids):
+    """:func:`fonts_left` of the ticked scenes of a theme."""
+    rows = [r for r in (cmp.themes or {}).get("rows", ()) if r["kind"] == "font" and r["id"] not in ids and not r["no"]]
+    if not rows:
+        return []
+    sheet = {font: {"scene_textures/%s.png" % PC._font_of(rel) for rel in per.values()}
+             for font, per in PC._font_letters(cmp.a.folder).items()}
+    out = set()
+    for e in themes_of(cmp, ids):
+        used = {s for a, _b in e["cards"] for o in (cmp.a.trees.get(a) or {}).get("objects", {}).values()
+                if o and o.get("kind") == "Text" for s in sheet.get(o.get("font"), ())}
+        out |= {"%s in theme %s" % (r["name"], e["name"]) for r in rows if r["n"] == e["n"] and used & set(r["sheets"])}
+    return sorted(out)
 
 
 def shared_with(cmp, ids):

@@ -213,25 +213,34 @@ class CompareMixin:
 
     def _cmp_ask_themes(self, folder, found):
         """Simon (2026-12-23): "it should ask if we want to do the theme for that scene here too".
-        *found* (``project_merge.themes_of``); returns ``{theme of B: theme of A, 0 a new one}``, or
+        *found* (``project_merge.themes_of``, theme 1 left out); a theme with a ticked row of its own comes in, and
+        only where to is asked.  Returns ``{theme of B: theme of A, 0 a new one}``, or
         None when cancelled."""
         from ..plugins.stern import scene_variants as SV
         names, into, made = SV.set_names(folder), {}, 0
         for e in found:
-            n = len(e["cards"])
+            n, own = len(e["cards"]), e.get("ticked")
             free = [i for i in range(2, len(names) + 1) if i not in into.values()]
-            options = [{"value": "no", "label": "Do not bring this theme", "note": "Only the scenes themselves come in."}]
+            options = [] if own else [{"value": "no", "label": "Do not bring this theme", "note": "Only the scenes themselves come in."}]
             options += [{"value": i, "label": "Theme %d: %s" % (i, names[i - 1]),
-                         "note": "This theme of Project A shows %s as Project B's theme does. Its other scenes stay as "
-                                 "they are." % ("the scene" if n == 1 else "these scenes")} for i in free]
+                         "note": "What you ticked goes into this theme of Project A. The rest of it stays as it is." if own else
+                         "This theme of Project A shows %s as Project B's theme does. Its other scenes stay as "
+                         "they are." % ("the scene" if n == 1 else "these scenes")} for i in free]
             if len(names) + made < SV.MAX_SETS:
                 options.append({"value": "new", "label": "New theme: %s" % e["name"],
                                 "note": "Makes a new theme in Project A. The themes it has do not change."})
-            twin = next((i for i in free if names[i - 1].lower() == e["name"].lower()), None)
+            if not options:
+                compat.messagebox.showwarning(TITLE, "Project A has no room for the theme %s: it can have %d themes. "
+                                              "Untick that theme, or remove one of Project A's." % (e["name"], SV.MAX_SETS))
+                return None
+            twin = e.get("into") if e.get("into") in free else next(
+                (i for i in free if names[i - 1].lower() == e["name"].lower()), None)
             got = self.window.ask_pick(
-                TITLE, "Theme %d of Project B (%s) shows %s of the ticked scenes in its own way.\n\n"
+                TITLE, "You ticked %s of theme %d of Project B (%s).\n\nWhich theme of Project A does it go into?" % (
+                    _n(own, "row"), e["n"], e["name"]) if own else
+                "Theme %d of Project B (%s) shows %s of the ticked scenes in its own way.\n\n"
                 "Bring that into Project A too?" % (e["n"], e["name"], n), options,
-                twin or ("new" if options[-1]["value"] == "new" else "no"), ok="Continue")
+                twin or (options[-1]["value"] if options[-1]["value"] == "new" else options[0]["value"]), ok="Continue")
             if got is None:
                 return None
             if got == "new":
@@ -264,27 +273,38 @@ class CompareMixin:
         def count():
             return pm.shared_with(res, ids), pm.fonts_left(res, ids), pm.themes_of(res, ids)
         shared, fonts, found = off_loop(self.ctx, count)
-        themes = self._cmp_ask_themes(folder, found) if found else {}
+        asked = [e for e in found if e["n"] > 1]
+        themes = self._cmp_ask_themes(folder, asked) if asked else {}
         if themes is None:
             return False
         n_s = sum(r["id"].startswith("s") for r in rows)
-        n_p = len(rows) - n_s
-        what = " and ".join(_n(n, w) for n, w in ((n_p, "picture"), (n_s, "scene")) if n)
+        n_p = sum(r["id"].startswith("p") for r in rows)
+        parts = [_n(n, w) for n, w in ((n_p, "picture"), (n_s, "scene")) if n]
+        n_t = len(rows) - n_s - n_p
+        if n_t:
+            parts.append("%s of %s" % (_n(n_t, "row"), "theme %s" % found[0]["name"] if len(
+                {r["n"] for r in rows if r["id"].startswith("t")}) == 1 and len(found) == 1 else "the themes"))
+        what = ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
         text = ["Bring %s from Project B into Project A?" % what,
                 "Project A: %s\nProject B: %s" % (folder, res.b.folder)]
         if n_s:
             text.append("A scene brings the pictures and animation frames it draws. It replaces the changes you made to "
                         "that scene.")
-        coming = [e["name"] for e in found if e["n"] in themes]
+        coming = [e["name"] for e in found if e["n"] in themes and not e["ticked"]]
         if coming:
             text.append("Also brings the %s from Project B: %s." % ("theme" if len(coming) == 1 else "themes", ", ".join(coming)))
+        if any(e["ticked"] and e["cards"] for e in found):
+            text.append("A theme's scene replaces the changes you made to that scene in the theme it goes into. Theme 1 "
+                        "of Project A stays as it is.")
         if shared:
             text.append("%s not ticked will change too, because they draw the same pictures." % _n(shared, "scene"))
         if fonts:
             text.append("These scenes use %s that differ in Project B and are not ticked:\n%s\n"
-                        "Tick them under Pictures to bring their letters too."
+                        "Tick them under %s to bring their letters too."
                         % ("a font" if len(fonts) == 1 else "fonts",
-                           "\n".join(fonts[:6] + (["and %d more" % (len(fonts) - 6)] if len(fonts) > 6 else []))))
+                           "\n".join(fonts[:6] + (["and %d more" % (len(fonts) - 6)] if len(fonts) > 6 else [])),
+                           " and ".join(w for w, on in (("Pictures", any(" in theme " not in f for f in fonts)),
+                                                        ("Themes", any(" in theme " in f for f in fonts))) if on)))
         text.append("Undo merge takes it all back. If Project A has changed pictures, scenes or text already, PAD "
                     "makes a backup of them first. Project B is not changed.")
         if not compat.messagebox.askyesno(TITLE, "\n\n".join(text)):
@@ -322,11 +342,13 @@ class CompareMixin:
             if out["with_scenes"]:
                 said.append("%s came in with the scenes." % _n(out["with_scenes"], "picture"))
             for t in out["themes"]:
-                said.append("Theme %d (%s) now shows %s as theme %s of Project B does.%s" % (
-                    t["n"], t["name"], _n(t["scenes"], "scene"), t["from"],
-                    " %s could not be made exactly the same:\n%s" % (_n(len(t["left"]), "scene"), "\n".join(
+                got = [_n(t[k], w) for k, w in (("scenes", "scene"), ("fonts", "font"), ("clips", "video")) if t[k]]
+                got += [w for k, w in (("look", "the video look"), ("music", "the music mode")) if t[k]]
+                said.append("Theme %d (%s) now has this from theme %s of Project B: %s.%s" % (
+                    t["n"], t["name"], t["from"], ", ".join(got) or "a new theme, like theme 1",
+                    " %s could not be made exactly the same:\n%s" % (_n(len(t["left"]), "part"), "\n".join(
                         "%s: %s" % (names.get(card, card), why[0] if len(why) == 1 else "%d differences left" % len(why))
-                        for card, why in list(t["left"].items())[:4]) + (
+                        if card in names else why[0] for card, why in list(t["left"].items())[:4]) + (
                             "\nand %d more" % (len(t["left"]) - 4) if len(t["left"]) > 4 else "")) if t["left"] else ""))
             if out["left"]:
                 said.append("%s could not be made exactly the same and stayed in the list:\n%s" % (
@@ -385,6 +407,14 @@ class CompareMixin:
                  "what": "%d difference%s" % (len(r["details"]), "" if len(r["details"]) == 1 else "s"),
                  "details": r["details"], "sides": [bool(r["a"]), bool(r["b"])], "no": pm.why_not(r)}
                 for r in res.scenes["rows"]]}
+        if res.themes:
+            parts["themes"] = {"same": res.themes["same"], "rows": [
+                {"id": r["id"], "name": r["name"], "who": "", "kind": r["kind"], "theme": r["theme"], "say": r["say"],
+                 "what": r["details"][0]["text"] if len(r["details"]) == 1 else "%d differences" % len(r["details"]),
+                 "details": r["details"], "no": pm.why_not(r),
+                 "versus": "" if not r["n"] else "theme 1 of Project A, which has no theme of this name" if not r["m"]
+                 else "theme %d of Project A" % r["m"]}
+                for r in res.themes["rows"]]}
         return {"parts": parts, "names": [res.a.name, res.b.name], "versions": list(res.versions),
                 "who": pc.WHO, "stock": bool(any(res.stock))}
 

@@ -18,6 +18,8 @@
  *   port Godfather 02.03                   the report's port
  *   live                                   the events while a game is played too
  *   off                                    the owner unticked it (the address is kept for the tick's return)
+ *   board <what the app wrote>             a mode board this machine is on (PAD-2293, mode_board.h), up to 4: they
+ *                                          are posted to with the feed off or without an address too
  *
  * When a game ends.  The game's own hook lists say it: HookGameStart_ starts one, HookAttractModeStart_ after it
  * is its end (after the initials are entered: the scores stay on the game's score panel till the next start).  The
@@ -51,10 +53,12 @@
 #define FEED_KEY_MAX    48
 #define FEED_NAME_MAX   24          /* a count's name */
 
-typedef struct { char body[FEED_BODY]; int report; unsigned number; } feed_item;
+/* board: PAD-2293, 1 up: the mode board it is for (always a report), 0 the score feed's own */
+typedef struct { char body[FEED_BODY]; int report, board; unsigned number; } feed_item;
 
 static struct {
     int armed, live, off;
+    int post;                       /* PAD-2293: there is a feed to post to (armed without it: mode boards only) */
     char url[256], host[96], path[160], title[64], port_name[64];
     unsigned port;
     struct in_addr ip;
@@ -123,6 +127,10 @@ static int feed_parse_url(const char *u, char *host, unsigned hcap, unsigned *po
     return 1;
 }
 
+#define MB_FMT snprintf
+#include "mode_board.h"                 /* PAD-2293: the mode boards (feed_mu; the thread only reads the lines) */
+_Static_assert(MB_JSON_MAX <= FEED_BODY, "a board's post fits the queue");
+
 /* ---- scorefeed.cfg -------------------------------------------------------------------------------------------- */
 static void feed_word(const char *v, char *out, size_t cap)
 {
@@ -134,10 +142,11 @@ static void feed_word(const char *v, char *out, size_t cap)
     out[n] = 0;
 }
 
-/* 1 when the cfg asks for the feed and its address is one the thread can post to */
+/* 1 when the cfg asks for the feed and its address is one the thread can post to, or names a mode board (PAD-2293) */
+static int feed_load_address(void);
 static int feed_load(const char *dir)
 {
-    char path[700], line[400];
+    char path[700], line[MB_LINE_MAX + 8];
     snprintf(path, sizeof path, "%s/" FEED_CFG, dir);
     FILE *f = fopen(path, "r");
     if (!f) return 0;
@@ -151,8 +160,23 @@ static int feed_load(const char *dir)
         else if (!strncmp(line, "team ", 5)) feed_word(line + 5, feed.team, sizeof feed.team);
         else if (!strncmp(line, "machine ", 8)) feed_word(line + 8, feed.machine, sizeof feed.machine);
         else if (!strncmp(line, "key ", 4)) feed_word(line + 4, feed.key, sizeof feed.key);
+        else if (!strncmp(line, "board ", 6)) {                                        /* PAD-2293 */
+            const char *bad = mb_line(line + 6);
+            if (bad) lg("mode boards: a board line was left out - %s", bad);
+        }
     }
     fclose(f);
+    for (unsigned b = 0; b < mb.n; b++)
+        lg("mode boards: runs of \"%s\" are posted to http://%s:%u as \"%s\"", mb.b[b].mode, mb.b[b].host, mb.b[b].port,
+           mb.b[b].machine);
+    feed.post = feed_load_address();
+    if (!feed.post) { feed.live = 0; *feed.campaign = 0; }
+    return feed.post || mb.n;
+}
+
+/* 1 when the feed itself is on and can be posted to */
+static int feed_load_address(void)
+{
     if (feed.off) { lg("score feed: off (%s says so)", FEED_CFG); return 0; }
     if (!*feed.url) { lg("score feed: off - %s names no address", FEED_CFG); return 0; }
     if (!feed_parse_url(feed.url, feed.host, sizeof feed.host, &feed.port, feed.path, sizeof feed.path)
@@ -277,7 +301,7 @@ static size_t feed_live_json(char *o, size_t cap, const char *event, unsigned se
 }
 
 /* ---- the queue ---------------------------------------------------------------------------------------------- */
-static void feed_push(const char *body, int report, unsigned number)
+static void feed_push_to(int board, const char *body, int report, unsigned number)
 {
     pthread_mutex_lock(&feed_qmu);
     if (feed.head - feed.tail >= FEED_QUEUE) {
@@ -286,7 +310,8 @@ static void feed_push(const char *body, int report, unsigned number)
         for (i = feed.tail; i != feed.head && feed.q[i % FEED_QUEUE].report; i++) ;
         if (i == feed.head || !report) {
             pthread_mutex_unlock(&feed_qmu);
-            if (report) lg("score feed: game %u DROPPED - %d reports wait already", number, FEED_QUEUE);
+            if (report) lg("%s: game %u DROPPED - %d reports wait already", board ? "mode boards" : "score feed", number,
+                           FEED_QUEUE);
             return;
         }
         for (; i != feed.tail; i--) feed.q[i % FEED_QUEUE] = feed.q[(i - 1) % FEED_QUEUE];
@@ -294,32 +319,43 @@ static void feed_push(const char *body, int report, unsigned number)
     }
     feed_item *it = &feed.q[feed.head % FEED_QUEUE];
     snprintf(it->body, sizeof it->body, "%s", body);
-    it->report = report; it->number = number;
+    it->report = report; it->number = number; it->board = board;
     feed.head++;
     pthread_cond_signal(&feed_qcv);
     pthread_mutex_unlock(&feed_qmu);
 }
 
+static void feed_push(const char *body, int report, unsigned number) { feed_push_to(0, body, report, number); }
+
 /* ---- the send (the feed's own thread) ------------------------------------------------------------------------ */
 static long feed_left(long until) { long l = until - now_ms(); return l > 0 ? l : 0; }
 
-/* One POST of body; the HTTP status (2xx: taken), 0 with *why when it went wrong. */
-static int feed_post(const char *body, long timeout_ms, const char **why)
+/* One POST of body to the feed's address (board 0) or, signed, to a mode board's (1 up, PAD-2293); the HTTP status
+ * (2xx: taken), 0 with *why when it went wrong. */
+static int feed_post(int board, const char *body, long timeout_ms, const char **why)
 {
-    char req[FEED_BODY + 512], resp[64];
+    char req[FEED_BODY + 768], resp[64], sign[96] = "";
+    const struct mb_board *b = board ? &mb.b[board - 1] : NULL;
+    const char *host = b ? b->host : feed.host, *path = b ? b->path : feed.path;
+    unsigned port = b ? b->port : feed.port;
     long until = now_ms() + timeout_ms;
     size_t blen = strlen(body);
-    int m = feed.port == 80
-        ? snprintf(req, sizeof req, "POST %s HTTP/1.0\r\nHost: %s\r\n", feed.path, feed.host)
-        : snprintf(req, sizeof req, "POST %s HTTP/1.0\r\nHost: %s:%u\r\n", feed.path, feed.host, feed.port);
-    m += snprintf(req + m, sizeof req - (size_t)m, "User-Agent: PAD-score-feed\r\nContent-Type: application/json\r\n"
-                  "Content-Length: %zu\r\nConnection: close\r\n\r\n%s", blen, body);
+    int m = port == 80 ? snprintf(req, sizeof req, "POST %s HTTP/1.0\r\nHost: %s\r\n", path, host)
+                       : snprintf(req, sizeof req, "POST %s HTTP/1.0\r\nHost: %s:%u\r\n", path, host, port);
+    if (b) {
+        char hex[65];
+        mb_sign((unsigned)board - 1, body, blen, hex);
+        snprintf(sign, sizeof sign, "X-PAD-Sign: %s\r\n", hex);
+    }
+    m += snprintf(req + m, sizeof req - (size_t)m, "User-Agent: PAD-score-feed\r\n%sContent-Type: application/json\r\n"
+                  "Content-Length: %zu\r\nConnection: close\r\n\r\n%s", sign, blen, body);
     if (m <= 0 || (size_t)m >= sizeof req) { *why = "the report did not fit"; return 0; }
     int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (fd < 0) { *why = "no socket"; return 0; }
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof sa);
-    sa.sin_family = AF_INET; sa.sin_port = htons((unsigned short)feed.port); sa.sin_addr = feed.ip;
+    sa.sin_family = AF_INET; sa.sin_port = htons((unsigned short)port); sa.sin_addr = feed.ip;
+    if (b) memcpy(&sa.sin_addr, b->ip, 4);
     struct pollfd pf = { fd, POLLOUT, 0 };
     if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
         if (errno != EINPROGRESS) {
@@ -365,6 +401,26 @@ static int feed_post(const char *body, long timeout_ms, const char **why)
     return st;
 }
 
+/* PAD-2293: a mode board's post, up to 3 tries: a server that said no is not asked again, one that is not there is */
+static void feed_board_send(const feed_item *it)
+{
+    const struct mb_board *b = &mb.b[it->board - 1];
+    for (int t = 1; t <= FEED_TRIES; t++) {
+        const char *why = NULL;
+        int st = feed_post(it->board, it->body, FEED_TIMEOUT_MS, &why);
+        if (st >= 200 && st <= 299) {
+            lg("mode boards: game %u posted to the board of %s at http://%s:%u (HTTP %d): %s", it->number, b->mode, b->host,
+               b->port, st, it->body);
+            return;
+        }
+        int again = mb_again(st) && t < FEED_TRIES;
+        lg("mode boards: game %u not taken by the board of %s on try %d of %d - %s (HTTP %d)%s", it->number, b->mode, t,
+           FEED_TRIES, st ? mb_why(st) : why, st, again ? "" : " - DROPPED");
+        if (!again) return;
+        usleep(FEED_RETRY_MS * 1000);
+    }
+}
+
 static void *feed_thread(void *arg)
 {
     (void)arg;
@@ -376,9 +432,10 @@ static void *feed_thread(void *arg)
         feed.tail++;
         pthread_mutex_unlock(&feed_qmu);
         const char *why = NULL;
+        if (it.board) { feed_board_send(&it); continue; }             /* PAD-2293 */
         if (!it.report) {
             if (now_ms() < feed.live_hold_until) continue;            /* the server missed one: give it room */
-            int st = feed_post(it.body, FEED_LIVE_MS, &why);
+            int st = feed_post(0, it.body, FEED_LIVE_MS, &why);
             if (st < 200 || st > 299) {
                 feed.live_hold_until = now_ms() + FEED_LIVE_HOLD;
                 lg("score feed: a live event not taken - %s%s", why ? why : "?", " (the next ones wait 5 s)");
@@ -387,7 +444,7 @@ static void *feed_thread(void *arg)
         }
         for (int t = 1; t <= FEED_TRIES; t++) {
             why = NULL;
-            int st = feed_post(it.body, FEED_TIMEOUT_MS, &why);
+            int st = feed_post(0, it.body, FEED_TIMEOUT_MS, &why);
             if (st >= 200 && st <= 299) {
                 lg("score feed: game %u posted to %s (HTTP %d): %s", it.number, feed.url, st, it.body);
                 break;
@@ -428,6 +485,64 @@ static void feed_live(const char *event)
     if (!strcmp(event, "score")) feed.score_ms = now_ms();   /* the once-a-second limit is the score events' own */
 }
 
+/* PAD-2293: the game is over (feed_mu): a post for each mode board whose mode was played in it, made whole now, so a
+ * second try is the same post */
+static void feed_boards(const char *type, int players)
+{
+    struct { unsigned char rnd[16]; struct timespec now; long ms; unsigned number; } seed;
+    char body[FEED_BODY], id[33];
+    unsigned any = 0;
+    for (unsigned b = 0; b < mb.n; b++) any |= (unsigned)mb_played(b);
+    if (!any) return;
+    if (!strcmp(type, "cooperation") || !strcmp(type, "team")) {
+        lg("mode boards: game %u was a %s game - its runs are not for a board", feed.games, type);
+        return;
+    }
+    memset(&seed, 0, sizeof seed);
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (f) { if (fread(seed.rnd, 1, sizeof seed.rnd, f) != sizeof seed.rnd) seed.rnd[0] ^= 1; fclose(f); }
+    clock_gettime(CLOCK_REALTIME, &seed.now);
+    seed.ms = now_ms(); seed.number = feed.games;
+    mb_game_id(id, &seed, sizeof seed);
+    for (unsigned b = 0; b < mb.n; b++) {
+        if (!mb_played(b)) continue;
+        if (mb_json(body, sizeof body, b, feed.title, feed.port_name, feed.games, type, feed_unix(), id, (unsigned)players,
+                    feed.scores + 1))
+            feed_push_to((int)b + 1, body, 1, feed.games);
+        else lg("mode boards: a run of %s dropped - its post does not fit", mb.b[b].mode);
+    }
+}
+
+/* PAD-2293: a run of a mode ended (the host calls it where the mode does).  *no*: why it does not count on a board (a
+ * handicap, a difficulty other than Medium, co-op), or NULL.  *cap*: the room the host keeps a name in: one that filled
+ * it was cut, and is the board's mode that starts so. */
+static int feed_board_result(const char *name, size_t cap, int player, long long points, int won, long ms, const char *no)
+{
+    static unsigned said;                                     /* the game whose refusal was logged */
+    int ok = 0;
+    if (!feed.armed || !mb.n || !name) return 0;
+    if (strlen(name) + 1 >= cap)
+        for (unsigned b = 0; b < mb.n; b++)
+            if (!strncmp(mb.b[b].mode, name, cap - 1)) { name = mb.b[b].mode; break; }
+    if (mb_of(name) < 0) return 0;
+    if (player < 1) player = 1;                               /* a game that does not say who is up */
+    pthread_mutex_lock(&feed_mu);
+    if (feed.in_game && player <= FEED_PLAYERS) {
+        unsigned secs = ms > 0 ? (unsigned)(ms / 1000) : 0;
+        if (no) {
+            if (said != feed.games) lg("mode boards: player %d's run of %s does not count - %s", player, name, no);
+            said = feed.games;
+        } else {
+            ok = 1;
+            if (mb_note(name, (unsigned)player, points, won, secs))
+                lg("mode boards: player %d's best run of %s this game: %lld, %u s%s", player, name, points > 0 ? points : 0,
+                   secs, won ? ", won" : "");
+        }
+    }
+    pthread_mutex_unlock(&feed_mu);
+    return ok;
+}
+
 static void feed_game_end(const char *how)
 {
     char body[FEED_BODY], type[32] = "", chal[64] = "";
@@ -445,6 +560,8 @@ static void feed_game_end(const char *how)
     lg("score feed: game %u over (%s) - %d player(s): %lld %lld %lld %lld", feed.games, how, pl, feed.scores[1],
        feed.scores[2], feed.scores[3], feed.scores[4]);
     feed_live("game_end");                                    /* the live game_end goes out first, as on Stern */
+    feed_boards(type, pl);                                    /* PAD-2293 */
+    if (!feed.post) { feed.in_game = 0; feed.player = 0; return; }
     size_t n = feed_report_json(body, sizeof body, feed.title, feed.port_name, feed.games, type, chal, feed_unix(), pl,
                                 feed.scores);
     if (n) n = feed_online_json(body, n, sizeof body, feed.campaign, feed.team, feed.machine, feed.key, feed.n_counts,
@@ -471,6 +588,7 @@ static int feed_hk_game_start(void *a)
     memset(feed.ball, 0, sizeof feed.ball);
     memset(feed.scores, 0, sizeof feed.scores);
     feed.n_counts = 0; feed.counts_full_said = 0;               /* PAD-2137: each game counts from nothing */
+    mb_new_game();                                              /* PAD-2293: and so do its runs */
     lg("score feed: game %u started", feed.games);
     feed_live("game_start");
     pthread_mutex_unlock(&feed_mu);
@@ -590,6 +708,7 @@ static void feed_install(const char *dir)
         if (pthread_create(&t, NULL, feed_watch, NULL) == 0) pthread_detach(t);
     }
     feed.armed = 1;
+    if (!feed.post) { lg("mode boards: armed (no score feed)"); return; }
     lg("score feed: armed - each game's final scores are posted to %s%s (game end: %s; players %s)", feed.url,
        feed.live ? ", and each thing that happens while a game is played" : "",
        attract ? "the game's attract hook" : "back to the attract state", feed_num_players ? "counted by the game" : "seen up");
@@ -601,7 +720,7 @@ static int feed_online_add(const char *name, long long n)
 {
     int ok = 0;
     pthread_mutex_lock(&feed_mu);
-    if (feed.armed && feed.in_game && feed_count_name_ok(name)) {
+    if (feed.armed && feed.post && feed.in_game && feed_count_name_ok(name)) {
         int i;
         for (i = 0; i < feed.n_counts && strcmp(feed.count_name[i], name); i++) ;
         if (i < feed.n_counts) { feed.count_val[i] += n; ok = 1; }
@@ -610,7 +729,7 @@ static int feed_online_add(const char *name, long long n)
             feed.count_val[i] = n; feed.n_counts++; ok = 1;
         }
     }
-    if (!ok && feed.armed && feed.in_game && !feed.counts_full_said) {
+    if (!ok && feed.armed && feed.post && feed.in_game && !feed.counts_full_said) {
         feed.counts_full_said = 1;
         lg("online co-op: count \"%.30s\" not kept - %s", name ? name : "",
            feed_count_name_ok(name) ? "this game has 8 counts already" : "a count's name is letters, digits, _ - .");

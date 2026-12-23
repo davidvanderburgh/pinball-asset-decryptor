@@ -2710,6 +2710,12 @@ def _c_str(text):
     return '"%s"' % s
 
 
+def _c_name(text):
+    """``text`` as a C string literal that is byte for byte its UTF-8: what the runtime compares (PAD-2293)."""
+    return '"%s"' % "".join(chr(b) if 32 <= b < 127 and chr(b) not in '"\\?' else "\\%03o" % b
+                            for b in str(text or "").encode("utf-8"))
+
+
 def _comment(text):
     s = "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in str(text or ""))
     return s.replace("*/", "* /").replace("/*", "/ *")
@@ -3939,8 +3945,7 @@ def to_c(program, slug):
     L.append("static unsigned total_due;            /* PAD-574: ticks until its TOTAL: an Award it ended on shows first */")
     L.append("static int drain_long;                 /* PAD-622: its TOTAL at a drain, as long as the game's own */")
     L.append("static int drain_hold;                 /* PAD-622: the game's end of ball waits on it (set once it does) */")
-    if battle_slots or place_ids or challenge_names or g.battle_won:
-        L.append("static int battle_won;                 /* PAD-706: an End the mode block won the battle it replaced */")
+    L.append("static int battle_won;                 /* PAD-706: an End the mode block won it (the battle it replaced too) */")
     if challenge_names:
         L.append("static int challenge_run;              /* PAD-710: it runs on a challenge pick: its end counts the game's mode */")
     if battle_slots:
@@ -4544,8 +4549,7 @@ def to_c(program, slug):
     L.append("    }")
     L.append("    run.begun_at = pm_ms();")
     L.append("    run.counted = counted && !pick_go;")
-    if battle_slots or place_ids or challenge_names or g.battle_won:
-        L.append("    battle_won = 0;")
+    L.append("    battle_won = 0;")
     L.append("    run.on = 1;")
     L.append("    run.player = pm_player();")
     if g.lit:
@@ -4623,8 +4627,7 @@ def to_c(program, slug):
     L.append("    ending = 1;")
     if menus:
         L.append("    menus_close();                    /* PAD-1404: before When the mode ends, which may open one */")
-    if battle_slots or place_ids or challenge_names:
-        L.append("    const int won = battle_won;       /* PAD-706: as it ended, before When the mode ends runs */")
+    L.append("    const int won = battle_won;       /* PAD-706: as it ended, before When the mode ends runs */")
     L.append("    if (!giving_back) on_mode_end();   /* PAD-1834: a start given back did not happen */")
     L.append("    ending = 0;")
     if media:   # PAD-733: KING CAESAR's final blow asks its clip, then End - the TOTAL was hidden under it
@@ -4694,6 +4697,16 @@ def to_c(program, slug):
     L.append("        pm_end();")
     L.append("    }")
     L.append('    pm_log("END (%s): %u scores, total %llu", why, run.shots, (unsigned long long)run.total);')
+    L.append("    if (GAME_MODES == 3) {            /* PAD-2293: the mode's board, where there is one: each player's run */")
+    L.append("        unsigned q;")
+    L.append("        if (run.player >= 1 && run.player <= 4) own_p[run.player].total = run.total;")
+    L.append("        for (q = 1; q <= 4; q++)")
+    L.append("            if (own_p[q].total || q == run.player)")
+    L.append("                pm_board_result(%s, q, (long long)own_p[q].total, won, run.elapsed / TICKS_PER_SECOND);"
+             % _c_name(name))
+    L.append("    } else if (!giving_back)")
+    L.append("        pm_board_result(%s, run.player, (long long)run.total, won, run.elapsed / TICKS_PER_SECOND);"
+             % _c_name(name))
     if battle_slots:
         L.append("    if (battle_held && !giving_back) {   /* PAD-706: the battle it replaced, won or lost: the game counts it */")
         L.append("        battle_held = 0;")

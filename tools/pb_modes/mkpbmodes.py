@@ -1420,6 +1420,7 @@ def cfg_text(modes, port, font=None, title=None):
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
+        out.append("name %s" % (m.get("name") or "")[:63])         # PAD-2293: a mode board names it so
         out.append("file %s" % mode_slug(m)[:47])                    # PAD-2240: startn / endn find it by this
         if (m.get("use_handicap") or "yes").strip().lower() == "no":
             out.append("hc_off 1")

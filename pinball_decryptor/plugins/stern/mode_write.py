@@ -1228,6 +1228,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         screen_into(result, os.path.join(scratch, "screens"), screen_times, only=False)
     if score_feed:                                   # PAD-1204
         feed_into(result, game_elf, scratch, score_feed, only=False, online_setting=online_setting)
+    from . import mode_boards as MBS                 # PAD-2293: the boards this project's modes are on
+    MBS.into_plan(result, game_elf, scratch)
     if records:                                      # PAD-1280
         records_into(result, game_elf, scratch, records)
     if saved:                                        # PAD-1402

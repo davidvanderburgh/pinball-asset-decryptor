@@ -20,9 +20,15 @@ posts to the campaign's server and names the campaign, as Stern's does (:func:`.
     machine Dave's Godfather
     key letmein
 
+PAD-2293: a line for each mode board one of the title's modes is on (:mod:`.mode_boards`), whether the feed is on or
+off::
+
+    board http://192.168.1.60:8091/|<board id>|<this machine's key>|<rules>|<machine>|<mode>
+
 What the machine posts is Stern's, field for field, so one server reads every maker's games."""
 import os
 
+from . import mode_boards as _MB
 from .stern import score_feed as _SF
 
 CFG_NAME = "scorefeed.cfg"
@@ -141,6 +147,44 @@ class ModeFolderFeed:
         self.write(label, r["on"], r["url"], r["live"])
         return new
 
+    # ---- PAD-2293: mode boards --------------------------------------------------------------------------------
+    def boards_path(self, label):
+        return os.path.join(self._cm().modes_root(), label, _MB.FILE_NAME)
+
+    def boards_load(self, label):
+        """The boards *label*'s modes joined (:func:`.mode_boards.normal`)."""
+        import json
+        raw = None
+        if label:
+            try:
+                with open(self.boards_path(label), encoding="utf-8") as f:
+                    raw = json.load(f)
+            except (OSError, ValueError):
+                raw = None
+        return _MB.normal(raw)
+
+    def boards_modes(self, label):
+        """*label*'s modes as :func:`.mode_boards.mode` rows."""
+        return _MB.folder_modes(self._cm(), label) if label else []
+
+    def boards_save(self, label, settings):
+        """Keep *label*'s joined boards, then ``scorefeed.cfg`` to match. Returns the settings now kept."""
+        import json
+        new, path = _MB.normal(settings), self.boards_path(label)
+        if new["boards"]:
+            self._cm().title_dir(label)
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(new, f, indent=2)
+        elif os.path.isfile(path):
+            os.remove(path)
+        r = self.read(label)
+        self.write(label, r["on"], r["url"], r["live"])
+        return new
+
+    def board_lines(self, label):
+        s = self.boards_load(label)
+        return _MB.cfg_lines(s, self.boards_modes(label)) if s["boards"] else []
+
     def cfg_text(self, label, on, url, live):
         """``scorefeed.cfg``: the address, the game's name and port for the reports, ``live``, ``off`` when
         unticked."""
@@ -155,15 +199,17 @@ class ModeFolderFeed:
             return ("# PAD-2137: online co-op - every game goes to the campaign's server (the Network tab's Online "
                     "co-op)\n# own %s\nfeed %s\ntitle %s\nport %s\n" % (own, oc["url"].strip(), title,
                                                                     (" ".join((game, ver)).strip())[:63])
-                    + "".join(ln + "\n" for ln in OC.cfg_lines(oc)))
+                    + "".join(ln + "\n" for ln in OC.cfg_lines(oc) + self.board_lines(label)))
         return ("# PAD-2101: each game's final scores, posted to the owner's own server (the Network tab's Score feed)\n"
                 + ("feed %s\n" % url if url else "") + "title %s\n" % title
                 + "port %s\n" % (" ".join((game, ver)).strip())[:63]
-                + ("live\n" if live else "") + ("" if on else "off\n"))
+                + ("live\n" if live else "") + ("" if on else "off\n")
+                + "".join(ln + "\n" for ln in self.board_lines(label)))
 
     def write(self, label, on, url, live):
         path = self.cfg_path(label)
-        if not on and not url and not live and not self.online_wanted(label):
+        if not on and not url and not live and not self.online_wanted(label) \
+                and not self.boards_load(label)["boards"]:
             if os.path.isfile(path):
                 os.remove(path)
             return
@@ -184,6 +230,24 @@ class ModeFolderFeed:
         r = self.read(label)
         self.write(label, r["on"], r["url"], bool(on))
         return r["live"]
+
+
+def refresh_boards(module, label):
+    """PAD-2293: the ``board`` lines of *label*'s ``scorefeed.cfg`` again, for the check every build makes first: a mode
+    changed since it joined its board has other rules. *module* is the maker's ``custom_modes`` globals."""
+    from types import SimpleNamespace
+    cm = SimpleNamespace(**module)
+    f = ModeFolderFeed(lambda: cm, None)
+    path = f.cfg_path(label)
+    if not os.path.isfile(f.boards_path(label)) or not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        was = fh.read()
+    new = "".join(ln for ln in was.splitlines(True) if not ln.startswith("board ")) + "".join(
+        ln + "\n" for ln in f.board_lines(label))
+    if new != was:
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(new)
 
 
 def contract(url, sample, fields, live_sample, live_fields, live_events_text, live_answer):

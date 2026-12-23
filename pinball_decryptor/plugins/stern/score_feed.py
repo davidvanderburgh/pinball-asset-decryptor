@@ -251,15 +251,16 @@ def type_lines(game_elf):
 def cfg_text(url, title, game_elf, only, live=False):
     """``scorefeed.cfg``: the address, the game's name for the reports, the logins' tables when *game_elf* shows them;
     *only* when the card carries no modes (the runtime then arms this and nothing else); *live* (PAD-1575) when the
-    events while a game is played are posted too."""
-    why = url_problem(url)
+    events while a game is played are posted too. No *url*: the game's lines alone, for a card whose modes post to
+    their boards and nothing else (PAD-2293)."""
+    why = url_problem(url) if url else ""
     if why:
         raise ScoreFeedError(why)
     title = " ".join((title or "").split())[:63]
     users, types = users_line(game_elf), type_lines(game_elf)
     players = players_line(game_elf) if live else ""                 # PAD-1575
     return ("# PAD-1204: each game's final scores, posted to the owner's own server\n"
-            "feed %s\n" % url.strip() + ("title %s\n" % title if title else "") + (users + "\n" if users else "")
+            + ("feed %s\n" % url.strip() if url else "") + ("title %s\n" % title if title else "") + (users + "\n" if users else "")
             + "".join(t + "\n" for t in types) + ("live\n" if live else "") + (players + "\n" if players else "")
             + ("only\n" if only else ""))
 

@@ -132,6 +132,10 @@ def _stage(tmp_path, names):
         (tmp_path / "tabs" / name).write_text(src, encoding="utf-8")
         for m in re.finditer(r"import \{([^}]*)\} from \"\.\./core/(\w+)\.js\"", src):
             stubs.setdefault(m.group(2), set()).update(n.strip() for n in m.group(1).split(",") if n.strip())
+    if "modes_blocks.js" in names and "modes_watch.js" not in names:
+        # PAD-2338: watching a mode run reads the app's live state, which these editor tests have none of
+        (tmp_path / "tabs" / "modes_watch.js").write_text(
+            "export const useWatching = () => null, VarNow = null, TimerNow = null, WatchStrip = null;\n", encoding="utf-8")
     return stubs
 
 

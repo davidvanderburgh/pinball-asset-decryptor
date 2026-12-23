@@ -706,7 +706,7 @@ def test_no_conversion_rejects_different_container(tmp_path):
     ok, detail = stage_replacement(slot, str(tmp_path / "rep.webm"),
                                    no_conversion=True)
     assert ok is False
-    assert ".mp4" in detail and "no conversion" in detail.lower()
+    assert "MP4" in detail and "no conversion" in detail.lower()
 
 
 def test_stage_reports_failure_for_missing_replacement(tmp_path):

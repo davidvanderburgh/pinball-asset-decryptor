@@ -1744,13 +1744,14 @@ class SternManufacturer(Manufacturer):
         yet: it counts at its own size only once :meth:`_settle_floor` has
         found it goes on as it is.  A file of any other kind is always
         converted, to a size nobody knows yet, and counts nothing; so does a
-        file "as-is" can't copy (another container), which the staging
-        refuses.  *uncounted* is how many clips count short of the file
+        file "as-is" can't copy (video_slots.asis_conflict), which the
+        staging refuses.  *uncounted* is how many clips count short of the file
         that may go on: the ones counted at nothing that the build converts,
         and the converted ones whose two sizes differ."""
         from ...core import staged_changes as _sc
         from ...core import staged_originals as _so
         from ...core import video as _video
+        from ...core import video_slots as _vs
         saved = _sc.load(assets_dir)
         assigned = saved.get("video") or {}
         vid = os.path.join(assets_dir, "video")
@@ -1769,7 +1770,7 @@ class SternManufacturer(Manufacturer):
         except OSError:
             said = None
         asis = saved.get("video_asis_slots") or {}
-        clips, maybe, uncounted = [], [], 0
+        clips, maybe, uncounted, copied = [], [], 0, []
         for rel, src in assigned.items():
             fname = rel[len("video/"):] if rel.startswith("video/") else None
             staged = os.path.join(vid, fname or "")
@@ -1783,8 +1784,10 @@ class SternManufacturer(Manufacturer):
             # "use my files as-is", this clip's or the tab's; unknown = either
             noconv = asis.get(rel, saved.get("video_no_conversion"))
             if noconv:
-                if same_ext:
-                    clips.append((fname, cards[fname], n))
+                copied.append((fname, n, _vs.VideoSlot(
+                    rel_path=rel, abs_path=staged, info=None, size=0,
+                    stock_path=_so.snapshot_path(assets_dir, rel) or "",
+                    ext=os.path.splitext(fname)[1].lower()), src))
                 continue
             if _video.isobmff_brand(src) is None:
                 uncounted += 1
@@ -1796,13 +1799,17 @@ class SternManufacturer(Manufacturer):
                 if t >= os.path.getmtime(src) and t >= said:
                     conv = os.path.getsize(staged)
             if noconv is None and not same_ext:
-                uncounted += 1          # "as-is" would refuse it, else converted
+                uncounted += 1          # as it is or converted: not known
                 continue
             if conv is not None:
                 clips.append((fname, cards[fname], min(n, conv)))
                 uncounted += n != conv
             else:
                 maybe.append((fname, cards[fname], src, pristine or staged, n))
+        for (fname, n, _slot, _src), why in zip(
+                copied, _vs.asis_conflicts(c[2:] for c in copied)):
+            if why is None:
+                clips.append((fname, cards[fname], n))
         return clips, maybe, uncounted
 
     @staticmethod
@@ -1813,6 +1820,7 @@ class SternManufacturer(Manufacturer):
         that doesn't, or can't be told, counts nothing: its converted copy
         isn't made yet."""
         from concurrent.futures import ThreadPoolExecutor
+        from ...core import video as _video
         from ...core.audio import find_ffmpeg
         from .pipeline import engine
         out = []
@@ -1827,10 +1835,10 @@ class SternManufacturer(Manufacturer):
                     ok = fut.result()[0]
                 except Exception:  # noqa: BLE001 - not settled: nothing
                     continue
-                # without ffmpeg only a file of the slot's own container is
+                # without ffmpeg only a file of the slot's own kind is
                 # staged at all (it is copied), so another can't go on
-                if ok and (ffmpeg or os.path.splitext(src)[1].lower()
-                           == os.path.splitext(fname)[1].lower()):
+                if ok and (ffmpeg or _video.container_kind(src)
+                           == _video.named_kind(fname)):
                     out.append((fname, rel, n))
         return out
 

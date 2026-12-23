@@ -4,6 +4,7 @@ import { loadAll, connect, POLL, stopPolling } from "./core/store.js";
 import { Shell, applyZoom } from "./shell.js";
 import { dismissPageBoot } from "./core/pageboot.js";
 import { startMotion } from "./core/motion.js";
+import { startTicks } from "./core/ticks.js";
 
 async function boot() {
   const root = document.getElementById("app");
@@ -22,6 +23,7 @@ async function boot() {
   // index.html's bouncing ball stays over the page until the first screen
   // is drawn; the shell and its tab host send it away (core/pageboot.js)
   startMotion();
+  startTicks();
   render(html`<${Shell} />`, root);
   connect();
   // captures and tests: say when the first render has settled

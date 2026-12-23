@@ -102,7 +102,7 @@ export default function AttractMenuTab() {
       <${StartMenus} s=${a.startmenu || {}} />
       <${Countdown} m=${a.startmenu || {}} />
       <${Linked} l=${a.links || {}} />
-      ${m.tree ? html`<${Card} cls="po-opt" title="How the player moves through the menu"><${StyleBar} m=${m} /><//>` : null}
+      ${m.tree ? html`<${Card} cls="po-opt" title="How the player moves through the menu"><${StyleBar} m=${{ ...m, game_text: a.game_text || {} }} /><//>` : null}
       ${!m.practice && holdsPractice(m.tree) ? html`<${Note} kind="warn">Practice Mode is not ticked on the Service menu tab, so the practice entries are left off the card. They are the dimmed boxes on the map.
         <${Button} size="sm" icon="right" onClick=${() => call("ui.select_tab", "svcmenu")} title="Opens the Service menu tab, where Practice Mode is ticked.">Service menu tab<//><//>` : null}
       ${m.tree ? html`<${PracticeMap} key=${a.project} m=${{ ...m, countdown: (a.startmenu || {}).count || (a.startmenu || {}).game_count || 10, game_text: a.game_text || {} }} />` : null}

@@ -174,3 +174,23 @@ def test_every_kind_of_entry_has_a_panel_and_the_whole_dock_takes_a_drop():
     for kind in ("mode", "time", "pmode", "hold", "folder"):
         assert '["%s", ' % kind in docks
     assert 'class="mm-side pm-dock" ...${target("unused")}' in js and "const off = loose([n]);" in js
+
+
+# ---- Simon (2026-12-23: "START MENU USER HELP TEXT ... Add shortcuts to each one and when clicked do the red flashing
+# thing on the preview window") -------------------------------------------------------------------------------------------
+
+def test_every_line_that_helps_the_player_is_explained_and_can_be_shown():
+    js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
+    rows = js[js.index("const HINT_ROWS = {"):js.index("const GO_BACK_WORDS")]
+    got = re.findall(r'\["(\w+)", "([^"]+)", "([^"]+)"\]', rows)
+    assert sorted(k for k, _when, _what in got) == sorted(PMn.FOLDER_WORD_KEYS)       # every line the owner can write
+    assert "Start menu user help text" in js and "Button hints" not in js
+    assert "showOnPreview(k, when)" in js and "setTimeout(() => setDemo(null)" in js   # its own screen comes back
+
+
+def test_an_example_on_the_preview_never_reaches_the_layout():
+    """The example's folder and entries are made up: nothing on it may be clicked, dragged, typed in or picked."""
+    js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
+    css = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "css", "tabs", "playopts.css"))
+    assert "if (made) return;" in js and "if (!made && onShow" in js and "${demo ? null : moving ?" in js
+    assert ".pm-demo .pm-screen, .pm-demo .pm-pad { pointer-events: none; }" in css

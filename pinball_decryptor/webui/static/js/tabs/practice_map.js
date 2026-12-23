@@ -218,12 +218,13 @@ const fullName = (tree, path) => path.map((_, j) => atPath(tree, path.slice(0, j
 function useShot(words) {
   const [url, setUrl] = useState(null);
   const key = JSON.stringify(words);
+  const [drawn, setDrawn] = useState("");              // the words the picture shows
   useEffect(() => {
     let live = true;
-    call("attractmenu.screen_picture", words).then((u) => { if (live && u !== undefined) setUrl(u || null); }, () => {});
+    call("attractmenu.screen_picture", words).then((u) => { if (live && u !== undefined) { setUrl(u || null); setDrawn(key); } }, () => {});
     return () => { live = false; };
   }, [key]);
-  return url;
+  return [url, drawn === key];
 }
 
 function EditBox({ text, max, rows = 1, onSave, onClose, cls }) {
@@ -241,9 +242,24 @@ function EditBox({ text, max, rows = 1, onSave, onClose, cls }) {
     <span class="sm-count">${(v || "").length}/${max}</span></span>`;
 }
 
-function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
+function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
   const scr = m.screen || {};
-  const opts = m.options || { style: "step" };
+  // Simon (2026-12-23: "remove what's there for a few seconds to show the user what the setting does then switch back"):
+  // a line of the user help text shown on a screen made for it (demoOf); nothing on it can be clicked
+  const [demo, setDemo] = useState(null);              // { k, when, n }
+  const [cameBy, setCameBy] = useState(false);         // a Show me button was used: the way back to it
+  const wrap = useRef(null);
+  useEffect(() => {
+    showOnPreview = (k, when) => {
+      setDemo({ k, when, n: Date.now() });
+      setCameBy(true);
+      if (wrap.current) wrap.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    return () => { showOnPreview = null; };
+  }, []);
+  const made = demo ? demoOf(demo.k, ownTree, m) : null;
+  const tree = made ? made.tree : ownTree, nav = made ? made.nav : ownNav;
+  const opts = made ? { ...(m.options || {}), top_style: made.style, remind: true } : m.options || { style: "step" };
   // Simon (2026-12-17: "create this lot from scratch and replace the Stern system"): PAD draws the whole start menu -
   // its top level is a level like any folder (its own style, else the menu's), and BACK there closes the menu
   const [said, setSaid] = useState("");
@@ -254,7 +270,7 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
   const levelOf = (folders) => {
     const kids = folders.length
       ? kidsOf(folders[folders.length - 1], m).filter((n) => !n.kind || listed(n, m))
-      : tree.filter((n) => listed(n, m));
+      : made ? tree : tree.filter((n) => listed(n, m));
     return styleAt(folders) !== "step" ? [...kids, backRow] : kids;   // Step through with BACK and the List: BACK last
   };
   const inList = styleAt(nav.folders) === "list";
@@ -299,8 +315,9 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
         cur.coop_style && cur.coop_style !== "ask" ? `at ${cur.coop_style}` : "the style asked at ball 1"}.`
       : "Starts a normal game. Start always starts a game.");
   };
-  useEffect(() => { if (onShow && cur && cur.kind !== "back") onShow(cur, folder); }, [curKey]);
+  useEffect(() => { if (!made && onShow && cur && cur.kind !== "back") onShow(cur, folder); }, [curKey]);
   const key = (e) => {
+    if (made) return;
     if (e.target.closest && e.target.closest("input, textarea")) return;
     const k = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), ArrowUp: action, Enter: start, ArrowDown: bothHeld }[e.key];
     if (k) { e.preventDefault(); k(); }
@@ -358,9 +375,9 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
   // button hint takes turns with how to go back (pad_mode_runtime.c falt_open_now, frame_remind_now)
   const swaps = (f) => !!f && f.kind === "folder" && !!f.alt && styleAt([f]) !== "list" && opts.remind !== false;
   const altSmall = !inList && opens && swaps(cur) ? wordHere("alt_open")[0] || "PRESS ACTION" : "";
-  const altHint = inside && swaps(openF) ? { both: "HOLD BOTH FLIPPERS TO GO BACK", left: "HOLD LEFT FLIPPER TO GO BACK",
-    right: "HOLD RIGHT FLIPPER TO GO BACK", action: "HOLD ACTION TO GO BACK" }[opts.hold || "both"] || "" : "";
-  const [turn, setTurn] = useState(false);
+  const altHint = inside && swaps(openF) ? GO_BACK_WORDS[opts.hold || "both"] || "" : "";
+  const [turnNow, setTurn] = useState(false);
+  const turn = made ? true : turnNow;
   useEffect(() => {
     setTurn(false);
     if (!altSmall && !altHint) return undefined;
@@ -389,12 +406,17 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
   const trackPct = lopt.track == null ? 100 : lopt.track;   // (2026-12-19: the bar's background, how solid)
   const mvBoxes = moveBoxes(mv.parts, { inList, helpOn: !!helpLine, width: scr.width || 75, barOn: lopt.holdbar !== false && (lopt.bar_menu !== false || lopt.bar_attract !== false), barW });
   const dimPct = lopt.dim == null ? 60 : lopt.dim, seePct = lopt.see == null ? 100 : lopt.see;   // as solid, a timer
-  const shot = useShot(inList ? { dim: true, dim_pct: dimPct, count, title, rev: moveRev } : { entry: bigLine, sub: smallLine, hint: hintShown, count, title, help: helpLine, rev: moveRev });
+  const [shot, shotReady] = useShot(inList ? { dim: true, dim_pct: dimPct, count, title, rev: moveRev } : { entry: bigLine, sub: smallLine, hint: hintShown, count, title, help: helpLine, rev: moveRev });
   useEffect(() => {                                     // the other phrases' pictures made ahead, so the swap is quick
     if (phr.length < 2 || inList) return;
     for (const p of phr) call("attractmenu.screen_picture", inside ? { entry: bigLine, sub: p, hint, count, title }
       : { entry: p, sub: second, hint, count, title }).then(() => {}, () => {});
   }, [phr.join("|"), second, hint, count, title, inList, inside, bigLine]);
+  useEffect(() => {                                     // the owner's own screen again, a few seconds after the picture is up
+    if (!demo) return undefined;
+    const t = setTimeout(() => setDemo(null), shotReady ? DEMO_MS : DEMO_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [demo, shotReady]);
   const wordMost = Object.fromEntries((scr.word_list || []).map(([k, _w, n]) => [k, n]));
   const setWord = (k, v) => edits.setOpts({ words: { ...(edits.optsNow().words || {}), [k]: v } });
   const setGame = (line, v) => call("attractmenu.set_game_text", line, v);
@@ -507,15 +529,17 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
         lineEls(cur)}</div>
       ${zoneEdit === "lhelp" ? html`<div class="pm-l-help">${html`<${EditBox} text=${wordHere("help_" + kindOf(cur))[0] || help[kindOf(cur)] || ""} max=${wordMost["help_" + kindOf(cur)] || 60}
           onClose=${() => setZoneEdit(null)} onSave=${(v) => edits.words(fHere, "help_" + kindOf(cur), v)} />`}</div>`
-        : html`<div class="pm-l-help sm-editable" title=${`The help for this kind of row${fHere ? ", in this folder and the folders inside it" : ""}. Click to change it. Leave it empty to use ${fHere ? "the words of the folder it is in" : "PAD's own words"}.`}
+        : html`<div key=${"lh" + (demo ? demo.n : "")} class=${cx("pm-l-help sm-editable", demo && shotReady && "goto-flash pm-demo-line")} title=${`The help for this kind of row${fHere ? ", in this folder and the folders inside it" : ""}. Click to change it. Leave it empty to use ${fHere ? "the words of the folder it is in" : "PAD's own words"}.`}
             onClick=${() => setZoneEdit("lhelp")}>${wordHere("help_" + kindOf(cur))[0] || help[kindOf(cur)] || ""}<span class="sm-pencil">✎</span></div>`}
       ${lopt.holdbar === false || lopt.bar_menu === false ? null : html`<div class="pm-l-holdbar" style=${`--track:${trackPct}%`} title="The bar that fills while the player holds to go back (shown part filled here). It goes full in its gone back color once it has gone back. Switch it off in Buttons."><i></i></div>`}
     </div></div>`;
   }
-  return html`<div class="pm-screen-wrap">
+  const demoAt = demo && !inList && shotReady ? zoneAt(demo.k === "alt_open" ? { part: "Line under the name", top: 49.5, h: 11.5 } : { part: "Button hint", top: 65, h: 13 }) : null;
+  return html`<div class=${cx("pm-screen-wrap", demo && "pm-demo")} ref=${wrap}>
     <div class=${cx("pm-screen", shot && "pm-real")} tabindex="0" onKeyDown=${key} title="Click here to use the keyboard. Left and Right: the flipper buttons. Up: Action. Enter: Start. Down: hold the flippers.">
       ${shot ? html`<img class="pm-s-shot" src=${shot} alt="" draggable=${false} />` : null}
-      ${moving ? html`<${MoveLayer} mv=${mv} boxes=${mvBoxes} grid=${grid} align=${align} />` : zoneEls}
+      ${demoAt ? html`<div key=${"demo" + demo.n} class="pm-zone goto-flash pm-demo-line" style=${demoAt}></div>` : null}
+      ${demo ? null : moving ? html`<${MoveLayer} mv=${mv} boxes=${mvBoxes} grid=${grid} align=${align} />` : zoneEls}
       <div class="pm-s-title">${shot ? "" : scr.title}</div>
       ${shot || inList ? html`<div class="pm-s-group"></div>` : editing === "name" ? html`<div class="pm-s-group pm-s-editing">${nameEdit()}</div>`
         : html`<div class=${cx("pm-s-group", canName && "sm-editable")} title=${tipName}
@@ -556,11 +580,15 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
         </span>
       </div>
     </div>
-    <div class="pm-movebar-row"><${MoveBar} mv=${mv} on=${moving} boxes=${mvBoxes} /><div class="pm-said" title=${said || undefined}>${said || " "}</div></div>
+    <div class="pm-movebar-row"><${MoveBar} mv=${mv} on=${moving} boxes=${mvBoxes} /><div class="pm-said" title=${said || undefined}>${demo ? "This is an example. Your own screen comes back in a moment." : said || " "}</div>
+      ${cameBy ? html`<${Button} size="sm" cls="sm-jump-btn" onClick=${() => { setCameBy(false); setDemo(null); jumpToHints(); }}
+        title="Back up to the user help text.">↑ Back to the help text<//>` : null}</div>
     <p class="hint">${shot ? "The game's own start menu, drawn by PAD from this project. Click any line to change it. A change to the game's own words shows on the Text tab too."
       : "PAD's drawing of a Spike 2 start menu. The machine shows its own background behind these words."}</p>
   </div>`;
 }
+
+const jumpToHints = () => { const e = document.querySelector(".pm-hints"); if (e) e.scrollIntoView({ behavior: "smooth", block: "center" }); };
 
 // PR #101 review: the map's undo step, so a setting changed in the boxes over it is a step of its own (else undoing an
 // earlier move took the setting back too). The same setting again within a second (a slider's drag) is one step
@@ -805,25 +833,87 @@ const GAME_OWN = (k) => k === "own" || k === "comp" || /^chal\d+$/.test(k);
 // Simon (2026-12-18: "Let the player add their own colour schemes with save and load options"): the colors as they are
 // kept under a name of the user's (every project offers it), the user's own scheme removed, saved to a file to share,
 // or loaded from one
+// Simon (2026-12-23: "I'm not sure whether this panel ... really explains to the user what each item does"): each line of
+// the start menu that tells the player what to press - [key, when the player sees it, where it is and what it is for]
 const HINT_ROWS = {
-  step: [["hint_open", "On a folder"], ["hint_play", "On an entry that plays"], ["hint_hold", "On an entry not set up yet"], ["hint_back", "On the BACK step"], ["alt_open", "Swapping text on a folder"]],
-  list: [["help_folder", "On a folder"], ["help_entry", "On an entry that plays"], ["help_hold", "On an entry not set up yet"], ["help_back", "On the BACK row"]],
+  step: [
+    ["hint_open", "A folder is showing", "Bottom line. Tells the player how to open the folder."],
+    ["hint_play", "A game or mode is showing", "Bottom line. Tells the player how to start it."],
+    ["hint_hold", "A blank entry is showing", "Bottom line. An entry is blank until you pick its game. Tells the player there is nothing to play yet."],
+    ["hint_back", "The BACK step is showing", "Bottom line. Tells the player how to go back."],
+    ["alt_open", "A folder with SWAP TEXT on is showing", "Under the folder's name. Takes turns with the first item in the folder, 3 seconds each."],
+  ],
+  list: [
+    ["help_folder", "A folder is picked", "Bottom of the list. Tells the player how to open the folder."],
+    ["help_entry", "A game or mode is picked", "Bottom of the list. Tells the player how to start it."],
+    ["help_hold", "A blank entry is picked", "Bottom of the list. An entry is blank until you pick its game. Tells the player there is nothing to play yet."],
+    ["help_back", "The BACK row is picked", "Bottom of the list. Tells the player how to go back."],
+  ],
 };
+const GO_BACK_WORDS = { both: "HOLD BOTH FLIPPERS TO GO BACK", left: "HOLD LEFT FLIPPER TO GO BACK",
+  right: "HOLD RIGHT FLIPPER TO GO BACK", action: "HOLD ACTION TO GO BACK" };
+// "Add shortcuts to each one and when clicked do the red flashing thing on the preview window": the preview (StartScreen)
+// takes the line's key here, shows a screen that has it, then puts the owner's own screen back
+let showOnPreview = null;
+const DEMO_MS = 5000, DEMO_WAIT_MS = 10000;
+// which of the lines this menu shows somewhere now
+function hintsInUse(m) {
+  const o = m.options || {}, seen = new Set();
+  (function level(list, style) {
+    const isList = style === "list", kids = (list || []).filter((n) => listed(n, m));
+    if (kids.length && style !== "step") seen.add(isList ? "help_back" : "hint_back");
+    for (const n of kids) {
+      const kind = opensAt(n) ? 0 : n.kind === "hold" && !(n.times || []).length ? 2 : 1;
+      seen.add((isList ? ["help_folder", "help_entry", "help_hold"] : ["hint_open", "hint_play", "hint_hold"])[kind]);
+      if (n.kind !== "folder") continue;
+      const own = n.style || o.style || "step";
+      if (n.alt && own !== "list" && o.remind !== false) { if (!isList) seen.add("alt_open"); seen.add("goback"); }
+      level(n.items, own);
+    }
+  })(m.tree, o.top_style || o.style || "step");
+  return seen;
+}
+// a made-up level that shows line k: the owner's own folder and entry where the menu has them
+function demoOf(k, tree, m) {
+  const all = [];
+  (function walk(list) { for (const n of list || []) { all.push(n); walk(n.items); } })(tree);
+  const f = all.find((n) => n.kind === "folder" && listed(n, m)) || { name: "A FOLDER", kind: "folder", items: [{ name: "A GAME", kind: "hold", items: [] }] };
+  const folder = { ...f, style: "step", alt: k === "alt_open" || k === "goback" };
+  const entry = all.find((n) => n.kind !== "folder" && n.kind !== "hold" && !opensAt(n) && listed(n, m)) || { name: "A GAME", kind: "mode", items: [] };
+  const hold = all.find((n) => n.kind === "hold" && !(n.times || []).length) || { name: "NEW ENTRY", kind: "hold", items: [] };
+  const isList = k.startsWith("help_");
+  return { tree: [folder, entry, hold], style: isList ? "list" : k === "hint_back" ? "back" : "step",
+    nav: { folders: k === "goback" ? [folder] : [], i: { hint_play: 1, help_entry: 1, hint_hold: 2, help_hold: 2, hint_back: 3, help_back: 3 }[k] || 0 } };
+}
 function HintWords({ m, words, onSave }) {
   const list = ((m.screen || {}).word_list || []);
   const pad = Object.fromEntries(list.map(([k, w]) => [k, w]));
   const most = Object.fromEntries(list.map(([k, _w, n]) => [k, n]));
-  const box = (k, label) => html`<label key=${k + "|" + (words[k] || "")} class="pm-gbox"><span class="pm-gk">${label}</span>
-    <input type="text" class="sm-input" maxLength=${most[k] || 60} defaultValue=${words[k] || ""}
-      placeholder=${pad[k] || "USE FLIPPERS TO CHANGE / START TO SELECT"}
-      title="Leave it empty to use the words shown in gray."
+  const used = hintsInUse(m), hold = (m.options || {}).hold || "both";
+  const gameHint = (m.game_text || {})["USE FLIPPERS TO CHANGE / START TO SELECT"];
+  const row = (k, when, what, input) => html`<div key=${k + "|" + (words[k] || "")} class="pm-gbox pm-hint-row">
+    <div class="pm-hint-hd"><b>${when}</b>
+      ${used.has(k) ? null : html`<span class="pm-hint-off" title="Nothing on your start menu shows this line now. Its words are kept for when something does.">Not in your menu yet</span>`}
+      <${Button} size="sm" cls="pm-hint-show" onClick=${() => showOnPreview && showOnPreview(k, when)}
+        title="Shows this line on the preview below, flashing red. Your own screen comes back after a few seconds.">Show me<//></div>
+    <span class="small muted">${what}</span>
+    ${input}</div>`;
+  const box = ([k, when, what]) => row(k, when, what, html`<input type="text" class="sm-input" maxLength=${most[k] || 60} defaultValue=${words[k] || ""}
+      aria-label=${when} placeholder=${(k.startsWith("help_") && !words[k] && ((m.screen || {}).help || {})[k.slice(5)]) || pad[k] || (gameHint ? gameHint.now : "USE FLIPPERS TO CHANGE / START TO SELECT")}
+      title=${`Type your own words, up to ${most[k] || 60} characters. Leave it empty to use the words shown in gray.`}
       onBlur=${(e) => { const v = e.currentTarget.value.toUpperCase().trim(); if (v !== (words[k] || "")) onSave(k, v); }}
-      onKeyDown=${(e) => { if (e.key === "Enter") e.currentTarget.blur(); e.stopPropagation(); }} /></label>`;
+      onKeyDown=${(e) => { if (e.key === "Enter") e.currentTarget.blur(); e.stopPropagation(); }} />`);
   return html`<div class="tree-panel pm-gp pm-hints">
-    <p class="eyebrow">Button hints</p>
+    <p class="eyebrow">Start menu user help text</p>
+    <p class="small muted pm-hint-intro">These lines tell the player which button to press. The machine picks the line that fits what the player is looking at.
+      Type your own words, or leave a box empty to use the words in gray. A folder can have its own words: open it on the preview and use the table below it.</p>
     <div class="pm-hint-cols">
-      <div class="pm-hint-col"><span class="small muted">Step screens: the line at the bottom</span>${HINT_ROWS.step.map(([k, l]) => box(k, l))}</div>
-      <div class="pm-hint-col"><span class="small muted">Lists: the line along the bottom</span>${HINT_ROWS.list.map(([k, l]) => box(k, l))}</div>
+      <div class="pm-hint-col"><span class="pm-hint-sort"><b>Step</b> <span class="small muted">The player sees one item at a time.</span></span>
+        ${HINT_ROWS.step.map(box)}
+        ${hold === "none" ? null : row("goback", "The player is inside a folder with SWAP TEXT on", "Bottom line. Takes turns with the button help, 3 seconds each.",
+          html`<div class="pm-hint-fixed" title="These words follow Go back by holding, in the Buttons box.">${GO_BACK_WORDS[hold]}</div>`)}</div>
+      <div class="pm-hint-col"><span class="pm-hint-sort"><b>List</b> <span class="small muted">The player sees several items at once.</span></span>
+        ${HINT_ROWS.list.map(box)}</div>
     </div>
   </div>`;
 }
@@ -1178,7 +1268,7 @@ function FolderWords({ m, folders, style, group, onSave }) {
     : [...WORD_ROWS.step.map(([k, w]) => [k, "Step: " + w[0].toLowerCase() + w.slice(1)]), ...WORD_ROWS.list.map(([k, w]) => [k, "List: " + w[0].toLowerCase() + w.slice(1)])];
   const fromWords = (from) => ({ own: here ? "This folder" : group, menu: group, pad: "PAD's own", game: "The game's own line" }[from] || from);
   return html`<div class="pm-fwords">
-    <div class="pm-fwords-hd"><b>Helper text ${here ? html`for <span class="pm-fw-name">${here.name}</span>` : html`for ${group}`}</b>
+    <div class="pm-fwords-hd"><b>User help text ${here ? html`for <span class="pm-fw-name">${here.name}</span>` : html`for ${group}`}</b>
       <span class="small muted">${here ? `Its sub-folders use these too, unless they have their own. Open another folder on the screen to set its own.`
         : `Every folder uses these unless it has its own. Open a folder on the screen to set its own.`}
         ${!here ? "" : style === "list" ? " In a List these are the bottom line." : " These are the bottom line of the start menu."}</span></div>

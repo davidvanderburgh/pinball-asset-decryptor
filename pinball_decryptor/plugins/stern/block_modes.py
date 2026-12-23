@@ -282,6 +282,7 @@ from . import mode_project as MP
 from ...core import row_marks as RM
 from ...core import block_change as BC
 from ...core import block_vars as BV
+from ...core import block_watch as BW
 from . import more_kaiju as MK
 
 BLOCKS_FILE = "blocks.json"
@@ -2725,8 +2726,10 @@ class _Gen:
     """The translator's tables: every shot, event and variable the program names gets one
     static of its own, looked up once in init."""
 
-    def __init__(self, program, slug):
+    def __init__(self, program, slug, probes=False):
         self.p = program
+        # PAD-2338: a build that can be watched: each block's number (by id(): the program is this object to the end)
+        self.probe = {id(b): i for i, (_p, b) in enumerate(BW.block_ids(program))} if probes else {}
         self.slug = slug
         self.fades = fade_layers(program)       # PAD-1405: FADE <n> per colour and look
         self.menus = {}                         # PAD-1404: lower name -> index (menu[<index>], PadMode_<slug>_Menu<n>)
@@ -2977,6 +2980,8 @@ class _Gen:
             elif len(out) > n and op == "score" and self.fb_ctx:  # PAD-733: a shot that counts is owed a word
                 self.fb_used = True
                 out.append(pad + "fb_owe();")
+            if len(out) > n and id(b) in self.probe:             # PAD-2338: it runs now
+                out.insert(n, pad + "blk_at(%d);" % self.probe[id(b)])
         return out
 
     def _op(self, b, op, out, pad, ind):
@@ -3468,10 +3473,32 @@ def start_clashes(project, slugs, slug, program):
     return out
 
 
-def to_c(program, slug):
-    """The C a program makes: one mode for the Mode SDK, in the template's shape."""
+def watch_names(program):
+    """PAD-2338: ``(paths, vars, timers)``: the editor's path of each block by its number in ``to_c(..., probes=True)``,
+    and the names of the variables and timers by theirs."""
+    g = _Gen(normalize(program), "")
+    return [p for p, _b in BW.block_ids(program)], [n for n, _r in g.var_names], list(g.timer_names)
+
+
+def _probe_lines(g):
+    """PAD-2338: the watched build's own end: the values it shows, and the tick that says them."""
+    L = ["static void blk_values(void)", "{", "    unsigned p = P();",
+         "    blk.head[5] = run.on ? 1u : 0u;",
+         "    blk.head[6] = run.on && RUN_SECONDS ? (uint32_t)((run.ticks_left + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND)"
+         " : ~0u;",
+         "    blk.head[7] = pm_player();"]
+    L += ["    blk.vars[%d] = %s;" % (i, g.var(i, "p")) for i in range(len(g.var_names))]
+    L += ["    blk.timers[%d] = T[%d] ? ((long)(T[%d] - pm_ms()) > 0 ? (int32_t)(T[%d] - pm_ms()) : 0) : -1;"
+          % (i, i, i, i) for i in range(len(g.timer_names))]
+    return L + ["    (void)p;", "}", "", "static void blk_tick(void)", "{", "    on_tick();",
+                "    blk_tick_end();", "}", ""]
+
+
+def to_c(program, slug, probes=False):
+    """The C a program makes: one mode for the Mode SDK, in the template's shape. ``probes`` (PAD-2338): Try it's
+    build, which says which block runs and can stop at one (sdk/blk_watch.h); never a card's."""
     program = normalize(program)
-    g = _Gen(program, slug)
+    g = _Gen(program, slug, probes)
     name = program["name"] or slug.upper()
     from . import mode_tryit as MT
     title = MT._c_title(name, slug)
@@ -3491,6 +3518,8 @@ def to_c(program, slug):
         # (David, KING KONG: "every single switch hit was playing a sound effect"); the shot's own script says so
         g.fb_ctx = kind in ("shot", "combo") and hat.get("when", "any") != "idle"
         body = g.stack(s.get("do") or [], 2)
+        if probes and id(s.get("hat")) in g.probe:       # PAD-2338: the script started
+            body.insert(0, "        blk_at(%d);" % g.probe[id(s["hat"])])
         g.fb_ctx = False
         bodies[kind].append((i + 1, hat, body))
     preview = [g.shot_i(n) for n in preview_shots(program)]   # PAD-733: blinked on its selection-screen tile
@@ -3654,6 +3683,10 @@ def to_c(program, slug):
         L.append('#include "%s"   /* the examples\' kit: the HUD, meters, fades (copied here at every save) */' % KIT_FILE)
     if media:
         L.append('#include "pad_mode_assets.h"     /* its own clips and sounds, as Write carried them */')
+    if probes:
+        L += ["#define BLK_SLUG %s" % _c_str(slug), "#define BLK_N %d" % max(1, len(g.probe)),
+              "#define BLK_V %d" % max(1, len(g.var_names)), "#define BLK_T %d" % max(1, len(g.timer_names)),
+              '#include "blk_watch.h"']
     L.append("")
     L.append('#define MODE_NAME        %s' % _c_str(title))
     L.append("#define RUN_SECONDS      %d          /* 0 = no clock (PAD-1400: the whole game has none) */"
@@ -5556,10 +5589,12 @@ def to_c(program, slug):
     L.append("    }")
     L.append("}")
     L.append("")
+    if probes:
+        L += _probe_lines(g)
     L.append("static const struct pm_mode %s_mode = {" % ident)
     L.append("    .name = MODE_NAME,")
     L.append("    .init = on_init,")
-    L.append("    .tick = on_tick,")
+    L.append("    .tick = %s," % ("blk_tick" if probes else "on_tick"))
     L.append("    .shot = on_shot,")
     L.append("    .ball_end = on_ball_end,")
     L.append("    .event = on_event,")

@@ -100,7 +100,7 @@ class BoardsCard:
             save(MB.join(load(), e))
             why = next((b['why'] for b in MB.public(load(), modes()) if b['id'] == e['id']), '')
             if why:
-                return 'Joined the %s board. No scores go to it yet, as said beside it.' % e['title']
+                return 'Joined the %s board, but no scores go to it yet. %s' % (e['title'], why)
             return 'Joined the %s board as %s.' % (e['title'], e['machine'])
         return self._boards_do(work)
 

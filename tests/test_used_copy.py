@@ -1,5 +1,6 @@
 """core/used_copy.py: the one pass that copies, digests and hashes a partition (PAD-2329)."""
 import hashlib
+import io
 import os
 import random
 import shutil
@@ -55,6 +56,21 @@ FILES = [
     uc.FileMap(5, 3 * BLOCK, []),                                                               # nothing but a hole
     uc.FileMap(6, 8 * BLOCK, [_run(0, 30, 4 * BLOCK), _run(4, 50, 4 * BLOCK)]),                 # split, in order
 ]
+
+
+def test_several_reads_at_once_only_where_they_share_no_file_position(tmp_path):
+    p = tmp_path / "part.bin"
+    p.write_bytes(bytes(range(256)) * 40)
+    with open(p, "rb") as f:
+        read = uc.reads(f, 100)
+        assert read(5, 20) == p.read_bytes()[105:125]
+        assert read.readers == (uc.READERS if hasattr(os, "pread") else 1)
+    with open(p, "r+b") as f:
+        read = uc.reads(f, 0)
+        f.seek(0)
+        f.write(b"new")
+        assert (read(0, 3), read.readers) == (b"new", 1)
+    assert uc.reads(io.BytesIO(b"abcdef"), 2)(1, 2) == b"de"
 
 
 @pytest.mark.parametrize("readers", [1, 3])

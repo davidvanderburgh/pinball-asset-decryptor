@@ -22,6 +22,7 @@ import collections
 import concurrent.futures
 import hashlib
 import itertools
+import os
 from collections import namedtuple
 
 from .ext4_used import fs_used_ranges, merge_ranges
@@ -33,6 +34,10 @@ PIECE = 8 << 20
 BATCH = 128 << 20
 #: Free space no wider than this is read along with its neighbours.
 JOIN = 1 << 20
+
+#: Reads under way at once, all in disk order.  Off an SSD over WSL's 9p one image hashes in
+#: 9 s with four and 14 to 27 s with one (PAD-2329).
+READERS = 4
 
 #: One file: ``key`` (its inode number), its size, and ``runs`` in file order,
 #: ``[(file_off, part_off, n)]``.  What no run covers reads as zeros.
@@ -79,7 +84,8 @@ def file_maps(reader, root_ino=2, skip=()):
 
 def hash_files(reader, files, moved=None):
     """``{key: sha256}`` of *files*, read off the disk in disk order."""
-    return run_pass(reader._read, schedule(file_ranges(files), files), files, moved=moved, digests=False)[1]
+    read = reads(reader.f, reader.base) if hasattr(reader, "base") else reader._read
+    return run_pass(read, schedule(file_ranges(files), files), files, moved=moved, digests=False)[1]
 
 
 def _subtract(piece, taken, starts):
@@ -208,6 +214,29 @@ def _hash_alone(read, f):
     return h.hexdigest()
 
 
+def reads(f, base=0):
+    """``read(offset, length)`` of the partition at byte *base* of the open file
+    *f*.  Its ``readers`` says how many :func:`run_pass` may have under way:
+    several only where a read needs no shared file position, and never on a file
+    open for writing, whose buffer such a read would not see."""
+    if hasattr(os, "pread") and not f.writable():
+        try:
+            fd = f.fileno()
+        except (OSError, AttributeError):       # bytes in memory
+            fd = None
+        if fd is not None:
+            def read(off, n):
+                return os.pread(fd, n, base + off)
+            read.readers = READERS
+            return read
+
+    def read(off, n):                           # noqa: F811
+        f.seek(base + off)
+        return f.read(n)
+    read.readers = 1
+    return read
+
+
 def _read_all(read, off, n):
     b = read(off, n)
     if len(b) == n:
@@ -245,14 +274,15 @@ def _digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def run_pass(read, pieces, files=(), write=None, moved=None, batch=BATCH, readers=1, digests=True):
+def run_pass(read, pieces, files=(), write=None, moved=None, batch=BATCH, readers=None, digests=True):
     """Read *pieces* in order -> ``(digests, hashes)``: the sha256 of each piece
     and ``{key: sha256}`` of each file.
 
     *read(offset, length)* is called from another thread, and from several at
-    once when *readers* is over 1.  *write(offset, data)*, if given, is called for every
+    once when *readers* (by default what :func:`reads` says of it, else 1) is over 1.  *write(offset, data)*, if given, is called for every
     piece that is not all zeros, a batch at a time: the output must be a fresh
     hole.  *moved(n)* is told of each piece read."""
+    readers = readers or getattr(read, "readers", 1)
     feed = _FileFeed(list(files))
     out = []
     with concurrent.futures.ThreadPoolExecutor(max(1, readers)) as reading, \

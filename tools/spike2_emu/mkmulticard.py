@@ -3176,10 +3176,7 @@ def _used_copy():
 
 def _reads(f, base):
     """read(offset, length) of the partition at `base` of the open file `f`."""
-    def read(off, n):
-        f.seek(base + off)
-        return f.read(n)
-    return read
+    return _used_copy().reads(f, base)
 
 
 def src_length(plan, p):

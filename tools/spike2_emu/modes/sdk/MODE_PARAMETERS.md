@@ -293,7 +293,7 @@ lacks a function switches off only its own flag (the boot log's `armed: ... can 
 Kinds, for `pm_stock_mode_running()` (item 140): `PM_STOCK_ANY`, `PM_STOCK_MULTIBALL`,
 `PM_STOCK_BATTLE`.
 
-The 276 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
+The 277 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
 F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 
 | Call | What | Used by | Measured |
@@ -393,6 +393,7 @@ F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 | `pm_shake_stop()` | PAD-414: stop the mode's shake now (the steps of a game shake still to come, and the motor if what it runs is the mode's) | `shake_test_mode.c` | PAD-414, emulator |
 | `pm_shaking()` | PAD-414: 1 while a shake of the mode's runs | `shake_test_mode.c` | PAD-414, emulator |
 | `pm_shake_outlast()` | PAD-414: the shake under way is the mode's ENDING one: the mode's end leaves it to run out (a ball end, game end or tilt still stops it). Call it after `pm_shake` / `pm_shake_game`, before ending | `mode_file.c` (`shake end`), blocks (a shake in When the mode ends), `examples/final_wars.c` | PAD-414, emulator (`shake end 1000 3` ran its 1000 ms after the END, no OFF) |
+| `pm_board_result(mode, player, points, won, seconds)` | PAD-2293: hands one ended run to the mode's board, when the card has joined one; the best run of each game is posted. Refuses co-op games, handicaps and a changed difficulty | `mode_file.c` board_ended | PAD-2293, host harness |
 | `pm_online_add(name, n)` | PAD-1479: add n to this game's online count `name` (up to 8 names a game); 1 counted, 0 not (no feed, no game, a bad name, 8 already) | `mode_file.c` online_at | PAD-1479, host harness |
 | `pm_online_count(name)` | PAD-1479: this game's online count `name` so far (0 when none) | `mode_file.c` online_at | PAD-1479 |
 | `pm_online()` | PAD-1479: 1 when the card plays in an online co-op campaign (`scorefeed.cfg`'s `online` line) | `mode_file.c` | PAD-1479 |

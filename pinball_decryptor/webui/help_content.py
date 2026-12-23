@@ -1787,7 +1787,8 @@ HELP_CONTENT = {
             "Everything for a machine connected to your home network, by the same cable or Wi-Fi Insider Connected "
             "uses. Click Network and its pages show under it in the left menu. A green dot means that page's option "
             "is on. You only see the pages your machine can use.",
-            "- **Score feed** sends each game's final scores to a computer of yours. Online co-op is set up here too.",
+            "- **Score feed** sends each game's final scores to a computer of yours. Online co-op and mode boards are "
+            "set up here too.",
             "- **Wi-Fi** makes a machine on Wi-Fi join your network at the first attempt and, with a second tick, on "
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
@@ -1838,6 +1839,21 @@ HELP_CONTENT = {
             "**Save the sample overlay...** saves a small server and a page that shows the live scores, the "
             "player up, the ball and the modes running: run the server on the computer at your address, then add "
             "its page to OBS as a Browser source or open it in a browser on a second screen. Its README says how.",
+        ]),
+        ("Mode boards", [
+            "**Mode boards** compares scores on a custom mode you share with other owners. Each machine sends its best "
+            "run of the mode, and the board ranks the machines. It works with the score feed off.\n\n"
+            "- **To join:** ask the board's owner for an invite file. Click **Join a board...**, open the file, then "
+            "Write the card. You need the same mode on your card.\n"
+            "- **To start one:** open **Keep a board for others to join**, pick the mode and type the address of the "
+            "computer that will run the board. Save an invite for each machine, and run the command the card shows on "
+            "that computer.\n"
+            "- **To see it:** open the board's address in a web browser.",
+            "A run counts when the mode's rules are the same as the board's. Its name, pictures and sounds can differ. "
+            "Runs with a handicap or a changed difficulty don't count, and neither do co-op, team and practice games.",
+            {"note": "Each machine signs its scores with its own key, so nobody can post as another machine. A "
+                     "machine's own owner could still send a made-up score. The board's owner can remove any machine.",
+             "kind": "warn"},
         ]),
         ("Remote access (SSH)", [
             "**Remote access** lets a computer on your home network log in to the machine and copy files to and "
@@ -5528,7 +5544,7 @@ GENERAL_CONTENT = [
      "- **Changed files** holds the extract's files you changed, such as font letters.\n"
      "- **Project files** holds files you added to the project, such as lights "
      "recordings, co-op pictures and pixel edits.\n\n"
-     "Remote access keys and online connection details are left out.\n\n"
+     "Remote access keys, mode board keys and online connection details are left out.\n\n"
      "With **Use the copies in this project** on, the project builds from that folder "
      "from then on.\n\n"
      "To rebuild the project, extract the stock card, open the new project and pick "

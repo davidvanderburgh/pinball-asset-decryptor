@@ -7,7 +7,7 @@
 # The Modes tab plays and writes a mode FILE with no compiler anywhere: the object that
 # reads mode files (the runtime + mode_file.c) is built once, here, and committed. No user
 # ever builds it (the app's pinned-payloads rule). Run this after ANY change to
-# pad_mode.h, pad_stock.h, pad_mode_runtime.c, mode_file.c or build_mode.sh, and commit both outputs;
+# pad_mode.h, pad_stock.h, mode_board.h, pad_mode_runtime.c, mode_file.c or build_mode.sh, and commit both outputs;
 # tests/test_stern_mode_runtime.py fails, naming this script, while the object is stale.
 #
 # Needs arm-linux-gnueabihf-gcc (the app's PAD-Runtime WSL distro has it):
@@ -37,10 +37,10 @@ done
 # the files the object is made from, in the order the SOURCES file lists them, and the object's name
 case $ARCH in
     arm) CC=${CC:-arm-linux-gnueabihf-gcc}
-         SOURCES="pad_mode.h pad_stock.h pad_mode_runtime.c mode_file.c build_mode.sh"
+         SOURCES="pad_mode.h pad_stock.h mode_board.h pad_mode_runtime.c mode_file.c build_mode.sh"
          OBJ=mode.so; SUMS=SOURCES.sha256 ;;
     a64) CC=${CC:-$(bash "$SDK/../../../spike3_emu/xgcc.sh")}
-         SOURCES="pad_mode.h pad_stock.h hook_a64.h pad_mode_runtime.c mode_file.c build_mode.sh"
+         SOURCES="pad_mode.h pad_stock.h mode_board.h hook_a64.h pad_mode_runtime.c mode_file.c build_mode.sh"
          OBJ=mode64.so; SUMS=SOURCES64.sha256 ;;
     *)   echo "build_prebuilt.sh: unknown -a $ARCH (arm or a64)" >&2; exit 2 ;;
 esac

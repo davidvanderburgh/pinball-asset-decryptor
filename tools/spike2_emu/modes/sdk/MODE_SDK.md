@@ -7958,6 +7958,18 @@ than 1000 ms. Game 2, one player, the server stopped for 20 s mid-game: one refu
 67 -> 71), the server taken again, the game played on, its game_end and report posted. The live work: 4 us a tick on
 average over 21,750 ticks, at most 921 us, none over 1 ms (game 2, with the outage: 7 us, one tick of 3.9 ms).
 
+## Mode boards (PAD-2293)
+
+Owners who share a mode can rank their machines' best runs of it on a server one of them keeps
+(`docs/plans/mode_boards.md` has the design and the message). The Network tab's **Mode boards** card writes a `board`
+line to `scorefeed.cfg`; a mode file and a blocks mode need nothing more. A mode in C hands each run over as it ends:
+
+    pm_board_result("KAIJU RUSH", player, points, won, seconds);   /* player 1 up; 1 kept, 0 not */
+
+The name is the mode's own, as the app lists it. Each game's best run of each player is posted at the game's end, signed
+with the machine's key. A player with a handicap, a changed GAME DIFFICULTY, and a co-op or teams game are refused.
+mode.log's lines start with `mode boards:`.
+
 ## Online co-op (PAD-1479)
 
 Captain Gordon (Discord): "A peer to peer mode for spike 2 co op mode, where asynchronous gameplay effects a shared

@@ -178,7 +178,8 @@ def test_the_game_end_goes_out_with_the_report():
     end = R._lift(src, "static void live_game_end(const struct feed_report *r)\n{")
     assert end.index("live_ring(1);") < end.index('live_emit_as("game_end"')    # that game's bus events first
     step = R._lift(src, "static void feed_send_step(void)")
-    assert "if (!feed.tries && live_holds_report(now)) return;" in step            # the report after its game_end
+    # the report after its game_end; a mode board's own post (PAD-2293) has no game_end to wait for
+    assert "if (!feed.tries && !mbq.sending && live_holds_report(now)) return;" in step
     assert "#define LIVE_HOLD_MS    3000ul" in src
     assert 'live_emit_as("game_end", 0, 0, r->number' in end and "r->scores" in end
 

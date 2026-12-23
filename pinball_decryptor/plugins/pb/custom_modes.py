@@ -384,6 +384,8 @@ def refresh_video(label):
 
 
 def check(label):
+    from .. import mode_feed
+    mode_feed.refresh_boards(globals(), label)       # PAD-2293
     built = refresh_video(label)                     # PAD-2037: as the runtime will read the folder
     try:
         modes, problems = mk().check(title_dir(label), load_port(label))

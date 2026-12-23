@@ -60,6 +60,7 @@ static void pb_feed_arm(const char *dir)
     if (pthread_create(&th, NULL, feed_thread, NULL) != 0) { say("score feed: FAIL - no thread to post from"); return; }
     pthread_detach(th);
     feed.armed = 1;
+    if (!feed.post) { say("mode boards: armed (no score feed)"); return; }   /* PAD-2293 */
     say("score feed: armed - each game's final scores are posted to %s%s (game end: in_game back to 0 after the last "
         "ball; players seen up)", feed.url, feed.live ? ", and each thing that happens while a game is played" : "");
 }

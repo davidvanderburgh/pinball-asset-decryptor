@@ -162,7 +162,7 @@ ONLINE_MAIN = r"""
 @DEFS@
 static struct {
     pm_addr online_row;
-    int armed;
+    int armed, post;
     struct feed_report cur;
 } feed;
 @FNS@
@@ -184,6 +184,7 @@ int main(void)
     strcpy(feed.cur.campaign, "Kaiju War");
     strcpy(feed.cur.team, "Team G");
     strcpy(feed.cur.machine, "Dave");
+    feed.post = 1;
     feed_count_add(&feed.cur, "cities_saved", 3);
     report("norow");
     feed.online_row = (pm_addr)(unsigned long)&row_word;

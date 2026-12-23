@@ -64,6 +64,8 @@ typedef struct {
     int ab_times, ab[PM_SW], nab;
     int ball_save;
     int hc_off;                                                   /* PAD-2130: use_handicap = no */
+    char name[64];                                                /* PAD-2293: the mode's own name (a board's), not its title */
+    int run_up; double run_t0;                                    /* PAD-2293: who is playing this run, since when */
     int nonl;                                                     /* PAD-2137: online = <when> <count> <n> [switch] */
     struct { int when, n, sw; char count[24]; } onl[8];           /* when: 0 start, 1 shot, 2 won, 3 end; sw -1 any */
     int b_seconds, b_complete, b_ball_save, b_mb_save, b_start_count;   /* as the file gives them */
@@ -406,6 +408,7 @@ static void pbl_id(const char *v);
 static void pbl_load(void);
 static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
+static int feed_board_result(const char *name, size_t cap, int player, long long points, int won, long ms, const char *no);
 static int feed_count_name_ok(const char *s);                     /* PAD-2137: jjp_feed.c's, via pb_feed.h */
 static int pbs_wanted(const char *dir);                           /* PAD-2134: music modes and sounds (pbsounds.h) */
 static void pbs_cfg(const char *v);
@@ -514,6 +517,7 @@ static void pm_init(void)
             m->vhold = -1;
         } else if (!m) continue;
         else if (!strcmp(k, "title")) snprintf(m->title, sizeof m->title, "%s", v);
+        else if (!strcmp(k, "name")) snprintf(m->name, sizeof m->name, "%s", v);        /* PAD-2293 */
         else if (!strcmp(k, "file")) snprintf(m->slug, sizeof m->slug, "%s", v);        /* PAD-2240 */
         else if (!strcmp(k, "inside")) m->inside = atoi(v);
         else if (!strcmp(k, "hc_off")) m->hc_off = atoi(v);
@@ -2058,6 +2062,7 @@ static void pm_start(int i, const char *why)
     pl_levels(m, up);                                             /* PAD-2130 */
     m->on = 1; m->hits = 0; m->total = 0; m->ab_used = 0; m->mb_phase = 0;
     m->order = ++PM.order;
+    m->run_up = up; m->run_t0 = now;                              /* PAD-2293 */
     m->t_end = now + m->seconds;
     m->clock = m->seconds > 0;
     m->save_end = m->hold_end = 0;
@@ -2125,7 +2130,8 @@ static void pm_end(int i, int result, const char *why)
     pm_mode_t *m = &PM.m[i];
     if (!m->on) return;
     /* PAD-2137: won - complete, or its clock ran out when it has no shots to finish it */
-    if (result == 1 || (result == 2 && !strcmp(why, "time") && m->complete <= 0)) pm_online(i, 2, -1);
+    int won = result == 1 || (result == 2 && !strcmp(why, "time") && m->complete <= 0);
+    if (won) pm_online(i, 2, -1);
     pm_online(i, 3, -1);
     if (playing && play_mode == i) {                              /* PAD-2037: its video mode stops with it */
         char w[96];
@@ -2168,6 +2174,9 @@ static void pm_end(int i, int result, const char *why)
     if (result == 2) pm_snd(m, PM_SND_END);
     if (PM.music_of == i) pm_music_next();
     say("modes: %s over (%s): %d shot%s, %ld points", m->title, why, m->hits, m->hits == 1 ? "" : "s", m->total);
+    feed_board_result(m->name, sizeof m->name, m->run_up, m->total, won, (long)((now - m->run_t0) * 1000.0),   /* PAD-2293 */
+                      pl_hc(m->run_up) ? "the player has a handicap" : PL.df_on && !PL.cp_game && PL.df != 2
+                      ? "Custom Mode Difficulty is not Medium" : CO.game && CO.players >= 2 ? "it is a co-op game" : NULL);
     if (PM.sh) {
         int next = pm_newest();
         if (next >= 0) pm_panel(next);

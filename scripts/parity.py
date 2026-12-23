@@ -98,6 +98,18 @@ def _score_feed(mfr):
         return False
 
 
+def _mode_boards(mfr):
+    """Boards for shared custom modes (PAD-2293): every maker whose runtime plays modes and has the score feed."""
+    if mfr.key == "stern":
+        return bool(mfr.capabilities.modes)
+    if not _score_feed(mfr):
+        return False
+    from pinball_decryptor.plugins import proc_modes
+    m = (proc_modes.score_feed(mfr.key) if mfr.key in proc_modes.MAKERS
+         else importlib.import_module("pinball_decryptor.plugins.%s.score_feed" % mfr.key))
+    return hasattr(getattr(m, "_F", None), "boards_load")
+
+
 def _music_modes(mfr):
     """Music modes and the other Audio-tab sound options (PAD-494, PAD-2134): a maker whose plugin
     offers them (Stern's run on Spike 2's sound banks only)."""
@@ -140,6 +152,7 @@ CORE_ROWS = [
     ("Wi-Fi options", _core("wifi_card")),
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
+    ("Mode boards", _mode_boards),
     ("Phone page", _core("phone_page")),
     ("Music modes", _music_modes),
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB

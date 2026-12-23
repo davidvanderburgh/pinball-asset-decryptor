@@ -102,7 +102,7 @@ def main():
                     path = os.path.join(out, "%s_game-%s-%d.png" % (a.prefix, kind, i))
                     wsl = "/mnt/%s%s" % (path[0].lower(), path[2:].replace("\\", "/"))
                     r = subprocess.run(core.rig_cmd_root("grab.sh" if a.mfr == "jjp" else "shot.sh", wsl,
-                                                          distro="PAD-Runtime"),
+                                                          distro=os.environ.get("SHOT_DISTRO", "PAD-Runtime")),
                                        capture_output=True, text=True)
                     if r.returncode:
                         print("no frame:", (r.stderr or r.stdout).strip()[-200:], flush=True)

@@ -137,6 +137,8 @@ def _adapt(M, key):
         out = set(mk().keys_not_here(port)) | {"video_mode"}
         if (port or {}).get("screen") == "apiav":
             out |= set(APIAV_NOT)
+        if (port or {}).get("screen") in mk().ms().NO_MEDIA_SCREENS:
+            out |= {"picture", "picture_at", "video", "video_at", "video_loop"}
         return out
 
     def install_note(label):

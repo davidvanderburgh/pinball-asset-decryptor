@@ -63,6 +63,15 @@ def server(tmp_path):
     s.close()
 
 
+@pytest.fixture
+def server2(tmp_path):
+    """Another group's board of the same mode."""
+    (tmp_path / "two").mkdir()
+    s = Server(tmp_path / "two")
+    yield s
+    s.close()
+
+
 # ---- Jersey Jack and Pinball Brothers: jjp_feed.c around a fake game ---------------------------------------------------
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
@@ -115,6 +124,14 @@ def test_two_machines_post_to_one_board_with_the_feed_off(built, server, tmp_pat
 def test_a_wrong_key_or_an_edited_copy_is_refused_once(built, server, tmp_path, maker, over, status, why):
     log = _play(built, maker, tmp_path, server.line(0, **over))
     assert [p[0] for p in server.posts] == [status] and why in log and "DROPPED" in log and server.rows() == []
+
+
+@needs_gcc
+@pytest.mark.parametrize("maker", ["jjp", "pb"])
+def test_a_mode_on_two_boards_posts_to_both(built, server, server2, tmp_path, maker):
+    log = _play(built, maker, tmp_path, "off\n" + server.line(0) + server2.line(1))
+    assert server.rows() == [("Shop", 1, 5000, True, 21)] and server2.rows() == [("Basement", 1, 5000, True, 21)]
+    assert len(server.posts) == len(server2.posts) == 1 and log.count(": 5000, 21 s, won") == 1
 
 
 @needs_gcc

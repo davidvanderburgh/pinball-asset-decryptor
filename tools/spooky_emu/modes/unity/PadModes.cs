@@ -3207,9 +3207,8 @@ public class Boards {
     // A run of mode m ended: its player's best of the game is kept for the board the mode is on
     public void Result(CMode m, bool won) {
         try {
-            var b = inGame ? list.FirstOrDefault(x => x.Mode == m.Name) : null;
             int p = m.RunPlayer, h, d;
-            if (b == null || p < 0 || p > 3) return;
+            if (!inGame || p < 0 || p > 3 || !list.Any(x => x.Mode == m.Name)) return;
             PadLevels.Of(p, out h, out d);
             if (h != 0 || d != 2) {
                 if (said != games)
@@ -3220,11 +3219,16 @@ public class Boards {
             }
             var r = new Best { Points = Math.Max(0, Math.Min(PointsMax, (long)m.Total)), Won = won,
                 Seconds = Math.Max(0, Math.Min(SecondsMax, (int)(Time.unscaledTime - m.StartedAt))) };
-            Best old;
-            string k = b.Id + "/" + (p + 1);
-            if (best.TryGetValue(k, out old) && (r.Points < old.Points || (r.Points == old.Points && (old.Won || !won)))) return;
-            best[k] = r;
-            Loader.Log("mode boards: player " + (p + 1) + "'s best run of " + m.Name + " this game: " + r.Points + ", " +
+            bool top = false;
+            foreach (var b in list) {      // every board it is on: two groups can share one mode
+                if (b.Mode != m.Name) continue;
+                Best old;
+                string k = b.Id + "/" + (p + 1);
+                if (best.TryGetValue(k, out old) && (r.Points < old.Points || (r.Points == old.Points && (old.Won || !won)))) continue;
+                best[k] = r;
+                top = true;
+            }
+            if (top) Loader.Log("mode boards: player " + (p + 1) + "'s best run of " + m.Name + " this game: " + r.Points + ", " +
                        r.Seconds + " s" + (won ? ", won" : ""));
         } catch (Exception e) { Loader.Log("mode boards: " + e.Message); }
     }

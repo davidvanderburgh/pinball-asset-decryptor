@@ -3069,7 +3069,8 @@ func _board_read() -> void:
 func _board_result(m: Dictionary, won: bool) -> void:
 	if not board_in_game:
 		return
-	for b in boards:
+	var said := false
+	for b in boards:      # every board it is on: two groups can share one mode
 		if b["mode"] != m["name"]:
 			continue
 		var p: int = m.get("run_player", 0)
@@ -3089,9 +3090,10 @@ func _board_result(m: Dictionary, won: bool) -> void:
 		var old = board_best[b["id"]].get(p + 1)
 		if old == null or run[0] > old[0] or (run[0] == old[0] and won and not old[1]):
 			board_best[b["id"]][p + 1] = run
-			plog("mode boards: player %d's best run of %s this game: %d, %d s%s" % [p + 1, m["name"], run[0], run[2],
-				", won" if won else ""])
-		return
+			if not said:
+				plog("mode boards: player %d's best run of %s this game: %d, %d s%s" % [p + 1, m["name"], run[0], run[2],
+					", won" if won else ""])
+			said = true
 
 
 func _board_game_end() -> void:

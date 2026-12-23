@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import test_pad2130_spooky_godot as G                                   # noqa: E402
 import test_pad2130_spooky_proc as P                                    # noqa: E402
-from test_pad2293_mode_boards_makers import Server                      # noqa: E402
+from test_pad2293_mode_boards_makers import Server, server2             # noqa: E402,F401  (server2: a fixture)
 
 UNITY = os.path.join(ROOT, "tools", "spooky_emu", "modes", "unity", "PadModes.cs")
 PY27 = shutil.which("python2.7") or next(iter(glob.glob(
@@ -78,6 +78,12 @@ def test_proc_two_machines_one_board_with_the_feed_off(server, tmp_path, monkeyp
     assert server.rows()[1][0] == "Basement" and server.rows()[1][3] is False
     _wait(lambda: "posted to the board of KAIJU RUSH" in log())
     assert not any(i["key"] in log() for i in server.invites)
+
+
+def test_proc_a_mode_on_two_boards_posts_to_both(server, server2, tmp_path, monkeypatch):  # noqa: F811
+    _pm, log = _proc(tmp_path, monkeypatch, "off\n" + server.line(0) + server2.line(1))
+    _wait(lambda: server.rows() and server2.rows())
+    assert server.rows()[0][1:] == server2.rows()[0][1:] and log().count("best run of KAIJU RUSH") == 1
 
 
 @pytest.mark.parametrize("over, status, why", REFUSED)
@@ -206,6 +212,12 @@ def test_godot_two_machines_one_board_with_the_feed_off(godot, server, tmp_path,
     assert "posted to the board of KAIJU RUSH" in out and not any(i["key"] in out for i in server.invites)
 
 
+def test_godot_a_mode_on_two_boards_posts_to_both(godot, server, server2, tmp_path, monkeypatch):  # noqa: F811
+    out = _godot_game(godot, tmp_path, monkeypatch, "off\n" + server.line(0) + server2.line(1), "standard")
+    assert len(server.posts) == len(server2.posts) == 1, out
+    assert server.rows()[0][1:] == server2.rows()[0][1:] and server.rows()[0][3] is True
+
+
 def test_godot_what_does_not_count_or_is_refused(godot, server, tmp_path, monkeypatch):
     out = _godot_game(godot, tmp_path, monkeypatch, server.line(0) + "board nonsense\n", "coop", "practice")
     assert server.posts == [] and "was a cooperation game" in out and "a board line was left out" in out
@@ -283,6 +295,12 @@ def test_unity_two_machines_one_board_with_the_feed_off(unity, server):
     out += unity(server.line(1), "competition")
     assert {r[0] for r in server.rows()} == {"Shop", "Basement"} and server.posts[1][1]["game_type"] == "competition"
     assert "posted to the board of KAIJU RUSH" in out and not any(i["key"] in out for i in server.invites)
+
+
+def test_unity_a_mode_on_two_boards_posts_to_both(unity, server, server2):  # noqa: F811
+    out = unity("off\n" + server.line(0) + server2.line(1), "standard")
+    assert len(server.posts) == len(server2.posts) == 1, out
+    assert server.rows()[0][1:] == server2.rows()[0][1:] == (1, 5000, True, 12)
 
 
 def test_unity_what_does_not_count_or_is_refused(unity, server):

@@ -215,33 +215,39 @@ static void mb_new_game(void)
         for (p = 0; p < MB_PLAYERS; p++) mb.best[b][p].seen = 0;
 }
 
-/* the board mode `name` counts on, or -1 */
-static int mb_of(const char *name)
+/* the first board from `b` on that mode `name` counts on, or -1 */
+static int mb_next(const char *name, unsigned b)
 {
-    unsigned b, k;
-    for (b = 0; name && b < mb.n; b++) {
+    unsigned k;
+    for (; name && b < mb.n; b++) {
         for (k = 0; name[k] && name[k] == mb.b[b].mode[k]; k++) {}
         if (!name[k] && !mb.b[b].mode[k]) return (int)b;
     }
     return -1;
 }
 
-/* A run of `name` by player (1 up) ended: 1 when it is that player's best of the game so far. */
+static int mb_of(const char *name) { return mb_next(name, 0); }
+
+/* A run of `name` by player (1 up) ended: 1 when it is that player's best of the game so far. It counts on every board
+ * the mode is on: two groups can share one mode. */
 static int mb_note(const char *name, unsigned player, long long points, int won, unsigned seconds)
 {
-    int b = mb_of(name);
+    int b, best = 0;
     struct mb_run *r;
-    if (b < 0 || player < 1 || player > MB_PLAYERS) return 0;
-    r = &mb.best[b][player - 1];
+    if (player < 1 || player > MB_PLAYERS) return 0;
     if (points < 0) points = 0;                 /* more taken than given: nothing made */
     if (points > MB_POINTS) points = MB_POINTS;
     if (seconds > MB_SECONDS) seconds = MB_SECONDS;
-    if (r->seen && (r->points > points || (r->points == points && (r->won || !won)))) return 0;
-    r->seen = 1;
-    r->won = won != 0;
-    r->points = points;
-    r->seconds = seconds;
-    return 1;
+    for (b = mb_of(name); b >= 0; b = mb_next(name, (unsigned)b + 1)) {
+        r = &mb.best[b][player - 1];
+        if (r->seen && (r->points > points || (r->points == points && (r->won || !won)))) continue;
+        r->seen = 1;
+        r->won = won != 0;
+        r->points = points;
+        r->seconds = seconds;
+        best = 1;
+    }
+    return best;
 }
 
 static int mb_played(unsigned b)

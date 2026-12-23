@@ -4787,8 +4787,8 @@ class Boards(object):
     def result(self, name, player, points, won, seconds, no=None):
         """A run of mode *name* by *player* (1 up) ended.  *no*: why it does not count.  The player's best is kept."""
         name = _text(name)
-        b = next((b for b in self.boards if b["mode"] == name), None)
-        if b is None or not self.in_game or not 1 <= player <= 4:
+        ids = set(b["id"] for b in self.boards if b["mode"] == name)      # two groups can share one mode
+        if not ids or not self.in_game or not 1 <= player <= 4:
             return False
         if no:
             if self.said != self.games:
@@ -4796,9 +4796,13 @@ class Boards(object):
                 log("mode boards: player %d's run of %s does not count - %s" % (player, _shown(name), no))
             return False
         run = (min(max(int(points), 0), BOARD_POINTS), bool(won), min(max(int(seconds), 0), BOARD_SECONDS))
-        old = self.best.setdefault(b["id"], {}).get(player)
-        if old is None or run[:2] > old[:2]:
-            self.best[b["id"]][player] = run
+        new = False
+        for i in ids:
+            old = self.best.setdefault(i, {}).get(player)
+            if old is None or run[:2] > old[:2]:
+                self.best[i][player] = run
+                new = True
+        if new:
             log("mode boards: player %d's best run of %s this game: %d, %d s%s" % (
                 player, _shown(name), run[0], run[2], ", won" if won else ""))
         return True

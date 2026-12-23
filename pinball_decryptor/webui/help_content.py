@@ -613,6 +613,8 @@ HELP_CONTENT = {
             "Transparency is kept where the original has it.\n"
             "- Picks are stored in the project folder, not the card: they survive "
             "closing the app or pointing Extract at another card image.\n"
+            "- **Peek at a clip:** move the pointer across a row to see a small picture "
+            "of it, first frame at the left and last at the right.\n"
             "- **Full screen:** the button at the right of a player's bar, or a "
             "double-click on the picture, fills the window with it; Esc comes back.\n"
             "- **Play sequentially** plays down the list on its own, following your "

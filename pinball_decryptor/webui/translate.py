@@ -414,9 +414,12 @@ class TranslateTextMixin(TranslateMixin):
                         (v["text"].get(row["key"]) or {}).pop("sized", None)
                     if any(p != 100 for _w, p in new.values()):
                         e["sized"] = True
+            low = {}                    # a scene has one size a font, and Write keeps the first it is asked for
+            for path, _original, size in sizes:
+                low[path] = min(size, low.get(path, 100))
             try:
                 for path, original, size in sizes:
-                    tr["mfr"].set_text_size(tr["project"], path, original, size)
+                    tr["mfr"].set_text_size(tr["project"], path, original, size if size == 100 else low[path])
             except OSError as exc:
                 self._tr_show(error="The letter sizes could not be saved in the project folder: %s" % (exc.strerror or exc))
                 return False

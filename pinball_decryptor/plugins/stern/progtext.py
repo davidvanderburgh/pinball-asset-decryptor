@@ -301,14 +301,14 @@ def enumerate_program_strings(raw, modes=False, ctx=None):
                  "tail_of": None, "growable": n > 0, "refs": n}
             seen[text] = r
             rows.append(r)
-        if ctx is not None and any(c["kind"] == progreloc.KIND_GROUP for c in census.get(off, ())):
-            ctx.setdefault("shown", set()).add(text)
         else:
             # A duplicate span of the same text: an edit patches every copy,
             # so the row is growable only when each copy can be repointed.
             r["refs"] += n
             if n == 0:
                 r["growable"] = False
+        if ctx is not None and any(c["kind"] == progreloc.KIND_GROUP for c in census.get(off, ())):
+            ctx.setdefault("shown", set()).add(text)
     for r in rows:
         if r["growable"]:
             r["budget"] = MAX_EDIT_LEN

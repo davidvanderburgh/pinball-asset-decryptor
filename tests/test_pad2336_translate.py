@@ -329,6 +329,33 @@ def test_each_language_has_its_own_words(tmp_path, fakes):
         assert _rows(w, "text")["BALL ONE"]["to"] == "BILLE 1"
 
 
+def test_lines_in_one_scene_share_the_smaller_size(tmp_path, fakes, monkeypatch):
+    from pinball_decryptor.plugins.stern import text_layout
+    monkeypatch.setattr(X, "_place", lambda r, words, line, fitter: (X.FITS if r["original"] == "THIRD" else X.SHRINK, words,
+                                                                       {"FIRST": 95, "SECOND": 90}.get(r["original"], 100)))
+    folder = TT._manifest(tmp_path, [_scene(s) for s in ("FIRST", "SECOND", "THIRD")])
+    path = _scene("FIRST")["path"]
+    with web_app(tmp_path, mfr="stern", era="spike2") as w:
+        TT._open(w, folder)
+        w.call("text.tr_open")
+        _idle(w, "text")
+        for s in ("FIRST", "SECOND", "THIRD"):
+            w.call("text.tr_edit", s, "WORT")
+        w.call("text.tr_apply")
+        assert {k: v["size"] for k, v in text_layout.load(folder)[path].items()} == {"FIRST": 90, "SECOND": 90}
+        w.call("text.tr_tick", ["FIRST", "SECOND"], False)
+        w.call("text.tr_apply")
+        assert text_layout.load(folder) == {}
+
+
+def test_a_line_the_scene_breaks_in_two_is_resized_too(monkeypatch):
+    from pinball_decryptor.plugins.stern import scene_layout
+    kf = {"rect": (0, 0, 9, 9), "rect_off": 0, "align_off": 16, "spacing_off": 20, "spacing": 1.0, "table": None, "font_name": ""}
+    monkeypatch.setattr(scene_layout, "text_layout_offsets", lambda *a: {"TWO\nLINES": [kf]})
+    _p, n, notes = scene_layout.text_layout_patches(b"\0" * 64, None, None, {"TWO LINES": {"dx": 4}})
+    assert n == 1 and not notes
+
+
 def _spoken_project(tmp_path):
     names = ("audio/idx0001.wav", "audio/idx0002.wav", "audio/idx0003 - SE GZ FX BOOM.wav", "audio/idx0004.wav",
              "audio/idx0005 - SE GZ VO TOWER FALLS.wav")

@@ -100,9 +100,8 @@ def test_the_smaller_card_is_never_suggested():
     assert cs.bigger_card_offer(refusal) == (
         ("16S", "16G") if cs.supported() else None)
     q = cs.offer_question("16S", "16G")
-    assert q.startswith("Your assets no longer fit on a smaller 16 GB SD card.")
-    assert "has to hold a 15.49 GB image." in q
-    assert cs.offer_question("8G", "16G").endswith("has to be 16 GB or bigger.")
+    assert q == ("This Write needs an SD card that holds a 15.49 GB image. "
+                 "Build it for 16 GB?")
 
 
 def test_target_for_the_smaller_card_needs_room_for_what_the_card_holds(

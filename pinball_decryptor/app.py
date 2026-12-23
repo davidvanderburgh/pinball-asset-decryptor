@@ -2890,6 +2890,8 @@ class App:
         folder, replacing the file at the output) are not asked twice; a
         different file at the output, from the new size's default name, still
         is."""
+        if not again:
+            self._card_sizes_tried = []
         if self._extras_form_problem():
             messagebox.showerror('Remote access', self._extras_form_problem())
             return
@@ -6006,18 +6008,18 @@ class App:
                             raise
                         tried.append(grow)
                         log_cb("The project doesn't fit on %s at its own size, "
-                               "so it is built again for a %s SD card, the "
+                               "so it is built again for %s SD card, the "
                                "smallest that holds it. The machine needs an "
                                "SD card of %s or bigger for it."
-                               % (os.path.basename(raw), cs.words(grow),
+                               % (os.path.basename(raw), cs.a_words(grow),
                                   cs.words(grow)), "warning")
                         os.environ[self._CARD_SIZE_ENV] = grow
             finally:
                 os.environ.pop(self._CARD_SIZE_ENV, None)
             if tried:
                 from .plugins.stern import card_size as cs
-                return ("built for a %s SD card, so the machine needs one "
-                        "that big" % cs.words(tried[-1]))
+                return ("built for %s SD card, so the machine needs one "
+                        "that big" % cs.a_words(tried[-1]))
             return None
 
         # The SD card size on the Write tab (PAD_STERN_CARD_SIZE, process-wide)
@@ -7517,6 +7519,9 @@ class App:
         # Clear staging-failure state so it never leaks into a later run.
         self._staging_failures = []
 
+    #: the SD card sizes said Yes to since the user last started a Write
+    _card_sizes_tried = []
+
     def _offer_bigger_card(self, chain_flash=None):
         """A build refused because it doesn't fit the card's games partition
         (Stern Spike 2, PAD-176) where a bigger SD card size would fit it:
@@ -7525,7 +7530,11 @@ class App:
         user choosing it) and starts the same build again, with the flash it
         was chained to, if any (the flash refuses a card too small for the
         image before writing anything).  No keeps the size, and the refusal
-        above in the log says what else would fit.  True when asked."""
+        above in the log says what else would fit.  True when asked.
+
+        Simon (2026-12-23): a size said Yes to is not asked about again by the
+        builds that Yes starts (:attr:`_card_sizes_tried`): one refused for
+        that same size all the same is a Write Failed, not a loop."""
         refusal = (getattr(self, "_space_refusal", None)
                    or getattr(getattr(self, "pipeline", None),
                               "card_size_refusal", None))
@@ -7537,6 +7546,8 @@ class App:
         if offer is None:
             return False
         current, fits = offer
+        if fits in self._card_sizes_tried:
+            return False
         if not messagebox.askyesno("SD card size",
                                    cs.offer_question(current, fits)):
             self.window.append_log(
@@ -7554,6 +7565,7 @@ class App:
                 choice, said = "", "the original's own (%s)" % cs.words(fits)
         except (cs.CardSizeError, OSError):
             pass
+        self._card_sizes_tried = self._card_sizes_tried + [fits]
         self.window.write_card_size_var.set(choice)     # saved and applied
         self.window.append_log(
             "SD card size is now %s; building again." % said, "info")
@@ -10076,19 +10088,19 @@ class App:
         self._save_settings()
 
     #: Settings key for the Write tab's "SD card size" (Stern Spike 2,
-    #: plugins/stern/card_size.py): "" builds at the original's size, "16G" /
-    #: "32G" grows the card's games partition to that class, "16S" builds for
+    #: plugins/stern/card_size.py): "" builds at the original's size, "8G" /
+    #: "16G" / "32G" grows the card's games partition to that class, "16S" builds for
     #: a 16 GB SD card a little short of Stern's 16 GB image (PAD-465), "64G"
     #: for a 64 GB SD card (card_size.BIG, no Stern class).
     _CARD_SIZE_KEY = "card_size"
     #: card_size.ENV, spelled out so the setting is applied before (and
     #: without) the Stern plugin being imported.
     _CARD_SIZE_ENV = "PAD_STERN_CARD_SIZE"
-    _CARD_SIZES = ("16S", "16G", "32G", "64G")
+    _CARD_SIZES = ("8G", "16S", "16G", "32G", "64G")
 
     @classmethod
     def _norm_card_size(cls, val):
-        """A saved or chosen card size: "16S" / "16G" / "32G" / "64G", anything else "".
+        """A saved or chosen card size: "8G" / "16S" / "16G" / "32G" / "64G", anything else "".
         Always "" where a card can't be grown (macOS: no loop devices, and
         the Write tab doesn't offer the option there)."""
         from .webui.tabs.write import card_size_supported

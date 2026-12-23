@@ -198,6 +198,12 @@ def words(cls):
     return str(cls or "").replace("G", " GB") if cls else ""
 
 
+def a_words(cls):
+    """:func:`words` with its article: "a 16 GB", "an 8 GB"."""
+    w = words(cls)
+    return "%s %s" % ("an" if w.startswith("8") else "a", w)
+
+
 def supported():
     """Whether this computer can grow a card at all.  macOS has no loop
     devices, which is the only safe way to hand resize2fs the partition (see
@@ -231,10 +237,12 @@ Layout = collections.namedtuple(
 
 
 def requested():
-    """The card size the build was asked for (``"16S"`` / ``"16G"`` /
-    ``"32G"`` / ``"64G"``), or ``None`` for the original's own size."""
+    """The card size the build was asked for (``"8G"`` / ``"16S"`` /
+    ``"16G"`` / ``"32G"`` / ``"64G"``), or ``None`` for the original's own
+    size.  8 GB is for an original made smaller than Stern's 8 GB card
+    (Simon, 2026-12-23); one that is that size already keeps it."""
     v = (os.environ.get(ENV) or "").strip().upper()
-    return v if v in LAYOUT_SIZES and v != "8G" else None
+    return v if v in LAYOUT_SIZES else None
 
 
 def size_fixed():
@@ -311,11 +319,11 @@ def bigger_card(cls, free=None, fixed=False):
     take a size, so they say to build the card on its own instead."""
     room = size_words(free) + " free there" if free is not None else ""
     if fixed:
-        return ("build this card on its own from the Write tab for a %s SD "
+        return ("build this card on its own from the Write tab for %s SD "
                 "card (%sa port builds every card at its original's size)"
-                % (words(cls), room + "; " if room else ""))
-    return ("build it for a %s SD card (SD card size on the Write tab%s)"
-            % (words(cls), ": " + room if room else ""))
+                % (a_words(cls), room + "; " if room else ""))
+    return ("build it for %s SD card (SD card size on the Write tab%s)"
+            % (a_words(cls), ": " + room if room else ""))
 
 
 def class_of(nbytes):
@@ -495,8 +503,8 @@ def target_for(original_path, target=None):
             layout = read_growing_layout(f, target)
         except CardSizeError as e:
             raise CardSizeError(
-                "This card can't be built for a %s SD card: %s."
-                % (words(target), e))
+                "This card can't be built for %s SD card: %s."
+                % (a_words(target), e))
         delta, new = plan(layout, target)
         if delta == 0:
             return None
@@ -507,12 +515,12 @@ def target_for(original_path, target=None):
         # instead of discarding the build after the whole encode.
         if journal_pending(f):
             raise CardSizeError(
-                "This card can't be built for a %s SD card: its games "
+                "This card can't be built for %s SD card: its games "
                 "partition was not cleanly unmounted, so it still has changes "
                 "waiting to be written, and %s it would move files the "
                 "build has already placed. Build it at its own size, or "
                 "start from a clean copy of the card."
-                % (words(target), "growing" if delta > 0 else "shrinking"))
+                % (a_words(target), "growing" if delta > 0 else "shrinking"))
         if delta < 0:
             # what the original already holds has to fit the smaller
             # partition (the build's own files are the pre-flight's to count)
@@ -523,15 +531,15 @@ def target_for(original_path, target=None):
                                             f.tell() - P3_START * SECTOR))
             except Exception:  # noqa: BLE001 - Ext4Error, a short read
                 raise CardSizeError(
-                    "This card can't be built for a %s SD card: its games "
+                    "This card can't be built for %s SD card: its games "
                     "partition can't be read, so whether what it holds fits "
-                    "a smaller one isn't known." % words(target))
+                    "a smaller one isn't known." % a_words(target))
             nb = new.p3_count * SECTOR // space.block_size
             if usable_blocks(space, nb) <= 0:
                 raise CardSizeError(
-                    "This card can't be built for a %s SD card: its games "
+                    "This card can't be built for %s SD card: its games "
                     "partition already holds %s, more than fits on one."
-                    % (words(target), size_words(
+                    % (a_words(target), size_words(
                         (space.blocks - space.free) * space.block_size)))
     # A multi-boot STORE card is laid out exactly like a stock one (its extras
     # live inside a grown p3), so the table alone can't tell: ask the reader
@@ -543,9 +551,9 @@ def target_for(original_path, target=None):
         multi = False
     if multi:
         raise CardSizeError(
-            "This card can't be built for a %s SD card: it is a multi-boot "
+            "This card can't be built for %s SD card: it is a multi-boot "
             "card, and the Multi-boot tab sets the size of those."
-            % words(target))
+            % a_words(target))
     return target
 
 
@@ -1096,7 +1104,7 @@ class WontFit(CardSizeError):
         msg = ("This build needs %s%s on the card's games partition, which "
                "has %s free%s%s, so the build was stopped before "
                % ("at least " if self.early else "", need, avail,
-                  " on a %s SD card" % words(self.at) if self.at else "",
+                  " on %s SD card" % a_words(self.at) if self.at else "",
                   # the same figure twice reads as fitting: say the gap
                   " (%s short)" % size_words(self.need - self.avail)
                   if need == avail else ""))
@@ -1115,9 +1123,9 @@ class WontFit(CardSizeError):
             room = (" (%s free there)" % size_words(self.fits_room)
                     if self.fits_room is not None and not self.uncounted
                     else "")
-            msg += (" The port builds it again for a %s SD card%s%s, so the "
+            msg += (" The port builds it again for %s SD card%s%s, so the "
                     "machine needs an SD card that big."
-                    % (words(self.fits), " or bigger" if self.uncounted
+                    % (a_words(self.fits), " or bigger" if self.uncounted
                        else "", room))
         elif self.fits and self.uncounted:
             # a floor: the size that fits it may still be too small
@@ -1125,9 +1133,9 @@ class WontFit(CardSizeError):
                      "size (a port builds every card at its original's size)"
                      if self.fixed else
                      "pick it under SD card size on the Write tab")
-            msg += (" Only a %s SD card or bigger could hold it: if the SD "
+            msg += (" Only %s SD card or bigger could hold it: if the SD "
                     "card in the machine is that big, %s. Otherwise take "
-                    "something out (%s)." % (words(self.fits), where, out))
+                    "something out (%s)." % (a_words(self.fits), where, out))
         elif self.fits and self.fixed:
             msg += (" If the SD card in that machine is %s or bigger, %s. "
                     "Otherwise take something out (%s)."
@@ -1137,19 +1145,19 @@ class WontFit(CardSizeError):
             # only a machine whose SD card is that big can take the image;
             # from the smaller 16 GB card, Stern's own 16 GB image is the next
             # size, which some 16 GB cards can't hold (PAD-465): said in bytes
-            msg += (" Build it for a %s SD card if the SD card in the machine "
+            msg += (" Build it for %s SD card if the SD card in the machine "
                     "%s (SD card size on the Write tab%s). "
                     "Otherwise take something out (%s)."
-                    % (words(self.fits),
+                    % (a_words(self.fits),
                        "holds a %s image" % size_words(CARD_SIZES[self.fits])
                        if self.current == SMALL and self.fits in CARD_SIZES
                        else "is %s or bigger" % words(self.fits),
                        ": %s free there" % size_words(self.fits_room)
                        if self.fits_room is not None else "", out))
         elif self.largest and self.largest_room is not None:
-            msg += (" Even a %s SD card has only %s free there, so something "
+            msg += (" Even %s SD card has only %s free there, so something "
                     "has to come out (%s)."
-                    % (words(self.largest), size_words(self.largest_room), out))
+                    % (a_words(self.largest), size_words(self.largest_room), out))
         else:
             msg += " Something has to come out (%s)." % out
         big = [(n, rel) for n, rel in self.items if n > 0][:5]
@@ -1217,23 +1225,17 @@ def port_grow(refusal, tried=()):
 
 
 def offer_question(current, fits):
-    """The one-click question for :func:`bigger_card_offer`'s answer.  From
-    the smaller 16 GB card the machine's card has to hold Stern's own image
-    of that size, which some 16 GB cards don't: said in bytes."""
-    if current is None:
-        return ("Your assets no longer fit on this card image, which was made "
-                "as small as it can be. Would you like to change the size "
-                "requirement to %s so that you don't have to compress any "
-                "assets?\n\nThe SD card in the machine has to be %s or "
-                "bigger." % (words(fits), words(fits)))
-    now = words(current)
-    need = ("hold a %s image" % size_words(CARD_SIZES[fits])
-            if current == SMALL and fits in CARD_SIZES
-            else "be %s or bigger" % words(fits))
-    return ("Your assets no longer fit on %s %s SD card. Would you like to "
-            "change the size requirement to %s so that you don't have to "
-            "compress any assets?\n\nThe SD card in the machine has to %s."
-            % ("an" if now.startswith("8") else "a", now, words(fits), need))
+    """The one-click question for :func:`bigger_card_offer`'s answer.  Simon
+    (2026-12-23): better to tell the user that an X GB card is needed for
+    this Write.  From the smaller 16 GB card the machine's card has to hold
+    Stern's own image of that size, which some 16 GB cards don't: said in
+    bytes."""
+    if current == SMALL and fits in CARD_SIZES:
+        need = ("an SD card that holds a %s image"
+                % size_words(CARD_SIZES[fits]))
+    else:
+        need = "%s SD card or bigger" % a_words(fits)
+    return "This Write needs %s. Build it for %s?" % (need, words(fits))
 
 
 # ---------------------------------------------------------------------------
@@ -1488,8 +1490,8 @@ def check_tools(target):
         _E2fs()
     except CardSizeError as e:
         raise CardSizeError(
-            "This card can't be built for a %s SD card on this computer: "
-            "%s." % (words(target), e))
+            "This card can't be built for %s SD card on this computer: "
+            "%s." % (a_words(target), e))
 
 
 def preflight(original_path, target, tools=True):
@@ -1545,10 +1547,12 @@ def _zero_range(f, off, n):
 
 def expand_image(path, target, log=None, cancel=None, epoch=None):
     """Grow the card image at *path* IN PLACE to Stern's *target* class
-    (``"16G"`` / ``"32G"``), or :data:`BIG`.  Returns True when it grew, False when it was
+    (``"8G"`` / ``"16G"`` / ``"32G"``), or :data:`BIG`.  Returns True when it grew, False when it was
     that size or bigger already.  Raises :class:`CardSizeError` (and
-    :class:`Cancelled` when *cancel* says so); a failure before the partition
-    table is rewritten leaves the card as it was.  *epoch*: see
+    :class:`Cancelled` when *cancel* says so).  A failure before the partition
+    table is rewritten leaves the card as it was, unless it grows by less than
+    the settings and log partitions take: their new place then overlaps the old
+    one, and the image has to be thrown away.  *epoch*: see
     :meth:`_E2fs.grow`."""
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
@@ -1559,24 +1563,31 @@ def expand_image(path, target, log=None, cancel=None, epoch=None):
         delta, new = plan(old, target)
         if delta <= 0:
             return False
-        log("Making the card a %s card: the games partition grows from "
+        log("Making the card %s card: the games partition grows from "
             "%.2f GB to %.2f GB, and the two small partitions that hold the "
             "machine's settings and logs move to the end of the card."
-            % (words(target), old.p3_count * SECTOR / 1e9,
+            % (a_words(target), old.p3_count * SECTOR / 1e9,
                new.p3_count * SECTOR / 1e9), "info")
         src = old.p4_start * SECTOR
         dst = new.p4_start * SECTOR
         n = old.laid_out - src          # EBR1 .. p6 .. the 2-sector tail
+        # A card made as small as it can be may grow by less than these
+        # partitions take: the new place then overlaps the old one, which the
+        # copy writes over, so it is checked against a digest taken first.
+        want = _range_digest(f, src, n) if dst < src + n else None
         try:
             _grow_file(f, old.size, new.size)
             _copy_range(f, src, dst, n, cancel)
             f.flush()
             os.fsync(f.fileno())
-            if not _same_range(f, src, dst, n):
+            if not (_same_range(f, src, dst, n) if want is None
+                    else _range_digest(f, dst, n) == want):
                 raise CardSizeError("the moved settings and log partitions "
                                     "did not read back the same")
         except BaseException:
             # nothing points at the new place yet: give the file its size back
+            # (with the two overlapping the old copy is gone; the caller
+            # discards a failed build's output either way)
             try:
                 f.truncate(old.size)
             except OSError:
@@ -1624,8 +1635,8 @@ def expand_image(path, target, log=None, cancel=None, epoch=None):
         if read_layout(f) != new:
             raise CardSizeError("the partition table does not read back as "
                                 "planned after the games partition grew")
-    log("The card is a %s card now (%s)."
-        % (words(target), _fmt(time.monotonic() - t0)), "success")
+    log("The card is %s card now (%s)."
+        % (a_words(target), _fmt(time.monotonic() - t0)), "success")
     return True
 
 
@@ -1717,16 +1728,16 @@ def shrink_image(path, target, log=None, cancel=None, epoch=None):
             % (size_words((_SHRINK_HEADROOM - free) * space.block_size),
                words(target),
                size_words(_SHRINK_HEADROOM * space.block_size)))
-    log("Making the card fit a %s SD card: the games partition shrinks from "
+    log("Making the card fit %s SD card: the games partition shrinks from "
         "%.2f GB to %.2f GB (the files at its end move further in), and the "
         "two small partitions that hold the machine's settings and logs move "
         "up behind it. The image comes out %s."
-        % (words(target), old.p3_count * SECTOR / 1e9,
+        % (a_words(target), old.p3_count * SECTOR / 1e9,
            new.p3_count * SECTOR / 1e9, size_words(new.size)), "info")
     moved, files = _shrink_to(e2, path, old, new, space, cancel, epoch)
-    log("The card fits a %s SD card now (%s): %d file(s) moved further in "
+    log("The card fits %s SD card now (%s): %d file(s) moved further in "
         "and read back the same, and all %d files are there."
-        % (words(target), _fmt(time.monotonic() - t0), moved, files),
+        % (a_words(target), _fmt(time.monotonic() - t0), moved, files),
         "success")
     return True
 

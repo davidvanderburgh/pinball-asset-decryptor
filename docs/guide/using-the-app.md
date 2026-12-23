@@ -716,7 +716,8 @@ only the room Stern left: a few hundred MB on a stock 8 GB card.
 - **Make the image as small as it can be** cuts the finished image down to
   what it holds, plus some free room.
 - **A build that won't fit** stops before writing anything and names the
-  smallest card size that could take it.
+  smallest card size that could take it. PAD asks whether to build it for that
+  size.
 
 ### Editions (Stern Spike 2 and Spike 3)
 

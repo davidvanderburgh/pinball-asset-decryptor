@@ -121,9 +121,6 @@ def test_the_one_click_offer_names_the_64g_card():
     assert cs.bigger_card_offer(w) is None
     # from the smaller 16 GB card a 64 GB SD card is said by its class
     # (Stern has no 64 GB image to name in bytes)
-    assert cs.offer_question("16S", "64G").endswith(
-        "has to be 64 GB or bigger.")
-    assert cs.offer_question("32G", "64G").startswith(
-        "Your assets no longer fit on a 32 GB SD card.")
-    assert cs.offer_question(None, "64G").endswith(
-        "has to be 64 GB or bigger.")
+    for cur in ("16S", "32G", None):
+        assert cs.offer_question(cur, "64G") == (
+            "This Write needs a 64 GB SD card or bigger. Build it for 64 GB?")

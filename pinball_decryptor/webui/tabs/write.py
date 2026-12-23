@@ -84,12 +84,13 @@ CARD_SIZE_SAME = "Same as the original"
 #: flash dialog's and app._start_write's)
 CARD_SIZE_WAY_BACK = ("To build it at its own size, choose \"Same as the "
                       "original\" under SD card size on the Write tab.")
-#: the sizes a build can be made for, smallest first (card_size.CARD_SIZES
-#: holds the 8 GB class too, which no card grows to): "16S" is the smaller
+#: the sizes a build can be made for, smallest first: "8G" is for an original
+#: smaller than Stern's 8 GB card (one made as small as it can be; Simon,
+#: 2026-12-23, "it may be handy for older machines"); "16S" is the smaller
 #: 16 GB card (PAD-465, card_size.SMALL), which an 8 GB card grows to and a
 #: 16 GB card is made smaller for; "64G" is card_size.BIG (no Stern class:
 #: Simon, 2026-12-09, one game bigger than a 32 GB card holds)
-CARD_SIZE_CHOICES = ("16S", "16G", "32G", "64G")
+CARD_SIZE_CHOICES = ("8G", "16S", "16G", "32G", "64G")
 #: PAD-1235: the probe's "own" for an original laid out the way Stern lays a
 #: card out at no Stern size: one made as small as it can be (card_size
 #: fit_image), which a build can still grow to any bigger size
@@ -267,7 +268,7 @@ def card_size_supported(platform=None):
 
 
 def _norm_card_size(val):
-    """A card size as the setting holds it: "16G" / "32G", anything else ""
+    """A card size as the setting holds it: "8G" / "16G" / "32G"..., anything else ""
     (the original's own size); always "" where the option isn't offered.
     app.App._norm_card_size's rule."""
     val = val.strip().upper() if isinstance(val, str) else ""
@@ -445,16 +446,15 @@ def _room_words(room, own, offered):
     original's own size *own*, then at each of the *offered* bigger sizes, or
     "" when the original's own figure isn't known.  Starts with a space, to
     follow the note's first sentence."""
-    from ...plugins.stern.card_size import size_words
+    from ...plugins.stern.card_size import a_words, size_words
     if own not in room:
         return ""
     text = (" Its games partition, where replaced videos and longer sounds "
             "go, has %s free" % size_words(room[own]))
     bigger = [c for c in offered if c in room]
     for i, c in enumerate(bigger):
-        text += ("; built for a %s card it has %s" if not i
-                 else ", for a %s card %s") % (_class_words(c),
-                                               size_words(room[c]))
+        text += ("; built for %s card it has %s" if not i
+                 else ", for %s card %s") % (a_words(c), size_words(room[c]))
     return text + "."
 
 
@@ -1626,8 +1626,8 @@ class WriteTab(QueueMixin, TabService):
         from ...plugins.stern import card_size as cs
         from ...plugins.stern.pipeline import card_class_words
         return card_class_words(
-            "This card can't be built for a %s SD card on this computer: "
-            "%s." % (cs.words(cls), why.rstrip(".")))
+            "This card can't be built for %s SD card on this computer: "
+            "%s." % (cs.a_words(cls), why.rstrip(".")))
 
     def _ask_grow_here(self):
         loop = self.ctx.loop

@@ -55,17 +55,17 @@ def waiting(url, tab):
     return rows, {r.get(KEY[tab]) for r in rows if r.get("w")}
 
 
-def landing_at(url, tab, limit=240):
-    """Wait until files land in *tab*'s list; the place in it where they do."""
+def landing_at(url, tab, limit=240, busy=3):
+    """Wait until files land in *tab*'s list, *busy* of them in 1.5 s; the place in it where the next ones will."""
     t0 = time.time()
     _rows, before = waiting(url, tab)
     while time.time() - t0 < limit:
         time.sleep(1.5)
         rows, now = waiting(url, tab)
         new = [i for i, r in enumerate(rows) if r.get(KEY[tab]) in before - now]
-        if len(new) > 2 and len(now) > 100:
+        if len(new) >= busy and len(now) > 100:
             print(tab, len(rows), "rows,", len(now), "waiting,", len(new), "landed in 1.5 s at", new[0], "-", new[-1], flush=True)
-            return new[len(new) // 2]
+            return new[-1] + len(new) // 2 if busy > 3 else new[len(new) // 2]
         before = now
     return None
 
@@ -96,7 +96,7 @@ def main():
             time.sleep(1)
         with sync_playwright() as p:
             b = p.chromium.launch(channel="msedge", args=["--mute-audio"])
-            pg = b.new_context(viewport={"width": 1400, "height": 900},
+            pg = b.new_context(viewport={"width": 1400, "height": int(_arg("--height", "900"))},
                                reduced_motion="reduce" if reduced else "no-preference").new_page()
             errors = []
             pg.on("pageerror", lambda e: errors.append(str(e)))
@@ -116,7 +116,8 @@ def main():
                 tour = pg.get_by_role("button", name="Got it")
                 if tour.count():
                     tour.first.click()
-                at = landing_at(url, tab)
+                pg.mouse.move(5, 5)
+                at = landing_at(url, tab, busy=int(_arg("--busy", "3")))
                 print(tab, "%.0f s in, lands at row" % (time.time() - t0), at, flush=True)
                 if at is None:
                     continue
@@ -124,7 +125,7 @@ def main():
                 if "--here" not in sys.argv:
                     pg.evaluate("([s, i]) => { const el = document.querySelector(s + ' .scroller');"
                                 " const h = document.querySelector(s + ' .tr:not(.th)').offsetHeight;"
-                                " el.scrollTop = Math.max(0, i * h - el.clientHeight / 4); }", [sel, at])
+                                " el.scrollTop = Math.max(0, i * h - el.clientHeight / 2); }", [sel, at])
                 time.sleep(0.4)
                 pg.screenshot(path=os.path.join(out, "%s_%s-extracting.png" % (prefix, tab)))
                 if reduced:

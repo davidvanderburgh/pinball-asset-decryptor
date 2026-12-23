@@ -6,11 +6,14 @@ in above it, and nothing moves for a computer set to less motion.
 """
 
 import os
+import threading
+import time
 
 import pytest
 
+from pinball_decryptor.webui.tabs.audio import AudioTab
 from tests import test_pad2299_row_slide as slide
-from tests.test_pad2280_live_tabs import A, B, C, Run, live  # noqa: F401
+from tests.test_pad2280_live_tabs import A, B, C, Run, _wav, live  # noqa: F401
 from tests.test_webui_audio import _wait
 from tests.webui_harness import web_app
 
@@ -129,6 +132,30 @@ def test_the_tab_counts_the_files_as_they_land(tmp_path, tab, rels):
             assert _wait(w, lambda: said() == "%d of 3 extracted" % n), said()
         run.end()
         assert _wait(w, lambda: said() == "")
+
+
+def test_rows_fill_in_as_their_files_are_read_and_the_count_follows(live, monkeypatch):  # noqa: F811
+    """Hundreds of clips can land at once: the first ones do not wait for the last to be read."""
+    w, run = live
+    go, real = threading.Event(), AudioTab._live_info
+
+    def slow(self, path):
+        if path.endswith(os.path.basename(C)):
+            go.wait(20)
+        time.sleep(.25)
+        return real(self, path)
+    monkeypatch.setattr(AudioTab, "_live_info", slow)
+    for rel in (A, B, C):
+        _wav(os.path.join(run.folder, *rel.split("/")), seconds=.3)
+        run.feed.landed(rel, final=True)
+    run.feed.settle()
+    try:
+        assert _wait(w, lambda: w.state("audio")["arrived"] == "2 of 3 extracted"), w.state("audio")["arrived"]
+        assert [bool(r.get("w")) for r in sorted(w.state("audio")["rows"], key=lambda r: (A, B, C).index(r["k"]))] == [
+            False, False, True]
+    finally:
+        go.set()
+    assert _wait(w, lambda: w.state("audio")["arrived"] == "3 of 3 extracted")
 
 
 def test_a_file_that_failed_is_no_longer_counted_and_a_stopped_run_counts_nothing(live):  # noqa: F811

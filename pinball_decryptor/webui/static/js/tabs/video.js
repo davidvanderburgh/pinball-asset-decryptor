@@ -1512,8 +1512,8 @@ export default function VideoTab() {
     <${PageHead} title="Video" sub=${html`${T.intro}<span class="vid-project small"><span class="lbl0">Project folder:</span>
         <button type="button" class=${cx("vid-link", !s.project && "none")} onClick=${() => call("video.open_project_folder")}
           ...${tip(T.project)}>${s.project_text}</button></span>`}>
-      ${s.arrived ? html`<${Chip} title="Files this Extract has written so far."><${Roll}>${s.arrived}<//><//>` : null}
-      ${s.status ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
+      ${s.arrived ? html`<${Chip} title="Files from this Extract that are ready so far."><${Roll}>${s.arrived}<//><//>` : null}
+      ${s.status && !(s.arrived && s.status.startsWith("0 of ")) ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
       <${ThemeLooks} />
       ${s.csave ? html`<${Chip} kind="acc">${s.csave.text}<//>
         <${Button} kind="ghost" icon="x" onClick=${() => call("video.colour_save_cancel")}>Cancel save<//>` : null}

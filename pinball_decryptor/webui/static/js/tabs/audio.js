@@ -1315,8 +1315,8 @@ export default function AudioTab() {
 
   return html`<div class="page aud-page">
     <${PageHead} title="Audio" sub=${T.intro}>
-      ${s.arrived ? html`<${Chip} title="Files this Extract has written so far."><${Roll}>${s.arrived}<//><//>` : null}
-      ${s.status ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
+      ${s.arrived ? html`<${Chip} title="Files from this Extract that are ready so far."><${Roll}>${s.arrived}<//><//>` : null}
+      ${s.status && !(s.arrived && s.status.startsWith("0 of ")) ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
       ${s.mem ? html`<${Chip} kind=${s.mem.kind} dot=${!!s.mem.kind} title=${{ head: s.mem.head, lines: s.mem.lines }}><${Roll}>${s.mem.text}<//><//>` : null}
       <${Button} onClick=${() => call("audio.scan")} icon=${s.scanning ? "x" : "refresh"}>${s.scanning ? "Cancel scan" : "Scan"}<//>
       <${Button} drop icon="folder" disabled=${s.running} title=${T.fromFolder} onClick=${() => call("audio.replace_from_folder")}>Replace from folder…<//>

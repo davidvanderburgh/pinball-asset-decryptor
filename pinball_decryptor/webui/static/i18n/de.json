@@ -2653,7 +2653,7 @@
 "Files longer than the sounds on the card": "Dateien, die länger sind als die Sounds auf der Karte",
 "Files longer than their clips": "Dateien, die länger als ihre Clips sind",
 "Files swapped on the Partitions tab (like SternLogo.png) can't be applied: Import puts them in the project's **card_files** folder for one right-click **Replace** there.": "Auf dem Tab Partitionen getauschte Dateien (wie SternLogo.png) lassen sich nicht anwenden: Importieren legt sie im Ordner **card_files** des Projekts ab, für ein **Ersetzen** per Rechtsklick dort.",
-"Files this Extract has written so far.": "Dateien, die diese Extraktion bisher geschrieben hat.",
+"Files from this Extract that are ready so far.": "Dateien aus dieser Extraktion, die bisher bereit sind.",
 "Files with no color profile attached skip the Machine screen": "Dateien ohne zugewiesenes Farbprofil überspringen den Maschinenbildschirm",
 "Filesystem journal recovered — retrying the resize…": "Dateisystem-Journal wiederhergestellt — Größenänderung wird wiederholt…",
 "Fill the HUD's gauge to": "Die Anzeige des HUD füllen bis",

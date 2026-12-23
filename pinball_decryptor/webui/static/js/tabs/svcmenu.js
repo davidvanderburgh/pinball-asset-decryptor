@@ -351,7 +351,7 @@ function Tile({ k, lay, drag, setDrag, onDropAt, edit, setEdit }) {
 // setting and its wire light up. Click any box to open it on the machine screen below; double-click a name to rename.
 export const PAGE_COLOURS = ["#e0a030", "#4aa3df", "#5cc08a", "#d46aa4", "#a688e6", "#e2775c", "#3fb8b0", "#c9c04a",
   "#8fa1ff", "#e58fb3", "#7fcf5f", "#f0b070"];
-const ROOT_COLOUR = "#f0f0f0";
+const ROOT_COLOUR = "var(--map-root, #f0f0f0)";   // (dark on the light theme: app.css)
 // where each setting with nothing behind it yet is set up (the value box's tooltip)
 const SET_UP_WHERE = {
   edition: "name the editions on the Write tab (Name the editions...)",

@@ -28,12 +28,15 @@ import proof_pad1668_rig as P  # noqa: E402
 #: PR #104 (PAD-2308): where the start menu map has the tournament. --pr104 placed (in a folder), timed (there, with
 #: two lengths), off (timed, the operator's BATTLE TOURNAMENT row Off), unused (left in Not used: the battle's step)
 PR104 = sys.argv[sys.argv.index("--pr104") + 1] if "--pr104" in sys.argv else ""
+#: PR #107 (PAD-2393): the battle and its tournament are two entries in a SPLIT FLIPPER folder with SWAP TEXT on, as the
+#: Start menu tab lays them out. --pr107 tournament|normal: which entry Start is pressed on
+PR107 = sys.argv[sys.argv.index("--pr107") + 1] if "--pr107" in sys.argv else ""
 PAD2222 = "--pad2222" in sys.argv
 #: PAD-2257: helper messages that name the color ({COLOR}), player 2's a long one, a typed word on some fighters and one
 #: simplified color. With --r20 --rows simple=1 every round's fighter has its own word; with --r20normal the simplified
 #: words show
 PAD2257 = "--pad2257" in sys.argv
-TICKET = "PAD-2308" if PR104 else "PAD-2222" if PAD2222 else "PAD-2257" if PAD2257 else "PAD-2078"
+TICKET = "PAD-2393" if PR107 else "PAD-2308" if PR104 else "PAD-2222" if PAD2222 else "PAD-2257" if PAD2257 else "PAD-2078"
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
@@ -78,7 +81,7 @@ R19 = "--r19" in sys.argv or R19N
 #: --map: a start menu map of the author's own, the battle first on it, kept before round 20 (a BATTLE TOURNAMENT too)
 R20N = "--r20normal" in sys.argv
 R20OFF = "--r20off" in sys.argv
-R20 = "--r20" in sys.argv or R20N or R20OFF or bool(PR104)
+R20 = "--r20" in sys.argv or R20N or R20OFF or bool(PR104) or bool(PR107)
 R18 = "--r18" in sys.argv or R19 or R20         # round 18: the tournament in a folder, allies, Mind Control
 R17 = "--r17" in sys.argv or PAD2222               # round 17: pick sounds too, the burning building's frames close together
 #: round 17: the hits land on the real right ramp (PAD-2078: 1.17's own game hands the battle its shots)
@@ -395,7 +398,7 @@ def main():
                             ("simple_words.1", "HOT MOLTEN MAGMA")):
                 d = SB.set_path(d, path, v)
         SB.save(project, d)
-        if "--map" in sys.argv or PR104:                    # a start menu map holding the battle
+        if "--map" in sys.argv or PR104 or PR107:                    # a start menu map holding the battle
             from pinball_decryptor.plugins.stern import practice_menu as PM
             result["r20_map"] = r20_map(PM, project)
             say("map:", result["r20_map"])
@@ -493,7 +496,7 @@ def main():
         result["tryit"] = {"state": ts.get("state"), "reason": ts.get("reason")}
         if (ts.get("state") or "") != "live":
             return 2
-        ln, _m = wait(r"battle: .+ on the Challenge list|battle: off", 240)
+        ln, _m = wait(r"battle: .+ on the Challenge list|battle: off", 3000)   # the card may queue for its copy
         result["listed"] = ln
         if not ln:                                           # why: the app's own log, and what is running
             with open(os.path.join(cfgdir, "logs", "session.log"), encoding="utf-8", errors="replace") as f:
@@ -548,6 +551,9 @@ def main():
 
         if PAD2222:
             rc = pad2222_games(rig, wait, shot, result, keep, pick_battle)
+            return rc
+        if PR107:
+            rc = pr107_walk(rig, wait, shot, result, keep)
             return rc
         if PR104:
             rc = pr104_walk(rig, wait, shot, result, keep)
@@ -1267,6 +1273,14 @@ def r19_normal(rig, wait, shot, result, keep, pos):
 
 def r20_map(pm, project):
     """a start menu map with the battle first and, from before round 20, the tournament in a folder"""
+    if PR107:                                                # PAD's own layout, SWAP TEXT on in every folder
+        tree = pm.shown_tree(project)
+        for _p, n in pm._walk(tree):
+            if n["kind"] == "folder":
+                n["alt"] = True
+        pm.save(project, tree, from_map=True)
+        return [(n["kind"], n["name"]) for _p, n in pm._walk(pm.shown_tree(project))]
+
     def pmode(name):
         return {"name": name, "kind": "pmode", "orig": name, "items": []}
     tree = [n for n in pm.shown_tree(project) if n["name"] != NAME]
@@ -1355,6 +1369,51 @@ def pr104_walk(rig, wait, shot, result, keep):
     for name, ok in checks:
         say("  %-32s %s" % (name, "ok" if ok else "FAILED"))
     return 0 if all(ok for _n, ok in checks) else 1
+
+
+def pr107_walk(rig, wait, shot, result, keep):
+    """into the SPLIT FLIPPER folder (its text swapping every 3 s on the way), and Start on one of its two entries"""
+    for _ in range(3):
+        rig("coin")
+    time.sleep(3)
+    rig("both", 3500)
+    time.sleep(2)
+
+    def press(btn):
+        rig("press", btn, 150)
+        time.sleep(1.2)
+        new = rig.new_lines()
+        keep.extend(new)
+        return [m.group(1) for m in (re.search(r"MODE CHALLENGE shows (.+?) \(\d+ of", x) for x in new) if m]
+    top, checks = [], []
+    for _k in range(12):
+        top += press(LEFT)
+        if top and top[-1].startswith("SPLIT FLIPPER"):
+            break
+    result["pr107_top"] = top
+    checks.append(("the folder listed", bool(top) and top[-1].startswith("SPLIT FLIPPER") and "NORMAL" not in top[-1]
+                   and "KAIJU" not in top[-1]))
+    for k in range(5):                                       # both turns of the text, 3 s each
+        shot("pr107_folder_%d" % k)
+        time.sleep(1.2)
+    inside = press(ACTION)
+    shot("pr107_inside")
+    inside += press(RIGHT)
+    shot("pr107_inside_next")
+    result["pr107_inside"] = inside
+    for word in ("NORMAL", "TOURNAMENT"):
+        checks.append((word + " in it", any(x.startswith("SPLIT FLIPPER " + word) for x in inside)))
+    if inside and PR107.upper() not in inside[-1]:
+        inside += press(RIGHT)
+    rig("press", START, 200)
+    ln = result["pr107_picked"] = wait(r"battle: picked ", 60)[0]
+    checks.append(("Start plays it", bool(ln) and ("the tournament" in ln) == (PR107 == "tournament")))
+    time.sleep(6)
+    shot("pr107_select")
+    result["checks"] = checks
+    for name, good in checks:
+        say("  %-32s %s" % (name, "ok" if good else "FAILED"))
+    return 0 if all(good for _n, good in checks) else 1
 
 
 def r20_walk(rig, wait, find, shot, result, keep, pos):

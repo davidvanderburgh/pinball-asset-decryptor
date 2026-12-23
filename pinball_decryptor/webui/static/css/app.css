@@ -30,6 +30,7 @@
   --cp-ink: #d18cff;
 }
 :root.light {
+  --map-root: #6b7078;   /* the menu maps: a box straight on the menu and its line, near white on the dark theme */
   color-scheme: light;
   --bg: #f4f4f1; --bg-2: #ecece8; --panel: #ffffff; --panel-2: #f6f6f3; --panel-3: #ebebe6;
   --line: #d9dbd6; --line-2: #c4c7c1; --ink: #1b1d1f; --ink-2: #4a4f55; --ink-3: #6f757b;

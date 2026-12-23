@@ -811,7 +811,7 @@ function LookSlider({ label, value, min, max, off, tip, onSet }) {
 // Entries panels beside it; the machine screen below. The order down the map is the order on the machine.
 const MAP = { rootW: 190, sW: 210, tW: 240, tileH: 30, row: 38, groupGap: 30, pageH: 36 };
 const COL_GAP = 75;
-const ROOT_COLOUR = "#f0f0f0";
+const ROOT_COLOUR = "var(--map-root, #f0f0f0)";   // (dark on the light theme: app.css)
 const LOZ_H = 22;                                     // a help / alternative text lozenge under a map box
 // Simon (2026-12-18: "the help text is slightly inside the lozenge"): a folder's box is drawn 40 px tall (svcmenu.css
 // .mm-node), more than the map's row for it, so its help box goes under its real bottom, clear of the picked outline

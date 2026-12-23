@@ -441,6 +441,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.music_gain" \
     --hidden-import "pinball_decryptor.plugins.stern.ret_use" \
+    --hidden-import "pinball_decryptor.plugins.stern.retheme_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --collect-all "unicorn" \
     --collect-all "capstone" \

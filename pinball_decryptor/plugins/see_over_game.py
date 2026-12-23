@@ -31,6 +31,7 @@ CANNOT = {
     SIG.VIDEO: "%s only shows its own clips, so the app has no way to play this over the game.",
     SIG.IMAGE: "%s only shows its own pictures, so the app has no way to show this over the game.",
 }
+NO_DISK = "Pick the machine's disk image on this tab first, then click See it in the game again."
 NOT_READ = "%s could not be read, so there is nothing to play."
 
 
@@ -69,6 +70,10 @@ class _Maker:
     def stage(self, d, out, port, source, run):
         """*d* made into what the Emulate tab's start takes -> that."""
         return self.cm().mk().stage(d, out, port)
+
+    def needs(self, emu):
+        """What the Emulate tab still has to be given before it can start; "" when nothing."""
+        return ""
 
     def launch(self, emu, source, staged):
         raise NotImplementedError
@@ -126,6 +131,9 @@ class _Proc(_Spooky):
     def label(self, project, source):
         return self.cm().label_for_card(source)
 
+    def needs(self, emu):
+        return NO_DISK if self.key == "dp" and not emu.img_path() else ""
+
     def exts(self, port, media):
         if port.get("screen") == "apiav" and media != "sound_file":
             return ()
@@ -159,7 +167,8 @@ class _Jjp(_Maker):
         if not os.path.isfile(runtime):
             from ..webui import multiboot_core as MC
             os.makedirs(os.path.dirname(runtime), exist_ok=True)
-            rc, text = run(MC.root_command(cm.runtime_args(source, runtime, MC.wsl)))
+            argv = MC.root_command(cm.runtime_args(source, runtime, MC.wsl))
+            rc, text = run(argv([]) if callable(argv) else argv)
             if rc != 0 or not os.path.isfile(runtime):
                 lines = [ln for ln in text.splitlines() if ln.strip()]
                 refused = [ln[len("refused:"):].strip() for ln in lines if ln.startswith("refused:")]

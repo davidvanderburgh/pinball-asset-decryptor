@@ -1,0 +1,302 @@
+"""PAD-2289: See it in the game on the makers whose games play the project's own file as a small mode."""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import types
+
+import pytest
+
+from pinball_decryptor.core import see_in_game as SIG
+from pinball_decryptor.plugins import see_over_game as SOG
+from pinball_decryptor.webui import see_in_game as WSG
+from pinball_decryptor.webui import see_over_game as WOG
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MAKERS = sorted(SOG.MAKERS)
+
+
+def _read(*parts):
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+# -- the folder with one mode ----------------------------------------------------------------------
+class _Maker(SOG._Maker):
+    exts_, problems, staged = ("wav",), (), None
+
+    def __init__(self, port=True):
+        super().__init__("bof")
+        self.port_ = {"id": "x"} if port else {}
+
+    def label(self, project, source):
+        return "thing"
+
+    def name(self, label):
+        return "Thing"
+
+    def port(self, label):
+        return self.port_
+
+    def exts(self, port, media):
+        return self.exts_
+
+    def check(self, d, port):
+        return list(self.problems)
+
+    def stage(self, d, out, port, source, run):
+        self.staged = (d, out, source)
+        return out
+
+
+def _plan(monkeypatch, tmp_path, maker, kind=SIG.AUDIO, rel="audio/horn hit!.wav", source=True):
+    src = tmp_path / "game.fun"
+    src.write_bytes(b"x")
+    monkeypatch.setitem(SOG.MAKERS, "bof", maker)
+    from pinball_decryptor.core import extract_source
+    monkeypatch.setattr(extract_source, "read_extract_source",
+                        lambda p: {"input_path": str(src) if source is True else source})
+    return SOG.plan("bof", str(tmp_path), kind, rel)
+
+
+def test_plan_says_why_it_cannot(monkeypatch, tmp_path):
+    assert _plan(monkeypatch, tmp_path, _Maker(), source="").why == SOG.NO_SOURCE
+    assert _plan(monkeypatch, tmp_path, _Maker(), source="Z:/gone.fun").why == SOG.SOURCE_GONE % "Z:/gone.fun"
+    assert _plan(monkeypatch, tmp_path, _Maker(port=False)).why == SOG.NO_PORT % "Thing"
+    m = _Maker()
+    m.exts_ = ()
+    p = _plan(monkeypatch, tmp_path, m, kind=SIG.VIDEO)
+    assert p.why == SOG.CANNOT[SIG.VIDEO] % "Thing" and not p.targets
+
+
+def test_the_file_goes_in_a_mode_that_starts_with_the_ball(monkeypatch, tmp_path):
+    m = _Maker()
+    p = _plan(monkeypatch, tmp_path, m)
+    assert [t.how for t in p.targets] == [SIG.OVER_GAME] and not p.why
+    src = tmp_path / "horn.wav"
+    src.write_bytes(b"RIFFdata")
+    name, out = SOG.prepare(p, str(src), str(tmp_path / "base"))
+    d = m.staged[0]
+    assert out == m.staged[1] and m.staged[2] == p.source
+    text = _all(d)
+    assert re.fullmatch(r"HORN HIT [A-Z]{2}", name)
+    assert "name = %s\n" % name in text and "start_on = ball_start\n" in text
+    assert "sound_start = asset.wav\n" in text and "seconds = %d\n" % SOG.SHORTEST_S in text
+    with open(os.path.join(d, "asset.wav"), "rb") as f:
+        assert f.read() == b"RIFFdata"
+
+
+def _all(d):
+    return "".join(open(os.path.join(d, n), encoding="utf-8").read() for n in sorted(os.listdir(d)) if n.endswith(".mode"))
+
+
+def test_a_kind_the_game_does_not_play_is_converted(monkeypatch, tmp_path):
+    m = _Maker()
+    m.exts_ = ("png",)
+    p = _plan(monkeypatch, tmp_path, m, kind=SIG.IMAGE, rel="images/a.bmp")
+    from PIL import Image
+    src = tmp_path / "a.bmp"
+    Image.new("RGB", (40, 30), (255, 0, 255)).save(src)
+    SOG.prepare(p, str(src), str(tmp_path / "base"))
+    with Image.open(os.path.join(m.staged[0], "asset.png")) as im:
+        assert im.format == "PNG" and im.size == (40, 30)
+    assert "picture = asset.png\n" in _all(m.staged[0])
+
+
+def test_what_cannot_be_read_or_checked_is_said(monkeypatch, tmp_path):
+    m = _Maker()
+    p = _plan(monkeypatch, tmp_path, m)
+    with pytest.raises(SOG.Cannot, match="could not be read"):
+        SOG.prepare(p, str(tmp_path / "none.wav"), str(tmp_path / "base"))
+    src = tmp_path / "h.wav"
+    src.write_bytes(b"RIFF")
+    m.problems = ("1_see.mode: too long",)
+    with pytest.raises(SOG.Cannot, match="could not be put in the game: too long"):
+        SOG.prepare(p, str(src), str(tmp_path / "base"))
+
+
+def test_the_jersey_jack_part_is_built_once_by_the_command_itself(monkeypatch, tmp_path):
+    """The build step is a callable on Windows and Linux and a list on a Mac: both have to run."""
+    m = SOG._Jjp("jjp")
+    out = tmp_path / "rt" / "jjpmodes.so"
+    cm = types.SimpleNamespace(runtime_path=lambda s: str(out), runtime_args=lambda s, o, w: ["build", o])
+    monkeypatch.setattr(m, "cm", lambda: cm)
+    from pinball_decryptor.webui import multiboot_core as MC
+    ran = []
+
+    def run(argv):
+        ran.append(argv)
+        out.write_bytes(b"so")
+        return 0, ""
+    for shape in (lambda a: (lambda texts: a), lambda a: a):
+        monkeypatch.setattr(MC, "root_command", shape)
+        assert m.stage("d", "o", {}, "w.iso", run) == (str(out), "d")
+        assert m.stage("d", "o", {}, "w.iso", run) == (str(out), "d")       # there already: not built again
+        out.unlink()
+    assert ran == [["build", str(out)]] * 2
+    monkeypatch.setattr(MC, "root_command", lambda a: a)
+    with pytest.raises(SOG.Cannot, match="no key"):
+        m.stage("d", "o", {}, "w.iso", lambda argv: (1, "x\nrefused: no key\n"))
+
+
+def test_dutch_pinball_asks_for_the_disk_image_first():
+    emu = types.SimpleNamespace(img_path=lambda: "")
+    assert SOG.MAKERS["dp"].needs(emu) == SOG.NO_DISK
+    assert SOG.MAKERS["ap"].needs(emu) == ""
+    emu.img_path = lambda: "tbl.img"
+    assert SOG.MAKERS["dp"].needs(emu) == ""
+
+
+# -- the run ---------------------------------------------------------------------------------------
+class _Emu(WOG.OverGameMixin):
+    def __init__(self, up=False, own=False, boots=True, plays_after=1, loads=True):
+        self._busy, self._last_up = False, up
+        self.boots, self.plays_after, self.loads = boots, plays_after, loads
+        self.state, self.said, self.did = {}, [], []
+        self._see_init()
+        self._see_own = own
+
+    def set(self, see=None):
+        self.state = see or {}
+        self.said.append(self.state.get("text"))
+
+    def _post(self, fn, *a):
+        fn(*a)
+
+    def _log(self, *a):
+        pass
+
+    def _stop_async(self):
+        self.did.append("stop")
+        self._last_up = False
+
+    def _see_rig(self, maker, act, *args):
+        if act == "log":
+            started = self.did.count("plunge") >= self.plays_after
+            return "@@loaded %d\n@@started %d\n" % (self.loads, started)
+        self.did.append(act)
+        return ""
+
+    def click(self):
+        self._see_token += 1
+        self._see_work(self._see_token, _RUN, SIG.AUDIO, "audio/horn.wav", "proj", "horn.wav")
+        return self.state["text"]
+
+
+class _Run:
+    key, missing = "bof", ""
+
+    def needs(self, emu):
+        return self.missing
+
+    def launch(self, emu, source, staged):
+        emu.did.append(("launch", source, staged))
+        emu._see_rig_starting()
+        emu._busy = True
+        booting.append(emu)
+
+
+_RUN = _Run()
+booting = []
+
+
+def _sleep(secs):
+    """The game comes up while the worker waits."""
+    while booting:
+        emu = booting.pop()
+        emu._busy, emu._last_up = False, emu.boots
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    for n in ("PRESS_S", "PLUNGE_S"):
+        monkeypatch.setattr(WOG, n, 0)
+    monkeypatch.setattr(WOG, "TRIES_S", 0.5)
+    monkeypatch.setattr(_RUN, "missing", "", raising=False)
+    monkeypatch.setattr(WOG.time, "sleep", _sleep)
+
+    def plan(key, project, kind, rel):
+        p = SOG.Plan(kind, rel, "horn")
+        p.source, p.targets = "g.fun", [SIG.Target(SIG.OVER_GAME, "horn")]
+        return p
+    monkeypatch.setattr(SOG, "plan", plan)
+    monkeypatch.setattr(SOG, "prepare", lambda p, src, base: ("HORN AB", "pad"))
+
+
+def test_one_click_starts_the_game_and_a_ball(quick):
+    e = _Emu()
+    assert e.click() == "horn is playing now, over the game."
+    assert e.did == [("launch", "g.fun", "pad"), "press", "plunge"] and not e.state["busy"]
+    assert e._see_own
+
+
+def test_its_own_run_is_started_again_and_the_users_is_left_alone(quick):
+    e = _Emu(up=True, own=True)
+    e.click()
+    assert e.did[:2] == ["stop", ("launch", "g.fun", "pad")] and WOG.TEXT_RESTARTING % "horn" in e.said
+    e = _Emu(up=True)
+    assert e.click() == WOG.TEXT_USER_RUN and not e.did
+    e = _Emu()
+    e._busy = True
+    assert e.click() == WOG.TEXT_BUSY and not e.did
+
+
+def test_a_run_the_user_starts_later_is_theirs():
+    e = _Emu(own=True)
+    e._see_rig_starting()
+    assert not e._see_own
+
+
+def test_a_tab_that_lacks_a_file_says_so_and_starts_nothing(quick):
+    _RUN.missing = SOG.NO_DISK
+    e = _Emu()
+    assert e.click() == SOG.NO_DISK and not e.did
+
+
+def test_a_missed_ball_is_tried_again_and_giving_up_says_why(quick):
+    e = _Emu(plays_after=3)
+    assert "playing now" in e.click() and e.did.count("plunge") == 3
+    assert _Emu(plays_after=10 ** 9).click() == WOG.TEXT_NO_BALL % "horn"
+    assert _Emu(loads=False, plays_after=10 ** 9).click() == WOG.TEXT_NO_RUNTIME % "horn"
+
+
+# -- every maker has all of it ---------------------------------------------------------------------
+@pytest.mark.parametrize("key", MAKERS)
+def test_the_makers_tab_has_the_run_and_the_card(key):
+    import importlib
+    mod = importlib.import_module("pinball_decryptor.webui.tabs.emulate_%s" % key)
+    tab = [c for c in vars(mod).values() if isinstance(c, type) and issubclass(c, WOG.OverGameMixin)
+           and c.__module__ == mod.__name__]
+    assert tab, "no tab class with OverGameMixin"
+    text = _read("pinball_decryptor", "webui", "tabs", "emulate_%s.py" % key)
+    assert "self._see_rig_starting()" in text.split("def _start_async", 1)[1].split("\n    def ", 1)[0]
+    assert "SeeInGame" in _read("pinball_decryptor", "webui", "static", "js", "tabs", "emulate_%s.js" % key)
+    mfr = types.SimpleNamespace(key=key)
+    assert WOG.adapter(mfr) is SOG.MAKERS[key] and WSG.service_of(mfr) == SOG.MAKERS[key].service
+
+
+def test_the_other_makers_have_no_adapter():
+    for key in ("stern", "cgc", "williams", "tpf", ""):
+        assert WOG.adapter(types.SimpleNamespace(key=key)) is None
+
+
+def test_the_rig_helper_ships_on_every_system():
+    assert "see_over_game.sh" in _read("installer", "pinball_decryptor.iss")
+    for n in ("build_linux.sh", "build_macos.sh"):
+        assert "see_over_game.sh" in _read("installer", n)
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="the rig's own shell")
+def test_the_helper_counts_this_modes_starts_only(tmp_path):
+    log = tmp_path / "rig3" / "pad" / "pad_modes.log"
+    log.parent.mkdir(parents=True)
+
+    def read(name):
+        r = subprocess.run(["bash", os.path.join(ROOT, "tools", "see_over_game.sh"), "bof", "log", name],
+                           env=dict(os.environ, BOF_ROOT=str(tmp_path), PAD_SLOT="3"), capture_output=True, text=True)
+        return r.stdout.split()
+    assert read("HORN AB") == ["@@loaded", "0", "@@started", "0"]
+    log.write_text("mode HORN AB: started\nmode HORN XY: started\nHORN AB: ended\n")
+    assert read("HORN AB") == ["@@loaded", "1", "@@started", "1"]
+    assert read("RN AB") == ["@@loaded", "1", "@@started", "0"]

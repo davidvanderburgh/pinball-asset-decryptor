@@ -90,6 +90,9 @@ class OverGameMixin(WSG.SeeCard):
             return TEXT_USER_RUN
         if state == "busy":
             return TEXT_BUSY
+        missing = self._see_call(maker.needs, self)
+        if missing:
+            return missing
         say((TEXT_RESTARTING if state == "own" else TEXT_STARTING) % plan.name)
         try:
             name, staged = SOG.prepare(plan, src, self._see_base())

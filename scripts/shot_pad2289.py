@@ -30,6 +30,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("tree"), ap.add_argument("out"), ap.add_argument("prefix"), ap.add_argument("project")
     ap.add_argument("--mfr", default="stern")
+    ap.add_argument("--card", default="", help="the card or disk image the Extract tab has picked")
     ap.add_argument("--rig", default="")
     ap.add_argument("--click", action="append", default=[])
     ap.add_argument("--menus", action="append", default=[], help="kind=row text, for the menu shots")
@@ -47,7 +48,8 @@ def main():
     project = os.path.abspath(a.project)
     with open(settings, "w", encoding="utf-8") as f:
         json.dump({"disclaimer_accepted": True, "last_manufacturer": a.mfr,
-                   "manufacturers": {a.mfr: {"extract_output": project, "write_assets": project}}}, f)
+                   "manufacturers": {a.mfr: {"extract_output": project, "write_assets": project,
+                                             "extract_input": a.card}}}, f)
     env = {"PYTHONPATH": site.getusersitepackages(), "PAD_SPACE_KEEPER": "0", "PAD_DISK_GIVEBACK": "0"}
     if a.rig:
         env.update(PAD_UI_NO_RIG="", PAD_UI_CAPTURE="", PAD_SLOT=a.rig, PAD_LABEL="PAD-2289", PAD_HIDDEN="1")
@@ -65,6 +67,8 @@ def main():
             page.goto(url)
             page.wait_for_function("window.__padReady === true", timeout=60000)
             api("ui.set", "write", "assets", project)
+            if a.mfr == "dp":
+                api("ui.set", "emulate_dp", "img", a.card)
 
             def menu(kind, text):
                 api("ui.select_tab", kind)
@@ -114,6 +118,7 @@ def main():
                 page.screenshot(path=path)
                 print("shot", path, [i.strip() for i in items], flush=True)
                 page.keyboard.press("Escape")
+            up = False
             for pair in a.click:
                 kind, text = pair.split("=", 1)
                 menu(kind, text)
@@ -133,11 +138,12 @@ def main():
                     time.sleep(0.3)
                 page.screenshot(path=os.path.join(out, "%s_emulate-%s.png" % (a.prefix, kind)))
                 print("DONE", kind, flush=True)
+                up = up or "playing now" in last
                 flag = os.path.join(scratch, "next_%s" % kind)       # the caller looks at the game first
                 end = time.time() + (40 if a.mfr == "stern" else 3)
                 while not os.path.exists(flag) and time.time() < end:
                     time.sleep(0.5)
-            if a.rig:
+            if up:                                                  # else the button would start the game
                 api("emulate.toggle" if a.mfr == "stern" else "emulate_%s.toggle" % a.mfr)
                 time.sleep(12)
             browser.close()

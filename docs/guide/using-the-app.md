@@ -649,6 +649,12 @@ A mod pack is a small zip of only your changed files, to share.
 - **Working files** (decrypted blobs, raw `.img`s) are left out, so a pack
   weighs what its assets weigh.
 
+### Mod library
+
+Lists packs other owners made for your maker's games. **Install** downloads
+one and adds it to the open project, after showing what it changes. See
+[Mod library](mod-library.md) for the rules and how to share yours.
+
 ### Port + build
 
 Pick one or more stock card images (the .raw from the manufacturer: a new

@@ -550,6 +550,7 @@ class App:
             on_back=self._on_back_to_picker,
             on_export=self._start_export,
             on_import=self._start_import,
+            on_import_file=self._import_pack_file,
             on_transfer_mods=self._start_transfer_mods,
             on_port_mods=self._start_port_mods,
             on_whats_new=self._start_whats_new,
@@ -3925,6 +3926,18 @@ class App:
         if not zip_path:
             return
         self.window.remember_browse_dir("mod_pack", zip_path)
+        self._import_pack_file(zip_path)
+
+    def _import_pack_file(self, zip_path):
+        """Import the pack at *zip_path* (picked by hand, or brought by the
+        Mod library, PAD-2287) into the open project, asking first."""
+        if not self._current_mfr.capabilities.modpack:
+            return
+        assets_dir = self.window.write_assets_var.get().strip()
+        if not assets_dir or not os.path.isdir(assets_dir):
+            messagebox.showwarning("Missing Input",
+                "Select an assets folder on the Write tab first.")
+            return
 
         # Look inside the pack BEFORE asking, so the question can say what will
         # actually happen: a pack from another card matches almost nothing here,
@@ -4238,7 +4251,10 @@ class App:
                    plan.get("here_card") or "a different card", tail))
             return
         lines = ["Extract mod pack into:\n  %s\n" % assets_dir]
-        if not n_apply:
+        if not n_all:
+            # a pack of attract items or settings alone never had any
+            lines.append("The pack brings %s." % also)
+        elif not n_apply:
             lines.append("The pack holds no files for this extract.")
         elif n_apply == n_all:
             lines.append("%d file(s) will be imported. Existing files with "
@@ -4247,8 +4263,15 @@ class App:
             lines.append("%d of the pack's %d file(s) will be imported; "
                          "existing files with the same names will be "
                          "overwritten." % (n_apply, n_all))
-        if also:
+        if also and n_all:
             lines.append("It also brings %s." % also)
+        if extras.get("attract_items"):
+            # PAD-2287: a pack's attract items take the place of the project's
+            from .plugins.stern import attract_items
+            n_here = len(attract_items.load(assets_dir).items)
+            if n_here:
+                lines.append("They replace the %d attract item(s) this "
+                             "project has now." % n_here)
         for level, text in modpack.mismatch_lines(plan):
             if level == "warning":
                 lines.append(text)
@@ -4335,6 +4358,17 @@ class App:
                               "Partitions tab."
                               % (len(named),
                                  modpack.describe_card_files(named)))
+                attract_n = res["extras"].get("attract_items")
+                if attract_n:                       # PAD-2287
+                    extra += ("\n\nThe pack's attract items are in the "
+                              "project too. See them on the Attract tab.")
+                if not n and extra:
+                    # a pack of settings or attract items alone: no file to
+                    # count, no scan to wait for
+                    self.root.after(0, lambda: messagebox.showinfo(
+                        "Import Complete", extra.strip().replace(
+                            " too", "", 1)))
+                    return
                 self.root.after(0, lambda: messagebox.showinfo(
                     "Import Complete",
                     f"Imported {n} file(s)"

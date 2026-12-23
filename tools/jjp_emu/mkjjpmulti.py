@@ -86,7 +86,7 @@ for every refusal (exit 2), `verify: PASS|FAIL`, `inspect --json` one object.
   mkjjpmulti.py media   --primary ISO0 --extra ISO1 --out DIR [--art N=auto|none|PATH|VIDEO@T]
                         [--anim N=none|PATH[@START[:SECONDS[:FPS]]]] [--music N=PATH|none]
                         [--sound-move synth|none|PATH] [--sound-confirm synth|none|PATH|N=...]
-                        [--volume V] [--visual-only]
+                        [--keep-sound SLOT=WAV] [--volume V] [--visual-only]
         the media set + media.json through selectmedia.py with JJP's seams: 'auto' art is
         the image's own /jjpe/gen1/miscfiles/graphics/JJP_logo_message.png (plaintext,
         1360x768); an attract clip has no JJP seam yet, so an animation is a video file
@@ -2425,6 +2425,8 @@ def cmd_media(a):
     argv += ["--sound-move", a.sound_move]
     for s in (a.sound_confirm or ["synth"]):
         argv += ["--sound-confirm", s]
+    for k in getattr(a, "keep_sound", None) or []:
+        argv += ["--keep-sound", k]
     volume = VOLUME_DEFAULT if a.volume is None else a.volume
     if not 0 <= volume <= VOLUME_MAX:
         raise Refused("--volume %d: a JJP boot menu plays at 0-%d (the machine's amplifiers run at full)"
@@ -3954,6 +3956,8 @@ def main(argv=None):
     s.add_argument("--anim", action="append", default=[], metavar="N=none|PATH[@START[:SECONDS[:FPS]]]")
     s.add_argument("--music", action="append", default=[], metavar="N=PATH[@SECONDS]|none")
     s.add_argument("--sound-move", default="synth", metavar="PATH|synth|none")
+    s.add_argument("--keep-sound", action="append", default=[], metavar="SLOT=WAV",
+                   help="the loaded card's own finished sound for SLOT (move, confirm, music:N, confirm:N), taken as it is")
     s.add_argument("--sound-confirm", action="append", default=[], metavar="PATH|synth|none | N=...")
     s.add_argument("--volume", type=int, help="media.json volume 0-%d (default %d)" % (VOLUME_MAX, VOLUME_DEFAULT))
     s.add_argument("--size", help="WxH of the art panel (default: the menu's own for the image count)")

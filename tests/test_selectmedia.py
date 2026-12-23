@@ -1127,8 +1127,8 @@ def test_per_image_confirm_refusals(sm, tmp_path, capsys):
             "--sound-move", "none"]
     rc = sm.main(base + ["--sound-confirm", "1=" + str(tmp_path / "missing.wav")])
     assert rc == 2 and "is not a file" in capsys.readouterr().out
-    for bad, why in (("5=synth", "must be 0..1"), ("1=auto@", "catalog index"),
-                     ("1=synth@3", "needs 'auto'"), ("1=", "empty")):
+    for bad, why in (("5=synth", "must be 0..1"), ("1=auto@", "only auto takes a number"),
+                     ("1=synth@3", "without '@3'"), ("1=", "empty")):
         rc = sm.main(base + ["--sound-confirm", bad])
         text = capsys.readouterr().out
         assert rc == 2 and why in text, (bad, text)

@@ -2097,6 +2097,8 @@ def main(argv=None):
     s.add_argument("--anim", action="append", default=[])
     s.add_argument("--music", action="append", default=[])
     s.add_argument("--sound-move", default="none")
+    s.add_argument("--keep-sound", action="append", default=[], metavar="SLOT=WAV",
+                   help="accepted and unused: the menu is silent on a Spike 3 machine")
     s.add_argument("--sound-confirm", action="append", default=[])
     s.add_argument("--cards", type=int, default=0)
     s.add_argument("--volume", type=int)

@@ -1652,14 +1652,23 @@ def cmd_media(a):
     # THE GAME'S OWN SOUND for 'auto' (own_audio): each build's music bed, the move click and
     # the START sound; what it cannot find stays what it was (no bed, the synthetic ones)
     auto = lambda s: (s or "").strip().lower().startswith("auto")       # noqa: E731
-    confirms = [s.partition("=")[2] if s.partition("=")[1] and s.partition("=")[0].strip().isdigit() else s
-                for s in a.sound_confirm or []] + [s.partition("=")[2] for s in a.group_confirm]
-    sounds = not a.visual_only and (auto(a.sound_move) or any(auto(s) for s in confirms))
-    aud = own_audio(images, a.cache_dir or CACHE_DIR_DEFAULT, {i for i in range(n) if auto(musics[i])}, sounds)
+    # a sound kept off the loaded card is there already: nothing is looked up for it, and its
+    # spec goes on as the tab wrote it, which is what media.json records
+    kept = selectmedia.parse_keep_specs(a.keep_sound, n, {int(g) for g in members})
+
+    def split_confirm(s):
+        idx, sep, val = s.partition("=")
+        return ("confirm:%d" % int(idx), val) if sep and idx.strip().isdigit() else ("confirm", s)
+    confirms = [split_confirm(s) for s in a.sound_confirm or []]
+    confirms += [("gconfirm:%d" % int(s.partition("=")[0]), s.partition("=")[2]) for s in a.group_confirm]
+    sounds = not a.visual_only and (("move" not in kept and auto(a.sound_move))
+                                    or any(auto(s) for slot, s in confirms if slot not in kept))
+    aud = own_audio(images, a.cache_dir or CACHE_DIR_DEFAULT,
+                    {i for i in range(n) if auto(musics[i]) and "music:%d" % i not in kept}, sounds)
     top = {}                                       # media.json top-level key -> the spec asked for
 
-    def sound(s, key=None, rows=None):
-        if not auto(s):
+    def sound(s, slot, key=None, rows=None):
+        if slot in kept or not auto(s):
             return s
         kind = "confirm" if key != "sound_move_source" else "move"
         if not aud[kind]:
@@ -1670,18 +1679,21 @@ def cmd_media(a):
             top[key] = s
         return aud[kind]
     for i, spec in enumerate(musics):
-        if auto(spec):
+        if auto(spec) and "music:%d" % i not in kept:
             if i in aud["music"]:
                 resolved[("music_source", i)] = spec
             spec = aud["music"].get(i, "none")
         argv += ["--music", "%d=%s" % (i, spec)]
-    argv += ["--sound-move", sound(a.sound_move, "sound_move_source")]
+    argv += ["--sound-move", sound(a.sound_move, "move", "sound_move_source")]
     for spec in a.sound_confirm or ["none"]:
         idx, sep, val = spec.partition("=")
         if sep and idx.strip().isdigit():
-            argv += ["--sound-confirm", "%s=%s" % (idx, sound(val, rows=("confirm_source", int(idx))))]
+            argv += ["--sound-confirm", "%s=%s" % (idx, sound(val, "confirm:%d" % int(idx),
+                                                               rows=("confirm_source", int(idx))))]
         else:
-            argv += ["--sound-confirm", sound(spec, "sound_confirm_source")]
+            argv += ["--sound-confirm", sound(spec, "confirm", "sound_confirm_source")]
+    for slot in sorted(kept):
+        argv += ["--keep-sound", "%s=%s" % (slot, kept[slot])]
     for spec in a.group_members:
         argv += ["--group-members", spec]
 
@@ -1698,9 +1710,10 @@ def cmd_media(a):
     for flag, specs, fix in (("--group-art", a.group_art, picture),
                              ("--group-anim", a.group_anim, picture),
                              ("--group-music", a.group_music,
-                              lambda _g, s: "none" if s.lower().startswith("auto") else s),
+                              lambda g, s: ("none" if s.lower().startswith("auto")
+                                            and "gmusic:%d" % int(g) not in kept else s)),
                              ("--group-confirm", a.group_confirm,
-                              lambda g, s: sound(s, rows=("group", "confirm_source", int(g))))):
+                              lambda g, s: sound(s, "gconfirm:%d" % int(g), rows=("group", "confirm_source", int(g))))):
         for spec in specs:
             g, _sep, val = spec.partition("=")
             argv += [flag, "%s=%s" % (g, fix(g, val))]
@@ -1819,6 +1832,8 @@ def main(argv=None):
                    help="the bed that loops while image N is highlighted ('auto' = the build's own, out of its .fun)")
     s.add_argument("--sound-move", default="none", metavar="PATH|synth|none",
                    help="the click a flipper makes ('auto' = the game's own menu sound)")
+    s.add_argument("--keep-sound", action="append", default=[], metavar="SLOT=WAV",
+                   help="the loaded card's own finished sound for SLOT (move, confirm, music:N, confirm:N, gmusic:G, gconfirm:G), taken as it is")
     s.add_argument("--sound-confirm", action="append", default=[], metavar="[N=]PATH|synth|none",
                    help="the sound START makes: a bare value for every card, N= for image N's own")
     s.add_argument("--cards", type=int, default=0, metavar="N",

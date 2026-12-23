@@ -1948,6 +1948,8 @@ def test_a_half_written_state_costs_the_tab_its_state_not_the_startup():
                     "tests": [],
                     # ...and PAD-495: one from before editions has its menu
                     "editions": False,
+                    # ...and PAD-2397: one from before the card's own sounds were kept has none
+                    "kept": {},
                     "theme": "midnight", "colors": {}}
     assert "bypass" not in menu_from_state(None)     # always on: not a setting
     assert menu_from_state({"volume": 900})["volume"] == 100
@@ -2840,7 +2842,7 @@ def test_a_sound_reads_back_as_the_spec_that_made_it():
         ("auto@1717", "")
     # ...and a card built before media.json carried them still says so
     val, why = split_sound_source("move.wav", "move sound", None)
-    assert val == "auto" and "not recorded" in why
+    assert val == "auto" and "does not say which file made its move sound" in why and "kept until you" in why
     assert split_sound_source("", "move sound", None) == ("none", "")
     # music reads the same way
     assert split_music_source("/mnt/c/a/b.wav") == "C:/a/b.wav"

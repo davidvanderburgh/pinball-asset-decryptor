@@ -39,6 +39,7 @@ WRITTEN_KEYS = frozenset({"score_colors_written", "modes_let_go"})
 #: sections keyed by a picture's or clip's slot (a rel path): carried for the slots the new extract has
 MEDIA_SLOT_KEYS = frozenset({
     "image_keep_size", "image_place_own", "video_asis_slots", "video_length_slots", "video_keep_size_slots",
+    "image_sharpen", "video_sharpen",
     "image_color_slots", "video_color_slots", "image_color_profiles", "video_color_profiles",
     "color_locked_switches", "replacement_names"})
 #: sections keyed by a sound's slot: carried through the sounds the transfer matched (an index can hold another sound)

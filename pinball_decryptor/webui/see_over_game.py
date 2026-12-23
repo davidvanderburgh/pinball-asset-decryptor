@@ -66,8 +66,10 @@ class OverGameMixin(WSG.SeeCard):
         maker = adapter(self.window.current_mfr)
         if maker is None:
             return False
-        src = self._see_picks().get((kind, rel)) or os.path.join(project, *rel.split("/"))
-        return self._see_begin(os.path.splitext(os.path.basename(rel))[0], maker, kind, rel, project, src)
+        picks = self._see_picks()
+        src = picks.get((kind, rel)) or os.path.join(project, *rel.split("/"))
+        svc = self.window.service({SIG.IMAGE: "images"}.get(kind, kind)) if (kind, rel, "sharpen") in picks else None
+        return self._see_begin(os.path.splitext(os.path.basename(rel))[0], maker, kind, rel, project, src, svc)
 
     # -- on the loop ---------------------------------------------------
     def _see_state(self):
@@ -87,7 +89,21 @@ class OverGameMixin(WSG.SeeCard):
         return self._busy
 
     # -- on the worker -------------------------------------------------
-    def _see_run(self, alive, say, maker, kind, rel, project, src):
+    def _see_sharpened(self, alive, svc, rel, src):
+        """PAD-2290: *src* as a build puts it in the game with "Sharpen with AI" ticked, or *src* itself
+        where that changes nothing or can't be made (a build makes it bigger the plain way then too)."""
+        from ..core import sharpen
+        try:
+            job = None if svc._sh_blocked(rel) else (svc._sh_entry(rel, look=True) or (None, None))[1]
+            if job is None:
+                return src
+            if not job.done() and not sharpen.ready():
+                sharpen.prepare(cancel=lambda: not alive())
+            return job.run(cancel=lambda: not alive())
+        except Exception:                               # noqa: BLE001
+            return src
+
+    def _see_run(self, alive, say, maker, kind, rel, project, src, sharp=None):
         from ..plugins import see_over_game as SOG
         plan = SOG.plan(maker.key, project, kind, rel)
         if not plan.targets:
@@ -101,6 +117,8 @@ class OverGameMixin(WSG.SeeCard):
         if missing:
             return missing
         say((TEXT_RESTARTING if state == "own" else TEXT_STARTING) % plan.name)
+        if sharp is not None:
+            src = self._see_sharpened(alive, sharp, rel, src)
         try:
             name, staged = SOG.prepare(plan, src, self._see_base())
         except SOG.Cannot as exc:

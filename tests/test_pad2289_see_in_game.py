@@ -329,6 +329,9 @@ def test_picks_since_the_start_are_noticed():
     assert emu._see_ran == {("audio", "a.wav"): "x.wav", ("image", "b.png"): "y.png"}
     tabs["audio"]._assign["a.wav"] = "z.wav"
     assert emu._see_picks()[("audio", "a.wav")] != emu._see_ran[("audio", "a.wav")]
+    tabs["images"]._sharp = {"b.png", "gone.png"}       # ticked after the start: the game has the plain one
+    new = set(emu._see_picks()) - set(emu._see_ran)
+    assert new == {("image", "b.png", "sharpen")}
 
 
 # -- the menus ------------------------------------------------------------------

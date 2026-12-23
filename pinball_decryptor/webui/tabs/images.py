@@ -27,6 +27,7 @@ import time
 
 from .. import compat, look_switches, see_in_game
 from ..colour_save import ColourSaveMixin
+from ..sharpen_ui import SharpenMixin
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import LiveExtractMixin
 from ..picture_index import ContentSearchMixin
@@ -354,7 +355,7 @@ def same_picture(a, b):
 
 
 # ---------------------------------------------------------------------------
-class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin,
+class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, SharpenMixin,
                 ContentSearchMixin, TabService):
     _tc_kind = "image"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -396,6 +397,7 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         self._missing = {}
         self._keep_size = set()
         self._place_own = set()
+        self._sh_init()         # PAD-2290: the pictures ticked "Sharpen with AI"
         self._color = {}        # rel -> this picture's own colour switch (PAD-312)
         self._color_all = False  # the Color profile tab's "every replaced picture" box
         # the advanced box (PAD-335): the game's own pictures take a switch too
@@ -506,6 +508,7 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         self._missing = {}
         self._keep_size = set()
         self._place_own = set()
+        self._sharp = set()
         self._color = {}
         self._color_all = False
         self._color_unlocked = False
@@ -715,6 +718,8 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
                 self._place_own = {
                     r for r in (staged.get(PLACE_KEY) or ())
                     if r in self._assignments or r in self._missing}
+                self._sharp = {r for r in (staged.get("image_sharpen") or ())
+                               if r in self._by_rel}
                 self._color_unlocked = bool(
                     staged.get("image_color_unlocked"))
                 self._color = {
@@ -771,6 +776,7 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         listed = getattr(self.window, "picks_listed", None)
         if listed is not None:
             listed()
+        self._sh_kick()                     # PAD-2290
         self._ci.kick(self)
         self._probe_image_metadata_async(scan_id)
         self._targets_read()                # the Colors bar's Copy count, asked before this tab had opened
@@ -1062,6 +1068,8 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
                 data[PLACE_KEY] = place
             else:
                 data.pop(PLACE_KEY, None)
+            self._sh_write(data, "image_sharpen", picks,
+                           lambda n: self._sh_themed(n))
             slots = {r: v for r, v in self._color.items()
                      if r in picks or self._is_built(r)
                      or (self._color_unlocked and r in self._by_rel)}
@@ -1096,6 +1104,7 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             if names:
                 data["replacement_names"] = names
         staged_changes.save(assets_dir, data)
+        self._sh_kick()                     # PAD-2290
         history_log.record(assets_dir, [h for h in hist if h])
         cb = self.window.cb.get("on_folder_state_written")
         if cb is not None:
@@ -2667,7 +2676,9 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
                     % n_occ)
         hdr = hdr_main + (("  ·  " + note) if note else "")
         scenes = self._scene_note(rel) if slot else ""
-        shown_rep = self._rep_pane_path(rel)
+        rep_file = self._rep_pane_path(rel)
+        shown_rep = (self._sh_shown(rel, rep_file)      # PAD-2290
+                     if rep_file and rep_file == self._sh_pick(rel) else rep_file)
         empty = (self._rep_pane_empty_text(
             rel, "(no replacement assigned — double-click the row to pick "
                  "one)") if slot else "")
@@ -2676,7 +2687,8 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             "rel": rel, "group": None, "hdr": hdr, "hdr_main": hdr_main,
             "hdr_note": note, "scenes": scenes, "orig": opath or "",
             "rep": shown_rep or "",
-            "rep_name": os.path.basename(shown_rep) if shown_rep else "",
+            "rep_name": (os.path.basename(rep_file) + ("" if shown_rep == rep_file else " (sharpened)")
+                         if rep_file else ""),
             "empty": empty, "keep": self._keep_row(rel),
             "anim": self._anim_row(rel) if slot else None,
             "color": self._color_row(rel),
@@ -2686,6 +2698,66 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             if slot else False,
             "ver": self._preview_ver})
         self.publish_look()
+        self._sh_publish()
+
+    # -- PAD-2290: "Sharpen with AI" (webui/sharpen_ui.py) -----------------
+    _sh_word = "picture"
+
+    def _sh_save(self):
+        self._save_staged_changes()
+
+    def _sh_refresh(self, rel):
+        self._render_preview(rel)
+
+    def _sh_current(self):
+        return self._current_rel
+
+    def _sh_themed(self, n):
+        from ...plugins.stern import scene_variants as SV
+        return SV.set_pictures(self._scan_dir or "", n)
+
+    def _sh_pick(self, rel):
+        n, picks, _rows = self._set_state()
+        return picks.get(rel) if n > 1 else self._assignments.get(rel)
+
+    def _sh_how(self, rel):
+        return None
+
+    def _sh_make_job(self, rel, pick):
+        from ...core import sharpen, staged_originals
+        from ...core.image import detect_image_info
+        stock = (staged_originals.snapshot_path(self._scan_dir, rel)
+                 or self._by_rel[rel].abs_path)
+        job = sharpen.picture_job(self._scan_dir, pick, detect_image_info(stock))
+        return ((job, sharpen._picture_size(pick), job.target) if job is not None
+                else (None, None, None))
+
+    def _sh_kept(self, rel):
+        """Its Imported size is on (the theme's own picture's, with a theme picked)."""
+        theme = self._theme_keep(rel)
+        return bool(theme[2] if theme is not None else rel in self._keep_size)
+
+    def _sh_blocked(self, rel):
+        return ("Imported size is on, so this picture is not made bigger."
+                if rel in self._sharp and self._sh_kept(rel) else "")
+
+    def _sh_words(self, rel, on, job, mine, slot):
+        out = super()._sh_words(rel, on, job, mine, slot)
+        if not on and self._sh_kept(rel):
+            out["text"] = ("Your picture is %d×%d and the original is %d×%d. Ticking this turns Imported "
+                           "size off, so it fills the original's place." % (tuple(mine) + tuple(slot)))
+        return out
+
+    def _sh_ticked(self, rels):
+        n = self._image_set()
+        if n < 2:
+            self._keep_size -= set(rels)
+            return
+        from ...plugins.stern import scene_variants as SV
+        for rel in rels:
+            if self._sh_kept(rel):
+                SV.set_keep_size(self._scan_dir, n, rel, False)
+        self._set_cache = None
 
     def _scene_note(self, rel):
         """PAD-534 (DragonRR): which scene(s) the picture is in, and how the game turns it
@@ -2913,6 +2985,7 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         for rel in rels:
             if self._can_keep_size(rel) and self._assignments.get(rel):
                 self._keep_size.add(rel)
+                self._sharp.discard(rel)        # PAD-2290: it is not made bigger
                 self._place_own.add(rel)
                 continue
             if rel in self._keep_size or not self._can_keep_size(rel):
@@ -2957,6 +3030,7 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             return True
         if value:
             self._keep_size.add(rel)
+            self._sharp.discard(rel)            # PAD-2290: it is not made bigger
         else:
             self._keep_size.discard(rel)
         self.log("Replace Images: %s %s." % (
@@ -3575,6 +3649,10 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             else:
                 items.append({"label": "No replacements in this selection",
                               "disabled": True})
+            sharp = self._sh_menu(rows)
+            if sharp:
+                items.append({"label": sharp["label"],
+                              "act": "sharp_on" if sharp["on"] else "sharp_off"})
             if self._per_file_colour():
                 items.append({"sep": True})
                 items.append({"label": self._cs_menu_label(len(rows)),
@@ -3604,6 +3682,10 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             items.append({"label": "Replace animation (%d pictures)…" % fr.count, "act": "animation"})
         if self._pixel_offered(iid):
             items.append({"label": "Edit pixels…", "act": "pixel_edit"})
+        sharp = self._sh_menu([iid])
+        if sharp:
+            items.append({"label": sharp["label"],
+                          "act": "sharp_on" if sharp["on"] else "sharp_off"})
         if self._replacement_targets([iid]):
             items.append({"sep": True})
             items.append({"label": "Clear replacement", "act": "clear_one"})
@@ -3659,6 +3741,9 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         if action in ("color_on", "color_off", "color_box"):
             return self.set_color(iid, {"color_on": True, "color_off": False,
                                         "color_box": None}[action])
+        if action in ("sharp_on", "sharp_off"):
+            rows = sel if iid in (sel or []) and len(sel) >= 2 else [iid]
+            return self.set_sharpen(rows, action == "sharp_on")
         if action == "clear_one":
             return self.clear_one(iid)
         if action == "clear_sel":
@@ -3918,7 +4003,8 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         if not assignments:
             return None
         return (dict(self._by_rel), assignments,
-                frozenset(r for r in self._keep_size if r in assignments))
+                frozenset(r for r in self._keep_size if r in assignments),
+                frozenset(r for r in set(self._sharp) if r in assignments))
 
     def invalidate_asset_scans(self, rescan_visible=True):
         if rescan_visible and self._live_invalidate():      # PAD-2280
@@ -3943,6 +4029,7 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             self._missing = {}
             self._keep_size = set()
             self._place_own = set()
+            self._sharp = set()
         if "colours" in kinds:
             self._color = {}
             self._color_unlocked = False

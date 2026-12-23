@@ -372,6 +372,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.clip_seen" \
     --hidden-import "pinball_decryptor.plugins.stern.clip_static" \
     --hidden-import "pinball_decryptor.plugins.stern.clip_variants" \
+    --hidden-import "pinball_decryptor.plugins.stern.kept_staging" \
     --hidden-import "pinball_decryptor.plugins.stern.sound_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.jukebox" \
     --hidden-import "pinball_decryptor.plugins.stern.attract_items" \

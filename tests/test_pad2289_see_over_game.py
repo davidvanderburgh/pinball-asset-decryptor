@@ -244,6 +244,27 @@ def test_one_click_starts_the_game_and_a_ball(quick):
     assert e._see_own
 
 
+def test_a_picture_ticked_for_sharpening_goes_on_sharpened(quick, monkeypatch):
+    from pinball_decryptor.core import sharpen
+    monkeypatch.setattr(sharpen, "ready", lambda: True)
+    job = types.SimpleNamespace(done=lambda: False, run=lambda cancel: "sharp.png")
+    svc = types.SimpleNamespace(_sh_blocked=lambda rel: "", _sh_entry=lambda rel, look: ("t", job, None, None))
+    used = []
+    monkeypatch.setattr(SOG, "prepare", lambda p, src, base: used.append(src) or ("HORN AB", "pad"))
+
+    def click(sharp):
+        e = _Emu()
+        e._see_token += 1
+        e._see_work(e._see_token, e._see_run, _RUN, SIG.IMAGE, "images/b.png", "proj", "b.png", sharp)
+    click(svc)
+    click(None)
+    job.run = lambda cancel: 1 / 0          # it can't be made: the plain file, as in a build
+    click(svc)
+    svc._sh_blocked = lambda rel: "goes on as it is"
+    click(svc)
+    assert used == ["sharp.png", "b.png", "b.png", "b.png"]
+
+
 def test_its_own_run_is_started_again_and_the_users_is_left_alone(quick):
     e = _Emu(up=True, own=True)
     e.click()
@@ -323,7 +344,7 @@ def test_a_spike3_click_runs_on_the_stern_tab_with_the_picked_file():
     see = WOG.Spike3Run(tab)
     assert see.see_asset(SIG.AUDIO, "audio/horn.wav", "proj")
     (name, args, run), = tab.begun
-    assert name == "horn" and args[0] is SOG.MAKERS["spike3"] and args[-1] == "D:/new.wav" and run == see._see_run
+    assert name == "horn" and args[0] is SOG.MAKERS["spike3"] and args[-2:] == ("D:/new.wav", None) and run == see._see_run
 
 
 def test_a_spike3_run_is_its_own_until_the_user_starts_one():

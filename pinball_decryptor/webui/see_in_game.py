@@ -105,7 +105,10 @@ class SeeCard:
         out = {}
         for kind, attr in ((SIG.AUDIO, "_assign"), (SIG.VIDEO, "_assign"), (SIG.IMAGE, "_assignments")):
             svc = self.window.service({SIG.IMAGE: "images"}.get(kind, kind))
-            out.update({(kind, r): p for r, p in (getattr(svc, attr, None) or {}).items() if p})
+            picks = {r: p for r, p in (getattr(svc, attr, None) or {}).items() if p}
+            out.update({(kind, r): p for r, p in picks.items()})
+            # PAD-2290: the same file with "Sharpen with AI" ticked is another edit
+            out.update({(kind, r, "sharpen"): True for r in getattr(svc, "_sharp", None) or () if r in picks})
         return out
 
     @rpc
@@ -180,7 +183,8 @@ class SeeInGameMixin(SeeCard):
             if self._see_spike3 is None:
                 self._see_spike3 = see_over_game.Spike3Run(self)
             return self._see_spike3.see_asset(kind, rel, project, edited)
-        repicked = self._see_picks().get((kind, rel)) != self._see_ran.get((kind, rel))
+        picks = self._see_picks()
+        repicked = any(picks.get(k) != self._see_ran.get(k) for k in ((kind, rel), (kind, rel, "sharpen")))
         return self._see_begin(os.path.splitext(os.path.basename(rel))[0], kind, rel, project, bool(edited), repicked)
 
     # -- on the loop ---------------------------------------------------

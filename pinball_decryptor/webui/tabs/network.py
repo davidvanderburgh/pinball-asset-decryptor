@@ -19,6 +19,7 @@ import time
 
 from .base import TabService, rpc
 from .. import compat
+from ..phone_host import PhoneHost
 from ...core import card_extras, pad_ssh_key, remote_buttons, ssh_card, wifi_card
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
@@ -66,7 +67,7 @@ NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey J
 #: PAD-2273: the tab's pages, listed under it in the left menu as Play options' are: key, label, icon. Which of them
 #: a maker has is :meth:`NetworkTab._subs`; static/js/tabs/network.js draws them.
 SUBS = (('feed', 'Score feed', 'upload'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
-        ('screen', 'Machine screen', 'eye'), ('care', 'Machine care', 'wave'))
+        ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
 BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp')
 
@@ -252,6 +253,9 @@ class NetworkTab(TabService):
         self._card_seq = 0
         self._scan_cancel = False
         self._found = {}
+        self.phone = PhoneHost(self)                            # PAD-2292
+        self.phone.refresh()
+        self.phone.publish()
 
     def rail_needs(self):
         # PAD-1427: setting up a card and finding the machine need no project (only its builds' setting does)
@@ -390,6 +394,8 @@ class NetworkTab(TabService):
                     continue
                 if remote_buttons.offered(self.mfr):
                     row.update(on=bool(self.get('buttons_enabled')), what='Remote buttons')
+            elif key == 'phone':
+                row.update(on=bool((self.get('phone') or {}).get('on')), note='')
             out.append(row)
         return out
 
@@ -421,6 +427,8 @@ class NetworkTab(TabService):
         if key != self.get('sub'):
             self._leave_sub()
             self.set(sub=key)
+            if key == 'phone':
+                self.phone.shown()
         return True
 
     def _publish_feed(self):
@@ -950,6 +958,7 @@ class NetworkTab(TabService):
         rec = pad_ssh_key.machine()
         self.set(address=rec['address'], machine_game=_game_name(rec['game']), machines=_machines_state())
         self.set(known=self._known())
+        self.phone.refresh()
 
     # ---- PAD-1397: Send to machine
     def _known(self):
@@ -1217,7 +1226,7 @@ class NetworkTab(TabService):
         """For the page server's ``/screen``: ``(seq, jpeg)`` of a frame newer than *seq*, ``(seq, None)`` when
         none came within *timeout*, ``None`` once the live view has ended."""
         live = getattr(self, '_live', None)
-        if not live:
+        if not live or 'app' not in live['users']:
             return None
         with live['cond']:
             if live['seq'] == seq and not live['done']:
@@ -1233,12 +1242,36 @@ class NetworkTab(TabService):
         """The machine's screen, live, until Stop (or this tab is left, or the machine's side ends)."""
         if self.get('screen_busy') or self.get('screen_live') or not self.get('address') or self.get('running'):
             return False
-        address = self.get('address')
-        live = dict(cond=threading.Condition(), seq=0, jpeg=None, raw=None, geo=None, done=False, stop=False,
-                    machine=None)
-        self._live = live
         self.set(screen_live=True, screen_live_id=int(self.get('screen_live_id') or 0) + 1,
                  screen_note='Connecting...', screen_kind='', screen_rate='')
+        self._live_for('app')
+        return True
+
+    # PAD-2292: the app's own page and the phone page watch the same live view: the machine sends its screen once
+    def _live_for(self, user):
+        """The live view of the machine's screen with *user* ('app' or 'phone') watching it too: the one that is
+        running, else a new one."""
+        live, address = getattr(self, '_live', None), self.get('address')
+        if live and not live['stop'] and not live['done'] and live['address'] == address:
+            live['users'].add(user)
+            return live
+        live = self._live = dict(cond=threading.Condition(), seq=0, jpeg=None, raw=None, geo=None, done=False,
+                                 stop=False, machine=None, address=address, users={user}, why='')
+        self._live_run(live)
+        return live
+
+    def _live_drop(self, live, user):
+        """*user* stopped watching; with nobody left the live view ends."""
+        live['users'].discard(user)
+        if not live['users']:
+            live['stop'] = True
+
+    def _live_note(self, live, note):
+        if self.get('screen_live') and 'app' in live['users']:
+            self.set(screen_note=note)
+
+    def _live_run(self, live):
+        address = live['address']
 
         def work():
             import time as _time
@@ -1269,7 +1302,7 @@ class NetworkTab(TabService):
                     if now - said > 2.0:
                         said = now
                         note = 'Live: %.1f frames a second (%s).' % (machine_screen.frame_rate(stamps, now), how)
-                        self.ctx.loop.post(lambda note=note: self.get('screen_live') and self.set(screen_note=note))
+                        self.ctx.loop.post(self._live_note, live, note)
                 else:
                     text = "Live view ended: the machine stopped sending its screen."
             except (machine_screen.ScreenError, remote_send.SendError) as e:
@@ -1285,6 +1318,7 @@ class NetworkTab(TabService):
                     except Exception:                   # noqa: BLE001
                         pass
                 with live['cond']:
+                    live['why'] = '' if live['stop'] else text      # what a phone is told
                     live['done'] = True
                     live['cond'].notify_all()
             png = None
@@ -1295,13 +1329,18 @@ class NetworkTab(TabService):
                     png = None
             self.ctx.loop.post(self._live_ended, live, text, kind, png)
         threading.Thread(target=work, daemon=True, name='pad-screen-live').start()
-        return True
 
     def _live_ended(self, live, text, kind, png):
-        if live.get('rec'):
-            self._last_rec = live.pop('rec')     # a recording outlives its live view until it is saved
         if getattr(self, '_live', None) is live:
             self._live = None
+        if 'app' in live['users']:
+            self._live_ended_here(live, text, kind, png)
+
+    def _live_ended_here(self, live, text, kind, png):
+        """The app's own live view is over (a phone may still be watching the same one)."""
+        live['users'].discard('app')
+        if live.get('rec'):
+            self._last_rec = live.pop('rec')     # a recording outlives its live view until it is saved
         self.set(screen_live=False)
         if png and live.get('geo'):
             self._screen_shown(png, live['geo']['width'], live['geo']['height'],
@@ -1316,7 +1355,17 @@ class NetworkTab(TabService):
         live = getattr(self, '_live', None)
         if not live:
             return False
-        live['stop'] = True
+        if 'phone' not in live.get('users', ()):
+            live['stop'] = True
+        elif 'app' in live['users']:
+            png = None
+            if live['raw']:
+                from ...core import machine_screen
+                try:
+                    png = machine_screen.encode(live['raw'], live['geo'])
+                except Exception:                       # noqa: BLE001 - then there is no last picture to keep
+                    pass
+            self._live_ended_here(live, 'Live view stopped.', 'ok', png)
         return True
 
     # ------------------------------------------------------------------ PAD-1791: the Machine health page
@@ -2116,7 +2165,7 @@ class NetworkTab(TabService):
         """Keep the live view's frames from now (up to five minutes), or stop and save them as a video."""
         live = getattr(self, '_live', None)
         if on:
-            if not live or live.get('done'):
+            if not live or live.get('done') or not self.get('screen_live'):
                 return False
             live['rec'] = []
             live['rec_t'] = time.monotonic()
@@ -2258,12 +2307,53 @@ class NetworkTab(TabService):
 
     def on_manufacturer(self, mfr):
         self.publish()
+        self.phone.refresh()
+        self.phone.publish()
 
     def refresh_after_revert(self):
         self.publish()
 
     def on_running(self, running, mode):
         self.set(running=bool(running))
+        self.phone.refresh()
+
+    def on_close(self):
+        self.phone.close()
+
+    # ------------------------------------------------------------------ PAD-2292: the phone page (webui/phone_host.py)
+    @rpc
+    def phone_set(self, on):
+        """Turn the page for phones on or off; it stays as it is left when the app starts again."""
+        self.phone.turn(on)
+        if on:
+            self.phone.shown()
+        return True
+
+    @rpc
+    def phone_copy(self):
+        link = self.phone.link()
+        if link:
+            self.ctx.bus.publish('clipboard', text=link)
+        return bool(link)
+
+    @rpc
+    def phone_new_code(self):
+        """A new link: phones with the old one are out."""
+        self.phone.new_code()
+        return True
+
+    @rpc
+    def phone_address(self, address):
+        self.phone.pick_address(address)
+        return True
+
+    @rpc
+    def phone_firewall(self):
+        return self.phone.let_phones_in()
+
+    @rpc
+    def phone_scores(self):
+        return self.phone.send_scores_here()
 
     @rpc
     def configure(self, enabled, public_keys, project):
@@ -2408,35 +2498,50 @@ class NetworkTab(TabService):
     def press_button(self, name):
         """Press one of the machine's coin-door service buttons from here, on a worker: over the live view's
         connection when one is running (a press is then immediate), else over one of its own."""
-        if name not in remote_buttons.BITS or not self.get('address') or self.get('running'):
+        go = self._press_begin(name)
+        if go is None:
             return False
-        if self.get('buttons_busy'):
-            return False
-        address, live = self.get('address'), getattr(self, '_live', None)
-        self.set(buttons_busy=True)
 
         def work():
-            from ...core import remote_send
-            text, kind, need = '', '', ''
-            try:
-                shared = live.get('machine') if live and not live.get('done') else None
-                m = shared or remote_send.connect(address)
-                try:
-                    res = remote_buttons.press(m, name)
-                finally:
-                    if shared is None:
-                        m.close()
-                if not res['ok']:
-                    # PAD-1634: not an error of the user's: what is in the way, and (need) the step that fits
-                    text, kind, need = res['reason'], '', res.get('need') or ''
-            except remote_send.SendError as e:
-                text, kind = str(e), 'err'
-            except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
-                text, kind = 'The button could not be pressed: %s' % e, 'err'
+            text, kind, need = self._press_run(name, *go)
             self.ctx.loop.post(lambda: self.set(buttons_busy=False, buttons_note=text, buttons_kind=kind,
                                                 buttons_need=need))
         threading.Thread(target=work, daemon=True, name='pad-button-press').start()
         return True
+
+    def _press_begin(self, name):
+        """``(address, live)`` for :meth:`_press_run`, or None when nothing can be pressed now. One press at a time,
+        from here or from a phone (PAD-2292)."""
+        if name not in remote_buttons.BITS or not self.get('address') or self.get('running'):
+            return None
+        if self.get('buttons_busy'):
+            return None
+        self.set(buttons_busy=True)
+        return self.get('address'), getattr(self, '_live', None)
+
+    def _press_done(self):
+        self.set(buttons_busy=False)
+
+    def _press_run(self, name, address, live):
+        """The press itself, on a worker: ``(what is in the way or '', kind, need)``."""
+        from ...core import remote_send
+        try:
+            shared = (live.get('machine') if live and not live.get('done') and live.get('address') == address
+                      else None)
+            m = shared or remote_send.connect(address)
+            try:
+                res = remote_buttons.press(m, name)
+            finally:
+                if shared is None:
+                    m.close()
+            if not res['ok']:
+                # PAD-1634: not an error of the user's: what is in the way, and (need) the step that fits
+                return res['reason'], '', res.get('need') or ''
+        except remote_send.SendError as e:
+            return str(e), 'err', ''
+        except Exception as e:                          # noqa: BLE001 - said, never raised into the UI
+            return 'The button could not be pressed: %s' % e, 'err', ''
+        return '', '', ''
 
     def _buttons_look(self, m):
         """PAD-1634: whether the machine's buttons can be pressed, read beside its status (one more line of

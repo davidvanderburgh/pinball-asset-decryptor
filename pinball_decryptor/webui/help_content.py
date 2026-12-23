@@ -1664,6 +1664,8 @@ HELP_CONTENT = {
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
+            "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
+            "remote buttons, on your home network only.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
             "Tick what you want on the first three, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",

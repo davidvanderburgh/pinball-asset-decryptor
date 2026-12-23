@@ -55,17 +55,18 @@ The last row is how much of what could apply each platform has.
 | Bluetooth |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Wi-Fi options |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Remote buttons |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Score feed |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Score feed | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Phone page | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Music modes |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
 | Practice mode |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Inactivity pauses timers | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
 | Accessibility |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 45% | 48% | 23% | 30% | 15% | 50% | 68% | 23% | 60% | 15% | 65% | 93% | 100% | 38% | 77% | 15% | 31% |
+| **Share of what applies** | 49% | 49% | 23% | 29% | 15% | 54% | 68% | 22% | 61% | 15% | 66% | 93% | 100% | 37% | 77% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 
-- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Attract, Bluetooth, Color Profile, Direct card access, Expression Lights, Flash, Inactivity pauses timers, Modes, Multi-boot, Music modes, Network, Partition Explorer, Play Options, Plugins, Practice mode, Remote access, Remote buttons, Replace Video, Save card as image, Scenes, Score feed, Service Menu, Split Flipper Battle, Start Menu, Themes, Video Modes, Wi-Fi options.
+- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Attract, Bluetooth, Color Profile, Direct card access, Expression Lights, Flash, Inactivity pauses timers, Modes, Multi-boot, Music modes, Network, Partition Explorer, Phone page, Play Options, Plugins, Practice mode, Remote access, Remote buttons, Replace Video, Save card as image, Scenes, Score feed, Service Menu, Split Flipper Battle, Start Menu, Themes, Video Modes, Wi-Fi options.
 - **Key Server**: only JJP games have a USB key for it to share.
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.

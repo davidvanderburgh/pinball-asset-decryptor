@@ -1,0 +1,351 @@
+"""The phone page's side in the app (PAD-2292): on or off, its link and code, and what core/phone_page.py's server
+asks for. The Network tab owns one of these; its rpcs are thin calls into here.
+
+The server's threads call :meth:`state`, :meth:`press`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
+:meth:`page_text` and :meth:`ticked`; everything else runs on the UI loop."""
+
+import json
+import os
+import re
+import threading
+import time
+
+from . import compat
+from ..core import config, machine_scan, phone_firewall, phone_page, qr, remote_buttons
+from ..core.atomic_file import write_json_atomic
+
+BUSY = "The app is working on your card or machine. Try again when it is done."
+NO_MACHINE = "The app has no address for your machine yet. Find the machine on the app's Remote access page first."
+NO_SCREEN = "This machine's screen can't be shown here."
+SLOW = "The app did not answer in time. Try again."
+NO_MAKER = "Pick your machine's maker in the app, and this page shows what it can do."
+NO_NETWORK = "This computer is not on a home network right now, so no phone can open the page."
+PORT_TAKEN = ("The page can't start: another program on this computer uses its port (%d). If PAD is open twice, close "
+              "one of them, then turn the page off and on.")
+#: how often the computer's address is read again, and the firewall while it is in the way
+ADDRESS_EVERY, FIREWALL_EVERY = 60.0, 20.0
+
+
+def settings_path():
+    """A file of its own, not settings.json: it holds the key to the page."""
+    return os.path.join(os.path.dirname(config.SETTINGS_FILE), "phone_page.json")
+
+
+def _load():
+    try:
+        with open(settings_path(), encoding="utf-8") as f:
+            got = json.load(f)
+    except (OSError, ValueError):
+        got = {}
+    got = got if isinstance(got, dict) else {}
+    key = got.get("key")
+    return {"on": got.get("on") is True, "address": got.get("address") if isinstance(got.get("address"), str) else "",
+            "key": key if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_-]{16,64}", key) else ""}
+
+
+class PhoneHost:
+    port, bind = phone_page.PORT, "0.0.0.0"                 # the tests' own
+
+    def __init__(self, net):
+        self.net = net
+        self.server = None
+        self.kept = _load()
+        self.addresses = []
+        self.why = ""
+        self.firewall, self.can_open, self.opening = "", False, False
+        self._phones = 0
+        self._looked = {"address": float("-inf"), "firewall": float("-inf")}
+        self._looking = set()
+        self._live, self._live_why = None, ""               # the live view the phones are watching
+        self._snap, self._drawn = {}, ("", None)
+        if self.kept["on"]:
+            net.ctx.loop.after(1000, self._start)           # it was on when the app closed
+
+    # -------------------------------------------------------------------------------- on, off and the link
+    def _save(self):
+        path = settings_path()
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            write_json_atomic(path, self.kept)
+        except OSError as e:
+            self.net.log("The Phone page's setting could not be saved: %s" % e, "error")
+
+    def turn(self, on):
+        self.kept["on"] = bool(on)
+        if on:
+            self._start()
+        else:
+            self.close()
+        self._save()
+        self.publish()
+
+    def _start(self):
+        if self.server is not None or not self.kept["on"]:
+            return
+        if not self.kept["key"]:
+            self.kept["key"] = phone_page.new_key()
+            self._save()
+        self.why = ""
+        self.refresh()
+        try:
+            self.server = phone_page.PhoneServer(self, self.port, self.bind).start()
+        except phone_page.PortTaken:
+            self.why = PORT_TAKEN % self.port
+        self.publish()
+        self._look("address")
+
+    def close(self):
+        server, self.server = self.server, None
+        self.end_watching("")
+        self._phones, self.firewall, self.can_open, self.why = 0, "", False, ""
+        if server is not None:
+            server.close()
+
+    def new_code(self):
+        self.kept["key"] = phone_page.new_key()
+        self._save()
+        if self.server is not None:
+            self.server.forget_phones()
+        self.publish()
+
+    def pick_address(self, address):
+        if address in self.addresses:
+            self.kept["address"] = address
+            self._save()
+            self.publish()
+
+    def address(self):
+        if self.kept["address"] in self.addresses:
+            return self.kept["address"]
+        return self.addresses[0] if self.addresses else ""
+
+    def link(self):
+        at = self.address()
+        return "http://%s:%d/p#k=%s" % (at, self.server.port, self.kept["key"]) if at and self.server else ""
+
+    def scores_address(self):
+        at = self.address()
+        return "http://%s:%d/scores" % (at, self.server.port) if at and self.server else ""
+
+    def _code(self, link):
+        if link != self._drawn[0]:
+            self._drawn = link, qr.svg_path(link) if link else None
+        return self._drawn[1]
+
+    def publish(self):
+        """What the Phone page in the app draws."""
+        link = self.link()
+        self.net.set(phone=dict(
+            on=self.kept["on"], link=link, code=self._code(link), address=self.address(),
+            addresses=list(self.addresses), phones=self._phones, scores_to=self.scores_address(),
+            parts=self._snap.get("parts") or {}, why=self.why or ("" if link or not self.kept["on"] or "address" in self._looking or not self.server
+                             else NO_NETWORK),
+            firewall=self.firewall, can_open=self.can_open, opening=self.opening))
+        self.net.refresh_subs()
+
+    # -------------------------------------------------------------------------------- what takes a moment to read
+    def _look(self, what):
+        """Read this computer's addresses, or its firewall, on a worker."""
+        if what in self._looking:
+            return
+        self._looking.add(what)
+        self._looked[what] = time.monotonic()
+
+        def work():
+            try:
+                got = ([str(a) for a in machine_scan.local_addresses()] if what == "address"
+                       else phone_firewall.check())
+            except Exception:                               # noqa: BLE001 - what was known stays
+                got = None
+            self.net.ctx.loop.post(self._found, what, got)
+        threading.Thread(target=work, daemon=True, name="pad-phone-look").start()
+
+    def _found(self, what, got):
+        self._looking.discard(what)
+        if what == "address" and got is not None:
+            self.addresses = got
+        elif what == "firewall" and got is not None and self.server is not None:
+            # a phone that has the page open got through, whatever the rules say
+            self.firewall, self.can_open = got if not self._phones else ("", False)
+        self.publish()
+
+    def shown(self):
+        """The Phone page in the app opened."""
+        self._look("address")
+        if self.server is not None and not self._phones:
+            self._look("firewall")
+
+    def let_phones_in(self):
+        if self.opening or self.server is None:
+            return False
+        self.opening = True
+        port = self.server.port
+        self.publish()
+
+        def work():
+            phone_firewall.let_in(port)
+            got = phone_firewall.check()
+
+            def done():
+                self.opening = False
+                self._found("firewall", got)
+            self.net.ctx.loop.post(done)
+        threading.Thread(target=work, daemon=True, name="pad-phone-firewall").start()
+        return True
+
+    def _tick(self, phones):
+        """Once a second while the server runs."""
+        if self.server is None:
+            return
+        now = time.monotonic()
+        if phones != self._phones:
+            self._phones = phones
+            if phones:
+                self.firewall, self.can_open = "", False
+            self.publish()
+        looking_at_it = self.net.shown() and self.net.get("sub") == "phone"
+        if now - self._looked["address"] > ADDRESS_EVERY:
+            self._look("address")
+        if looking_at_it and not phones and now - self._looked["firewall"] > FIREWALL_EVERY:
+            self._look("firewall")
+
+    # -------------------------------------------------------------------------------- what the phones are told
+    def refresh(self):
+        """The maker, the machine or a run changed: a new snapshot for the server's threads."""
+        net = self.net
+        mfr, address = net.mfr, net.get("address") or ""
+        host = address.rsplit("@", 1)[-1].split(":", 1)[0]
+        self._snap = dict(parts=phone_page.parts(mfr), running=bool(net.get("running")), host=host, maker=bool(mfr),
+                          machine=net.get("machine_game") or "")
+        live = self._live
+        if live is not None:
+            if self._snap["running"]:
+                self.end_watching(BUSY)
+            elif live.get("address") != address or not self._snap["parts"]["screen"]:
+                self.end_watching("")
+
+    def ticked(self):
+        server = self.server
+        if server is not None:
+            self.net.ctx.loop.post(self._tick, server.phones())
+
+    def key(self):
+        return self.kept["key"]
+
+    def _translate(self):
+        from .i18n import translator
+        return translator(self.net.ctx.store.get("shell", "lang"))
+
+    def page_text(self):
+        say = self._translate()
+        return {"lang": self.net.ctx.store.get("shell", "lang") or "en",
+                "words": {t: say(t) for t in phone_page.PAGE_TEXT}}
+
+    def state(self):
+        snap, say, server = self._snap, self._translate(), self.server
+        game = server.board.view(snap["host"]) if server else None
+        return {"title": (game or {}).get("game") or snap["machine"] or say("Pinball machine"), "parts": snap["parts"],
+                "scores": game, "buttons": [[name, say(label)] for name, label in remote_buttons.LABELS],
+                "note": "" if snap["maker"] else say(NO_MAKER)}
+
+    def _ask(self, fn, undo):
+        """*fn* on the UI loop. Given up after 5 s: then it doesn't run any more, or *undo(what it gave)* does."""
+        asked, loop = {}, self.net.ctx.loop
+
+        def run():
+            if not asked.get("late"):
+                asked["got"] = fn()
+                return asked["got"]
+
+        def late():
+            if "got" in asked:
+                undo(asked["got"])
+        try:
+            return loop.call(run, timeout=5)
+        except TimeoutError:
+            asked["late"] = True
+            loop.post(late)
+            raise
+
+    def press(self, name):
+        """Press one button for a phone; '' when the machine took it, else why not."""
+        net, say = self.net, self._translate()
+        if not self._snap["parts"]["buttons"]:
+            return say(remote_buttons.NOT_ON_CARD)
+        if not self._snap["host"]:
+            return say(NO_MACHINE)
+        try:
+            go = self._ask(lambda: net._press_begin(name), lambda go: go and net._press_done())
+        except Exception:                                   # noqa: BLE001 - the app is closing, or stuck
+            return say(SLOW)
+        if go is None:
+            return say(BUSY)
+        try:
+            text, _kind, _need = net._press_run(name, *go)
+        finally:
+            net.ctx.loop.post(net._press_done)
+        return say(text)
+
+    # ---- the machine's screen: one live view, shared with the app's own Machine screen page
+    def watch(self):
+        """A phone wants the screen: '' when it is on its way, else why not."""
+        try:
+            return self._translate()(self._ask(self._watch, lambda why: why or self.end_watching("")))
+        except Exception:                                   # noqa: BLE001 - the app is closing, or stuck
+            return self._translate()(SLOW)
+
+    def _watch(self):
+        net = self.net
+        if self.server is None or not self._snap["parts"]["screen"]:
+            return NO_SCREEN
+        if self._snap["running"]:
+            return BUSY
+        if not self._snap["host"]:
+            return NO_MACHINE
+        self._live = net._live_for("phone")
+        return ""
+
+    def unwatch(self):
+        self.net.ctx.loop.post(self.end_watching, "")
+
+    def end_watching(self, why):
+        live, self._live, self._live_why = self._live, None, why
+        if live is not None:
+            self.net._live_drop(live, "phone")
+
+    def frame(self, after, timeout):
+        """``(seq, jpeg, None)`` of a picture newer than *after* (jpeg None: none came in time), or
+        ``(0, None, reason)`` once there is no live view."""
+        live = self._live
+        if live is None:
+            return 0, None, self._translate()(self._live_why)
+        with live["cond"]:
+            if live["seq"] == after and not live["done"]:
+                live["cond"].wait(timeout)
+            if live["done"]:
+                return 0, None, self._translate()(live.get("why") or "")
+            return live["seq"], live["jpeg"] if live["seq"] != after else None, None
+
+    # -------------------------------------------------------------------------------- scores to this computer
+    def send_scores_here(self):
+        """Point the project's (or the game's) score feed at this computer, during the game too."""
+        modes, to = self.net.window.service("modes"), self.scores_address()
+        if modes is None or not to or not modes.get("feed_shown"):
+            return False
+        now = (modes.get("feed_url") or "").strip()
+        if modes.get("feed_on") and now and now != to and not is_ours(now) and not compat.messagebox.askyesno(
+                "Send scores here",
+                "The score feed sends this game's scores to %s now.\n\nSend them to this computer instead?" % now,
+                icon="warning"):
+            return False
+        if not modes.set_score_feed(True, to):
+            return False
+        if not modes.get("feed_live"):
+            modes.set_score_feed_live(True)
+        return True
+
+
+def is_ours(url):
+    """An address this page gave out before, on whatever address the computer had then."""
+    return re.fullmatch(r"http://[0-9.]+:%d/scores" % phone_page.PORT, url or "") is not None
+

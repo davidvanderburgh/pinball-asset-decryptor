@@ -27234,11 +27234,12 @@ def _game_sounds_for_banks(gr_path, img_path, params, sites, user_grows, edited,
         head = f.read(1 << 16)
     slots = BB.stock_slots(BB.request_list_slots(elf, head), old_map or {})
     exclude = set()
+    at = _MW.request_table(elf, head) if used else None
     for u in used or ():
         if u and u.get("request") is not None:
             # (a list an earlier Write pointed at a bank names the game's sid)
             exclude.update((old_map or {}).get(x, x)
-                           for x in _MW.request_sids(elf, head, int(u["request"])))
+                           for x in _MW.request_sids(elf, head, int(u["request"]), at))
         if u and u.get("sid"):
             exclude.add(int(u["sid"]))
     exclude.update(int(x) for x in exclude_sids or ())
@@ -27549,10 +27550,11 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
         head = f.read(1 << 16)
     slots = BB.stock_slots(BB.request_list_slots(elf, head), old_map or {})
     exclude = set()
+    at = _MW.request_table(elf, head) if used else None
     for u in used or ():
         if u and u.get("request") is not None:
             exclude.update((old_map or {}).get(x, x)
-                           for x in _MW.request_sids(elf, head, int(u["request"])))
+                           for x in _MW.request_sids(elf, head, int(u["request"]), at))
         if u and u.get("sid"):
             exclude.add(int(u["sid"]))
     by_host, every, host_sids = {}, set(), {}

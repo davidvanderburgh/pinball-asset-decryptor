@@ -15,6 +15,7 @@ Finished files are kept in ``<project>/.write_cache/sharpened`` so the
 preview, the converting ahead and the build make each one once.
 """
 
+import atexit
 import contextlib
 import hashlib
 import json
@@ -49,6 +50,7 @@ STALL_SECONDS = 240             # one picture on a slow built-in chip: ~60 s
 _FLAGS = 0x08000000 if sys.platform == "win32" else 0
 _GPU = threading.Lock()         # one job on the graphics card at a time
 _PREPARE = threading.Lock()
+_MAKING, _MAKING_LOCK = set(), threading.Lock()
 
 
 class Failed(Exception):
@@ -248,6 +250,7 @@ def _enlarge(images, work, model, scale, cancel, tick=None):
                     creationflags=_FLAGS)
             except OSError as e:
                 raise Failed("the sharpening tool did not start: %s" % e)
+            atexit.register(proc.kill)          # it goes when PAD goes
             seen, moved = 0, time.monotonic()
             try:
                 while proc.poll() is None:
@@ -266,6 +269,7 @@ def _enlarge(images, work, model, scale, cancel, tick=None):
                     with contextlib.suppress(OSError):
                         proc.kill()
                     proc.wait()
+                atexit.unregister(proc.kill)
     if cancel is not None and cancel():
         raise Cancelled()
     out = [os.path.join(dst, n) for n in names]
@@ -291,6 +295,25 @@ def _compare(im, path):
     diff = ImageStat.Stat(ImageChops.difference(a, b)).mean
     if sum(diff) / 3 > 20:
         raise Failed("the graphics card made a wrong picture")
+
+
+@contextlib.contextmanager
+def _alone(path, cancel):
+    """The preview and a build may ask for the same file at once: the second
+    waits, and finds it made."""
+    while True:
+        with _MAKING_LOCK:
+            if path not in _MAKING:
+                _MAKING.add(path)
+                break
+        if cancel is not None and cancel():
+            raise Cancelled()
+        time.sleep(0.1)
+    try:
+        yield
+    finally:
+        with _MAKING_LOCK:
+            _MAKING.discard(path)
 
 
 @contextlib.contextmanager
@@ -381,10 +404,14 @@ class Job:
 
     def run(self, cancel=None, progress=None):
         """:attr:`path`; :class:`Failed` says why not.  *progress(0..1)*."""
-        if self.done():
-            with contextlib.suppress(OSError):
-                os.utime(self.path)     # the oldest use is dropped first
-            return self.path
+        with _alone(self.path, cancel):
+            if self.done():
+                with contextlib.suppress(OSError):
+                    os.utime(self.path)     # the oldest use is dropped first
+                return self.path
+            return self._make(cancel, progress)
+
+    def _make(self, cancel, progress):
         if not ready():
             raise Failed("the sharpening tool is not set up")
         try:

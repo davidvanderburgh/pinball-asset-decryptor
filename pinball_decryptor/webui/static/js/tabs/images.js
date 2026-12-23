@@ -12,6 +12,7 @@ import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Page
   from "../core/ui.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
+import { SharpenRow } from "../core/sharpen.js";
 import { arrive, growFrom } from "../core/morph.js";
 import { LookRow } from "../core/look.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
@@ -690,6 +691,7 @@ export default function ImagesTab() {
     : html`<${Empty} icon="search">No image matches the search and filters.<//>`;
 
   const prevRel = p.rel;
+  const sharp = s.sharp && s.sharp.rel === prevRel ? s.sharp : null;      // PAD-2290
   // PAD-463 (DragonRR): the rows by slot path, for the selected pictures' palettes and Compare
   const byRel = useMemo(() => {
     const m = new Map();
@@ -832,7 +834,8 @@ export default function ImagesTab() {
           ${p.scenes ? html`<div class="muted img-scenes" ...${tip(SCENES_TIP)}>${p.scenes}</div>` : null}
           ${p.anim ? html`<div class="img-anim">${p.anim.text}</div>` : null}
         </div>` : null}
-        ${p.keep || p.color ? html`<div class="img-rk img-opts">
+        ${p.keep || p.color || sharp ? html`<div class="img-rk img-opts">
+          ${sharp ? html`<${SharpenRow} ns="images" s=${sharp} word="picture" disabled=${running} />` : null}
           ${p.keep ? html`<div class="img-keeprow">
             <${Check} checked=${!!p.keep.on} onChange=${(v) => call("images.set_keep", prevRel, v)}
               label="Imported size: keep the size and shape you imported, written for the screen" title=${KEEP_TIP} />

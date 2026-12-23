@@ -287,6 +287,11 @@ input[type=range] { accent-color: var(--accent); }
 .drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 .prog { height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
 .prog i { display: block; height: 100%; background: var(--accent); }
+/* "Sharpen with AI" under a preview (core/sharpen.js, PAD-2290) */
+.sharp-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 2px; min-width: 0; min-height: 30px; }
+.sharp-row > .chk { min-height: 26px; }
+.sharp-text { line-height: 1.4; min-width: 0; }
+.sharp-prog { flex: 0 1 160px; min-width: 80px; }
 .thumb { background: #0a0c10; border-radius: 6px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: #6d7480; font-family: var(--cond); overflow: hidden; }
 .thumb img, .thumb video { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 

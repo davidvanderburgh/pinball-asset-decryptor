@@ -14,6 +14,7 @@ import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { LookGL } from "./video_gl.js";
 import { testCol } from "../core/testtick.js";
 import { UnlockBox } from "../core/unlock_box.js";
+import { SharpenRow } from "../core/sharpen.js";
 import { goTo } from "../core/goto.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 
@@ -1224,6 +1225,7 @@ export default function VideoTab() {
         info.targets
           ? { label: `Clear ${info.targets} replacement${info.targets === 1 ? "" : "s"} in this selection`, onClick: () => call("video.clear", rels) }
           : { label: "No replacements in this selection", disabled: true },
+        info.sharp && { label: info.sharp.label, onClick: () => call("video.set_sharpen", rels, info.sharp.on) },
         info.csave && { sep: true },
         info.csave && { label: info.csave, title: T.csave, onClick: () => call("video.colour_save", rels) },
       ]);
@@ -1235,6 +1237,7 @@ export default function VideoTab() {
       { label: "Choose replacement…", onClick: () => choose(rel) },
       info.has_pick && { label: "▶  Play replacement", onClick: () => playRow(rel, "rep") },
       { label: "Compare side by side", onClick: () => openCompare([rel]) },
+      info.sharp && { label: info.sharp.label, onClick: () => call("video.set_sharpen", [rel], info.sharp.on) },
       info.can_clear && { sep: true },
       info.can_clear && { label: "Clear replacement", onClick: () => call("video.clear", [rel]) },
       info.stern && info.scenes && { sep: true },
@@ -1614,6 +1617,7 @@ export default function VideoTab() {
         </div>` : null}
         <div class="lookbar-row">${look.offered ? html`<${LookRow} look=${look} ns="video" onOpen=${colorNs.has_project ? openColors : undefined} />` : null}
           <${UnlockBox} /></div>
+        ${s.sharp && s.sharp.rel === currentRel ? html`<${SharpenRow} ns="video" s=${s.sharp} disabled=${running} />` : null}
         <${Panes} orig=${orig} rep=${rep} wipeOn=${wipeOn} origHead=${origHead} repHead=${repHead} play=${s.play} stopSeq=${s.stop_seq}
           onEmptyPlay=${emptyPlay} look=${look} onFinished=${s.play_through ? clipFinished : null} />
       </div>

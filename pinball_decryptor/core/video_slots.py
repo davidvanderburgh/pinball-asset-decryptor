@@ -745,6 +745,22 @@ def staging_target(slot: VideoSlot, orig, seconds, size) -> VideoSlot:
     return target
 
 
+def sharpen_job(assets_dir, slot, rep, choice=None, trim_to_length=False,
+                size=None):
+    """The :class:`core.sharpen.Job` staging *rep* into *slot* asks for (the
+    arguments are :func:`stage_replacements`'), or None when *rep* is not
+    small enough for it.  For the preview: what it makes, the build finds."""
+    from . import sharpen, staged_originals
+    orig = staged_originals.snapshot_path(assets_dir, slot.rel_path)
+    seconds = length_seconds(choice)
+    trim = (False if choice == LENGTH_FULL else
+            True if choice in LENGTH_TO_STOCK or seconds
+            else bool(trim_to_length))
+    info = staging_target(slot, orig, seconds, size).info
+    return sharpen.clip_job(assets_dir, rep, info, trim,
+                            bool(fill_kwargs(choice).get("stretch")))
+
+
 def _staging_items(slots_by_rel, assignments, assets_dir, colour=_ASK):
     """``(colour, chosen, items)`` of a staging pass: the project's colour
     profile (PAD-305), the files profiles ``{rel: Profile}``, and the

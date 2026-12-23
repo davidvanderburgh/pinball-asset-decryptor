@@ -194,10 +194,10 @@ def test_pick_persists_and_feeds_the_build(tmp_path):
         assert side["replacement_names"]["video/intro.mp4"] == "mine.mp4"
         assert side["video_trim"] is False
         pend = w.window.pending_video_assignments(str(proj))
-        slots, assigns, trim, noconv, asis, lengths = pend
+        slots, assigns, trim, noconv, asis, lengths, sharp = pend
         assert assigns == {"video/intro.mp4": str(mine)}
         assert "video/attract.mp4" in slots
-        assert (trim, noconv, asis, lengths) == (False, False, {}, {})
+        assert (trim, noconv, asis, lengths, sharp) == (False, False, {}, {}, frozenset())
         assert w.window.pending_video_assignments(str(tmp_path)) is None
         assert w.window.replacement_folder_mismatches(str(proj)) == []
         other = tmp_path / "other"
@@ -286,7 +286,8 @@ def test_per_clip_conversion(tmp_path):
                    for t in log)
         multi = w.call("video.row_menu", ["video/intro.mp4",
                                           "video/attract.mp4"])
-        assert multi == {"multi": True, "rows": 2, "targets": 1, "csave": None}
+        assert multi == {"multi": True, "rows": 2, "targets": 1, "csave": None,
+                         "sharp": multi["sharp"]}
 
 
 # ---------------------------------------------------------------- clearing

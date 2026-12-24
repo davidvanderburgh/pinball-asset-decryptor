@@ -551,7 +551,7 @@ class CardImage:
             raise ValueError("%s was not written to the card" % rel)
 
         refreshed = False
-        with CardImage(self._source_path) as fresh:
+        with CardImage(self._source_path, logical=self._logical) as fresh:
             reader = fresh._reader(part_index)
             try:
                 _sidx_path, sidx_node = sidx.find_sidx(reader)

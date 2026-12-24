@@ -315,7 +315,6 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Default Settings": [("PAD-2356", ["BoF"])],
     "Practice mode": [("PAD-2357", _PROC)],
     "Accessibility": [("PAD-2357", _PROC)],
     "Music modes": [("PAD-2358", _PROC)],
@@ -338,15 +337,12 @@ PORTS = {
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Theme video look and music": [("PAD-2377", ["Spike 3"])],
     "Emulator starts without a boot after an edit": [("PAD-2381", ["Spike 3"])],
-    "Emulate": [("PAD-2382", ["CGC"])],
-    "See it in the game": [("PAD-2382", ["CGC"])],
     "Remote access": [("PAD-2383", ["CGC"])],
     "Network": [("PAD-2383", ["CGC"])],
     "Score feed": [("PAD-2383", ["CGC"])],
     "Phone page": [("PAD-2383", ["CGC"])],
-    "Partition Explorer": [("PAD-2385", ["Spike 1"]), ("PAD-2386", ["CGC"])],
-    "Direct card access": [("PAD-2385", ["Spike 1"])],
-    "Save card as image": [("PAD-2385", ["Spike 1"]), ("PAD-2386", ["CGC"])],
+    "Partition Explorer": [("PAD-2386", ["CGC"])],
+    "Save card as image": [("PAD-2386", ["CGC"])],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
     "Watch a Blocks mode run": [("PAD-2392", ["Spike 3", "JJP", "PB", "Spooky", "BoF"])],
     "Captions": [("PAD-2399", ["Spike 3"])],

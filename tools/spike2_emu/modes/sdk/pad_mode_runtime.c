@@ -23897,6 +23897,26 @@ static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
     if (scores && rec_flush) rec_flush();
 }
 
+/* PAD-2353: each player's score as it changes, so the Game timeline plays a game back with its scores: a SCORE record
+ * when one is not what it was, looked at ten times a second at most (160 bytes a second a player at the very worst).
+ * *start*: a game starts: what stands there is the last game's, so it is taken as seen and not written; the change to
+ * 0 is. Nothing is flushed: the recorder writes its buffer as it always does. */
+#define REC_SCORES_MS 100u
+static void rec_scores(unsigned ms, int start)
+{
+    static unsigned long long seen[5];
+    static unsigned looked;
+    unsigned p;
+    if (!rec_event || (!start && ms - looked < REC_SCORES_MS)) return;
+    looked = ms;
+    for (p = 1; p <= 4; p++) {
+        unsigned long long s = trace_score(p);
+        if (s == seen[p] && !start) continue;
+        seen[p] = s;
+        if (!start) rec_event(0x61 /* SCORE */, p, 0, (unsigned)s, (unsigned)(s >> 32));
+    }
+}
+
 /* a mode of ours started (8), stopped (9) or was refused a start (10): its name as a TEXT, then the mark
  * (id = 1 for a layer, a = its priority). A refusal is marked once a mode, as its "not started" line is said. */
 static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio)
@@ -24173,6 +24193,7 @@ static void trace_tick(void)
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
         rec_swmap();                           /* PAD-1813: the flight record's switches by the game's id */
         rec_mark(1 /* game start */, (unsigned)trace_games, (unsigned)wall.s, 0);
+        rec_scores(ms, 1);                     /* PAD-2353 */
         who_logins(1);                         /* PAD-2341 */
     } else if (trace_game && (overs != trace_overs || (go < 0 && !player))) {
         trace_over("");
@@ -24193,6 +24214,7 @@ static void trace_tick(void)
     if (trace_game) {                          /* PAD-1824: a new seed in the game, a login */
         rand_trace((unsigned)pm_ms(), 0);
         trace_owners((unsigned)pm_ms(), 0);
+        rec_scores((unsigned)pm_ms(), 0);      /* PAD-2353 */
         who_logins(0);                         /* PAD-2341: a login that came in during the game */
     }
     trace_overs = overs;
@@ -43237,6 +43259,9 @@ static int dex_wanted(void) { return 0; }
  *                                   buttons' switches
  *   captions <row> <file>           PAD-2337: captions, the CAPTIONS row's value (0: always on; 1 On) and the picture set
  *                                   that carries their font; the words are in captions.cfg (cap_read)
+ *   caplook <what> <default> <row>  PAD-2410: how the captions look; <what> is size, place, color or back, <default> the
+ *                                   value counted from 0 (cap_size, cap_tint, cap_draw), <row> its row's value (0: no
+ *                                   row, always <default>)
  *   only                            the card carries no modes: these run on their own (no score gate - they change no
  *                                   score, so the card stays on Insider Connected)
  *
@@ -43334,6 +43359,13 @@ static unsigned acc_remap(unsigned rgb, int preset)
     return (unsigned)r << 16 | (unsigned)g << 8 | (unsigned)b;
 }
 
+/* PAD-2410: the captions' look, in access.cfg's `caplook` lines. A card without them looks as captions always did */
+enum { CAP_LK_SIZE, CAP_LK_PLACE, CAP_LK_COLOR, CAP_LK_BACK, CAP_LOOKS };
+static const char *const cap_look_name[CAP_LOOKS] = { "size", "place", "color", "back" };
+static const unsigned cap_look_n[CAP_LOOKS] = { 4, 2, 4, 3 };
+static unsigned cap_look_def[CAP_LOOKS] = { 1, 0, 0, 1 };
+static pm_addr cap_look_at[CAP_LOOKS];
+
 static void acc_line(char *s)
 {
     char *f[4];
@@ -43373,6 +43405,19 @@ static void acc_line(char *s)
         if (!ok) { acc.bad++; return; }
         str_copy(acc.cap_font, sizeof acc.cap_font, f[2], sizeof acc.cap_font);
         acc.cap_wanted = 1;
+        return;
+    }
+    if (n == 4 && str_eq(f[0], "caplook")) {
+        unsigned v, k = 0;
+        pm_addr at;
+        while (k < CAP_LOOKS && !str_eq(f[1], cap_look_name[k])) k++;
+        p = f[2];
+        v = (unsigned)number(&p, &ok);
+        p = f[3];
+        at = (pm_addr)number(&p, &ok2);
+        if (k == CAP_LOOKS || !ok || !ok2 || v >= cap_look_n[k]) { acc.bad++; return; }
+        cap_look_def[k] = v;
+        cap_look_at[k] = at;
         return;
     }
     acc.bad++;
@@ -49531,6 +49576,10 @@ void pm_gfx_clear(void)
  * recording's own length. A request the engine turned away never gets a channel, and never a caption. A newer callout
  * takes the older one's place. Words too long for two lines are shown two lines at a time, each for its share.
  *
+ * HOW THEY LOOK (PAD-2410): the size, the place, the words' color and what is behind them, each a row of the operator
+ * menu or the card's own value. They are read every tick, so a caption on the glass changes at once; with none there, a
+ * row changed in the menu shows CAP_SAMPLE for a moment.
+ *
  * Nothing is drawn, read or loaded while the operator's CAPTIONS row is Off. */
 static const char *const CAP_FILES[] = { "/usr/local/padmode/captions.cfg", "/dump/captions.cfg" };
 #define CAP_MAX      16384
@@ -49539,19 +49588,24 @@ static const char *const CAP_FILES[] = { "/usr/local/padmode/captions.cfg", "/du
 #define CAP_ASK_MS   100ul                       /* a lookup belongs to a request at most this long before it */
 #define CAP_START_MS 300ul                       /* a channel has this long to take the request */
 #define CAP_QUIET_MS 150ul
-#define CAP_SIZE     44.0f
-#define CAP_LINE_H   52.0f
 #define CAP_WIDE     1160.0f                     /* the widest line, of the 1360 */
 #define CAP_BOTTOM   744.0f
+#define CAP_TOP      24.0f
+#define CAP_SAMPLE_MS 3000u
+#define CAP_BOOT_MS  20000ul                     /* no sample this soon: the game is still reading its settings */
 #define CAP_BUS_MUSIC 1u
+/* per CAPTION SIZE: the letters, a line, and which of the set's two fonts (the big one is sharp when large) */
+static const struct { float size, line; int big; } cap_size[] = { { 36, 43, 0 }, { 44, 52, 0 }, { 60, 71, 1 }, { 76, 90, 1 } };
+static const unsigned cap_tint[] = { 0xffffffu, 0xffe62eu, 0x4de8ffu, 0x66f266u };     /* white, yellow, cyan, green */
 struct cap_ent { unsigned char key[8]; unsigned ms; const char *words; };
+static const struct cap_ent cap_sample = { { 0 }, CAP_SAMPLE_MS, "Captions look like this" };
 static struct cap_ent cap_ent[CAP_MAX];
 static char cap_raw[2 << 20];
 static struct { volatile unsigned request; volatile unsigned long at; int used; } cap_req[8];
 static struct { unsigned char key[8]; volatile unsigned long at; volatile unsigned seq; } cap_key[8];
 static volatile unsigned cap_req_n, cap_key_n;
 static struct {
-    int n, on, set, font, state;                 /* state: 0 no font asked for yet, 1 on its way, 2 on GL, -1 none */
+    int n, on, set, font, font_big, state;       /* state: 0 no font asked for yet, 1 on its way, 2 on GL, -1 none */
     unsigned key_seen;
     struct { const struct cap_ent *e; unsigned long at; } wait[4];
     const struct cap_ent *e;                     /* the caption on the glass */
@@ -49560,6 +49614,9 @@ static struct {
     int channels, lines, page;
     unsigned short line[CAP_LINES + 1];          /* where each line starts in text; the last one's end */
     char text[CAP_WORDS + 1];
+    unsigned look[CAP_LOOKS];                    /* as last read */
+    int look_read, look_new;                     /* read since On; changed and not drawn yet */
+    unsigned long first;                         /* the first tick */
 } cap = { .on = -1 };
 
 static int cap_cmp(const unsigned char *a, const unsigned char *b)
@@ -49685,27 +49742,63 @@ static void cap_publish(unsigned n_v, unsigned n_b)
     cap_back = __sync_lock_test_and_set(&cap_ready, cap_back | GFX_FRESH) & 3u;
 }
 
+static int cap_font(void)
+{
+    return cap_size[cap.look[CAP_LK_SIZE]].big ? cap.font_big : cap.font;
+}
+
 static void cap_draw(void)
 {
     const struct pm_mode *was = current;
-    int a = cap.page * 2, n = cap.lines - a > 1 ? 2 : 1, i;
-    unsigned n_v, n_b;
-    float w = 0, h = CAP_LINE_H * (float)n + 20.0f, y = CAP_BOTTOM - h;
+    int a = cap.page * 2, n = cap.lines - a > 1 ? 2 : 1, i, k, font = cap_font();
+    unsigned n_v, n_b, tint = cap_tint[cap.look[CAP_LK_COLOR]], back = cap.look[CAP_LK_BACK];
+    float size = cap_size[cap.look[CAP_LK_SIZE]].size, line_h = cap_size[cap.look[CAP_LK_SIZE]].line, edge = size / 15.0f;
+    float w = 0, h = line_h * (float)n + 20.0f, y = cap.look[CAP_LK_PLACE] ? CAP_TOP : CAP_BOTTOM - h;
     current = &drawn_owner;
     for (i = 0; i < n; i++) {
-        float lw = pm_gfx_text_width(cap.font, cap.text + cap.line[a + i], CAP_SIZE);
+        float lw = pm_gfx_text_width(font, cap.text + cap.line[a + i], size);
         if (lw > w) w = lw;
     }
     if (pm_gfx_begin()) {
-        pm_gfx_box(680.0f - w / 2 - 24.0f, y, w + 48.0f, h, 0x000000u, 0.72f, 0);
-        for (i = 0; i < n; i++)
-            pm_gfx_text(cap.font, cap.text + cap.line[a + i], 680.0f, y + 10.0f + CAP_LINE_H * (float)i, CAP_SIZE,
-                        PM_ALIGN_CENTER, 0xffffffu, 1.0f, 1);
+        if (back) pm_gfx_box(680.0f - w / 2 - 24.0f, y, w + 48.0f, h, 0x000000u, back == 2 ? 1.0f : 0.72f, 0);
+        for (i = 0; i < n; i++) {
+            const char *t = cap.text + cap.line[a + i];
+            float top = y + 10.0f + line_h * (float)i;
+            for (k = 0; !back && k < 9; k++)              /* no box: the words in black all round, for an outline (tint 0 is "no tint": white letters) */
+                if (k != 4)
+                    pm_gfx_text(font, t, 680.0f + edge * (float)(k % 3 - 1), top + edge * (float)(k / 3 - 1), size,
+                                PM_ALIGN_CENTER, 0x000001u, 1.0f, 1);
+            pm_gfx_text(font, t, 680.0f, top, size, PM_ALIGN_CENTER, tint, 1.0f, back ? 1 : 2);
+        }
         gfx_open = 0;
         n_v = gfx_emit(&cap_list[cap_back], &n_b);
         cap_publish(n_v, n_b);
     }
     current = was;
+}
+
+/* cap.e's words broken into lines at the size of now, and the page it is at `gone` ms in */
+static void cap_lay(unsigned long gone)
+{
+    cap.lines = cap_wrap(cap.e->words, cap_font(), cap_size[cap.look[CAP_LK_SIZE]].size, CAP_WIDE);
+    cap.page = cap_page(cap.line, cap.lines, gone, cap.e->ms);
+    cap_draw();
+}
+
+/* the four look values of now; a value no row can have is the card's own */
+static void cap_look_tick(void)
+{
+    unsigned k, v, moved = 0;
+    for (k = 0; k < CAP_LOOKS; k++) {
+        v = cap_look_at[k] ? *(volatile const unsigned *)(unsigned long)cap_look_at[k] : cap_look_def[k];
+        if (v >= cap_look_n[k]) v = cap_look_def[k];
+        if (v != cap.look[k]) moved = 1;
+        cap.look[k] = v;
+    }
+    if (moved || !cap.look_read)
+        say("captions: look size %u place %u color %u back %u", cap.look[0], cap.look[1], cap.look[2], cap.look[3]);
+    if (moved && cap.look_read) cap.look_new = 1;
+    cap.look_read = 1;
 }
 
 /* with the sound log on, each caption's start and end; without it the first few, so a log says they work */
@@ -49737,6 +49830,8 @@ static int cap_font_ready(void)
     if (!cap.set && pm_gfx_preload(acc.cap_font) != 1) {
         cap.set = pm_gfx_load(acc.cap_font);
         cap.font = cap.set ? pm_gfx_font(cap.set, "") : 0;
+        cap.font_big = cap.set ? pm_gfx_font(cap.set, "captions_big") : 0;
+        if (!cap.font_big) cap.font_big = cap.font;
         if (!cap.font) {
             say("captions: off - their font %s could not be loaded", acc.cap_font);
             cap.state = -1;
@@ -49768,14 +49863,18 @@ static void cap_tick(void)
     unsigned reqs[16], buses[16];
     unsigned long now = pm_ms();
     int on = !acc.cap_setting || *(volatile const unsigned *)(unsigned long)acc.cap_setting == 1u, chans, i, k;
+    if (!cap.first) cap.first = now;
     if (on != cap.on) {
         say("captions: %s", on ? "On" : "Off");
+        cap.look_read = cap.look_new = 0;
         if (!on) cap_clear("gone (Off)");
         cap.key_seen = cap_key_n;
         for (i = 0; i < 4; i++) cap.wait[i].e = 0;
         cap.on = on;
     }
-    if (!on || !cap_font_ready() || gfx_open) return;     /* a mode's list being built: the next tick */
+    if (!on) return;
+    cap_look_tick();
+    if (!cap_font_ready() || gfx_open) return;            /* a mode's list being built: the next tick */
     while (cap.key_seen != cap_key_n) {                   /* the recordings looked up since the last tick */
         unsigned q = cap.key_seen & 7u;
         const struct cap_ent *e;
@@ -49800,14 +49899,25 @@ static void cap_tick(void)
             cap.heard = cap.wait[i].at;
             cap.at = cap.played = now;
             cap.channels = chans >= 0;
-            cap.lines = cap_wrap(e->words, cap.font, CAP_SIZE, CAP_WIDE);
-            cap.page = 0;
-            cap_draw();
+            cap.look_new = 0;
+            cap_lay(0);
             cap_say("shown", now - cap.heard);
             for (; i < 4; i++) cap.wait[i].e = 0;         /* and those before it are over */
             break;
         }
         if (now - cap.wait[i].at > CAP_START_MS) cap.wait[i].e = 0;   /* turned away: never on a channel */
+    }
+    if (cap.look_new) {
+        cap.look_new = 0;
+        if (cap.e == &cap_sample) cap.at = now;
+        if (cap.e) cap_lay(now - cap.at);
+        else if (now - cap.first > CAP_BOOT_MS) {
+            cap.e = &cap_sample;
+            cap.request = 0;
+            cap.at = cap.heard = now;
+            cap.channels = 0;
+            cap_lay(0);
+        }
     }
     if (!cap.e) return;
     for (i = 0; i < chans; i++) if (reqs[i] == cap.request) cap.played = now;
@@ -49851,6 +49961,15 @@ static void cap_arm(void)
         if (!maps_has(acc.cap_setting, 4, MAP_R)) {
             say("captions: off - the CAPTIONS setting's value 0x%08" PMA " is not mapped", acc.cap_setting);
             return;
+        }
+    }
+    for (k = 0; k < CAP_LOOKS; k++) {
+        if (!cap_look_at[k]) continue;
+        cap_look_at[k] = setting_addr(cap_look_at[k]);
+        if (!maps_has(cap_look_at[k], 4, MAP_R)) {
+            say("captions: the %s setting's value 0x%08" PMA " is not mapped - the card's own is used", cap_look_name[k],
+                cap_look_at[k]);
+            cap_look_at[k] = 0;
         }
     }
     cap_live = 1;

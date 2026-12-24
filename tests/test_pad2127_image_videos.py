@@ -294,7 +294,7 @@ def test_tar_extract_refuses_a_path_out_of_the_folder(tmp_path):
 
 # ---- every maker, and the words the windows use ----------------------------------
 
-MAKERS = ("ap", "pb", "spooky", "bof", "dp", "jjp")
+MAKERS = ("ap", "pb", "spooky", "bof", "dp", "jjp", "pedretti")
 
 
 @pytest.mark.parametrize("key", MAKERS)

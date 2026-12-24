@@ -140,7 +140,9 @@ def find_video_sources(card, stock, assets_dir, roots, cache_dir=None,
             try:
                 return source_match.fingerprint(out, clip.width, clip.height,
                                                 cancel=cancel,
-                                                sample_fps=sample_fps)
+                                                sample_fps=sample_fps,
+                                                shape=source_match.slot_shape(
+                                                    clip.width, clip.height))
             finally:
                 try:
                     os.remove(out)

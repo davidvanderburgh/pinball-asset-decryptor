@@ -106,11 +106,19 @@ def main():
         note("00 attract")
         rig("both", 1600)
         note("01 menu open", 2)
-        for k, gap in enumerate((0.8, 0.7, 0.6), 1):      # BACK at the top closes it, Action opens it again at once
-            rig("again", gap)                             # (sooner than that and the closing menu takes the Action)
-            if "the start menu closes" not in note("1%d closed and opened again" % k, 1.5):
+        # BACK at the top closes it, Action opens it again: sooner each time, until it is soon enough to be taken for the
+        # menu already arranged (under a second). Too soon and the closing menu takes the Action, a game begins: run again
+        for k, gap in enumerate((0.6, 0.5, 0.4, 0.3, 0.2, 0.1), 1):
+            rig("again", gap)
+            seen = note("1%d closed and opened again" % k, 1.5)
+            if "the start menu closes" not in seen:
                 say("the menu did not close: a flipper hold cut short by a busy PC proves nothing, run it again")
                 return 1
+            if "opened again at once" in seen:
+                break
+        else:
+            say("never opened again inside a second: the fix was not reached, which proves nothing (a tree without it ends here)")
+            return 1
         first = [n["name"] for n in PM.load(project)].index("CO-OP PLAY")
         for _ in range(first):
             rig("press", RIGHT, 150)

@@ -350,6 +350,8 @@ def test_which_makers_show_the_running_block():
     assert not BW.offered(Maker("stern", "spike1"))
 
 
-def test_the_spike_3_helper_is_asked_for_by_slot():
+def test_the_spike_3_helper_is_asked_for_by_slot(monkeypatch):
+    from pinball_decryptor.webui import emulate_core
     from pinball_decryptor.webui.emulate_core import spike3_watch_cmd
+    monkeypatch.setattr(emulate_core, "linux_root_head", lambda: ["sudo", "-n"])      # a Linux without it has no rig
     assert [str(a) for a in spike3_watch_cmd(4)][-2:] == ["--watch", "4"]

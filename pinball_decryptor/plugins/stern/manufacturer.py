@@ -814,10 +814,19 @@ class SternManufacturer(Manufacturer):
         # parity: Spike 3 plays HEVC on a Pi 4, Spike 2's VPU plays H.264 only
         return ("h264", "hevc") if self._era == "spike3" else ("h264",)
 
+    @property
+    def VIDEO_BIGGER_RISK(self):
+        """Spike 2: see plugins/stern/video_sizes.py."""
+        # parity: the decoder memory limit is Spike 2's kernel's; Spike 3 is a Pi 4
+        if self._era != "spike2":
+            return None
+        from . import video_sizes
+        return video_sizes.RISK
+
     def video_size_limit(self, assets_dir, rel, slot):
-        """Spike 2: the i.MX6's VPU decodes H.264 up to 1920x1088, and a 4K
-        clip on tilt_warning showed right in the emulator, scaled into its
-        box (Simon, 2026-11-21).  Spike 3: the Pi 4 decodes HEVC up to 4K and
+        """Spike 2: the i.MX6's VPU decodes H.264 up to 1920x1088.  Not
+        *tested*: it showed right in the emulator, which has no VPU, but a
+        real machine froze and went black (PAD-2421, video_sizes.py).  Spike 3: the Pi 4 decodes HEVC up to 4K and
         H.264 up to 1920x1088 (the slot's own codec is kept); not yet tested."""
         # parity: dispatch, each era has its own video decoder limits (Pi 4 vs i.MX6)
         if self._era == "spike3":
@@ -825,7 +834,7 @@ class SternManufacturer(Manufacturer):
                      .lower())
             return ((4096, 2160) if codec == "hevc" else (1920, 1088)), None, False
         from . import video_sizes
-        return video_sizes.DECODER_MAX, None, True
+        return video_sizes.DECODER_MAX, None, False
 
     def video_players(self, assets_dir):
         """Spike 2: the scenes' video players (plugins/stern/video_sizes.py);

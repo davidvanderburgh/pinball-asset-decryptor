@@ -8,9 +8,9 @@ So the image rules need to apply to the video rules even if we can't see a valid
 The Images tab's rules, for a clip:
 
 * **Imported size** (per clip, :data:`KEEP_KEY`): on, the clip keeps its own size in the slot's shape; off, it is
-  converted to the slot's size, as PAD always did.  A new pick starts on where a bigger clip has been proven to
-  show right on the machine (:meth:`registry.Manufacturer.video_size_limit`'s *tested*: Stern Spike 2, Simon's
-  emulator test of a 4K clip), off elsewhere.
+  converted to the slot's size, as PAD always did.  A new pick starts on only where a bigger clip has been proven to
+  play right on a real machine (:meth:`registry.Manufacturer.video_size_limit`'s *tested*): none so far, so off
+  (PAD-2421: Spike 2 started on after an emulator test, and a real machine froze and showed black clips).
 * **Current** - the most the machine's video player shows the slot, where PAD can measure it
   (:meth:`registry.Manufacturer.video_players`: a Spike 2 scene's Video box times its biggest zoom); unknown
   elsewhere.
@@ -82,13 +82,15 @@ def keep_of(saved_keep, rel, tested):
 
 class Facts:
     """What the machine says about one slot: ``limit`` (biggest decodable ``(w, h)``, or None), ``why`` (why the
-    slot can't change size, or None), ``tested`` (a bigger clip has been seen to show right), ``player`` (its
-    ``(box w, box h, zoom)``) and ``measured`` (PAD can tell how big the machine shows it)."""
-    __slots__ = ("limit", "why", "tested", "player", "measured")
+    slot can't change size, or None), ``tested`` (a bigger clip has been seen to play right on a real machine),
+    ``player`` (its ``(box w, box h, zoom)``), ``measured`` (PAD can tell how big the machine shows it) and
+    ``risk`` (what a bigger clip may do on this machine, one sentence)."""
+    __slots__ = ("limit", "why", "tested", "player", "measured", "risk")
 
-    def __init__(self, limit=None, why=None, tested=False, player=None, measured=False):
+    def __init__(self, limit=None, why=None, tested=False, player=None, measured=False, risk=None):
         self.limit, self.why, self.tested = limit, why, tested
         self.player, self.measured = player, measured
+        self.risk = risk or RISK
 
 
 def facts(mfr, assets_dir, rel, slot, players=None):
@@ -101,13 +103,13 @@ def facts(mfr, assets_dir, rel, slot, players=None):
         limit, why, tested = None, "PAD could not tell what this machine plays", False
     return Facts(limit=None if why else limit, why=why, tested=tested,
                  player=player_of(players, rel) if players is not None else None,
-                 measured=players is not None)
+                 measured=players is not None, risk=getattr(mfr, "VIDEO_BIGGER_RISK", None))
 
 
 #: Simon (2026-11-21): "we MUST cover all machines ... we must be very careful" - said wherever a bigger clip has
 #: not been seen to show right on the machine
-UNTESTED = ("A clip bigger than its slot has not been tested on this machine yet: it may show oversized or cut "
-            "off. Untick Imported size to convert it to the slot's size.")
+RISK = "A clip bigger than its slot has not been tested on this machine yet: it may show oversized or cut off."
+UNTICK = "Untick Imported size to convert it to the slot's size."
 
 
 def verdict(stock, mine, f, keep):
@@ -164,7 +166,7 @@ def words(stock, mine, f, keep, rate=""):
             "limit": "%s: PAD will write it at %s%s, the most this machine's video decoder plays.",
             "own": "%s: PAD will write it at its own size in the slot's shape, %s%s."}[why] % (head, wh(got), rate)
     if not f.tested and tuple(got) != tuple(stock):
-        text += " WARNING: " + UNTESTED
+        text += " WARNING: %s %s" % (f.risk, UNTICK)
     return text + tail
 
 

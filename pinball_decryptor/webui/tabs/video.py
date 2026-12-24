@@ -1710,7 +1710,7 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
         if f.why:
             out["k_why"] = f.why
         elif not f.tested:
-            out["k_untested"] = True
+            out["k_risk"] = f.risk
         return out
 
     @rpc
@@ -1725,10 +1725,8 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
         if f.why or not f.limit:
             return False
         if value and not f.tested:
-            from ...core.video_sizes import UNTESTED
             if not compat.messagebox.askyesno(
-                    "WARNING", UNTESTED.replace(" Untick Imported size to convert it to the slot's size.", "")
-                    + "\n\nKeep this clip's own size anyway?", icon="warning"):
+                    "WARNING", f.risk + "\n\nKeep this clip's own size anyway?", icon="warning"):
                 return False
         if bool(value) == bool(f.tested):
             self._keep.pop(rel, None)                   # back to the machine's default

@@ -59,8 +59,11 @@ def test_only_clips_going_on_bigger_get_a_size(tmp_path, monkeypatch, manufactur
         return dims.get(os.path.basename(p)) if p else None
     slots = {"video/big.mov": _slot(), "video/small.mov": _slot()}
     picks = {"video/big.mov": str(tmp_path / "big.mp4"), "video/small.mov": str(tmp_path / "small.mp4")}
-    assert core.sizes_for(stern, str(tmp_path), slots, picks, probe=probe, saved={}) == {
+    assert core.sizes_for(stern, str(tmp_path), slots, picks, probe=probe,
+                          saved={core.KEEP_KEY: {"video/big.mov": True, "video/small.mov": True}}) == {
         "video/big.mov": (1794, 1012)}
+    # PAD-2421: nothing chosen is the slot's size - a real machine froze and went black on bigger clips
+    assert core.sizes_for(stern, str(tmp_path), slots, picks, probe=probe, saved={}) == {}
     # Imported size off: the slot's size, as before
     assert core.sizes_for(stern, str(tmp_path), slots, picks, probe=probe,
                           saved={core.KEEP_KEY: {"video/big.mov": False}}) == {}
@@ -83,8 +86,10 @@ def test_an_unmeasured_machine_keeps_your_size_up_to_its_limit():
 def test_each_machine_says_what_a_slot_can_take(manufacturers_by_key):
     stern = manufacturers_by_key["stern"]
     stern.set_era("spike2")
-    assert stern.video_size_limit("", "video/x.mp4", _slot()) == ((1920, 1088), None, True)
+    assert stern.video_size_limit("", "video/x.mp4", _slot()) == ((1920, 1088), None, False)
+    assert "black screen on a real machine" in stern.VIDEO_BIGGER_RISK
     stern.set_era("spike3")
+    assert stern.VIDEO_BIGGER_RISK is None
     assert stern.video_size_limit("", "video/x.mp4", _slot()) == ((1920, 1088), None, False)
     assert stern.video_size_limit("", "video/x.mp4", _slot("hevc")) == ((4096, 2160), None, False)
     assert stern.video_players("") is None                  # Spike 3's scenes are not measured
@@ -109,7 +114,7 @@ def test_the_note_warns_where_a_bigger_clip_is_untested():
     untested = core.Facts(limit=(1920, 1080), tested=False, measured=False)
     text = core.words((1280, 720), (3840, 2160), untested, True)
     assert "PAD can't measure how big this machine plays this slot" in text
-    assert "PAD will write it at 1920×1080" in text and "WARNING: " + core.UNTESTED in text
+    assert "PAD will write it at 1920×1080" in text and "WARNING: %s %s" % (core.RISK, core.UNTICK) in text
     assert "WARNING" not in core.words((1280, 720), (3840, 2160), untested, False)        # off: the slot's size
     fixed = core.Facts(why="this clip's format has a fixed canvas")
     assert "since this clip's format has a fixed canvas" in core.words((272, 102), (1920, 720), fixed, True)
@@ -147,6 +152,38 @@ def test_staging_puts_a_bigger_clip_on_at_its_size(tmp_path):
     assert staged == 1
     info = detect_video_info(str(tmp_path / "video" / "clip_a.mp4"))
     assert (info.width, info.height) == (64, 36)
+
+
+def test_a_clip_converted_bigger_before_goes_back_to_the_slots_size(tmp_path, monkeypatch, manufacturers_by_key):
+    """PAD-2421: a project whose clips were converted at 1794x1012 (on by default then) converts them again at the
+    slot's size at its next Write, with nothing to set."""
+    from pinball_decryptor.core.video import detect_video_info, find_ffmpeg
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        pytest.skip("ffmpeg not available")
+    monkeypatch.setattr(scene_edit, "trees_of", lambda d: {"card": _man(1.32)})
+    stern = manufacturers_by_key["stern"]
+    stern.set_era("spike2")
+    rel = "video/clip_a.mp4"
+    (tmp_path / "video").mkdir()
+    _clip(ffmpeg, str(tmp_path / "video" / "clip_a.mp4"), "1360x768")
+    mine = tmp_path / "mine.mp4"
+    _clip(ffmpeg, str(mine), "1920x1080")
+    picks = {rel: str(mine)}
+
+    def slots():
+        return {s.rel_path: s for s in video_slots.scan_video_slots(str(tmp_path))}
+
+    def written():
+        info = detect_video_info(str(tmp_path / "video" / "clip_a.mp4"))
+        return info.width, info.height
+    video_slots.stage_replacements(slots(), picks, assets_dir=str(tmp_path), sizes={rel: (1794, 1012)})
+    assert written() == (1794, 1012)
+    now = stern.video_sizes(str(tmp_path), slots(), picks)
+    assert now == {}
+    assert rel in video_slots.conversions_due(slots(), picks, assets_dir=str(tmp_path), sizes=now)[0]
+    video_slots.stage_replacements(slots(), picks, assets_dir=str(tmp_path), sizes=now)
+    assert written() == (1360, 768)
 
 
 def test_the_write_lists_a_reduced_clip(tmp_path, monkeypatch):

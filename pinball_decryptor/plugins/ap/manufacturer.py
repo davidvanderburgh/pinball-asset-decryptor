@@ -22,6 +22,8 @@ class AmericanPinballManufacturer(Manufacturer):
     display = "American Pinball"
     games = _GAMES
     capabilities = Capabilities(
+        # parity: an update .pkg is an encrypted ZIP of game files, with no
+        # partitions inside, so there is no Partition Explorer (PAD-2426)
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124

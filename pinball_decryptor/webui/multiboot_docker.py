@@ -193,6 +193,8 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/core/checksums.py",
                   "pinball_decryptor/core/extract_feed.py",
                   "pinball_decryptor/core/colour_profile.py",
+                  "pinball_decryptor/core/ext4_reader.py",     # PAD-2426: explorer.py and ext4.py are built on
+                  "pinball_decryptor/core/partition_image.py",  # these two
                   "pinball_decryptor/core/ext4_used.py",
                   "pinball_decryptor/core/longpath.py",
                   "pinball_decryptor/core/pad_temp.py",

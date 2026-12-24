@@ -3311,7 +3311,9 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             "color_follow": "corrected" if self._color_all else "own colors",
             "reveal": vh.reveal_menu_label(),
             "variants": self._variant_menu(rel),
-            "partition": bool(self.window.tab_visible("Partition Explorer")
+            "partition": bool(self.mfr is not None
+                              and self.mfr.finds_partition_files()
+                              and self.window.tab_visible("Partition Explorer")
                               and getattr(self.window, "find_in_partition",
                                           None) is not None),
             "see": see_in_game.menu_entry(self.window),       # PAD-2289

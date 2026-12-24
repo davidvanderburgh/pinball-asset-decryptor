@@ -19805,6 +19805,22 @@ static int phrase_has(const char *key)
     return 0;
 }
 static int frame_released;                      /* the entry's top was backed out of: the start menu has the flippers */
+/* DoomWalrus666 (2026-12-24: "When entering the home team menu I have to press the action button twice to select my
+ * user. When I go to Game Mode select it's already cycling through the sub menu of Standard"): the game draws its start
+ * menu on under its Home Team and Insider screens, and PAD's folders took the Action meant for them. The game's
+ * overlay says whose the buttons are (sty_overlay_read, read at the menu's frame): 1 = its own screen has them - PAD's
+ * menu stays as it is, its List and help line off the screen, until the plain menu or the game-mode select is up */
+static int frame_overlay;
+static int frame_overlay_read(void);            /* below, by the co-op step's */
+static unsigned long frame_go_ms;               /* pm_ms() | 1 of the press that begins the menu's game, 0 none: its pick
+                                                 * holds through a login between (frame_go_holds) */
+#define FRAME_GO_MS 180000ul
+/* whether the menu's pick still goes in, `since_frame` ms after its last frame (tests lift it verbatim): `within` ms
+ * without a press on the live menu, FRAME_GO_MS after one (`since_go`, ~0: none) */
+static int frame_go_holds(unsigned long since_frame, unsigned long since_go, unsigned long within)
+{
+    return since_frame < within || since_go < FRAME_GO_MS;
+}
 /* Simon (2026-12-14: "Every folder must be individually settable to have a list or a step system ... sometimes it is
  * just better if you only have a couple of options to be able to navigate without going to a list"): modeselect.cfg
  * `fstyle <folder path>|step|back|list` - that folder's own style; a folder with none (and the top) follows `style` */
@@ -20524,6 +20540,14 @@ static void challenge_menu_frame(pm_reg *r)
         if (fbar_att) fback_ms = pm_ms() | 1ul;            /* (the attract bar's own: off with it) */
     }
     frame_ms = pm_ms() | 1ul;
+    frame_overlay = frame_overlay_read();
+    if (frame_overlay) {                                     /* its flippers and holds are not PAD's either */
+        r[breg] &= ~(lbit | rbit);
+        flist_back = 0;
+        flist_both_ms = 0;
+        fone_ms = 0;
+        fact_held = 0;
+    }
     /* PAD-1715: the folders - only where Start on one can be held back (the game's start wrapped; a `moved` menu has
      * none): elsewhere each mode is a step of its own as before */
     folders = !moved && frame_act_id() != 0u;          /* Simon (2026-12-13): co-op's Action, else modeselect.cfg's */
@@ -20660,6 +20684,7 @@ static void challenge_menu_frame(pm_reg *r)
         int listing = frame_lists() && (frame_path[0] || msel_takeover) && !leaving && flist_font();   /* Simon
                                                               * (2026-12-13): the List; (2026-12-17) the top too */
         int back_row;
+        if (frame_overlay) listing = 0;                      /* 2026-12-24: no List over the Home Team screen */
         if (frame_sub < 0 || frame_sub >= m + (frame_backs() ? 1 : 0)) frame_sub = 0;
         back_row = frame_backs() && frame_sub == m;          /* the BACK step / row, last of every level */
         item = back_row ? 0 : items[frame_sub];
@@ -20720,6 +20745,8 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && msel_takeover && frame_path[0])  /* Simon (2026-12-18): inside a folder, the item under */
             pm_message_set((unsigned)msg, fver.base ? frame_ver_line(name)   /* the folder's name */
                            : item < 0 && !back_row && falt_open_now(name) ? falt_open_now(name) : name);
+        if (msel_takeover && frame_overlay) shelp_show(0);   /* 2026-12-24: nor its help */
+        else
         if (msel_takeover)                                   /* Simon (2026-12-18): the picked item's help, smaller,
                                                               * on a line of its own above the button hint */
             shelp_show(leaving || listing || back_row ? 0
@@ -27305,6 +27332,15 @@ static void sty_overlay_read(void)
     }
 }
 
+/* 1 = the game's Home Team or Insider screen has the buttons (its roster, a login, PRESS ACTION TO START GAME), 0 the
+ * plain menu or its game-mode select - PAD's menu's (or the port names no overlay). Read at the menu's frame */
+static int frame_overlay_read(void)
+{
+    if (!pm_port_value("comp_menu_overlay_state", 0) || !pm_port_value("comp_menu_overlay_sub", 0)) return 0;
+    sty_overlay_read();
+    return smn.ov == STY_OV_LOGIN || smn.ov == STY_OV_START;
+}
+
 /* PAD-1449 round 3 (DoomWalrus666: "There should not be a single entry for each type, as that is too many. There
  * should be: Standard, Challenge, Co-op, Teams ... And when choosing one, the dialog opens to select Regular,
  * characters, or enhanced. Once a version is selected, the game starts"): on the index menus the three TEAM PLAY
@@ -27788,6 +27824,15 @@ static int challenge_frame_edge(unsigned id, int press)
             say("challenge menu: both flippers down in attract - the bar fills while they are held");
         }
     }
+    if (press && id && id == ci.start_sw)                    /* the Start that begins the menu's game, or another's */
+        frame_go_ms = frame_ms && pm_ms() - (frame_ms & ~1ul) <= 500ul ? pm_ms() | 1ul : 0ul;
+    if (press && frame_overlay && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul) {   /* the Home Team screen's */
+        if (id && id == frame_act_id()) {
+            if (ci.start_sw) frame_go_ms = pm_ms() | 1ul;     /* (PRESS ACTION TO START GAME begins it too) */
+            say("challenge menu: Action is the Home Team screen's - PAD's menu leaves it alone");
+        }
+        return 0;
+    }
     if (id && (id == flist_l || id == flist_r)) {          /* Simon (2026-12-14): every style backs out on both */
         unsigned long now = pm_ms();
         int me = id == flist_r;
@@ -28139,9 +28184,12 @@ static void frame_coop_begin(void)
 {
     unsigned kinds[TEAM_KIND_LAST], kind = fcoop.kind, style = fcoop.style;
     unsigned long at = fcoop.ms;
+    unsigned long go = frame_go_ms;
     fcoop.ms = 0;
     fcoop_timed = 0;
-    if (!at || pm_ms() - (at & ~1ul) >= FRAME_COOP_START_MS) return;   /* the menu showed it as the game began */
+    frame_go_ms = 0;
+    if (!at || !frame_go_holds(pm_ms() - (at & ~1ul), go ? pm_ms() - (go & ~1ul) : ~0ul, FRAME_COOP_START_MS))
+        return;                                               /* the menu showed it as the game began */
     if (fcoop.minutes) {                          /* Simon (2026-12-20): a timed one - its clock at the first ball */
         fcoop_timed = fcoop.minutes;
         say("co-op entry: timed, %d minute(s) - the clock and ball save begin with the first ball", fcoop.minutes);
@@ -28164,6 +28212,9 @@ static void frame_coop_begin(void)
         tm.kind = 0;
         tm.seen_ms = pm_ms();
         smn.go_style = sty_grid_style(own, style);
+        smn.go_kind = own;                        /* DoomWalrus666 (2026-12-24: "it gives me the choice AGAIN"): whose
+                                                   * style it is - without it ball 1 found none taken and asked */
+        smn.go_team = 0;
         smn.go_ms = pm_ms() | 1ul;
         say("co-op entry: the game begins as the game's %s %s", own == STY_STANDARD ? "STANDARD" : "challenge",
             STY_NAMES[smn.go_style - 1]);
@@ -32023,6 +32074,8 @@ static unsigned coop_lobby_due(unsigned armed, unsigned size, unsigned done, int
 static unsigned coop_start_game_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3, unsigned s0)
 {
     unsigned ret;
+    if (!frame_go_holds(~0ul, frame_go_ms ? pm_ms() - (frame_go_ms & ~1ul) : ~0ul, 0ul))   /* 2026-12-24: begun on the
+                                                               * menu, a login between - its pick is this game's */
     challenge_frame_stale();                                  /* PAD-1715: no pick left behind */
     if (sty_menu_held()) return 0;                            /* PAD-1449 round 4: the menu's Action is the step's */
     sty_menu_begin();                                         /* PAD-1449 round 4: the menu's pick, no wait */

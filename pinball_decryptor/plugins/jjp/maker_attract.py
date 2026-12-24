@@ -197,6 +197,15 @@ def bring_in(CM, label, path, ffmpeg=None):
         with Image.open(path) as im:
             im = im.convert("RGBA" if name.endswith(".png") else "RGB")
             im.save(os.path.join(d, name))
+    elif "cdmd" in ok:                                  # Dutch Pinball's own format (PAD-2358)
+        from ..dp import cdmd
+        name = _free_name(d, stem, "cdmd")
+        out = os.path.join(d, name)
+        why = cdmd.attract_clip(path, out)
+        if why:
+            if os.path.exists(out):
+                os.remove(out)
+            return None, "Could not use %s: %s." % (os.path.basename(path), why.rstrip("."))
     else:
         target = next((x for x in ok if x in _FFMPEG), None)
         if target is None:

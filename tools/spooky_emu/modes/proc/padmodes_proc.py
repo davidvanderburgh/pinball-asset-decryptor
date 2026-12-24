@@ -609,7 +609,10 @@ def sound_settings_text():
 
 
 def _snd_play_file(game, full, why):
-    """One of our files on its own (a shot, a flipper in attract), at the mode's loudness."""
+    """One of our files on its own (a shot, a flipper in attract), at the mode's loudness.  A game on another
+    framework plays it its own way (SND["play_file"]: padmodes_dp.py)."""
+    if SND.get("play_file"):
+        return SND["play_file"](full, why)
     snd = getattr(game, "sound", None)
     reg = SND["orig"].get("register_sound")
     if snd is None or reg is None:

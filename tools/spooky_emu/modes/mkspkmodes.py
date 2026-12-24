@@ -528,6 +528,9 @@ NO_MEDIA_SCREENS = {
     # The Big Lebowski: PAD's runtime there (padmodes_dp.py) draws lines of text and nothing else
     "dp_display_controller": "a mode there puts only text on the screen",
 }
+#: screens whose attract items take other files than a mode's.  The Big Lebowski (padmodes_dp.py, PAD-2358): a
+#: picture through pygame, a clip in the game's own format, which the app makes
+ATTRACT_MEDIA = {"dp_display_controller": {"picture_file": ("png",), "video_file": ("cdmd",)}}
 
 
 def media_exts(port, kind):
@@ -542,6 +545,8 @@ def media_exts(port, kind):
 
 def attract_exts(port):
     """{picture_file, video_file: endings} this title's runtime shows as an attract item (PAD-2136)."""
+    if (port or {}).get("screen") in ATTRACT_MEDIA:
+        return dict(ATTRACT_MEDIA[port["screen"]])
     return {k: media_exts(port, k) for k in ("picture_file", "video_file")} if port is not None else None
 
 

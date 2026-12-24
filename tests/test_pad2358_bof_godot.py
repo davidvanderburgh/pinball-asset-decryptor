@@ -49,6 +49,17 @@ STUBS["audio.gd"] = """
     func play_voice(_n, _how):
         pass
 """
+STUBS["music.gd"] = """
+    extends AudioStreamPlayer
+    var music_requests := []
+    var now_playing := ""
+    func play_song(n):
+        now_playing = n
+        music_requests = [n]
+        if not playing:
+            play()
+        self["parameters/switch_to_clip"] = n
+"""
 STUBS["leds.gd"] = """
     extends Node
     const ORBIT_INNER := 1
@@ -144,6 +155,47 @@ DRIVER = """
         song(Audio.music_player, "res://assets/other.ogg")
         await frames(3)
         print("STORY show off %s / %s" % [led(11), led(10)])
+        # ---- Winchester's songs: clips of one stream, a start that moves on into its loop
+        if ClassDB.class_exists("AudioStreamInteractive"):
+            Audio.music_player.stop()
+            var all = ClassDB.instantiate("AudioStreamInteractive")
+            all.clip_count = 3
+            for i in 3:
+                all.set_clip_name(i, ["main", "main_loop", "other"][i])
+                var w = song(Audio.topper_player, "res://assets/%s.wav" % ["Start", "Loop", "plain"][i])
+                Audio.topper_player.stop()
+                if i == 0:
+                    w.data = w.data.slice(0, 22050)
+                if i == 1:
+                    w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+                    w.loop_end = 22050 * 20
+                all.set_clip_stream(i, w)
+            all.set_clip_auto_advance(0, 1)
+            all.set_clip_auto_advance_next_clip(0, 1)
+            all.add_transition(-1, -1, 0, 1, 0, 0.0)
+            Music.stream = all
+            Music.volume_db = -3.0
+            Music.play_song("main")
+            await frames(4)
+            var ours = P.cm_ours
+            print("STORY clip start: ours %s at %d dB, the game's at %d dB, its stream kept %s" % [ours != null and ours.playing, ours.volume_db, Music.volume_db, Music.stream == all])
+            await get_tree().create_timer(1.2).timeout
+            print("STORY clip loop: same player %s, looping %s, light %s" % [P.cm_ours == ours, ours.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD, led(11)])
+            P.cm_down = true
+            P._cm_level()
+            print("STORY clip under a mode: %d / %d dB" % [ours.volume_db, Music.volume_db])
+            P.cm_down = false
+            P._cm_level()
+            Music.play_song("other")
+            await get_tree().create_timer(0.4).timeout
+            print("STORY clip other: ours %s, the game's at %d dB, light %s" % [P.cm_ours != null, Music.volume_db, led(11)])
+            Music.play_song("main_loop")
+            await get_tree().create_timer(0.4).timeout
+            print("STORY clip again: ours %s" % [P.cm_ours != null])
+            Music.music_requests = []
+            Music.stop()
+            await frames(3)
+            print("STORY clip off: ours %s, the game's at %d dB, light %s" % [P.cm_ours != null, Music.volume_db, led(11)])
         # ---- a flipper in attract: the game's own line silent, the next one heard
         Fast.sw_active.emit(86)
         var own = song(Audio.voice_player, "res://assets/voice/attract_1.wav")
@@ -236,18 +288,20 @@ def story(godot, tmp_path_factory):
     put("modes/title.cfg", "title = LABYRINTH\n")
     put("modes/sounds.cfg", "modes\t1\tMine\nset\t1\tassets/Main_Theme.ogg\tsong.wav\n"
                             "set\t1\tassets/voice/topper_1.wav\tline.wav\n"
+                            "set\t1\tassets/Start.wav\tsong.wav\nset\t1\tassets/Loop.wav\tsong.wav\n"
                             "attract\tline.wav\n")
     put("modes/clips.cfg", "assets/video/intro.ogv\ta.ogv\n")
     put("modes/clips/a.ogv", "")
     put("modes/lights.show", "light 1 -1 0 SPEAKER_LEFT1\nlight 1 1 0 SPEAKER_RIGHT1\nlight 1 1 0 NOT_HERE\n"
-                             "show 1 Night\nsong main_theme.ogg\nspeakers solid 60000 1020ff 000000 100 0\n")
+                             "show 1 Night\nsong main_theme.ogg\nspeakers solid 60000 1020ff 000000 100 0\n"
+                             "show 1 Day\nsong loop.wav\nspeakers solid 60000 20ff10 000000 100 0\n")
     lights, shows = L.ML.layout(L._GODFATHER_LIKE), L._shows()
     L.ML.save(root, lights, shows)
     os.replace(L.ML.path(root), os.path.join(root, "all.show"))
     for n, text in STUBS.items():
         put(n, G._gd(text))
     put("driver.gd", G._gd(DRIVER).replace("TIMES", ", ".join(str(t) for t in L._TIMES)))
-    auto = ["Fast", "Events", "Game", "Switches", "Modes", "Audio", "Flippers", "Leds", "Coils"]
+    auto = ["Fast", "Events", "Game", "Switches", "Modes", "Audio", "Flippers", "Leds", "Coils", "Music"]
     put("project.godot", 'config_version=5\n\n[application]\n\nconfig/name="t"\nrun/main_scene="res://m.tscn"\n'
         'config/use_custom_user_dir=true\nconfig/custom_user_dir_name="pad2358_t_%d"\n\n[autoload]\n\n%s\n' % (
             os.getpid(), "\n".join('%s="*res://%s.gd"' % (a, a.lower()) for a in auto)
@@ -285,6 +339,17 @@ def test_a_show_goes_with_the_games_song_and_gives_the_lights_back(story):
     assert _line(story, "show off") == "[2] ff0000 / [2] ff0000"
     assert 'light show "Night" on: its song started (main_theme)' in story[2]
     assert "another song began" in story[2]
+
+
+def test_songs_that_are_clips_of_one_stream_as_winchesters_are(story):
+    if "clip start" not in "".join(story[1]):
+        pytest.skip("this Godot has no AudioStreamInteractive (4.3 on)")
+    assert _line(story, "clip start:") == "ours true at -3 dB, the game's at -80 dB, its stream kept true"
+    assert _line(story, "clip loop:") == "same player true, looping true, light [2, 990] 20ff10"
+    assert _line(story, "clip under a mode:") == "-80 / -80 dB"
+    assert _line(story, "clip other:") == "ours false, the game's at -3 dB, light [2] ff0000"
+    assert _line(story, "clip again:") == "ours true"
+    assert _line(story, "clip off:") == "ours false, the game's at -3 dB, light [2] ff0000"
 
 
 def test_attract_flipper_line_and_topper_voice(story):

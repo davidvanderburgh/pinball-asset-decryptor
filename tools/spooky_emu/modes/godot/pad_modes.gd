@@ -107,6 +107,7 @@ var _Leds = null
 var _Flippers = null
 var _Hw = null
 var _Ev = null
+var _Music = null  # Winchester's own song player (PAD-2358), null on the games whose songs are on Audio.music_player
 var host := ""     # "gdtoons" (Looney Tunes) or "cooper" (Barrels of Fun)
 
 
@@ -122,6 +123,9 @@ func _find_game() -> bool:
 		_Hw = r.get_node_or_null("Fast")
 		_Ev = r.get_node_or_null("Events")
 		host = "cooper"
+		var mu = r.get_node_or_null("Music")
+		if mu is AudioStreamPlayer:
+			_Music = mu
 	var missing := []
 	for n in ["_Game", "_Modes", "_Audio", "_Switches", "_Coils", "_Leds", "_Hw", "_Ev"]:
 		if get(n) == null:
@@ -611,6 +615,8 @@ func _music(m: Dictionary, on: bool) -> void:
 		p.play()
 		m["music_player"] = p
 		_Audio.music_player.volume_db = -80.0
+		cm_down = true
+		_cm_level()
 		plog("%s: music %s playing on the game's music bus, the game's own music down" % [m["name"], m["music"]])
 		return
 	var p = m["music_player"]
@@ -620,6 +626,8 @@ func _music(m: Dictionary, on: bool) -> void:
 	p.stop()
 	p.queue_free()
 	_Audio.music_player.volume_db = 0.0
+	cm_down = false
+	_cm_level()
 	plog("%s: music %s stopped, the game's own music back" % [m["name"], m["music"]])
 
 
@@ -4590,6 +4598,131 @@ func snd_tick() -> void:
 	if host == "cooper":
 		_snd_watch(_Audio.topper_player, snd_topper, false)      # PAD-2358: the topper's own voice
 	_snd_watch(_Audio.music_player, snd_music, true)
+	_cm_watch()
+
+
+# ---- PAD-2358: a game whose songs are clips of one stream (Winchester's Music autoload, an AudioStreamInteractive).
+# Its scripts reach into that stream, so it stays where it is: ours plays beside it on the same bus and the game's
+# own is turned down.  A clip that moves on by itself (a song's start into its loop) is still the same song.
+var cm_down := false      # a mode's own music is playing
+var cm_ours = null        # our player
+var cm_file := ""         # and what it plays
+var cm_seen := []         # [which play, clip, the game's name for the song]
+var cm_db0 = null         # the game's own level while it is turned down
+var cm_at := []           # clip_song()'s
+var cm_t0 := 0
+
+
+# {at: [which play, clip, round of its loop], paths: the clip's files, stream: its first file}, or {}: no song on
+func clip_song() -> Dictionary:
+	if _Music == null or not _Music.playing or _Music.stream == null or _Music.stream.get_class() != "AudioStreamInteractive":
+		cm_at = []
+		return {}
+	var pb = _Music.get_stream_playback()
+	var clip := -1
+	if pb.has_method("get_current_clip_index"):     # Godot 4.4 on
+		clip = pb.get_current_clip_index()
+	else:
+		for i in _Music.stream.clip_count:
+			if str(_Music.stream.get_clip_name(i)) == _Music.now_playing:
+				clip = i
+	if clip < 0:
+		return {}
+	var st = _Music.stream.get_clip_stream(clip)
+	var parts := [st]
+	if st != null and st.get_class() == "AudioStreamSynchronized":      # one song in layers
+		parts = range(st.stream_count).map(func(i): return st.get_sync_stream(i))
+	parts = parts.filter(func(x): return x != null and x.resource_path != "")
+	if parts.is_empty():
+		return {}
+	var at := [pb.get_instance_id(), clip]
+	if at != cm_at:
+		cm_at = at
+		cm_t0 = Time.get_ticks_msec()
+	var ms := int(parts[0].get_length() * 1000.0)
+	var n: int = floori(float(Time.get_ticks_msec() - cm_t0) / ms) if ms > 0 and _snd_loops(parts[0]) else 0
+	return {"at": at + [n], "paths": parts.map(func(x): return x.resource_path), "stream": parts[0]}
+
+
+func _snd_loops(st) -> bool:
+	return ("loop" in st and st.loop) or (st is AudioStreamWAV and st.loop_mode != AudioStreamWAV.LOOP_DISABLED)
+
+
+func _snd_set_loop(s, on: bool) -> void:
+	if s is AudioStreamWAV:
+		s.loop_mode = AudioStreamWAV.LOOP_FORWARD if on else AudioStreamWAV.LOOP_DISABLED
+		s.loop_end = s.data.size() / (2 if s.format == AudioStreamWAV.FORMAT_16_BITS else 1) / (2 if s.stereo else 1)
+	elif "loop" in s:
+		s.loop = on
+
+
+func _cm_level() -> void:
+	if _Music == null:
+		return
+	if cm_down or cm_ours != null:
+		if cm_db0 == null:
+			cm_db0 = _Music.volume_db
+		_Music.volume_db = -80.0
+	elif cm_db0 != null:
+		_Music.volume_db = cm_db0
+		cm_db0 = null
+	if cm_ours != null:
+		cm_ours.volume_db = -80.0 if cm_down else cm_db0 + snd_db()
+
+
+func _cm_stop() -> void:
+	if cm_ours != null:
+		cm_ours.stop()
+		cm_ours.queue_free()
+		cm_ours = null
+		cm_file = ""
+	_cm_level()
+
+
+func _cm_watch() -> void:
+	if _Music == null:
+		return
+	var now := clip_song()
+	if now.is_empty():
+		# the game's song ran to its end but was not taken off: ours may be longer, and plays out
+		if cm_ours != null and not (cm_ours.playing and not _Music.playing and not _Music.music_requests.is_empty()):
+			_cm_stop()
+		cm_seen = []
+		return
+	var seen := [now["at"][0], now["at"][1], _Music.now_playing]
+	if seen == cm_seen:
+		return
+	var moved_on: bool = not cm_seen.is_empty() and cm_seen[0] == seen[0] and cm_seen[2] == seen[2]
+	cm_seen = seen
+	var path := ""
+	for x in now["paths"]:
+		if path == "" and _snd_wanted(x):
+			path = x
+	var rule := _snd_rule(path) if path != "" else []
+	if rule.is_empty():
+		_cm_stop()
+		return
+	if moved_on and cm_ours != null:
+		var files: Array = rule[1].map(func(x): return x[2]) if rule[0] == "jukebox song" else rule[1]
+		if cm_file in files:
+			_snd_set_loop(cm_ours.stream, _snd_loops(now["stream"]))
+			if not cm_ours.playing:
+				cm_ours.play()
+			return
+	var got := snd_pick(path)
+	var s = _snd_stream(got[0]) if got[0] != "" else null
+	_cm_stop()
+	if s == null:
+		return
+	_snd_set_loop(s, _snd_loops(now["stream"]))
+	cm_ours = AudioStreamPlayer.new()
+	cm_ours.stream = s
+	cm_ours.bus = _Music.bus
+	cm_file = got[0]
+	add_child(cm_ours)
+	_cm_level()
+	cm_ours.play()
+	plog("sounds: %s -> %s (music mode %d, %s)" % [path.get_file(), cm_file.get_file(), snd_mode, got[1]])
 
 
 func _snd_play(full: String, why: String) -> void:

@@ -213,6 +213,7 @@ var painted := {}               # LED number -> colour
 var last := 0
 var logged := 0
 var heard := 0
+var clip_at := []               # rt.clip_song()'s at, the last one heard
 var stream = null               # the music player's, and where it was
 var pos := 0.0
 
@@ -248,6 +249,13 @@ func _back(n: int) -> void:
 
 # the song the game plays; called before pad_modes puts one of ours in its place
 func hear() -> void:
+	var c: Dictionary = rt.clip_song()      # a game whose songs are clips of one stream
+	if not c.is_empty():
+		if c["at"] != clip_at:
+			clip_at = c["at"]
+			_song(c["paths"])
+		return
+	clip_at = []
 	var p = rt._Audio.music_player
 	if p == null or not p.playing or p.stream == null:
 		if cur >= 0:
@@ -268,11 +276,18 @@ func hear() -> void:
 		if cur >= 0:
 			t0 = Time.get_ticks_msec()      # our file round again
 		return
-	var k := key(p.stream.resource_path)
+	_song([p.stream.resource_path])
+
+
+# a song of the game's began (its file; a song in layers has several)
+func _song(paths: Array) -> void:
+	var ks := paths.map(func(x): return key(x))
+	var k: String = ks[0]
 	var i := -1
 	for n in shows.size():
-		if k != "" and shows[n]["song"] == k:
+		if shows[n]["song"] != "" and shows[n]["song"] in ks:
 			i = n
+			k = shows[n]["song"]
 			break
 	if i < 0 and heard < 12:
 		heard += 1

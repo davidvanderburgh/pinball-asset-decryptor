@@ -161,10 +161,16 @@ rec() {          # rec <name> <seconds>: the screen at 12 pictures a second, for
         -c:v libx264 -preset ultrafast -crf 18 -pix_fmt yuv420p "$A/${NAME}_$1.mp4" 2>>"$A/${NAME}_rec.err" || say "no recording $1"; }
 ledrec() {       # ledrec <seconds>: the lights over and over, a line each ("<ms> <json>"), for a motion GIF of the light show
     [ $KIND = bof ] || return 0
-    local end=$(( $(date +%s) + $1 )); : > "$A/${NAME}_show.leds.txt"
-    while [ "$(date +%s)" -lt "$end" ]; do
-        echo "$(date +%s%3N) $(bash "$T/ctl.sh" leds 2>/dev/null | tr -d '\n')" >> "$A/${NAME}_show.leds.txt"
-    done; }
+    python3 - "$T" "$1" > "$A/${NAME}_show.leds.txt" <<'PY' || say "no lights recording"
+import os, sys, time
+sys.path.insert(0, sys.argv[1])
+import bofctl
+s, end = bofctl.connect(os.environ.get("PAD_SLOT", "0")), time.time() + float(sys.argv[2])
+while time.time() < end:
+    print(int(time.time() * 1000), bofctl.ask(s, "leds"))
+    time.sleep(0.05)
+PY
+}
 page() {         # opens the settings page, one RIGHT on row 0 (Music Mode), saves
     local n0 k; n0=$(lines); say "=== settings page: Music Mode, one RIGHT"
     for k in 1 2 3 4; do

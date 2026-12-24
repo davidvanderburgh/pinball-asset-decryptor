@@ -341,7 +341,7 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
     return () => clearInterval(t);
   }, [playing, beat]);
   const stops = (e) => { if (playing && !(e.target.closest && e.target.closest(".pm-play"))) setPlaying(false); };
-  useEffect(() => { if (!made && !playing && onShow && cur && cur.kind !== "back") onShow(cur, folder); }, [curKey, playing]);
+  useEffect(() => { if (!made && onShow && !playing && cur && cur.kind !== "back") onShow(cur, folder); }, [curKey, playing]);
   const key = (e) => {
     if (made) return;
     if (e.target.closest && e.target.closest("input, textarea")) return;

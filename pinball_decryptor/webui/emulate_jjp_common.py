@@ -23,6 +23,7 @@ import time
 from pinball_decryptor.webui import rig as _rig
 from . import emulate_core as _stern_emulate
 from ..core import wsl_up as _wsl_up
+from .boot_show import BootShowMixin
 from .see_over_game import OverGameMixin
 
 #: The footer ladder the web window starts with (the Stern rig's); a JJP or
@@ -74,7 +75,7 @@ def share_distro(distro):
         return None
 
 
-class RigTabMixin(OverGameMixin):
+class RigTabMixin(BootShowMixin, OverGameMixin):
     """The shared half of the two services.  The host class is a
     :class:`~.tabs.base.TabService` and sets ``LOG_PREFIX``, ``PHASES``,
     ``POLL_*`` and implements ``_rig_ready()``, ``_read_status()`` and
@@ -138,6 +139,8 @@ class RigTabMixin(OverGameMixin):
         self._post(self._footer_now, kind, pct, text)
 
     def _footer_now(self, kind, pct=None, text=""):
+        if self._boot_footer():          # a start on show has the footer
+            return
         try:
             self.window.set_emulate_progress(kind, pct, text, tab=self.key)
         except Exception:                              # noqa: BLE001
@@ -167,17 +170,73 @@ class RigTabMixin(OverGameMixin):
             self._vol_quiet = False
 
     # -- the footer ladder -------------------------------------------------
+    @property
+    def BOOT_PHASES(self):
+        return self.PHASES
+
     def _show_own_phases(self):
-        try:
-            self.window.set_emulate_phases(self.PHASES)
-        except Exception:                              # noqa: BLE001
-            pass
+        super()._boot_phases()
+        self._boot_footer()
+
+    def _boot_phases(self):
+        if self._tab_visible():          # the footer row is every tab's
+            super()._boot_phases()
+
+    def _paint_footer(self):
+        """The footer with no start on show: what the last status said."""
+        self._footer_from_info()
+
+    # -- the start as steps (PAD-2414; the steps are core/boot_steps.py's) --
+    def _boot_line(self, line):
+        """A line the start printed."""
+        if self._boot_under_way() and self._boot.line(line):
+            self._boot_paint()
+
+    def _start_over(self, rc, why=""):
+        """The start script ended with *rc* (None: it never ran), from its
+        worker.  True when that is a good end; anything else is logged and
+        marked on the step it stopped at, with *why* when the code says."""
+        if rc == 0:
+            self._post(self._boot_script_done)
+            return True
+        if rc is None:                   # _run_streaming logged the error
+            why = why or "The emulator could not be started. The log says why."
+        else:
+            self._log("%sstart failed (exit %d). %s" % (self.LOG_PREFIX, rc, why))
+        self._post(self._boot_fail, why or "The start stopped early. The log says why.")
+        return False
+
+    def _start_broke(self, exc):
+        """The start's own worker fell over."""
+        self._log("%sstart failed: %s" % (self.LOG_PREFIX, exc))
+        self._post(self._boot_fail, "The start stopped early: %s" % exc)
+
+    def _boot_script_done(self):
+        if self._boot_under_way() and not self._boot.WAITS:
+            self._boot.ready()
+            self._boot_paint()
+
+    def _boot_status(self, info):
+        """A status reading, before the tab applies it."""
+        b = self._boot
+        if b is None or not info or self._busy or b.failed:
+            return
+        if b.done:
+            if not b.up(info):           # that game is over
+                self._boot_clear()
+            return
+        was = b.page()
+        b.status(info)
+        if b.page() != was:
+            self._boot_paint()
 
     def _restore_default_phases(self):
         f = self.store.get("shell", "footer") or {}
-        if tuple(f.get("phases") or ()) == tuple(self.PHASES) or \
-                tuple(self.window._phases.get("emulate") or ()) == \
-                tuple(self.PHASES):
+        mine = [tuple(self.PHASES)]
+        if self._boot is not None:
+            mine.append(tuple(s.label for s in self._boot.steps))
+        if tuple(f.get("phases") or ()) in mine or \
+                tuple(self.window._phases.get("emulate") or ()) in mine:
             try:
                 self.window.set_emulate_phases(DEFAULT_EMULATE_PHASES)
             except Exception:                          # noqa: BLE001
@@ -220,6 +279,8 @@ class RigTabMixin(OverGameMixin):
     def _schedule_poll(self, ms=None):
         if self._poll_job is not None or not self._poll_wanted():
             return
+        if ms is None and not self._busy:
+            ms = self._boot_poll_ms()    # a start on show is asked more often
         if ms is None:
             if not self._polled_once:
                 ms = self.POLL_FIRST_MS
@@ -275,6 +336,7 @@ class RigTabMixin(OverGameMixin):
                 self._polled_once = True
                 self._last_poll_at = time.monotonic()
                 try:
+                    self._boot_status(info)
                     self._apply(info)
                 finally:
                     # one bad reading must not end the polling for good
@@ -343,6 +405,7 @@ class RigTabMixin(OverGameMixin):
                 if not line:
                     continue
                 self._log(self.LOG_PREFIX + line)
+                self._post(self._boot_line, line)
                 if on_line is not None:
                     try:
                         on_line(line)

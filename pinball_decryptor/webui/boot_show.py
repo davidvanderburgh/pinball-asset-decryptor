@@ -49,7 +49,7 @@ class BootShowMixin:
 
     def _boot_poll_ms(self):
         """The poll's pace while a start is on show, or None for the usual."""
-        if self._boot_under_way() and self._tab_visible() \
+        if self._boot_under_way() and self._boot.POLLED and self._tab_visible() \
                 and time.monotonic() - self._boot_t0 < self.BOOT_LONG_S:
             return self.POLL_BOOT_MS
         return None
@@ -65,9 +65,10 @@ class BootShowMixin:
         """A start that stopped, or a game that left its attract mode for Tech
         Alerts later on, is the tab's own footer's to say."""
         b = self._boot
-        state = (self._last_info or {}).get("state", "attract")
+        info = getattr(self, "_last_info", None) or {}
         return b is not None and not b.failed and (
-            not b.done or state in ("attract", "running") or not b.new_game(self._last_info))
+            not b.done or info.get("state", "attract") in ("attract", "running")
+            or not b.new_game(info))
 
     def _boot_phases(self):
         """The footer's row: this start's own steps, or the tab's."""
@@ -82,7 +83,7 @@ class BootShowMixin:
         b = self._boot
         if not self._boot_in_footer():
             return False
-        kind = "run" if b.done else "copy" if b.key in ("edits", "copy") else "boot"
+        kind = "run" if b.done else "copy" if b.ahead else "boot"
         try:
             self.window.set_emulate_progress(kind, b.pct, b.words, tab=self.key,
                                              index=len(b.steps) if b.done else b.index)

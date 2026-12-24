@@ -27,6 +27,7 @@ from pinball_decryptor.webui import rig as _rig
 from .. import compat
 from ...core import rigslot, timesync
 from .. import emulate_dp_core as dp
+from ...plugins.dp.boot_steps import DpBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, load_audio_ctl,
                                   windows_python,
                                   share_distro)
@@ -347,6 +348,7 @@ class EmulateDPTab(RigTabMixin, TabService):
         self._starting = True
         self._cancelling = False
         self._started_here = True
+        self._boot_begin(DpBoot)
         self._set_go("Cancel", True)
         _vol, muted = load_audio_ctl()
         args = [_rig.wsl_path(img)] + ([_rig.wsl_path(upd)] if upd else [])
@@ -372,34 +374,19 @@ class EmulateDPTab(RigTabMixin, TabService):
                              "PAD_AUDIO=%d" % (0 if muted else 1),
                              "PAD_LABEL=PAD"] + overlay + rigslot.board_env()
                         + rigslot.quiet_env()),
-                    timeout=3600, on_line=self._footer_line)
+                    timeout=3600)
                 if self._cancelling:
                     self._started_here = False
                     self._log("DP: start canceled.")
-                elif rc not in (0, None):
-                    self._log("DP: start failed (exit %d). %s"
-                              % (rc, dp.EXIT_TEXT.get(rc, "")))
-                else:
+                    self._post(self._boot_clear)
+                elif self._start_over(rc, dp.EXIT_TEXT.get(rc, "")):
                     self._open_switches()
             except Exception as exc:                       # noqa: BLE001
-                self._log("DP: start failed: %s" % exc)
+                self._start_broke(exc)
             finally:
                 self._release()
 
         threading.Thread(target=work, daemon=True, name="pad-dp-start").start()
-
-    def _footer_line(self, line):
-        for head, kind, pct, text in dp.FOOTER_STEPS:
-            if line.startswith(head):
-                self._footer(kind, pct, text)
-                return
-        if line.startswith("progress "):
-            try:
-                pct = int(line.split()[1])
-            except (IndexError, ValueError):
-                return
-            self._footer("copy", pct, "Copying the game off the image… %d%%"
-                         % pct)
 
     def _stop_async(self):
         if self._refuse_off():
@@ -408,6 +395,7 @@ class EmulateDPTab(RigTabMixin, TabService):
         self._go_busy = True
         self._started_here = False
         self._set_go("Stopping…", False)
+        self._boot_clear()
         self._close_switches()
 
         def work():

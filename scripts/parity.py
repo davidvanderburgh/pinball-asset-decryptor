@@ -375,6 +375,8 @@ CANT = [
      "a Funhouse 2.0 update is a plain zip, with no disk image to look inside"),
     ("Save card as image", {"JJP", "DP"},
      "the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy"),
+    ("Save card as image", {"AP", "Pedretti"},
+     "the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy"),
     ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
      "these have no Replace tabs to open while an Extract runs"),
     ("Scenes", {"JJP", "PB", "Pedretti", "DP"},

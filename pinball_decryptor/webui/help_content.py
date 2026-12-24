@@ -645,6 +645,19 @@ HELP_CONTENT = {
             "stops at the end, on ■, on a click on another row, when you open a "
             "replacement picker, or when you go to another tab.",
         ]),
+        ("Use part of a clip", [
+            "**Use part of a clip…** keeps only a stretch of a clip, and crops its picture to the slot. "
+            "Right-click a video and pick it, or press **Use part…** above the replacement.",
+            "- Drag the two handles under the picture, or type **Starts at** and **Length**. "
+            "Drag the part between the handles to move it along the clip.\n"
+            "- Drag the box on the picture to choose what stays. It always has the slot's shape, so there are "
+            "no black bars. Pick **Whole picture** to crop nothing.\n"
+            "- **In the slot** shows the result. **Play the part** plays it.\n"
+            "- **As long as the original** makes the part the length of the clip it replaces.\n"
+            "- **Use in this slot** saves the part in the project's **Cut clips** folder and "
+            "makes it the slot's replacement. Your own file is not changed.\n"
+            "- To change it later, open **Use part of a clip…** on the same video again.",
+        ]),
         ("Search by content",
          "Tick **Search by content** and the search box also finds clips by what "
          "they show: type *explosion*, *a red car* or a character's name. The "
@@ -998,6 +1011,8 @@ HELP_CONTENT = {
             "- After a click in **Layers** or **Contents**, Up and Down pick the row "
             "above or below (Shift+Up/Down in Layers takes a range).\n"
             "- Drag to move, drag a corner to resize, arrows to nudge (Shift: 10 px).\n"
+            "- **Fan out**, by the preview, spreads the layers apart so you can see what is "
+            "under what. Click a layer to pick it and the scene folds flat again.\n"
             "- **Snap** under the preview: **Snap to grid** (pick the **Grid size**) and "
             "**Snap to other parts** pull what you drag onto the grid, or onto the edges and "
             "middles of the other pictures, lines of text and the screen, a pink line showing "
@@ -2358,6 +2373,7 @@ HELP_CONTENT = {
         ("Several builds in a row",
          "**Build queue…** builds several projects one after another, so you can leave "
          "them running.\n\n"
+         "- Drag a project, or use its arrows, to build it earlier or later.\n"
          "- A build that fails, or needs an answer from you, doesn't stop the rest.\n"
          "- The computer stays awake until the last one ends, and a desktop notice "
          "tells you about each one."),
@@ -3529,8 +3545,9 @@ HELP_CONTENT = {
          "- **Cache…** beside Browse lists every cached card with its size and last "
          "boot, and deletes any of them. The same cards are in **Manage disk space** "
          "(⚙ settings menu).\n"
-         "- Extracting a Spike 2 card keeps its decoded sounds too, so the next extract "
-         "of that card is much faster. They count toward the cache's size limit.\n"
+         "- Extracting a Spike 2 card or a SAM game file keeps its decoded sounds too, "
+         "so the next extract of it is much faster. They count toward the cache's size "
+         "limit.\n"
          "- Deleting is always safe: the card re-copies on its next boot. When disk "
          "space runs low the cache drops the longest-unbooted cards by itself."),
         ("Country, Power and Topper", [
@@ -5626,7 +5643,8 @@ GENERAL_CONTENT = [
      "used.\n\n"
      "A project from a custom Stern Spike 2 card has no original clips in it. Pick the "
      "game's official card image in **Original clips from** and they are read from "
-     "there. A clip with no known original plays alone."),
+     "there. For other games, extract the official version into a folder next to "
+     "your project and the reel finds it. A clip with no known original plays alone."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
      "project differ from another project of the same game, side by side.\n\n"

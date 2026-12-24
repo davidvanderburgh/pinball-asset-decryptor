@@ -19,77 +19,135 @@ The last row is how much of what could apply each platform has.
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Extract | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Replace Audio | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
-| Replace Video | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Replace Video | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Replace Images | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
-| Replace Text | ✓ | ✓ |  | ✓ |  | ✓ | PAD-2159 | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
-| Scenes | ✓ | ✓ | · |  | · | · | · | · | · | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Color Profile | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Themes |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Replace Text | ✓ | ✓ |  | ✓ |  | ✓ | · | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
+| Scenes | ✓ | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Color Profile | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Themes |  |  | · | · | · |  |  |  |  | · |  | ✓ | ✓ | · | · | · | · |
 | Retheme Map | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Play Statistics |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Write | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Mod Pack | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
-| Partition Explorer |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Default Settings | ✓ |  |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| Partition Explorer |  |  | · | PAD-2386 | · |  |  |  |  | · |  | ✓ | ✓ | PAD-2385 | · | · | · |
+| Default Settings | ✓ | PAD-2356 |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Compare | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
-| Emulate | ✓ | ✓ |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| Emulate | ✓ | ✓ |  | PAD-2382 |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Key Server | · | · | · | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | · |
-| Multi-boot |  | ✓ | · |  | · | ✓ | ✓ |  |  | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Multi-boot | PAD-2374 | ✓ | · |  | · | ✓ | ✓ |  | PAD-2374 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Test Card | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
-| Attract |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Attract | PAD-2358 | PAD-2358 | · |  | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Video Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
-| Play Options |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Start Menu |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Network | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Plugins |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Service Menu |  |  | · |  | · |  | ✓ |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Expression Lights |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Play Options | PAD-2370 | PAD-2370 | · |  | · | PAD-2370 | PAD-2370 |  | PAD-2370 | · | PAD-2370 | ✓ | ✓ |  | · | · | · |
+| Start Menu |  |  | · |  | · |  | PAD-2372 |  | PAD-2372 | · | PAD-2372 | PAD-2371 | ✓ |  | · | · | · |
+| Network | ✓ | ✓ | · | PAD-2383 | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Plugins | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
+| Service Menu | PAD-2370 | PAD-2370 | · |  | · | PAD-2370 | ✓ |  | PAD-2370 | · | PAD-2370 | ✓ | ✓ |  | · | · | · |
+| Expression Lights | PAD-2358 | PAD-2358 | · |  | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Visual Pinball | ✓ | ✓ |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | PinMAME capture | · | · | ✓ | · | ✓ | · | · | · | · | ✓ | · | · | · | · | ✓ | ✓ | ✓ |
 | Apply Delta | · | · | · | · | · | ✓ | · | · | ✓ | · | · | · | · | · | · | · | · |
-| Direct card access |  |  | · |  | · | ✓ | ✓ |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Direct card access |  |  | · |  | · | ✓ | ✓ |  |  | · |  | ✓ | ✓ | PAD-2385 | · | · | · |
 | Flash |  |  | · | ✓ | · |  | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
-| Save card as image |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Auto-transcribe |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | ✓ |  | ✓ |
-| Music ID |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
-| Remote access | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Bluetooth |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Wi-Fi options |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| Remote buttons |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Score feed | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Save card as image |  |  | · | PAD-2386 | · |  |  |  |  | · |  | ✓ | ✓ | PAD-2385 | · | · | · |
+| Auto-transcribe | PAD-2360 | PAD-2360 |  | ✓ |  | PAD-2360 | PAD-2360 | PAD-2360 | PAD-2360 |  | PAD-2360 | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| Music ID | PAD-2361 | PAD-2361 |  | PAD-2361 |  | PAD-2361 | PAD-2361 | PAD-2361 | PAD-2361 |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
+| Remote access | ✓ | ✓ | · | PAD-2383 | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Bluetooth | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
+| Wi-Fi options | · | · | · | · | · | · | · | · | · | · | · | · | ✓ | · | · | · | · |
+| Remote buttons | PAD-2373 | PAD-2373 | · |  | · | PAD-2373 | PAD-2373 |  | PAD-2373 | · | PAD-2373 | ✓ | ✓ |  | · | · | · |
+| Score feed | ✓ | ✓ | · | PAD-2383 | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Mode boards | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Phone page | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Phone page | ✓ | ✓ | · | PAD-2383 | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | League night | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Music modes |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
-| Practice mode |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Inactivity pauses timers | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
-| Accessibility |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Music modes | PAD-2358 | PAD-2358 | · |  | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Practice mode | PAD-2357 | PAD-2357 | · |  | · | PAD-2357 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Inactivity pauses timers | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | · | ✓ |  | · | · | · |
+| Accessibility | PAD-2357 | PAD-2357 | · |  | · | PAD-2357 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Sharpen with AI | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
+| Use part of a clip | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
-| Emulator starts without a boot after an edit |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| Emulator boot shown as steps |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
+| Emulator starts without a boot after an edit |  |  | · |  | · |  |  |  |  | · |  | PAD-2381 | ✓ |  | · | · | · |
+| Emulator boot shown as steps | PAD-2414 | PAD-2414 | · |  | · | PAD-2414 | PAD-2414 |  | PAD-2414 | · | PAD-2414 | PAD-2414 | ✓ | PAD-2414 | · | · | · |
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
-| Callouts by voice |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | ✓ | · | · |
-| Translate |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| See it in the game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
-| Play statistics |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Watch a Blocks mode run |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Callouts by voice | PAD-2360 | PAD-2360 | · | ✓ | · | PAD-2360 | PAD-2360 | PAD-2360 | PAD-2360 | · | PAD-2360 | ✓ | ✓ | ✓ | ✓ | · | · |
+| Translate | PAD-2402 | PAD-2402 | · | PAD-2402 | · | PAD-2402 | PAD-2402 | PAD-2402 | PAD-2402 | · | PAD-2402 | PAD-2402 | ✓ | PAD-2402 | PAD-2402 | · | · |
+| See it in the game | ✓ | ✓ | · | PAD-2382 | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Watch a Blocks mode run |  | PAD-2392 | · |  | · |  | PAD-2392 |  | PAD-2392 | · | PAD-2392 | PAD-2392 | ✓ |  | · | · | · |
+| Split Flipper Battle | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
-| Quiet hours |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| Share reel | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 49% | 49% | 23% | 30% | 15% | 53% | 63% | 25% | 58% | 15% | 61% | 86% | 100% | 36% | 83% | 15% | 31% |
+| Quiet hours |  |  | · |  | · |  |  |  |  | · |  | PAD-2415 | ✓ |  | · | · | · |
+| Share reel | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Voice studio | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
+| Split a song | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
+| Use part of a song | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
+| Longer replacement sounds | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Before and after wipe | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
+| Animated pictures |  |  | · | · | · | · | · | · | · | · |  | ✓ | ✓ | · | · | · | · |
+| Video quality report | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Video source search | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Random clips | PAD-2358 | PAD-2358 | · | · | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Theme video look and music |  |  | · | · | · |  |  |  |  | · |  | PAD-2377 | ✓ | · | · | · | · |
+| Godot projects | · | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
+| Build queue | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
+| Write list shows settings, clips and modes | PAD-2359 | PAD-2359 | · | PAD-2359 | · | PAD-2359 | PAD-2359 |  | PAD-2359 | · | PAD-2359 | ✓ | ✓ | PAD-2359 | · | · | · |
+| Copy an update to a USB stick | PAD-2365 | PAD-2365 | · | · | · | PAD-2365 | ✓ | PAD-2365 | PAD-2365 | · | PAD-2365 | · | · | · | · | · | · |
+| Keep the unpacked game between builds |  | PAD-2409 | · | · | · |  | ✓ |  |  | · |  | · | · | · | · | · | · |
+| Keep decoded sounds for the next extract | · | · | · | · | · | · | · | · | · | · | · | PAD-2390 | ✓ | · | PAD-2390 | · | · |
+| Project on the card |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Modes in a mod pack | PAD-2363 | PAD-2363 | · | PAD-2363 | · | PAD-2363 | PAD-2363 |  | PAD-2363 | · | PAD-2363 | ✓ | ✓ | PAD-2363 | · | · | · |
+| Transfer to a new version | PAD-2364 | PAD-2364 | · | PAD-2364 | · | PAD-2364 | PAD-2364 | PAD-2364 | PAD-2364 | · | PAD-2364 | ✓ | ✓ | PAD-2364 | PAD-2364 | · | · |
+| Fast multi-boot build and update |  |  | · |  | · |  | PAD-2408 |  |  | · |  | PAD-2408 | ✓ |  | · | · | · |
+| My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Captions |  |  | · |  | · |  |  |  |  | · |  | PAD-2399 | ✓ |  | · | · | · |
+| Co-op play | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Handicap | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Competition | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Saved progress | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Change the game's own modes | ✓ | PAD-2368 | · |  | · | ✓ | ✓ |  | PAD-2368 | · | PAD-2368 | ✓ | ✓ |  | · | · | · |
+| Emulate on a Mac |  |  | · |  | · |  |  |  |  | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
+| Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
+| **Share of what applies** | 52% | 52% | 23% | 37% | 15% | 56% | 69% | 30% | 59% | 15% | 64% | 88% | 100% | 42% | 77% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 
-- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Attract, Bluetooth, Callouts by voice, Color Profile, Direct card access, Emulator boot shown as steps, Emulator starts without a boot after an edit, Expression Lights, Flash, Inactivity pauses timers, League night, Mode boards, Modes, Multi-boot, Music modes, Network, Partition Explorer, Phone page, Play Options, Play Statistics, Play statistics, Plugins, Practice mode, Quiet hours, Remote access, Remote buttons, Replace Video, Retheme Map, Save card as image, Scenes, Score feed, Search by content, See it in the game, Service Menu, Share reel, Sharpen with AI, Split Flipper Battle, Start Menu, Themes, Translate, Video Modes, Watch a Blocks mode run, Wi-Fi options.
+- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Animated pictures, Attract, Before and after wipe, Build queue, Callouts by voice, Captions, Change the game's own modes, Co-op play, Color Profile, Competition, Direct card access, Emulate on a Mac, Emulator boot shown as steps, Emulator save states, Emulator starts without a boot after an edit, Expression Lights, Fast multi-boot build and update, Flash, Handicap, Inactivity pauses timers, Keep decoded sounds for the next extract, Keep the unpacked game between builds, League night, Longer replacement sounds, Mode boards, Modes, Modes in a mod pack, Multi-boot, Music modes, My machines, Network, Partition Explorer, Phone page, Play Options, Play Statistics, Practice mode, Project on the card, Quiet hours, Random clips, Remote access, Remote buttons, Replace Video, Replay a machine's game, Replay speed and jump, Retheme Map, Save card as image, Saved progress, Scenes, Score feed, Search by content, See it in the game, Service Menu, Share reel, Sharpen with AI, Split a song, Start Menu, Theme video look and music, Themes, Transfer to a new version, Translate, Use part of a clip, Use part of a song, Video Modes, Video quality report, Video source search, Voice studio, Watch a Blocks mode run, Write list shows settings, clips and modes.
 - **Key Server**: only JJP games have a USB key for it to share.
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.
 - **Test Card**: only Stern Spike 2 and Spike 3 have a factory test card.
 - **Insider Connected notice**: only Stern Spike 2 and Spike 3 games have Insider Connected.
-- **Pick while extracting**: these have no Replace tabs to open while an Extract runs.
-- **Scenes**: Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
-- **See it in the game**: a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it is, without the project's edits.
+- **Godot projects**: the other makers' games are not made with Godot.
+- **Copy an update to a USB stick**: Stern and Chicago Gaming machines get a new card instead.
+- **Split Flipper Battle**: it is a mode of Stern's own mode runtime.
+- **Bluetooth**: it is another developer's plugin, which only knows Stern's Spike 2 and Spike 3 games.
+- **Plugins**: they are made by another developer for Stern's Spike 2 and Spike 3 games.
+- **Wi-Fi options**: they fix Spike 2's own system and its USB Wi-Fi drivers; no other machine has been measured.
+- **Pick while extracting** (Capcom, DE, Sega, Whitestar, WPC): these have no Replace tabs to open while an Extract runs.
+- **Scenes** (DP, JJP, Pedretti, PB): Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
+- **Scenes, Replace Video, Themes, Theme video look and music, Share reel, Video quality report, Video source search, Random clips** (CGC): a Chicago Gaming card holds no video or layout files, the game draws its screen live.
+- **Scenes, Color Profile, Replace Video, Themes, Theme video look and music, Share reel, Video quality report, Video source search, Random clips** (Spike 1): Spike 1 games have a dot matrix display, with no videos, layouts or colors to change.
+- **Replace Text** (JJP): a Jersey Jack game's words are inside its sealed program, which can't be read or changed.
+- **Inactivity pauses timers** (Spike 3): Spike 3 games have a setting of their own for this.
+- **Longer replacement sounds** (SAM): a SAM game file has a fixed size.
+- **Keep the unpacked game between builds** (CGC, Spike 3, Spike 2, Spike 1): Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked.
+- **Keep decoded sounds for the next extract** (AP, BoF, CGC, DP, JJP, Pedretti, PB, Spooky, Spike 1): the other makers' sounds take no slow decoding, so there is nothing to keep.
+- **Animated pictures** (CGC, DP, JJP, Pedretti, PB, Spike 1): they play in a layout file of the game, and these games have none.
+- **See it in the game** (Spike 1): a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it is, without the project's edits.
+
+Ticked, with more on the way:
+
+- **Modes** (PB): still missing the newer mode rules, such as a rising award or a cooldown (PAD-2366).
+- **Modes** (AP, BoF, DP, PB, Spooky): still missing placing things on the screen, and rules for multiballs (PAD-2367).
+- **Modes** (AP, BoF, DP, JJP, PB, Spooky): still missing some of the blocks of the Blocks editor (PAD-2369).
+- **Modes** (AP): still missing Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge (PAD-2375).
+- **Modes** (Spike 3): still missing AC/DC Remastered (PAD-2378).
+- **Practice mode** (Spike 3): it is not on every title yet (PAD-2379).
+- **Modes** (CGC): still missing Cactus Canyon and Tales of the Arabian Nights (PAD-2384).
+- **Play Statistics** (Spike 3, Spike 2): still missing numbers for each player (PAD-2394).
+- **Share reel** (AP, BoF, DP, JJP, Pedretti, PB, Spooky, Spike 3): still missing a check on real games of these makers (PAD-2407).
+- **League night** (AP, BoF, DP, JJP, PB, Spooky, Spike 3): still missing a check on real games of these makers (PAD-2412).
 <!-- end of parity matrix -->

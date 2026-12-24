@@ -342,6 +342,32 @@ input[type=range] { accent-color: var(--accent); }
 .wipe-switch { display: inline-flex; flex: 0 0 auto; }
 .wipe-switch .seg button { padding: 3px 10px; font-size: 12.5px; }
 
+/* PAD-2354: a scene's layers spread apart in depth (js/core/fan.js).  Until its pictures are painted it sits unseen over the
+   flat picture; "on" swaps the two in one frame, "go" lets it move */
+.fan { position: absolute; inset: 0; z-index: 3; opacity: .001; pointer-events: none; }
+.fan.on { opacity: 1; pointer-events: auto; }
+.scenes-canvas:has(> .fan.on) { overflow: visible; background: transparent !important; border-color: transparent; }
+.scenes-canvas:has(> .fan.on) > :not(.fan), .gsc-canvas:has(> .fan.on) > :not(.fan) { visibility: hidden; }
+.fan-place, .fan-eye, .fan-tilt { position: absolute; inset: 0; }
+.fan-tilt { transform-style: preserve-3d; }
+.fan-layer { position: absolute; will-change: transform; }
+.fan .fan-layer img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; display: block; }
+.fan.go .fan-place, .fan.go .fan-tilt, .fan.go .fan-layer { transition: transform calc(var(--dur-slow) * 2) var(--ease-out); }
+.fan-layer::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 calc(1px / var(--k, 1)) rgba(255,255,255,.16);
+  opacity: 0; transition: opacity var(--dur) var(--ease-out); }
+.fan-place[style*="--k"] .fan-layer::after { opacity: 1; }
+.fan-layer.back::after { box-shadow: inset 0 0 0 calc(1px / var(--k, 1)) rgba(255,255,255,.3); }
+.fan-layer.sel::after { box-shadow: inset 0 0 0 calc(2px / var(--k, 1)) var(--accent); }
+.fan-layer.hover::after { box-shadow: inset 0 0 0 calc(2px / var(--k, 1)) #fff, 0 0 0 calc(1px / var(--k, 1)) rgba(0,0,0,.7); }
+.fan-pad { position: absolute; outline: none; border-radius: 6px; touch-action: none; }
+.fan-pad.hit { cursor: pointer; }
+.fan-pad:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-line); }
+.fan-tag, .fan-hint { font-family: var(--cond); font-size: 12px; font-weight: 600; letter-spacing: .03em; line-height: 1.2;
+  padding: 4px 9px; border-radius: 999px; background: rgba(0,0,0,.75); color: #fff; pointer-events: none; white-space: nowrap; }
+.fan-tag { position: absolute; z-index: 1; transform: translateY(calc(-100% - 4px)); max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.fan-hint { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); font-weight: 400; color: rgba(255,255,255,.8); }
+.fan-btn.on { color: var(--accent); }
+
 .pill { font-family: var(--mono); font-size: 11.5px; padding: 1px 7px; border-radius: 4px; background: var(--panel-2); color: var(--ink-2); border: 1px solid var(--line); }
 .swatch { width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--line-2); display: inline-block; }
 .vsep { width: 1px; align-self: stretch; background: var(--line); }
@@ -504,6 +530,18 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 .btn .btn-tick { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 1; animation: tick-draw var(--dur-slow) var(--ease-out); }
 @keyframes tick-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+/* A list reordered by dragging (core/reorder.js): the row that is lifted, the ones making room for it, and with reduced
+   motion a dimmed row and a line where it would land. */
+[data-ro-grab] { user-select: none; }
+.ro-grip { cursor: grab; touch-action: none; }
+html[data-ro-drag], html[data-ro-drag] * { cursor: grabbing !important; user-select: none !important; }
+[data-ro-state="room"] { transition: transform var(--dur) var(--ease-out) !important; }
+[data-ro-state="wait"] { transition: none !important; }
+[data-ro-state="lift"], [data-ro-state="land"] { position: relative; z-index: 5; }
+[data-ro-state="lift"] { transition: none !important; background-color: var(--panel-2) !important; border-radius: 6px; box-shadow: var(--shadow) !important; }
+[data-ro-state="still"] { opacity: .5; }
+.ro-line { position: fixed; z-index: 9000; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
 
 /* Nothing moves for a computer set to reduce motion (html.still is the same for a page a script drives): every animation
    and transition in the app jumps to its end, and loops run once. */
@@ -970,3 +1008,24 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 .tr-fold { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; color: inherit; font: inherit; background: none; border: 0; cursor: pointer; }
 .tr-voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 6px 20px; max-height: 150px; padding-top: 6px; overflow-y: auto; }
 .tr-voice { display: grid; grid-template-columns: minmax(0, 1fr) auto 140px; gap: 8px; align-items: center; }
+
+/* core/kept.js: the kept part of a sound or a clip (PAD-2284, PAD-2313, PAD-2344) */
+.vs-body { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+.vs-body > .seg { align-self: flex-start; }
+.vs-body textarea.area { resize: vertical; min-height: 72px; }
+.vs-line { gap: 8px; align-items: center; min-height: 32px; }
+.vs-wave { position: relative; flex: 1 1 auto; height: 92px; --at: 0; border-radius: 6px; background: #0a0c10; border: 1px solid var(--line); user-select: none; margin: 0 7px; }
+.vs-off { position: absolute; top: 0; bottom: 0; background: rgba(6,8,11,.72); pointer-events: none; }
+.vs-handle { position: absolute; top: -1px; bottom: -1px; width: 14px; margin-left: -7px; cursor: ew-resize; touch-action: none; outline: none; }
+.vs-handle::before { content: ""; position: absolute; top: 0; bottom: 0; left: 6px; width: 2px; background: #fff; }
+.vs-handle::after { content: ""; position: absolute; top: 50%; left: 2px; width: 10px; height: 26px; margin-top: -13px; border-radius: 4px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.vs-handle:hover::after, .vs-handle:focus-visible::after { background: var(--accent); }
+.vs-handle:hover::before, .vs-handle:focus-visible::before { background: var(--accent); }
+.vs-warn { color: var(--warn); }
+.vs-band { position: absolute; top: 0; bottom: 0; cursor: grab; touch-action: none; outline: none; }
+.vs-band:hover, .vs-band:focus-visible { background: rgba(255,255,255,.06); }
+.vs-band:active { cursor: grabbing; }
+.cut-song { gap: 8px; align-items: baseline; min-width: 0; }
+.cut-song b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cut-time { width: 92px; }
+.cut-time input { font-family: var(--mono); }

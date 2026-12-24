@@ -27,6 +27,8 @@ runtime's file beside it on the card: ``access.cfg``."""
 CVD_KEY = "colour_blind"
 SPOKEN_KEY = "spoken_scores"
 CAPTIONS_KEY = "captions"
+#: PAD-2410: how the captions look (core CAPTION_LOOK), only what differs from the defaults; kept with captions off
+CAPTION_LOOK_KEY = "caption_look"
 #: the runtime's file beside the mode runtime (/usr/local/padmode on a card, /dump in the rig)
 CFG_NAME = "access.cfg"
 
@@ -40,6 +42,10 @@ from ...core.accessibility import (  # noqa: F401
     CVD_MENU_HELP,
     SPOKEN_MENU_HELP,
     CAPTIONS_MENU_HELP,
+    CAPTION_LOOK,
+    CAPTION_LOOK_KEYS,
+    CAPTION_LOOK_OF,
+    clean_caption_look,
     _tdiv,
     _anchors,
     remap,
@@ -137,6 +143,40 @@ def save_captions(project, on):
     return was
 
 
+def caption_look(project):
+    """PAD-2410: how the project's captions look, ``{"size": 1, "place": 0, "color": 0, "back": 1}`` (choice numbers of
+    CAPTION_LOOK). A start value picked for the row on the Service menu tab counts first: it is the one the row gets."""
+    out = clean_caption_look(_raw(project, CAPTION_LOOK_KEY))
+    if project:
+        from . import service_menu
+        rows = service_menu.load(project)["values"]          # counted from 1
+        picked = {k: rows[v["key"]] - 1 for k, v in CAPTION_LOOK.items() if v["key"] in rows}
+        out = clean_caption_look(dict(out, **{k: n for k, n in picked.items()
+                                              if 0 <= n < len(CAPTION_LOOK[k]["choices"])}))
+    return out
+
+
+def save_caption_look(project, look):
+    """Keep how the captions look (missing parts: as they are); returns what it was. A start value the Service menu tab
+    had for one of the rows goes, so the two never disagree."""
+    from ...core import staged_changes
+    from . import service_menu
+    was = caption_look(project)
+    now = clean_caption_look(dict(was, **look))
+    mine = service_menu.load(project)
+    if any(k in mine["values"] for k in CAPTION_LOOK_KEYS):
+        mine["values"] = {k: v for k, v in mine["values"].items() if k not in CAPTION_LOOK_KEYS}
+        service_menu.save(project, mine)
+    data = staged_changes.load(project)
+    keep = {k: n for k, n in now.items() if n != CAPTION_LOOK[k]["default"]}
+    if keep:
+        data[CAPTION_LOOK_KEY] = keep
+    else:
+        data.pop(CAPTION_LOOK_KEY, None)
+    staged_changes.save(project, data)
+    return was
+
+
 #: what each needs of the card's port (the runtime's lights and sounds)
 LAMP_DATA = ("lamp_layers",)
 SOUND_SITES = ("sound_lookup",)
@@ -216,7 +256,7 @@ def title_refusal(prof, what):
     64-bit port as a Spike 2 one by its own, and its spoken words need a carrier (:func:`carrier_calls`)."""
     if prof is None:
         return NO_TITLE
-    if what == "captions" and is_spike3(prof):  # parity: PAD-2337 ships on Spike 2 first, Spike 3 is its next step
+    if what == "captions" and is_spike3(prof):  # parity: PAD-2399 captions are not drawn on Spike 3 yet
         return NO_CAPTIONS_SPIKE3 % prof.label
     from . import mode_project as MP
     try:
@@ -242,10 +282,11 @@ def title_refusal(prof, what):
 
 
 def cfg_text(cvd_preset="", cvd_setting=0, spoken=False, spoken_setting=0, flippers=(0, 0), only=False,
-             captions=False, captions_setting=0):
+             captions=False, captions_setting=0, look=None, look_settings=None):
     """``access.cfg``: ``cvd <default value> <row address>`` (address 0: no row, the preset always on), ``spoken <row
     address> <left flipper switch>,<right>`` (address 0: always on), ``captions <row address> <font set>`` (address 0:
-    always on; the words are in ``captions.cfg``), ``only`` when the card carries no modes."""
+    always on; the words are in ``captions.cfg``), ``caplook <what> <value> <row address>`` for each part of how they
+    look (PAD-2410; address 0: no row, always that value), ``only`` when the card carries no modes."""
     lines = ["# PAD-1589: color-blind insert colors and spoken scores (pad_mode_runtime.c \"accessibility\")"]
     if cvd_preset:
         lines.append("cvd\t%d\t0x%x" % (preset_value(cvd_preset), int(cvd_setting or 0)))
@@ -254,6 +295,8 @@ def cfg_text(cvd_preset="", cvd_setting=0, spoken=False, spoken_setting=0, flipp
     if captions:
         from .captions import FONT_NAME
         lines.append("captions\t0x%x\t%s" % (int(captions_setting or 0), FONT_NAME))
+        for k, n in clean_caption_look(look).items():
+            lines.append("caplook\t%s\t%d\t0x%x" % (k, n, int((look_settings or {}).get(k) or 0)))
     if only:
         lines.append("only")
     return "\n".join(lines) + "\n"

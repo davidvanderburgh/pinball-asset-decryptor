@@ -28,6 +28,7 @@ PENDING_TEXT_GROW_OFF = "Pending (Replace Text — too long, grow is off)"
 TEXT_STATUSES = (PENDING_TEXT, PENDING_TEXT_GROWS, PENDING_TEXT_GROWS_SCENE,
                  PENDING_TEXT_GROW_OFF)
 PENDING_MODE = "Pending (Modes)"
+PENDING_ATTRACT = "Pending (Attract)"
 PENDING_MODE_FOLDER = "Pending (Modes: in a folder for the Multi-boot tab)"
 PENDING_MODE_OFF = "Pending (left out: this machine can't take modes yet)"
 PENDING_STOCK_MODES = "Pending (game's own modes)"
@@ -456,6 +457,7 @@ def pending_rows(window, mfr, assets_path, *, grow_on, direct):
                          "image", "Pending (scene edit)", "pending"))
     rows.extend(mode_rows(mfr, assets_path, direct=direct))
     rows.extend(_ssd_left_off(mfr, direct, title_mode_rows(mfr, assets_path, picked_source(window))))
+    rows.extend(_ssd_left_off(mfr, direct, title_extra_rows(mfr, assets_path, picked_source(window))))
     rows.extend(_ssd_left_off(mfr, direct, variant_rows(mfr, assets_path)))
     rows.extend(stock_mode_rows(mfr, assets_path))
     rows.extend(own_clip_rows(mfr, assets_path, direct=direct))
@@ -920,6 +922,23 @@ def title_mode_rows(mfr, assets_path, source):
     except Exception as e:                              # noqa: BLE001
         return [("Modes — %s" % e, "mode", PENDING_MODE, "pending")]
     return [("%s  —  %s" % (name, file), "mode", status, "pending") for file, name in modes]
+
+
+def title_extra_rows(mfr, assets_path, source):
+    """PAD-2438: the Attract tab's items (and the accessibility and service menu options kept beside them) of the
+    makers whose modes live in the title's own folder, a row a kind."""
+    if not assets_path:
+        return []
+    from ..core import staged_modes
+    named = {"attract": ("Attract: ", PENDING_ATTRACT), "access": ("Accessibility: ", PENDING_MODE),
+             "service": ("Service menu: ", PENDING_SERVICE_MENU)}
+    try:
+        extras = staged_modes.pending_extras(mfr, source, assets_path)
+        off = {"folder": PENDING_MODE_FOLDER, "nowhere": PENDING_MODE_OFF}.get(
+            staged_modes.goes(mfr, source, assets_path) if extras else "")
+        return [(named[kind][0] + words, "program", off or named[kind][1], "pending") for kind, words in extras]
+    except Exception as e:                              # noqa: BLE001
+        return [("Attract: %s" % e, "program", PENDING_ATTRACT, "pending")]
 
 
 # ----------------------------------------------------------------------

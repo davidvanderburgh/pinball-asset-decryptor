@@ -143,6 +143,12 @@ def label_for_card(path):
     return cands[-1] if cands else ""
 
 
+def label_for_extract(folder, meta=None):
+    """The title an extracted project is (its sounds' names say), or ""."""
+    from .. import mode_extras
+    return mode_extras.label_for_project("bof", folder)
+
+
 def on_machine(label):
     return (load_port(label) or {}).get("game") in ON_MACHINE
 
@@ -313,11 +319,12 @@ def sound_file(index, name, port=None):
 
 
 # ============================================================================ build and Try it
-def stage(label, out_dir, watch=None):
-    """The pad folder (the runtime and the checked modes, with the files they name) in *out_dir* -> its path."""
+def stage(label, out_dir, watch=None, folder=None):
+    """The pad folder (the runtime and the checked modes, with the files they name) in *out_dir* -> its path.
+    *folder*: the mode folder to take them from, the title's own by default."""
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
-    return mk().stage(title_dir(label), out_dir, load_port(label), watch)
+    return mk().stage(folder or title_dir(label), out_dir, load_port(label), watch)
 
 
 def stage_try(label, base, watch=None):
@@ -346,12 +353,12 @@ def install_note(label):
             "start.")
 
 
-def build(label, out, log=None):
+def build(label, out, log=None, folder=None):
     """The pad folder for the machine (the Multi-boot tab's Custom modes) -> *out*."""
     why = build_why(label)
     if why:
         raise ValueError(why)
-    p = stage(label, out)
+    p = stage(label, out, folder=folder)
     if log:
         log("Modes checked: %s written" % p)
     return p

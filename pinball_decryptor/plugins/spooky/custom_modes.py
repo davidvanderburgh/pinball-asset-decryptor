@@ -790,10 +790,15 @@ def write_pad_modes(label, folder=None):
     d = title_dir(label, seed=False)
     # PAD-2135: a folder of only the score feed (PAD-2101) or only random clips goes too
     # PAD-2357: and one of only the colour-blind colours or spoken scores (pinHeck has neither)
-    if not os.path.isdir(d) or not (any(f.endswith((".mode", ".stock")) or f in ("scorefeed.cfg", "clips.cfg", "sounds.cfg")
-                                        for f in os.listdir(d))
-                                    or mk().MJ.access_on(d) and mk().engine(load_port(label)) != "pinheck"):
+    # PAD-2358: and one of only light shows or attract items
+    if not os.path.isdir(d):
         return None
+    if not any(f.endswith((".mode", ".stock")) for f in os.listdir(d)):
+        from ...core import staged_modes
+        words = staged_modes.extras(d)
+        if not words or mk().engine(load_port(label)) == "pinheck" and set(words) <= {"color-blind colors",
+                                                                                      "spoken scores"}:
+            return None
     broken = refresh_video(label)                    # PAD-1675: the video modes built as they are now
     if broken:
         raise ValueError("the modes have problems:\n  " + "\n  ".join(broken))

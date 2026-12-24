@@ -26,8 +26,6 @@ MODULES = {
 PACKS_EXAMPLES = ("spooky_modes", "cgc_modes", "pedretti_modes")
 #: the makers whose update cannot hold a mode: Write puts them in a folder the Multi-boot tab puts on a card
 CARD_ONLY = ("bof_modes", "dp_modes")
-#: files of a title's folder besides its modes that the runtime plays
-EXTRAS = ("clips.cfg", "sounds.cfg", "scorefeed.cfg", "lights.show", "pad_defaults.seed")
 _MODE_EXTS = (".mode", ".stock")
 
 
@@ -90,14 +88,37 @@ def staged(mod, label, examples=False):
     return out
 
 
+def _title_words(folder):
+    """What *folder*'s title.cfg puts in the game with no mode beside it, in words: the Attract tab's items
+    (PAD-2136), the colour-blind colours and the spoken scores."""
+    said = {}
+    for line in (_read(os.path.join(folder, "title.cfg")) or b"").decode("utf-8", "replace").split("\n"):
+        k, eq, v = line.split(" #", 1)[0].partition("=")
+        if eq and not k.lstrip().startswith(("#", ";")) and v.strip().lower() not in ("", "off", "no", "none", "0"):
+            said[k.strip()] = True
+    return [w for k, w in (("attract_item", "attract items"), ("colour_blind", "color-blind colors"),
+                           ("spoken_scores", "spoken scores")) if k in said]
+
+
+def extras(folder):
+    """What *folder* holds for the machine besides modes, in words: ``["random clips", "light shows"]``."""
+    out = []
+    for name, said in (("clips.cfg", "random clips"), ("sounds.cfg", "music and sound options"),
+                       ("scorefeed.cfg", "the score feed"), ("lights.show", "light shows"),
+                       ("pad_defaults.seed", "default settings")):
+        p = os.path.join(folder, name)
+        if os.path.isfile(p) and os.path.getsize(p):
+            out.append(said)
+    return out + _title_words(folder)
+
+
 def anything(mod, label):
     """Whether *label*'s folder holds something the machine does not have: a mode of the person's, a random clip, a
-    sound, the score feed, a light show or default settings."""
+    sound, the score feed, a light show, an attract item or default settings."""
     folder = mod.title_dir(label, seed=False) if label else ""
     if not folder or not os.path.isdir(folder):
         return False
-    return bool(staged(mod, label)) or any(
-        os.path.getsize(p) > 0 for p in (os.path.join(folder, x) for x in EXTRAS) if os.path.isfile(p))
+    return bool(staged(mod, label)) or bool(extras(folder))
 
 
 def pack_folder(mod, label, scratch):
@@ -122,12 +143,7 @@ def carries(mod, label):
     folder = mod.title_dir(label, seed=False)
     n = len(staged(mod, label))
     words = ["%d custom mode%s" % (n, "" if n == 1 else "s")] if n else []
-    for name, said in (("clips.cfg", "random clips"), ("sounds.cfg", "music and sound options"),
-                       ("scorefeed.cfg", "the score feed"), ("lights.show", "light shows"),
-                       ("pad_defaults.seed", "default settings")):
-        p = os.path.join(folder, name)
-        if os.path.isfile(p) and os.path.getsize(p):
-            words.append(said)
+    words += extras(folder)
     return ", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else "".join(words)
 
 

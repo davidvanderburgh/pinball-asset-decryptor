@@ -146,6 +146,15 @@ class AmericanPinballManufacturer(Manufacturer):
                    "Open the coin door and pick CODE UPDATE in the menu.",
                    "The machine unpacks the update and restarts by itself."))
 
+    def sound_modes_offer(self, assets_dir, rels):
+        # PAD-2358: music modes and the sound options, kept with the title's modes (plugins/mode_extras.py)
+        from .. import mode_extras
+        return mode_extras.sounds_offer("ap", assets_dir, rels)
+
+    def video_variants_offer(self, assets_dir, rels):
+        from .. import mode_extras
+        return mode_extras.clips_offer("ap", assets_dir, rels)
+
     def write_install_help(self):
         return ("1. Copy the output .pkg to a USB drive formatted FAT32.\n"
                 "2. Name it like the original ('<game>-gamecode_YY.MM.DD.pkg').\n"

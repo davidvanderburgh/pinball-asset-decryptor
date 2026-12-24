@@ -66,9 +66,9 @@ def _stem(name):
 
 # ---- which game ---------------------------------------------------------------------------------
 def port_sound_names(port):
-    """The casefolded names of a port report's sounds (JJP's ``se_`` prefix taken off)."""
+    """The casefolded names of a port report's sounds and music (JJP's ``se_`` prefix taken off)."""
     out = set()
-    for n in (port or {}).get("sounds") or ():
+    for n in list((port or {}).get("sounds") or ()) + list((port or {}).get("music") or ()):
         n = str(n).casefold()
         out.add(n[3:] if n.startswith("se_") else n)
     for n in ((port or {}).get("sound_paths") or {}).values() if isinstance((port or {}).get("sound_paths"), dict) \
@@ -77,10 +77,10 @@ def port_sound_names(port):
     return out
 
 
-def guess_label(rels, ports):
+def guess_label(rels, ports, share=4):
     """The label of the port in *ports* (``{label: port report}``) whose sounds the project's sound files (*rels*)
     match best, or ``""`` when none matches well.  JJP and Pinball Brothers projects say nothing of the game they came
-    from; their sound files' names do."""
+    from; their sound files' names do.  Well: one in *share* of them."""
     stems = {_stem(r) for r in rels or () if is_sound(r)}
     if not stems:
         return ""
@@ -91,7 +91,7 @@ def guess_label(rels, ports):
             continue
         n = len(stems & names)
         # ties go to the later version (sorted labels: the newer one last)
-        if n >= best_n and n >= max(3, min(len(names), len(stems)) // 4):
+        if n >= best_n and n >= max(3, min(len(names), len(stems)) // share):
             best, best_n = label, n
     return best
 
@@ -308,11 +308,13 @@ def any_wanted(project):
                 or (box.songs and marks))
 
 
-def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None):
+def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None, at=None):
     """Make *mode_dir*'s sounds the project's: every file converted (:func:`convert`) into ``sounds/`` and said in
     ``sounds.cfg``; files no longer wanted taken out.  *can* (rel -> why not, or ``""``) leaves out the game sounds
-    the runtime cannot swap.  Returns the number of files the machine gets."""
+    the runtime cannot swap; *at* (rel -> the end of the game's own path) names each sound as the game does where a
+    project's path is not the end of it already.  Returns the number of files the machine gets."""
     log = log or (lambda *a, **k: None)
+    at = at or (lambda rel: rel)
     if not project or not mode_dir:
         return 0
     modes, box, marks = plan(project)
@@ -360,7 +362,7 @@ def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None):
             for m, f in sorted(files.items()):
                 n = add(rel, f, level(rel, m), eq(rel, str(m)), what="mode %d's sound for %s" % (m, rel))
                 if n:
-                    lines.append("set\t%d\t%s\t%s" % (m, rel, n))
+                    lines.append("set\t%d\t%s\t%s" % (m, at(rel), n))
         for rel, files in sorted(modes.turns.items()):
             if not ok(rel):
                 continue
@@ -368,9 +370,9 @@ def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None):
                    for k, f in enumerate(files, 2)]
             got = [g for g in got if g]
             if got:
-                lines.append("\t".join(["turn", rel] + got))
+                lines.append("\t".join(["turn", at(rel)] + got))
                 if rel in modes.random:
-                    lines.append("random\t%s" % rel)
+                    lines.append("random\t%s" % at(rel))
         for rel, by_mode in sorted(modes.mode_turns.items()):
             if not ok(rel):
                 continue
@@ -380,9 +382,9 @@ def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None):
                            what="mode %d's sound in turn for %s" % (m, rel)) for k, f in enumerate(files, 2)]
                 got = [g for g in got if g]
                 if got:
-                    lines.append("\t".join(["mturn", str(m), rel] + got))
+                    lines.append("\t".join(["mturn", str(m), at(rel)] + got))
                     if m in ((modes.mode_random or {}).get(rel) or ()):
-                        lines.append("mrandom\t%d\t%s" % (m, rel))
+                        lines.append("mrandom\t%d\t%s" % (m, at(rel)))
         tpl = _template(project, sorted(modes.slots) + sorted(modes.turns))
         for r in modes.shots:
             if not tpl:
@@ -401,7 +403,7 @@ def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None):
             lines.append("agap\t%d" % int(modes.attract_gap))
         songs = [r for r in marks if is_sound(r) and ok(r)]
         if box.songs and songs:
-            lines.append("\t".join(["jpool", POOL["key"]] + songs))
+            lines.append("\t".join(["jpool", POOL["key"]] + [at(r) for r in songs]))
             for s in box.songs:
                 n = add(songs[0], s.audio, eq=s.eq, what="the song %s" % os.path.basename(s.audio))
                 if n:

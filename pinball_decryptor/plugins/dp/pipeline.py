@@ -415,24 +415,28 @@ class TblWritePipeline(BasePipeline):
     def _modes_folder(self):
         """PAD-2359: the title's custom modes, checked, in a folder beside the update: this game takes modes only from
         a Multi-boot card.  -> the finish message's lines about them, or ""."""
-        from .. import proc_modes
-        from ...core import staged_modes
+        import shutil
+        from .. import mode_extras, proc_modes
+        from ...core import pad_temp, staged_modes
         mod = proc_modes.maker("dp")
         label = mod.label_for_card(self.original_zip)
+        mode_extras.sync("dp", label, self.assets_dir, log=self._log)
         if not label or not staged_modes.anything(mod, label):
             return ""
         out = os.path.splitext(self.output_zip)[0] + " modes"
+        scratch = pad_temp.mkdtemp(prefix="pad_dp_modes_")
         try:
-            mod.mk().build(self.original_zip, mod.title_dir(label, seed=False), out, mod.load_port(label),
+            mod.mk().build(self.original_zip, staged_modes.pack_folder(mod, label, scratch), out, mod.load_port(label),
                            lambda m: self._log("  " + m, "info"))
         except Exception as e:                          # noqa: BLE001 - the update itself is fine
             said = "Your custom modes were left out. Open the Modes tab and fix this first: %s" % e
             self._log(said, "warning")
             return said + "\n\n"
-        n = len(staged_modes.staged(mod, label))
-        return ("Custom modes: %d, in this folder:\n%s\n"
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        return ("This folder holds %s:\n%s\n"
                 "The update cannot carry them. Pick that folder as Custom modes on the Multi-boot tab and write "
-                "the card.\n\n" % (n, out))
+                "the card.\n\n" % (staged_modes.carries(mod, label), out))
 
     def _run(self):
         self._set_phase(0)

@@ -1,4 +1,4 @@
-"""PAD-2136: the owner's photos, clips and text cards in the attract mode of a JJP, Spooky or Pinball Brothers game.
+"""PAD-2136: the owner's photos, clips and text cards in the attract mode of every maker's games but Stern's.
 
 Stern's attract items (:mod:`...plugins.stern.attract_items`) sit between the game's own attract screens, read off its
 program. These makers' runtimes see no such screens: they put a round of the owner's items up, full screen, every
@@ -33,7 +33,7 @@ _FFMPEG = {
 
 
 def maker(mfr):
-    """The custom modes module of *mfr*'s maker (JJP, Spooky or Pinball Brothers), or None."""
+    """The custom modes module of *mfr*'s maker when its games show attract items, or None."""
     caps = getattr(mfr, "capabilities", None)
     if caps is None:
         return None
@@ -46,6 +46,10 @@ def maker(mfr):
     if getattr(caps, "pb_modes", False):
         from ..pb import custom_modes as CM
         return CM
+    for key in ("bof", "ap", "dp"):                     # PAD-2358
+        if getattr(caps, key + "_modes", False):
+            from .. import mode_extras
+            return mode_extras.module(key)
     return None
 
 

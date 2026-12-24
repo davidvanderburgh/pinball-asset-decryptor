@@ -828,7 +828,7 @@ class DecryptPipeline(_BasePipeline):
         try:
             self.executor.run(
                 f"cp -r {tmp_extract_wsl!r}/. {out_wsl!r}/ 2>&1",
-                timeout=120,
+                timeout=TAR_EXTRACT_TIMEOUT,
             )
         except CommandError as e:
             raise PipelineError("Extract", f"Copy to output failed:\n{e.output}")

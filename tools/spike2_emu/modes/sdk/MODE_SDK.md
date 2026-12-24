@@ -3599,13 +3599,27 @@ shot a port leaves unnamed (`Shot 0x..`) never matches.
    card offers its shots. Screen and Clip also need the title's HUD and bank scenes measured
    (see "Ports in the Modes tab").
 
-## Insider Connected: no score leaves a machine that carries modes
+## Insider Connected: a game a mode took part in stays on the machine
 
 A mode scores through the game's own `score_add`, so its points are not stock scoring, and a
 card the app wrote grades itself P/P/P (the validation bypass), so Insider Connected would take
-those games as real. The runtime therefore keeps every score report on the machine. The game
+those games as real. The runtime therefore keeps the reports of such a game on the machine, and
+sends every other game's (PAD-2422: per game, not per card). A game is held from the moment custom
+content takes part in it (`insider_taint`): a mode begins (`pm_begin`, `pm_begin_layer`), points of
+ours are added or taken, a multiball, extra ball, ball save, wizard or game mode of ours starts, a
+changed shot rule (`stock.cfg`, `pm_stock_own`) redirects or drops a shot, or it is a
+co-op, team, ENHANCED or practice game. `mode.log` says which: `insider: <why> - the rest of this
+game stays off Insider Connected`. The hold ends when the next game starts, so the held game's late
+`session_end` and high scores stay on the machine too. A card with added Pokemon (`dex.cfg`) holds
+every game: its pools are changed from boot. The game
 builds each report itself and hands it to Stern's agent (`conagent`) over a local socket; two
 sites in the port say where (`pad_mode_runtime.c`, `insider_arm`):
+
+The game sends its high score table as a whole, after a game and at every power-up. The scores held games made are
+listed in `/dump/pad_insider_scores`, and the table stays on the machine while one of them is in it (`insider: the high
+score table is not sent - a score in it was made in a game of ours`). It goes again once better scores push it out or the
+owner resets the high scores. A port without `data challenge_scores_table` cannot tell, so there the table stays on the
+machine from the first held game on.
 
 | Site | What it is | Found by |
 |---|---|---|
@@ -3622,7 +3636,9 @@ outgoing queue drops the entry (a failed send is dequeued, never retried) and th
 **Achievements (PAD-698).** The game decides Insider achievements itself, on the machine: it asks
 the agent for the list of them (`GAME_ACHIEVEMENT_QUERY`), watches the game for them and shows
 NEW INSIDER ACHIEVEMENT! - a machine with modes showed one while every score report was held
-back. The gate refuses that query too, so the game has no list and awards nothing (its lookup
+back. The query is asked outside a game, so it goes out, and the game's own AWARD is refused while a
+game is held (`award <address>` in `icnotice.cfg`, `coop_play.award_line`). On a program where the
+award is not found the query is refused instead, and the game awards nothing on that card (its lookup
 says `Achievement descriptors not loaded.`). The query has no endpoint path, so the gate knows it
 by its message type (`agent_begin`'s r2), read out of the game's code at boot (`achq_find`): the
 one sender that loads `Failed to begin construction of GAME_ACHIEVEMENT_QUERY message` right after
@@ -3631,12 +3647,8 @@ newest builds, Godzilla Pro 1.15 and every Heisei build), and exactly one sender
 where it is not found arms nothing, like a port without the two sites.
 The login, the heartbeat and the message of the day are the agent's own; audits, alerts, the
 home team, player properties, the free-game code and the descriptor queries go out as before.
-`mode.log` says `insider: score reports stay on this machine ... the achievement query, message
-type 28, loaded at 0x..., is held back ...` at boot and names each endpoint (and the achievement
-query) the first time it is held back. A card of an attract flipper code's set and no modes holds nothing back (PAD-1746), and its
-boot line says so instead: `insider: the gate is hooked but holds nothing back (...): a card of an attract
-flipper code's set and no modes - score reports, achievements and the rest of Insider Connected are the
-game's own` (PAD-1750).
+`mode.log` says at boot what is held (`insider: the gate is in ...`), and names each endpoint the
+first time it is held back.
 
 **The gate is required.** A port without both sites arms nothing (`insider: the port has no
 agent_header/agent_begin ... NOTHING IS HOOKED, the game runs stock`), and the app refuses to
@@ -6763,9 +6775,7 @@ tab's **Co-op play**):
 
 Round 2 (DoomWalrus666): the Modes tab's "Switch it on and off in the service menu" puts a CO-OP PLAY row in the game's
 own menu (menu_settings.COOP_PLAY, on a spare setting, Off to start with) and its live value in coop.cfg. Teammates join
-only while it says On. On a card of co-op and nothing else (no mode, no attract item), the Insider Connected gate is
-hooked as always but holds back the game session, high scores, game events and the achievement query only while it
-says On (`insider_holding`); Off, the card is the game's own on Insider Connected. A card with modes keeps the whole gate.
+only while it says On. A co-op or team game stays off Insider Connected; every other game is sent, whatever the row says.
 
 On the machine, a Start pressed with the button held, in the first ball of a one-player game (then any Start in that
 co-op game), adds a teammate. The game's own add-a-player runs as always (credits, its hooks, the most players it
@@ -7037,11 +7047,10 @@ each teammate picks a character, its ability holds) and ENHANCED STANDARD, then 
 (`team_menu_kinds`). CO-OP PLAY there is the plain style: `coop.plain`, no pick and no ability. The team games pick with
 the abilities. A card with the old row keeps the old behaviour (Off / Classic / Enhanced).
 
-Insider Connected on such a card is held back per GAME (`insider_per_game`): at the header of
-`/api/v3/game/session_start` the runtime latches `insider_game_held` from `coop_game_now()` (co-op teammates, or the
-start menu's cursor on one of our entries within TEAM_PICK_MS), and a teammate joining mid-game latches it for the rest
-of the game. While it is latched the session, high scores, events, the achievement query and (PAD-1108) the award are
-held as before; a Standard game is the game's own. A card with modes still holds everything always.
+Insider Connected is held back per GAME: at the header of `/api/v3/game/session_start` the runtime reads
+`coop_game_now()` (co-op teammates, or the start menu's cursor on one of our entries within TEAM_PICK_MS), and a teammate
+joining mid-game holds the rest of the game. Held, the session, high scores, events and (PAD-1108) the award stay on the
+machine; a Standard game is the game's own.
 
 
 ### The start menu's play styles (PAD-1449)
@@ -7794,17 +7803,18 @@ have it: no runtime reaches its game. Proven on the Spike 3 emulator (Pokemon LE
 
 ## The Insider Connected notice (PAD-2389)
 
-A card whose scores stay off Insider Connected says so on the power-up splash, and says why. A Write (and the emulator's
+A card on which some games (or, with added Pokemon, all of them) stay off Insider Connected says so on the power-up
+splash, and says why. A Write (and the emulator's
 staging) puts `icnotice.cfg` and its font, `icnotice.padgfx`, beside the runtime:
 
     only                          a card with nothing else for the runtime (Offline Insider alone)
+    award 0x........              the game's achievement award, refused in a held game (PAD-2422)
     gfx icnotice.padgfx           the font
     <when> title|text|why <words> one line on the glass, already wrapped to the panel
 
-`<when>` names the case the line is for: `every` (every game is held back), `row` (held back while CO-OP PLAY is On),
-`game` (only co-op and team games are) and `offline` (Offline Insider answers the game). The card carries each one it could
-need; `icn_pick` reads the live score gate at the first tick and picks one, or none. So a card whose gate never went in,
-or whose CO-OP PLAY is Off, shows nothing. The panel comes off after 15 seconds, at Start, when a game starts, or when
+`<when>` names the case the line is for: `every` (every game is held back: added Pokemon), `game` (only games
+with our modes, co-op or teams are) and `offline` (Offline Insider answers the game). The card carries each one it could
+need; `icn_pick` reads the live score gate at the first tick and picks one, or none. So a card whose gate never went in shows nothing. The panel comes off after 15 seconds, at Start, when a game starts, or when
 another screen is drawn. `mode.log` says which case it was (`insider notice: ...`).
 
 The words are `core/ic_notice.py`'s, the files `plugins/stern/ic_notice.py`'s. Spike 3 reads the same two files from
@@ -8042,8 +8052,7 @@ The Modes tab's **High scores…** keeps the project's records (`plugins/stern/m
 during (the whole game, one of the game's own modes - multiballs too, every mode the stock scanner reads off a C++
 title's program - or a mode of the project's), what it counts (points, or the shots and goals ticked: the game's own
 audits and champion counts) and, in a mode, each player's best single play or the whole game's total. Write puts
-`records.cfg` beside the runtime (a whole install, as co-op play: the score gate holds Insider Connected's reports
-back):
+`records.cfg` beside the runtime (a whole install, as co-op play: the score gate is armed with it; a champion's challenge alone holds no game back):
 
     rec <n> <points|count> <run|game> <-|g<id>:0x<object>|own> <-|a<id>,c<cat>,...> <NAME>
     own <n> <the mode's name>

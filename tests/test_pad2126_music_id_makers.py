@@ -44,6 +44,7 @@ def online(monkeypatch):
     monkeypatch.setattr(M, "find_fingerprint_backend", lambda: ("ffmpeg", "ffmpeg"))
     monkeypatch.setattr(M, "fingerprint_file", fp)
     monkeypatch.setattr(M, "lookup", lambda f, d, k, **kw: _SONGS.get(f, {}))
+    monkeypatch.setattr(M, "lookup_cut", lambda f, k, **kw: {})
     monkeypatch.setattr(M, "probe_duration", lambda p: 200.0)
     monkeypatch.setattr(M.MusicIdPipeline, "_wav_seconds", lambda self, p: 200.0)
     return seen
@@ -139,11 +140,13 @@ def test_name_has_title():
 # SFX/_FZ/ZAA.wav...).  JJP (Guns N' Roses: music/NovemberRain/...; Elton
 # John: "01 Tiny Dancer.wav"), Pinball Brothers (ABBA_MammaMia_..., Queen)
 # and Barrels of Fun (Bon Jovi) already name every song, so they stay off.
-OFFERED = ["spooky"]
+OFFERED = ["spooky", "cgc", "ap"]
 NAMED_BY_GAME = ["jjp", "pb", "bof"]
+# PAD-2361: tried on real extracts, and no song was known online
+NO_KNOWN_SONGS = ["dp", "pedretti"]
 
 
-@pytest.mark.parametrize("key", OFFERED + NAMED_BY_GAME)
+@pytest.mark.parametrize("key", OFFERED + NAMED_BY_GAME + NO_KNOWN_SONGS)
 def test_makers_name_songs_by_comment(manufacturers_by_key, key, tmp_path):
     mfr = manufacturers_by_key[key]
     assert mfr.capabilities.music_id == (key in OFFERED)

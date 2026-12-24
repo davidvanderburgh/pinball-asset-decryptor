@@ -508,6 +508,19 @@ it downloads the speech model.
 - For a project you already extracted, press **Auto-name now**. Run again, it
   listens only to the sounds that have no words yet.
 
+### Auto-name music (Extract)
+
+**Auto-name music** looks each long sound up in AcoustID, an online song database, and
+adds the artist and title. It needs internet. Only a fingerprint of the sound is sent,
+not the sound itself.
+
+- **Stern** sounds are renamed to the artist and title.
+- **American Pinball, Chicago Gaming and Spooky** sounds keep their names. The artist and
+  title go in the sound's comment on **Replace Audio**. A song whose file name already
+  says its title gets no comment.
+- Songs a game shortened are found too. Music made for the game is not in the
+  database, so many games get few names or none.
+
 ### Translate (Replace Text and Replace Audio)
 
 **Translate…** puts the game in German, French, Spanish or Italian. On

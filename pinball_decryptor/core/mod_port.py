@@ -111,6 +111,7 @@ def run_ports(jobs, extract, transfer, stage, write, log, cancel):
                 break
             # (a write may say how it built the card: PAD-2174, built for
             # a bigger SD card than the original's)
+            os.makedirs(os.path.dirname(job["output"]) or ".", exist_ok=True)
             note = write(job["raw"], job["workspace"], job["output"])
             if isinstance(note, str) and note:
                 detail = "%s; %s" % (detail, note) if detail else note

@@ -5445,7 +5445,7 @@ class App:
                      else "  (extracted first)")
             lines.append("%s%s\n    -> %s"
                          % (os.path.basename(job["raw"]), fresh,
-                            os.path.basename(job["output"])))
+                            os.path.relpath(job["output"], out_dir)))
         if self._version_layout(project) is not None:
             if not messagebox.askyesno(
                     "Port and build %d update(s)?" % len(jobs),

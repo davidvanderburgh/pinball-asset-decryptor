@@ -150,8 +150,9 @@ def _free_folder(folder, path):
 
 
 def port_jobs(mfr, project, paths, out_dir, workspace=""):
-    """:func:`.mod_port.plan_ports` for these makers: each folder and build says its version, and each build has the
-    name the machine's updater takes. *workspace*: the new project's folder, for an update."""
+    """:func:`.mod_port.plan_ports` for these makers: each folder says its version, and each build has the name the
+    Write tab gives it, in a folder of its own: a machine's updater can take one name only (Barrels of Fun's looks for
+    ``dune.fun``), so version and project go on the folder, not on the file. *workspace*: the new project's folder, for an update."""
     from . import mod_port
     jobs = mod_port.plan_ports(project, paths, out_dir)
     taken = set()
@@ -167,11 +168,10 @@ def port_jobs(mfr, project, paths, out_dir, workspace=""):
         elif named != stem:
             job["workspace"] = os.path.join(out_dir, named + mod_port.EXTRACT_SUFFIX)
         job["workspace"] = _free_folder(job["workspace"], raw)
-        name = "%s - %s%s" % (named, os.path.basename(os.path.normpath(project)) or "mods", ext)
-        name = mfr.write_name_for(raw, mfr.force_write_ext(name))
-        if os.path.normcase(name) in taken:
-            root, e = os.path.splitext(name)
-            name = "%s (%d)%s" % (root, len(taken) + 1, e)
-        taken.add(os.path.normcase(name))
-        job["output"] = os.path.join(out_dir, name)
+        name = mfr.write_name_for(raw, mfr.force_write_ext(stem + (mfr.write_output_suffix or "") + ext))
+        folder = "%s - %s" % (named, os.path.basename(os.path.normpath(project)) or "mods")
+        if os.path.normcase(folder) in taken:
+            folder = "%s (%d)" % (folder, len(taken) + 1)
+        taken.add(os.path.normcase(folder))
+        job["output"] = os.path.join(out_dir, folder, name)
     return jobs

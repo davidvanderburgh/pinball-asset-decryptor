@@ -20,6 +20,7 @@ def named(monkeypatch):
 
 def _maker(name=lambda original, n: n):
     return types.SimpleNamespace(key="jjp", display="Maker", patch_only=lambda p, a="": "", write_name_for=name,
+                                 write_output_suffix="",
                                  force_write_ext=lambda n: n)
 
 
@@ -43,6 +44,15 @@ def test_a_build_never_lands_on_the_makers_own_file(tmp_path, named, key):
     raw.write_bytes(b"x")
     job = VF.port_jobs(registry.get_manufacturer(key), str(tmp_path / "mine"), [str(raw)], str(tmp_path))[0]
     assert os.path.normcase(job["output"]) != os.path.normcase(str(raw))
+
+
+def test_a_build_keeps_the_name_the_machine_looks_for(tmp_path):
+    """Barrels of Fun's updater takes dune.fun and no other name; version and project are on the folder."""
+    raw = tmp_path / "dune.fun"
+    raw.write_bytes(b"x")
+    job = VF.port_jobs(registry.get_manufacturer("bof"), str(tmp_path / "mine"), [str(raw)], str(tmp_path))[0]
+    assert os.path.basename(job["output"]) == "dune.fun"
+    assert "mine" in os.path.basename(os.path.dirname(job["output"]))
 
 
 def test_another_game_is_refused(tmp_path, named):

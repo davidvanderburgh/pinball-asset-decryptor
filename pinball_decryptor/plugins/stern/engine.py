@@ -15469,7 +15469,8 @@ class _StartMenuRowMenu(_MusicModeMenu):
               # Simon (2026-12-17): "make it very clear that this will allow the operator to completely turn off all
               # custom code Start menus and restore standard Stern ones"
               "custom_menus": ("CUSTOM START MENUS", "Off turns every custom start menu off and brings back the "
-                                                     "game's own start menu as Stern made it; On by default")}
+                                                     "game's own start menu as Stern made it, with no co-op, team or "
+                                                     "practice games to pick. On by default")}
 
     def __init__(self, key, project, log):
         from . import start_menu as _SMn

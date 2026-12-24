@@ -19812,6 +19812,11 @@ static int frame_released;                      /* the entry's top was backed ou
  * menu stays as it is, its List and help line off the screen, until the plain menu or the game-mode select is up */
 static int frame_overlay;
 static int frame_overlay_read(void);            /* below, by the co-op step's */
+/* PAD-2420 (DoomWalrus666: "Game Mode select ... should always start at the top level"): the Home Team screen's
+ * game-mode select is up - PAD's menu, each time from its top level. The game takes the entry under it on Action and goes
+ * back to the roster; closed without one, the entry picked before stands */
+static int frame_modes, frame_modes_took;
+static int frame_modes_read(void);              /* below, by frame_overlay_read */
 static unsigned long frame_go_ms;               /* pm_ms() | 1 of the press that begins the menu's game, 0 none: its pick
                                                  * holds through a login between (frame_go_holds) */
 #define FRAME_GO_MS 180000ul
@@ -19849,8 +19854,8 @@ static void fstyle_line(const char *p)          /* fstyle <path>|<style> */
 }
 /* Simon (2026-12-23: "Add a button on any folder (that can have the step function) to take the global switch for alt
  * text ... by default step folders do NOT accept the alt text"): modeselect.cfg `falt <folder path>` - that folder's
- * text swaps: closed, the line under its name takes turns with PRESS ACTION; open, the hint line takes turns with how to
- * go back (frame_remind_now). `remind off` switches both off for every folder */
+ * text swaps: closed, the line under its name takes turns with PRESS ACTION. Every open folder's hint line takes turns with how to
+ * go back (frame_remind_now, PAD-2420). `remind off` switches both off for every folder */
 #define FALTS 64
 #define FALT_MS 3000ul
 static char falts[FALTS][64];
@@ -20452,6 +20457,38 @@ static void frame_ver_action(void)
     frame_resay = 1;
 }
 
+/* the menu's frame: the Home Team game-mode select opens (`up` 1: PAD's top level, the entry before remembered) or
+ * closes (no entry taken: that one again) */
+static void frame_modes_step(int up)
+{
+    static char was_path[FRAME_PATH_MAX];
+    static int was_sub;
+    static typeof(fver) was_ver;
+    if (up == frame_modes) return;
+    frame_modes = up;
+    if (up) {
+        str_copy(was_path, sizeof was_path, frame_path, sizeof frame_path);
+        was_sub = frame_sub;
+        was_ver = fver;
+        frame_modes_took = 0;
+        frame_path[0] = 0;
+        frame_sub = 0;
+        say("challenge menu: the Home Team game-mode select opened - from the top level");
+    } else if (!frame_modes_took) {
+        str_copy(frame_path, sizeof frame_path, was_path, sizeof was_path);
+        frame_sub = was_sub;
+        fver = was_ver;
+        say("challenge menu: the Home Team game-mode select closed with nothing taken - as it was before");
+    } else say("challenge menu: the Home Team game-mode select closed - the entry taken stands");
+    frame_released = 0;
+    frame_resay = 1;
+    flist_back = 0;                                           /* no press or hold goes from one screen to the other */
+    flist_both_ms = 0;
+    fone_ms = 0;
+    fact_held = 0;
+    flist_snap_ms = 0;
+}
+
 static void challenge_menu_frame(pm_reg *r)
 {
     unsigned char *sp = FULL_SP(r);
@@ -20550,7 +20587,9 @@ static void challenge_menu_frame(pm_reg *r)
         /* Simon (2026-12-17, emulator): taken over, the cursor never arrives from a game entry beside ours, so a menu
          * closed on its BACK step opened on it again - a new menu starts on its first entry */
         if (msel_takeover) frame_sub = 0;
+        frame_modes = 0;
     }
+    frame_modes_step(frame_modes_read());
     mt = challenge_frame_level(n, own, folders, "", top, frame_comp_top);
     m = frame_path[0] ? challenge_frame_level(n, own, folders, frame_path, items, frame_comp_in) : mt;
     if (frame_path[0] && !m) {                               /* the folder's modes gone: the top */
@@ -20894,8 +20933,8 @@ static void challenge_menu_frame(pm_reg *r)
 static const char *frame_remind_now(void)
 {
     if (!fremind || !msel_takeover || !frame_path[0] || flist_up || fhold_side == FHOLD_NONE || frame_released
-        || !falt_is(frame_path))                             /* Simon (2026-12-23): the folder's own switch */
-        return 0;
+        || frame_overlay)                                    /* PAD-2420 (DoomWalrus666: no words said both flippers go */
+        return 0;                                            /* back): every open folder's, not only a swapping one's */
     if (!(frame_on && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul)) return 0;
     if ((pm_ms() / FREMIND_MS) % 2ul == 0ul) return 0;
     return fhold_side == FHOLD_LEFT ? "HOLD LEFT FLIPPER TO GO BACK"
@@ -27355,6 +27394,8 @@ static int frame_overlay_read(void)
     return smn.ov == STY_OV_LOGIN || smn.ov == STY_OV_START;
 }
 
+static int frame_modes_read(void) { return smn.ov == STY_OV_MODES; }   /* PAD-2420: after frame_overlay_read */
+
 /* PAD-1449 round 3 (DoomWalrus666: "There should not be a single entry for each type, as that is too many. There
  * should be: Standard, Challenge, Co-op, Teams ... And when choosing one, the dialog opens to select Regular,
  * characters, or enhanced. Once a version is selected, the game starts"): on the index menus the three TEAM PLAY
@@ -27882,6 +27923,21 @@ static int challenge_frame_edge(unsigned id, int press)
             }
         }
     }
+    if (press && frame_modes && id && id == frame_act_id() && frame_on && frame_ms
+        && pm_ms() - (frame_ms & ~1ul) <= 500ul) {            /* PAD-2420: on an entry in the Home Team select */
+        int kind = challenge_frame_hint_kind();
+        if (kind == 6 && !fver.open) {                        /* its versions first */
+            frame_eat_id = id;
+            frame_ver_action();
+            return 1;
+        }
+        if (kind == 0 || kind == 4 || kind == 5 || kind == 6) {
+            if (kind == 6) frame_ver_action();                /* the version shown */
+            frame_modes_took = 1;
+            say("challenge menu: Action in the Home Team game-mode select - the game takes the entry shown");
+            return 0;                                         /* the game's too: it goes back to the roster */
+        }
+    }
     if (fhold_side == FHOLD_ACTION && id && id == frame_act_id()) {   /* Simon (2026-12-19): Action is the hold */
         static int replay;
         if (!press && fact_held) {                            /* let go before the hold: the press, now */
@@ -28043,8 +28099,36 @@ static int sty_hint_find(void)
     return -1;
 }
 
+/* PAD-2420: the Home Team game-mode select has a hint line of its own ("USE FLIPPERS AND ACTION BUTTON TO SELECT GAME
+ * MODE"): in an open folder it takes turns with how to go back, as the start menu's does. `words` 0: the game's */
+#define FSELECT_HINT_ID 0xC00B0u
+static void frame_select_hint(const char *words)
+{
+    static int idx = -2, on;
+    if (idx == -2) {
+        unsigned n, i;
+        const char ***slot, *w;
+        idx = -1;
+        if (!(can & PM_CAN_MESSAGES) || !data("message_count") || !data("message_table")) return;
+        n = *(unsigned *)(unsigned long)data("message_count");
+        for (i = 0; i < n && i < 20000u && idx < 0; i++) {
+            slot = message_slot(i);
+            if (*slot && (w = (*slot)[0]) && sf_has(w, "flippers and action") && sf_has(w, "to select game mode"))
+                idx = (int)i;
+        }
+    }
+    if (idx < 0) return;
+    if (words) {
+        if (message_borrow(FSELECT_HINT_ID, (unsigned)idx, words)) on = 1;
+    } else if (on) {
+        pm_message_restore(FSELECT_HINT_ID);
+        on = 0;
+    }
+}
+
 static void sty_menu_hint(int chooser)
 {
+    frame_select_hint(frame_remind_now());
     if (sty_hint_idx == -2) sty_hint_idx = sty_hint_find();
     if (sty_hint_idx < 0) return;
     if (!chooser && !smn.open && !smn.taken && frame_remind_now()) {   /* Simon (2026-12-19): how to go back */

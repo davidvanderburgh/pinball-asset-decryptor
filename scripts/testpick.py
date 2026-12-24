@@ -75,7 +75,7 @@ ZONES = [
      ["test_spike2_*.py", "test_emulate_*.py", "test_webui_emulate.py",
       # item 90: the Multi-boot tab and the two rig tools it drives
       "test_multiboot_*.py", "test_webui_multiboot.py", "test_preview_audio.py",
-      "test_mkmulticard.py", "test_selectmedia.py"]),
+      "test_mkmulticard.py", "test_selectmedia.py", "test_mkapmulti.py"]),
     # -- Spike 1 rig -------------------------------------------------------
     ("spike1", ["tools/spike1_emu/",
                 "pinball_decryptor/plugins/stern/spike1",   # spike1*.py
@@ -125,7 +125,7 @@ ZONES = [
     ("ap",      ["pinball_decryptor/plugins/ap/", "tools/ap_emu/",
                  "pinball_decryptor/webui/emulate_ap_core.py",
                  "pinball_decryptor/webui/tabs/emulate_ap.py"],
-     ["test_ap_*.py", "test_webui_emulate_ap.py", "test_plugins.py",
+     ["test_ap_*.py", "test_mkapmulti.py", "test_webui_emulate_ap.py", "test_plugins.py",
       "test_rig_leaf_imports.py"]),
     # PAD-315: Alien and ABBA's I/O-board rig shares the Emulate PB tab
     ("pb",      ["pinball_decryptor/plugins/pb/", "tools/pb_emu/",

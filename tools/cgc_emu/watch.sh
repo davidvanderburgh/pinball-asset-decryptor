@@ -9,9 +9,11 @@
 #   PAD_AUDIO=0|1     the speakers (default 0; a hidden run stays silent)
 #   PAD_AUDIO_CTL=<audio_ctl.json>   the app's Volume / Mute, live
 #   PAD_MODS=<folder> its *.so mode libraries are loaded into the game
-#                     (Try it), in place of the card's own of the same name
+#                     (Try it), in place of the card's own of the same name.
+#                     Sources with a build.cmd are compiled first (buildmods.sh)
 # Exit: 0 ready, 2 bad arguments, 3 no room, 4 not a game this rig runs,
-# 5 unpacking failed, 6 no attract mode, 7 this Linux has no qemu-arm.
+# 5 unpacking failed, 6 no attract mode, 7 this Linux has no qemu-arm,
+# 8 the modes did not compile, 9 the modes are for another game.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/cgcpath.sh"
@@ -31,6 +33,13 @@ bash "$HERE/prepare.sh" "$IMG" | tee "$PREP"; rc=${PIPESTATUS[0]}
 [ "$rc" = 0 ] || exit "$rc"
 BUILD=$(sed -n 's/^build=//p' "$PREP" | tail -1)
 [ -n "$BUILD" ] || exit 5
+
+if [ -f "${PAD_MODS:-/nonexistent}/build.cmd" ]; then
+    echo "Building the modes..."
+    bash "$HERE/buildmods.sh" "$PAD_MODS" "$BUILD" "$ROOT/mods$SLOT"; rc=$?
+    [ "$rc" = 0 ] || exit "$rc"
+    export PAD_MODS=$ROOT/mods$SLOT
+fi
 
 echo "== Game =="
 ARGS=()

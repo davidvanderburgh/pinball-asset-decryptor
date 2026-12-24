@@ -672,7 +672,9 @@ class EmulateCGCTab(RigTabMixin, TabService):
     # ------------------------------------------------------------------
     def _read_status(self):
         kind = self._poll_kind()
-        info = self._run_status(cgc.rig_cmd("status.sh", kind=kind))
+        # Pulp Fiction's status reads the game's memory, which takes root
+        cmd = cgc.rig_cmd_root if kind == "cgcpf" else cgc.rig_cmd
+        info = self._run_status(cmd("status.sh", kind=kind))
         info["_kind"] = kind
         # the app's own Linux, for the setup notice: on this worker, since a
         # cold answer costs wsl.exe calls (cached after that)

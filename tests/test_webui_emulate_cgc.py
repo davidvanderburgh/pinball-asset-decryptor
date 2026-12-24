@@ -214,7 +214,7 @@ def test_launch_lines_move_the_footer(rig, tmp_path):
 
 def test_every_exit_code_of_the_scripts_has_words():
     from pinball_decryptor.webui import emulate_cgc_core as core
-    assert set(core.EXIT_TEXT) == {3, 4, 5, 6, 7}
+    assert set(core.EXIT_TEXT) == {3, 4, 5, 6, 7, 8, 9}
     assert core.exit_text(1) == ""
 
 
@@ -364,3 +364,19 @@ def test_rig_commands_carry_the_apps_rig_slot(monkeypatch):
     monkeypatch.setattr(rigslot, "rig_env", lambda: ["PAD_SLOT=2"])
     for kind in ("cgc", "cgcpf"):
         assert "PAD_SLOT=2" in " ".join(core.rig_cmd("status.sh", kind=kind))
+
+
+@pytest.mark.parametrize("kind", ["cgc", "cgcpf"])
+def test_pulp_fictions_status_is_read_as_root(kind, tmp_path, monkeypatch):
+    """It reads the game's memory: as the ordinary user the tab stayed on
+    "Starting" with no credits."""
+    from pinball_decryptor.webui import emulate_cgc_core as core
+    monkeypatch.setattr(core, "rig_cmd", lambda *a, **k: ["user"])
+    monkeypatch.setattr(core, "rig_cmd_root", lambda *a, **k: ["root"])
+    with web_app(tmp_path, mfr="cgc") as w:
+        svc = w.window.service("emulate_cgc")
+        ran = []
+        monkeypatch.setattr(svc, "_run_status", lambda cmd: ran.append(cmd) or {})
+        monkeypatch.setattr(svc, "_poll_kind", lambda: kind)
+        svc._read_status()
+        assert ran[0] == [{"cgc": "user", "cgcpf": "root"}[kind]]

@@ -70,6 +70,10 @@ EXIT_TEXT = {
     6: "The game did not reach attract mode.",
     7: "The app's Linux on this PC can't run ARM games. Install the app's "
        "own Linux with Set up emulator, then press Start again.",
+    8: "The modes could not be built, so the game was not started. The log "
+       "above says what the compiler did not accept.",
+    9: "These modes were made for a different game than this image. Pick the "
+       "image of the game the modes are for, then press Try it again.",
 }
 
 SETUP_LABEL = "Set up emulator…"
@@ -131,7 +135,7 @@ _RIG_FILES = {
     "cgc": ("watch.sh", "stop.sh", "status.sh", "cancel.sh", "cache.sh",
             "ctl.sh", "prepare.sh", "run_game.sh", "killgame.sh", "cgcpath.sh",
             "sound.sh", "cgcboard.py", "cgcswitches.py", "cgcview.py",
-            "cgcpf.py", "cgctitles.py", "cgcshim.so"),
+            "cgcpf.py", "cgctitles.py", "cgcshim.so", "buildmods.sh"),
     "cgcpf": ("watch.sh", "stop.sh", "status.sh", "cancel.sh", "cache.sh",
               "ctl.sh", "prepare.py", "run_game.sh", "killgame.sh",
               "cgcpfpath.sh", "pfball.py", "pfshim.so"),

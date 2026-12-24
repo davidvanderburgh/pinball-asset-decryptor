@@ -15,6 +15,13 @@ decoder plays - the i.MX6's VPU decodes H.264 up to 1920x1088; a clip above it p
 picture.  The clip keeps the slot's shape (the game draws it in the box).
 
 A clip no bigger than its slot is converted to the slot's size, exactly as before.
+
+PAD-2421: that size is only what a clip goes on at with Imported size ticked, and it starts unticked.  The machine's
+VPU driver (Stern's own mxc_vpu in the card's 3.14 kernel, read from its zImage) takes each decoded frame from low
+memory as one unbroken block, its size rounded up to 256 KB, and keeps a freed block in a pile for that size alone
+(64 a pile), never giving it back.  Stock clips are nearly all 1360x768, so they share one pile; a card that mixes in
+1794x1012 clips fills a second.  When a block can't be had the driver drops the whole disk cache and tries once more,
+then fails: clips that freeze, and a black screen.  The emulator plays clips with ffmpeg and shows none of it.
 """
 from __future__ import annotations
 
@@ -24,6 +31,10 @@ from .picture_sizes import man_zooms
 
 #: the biggest picture Spike 2's i.MX6 VPU decodes (H.264, 1080p with its 16-line macroblock rows)
 DECODER_MAX = (1920, 1088)
+
+#: what a bigger clip may do, for the user (PAD-2421)
+RISK = ("A clip bigger than its slot can freeze or show a black screen on a real machine, because it uses more of "
+        "the machine's video memory.")
 
 
 def player_zooms(assets_dir):

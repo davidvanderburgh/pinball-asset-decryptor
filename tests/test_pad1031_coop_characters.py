@@ -35,6 +35,8 @@ static unsigned long pm_ms(void) { return now_ms; }
 static int in_game = 1;                                  /* PAD-1044: 0 is busy (a menu over the game) */
 static int pm_in_game(void) { return in_game; }
 static unsigned pm_player(void) { return 1; }
+static int insider_own_save;                             /* PAD-2422: CHARACTERS, the game's own save */
+static int coop_insider_free(void) { return 0; }
 static struct { int on; unsigned button, game, n, turn; int plain; unsigned style; int standard;
                 pm_addr awards_row, pick_row; } coop;   /* plain: PAD-1443; the rows: Simon (2026-12-03), 0 no row */
 static struct { volatile int open, ready, walk, take; int at; unsigned kind; } sty;   /* PAD-1449: no chooser here */

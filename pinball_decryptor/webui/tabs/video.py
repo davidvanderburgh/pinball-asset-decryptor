@@ -1490,6 +1490,19 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             return bool(self.video_no_conversion_var.get())
         return bool(flag)
 
+    def _goes_asis(self, rel, path):
+        """Whether *path* really goes on as it is: a clip bigger than its slot is converted all the same where that
+        is known to go wrong, unless its Imported size is ticked (PAD-2421, core/video_sizes.oversized_asis)."""
+        if not self._asis_for(rel):
+            return False
+        slot = self._by_rel.get(rel)
+        mine = self._dims_of(path)
+        if slot is None or not mine or not getattr(self.mfr, "VIDEO_BIGGER_RISK", None):
+            return True
+        from ...core import video_sizes
+        stock = self._stock_dims(slot)
+        return not (video_sizes.bigger(mine, stock) and not self._keep.get(rel))
+
     def _conv_key(self, rel, path):
         """MainWindow._video_conv_key, plus whether the slot's own clip has
         been probed yet: an answer worked out before the metadata pass
@@ -1501,7 +1514,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         except OSError:
             ident = (0, 0)
         slot = self._by_rel.get(rel)
-        return (rel, path, ident, self._asis_for(rel),
+        return (rel, path, ident, self._goes_asis(rel, path),
                 self._trim_for(rel),
                 bool(slot is not None and slot.info is not None))
 
@@ -1713,7 +1726,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         if f.why:
             out["k_why"] = f.why
         elif not f.tested:
-            out["k_untested"] = True
+            out["k_risk"] = f.risk
         return out
 
     @rpc
@@ -1728,10 +1741,8 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         if f.why or not f.limit:
             return False
         if value and not f.tested:
-            from ...core.video_sizes import UNTESTED
             if not compat.messagebox.askyesno(
-                    "WARNING", UNTESTED.replace(" Untick Imported size to convert it to the slot's size.", "")
-                    + "\n\nKeep this clip's own size anyway?", icon="warning"):
+                    "WARNING", f.risk + "\n\nKeep this clip's own size anyway?", icon="warning"):
                 return False
         if bool(value) == bool(f.tested):
             self._keep.pop(rel, None)                   # back to the machine's default
@@ -2309,7 +2320,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             return
         slots = {rel: self._by_rel.get(rel) for _k, rel, _p in pending}
         stock = {rel: self._stock_path(rel) for _k, rel, _p in pending}
-        asis = {rel: self._asis_for(rel) for _k, rel, _p in pending}
+        asis = {rel: self._goes_asis(rel, path) for _k, rel, path in pending}
         trims = {rel: self._trim_for(rel) for _k, rel, _p in pending}
 
         def _work():
@@ -3169,7 +3180,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             if not rep and not files:
                 continue
             stock_rel, stock_path, stock_info = self._report_stock(rel)
-            asis = self._asis_for(rel)
+            asis = self._goes_asis(rel, rep) if rep else self._asis_for(rel)
             choice = self._length.get(rel)
             if asis:
                 after = VR.AFTER_OWN

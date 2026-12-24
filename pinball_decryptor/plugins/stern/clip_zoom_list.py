@@ -110,7 +110,8 @@ def _pct(x):
 def rows(assets_dir, game, version, clips, ticked=(), whole=False, path=None):
     """The list, :data:`HEADER` first: a row for each clip and moment.
 
-    *clips* is ``[(clip name, card path, your replacement)]``, *ticked* the names shown full frame, *whole* whether
+    *clips* is ``[(clip name, card path, your replacement)]``, a mode's own copy of a clip with the clip's name and the
+    mode's words after them; *ticked* the names shown full frame, *whole* whether
     all of them are."""
     from .video_sizes import player_zooms
     seen, shared = views(assets_dir)
@@ -119,15 +120,19 @@ def rows(assets_dir, game, version, clips, ticked=(), whole=False, path=None):
     other = "" if not read or _numbers(read) == _numbers(version) else \
         "Read from version %s. Your card is %s." % (read, version or "another version")
     out = [HEADER]
-    for name, card, mine in sorted(clips, key=lambda c: (c[0].lower(), c[1])):
-        if name not in shared:
+    for name, card, mine, *copy in sorted(clips, key=lambda c: (c[0].lower(), c[1])):
+        of, mode = copy or (name, "")
+        if of not in shared:
             z = fixed.get(name)
             zoom = "%.2f" % z[2] if z else UNKNOWN
             out.append((name, card, "", "", zoom, "", "", "", "", "", "", "No", zoom, mine, OWN_PLAYER if z else ""))
             continue
         full = whole or name in ticked
         yes = "Yes" if full else "No"
-        moments = uses.get(name) or ()
+        moments = uses.get(of) or ()
+        if copy:                                    # its mode's moment isn't told apart: a zoom all of them share
+            crops = {m[1] for m in moments}
+            moments = [[mode, crops.pop() if len(crops) == 1 else None, None]]
         if not moments:
             note = NO_USE if uses else "Your card's version has no zoom list"
             out.append((name, card, "", "", UNKNOWN, "", "", "", "", "", "", yes, "1.00" if full else UNKNOWN, mine,
@@ -137,5 +142,6 @@ def rows(assets_dir, game, version, clips, ticked=(), whole=False, path=None):
             zoom = "%.2f" % got[0] if got else UNKNOWN
             sides = tuple(_pct(x) for x in got[1:]) if got else ("",) * 5
             out.append((name, card, part, crop or "", zoom) + sides
-                       + ({1: "Yes", 0: "No"}.get(loops, ""), yes, "1.00" if full else zoom, mine, other))
+                       + ({1: "Yes", 0: "No"}.get(loops, ""), yes, "1.00" if full else zoom, mine,
+                          "This mode's own copy of %s" % of if copy else other))
     return out

@@ -32,9 +32,9 @@ def _themed(tmp_path):
     return p
 
 
-def _tick_image_set(p, on):
+def _tick_image_set(p, on, key="image_set"):
     data = SM.load(p)
-    data["on"] = sorted(set(data["on"]) | {"image_set"}) if on else [k for k in data["on"] if k != "image_set"]
+    data["on"] = sorted(set(data["on"]) | {key}) if on else [k for k in data["on"] if k != key]
     SM.save(p, data)
 
 
@@ -135,18 +135,21 @@ def _spike3(monkeypatch):
     monkeypatch.setattr(lights, "project_from_spike3", lambda project: bool(project))
 
 
-def test_a_spike3_project_lists_pictures_only(tmp_path, monkeypatch):
-    """PAD-2355: a Spike 3 card takes a theme's pictures, and its Image Set row alone decides (PAD-2377 the rest)."""
+def test_a_spike3_project_lists_the_whole_theme(tmp_path, monkeypatch):
+    """PAD-2377: a Spike 3 card takes a theme's video look and music too, so its list is Spike 2's."""
     p = _themed(tmp_path)
     SV.set_picture(p, 2, TREL, _png(tmp_path / "LIGHT-CARD.png", (200, 200, 200, 255)))
     SV.set_video_on(p, 3, True)
-    assert len(W.theme_rows(_Stern(), p)) == 2
-    _spike3(monkeypatch)
+    _tick_image_set(p, True, "themes")
     rows = W.theme_rows(_Stern(), p)
-    assert [r[2] for r in rows] == [W.PENDING_THEMES] and TREL in rows[0][0]
+    assert len(rows) == 2
+    _spike3(monkeypatch)
+    assert W.theme_rows(_Stern(), p) == rows
     _tick_image_set(p, False)
-    assert [r[2] for r in W.theme_rows(_Stern(), p)] == [W.PENDING_IMAGE_SET_OFF]
-    assert "Image Set" in W.PENDING_IMAGE_SET_OFF
+    assert [r[2] for r in W.theme_rows(_Stern(), p)] == [W.PENDING_THEMES] * 2
+    _tick_image_set(p, True)
+    _tick_image_set(p, False, "themes")                 # Image Set alone carries the pictures only
+    assert sorted(r[2] for r in W.theme_rows(_Stern(), p)) == sorted([W.PENDING_THEMES, W.PENDING_THEMES_OFF])
 
 
 def test_a_moved_card_is_known_by_its_name(tmp_path):
@@ -162,7 +165,7 @@ def test_a_moved_card_is_known_by_its_name(tmp_path):
 
 
 def test_the_themes_tab_on_a_spike3_project(tmp_path, monkeypatch):
-    """The tab says it is Spike 3, ticks the Image Set row and opens no video look."""
+    """PAD-2377: the tab is Spike 2's there too: it ticks the Themes row and keeps the video look being edited open."""
     from pinball_decryptor.webui.tabs.themes import ThemesService
     p = _themed(tmp_path)
     ticked = []
@@ -175,10 +178,11 @@ def test_the_themes_tab_on_a_spike3_project(tmp_path, monkeypatch):
     tab._project = lambda: p
     tab.publish()
     tab._tick_row(True)
-    assert state["spike3"] is False and ticked == [("themes", True)]
+    assert ticked == [("themes", True)]
     _spike3(monkeypatch)
     state["edit"] = 2
+    _tick_image_set(p, True, "themes")
     tab.publish()
     tab._tick_row(True)
-    assert state["spike3"] is True and state["edit"] == 0 and state["rows"]["image_set"] is True
-    assert ticked[-1] == ("image_set", True)
+    assert state["edit"] == 2 and state["rows"]["themes"] is True
+    assert ticked == [("themes", True)] * 2

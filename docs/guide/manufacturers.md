@@ -304,6 +304,10 @@ Sonic's support was worked out.
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Retheme Map, Write, Mod Pack, Compare, Modes
+- **Inside the tabs:** Auto-transcribe
+
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name.
 
 ### Funhouse 2.0
 

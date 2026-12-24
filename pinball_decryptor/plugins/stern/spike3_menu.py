@@ -123,15 +123,34 @@ def _saved_row():
 
 
 def image_row_asked(project):
-    """PAD-2144: the project's image set names when IMAGE SET goes in this Spike 3 build's operator menu (the project
-    has image sets and IMAGE SET is ticked on the Service menu tab), else ``[]``. The Write's other gates (a card
+    """PAD-2144: the project's image set names when IMAGE SET goes in this Spike 3 build's operator menu (ticked on the
+    Service menu tab, and a theme has scene files of its own, as on Spike 2), else ``[]``. With THEMES unticked, any
+    theme's pictures bring it: a project from before PAD-2377 picks them with it alone. The Write's other gates (a card
     image, a host that can add files, a known title) are the engine's (``_scenes_for_build``)."""
     from . import scene_variants as SV
     from . import service_menu as SvM
     sets = SV.load(project)
-    if not sets or "image_set" in SvM.off_keys(project):
+    off = SvM.off_keys(project)
+    if not sets or "image_set" in off:
+        return []
+    if not SV.scene_files(sets) and not ("themes" in off and any(sets.get(k) for k in ("scenes", "images", "colour"))):
         return []
     return list(sets["names"])
+
+
+def themes_row_asked(project):
+    """PAD-2377: the project's theme names when THEMES goes in this Spike 3 build's operator menu (the project has
+    themes and THEMES is ticked on the Service menu tab), else ``[]``: :func:`image_row_asked`'s gates."""
+    from . import scene_variants as SV
+    from . import service_menu as SvM
+    sets = SV.load(project)
+    if not sets or "themes" in SvM.off_keys(project):
+        return []
+    return list(sets["names"])
+
+
+def _themes_row(names):
+    return (MS.THEMES, len(names), tuple(names), {"default": 1})
 
 
 def _image_row(names):
@@ -433,6 +452,9 @@ def rows_wanted(project, raw=None):
         rows.append(_saved_row())
     rows += access_rows(project)                        # PAD-1607
     rows += more_rows(project, raw)                     # PAD-2141 (*raw*: the game program, for PRACTICE MODE)
+    names = themes_row_asked(project)                   # PAD-2377
+    if names:
+        rows.append(_themes_row(names))
     names = image_row_asked(project)                    # PAD-2144
     if names:
         rows.append(_image_row(names))
@@ -485,8 +507,9 @@ _LEFT = {
                        "says no scores."),
     MS.CAPTIONS: ("Captions: CAPTIONS could not be added to the operator menu (%s), so this card shows no "
                   "captions."),                                                    # PAD-2399
-    MS.IMAGE_SET: ("Image sets: IMAGE SET could not be added to the operator menu (%s), so the themes are left out "
-                   "of this card."),                                               # PAD-2144
+    MS.IMAGE_SET: ("Image sets: IMAGE SET could not be added to the operator menu (%s), so a theme's pictures cannot "
+                   "be picked on their own on this card."),                        # PAD-2144
+    MS.THEMES: "Themes: THEMES could not be added to the operator menu (%s).",      # PAD-2377, as on Spike 2
     MS.SAVED_PROGRESS: ("Saved progress: SAVED PROGRESS could not be added to the operator menu (%s), so this card "
                         "saves no progress between games."),                         # PAD-2142
     MS.ONLINE_COOP: ("Online co-op: ONLINE CO-OP could not be added to the operator menu (%s). Online co-op stays "
@@ -586,6 +609,10 @@ def _placed(s, names, log):
     elif s.key == MS.IMAGE_SET:                         # PAD-2144
         log("Image sets: IMAGE SET is in the operator menu (%s). It picks which theme's pictures the screens show, "
             "1 to %d, 1 by default. A change shows from the next start of the game." % (s.where, s.values), "info")
+    elif s.key == MS.THEMES:                            # PAD-2377
+        log("Themes: THEMES is in the operator menu (%s). It picks the whole theme, 1 to %d, 1 by default. The music "
+            "changes at once. The pictures and clips change from the next start of the game." % (s.where, s.values),
+            "info")
     elif s.key == MS.SAVED_PROGRESS:                    # PAD-2142
         log("Saved progress: SAVED PROGRESS is in the operator menu (%s)." % s.where, "info")
     elif s.key == MS.ONLINE_COOP:                       # PAD-2142
@@ -596,20 +623,22 @@ def _placed(s, names, log):
         log("%s: %s is in the operator menu (%s): %s" % (lead, MS.SETTINGS[s.key][1], s.where, _DOES[s.key]), "info")
 
 
-def plan(project, reader, work, log=None, image_names=()):
+def plan(project, reader, work, log=None, image_names=(), theme_names=()):
     """The grown game program for the Spike 3 games volume *reader* (an Ext4Reader over it), or
     None when the project asks for no row this card can take (each reason in the log, as a Spike 2
     Write leaves EDITION out: the rest of the project is still written). PAD-1326: CO-OP PLAY too,
     when co-op goes on and the project switches it in the menu (its live value goes in coop.cfg:
     :meth:`MenuPlan.live`). PAD-2144: IMAGE SET too, with *image_names* (the image sets the engine built for this
-    card: :func:`.engine.spike3_scene_sets`)."""
+    card: :func:`.engine.spike3_scene_sets`). PAD-2377: and THEMES, with *theme_names*."""
     from . import spike3_modes
     log = log or (lambda *a, **k: None)
     from . import service_menu as SvM
     names = editions_wanted(project, log) if "edition" not in SvM.off_keys(project) else []
     # PAD-2141 / PAD-2142: every row rows_wanted lists (GAME DIFFICULTY and SAVED PROGRESS were left out here, so a
     # card without music modes got neither), EDITION when editions_wanted said it goes
-    wanted = ([r for r in rows_wanted(project) if r[0] != MS.IMAGE_SET and (r[0] != MS.EDITION or names)]
+    wanted = ([r for r in rows_wanted(project) if r[0] not in (MS.THEMES, MS.IMAGE_SET)
+               and (r[0] != MS.EDITION or names)]
+              + ([_themes_row(theme_names)] if theme_names else [])   # PAD-2377
               + ([_image_row(image_names)] if image_names else []))   # PAD-2144: the sets the engine built
     if not wanted:
         return None

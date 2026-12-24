@@ -510,8 +510,8 @@ it downloads the speech model.
 
 - **Chicago Gaming, Stern and Williams** number their sounds, so each one can also be
   renamed to what it says.
-- **American Pinball, Barrels of Fun, Dutch Pinball, Jersey Jack, Pinball Brothers and
-  Spooky** find each sound by its file name, so the name stays. The words go in the
+- **American Pinball, Barrels of Fun, Dutch Pinball, Jersey Jack, Pedretti, Pinball
+  Brothers and Spooky** find each sound by its file name, so the name stays. The words go in the
   sound's comment on **Replace Audio**, where you can search for them.
 - A comment you wrote yourself is kept. Long clips, such as songs with lyrics, get
   their words in the CSV and no comment.

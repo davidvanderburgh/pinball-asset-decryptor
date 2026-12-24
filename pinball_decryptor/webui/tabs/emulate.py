@@ -698,7 +698,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         # the Stern ladder, then what the last poll said (Tk showed idle
         # here and let the next poll repaint; this is that repaint, early)
         try:
-            self._boot_phases()
+            self._show_phases()
         except Exception:                                # noqa: BLE001
             pass
         self._paint_footer()

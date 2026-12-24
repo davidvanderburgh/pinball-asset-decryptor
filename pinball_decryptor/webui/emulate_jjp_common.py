@@ -175,12 +175,8 @@ class RigTabMixin(BootShowMixin, OverGameMixin):
         return self.PHASES
 
     def _show_own_phases(self):
-        super()._boot_phases()
+        self._show_phases()
         self._boot_footer()
-
-    def _boot_phases(self):
-        if self._tab_visible():          # the footer row is every tab's
-            super()._boot_phases()
 
     def _paint_footer(self):
         """The footer with no start on show: what the last status said."""

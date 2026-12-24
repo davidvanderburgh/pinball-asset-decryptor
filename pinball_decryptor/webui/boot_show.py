@@ -71,6 +71,10 @@ class BootShowMixin:
             or not b.new_game(info))
 
     def _boot_phases(self):
+        if self._tab_visible():          # the footer row is every tab's
+            self._show_phases()
+
+    def _show_phases(self):
         """The footer's row: this start's own steps, or the tab's."""
         b = self._boot if self._boot_in_footer() else None
         try:

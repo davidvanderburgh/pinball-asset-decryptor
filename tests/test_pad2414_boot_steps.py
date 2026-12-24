@@ -3,8 +3,10 @@
 Each reader is fed the lines its rig's script prints, for a first start (with
 the work ahead of it), a warm one, and one that breaks."""
 
+import os
 import shutil
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -212,3 +214,37 @@ def test_every_rig_script_parses():
         return r.returncode and "%s: %s" % (sh.name, r.stderr.decode(errors="replace"))
     with ThreadPoolExecutor(8) as pool:
         assert [bad for bad in pool.map(parse, scripts) if bad] == []
+
+
+@pytest.mark.parametrize("era, traffic, up", [
+    ("early", "550002000 0fe00 880111", 0),                 # the one board being set up
+    ("early", "880111 8802890 0 8801ff 000000", 1),         # then asked how it is, for good
+    ("later", "8801ff", 0),
+    ("later", "880211 65", 1),
+])
+def test_spike1_status_reads_both_eras_boards(era, traffic, up, tmp_path):
+    """A 2012 card's boards never sent what status.sh looked for, so its start
+    stayed on Node boards for as long as the game ran."""
+    if sys.platform == "win32" or not shutil.which("bash"):
+        pytest.skip("the rig's scripts run on Linux")
+    (tmp_path / "s1era").write_text(era + "\n")
+    (tmp_path / "ttyS4.cap").write_bytes(bytes.fromhex(traffic.replace(" ", "")))
+    script = Path(__file__).parents[1] / "tools" / "spike1_emu" / "status.sh"
+    out = subprocess.run(["bash", str(script)], capture_output=True, text=True,
+                         env=dict(os.environ, S1_WORK=str(tmp_path))).stdout
+    assert "nodes_registered=%d\n" % up in out
+
+
+def test_a_hidden_tab_leaves_the_footer_alone(tmp_path, monkeypatch):
+    """Stern has two Emulate tabs; the Spike 2 one wrote its step names over a
+    Spike 1 start's."""
+    with web_app(tmp_path, mfr="stern") as w:
+        svc = w.window.service("emulate")
+        seen = []
+        monkeypatch.setattr(w.window, "set_emulate_phases", seen.append)
+        monkeypatch.setattr(svc, "_tab_visible", lambda: False)
+        w.run(svc._paint_footer)
+        assert seen == []
+        monkeypatch.setattr(svc, "_tab_visible", lambda: True)
+        w.run(svc._paint_footer)
+        assert seen

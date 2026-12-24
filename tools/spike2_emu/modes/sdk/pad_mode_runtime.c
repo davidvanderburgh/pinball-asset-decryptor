@@ -20181,6 +20181,22 @@ static int own_menu_hidden(unsigned v)
         if (own_menu_index(own_hide[k]) == v) return 1;
     return 0;
 }
+/* PR #111 review: the game's own list as this menu opened with it, before we arranged it. Where our entry's index is
+ * Standard's too (Avengers, Foo Fighters) and ours stands first, the game's fresh list has "our" index in our place: the
+ * whole list back as the game made it says it is a new menu. 0 entries: no list to tell by */
+static unsigned own_menu_raw[OWN_MENU_MAX], own_menu_raw_n;
+static int own_menu_placed;                      /* our entry went on the menu we arranged: only then can it be missed */
+static unsigned long comp_frame_sp;              /* Prolonged Competition's (below): the menu it appended to */
+static unsigned comp_frame_at;
+static int own_menu_raw_back(const unsigned *list, unsigned cnt)
+{
+    unsigned j;
+    if (!own_menu_raw_n || cnt < own_menu_raw_n) return 0;
+    if (comp_frame_sp == own_menu_sp && comp_frame_at == own_menu_raw_n - 1) return 0;   /* the last one is its entry */
+    for (j = 0; j < own_menu_raw_n; j++)
+        if (list[j] != own_menu_raw[j]) return 0;
+    return 1;
+}
 static void own_menu_arrange(unsigned long sp, unsigned *list, unsigned *count, unsigned clast, long last_at)
 {
     unsigned cnt = *count + clast, n0, i, j, m = 0, gone, out[OWN_MENU_MAX], used[OWN_MENU_MAX];
@@ -20189,7 +20205,11 @@ static void own_menu_arrange(unsigned long sp, unsigned *list, unsigned *count, 
     own_menu_sp = sp;
     coop = team_frame_sp == sp && team_frame_n && team_frame_at <= cnt;   /* co-op's went on this menu already */
     n0 = coop ? team_frame_at : cnt;
+    own_menu_raw_n = 0;
+    own_menu_placed = 0;
     if (!n0 || n0 > OWN_MENU_MAX) return;
+    own_menu_raw_n = comp_frame_sp == sp && comp_frame_at && comp_frame_at < n0 ? comp_frame_at : n0;   /* (the game's) */
+    for (j = 0; j < own_menu_raw_n; j++) own_menu_raw[j] = list[j];
     for (j = 0; j < n0; j++) used[j] = msel_takeover || own_menu_hidden(list[j]);   /* Simon (2026-12-17): all */
     for (i = 0; i < own_order_n; i++)                 /* the owner's order */
         for (j = 0; j < n0; j++)
@@ -20497,8 +20517,10 @@ static void challenge_menu_frame(pm_reg *r)
     }
     /* Simon (2026-12-24, emulator): a menu closed and opened again inside a second (BACK at the top, then Action) is on
      * the same stack too, and the second's wait above took it for the one already arranged: the game's own menu showed,
-     * without ours. The game makes its list as each menu opens, so a list without our entry in its place is a new menu */
-    if (n && own_menu_sp == (unsigned long)sp && (ours_at >= *count + clast || list[ours_at] != entry)) {
+     * without ours. The game makes its list as each menu opens, so a list without our entry in its place is a new menu,
+     * and so is the game's own list back as it was (PR #111 review: own_menu_raw_back) */
+    if (n && own_menu_placed && own_menu_sp == (unsigned long)sp
+        && (ours_at >= *count + clast || list[ours_at] != entry || own_menu_raw_back(list, *count + clast))) {
         own_menu_sp = 0;
         frame_sp = 0;
         say("start menu: opened again at once - a new menu, arranged again");
@@ -20571,6 +20593,8 @@ static void challenge_menu_frame(pm_reg *r)
             frame_own(list, ours_at);
             say("challenge menu: MODE CHALLENGE moved up to entry %u, as the owner placed it", ours_at + 1);
         }
+        own_menu_placed = 1;
+        if (own_menu_raw_back(list, cnt)) own_menu_raw_n = 0;   /* arranged, it still starts as the game's: no telling */
         if (n != said_n)
             say("challenge menu: MODE CHALLENGE appended (entry %u of %u, the game-mode index %u) - its flippers step "
                 "through %d mode(s)%s", ours_at + 1, cnt, entry, n, mt < n ? " (some in folders)" : "");

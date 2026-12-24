@@ -137,5 +137,5 @@ def test_a_start_menu_opened_again_at_once_is_a_new_one():
     arranged and the game's own showed. The game's fresh list, without our entry in its place, tells them apart - and
     has to be asked before the entries are arranged."""
     src = open(SRC, encoding="utf-8").read()
-    new = src.index("own_menu_sp == (unsigned long)sp && (ours_at >= *count + clast || list[ours_at] != entry)")
+    new = src.index("|| list[ours_at] != entry || own_menu_raw_back(list, *count + clast))")
     assert new < src.index("own_menu_arrange((unsigned long)sp, list, count, clast, last_at);")

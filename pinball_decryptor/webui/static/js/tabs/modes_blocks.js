@@ -19,7 +19,7 @@
 // work them as on the Color profile tab (a text box keeps its own undo).
 
 import { html, render, useEffect, useLayoutEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, Twist, call,
-         openMenu, pageZoom } from "../core/ui.js";
+         holdUnsent, dropUnsent, openMenu, pageZoom } from "../core/ui.js";
 import { keepOrder, nextSort, sortedOrder } from "../core/colsort.js";
 import { still } from "../core/motion.js";
 import { LINE, LINE_EMPTY, ROOM_MIN, roomFor, makeAim, aimY, landPath, lift, popSlot, stopLanding } from "../core/blockmotion.js";   // PAD-2349
@@ -1242,18 +1242,22 @@ export function readHidden(text) {
     return Array.isArray(v) ? v.filter((x) => Array.isArray(x) && x.length === 3 && x.every((t) => typeof t === "string")) : [];
   } catch (e) { return []; }
 }
+// What a note is hidden by: its words without the number of its script, which changes as scripts are added, moved or
+// deleted (Ben: a hidden note "keeps expanding on its own"). Kept notes are read through it too, so older hides hold.
+export const noteKey = (text) => text.replace(/^Script \d+ /, "Script ");
 // The list with a note of a mode hidden (as its newest) or shown again; the oldest go when it is full.
 export function flipHidden(list, project, slug, text, hide) {
-  const next = list.filter((x) => !(x[0] === project && x[1] === slug && x[2] === text));
+  const next = list.filter((x) => !(x[0] === project && x[1] === slug && noteKey(x[2]) === noteKey(text)));
   if (hide) next.push([project, slug, text]);
   while (next.length > HIDDEN_MAX || JSON.stringify(next).length > HIDDEN_CHARS) next.shift();
   return next;
 }
 // A mode's notes and marks as [notes shown, notes hidden, marks shown]
 export function splitNotes(list, project, slug, notes, marks) {
-  const off = new Set(list.filter((x) => x[0] === project && x[1] === slug).map((x) => x[2]));
-  return [(notes || []).filter((t) => !off.has(t)), (notes || []).filter((t) => off.has(t)),
-    (marks || []).filter((m) => m.kind !== "note" || !off.has(m.text))];
+  const off = new Set(list.filter((x) => x[0] === project && x[1] === slug).map((x) => noteKey(x[2])));
+  const gone = (t) => off.has(noteKey(t));
+  return [(notes || []).filter((t) => !gone(t)), (notes || []).filter(gone),
+    (marks || []).filter((m) => m.kind !== "note" || !gone(m.text))];
 }
 function useHiddenNotes(project, slug) {
   const read = () => { try { return readHidden(localStorage.getItem(HIDDEN_NOTES)); } catch (e) { return []; } };
@@ -2129,15 +2133,25 @@ export function useModeProgram(c) {
     hist.current = { past: [], future: [], key: null, when: 0 };
     setProg(progRef.current);
   }, [c.slug]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // PAD-2411: the save that waits, sent at once by any other call (rpc.js) and when the editor closes
+  const waiting = useRef(null);
+  useEffect(() => () => { if (waiting.current) waiting.current(); }, []);
 
   const save = (next) => {
     clearTimeout(timer.current);
+    dropUnsent(waiting.current);
     setSaving(true);
     const slug = slugRef.current;
-    timer.current = setTimeout(() => {
-      Promise.resolve(call(c.save_rpc || "modes.blocks_save", slug, next)).finally(() => setSaving(false));   // PAD-1384
-    }, SAVE_MS);
+    const send = () => {
+      clearTimeout(timer.current);
+      dropUnsent(send);
+      waiting.current = null;
+      return Promise.resolve(call(c.save_rpc || "modes.blocks_save", slug, next))   // PAD-1384
+        .finally(() => { if (!waiting.current) setSaving(false); });
+    };
+    waiting.current = send;
+    holdUnsent(send);
+    timer.current = setTimeout(send, SAVE_MS);
   };
   const show = (next) => { progRef.current = next; setProg(next); save(next); };
   // key: the box changed, so a run of changes to it is one step (none = a step of its own)

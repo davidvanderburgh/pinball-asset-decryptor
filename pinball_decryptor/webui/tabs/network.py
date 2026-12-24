@@ -68,7 +68,8 @@ NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey J
 #: PAD-2273: the tab's pages, listed under it in the left menu as Play options' are: key, label, icon. Which of them
 #: a maker has is :meth:`NetworkTab._subs`; static/js/tabs/network.js draws them.
 SUBS = (('feed', 'Score feed', 'upload'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
-        ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'), ('care', 'Machine care', 'wave'))
+        ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'),
+        ('league', 'League night', 'trophy'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
 BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp')
 
@@ -397,6 +398,8 @@ class NetworkTab(BoardsCard, TabService):
                     row.update(on=bool(self.get('buttons_enabled')), what='Remote buttons')
             elif key == 'phone':
                 row.update(on=bool((self.get('phone') or {}).get('on')), note='')
+            elif key == 'league':
+                row.update(on=bool((self.get('league') or {}).get('on')), note='')
             out.append(row)
         return out
 
@@ -428,7 +431,7 @@ class NetworkTab(BoardsCard, TabService):
         if key != self.get('sub'):
             self._leave_sub()
             self.set(sub=key)
-            if key == 'phone':
+            if key in ('phone', 'league'):
                 self.phone.shown()
         return True
 
@@ -2369,6 +2372,12 @@ class NetworkTab(BoardsCard, TabService):
     @rpc
     def phone_scores(self):
         return self.phone.send_scores_here()
+
+    # ------------------------------------------------------------------ PAD-2340: league night (webui/league_host.py)
+    @rpc
+    def league_do(self, what, *args):
+        """One of league_host.DOES: a change to the night, or to the page that shows it."""
+        return self.phone.league.do(what, *args)
 
     @rpc
     def configure(self, enabled, public_keys, project):

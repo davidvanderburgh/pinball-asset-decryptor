@@ -78,7 +78,7 @@ def empty_commands(reader):
 
 def empty_filesystem(part, work, cancel=None):
     """Empty the plain ext filesystem in the scratch file *part* (never a card), and check it."""
-    from .executor import create_executor
+    from .executor import create_executor, run_code
     part, work = Path(part), Path(work)
     ex = create_executor()
     exec_part = ex.to_exec_path(str(part))
@@ -86,9 +86,11 @@ def empty_filesystem(part, work, cancel=None):
     _stop(cancel)
     # a dump of a card that was in use: its journal may need replaying first (exit 1 = fixed, which is fine here)
     try:
-        ex.run('e2fsck -fy %s >/dev/null 2>&1; rc=$?; [ "$rc" -le 1 ]' % q, timeout=600)
+        fixed = run_code(ex, 'e2fsck -fy %s >/dev/null 2>&1' % q, timeout=600)[0] <= 1
     except Exception:
-        raise ExtrasError("The machine data on this image is damaged, so it can't be emptied for sharing.") from None
+        fixed = False
+    if not fixed:
+        raise ExtrasError("The machine data on this image is damaged, so it can't be emptied for sharing.")
     with part.open('rb') as f:
         commands = empty_commands(Ext4Reader(f, 0, part.stat().st_size))
     if commands:

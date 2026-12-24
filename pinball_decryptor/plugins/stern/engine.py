@@ -41,7 +41,7 @@ from collections import namedtuple
 from ...core.source_alias import origin as _src_origin  # PAD-2022: an exported copy is the file it was copied from
 from ...core.longpath import ext as _lp
 from ...core.checksums import MUSIC_MODE_FILES_DIR, NON_ASSET_DIRS, is_other_extract
-from ...core import pad_temp
+from ...core import build_record, pad_temp
 from ...core.extract_feed import NO_FEED
 
 # The engine is wired; a missing unicorn/numpy is surfaced via the plugin's
@@ -12879,9 +12879,9 @@ def _apply_writes(out, writes):
 #: what changed since instead of starting over from the stock card
 #: (:func:`write_image`).  A build with no usable record beside it is built
 #: whole, as every build was before the record existed.
-BUILD_MANIFEST_SUFFIX = ".pad-build.json"
-#: Bumped when the record's shape changes; an older record is not trusted.
-BUILD_MANIFEST_VERSION = 1
+#: The parts of it every maker shares are core/build_record.py's (PAD-2332).
+BUILD_MANIFEST_SUFFIX = build_record.BUILD_MANIFEST_SUFFIX
+BUILD_MANIFEST_VERSION = build_record.BUILD_MANIFEST_VERSION
 #: PAD-1765: the rules an update in place goes by, written into every record.  An update
 #: puts the last build's in-place edits back to the stock bytes from the record's own
 #: ranges and works this build's out afresh, and copies a whole file again when its
@@ -12897,48 +12897,10 @@ class _CannotUpdate(Exception):
     The message is the reason, in a form the log can print."""
 
 
-def build_manifest_path(output_path):
-    """Where :func:`write_image` keeps its record of the build at
-    *output_path*."""
-    return str(output_path) + BUILD_MANIFEST_SUFFIX
-
-
-def read_build_manifest(output_path):
-    """The record of the build at *output_path*, or ``{}`` — a missing,
-    half-written or unreadable record means "there is no build here to
-    update", which every caller treats as "build whole", never as an error."""
-    import json
-    try:
-        with open(_lp(build_manifest_path(output_path)),
-                  encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _write_build_manifest(output_path, data):
-    import json
-    path = build_manifest_path(output_path)
-    tmp = path + ".tmp"
-    with open(_lp(tmp), "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.replace(_lp(tmp), _lp(path))
-
-
-def _mark_building(output_path):
-    """Lay the stub record down before the first byte is written, so a build
-    that dies half way leaves a record that refuses to be updated over.
-    ``False`` when it couldn't be written — any old record is removed too, so
-    nothing stale can vouch for the file about to be modified."""
-    try:
-        _write_build_manifest(output_path,
-                              {"version": BUILD_MANIFEST_VERSION,
-                               "building": True})
-        return True
-    except OSError:
-        _safe_remove(build_manifest_path(output_path))
-        return False
+build_manifest_path = build_record.path_for
+read_build_manifest = build_record.read
+_write_build_manifest = build_record.write
+_mark_building = build_record.mark_building
 
 
 def _log_copy_on_disk(output_path, log):
@@ -12962,23 +12924,11 @@ def _discard_output(output_path):
     _safe_remove(build_manifest_path(output_path))
 
 
-def _file_stamp(path):
-    """A file's identity for the record: path, size and mtime.  Size+mtime is
-    the identity every other cache in this app keys on (the emulator's card
-    cache, the override set's card stamp)."""
-    st = os.stat(_lp(path))
-    return {"path": os.path.abspath(str(path)), "size": st.st_size,
-            "mtime_ns": st.st_mtime_ns}
+_file_stamp = build_record.file_stamp
 
 
 def _stamp_matches(stamp, path):
-    try:
-        cur = _file_stamp(path)
-    except OSError:
-        return False
-    stamp = stamp or {}
-    return (stamp.get("size") == cur["size"]
-            and int(stamp.get("mtime_ns") or -1) == cur["mtime_ns"])
+    return build_record.stamp_matches(stamp, path, _file_stamp)
 
 
 def build_update_reason(prev, original_path, output_path, assets_dir):
@@ -12993,33 +12943,13 @@ def build_update_reason(prev, original_path, output_path, assets_dir):
     the app version that wrote the record, a copy that never landed — the
     honest answer is to start from the stock card again.
     """
-    from ... import __version__
-    if not prev:
-        return "there is no record of a build here"
-    if prev.get("building"):
-        return "the last build here did not finish"
-    # PAD-1765: a record that carries BUILD_UPDATE_RULES is updated by any version of
-    # the app that still goes by those rules, so an app update no longer costs every
-    # build a start from the original.  A record from before it names no rules: only
-    # the version that wrote it updates it.
-    if (int(prev.get("version") or 0) != BUILD_MANIFEST_VERSION
-            or (prev.get("rules") != BUILD_UPDATE_RULES
-                and prev.get("app") != __version__)):
-        return ("it was built by a different version of this app (%s)"
-                % (prev.get("app") or "unknown"))
-    if not prev.get("complete"):
-        return "the last build did not land every file"
-    stock = prev.get("stock") or {}
-    if (os.path.normcase(str(stock.get("path") or ""))
-            != os.path.normcase(os.path.abspath(str(original_path)))
-            or not _stamp_matches(stock, original_path)):
-        return ("it was built from a different original, or the original "
-                "has changed since")
-    if (os.path.normcase(os.path.abspath(str(prev.get("assets") or "")))
-            != os.path.normcase(os.path.abspath(str(assets_dir)))):
-        return "it was built from a different project folder"
-    if not _stamp_matches(prev.get("output") or {}, output_path):
-        return "the file has changed since it was built"
+    why = build_record.update_reason(prev, original_path, output_path,
+                                     assets_dir, BUILD_UPDATE_RULES,
+                                     _stamp_matches)
+    if why:
+        return why
+    if prev.get("maker"):       # another maker's build; a Stern record names none
+        return "it is not a build of this game"
     from ...core.card_extras import digest as extras_digest
     if prev.get('ssh_extras') != extras_digest(assets_dir):
         return 'remote access (SSH) changed; the system partition is built from the original'
@@ -13711,32 +13641,8 @@ def copy_build(src_path, dst_path, progress=None, cancel=None):
     *dst_path* must not exist: this never replaces a file.  Anything that stops
     the copy (*cancel* raising, a full drive) takes the half-made copy and its
     record away again and raises."""
-    from ...core import sparse_card
-    import shutil
-    if os.path.exists(_lp(dst_path)):
-        raise FileExistsError("%s already exists" % dst_path)
-    rec = read_build_manifest(src_path)
-    if not rec or rec.get("building"):
-        raise ValueError("%s has no finished build record" % src_path)
-    made = [dst_path]
-    try:
-        sparse_card.sparse_copy(_lp(src_path), _lp(dst_path),
-                                progress=progress, cancel=cancel)
-        side = str(src_path) + P2_SIDECAR_SUFFIX
-        if os.path.isfile(_lp(side)):
-            made.append(str(dst_path) + P2_SIDECAR_SUFFIX)
-            shutil.copyfile(_lp(side), _lp(made[-1]))
-        rec = dict(rec, output=_file_stamp(dst_path))
-        made.append(build_manifest_path(dst_path))
-        _write_build_manifest(dst_path, rec)
-    except BaseException:
-        for path in made:
-            try:
-                os.remove(_lp(path))
-            except OSError:
-                pass
-        raise
-    return rec
+    return build_record.copy_build(src_path, dst_path, progress, cancel,
+                                   sidecars=(P2_SIDECAR_SUFFIX,))
 
 
 def _variants_for_build(assets_dir, dest_is_device, log, ext4_available=None):

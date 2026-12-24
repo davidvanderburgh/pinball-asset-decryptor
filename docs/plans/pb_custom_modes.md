@@ -218,3 +218,29 @@ Note: Queen also reacts to both flippers held in attract with its short "TOURNAM
 ENABLED / PRESS START NOW" offer, during our 5 s hold; it times out by itself unless Start
 is pressed. Proven on the Queen rig: +1 to +2 and Easy to Medium on the page, saved, then Ramp
 Frenzy "36 s (30), shots to finish 3 (4)".
+
+## Spike 2's newer rules (PAD-2366)
+
+`shot_points`, `points_ladder`, `end_shots`, `start_max`, `cooldown`, `start_also`, `start_needs`, `sound_at`,
+`sound_shot_every` and `lamp_pattern` work as MODES.md describes them, on all four games. `penalty` does not: a mode
+here can only add points. mkpbmodes writes the keys to padmodes.cfg and `tools/padvm/pbrules.h` holds the rules on
+their own, with no game in them, so `tests/pb_rules_harness.c` can play them.
+
+`start_on` also takes `last_ball` (once per player, not again when an extra ball replays the ball), `ball_saved`,
+`extra_ball` (when it is awarded) and `multiball_end` (any multiball, the game's or ours).
+
+`ball_saved` has no address in the port. The runtime looks for the game's ball-save code when it loads, by its shape,
+and watches the call. If it doesn't find exactly one match it leaves the game alone and says so in padvm.log. The scan
+finds one match in Queen 2.1G, ABBA 1.45, Alien 4.1.2 and Predator 1.0.1. The other builds with a port (ABBA 1.41,
+Alien 4.1 and 4.1.1, Predator 1.0) were not to hand to check.
+
+A `chase` paints its dark lamps black rather than switching them off: the game also keeps an on/off bit for each lamp
+and lights a lamp in mode 0 whose bit is set.
+
+### Proof
+
+`tools/pb_modes/proof_pb2366.py modes <dir>` writes the modes and `proof_pb2366.sh` plays them on a rig slot, hidden
+and muted. Passed on 2026-12-24 on Predator 1.0.1 (FAST): every key above, and `ball_saved` from the game's own save,
+`multiball_end` after a two-ball multiball, and `extra_ball` with the game's count raised in its memory. A second,
+plain game (`last`) started the `last_ball` mode on ball 3, and not again when the extra ball replayed ball 3. A game
+gives back a ball that touched no playfield switch, so the script taps one before each drain.

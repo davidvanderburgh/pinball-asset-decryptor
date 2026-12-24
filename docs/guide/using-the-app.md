@@ -906,7 +906,9 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 **Project ▾ > Compare projects…** lists how the open project (A) differs from another project (B) of the same game.
 
 - **Compare:** pictures, scenes, themes, text, videos, sounds, music modes, service menu, options and modes side by side, with search, filters and a web page report. Comparing changes nothing in either project.
-- **Scenes, themes, service menu and modes:** these need a Stern Spike 2 project. On other projects pictures, text, videos and sounds are compared.
+- **Every maker:** pictures, text, videos, sounds, music modes, service menu, options and packs.
+- **Stern Spike 2 and Spike 3 only:** scenes and themes.
+- **Stern only:** modes. On other makers PAD keeps one set of modes for the game, so every project of it has the same ones.
 - **Options, layouts and modes:** one that is merged takes the place of the one in (A). The two are not mixed. Server addresses and passwords are never compared or copied.
 - **Videos and sounds:** a merge copies them into the folder **Merged files** in (A) and picks them on its tabs.
 - **Reference:** add an untouched extract of the original game to see who made each change.

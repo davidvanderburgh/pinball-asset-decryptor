@@ -463,8 +463,9 @@ class JJPManufacturer(Manufacturer):
             names = sorted(os.listdir(assets_dir))
         except OSError:
             return None
+        from ...core.checksums import NON_ASSET_DIRS     # PAD's own folders: merged and shared files, builds
         roots = [os.path.join(assets_dir, n) for n in names
-                 if not n.startswith(".") and n.lower() != "system"
+                 if not n.startswith(".") and n.lower() != "system" and n not in NON_ASSET_DIRS
                  and os.path.isdir(os.path.join(assets_dir, n))]
         return roots or None
 

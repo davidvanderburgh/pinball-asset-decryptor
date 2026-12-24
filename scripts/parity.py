@@ -236,6 +236,7 @@ def _mac_emulator(mfr):
 
 
 CORE_ROWS = [
+    ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
     ("Wi-Fi options", _core("wifi_card")),

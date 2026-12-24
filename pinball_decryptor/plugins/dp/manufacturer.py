@@ -202,8 +202,9 @@ class DutchPinballManufacturer(Manufacturer):
             from .pipeline import DECODED_DIR
         except ImportError:
             DECODED_DIR = "_DECODED VIDEOS"
+        from ...core.checksums import NON_ASSET_DIRS     # PAD's own folders: merged and shared files, builds
         roots = [os.path.join(assets_dir, d) for d in os.listdir(assets_dir)
-                 if d != DECODED_DIR
+                 if d != DECODED_DIR and d not in NON_ASSET_DIRS
                  and os.path.isdir(os.path.join(assets_dir, d))]
         return roots or None
 

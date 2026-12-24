@@ -530,9 +530,13 @@ value challenge_menu_sets_on   1    # the pick is a challenge game of the mode's
 # ---- PAD-2378: phone Wi-Fi QR codes (portwifi.py) ----
 site wifi_qr_store  0x0037fc20 0xf0002823 0xf9470463
 
-# ---- PAD-2378: scenes. A mode's clip and a random clip play on video_bank's surface: the framework's in_game_videos
-# scene, whose id this program names ----
-scene video_bank           60ed7e5036b8ce09d35a3e101ea6fc1380b37d97
+# ---- PAD-2378: scenes. A mode's clip and a random clip play on the full-screen surface of the song's concert film (its
+# bank: 21 films). 60ed7e50, the framework's in_game_videos, lies under the film in play: its clips show only while the
+# game's own effects bring it up. The game asks for the film again about every 3 s, which film_reask keeps off ours ----
+scene video_bank           914f6bd9d17b4173189d7fa751d0cb2daae94d92
+value film_reask 1
+# the attract pages draw 60ed7e50 (ACDC_CloudLoop on the rig), as Walking Dead Remastered's do: an attract item's clip
+scene attract_bank         60ed7e5036b8ce09d35a3e101ea6fc1380b37d97
 
 # ---- lamps (PAD-1607): read off the 64-bit light table (40-byte records, a light's device at +26), the lamp records and the device table ----
 # 86 inserts on the playfield picture; shot ties not read (shot mask 0)
@@ -622,3 +626,12 @@ lamp 676          0              TUNES  # lamp 280, I/O group 8 index 57, at 248
 lamp 730          0              POPS FLASH  # lamp 281, I/O group 8 index 67, at 275,237
 lamp 663          0              BELL DEVIL HORNS  # lamp 282, I/O group 8 index 68, at 194,271
 lamp 714          0              TOP LEFT GI-WHT  # lamp 305, I/O group 9 index 0, at 180,116
+
+# ---- PAD-2378: handicaps. The game's song select has the flippers and Action at each ball's start: the pick has them
+# first, and shows on the player's own score panel in place of its name (PLAYER 1 ... PLAYER 4, the format at 0x006fc648).
+# The receiver display above cannot show it: its letters are artwork ----
+# the text setter (it locks the text itself), and where a text keeps its words
+site set_text         0x0064c7e0 0xa9bc7bfd 0x910003fd
+value text_words 0x100
+text hand_label PLAYER
+value hand_pick_first 1

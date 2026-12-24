@@ -4345,6 +4345,35 @@ static int sv_call(void *surf, void *name)
     return ((int (*)(void *, void *, int))(unsigned long)fn("surface_set_video"))(surf, name, 0);
 }
 
+/* PAD-2378: a title whose clip surface shows a film the game asks for again every few seconds all ball (AC/DC
+ * Remastered: the song's concert film, about every 3 s), `value film_reask 1`: a clip of ours was off the glass at the
+ * next ask. While ours plays, the game's asks go to the attract bank's surface instead, which has no such clip (the
+ * setter returns 0 and changes nothing), and the film last asked for is put back as ours ends. */
+static char film_last[80];
+static unsigned film_kept;
+
+static void film_ask(pm_reg *r)
+{
+    const pm_addr *s = (const pm_addr *)(unsigned long)r[1];
+    const char *name = s ? (const char *)(unsigned long)s[0] : 0;
+    void *other;
+    if (ck_ours || clip2_attract || !clip2_surf || r[0] != (pm_reg)(unsigned long)clip2_surf || !name || !name[0]) return;
+    str_copy(film_last, sizeof film_last, name, sizeof film_last);
+    if (!clip.on || (other = clipv_scene_surface("attract_bank")) == 0 || other == clip2_surf) return;
+    r[0] = (pm_reg)(unsigned long)other;
+    if (!film_kept++) say("clip: the game asked for its film \"%.60s\" again - ours keeps the surface to its end", name);
+}
+
+static int clip2_start(void *surf, const char *name);
+static void film_back(void)
+{
+    if (!film_last[0] || clip2_attract || !clip2_surf || !pm_port_value("film_reask", 0)) return;
+    say("clip: ours is over - the game's film \"%.60s\" is back on the surface (asked for %u time(s) meanwhile)", film_last,
+        film_kept);
+    film_kept = 0;
+    clip2_start(clip2_surf, film_last);
+}
+
 /* set and play `name` on the bank's surface: 0 when the bank has no such clip */
 static int clip2_start(void *surf, const char *name)
 {
@@ -4777,6 +4806,7 @@ void pm_clip_stop(void)
     } else if (clip_v2) {
         if (clip2_surface()) ((void (*)(void *))(unsigned long)fn("surface_stop"))(clip2_surface());
         clip2_show(0);
+        if (clip.on) film_back();
     } else {
         ((void (*)(void))(unsigned long)fn("clip_stop"))();
     }
@@ -4854,7 +4884,7 @@ static void clip_watch(void)
         surface = clip2_surface();
         state = surface ? ((int (*)(void *))(unsigned long)fn("surface_state"))(surface) : -1;
         if (state == playing) clip.seen = 1;
-        else if (clip.seen || now - clip.started > 3000) { clip.on = 0; clip2_show(0); }
+        else if (clip.seen || now - clip.started > 3000) { clip.on = 0; clip2_show(0); film_back(); }
         clip.last = now;
         return;
     }
@@ -4941,6 +4971,8 @@ static void on_frame_kick(pm_reg *r)
 static int have_sites(const char *const *names);
 static int have_data(const char *const *names);
 static int have_values(const char *const *names);
+static int sv_film;
+static int sv_hook(void);
 static void clip_can_arm(void)
 {
     if (can & PM_CAN_CLIPS) return;
@@ -4964,6 +4996,7 @@ static void clip_can_arm(void)
              && (pm_scene_id("video_bank") || site("video_surface"))) {
         can |= PM_CAN_CLIPS;          /* item 164: clip v2, the surface itself */
         clip_v2 = 1;
+        if (pm_port_value("film_reask", 0) && pm_scene_id("attract_bank")) sv_film = sv_hook();   /* PAD-2378 */
     }
 }
 
@@ -5094,6 +5127,7 @@ static int sv_sf;
 static void sf_set_video(const pm_reg *r);
 static void on_surface_set_video(pm_reg *r)
 {
+    if (sv_film) film_ask(r);             /* PAD-2378 */
     if (sv_sf) sf_set_video(r);           /* PAD-1464: first, the name as the game asked */
     if (sv_ck) ck_seen(r);                /* PAD-530: first, before a variant swaps the name */
     if (sv_bd) bd2_seen(r);
@@ -23388,6 +23422,19 @@ static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* each switch's record, as 
 #define EDGE_HIDES 4
 static struct { volatile unsigned id; pm_addr at; unsigned short bits; volatile unsigned char held; } edge_hid[EDGE_HIDES];
 static volatile int edge_hid_n;              /* the slots in use so far (a free one's id is 0) */
+/* PAD-2378: a title whose ball starts with a choice of its own on the flippers and Action (AC/DC Remastered's songs;
+ * `value hand_pick_first 1`): the handicap's pick has those buttons first. `on` while a pick is open; `eat` a bit per
+ * button whose press closed it or was held through its close: hidden until let go, so the game never sees half of it */
+static struct { volatile int on; volatile unsigned eat; unsigned id[3], start; } hand_hide;
+static int switch_held(unsigned id);
+static int hand_hides(unsigned id)
+{
+    unsigned k;
+    for (k = 0; k < 3 && hand_hide.id[k] != id; k++) ;
+    if (!id || k == 3) return 0;
+    if (hand_hide.eat & (1u << k)) return 1;
+    return hand_hide.on && !(hand_hide.start && switch_held(hand_hide.start));   /* Start + a flipper: the game's reset */
+}
 
 static int edge_hidden(unsigned id)
 {
@@ -23568,7 +23615,7 @@ static void on_switch_edge(pm_reg *r)
     else frame_edge_alone(id, level, flags, pol);          /* PAD-2078: a folder of MODE CHALLENGE, no co-op */
     if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1051: a press the game is not to see */
+    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat)  /* PAD-1051: a press the game is not to see */
         edge_hide_edge(id, base, desc, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at),
                        (pol & 4u) ? 1u : 0u, (level & 1u) == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -23683,7 +23730,7 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     else frame_edge_alone(id, level, flags, pol);          /* PAD-2078: a folder of MODE CHALLENGE, no co-op */
     if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1673: Spike 2's hider, 64-bit */
+    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat)  /* PAD-1673: Spike 2's hider, 64-bit */
         edge_hide_edge(id, 0, desc, (volatile unsigned char *)(rec + (pm_addr)edge64.level_at), (pol & 4u) ? 1u : 0u,
                        level == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -28585,6 +28632,7 @@ static int coop_hides(unsigned id)
     if (btn_hide_n && btn_hides(id)) return 1;   /* PAD-1404: a mode's menu has the button */
     if (acode.hide && id && (id == acode.sw[0] || id == acode.sw[1] || id == acode.sw[2]))
         return 1;                                /* PAD-1746: the set's flippers and Action are its own */
+    if ((hand_hide.on || hand_hide.eat) && hand_hides(id)) return 1;   /* PAD-2378: the handicap's pick has them first */
     if (sg_hide && sg_hides(id)) return 1;       /* PAD-1656: a game on the screen has the buttons */
     /* PAD-1114: from the intro to the end of the language window the flippers and Action are ours: a skip is not a
      * language flip (nor the game's skip of its film), and the ball waits in the lane for the language and the pick */
@@ -32918,6 +32966,9 @@ static struct {
     int census;                              /* /dump/handlog.on: the reads are logged */
     unsigned long fresh_ms;              /* PAD-1449 round 5: when this game began (| 1) */
     int wait_said;                       /* ... its pick's wait said */
+    unsigned action, lane;               /* PAD-2378: handicap.cfg's Action button and shooter lane (hand_pick_first) */
+    int first, was_action, lane_seen;    /* the pick has the game's own ball-start buttons; the ball has been in the lane */
+    unsigned long lane_ms;               /* ... and left it then (| 1) */
 } hand;
 static unsigned (*hand_adj_game)(unsigned);
 #define HAND_CENSUS_IDS 1024u
@@ -32998,6 +33049,13 @@ static void hand_line(const char *s)
         p = s + 6;
         hand.start = (unsigned)number(&p, &ok);
         if (!ok) hand.start = 0;
+        return;
+    }
+    if (str_starts(s, "action ") || str_starts(s, "lane ")) {             /* PAD-2378 */
+        unsigned *at = s[0] == 'a' ? &hand.action : &hand.lane;
+        p = s + (s[0] == 'a' ? 7 : 5);
+        *at = (unsigned)number(&p, &ok);
+        if (!ok) *at = 0;
         return;
     }
     if (str_starts(s, "setting ")) {                                      /* PAD-1326: an address */
@@ -33242,10 +33300,101 @@ static void hand_records(unsigned p, int lv)
     }
 }
 
+/* PAD-2378: a title whose score panels have a printed name each (AC/DC Remastered: PLAYER 1 ... PLAYER 4; its receiver
+ * display is artwork, no text) gives that name in the port: `text hand_label PLAYER`, with `value text_words <offset>`,
+ * where a text keeps its words. The game letters the panels as they are built, which is when a ball starts, so the
+ * texts given a player's name are noted there (`site set_text`, hooked). They say the pick while it is open
+ * and the name again after. A text is written only while it still holds the words last seen in it: panels are built
+ * again as the layout changes, and an old one's memory is not the game's any more */
+#define HAND_LANE_MS 700ul                   /* the lane open this long: the ball has left it, not bounced in it */
+#define HAND_TEXTS 32u                       /* 4 panels, 3 copies of each, twice over and some */
+#define HAND_WORDS 40u
+static struct { void *text[HAND_TEXTS]; pm_addr kind[HAND_TEXTS]; char holds[HAND_TEXTS][HAND_WORDS]; unsigned next;
+                unsigned char owner[HAND_TEXTS]; unsigned held; int hooked; char words[HAND_WORDS]; } hand_ln;
+
+/* player p's own name, as the game letters it on their panel */
+static void hand_text_name(char *out, unsigned p)
+{
+    pm_snprintf(out, HAND_WORDS, "%s %u", pm_port_text("hand_label"), p);
+}
+
+/* text `i` is still the one noted: the same kind of object, holding the words last seen in it */
+static int hand_text_live(unsigned i)
+{
+    unsigned long t = (unsigned long)hand_ln.text[i], at = t + (unsigned long)pm_port_value("text_words", 0);
+    pm_addr w;
+    if (!t || !maps_has(at, sizeof(pm_addr), MAP_R) || *(pm_addr *)t != hand_ln.kind[i]) return 0;
+    w = *(pm_addr *)at;
+    return w && maps_has((unsigned long)w, HAND_WORDS, MAP_R) && str_eq((const char *)(unsigned long)w, hand_ln.holds[i]);
+}
+
+static void on_hand_text(pm_reg *r)
+{
+    const pm_addr *s = (const pm_addr *)(unsigned long)r[1];
+    const char *w = s ? (const char *)(unsigned long)s[0] : 0;
+    char name[HAND_WORDS];
+    unsigned i, p;
+    pm_str str;
+    if (!w || w[0] != pm_port_text("hand_label")[0]) return;
+    for (p = 1; p <= 4; p++) {
+        hand_text_name(name, p);
+        if (str_eq(w, name)) break;
+    }
+    if (p > 4) return;
+    for (i = 0; i < HAND_TEXTS && hand_ln.text[i] != (void *)(unsigned long)r[0]; i++) ;
+    if (i == HAND_TEXTS) i = hand_ln.next++ % HAND_TEXTS;
+    hand_ln.text[i] = (void *)(unsigned long)r[0];
+    hand_ln.kind[i] = *(const pm_addr *)(unsigned long)r[0];
+    hand_ln.owner[i] = (unsigned char)p;
+    if (hand_ln.held == p && (str = std_string(hand_ln.words)) != 0) {
+        r[1] = (pm_reg)(unsigned long)PM_STR(str);
+        w = hand_ln.words;
+    }
+    str_copy(hand_ln.holds[i], HAND_WORDS, w, HAND_WORDS);
+}
+
+static void hand_lines_say(unsigned p, const char *words)
+{
+    unsigned i;
+    for (i = 0; i < HAND_TEXTS; i++) {
+        pm_str str;
+        if (!hand_ln.text[i] || hand_ln.owner[i] != p) continue;
+        if (!prc_readable((unsigned long)hand_ln.text[i], 16) || !hand_text_live(i)) {
+            hand_ln.text[i] = 0;
+            continue;
+        }
+        if (str_eq(hand_ln.holds[i], words) || (str = std_string(words)) == 0) continue;
+        str_copy(hand_ln.holds[i], HAND_WORDS, words, HAND_WORDS);
+        ((void (*)(void *, void *))(unsigned long)fn("set_text"))(hand_ln.text[i], PM_STR(str));
+    }
+}
+
+static void hand_lines_back(void)
+{
+    char name[HAND_WORDS];
+    unsigned p = hand_ln.held;
+    if (!p) return;
+    hand_ln.held = 0;
+    hand_text_name(name, p);
+    hand_lines_say(p, name);
+}
+
+static void hand_lines_show(unsigned p, int level)
+{
+    char name[HAND_WORDS];
+    if (!hand_ln.hooked) return;
+    if (hand_ln.held && hand_ln.held != p) hand_lines_back();
+    hand_text_name(name, p);
+    pm_snprintf(hand_ln.words, HAND_WORDS, level ? "%s  HANDICAP %+d" : "%s  HANDICAP %d", name, level);
+    hand_ln.held = p;
+    hand_lines_say(p, hand_ln.words);
+}
+
 /* the top line while a pick is open */
 static void hand_line_show(unsigned p)
 {
     char words[40];
+    hand_lines_show(p, hand.level[p]);
     if (coop_ball_msg < 0) return;
     pm_snprintf(words, sizeof words, hand.level[p] ? "P%u HANDICAP %+d" : "P%u HANDICAP %d", p, hand.level[p]);
     hand.line_held = ball_line_borrow(coop.on && coop_teammates() ? COOP_MSG_ID : HAND_MSG_ID, words);
@@ -33253,6 +33402,7 @@ static void hand_line_show(unsigned p)
 
 static void hand_line_back(void)
 {
+    hand_lines_back();
     if (!hand.line_held) return;
     hand.line_held = 0;
     if (coop.on && coop_teammates()) coop_turn_show();     /* co-op's own words: PLAYER n  BALL %d */
@@ -33289,8 +33439,21 @@ static int hand_may_open(int film_up, unsigned long since_new, int intro, int ch
     return !(waits == 0 && unserved);
 }
 
-/* from the tick */
-static void hand_tick(void)
+/* PAD-2378: 1 once the ball that waited in the shooter lane has left it (the pick's buttons are the game's in play) */
+static int hand_ball_left(void)
+{
+    if (!hand.lane) return 0;
+    if (switch_held(hand.lane)) {
+        hand.lane_seen = 1;
+        hand.lane_ms = 0;
+        return 0;
+    }
+    if (!hand.lane_seen) return 0;
+    if (!hand.lane_ms) hand.lane_ms = pm_ms() | 1ul;
+    return pm_ms() - (hand.lane_ms & ~1ul) >= HAND_LANE_MS;
+}
+
+static void hand_pick_tick(void)
 {
     unsigned p, ball;
     int l, r;
@@ -33344,13 +33507,22 @@ static void hand_tick(void)
         hand.score_at_open = pm_score(pm_player());
         hand.was_left = switch_held(hand.left);
         hand.was_right = switch_held(hand.right);
-        say("handicap: player %u's pick is open at %+d (left flipper harder, right easier; the ball's first score "
-            "takes it)", p, hand.level[p]);
+        hand.was_action = hand.first && switch_held(hand.action);
+        hand.lane_seen = 0;
+        hand.lane_ms = 0;
+        say("handicap: player %u's pick is open at %+d (left flipper harder, right easier; %s)", p, hand.level[p],
+            hand.first ? "Action takes it, then the game has its buttons" : "the ball's first score takes it");
         hand_line_show(p);
         return;
     }
     if (!hand.open) return;
     if (pm_score(pm_player()) != hand.score_at_open) { hand_close("the ball scored"); return; }
+    if (hand.first) {
+        int a = switch_held(hand.action), was = hand.was_action;
+        hand.was_action = a;
+        if (a && !was) { hand_close("Action"); return; }
+        if (hand_ball_left()) { hand_close("the ball left the shooter lane"); return; }
+    }
     l = switch_held(hand.left);
     r = switch_held(hand.right);
     if (hand.start && switch_held(hand.start)) {      /* Start held with a flipper ends the game: not a pick */
@@ -33366,6 +33538,27 @@ static void hand_tick(void)
     }
     hand.was_left = l;
     hand.was_right = r;
+}
+
+/* from the tick */
+static void hand_tick(void)
+{
+    unsigned k;
+    hand_pick_tick();
+    if (!hand.first) return;
+    if (hand.open) {
+        hand_hide.eat = 0;
+        hand_hide.on = 1;
+        for (k = 0; k < 3; k++) edge_take_held(hand_hide.id[k]);   /* held since before the pick */
+        return;
+    }
+    if (hand_hide.on) {                          /* closed: a button still held stays the pick's until it is let go */
+        for (k = 0; k < 3; k++)
+            if (switch_held(hand_hide.id[k])) hand_hide.eat |= 1u << k;
+        hand_hide.on = 0;
+    }
+    for (k = 0; k < 3; k++)
+        if ((hand_hide.eat & (1u << k)) && !switch_held(hand_hide.id[k])) hand_hide.eat &= ~(1u << k);
 }
 
 static int icn_wanted(void);                    /* PAD-2389 */
@@ -33499,6 +33692,19 @@ static void hand_arm(void)
     if (have_data(msg_d)) can |= PM_CAN_MESSAGES;            /* the top line, before the gate on a card of only this */
     if (coop_ball_msg < 0) coop_ball_find();
     if (coop_ball_msg < 0) say("handicap: the game's \"BALL %%d\" line was not found - the pick does not show itself");
+    if (!hand.nopick && pm_port_value("hand_pick_first", 0)) {             /* PAD-2378 */
+        if (hand.action) {
+            hand_hide.id[0] = hand.left;
+            hand_hide.id[1] = hand.right;
+            hand_hide.id[2] = hand.action;
+            hand_hide.start = hand.start;
+            hand.first = 1;
+            hand_ln.hooked = pm_port_text("hand_label") && pm_port_value("text_words", 0) > 0 && site("set_text")
+                             && hook(fn("set_text"), on_hand_text);
+            if (!hand_ln.hooked) say("handicap: the pick's words cannot take the player's name on their score panel");
+            say("handicap: the pick has the flippers and Action (switch %u) before the game's own choice", hand.action);
+        } else say("handicap: handicap.cfg names no Action button - the game's own choice shares the flippers");
+    }
     say("handicap: armed - %u change(s) over the levels, %d record(s) the game copies at its start; each player picks "
         "at their first ball with the flippers (switches %u and %u)%s", changes, hand_cache_n, hand.left, hand.right,
         hand.setting ? ", while the service menu's HANDICAP is On" : "");

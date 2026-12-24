@@ -208,6 +208,8 @@ def is_spike3(prof):
 #: framework's own, which Star Wars ELG's Spike 2 census heard played) is never one. The words only swap the carrier's
 #: record while one of them is being said, so a carrier the game plays at another moment still plays its own sound.
 SPEAK_CARRIERS_A64 = {
+    # PAD-2378: no mono recording fits, so five stereo ones, none among the 61 requests its rig census heard
+    "ac_dc_remastered_0_87_spike3": (324, 332, 423, 355, 385),
     "fallout_le_0_82_spike3": (1296, 1290, 1288, 1293, 1294),
     "fallout_le_0_83_spike3": (1336, 1330, 1328, 1333, 1334),   # PAD-2204: each 0.82's + 40 (the rig census)
     "pokemon_le_0_82_spike3": (416, 442, 578, 471, 526),

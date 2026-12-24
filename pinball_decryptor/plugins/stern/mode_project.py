@@ -2804,18 +2804,17 @@ RUNTIME_CORE = (("tick", "shot_dispatch", "ball_end", "score_add"), ("cur_player
 #: valid, so Insider Connected would take a mode's points as real scores.
 INSIDER_GATE_SITES = ("agent_header", "agent_begin")
 #: what the Modes page and a Write say about a card that carries modes
-INSIDER_NOTE = ("Insider Connected: players still log in on a card with modes, but the machine "
-                "sends no game, score, high-score or achievement report to Insider Connected, and the "
-                "game awards no Insider achievements. A mode's points are not the game's stock "
-                "scoring, so they stay on the machine.")
+INSIDER_NOTE = ("Insider Connected: players still log in, and standard games are sent as usual. When one of "
+                "your modes starts, or a shot rule you changed counts, the rest of that game stays on the machine: no scores, no high scores and no "
+                "achievements are sent. The next game is sent as usual again.")
 
 #: PAD-1204: the Modes tab's Insider Connected note (PAD-2065: a chip on the head's line, this in its tooltip). David: "users see the banner at the top and assume they lose IC access which is
-#: important to a lot of users" - so it says which things on the tab hold the reports back, and that the ones under
-#: KEEPS_IC_HEAD do not
-INSIDER_TAB_NOTE = ("With modes or co-op play on the card, players still log in to Insider Connected, but the "
-                    "machine sends it no scores, high scores or achievements, because a mode's points are not the "
-                    "game's own scoring. The Play options tab's options and the Network tab's score feed change no "
-                    "score: a card with only those stays fully on Insider Connected.")
+#: important to a lot of users" - so it says standard games still count (PAD-2422: held back per game, not
+#: per card), and which things hold nothing back
+INSIDER_TAB_NOTE = ("Standard games still go to Insider Connected with modes or co-op play on the card. When one of "
+                    "your modes starts, or a shot rule you changed counts, the rest of that game stays on the machine: no scores, high scores or "
+                    "achievements are sent. Co-op, team and practice games stay on the machine too. The Play options "
+                    "tab's options and the Network tab's score feed change no score, so they hold nothing back.")
 #: PAD-1204: the Play options tab's note, the options that change no score
 KEEPS_IC_HEAD = "Insider Connected keeps working"
 KEEPS_IC_NOTE = ("Nothing on this tab changes a score, so a card carrying only these stays on Insider Connected: "

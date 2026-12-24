@@ -16,21 +16,18 @@ def _src():
 
 def test_4_to_6_play_1_to_3s_games(tmp_path):
     src = _src()
-    fns = (R._lift(src, "static unsigned coop_row_mode(unsigned v)")
-           + R._lift(src, "static int insider_holding(unsigned while_at, unsigned value)"))
+    fns = R._lift(src, "static unsigned coop_row_mode(unsigned v)")
     main = "#include <stdio.h>\n" + fns + r"""
 int main(void)
 {
     unsigned v;
     for (v = 0; v <= 7; v++) printf("%u", coop_row_mode(v));
-    printf(" ");
-    for (v = 0; v <= 7; v++) printf("%d", insider_holding(1, v));
-    printf(" %d\n", insider_holding(0, 0));
+    printf("\n");
     return 0;
 }
 """
-    # PAD-1073: 0 Off, 1 Classic, 2 Enhanced; an older row's 3 reads Enhanced, 4-6 Classic; Insider held back for 1-6
-    assert R._host_run(tmp_path, main).strip() == "01221110 01111110 1"
+    # PAD-1073: 0 Off, 1 Classic, 2 Enhanced; an older row's 3 reads Enhanced, 4-6 Classic
+    assert R._host_run(tmp_path, main).strip() == "01221110"
 
 
 CHAR_UP_MAIN = r"""

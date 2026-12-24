@@ -264,130 +264,18 @@ def test_the_build_takes_the_row_and_leaves_co_op_out_without_it():
     assert "coop_setting=coop_setting," in src
 
 
-def test_the_runtime_gate_holds_back_only_while_co_op_play_is_on():
+def test_the_co_op_row_off_is_the_games_own_start_button():
+    """PAD-2422: the row says whether co-op may be picked. What Insider Connected gets is the game's, not the row's."""
     from tests import test_spike2_mode_roster as R
     src = _read(os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"))
-    body = R._lift(src, "static int insider_holding(unsigned while_at, unsigned value)")
-    assert "return !while_at || coop_row_mode(value) != 0u;" in body          # no row: always; a row: not Off
-    gate = R._lift(src, "static int on_agent_begin(pm_reg *r)")
-    assert gate.index("insider_holding_now()") < gate.index("insider_achq >= 0")   # Off: nothing held, the query too
-    arm = R._lift(src, "static int insider_arm(void)")
-    assert "int row = at && !attract_holds() && maps_has(at, 4, MAP_R);" in arm   # only a card of co-op alone
-    assert "int per_game = !row && !at && coop_cfg_only && !attract_holds();" in arm   # PAD-1443
-    assert "} else if (per_game) {" in arm and "insider_per_game = 1;" in arm
-    wanted = R._lift(src, "static pm_addr coop_setting_wanted(void)\n{")   # ... the build says (PAD-1326; PAD-1382)
-    assert "return only && v && !sw ? setting_addr(v) : 0;" in wanted      # Simon: an Off / On row - per game
-    assert 'if (str_starts(raw + i, "switch")) sw = 1;' in wanted
+    assert "insider_while" not in src and "insider_per_game" not in src
     add = R._lift(src, "static unsigned coop_add_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)")
     assert "coop_switched_on() && coop_start_button_held()" in add             # Off: Start adds a competing player
     assert "return coop_row_mode(*(volatile const unsigned *)(unsigned long)coop.setting) != 0u;" in R._lift(
         src, "static int coop_switched_on(void)")
 
 
-# ---- round 2: the gate itself, lifted and run (a host C toolchain; on Windows compile it in PAD-Runtime) ---------------
-GATE_MAIN = r"""
-#include <stdio.h>
-#include <string.h>
-#include <stdarg.h>
-static void say(const char *f, ...) { (void)f; }
-static void str_copy(char *dst, unsigned cap, const char *src, unsigned n) { (void)n; strncpy(dst, src, cap - 1); }
-#define INSIDER_ENDPOINT_MAX 96
-static char insider_endpoint[INSIDER_ENDPOINT_MAX];
-static unsigned insider_dropped[4];
-static int insider_achq = 28;
-static unsigned insider_achq_held;
-static unsigned coop_value = 0;                       /* the CO-OP PLAY row's live value (0 Off, 1 Co-op, 2 Team 2v2) */
-static int game_now, mates;                           /* PAD-1443: a game of ours starting; its teammates */
-static int coop_game_now(void) { return game_now; }
-static unsigned coop_teammates(void) { return (unsigned)mates; }
-static int coop_insider_free(void) { return 0; }      /* PAD-1449: test_pad1449_start_menu_styles */
-static int insider_per_game, insider_game_held;
-#define INSIDER_SESSION_START "/api/v3/game/session_start"
-@BLOCKED@
-@FNS@
-static int ask(const char *endpoint, unsigned type)
-{
-    unsigned r[8] = {0};
-    strcpy(insider_endpoint, endpoint);
-    r[2] = type;
-    return on_agent_begin(r);
-}
-static int sent(const char *endpoint)                /* PAD-1443: through the header, as the game sends it */
-{
-    unsigned r[8] = {0};
-    r[1] = (unsigned)(unsigned long)endpoint;
-    on_agent_header(r);
-    r[2] = 5;
-    return on_agent_begin(r);
-}
-int main(void)
-{
-    insider_while = (unsigned)(unsigned long)&coop_value;
-    coop_value = 0;
-    printf("off %d %d %d %d\n", ask("/api/v3/game/session_end", 5), ask("/api/v1/game/high_score_events", 5),
-           ask("/ingest/v1/game/game_events", 5), ask("", 28));
-    coop_value = 1;
-    printf("on %d %d %d %d %d\n", ask("/api/v3/game/session_end", 5), ask("/api/v1/game/high_score_events", 5),
-           ask("/ingest/v1/game/game_events", 5), ask("", 28), ask("/api/v1/player/properties", 5));
-    coop_value = 2;                                      /* PAD-1042: Team 2v2 holds back as co-op does */
-    printf("teams %d %d %d %d\n", ask("/api/v3/game/session_end", 5), ask("/api/v1/game/high_score_events", 5),
-           ask("/ingest/v1/game/game_events", 5), ask("", 28));
-    insider_while = 0;                                   /* a card with modes: the whole gate */
-    coop_value = 0;
-    printf("modes %d %d\n", ask("/api/v3/game/session_start", 5), ask("", 28));
-    insider_per_game = 1;                                /* PAD-1443: no row - per game */
-    printf("boot %d\n", ask("", 28));                    /* the achievement list loads: the game's own */
-    printf("std");                                       /* one call a statement: arguments run in no set order */
-    printf(" %d", sent("/api/v3/game/session_start"));
-    printf(" %d", sent("/api/v3/game/session_update"));
-    printf(" %d", sent("/api/v1/game/high_score_events"));
-    printf(" %d\n", sent("/ingest/v1/game/game_events"));
-    game_now = 1;                                        /* the start menu's cursor on CO-OP PLAY, then Start */
-    printf("ours");
-    printf(" %d", sent("/api/v3/game/session_start"));
-    game_now = 0;                                        /* the pick is spent at ball 1: the game stays held */
-    printf(" %d", sent("/api/v3/game/session_update"));
-    printf(" %d", sent("/api/v1/game/high_score_events"));
-    printf(" %d", sent("/api/v1/player/properties"));
-    printf(" %d\n", ask("", 28));
-    printf("next %d\n", sent("/api/v3/game/session_start"));
-    mates = 2;                                           /* a teammate joins mid-game: the rest is held */
-    printf("join");
-    printf(" %d", sent("/api/v3/game/session_end"));
-    printf(" %d\n", sent("/api/v1/game/high_score_events"));
-    mates = 0;
-    printf("after %d\n", sent("/ingest/v1/game/game_events"));   /* still that game */
-    return 0;
-}
-"""
-
-
-def test_the_gate_holds_back_only_while_co_op_play_is_on(tmp_path):
-    from tests import test_spike2_mode_roster as R
-    src = _read(os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"))
-    blocked = src[src.index("static const char *const INSIDER_BLOCKED[] = {"):]
-    blocked = blocked[:blocked.index("};") + 2]
-    fns = "\n".join(R._lift(src[src.index(sig + "\n{"):], sig) for sig in (     # the bodies, not a declaration
-        "static int str_starts(const char *s, const char *prefix)",
-        "static int insider_blocked(const char *endpoint)", "static unsigned coop_row_mode(unsigned v)",
-        "static int insider_holding(unsigned while_at, unsigned value)")) + "\nstatic unsigned insider_while;\n" + \
-        "static int msel_insider(void) { return -1; }   /* PAD-2004: MODE SELECT has no say here */\n" + \
-        "static void msel_session_start(void) {}\n" + \
-        R._lift(src, "static int insider_holding_now(void)") + "\n" + \
-        R._lift(src, "static void on_agent_header(pm_reg *r)") + "\n" + \
-        R._lift(src, "static int on_agent_begin(pm_reg *r)")
-    out = R._host_run(tmp_path, GATE_MAIN.replace("@BLOCKED@", blocked).replace("@FNS@", fns),
-                      flags=("-no-pie",)).splitlines()
-    assert out == ["off 0 0 0 0",            # CO-OP PLAY Off: the session, high scores, events and query all go out
-                   "on 1 1 1 1 0",           # On: all held back; the rest of Insider Connected still goes
-                   "teams 1 1 1 1",          # PAD-1042: Team 2v2 holds back the same
-                   "modes 1 1",              # a card with modes: always held back
-                   "boot 0",                 # PAD-1443: no row - the achievement list is the game's own
-                   "std 0 0 0 0",            # ... a Standard game reports as always
-                   "ours 1 1 1 0 1",         # ... a game of ours: all held, the rest of Insider Connected goes
-                   "next 0",                 # ... the next Standard game reports again
-                   "join 1 1",               # ... a teammate joined: the rest of that game held
-                   "after 1"]
+# ---- the gate itself, lifted and run: tests/test_pad2422_insider_per_game.py ----
 
 
 # ---- PAD-1552: the emulator knows every form of the card's hook ---------------------------------------------------

@@ -419,6 +419,9 @@ as the first one (64 GB) and can write it to an SD card.
 - **Load card** reads a card you built here back into the list, from the card file or
   from the SD card in the reader. Change it and **Update in place** writes only the
   images that changed, onto the same card.
+- **A new Stern release:** use **Update to** on the machine's row in **My machines**.
+  A release for the first image brings its new system partitions with it. A stopped
+  update carries on when you run it again.
 - **Recover** turns each image on a card back into a card of its own, named after the
   card it came from. It keeps the multi-boot card's boot and system partitions.
 - **Run in emulator** boots the card on the Spike 3 emulator, menu first.

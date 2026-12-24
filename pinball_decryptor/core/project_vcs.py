@@ -31,6 +31,7 @@ from .extract_source import SIDE_CAR as EXTRACT_SOURCE
 from .hashcache import CACHE_FILE as HASH_CACHE
 from .history_log import FILE_NAME as HISTORY_LOG
 from .project_file import ANCHOR_NAME, project_build_dir
+from .checksums import TIME_MACHINE_DIR
 from .project_ops import BUILD_DIR_NAME, HYDRATE_DIR
 from .session_log import PROJECT_LOG_DIR
 
@@ -78,7 +79,7 @@ def groups(project):
     ignore files leave out, in the order they list it."""
     return [
         ("What the app builds and logs", _build_dirs(project) + [PROJECT_LOG_DIR], [], []),
-        ("Caches the app rebuilds by itself", [WRITE_CACHE, HYDRATE_DIR],
+        ("The app's own caches, and the time machine's copies", [WRITE_CACHE, HYDRATE_DIR, TIME_MACHINE_DIR],
          [HASH_CACHE, PROBE_CACHE, HISTORY_LOG], []),
         ("This PC's paths and settings", [], [ANCHOR_NAME, EXTRACT_SOURCE, TEAM_SYNC_STATE], []),
         ("Whole card images and half-written files", [], ["*.img", "*.raw"], ["*.part", "*.tmp", "*.stage"]),

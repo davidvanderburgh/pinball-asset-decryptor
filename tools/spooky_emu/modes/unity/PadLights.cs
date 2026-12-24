@@ -277,7 +277,7 @@ public static class PadLights {
 
     static void Stop(string why) {
         var s = shows[cur];
-        float el = Time.unscaledTime - t0;
+        float el = PadTime.Now - t0;
         cur = -1;
         foreach (var k in painted.Keys) Glue.LampRelease(lights[k].Name);
         int n = painted.Count;
@@ -291,7 +291,7 @@ public static class PadLights {
         if (!on) return;
         if (!resolved) Resolve();
         if (!on) return;
-        float now = Time.unscaledTime;
+        float now = PadTime.Now;
         string clip = Playing();
         string key = clip == null ? "" : LsCore.Key(clip);
         if (key.Length > 0) quietSince = -1f;

@@ -17,6 +17,7 @@ from ...core.tar_utils import format_size
 from . import aaiw, cdmd, ssd
 from .formats import detect_game
 from .games import GAME_DB
+from .machine_info import update_name
 
 # Decoded cdmd videos land here (kept out of the modding baseline so they
 # are never re-packed into a built update).
@@ -402,6 +403,7 @@ class TblWritePipeline(BasePipeline):
         except (ValueError, OSError, zlib.error) as e:
             self._log("  ! Couldn't write the default settings (%s); the "
                       "build keeps the game's own." % e, "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return {}
         return files
 
@@ -487,10 +489,10 @@ class TblWritePipeline(BasePipeline):
         size = os.path.getsize(self.output_zip)
         self._log(f"  Output size: {format_size(size)}", "info")
         ver_line = f"New version: {target_version}\n" if target_version else ""
-        name_tip = (f"Name the file TBL-v{target_version}.zip. " if target_version
+        name_tip = (f"Name the file {update_name(self.output_zip, target_version)}. " if target_version
                     else "")
         self._done(True,
-            f"The Big Lebowski update built successfully.\n\n"
+            f"The update was built.\n\n"
             f"Output: {self.output_zip}\n"
             f"{ver_line}"
             f"Modified files: {len(changed)}\n"
@@ -589,7 +591,7 @@ class TblWritePipeline(BasePipeline):
                            and not d.startswith(".")
                            and (rel_dir or d not in top_skip)]
             for fn in filenames:
-                if fn.startswith("."):
+                if fn.startswith(".") or (not rel_dir and fn in top_skip):
                     continue
                 abs_path = os.path.join(dirpath, fn)
                 if os.path.islink(abs_path):

@@ -161,7 +161,8 @@ _TITLES = {"avengers_infinity": "Avengers: Infinity Quest", "dungeons_and_dragon
            "james_bond": "James Bond 007", "james_bond_60th": "James Bond 007 60th Anniversary",
            "mando": "The Mandalorian", "metallica_spike": "Metallica", "munsters": "The Munsters",
            "star_wars_elg": "Star Wars Home Edition", "sword_of_rage": "Black Knight: Sword of Rage",
-           "turtles": "Teenage Mutant Ninja Turtles", "uncanny_xmen": "The Uncanny X-Men", "beatles": "The Beatles"}
+           "turtles": "Teenage Mutant Ninja Turtles", "uncanny_xmen": "The Uncanny X-Men", "beatles": "The Beatles",
+           "ac_dc_remastered": "AC/DC Remastered", "transformers_mtmte": "Transformers"}
 
 
 def title_name(title):

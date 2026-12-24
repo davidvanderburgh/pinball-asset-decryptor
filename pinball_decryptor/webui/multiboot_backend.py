@@ -383,6 +383,8 @@ JJP = MultibootBackend(
                    ("built", "Built"), ("ready", "Ready for the stick")),
     max_cards=2, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
+    # parity: a JJP multi-boot is an install ISO: its games are gzipped partition images and an ISO is only ever
+    # written new, so nothing can be updated in place (the machine's disk has mkjjpmulti's install --image)
     update=False, bypass=False, extract=False, read_card=False,
     selector_default="/var/tmp/jjpselect",
     selector_suffix="/jjpe/gen1/padselect", selector_binary="jjpe/gen1/padselect/jjpselect",

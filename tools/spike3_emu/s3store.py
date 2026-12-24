@@ -317,16 +317,24 @@ class OpenPartition:
 # tab - the LUKS2 keyslot, AES-XTS and ext4, from the user's own OTP key - so
 # the store can use exactly that code. PAD_S3_STORE_MODE=kernel|user forces one.
 def _app_stern():
-    """The app's own spike3.py + ext4.py (pinball_decryptor/plugins/stern),
+    """The app's own spike3.py (pinball_decryptor/plugins/stern) + ext4 reader,
     loaded as a bare package so none of the app's other imports come along;
     spike3.py finds luks_otp.py (tools/stern-spike-3/tools) beside the app."""
-    import importlib
+    import importlib.util
     import types
     if "pad_s3_stern" not in sys.modules:
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         pkg = types.ModuleType("pad_s3_stern")
         pkg.__path__ = [os.path.join(root, "pinball_decryptor", "plugins", "stern")]
         sys.modules["pad_s3_stern"] = pkg
+        # spike3.py's ``from . import ext4``: the reader itself lives in
+        # core/ (PAD-2426), which this bare package has no way up to.
+        spec = importlib.util.spec_from_file_location(
+            "pad_s3_stern.ext4",
+            os.path.join(root, "pinball_decryptor", "core", "ext4_reader.py"))
+        ext4 = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ext4)
+        sys.modules["pad_s3_stern.ext4"] = pkg.ext4 = ext4
     return importlib.import_module("pad_s3_stern.spike3")
 
 

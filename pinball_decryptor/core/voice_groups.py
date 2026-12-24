@@ -383,7 +383,7 @@ def carry(source, target, audio_map):
         return 0
     there = {}
     for rel, md5 in read_baseline_any(target).items():
-        if rel.lower().endswith(".wav"):
+        if rel.lower().endswith((".wav", ".ogg")):
             there.setdefault(md5, []).append(rel)
     pairs = [(rel, there.get(md5, ())) for rel, md5 in read_baseline_any(source).items()] + list(audio_map.items())
     for rel, now in pairs:
@@ -443,11 +443,18 @@ def spoken_words(labels):
 # -- the worker's side ------------------------------------------------------------------
 
 def read_sound(path):
-    """The WAV at *path* as mono float samples at :data:`RATE`; None when there is nothing in it."""
+    """The sound at *path* as mono float samples at :data:`RATE`; None when there is nothing in it."""
     import numpy as np
-    with wave.open(path, "rb") as w:
-        ch, width, rate = w.getnchannels(), w.getsampwidth(), w.getframerate()
-        raw = w.readframes(min(w.getnframes(), LONGEST * rate))
+    try:
+        with wave.open(path, "rb") as w:
+            ch, width, rate = w.getnchannels(), w.getsampwidth(), w.getframerate()
+            raw = w.readframes(min(w.getnframes(), LONGEST * rate))
+    except (wave.Error, EOFError):                              # an .ogg or a compressed WAV (PAD-2360)
+        from .audio_eq import decode_mono
+        a = decode_mono(path, rate=RATE, max_s=LONGEST)
+        if a is None or len(a) < RATE * 0.05 or not np.abs(a).max() > 0:
+            return None
+        return a.astype("f4")
     raw = raw[:len(raw) // (width * ch) * (width * ch)]
     if width == 1:
         a = np.frombuffer(raw, "u1").astype("f4") / 128 - 1

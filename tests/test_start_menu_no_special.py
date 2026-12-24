@@ -45,8 +45,8 @@ def test_a_mode_and_a_length_go_anywhere():
     j = got.index("modes_folder ")                   # the start menu's own level
     assert got[j + 1] == "mode\tbattle 1\tEBIRAH AT THE TOP"
     assert got[got.index("ftq_folder ") + 1] == "ftq_time 10"   # a length named as PAD names it: no name on the line
-    # the one mode the map has no place for: the card's old GAME MODES folder, at the end
-    assert got[-2:] == ["modes_folder GAME MODES", "mode\tbattle 2\tBATTLE VS GIGAN"]
+    # PAD-2420: the one mode the map has no place for joins the folder that holds modes, no second GAME MODES
+    assert "modes_folder GAME MODES" not in got and "mode\tbattle 2\tBATTLE VS GIGAN" in got
     assert not [ln for ln in got if ln.startswith("ftq_time 5")]   # lengths are on the map: no default ones added
 
 

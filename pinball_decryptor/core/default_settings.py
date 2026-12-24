@@ -86,7 +86,12 @@ def read(mfr_key, path):
     mod = module_for(mfr_key)
     if mod is None:
         raise ValueError("No default settings for this maker.")
-    return mod.read(path)
+    out = mod.read(path)
+    # captions by position, always a list: the tab shows them on their own
+    # (Stern's dicts are numbered as its own menu does)
+    out.rows = [dict(r, labels=[r["labels"][i] for i in range(len(r["labels"]))])
+                if isinstance(r.get("labels"), dict) else r for r in out.rows]
+    return out
 
 
 def for_run(preset_values=None, staged_values=None, staged_names=None):

@@ -20,6 +20,8 @@ log = logging.getLogger(__name__)
 INTRO = ("Put parts of this project back the way they were extracted from the card, to "
          "start over. It works on the whole project at once: to put back one scene, use "
          "Revert on the Scenes tab instead.")
+KEPT = ("You can take this back in Project > Change history. Files of your own that you picked from "
+        "elsewhere stay where they are, and nothing on a card changes until the next Write.")
 WARNING = ("This cannot be undone: your changes to what you tick are gone for good. Files of "
            "your own that you picked from elsewhere stay where they are, and nothing on a card "
            "changes until the next Write.")
@@ -82,7 +84,7 @@ class ResetMixin:
             base = None
         self.set(reset={
             "folder": folder, "name": os.path.basename(os.path.normpath(folder)) if folder else "",
-            "ok": ok, "busy": busy, "intro": INTRO, "warning": WARNING, "base_note": base,
+            "ok": ok, "busy": busy, "intro": INTRO, "warning": KEPT if self._tm_on(folder) else WARNING, "base_note": base,
             "running": bool(getattr(self.window, "_running", False)),
             "rows": [{"key": k, "label": label, "detail": detail, "n": int(counts.get(k) or 0)}
                      for k, label, detail in PR.KINDS]})
@@ -114,8 +116,9 @@ class ResetMixin:
                 "\n".join("  •  " + PR.LABELS[k] for k in kinds))
         if not compat.messagebox.askyesno(
                 "Reset",
-                "Put back the way they were extracted:\n\n%s\n\nin %s?\n\nThis cannot be "
-                "undone." % (what, folder)):
+                "Put back the way they were extracted:\n\n%s\n\nin %s?\n\n%s" % (
+                    what, folder, "You can take it back in Project > Change history." if self._tm_on(folder)
+                    else "This cannot be undone.")):
             return False
         self._reset_token += 1
         self.set(reset=None)

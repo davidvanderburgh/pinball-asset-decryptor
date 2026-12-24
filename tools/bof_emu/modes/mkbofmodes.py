@@ -69,9 +69,9 @@ def check(mode_dir, port):
     return ms().check_modes(mode_dir, port)
 
 
-def stage(mode_dir, pad_dir, port):
+def stage(mode_dir, pad_dir, port, watch=None):
     """The pad/ folder (runtime, its GDExtension, the checked modes and their files) -> its path."""
-    return ms().stage(mode_dir, pad_dir, port)
+    return ms().stage(mode_dir, pad_dir, port, watch=watch)
 
 
 def override_text(pad_dir_on_machine):

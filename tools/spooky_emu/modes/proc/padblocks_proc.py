@@ -7,7 +7,9 @@ moments; the Program reaches the game only through its host (``Host``, over the 
 stand-in game.
 """
 import math
+import mmap
 import os
+import struct
 import time
 
 WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played", "ballend", "drain", "timer", "combo",
@@ -17,7 +19,9 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
          "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
          "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-         "startn", "endn")                    # PAD-2240
+         "startn", "endn",                    # PAD-2240
+         "logn",                              # PAD-2413
+         "at")                                # PAD-2392: Try it: this block runs now
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
@@ -29,6 +33,88 @@ LINE_WORDS, LINE_HUD, LINE_AWARD, LINE_AWARD_SUB = 0, 1, 5, 6
 
 class BadProgram(ValueError):
     pass
+
+
+# ============================================================================ PAD-2392: Try it's watched build
+class Watched(object):
+    """One watched mode's file ``blk_<key>`` in the folder PAD_BLK_DIR (its layout: tools/jjp_emu/blk_rt.h): which of
+    its blocks run, its values, and the wait before a block the helper (tools/blkwatch_core.py) asks for. Only the
+    emulator sets PAD_BLK_DIR, and only Try it's build has the ids: a machine's modes do none of this."""
+
+    HOLD_S = 2.0
+
+    def __init__(self, folder, m):
+        b = m["blocks"]
+        self.n, key = b.watch
+        self.nv, self.nt = len(b.var), len(b.t_end)
+        self.at_vars = (64 + 4 * (self.n + self.nt) + 7) & ~7
+        path = os.path.join(folder, "blk_" + key)
+        if os.path.exists(path):
+            os.remove(path)
+        size = self.at_vars + 8 * self.nv
+        with open(path, "w+b") as f:
+            f.write(b"\0" * size)
+            f.flush()
+            os.chmod(path, 0o666)
+            self.map = mmap.mmap(f.fileno(), size)
+        self.hits, self.seq = [0] * self.n, 0
+        self.put("<4I", 4, 1, self.n, self.nv, self.nt)
+        self.say(m, 0, -1, 0.0)
+        self.put("<I", 0, 0x424c4b57)
+
+    def put(self, fmt, at, *v):
+        struct.pack_into(fmt, self.map, at, *v)
+
+    def word(self, k):
+        return struct.unpack_from("<I", self.map, 4 * k)[0]
+
+    def say(self, m, player, secs, now):
+        """The mode's values, as they are now."""
+        b = m["blocks"]
+        left = [-1 if not t else max(0, min(0x7fffffff, int((t - now) * 1000))) for t in b.t_end[:self.nt]]
+        if left:
+            self.put("<%di" % len(left), 64 + 4 * self.n, *left)
+        if self.nv:
+            self.put("<%dq" % self.nv, self.at_vars,
+                     *[max(-(1 << 63), min((1 << 63) - 1, int(v))) for v in b.var[:self.nv]])
+        self.seq += 1
+        self.put("<4I", 20, 1 if m.get("running") else 0, 0xffffffff if secs < 0 else secs, max(0, player),
+                 self.seq & 0xffffffff)
+        self.put("<I", 40, int(now * 1000) & 0xffffffff)
+
+    def at(self, k):
+        """Block *k* runs now -> whether the helper asked for a stop."""
+        if not 0 <= k < self.n:
+            return False
+        self.hits[k] += 1
+        self.put("<I", 64 + 4 * k, self.hits[k] & 0xffffffff)
+        self.put("<I", 36, k)
+        return self.word(12) == 1
+
+    def hold(self, k, clock):
+        """Held before block *k* till the helper lets it go on; with nobody there two seconds."""
+        self.put("<I", 48, 0)
+        self.put("<I", 52, k + 1)
+        t0 = clock.time()
+        while self.word(13) and 0 <= clock.time() - t0 < self.HOLD_S:
+            clock.sleep(0.001)
+        self.put("<I", 52, 0)
+
+
+class WatchClock(object):
+    """The ``time`` module of a watched run: its time() leaves out what the game stood still (the watch file's word 14,
+    which the helper keeps), so the modes' clocks stand still with it."""
+
+    def __init__(self, real, first):
+        self.real, self.first, self.last = real, first, 0.0
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+    def time(self):
+        t = self.real.time()                  # the clock first: a pause is added before the game goes on
+        self.last = max(self.last, t - self.first.word(14) / 1000.0)
+        return self.last
 
 
 # ============================================================================ PAD-2133: saved progress, the store
@@ -259,6 +345,8 @@ def _has(x):
 
 def _stmt(x):
     w = x.word()
+    if w == "at":                             # PAD-2392: the next block's id, in a watched build only
+        return (w, x.int())
     if w in ("startm", "endm", "unlight", "alloff", "pass"):
         return (w,)
     if w in ("addt", "sett", "setl", "score", "prog"):
@@ -286,6 +374,9 @@ def _stmt(x):
         return ("words", t, has, v, x.int())
     if w == "log":
         return ("log", x.text())
+    if w == "logn":                           # PAD-2413: a number, by its name
+        t = x.text()
+        return ("logn", t, _val(x))
     if w in ("startn", "endn"):               # PAD-2240: another of your modes, by its file's name
         return (w, x.text())
     if w == "ctr":
@@ -362,6 +453,7 @@ class Program(object):
         self.name = name
         self.kept, self.ntimers, self.files, self.stock = [], 0, [], []
         self.start = []                       # PAD-2266: where each variable starts (bstart; none: 0)
+        self.watch = None                     # PAD-2392: (blocks, the watch file's name) in Try it's build
         self.reset, self.skey = [], {}        # PAD-2133: each variable's 0-3 (R_*); a saved one's key (bsave)
         self.sv_p, self.sv_stamp, self.sv_last = -9, 0, {}
         self.names = {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": []}
@@ -375,6 +467,11 @@ class Program(object):
                 if toks[0] == "bvars":
                     self.reset = [int(w) if w in ("0", "1", "2", "3") else R_KEPT for w in toks[1:]]
                     self.kept = [r != R_MODE for r in self.reset]
+                elif toks[0] == "bwatch":                # PAD-2392
+                    n = x.int()
+                    k = x.word() if x.i < len(x.t) else ""
+                    if 0 < n <= 65536 and SavedStore.key_ok(k):
+                        self.watch = (n, k)
                 elif toks[0] == "bstart":                # PAD-2266: where each variable starts
                     self.start = [x.int() for _w in toks[1:]]
                 elif toks[0] == "bsave":                 # PAD-2133: <variable> <key>
@@ -459,6 +556,28 @@ class Player(object):
         self.place_after = []                 # PAD-2042: (game mode, its add, our mode, ball_no) to start after ours
         self.place_by = {}                    # PAD-2042: the game mode's name -> ours that runs in its place
         self.store = None                     # PAD-2133: the SavedStore, when the Saved Progress row is on
+        self.watched = []                     # PAD-2392: (mode, its Watched), Try it's build in the emulator only
+        self.clock = None                     # ... and then the clock the modes keep
+        folder = os.environ.get("PAD_BLK_DIR")
+        for m in self.modes if folder else ():
+            if m["blocks"].watch:
+                try:
+                    self.watched.append((m, Watched(folder, m)))
+                except (OSError, IOError, ValueError) as e:
+                    host.log("%s: its blocks cannot be watched: %s" % (m["name"], e))
+        if self.watched:
+            global time
+            self.clock = time = WatchClock(getattr(time, "real", time), self.watched[0][1])
+
+    def watch_say(self, m, w):
+        secs = int(max(0.0, m["left"]) + 0.999) if m.get("running") and m.get("seconds", 0) > 0 else -1
+        w.say(m, self.host.player_up() if self.host.in_game() else 0, secs, time.time())
+
+    def watch_at(self, m, k):
+        for o, w in self.watched:
+            if o is m and w.at(k):
+                self.watch_say(m, w)
+                w.hold(k, time.real)
 
     # ------------------------------------------------------------ a walk
     def run(self, m, body):
@@ -553,6 +672,8 @@ class Player(object):
 
     def stmt(self, m, s):
         b, h, w = m["blocks"], self.host, s[0]
+        if w == "at":                         # PAD-2392
+            return self.watch_at(m, s[1])
         now = time.time()
         if w == "startm":
             if not m["running"] and not b.ending and h.playing() and h.can_start(m):
@@ -708,6 +829,8 @@ class Player(object):
                 h.coil(m, n, s[2])
         elif w == "log":
             h.log("%s says: %s" % (m["name"], s[1]))
+        elif w == "logn":
+            h.log("%s says: %s = %d" % (m["name"], s[1], self.val(m, s[2])))
 
     # ------------------------------------------------------------ lamps
     def take(self, m, lamp, owner, rgb=None, blink=0, run=None):
@@ -980,6 +1103,8 @@ class Player(object):
             self.paint_shows(m, now)
             for k, v in list(b.held.items()):
                 self.paint_one(m, k, v, now)
+        for m, w in self.watched:             # PAD-2392
+            self.watch_say(m, w)
 
     def poll_game_modes(self):
         names = set()

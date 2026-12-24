@@ -6,6 +6,7 @@ PB `.upd` files are plain gzip+tar archives — no encryption.
 import os
 import shutil
 import tarfile
+import time
 
 from ...core import clonezilla, pad_temp, remote_send_jjp
 from ...core.checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS,
@@ -184,13 +185,14 @@ class IsoExtractPipeline(BasePipeline):
 # ---------------------------------------------------------------------------
 
 def pb_random_clips(pipe, project, card):
-    """PAD-2135: the Video tab's random clips into the title's mode folder (plugins/mode_clips.py), where the Modes
-    tab's update takes them to the machine with the custom modes."""
+    """PAD-2135: the Video tab's random clips into the title's mode folder (plugins/mode_clips.py), where this
+    build and the Modes tab's take them to the machine with the custom modes."""
     from .. import mode_clips as MC
     from ..stern import clip_variants as CV
     from . import custom_modes as CM
+    from ...core import staged_modes
     want = CV.load(project)
-    label = CM.label_for_card(card) if card else ""
+    label = staged_modes.label_for(CM, card, project)
     if not label:
         if want:
             pipe._log("Random clips: the app has no custom-mode runtime for this game's version, so its clips "
@@ -198,18 +200,18 @@ def pb_random_clips(pipe, project, card):
         return 0
     n = MC.sync(project, CM.title_dir(label, seed=bool(want)), log=lambda m, lv="info": pipe._log(m, lv))
     if n:
-        pipe._log("Random clips go to the machine with this game's custom modes. On the Modes tab, build the "
-                  "update for %s after this one." % CM.display_name(label), "info")
+        pipe._log("Random clips go in with this build (%s)." % CM.display_name(label), "info")
     return n
 
 
 def pb_sounds(pipe, project, card):
     """PAD-2134: the Audio tab's music modes and sound options into the title's mode folder (plugins/mode_sounds.py),
-    where the Modes tab's update takes them to the machine with the custom modes."""
+    where this build and the Modes tab's take them to the machine with the custom modes."""
     from .. import mode_sounds as MS
     from . import custom_modes as CM
+    from ...core import staged_modes
     want = MS.any_wanted(project)
-    label = CM.label_for_card(card) if card else ""
+    label = staged_modes.label_for(CM, card, project)
     if not label:
         if want:
             pipe._log("Music modes and sounds: the app has no custom-mode runtime for this game's version, so its "
@@ -217,8 +219,7 @@ def pb_sounds(pipe, project, card):
         return 0
     n = MS.sync(project, CM.title_dir(label, seed=want), log=lambda m, lv="info": pipe._log(m, lv))
     if n:
-        pipe._log("Music modes and sounds go to the machine with this game's custom modes. On the Modes tab, build "
-                  "the update for %s after this one." % CM.display_name(label), "info")
+        pipe._log("Music modes and sounds go in with this build (%s)." % CM.display_name(label), "info")
     return n
 
 
@@ -236,6 +237,8 @@ class WritePipeline(BasePipeline):
         # PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
         # from the Default Settings tab (app._hand_default_settings)
         self.default_settings = None
+        # PAD-2359: what _title_modes finds to put in
+        self._overlay, self._carries, self._modes_why = [], "", ""
 
     def _remote_config(self, game_key):
         """PAD-2157: the project's Remote access choice, when this game can
@@ -266,6 +269,80 @@ class WritePipeline(BasePipeline):
             pb_sounds(self, self.assets_dir, card)
         except Exception as e:                              # noqa: BLE001 - the update still goes
             self._log("Music modes and sounds skipped: %s" % e, "warning")
+
+    def _title_modes(self, changed):
+        """PAD-2359: the title's custom modes, random clips and sounds, as the members the Modes tab's update has, into
+        ``self._overlay`` (``[(member, file or None for a folder, mode)]``). They are stamped for the game program
+        this build carries, so text and settings written into it stay. ``self._carries`` says what went in,
+        ``self._modes_why`` why nothing did."""
+        from ...core import staged_modes
+        from . import custom_modes as CM
+        from . import video_modes as PV
+        self._overlay, self._carries, self._modes_why = [], "", ""
+        self._random_clips(self.original_upd)              # PAD-2135
+        try:
+            label = staged_modes.label_for(CM, self.original_upd, self.assets_dir)
+            if not label or not staged_modes.anything(CM, label):
+                return
+            self._log("Adding the custom modes...", "info")
+            port, tmp = CM.load_port(label), os.path.join(self._scratch(), "modes")
+            os.makedirs(tmp)
+            internal = GAME_DB[detect_assets_game(self.assets_dir) or port["game"]]["internal_dir"].strip("/")
+            stock = CM.program_of(self.original_upd)
+            if stock is None:                           # a restore image, or a delta without the program
+                own = os.path.join(self.assets_dir, *internal.split("/"), "pinprog")
+                with open(own, "rb") as f:
+                    stock = f.read()
+            if "%016x" % CM.mk().fnv64(stock) != port["prog_fnv"]:
+                raise ValueError("the game program is not %s's own" % CM.display_name(label))
+            progs = {}
+            for prog in ("pinprog", "vidprog"):
+                path = changed.get("%s/%s" % (internal, prog))
+                if path:
+                    with open(path, "rb") as f:
+                        progs[prog] = f.read()
+            vm, upd = os.path.join(tmp, "vm"), os.path.join(tmp, "pbmodes.upd")
+            cfg = CM.stage(label, vm, folder=staged_modes.pack_folder(CM, label, tmp))
+            CM.retarget(cfg, stock, progs.get("pinprog", stock))
+            if CM.is_fast(label):
+                PV.write_fast_update(vm, self.original_upd, upd, progs=progs)
+            else:
+                PV.write_update(vm, port["game"], progs.get("pinprog", stock), upd)
+            with tarfile.open(upd, "r:gz") as tf:
+                for i, m in enumerate(tf):
+                    path = None
+                    if m.isfile():
+                        path = os.path.join(tmp, "m%05d" % i)
+                        with open(path, "wb") as f:
+                            shutil.copyfileobj(tf.extractfile(m), f)
+                    self._overlay.append((m.name.rstrip("/"), path, m.mode))
+            self._carries = staged_modes.carries(CM, label)
+            self._log("  %s: %s" % (CM.display_name(label), self._carries), "success")
+        except Exception as e:                          # noqa: BLE001 - the update still goes
+            self._overlay = []
+            self._modes_why = ("Your custom modes, random clips and sounds are not in this build. Open the Modes tab "
+                               "and fix this first: %s" % e)
+            self._log(self._modes_why, "warning")
+
+    def _add_overlay(self, dst, prefix=""):
+        """The members :meth:`_title_modes` made, at the end of the open tar *dst*."""
+        for name, path, mode in self._overlay:
+            m = tarfile.TarInfo(prefix + name)
+            m.mode, m.mtime = mode, int(time.time())
+            m.uname = m.gname = "root"
+            if path is None:
+                m.type = tarfile.DIRTYPE
+                dst.addfile(m)
+                continue
+            m.size = os.path.getsize(path)
+            with open(path, "rb") as f:
+                dst.addfile(m, f)
+            self._sent[name] = (path, mode)
+
+    def _also(self):
+        """The finish message's lines about the custom modes."""
+        return (("Also in it: %s\n" % self._carries) if self._carries else "") + (
+            "\n%s\n" % self._modes_why if self._modes_why else "")
 
     def _run(self):
         self._set_phase(0)
@@ -309,7 +386,8 @@ class WritePipeline(BasePipeline):
                 self._log(f"    {rel}", "info")
             if len(changed) > 25:
                 self._log(f"    ... and {len(changed) - 25} more", "info")
-        else:
+        self._title_modes(changed)
+        if not changed and not self._overlay:
             self._log("  No modified files found.", "info")
             self._log("  The output `.upd` will be a byte-for-byte rebuild of "
                       "the original (useful as a smoke test).", "info")
@@ -327,8 +405,6 @@ class WritePipeline(BasePipeline):
 
         self._check_cancel()
 
-        self._random_clips(self.original_upd)              # PAD-2135
-
         self._set_phase(3)
         size = os.path.getsize(self.output_upd)
         self._log(f"  Output size: {format_size(size)}", "info")
@@ -336,7 +412,7 @@ class WritePipeline(BasePipeline):
 
         msg = (f"{info['display']} update file built successfully.\n\n"
                f"Output: {self.output_upd}\n"
-               f"Modified files: {len(changed)}\n\n"
+               f"Modified files: {len(changed)}\n{self._also()}\n"
                f"Copy to a FAT32 USB drive and insert it into the machine "
                f"to install.")
         self._done(True, msg)
@@ -435,8 +511,9 @@ class WritePipeline(BasePipeline):
         self._log("Scanning for modified files...", "info")
         changed = self._with_text(self._changed_files())
         self._remote = self._remote_config(game_key)
-        if not changed and self._remote is None:
-            raise PipelineError("Scan",
+        self._title_modes(changed)
+        if not changed and not self._overlay and self._remote is None:
+            raise PipelineError("Scan", self._modes_why or
                 "No modified files found: nothing to put in the update.\n\n"
                 "Replace some audio, images, text or other files first.")
         self._log(f"  {len(changed)} modified file(s):", "info")
@@ -458,8 +535,6 @@ class WritePipeline(BasePipeline):
             raise PipelineError("Repack", f"Building the update failed: {e}")
         self._check_cancel()
 
-        self._random_clips(self.original_upd)              # PAD-2135
-
         self._set_phase(3)
         size = os.path.getsize(self.output_upd)
         self._log(f"  Output size: {format_size(size)}", "info")
@@ -467,7 +542,7 @@ class WritePipeline(BasePipeline):
         self._done(True,
             f"{info['display']} update file built successfully.\n\n"
             f"Output: {self.output_upd}\n"
-            f"Modified files: {len(changed)}\n\n"
+            f"Modified files: {len(changed)}\n{self._also()}\n"
             f"It carries only your changed files; the machine keeps the rest "
             f"of its game. Copy it to a FAT32 USB drive and install it with "
             f"GAME UPDATE in the service menu.")
@@ -502,6 +577,7 @@ class WritePipeline(BasePipeline):
                     dst.addfile(m, f)
                 self._sent[rel.replace("\\", "/")] = (abs_path, m.mode)
                 self._progress(i + 1, len(items), rel)
+            self._add_overlay(dst, "./")
             pb_remote.add(dst, self._remote, os.path.basename(self.output_upd), self._log)
         os.replace(tmp, self.output_upd)
 
@@ -513,6 +589,7 @@ class WritePipeline(BasePipeline):
             orig_paths = {self._norm_member_name(m.name) for m in members}
             sample_name = members[0].name if members else ""
             name_prefix = "./" if sample_name.startswith("./") else ""
+            ours = {name for name, _p, _m in self._overlay}
 
             with tarfile.open(self.output_upd, "w:gz",
                               format=tarfile.GNU_FORMAT) as dst:
@@ -521,6 +598,8 @@ class WritePipeline(BasePipeline):
 
                     rel = self._norm_member_name(m.name)
                     rel_alt = m.name.replace("\\", "/")
+                    if rel.rstrip("/") in ours and not m.isdir():
+                        continue                    # the custom modes' own comes last (_add_overlay)
 
                     if m.isfile() and (rel in changed or rel_alt in changed):
                         new_path = changed.get(rel) or changed.get(rel_alt)
@@ -571,6 +650,7 @@ class WritePipeline(BasePipeline):
                         if j % 25 == 0 or j == len(extras) - 1:
                             self._progress(j + 1, len(extras),
                                            f"appending: {rel}")
+                self._add_overlay(dst, name_prefix)
                 pb_remote.add(dst, self._remote,
                               os.path.basename(self.output_upd), self._log)
 

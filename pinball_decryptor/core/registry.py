@@ -1338,12 +1338,16 @@ class Manufacturer(ABC):
     #: machine" warning, until a machine says otherwise
     VIDEO_SIZE_LIMIT = (1920, 1080)
 
+    #: what a clip bigger than its slot may do on this machine, one sentence
+    #: for the user (None: core/video_sizes.RISK, not tested yet)
+    VIDEO_BIGGER_RISK = None
+
     def video_size_limit(self, assets_dir, rel, slot):
         """``(limit, why, tested)`` for one video slot: the biggest ``(w, h)``
         the machine's decoder plays (None: only the slot's size); *why* the
         slot can't change size (None: it can); *tested*, a bigger clip has
-        been seen to show right on this machine (a new pick's Imported size
-        starts on).  Default: a custom-format slot (a fixed canvas) can't;
+        been seen to play right on a real machine, not only the emulator (a
+        new pick's Imported size starts on).  Default: a custom-format slot (a fixed canvas) can't;
         anything else up to :attr:`VIDEO_SIZE_LIMIT`, untested."""
         from .video_slots import backend_for
         path = getattr(slot, "abs_path", None)

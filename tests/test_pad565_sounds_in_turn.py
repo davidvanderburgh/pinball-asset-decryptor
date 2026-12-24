@@ -225,6 +225,7 @@ def test_an_extract_of_the_card_has_its_files_in_turn_back(tmp_path):
 
 # ---- the Audio tab ----------------------------------------------------------------------------------
 def test_the_audio_tab_adds_plays_and_takes_off_files_in_turn(tmp_path, monkeypatch):
+    from pinball_decryptor.webui.shellx_common import reveal_menu_label
     from tests.test_webui_audio import _open, _project, _sidecar, _wav as wav
     from tests.webui_harness import web_app
     rel = "audio/idx0001 - Jackpot.wav"
@@ -260,9 +261,9 @@ def test_the_audio_tab_adds_plays_and_takes_off_files_in_turn(tmp_path, monkeypa
             "Add sounds to play in turn…", "One after another", "At random",   # PAD-638
             "Loudness of all 2 sounds (0 dB)…",                              # PAD-1084
             "Play sound 2 (Jackpot B.wav)", "Loudness of sound 2 (0 dB)…",   # PAD-638
-            "Take off sound 2 (Jackpot B.wav)",
+            "Take off sound 2 (Jackpot B.wav)", reveal_menu_label("Jackpot B.wav"),   # PAD-2430
             "Play sound 3 (Jackpot C.wav)", "Loudness of sound 3 (0 dB)…",
-            "Take off sound 3 (Jackpot C.wav)"]
+            "Take off sound 3 (Jackpot C.wav)", reveal_menu_label("Jackpot C.wav")]
         assert w.call("audio.menu_action", "turn_play:3", rel) is True
         assert w.state("audio")["panes"]["rep"]["name"] == "Sound 3 in turn: Jackpot C.wav"
         assert w.call("audio.menu_action", "turn_off:2", rel) is True

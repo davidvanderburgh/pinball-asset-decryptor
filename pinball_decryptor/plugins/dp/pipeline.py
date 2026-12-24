@@ -312,6 +312,11 @@ def _apply_text(self):
                   "success")
 
 
+#: PAD-2359: said when a direct write has nothing to do, for a project with only these staged
+SSD_ONLY_FILES = ("Write to SSD puts replaced files on the drive, and nothing else. Default settings go on the "
+                  "machine with an update, custom modes with a Multi-boot card.")
+
+
 class DpDirectSsdWritePipeline(BasePipeline):
     """Write modified asset files directly back onto a connected game SSD."""
     _apply_text = _apply_text
@@ -342,7 +347,7 @@ class DpDirectSsdWritePipeline(BasePipeline):
         if not changed:
             self._done(True,
                 "No modified files — the SSD already matches your assets "
-                "folder. Nothing written.")
+                "folder. Nothing written.\n\n" + SSD_ONLY_FILES)
             return
         self._log(f"  {len(changed)} modified file(s):", "info")
         for rel, _ in sorted(changed)[:25]:
@@ -406,6 +411,28 @@ class TblWritePipeline(BasePipeline):
             self.default_settings = None    # not in this build (app._on_done)
             return {}
         return files
+
+    def _modes_folder(self):
+        """PAD-2359: the title's custom modes, checked, in a folder beside the update: this game takes modes only from
+        a Multi-boot card.  -> the finish message's lines about them, or ""."""
+        from .. import proc_modes
+        from ...core import staged_modes
+        mod = proc_modes.maker("dp")
+        label = mod.label_for_card(self.original_zip)
+        if not label or not staged_modes.anything(mod, label):
+            return ""
+        out = os.path.splitext(self.output_zip)[0] + " modes"
+        try:
+            mod.mk().build(self.original_zip, mod.title_dir(label, seed=False), out, mod.load_port(label),
+                           lambda m: self._log("  " + m, "info"))
+        except Exception as e:                          # noqa: BLE001 - the update itself is fine
+            said = "Your custom modes were left out. Open the Modes tab and fix this first: %s" % e
+            self._log(said, "warning")
+            return said + "\n\n"
+        n = len(staged_modes.staged(mod, label))
+        return ("Custom modes: %d, in this folder:\n%s\n"
+                "The update cannot carry them. Pick that folder as Custom modes on the Multi-boot tab and write "
+                "the card.\n\n" % (n, out))
 
     def _run(self):
         self._set_phase(0)
@@ -485,6 +512,8 @@ class TblWritePipeline(BasePipeline):
             dp_remote.write_send_record(self.output_zip, self.assets_dir, changed, remote, program,
                                         self.original_zip, self._log)
 
+        modes = self._modes_folder()
+
         self._set_phase(3)
         size = os.path.getsize(self.output_zip)
         self._log(f"  Output size: {format_size(size)}", "info")
@@ -498,7 +527,7 @@ class TblWritePipeline(BasePipeline):
             f"Modified files: {len(changed)}\n"
             + (f"Default settings: carried in {len(self._baked)} file(s)\n"
                if self._baked else "")
-            + f"\n"
+            + f"\n{modes}"
             f"{name_tip}Copy it (do not unzip) to the root of a USB stick and "
             f"install from Service -> Software -> USB Update.")
 

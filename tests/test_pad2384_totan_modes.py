@@ -251,3 +251,26 @@ def test_the_windows_install_carries_the_built_library():
     with open(os.path.join(ROOT, "installer", "pinball_decryptor.iss"), encoding="utf-8", errors="replace") as f:
         m = re.search(r'\\tools\\pedretti_emu\\\*"; DestDir.*?Excludes: "([^"]*)"', f.read(), re.S)
     assert m and ".so" not in m.group(1) and ".bin" not in m.group(1)
+
+
+def test_the_write_tab_lists_the_modes_its_update_carries(project, tmp_path):
+    """PAD-2359's rows: the same modes Write puts in, the examples among them, and nothing before there are any."""
+    from pinball_decryptor.core import staged_modes
+    from pinball_decryptor.plugins.pedretti.manufacturer import PedrettiManufacturer
+    from pinball_decryptor.webui import write_scan
+    mfr, zip_ = PedrettiManufacturer(), str(tmp_path / "u.zip")
+    assert write_scan.title_mode_rows(mfr, str(project), zip_) == []
+    before = staged_modes.fingerprint(mfr)
+    folder = _add_modes()
+    rows = write_scan.title_mode_rows(mfr, str(project), zip_)
+    files = sorted(n for n in os.listdir(folder) if n.endswith(".mode"))
+    assert [r[0].rsplit("  \u2014  ", 1)[1] for r in rows] == files and len(files) == 2
+    assert {r[2] for r in rows} == {write_scan.PENDING_MODE}
+    assert staged_modes.fingerprint(mfr) != before
+
+
+def test_every_maker_with_modes_of_this_kind_is_on_the_write_list():
+    from pinball_decryptor.core import staged_modes
+    from pinball_decryptor.plugins import padrules_modes
+    for key, info in padrules_modes.MAKERS.items():
+        assert staged_modes.MODULES[info["cap"]] == ("..plugins.padrules_modes", key)

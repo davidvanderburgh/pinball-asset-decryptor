@@ -1214,6 +1214,11 @@ mode that another mode's blocks start needs no start rule of its own. Each maker
 Every player logs "X starts the mode Y", "X ends the mode Y", "X asks the mode
 Y to start: it cannot start now" and "X asks for the mode Y: no such mode".
 
+The log block takes `what: "data"` with a value or a condition in `value`, and
+writes "name = 4" or "name = yes". The name is the block's `text`, or the item in
+words. Stern and JJP compile it to a log call; Pinball Brothers and Spooky play
+the word `logn '<name> <value>`, last in the word list.
+
 **In the app**, New mode offers the Stern tab's three ways: Blocks, C++ or the
 form. A Blocks or C++ mode has the form too, as its Settings page. The tab
 builds a changed mode's C++ in the app's Linux after each save, and Check shows

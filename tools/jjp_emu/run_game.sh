@@ -83,6 +83,13 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
         cp -rf "$JJP_MODS_DIR"/. "$JJP_JAIL/tmp/padmodes/modes/" 2>/dev/null
     fi
     MODS_ENV='export PADMODES_RIG=1; export JJP_MODS_DIR=/tmp/padmodes/modes; export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }/tmp/padmodes/jjpmodes.so"'
+    # PAD-2392: the Modes tab watches the Blocks modes run (blkwatch.sh): its own builds of them play for this
+    # start, and keep what they say in padmodes/blk
+    if [ -n "${JJP_MODS_WATCH:-}" ] && [ -f "$JJP_MODS_WATCH/watch.id" ]; then
+        cp -f "$JJP_MODS_WATCH"/*.so "$JJP_JAIL/tmp/padmodes/modes/" 2>/dev/null
+        mkdir -p "$JJP_JAIL/tmp/padmodes/blk"; cp -f "$JJP_MODS_WATCH/watch.id" "$JJP_JAIL/tmp/padmodes/blk/"
+        MODS_ENV="$MODS_ENV; export PAD_BLK_DIR=/tmp/padmodes/blk"
+    fi
     # PAD-1817: no mode card here, so no build.json beside the modes for the
     # input trace to name the version from; it reads the image's instead
     GAMEVER=$(jjp_version)

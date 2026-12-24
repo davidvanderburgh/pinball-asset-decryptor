@@ -21,10 +21,12 @@ no package imports.
     python3 dmcrypt.py close NAME
 """
 
+import errno
 import os
 import stat
 import struct
 import sys
+import time
 
 #: struct dm_ioctl (linux/dm-ioctl.h): version[3], data_size, data_start,
 #: target_count, open_count, flags, event_nr, padding, dev, name[128],
@@ -106,25 +108,38 @@ def open_crypt(name, device, offset_sectors, length_sectors, key,
     major, minor = _decode_dev(dev)
     os.makedirs(node_dir, exist_ok=True)
     node = os.path.join(node_dir, name)
+    # Made beside and swapped in: where udev runs it makes this node too, at
+    # its own moment, so "remove, then make" could meet udev's (PAD-2408).
+    fresh = "%s.%d.new" % (node, os.getpid())
     try:
-        os.unlink(node)
+        os.unlink(fresh)
     except OSError:
         pass
-    os.mknod(node, 0o600 | stat.S_IFBLK, os.makedev(major, minor))
+    try:
+        os.mknod(fresh, 0o600 | stat.S_IFBLK, os.makedev(major, minor))
+        os.replace(fresh, node)
+    except BaseException:
+        close_crypt(name)
+        raise
     return node
 
 
-def close_crypt(name, node_dir="/dev/mapper"):
-    """Remove the mapping *name* (and its node); quiet when it is gone."""
+def close_crypt(name, node_dir="/dev/mapper", wait=2):
+    """Remove the mapping *name* (and its node); quiet when it is gone. One that is busy (udev looks at a new one
+    for a moment) is tried again for *wait* seconds."""
     try:
         os.unlink(os.path.join(node_dir, name))
     except OSError:
         pass
-    try:
-        _call(_DEV_REMOVE, _header(name, _DM_SIZE))
-        return True
-    except OSError:
-        return False
+    end = time.monotonic() + wait
+    while True:
+        try:
+            _call(_DEV_REMOVE, _header(name, _DM_SIZE))
+            return True
+        except OSError as e:
+            if e.errno != errno.EBUSY or time.monotonic() > end:
+                return False
+            time.sleep(0.05)
 
 
 def main(argv):

@@ -573,7 +573,9 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
 
     def _pex_available(self):
         """"Find in Partition Explorer" needs the Partition Explorer tab
-        (Stern Spike 2) and its service's find_in_partition."""
+        and a maker whose files core.card_paths can place on the image."""
+        if self.mfr is None or not self.mfr.finds_partition_files():
+            return False
         if not self.window.tab_visible("Partition Explorer"):
             return False
         return self._pex_jump() is not None

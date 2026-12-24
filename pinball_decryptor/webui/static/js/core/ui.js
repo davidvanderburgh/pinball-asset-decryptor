@@ -96,6 +96,7 @@ const P = {
   sd: "M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM10 3v4M13 3v4",
   disk: "M4 5h16v14H4zM4 15h16M8 18h.01",
   upload: "M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3",
+  usb: "M8 10h8v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1zM10 10V3h4v7M11.8 6.5h.4",
   download: "M12 4v12M7 11l5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3",
   print: "M7 9V3h10v6M7 17H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-3M7 14h10v7H7z",
   undo: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
@@ -481,7 +482,7 @@ export function PathField({ ns, k, value, onBrowse, browseLabel = "Browse…", p
   </div>`;
 }
 
-export function Select({ value, options, onChange, ns, k, sm, disabled, width, cls = "", title, id }) {
+export function Select({ value, options, onChange, ns, k, sm, disabled, width, cls = "", title, label, id }) {
   const opts = (options || []).map((o) => (typeof o === "object" ? o : { value: o, label: String(o) }));
   const change = (e) => {
     const v = e.target.value;
@@ -498,7 +499,7 @@ export function Select({ value, options, onChange, ns, k, sm, disabled, width, c
   }
   return html`<div class=${cx("field", sm && "sm", disabled && "disabled", cls)}
       style=${width ? `width:${typeof width === "number" ? width + "px" : width}` : undefined} ...${tip(title)}>
-    <select id=${id} value=${value ?? ""} onChange=${change} disabled=${!!disabled}>
+    <select id=${id} aria-label=${label} value=${value ?? ""} onChange=${change} disabled=${!!disabled}>
       ${runs.map((r) => (r.group ? html`<optgroup label=${r.group}>${r.items.map(one)}</optgroup>` : r.items.map(one)))}
     </select>
     <span class="caret">▾</span>

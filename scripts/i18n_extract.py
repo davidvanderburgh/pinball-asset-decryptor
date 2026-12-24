@@ -85,6 +85,8 @@ def looks_like_words(s, shown=False):
         return False                                    # ids, rpc names, paths
     if re.fullmatch(r"[A-Z0-9_]+", t) and len(t) > 3 and "_" in t:   # constants
         return False
+    if t.startswith("color-mix("):                     # a css colour
+        return False
     if re.search(r"[;{}]\s*$", t) and ":" in t:        # css
         return False
     if re.search(r"\\[nt]|\\x|\\u|\(\?|\[\^|\$\{", t):

@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 
+from ..core import block_watch as BW   # PAD-2392
 from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
@@ -33,6 +34,9 @@ from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
 SETTINGS_KEY = "spooky_modes"
+
+#: PAD-2392: Try it watches the blocks run (modes_proc.py's makers, made from this source, do not yet)
+WATCHES = True
 
 
 class SpookyModesMixin:
@@ -136,6 +140,7 @@ class SpookyModesMixin:
                 st["points_round"] = port.get("points_round") or 0
                 st["game_name"] = port.get("title") or ""
         self.set(spk=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     def _spk_blocks_state(self, port):
         """PAD-2039: the open blocks mode: its program, what the editor offers on this game, what is wrong with it."""
@@ -289,6 +294,7 @@ class SpookyModesMixin:
         st = dict(self.get("spk") or {})
         st.update(parts)
         self.set(spk=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     # ------------------------------------------------------------------ rpcs
     @rpc
@@ -544,9 +550,24 @@ class SpookyModesMixin:
         _modes, problems = SM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        pad = SM.stage_try(label, self._spk_try_base(), stock)
+        watch = BW.Watched() if WATCHES else None      # PAD-2392: its blocks light up as they run
+        pad = SM.stage_try(label, self._spk_try_base(), stock, watch=watch)
+        if watch is not None and not SM.is_pinheck(label):
+            watch.mark(pad)
         emu = self.window.service("emulate_spooky")
         if emu is None or not hasattr(emu, "launch_file"):
             raise ValueError("the Emulate tab is not in this app")
         self.window.select_tab("emulate_spooky")
-        return bool(emu.launch_file(stock, pad_overlay=pad))
+        if not emu.launch_file(stock, pad_overlay=pad):
+            return False
+        if watch is None:
+            return True
+        from . import emulate_spooky_core as spk
+        from .modes_blockwatch import SocketHelper, rig_helper
+        if SM.is_pinheck(label):
+            cmd = lambda: SocketHelper(pad + ".watch.port", watch.run)     # its game runs in the emulator's own window
+        else:
+            proc = SM.mk().engine(SM.load_port(label) or {}) == "proc"
+            cmd = rig_helper(spk, watch.run, "proc/blkwatch.sh" if proc else "blkwatch.sh")
+        self._watch_begin("spk", label, watch, cmd)
+        return True

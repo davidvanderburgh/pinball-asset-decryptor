@@ -405,3 +405,12 @@ def test_the_game_window_gets_the_playfield_keys():
     run = (RIG / "run_game.sh").read_text()
     assert "ap_emu/gamekeys.py" in run and '--mark "PB_MARK=$PB_RIG"' in run
     assert "PAD_GAMEKEYS:-$VISIBLE" in run
+
+
+def test_a_long_pause_does_not_run_every_missed_tick_at_once():
+    """pinprog's tick thread counts on from an absolute time: after a minute's Pause it ran 15,000 ticks in one go,
+    took the FAST board for lost and crashed (PAD-2392). The shim starts its count again, in pinprog alone."""
+    src = (RIG / "pbshim.c").read_text()
+    f = src.split("int clock_nanosleep(", 1)[1]
+    assert 'strcmp(program_invocation_short_name, "pinprog")' in f and "BEHIND_NS" in f
+    assert b"clock_nanosleep" in (RIG / "pbshim.so").read_bytes()

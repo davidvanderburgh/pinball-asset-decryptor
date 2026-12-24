@@ -474,7 +474,7 @@ def install_note(label):
             "started by these modes are in this update too.")
 
 
-def stage(label, out_dir):
+def stage(label, out_dir, watch=None):
     """padmodes.cfg in *out_dir*, from the title's checked modes, with the media and video modes they name -> its
     path."""
     if os.path.isdir(out_dir):
@@ -482,14 +482,14 @@ def stage(label, out_dir):
     problems = refresh_video(label)                  # PAD-2037: built as they are now
     if problems:
         raise mk().Refused("\n".join(problems))
-    p, _modes = mk().build_cfg(title_dir(label), load_port(label), out_dir)
+    p, _modes = mk().build_cfg(title_dir(label), load_port(label), out_dir, watch)
     return p
 
 
-def stage_try(label, base):
+def stage_try(label, base, watch=None):
     """The Try it folder: what the emulator's run_game.sh takes as PADVM_DIR."""
     d = os.path.join(base, label, "vm")
-    stage(label, d)
+    stage(label, d, watch)
     return d
 
 

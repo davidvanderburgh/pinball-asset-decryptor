@@ -98,6 +98,8 @@ NAMES = (
     # Simon (2026-12-22): one project's pictures and scenes on their way into another
     _n("pad_merge_", STERN, "merging two projects"),
     _n("pad_reel_", SHARED, "share reel staging"),
+    _n("pad-names-", SHARED, "a recorded game's name tables"),
+    _n("pad_fh2_", SHARED, "Funhouse 2.0 videos taken from an update beside the game"),
     _n("pad_cabstock_", STERN, "cabinet lights staging"),
     _n("pad_cabrec_", STERN, "cabinet lights recording"),
     _n("pad_sidx_", STERN, "sound index hand-over"),
@@ -172,6 +174,8 @@ NAMES = (
     _n("pad_restore_", STERN, "the project read off a card"),
     _n("pad-game-", APP, "game file export"),
     _n("pad-game-code-", APP, "game file code staging"),
+    _n("pad_fh2_", "Pedretti Gaming", "video clips out of the updates beside a Funhouse 2.0 one"),
+    _n("pad-names-", APP, "a recorded game's name tables, while its timeline is read"),
     _n("pad_vidbudget_", APP, "video fitting staging"),
     _n("pad_vidq_", APP, "video quality check / source search clips"),
     _n("pad-encprobe-", APP, "video encoder check"),

@@ -246,7 +246,7 @@ def test_the_picture_lays_the_three_buffers_over_each_other(tmp_path):
 def test_scripts_are_lf_and_source_the_path_file(script):
     text = (RIG / script).read_bytes()
     assert b"\r" not in text
-    if script != "cgcpfpath.sh":
+    if script not in ("cgcpfpath.sh", "ctl.sh"):  # ctl.sh only hands over to cgcboard.py
         assert b"cgcpfpath.sh" in text
 
 

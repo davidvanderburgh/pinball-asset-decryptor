@@ -181,7 +181,17 @@ too), so the row on the page is checked from the program (`menu_settings.check`)
   one in a slot (or of a title) already on the card is synced file by file, a file of
   the same size compared byte for byte first (every release stamps all its files anew);
   a new one is copied whole; a tree nothing claims is removed. `--dry-run` prints the
-  tab's `update-*` rows without root. A leftover `.pad_update_*` tree refuses.
+  tab's `update-*` rows without root. A `.pad_update_*` tree is an
+  image a stopped update had set aside; the next update puts it in its place.
+- **a stopped `update` carries on** (PAD-2408): run it again. It plans again from what is on the card, so files
+  already in place are not copied twice. Until then the card says "NOT FINISHED". Image 0's system partitions
+  come along when its new card has other ones.
+- **`hashes.json`** in `/games/pad` (PAD-2408): the contents of every file on record. `verify` reads the whole card
+  back against it, system partitions too, so it needs no source cards.
+- **the build copies used blocks only** (PAD-2408), still encrypted for image 0's card. Times:
+  `docs/plans/multiboot_speed.md`.
+- **mounts are private** (PAD-2408): another rig that starts during a build can't hold the card open, and what a
+  killed run left mapped is let go by the next one.
 - **`extract`**: each image as a card of its own (the card copied, its games partition
   holding that tree alone at the top), named after the card it came from.
 - **own settings** (`scores=N|name`): the hook binds `/data/nv.own/<name>/<title>` over

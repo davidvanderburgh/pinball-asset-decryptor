@@ -9,7 +9,7 @@ import { html, Roll, useState, useEffect, useMemo, PageHead, Card, Button, Field
 import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { openDialog } from "../core/dialogs.js";
-import { FlashDialog, DiagDialog, InfoDialog, flashDialogHosted } from "./write_dialogs.js";
+import { FlashDialog, UsbDialog, DiagDialog, InfoDialog, flashDialogHosted } from "./write_dialogs.js";
 
 export const css = true;
 
@@ -185,6 +185,8 @@ function Destination({ s }) {
     ${note ? html`<span class="dim small grow wr-note">${note}</span>` : html`<span class="grow"></span>`}
     ${s.send_cap ? html`<${Button} icon="globe" onClick=${() => call("write.send_to_machine")} disabled=${s.running}
       title=${s.running ? T.busyTip : s.send_tip}>Send to machine<//>` : null}
+    ${s.usb_cap ? html`<${Button} icon="usb" onClick=${() => call("write.usb_open")} disabled=${s.running || !s.usb_ready}
+      title=${s.running ? T.busyTip : s.usb_tip}>Copy to USB stick…<//>` : null}
     ${s.diagnose ? html`<${Button} onClick=${() => call("write.diag_open")} disabled=${s.running}>Card diagnostics…<//>` : null}`;
   return html`<${Card} head=${head} bodyCls="wr-dest" footer=${footer}>
     <div class="kv wr-kv">
@@ -343,6 +345,7 @@ export default function WriteTab() {
       <${ModifiedFiles} s=${s} />
     </div></div>
     ${s.flash_dlg && !s.flash_hosted && !flashDialogHosted() ? html`<${FlashDialog} f=${s.flash_dlg} />` : null}
+    ${s.usb_dlg ? html`<${UsbDialog} d=${s.usb_dlg} />` : null}
     ${s.diag ? html`<${DiagDialog} d=${s.diag} />` : null}
     ${s.info ? html`<${InfoDialog} info=${s.info} />` : null}
   </div>`;

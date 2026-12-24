@@ -20,7 +20,7 @@ from .executor import (CommandError, create_executor, find_usbipd,
                        _CREATE_FLAGS as _exec_create_flags)
 from ...core import cloud_files, runtime, space_keeper
 from ...core.card_map import CardMap
-from ...core.checksums import NON_ASSET_DIRS
+from ...core.checksums import NON_ASSET_DIRS, TRACKING_SIDECARS
 from ...core.ext4_grow import loop_unavailable_reason
 from ...core.extract_feed import NO_FEED, PREV_ORIG_DIR, HasFeed, active_feed
 from ...core.keep_awake import KeepAwake as _PreventSystemSleep
@@ -2145,6 +2145,8 @@ class DecryptionPipeline(HasFeed):
                     continue
                 ap = os.path.join(dirpath, fn)
                 rel = os.path.relpath(ap, out_dir).replace(os.sep, "/")
+                if rel in TRACKING_SIDECARS:    # callouts.csv ... at the root
+                    continue
                 if rel not in covered:
                     to_hash.append((rel, ap))
 
@@ -4927,6 +4929,8 @@ class ModPipeline(DecryptionPipeline):
                     continue
                 full_path = os.path.join(root, name)
                 rel_path = os.path.relpath(full_path, self.assets_folder).replace('\\', '/')
+                if rel_path in TRACKING_SIDECARS:   # PAD-2360
+                    continue
                 if rel_path in saved:
                     all_files.append((rel_path, full_path))
                 elif rel_path.startswith("system/"):

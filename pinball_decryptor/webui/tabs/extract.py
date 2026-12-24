@@ -47,6 +47,12 @@ MUSIC_COMMENT_TIP = (
     "the sound's comment on the Audio tab, e.g. \u201cRob Zombie - Living "
     "Dead Girl\u201d. The file keeps its own name. Needs internet.")
 
+#: PAD-2360: the same for Auto-name call-outs
+TRANSCRIBE_COMMENT_TIP = (
+    "Listens to each spoken sound and puts the words in its comment on the "
+    "Audio tab, e.g. \u201cSuper jackpot!\u201d. The file keeps its own name. "
+    "Also writes callouts.csv.")
+
 _EXPORTS = (
     "extract_input_var", "extract_output_var", "extract_input_source_var",
     "extract_drive_var", "extract_drive_display_var",
@@ -270,6 +276,7 @@ class ExtractTab(TabService):
                  decode_show=False, decode_label="",
                  deltas_show=False, deltas_help=H.DEFAULT_DELTAS_HELP,
                  deltas=[], opt_transcribe=False, opt_music=False, music_tip="",
+                 transcribe_tip="",
                  opt_duration=False, autoname_enabled=True,
                  vcs_choices=[{"value": k, "label": l} for k, l in project_vcs.CHOICES],
                  autoname_reason="",
@@ -472,6 +479,9 @@ class ExtractTab(TabService):
                                  and base),
             # PAD-2126: where Write needs the game's own file names, the song
             # name goes in the sound's comment instead of its file name
+            "transcribe_tip": (
+                "" if getattr(self.mfr, "transcribe_renames", False)
+                else TRANSCRIBE_COMMENT_TIP),
             "music_tip": ("" if getattr(self.mfr, "music_id_renames", False)
                           else MUSIC_COMMENT_TIP),
         }

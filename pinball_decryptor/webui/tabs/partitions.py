@@ -1,17 +1,21 @@
 """Partitions tab (Tk: "Partition Explorer", ``MainWindow._build_partition_tab``
 and its ``_pex_*`` methods).
 
-Open a raw Stern Spike 2 card image without mounting it, pick one of its MBR
-partitions (``sda1``..``sda4``), walk the ext4 tree lazily, preview a file in
+Open a maker's disk image, backup or update file without mounting it, pick one
+of its partitions, walk the file tree lazily, preview a file in
 place (text, or a picture of an image/font with its real size), find a file by
 path substring, extract one file / one folder / a partition / every partition,
-and (the one WRITE) replace a file on the card with one of your own.
+and (the one WRITE, on images that allow it) replace a file with one of your
+own.  Which files open, and how, is the maker's:
+``Manufacturer.partition_images`` and ``open_partition_image`` (PAD-2426).
+
+A partition in a backup has to be unpacked before it can be browsed
+(``PartitionImage.ready`` / ``prepare``): that runs on a worker with a Cancel.
 
 The tree lives here, not in the page: ``rows`` is the flattened list of the
 visible nodes (depth, open state, the Tk columns Size / Type / Changed), and
-every expand / filter / reveal rebuilds it.  All card reads go through
-``plugins.stern.explorer.CardImage`` exactly as the Tk tab did; the replace
-journal is ``core.card_edits``.  Worker threads never touch the store: they
+every expand / filter / reveal rebuilds it.  All reads go through the maker's
+``core.partition_image.PartitionImage``; the replace journal is ``core.card_edits``.  Worker threads never touch the store: they
 fill a plain dict that a loop timer polls (the Tk tab's after()-poll shape).
 """
 
@@ -23,6 +27,7 @@ import threading
 from .. import compat
 from .base import TabService, rpc
 from ...core import pad_temp
+from ...core.registry import PartitionImages
 
 #: Tk module constants (gui/main_window.py _PEX_*): the preview's file types
 #: and the byte cap for the image/font render read.
@@ -37,16 +42,19 @@ SHOW_TIP = ("Changed = the files you have replaced on this card image with "
             "session).\nUnchanged = the rest of the tree with those files "
             "left out.")
 
-INTRO = ("Browse a raw Stern card image (.raw / .img): view its partitions and "
-         "files, preview images, fonts and text, extract any file or folder "
-         "to disk, and (right-click) replace any file with one of your own — "
-         "a same-size file is written straight into its slot, and a bigger or "
-         "smaller one is resized on the card through the Linux filesystem "
-         "driver (needs WSL2). Validation records are refreshed "
-         "automatically. Browsing never changes the card; only an explicit "
-         "Replace writes to it. Changed marks the files you have replaced "
-         "here, remembered per card image — an edit made outside PAD leaves "
-         "no trace to find.")
+INTRO = ("Shows the partitions and files inside the file you open. Preview "
+         "pictures, fonts and text, and extract any file, folder or "
+         "partition to disk. Browsing never changes the file you opened.\n"
+         "A partition in a backup is unpacked to a temporary folder first. "
+         "That can take minutes and several GB of free space. The folder is "
+         "deleted when you open another file or close the app.\n"
+         "Where files can be replaced, right-click one and pick Replace "
+         "with. A file of another size needs WSL2 on Windows. Changed marks "
+         "the files you replaced here with PAD.")
+
+#: a partition bigger than this is unpacked when it is asked for, not just
+#: because the file was opened
+AUTO_UNPACK = 2 << 30
 
 BTN_LABELS = {"sel": "Extract Selected", "part": "Extract Whole Partition",
               "all": "Extract All Partitions"}
@@ -55,6 +63,15 @@ BTN_LABELS = {"sel": "Extract Selected", "part": "Extract Whole Partition",
 class _Cancelled(Exception):
     """Extract cancelled: raised inside the worker's progress callbacks so
     the ext4 walk unwinds at its next tick (Tk ``_PexCancelled``)."""
+
+
+def _clear_leftovers():
+    """Delete what a PAD that was killed had unpacked from a backup."""
+    try:
+        from ...core.clonezilla_image import clear_leftovers
+        clear_leftovers()
+    except Exception:                            # noqa: BLE001
+        pass
 
 
 def human(n):
@@ -123,17 +140,63 @@ class PartitionsTab(TabService):
         self._preview_file = None
         self._props_seq = 0
         self._box = (330, 250)          # the page's preview box, in px
+        self._maker = None              # the maker the open image belongs to
+        self._forget = False            # drop the image once the worker ends
+        threading.Thread(target=_clear_leftovers, daemon=True,
+                         name="pad-pex-leftovers").start()
         self.set(intro=INTRO, show_tip=SHOW_TIP, show_choices=list(SHOW_CHOICES),
                  parts=[], rows=[], sel=None, sel_dir=False, status="",
                  preview=None, busy=None, busy_btn=None, cancelling=False,
                  can_find=False, can_part=False, can_all=False, props=None,
+                 images=self._images(), read_only="", unpack="",
                  history=[], have_pil=_have_pil(), widths=None)
 
     # ------------------------------------------------------------------
     # hooks
     # ------------------------------------------------------------------
     def on_manufacturer(self, mfr):
+        key = getattr(mfr, "key", None)
+        if self._maker is not None and key != self._maker:
+            # the next maker can't read this image, nor should it show it
+            if self._busy:
+                self._forget = True
+                if self._cancel is not None:
+                    self._cancel.set()
+            else:
+                self._forget_image()
+        self.set(images=self._images())
         self._push_history()
+
+    def _spec(self):
+        return getattr(self.mfr, "partition_images", None) or PartitionImages()
+
+    def _images(self):
+        """The maker's words for the page."""
+        spec = self._spec()
+        return {"field": spec.field, "hint": spec.hint, "sub": spec.sub,
+                "noun": spec.noun}
+
+    def _forget_image(self):
+        self._forget = False
+        shown, self._image_path = self._image_path, None
+        self._maker = None
+        self._close_card()
+        self._part_labels = {}
+        self.partition_part_var.set("")
+        self.set(parts=[], status="")
+        # a project switch may already have put its own image in the box
+        if shown and os.path.normcase(os.path.normpath(
+                (self.partition_image_var.get() or "").strip() or ".")) == \
+                os.path.normcase(os.path.normpath(shown)):
+            self.partition_image_var.set("")
+
+    def _open_card(self, path):
+        return self.mfr.open_partition_image(path)
+
+    def _part(self):
+        """The partition on screen, or None."""
+        return next((p for p in self._part_labels.values()
+                     if p.index == self._part_index), None)
 
     def on_show(self):
         self._push_history()
@@ -154,7 +217,7 @@ class PartitionsTab(TabService):
         if shown and os.path.normcase(os.path.normpath(shown)) == \
                 os.path.normcase(os.path.normpath(path)):
             return
-        self.open_image()
+        self._open_file(quiet=True)
 
     def on_close(self):
         if self._cancel is not None:
@@ -178,17 +241,20 @@ class PartitionsTab(TabService):
             return
         var = getattr(self.window, "extract_input_var", None)
         src = ((var.get() if var is not None else "") or "").strip()
-        if (src and src.lower().endswith((".raw", ".img", ".bin"))
+        if (src and src.lower().endswith(tuple(self._spec().extensions))
                 and os.path.isfile(src)):
             self.partition_image_var.set(os.path.normpath(src))
-            self.open_image()
+            if not self._open_file(quiet=True):
+                self.partition_image_var.set("")
 
     @rpc
     def browse(self):
+        spec = self._spec()
         cur = (self.partition_image_var.get() or "").strip()
         path = self.window.ask_open(
-            "partition_image", "Select a card image",
-            [("Card image", "*.raw *.img *.bin"), ("All files", "*.*")],
+            "partition_image", "Select a %s" % spec.noun,
+            [(spec.label, " ".join("*" + e for e in spec.extensions)),
+             ("All files", "*.*")],
             initialdir=(os.path.dirname(cur) if cur else None))
         if path:
             self.partition_image_var.set(os.path.normpath(path))
@@ -197,9 +263,27 @@ class PartitionsTab(TabService):
 
     @rpc
     def open_image(self, path=None):
-        """Open the card image at the current path (or *path*) and fill the
-        partition list, selecting the first browsable ext partition."""
+        """Open the image at the current path (or *path*) and fill the
+        partition list, selecting the first browsable partition."""
+        return self._open_file(path)
+
+    def _open_file(self, path=None, quiet=False):
+        """*quiet*: nobody asked for this file by name (it came from the
+        Extract tab or the project), so what is wrong with it goes on the
+        status line, not in a dialog."""
+        def _say(box, title, text, short):
+            if quiet:
+                self.set(status=short)
+            else:
+                box(title, text)
+
         if self._busy:
+            if self._busy_kind == "prepare":
+                compat.messagebox.showinfo(
+                    "Unpacking in progress",
+                    "A partition is still being unpacked. Cancel it before "
+                    "opening another image.")
+                return False
             compat.messagebox.showinfo(
                 "Extract in progress",
                 "An extract is still running — cancel it before opening "
@@ -220,22 +304,21 @@ class PartitionsTab(TabService):
             self.partition_image_var.set(path)
         if not os.path.isfile(path):
             self.log("Could not open %s: file not found." % path, "error")
-            compat.messagebox.showerror("File not found",
-                                        "No file at:\n\n%s" % path)
+            _say(compat.messagebox.showerror, "File not found",
+                 "No file at:\n\n%s" % path, "No file at %s" % path)
             return False
         self._close_card()
         try:
-            from ...plugins.stern.explorer import CardImage
-            card = CardImage(path, logical=True)
+            card = self._open_card(path)
         except Exception as e:                   # noqa: BLE001
             self.log("Could not open %s: %s" % (path, e), "error")
-            compat.messagebox.showerror(
-                "Not a card image",
-                "Couldn't open this file as a raw card image:\n\n%s\n\n%s"
-                % (path, e))
+            _say(compat.messagebox.showerror,
+                 "Not a %s" % self._spec().noun,
+                 "Couldn't open this file:\n\n%s\n\n%s" % (path, e), str(e))
             return False
         self._card = card
         self._image_path = path
+        self._maker = getattr(self.mfr, "key", None)
         cb = self.window.cb.get("on_partition_image_opened")
         if cb is not None:
             cb(path)
@@ -243,8 +326,8 @@ class PartitionsTab(TabService):
         parts = card.partitions()
         self._part_labels = {}
         for p in parts:
-            label = "sda%d — %s (%s)%s" % (
-                p.index + 1, p.label, human(p.size),
+            label = "%s — %s (%s)%s" % (
+                p.device, p.label, human(p.size),
                 "" if p.browsable else " — not browsable")
             self._part_labels[label] = p
         self.set(parts=[{"value": lbl, "label": lbl,
@@ -256,7 +339,7 @@ class PartitionsTab(TabService):
                  % (path, len(parts), "" if len(parts) == 1 else "s"), "info")
         if first:
             self.partition_part_var.set(first)
-            self._on_partition_select()
+            self._on_partition_select(auto=True)
         else:
             labels = list(self._part_labels)
             self.partition_part_var.set(labels[0] if labels else "")
@@ -266,15 +349,16 @@ class PartitionsTab(TabService):
                 # PAD-1586: a Spike 3 card with no key to unlock it
                 self.log("This Spike 3 card's partitions are encrypted: %s."
                          % locked, "warning")
-                compat.messagebox.showwarning(
-                    "Encrypted card",
-                    "This is a Spike 3 card and its partitions are "
-                    "encrypted: %s." % locked)
+                text = ("This is a Spike 3 card and its partitions are "
+                        "encrypted: %s." % locked)
+                _say(compat.messagebox.showwarning, "Encrypted card", text,
+                     text)
                 return True
-            self.log("No browsable ext filesystem on this image.", "warning")
-            compat.messagebox.showwarning(
-                "Nothing to browse",
-                "This image has no browsable ext filesystem.")
+            text = ("This file has no partitions." if not parts else
+                    "None of the partitions in this file can be browsed.")
+            self.log(text, "warning")
+            _say(compat.messagebox.showwarning, "Nothing to browse", text,
+                 text)
         return True
 
     @rpc
@@ -290,16 +374,95 @@ class PartitionsTab(TabService):
         self._on_partition_select()
         return True
 
-    def _on_partition_select(self):
+    @rpc
+    def unpack(self):
+        """Unpack the picked partition (the button in the empty tree)."""
+        if self._busy:
+            return False
+        self._on_partition_select()
+        return True
+
+    def _on_partition_select(self, auto=False):
+        """Show the picked partition.  *auto*: the file was just opened and
+        this is its first partition, which nobody asked to unpack yet."""
         p = self._part_labels.get(self.partition_part_var.get())
         if p is None or self._card is None:
             return
+        self._part_index = None
         self._clear_tree()
         if not p.browsable:
-            self.set(status="This partition isn't a browsable ext filesystem.")
+            self.set(status="This partition can't be browsed.",
+                     can_all=self._any_browsable())
             return
         self.set(status="")
+        if not self._card.ready(p.index):
+            if auto and p.size > AUTO_UNPACK:
+                self._offer_unpack(p)
+            else:
+                self._run_prepare(p)
+            return
+        self._show_partition(p)
+
+    def _any_browsable(self):
+        return any(q.browsable for q in self._part_labels.values())
+
+    def _offer_unpack(self, p, status=""):
+        self.set(unpack="Unpack %s (%s)" % (p.device, human(p.size)),
+                 status=status, can_all=self._any_browsable())
+
+    def _run_prepare(self, p):
+        """Unpack partition *p* on a worker, then show it."""
+        self._busy = True
+        self._busy_kind = "prepare"
+        self._cancel = cancel = threading.Event()
+        card = self._card
+        state = {"note": "", "done": False, "error": None}
+        text = "Reading %s…" % p.device
+
+        def _progress(done, total):
+            state["note"] = ("  %d%%" % (100 * done // total) if total else "")
+
+        def _work():
+            try:
+                card.prepare(p.index, _progress, cancel.is_set)
+            except Exception as e:               # noqa: BLE001
+                state["error"] = str(e) or type(e).__name__
+            state["done"] = True
+
+        def _tick():
+            if not state["done"]:
+                self.set(busy={"kind": "prepare",
+                               "text": text + state["note"]})
+                self.ctx.loop.after(90, _tick)
+                return
+            self._busy = False
+            self._busy_kind = self._cancel = None
+            self.set(busy=None, cancelling=False)
+            if self._forget:
+                self._forget_image()
+            elif self._card is not card:
+                pass
+            elif cancel.is_set() and not card.ready(p.index):
+                self._offer_unpack(p, "Canceled.")
+            elif state["error"]:
+                msg = "Could not read %s: %s" % (p.device, state["error"])
+                self.log(msg, "error")
+                self._offer_unpack(p, msg)
+            else:
+                self._show_partition(p)
+
+        self.set(busy={"kind": "prepare", "text": text}, busy_btn=None,
+                 cancelling=False)
+        self.log("Reading %s of %s…"
+                 % (p.device, os.path.basename(self._image_path or "")),
+                 "info")
+        threading.Thread(target=_work, daemon=True,
+                         name="pad-pex-prepare").start()
+        _tick()
+
+    def _show_partition(self, p):
         self._part_index = p.index
+        self.set(read_only=p.read_only or "")
         self._enable_part_actions()
         self._refresh_marks()
         if self.partition_show_var.get() == "Changed":
@@ -311,7 +474,7 @@ class PartitionsTab(TabService):
     def _enable_part_actions(self):
         self.set(can_part=self._part_index is not None,
                  can_find=self._part_index is not None,
-                 can_all=any(q.browsable for q in self._part_labels.values()))
+                 can_all=self._any_browsable())
 
     # ------------------------------------------------------------------
     # the tree
@@ -432,6 +595,7 @@ class PartitionsTab(TabService):
         self._search_cache = None
         self._search_state = ("", -1)
         self.set(rows=[], sel=None, sel_dir=False, preview=None,
+                 read_only="", unpack="",
                  can_part=False, can_find=False, can_all=False)
 
     @rpc
@@ -770,8 +934,8 @@ class PartitionsTab(TabService):
         node = self._nodes.get(path)
         if node is None:
             return False
-        dev = ("sda%d" % (self._part_index + 1)
-               if self._part_index is not None else "?")
+        shown = self._part()
+        dev = shown.device if shown is not None else "?"
         is_dir = path in self._dirs
         kind = "Folder" if is_dir else (node.get("type") or "File")
         name = os.path.basename(path) or path
@@ -869,13 +1033,14 @@ class PartitionsTab(TabService):
 
     @rpc
     def extract_partition(self):
-        if self._busy or self._part_index is None:
+        part = self._part()
+        if self._busy or part is None:
             return False
         out_dir = self.window.ask_folder(
             "pex_extract", "Choose a folder to extract the whole partition into")
         if out_dir:
             self._run_extract("dir", "/", out_dir, "part",
-                              top_name="sda%d" % (self._part_index + 1))
+                              top_name=part.device)
             return True
         return False
 
@@ -896,30 +1061,35 @@ class PartitionsTab(TabService):
 
     def do_extract(self, kind, path, dest, part=None, image_path=None,
                    tree_prog=None, file_prog=None, chunk_prog=None,
-                   top_name=None):
+                   top_name=None, unpack_prog=None, cancel=None,
+                   opener=None):
         """Synchronous extract over a FRESH card handle (Tk
         ``_pex_do_extract``); runs on the worker, never touches the store."""
-        from ...plugins.stern.explorer import CardImage
+        opener = opener or self._open_card
         part = self._part_index if part is None else part
         image_path = image_path or self._image_path
-        with CardImage(image_path, logical=True) as c:
+        if kind == "all":
+            nf = nb = 0
+            for p in path:
+                # a handle each, so what one partition was unpacked to is
+                # deleted before the next one needs the space
+                with opener(image_path) as c:
+                    c.prepare(p.index, unpack_prog, cancel)
+                    f_, b_ = c.extract_tree(
+                        p.index, "/", dest, progress=tree_prog,
+                        chunk_progress=chunk_prog, top_name=p.device)
+                nf += f_
+                nb += b_
+            return ("Extracted %d partition%s — %d file%s (%s) to %s." % (
+                len(path), "" if len(path) == 1 else "s",
+                nf, "" if nf == 1 else "s", human(nb),
+                os.path.normpath(dest)))
+        with opener(image_path) as c:
+            c.prepare(part, unpack_prog, cancel)
             if kind == "file":
                 n = c.extract_file(part, path, dest, progress=file_prog)
                 return "Extracted %s (%s)." % (os.path.basename(dest),
                                                human(n))
-            if kind == "all":
-                nf = nb = 0
-                for p in path:
-                    f_, b_ = c.extract_tree(
-                        p.index, "/", dest, progress=tree_prog,
-                        chunk_progress=chunk_prog,
-                        top_name="sda%d" % (p.index + 1))
-                    nf += f_
-                    nb += b_
-                return ("Extracted %d partition%s — %d file%s (%s) to %s." % (
-                    len(path), "" if len(path) == 1 else "s",
-                    nf, "" if nf == 1 else "s", human(nb),
-                    os.path.normpath(dest)))
             nf, nb = c.extract_tree(part, path, dest, progress=tree_prog,
                                     chunk_progress=chunk_prog,
                                     top_name=top_name)
@@ -936,7 +1106,13 @@ class PartitionsTab(TabService):
         self._cancel = cancel
         part = self._part_index
         image_path = self._image_path
+        opener = self.mfr.open_partition_image
+        shown = self._part()
         state = {"note": "", "done": None}
+
+        def _unpack_prog(done, total):
+            state["note"] = ("reading the backup, %d%%" % (100 * done // total)
+                             if total else "")
 
         def _check():
             if cancel.is_set():
@@ -956,18 +1132,21 @@ class PartitionsTab(TabService):
                 msg = self.do_extract(
                     kind, path, dest, part, image_path,
                     tree_prog=_tree_prog, file_prog=_file_prog,
-                    chunk_prog=lambda _w, _s: _check(), top_name=top_name)
+                    chunk_prog=lambda _w, _s: _check(), top_name=top_name,
+                    unpack_prog=_unpack_prog, cancel=cancel.is_set,
+                    opener=opener)
             except _Cancelled:
                 msg = "Extract canceled — partial files may remain."
             except Exception as e:               # noqa: BLE001
-                msg = "Extract failed: %s" % e
+                msg = ("Extract canceled — partial files may remain."
+                       if cancel.is_set() else "Extract failed: %s" % e)
             state["done"] = msg
 
         self.set(busy={"kind": "extract", "text": "Extracting…"},
                  busy_btn=btn, cancelling=False, status="")
         what = ("all %d partitions" % len(path) if kind == "all"
                 else top_name if top_name
-                else "%s from partition %s" % (path, part))
+                else "%s from %s" % (path, shown.device if shown else "?"))
         self.log("Extracting %s to %s…" % (what, os.path.normpath(dest)),
                  "info")
         threading.Thread(target=_work, daemon=True,
@@ -976,7 +1155,8 @@ class PartitionsTab(TabService):
 
     @rpc
     def cancel_extract(self):
-        if self._cancel is not None and self._busy_kind == "extract":
+        if self._cancel is not None and self._busy_kind in (
+                "extract", "prepare"):
             self._cancel.set()
             self.set(cancelling=True)
             return True
@@ -997,7 +1177,10 @@ class PartitionsTab(TabService):
         self._busy_kind = None
         self._cancel = None
         self.set(busy=None, busy_btn=None, cancelling=False, status=msg)
-        self._enable_part_actions()
+        if self._forget:
+            self._forget_image()
+        else:
+            self._enable_part_actions()
         self.log(msg, "error" if ("failed" in msg.split(":")[0].lower())
                  else "info")
 
@@ -1009,18 +1192,13 @@ class PartitionsTab(TabService):
         """Right-click → Replace with… (Tk ``_pex_replace_selected``)."""
         if self._busy or self._card is None or path in self._dirs:
             return False
-        part = next((p for p in self._part_labels.values()
-                     if p.index == self._part_index), None)
-        if part is not None and getattr(part, "encrypted", False):
-            # PAD-1586: a Spike 3 card is browsed through its decryption;
-            # its files change through Replace + Write, which re-encrypt
-            compat.messagebox.showinfo(
-                "Encrypted partition",
-                "This is a Spike 3 card: its partitions are encrypted, so "
-                "they can be browsed and extracted here but not written. "
-                "Change the game's files with the Replace tabs and Write, "
-                "which build a new card with the edits encrypted in place.")
+        part = self._part()
+        if part is not None and part.read_only:
+            # the page offers no Replace here and shows this reason
+            compat.messagebox.showinfo("Files can't be replaced",
+                                       part.read_only)
             return False
+        keeps_record = getattr(self._card, "KEEPS_RECORD", False)
         try:
             cur_size = self._card.file_size(self._part_index, path)
         except Exception:                        # noqa: BLE001
@@ -1034,19 +1212,18 @@ class PartitionsTab(TabService):
         except OSError:
             new_size = None
         if cur_size is None or new_size is None or new_size == cur_size:
-            note = "The file's validation record is refreshed automatically."
+            note = ""
         else:
-            note = (
-                "This file is a different size (%s → %s), so it is %s on the "
-                "card: the card image is mounted through the Linux filesystem "
-                "driver (WSL2) and the file's blocks are re-allocated, exactly "
-                "like a full-size video replacement. Its validation record — "
-                "digests AND stored size — is refreshed automatically."
-                % (human(cur_size), human(new_size),
-                   "grown" if new_size > cur_size else "shrunk"))
+            note = ("This file is a different size (%s → %s), so it is %s in "
+                    "the image. That goes through Linux (WSL2 on Windows)."
+                    % (human(cur_size), human(new_size),
+                       "grown" if new_size > cur_size else "shrunk"))
+        if keeps_record:
+            note = (note + " The file's validation record is refreshed "
+                    "automatically.").strip()
         if not compat.messagebox.askyesno(
-                "Replace on card",
-                "This WRITES to the card image:\n\n  %s\n\nreplacing\n\n"
+                "Replace in this image",
+                "This WRITES to the image:\n\n  %s\n\nreplacing\n\n"
                 "  %s  (%s)\n\nwith\n\n  %s\n\n%s  Keep a backup of the image "
                 "if it's precious.\n\nReplace it?"
                 % (os.path.normpath(self.partition_image_var.get() or ""),
@@ -1067,13 +1244,15 @@ class PartitionsTab(TabService):
         state = {"done": None, "log": []}
         self.set(busy={"kind": "replace", "text": "Replacing…"},
                  busy_btn=None, status="")
-        self.log("Replacing %s on partition sda%s…"
-                 % (path, (part + 1) if part is not None else "?"), "info")
+        shown = self._part()
+        opener = self.mfr.open_partition_image
+        self.log("Replacing %s on %s…"
+                 % (path, shown.device if shown else "?"), "info")
 
         def _work():
             try:
-                from ...plugins.stern.explorer import CardImage
-                with CardImage(image_path, logical=True) as c:
+                with opener(image_path) as c:
+                    keeps = getattr(c, "KEEPS_RECORD", False)
                     n, refreshed = c.replace_file(
                         part, path, src, allow_resize=True,
                         log=lambda m, lvl="info": state["log"].append(
@@ -1081,12 +1260,13 @@ class PartitionsTab(TabService):
                 state["n"] = n
                 resized = ""
                 if cur_size is not None and n != cur_size:
-                    resized = (" — %s on the card from %s"
+                    resized = (" — %s in the image from %s"
                                % ("grown" if n > cur_size else "shrunk",
                                   human(cur_size)))
                 state["done"] = "Replaced %s (%s)%s%s." % (
                     path, human(n), resized,
-                    ", validation record refreshed" if refreshed
+                    "" if not keeps
+                    else ", validation record refreshed" if refreshed
                     else "; not in the validation manifest — no record to "
                          "refresh")
             except Exception as e:               # noqa: BLE001
@@ -1125,7 +1305,12 @@ class PartitionsTab(TabService):
         if (not recorded or os.path.normcase(os.path.abspath(recorded))
                 != os.path.normcase(os.path.abspath(image_path))):
             return
-        if card_paths.is_extract_source(assets, card_path):
+        if not self._spec().find:
+            # card_paths knows Stern's layouts only
+            self.log("%s was extracted from this image. Run Extract again if "
+                     "you want the Replace tabs to show the new file."
+                     % os.path.basename(assets), "info")
+        elif card_paths.is_extract_source(assets, card_path):
             self.log("This image is where %s was extracted from, and %s is "
                      "one of the files those assets came from — re-run "
                      "Extract so the Replace tabs match the card."

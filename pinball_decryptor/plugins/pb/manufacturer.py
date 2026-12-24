@@ -1,7 +1,7 @@
 """Pinball Brothers manufacturer plugin."""
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
+                              PartitionImages, Prerequisite)
 from .formats import (detect_game, detect_iso_game, is_iso_file, is_upd_file,
                       update_name_for)
 from .games import GAME_DB
@@ -21,6 +21,8 @@ class PBManufacturer(Manufacturer):
     display = "Pinball Brothers"
     games = _GAMES
     capabilities = Capabilities(
+        # PAD-2426: the ISOs are Clonezilla backups of the game disk
+        partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=True, iso=True,
         replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
@@ -58,6 +60,14 @@ class PBManufacturer(Manufacturer):
         label="PB game files",
         extensions=(".upd", ".iso"),
     )
+    partition_images = PartitionImages(
+        extensions=(".iso", ".img", ".raw"),
+        noun="game file", label="PB game ISOs and disk images",
+        field="Game File", hint="A game ISO, or a disk image (.img, .raw)",
+        sub="Browse a Pinball Brothers game ISO or a disk image: see its "
+            "partitions and files, preview pictures and text, and extract "
+            "any file or folder.",
+    )
     # PB .upd extraction is pure stdlib (gzip+tar).  The optional .iso
     # path needs WSL + e2fsprogs/debugfs for Alien/Queen Clonezilla.
     prerequisites = (
@@ -66,6 +76,10 @@ class PBManufacturer(Manufacturer):
                      reason="Alien/Queen Clonezilla .iso extraction",
                      install_hint="apt-get install e2fsprogs (in WSL)"),
     )
+
+    def open_partition_image(self, path):
+        from ...core.clonezilla_image import BackupImage
+        return BackupImage(path, read_only="")
 
     def detect(self, path):
         path_lower = path.lower()

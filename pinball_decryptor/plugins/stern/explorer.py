@@ -52,6 +52,8 @@ class CardImage(PartitionImage):
     card (Compare, Image Info, the firmware finders) look at the game's files.
     """
 
+    KEEPS_RECORD = True             # the Spike 2 .sidx, Spike 1 checksums
+
     def __init__(self, source, logical=False):
         # PAD-1586: a Spike 3 card (LUKS2 over ext4) unlocks with the card's
         # key; *spike3_locked* says why its partitions could not be opened.

@@ -9,6 +9,7 @@ Both tabs show only when the plugin advertises `partition_explorer` / `compare`:
 ## Ported (by Tk section)
 
 ### Partitions
+- PAD-2426: every maker with a disk image to look inside has the tab. `Manufacturer.partition_images` holds its words and file types, `open_partition_image` its reader; a partition of a backup is unpacked on a worker first (`prepare`), over 2 GB only when Unpack is pressed.
 - Intro paragraph: page subtitle (first sentence) + the whole Tk paragraph in the (i) badge.
 - Card Image row: path field (Enter opens), Recent menu (this manufacturer's `partition_image` history; picking one opens it), Browse… ("Select a card image", Card image *.raw *.img *.bin / All files). A mapped drive letter is resolved to UNC when the image is opened (Tk did it on focus-out).
 - Blank Card Image defaults to the Extract tab's .raw/.img/.bin input on tab entry and opens it (`on_show`), never overriding a typed path.

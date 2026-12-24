@@ -420,13 +420,12 @@ class Capabilities:
     # Spike 2, whose audio is index-numbered (idxNNNN.wav) and must be matched by
     # sound content, not index.  Off elsewhere (the section is hidden).
     mod_transfer: bool = False
-    # Partition-explorer path: surfaces a read-only "Partition Explorer" tab that
-    # opens a raw card image (.raw/.img), lists its MBR partitions, browses the
-    # ext4 filesystem(s), previews small text files, and extracts files/folders
-    # to disk.  For pulling radium/script files out of an old modded card, or
-    # dumping folders to diff a modded card vs stock without a mount+map cycle
-    # (a tester).  Set True only for plugins whose medium is a partitioned card
-    # image the app can read (Stern Spike 2 via plugins.stern.explorer).
+    # Partition-explorer path: surfaces the "Partition Explorer" tab, which
+    # lists the partitions of a disk image, a backup or an update file, browses
+    # the filesystems in them, previews files and extracts files or folders.
+    # Set True for a maker whose files hold partitions the app can read; the
+    # maker's ``partition_images`` and ``open_partition_image`` say which files
+    # and how (PAD-2426).
     partition_explorer: bool = False
     # Settings-editor path: surfaces a "Settings" tab that opens a card image,
     # decodes the game firmware's compiled operator-adjustment DEFAULTS, and
@@ -471,6 +470,22 @@ class InputSpec:
     extensions: Sequence[str] = field(default_factory=tuple)  # (".upd", ".iso")
 
 
+@dataclass(frozen=True)
+class PartitionImages:
+    """What the Partition Explorer tab opens for a maker, and its words."""
+    extensions: Sequence[str] = (".img", ".raw", ".bin")
+    noun: str = "disk image"                # "Select a disk image"
+    label: str = "Disk image"               # the file dialog's filter
+    field: str = "Disk Image"               # the box at the top of the tab
+    hint: str = "A disk image: .img, .raw or .bin"
+    sub: str = ("Browse a disk image: see its partitions and files, preview "
+                "pictures and text, and extract any file or folder.")
+    # "Find in Partition Explorer" on the Replace tabs: core.card_paths can
+    # name the file on the image that an extracted sound, clip or picture
+    # came from.  It knows Stern's card layouts only.
+    find: bool = False
+
+
 # ---------------------------------------------------------------------------
 # Manufacturer base class
 # ---------------------------------------------------------------------------
@@ -488,6 +503,20 @@ class Manufacturer(ABC):
     games: Sequence[Game] = ()
     capabilities: Capabilities = Capabilities()
     input_spec: InputSpec = InputSpec(label="Files", extensions=("*",))
+    # The Partition Explorer tab (``capabilities.partition_explorer``).
+    partition_images: PartitionImages = PartitionImages()
+
+    def open_partition_image(self, path):
+        """*path* opened for the Partition Explorer: a
+        :class:`.partition_image.PartitionImage`, to be closed by the caller.
+        Raises when it is no file this maker's tab can read."""
+        from .partition_image import PartitionImage
+        return PartitionImage(path)
+
+    def finds_partition_files(self):
+        """Whether the Replace tabs offer "Find in Partition Explorer"."""
+        return bool(getattr(self.capabilities, "partition_explorer", False)
+                    and self.partition_images.find)
 
     # Phase labels rendered in the GUI's phase indicator.  Each pipeline
     # produced by this manufacturer should call ``phase_cb(i)`` for

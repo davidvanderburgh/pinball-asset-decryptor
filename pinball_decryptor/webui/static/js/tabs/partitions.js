@@ -1,4 +1,4 @@
-// Partitions (Tk "Partition Explorer"): open a raw Stern card image, walk a
+// Partitions (Tk "Partition Explorer"): open a maker's disk image, backup or update, walk a
 // partition's ext4 tree, preview, find, extract, and (right-click) replace a
 // file on the card.  The tree model lives in tabs/partitions.py; this page
 // renders its flat `rows` and sends the clicks back.
@@ -36,8 +36,6 @@ function keepInView(wrap, rows, sel) {
   }
 }
 
-const SUB = "Browse a raw Stern card image (.raw / .img): view its partitions and files, preview images, fonts and text, extract any file or folder to disk, and (right-click) replace any file with one of your own.";
-
 function inputValue(formEl) {
   const el = formEl && formEl.querySelector("input");
   return el ? el.value : "";
@@ -45,9 +43,9 @@ function inputValue(formEl) {
 
 function recentMenu(anchor, paths, onPick) {
   openMenu(anchor, [
-    { header: "Recent card images" },
+    { header: "Recent files" },
     ...(paths.length ? paths.map((p) => ({ label: p, onClick: () => onPick(p) }))
-      : [{ label: "No recent card images yet", disabled: true }]),
+      : [{ label: "No recent files yet", disabled: true }]),
   ], { align: "right" });
 }
 
@@ -93,6 +91,7 @@ export default function PartitionsTab() {
   const selRow = sel ? rows.find((r) => r.id === sel) : null;
   const history = s.history || [];
   const preview = s.preview;
+  const images = s.images || {};             // the maker's own words
 
   useEffect(() => hideTips, []);
   // after the Table's own adjustment (child effects run first)
@@ -113,7 +112,7 @@ export default function PartitionsTab() {
     if (!running) {
       items.push({ sep: true });
       items.push({ label: "Extract…", icon: "download", onClick: () => call("partitions.extract_selected", row.id) });
-      if (!row.dir) items.push({ label: "Replace with…", icon: "upload", onClick: () => call("partitions.replace", row.id) });
+      if (!row.dir && !s.read_only) items.push({ label: "Replace with…", icon: "upload", onClick: () => call("partitions.replace", row.id) });
     }
     openMenu({ x: e.clientX, y: e.clientY }, items);
   };
@@ -169,26 +168,27 @@ export default function PartitionsTab() {
     <span class=${cx("pex-status small", statusKind(s.status))} title=${s.status || undefined}>${s.status || ""}</span>`;
 
   const imageOpen = (s.parts || []).length > 0;
-  const empty = html`<${Empty} icon="disk" title=${imageOpen ? "Nothing to list" : "No card image open"}>
-    ${imageOpen ? (s.status || "") : "Pick a card image above: Browse…, a recent one, or type its path and press Enter."}<//>`;
+  const empty = html`<${Empty} icon="disk" title=${imageOpen ? "Nothing to list" : "Nothing open"}>
+    ${imageOpen ? (s.status || "") : (s.status || "Pick a file above: Browse…, a recent one, or type its path and press Enter.")}
+    ${s.unpack && !running ? html`<div class="pex-unpack"><${Button} kind="primary" icon="download" onClick=${() => call("partitions.unpack")}>${s.unpack}<//></div>` : null}<//>`;
 
   return html`<div class="page fill pex">
-    <${PageHead} title=${html`<span class="row" style="gap:8px">Partitions <${InfoBadge} text=${s.intro} /></span>`} sub=${SUB} />
+    <${PageHead} title=${html`<span class="row" style="gap:8px">Partitions <${InfoBadge} text=${s.intro} /></span>`} sub=${images.sub || ""} />
 
     <${Card} cls="pex-src">
       <div class="pex-grid">
-        <label class="lbl" for="pex-image">Card Image</label>
+        <label class="lbl" for="pex-image">${images.field || ""}</label>
         <form class="row" style="gap:8px" onSubmit=${(e) => { e.preventDefault(); call("partitions.open_image", inputValue(e.currentTarget)); }}>
           <${Field} id="pex-image" ns="partitions" k="image" value=${s.image} mono cls="grow" disabled=${running}
-            placeholder="A card image: .raw, .img or .bin" />
-          <${Button} icon="down" title="Recent card images" disabled=${running}
+            placeholder=${images.hint || ""} />
+          <${Button} icon="down" title="Recent files" disabled=${running}
             onClick=${(e) => recentMenu(e.currentTarget, history, (p) => call("partitions.open_image", p))} />
           <${Button} drop disabled=${running} onClick=${() => call("partitions.browse")}>Browse…<//>
         </form>
         <label class="lbl" for="pex-part">Partition</label>
         <div class="row wrap pex-prow">
-          <${Select} id="pex-part" cls="pex-part" value=${s.part} disabled=${!imageOpen}
-            options=${(s.parts || []).length ? s.parts : [{ value: "", label: "Open a card image first" }]}
+          <${Select} id="pex-part" cls="pex-part" value=${s.part} disabled=${!imageOpen || (busy && busy.kind === "prepare")}
+            options=${(s.parts || []).length ? s.parts : [{ value: "", label: "Open a file first" }]}
             onChange=${(v) => call("partitions.select_partition", v)} />
           <span class="row" style="gap:8px" ...${tip(s.show_tip)}>
             <span class="lbl">Show</span>
@@ -202,6 +202,7 @@ export default function PartitionsTab() {
             <${Button} type="submit" disabled=${!s.can_find}>Find Next<//>
           </form>
         </div>
+        ${s.read_only ? html`<div class="pex-ro muted small">${s.read_only}</div>` : null}
       </div>
     <//>
 
@@ -214,7 +215,8 @@ export default function PartitionsTab() {
             onContext=${(r, i, e) => menuFor(r, e)}
             rowClass=${(r) => cx(r.changed && "pex-row-changed", r.type === "not on the card now" && "pex-row-missing")}
             empty=${empty} />
-          ${busy ? html`<div class="pex-busy" role="status"><span class="spin"></span><span>${busy.text}</span></div>` : null}
+          ${busy ? html`<div class="pex-busy" role="status"><span class="spin"></span><span>${busy.text}</span>
+            ${busy.kind === "prepare" ? html`<${Button} size="sm" kind="danger" disabled=${s.cancelling} onClick=${() => call("partitions.cancel_extract")}>${s.cancelling ? "Canceling…" : "Cancel"}<//>` : null}</div>` : null}
         </div>
       <//>
 
@@ -222,8 +224,8 @@ export default function PartitionsTab() {
           footer=${selRow ? html`
             <span class="mono small ellip grow" title=${selRow.id}>${selRow.id}</span>
             <${Button} size="sm" onClick=${() => call("partitions.properties", selRow.id)}>Properties…<//>
-            ${!selRow.dir ? html`<${Button} drop size="sm" disabled=${running} onClick=${() => call("partitions.replace", selRow.id)}
-                title="Write a file of your own over this one on the card">Replace with…<//>` : null}` : null}>
+            ${!selRow.dir && !s.read_only ? html`<${Button} drop size="sm" disabled=${running} onClick=${() => call("partitions.replace", selRow.id)}
+                title="Writes a file of your own over this one in the image">Replace with…<//>` : null}` : null}>
         <div class="pex-prevbox" ref=${prevRef}>
           ${!preview ? html`<div class="pex-noprev muted small">${sel ? "" : "Pick a file in the tree to preview it here."}</div>`
             : preview.kind === "image" ? html`<div class="thumb pex-img"><img src=${mediaUrl(preview.src)} alt=${preview.caption || "preview"} /></div>`

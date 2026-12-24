@@ -39,6 +39,11 @@ from .partition_image import (_EXT_MAGIC_OFF, SECTOR, Partition,
 READ_ONLY = ("Files in a backup can't be replaced here. You can browse and "
              "extract them.")
 
+#: why nothing on a disk image that carries a backup is replaced: it carries
+#: the backup's checksums too (the Alice in Wonderland stick's B2SUMS)
+HOLDS_BACKUP = ("This image holds a backup and its checksums, so its files "
+                "can't be replaced here. You can browse and extract them.")
+
 #: left free on the drive the unpacked partition goes to
 KEEP_FREE = 512 << 20
 _CHUNK = 4 << 20
@@ -355,6 +360,7 @@ class BackupImage(PartitionImage):
         if nested:
             for p in parts:
                 p.device = "Image partition %d" % (p.index + 1)
+                p.read_only = p.read_only or HOLDS_BACKUP
             parts += self._backed_up(
                 nested, max(p.index for p in parts) + 1, ", backed up inside")
         return parts

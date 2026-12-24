@@ -263,6 +263,12 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spks" \
     --hidden-import "pinball_decryptor.plugins.stern.valpatch" \
     --hidden-import "pinball_decryptor.plugins.stern.ext4" \
+    --hidden-import "pinball_decryptor.core.ext4_reader" \
+    --hidden-import "pinball_decryptor.core.partition_image" \
+    --hidden-import "pinball_decryptor.core.clonezilla_image" \
+    --hidden-import "pinball_decryptor.core.iso9660" \
+    --hidden-import "pinball_decryptor.core.partclone" \
+    --hidden-import "pinball_decryptor.plugins.bof.explorer" \
     --hidden-import "pinball_decryptor.plugins.stern.explorer" \
     --hidden-import "pinball_decryptor.plugins.stern.adjustments" \
     --hidden-import "pinball_decryptor.plugins.stern.factory_volume" \

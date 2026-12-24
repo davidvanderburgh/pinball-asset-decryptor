@@ -317,8 +317,6 @@ PORTS = {
     "Auto-transcribe": [("PAD-2360", _OTHERS + ["Pedretti"])],
     "Callouts by voice": [("PAD-2360", _OTHERS + ["Pedretti"])],
     "Music ID": [("PAD-2361", ["CGC", "AP", "DP", "Pedretti", "JJP", "PB", "BoF"])],
-    "Video quality report": [("PAD-2362", ["Pedretti"])],
-    "Video source search": [("PAD-2362", ["Pedretti"])],
     "Modes in a mod pack": [("PAD-2363", _OTHERS + ["CGC", "Spike 1"])],
     "Transfer to a new version": [("PAD-2364", _OTHERS + ["CGC", "Pedretti", "Spike 1", "SAM"])],
     "Copy an update to a USB stick": [("PAD-2365", ["AP", "BoF", "DP", "PB", "Spooky", "Pedretti"])],
@@ -378,6 +376,12 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Partition Explorer", {"AP"},
+     "an American Pinball update is a set of loose files, with no disk image to look inside"),
+    ("Partition Explorer", {"Pedretti"},
+     "a Funhouse 2.0 update is a plain zip, with no disk image to look inside"),
+    ("Save card as image", {"JJP", "DP"},
+     "the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy"),
     ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
      "these have no Replace tabs to open while an Extract runs"),
     ("Scenes", {"JJP", "PB", "Pedretti", "DP"},

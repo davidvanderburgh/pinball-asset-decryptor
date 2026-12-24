@@ -1,7 +1,7 @@
 """Dutch Pinball manufacturer plugin (The Big Lebowski + Alice in Wonderland)."""
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
+                              PartitionImages, Prerequisite)
 from .formats import detect_game
 from .games import GAME_DB
 from .pipeline import (AaiwExtractPipeline, DpDirectSsdExtractPipeline,
@@ -19,6 +19,9 @@ class DutchPinballManufacturer(Manufacturer):
     display = "Dutch Pinball"
     games = _GAMES
     capabilities = Capabilities(
+        # PAD-2426: the Alice stick holds a Clonezilla backup of the game disk.
+        # The Big Lebowski's updates are ZIPs of files, with no partitions
+        partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=True,
         # PAD-2119: the Video Modes tab; its Make the machine's files writes the folder the Multi-boot tab's
         # Video mode row puts in the multi-boot update (core/video_mode/deliver.py).
@@ -74,6 +77,15 @@ class DutchPinballManufacturer(Manufacturer):
         label="Dutch Pinball files",
         extensions=(".zip", ".img"),
     )
+    partition_images = PartitionImages(
+        extensions=(".img", ".raw"),
+        noun="disk image", label="Disk images",
+        field="Disk Image",
+        hint="The Alice in Wonderland .img, or a disk image (.img, .raw)",
+        sub="Browse the Alice in Wonderland image or a disk image: see its "
+            "partitions and files, preview pictures and text, and extract "
+            "any file or folder.",
+    )
     # The optional "decode DMD" checkbox toggles the colour dot-matrix shader
     # on TBL's decoded videos.  Off by default; the shader upscales 8x and
     # adds bloom, so it makes the decode noticeably slower.
@@ -104,6 +116,10 @@ class DutchPinballManufacturer(Manufacturer):
                      install_hint="Install 7-Zip (7-zip.org), or "
                                   "wsl --install -d Ubuntu"),
     )
+
+    def open_partition_image(self, path):
+        from ...core.clonezilla_image import BackupImage
+        return BackupImage(path, read_only="")
 
     @staticmethod
     def _is_aaiw_input(input_path):

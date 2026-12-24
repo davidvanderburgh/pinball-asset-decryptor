@@ -275,6 +275,10 @@ class PartitionImage:
     plain sentence; "" when they may.
     """
 
+    #: the game keeps its own record of every file, which a replace refreshes
+    #: (:meth:`_record_writes`)
+    KEEPS_RECORD = False
+
     def __init__(self, source, logical=True, read_only=""):
         self._logical = logical
         self._read_only = read_only

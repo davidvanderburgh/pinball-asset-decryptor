@@ -92,8 +92,9 @@ EXPECTED = {
     "Longer replacement sounds": _TWELVE.replace(",SAM", ""),
     "Before and after wipe": _TWELVE,
     "Animated pictures": _S23,
-    "Video quality report": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
-    "Video source search": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
+    "Video quality report": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
+    "Video source search": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
+    "Partition Explorer": "BoF,DP,JJP,PB,Spooky," + _S23 + ",Spike 1",
     "Random clips": "JJP,PB,Spooky," + _S23,
     "Theme video look and music": "Spike 2",
     "Godot projects": "BoF,Spooky,Spike 3",
@@ -120,8 +121,8 @@ EXPECTED = {
 }
 
 #: tickets of the 2026-12 parity survey: each is on a cell (PORTS) or under the table (PARTLY)
-SURVEY = {2356, 2357, 2358, 2359, 2360, 2361, 2362, 2363, 2364, 2365, 2366, 2367, 2368, 2369, 2370, 2371, 2372, 2373, 2374,
-          2375, 2376, 2377, 2378, 2379, 2380, 2381, 2382, 2383, 2384, 2385, 2386}
+SURVEY = {2356, 2357, 2358, 2359, 2360, 2361, 2363, 2364, 2365, 2366, 2367, 2368, 2369, 2370, 2371, 2372, 2373, 2374,
+          2375, 2376, 2377, 2378, 2379, 2380, 2381, 2382, 2383, 2384, 2386}
 
 
 class SurveyTest(unittest.TestCase):

@@ -185,18 +185,30 @@ def files_of(home):
     return out
 
 
-def record_of(home):
-    """What a pack or share says of the title's modes beside the files themselves, or None with nothing to carry."""
+def digests(home):
+    """``[[rel, size, md5]]`` of what travels: what a team compares to see a change."""
+    out = []
+    for rel in files_of(home):
+        p = _path(home.folder, rel)
+        out.append([rel, os.path.getsize(p) if os.path.isfile(p) else 0, _md5(p)])
+    return out
+
+
+def record_of(home, empty=False):
+    """What a pack or share says of the title's modes beside the files themselves, or None with nothing to carry
+    (unless *empty*: a team is told that the modes are gone)."""
+    from .hidden_data import tidy
     folder = home.folder
     files = []
     for rel in files_of(home):
         p = _path(folder, rel)
+        tidy(p)                                         # the app's own copy: no hidden personal data in a picture or clip
         try:
             st = os.stat(p)
         except OSError:
             continue
         files.append({"path": rel, "md5": _md5(p), "size": st.st_size, "mtime": round(st.st_mtime, 3)})
-    if not files:
+    if not files and not empty:
         return None
     here = {f["path"] for f in files}
     modes = [(f, n) for f, n in staged_modes.staged(home.mod, home.label) if f in here]
@@ -209,11 +221,16 @@ def groups_of(home):
     return mode_groups.load(home.folder) if os.path.isdir(home.folder) else []
 
 
-def travelling(mfr, project, source=""):
-    """``(Home, record)`` of the modes that travel with *project*, or ``(None, None)``."""
-    home = title_of(mfr, project, source)
-    rec = record_of(home) if home else None
-    return (home, rec) if rec else (None, None)
+def unknown_title(mfr):
+    """The line for a project whose title can't be told, or "" when no title of the maker has a mode to miss."""
+    mod = staged_modes.module(staged_modes.capability(mfr))
+    try:
+        if not any(staged_modes.staged(mod, t["label"]) for t in mod.titles()):
+            return ""
+    except Exception:                                   # noqa: BLE001
+        return ""
+    return ("PAD can't tell which game this project is, so its modes were left out. Pick the game's card or update "
+            "on the Extract tab and try again.")
 
 
 def copy_out(home, rec, dest):
@@ -245,7 +262,7 @@ def home_for(mfr, project, rec, source=""):
     home = title_of(mfr, project, source)
     if home is None:
         raise TitleModesError("PAD can't tell which game this project is, so the modes for %s were left out. Pick "
-                              "the game's card or update on the Write tab and import again." % title)
+                              "the game's card or update on the Extract tab and import again." % title)
     if home.label != rec.get("label") and (not home.game or home.game != rec.get("game")):
         raise TitleModesError("The modes are for %s and this project is %s, so they were left out."
                               % (title, home.name))
@@ -426,7 +443,7 @@ def put(home, rec, src, replace=False, known=None, backup="", prune=False, group
         res["known"][rel] = md5
     if prune:
         gone = [r for r in sorted(known) if may_travel(r) and r not in incoming and _md5(_path(folder, r)) == known[r]]
-        stay = [n for n in sorted(os.listdir(folder)) 
+        stay = [n for n in sorted(os.listdir(folder))
                 if (n.endswith(_MODE_EXTS) or n == _TITLE_CFG) and n not in gone]
         used = set().union(*[_names(home, n, os.path.join(folder, n), gone) for n in stay])
         for rel in gone:

@@ -4002,7 +4002,8 @@ class App:
         if modes:
             # PAD-1408: with the modes the pack is a whole game (core.game_file)
             threading.Thread(target=self._share_game_worker,
-                             args=(assets_dir, zip_path, files, sources), daemon=True).start()
+                             args=(assets_dir, zip_path, files, sources,
+                                   self._current_mfr, self._modes_card()), daemon=True).start()
             return
         threading.Thread(target=self._export_worker,
                          args=(assets_dir, zip_path, sources), daemon=True).start()
@@ -4103,8 +4104,11 @@ class App:
             return
         head = game_file.game_file_about(zip_path)
         if head is not None:
+            # PAD-2363: the modes of the title this PC has its own version of, for the question
+            clash = (game_file.title_clashes(zip_path, assets_dir, self._current_mfr, self._modes_card())
+                     if head.get("title_modes") else [])
             self.root.after(0, lambda: self._confirm_load_game(
-                zip_path, assets_dir, head, "Import Mod Pack"))
+                zip_path, assets_dir, head, "Import Mod Pack", clash))
             return
         about = modpack.modes_file_about(zip_path)
         if about is not None:
@@ -4228,7 +4232,8 @@ class App:
     # -- PAD-1408: a mod pack with the modes: a whole game ----------------
     def _pack_includes(self, assets_dir):
         """PAD-1408: ``(files, modes)``: what Export Mod Pack... puts in the pack, from the
-        tab's two boxes; modes only when the project has any (a Stern project's ``modes``)."""
+        tab's two boxes; modes only when the project has any (a Stern project's ``modes``). Another
+        maker's are found on the export's worker (PAD-2363), which makes a plain pack without any."""
         def ticked(name):
             var = getattr(self.window, name, None)
             try:
@@ -4237,7 +4242,8 @@ class App:
                 return True
         files = ticked("pack_files_var")
         modes = ticked("pack_modes_var") and modpack.packs_modes(self._current_mfr)
-        if modes:
+        from .core import staged_modes
+        if modes and not staged_modes.capability(self._current_mfr):
             try:
                 modes = any(os.path.isdir(os.path.join(assets_dir, "modes", n))
                             for n in os.listdir(os.path.join(assets_dir, "modes")))
@@ -4293,37 +4299,63 @@ class App:
                    " %d file(s) not found there are in the pack." % missing
                    if missing else ""))
 
-    def _share_game_worker(self, assets_dir, zip_path, files=True, sources=None):
-        from .core import game_file
+    def _modes_card(self):
+        """PAD-2363: the card or update picked now, the last thing asked which game the project is."""
         try:
+            return (self.window.extract_input_var.get() or "").strip()
+        except Exception:                                        # noqa: BLE001
+            return ""
+
+    def _share_game_worker(self, assets_dir, zip_path, files=True, sources=None, mfr=None, card=""):
+        from .core import game_file, staged_modes, title_modes
+        try:
+            if files and staged_modes.capability(mfr):          # PAD-2363: no modes, then the plain pack
+                home = title_modes.title_of(mfr, assets_dir, card)
+                if home is None or not title_modes.files_of(home):
+                    note = title_modes.unknown_title(mfr) if home is None else ""
+                    if note:
+                        self.msg_queue.put(LogMsg(note, "warning"))
+                    self._export_worker(assets_dir, zip_path, sources)
+                    return
             if files:     # as a plain pack: Replace-tab picks reach the disk at build time
                 for stage in (self._stage_pending_audio, self._stage_pending_video,
                               self._stage_pending_image):
                     stage(assets_dir)
             name = os.path.splitext(os.path.basename(zip_path))[0]
             head = game_file.export_game(
-                assets_dir, zip_path, name=name, files=files,
+                assets_dir, zip_path, name=name, files=files, mfr=mfr, source=card,
                 log_cb=lambda t, l="info": self.msg_queue.put(LogMsg(t, l)),
                 progress_cb=lambda c, t, d="": self.msg_queue.put(ProgressMsg(c, t, d)))
             n_stock = len(head.get("stock") or ())
             own = self._strip_own_media(zip_path, sources)
+            stern = getattr(mfr, "key", "stern") == "stern"     # parity: only Stern's Multi-boot has Editions
             text = ("Mod pack saved to:\n%s\n\n%s\n\nNo file of the manufacturer's is in it%s: an "
-                    "owner imports it into the project of their own card (Import Mod Pack...) and "
-                    "writes it to their card, or builds it as an Edition beside the original on the "
-                    "Multi-boot tab."
+                    "owner imports it into the project of their own card (Import Mod Pack...) and %s."
                     % (zip_path, game_file.game_file_words(head),
                        " (%d file(s) that are the card's own are taken from the owner's card "
-                       "instead)" % n_stock if n_stock else "")) + own
+                       "instead)" % n_stock if n_stock else "",
+                       "writes it to their card, or builds it as an Edition beside the original on "
+                       "the Multi-boot tab" if stern else "writes it on the Write tab")) + own
             self.msg_queue.put(LogMsg("Mod pack saved: %s" % zip_path, "success"))
             self.root.after(0, lambda: messagebox.showinfo("Export Complete", text))
         except Exception as e:                                   # noqa: BLE001
             self.msg_queue.put(LogMsg("Export failed: %s" % e, "error"))
             self.root.after(0, lambda e=e: messagebox.showerror("Export Failed", str(e)))
 
-    def _confirm_load_game(self, zip_path, assets_dir, head, title):
-        """Main thread: say what a mod pack with modes holds, then import it on a worker."""
+    def _confirm_load_game(self, zip_path, assets_dir, head, title, clash=()):
+        """Main thread: say what a mod pack with modes holds, then import it on a worker. ``clash``:
+        the modes the person has their own version of, which stay unless they say so."""
         from .core import game_file
-        if not messagebox.askyesno(title, "%s\n\nImport it into this project?\n  %s\n\nA mode "
+        mfr, card, replace = self._current_mfr, self._modes_card(), False
+        if clash:
+            replace = messagebox.askyesnocancel(
+                title, "%s\n\nYou already have your own version of these:\n\n%s\n\nReplace yours with the "
+                "pack's?\n\nYes: the pack's take their place. A copy of yours goes in the project's Backups "
+                "folder.\nNo: yours stay as they are, and the rest of the pack comes in.\nCancel: nothing is "
+                "imported." % (game_file.game_file_words(head), "\n".join("  •  " + c for c in clash)))
+            if replace is None:
+                return
+        elif not messagebox.askyesno(title, "%s\n\nImport it into this project?\n  %s\n\nA mode "
                                    "an earlier import of this pack brought is replaced; your own "
                                    "modes stay." % (game_file.game_file_words(head), assets_dir)):
             return
@@ -4334,7 +4366,7 @@ class App:
         def _run():
             try:
                 res = game_file.import_game(
-                    zip_path, assets_dir,
+                    zip_path, assets_dir, mfr=mfr, source=card, replace_modes=bool(replace),
                     log_cb=lambda t, l="info": self.msg_queue.put(LogMsg(t, l)),
                     progress_cb=lambda c, t, d="": self.msg_queue.put(ProgressMsg(c, t, d)))
                 self.msg_queue.put(UiCallMsg(self.window.reload_assets_tabs))
@@ -4351,14 +4383,17 @@ class App:
                                  "(each is named in the log)." % len(res["skipped"]))
                 if res["report"] is not None:
                     lines.append("Modes: %s" % res["report"].summary())
+                lines += res["title_modes"]
                 if res["objects"]:
                     lines.append("The maker's compiled code modes came too: a Write uses them "
                                  "while the code modes stay as they came.")
                 if res["missing"]:
                     lines.append("%d file(s) the pack takes from the card are not on this card "
                                  "(named in the log)." % len(res["missing"]))
+                stern = getattr(mfr, "key", "stern") == "stern"     # parity: only Stern's Multi-boot has Editions
                 lines.append("Write it to your card on the Write tab, or build it as an Edition "
-                             "beside the original on the Multi-boot tab.")
+                             "beside the original on the Multi-boot tab." if stern
+                             else "Write it on the Write tab.")
                 self.msg_queue.put(LogMsg("Mod pack import completed.", "success"))
                 self.root.after(0, lambda: messagebox.showinfo("Import Complete",
                                                                "\n\n".join(lines)))

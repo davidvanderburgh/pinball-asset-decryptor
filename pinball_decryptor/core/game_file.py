@@ -334,7 +334,8 @@ def export_game(project, zip_path, name="", log_cb=None, progress_cb=None, files
         modes_root = os.path.join(project, "modes")
         titled = bool(mfr is not None and staged_modes.capability(mfr))
         if titled:                                          # PAD-2363
-            home, rec = title_modes.travelling(mfr, project, source)
+            home = title_modes.title_of(mfr, project, source)
+            rec = title_modes.record_of(home) if home else None
             if rec:
                 head[title_modes.RECORD_KEY] = rec
                 groups = title_modes.groups_of(home)
@@ -346,10 +347,8 @@ def export_game(project, zip_path, name="", log_cb=None, progress_cb=None, files
                 for f in rec["files"]:
                     parts.append((TITLE_ROOT + f["path"],
                                   os.path.join(home.folder, *f["path"].split("/"))))
-            elif home is None and title_modes.title_of(mfr, project, source) is None:
-                log("Shared game: PAD can't tell which game this project is, so its modes are "
-                    "not in the file. Pick the game's card or update on the Write tab and "
-                    "export again.", "warning")
+            elif home is None and title_modes.unknown_title(mfr):
+                log("Shared game: " + title_modes.unknown_title(mfr), "warning")
         elif os.path.isdir(modes_root):
             MP = _stern_modes()
             about = MP.card_about(project)
@@ -600,6 +599,8 @@ def import_game(zip_path, project, log_cb=None, progress_cb=None, mfr=None, sour
                 for line in out["title_modes"]:
                     log("Shared game: " + line, "info")
             except title_modes.TitleModesError as e:
+                if PACK_MEMBER not in names:                 # nothing else in it either
+                    raise GameFileError(str(e))
                 out["title_modes"] = [str(e)]
                 log("Shared game: %s" % e, "warning")
         # the maker's compiled code modes

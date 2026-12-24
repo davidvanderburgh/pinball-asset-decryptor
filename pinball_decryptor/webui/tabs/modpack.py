@@ -21,6 +21,7 @@ import sys
 import threading
 
 from .. import compat
+from ...core import staged_modes
 from ...core.modpack import packs_modes
 from .base import TabService, rpc
 from .modpack_library import LibraryMixin
@@ -134,7 +135,9 @@ class ModPackTab(LibraryMixin, TabService):
         transfer = bool(getattr(caps, "mod_transfer", False))
         self.set(modpack_cap=bool(getattr(caps, "modpack", False)),
                  transfer_cap=transfer,
-                 modes_cap=packs_modes(mfr))
+                 modes_cap=packs_modes(mfr),
+                 # PAD-2363: the other makers' modes are the title's, with no saved progress or compiled code to name
+                 title_modes=bool(staged_modes.capability(mfr)))
         self._bind_project_var()
         # Tk apply_manufacturer: the transfer section shows only for
         # mod_transfer plugins, and pre-fills the destination when it does.

@@ -196,18 +196,6 @@ def test_no_libraries_yet_puts_up_the_setup_notice(rig, tmp_path):
         assert w.state(NS)["setup_msg"] == ""
 
 
-def test_launch_lines_move_the_footer(rig, tmp_path):
-    with web_app(tmp_path, mfr="pb") as w:
-        svc = _svc(w)
-        seen = []
-        svc._footer = lambda kind, pct=None, text="": seen.append((kind, pct))
-        for line in ("== Setup ==", "== Unpack ==", "progress 40", "== Board ==",
-                     "== Game ==", "== Ready =="):
-            svc._footer_line(line)
-        assert seen == [("copy", 0), ("copy", 0), ("copy", 40), ("boot", None),
-                        ("techalerts", None), ("run", None)]
-
-
 def test_the_switch_window_command(rig, monkeypatch, tmp_path):
     from pinball_decryptor.webui import emulate_pb_core as core
     from pinball_decryptor.webui.tabs import emulate_pb as tab

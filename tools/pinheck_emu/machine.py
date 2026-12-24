@@ -36,7 +36,7 @@ def find_prg(folder):
     return None
 
 
-def unpack(path, cache_dir=None):
+def unpack(path, cache_dir=None, on_unpack=None):
     """(prg path, card folder) for a zip, a PRG, or a card folder; raises
     ValueError when there is no game program in it."""
     if os.path.isdir(path):
@@ -49,6 +49,8 @@ def unpack(path, cache_dir=None):
         size = "%d %d" % (st.st_size, st.st_mtime_ns)
         with zipfile.ZipFile(path) as z:
             if not (os.path.isfile(stamp) and open(stamp).read() == size):
+                if on_unpack:
+                    on_unpack()
                 os.makedirs(dest, exist_ok=True)
                 z.extractall(dest)
                 with open(stamp, "w") as f:
@@ -72,12 +74,13 @@ def unpack(path, cache_dir=None):
 
 
 class Machine:
-    def __init__(self, path, nvram=None, mute=False, cache_dir=None, prg=None, balls=True):
+    def __init__(self, path, nvram=None, mute=False, cache_dir=None, prg=None, balls=True,
+                 on_unpack=None):
         """*prg* (PAD-1422, the Modes tab's Try it): run this program instead of the update's
         own, on the update's card (a modes PRG PAD built from the stock one). *balls*
         False (PAD-2242): no balls are moved for the game - ``balls`` is None and
         ``plunge``/``drain`` do nothing; the caller drives the trough and shooter switches."""
-        self.prg_path, self.card = unpack(path, cache_dir)
+        self.prg_path, self.card = unpack(path, cache_dir, on_unpack)
         if prg:
             self.prg_path = prg
         self.game = game_of(self.prg_path) or {}

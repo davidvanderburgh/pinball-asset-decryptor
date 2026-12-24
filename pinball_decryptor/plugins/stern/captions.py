@@ -205,6 +205,12 @@ def cfg_text(rows):
     return "".join(out)
 
 
+def offered(mfr):
+    """Whether the callouts' words can be shown on *mfr*'s picked era."""
+    # parity: PAD-2399 captions are not drawn on Spike 3 yet
+    return getattr(mfr, "key", "") == "stern" and getattr(mfr, "current_era", "") == "spike2"
+
+
 def write_font(path):
     """The caption letters as the runtime's font set: this computer's bold sans, or Pillow's own face."""
     from . import gfx_set as G

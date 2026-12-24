@@ -14,7 +14,7 @@ DEFAULT_VOLUME = 10
 
 def offered(mfr):
     """Whether *mfr*'s current platform can have quiet hours."""
-    # parity: PAD-2339 ships on Spike 2 first; Spike 3's volume and clock calls are not mapped yet
+    # parity: PAD-2415 Spike 3's volume and clock calls are not mapped yet
     return getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") == "spike2"
 
 

@@ -23956,6 +23956,26 @@ static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
     if (scores && rec_flush) rec_flush();
 }
 
+/* PAD-2353: each player's score as it changes, so the Game timeline plays a game back with its scores: a SCORE record
+ * when one is not what it was, looked at ten times a second at most (160 bytes a second a player at the very worst).
+ * *start*: a game starts: what stands there is the last game's, so it is taken as seen and not written; the change to
+ * 0 is. Nothing is flushed: the recorder writes its buffer as it always does. */
+#define REC_SCORES_MS 100u
+static void rec_scores(unsigned ms, int start)
+{
+    static unsigned long long seen[5];
+    static unsigned looked;
+    unsigned p;
+    if (!rec_event || (!start && ms - looked < REC_SCORES_MS)) return;
+    looked = ms;
+    for (p = 1; p <= 4; p++) {
+        unsigned long long s = trace_score(p);
+        if (s == seen[p] && !start) continue;
+        seen[p] = s;
+        if (!start) rec_event(0x61 /* SCORE */, p, 0, (unsigned)s, (unsigned)(s >> 32));
+    }
+}
+
 /* a mode of ours started (8), stopped (9) or was refused a start (10): its name as a TEXT, then the mark
  * (id = 1 for a layer, a = its priority). A refusal is marked once a mode, as its "not started" line is said. */
 static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio)
@@ -24228,6 +24248,7 @@ static void trace_tick(void)
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
         rec_swmap();                           /* PAD-1813: the flight record's switches by the game's id */
         rec_mark(1 /* game start */, (unsigned)trace_games, (unsigned)wall.s, 0);
+        rec_scores(ms, 1);                     /* PAD-2353 */
         who_logins(1);                         /* PAD-2341 */
     } else if (trace_game && (overs != trace_overs || (go < 0 && !player))) {
         trace_over("");
@@ -24248,6 +24269,7 @@ static void trace_tick(void)
     if (trace_game) {                          /* PAD-1824: a new seed in the game, a login */
         rand_trace((unsigned)pm_ms(), 0);
         trace_owners((unsigned)pm_ms(), 0);
+        rec_scores((unsigned)pm_ms(), 0);      /* PAD-2353 */
         who_logins(0);                         /* PAD-2341: a login that came in during the game */
     }
     trace_overs = overs;

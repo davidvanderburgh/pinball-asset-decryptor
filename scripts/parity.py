@@ -355,7 +355,6 @@ NOT_YET = [
 
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [
-    ("Modes", ["PB"], "PAD-2366", "the newer mode rules, such as a rising award or a cooldown"),
     ("Modes", ["Spooky", "PB", "BoF", "AP", "DP"], "PAD-2367", "placing things on the screen, and rules for multiballs"),
     ("Modes", _OTHERS, "PAD-2369", "some of the blocks of the Blocks editor"),
     ("Modes", ["AP"], "PAD-2375", "Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge"),

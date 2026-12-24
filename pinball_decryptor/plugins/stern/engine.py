@@ -14494,9 +14494,10 @@ def _access_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     return prof, preset, spoken, captions
 
 
-def _captions_rows(assets_dir, edits, params, used, log):
+def _captions_rows(assets_dir, edits, params, used, log, card_keys=False):
     """PAD-2337: ``{key: (ms, words)}`` of the callouts with words (:func:`.captions.collect`), or ``{}`` with a line
-    saying why. *used* are the modes' own lists: a recording one of them took over no longer speaks its words."""
+    saying why. *used* are the modes' own lists: a recording one of them took over no longer speaks its words.
+    *card_keys*: *params* are every sound of the card, so the project needs no keys of its own (Spike 3, PAD-2399)."""
     from . import captions as _CAP
     hosts = set()
     for group in used:
@@ -14505,7 +14506,7 @@ def _captions_rows(assets_dir, edits, params, used, log):
                 if isinstance(u, dict) and u.get(k) is not None:
                     hosts.add(int(u[k]))
     try:
-        why = _CAP.refusal(assets_dir)
+        why = _CAP.refusal(assets_dir, keys=not card_keys)
         rows, old = ({}, []) if why else _CAP.collect(assets_dir, edits, hosts, params)
     except Exception as e:                              # noqa: BLE001 - never fails a build
         why, rows, old = "the callouts' words could not be read (%s)" % e, {}, []

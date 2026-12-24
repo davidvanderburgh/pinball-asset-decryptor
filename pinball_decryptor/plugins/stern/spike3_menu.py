@@ -72,9 +72,11 @@ def _hand_row():
 
 
 def access_rows(project):
-    """PAD-1607: the COLOR BLIND and SPOKEN SCORES rows this Spike 3 build's accessibility options ask for
-    (:func:`.spike3_modes.access_wanted`), as Spike 2's (engine ``_ColourBlindMenu`` / ``_SpokenScoresMenu``)."""
+    """PAD-1607: the COLOR BLIND, SPOKEN SCORES and CAPTIONS (PAD-2399) rows this Spike 3 build's accessibility options ask for
+    (:func:`.spike3_modes.access_wanted`), as Spike 2's (engine ``_ColourBlindMenu`` / ``_SpokenScoresMenu`` /
+    ``_CaptionsMenu``). No CAPTIONS row without words to show, as there."""
     from . import accessibility as AC
+    from . import captions as CAP
     from . import spike3_modes
     acc = spike3_modes.access_wanted(project)
     if acc is None:
@@ -85,7 +87,28 @@ def access_rows(project):
                                                                "help_text": AC.CVD_MENU_HELP, "from_zero": True}))
     if acc[0].get("spoken"):
         rows.append((MS.SPOKEN_SCORES, 2, (), {"default": 1, "help_text": AC.SPOKEN_MENU_HELP, "onoff": True}))
+    if acc[0].get("captions") and not CAP.refusal(project, keys=False):
+        rows.append((MS.CAPTIONS, 2, (), {"default": 1, "help_text": AC.CAPTIONS_MENU_HELP, "onoff": True}))
+        # PAD-2410: how they look, as engine ``_CaptionLookMenu``: each starts on the project's choice and gives way
+        for look, value in AC.caption_look(project).items():
+            spec = AC.CAPTION_LOOK[look]
+            rows.append((spec["key"], len(spec["choices"]), (), {"default": value + 1, "help_text": spec["help"],
+                                                                 "from_zero": True, "yields": True}))
     return rows
+
+
+def look_live(live):
+    """PAD-2410: ``{look: where its row keeps its value}`` of the caption look rows placed; *live* is a row key's."""
+    from . import accessibility as AC
+    return {look: live(spec["key"]) for look, spec in AC.CAPTION_LOOK.items() if live(spec["key"])}
+
+
+def looks_left(keys, log):
+    """PAD-2410: say once which of *keys* are caption look rows with no room in the menu."""
+    said = [MS.SETTINGS[k][1] for k in MS.CAPTION_LOOKS if k in keys]
+    if said:
+        log("Captions: no room in this game's operator menu for %s, so the captions keep what the Play options tab "
+            "has for %s." % (", ".join(said), "it" if len(said) == 1 else "them"), "info")
 
 
 def saved_row_asked(project):
@@ -423,6 +446,8 @@ _LEFT = {
                       "color-blind colors are always on on this card."),             # PAD-1607, as on Spike 2
     MS.SPOKEN_SCORES: ("Spoken scores: SPOKEN SCORES could not be added to the operator menu (%s), so this card "
                        "says no scores."),
+    MS.CAPTIONS: ("Captions: CAPTIONS could not be added to the operator menu (%s), so this card shows no "
+                  "captions."),                                                    # PAD-2399
     MS.IMAGE_SET: ("Image sets: IMAGE SET could not be added to the operator menu (%s), so the themes are left out "
                    "of this card."),                                               # PAD-2144
     MS.SAVED_PROGRESS: ("Saved progress: SAVED PROGRESS could not be added to the operator menu (%s), so this card "
@@ -511,6 +536,11 @@ def _placed(s, names, log):
     elif s.key == MS.SPOKEN_SCORES:
         log("Spoken scores: SPOKEN SCORES is in the operator menu (%s), Off by default. On: the machine says each "
             "player's score at the end of each ball." % s.where, "info")
+    elif s.key == MS.CAPTIONS:                          # PAD-2399
+        log("Captions: CAPTIONS is in the operator menu (%s), Off by default. Set it to On and each callout's words "
+            "show on the screen while it plays." % s.where, "info")
+    elif s.key in MS.CAPTION_LOOKS:                     # PAD-2410
+        log("Captions: %s is in the operator menu (%s)." % (MS.SETTINGS[s.key][1], s.where), "info")
     elif s.key == MS.IMAGE_SET:                         # PAD-2144
         log("Image sets: IMAGE SET is in the operator menu (%s). It picks which theme's pictures the screens show, "
             "1 to %d, 1 by default. A change shows from the next start of the game." % (s.where, s.values), "info")
@@ -544,6 +574,8 @@ def plan(project, reader, work, log=None, image_names=()):
 
     def left(why, keys=None):
         for key in keys or [w[0] for w in wanted]:
+            if key in MS.CAPTION_LOOKS:                 # PAD-2410: looks_left says these once, CAPTIONS' line does here
+                continue
             log(_LEFT[key] % str(why).rstrip("."), "info" if key in _QUIET else "warning")
         return None
     try:
@@ -581,6 +613,8 @@ def plan(project, reader, work, log=None, image_names=()):
         return left(e)
     for key, why in refused.items():
         left(why or "unknown", [key])
+    if any(s.key == MS.CAPTIONS for s in settings):
+        looks_left(refused, log)
     if not settings:
         return None
     rel = target[len("/games/"):] if target.startswith("/games/") else target.lstrip("/")

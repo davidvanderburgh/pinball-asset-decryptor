@@ -31,6 +31,10 @@ class DutchPinballManufacturer(Manufacturer):
         decode_dmd=True, chain_deltas=True, direct_ssd=True,
         replace_audio=True,
         transcribe=True,  # PAD-2360: the words as each sound's comment
+        # PAD-2435: Auto-name music.  A Big Lebowski machine's drive holds
+        # whole released songs; its update .zip has only short clips of the
+        # game's own, and Bride of Pinbot 2.0's and Alice's music is original.
+        music_id=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # AAIW ships loose .mp4 / .mov (ProRes 4444 with alpha) that the
         # Direct-SSD write repacks in place.  TBL's videos are .cdmd with no

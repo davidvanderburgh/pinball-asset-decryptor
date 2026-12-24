@@ -541,11 +541,13 @@ adds the artist and title. It needs internet. Only a fingerprint of the sound is
 not the sound itself.
 
 - **Stern** sounds are renamed to the artist and title.
-- **American Pinball, Chicago Gaming and Spooky** sounds keep their names. The artist and
+- **American Pinball, Chicago Gaming, Dutch Pinball and Spooky** sounds keep their names. The artist and
   title go in the sound's comment on **Replace Audio**. A song whose file name already
   says its title gets no comment.
 - Songs a game shortened are found too. Music made for the game is not in the
   database, so many games get few names or none.
+- **The Big Lebowski** keeps its songs on the machine's drive. The update `.zip` has only
+  short clips, so extract from the drive to get song names.
 
 ### Translate (Replace Text and Replace Audio)
 

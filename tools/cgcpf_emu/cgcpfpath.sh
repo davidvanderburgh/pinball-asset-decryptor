@@ -11,7 +11,7 @@
 #   CGCPF_RIG     $CGCPF_ROOT/rig<slot>         this run: the overlay (upper,
 #                 work, root), io/ (the game sees it at /pfrig/io: io.bin,
 #                 fb.bin, shim.log), tmp/ (its /tmp: z4.log), logs, pids
-#   CGCPF_NV      $CGCPF_ROOT/nv<slot>/<build>  the FRAM (settings, audits,
+#   CGCPF_NV      $CGCPF_ROOT/nv<slot>/<title>  the FRAM (settings, audits,
 #                 high scores), kept between runs (CGCPF_FRESH=1 starts over)
 #   CGCPF_SHIM    pfshim.so (build.sh)
 CGCPF_TOOLS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

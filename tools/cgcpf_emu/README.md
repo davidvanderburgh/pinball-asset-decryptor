@@ -55,7 +55,7 @@ python3 tools/cgcpf_emu/sw.py tap "jet left"    # any name from `sw.py list`
 python3 tools/cgcpf_emu/sw.py drain
 bash tools/cgcpf_emu/shot.sh /mnt/c/tmp/pf.png
 bash tools/cgcpf_emu/killgame.sh
-bash tools/cgcpf_emu/bootcheck.sh PulpFiction102   # VERDICT line
+bash tools/cgcpf_emu/bootcheck.sh PulpFiction102-<key>   # VERDICT line
 bash tools/cgcpf_emu/build.sh                   # developers: rebuild pfshim.so
 ```
 

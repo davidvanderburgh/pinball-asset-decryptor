@@ -75,9 +75,9 @@ title).  PAD-Runtime's disk is small: check `df -h /var/tmp` first.
   operator would, once per slot and title.
 * **Ready.**  Every WPC ROM here ignores Start for a while after its lamps
   run (MM, AFM: ~450 frames from power-up; the rig's 5 s settle covers it).
-  Monster Bash's does for ~1740 frames (~29 s of game time) whatever the board
-  says, so its title entry has `ready_frames` and `run_game.sh` returns only
-  once the game is past it: a Start pressed then is taken.
+  Monster Bash's does for ~800 frames after its lamps first light, whatever
+  the board says, so its title entry has `ready_frames` and `run_game.sh`
+  returns only once the game is past it: a Start pressed then is taken.
 
 ## Monster Bash (PAD-1174)
 

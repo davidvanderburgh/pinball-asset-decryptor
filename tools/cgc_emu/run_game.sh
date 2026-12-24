@@ -74,6 +74,9 @@ python3 "$CGC_TOOLS/cgcroms.py" "$ROM" --json > "$CGC_RIG/rom_names.json" &&
     cp "$BUILD/.pad_balls" "$CGC_RIG/balls"
 # CGC_BALLS=<line>: try a ball model by hand (developers), the title's ignored
 [ -n "${CGC_BALLS:-}" ] && echo "$CGC_BALLS" > "$CGC_RIG/balls"
+# The shim, from a path with no space in it (LD_PRELOAD splits at spaces, and
+# the app may be installed in a folder that has one, PAD-313)
+cp "$CGC_SHIM" "$CGC_RIG/cgcshim.so"
 mkfifo "$CGC_RIG/ctl"
 : > "$CGC_RIG/events"
 echo "$BUILD" > "$CGC_RIG/build"
@@ -104,7 +107,7 @@ echo \$\$ > $CGC_RIG/ns.pid
 mount --bind $CGC_RIG/tmp /tmp || exit 1
 cd $G || exit 1
 exec runuser -u $CGC_USER -- env -i $ENVS CGC_BALLS="$(cat "$CGC_RIG/balls")" \
-    $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=${CGC_PRELOAD:+$CGC_PRELOAD:}$CGC_SHIM ./$PROG
+    $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=${CGC_PRELOAD:+$CGC_PRELOAD:}$CGC_RIG/cgcshim.so ./$PROG
 EOF
 setsid -f unshare -m --propagation private bash "$CGC_RIG/ns.sh" \
     < /dev/null > "$CGC_RIG/game.out" 2>&1
@@ -141,18 +144,25 @@ for i in $(seq 1 600); do
     if [ $FRESH = 1 ] && [ "$i" = 400 ]; then
         echo "fresh settings: ENTER, then ESCAPE until attract" >> "$CGC_RIG/shim.log"
         tap "sys 0 7"; sleep 3
-        for _ in $(seq 1 12); do tap "sys 0 4"; sleep 5; lamps_on && break; done
+        for _ in $(seq 1 12); do
+            tap "sys 0 4"
+            # short looks, so the count below starts when the lamps really did
+            for _ in $(seq 1 25); do lamps_on && break 2; sleep 0.2; done
+        done
     fi
     sleep 0.1
 done
-# Some ROMs ignore Start for a while after their lamps run (Monster Bash:
-# ~1740 frames from power-up); the title's ready_frames waits that out, so a
-# Start pressed once this returns is taken
+# Some ROMs ignore Start for a while after their lamps run (Monster Bash: 795
+# to 803 frames, warm or on fresh settings, however long the boot took); the
+# title's ready_frames waits that out from the lamps on, so a Start pressed
+# once this returns is taken
+frames_now() { sed -n 's/^frames //p' "$CGC_RIG/state" 2>/dev/null; }
 READY_FRAMES=$(python3 "$CGC_TOOLS/cgctitles.py" get "$TITLE" ready_frames)
 if [ $up = 1 ] && [ -n "$READY_FRAMES" ]; then
+    lit=$(frames_now)
     for _ in $(seq 1 1200); do
-        f=$(sed -n 's/^frames //p' "$CGC_RIG/state" 2>/dev/null)
-        [ "${f:-0}" -ge "$READY_FRAMES" ] && break
+        f=$(frames_now)
+        [ "${f:-0}" -ge $((${lit:-0} + READY_FRAMES)) ] && break
         cgc_game_alive || { up=0; break; }
         sleep 0.1
     done

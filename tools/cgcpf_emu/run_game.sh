@@ -31,9 +31,15 @@ BUILD=${BUILD%/}
     { echo "run_game.sh: not a prepared build: ${BUILD:-<none>} (prepare.py)" >&2; exit 2; }
 [ -f "$CGCPF_SHIM" ] || { echo "run_game.sh: no $CGCPF_SHIM (build.sh)" >&2; exit 2; }
 [ "$(id -u)" = 0 ] || { echo "run_game.sh: run as root (it drops to the machine's user itself)" >&2; exit 2; }
-grep -q enabled /proc/sys/fs/binfmt_misc/qemu-arm 2>/dev/null ||
-    { echo "run_game.sh: no qemu-arm binfmt entry (qemu-user-static)" >&2; exit 2; }
+# 32-bit ARM programs run through the kernel's binfmt table, which every WSL
+# restart empties: the shared script puts the entry back (never over one that
+# is there).
+PAD_RIG="$CGCPF_TOOLS/../spike2_emu" bash "$CGCPF_TOOLS/../spike2_emu/docker/binfmt.sh" ||
+    { echo "run_game.sh: this Linux cannot run 32-bit ARM programs (qemu-user-static)" >&2; exit 2; }
 NAME=$(basename "$BUILD")
+# the settings belong to the game, not to one build of its card: the name
+# without prepare.py's key
+NVNAME=$(sed -E 's/-[0-9a-f]{8}$//' <<< "$NAME")
 # The machine's own account: ubuntu, uid 1000, gid 1001, the owner of
 # /home/ubuntu/pin (mode 770) in the image.
 UID_=1000; GID_=1001
@@ -43,7 +49,7 @@ bash "$CGCPF_TOOLS/killgame.sh" >/dev/null 2>&1
 rm -rf "$CGCPF_RIG"
 mkdir -p "$CGCPF_RIG"/{upper,work,root,io,lower,tmp}
 [ -n "${CGCPF_SEED:-}" ] && cp -a "$CGCPF_SEED"/. "$CGCPF_RIG/upper/"
-NV=$CGCPF_ROOT/nv$CGCPF_SLOT/$NAME
+NV=$CGCPF_ROOT/nv$CGCPF_SLOT/$NVNAME
 [ "${CGCPF_FRESH:-0}" = 1 ] && rm -rf "$NV"
 mkdir -p "$NV"
 cp "$CGCPF_SHIM" "$CGCPF_RIG/io/pfshim.so"

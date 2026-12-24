@@ -411,7 +411,7 @@ def test_proc_wiring():
     for line in ("    load_access(title, mode_dir or MODE_DIR)             # PAD-2138",
                  "        hook_leds(game)                                  # PAD-2138: the game's colours and ours",
                  "    text += access_settings_text()                                   # PAD-2138",
-                 "    return rows + access_rows() + sound_rows()                        # PAD-2138, PAD-2134",
+                 "    return rows + setting_rows() + access_rows() + sound_rows()       # PAD-2367, PAD-2138, PAD-2134",
                  "                    ac_tick(now, self)                      # PAD-2138",
                  "                ac_ball_end(self.game)                      # PAD-2138: said in the page's tick",
                  "or snd_rows_on() or ac_any()"):
@@ -591,7 +591,7 @@ def test_godot_wiring():
     for pin in ("ac_load(title)      # PAD-2138", "text += ac_settings_text()      # PAD-2138",
                 "rows += ac_rows()      # PAD-2138",
                 "if row[3] == AC_CVD_ID or row[3] == AC_SP_ID:      # PAD-2138",
-                "elif ac_any():                        # PAD-2138", "ac_hook_leds()      # PAD-2138",
+                "elif ac_any() or not settings.is_empty():     # PAD-2138", "ac_hook_leds()      # PAD-2138",
                 "_Ev.ball_ending.connect(ac_ball_end)", "if ac_cvd_on or ac_sp_on:      # PAD-2138",
                 'ac_player.bus = "voice"', "c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2])"):
         assert pin in s, pin

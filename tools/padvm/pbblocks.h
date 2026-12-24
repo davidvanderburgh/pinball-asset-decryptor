@@ -59,7 +59,7 @@ static const char *const PB_W[] = {
     "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
     "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-    "startn", "endn", "logn", "at", NULL};
+    "startn", "endn", "logn", "at", "st", "ap", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -74,6 +74,7 @@ enum {
     PBW_STARTN, PBW_ENDN,                                         /* PAD-2240: start / end another of your modes */
     PBW_LOGN,                                                     /* PAD-2413: a log line of a number */
     PBW_AT,                                                       /* PAD-2392: Try it: this block runs now */
+    PBW_ST, PBW_AP,                                               /* PAD-2367: a setting row, start_all modes played */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -110,6 +111,7 @@ typedef struct {
 } pb_combo_t;
 
 typedef struct pb_prog {
+    char setk[32][24]; int nset;                                  /* PAD-2367: bset: the setting rows st reads, by key */
     long long code[PB_CODE];
     int ncode;
     char str[PB_STRS];
@@ -220,7 +222,7 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
 {
     if (strcmp(k, "bvars") && strcmp(k, "btimers") && strcmp(k, "bfile") && strcmp(k, "bstock") && strcmp(k, "bs")
         && strcmp(k, "bxy") && strcmp(k, "bgi") && strcmp(k, "bfx") && strcmp(k, "bmenu") && strcmp(k, "bbuttons")
-        && strcmp(k, "bsave") && strcmp(k, "bstart") && strcmp(k, "bwatch")) return 0;
+        && strcmp(k, "bsave") && strcmp(k, "bstart") && strcmp(k, "bwatch") && strcmp(k, "bset")) return 0;
     if (role != 1) return 1;                                     /* vidprog draws what pinprog shares: no program */
     if (!m->b) {
         m->b = calloc(1, sizeof(pb_t));
@@ -298,6 +300,9 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         if (mn->n < 1) snprintf(mn->item[mn->n++], sizeof mn->item[0], "OK");
         mn->def = def >= 1 && def <= mn->n ? def : 1;
         b->nmenu++;
+    } else if (!strcmp(k, "bset")) {                              /* PAD-2367: bset 'key 'key... */
+        int off = 0;
+        while (b->nset < 32 && sscanf(v, " '%23s%n", b->setk[b->nset], &off) == 1) { b->nset++; v += off; }
     } else if (!strcmp(k, "bstock")) {
         char t[40];
         int off = 0;
@@ -889,6 +894,8 @@ static long long pb_val(pb_x *x)
     case PBW_N: return pb_tok(x);
     case PBW_V: k = pb_tok(x); return k >= 0 && k < b->nvars ? b->var[k] : 0;
     case PBW_H: k = pb_tok(x); return k >= 0 && k < 256 ? b->hits[k] : 0;
+    case PBW_ST: k = pb_tok(x); return k >= 0 && k < b->nset ? ms_value(&PM.m[x->i], b->setk[k]) : 0;   /* PAD-2367 */
+    case PBW_AP: return pw_count(&PM.m[x->i], *PM.player_up);
     case PBW_PK: k = pb_tok(x); return k >= 0 && k < PB_MENUS ? b->picked[k] : 0;
     case PBW_SC: return m->hits;
     case PBW_TOT: return m->total;

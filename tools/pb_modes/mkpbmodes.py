@@ -1117,6 +1117,7 @@ def blocks_check(mode_dir, port, m, problems):
              "files": sorted(f for f in os.listdir(mode_dir) if os.path.isfile(os.path.join(mode_dir, f)))}
     names["modes"] = sorted(f[:-5] for f in names["files"] if f.endswith(".mode"))     # PAD-2240
     problems += ["%s: %s" % (m["file"], x) for x in B.problems(prog, names, port)]
+    problems += ms().blocks_settings_problems(m)                         # PAD-2367
 
 
 def _ids(v, table, lower):
@@ -1186,6 +1187,9 @@ def media_files(modes):
         for k in ms().MEDIA_KEYS:
             v = (m.get(k) or "").strip()
             if v and media_kind(v) and v not in out:
+                out.append(v)
+        for v in ms().board_pictures(m):               # PAD-2367: the progress board's
+            if v not in out:
                 out.append(v)
         for _secs, v in sound_marks(m):                # PAD-2366
             if media_kind(v) and v not in out:
@@ -1282,7 +1286,8 @@ def level_lines(modes, port, title=None):
     pr_on = bool(practice_lines(modes, {}))                     # PAD-2132: and practice, its menu and rows
     ip_on = bool(idle_lines(modes))                             # PAD-2164: and Inactivity Pauses Timers
     ac_on = bool(access_lines(modes, {}, title))                       # PAD-2138: and accessibility, its rows and hold
-    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on):
+    st_on = any(m.get("setting") for m in modes)               # PAD-2367: and the modes' own setting rows
+    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on or st_on):
         return []
     ids = port.get("switch_ids") or {}
     out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
@@ -1422,7 +1427,7 @@ def read_title(mode_dir):
     if os.path.isfile(p):
         with open(p, encoding="utf-8", errors="replace") as f:
             for _n, k, v in ms().MJ.parse_cfg(f.read()):
-                out[k] = out[k] + "\n" + v if k in out and k == "attract_item" else v
+                out[k] = out[k] + "\n" + v if k in out and k in ("attract_item", "setting") else v
     return out
 
 
@@ -1470,6 +1475,51 @@ def attract_lines(title, port):
     return out
 
 
+def setting_rows(modes, title):
+    """PAD-2367: ``([row line], {(mode file, key): the row's place})``: each mode's setting lines as rows of the
+    settings page (pbmodes.h ms_*). A line of title.cfg is one row that every mode shares."""
+    M = ms()
+    shared = [x for x in ((title or {}).get("setting") or "").split("\n") if x.strip()]
+    lines, at, ids = [], {}, {}
+    for m in modes:
+        for ln in (m.get("setting") or "").split("\n"):
+            r = M.MJ.parse_setting(ln)[1] if ln.strip() else None
+            if not r:
+                continue
+            rid = "%s.%s" % ("title" if ln in shared else mode_slug(m), r["key"])
+            if rid not in ids:
+                ids[rid] = len(lines)
+                lines.append("setrow %s|%d|%d|%s|%s|%s" % (rid, r["default"], 1 if r["numeric"] else 0,
+                                                             ",".join(r["values"]), r["label"], r["help"]))
+            at[(m["file"], r["key"])] = ids[rid]
+    return lines, at
+
+
+def wizard_lines(m, port):
+    """PAD-2367: start_all and its progress board as pbmodes.h reads them."""
+    M, out = ms(), []
+    gm = port.get("game_mode_addr") or {}
+    names = [w for w in M.all_names(m.get("start_all") or "", port) if w in gm]
+    for w in names:
+        out.append("all %s %s %s" % ("t" if gm[w][0] == "timed" else "m", gm[w][1], w))
+    if not names:
+        return out
+    n = _whole(m.get("start_all_count"), 0)
+    out.append("all_need %d" % (min(n, len(names)) if n > 0 else len(names)))
+    at = lambda v: " ".join("%d" % round(float(x.rstrip("%"))) for x in re.split(r"[ ,\t]+", v.strip()))
+    whole = at(m.get("progress_at") or "0 0 100 100")
+    if m.get("progress_picture"):
+        out.append("board_pic %s %s" % (whole, media_name(m["progress_picture"])))
+    if m.get("progress"):
+        out.append("board_ms %d" % (1000 * _whole(m.get("progress_seconds"), 5)))
+    for ln in (m.get("progress") or "").split("\n"):
+        w, box = M.MJ.progress_box(ln.split())
+        if len(w) >= 2 and w[0] in names:
+            out.append("board %d %s %s %s" % (names.index(w[0]), at(box) if box else whole, media_name(w[1]),
+                                              media_name(w[2]) if len(w) > 2 else "-"))
+    return out
+
+
 def cfg_text(modes, port, font=None, title=None, watch=None):
     """padmodes.cfg (pbmodes.h reads it) for checked *modes*; *title*: title.cfg's keys (PAD-2136's attract items);
     *watch*: Try it's core.block_watch.Watched, for blocks that say when they run (PAD-2392)."""
@@ -1495,6 +1545,8 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
     out += practice_lines(modes, port)              # PAD-2132
     out += access_lines(modes, port, title)         # PAD-2138
     out += attract_lines(title or {}, port)         # PAD-2136
+    rows, row_at = setting_rows(modes, title)       # PAD-2367
+    out += rows
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
@@ -1523,6 +1575,8 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
         for w in re.split(r"[ ,\t]+", m.get("in_place_of") or ""):
             if w in gm and w in place:
                 out.append("place %s %s" % ("t" if gm[w][0] == "timed" else "m", gm[w][1]))
+        out += wizard_lines(m, port)                    # PAD-2367
+        out += ["myset %d %s" % (i, k) for (fn, k), i in sorted(row_at.items()) if fn == m["file"]]
         if _whole(m.get("start_score"), 0) > 0:
             out.append("start_score %d" % _whole(m.get("start_score"), 0))
         combo = _ids(m.get("start_combo"), port["switch_ids"], True)

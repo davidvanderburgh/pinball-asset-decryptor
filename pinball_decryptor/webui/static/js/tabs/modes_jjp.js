@@ -68,7 +68,7 @@ function Hear({ name, have }) {
 
 // ------------------------------------------------------------------ the name picker
 // A filtered list of the game's own names: one click picks (a list key adds or removes it).
-function Picker({ names, value, multi, sound, have, onPick, onClose }) {
+function Picker({ names, value, multi, split = words, sound, have, onPick, onClose }) {
   const [q, setQ] = useState("");
   const ref = useRef(null);
   useEffect(() => {
@@ -77,7 +77,7 @@ function Picker({ names, value, multi, sound, have, onPick, onClose }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
-  const on = new Set(multi ? words(value) : [value]);
+  const on = new Set(multi ? split(value) : [value]);
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = (names || []).filter((n) => terms.every((t) => n.toLowerCase().includes(t)));
   const shown = hits.slice(0, 400);
@@ -99,16 +99,24 @@ function Picker({ names, value, multi, sound, have, onPick, onClose }) {
   </div>`;
 }
 
-function NamePick({ k, value, names, multi, sound, have, title, inherit, onSet }) {
+// PAD-2367: the game's own modes can have spaces in their names (Scooby-Doo's), so a list of them has commas
+const modeList = (v, names) => {
+  const s = (v || "").trim();
+  if (s.includes(",") || (names || []).includes(s)) return s.split(",").map((x) => x.trim()).filter(Boolean);
+  return words(s);
+};
+function NamePick({ k, value, names, multi, comma, sound, have, title, inherit, onSet }) {
   const [open, setOpen] = useState(false);
   const put = onSet || ((v) => set(k, v));          // a part of a longer key hands its value up (PAD-1376)
-  const list = multi ? words(value) : (value ? [value] : []);
+  const split = (v) => (comma ? modeList(v, names) : words(v));
+  const sep = comma ? ", " : " ";
+  const list = multi ? split(value) : (value ? [value] : []);
   const pick = (n) => {
     if (!multi) { put(n); setOpen(false); return; }
-    const cur = words(value);
-    put((cur.includes(n) ? cur.filter((x) => x !== n) : cur.concat([n])).join(" "));
+    const cur = split(value);
+    put((cur.includes(n) ? cur.filter((x) => x !== n) : cur.concat([n])).join(sep));
   };
-  const drop = (n) => put(multi ? words(value).filter((x) => x !== n).join(" ") : "");
+  const drop = (n) => put(multi ? split(value).filter((x) => x !== n).join(sep) : "");
   return html`<div class="jjpm-pick" data-key=${k}>
     ${list.length ? list.map((n) => html`<span class="jjpm-name" key=${n}><span class="mono">${n}</span>
         ${sound ? html`<${Hear} name=${n} have=${have} />` : null}
@@ -116,7 +124,7 @@ function NamePick({ k, value, names, multi, sound, have, title, inherit, onSet }
       : inherit ? html`<span class="muted small" ...${tip("Set under Every mode of this game")}><span class="mono">${inherit}</span> (every mode)</span>`
       : html`<span class="muted small">none</span>`}
     <${Button} size="xs" cls="jjpm-pick-open" title=${title} onClick=${() => setOpen(true)}>${multi ? "Add…" : (list.length ? "Change…" : "Pick…")}<//>
-    ${open ? html`<${Picker} names=${names} value=${value} multi=${multi} sound=${sound} have=${have}
+    ${open ? html`<${Picker} names=${names} value=${value} multi=${multi} split=${split} sound=${sound} have=${have}
       onPick=${pick} onClose=${() => setOpen(false)} />` : null}
   </div>`;
 }
@@ -275,6 +283,7 @@ const BALL_COIL = new Set(["multiball", "ball_save", "add_ball", "coil_pulse", "
 // PAD-1508: keys given on several lines (one rule a line), and what a line looks like
 const LINES = { shot_points: "switch_name 5000000", start_also: "switch_name 2", sound_at: "10 sound_name",
   screen_move: "sp_brat_charlie 5 -3 1.2", screen_hide: "sp_camera_disabled",
+  setting: "speed | HOW FAST | Slow, Normal, Fast | Normal",   // PAD-2019, PAD-2367
   progress: "BoxingMode pane_boxing.png pane_boxing_grey.png", online: "won cities_saved 1" };
 function Lines({ k, kind, value }) {
   const lines = (value || "").split("\n").length;
@@ -382,8 +391,8 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "lamps") input = html`<${NamePick} k=${key} value=${value} names=${names.lamps} multi title="The game's lamps (lp_) and lamp groups (ls_)" />`;
   else if (m.kind === "events") input = html`<${NamePick} k=${key} value=${value} names=${names.events || []} multi title="The game's own events (its hook lists)" />`;
   else if (m.kind === "after") input = html`<${NamePick} k=${key} value=${value} names=${names.after || []} multi title="The game's own modes (a global or a class), or any" />`;
-  else if (m.kind === "played") input = html`<${NamePick} k=${key} value=${value} names=${names.played || []} multi title="The game's own modes and multiballs a player must have played (PAD-1512)" />`;
-  else if (m.kind === "in_place") input = html`<${NamePick} k=${key} value=${value} names=${names.in_place || (names.after || []).filter((n) => n !== "any")} multi title="The game's own modes this one starts instead of" />`;
+  else if (m.kind === "played") input = html`<${NamePick} k=${key} value=${value} names=${names.played || []} multi comma title="The game's own modes and multiballs a player must have played (PAD-1512)" />`;
+  else if (m.kind === "in_place") input = html`<${NamePick} k=${key} value=${value} names=${names.in_place || (names.after || []).filter((n) => n !== "any")} multi comma title="The game's own modes this one starts instead of" />`;
   else if (m.kind === "sound") input = html`<${NamePick} k=${key} value=${value} names=${names.sound} sound have=${have} title="The game's sounds" inherit=${inherit} />`;
   else if (m.kind === "sound_or_file") input = html`<${NamePick} k=${key} value=${value} names=${names.sound_or_file} sound have=${have} title="The game's sounds, or a sound file of yours in this game's mode folder" inherit=${inherit} />`;
   else if (m.kind === "sound_file" || m.kind === "picture_file" || m.kind === "video_file") input = html`<${NamePick} k=${key} value=${value} names=${names[m.kind] || []} title="A file of yours in this game's mode folder (Open the mode folder, put it there, then pick it)" inherit=${inherit} />`;

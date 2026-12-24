@@ -60,12 +60,16 @@ FORM_GROUPS = (
     ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "penalty", "start_also", "start_max",
                             "cooldown", "start_needs", "sound_at", "sound_shot_every", "lamp_pattern",
                             "inside", "in_place_of")),
+    # PAD-2367: a mode for a set of the game's own modes, its board, and rows on PAD's settings page
+    ("Wizard mode", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds")),
+    ("Operator settings", ("setting",)),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
               "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at",
               "lamp_color", "lamp_blink", "coil_holds",
               "handicap", "difficulty", "coop", "competition", "practice", "idle_pause",
-              "colour_blind", "spoken_scores")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+              "colour_blind", "spoken_scores",   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+              "setting")                         # PAD-2367
 
 
 def screen_keys_out(port):
@@ -100,6 +104,7 @@ DEFAULTS = {
     "video_loop": "yes", "lamp_color": "ffffff", "lamp_blink": "4", "coil_hold_on": "shots", "coil_holds": "off",
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "start_hold": "no", "multiball_until": "one_ball",
+    "progress_at": "0 0 100 100", "progress_seconds": "5",   # PAD-2367
     "points_ladder": "fixed",
     "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
     "coop": "off",   # PAD-2137
@@ -124,6 +129,12 @@ LABELS = {
     "panel_at": "Panel box (x y w h, % of screen; empty = the panel place)",
     "title_at": "Title box (x y w h, % of the panel)", "value_at": "Total box (x y w h, % of the panel)",
     "timer_at": "Timer box (x y w h, % of the panel)",
+    "start_all": "Starts once the player has played all of these game modes",
+    "start_all_count": "...or this many of them",
+    "progress": "Progress pictures (one a line: game mode picture [unlit picture] [x y w h])",
+    "progress_picture": "Progress board picture (a file of ours, under the others)",
+    "progress_at": "Progress box (x y w h, % of screen)", "progress_seconds": "Progress shows for (seconds)",
+    "setting": "Rows on PAD's settings page (one a line: key | Label | values | default | help)",
     "coil_start": "Coil at the start", "coil_shot": "Coil on each shot",
     "coil_complete": "Coil on completion", "coil_hold": "Hold a coil",
     "coil_hold_on": "Hold it on", "coil_holds": "Coil holds on this title",
@@ -415,6 +426,12 @@ def save_blocks(label, fn, program):
     mk().spk().jb().save(blocks_path(label, fn), program)
 
 
+def setting_ids(mode):
+    """The keys of a mode's own setting rows, for the blocks editor's Setting value (PAD-2367)."""
+    keys = [r.split("|")[0].strip() for r in (mode.get("setting") or "").splitlines()]
+    return [k for k in keys if k]
+
+
 def blocks_names(port, folder):
     """What the Blocks editor offers on this game: its switches, lamps, sounds and coils, its own modes, the mode
     folder's own files, the lamp rows a light show runs along, and the blocks the game can play (``has``)."""
@@ -573,6 +590,8 @@ def names_for(port, kind, folder=None):
         return names_for(port, "sound_file", folder) + list(port.get("sounds") or ())
     if kind == "events":
         return [e for e in mk().MJ.START_EVENTS if e in (port.get("start_events") or mk().MJ.START_EVENTS)]
+    if kind == "played":               # PAD-2367: start_all
+        return list(dict.fromkeys(port.get("game_modes") or ()))
     if kind == "after":
         seen = ["any"]
         for n in list(port.get("game_modes") or ()) + list(port.get("mode_classes") or ()):

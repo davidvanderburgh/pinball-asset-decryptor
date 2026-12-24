@@ -1010,7 +1010,7 @@ def page_wanted():
     result, spoken scores)."""
     # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134, PAD-2164, PAD-2138
     return bool(LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or COMP["on"] or SAVED["on"] or PRACTICE["on"]
-                or IDLE["on"] or snd_rows_on() or ac_any())
+                or IDLE["on"] or SETTINGS["rows"] or snd_rows_on() or ac_any())
 
 
 def join(game, mode_dir=None):
@@ -1024,6 +1024,7 @@ def join(game, mode_dir=None):
     except Exception:
         log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
     load_levels(title, mode_dir or MODE_DIR)             # PAD-2130
+    load_settings(title, modes)                          # PAD-2367: the modes' own rows
     load_access(title, mode_dir or MODE_DIR)             # PAD-2138: before any row's save writes back
     load_coop(title)                                     # PAD-2137
     try:
@@ -1306,6 +1307,7 @@ def save_levels():
         text += "practice = %s\nprsave = %d\nprquit = %d\n" % (
             "on" if PRACTICE["en"] else "off", PRACTICE["save"], PRACTICE["quit"])
     text += access_settings_text()                                   # PAD-2138
+    text += "".join("set.%s = %d\n" % (r["id"], r["idx"]) for r in SETTINGS["rows"])      # PAD-2367
     tmp = LEVELS["path"] + ".tmp"
     with open(tmp, "w") as f:
         f.write(text)
@@ -1351,7 +1353,85 @@ def page_rows():
         rows.append(("Practice Mode", ["Off", "On"], PRACTICE["en"], put_pe))
         rows.append(("Practice Ball Save", pr_secs(PR_SAVES), PR_SAVES.index(PRACTICE["save"]), put_ps))
         rows.append(("Practice Auto Quit", pr_secs(PR_QUITS), PR_QUITS.index(PRACTICE["quit"]), put_pq))
-    return rows + access_rows() + sound_rows()                        # PAD-2138, PAD-2134
+    return rows + setting_rows() + access_rows() + sound_rows()       # PAD-2367, PAD-2138, PAD-2134
+
+
+# ============================================================================ the modes' own rows (PAD-2367)
+# A mode's `setting = key | Label | values | default | help` lines (JJP's operator menu rows, PAD-2019) are rows of the
+# settings page here.  Blocks read them with the setting value.  Saved as "set.<mode file>.<key> = <place>"; a line of
+# title.cfg is one row every mode shares.
+SETTINGS = {"rows": []}
+
+
+def parse_setting(line):
+    """One setting line -> its row, or None when it cannot be read (mkjjpmodes.parse_setting is the check's)."""
+    import re
+    f = [x.strip() for x in line.split("|", 4)]
+    if len(f) < 3 or not all(f[:3]):
+        return None
+    r = re.match(r"^(-?\d+)\s*-\s*(-?\d+)(?:\s+by\s+(\d+))?$", f[2])
+    if r:
+        a, z, st = int(r.group(1)), int(r.group(2)), max(1, int(r.group(3) or 1))
+        names = [str(n) for n in range(a, min(z, a + 63 * st) + 1, st)]
+    else:
+        names = [x.strip() for x in f[2].split(",") if x.strip()][:64]
+    if not names:
+        return None
+    low, d = [n.lower() for n in names], (f[3].lower() if len(f) > 3 else "")
+    return {"key": f[0], "label": f[1], "values": names, "idx": low.index(d) if d in low else 0,
+            "help": f[4] if len(f) > 4 else "", "numeric": bool(r)}
+
+
+def load_settings(title, modes):
+    """Every mode's rows, with the operator's saved choices over their defaults."""
+    del SETTINGS["rows"][:]
+    shared, by_id, got = set(_lines(title, "setting")), {}, {}
+    if any(m["cfg"].get("setting") for m in modes) and LEVELS.get("path") and os.path.isfile(LEVELS["path"]):
+        try:
+            got = parse(_read(LEVELS["path"]))
+        except Exception:
+            log("settings: %s cannot be read; the modes' own defaults" % LEVELS["path"])
+    for m in modes:
+        m["settings"] = {}
+        for ln in _lines(m["cfg"], "setting"):
+            row = parse_setting(ln)
+            if row is None:
+                log("%s: setting %s: cannot be read; skipped" % (m["file"], ln))
+                continue
+            row["id"] = "%s.%s" % ("title" if ln in shared else m["file"][:-5], row["key"])
+            if row["id"] not in by_id:
+                v = to_int(got.get("set." + row["id"]), -1)
+                if 0 <= v < len(row["values"]):
+                    row["idx"] = v
+                by_id[row["id"]] = row
+                SETTINGS["rows"].append(row)
+                log("setting %s: %s = %s" % (row["id"], row["label"], row["values"][row["idx"]]))
+            m["settings"][row["key"]] = by_id[row["id"]]
+
+
+def setting_value(m, key):
+    """What a mode reads: a number row's number, else the choice's place (0: the first)."""
+    r = (m.get("settings") or {}).get(key)
+    if r is None:
+        return 0
+    return int(r["values"][r["idx"]]) if r["numeric"] else r["idx"]
+
+
+def setting_rows():
+    out = []
+    for r in SETTINGS["rows"]:
+        def put(i, r=r):
+            r["idx"] = i
+        out.append((r["label"], list(r["values"]), r["idx"], put))
+    return out
+
+
+def setting_help(label):
+    """The help line of the modes' row *label*, or ""."""
+    for r in SETTINGS["rows"]:
+        if r["label"] == label:
+            return r["help"]
+    return ""
 
 
 # ============================================================================ practice mode (PAD-2132)
@@ -2355,8 +2435,9 @@ def _page_class(base):
             rows = page_rows()
             label, values, i, _put = rows[self.row]
             try:
+                tip = setting_help(label)                       # PAD-2367: a mode's own row says what it does
                 self.pad_show("%s  (%d of %d)" % (label.upper(), self.row + 1, len(rows)), values[i],
-                              [(t, 0xffffff) for t in self.PAGE_HELP])
+                              [(t, 0xffffff) for t in ((tip.upper(),) if tip else ()) + tuple(self.PAGE_HELP)])
             except Exception:
                 log("settings page: drawing failed: %s" % traceback.format_exc())
     return PadPage
@@ -2588,7 +2669,8 @@ def _attract_class(base):
 
 # ============================================================================ the mode files
 #: keys a mode file may give on several lines (PAD-1508), newline-joined as mkjjpmodes.py reads them
-REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "penalty": 8, "attract_item": 16, "online": 8}  # online: PAD-2137
+REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "penalty": 8, "attract_item": 16, "online": 8,
+              "progress": 32, "setting": 16}                # online: PAD-2137; progress, setting: PAD-2367
 
 
 def parse(text, into=None):
@@ -2652,6 +2734,7 @@ def load_modes(game, d):
         start_rules(game, fn, m, cfg)
         spike2_rules(game, fn, m, cfg)
         m["dir"] = d
+        wizard_rules(fn, m, cfg)                         # PAD-2367
         lamps_coils_balls(game, fn, m, cfg)
         # PAD-2130: the values as written; each start scales them for the player up
         m["base"] = dict((k, m[k]) for k in ("seconds", "complete", "ball_save", "mb_save", "start_count"))
@@ -2777,6 +2860,35 @@ def spike2_rules(game, fn, m, cfg):
                 " ".join(m["end_shots"]) or "-", m["start_max"], m["cooldown"], len(m["start_also"]),
                 (m["needs"] + (" (this ball)" if m["needs_ball"] else " (this game)")) if m["needs"] else "-",
                 len(m["sound_at"]), m["shot_every"], m["lamp_pattern"] or "-"))
+
+
+def wizard_rules(fn, m, cfg):
+    """PAD-2367: a wizard mode (JJP's start_all and its progress board, MODES.md "Wizard modes")."""
+    m["all"] = []
+    for w in cfg.get("start_all", "").replace(",", " ").split():
+        if w.lower() not in m["all"]:
+            m["all"].append(w.lower())
+    n = to_int(cfg.get("start_all_count"), 0)
+    m["all_need"] = min(n, len(m["all"])) if n > 0 else len(m["all"])
+    m["all_got"] = {}                            # whose (pad_side_key): the set of the modes they played
+    m["progress"] = []
+    for ln in _lines(cfg, "progress"):
+        w = ln.split()
+        at = None
+        if len(w) >= 6 and all(x.isdigit() for x in w[-4:]):
+            at, w = box(" ".join(w[-4:])), w[:-4]
+        if len(w) not in (2, 3) or w[0].lower() not in m["all"]:
+            log("%s: progress %s: not <a start_all mode> <picture> [<unlit picture>] [x y w h]; skipped" % (fn, ln))
+            continue
+        m["progress"].append((w[0].lower(), w[1], w[2] if len(w) > 2 else None, at))
+    m["prog_pic"] = cfg.get("progress_picture", "")
+    m["prog_at"] = box(cfg.get("progress_at"))
+    m["prog_secs"] = max(1, to_int(cfg.get("progress_seconds"), 5))
+    m.update(prog_until=0.0, prog_lit=None, prog_layers={})
+    if m["all"]:
+        log("mode %s start_all: %d of %s; progress board: %s" % (fn, m["all_need"], " ".join(m["all"]), (
+            "%d picture(s), %d s" % (len(m["progress"]) + bool(m["prog_pic"]), m["prog_secs"]))
+            if m["progress"] or m["prog_pic"] else "none"))
 
 
 def lamps_coils_balls(game, fn, m, cfg):
@@ -2946,6 +3058,7 @@ def _runtime_class(base):
             self.valid_seen = False
             self.mb_since, self.mb_was = 0.0, False
             self.last_running = None
+            self.all_running = None                                    # PAD-2367
             self.extra_seen = -1
             self.rules_at = 0.0
             self.co_cur, self.co_banner_until, self.co_sc, self.co_n = None, 0.0, [0, 0, 0, 0], 0   # PAD-2137
@@ -2953,7 +3066,9 @@ def _runtime_class(base):
             self.blocks = PBK.Player(PBK.Host(self, {"log": log, "award": pad_award, "balls": _balls_in_play,
                                                      "player": _player_index, "item": _item, "priority": PRIORITY,
                                                      "running": _running_modes,
-                                                     "side": lambda g: self.pad_side_key()}), modes)
+                                                     "side": lambda g: self.pad_side_key(),
+                                                     "setting": setting_value,          # PAD-2367
+                                                     "all_played": self.pad_all_got}), modes)
             self.blocks.store = SAVED["store"]                         # PAD-2133: None when the row is off
             if self.blocks.clock is not None:                          # PAD-2392: Try it watches: one clock for all
                 globals()["time"] = self.blocks.clock
@@ -3045,6 +3160,7 @@ def _runtime_class(base):
                 m["hits"] = 0
                 m.update(combo_at=0, ran_game=False, score_fired=set(), runs_game=0, ended_at=0.0, side_st={})
                 m["pending"] = None                                    # PAD-2367: an earned start is this game's
+                m.update(all_got={}, prog_until=0.0, prog_lit=None)
                 for a in m.get("start_also", ()):
                     a["got"] = 0
             saved_check("a game start")                                # PAD-2133: before the saved values are read
@@ -3066,6 +3182,7 @@ def _runtime_class(base):
             self.valid_seen = False
             self.mb_since, self.mb_was = 0.0, False
             self.last_running = None
+            self.all_running = set()                # PAD-2367: a mode the game starts with the ball counts too
             self.extra_seen = -1
             self.pad_side_turn()                    # PAD-2137: the side up's progress
             self.blocks.ball_start()
@@ -3095,6 +3212,7 @@ def _runtime_class(base):
                     _player_index(g) + 1, self.pad_side(), t, v))
                 self.panel_key = None
                 self.pad_draw()
+            self.pad_all_ball()                     # PAD-2367: the wizard modes' boards
             self.pr_ball_start()                    # PAD-2132: the pick starts
 
         # ------------------------------------------------------------ practice games (PAD-2132)
@@ -3568,9 +3686,12 @@ def _runtime_class(base):
                 if self.mb_was and in_play >= 0:
                     self.mb_was = False
                     self.pad_event("multiball_end")
-            if not any(m.get("start_after") for m in self.pad_modes):
+            wizards = any(m.get("all") for m in self.pad_modes)        # PAD-2367
+            if not wizards and not any(m.get("start_after") for m in self.pad_modes):
                 return
             running = set(n.lower() for n in _running_modes(g, self))
+            if wizards:
+                self.pad_all_rules(running, now)
             if self.last_running is not None:
                 for ended in sorted(self.last_running - running):
                     for m in self.pad_modes:
@@ -3578,7 +3699,97 @@ def _runtime_class(base):
                             self.pad_fire(m, "start_after %s ended" % ended)
             self.last_running = running
 
+        # ------------------------------------------------------------ wizard modes (PAD-2367)
+        def pad_all_got(self, m):
+            """How many of m's start_all modes the player up (or their side) has played."""
+            return len(m.get("all_got", {}).get(self.pad_side_key(), ()))
+
+        def pad_all_rules(self, running, now):
+            """The game's modes that started or ended since the last look, against every start_all list."""
+            was, self.all_running = self.all_running, running
+            if was is None:
+                return
+            for name in sorted(was - running):
+                for m in self.pad_modes:
+                    if m.get("prog_lit") == name:
+                        m["prog_lit"] = None
+                        self.pad_prog_board(m, "%s ended" % name)
+            side = self.pad_side_key()
+            for name in sorted(running - was):
+                for m in self.pad_modes:
+                    if name not in m.get("all", ()) or name in m["all_got"].get(side, ()):
+                        continue
+                    m["all_got"].setdefault(side, set()).add(name)
+                    log("%s: %s played %s - %d of %d (start_all)" % (
+                        m["name"], _who(side), name, len(m["all_got"][side]), m["all_need"]))
+                    if any(p[0] == name for p in m["progress"]):
+                        m["prog_lit"] = name
+                    self.pad_all_check(m)
+
+        def pad_all_check(self, m):
+            n = self.pad_all_got(m)
+            if not m.get("all") or n < m["all_need"] or m["running"] or m.get("pending"):
+                return
+            no = self.pad_blocked(m)
+            if no:
+                log("%s: its start_all modes are played - not started (%s)" % (m["name"], no))
+                return
+            self.pad_earned(m, "%d of its %d start_all modes played" % (n, len(m["all"])))
+
+        def pad_all_ball(self):
+            """A ball starts: the board of a player who has some of the modes, and a wizard mode still owed."""
+            for m in self.pad_modes:
+                m["prog_lit"], m["prog_until"] = None, 0.0
+                if m.get("all") and self.pad_all_got(m):
+                    self.pad_prog_board(m, "ball start")
+                    self.pad_all_check(m)
+
+        def pad_prog_board(self, m, why):
+            if not (m["progress"] or m["prog_pic"]) or m["running"] or unity_client(self.game) is not None:
+                return
+            m["prog_until"] = time.time() + m["prog_secs"]
+            log("%s: progress board for %d s (%s): %d of %d" % (
+                m["name"], m["prog_secs"], why, self.pad_all_got(m), m["all_need"]))
+            self.pad_draw()
+
+        def pad_board_up(self):
+            """The mode whose progress board is on the screen now, or None."""
+            if any(m["running"] for m in self.pad_modes):
+                return None
+            now = time.time()
+            for m in self.pad_modes:
+                if m.get("prog_until", 0.0) > now and not set(m["all"]) & (self.all_running or set()):
+                    return m
+            return None
+
+        def pad_board_layer(self, m):
+            """The board: progress_picture, then each mode's lit or unlit picture over it."""
+            from procgame import dmd
+            got = m["all_got"].get(self.pad_side_key(), ())
+            want = [(m["prog_pic"], m["prog_at"])] if m["prog_pic"] else []
+            for name, lit, unlit, at in m["progress"]:
+                pic = lit if name in got else unlit
+                if pic:
+                    want.append((pic, at or m["prog_at"]))
+            sw, sh = _display_size(self.game)[0], _display_size(self.game)[1]
+            out = []
+            for pic, at in want:
+                if (pic, at) not in m["prog_layers"]:
+                    lay = None
+                    try:
+                        f = dmd.Animation().load(os.path.join(m["dir"], pic)).frames[0]
+                        lay = self._pad_place(dmd, dmd.FrameLayer(opaque=False, frame=f), at, sw, sh,
+                                              f.width, f.height, frame=f)
+                    except Exception:
+                        log("%s: progress picture %s failed: %s" % (m["name"], pic, traceback.format_exc()))
+                    m["prog_layers"][(pic, at)] = lay
+                if m["prog_layers"][(pic, at)] is not None:
+                    out.append(m["prog_layers"][(pic, at)])
+            return dmd.GroupedLayer(sw, sh, out, opaque=False) if out else None
+
         def pad_start(self, m):
+            if m.get("all") and self.pad_all_got(m) >= m["all_need"]:      # PAD-2367: they start again from none
+                m["all_got"][self.pad_side_key()] = set()
             m["hits"], m["running"], m["made"], m["total"] = 0, True, 0, 0
             m["pending"], m["mb_told"] = None, False                   # PAD-2367
             m["combo_at"], m["ran_ball"], m["ran_game"] = 0, True, True
@@ -3840,6 +4051,11 @@ def _runtime_class(base):
                         self.pad_unhold(m)
                 if self.co_banner_until and now >= self.co_banner_until:     # PAD-2137: the banner's 4 s are up
                     self.pad_draw()
+                if any(m.get("prog_until") for m in self.pad_modes):         # PAD-2367: a progress board comes or goes
+                    self.pad_draw()
+                    for m in self.pad_modes:
+                        if m.get("prog_until") and now >= m["prog_until"]:
+                            m["prog_until"] = 0.0
                 if self.blocks.modes:                 # PAD-2039
                     self.blocks.tick()
                     if self.panel_key is None and self.shown is not None and self.shown["running"]:
@@ -4263,6 +4479,13 @@ def _runtime_class(base):
                             self.layer = panel_layer(self.game, fake, -1)
                     return
                 self.co_banner_until, self.panel_key = 0.0, None
+            board = self.pad_board_up()                     # PAD-2367
+            if board is not None:
+                key = ("board", board["file"], tuple(sorted(board["all_got"].get(self.pad_side_key(), ()))))
+                if self.panel_key != key:
+                    self.panel_key = key
+                    self.layer = self.pad_board_layer(board)
+                return
             if m is not None and m["running"] and m["cfg"].get("panel", "middle") == "none" and m.get("media_layers") \
                     and unity_client(self.game) is None:
                 if self.panel_key != ("media", m["file"]):

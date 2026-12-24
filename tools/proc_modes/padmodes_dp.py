@@ -553,6 +553,7 @@ def _join(main):
         log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
     # as padmodes_proc.join: the levels first, access before any row's save writes back
     pm.load_levels(title, pm.MODE_DIR)              # PAD-2130: handicap and difficulty
+    pm.load_settings(title, modes)                  # PAD-2367: the modes' own rows
     pm.load_access(title, pm.MODE_DIR)              # PAD-2357: colour-blind inserts and spoken scores
     pm.load_coop(title)                             # PAD-2357: co-op and teams
     pm.load_comp(title)                             # PAD-2357: competition

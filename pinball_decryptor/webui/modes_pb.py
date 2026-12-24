@@ -125,7 +125,7 @@ class PbModesMixin(places("pb", lambda: PM)):
             st["folder"] = PM.title_dir(self._pb_label)
             st["names"] = {k: PM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
                                                                            "coil_pulse", "coil_hold", "events",
-                                                                           "after", "in_place", "sound_or_file",
+                                                                           "after", "played", "in_place", "sound_or_file",
                                                                            "sound_file",
                                                                            "picture_file", "video_file")}
             st["check"] = self._pb_check_state()
@@ -143,6 +143,7 @@ class PbModesMixin(places("pb", lambda: PM)):
         folder = PM.title_dir(self._pb_label)
         prog = PM.read_blocks(self._pb_label, self._pb_file)
         choices = PM.blocks_names(port, folder)
+        choices["settings"] = PM.SM.setting_ids(PM.read_mode(self._pb_label, self._pb_file))   # PAD-2367
         choices["playfield_rpc"] = "modes.pb_blocks_playfield"   # PAD-2041
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}

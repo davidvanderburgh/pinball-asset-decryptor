@@ -45,11 +45,15 @@ FORM_GROUPS = (
     ("Online co-op", ("online",)),                                    # PAD-2137
     ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "start_also", "start_max", "cooldown",
                             "start_needs", "sound_at", "sound_shot_every", "lamp_pattern")),   # PAD-2366
+    # PAD-2367: a mode for a set of the game's own modes, its board, and rows on PAD's settings page
+    ("Wizard mode", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds")),
+    ("Operator settings", ("setting",)),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
               "panel_color", "panel_at", "title_at", "value_at", "timer_at", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
               "coop", "competition", "practice", "idle_pause",
-              "colour_blind", "spoken_scores")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+              "colour_blind", "spoken_scores",   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+              "setting")                         # PAD-2367
 #: what an empty key means on a PB game (pbmodes.h); an empty lamp_color keeps the game's own colour
 DEFAULTS = dict(SM.DEFAULTS, title_color="ffd040", value_color="ffffff", timer_color="80e0ff",
                 panel_color="000000c0", lamp_color="")
@@ -446,7 +450,7 @@ def names_for(port, kind, folder=None):
         return list(port.get("start_events") or ())
     if kind == "in_place":                            # PAD-2038: the game's modes a mode may take the place of
         return mk().pb().places(port)
-    if kind in ("font", "coil_hold", "after", "sound_or_file", "sound_file", "picture_file", "video_file"):
+    if kind in ("font", "coil_hold", "after", "played", "sound_or_file", "sound_file", "picture_file", "video_file"):
         return SM.names_for(port, kind, folder)       # PAD-2034: the port's fonts, hold coils, game modes; media files
     return []
 

@@ -102,6 +102,14 @@ func b_paint(name, rgb: int) -> void:
 		lamps[name] = rgb
 
 
+func b_setting(_m: Dictionary, _key) -> int:      # PAD-2367
+	return 0
+
+
+func b_all_played(_m: Dictionary) -> int:
+	return 0
+
+
 func b_game_modes() -> Array:
 	return game_modes_on
 

@@ -120,7 +120,9 @@ def programs(port):
                 log("combo made"),
                 {"op": "words", "text": "COMBO", "value": {"k": "combo_chain"}, "color": "#ff4040"},
                 {"op": "hud_text", "which": "line", "text": "STEPS",
-                 "value": {"k": "op", "op": "-", "a": {"k": "combo_steps", "combo": "ac"}, "b": n(0)}}]},
+                 "value": {"k": "op", "op": "-", "a": {"k": "combo_steps", "combo": "ac"}, "b": n(0)}},
+                {"op": "log", "text": "level", "value": {"k": "setting", "key": "level"}},      # PAD-2367
+                {"op": "log", "text": "played", "value": {"k": "all_played"}}]},
             {"hat": {"kind": "shot", "shot": c, "when": "running"}, "do": [
                 {"op": "if", "cond": {"k": "cmp", "op": ">=", "a": {"k": "hits", "shot": c}, "b": n(2)},
                  "then": [log("C twice: the end"), {"op": "end_mode", "mode": "2_two"}, {"op": "lights_off"}, {"op": "end_mode"}],
@@ -170,7 +172,7 @@ def write_modes(port, md, with_media=True):
     for fn, title, shots, prog in (("1_blk", "BLK", "%s %s" % (nm["A"], nm["C"]), blk), ("2_two", "TWO", nm["D"], two)):
         with open(os.path.join(md, fn + ".mode"), "w", encoding="utf-8", newline="\n") as f:
             f.write("name = %s\ntitle = %s\nshots = %s\nseconds = 60\npoints = 0\ncomplete = 0\ncomplete_points = 0\n"
-                    % (title.lower(), title, shots))
+                    "setting = level | Level | 1-9 | 4 | How hard it is\n" % (title.lower(), title, shots))
         with open(os.path.join(md, fn + B.SUFFIX), "w", encoding="utf-8", newline="\n") as f:
             json.dump(prog, f, indent=1)
     return M.check(md, port)

@@ -102,7 +102,7 @@ def test_title_cfg_then_the_saved_choices(src):
     assert 'GetType("staticVars", false)' in folder and '"safe_location"' in folder
     assert folder.index("safe_location") < folder.index("Application.persistentDataPath")
     # the P-ROC runtime's file, written beside and renamed over
-    save = _body(src, "public static void Save() {", 1200)   # PAD-2131+2132: both rows saved first
+    save = _body(src, "public static void Save() {", 1400)   # PAD-2131+2132: both rows saved first
     assert '"# PAD custom mode settings, changed on the machine (PAD-2130)\\n"' in save
     assert '"hcap" + (p + 1) + " = "' in save and '"difficulty = " + DfKeys[Df]' in save
     assert 'string tmp = SavePath + ".tmp";' in save and "rename(tmp, SavePath)" in save

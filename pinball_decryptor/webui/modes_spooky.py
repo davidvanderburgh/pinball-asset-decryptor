@@ -132,7 +132,7 @@ class SpookyModesMixin(places("spk", lambda: SM)):
                 st["title_cfg"] = dict(SM.read_title(self._spk_label))
                 st["folder"] = SM.title_dir(self._spk_label)
                 st["names"] = {k: SM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps", "coil_pulse",
-                                                                       "coil_hold", "events", "after", "sound_or_file",
+                                                                       "coil_hold", "events", "after", "played", "sound_or_file",
                                                                        "sound_file", "picture_file", "video_file")}
                 st["check"] = self._spk_check_state()
                 st["layout"] = self._spk_layout()
@@ -149,6 +149,7 @@ class SpookyModesMixin(places("spk", lambda: SM)):
         folder = SM.title_dir(self._spk_label)
         prog = SM.read_blocks(self._spk_label, self._spk_file)
         choices = SM.blocks_names(port, folder)
+        choices["settings"] = SM.setting_ids(SM.read_mode(self._spk_label, self._spk_file))   # PAD-2367
         choices["playfield_rpc"] = "modes.spk_blocks_playfield"   # PAD-2041
         choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(SM.list_modes(self._spk_label), lambda m: m["name"])
                             if m["file"] != self._spk_file]                  # PAD-2240: Start / End another mode

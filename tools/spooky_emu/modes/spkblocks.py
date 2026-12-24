@@ -12,6 +12,7 @@ order), with two differences, because Spooky's runtimes name things where PB's n
     bcoil <text> ...     the coils
     bsnd <text> ...      the game's own sounds
     bgm <text> ...       the game's own modes (When a game mode starts or ends, the player has played)
+    bset <text> ...      the mode's own setting rows it reads, by key (PAD-2367)
     bfile <text>         one per file of the mode's own it plays, beside the .blk in pad/modes
     bvars <reset> ...    PB's, one per variable: 0 starts at 0 each time the mode starts, 1 kept between runs, 2 saved
                          on the machine (each player's), 3 saved for everyone (PAD-2133)
@@ -61,7 +62,7 @@ _PROC = {
             "lights_off", "light_show", "light_show_off", "jjp_sound", "jjp_coil", "log", "sound", "music",
             "hud_progress"),
     "values": ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
-               "combo_steps", "op"),
+               "combo_steps", "op", "setting", "all_played"),
     "conds": ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played"),
 }
 #: Unity: PadBlocks.cs; Godot (Looney Tunes): godot/pad_blocks.gd - the same words and moments as the P-ROC
@@ -69,7 +70,9 @@ _PROC = {
 #: pinHeck (Jetsons, Domino's, Rob Zombie): pinheck/padblocks.c, in the game CPU's own flash.  It drops the two
 #: blocks that play a file of the mode's own (sound, music): a pinHeck game plays only the sounds on its card, by
 #: their three-letter names (jjp_sound), and its modes are flashed into the game program with no files beside them
-_PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music")))
+#: and the two values (PAD-2367) it has nothing to read: no settings page, no game modes to have played
+_PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music")),
+                values=tuple(v for v in _PROC["values"] if v not in ("setting", "all_played")))
 ENGINE_HAS = {"proc": _PROC, "unity": _PROC, "godot": _PROC, "pinheck": _PINHECK}
 #: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board
 #: has no file system: there blk_lines writes a saved variable as kept (bvars 1, no bsave line, so padblocks.c reads
@@ -129,6 +132,7 @@ def catalogue(port):
     if not port.get("game_modes") or port.get("framework") in NO_GAME_MODE_STATE:
         out["hats"] = [h for h in out["hats"] if h != "played"]
         out["conds"] = [c for c in out["conds"] if c not in ("played", "stock")]
+        out["values"] = [v for v in out["values"] if v != "all_played"]          # PAD-2367
     if not port.get("game_modes") or not place_ok(port):
         out["hats"] = [h for h in out["hats"] if h != "game_mode"]
         out["ops"] = [o for o in out["ops"] if o != "place_pass"]
@@ -162,6 +166,7 @@ class _Names(object):
         }
         self.holds = {_key(c) for c in port.get("coil_holds") or ()}
         self.used = {k: [] for k in self.known}
+        self.used["set"] = []                             # PAD-2367: setting keys, the mode's own words
 
     def _at(self, kind, name):
         n = self.known[kind].get(_key(name))
@@ -188,10 +193,14 @@ class _Names(object):
         i = self._at("gm", str(n or "").strip())
         return None if i is None else "%d" % i
 
+    def setting(self, key):
+        return pb().place_in(self.used["set"], key)
+
     def lines(self):
         t = pb().text
-        word = {"sw": "bsw", "lamp": "blamp", "coil": "bcoil", "snd": "bsnd", "gm": "bgm"}
-        return ["%s %s" % (word[k], " ".join(t(n) for n in self.used[k])) for k in ("sw", "lamp", "coil", "snd", "gm")
+        word = {"sw": "bsw", "lamp": "blamp", "coil": "bcoil", "snd": "bsnd", "gm": "bgm", "set": "bset"}
+        return ["%s %s" % (word[k], " ".join(t(n) for n in self.used[k]))
+                for k in ("sw", "lamp", "coil", "snd", "gm", "set")
                 if self.used[k]]
 
 

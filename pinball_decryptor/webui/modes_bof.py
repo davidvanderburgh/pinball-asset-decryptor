@@ -124,7 +124,7 @@ class BofModesMixin(places("bof", lambda: BM)):
             st["folder"] = BM.title_dir(self._bof_label)
             st["names"] = {k: BM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
                                                                            "coil_pulse", "coil_hold", "events",
-                                                                           "after", "in_place", "sound_or_file",
+                                                                           "after", "played", "in_place", "sound_or_file",
                                                                            "sound_file", "picture_file",
                                                                            "video_file")}
             st["check"] = self._bof_check_state()
@@ -142,6 +142,7 @@ class BofModesMixin(places("bof", lambda: BM)):
         folder = BM.title_dir(self._bof_label)
         prog = BM.read_blocks(self._bof_label, self._bof_file)
         choices = BM.blocks_names(port, folder)
+        choices["settings"] = BM.SM.setting_ids(BM.read_mode(self._bof_label, self._bof_file))   # PAD-2367
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
         choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(BM.list_modes(self._bof_label), lambda m: m["name"])

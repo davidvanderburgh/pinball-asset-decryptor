@@ -292,3 +292,99 @@ def test_the_check_takes_the_new_keys_and_their_values(mk, tmp_path):
     f.write_text(good.replace("10 10 50 30", "10 10 50").replace("last_ball", "never").replace("rightInlane", "nope"))
     bad = " ".join(mk.check_modes(str(tmp_path), port)[1])
     assert "panel_at" in bad and "multiball_until" in bad and "nope" in bad
+
+
+# ------------------------------------------------------------------------------------------------ start_all, its board
+def _wiz(tmp_path, monkeypatch, body, running):
+    """_rt with the game's running modes in the list *running*; r.tick() is a second of the ball."""
+    r = _rt(tmp_path, monkeypatch, body)
+    monkeypatch.setitem(type(r).pad_rules.__globals__, "_running_modes", lambda g, ours=None: list(running))
+
+    def tick():
+        r.clock[0] += 1
+        r.pad_rules(r.clock[0])
+        r.pad_draw()
+    r.tick = tick
+    r.tick()
+    return r
+
+
+def _play(r, running, name):
+    running.append(name)
+    r.tick()
+    running.remove(name)
+    r.tick()
+
+
+def test_start_all_starts_after_the_last_of_the_games_modes(tmp_path, monkeypatch):
+    on = []
+    r = _wiz(tmp_path, monkeypatch, "start_all = MeeseeksBox AdventureRoy\n", on)
+    _play(r, on, "MeeseeksBox")
+    _play(r, on, "MeeseeksBox")                                  # the same one again counts once
+    assert not r.a["running"] and "MeeseeksBox".lower() + " - 1 of 2" in r.text().lower()
+    _play(r, on, "AdventureRoy")
+    assert r.a["running"] and r.pad_all_got(r.a) == 0            # and the next one starts from none
+
+
+def test_start_all_count_and_a_set_for_each_player(tmp_path, monkeypatch):
+    on = []
+    r = _wiz(tmp_path, monkeypatch, "start_all = MeeseeksBox AdventureRoy Bushworld\nstart_all_count = 2\n", on)
+    _play(r, on, "MeeseeksBox")
+    r.game.current_player_index = 1
+    r.evt_ball_starting()
+    r.tick()
+    _play(r, on, "AdventureRoy")
+    assert not r.a["running"]                                    # one each
+    r.game.current_player_index = 0
+    r.evt_ball_starting()
+    r.tick()
+    _play(r, on, "Bushworld")
+    assert r.a["running"]
+
+
+def test_a_mode_that_runs_as_the_ball_starts_counts_and_a_new_game_forgets(tmp_path, monkeypatch):
+    on = ["MeeseeksBox"]
+    r = _wiz(tmp_path, monkeypatch, "start_all = MeeseeksBox AdventureRoy\n", on)
+    r.tick()
+    assert r.pad_all_got(r.a) == 1
+    r.evt_game_starting()
+    assert r.pad_all_got(r.a) == 0
+
+
+def test_the_progress_board_shows_when_a_game_mode_ends(tmp_path, monkeypatch):
+    on, drawn = [], []
+    r = _wiz(tmp_path, monkeypatch, "start_all = MeeseeksBox AdventureRoy\nprogress_seconds = 4\n"
+             "progress = MeeseeksBox lit.png grey.png 0 0 50 50\nprogress = AdventureRoy lit2.png grey2.png\n", on)
+    monkeypatch.setattr(type(r), "pad_board_layer", lambda self, m: drawn.append(m["name"]) or "board")
+    on.append("MeeseeksBox")
+    r.tick()
+    assert not drawn                                             # not over the game's own mode
+    on.remove("MeeseeksBox")
+    r.tick()
+    r.tick()
+    assert drawn and r.layer == "board"
+    for _ in range(5):
+        r.tick()
+    assert r.layer is None                                       # gone after its seconds
+    r.evt_ball_starting()                                        # and back at the player's next ball
+    r.tick()
+    assert r.layer == "board"
+
+
+# ------------------------------------------------------------------------------------------------ setting rows
+def test_setting_rows_are_read_changed_and_kept(tmp_path, monkeypatch):
+    row = "setting = Speed | HOW FAST | Slow, Normal, Fast | Normal | How fast it runs\nsetting = n | BALLS | 1-9 by 2 | 5\n"
+    r = _rt(tmp_path, monkeypatch, "start = lane\n" + row)
+    g = type(r).pad_rules.__globals__
+    m = r.a
+    g["load_settings"]({}, r.pad_modes)
+    assert (g["setting_value"](m, "Speed"), g["setting_value"](m, "n"), g["setting_value"](m, "x")) == (1, 5, 0)
+    rows = {x[0]: x for x in g["setting_rows"]()}
+    assert rows["HOW FAST"][1] == ["Slow", "Normal", "Fast"] and g["setting_help"]("HOW FAST") == "How fast it runs"
+    rows["HOW FAST"][3](2)
+    assert g["setting_value"](m, "Speed") == 2
+    path = tmp_path / "settings.txt"
+    path.write_text("set.1_a.Speed = 0\nset.1_a.n = 4\n")
+    monkeypatch.setitem(g["LEVELS"], "path", str(path))
+    g["load_settings"]({}, r.pad_modes)
+    assert (g["setting_value"](m, "Speed"), g["setting_value"](m, "n")) == (0, 9)

@@ -237,7 +237,7 @@ func _ready() -> void:
 		page_setup()
 	elif ip_on:                           # PAD-2164: the Inactivity Pauses Timers row alone
 		page_setup()
-	elif ac_any():                        # PAD-2138: the accessibility rows alone
+	elif ac_any() or not settings.is_empty():     # PAD-2138: the accessibility rows alone; PAD-2367: the modes' own rows
 		page_setup()
 	if ip_on:
 		ip_join()
@@ -336,6 +336,7 @@ func load_modes() -> void:
 		if m["needs_mode"] == null:
 			plog("%s: start_needs %s: no other mode of ours has that name; it can never start" % [m["file"], m["needs"]])
 	plog("%d custom mode(s) from %s" % [all.size(), dir])
+	set_load(title)      # PAD-2367
 	if PadBlocks != null:
 		blocks = PadBlocks.new()
 		blocks.setup(self, all)
@@ -445,6 +446,7 @@ func _spike2_rules(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 			m["in_place"].append(place_key(w))
 	m["runs_game"] = 0
 	m["ended_at"] = 0.0
+	wz_rules(fn, m, cfg)      # PAD-2367
 	if not (m["shot_points"].is_empty() and m["end_shots"].is_empty() and m["start_also"].is_empty() \
 			and m["sound_at"].is_empty()) or m["rising"] or m["start_max"] > 0 or m["cooldown"] > 0 \
 			or m["needs"] != "" or m["shot_every"] > 0 or m["pattern"] != "":
@@ -717,7 +719,8 @@ static func _words(v: String) -> Array:
 
 
 # keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
-const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8}     # online: PAD-2137
+const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8,
+	"progress": 32, "setting": 16}     # online: PAD-2137; progress, setting: PAD-2367
 
 
 static func parse(text: String, into: Dictionary = {}) -> Dictionary:
@@ -787,6 +790,8 @@ func _on_game_started() -> void:
 		m["runs_game"] = 0
 		m["ended_at"] = 0.0
 		m["pending"] = ""      # PAD-2367
+		m["all_got"] = {}
+		m["prog_until"] = 0.0
 		for a in m["start_also"]:
 			a["got"] = 0
 	sv_check("a game start")      # PAD-2133: before the saved values are read
@@ -818,6 +823,7 @@ func _on_ball_started(shoot_again) -> void:
 			m["hits"] = 0
 			for a in m["start_also"]:
 				a["got"] = 0
+	wz_ball()      # PAD-2367
 	pr_ball_start()      # PAD-2132: the pick starts, and this ball is the last
 	_event("ball_start")
 	if _Game.ball == 1 and not shoot_again:
@@ -1103,9 +1109,11 @@ func _rules() -> void:
 	for m in all:
 		if not m["start_after"].is_empty():
 			want = true
-	if not want:
+	if not want and not wz_any:
 		return
 	var running := _running_modes()
+	if wz_any:
+		wz_look(running)      # PAD-2367
 	if last_running != null:
 		for ended in last_running:
 			if ended in running:
@@ -1294,6 +1302,8 @@ func _start(m: Dictionary) -> void:
 	m["ran_game"] = true
 	m["pending"] = ""      # PAD-2367
 	m["mb_told"] = false
+	if not m["all"].is_empty() and wz_got(m).size() >= m["all_need"]:      # PAD-2367: its modes count again from none
+		m["all_got"].erase(co_side(_Game.current_player_index))
 	m["runs_game"] += 1
 	for a in m["start_also"]:
 		a["got"] = 0
@@ -1483,6 +1493,8 @@ func _process(delta: float) -> void:
 		_watch_voices()
 	if not all.is_empty():
 		_rules()
+	if wz_any:
+		wz_draw()      # PAD-2367
 	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
 		_b_tick()
 		blocks.tick()
@@ -1744,6 +1756,8 @@ func save_levels() -> String:
 		text += "competition = %s\n" % ("on" if cp else "off")      # PAD-2131
 	if ip_on:
 		text += "idle_pause = %s\n" % ("on" if ip else "off")      # PAD-2164
+	for r in settings:
+		text += "set.%s = %d\n" % [r["id"], r["idx"]]      # PAD-2367
 	text += snd_settings_text()      # PAD-2134
 	text += ac_settings_text()      # PAD-2138
 	if sv_on:
@@ -1952,12 +1966,15 @@ func page_rows() -> Array:
 		rows.append(["Practice Mode", ["Off", "On"], pr_en, -5])
 		rows.append(["Practice Ball Save", pr_secs(PR_SAVES), maxi(0, PR_SAVES.find(pr_save)), -6])
 		rows.append(["Practice Auto Quit", pr_secs(PR_QUITS), maxi(0, PR_QUITS.find(pr_quit)), -7])
+	rows += set_rows()      # PAD-2367
 	rows += ac_rows()      # PAD-2138
 	return rows + snd_rows()      # PAD-2134
 
 
 func page_put(row: Array, i: int) -> void:
-	if row[3] == AC_CVD_ID or row[3] == AC_SP_ID:      # PAD-2138
+	if row[3] >= SET_ID:      # PAD-2367
+		settings[row[3] - SET_ID]["idx"] = i
+	elif row[3] == AC_CVD_ID or row[3] == AC_SP_ID:      # PAD-2138
 		ac_put(row, i)
 	elif row[3] == IP_ID:      # PAD-2164: before the music rows, which take -10 and below
 		ip = i
@@ -2152,8 +2169,247 @@ func page_draw() -> void:
 	_fit(labels["title"])
 	_fit(labels["value"])
 	_fit(labels["timer"])
-	_draw_lines(cfg, at[0], at[1], at[2], [])
+	var help: String = settings[r[3] - SET_ID]["help"] if r[3] >= SET_ID else ""      # PAD-2367: a mode's own row says what it does
+	_draw_lines(cfg, at[0], at[1], at[2], [[help.to_upper(), 0xffffff]] if help != "" else [])
 
+
+
+# ------------------------------------------------------------------ the modes' own rows (PAD-2367)
+# A mode's `setting = key | Label | values | default | help` lines (JJP's operator menu rows) are rows of the settings
+# page; blocks read them.  Saved as "set.<mode file>.<key> = <place>"; a line of title.cfg is one row all modes share.
+const SET_ID := 1000      # a row's id: this and its place in settings
+var settings := []
+
+
+# one line -> its row, or null (mkjjpmodes.parse_setting is the check's)
+static func set_parse(line: String):
+	var f := []
+	for x in line.split("|", true, 4):
+		f.append(x.strip_edges())
+	if f.size() < 3 or f[0] == "" or f[1] == "" or f[2] == "":
+		return null
+	var vals := []
+	var re := RegEx.create_from_string("^(-?\\d+)\\s*-\\s*(-?\\d+)(?:\\s+by\\s+(\\d+))?$")
+	var r := re.search(f[2])
+	if r != null:
+		var st := maxi(1, r.get_string(3).to_int())
+		var v := r.get_string(1).to_int()
+		while v <= r.get_string(2).to_int() and vals.size() < 64:
+			vals.append(str(v))
+			v += st
+	else:
+		for x in f[2].split(","):
+			if x.strip_edges() != "" and vals.size() < 64:
+				vals.append(x.strip_edges())
+	if vals.is_empty():
+		return null
+	var at := 0
+	for i in range(vals.size()):
+		if f.size() > 3 and vals[i].to_lower() == f[3].to_lower():
+			at = i
+			break
+	return {"key": f[0], "label": f[1], "values": vals, "idx": at, "help": f[4] if f.size() > 4 else "", "numeric": r != null}
+
+
+func set_load(title: Dictionary) -> void:
+	settings = []
+	var shared := _lines(title, "setting")
+	var got := {}
+	if all.any(func(m): return str(m["cfg"].get("setting", "")) != "") and FileAccess.file_exists(settings_path):
+		got = parse(FileAccess.get_file_as_string(settings_path))
+	var by := {}
+	for m in all:
+		m["settings"] = {}
+		for ln in _lines(m["cfg"], "setting"):
+			var row = set_parse(ln)
+			if row == null:
+				plog("%s: setting %s: cannot be read; skipped" % [m["file"], ln])
+				continue
+			row["id"] = "%s.%s" % ["title" if ln in shared else str(m["file"]).get_basename(), row["key"]]
+			if not by.has(row["id"]):
+				var v := str(got.get("set." + row["id"], "")).strip_edges()
+				if v.is_valid_int() and v.to_int() >= 0 and v.to_int() < row["values"].size():
+					row["idx"] = v.to_int()
+				by[row["id"]] = row
+				settings.append(row)
+				plog("setting %s: %s = %s" % [row["id"], row["label"], row["values"][row["idx"]]])
+			m["settings"][row["key"]] = by[row["id"]]
+
+
+func set_rows() -> Array:
+	var out := []
+	for i in range(settings.size()):
+		out.append([settings[i]["label"], settings[i]["values"].duplicate(), settings[i]["idx"], SET_ID + i])
+	return out
+
+
+# what a mode reads: a number row's number, else the choice's place (0: the first)
+func b_setting(m: Dictionary, key) -> int:
+	var r = m.get("settings", {}).get(key)
+	if r == null:
+		return 0
+	return r["values"][r["idx"]].to_int() if r["numeric"] else r["idx"]
+
+
+# ------------------------------------------------------------------ wizard modes (PAD-2367)
+# start_all and its progress board, JJP's keys (tools/jjp_emu/MODES.md): a game mode counts for the player up when it
+# starts with a ball in play, one the game starts with the ball too.  When one ends, and at a ball's start, the board
+# shows which are played, as long as no mode of ours and none of the counted ones runs.
+var wz_any := false
+var wz_running = null      # the game's modes at the last look, [] at a ball's start
+var wz_nodes := []         # the board's pictures on the screen
+var wz_key := ""
+
+
+func wz_rules(fn: String, m: Dictionary, cfg: Dictionary) -> void:
+	m["all"] = []
+	for part in str(cfg.get("start_all", "")).split(","):
+		var k := place_key(part)
+		if k != "" and not (k in m["all"]):
+			m["all"].append(k)
+	var n := to_int(cfg.get("start_all_count", "0"))
+	m["all_need"] = mini(n, m["all"].size()) if n > 0 else m["all"].size()
+	m["all_got"] = {}      # player (or side) -> the modes they played
+	m["progress"] = []
+	m["prog_pic"] = str(cfg.get("progress_picture", ""))
+	var whole := _box(cfg["progress_at"] if str(cfg.get("progress_at", "")) != "" else "0 0 100 100")
+	m["prog_at"] = whole
+	m["prog_secs"] = maxi(1, to_int(cfg.get("progress_seconds", "5")))
+	m["prog_until"] = 0.0
+	m["prog_lit"] = ""
+	for ln in _lines(cfg, "progress"):
+		var w := Array(ln.split(" ", false))
+		var at := whole
+		if w.size() >= 6 and w.slice(-4).all(func(x): return x.trim_suffix("%").is_valid_float()):
+			at = _box(" ".join(PackedStringArray(w.slice(-4))))
+			w = w.slice(0, -4)
+		if w.size() < 2 or w.size() > 3 or not (place_key(w[0]) in m["all"]):
+			plog("%s: progress %s: not <a start_all mode> <picture> [<unlit picture>] [x y w h]; skipped" % [fn, ln])
+			continue
+		m["progress"].append([place_key(w[0]), w[1], w[2] if w.size() > 2 else "", at])
+	if m["all"].is_empty():
+		return
+	wz_any = true
+	plog("mode %s start_all: %d of %s; progress board: %s" % [fn, m["all_need"], " ".join(PackedStringArray(m["all"])),
+		("%d picture(s), %d s" % [m["progress"].size() + (1 if m["prog_pic"] != "" else 0), m["prog_secs"]])
+		if not m["progress"].is_empty() or m["prog_pic"] != "" else "none"])
+
+
+# the start_all modes the player up (or their side) has played
+func wz_got(m: Dictionary) -> Array:
+	return m["all_got"].get(co_side(_Game.current_player_index), [])
+
+
+func b_all_played(m: Dictionary) -> int:
+	return wz_got(m).size()
+
+
+func wz_look(names_now: Array) -> void:
+	var running := []
+	for k in names_now:
+		running.append(place_key(k))
+	var was = wz_running
+	wz_running = running
+	if was == null:
+		return
+	for k in was:
+		if k in running:
+			continue
+		for m in all:
+			if m["prog_lit"] == k:
+				m["prog_lit"] = ""
+				wz_show(m, "%s ended" % k)
+	var side := co_side(_Game.current_player_index)
+	for k in running:
+		if k in was:
+			continue
+		for m in all:
+			if not (k in m["all"]) or k in m["all_got"].get(side, []):
+				continue
+			if not m["all_got"].has(side):
+				m["all_got"][side] = []
+			m["all_got"][side].append(k)
+			plog("%s: %s %d played %s - %d of %d (start_all)" % [m["name"], "side" if co_game != 0 else "player",
+				side, k, m["all_got"][side].size(), m["all_need"]])
+			if m["progress"].any(func(p): return p[0] == k):
+				m["prog_lit"] = k
+			wz_check(m)
+
+
+func wz_check(m: Dictionary) -> void:
+	if m["all"].is_empty() or m["running"] or m["pending"] != "" or wz_got(m).size() < m["all_need"]:
+		return
+	var no := _blocked(m)
+	if no != "":
+		plog("%s: its start_all modes are played - not started (%s)" % [m["name"], no])
+		return
+	_earned(m, "%d of its %d start_all modes played" % [wz_got(m).size(), m["all"].size()])
+
+
+# A ball starts: the board of a player who has some of the modes, and a wizard mode still owed.
+func wz_ball() -> void:
+	wz_running = []
+	for m in all:
+		m["prog_lit"] = ""
+		m["prog_until"] = 0.0
+		if not m["all"].is_empty() and not wz_got(m).is_empty():
+			wz_show(m, "ball start")
+			wz_check(m)
+
+
+func wz_show(m: Dictionary, why: String) -> void:
+	if (m["progress"].is_empty() and m["prog_pic"] == "") or m["running"]:
+		return
+	m["prog_until"] = now_ms() / 1000.0 + m["prog_secs"]
+	plog("%s: progress board for %d s (%s): %d of %d" % [m["name"], m["prog_secs"], why, wz_got(m).size(), m["all_need"]])
+
+
+# the mode whose board is on the screen now, or null
+func wz_up() -> Variant:
+	if not ball_live or all.any(func(m): return m["running"]):
+		return null
+	for m in all:
+		if m["prog_until"] > now_ms() / 1000.0 \
+				and not m["all"].any(func(k): return wz_running != null and k in wz_running):
+			return m
+	return null
+
+
+# progress_picture, then each mode's lit or unlit picture over it; only when what is up changes
+func wz_draw() -> void:
+	var m: Variant = wz_up()
+	var key := "" if m == null else "%s %s" % [m["file"], wz_got(m)]
+	if key == wz_key:
+		return
+	wz_key = key
+	for n in wz_nodes:
+		if is_instance_valid(n):
+			n.queue_free()
+	wz_nodes = []
+	if m == null:
+		return
+	var want := [[m["prog_pic"], m["prog_at"]]] if m["prog_pic"] != "" else []
+	for p in m["progress"]:
+		var pic: String = p[1] if p[0] in wz_got(m) else p[2]
+		if pic != "":
+			want.append([pic, p[3]])
+	if media_layer == null:
+		media_layer = CanvasLayer.new()
+		media_layer.layer = 127                      # under the panel (128), over the game
+		add_child(media_layer)
+	var size := get_viewport().get_visible_rect().size
+	for x in want:
+		var img := Image.load_from_file(dir.path_join(x[0]))
+		if img == null:
+			plog("%s: progress picture %s could not be read" % [m["name"], x[0]])
+			continue
+		var tr := TextureRect.new()
+		tr.texture = ImageTexture.create_from_image(img)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		media_layer.add_child(tr)
+		_place(tr, x[1], size, Vector2(img.get_width(), img.get_height()))
+		wz_nodes.append(tr)
 
 
 # ------------------------------------------------------------------ practice mode (PAD-2132)

@@ -25,7 +25,8 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
 	"startn", "endn",                   # PAD-2240
 	"logn",                             # PAD-2413
-	"at"]                               # PAD-2392: Try it: this block runs now
+	"at",                               # PAD-2392: Try it: this block runs now
+	"st", "ap"]                         # PAD-2367: a setting row of the mode's, its start_all modes played
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2
@@ -161,9 +162,9 @@ static func _val(rd: Dictionary):
 		return null
 	if w == "n":
 		return ["n", _int(rd)]
-	if w in ["v", "h", "tl", "cs", "pk"]:
+	if w in ["v", "h", "tl", "cs", "pk", "st"]:
 		return [w, _int(rd)]
-	if w in ["sc", "tot", "sl", "b", "p", "cc"]:
+	if w in ["sc", "tot", "sl", "b", "p", "cc", "ap"]:
 		return [w]
 	if w == "o":
 		var op := _int(rd)
@@ -334,7 +335,7 @@ static func _hat(rd: Dictionary):
 static func parse(text: String, name: String = "mode") -> Dictionary:
 	var b := {"name": name, "err": "", "kept": [], "reset": [], "start": [], "skey": {}, "sv_p": -9, "sv_stamp": 0, "sv_last": {},
 		"ntimers": 0, "files": [], "stock": [],
-		"names": {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": []}, "scripts": [], "ncombos": 0}
+		"names": {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": [], "bset": []}, "scripts": [], "ncombos": 0}
 	var n := 0
 	for line in text.replace("\t", " ").split("\n"):
 		n += 1
@@ -520,6 +521,10 @@ func val(m: Dictionary, v) -> int:
 		return maxi(0, int((b["t_end"][k] - host.b_now()) * 1000.0))
 	if w == "cc":
 		return b["chain"]
+	if w == "st":      # PAD-2367
+		return host.b_setting(m, name_of(b, "bset", v[1]))
+	if w == "ap":
+		return host.b_all_played(m)
 	if w == "cs":
 		return b["cstep"][v[1]] if v[1] >= 0 and v[1] < b["cstep"].size() else 0
 	if w == "o":

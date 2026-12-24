@@ -100,12 +100,12 @@ OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_
        # PAD-2038
        "place_pass")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
-          "combo_steps", "op", "menu_pick")
+          "combo_steps", "op", "menu_pick", "setting", "all_played")      # PAD-2367: the last two
 CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played")
 #: the game's places (the port's addr) a block needs; a game without one is offered no such block
 NEEDS = {"drain": ("live_balls",), "multiball": ("ball_set", "live_balls"), "ball_save": ("save_add",),
          "balls": ("live_balls",), "music": ("music_off", "music_on"), "jjp_lamp_fade": ("lamp_colors",),
-         "stock": ("tm_running",), "played": ("tm_running",), "game_show": ("leff_start", "leff_stop"),
+         "stock": ("tm_running",), "played": ("tm_running",), "all_played": ("tm_running",), "game_show": ("leff_start", "leff_stop"),
          "game_mode": ("place",), "place_pass": ("place",)}     # PAD-2038: "place" = the game's mode starts found
 #: the words of padmodes.cfg's block lines, in pbblocks.h's PB_W order (a test holds the two the same)
 WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played", "ballend", "drain", "timer", "combo",
@@ -119,7 +119,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "place", "pass",                             # PAD-2038: last, so the others keep their numbers
          "startn", "endn",                            # PAD-2240: start / end another of your modes, by file name
          "logn",                                      # PAD-2413: a log line of a number: its name, then the value
-         "at")                                        # PAD-2392: Try it: this block runs now
+         "at",                                        # PAD-2392: Try it: this block runs now
+         "st", "ap")                                  # PAD-2367: a setting row of the mode's, its start_all modes played
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -190,6 +191,7 @@ def catalogue(port):
     if not (port or {}).get("game_mode_addr"):
         out["hats"] = [h for h in out["hats"] if h != "played"]
         out["conds"] = [c for c in out["conds"] if c not in ("played", "stock")]
+        out["values"] = [v for v in out["values"] if v != "all_played"]          # PAD-2367
     return out
 
 
@@ -198,9 +200,20 @@ def _lower(table):
     return {str(k).lower(): v for k, v in (table or {}).items()}
 
 
+def place_in(lst, key):
+    """PAD-2367: a setting key's place in *lst* (the bset line), put there the first time; None for no key."""
+    key = str(key or "").strip()
+    if not key:
+        return None
+    if key not in lst:
+        lst.append(key)
+    return lst.index(key)
+
+
 class _Names:
     def __init__(self, port):
         port = port or {}
+        self.set = []                                    # PAD-2367: the setting keys the program reads
         self.sw = _lower(port.get("switch_ids"))
         self.lamp = _lower(port.get("lamp_ids"))
         self.coil = _lower(port.get("coil_ids"))
@@ -228,6 +241,9 @@ class _Names:
     def game_mode(self, n):
         g = self.gm.get(str(n or "").strip())
         return "%s:%s" % ("t" if g[0] == "timed" else "m", g[1]) if g else None
+
+    def setting(self, key):
+        return place_in(self.set, key)
 
 
 def strip_lamps(b, names):
@@ -455,6 +471,11 @@ class _Cfg:
         if k == "menu_pick":
             mk = self.menus.get(str(v.get("menu") or "").strip().lower())
             return "pk %d" % mk if mk is not None else "n 0"
+        if k == "setting":                               # PAD-2367
+            st = self.nm.setting(v.get("key"))
+            return "st %d" % st if st is not None else "n 0"
+        if k == "all_played":
+            return "ap"
         if k == "op":
             op = v.get("op") if v.get("op") in ARITH else "+"
             return "o %d %s %s" % (ARITH.index(op), self.val(v.get("a")), self.val(v.get("b")))
@@ -764,6 +785,8 @@ def cfg_lines(program, port, files, slug="mode", watch=None):
     if g.stock:
         gm = (port or {}).get("game_mode_addr") or {}
         out.append("bstock %s" % " ".join(g.nm.game_mode(n) for n in sorted(gm)))
+    if g.nm.set:                                         # PAD-2367
+        out.append("bset %s" % " ".join(text(k) for k in g.nm.set))
     out += _fx_lines(g, port)
     out += _menu_lines(prog, port)
     return out + scripts

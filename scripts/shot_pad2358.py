@@ -164,7 +164,9 @@ def shoot(repo, out, prefix, maker, pw):
             if new.count():
                 new.first.click()
                 time.sleep(2)
-                print("  menu:", [t.strip() for t in page.locator("[role=menuitem]").all_inner_texts()][:12], flush=True)
+                page.get_by_placeholder("Its name").fill("Goblin Chase")
+                page.get_by_role("button", name="Make it", exact=True).click()
+                time.sleep(5)
             page.screenshot(path=pic("videomode"))
             page.keyboard.press("Escape")
         if prefix == "before":                              # no such tab: the Make group's own page

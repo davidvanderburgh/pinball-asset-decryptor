@@ -11,6 +11,7 @@ import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } fr
 import { skelRows } from "../core/skeleton.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { useNs } from "../core/store.js";
+import { openDialog } from "../core/dialogs.js";
 import { LookRow } from "../core/look.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { LookGL } from "./video_gl.js";
@@ -30,6 +31,9 @@ export const css = true;
 const NOTES_KEY = "pad.video.notes";
 // a warning or an error about the clip stays in sight when the notes are folded
 const noteFolds = (n) => n.kind !== "err" && n.kind !== "warn";
+// the random clips submenu's last lines: each file, shown in the file browser
+const showClips = (rel, files) => (files.length ? [{ sep: true }, ...files.map((f) => (
+  { label: f.show, onClick: () => call("video.reveal_pick", rel, f.i) }))] : []);
 
 const T = {
   part: "Keeps only a stretch of a clip, and crops its picture to the slot's shape. Your own file is not changed.",
@@ -1274,13 +1278,15 @@ export default function VideoTab() {
       // PAD-446: more clips for this slot, one of them played at random each time
       info.variants && { label: info.variants.n ? `Random clips (${info.variants.n + 1} in turn)` : "Random clips", submenu: info.variants.why
         ? [{ label: "Why not this clip?", onClick: () => call("video.variants_why", rel) },
-           ...info.variants.files.map((f) => ({ label: `Take off ${f.name}`, onClick: () => call("video.remove_variant", rel, f.i) }))]
+           ...info.variants.files.map((f) => ({ label: `Take off ${f.name}`, onClick: () => call("video.remove_variant", rel, f.i) })),
+           ...showClips(rel, info.variants.files)]
         : [
           { label: info.variants.n ? "Add more clips to play at random…" : "Add clips to play at random…",
             disabled: info.variants.n >= info.variants.max, onClick: () => call("video.add_variants", rel) },
           ...(info.variants.n ? [{ sep: true }] : []),
           ...info.variants.files.map((f) => ({ label: `Take off ${f.name}`, onClick: () => call("video.remove_variant", rel, f.i) })),
           ...(info.variants.n > 1 ? [{ label: "Take them all off", onClick: () => call("video.clear_variants", rel) }] : []),
+          ...showClips(rel, info.variants.files),
         ] },
       { label: "This clip's length", submenu: [
         { label: `Follow the Trim / pad box (${info.length_follow})`, checked: info.length === "box", onClick: () => call("video.set_length", rel, null) },
@@ -1296,6 +1302,8 @@ export default function VideoTab() {
       { label: "Open in default app", onClick: () => call("video.open_default", rel, "orig") },
       info.open_rep && { label: "Open replacement in default app", onClick: () => call("video.open_default", rel, "rep") },
       { label: info.reveal, onClick: () => call("video.reveal", rel) },
+      info.show_rep && { label: info.show_rep, onClick: () => call("video.reveal_pick", rel) },
+      (info.show_rep || (info.variants && info.variants.n > 0)) && { label: "File locations…", onClick: () => openDialog("project_files", { slot: rel }) },
       info.partition && { label: "Find in Partition Explorer", onClick: () => call("video.find_in_partition", rel) },
       { sep: true }, marked([rel]),
     ]);
@@ -1388,7 +1396,7 @@ export default function VideoTab() {
       render: (r) => html`<span class="vid-repcell"><button type="button" class=${cx("vid-rep", r.rep_cls || "muted")}
         ...${tip(r.rep_tip ? r.rep_tip : r.rep_cls && profileLine(r, colorNs) ? { head: r.rep, lines: [profileLine(r, colorNs)] } : r.rep)}
         onClick=${(e) => { e.stopPropagation(); setSel(new Set([r.rel])); anchor.current = r.rel; choose(r.rel); }}>${r.rep}</button>${r.var
-        ? html`<span class="vid-var" aria-label=${`${r.var} more clips play at random`} ...${tip({ head: "Random clips", lines: [r.var_tip] })}><${Icon} name="shuffle" />+${r.var}</span>`
+        ? html`<span class="vid-var" aria-label=${`${r.var} more clips play at random`} ...${tip({ head: "Random clips", lines: [r.var_tip, ...(r.var_paths || [])] })}><${Icon} name="shuffle" />+${r.var}</span>`
         : null}</span>` },
     { key: "imp", label: "Imported", width: width("imp"), sort: "imp", title: RES_TIPS.imp,
       render: (r) => (r.ri ? html`<span ...${tip(RES_TIPS.imp)}>${r.ri}</span>` : "") },

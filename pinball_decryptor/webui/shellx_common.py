@@ -78,6 +78,44 @@ def reveal_in_file_manager(path):
         log.exception("reveal %s", path)
 
 
+def reveal_menu_label(name=""):
+    """The menu words for showing a file in the OS's file browser: the row's
+    own file, or the one called *name* (PAD-2430)."""
+    if sys.platform == "darwin":
+        words = "Reveal %sin Finder"
+    elif sys.platform == "win32":
+        words = "Show %sin File Explorer"
+    else:
+        words = "Show %sin File Manager"
+    return words % (name + " " if name else "")
+
+
+def reveal_picked(ctx, path):
+    """Show a file the user picked in the file browser (PAD-2430).  One that
+    is gone is said to be, and the closest folder still there is opened.  The
+    looking is done off the loop: a drive that is off can take a while."""
+    from ..core.file_locations import nearest_folder
+    if not path:
+        return False
+    if off_loop(ctx, os.path.isfile, path):
+        reveal_in_file_manager(path)
+        return True
+    folder = off_loop(ctx, nearest_folder, path)
+    from . import compat
+    compat.messagebox.showinfo(
+        "File not found",
+        "This file isn't there any more:\n%s%s" % (
+            path, "\n\nOK opens the closest folder that still exists:\n%s" % folder if folder else ""))
+    if folder:
+        reveal(folder)
+    return False
+
+
+def open_dialog(ctx, name, **props):
+    """Open one of the page's windows from here."""
+    ctx.bus.publish("open_dialog", name=name, props=props)
+
+
 def open_in_text_viewer(path):
     """main_window._open_in_text_viewer: the OS's viewer for *path*, falling
     back to showing it in the file manager."""

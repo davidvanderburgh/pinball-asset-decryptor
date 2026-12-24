@@ -1001,6 +1001,11 @@ it again restores the whole setup.
   minutes after a change, and before a Write, an Extract, a Reset, a Revert
   all or an import. The copies take at most 5 GB of the project folder. You
   can change that, or turn it off, at the top of the Change history list.
+- **File locations…** (folder button) lists every file you added to the
+  project and the folder it is in: replacements, random clips, music modes,
+  custom modes and the rest. Double-click one to show it in your file browser.
+  The same window opens for one row from its right-click menu on Replace Video,
+  Replace Audio and Replace Images.
 - **Relink moved files…** (folder button) fixes a project moved to another
   PC or drive. Point it at the folder that holds your files now; nothing
   is copied or written until you press Relink.

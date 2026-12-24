@@ -125,7 +125,9 @@ def test_both_builds_ask_for_clips():
     src = open(os.path.join(ROOT, "pinball_decryptor", "webui", "tabs", "testcard.py"), encoding="utf-8").read()
     assert "clips=not s3)" in src
     from pinball_decryptor.webui import multiboot_core as mbc
-    assert "clips=True" in inspect.getsource(mbc.MultibootPanel._stage_test_entry)
+    assert "clips=be.test_clips" in inspect.getsource(mbc.MultibootPanel._stage_test_entry)
+    from pinball_decryptor.webui import multiboot_backend as mbb
+    assert mbb.STERN.test_clips and not mbb.S3.test_clips
 
 
 def test_a_layered_tests_row_says_so(monkeypatch):

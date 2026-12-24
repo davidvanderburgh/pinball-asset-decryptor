@@ -14255,6 +14255,7 @@
 "Windows notifications are off, so you won't see a notice when a build ends. The taskbar button flashes instead.": "Windows-Benachrichtigungen sind aus, deshalb sehen Sie keinen Hinweis, wenn ein Build endet. Stattdessen blinkt die Schaltfläche in der Taskleiste.",
 "Several builds in a row": "Mehrere Builds nacheinander",
 "**Build queue…** builds several projects one after another, so you can leave them running.": "**Build-Warteschlange…** baut mehrere Projekte nacheinander, sodass Sie sie laufen lassen können.",
+"Drag a project, or use its arrows, to build it earlier or later.": "Ziehen Sie ein Projekt oder benutzen Sie seine Pfeile, um es früher oder später zu erstellen.",
 "A build that fails, or needs an answer from you, doesn't stop the rest.": "Ein Build, der fehlschlägt oder eine Antwort von Ihnen braucht, hält die anderen nicht auf.",
 "The computer stays awake until the last one ends, and a desktop notice tells you about each one.": "Der Computer bleibt wach, bis der letzte fertig ist, und ein Desktop-Hinweis meldet jeden einzelnen.",
  "Sharpen with AI": "Mit KI schärfen",
@@ -14742,5 +14743,8 @@
 "{} kept, at most": "{} aufbewahrt, höchstens",
 "{} more": "{} weitere",
 "{} more in the text file": "{} weitere in der Textdatei",
-"{} oldest states kept": "{} älteste aufbewahrte Stände"
+"{} oldest states kept": "{} älteste aufbewahrte Stände",
+"Drag to move it between the game's screens, or use the arrows.": "Ziehen, um es zwischen die Bildschirme des Spiels zu setzen, oder die Pfeile benutzen.",
+"Drag to change the order, or use the arrows.": "Ziehen, um die Reihenfolge zu ändern, oder die Pfeile benutzen.",
+"Drag to build it earlier or later, or use the arrows.": "Ziehen, um es früher oder später zu erstellen, oder die Pfeile benutzen."
 }

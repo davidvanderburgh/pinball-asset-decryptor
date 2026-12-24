@@ -14255,6 +14255,7 @@
 "Windows notifications are off, so you won't see a notice when a build ends. The taskbar button flashes instead.": "Les notifications Windows sont désactivées, vous ne verrez donc pas d'avis à la fin d'une compilation. Le bouton de la barre des tâches clignote à la place.",
 "Several builds in a row": "Plusieurs compilations à la suite",
 "**Build queue…** builds several projects one after another, so you can leave them running.": "**File de compilation…** compile plusieurs projets l'un après l'autre, vous pouvez donc les laisser tourner.",
+"Drag a project, or use its arrows, to build it earlier or later.": "Faites glisser un projet, ou utilisez ses flèches, pour le générer plus tôt ou plus tard.",
 "A build that fails, or needs an answer from you, doesn't stop the rest.": "Une compilation qui échoue ou qui attend votre réponse n'arrête pas les autres.",
 "The computer stays awake until the last one ends, and a desktop notice tells you about each one.": "L'ordinateur reste éveillé jusqu'à la fin de la dernière, et un avis sur le bureau vous informe de chacune.",
  "Sharpen with AI": "Améliorer la netteté avec l'IA",
@@ -14742,5 +14743,8 @@
 "{} kept, at most": "{} conservés, au maximum",
 "{} more": "{} de plus",
 "{} more in the text file": "{} de plus dans le fichier texte",
-"{} oldest states kept": "les {} plus anciens états conservés"
+"{} oldest states kept": "les {} plus anciens états conservés",
+"Drag to move it between the game's screens, or use the arrows.": "Faites glisser pour le placer entre les écrans du jeu, ou utilisez les flèches.",
+"Drag to change the order, or use the arrows.": "Faites glisser pour changer l'ordre, ou utilisez les flèches.",
+"Drag to build it earlier or later, or use the arrows.": "Faites glisser pour la générer plus tôt ou plus tard, ou utilisez les flèches."
 }

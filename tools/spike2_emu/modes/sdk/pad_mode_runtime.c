@@ -18605,9 +18605,42 @@ static void acode_run(void)
  * A whole round of the table saying no would have the sequencer walk it for ever without a frame's sleep, so after
  * one (every screen the owner kept said no this time) the hidden screens are let through until one shows. */
 
+/* PAD-2350: `census on` also says every showing of a screen, not its first alone, and the words the game puts on it:
+ * scripts/attract_census.py makes the Attract tab's times and words (attract_times.json) of these lines. */
+#define AIT_WORDS_MAX 6000
+static unsigned ait_words_n, ait_now, ait_told_n;
+static struct { pm_reg text; char words[48]; } ait_told[32];     /* said since this screen came up: once each */
+
+static void on_ait_text(pm_reg *r)
+{
+    const pm_addr *s = (const pm_addr *)(unsigned long)r[1];
+    const char *w;
+    unsigned i, n;
+    if (!s || ait_words_n >= AIT_WORDS_MAX || pm_in_game()) return;
+    w = (const char *)(unsigned long)s[0];
+    if (!w || !w[0]) return;
+    for (i = 0; i < ait_told_n; i++) {
+        if (ait_told[i].text != r[0]) continue;
+        for (n = 0; n + 1 < sizeof ait_told[i].words && w[n] && ait_told[i].words[n] == w[n]; n++) ;
+        if (ait_told[i].words[n] == w[n] || n + 1 == sizeof ait_told[i].words) return;
+    }
+    if (ait_told_n < 32) {
+        ait_told[ait_told_n].text = r[0];
+        for (n = 0; n + 1 < sizeof ait_told[0].words && w[n]; n++) ait_told[ait_told_n].words[n] = w[n];
+        ait_told[ait_told_n++].words[n] = 0;
+    }
+    ait_words_n++;
+    say("attract census: entry %u text 0x%08" PMA " \"%.80s\"", ait_now, (pm_addr)r[0], w);
+}
+
 static void ait_up(unsigned k)
 {
     ait_noes = 0;
+    if (ait_census) {
+        ait_now = k;
+        ait_told_n = 0;
+        say("attract census: entry %u up", k);
+    }
     if (k < AIT_WRAP && !ait_bit(ait_seen, k)) {
         ait_seen[k >> 3] |= (unsigned char)(1u << (k & 7));
         say("attract items: the game's screen %u (entry %u) comes up", k + 1, k);
@@ -18829,6 +18862,9 @@ static void attract_hide_arm(pm_addr table, unsigned size, unsigned at, unsigned
     if (acode.live) say("attract code: %u of the game's other screens' tests wrapped - they say no while the set plays",
                         wrapped);
     if (!ait_hide_n && !ait_census) return;
+    if (ait_census)
+        say("attract census: the words on each screen are %s", site("set_text") && hook(fn("set_text"), on_ait_text)
+            ? "said too" : "not said (the port names no set_text, or it cannot be hooked)");
     say("attract items: %u of the game's %u attract screens taken off%s (%u entries' tests wrapped)", off, count,
         ait_census ? ", each screen said as it first comes up" : "", wrapped);
 }

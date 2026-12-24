@@ -358,6 +358,15 @@ def _isolate_card_record(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_machine_record(tmp_path_factory, monkeypatch):
+    """Every test gets its own empty record of what was sent to which machine
+    (machine_sends.MachineRecord, PAD-2330), as for the cards above."""
+    monkeypatch.setenv("PAD_MACHINE_RECORD", str(
+        tmp_path_factory.mktemp("machines")))
+    monkeypatch.delenv("PAD_SEND_FULL_COMPARE", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _isolate_title_cache(tmp_path_factory, monkeypatch):
     """Every test gets its own empty per-build cache (title_reader.cache_dir: ports and
     tables worked out on this machine), so no test reads or writes the developer's own,

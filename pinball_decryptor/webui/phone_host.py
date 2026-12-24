@@ -1,8 +1,9 @@
 """The phone page's side in the app (PAD-2292): on or off, its link and code, and what core/phone_page.py's server
-asks for. The Network tab owns one of these; its rpcs are thin calls into here.
+asks for. The Network tab owns one of these; its rpcs are thin calls into here. The league page (league_host.py) is on
+the same server, which runs while either of the two is on.
 
 The server's threads call :meth:`state`, :meth:`press`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
-:meth:`page_text` and :meth:`ticked`; everything else runs on the UI loop."""
+:meth:`page_text`, :meth:`ticked`, :meth:`phone_on` and the ``league_`` ones; everything else runs on the UI loop."""
 
 import json
 import os
@@ -11,6 +12,7 @@ import threading
 import time
 
 from . import compat
+from .league_host import LeagueHost
 from ..core import config, machine_scan, phone_firewall, phone_page, qr, remote_buttons
 from ..core.atomic_file import write_json_atomic
 
@@ -53,12 +55,13 @@ class PhoneHost:
         self.addresses = []
         self.why = ""
         self.firewall, self.can_open, self.opening = "", False, False
-        self._phones = 0
+        self._phones = self._screens = 0
         self._looked = {"address": float("-inf"), "firewall": float("-inf")}
         self._looking = set()
         self._live, self._live_why = None, ""               # the live view the phones are watching
         self._snap, self._drawn = {}, ("", None)
-        if self.kept["on"]:
+        self.league = LeagueHost(net, self)
+        if self.serving():
             net.ctx.loop.after(1000, self._start)           # it was on when the app closed
 
     # -------------------------------------------------------------------------------- on, off and the link
@@ -70,17 +73,28 @@ class PhoneHost:
         except OSError as e:
             self.net.log("The Phone page's setting could not be saved: %s" % e, "error")
 
+    def serving(self):
+        return self.kept["on"] or self.league.on
+
     def turn(self, on):
         self.kept["on"] = bool(on)
-        if on:
+        if not on:
+            self.end_watching("")
+            if self.server is not None:
+                self.server.forget_phones()
+        self._save()
+        self.on_or_off()
+
+    def on_or_off(self):
+        """One of the two pages was turned on or off."""
+        if self.serving():
             self._start()
         else:
             self.close()
-        self._save()
         self.publish()
 
     def _start(self):
-        if self.server is not None or not self.kept["on"]:
+        if self.server is not None or not self.serving():
             return
         if not self.kept["key"]:
             self.kept["key"] = phone_page.new_key()
@@ -97,7 +111,8 @@ class PhoneHost:
     def close(self):
         server, self.server = self.server, None
         self.end_watching("")
-        self._phones, self.firewall, self.can_open, self.why = 0, "", False, ""
+        self._phones = self._screens = 0
+        self.firewall, self.can_open, self.why = "", False, ""
         if server is not None:
             server.close()
 
@@ -121,7 +136,7 @@ class PhoneHost:
 
     def link(self):
         at = self.address()
-        return "http://%s:%d/p#k=%s" % (at, self.server.port, self.kept["key"]) if at and self.server else ""
+        return "http://%s:%d/p#k=%s" % (at, self.server.port, self.kept["key"]) if at and self.server and self.kept["on"] else ""
 
     def scores_address(self):
         at = self.address()
@@ -132,15 +147,21 @@ class PhoneHost:
             self._drawn = link, qr.svg_path(link) if link else None
         return self._drawn[1]
 
+    def trouble(self):
+        """Why neither page can be opened, or ''."""
+        if self.why or not self.server or self.address() or "address" in self._looking:
+            return self.why
+        return NO_NETWORK
+
     def publish(self, menu=True):
         """What the Phone page in the app draws, and (*menu*) its dot in the left menu."""
         link = self.link()
         self.net.set(phone=dict(
             on=self.kept["on"], link=link, code=self._code(link), address=self.address(),
             addresses=list(self.addresses), phones=self._phones, scores_to=self.scores_address(),
-            parts=self._snap.get("parts") or {}, why=self.why or ("" if link or not self.kept["on"] or "address" in self._looking or not self.server
-                             else NO_NETWORK),
+            parts=self._snap.get("parts") or {}, why=self.trouble(),
             firewall=self.firewall, can_open=self.can_open, opening=self.opening))
+        self.league.publish()
         if menu:
             self.net.refresh_subs()
 
@@ -166,14 +187,14 @@ class PhoneHost:
         if what == "address" and got is not None:
             self.addresses = got
         elif what == "firewall" and got is not None and self.server is not None:
-            # a phone that has the page open got through, whatever the rules say
-            self.firewall, self.can_open = got if not self._phones else ("", False)
+            # a phone or a TV that has a page open got through, whatever the rules say
+            self.firewall, self.can_open = got if not self._phones + self._screens else ("", False)
         self.publish()
 
     def shown(self):
-        """The Phone page in the app opened."""
+        """The Phone page or League night in the app opened."""
         self._look("address")
-        if self.server is not None and not self._phones:
+        if self.server is not None and not self._phones + self._screens:
             self._look("firewall")
 
     def let_phones_in(self):
@@ -194,20 +215,21 @@ class PhoneHost:
         threading.Thread(target=work, daemon=True, name="pad-phone-firewall").start()
         return True
 
-    def _tick(self, phones):
+    def _tick(self, phones, screens):
         """Once a second while the server runs."""
         if self.server is None:
             return
         now = time.monotonic()
-        if phones != self._phones:
-            self._phones = phones
-            if phones:
+        self.league.tick()
+        if (phones, screens) != (self._phones, self._screens):
+            self._phones, self._screens = phones, screens
+            if phones + screens:
                 self.firewall, self.can_open = "", False
             self.publish()
-        looking_at_it = self.net.shown() and self.net.get("sub") == "phone"
+        looking_at_it = self.net.shown() and self.net.get("sub") in ("phone", "league")
         if now - self._looked["address"] > ADDRESS_EVERY:
             self._look("address")
-        if looking_at_it and not phones and now - self._looked["firewall"] > FIREWALL_EVERY:
+        if looking_at_it and not phones + screens and now - self._looked["firewall"] > FIREWALL_EVERY:
             self._look("firewall")
 
     # -------------------------------------------------------------------------------- what the phones are told
@@ -228,7 +250,22 @@ class PhoneHost:
     def ticked(self):
         server = self.server
         if server is not None:
-            self.net.ctx.loop.post(self._tick, server.phones())
+            self.net.ctx.loop.post(self._tick, server.phones(), server.screens())
+
+    def phone_on(self):
+        return self.kept["on"]
+
+    def league_on(self):
+        return self.league.on
+
+    def league_state(self):
+        return self.league.shown_state
+
+    def league_text(self):
+        return self._words(phone_page.NIGHT_TEXT)
+
+    def score_posted(self, address, doc):
+        self.net.ctx.loop.post(self.league.take, address, doc)
 
     def key(self):
         return self.kept["key"]
@@ -238,9 +275,12 @@ class PhoneHost:
         return translator(self.net.ctx.store.get("shell", "lang"))
 
     def page_text(self):
+        return self._words(phone_page.PAGE_TEXT)
+
+    def _words(self, texts):
         say = self._translate()
         return {"lang": self.net.ctx.store.get("shell", "lang") or "en",
-                "words": {t: say(t) for t in phone_page.PAGE_TEXT}}
+                "words": {t: say(t) for t in texts}}
 
     def state(self):
         snap, say, server = self._snap, self._translate(), self.server

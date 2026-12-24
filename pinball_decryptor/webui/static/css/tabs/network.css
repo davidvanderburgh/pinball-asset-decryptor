@@ -209,3 +209,35 @@ html.bp-1100 .tl-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .net-qr { width: 210px; height: 210px; flex: none; border-radius: 8px; }
 .net-phone-side { flex: 1; min-width: 15rem; display: flex; flex-direction: column; gap: 10px; }
 .net-phone-link { overflow-wrap: anywhere; color: var(--ink-2); }
+/* PAD-2340: League night */
+.lg-add { flex-wrap: nowrap; }
+.lg-list { list-style: none; margin: 0; padding: 0; }
+.lg-list li { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.lg-list li:last-child { border-bottom: 0; }
+.lg-name.field { border-color: transparent; background: transparent; padding-left: 0; }
+.lg-name.field:hover, .lg-name.field:focus-within { border-color: var(--line-2); background: var(--bg); padding-left: 10px; }
+.lg-out { opacity: .6; }
+.lg-help { display: flex; flex-direction: column; gap: 8px; }
+.lg-formats { display: grid; gap: 8px; }
+.lg-format { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 6px;
+  border: 1px solid var(--line-2); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.lg-format span { color: var(--ink-2); font-size: 13px; }
+.lg-format:hover { background: var(--panel-2); }
+.lg-format.on { border-color: var(--accent); background: var(--accent-soft); }
+.lg-matches { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.lg-match { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.lg-match.playing { border-color: var(--accent); }
+.lg-match-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.lg-line { display: flex; align-items: baseline; gap: 8px; padding: 2px 6px; margin: 0 -6px; border-radius: 4px; }
+.lg-line.now { background: var(--accent-soft); }
+.lg-score { font-variant-numeric: tabular-nums; }
+.lg-line.won .lg-score { color: var(--accent); }
+.lg-got { width: 2.2em; text-align: right; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.lg-acts { margin: 6px 0 0 -8px; justify-content: space-between; }
+.lg-type { display: flex; flex-direction: column; gap: 6px; }
+.lg-type label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 8px; }
+.lg-other { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
+.lg-winner { display: flex; align-items: center; gap: 10px; font-size: 18px; color: var(--accent); }
+.lg-table td:nth-child(n+3), .lg-table th:nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
+.lg-table td:nth-child(2) { width: 60%; overflow-wrap: anywhere; }
+.lg-link { overflow-wrap: anywhere; font-size: 16px; }

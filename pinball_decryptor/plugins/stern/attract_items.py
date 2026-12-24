@@ -1017,19 +1017,39 @@ def project_refusal(project, prof=None):
 _CARD_WHY = {}
 
 
+def project_image(project):
+    """The card image to read this project's game off: the one it was extracted from, else (PAD-2350: moved or
+    renamed since) the newest card the app built from it, in the project's ``build`` folder. ``""`` with neither."""
+    from . import mode_project as MP
+    got = MP.project_card(project)
+    card = (getattr(got, "image", "") if got is not None else "") or ""
+    if card and os.path.isfile(card):
+        return card
+    built = []
+    try:
+        with os.scandir(os.path.join(project, "build")) as entries:
+            for f in entries:
+                if f.name.lower().endswith((".raw", ".img")) and f.is_file():
+                    st = f.stat()
+                    if st.st_size > 1 << 30:            # a card, not a part of one still being written
+                        built.append((st.st_mtime, f.path))
+    except OSError:
+        return ""
+    return max(built)[1] if built else ""
+
+
 def project_pages(project, prof=None):
     """The game's attract pages for a project, read from the card it was extracted from (cached by the program's
     hash in the title cache), or ``[]`` when the card is not on this PC. Whether the card's clip scene can take the
     items is read with them (:func:`project_refusal`)."""
     import hashlib
     import json
-    from . import mode_project as MP, title_reader as TR, clip_variants as CV
+    from . import title_reader as TR, clip_variants as CV
     prof = prof or CV.project_title(project)
     if prof is None:
         return []
-    got = MP.project_card(project)
-    card = getattr(got, "image", "") if got is not None else ""
-    if not card or not os.path.isfile(card):
+    card = project_image(project)
+    if not card:
         return []
     cache = os.path.join(TR.cache_dir("attract"), "%s.json" % CV.title_key(prof))
     key = "%s|%d|%d" % (card, os.path.getsize(card), int(os.path.getmtime(card)))
@@ -1045,6 +1065,8 @@ def project_pages(project, prof=None):
         _g, _v, elf = TR.game_program(card)
     except Exception:                                   # noqa: BLE001 - no card, no names
         return []
+    if _g and prof.game_dir and _g != prof.game_dir and os.path.dirname(card) == os.path.join(project, "build"):
+        return []                                       # PAD-2350: a card of another game left in the build folder
     names = {os.path.splitext(os.path.basename(r))[0] for r in CV.manifest(project)}
     names |= {n.split("_", 1)[-1] for n in names}
     pages = read_pages(elf, prof, names)

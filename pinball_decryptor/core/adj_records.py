@@ -173,9 +173,11 @@ def caption(row, value):
 
 
 class Program:
-    """The parts of a little-endian ELF the tables need."""
+    """The parts of a little-endian ELF the tables need.  *names*, for a
+    program built without any: ``({table: (address, length)}, {function
+    address: name})``."""
 
-    def __init__(self, data):
+    def __init__(self, data, names=None):
         self.data = data
         if data[:4] != b"\x7fELF" or data[5:6] != b"\x01" \
                 or data[4:5] not in (b"\x01", b"\x02"):
@@ -186,6 +188,9 @@ class Program:
             self._load()
         except (struct.error, IndexError) as e:
             raise AdjError("The game program is damaged (%s)." % e)
+        if names:
+            self.objects.update(names[0])
+            self.functions.update(names[1])
 
     def _load(self):
         d, wide = self.data, self.wide
@@ -389,9 +394,9 @@ def _row(prog, at, group, caps_at, fn_at, name_at, menu_name):
     return row if shape(row, values, labels, digits) else None
 
 
-def bake(data, tables, values, log=None):
+def bake(data, tables, values, log=None, names=None):
     """``(n, bytes)``: the program with *values* as its defaults."""
-    changes = wanted(rows(Program(data), tables), values, log)
+    changes = wanted(rows(Program(data, names), tables), values, log)
     out = bytearray(data)
     for row, value in changes:
         struct.pack_into("<i", out, row["_at"], encode(row, value))

@@ -87,6 +87,22 @@ except (ImportError, ValueError):
             _spec = importlib.util.spec_from_file_location("padblocks_proc", _pb)
             PBK = importlib.util.module_from_spec(_spec)
             _spec.loader.exec_module(PBK)
+try:                                    # PAD-2367: the game's sounds and the balls (padmix_proc.py)
+    from . import padmix_proc as MX
+except (ImportError, ValueError):
+    try:
+        import padmix_proc as MX
+    except ImportError:
+        _pm = os.path.join(_HERE, "padmix_proc.py")
+        if sys.version_info[0] < 3:
+            import imp
+            MX = imp.load_source("padmix_proc", _pm)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padmix_proc", _pm)
+            MX = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(MX)
+MX.use(PV)
 PLACES = {"top": 0.04, "middle": 0.36, "bottom": 0.68}
 #: the priority of our mode: above every game mode that may stop a switch (the game's own go
 #: up to 9000, service mode; its tilt mode is 99998 and must stay above us)
@@ -2902,6 +2918,7 @@ def lamps_coils_balls(game, fn, m, cfg):
     m["mb_on"] = switches(game, fn, "multiball_on", cfg.get("multiball_on", ""))
     m["mb_last"] = (cfg.get("multiball_until") or "one_ball").strip().lower() == "last_ball"       # PAD-2367
     m["start_at"] = switches(game, fn, "start_at", cfg.get("start_at", ""))
+    MX.parse(m, cfg)                                                                               # PAD-2367
     m.update(pending=None, pending_side=None, mb_told=False)
     ab = cfg.get("add_ball", "").replace(",", " ").split()
     times = 1
@@ -3061,6 +3078,7 @@ def _runtime_class(base):
             self.all_running = None                                    # PAD-2367
             self.extra_seen = -1
             self.rules_at = 0.0
+            self.mix = MX.Mix(self, log, lambda: time.time(), PV.Gate)      # PAD-2367
             self.co_cur, self.co_banner_until, self.co_sc, self.co_n = None, 0.0, [0, 0, 0, 0], 0   # PAD-2137
             seen = []
             self.blocks = PBK.Player(PBK.Host(self, {"log": log, "award": pad_award, "balls": _balls_in_play,
@@ -3808,6 +3826,7 @@ def _runtime_class(base):
                                         if COOP["game"] else ""))
             m["end_why"] = None
             self.pad_online(m, "start")                # PAD-2137
+            self.mix.started(m)                        # PAD-2367: before its own sounds
             self.pad_sound(m, "sound_start")
             m.update(mb_served=False, mb_at=0.0, one_since=0.0, added=0)
             self.pad_music(m, True)
@@ -3822,6 +3841,7 @@ def _runtime_class(base):
                 self.pad_multiball(m)
             self.shown = m
             if m.get("vmode") and not m["vmode"].get("err") and self.pad_video is None:   # PAD-1675
+                self.mix.release("a video mode starts")     # PAD-2367: the video mode holds the ball itself
                 try:
                     play = PV.Play(self, m, log)
                     if play.begin():
@@ -3956,6 +3976,7 @@ def _runtime_class(base):
             if m.get("blocks") is not None:
                 self.blocks.ended(m)
             self.pad_board(m, won)
+            self.mix.stopped(m)                    # PAD-2367
             self.pad_lamps(m, False)
             self.pad_music(m, False)
             self.pad_media(m, False)
@@ -4030,6 +4051,8 @@ def _runtime_class(base):
                 if self.voices:
                     self.pad_watch_voices()
                 self.pad_rules(now)
+                self.mix.sound_tick(now)                    # PAD-2367
+                self.mix.ball_tick(now, self.ball_live)
                 self.pr_tick(now)                           # PAD-2132
                 self.ip_tick(now)                           # PAD-2164
                 for m in self.pad_modes:
@@ -4176,6 +4199,7 @@ def _runtime_class(base):
             try:
                 own = int(getattr(c, "default_pulse_time", 0) or 0)
                 use = min(ms, own) if ms and own else (ms or None)
+                self.mix.ours(True)
                 if use:
                     c.pulse(use)
                 else:
@@ -4183,6 +4207,8 @@ def _runtime_class(base):
                 log("%s: %s pulsed %s (%s ms)" % (m["name"], key, c.name, use or own or "its own"))
             except Exception:
                 log("%s: %s %s failed: %s" % (m["name"], key, name, traceback.format_exc()))
+            finally:
+                self.mix.ours(False)
 
         def pad_hold(self, m):
             spec = m.get("coil_hold")
@@ -4197,11 +4223,14 @@ def _runtime_class(base):
                 log("%s: coil_hold %s is not one of this game's coils" % (m["name"], name))
                 return
             try:
+                self.mix.ours(True)
                 c.patter(on_time=power, off_time=32 - power, original_on_time=0, now=True)
                 m["held"] = (c, time.time() + ms / 1000.0)
                 log("%s: holding %s for %d ms at %d of 32" % (m["name"], c.name, ms, power))
             except Exception:
                 log("%s: coil_hold %s failed: %s" % (m["name"], name, traceback.format_exc()))
+            finally:
+                self.mix.ours(False)
 
         def pad_unhold(self, m):
             held = m.get("held")
@@ -4219,7 +4248,10 @@ def _runtime_class(base):
             t = getattr(self.game, "trough", None)
             try:
                 um = getattr(self.game, "utilities_mode", None)
-                if hasattr(t, "add_balls"):
+                if m.get("no_launch") and hasattr(t, "launch_balls"):    # PAD-2367: auto_launch = no
+                    got = t.launch_balls(n, None, stealth=False)
+                    how = "trough.launch_balls, for the plunger"
+                elif hasattr(t, "add_balls"):
                     got = t.add_balls(n)
                     how = "trough.add_balls"
                 elif um is not None and hasattr(um, "launchBallIntoPlay"):
@@ -4313,6 +4345,9 @@ def _runtime_class(base):
                 if entry is None:
                     log("%s: %s %s: no such sound in this game" % (m["name"], key, name))
                     return
+                self.mix.mark(name)                    # PAD-2367: heard whatever game_sounds says
+                if self.pad_own_voice(m, key, name, self.mix.kind_of(name, entry) == "speech"):
+                    return
                 if not hasattr(snd, "play_voice"):     # PAD-2155: American Pinball's older procgame:
                     snd.play(name)                     # play() routes a voice to its own channel itself
                     log("%s: %s %s played (game.sound.play, %s)" % (m["name"], key, name,
@@ -4344,9 +4379,19 @@ def _runtime_class(base):
                     snd.register_sound(key, path, is_voice=m["sound_channel"] == "speech")
             return key
 
+        def pad_own_voice(self, m, key, name, voice):
+            """game_sounds without speech (PAD-2367): the mode's own callout does not wait behind a silent one."""
+            if not voice or not self.mix.own_voice(name):
+                return False
+            log("%s: %s %s on a channel of its own: the game's callouts are off" % (m["name"], key, name))
+            return True
+
         def pad_sound_file(self, m, key, name):
             try:
                 k = self._pad_register(m, name)
+                self.mix.mark(k)
+                if self.pad_own_voice(m, key, k, m["sound_channel"] == "speech"):
+                    return
                 if m["sound_channel"] == "speech":
                     self.game.sound.play_voice(k)
                     how = "the game's voice channel"
@@ -4405,11 +4450,15 @@ def _runtime_class(base):
             except Exception:
                 log("%s: no procgame.dmd: no picture or video" % m["name"])
                 return
+            free = MX.hud_free(self.pad_title.get("hud_at")) if m.get("hud") else None     # PAD-2367
+            box = lambda at: MX.hud_box(at, free) if free else at
+            if free:
+                log("%s: the game's score stays in view (hud): the screen's %d %d %d %d is the mode's" % ((m["name"],) + free))
             if m.get("video"):
                 try:
                     v = dmd.MovieLayer(opaque=False, hold=True, repeat=m["video_loop"],
                                        movie_file_path=os.path.join(m["dir"], m["video"]))
-                    out.append(self._pad_place(dmd, v, m["video_at"], sw, sh, v.get_width(), v.get_height()))
+                    out.append(self._pad_place(dmd, v, box(m["video_at"]), sw, sh, v.get_width(), v.get_height()))
                     log("%s: video %s on the screen at %s%s" % (m["name"], m["video"], m["video_at"],
                                                               ", looped" if m["video_loop"] else ", once"))
                 except Exception:
@@ -4419,7 +4468,7 @@ def _runtime_class(base):
                     a = dmd.Animation().load(os.path.join(m["dir"], m["picture"]))
                     f = a.frames[0]
                     lay = dmd.FrameLayer(opaque=False, frame=f)
-                    out.append(self._pad_place(dmd, lay, m["picture_at"], sw, sh, f.width, f.height, frame=f))
+                    out.append(self._pad_place(dmd, lay, box(m["picture_at"]), sw, sh, f.width, f.height, frame=f))
                     log("%s: picture %s (%dx%d) on the screen at %s" % (m["name"], m["picture"], f.width, f.height,
                                                                      m["picture_at"]))
                 except Exception:

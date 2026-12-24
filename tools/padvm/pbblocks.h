@@ -59,7 +59,7 @@ static const char *const PB_W[] = {
     "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
     "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-    "startn", "endn", "logn", "at", "st", "ap", NULL};
+    "startn", "endn", "logn", "at", "st", "ap", "hold", "hear", "duck", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -75,6 +75,7 @@ enum {
     PBW_LOGN,                                                     /* PAD-2413: a log line of a number */
     PBW_AT,                                                       /* PAD-2392: Try it: this block runs now */
     PBW_ST, PBW_AP,                                               /* PAD-2367: a setting row, start_all modes played */
+    PBW_HOLD, PBW_HEAR, PBW_DUCK,                                 /* PAD-2367: hold_ball, game_sounds, music_duck */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -1057,7 +1058,7 @@ static void pb_stmt(pb_x *x, int ex)
         return;
     }
     case PBW_IF: { int c = pb_cond(x); pb_body(x, ex && c); pb_body(x, ex && !c); return; }
-    case PBW_GSND: { long long s = pb_tok(x); if (ex && s >= 0) { PM.sound((unsigned)s); say("modes: %s: sound %lld", m->title, s); } return; }
+    case PBW_GSND: { long long s = pb_tok(x); if (ex && s >= 0) { pm_game_sound((int)s); say("modes: %s: sound %lld", m->title, s); } return; }
     case PBW_LAMP: {
         long long l = pb_tok(x), rgb = pb_tok(x), mode = pb_tok(x);
         pb_held_t *h = ex ? pb_take(b, (int)l, PB_OWN_LAMP, m->on) : NULL;
@@ -1076,6 +1077,9 @@ static void pb_stmt(pb_x *x, int ex)
         return;
     }
     case PBW_COIL: { long long c = pb_tok(x), ms = pb_tok(x); if (ex && c >= 0) pb_coil(i, (int)c, (int)ms); return; }
+    case PBW_HOLD: { int on = (int)pb_tok(x); if (ex) px_hold(i, on); return; }                               /* PAD-2367 */
+    case PBW_HEAR: { int all = (int)pb_tok(x); if (ex) { m->heard = all ? 7 : 0; px_apply(); } return; }
+    case PBW_DUCK: { int keep = (int)pb_tok(x); if (ex) { m->duck = keep; px_apply(); } return; }
     case PBW_LOGN: {
         const char *s = pb_str(b, pb_tok(x));
         long long v = pb_val(x);

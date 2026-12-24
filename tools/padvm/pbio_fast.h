@@ -111,6 +111,7 @@ static int fast_fgets_line(int fd, char *s)
 }
 
 /* the game's lines to the board: which drivers fire on the play's buttons, and the game's own control of each */
+static int pg_take(int d);                                         /* PAD-2367: pbgate.h */
 static void fast_out(char *b, size_t n)
 {
     fast_init();
@@ -141,6 +142,7 @@ static void fast_out(char *b, size_t n)
                         else if (playing && play_mode >= 0 && d == play_kick && ctl == 1 && e - c1 - 1 >= 2) {
                             c1[1] = '0'; c1[2] = '2'; n_game_tl++;
                         }
+                        else if (ctl == 1 && e - c1 - 1 >= 2 && pg_take(d)) { c1[1] = '0'; c1[2] = '2'; }     /* PAD-2367 */
                     }
                 }
             }

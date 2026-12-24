@@ -22,7 +22,7 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "startn", "endn",                    # PAD-2240
          "logn",                              # PAD-2413
          "at",                                # PAD-2392: Try it: this block runs now
-         "st", "ap")                          # PAD-2367: a setting row of the mode's, its start_all modes played
+         "st", "ap", "hold", "hear", "duck")   # PAD-2367: a setting row, start_all's modes played; the ball, the game's sounds
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
@@ -352,7 +352,8 @@ def _stmt(x):
         return (w,)
     if w in ("addt", "sett", "setl", "score", "prog"):
         return (w, _val(x))
-    if w in ("mb", "coil", "tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music"):
+    if w in ("mb", "coil", "tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music", "hold", "hear",
+             "duck"):
         n = 2 if w in ("mb", "coil") else 1
         return (w,) + tuple(x.int() for _ in range(n))
     if w in ("set", "chg", "sethits", "tstart"):
@@ -741,6 +742,12 @@ class Player(object):
                 b.var[s[1]] = v if w == "set" else b.var[s[1]] + v
         elif w == "if":
             self.run(m, s[2] if self.cond(m, s[1]) else s[3])
+        elif w == "hold":                      # PAD-2367
+            h.hold(m, s[1])
+        elif w == "hear":
+            h.hear(m, s[1])
+        elif w == "duck":
+            h.duck(m, s[1])
         elif w == "gsnd":
             n = b.name_of("bsnd", s[1])
             if n:
@@ -1289,6 +1296,15 @@ class Host(object):
         if save > 0:
             self.rt.pad_ball_save(m, save, balls=max(2, balls))
 
+    def hold(self, m, on):                     # PAD-2367
+        self.rt.mix.hold(m, bool(on))
+
+    def hear(self, m, every):
+        self.rt.mix.hear(m, bool(every))
+
+    def duck(self, m, keep):
+        self.rt.mix.duck(m, keep)
+
     def ball_save(self, m, secs):
         self.rt.pad_ball_save(m, secs)
 
@@ -1316,14 +1332,18 @@ class Host(object):
         try:
             if ms > 0:
                 ms = max(100, min(5000, ms))
+                rt.mix.ours(True)              # PAD-2367: hold_ball lets the mode's own coil through
                 c.patter(on_time=8, off_time=24, original_on_time=0, now=True)
                 m["held"] = (c, time.time() + ms / 1000.0)
                 self.log("%s: coil %s held %d ms" % (m["name"], c.name, ms))
             else:
+                rt.mix.ours(True)
                 c.pulse()
                 self.log("%s: coil %s pulsed" % (m["name"], c.name))
         except Exception as e:                # noqa: BLE001
             self.log("%s: coil %s failed: %r" % (m["name"], name, e))
+        finally:
+            rt.mix.ours(False)
 
     def paint(self, name, rgb):
         """A lamp of the game's in our colour (0xRRGGBB), or handed back (None)."""

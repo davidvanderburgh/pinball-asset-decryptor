@@ -35,12 +35,13 @@ FORM_GROUPS = (
               "complete_points", "use_handicap")),     # PAD-2130
     ("Starts", ("start_on", "start_after", "in_place_of", "inside", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once", "start_at")),
-    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music")),
-    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
+    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music",
+                "game_sounds", "music_duck")),            # PAD-2367
+    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop", "hud")),
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
                 "panel_color", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-2367: places
-    ("Balls", ("multiball", "multiball_on", "multiball_until", "add_ball", "ball_save")),
+    ("Balls", ("multiball", "multiball_on", "multiball_until", "auto_launch", "add_ball", "ball_save", "hold_ball")),
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),
     ("Online co-op", ("online",)),                                    # PAD-2137
     ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "start_also", "start_max", "cooldown",

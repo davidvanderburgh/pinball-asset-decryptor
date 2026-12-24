@@ -476,6 +476,14 @@ func _lamps_coils_balls(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 	m["mb_last"] = str(cfg.get("multiball_until", "")).strip_edges().to_lower() == "last_ball"      # PAD-2367
 	m["mb_told"] = false
 	m["start_at"] = switches(fn, "start_at", cfg.get("start_at", ""))
+	m["launch"] = m["mb_balls"] > 0 and str(cfg.get("auto_launch", "yes")).strip_edges().to_lower() != "no"      # PAD-2367
+	m["no_launch"] = m["mb_balls"] > 0 and not m["launch"]
+	m["hold"] = str(cfg.get("hold_ball", "no")).strip_edges().to_lower() == "yes"
+	m["heard"] = mx_heard(str(cfg.get("game_sounds", "all")))
+	m["duck"] = mx_share(str(cfg.get("music_duck", "game")))
+	m["mx_heard"] = m["heard"]      # what holds now: its blocks may change both while it runs
+	m["mx_duck"] = m["duck"]
+	m["hud"] = str(cfg.get("hud", "no")).strip_edges().to_lower() == "yes"
 	m["pending"] = ""      # an earned start waiting for a ball on start_at, and whose it is
 	m["pending_side"] = 0
 	var ab := _words(cfg.get("add_ball", ""))
@@ -596,10 +604,12 @@ func _sound_file(m: Dictionary, key: String, name: String) -> void:
 	var p := AudioStreamPlayer.new()
 	p.stream = st
 	var ch: String = m["sound_channel"]
-	p.bus = "voice" if ch == "speech" else ("music" if ch == "music" else "sfx")
+	p.bus = mx_bus("voice" if ch == "speech" else ("music" if ch == "music" else "sfx"))
 	add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
+	if ch == "speech":
+		mx_voices.append(p)
 	plog("%s: %s %s (a file of the mode's own) playing on the game's %s bus" % [m["name"], key, name, p.bus])
 
 
@@ -647,11 +657,25 @@ func _media(m: Dictionary, on: bool) -> void:
 	m["media"] = []
 	if not on or (m["picture"] == "" and m["video"] == ""):
 		return
+	var layer_in: Node = null      # what the picture and the video go in: the layer, or all of it but the score's strip
+	var off := Vector2.ZERO
 	if media_layer == null:
 		media_layer = CanvasLayer.new()
 		media_layer.layer = 127                      # under the panel (128), over the game
 		add_child(media_layer)
 	var size := get_viewport().get_visible_rect().size
+	layer_in = media_layer
+	if m["hud"] and hud_at.size() == 4:      # PAD-2367: the game's score stays in sight
+		var free := hud_free(hud_at)
+		var box := Control.new()
+		box.clip_contents = true
+		off = Vector2(size.x * free[0] / 100.0, size.y * free[1] / 100.0)
+		box.position = off
+		box.size = Vector2(size.x * free[2] / 100.0, size.y * free[3] / 100.0)
+		media_layer.add_child(box)
+		m["media"].append(box)
+		layer_in = box
+		plog("%s: the game's score at %s stays in sight (hud)" % [m["name"], hud_at])
 	if m["video"] != "":
 		var v := VideoStreamTheora.new()
 		v.file = dir.path_join(m["video"])
@@ -660,11 +684,12 @@ func _media(m: Dictionary, on: bool) -> void:
 		vp.expand = true
 		vp.loop = m["video_loop"]
 		vp.volume_db = -80.0                         # silent, as on JJP
-		media_layer.add_child(vp)
+		layer_in.add_child(vp)
 		vp.play()
 		var tex = vp.get_video_texture()
 		var ts := Vector2(tex.get_width(), tex.get_height()) if tex != null and tex.get_width() > 0 else Vector2(16, 9)
 		_place(vp, m["video_at"], size, ts)
+		vp.position -= off
 		m["media"].append(vp)
 		plog("%s: video %s on the screen at %s%s" % [m["name"], m["video"], m["video_at"], ", looped" if m["video_loop"] else ", once"])
 	if m["picture"] != "":
@@ -676,8 +701,9 @@ func _media(m: Dictionary, on: bool) -> void:
 			tr.texture = ImageTexture.create_from_image(img)
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			media_layer.add_child(tr)
+			layer_in.add_child(tr)
 			_place(tr, m["picture_at"], size, Vector2(img.get_width(), img.get_height()))
+			tr.position -= off
 			m["media"].append(tr)
 			plog("%s: picture %s (%dx%d) on the screen at %s" % [m["name"], m["picture"], img.get_width(), img.get_height(), m["picture_at"]])
 
@@ -1312,6 +1338,12 @@ func _start(m: Dictionary) -> void:
 	m["running"] = true
 	m["made"] = 0
 	m["total"] = 0
+	m["mx_heard"] = m["heard"]
+	m["mx_duck"] = m["duck"]
+	m["started_at"] = now_ms() / 1000.0
+	if m["hold"]:      # PAD-2367: before anything of the mode's asks for a ball
+		hb_hold(m)
+	mx_tick(0.0)      # the game's sounds go down before the mode's first one plays
 	_levels(m)      # PAD-2130: the player up's handicap and the difficulty
 	m["left"] = float(m["seconds"])
 	_online(m, 0, -1)      # PAD-2137: online start
@@ -1394,6 +1426,8 @@ func _stop(m: Dictionary, why: String) -> void:
 		video = null
 		p.finish(why if why != "" else "the mode ended", not (why in ["won", "lost"]))
 	m["running"] = false
+	if hb_by == m:      # PAD-2367
+		hb_release("the mode ended")
 	m["ended_at"] = now_ms() / 1000.0     # cooldown (PAD-1508)
 	# PAD-2137: online won (completed, its end shot, a video mode won, or its clock run out when it has neither an
 	# end shot nor shots to finish), then online end
@@ -1493,6 +1527,10 @@ func _process(delta: float) -> void:
 		_watch_voices()
 	if not all.is_empty():
 		_rules()
+		mx_tick(delta)      # PAD-2367
+		al_tick()
+		if hb_by != null:
+			hb_tick()
 	if wz_any:
 		wz_draw()      # PAD-2367
 	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
@@ -1679,6 +1717,7 @@ func _hc_text() -> String:
 
 # The levels title.cfg asks for, then the operator's saved choices over them
 func load_levels(title: Dictionary) -> void:
+	hud_at = hud_parse(str(title.get("hud_at", "")))      # PAD-2367
 	var hc = parse_handicap(str(title.get("handicap", "")))
 	if hc == null:
 		plog("title.cfg handicap = %s: not -3 to 3 for up to 4 players; no handicap" % title.get("handicap"))
@@ -2660,6 +2699,8 @@ func _sound(m: Dictionary, key: String, which: String = "") -> void:
 		return
 	if name == "":
 		return
+	if mx_own_way(m, key, name):      # PAD-2367: that channel of the game's is down: ours plays beside it
+		return
 	if _Audio.voice_lines.has(name):
 		_voice_poll()
 		var busy = _Audio.active_voice_key if _Audio.voice_player != null and _Audio.voice_player.playing else null
@@ -2673,6 +2714,394 @@ func _sound(m: Dictionary, key: String, which: String = "") -> void:
 		plog("%s: %s %s queued as a sound effect (Audio.play_sfx)" % [m["name"], key, name])
 	else:
 		plog("%s: %s %s: no such sound in this game" % [m["name"], key, name])
+
+
+# ------------------------------------------------------------------ the ball and the game's sound (PAD-2367)
+# game_sounds: the channels a mode refuses are taken down over MX_FADE seconds and then muted on the game's own buses, so
+# a game waiting for a callout to end still sees it end.  music_duck: these games dip their music with compressors on the
+# music bus, driven by the voice and effect buses; while a mode asks for another depth those are off and our own level at
+# the end of that bus follows the callouts.
+const MX_FADE := 0.3
+const MX_BUSES := {"voice": "speech", "topper": "speech", "sfx": "fx", "heavy_sfx": "fx"}
+var mx_down := {}          # bus -> [seconds its fade has run, its volume before]
+var mx_gain = null         # our level on the music bus, once one was needed
+var mx_level := 1.0
+var mx_low := 1.0
+var mx_ducking := false
+var mx_voices := []        # our own players on the speech channel
+var hud_at := []           # title.cfg hud_at: where the game keeps its score, x y w h in % of the screen
+
+
+# game_sounds: null = all, else the channels heard. These games play fanfares as effects, so both words are one channel.
+static func mx_heard(v: String) -> Variant:
+	var w := _words(v.to_lower())
+	if w.is_empty() or "all" in w:
+		return null
+	var out := []
+	if "speech" in w:
+		out.append("speech")
+	if "fx" in w or "fanfare" in w:
+		out.append("fx")
+	return out
+
+
+# music_duck: -1 the game's own dip, else the share of the music kept under a callout
+static func mx_share(v: String) -> float:
+	var s := v.strip_edges().to_lower()
+	if s == "light":
+		return 0.708
+	if s == "none":
+		return 1.0
+	return clampf(int(s) / 100.0, 0.0, 1.0) if s.is_valid_int() else -1.0
+
+
+# the running mode that started last and asks for something of its own; null = the game's own ways
+func mx_asked(key: String, stock) -> Variant:
+	var best = null
+	for m in all:
+		if m["running"] and m[key] != stock and (best == null or m["started_at"] >= best["started_at"]):
+			best = m
+	return best
+
+
+func mx_refused(kind: String) -> bool:
+	var m = mx_asked("mx_heard", null)
+	return m != null and not (kind in m["mx_heard"])
+
+
+# The bus one of ours plays on: the game's, or while that one is down one of our own at the same level
+func mx_bus(bus: String) -> String:
+	if not (MX_BUSES.has(bus) and mx_refused(MX_BUSES[bus])):
+		return bus
+	var ours := "pad_" + bus
+	var i := AudioServer.get_bus_index(ours)
+	if i < 0:
+		AudioServer.add_bus()
+		i = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(i, ours)
+	var g := AudioServer.get_bus_index(bus)
+	AudioServer.set_bus_send(i, AudioServer.get_bus_send(g))
+	AudioServer.set_bus_volume_db(i, mx_down[bus][1] if mx_down.has(bus) else AudioServer.get_bus_volume_db(g))
+	return ours
+
+
+# A sound of the game's that the mode itself plays, while the game's channel for it is down: true when played here
+func mx_own_way(m: Dictionary, key: String, name: String) -> bool:
+	var speech: bool = _Audio.voice_lines.has(name)
+	if not (speech or _Audio.sfx.has(name)) or not mx_refused("speech" if speech else "fx"):
+		return false
+	var st = _Audio.voice_lines[name] if speech else _Audio.sfx[name]
+	if st is String or st is StringName:
+		st = load(str(st))
+	if not st is AudioStream:
+		plog("%s: %s %s: not a sound that can play beside the game's (%s)" % [m["name"], key, name, st])
+		return false
+	var p := AudioStreamPlayer.new()
+	p.stream = st
+	p.bus = mx_bus("voice" if speech else "sfx")
+	add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+	if speech:
+		mx_voices.append(p)
+	plog("%s: %s %s played beside the game's own (game_sounds)" % [m["name"], key, name])
+	return true
+
+
+func mx_talking() -> bool:
+	var keep := []
+	for p in mx_voices:
+		if is_instance_valid(p) and p.playing:
+			keep.append(p)
+	mx_voices = keep
+	if not keep.is_empty():
+		return true
+	if mx_refused("speech"):
+		return false
+	for n in ["voice_player", "topper_player"]:
+		var p = _Audio.get(n)
+		if p != null and p is AudioStreamPlayer and p.playing:
+			return true
+	return false
+
+
+func mx_tick(delta: float) -> void:
+	for bus in MX_BUSES:
+		var i := AudioServer.get_bus_index(bus)
+		if i < 0:
+			continue
+		if mx_refused(MX_BUSES[bus]):
+			if not mx_down.has(bus):
+				mx_down[bus] = [0.0, AudioServer.get_bus_volume_db(i)]
+				plog("the game's %s sounds are down (game_sounds)" % bus)
+			var d: Array = mx_down[bus]
+			d[0] += delta
+			if d[0] < MX_FADE:
+				AudioServer.set_bus_volume_db(i, d[1] + linear_to_db(maxf(0.001, 1.0 - d[0] / MX_FADE)))
+			elif not AudioServer.is_bus_mute(i):
+				AudioServer.set_bus_mute(i, true)
+				AudioServer.set_bus_volume_db(i, d[1])
+		elif mx_down.has(bus):
+			AudioServer.set_bus_volume_db(i, mx_down[bus][1])
+			AudioServer.set_bus_mute(i, false)
+			mx_down.erase(bus)
+			plog("the game's %s sounds are back" % bus)
+	mx_duck_tick(delta)
+
+
+func mx_duck_tick(delta: float) -> void:
+	var m = mx_asked("mx_duck", -1.0)
+	var bus := AudioServer.get_bus_index("music")
+	if bus < 0 or (m == null and not mx_ducking):
+		return
+	if (m != null) != mx_ducking:
+		mx_ducking = m != null
+		if mx_ducking:
+			mx_low = 1.0
+			plog("%s: %d%% of the music is kept under a callout (music_duck)" % [m["name"], roundi(m["mx_duck"] * 100)])
+		else:
+			plog("the game's own dip under callouts is back (the music went down to %d%%)" % roundi(mx_low * 100))
+		for i in AudioServer.get_bus_effect_count(bus):
+			var e = AudioServer.get_bus_effect(bus, i)
+			if e is AudioEffectCompressor and str(e.sidechain) != "":
+				AudioServer.set_bus_effect_enabled(bus, i, not mx_ducking)
+	if mx_gain == null:
+		mx_gain = AudioEffectAmplify.new()
+		AudioServer.add_bus_effect(bus, mx_gain)
+	var want: float = m["mx_duck"] if m != null and mx_talking() else 1.0
+	mx_level = move_toward(mx_level, want, delta / (0.15 if want < mx_level else 0.5))
+	mx_low = minf(mx_low, mx_level)
+	mx_gain.volume_db = linear_to_db(maxf(0.0001, mx_level))
+
+
+# hud: "x y w h" -> [x, y, w, h], or [] when there is none
+static func hud_parse(v: String) -> Array:
+	var out := []
+	for x in v.split(" ", false):
+		if x.is_valid_float():
+			out.append(float(x))
+	return out if out.size() == 4 and out[2] > 0 and out[3] > 0 else []
+
+
+# The biggest part of the screen beside the score's strip, x y w h in %
+static func hud_free(at: Array) -> Array:
+	var best := [0.0, 0.0, 100.0, 100.0]
+	var most := -1.0
+	for r in [[0.0, 0.0, 100.0, at[1]], [0.0, at[1] + at[3], 100.0, 100.0 - at[1] - at[3]],
+			[0.0, 0.0, at[0], 100.0], [at[0] + at[2], 0.0, 100.0 - at[0] - at[2], 100.0]]:
+		if r[2] > 0 and r[3] > 0 and r[2] * r[3] > most:
+			most = r[2] * r[3]
+			best = r
+	return best
+
+
+# auto_launch: while a multiball mode runs, a ball that lies half a second in the shooter lane is launched, whatever put
+# it there: again after AL_AGAIN seconds, and only every AL_SLOW once four tries did not move it.
+const AL_REST := 0.5
+const AL_AGAIN := 2.5
+const AL_SLOW := 10.0
+var al_since := 0.0
+var al_next := 0.0
+var al_tries := 0
+var al_was = null          # the game's own auto_launch_allowed, while a mode with auto_launch = no holds it
+
+
+func al_lane() -> int:
+	var t = _trough()
+	var n = t.get("shooter_switch") if t != null else null
+	if n is int and n >= 0:
+		return n
+	for w in ["shooter_lane", "shooter", "plunger_lane"]:
+		var i := find_switch(w)
+		if i >= 0:
+			return i
+	return -1
+
+
+func al_closed(n: int) -> bool:
+	if _Switches.has_method("is_active"):
+		return bool(_Switches.is_active(n))
+	var st = _Hw.get("switch_states")
+	return st is Array and n < st.size() and int(st[n]) == 1
+
+
+func al_coil() -> int:
+	var c: Dictionary = own_consts(_Coils)
+	for w in ["AUTOPLUNGER", "AUTO_PLUNGER", "AUTOLAUNCH", "AUTO_LAUNCH", "PLUNGER", "LAUNCH"]:
+		if c.has(w) and c[w] is int:
+			return c[w]
+	for k in c:
+		var n := str(k).to_lower()
+		if c[k] is int and ("plunge" in n or "launch" in n):
+			return c[k]
+	return -1
+
+
+func al_tick() -> void:
+	var by = null
+	var no = false
+	for m in all:
+		if m["running"] and m["launch"]:
+			by = m
+		no = no or (m["running"] and m["no_launch"])
+	var t = _trough()
+	if t != null and t.get("auto_launch_allowed") is bool and (no and by == null) != (al_was != null):
+		if al_was == null:
+			al_was = t.auto_launch_allowed
+			t.auto_launch_allowed = false
+			plog("the balls wait for the plunge (auto_launch = no)")
+		else:
+			t.auto_launch_allowed = al_was
+			al_was = null
+	if by == null or not playing() or hb_by != null:
+		al_since = 0.0
+		return
+	var lane := al_lane()
+	if lane < 0:
+		return
+	var now := now_ms() / 1000.0
+	if not al_closed(lane):
+		if al_tries > 0 and al_since > 0.0:
+			plog("%s: the ball left the shooter lane" % by["name"])
+		al_since = 0.0
+		al_tries = 0
+		return
+	if al_since == 0.0:
+		al_since = now
+		al_next = now + AL_REST
+	if now < al_next:
+		return
+	al_tries += 1
+	al_next = now + (AL_AGAIN if al_tries < 4 else AL_SLOW)
+	var how := ""
+	if t != null and t.has_method("actually_launch"):
+		t.actually_launch()
+		how = "trough.actually_launch"
+	else:
+		var c := al_coil()
+		if c < 0:
+			if al_tries == 1:
+				plog("%s: auto_launch: this game's launch coil was not found" % by["name"])
+			return
+		_coil_pulse(c, 0)
+		how = "coil %d" % c
+	if al_tries <= 4:
+		plog("%s: a ball in the shooter lane launched (%s, try %d)" % [by["name"], how, al_tries])
+
+
+# hold_ball: every eject the game asks for is kept, the last one per coil, and sent when the ball is let go: by the mode,
+# at its end, or after HB_MAX seconds.  The flippers, slingshots, bumpers and what only makes a noise or a light work on.
+const HB_MAX := 60.0
+const HB_PASS := ["flip", "sling", "pop", "bumper", "shaker", "knocker", "bell", "motor", "light", "lamp", "flash", "gi",
+	"led", "topper"]
+const HB_FIRES := [0x84, 0x85, 0x94, 0x95, 0xA6, 0x81, 0xBA, 0xBB, 0xBF]
+var hb_by = null           # the mode holding the balls
+var hb_at := 0.0
+var hb_kept := {}          # coil -> the call (Barrels of Fun) or the message (Looney Tunes), in the order asked for
+var hb_names := {}         # coil -> its name in the game's Coils
+
+
+func hb_passes(c: int) -> bool:
+	if hb_names.is_empty():
+		var consts: Dictionary = own_consts(_Coils)
+		for k in consts:
+			if consts[k] is int:
+				hb_names[consts[k]] = str(k).to_lower()
+	var n: String = hb_names.get(c, "")
+	for w in HB_PASS:
+		if (w == "gi" and n == "gi") or (w != "gi" and w in n):
+			return true
+	return c == al_coil()      # the launch button is dead meanwhile: its shot is not kept either
+
+
+func hb_hold(m: Dictionary) -> void:
+	if hb_by != null or video != null:
+		return
+	if host == "cooper" and not vm_hook_coils(self):
+		plog("%s: hold_ball: this game's coil calls cannot be held" % m["name"])
+		return
+	hb_by = m
+	hb_at = now_ms() / 1000.0
+	hb_kept = {}
+	plog("%s: every ball is held: the game's ejects wait (hold_ball)" % m["name"])
+
+
+# Barrels of Fun: Coils asks before each call (vm_hook_coils); true = held back
+func coil_ask(what: String, args: Array) -> bool:
+	if hb_by == null or args.is_empty():
+		return false
+	var c := int(args[0])
+	if what in ["turn_off", "release_hold", "manual_disable", "disable_coil"]:
+		if hb_kept.has(c) and hb_kept[c][0] in ["turn_on", "hold", "endless_hold"]:
+			hb_kept.erase(c)      # the game let go of it itself
+		return false
+	if c == al_coil():
+		return true
+	if hb_passes(c):
+		return false
+	hb_kept.erase(c)
+	hb_kept[c] = [what, args]
+	return true
+
+
+func hb_tick() -> void:
+	if not playing():
+		hb_release("the ball is over")
+		return
+	if now_ms() / 1000.0 - hb_at > HB_MAX:
+		hb_release("%d s is the longest" % int(HB_MAX))
+		return
+	if host == "cooper":
+		return
+	var keep := []
+	var al := al_coil()
+	for msg in _Hw.outbound_message_queue:
+		var fires: bool = msg is Array and msg.size() >= 3 and int(msg[0]) == _Hw.TX and (int(msg[1]) in HB_FIRES \
+			or (int(msg[1]) == 0x83 and msg.size() >= 4 and int(msg[3]) != 0))
+		if fires and int(msg[2]) == al:
+			continue
+		if fires and not hb_passes(int(msg[2])):
+			hb_kept.erase(int(msg[2]))
+			hb_kept[int(msg[2])] = msg
+		else:
+			keep.append(msg)
+	if keep.size() != _Hw.outbound_message_queue.size():
+		_Hw.outbound_message_queue = keep
+
+
+func hb_release(why: String) -> void:
+	if hb_by == null:
+		return
+	var m: Dictionary = hb_by
+	hb_by = null
+	var kept := hb_kept
+	hb_kept = {}
+	if host == "cooper":
+		vm_hook_coils(null)
+	for c in kept:
+		if host == "cooper":
+			_Coils.callv(kept[c][0], kept[c][1])
+		else:
+			_Hw.outbound_message_queue.append(kept[c])
+	plog("%s: the balls are let go after %.1f s (%s); ejects sent now: %s" % [m["name"], now_ms() / 1000.0 - hb_at, why,
+		kept.keys()])
+
+
+# the blocks' three: hold_ball, game_sounds, music_duck
+func b_hold(m: Dictionary, on: bool) -> void:
+	if not on:
+		if hb_by == m:
+			hb_release("its blocks let them go")
+	elif m["running"]:
+		hb_hold(m)
+
+
+func b_heard(m: Dictionary, every: bool) -> void:
+	m["mx_heard"] = null if every else []
+
+
+func b_duck(m: Dictionary, keep: int) -> void:
+	m["mx_duck"] = clampi(keep, 0, 100) / 100.0
 
 
 # ------------------------------------------------------------------ the panel

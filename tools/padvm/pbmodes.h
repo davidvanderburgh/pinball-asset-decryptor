@@ -64,6 +64,8 @@ typedef struct {
     int coil[3];                                                  /* start, shot, complete: -1 none */
     int mb_balls, mb_save, mb_on[PM_SW], nmb_on;
     int mb_last, start_at[PM_SW], nstart_at;                      /* PAD-2367: multiball_until = last_ball; start_at */
+    int hud;                                                      /* PAD-2367: the game's score stays in sight */
+    int by_hand, hold0, heard0, duck0, heard, duck;               /* PAD-2367: auto_launch = no; hold_ball; game_sounds (PX_* bits, -1 as the game) and music_duck (percent, -1 the game's, -2 no say): the file's, this run's */
     int ab_times, ab[PM_SW], nab;
     int ball_save;
     int hc_off;                                                   /* PAD-2130: use_handicap = no */
@@ -423,8 +425,10 @@ static void pa_cfg(const char *v)
 static void pbs_edge(int sw, int on);                            /* PAD-2134: pbsounds.h */
 
 /* a switch went made (on 1) or open: from the board's own read, any thread */
+static int pm_hud_at[4];                                          /* PAD-2367: where the game keeps its score, % */
 static void pm_edge(int sw, int on)
 {
+    pg_edge(sw, on);                                              /* PAD-2367 */
     if (sw >= 0 && sw < 256) PL.down[sw] = (uint8_t)(on ? 1 : 0);   /* PAD-2130: the page's held buttons */
     pbs_edge(sw, on);                                             /* PAD-2134: sounds on shots, attract flippers */
     if (on && PA.n) {                                             /* PAD-2136: a press takes an attract item down */
@@ -580,6 +584,11 @@ static void pm_init(void)
         }
         else if (!strcmp(k, "coop")) { PL.co_style = atoi(v) == 2 ? 2 : atoi(v) == 1 ? 1 : 0; PL.co = PL.co_style; }
         else if (!strcmp(k, "setrow")) ms_cfg(v);                 /* PAD-2367 */
+        else if (!strcmp(k, "hud_at")) sscanf(v, "%d %d %d %d", &pm_hud_at[0], &pm_hud_at[1], &pm_hud_at[2], &pm_hud_at[3]);
+        else if (!strcmp(k, "gate")) {                            /* PAD-2367: the coils hold_ball holds */
+            int l[128], n = pm_list(v, l, 128);
+            for (int j = 0; j < n; j++) if (l[j] >= 0 && l[j] < 256) PG.can[l[j]] = 1;
+        } else if (!strcmp(k, "launch")) sscanf(v, "%d %d %d", &PG.launch, &PG.lane, &PG.button);
         else if (!strcmp(k, "attract_item")) pa_cfg(v);           /* PAD-2136 */
         else if (!strcmp(k, "attract_every")) { int e = atoi(v); PA.every = e < 5 ? 5 : e > 3600 ? 3600 : e; }
         else if (!strcmp(k, "attract_font")) snprintf(PA.font, sizeof PA.font, "%s", v);
@@ -603,6 +612,7 @@ static void pm_init(void)
             m->inside = -1;
             m->start_count = 1; m->combo_ms = 5000; m->points = 0; m->seconds = 20;
             m->lamp_mode = 4; m->video_loop = 1; m->hold_coil = -1; m->hold_power = 8;
+            m->heard0 = -1; m->duck0 = -2;                        /* PAD-2367: no say */
             for (int i = 0; i < 4; i++) { m->snd[i] = -1; m->pic_at[i] = m->vid_at[i] = i < 2 ? 0 : 100; }
             for (int i = 0; i < 3; i++) m->coil[i] = -1;
             m->vhold = -1;
@@ -673,6 +683,11 @@ static void pm_init(void)
         else if (!strcmp(k, "value_at")) pm_box(m->txt_at[1], v);
         else if (!strcmp(k, "timer_at")) pm_box(m->txt_at[2], v);
         else if (!strcmp(k, "multiball_last")) m->mb_last = atoi(v);
+        else if (!strcmp(k, "by_hand")) m->by_hand = atoi(v);
+        else if (!strcmp(k, "hold_ball")) m->hold0 = atoi(v);
+        else if (!strcmp(k, "hud")) m->hud = atoi(v);
+        else if (!strcmp(k, "heard")) m->heard0 = atoi(v);
+        else if (!strcmp(k, "duck")) m->duck0 = atoi(v);
         else if (!strcmp(k, "start_at")) m->nstart_at = pm_list(v, m->start_at, PM_SW);
         else if (!strcmp(k, "video_at")) pm_box(m->vid_at, v);
         else if (!strcmp(k, "video_loop")) m->video_loop = atoi(v);
@@ -1091,10 +1106,15 @@ static void pm_sound_file(const pm_mode_t *m, const char *file, void **chunk)
     say("modes: sound file %s playing on channel %d (asked %d), volume %d", file, got, ch, vol);
 }
 
+static void pm_game_sound(int id);                                /* PAD-2367: pbmix.h */
+static void px_ours(int sol);
+static void px_hold(int i, int on);
+static void px_apply(void);
+
 static void pm_snd(pm_mode_t *m, int which)
 {
     if (m->snd[which] >= 0) {
-        PM.sound((unsigned)m->snd[which]);
+        pm_game_sound(m->snd[which]);
         say("modes: sound %d", m->snd[which]);
     } else if (m->snd_file[which][0]) pm_sound_file(m, m->snd_file[which], &m->chunk[which]);
 }
@@ -1105,7 +1125,7 @@ static void pm_sounds_at(pm_mode_t *m, double left)
     for (int k; (k = pmr_sound_due(&m->r, m->seconds, left)) >= 0;) {
         say("modes: %s: %d s left - sound_at", m->title, m->r.at[k].secs);
         if (m->r.at[k].snd >= 0) {
-            PM.sound((unsigned)m->r.at[k].snd);
+            pm_game_sound(m->r.at[k].snd);
             say("modes: sound %d", m->r.at[k].snd);
         } else if (m->r.at[k].file[0]) pm_sound_file(m, m->r.at[k].file, &m->r.at[k].chunk);
     }
@@ -1114,6 +1134,7 @@ static void pm_sounds_at(pm_mode_t *m, double left)
 static void pm_coil(int sol)
 {
     if (sol < 0) return;
+    px_ours(sol);
     PM.sol((unsigned)sol);
     say("modes: coil %d", sol);
 }
@@ -1158,6 +1179,7 @@ static void pm_hold(int i)
     if (m->hold_coil < 0) return;
     if (!PM.sol_general) { say("modes: no coil hold (the cfg has no place for it)"); return; }
     int ms = m->hold_ms < 100 ? 100 : m->hold_ms > 5000 ? 5000 : m->hold_ms;
+    px_ours(m->hold_coil);
     int duty = m->hold_power * 100 / 32;                           /* power of 32 -> the game's per cent */
     if (duty < 3) duty = 3;
     if (duty > 50) duty = 50;
@@ -1467,6 +1489,7 @@ static void pm_serve(int i)
 #define PS_LOG(...) say("modes: " __VA_ARGS__)
 #include "../jjp_emu/padsaved.h"             /* PAD-2133: saved progress, the store */
 #include "pbblocks.h"
+#include "pbmix.h"                           /* PAD-2367: the ball and the game's sounds */
 #include "pbsounds.h"
 
 /* ------------------------------------------------------- PAD-2130: handicap, difficulty and the operator's page */
@@ -2254,6 +2277,7 @@ static void pm_start(int i, const char *why)
         if (m->nall && pw_count(m, up) >= m->all_need) m->all_got[co_side(up) - 1] = 0;   /* PAD-2367: from none again */
     }
     say("modes: %s started (%s)%s", m->title, why, m->inside >= 0 ? ", inside another" : "");
+    px_begin(i);                                                  /* PAD-2367 */
     pm_snd(m, PM_SND_START);
     pm_online(i, 0, -1);                                          /* PAD-2137 */
     pm_coil(m->coil[0]);
@@ -2285,6 +2309,7 @@ static void pm_start(int i, const char *why)
     if (m->vmode[0]) {                                             /* PAD-2037: its video mode plays, the ball held */
         int hs = pm_firing_sw >= 0 && S && S->lv[pm_firing_sw] ? pm_firing_sw : -1;
         m->vhold = hs;
+        px_let_go("a video mode");
         play_kick = -1;
         for (int k = 0; k < m->nvkick; k++) if (m->vkick_sw[k] == hs) play_kick = m->vkick_coil[k];
         if (playing) say("modes: %s: no video mode (one already plays)", m->title);
@@ -2338,6 +2363,7 @@ static void pm_end(int i, int result, const char *why)
         }
     }
     pb_ended(i);
+    px_end(i);                                                    /* PAD-2367 */
     if (m->hold_coil >= 0 && now < m->hold_end && PM.sol_stop) {
         PM.sol_stop((unsigned)m->hold_coil);
         say("modes: coil %d let go", m->hold_coil);
@@ -2856,6 +2882,7 @@ static void pm_tick(void)
     /* PAD-2133: the game over ends a ball only when it reached play: Queen puts up a ball past the last (ball 6 of a
      * 5-ball game) as the game ends, and that one is never played */
     PM.ball_pf = new_ball ? (g && pf) : PM.ball_pf || (g && pf);
+    px_tick(now_s(), g && !t && !bo && !ball_end);                /* PAD-2367 */
     PM.last_in_game = g; PM.last_tilt = t; PM.last_bonus = bo; PM.last_up = up; PM.last_ball = bu; PM.last_pf = pf;
     pm_busy = 0;
 }
@@ -3153,6 +3180,15 @@ static rect_t pm_fit(const int *at, int W, int H, int w, int h)
 /* pictures: SDL2_image, loaded once */
 static struct { SDL_Texture *t; int w, h, tried; } pm_pic[PM_MAX];
 
+/* PAD-2367: hud = yes: what is drawn next leaves the strip of the game's score alone (it is at the top or the bottom) */
+static void pm_hud(SDL_Renderer *r, int on, int W, int H)
+{
+    int y = pm_hud_at[1], y2 = y + pm_hud_at[3];
+    if (!on || pm_hud_at[3] <= 0) return;
+    rect_t c = y >= 100 - y2 ? (rect_t){0, 0, W, H * y / 100} : (rect_t){0, H * y2 / 100, W, H - H * y2 / 100};
+    sdl.RenderSetClipRect(r, &c);
+}
+
 static void pm_picture(SDL_Renderer *r, int i, int W, int H)
 {
     static pm_surface_t *(*img_load)(const char *);
@@ -3173,7 +3209,9 @@ static void pm_picture(SDL_Renderer *r, int i, int W, int H)
     }
     if (!pm_pic[i].t) return;
     rect_t d = pm_fit(m->pic_at, W, H, pm_pic[i].w, pm_pic[i].h);
+    pm_hud(r, m->hud, W, H);
     sdl.RenderCopy(r, pm_pic[i].t, NULL, &d);
+    sdl.RenderSetClipRect(r, NULL);
 }
 
 /* videos: the game's own GStreamer (filesrc ! decodebin ! RGBA appsink), a frame pulled each time the screen is drawn */
@@ -3266,14 +3304,16 @@ static void pm_video(SDL_Renderer *r, int i, const char *file, const int *at, in
         gs.seek(pm_vid[i].pipe, 3 /* GST_FORMAT_TIME */, 1 | 4 /* FLUSH | KEY_UNIT */, 0);
     if (pm_vid[i].t) {
         rect_t d = pm_fit(at, W, H, pm_vid[i].w, pm_vid[i].h);
+        pm_hud(r, i < PM_MAX && PM.m[i].hud, W, H);
         sdl.RenderCopy(r, pm_vid[i].t, NULL, &d);
+        sdl.RenderSetClipRect(r, NULL);
     }
 }
 
 /* a Blocks mode's clip over the whole screen, then its words, screen text, counters and award (pbblocks.h) */
 static void *pm_line_font(int px)
 {
-    static struct { int px; void *f; } cache[12];
+    static struct { int px; void *f; } cache[96];
     static int n;
     if (px < 8) px = 8;
     for (int i = 0; i < n; i++) if (cache[i].px == px) return cache[i].f;

@@ -59,7 +59,7 @@ _PROC = {
     "ops": ("place_pass", "start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
             "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text",
             "hud_counter", "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off",
-            "lights_off", "light_show", "light_show_off", "jjp_sound", "jjp_coil", "log", "sound", "music",
+            "lights_off", "light_show", "light_show_off", "jjp_sound", "hold_ball", "game_sounds", "music_duck", "jjp_coil", "log", "sound", "music",
             "hud_progress"),
     "values": ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
                "combo_steps", "op", "setting", "all_played"),
@@ -70,8 +70,9 @@ _PROC = {
 #: pinHeck (Jetsons, Domino's, Rob Zombie): pinheck/padblocks.c, in the game CPU's own flash.  It drops the two
 #: blocks that play a file of the mode's own (sound, music): a pinHeck game plays only the sounds on its card, by
 #: their three-letter names (jjp_sound), and its modes are flashed into the game program with no files beside them
-#: and the two values (PAD-2367) it has nothing to read: no settings page, no game modes to have played
-_PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music")),
+#: and the two values (PAD-2367) it has nothing to read: no settings page, no game modes to have played; nor can it
+#: hold the ball (the ejects are the game's own code) or change the dip under a callout (it never hears one end)
+_PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music", "hold_ball", "music_duck")),
                 values=tuple(v for v in _PROC["values"] if v not in ("setting", "all_played")))
 ENGINE_HAS = {"proc": _PROC, "unity": _PROC, "godot": _PROC, "pinheck": _PINHECK}
 #: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board

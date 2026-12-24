@@ -95,6 +95,18 @@ func b_coil(m: Dictionary, name: String, ms: int) -> void:
 		b_log("%s: coil %s pulsed" % [m["name"], name])
 
 
+func b_hold(m: Dictionary, on: bool) -> void:      # PAD-2367
+	b_log("%s: the ball is %s" % [m["name"], "held" if on else "let go"])
+
+
+func b_heard(m: Dictionary, on: bool) -> void:
+	b_log("%s: the game's sounds %s" % [m["name"], "on" if on else "off"])
+
+
+func b_duck(m: Dictionary, keep: int) -> void:
+	b_log("%s: music dips to %d%%" % [m["name"], keep])
+
+
 func b_paint(name, rgb: int) -> void:
 	if rgb < 0:
 		lamps.erase(name)

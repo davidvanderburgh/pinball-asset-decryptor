@@ -26,7 +26,8 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"startn", "endn",                   # PAD-2240
 	"logn",                             # PAD-2413
 	"at",                               # PAD-2392: Try it: this block runs now
-	"st", "ap"]                         # PAD-2367: a setting row of the mode's, its start_all modes played
+	"st", "ap",
+	"hold", "hear", "duck"]                         # PAD-2367: a setting row of the mode's, its start_all modes played
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2
@@ -212,7 +213,7 @@ static func _stmt(rd: Dictionary):
 		var a := _int(rd)
 		var c := _int(rd)
 		return [w, a, c]
-	if w in ["tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music"]:
+	if w in ["tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music", "hold", "hear", "duck"]:
 		return [w, _int(rd)]
 	if w in ["set", "chg", "sethits", "tstart"]:
 		var k := _int(rd)
@@ -678,6 +679,12 @@ func stmt(m: Dictionary, s: Array) -> void:
 			h.b_redraw()
 	elif w == "mb":
 		h.b_multiball(m, s[1], s[2])
+	elif w == "hold":      # PAD-2367
+		h.b_hold(m, s[1] != 0)
+	elif w == "hear":
+		h.b_heard(m, s[1] != 0)
+	elif w == "duck":
+		h.b_duck(m, s[1])
 	elif w == "save":
 		if s[1] > 0:
 			h.b_ball_save(m, s[1])

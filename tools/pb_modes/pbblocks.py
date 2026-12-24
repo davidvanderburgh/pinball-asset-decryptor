@@ -94,7 +94,7 @@ HATS = ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "second
 OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
        "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text", "hud_counter",
        "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off", "light_show",
-       "light_show_off", "jjp_sound", "jjp_coil", "log", "sound", "music", "clip",
+       "light_show_off", "jjp_sound", "hold_ball", "game_sounds", "music_duck", "jjp_coil", "log", "sound", "music", "clip",
        # PAD-2036
        "show", "game_show", "hud_gauge", "hud_progress", "menu_open", "menu_close",
        # PAD-2038
@@ -120,7 +120,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "startn", "endn",                            # PAD-2240: start / end another of your modes, by file name
          "logn",                                      # PAD-2413: a log line of a number: its name, then the value
          "at",                                        # PAD-2392: Try it: this block runs now
-         "st", "ap")                                  # PAD-2367: a setting row of the mode's, its start_all modes played
+         "st", "ap",                                  # PAD-2367: a setting row of the mode's, its start_all modes played
+         "hold", "hear", "duck")                      # PAD-2367: hold_ball, game_sounds, music_duck
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -568,6 +569,12 @@ class _Cfg:
                                  self.val(b.get("value" if op == "set" else "by")))
         if op == "if":
             return "if %s %s %s" % (self.cond(b.get("cond")), self.body(b.get("then")), self.body(b.get("else")))
+        if op == "hold_ball":                           # PAD-2367, as jm_hold_ball / jm_game_sounds / jm_music_duck
+            return "hold %d" % (0 if b.get("to") == "off" else 1)
+        if op == "game_sounds":
+            return "hear %d" % (0 if b.get("which") == "none" else 1)
+        if op == "music_duck":
+            return "duck %d" % max(0, min(100, J._int(b.get("keep"), 0)))
         if op == "jjp_sound":
             s = nm.sound(b.get("sound"))
             return "gsnd %d" % s if s is not None else ""

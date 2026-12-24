@@ -426,6 +426,7 @@ HOOK ssize_t __read_chk(int fd, void *buf, size_t n, size_t buflen)
 }
 
 /* the game's frames to the board: its coils' master switch */
+#include "pbgate.h"                                                /* PAD-2367: hold_ball, auto_launch */
 static void game_out(uint8_t *b, size_t n)
 {
     size_t i = 0;
@@ -448,6 +449,8 @@ static void game_out(uint8_t *b, size_t n)
             if (op == 0x4E && len >= 9 && b[i + 8]) { b[i + 8] = 0; n_game_coils++; }
             else if (op == 0x4A && len >= 3) { b[i + 1] = 0x4B; n_game_coils++; }
         }
+        else if (h != 0xA0 && op == 0x4E && len >= 9 && b[i + 8]) { if (pg_take(b[i + 2])) b[i + 8] = 0; }   /* PAD-2367 */
+        else if (h != 0xA0 && op == 0x4A && len >= 3 && PG.on && PG.can[b[i + 2]] && now_s() >= PG.pass[b[i + 2]]) b[i + 1] = 0x4B;
         i += len;
     }
 }

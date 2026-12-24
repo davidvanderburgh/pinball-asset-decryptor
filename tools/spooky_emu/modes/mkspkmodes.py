@@ -156,6 +156,9 @@ KEYS = collections.OrderedDict([
     ("start_all", "played"), ("start_all_count", "int"), ("progress", "progress"),
     ("progress_picture", "picture_file"), ("progress_at", "box"), ("progress_seconds", "int"),
     ("setting", "setting"),
+    # PAD-2367: its balls and the game's own sounds while it runs
+    ("auto_launch", ("yes", "no")), ("hold_ball", ("yes", "no")), ("game_sounds", "game_sounds"),
+    ("music_duck", "music_duck"), ("hud", ("no", "yes")),
 ])
 #: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
 #: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
@@ -250,7 +253,26 @@ PLACE_KEYS = ("panel_at", "title_at", "value_at", "timer_at")
 LAYOUT_ENGINES = (
     (PLACE_KEYS, ("proc", "freewpc", "unity", "godot", "pinheck")),
     (("multiball_until", "start_at"), ("proc", "freewpc", "unity", "godot", "pinheck")),
+    (("auto_launch", "hold_ball", "game_sounds", "music_duck", "hud"), ("proc", "freewpc", "unity", "godot", "pinheck")),
 )
+#: PAD-2367: where each game keeps its score on the screen (x y w h, %), read off its own screen in the emulator: hud = yes
+#: leaves that part to the game. A port file is made anew from the running game, so the places are kept here
+HUD_AT = {
+    "abba": "0 77 100 23", "alien": "0 78 100 22", "predator": "0 75 100 25", "queen": "0 79 100 21",
+    "dune": "0 81 100 19", "labyrinth": "0 82 100 18", "winchester": "0 88 100 12", "legends_of_tera": "0 85 100 15",
+    "rick_and_morty": "0 0 100 17", "houdini": "0 16 100 43",
+    "halloween_78": "0 75 100 25", "scooby_doo": "0 88 100 12", "texas_chainsaw": "0 76 100 24",
+    "evil_dead": "0 82 100 18",
+}
+
+
+def hud_at(port):
+    """The place of *port*'s own score on its screen ("x y w h", %), or "" when it has none a mode covers."""
+    return HUD_AT.get((port or {}).get("game") or "", "")
+
+
+#: PAD-2367: the games whose effects and fanfares are two kinds of sound to the runtime (padmix_proc.py)
+SPLIT_SOUNDS = ("houdini",)
 WIZARD_KEYS = ("start_all", "start_all_count")
 BOARD_KEYS = ("progress", "progress_picture", "progress_at", "progress_seconds")
 #: PAD-2367: what a title cannot do for a reason of its own: (keys, whether it is so for the port, the reason).
@@ -264,13 +286,23 @@ CANNOT = (                                       # parity: each row says what th
      "a mode there can only put text on the screen, so there is no picture board"),
     (("setting",), lambda p: engine(p) == "pinheck",
      "the game has no settings page of PAD's to put the row on; write the value in the mode itself"),
+    (("hold_ball",), lambda p: engine(p) == "pinheck",
+     "the game's own code fires its ejects and its launch, with no way for a mode to stop them"),
+    (("music_duck",), lambda p: engine(p) == "pinheck",
+     "the game's sound chip lowers the music by itself and does not tell a mode when a callout ends"),
+    (("hud",), lambda p: engine(p) == "pinheck",
+     "a mode there only writes its own lines of text and never covers the score"),
+    (("hud",), lambda p: p.get("screen") in NO_MEDIA_SCREENS,
+     "a mode there has no picture or video that could cover the score"),
+    (("hud",), lambda p: not hud_at(p),
+     "the game keeps no score on the screen that a mode's picture covers"),
 )
 #: engines whose runtime shows attract items (PAD-2136): pinHeck's dot-matrix display is run by a chip of
 #: its own and its game has no files; only JJP has challenge score tables for attract_champions to keep out
 ATTRACT_ENGINES = ("proc", "freewpc", "unity", "godot")
 ATTRACT_KEYS = ("attract_item", "attract_every")
 #: what the build writes into the staged title.cfg (never the person's)
-BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version", "saved")    # saved: PAD-2133
+BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version", "saved", "hud_at")    # saved: PAD-2133, hud_at: PAD-2367
 #: JJP keys the Spooky runtime does not run yet (docs/plans/spooky_modes.md ticket 8)
 NOT_YET = tuple(k for k in MJ.KEYS if k not in KEYS)
 
@@ -615,6 +647,17 @@ def all_names(v, port):
     return MJ._names(v)
 
 
+def ball_problems(fn, m):
+    """PAD-2367: a ball held or launched for nothing."""
+    out = []
+    if m.get("auto_launch") and not m.get("multiball"):
+        out.append("%s: auto_launch without a multiball line (it is ignored)" % fn)
+    if (m.get("hold_ball") or "").strip().lower() == "yes" and not m.get("_blocks") \
+            and not m.get("code"):
+        out.append("%s: hold_ball = yes, but it has no blocks to let the ball go: it waits %d s" % (fn, MJ.HOLD_MAX_S))
+    return out
+
+
 def wizard_problems(fn, m, mode_dir, port):
     """PAD-2367: what start_all, its progress board and the setting rows need of the rest of a mode."""
     out = []
@@ -674,6 +717,16 @@ def blocks_settings_problems(m):
 
 def check_value(kind, v, port):
     words = MJ._names(v)
+    if kind == "game_sounds":                     # PAD-2367: the kinds the game's own channels tell apart
+        p = MJ.check_value(kind, v)
+        if p or port is None:
+            return p
+        got = [w.lower() for w in words]
+        if engine(port) == "pinheck" and got not in (["all"], ["none"]):
+            return "must be all or none: %s plays its speech and effects on one chip" % port.get("title", "this game")
+        if ("fx" in got) != ("fanfare" in got) and (port.get("game") or "") not in SPLIT_SOUNDS:
+            return "must name fx and fanfare together: %s plays both as one kind of sound" % port.get("title", "this game")
+        return None
     if kind == "attract_item":                    # PAD-2136
         return MJ.parse_attract_item(v, attract_exts(port))[0]
     if kind == "attract_every":
@@ -936,6 +989,7 @@ def check_modes(mode_dir, port=None, blocks=True):
         if blocks:                                     # PB's checker runs its own blocks checks (PAD-2035)
             blocks_check(mode_dir, port, m, problems)  # PAD-2039
         problems.extend(wizard_problems(fn, m, mode_dir, port))                      # PAD-2367
+        problems.extend(ball_problems(fn, m))
         if not any(m.get(k) for k in MJ.START_RULES) and (m.get("start_hold") or "").lower() != "yes" \
                 and not (m.get("_blocks") and spk().starts_itself(m["_blocks"])):
             problems.append("%s: no start rule (start, start_on, start_after, start_score or start_combo%s): "
@@ -1085,6 +1139,8 @@ def title_cfg_text(mode_dir, port, modes=()):
     if port.get("game"):        # the input trace's title and version (PAD-1806)
         text += "trace_game = %s\ntrace_version = %s\n" % (port["game"], port.get("version", ""))
     text += "".join("%s\n" % l for l in saved_lines(modes, port))       # PAD-2133
+    if hud_at(port):
+        text += "hud_at = %s\n" % hud_at(port)                          # PAD-2367
     return text
 
 
@@ -1195,6 +1251,7 @@ def pad_files(mode_dir, port, watch=None):
         out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644),
                ("padvideo_proc.py", os.path.join(PROC, "padvideo_proc.py"), 0o644),     # PAD-1675
                ("padblocks_proc.py", os.path.join(PROC, "padblocks_proc.py"), 0o644),   # PAD-2039: blocks
+               ("padmix_proc.py", os.path.join(PROC, "padmix_proc.py"), 0o644),         # PAD-2367: sounds and balls
                # PAD-1796: the health counts and crash record, the other makers' Python games' own
                ("padvm_proc.py", os.path.join(PADVM, "padvm_proc.py"), 0o644),
                ("padvm_py.so", os.path.join(PADVM, "padvm_py.so"), 0o755),

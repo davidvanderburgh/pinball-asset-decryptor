@@ -48,12 +48,13 @@ FORM_GROUPS = (
     # PAD-1424: JJP's start rules, lamps, balls and coils (the JJP form's groups)
     ("Starts", ("start_hold", "start_on", "start_after", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once", "start_at")),
-    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music")),
-    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
+    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music",
+                "game_sounds", "music_duck")),            # PAD-2367
+    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop", "hud")),
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
                 "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-2367: places
-    ("Balls", ("multiball", "multiball_on", "multiball_until", "add_ball", "ball_save")),
+    ("Balls", ("multiball", "multiball_on", "multiball_until", "auto_launch", "add_ball", "ball_save", "hold_ball")),
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),
     ("Online co-op", ("online",)),                                    # PAD-2137
     # PAD-1508: Spike 2's rules (tools/jjp_emu/MODES.md "Spike 2's rules")
@@ -105,6 +106,7 @@ DEFAULTS = {
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "start_hold": "no", "multiball_until": "one_ball",
     "progress_at": "0 0 100 100", "progress_seconds": "5",   # PAD-2367
+    "auto_launch": "yes", "hold_ball": "no", "game_sounds": "all", "music_duck": "game", "hud": "no",
     "points_ladder": "fixed",
     "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
     "coop": "off",   # PAD-2137
@@ -125,6 +127,9 @@ LABELS = {
     "multiball": "Multiball", "multiball_on": "Multiball balls come on",
     "add_ball": "Add a ball on", "ball_save": "Ball save",
     # PAD-2367: JJP's keys
+    "auto_launch": "Launch balls by itself", "hold_ball": "Hold the ball when it starts",
+    "game_sounds": "The game's own sounds while it runs", "hud": "Keep the game's score on show",
+    "music_duck": "Music under callouts (game, light, none, or % kept)",
     "multiball_until": "Multiball mode ends at", "start_at": "Starts when the ball next hits",
     "panel_at": "Panel box (x y w h, % of screen; empty = the panel place)",
     "title_at": "Title box (x y w h, % of the panel)", "value_at": "Total box (x y w h, % of the panel)",

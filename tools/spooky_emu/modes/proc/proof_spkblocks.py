@@ -270,6 +270,8 @@ def programs(port):
         "scripts": [
             {"hat": {"kind": "mode_start"}, "do": [
                 {"op": "multiball", "balls": 2, "save": 5}, {"op": "jjp_coil", "coil": hold, "ms": 1000},
+                {"op": "hold_ball", "to": "on"}, {"op": "hold_ball", "to": "off"},          # PAD-2367
+                {"op": "game_sounds", "which": "none"}, {"op": "music_duck", "keep": 60},
                 {"op": "jjp_sound", "sound": snd}, {"op": "words", "text": "TWO BALLS", "value": None, "color": "#ffd000"},
                 {"op": "panel", "show": "off"}]},
             {"hat": {"kind": "drain"}, "do": [

@@ -1520,6 +1520,34 @@ def wizard_lines(m, port):
     return out
 
 
+#: PAD-2367: coils a held ball does not rest on, by a word of their name: hold_ball leaves them to the game
+NOT_HELD = ("FLIPPER", "SLING", "POP", "BUMPER", "JET", "SHAKER", "KNOCKER", "MOTOR", "TOPPER", "LED", "COIN", "BUTTON",
+            "BACKBOX", "CARD", "TOY", "TILT")
+
+
+def ball_lines(port):
+    """PAD-2367: the coils hold_ball holds, the launch's coil, lane and button, and where the game keeps its score."""
+    coils, sw = port.get("coil_ids") or {}, port.get("switch_ids") or {}
+    held = sorted(n for c, n in coils.items() if c != "LAUNCH" and not any(w in NOT_HELD for w in re.split(r"[^A-Z]+", c)))
+    out = ["gate %s" % " ".join(str(n) for n in held)] if held else []
+    out.append("launch %d %d %d" % (coils.get("AUTO_LAUNCH", -1), sw.get("shooter_lane", sw.get("shooter", -1)),
+                                    sw.get("launch_button", -1)))
+    at = ms().hud_at(port)
+    return out + (["hud_at %s" % at] if at else [])
+
+
+def heard_bits(v):
+    """game_sounds -> pbmix.h's bits: 1 effects, 2 speech, 4 fanfares (one channel with the effects)."""
+    w = v.lower().split()
+    return 7 if "all" in w else sum({"fx": 1, "speech": 2, "fanfare": 4}.get(x, 0) for x in w)
+
+
+def duck_share(v):
+    """music_duck -> the percent of the music kept under a callout, -1 the game's own."""
+    v = v.strip().lower()
+    return {"game": -1, "light": 71, "none": 100}.get(v, _whole(v, -1))
+
+
 def cfg_text(modes, port, font=None, title=None, watch=None):
     """padmodes.cfg (pbmodes.h reads it) for checked *modes*; *title*: title.cfg's keys (PAD-2136's attract items);
     *watch*: Try it's core.block_watch.Watched, for blocks that say when they run (PAD-2392)."""
@@ -1532,6 +1560,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
     out += ["addr %s %s" % (k, a[k]) for k in sorted(a)]
     if port.get("place_calls"):                     # PAD-2038: the game's calls to its mode starts
         out.append("calls %s" % " ".join(port["place_calls"]))
+    out += ball_lines(port)                              # PAD-2367
     if font:
         out.append("font fonts/%s" % font)
     snd = port.get("sound_ids") or {}
@@ -1628,6 +1657,16 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
                 out.append("multiball_on %s" % " ".join(on))
             if (m.get("multiball_until") or "").strip() == "last_ball":     # PAD-2367
                 out.append("multiball_last 1")
+            if (m.get("auto_launch") or "").strip().lower() == "no":
+                out.append("by_hand 1")
+        if (m.get("hold_ball") or "").strip().lower() == "yes":             # PAD-2367
+            out.append("hold_ball 1")
+        if (m.get("game_sounds") or "").strip():
+            out.append("heard %d" % heard_bits(m["game_sounds"]))
+        if (m.get("music_duck") or "").strip().lower() not in ("", "game"):
+            out.append("duck %d" % duck_share(m["music_duck"]))
+        if (m.get("hud") or "").strip().lower() == "yes":
+            out.append("hud 1")
         at = _ids(m.get("start_at"), port["switch_ids"], True)
         if at:
             out.append("start_at %s" % " ".join(at))

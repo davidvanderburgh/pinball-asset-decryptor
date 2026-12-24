@@ -4,19 +4,19 @@ A card may come from somebody else, and its players then have no way to know why
 says what is off, what still works, and why. This module is the words and the line wrapping, for any maker; a plugin
 puts them on its machines (Stern: ``plugins/stern/ic_notice.py``)."""
 
-#: what may keep every game's scores on the machine, in the words the notice lists them by
+#: what may keep scores on the machine, in the words the notice lists it by: added Pokemon change every game, the others
+#: only the games they take part in (PAD-2422)
 MODES = "added game modes"
-ATTRACT = "added attract screens"
-RECORDS = "custom high scores"
 SPECIES = "added Pokemon"
 COOP = "co-op play"
 
 TITLE_OFF = "INSIDER CONNECTED SCORES ARE OFF"
+TITLE_SOME = "SOME GAMES STAY ON THIS MACHINE"
 TITLE_OFFLINE = "INSIDER CONNECTED IS OFFLINE"
 KEPT = ("This game's software was modified. You can still log in, but scores, high scores and achievements are not sent "
         "to Stern.")
 
-EVERY, ROW, GAME, OFFLINE = "every", "row", "game", "offline"
+EVERY, GAME, OFFLINE = "every", "game", "offline"
 TITLE, TEXT, WHY = "title", "text", "why"
 
 
@@ -26,21 +26,26 @@ def offered(mfr):
     return getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") in ("spike2", "spike3")
 
 
-def notices(reasons, coop=False, coop_row="CO-OP PLAY"):
-    """``{when: [(kind, words)]}``: each notice this card may need. *reasons* hold every game's scores back; *coop*
-    alone holds back its own games, or every game while its operator row is not Off. The machine picks the one that is
-    true when it starts, so the Offline one is always there: Offline Insider may be put on or taken off a card later."""
+def _or(some):
+    return {(MODES,): "added modes", (COOP,): "co-op or teams"}.get(tuple(some), "added modes, co-op or teams")
+
+
+def _were(some):
+    return {(MODES,): "game modes were", (COOP,): "co-op play was"}.get(tuple(some), "game modes and co-op play were")
+
+
+def notices(whole=(), some=()):
+    """``{when: [(kind, words)]}``: each notice this card may need. *whole* keeps every game's scores on the machine;
+    *some* only the games it takes part in. The machine picks the one that is true when it starts, so the Offline one is
+    always there: Offline Insider may be put on or taken off a card later."""
     out = {}
-    if reasons:
-        listed = list(reasons) + ([COOP] if coop else [])
-        out[EVERY] = [(TITLE, TITLE_OFF), (TEXT, KEPT), (WHY, "Why: %s." % ", ".join(listed))]
-    elif coop:
-        out[ROW] = [(TITLE, TITLE_OFF), (TEXT, KEPT),
-                    (WHY, "Why: co-op play is on. To send scores again, set %s to Off in the operator menu." % coop_row)]
-        out[GAME] = [(TITLE, "CO-OP SCORES STAY ON THIS MACHINE"),
-                     (TEXT, "Co-op and team games are not sent to Insider Connected."),
+    if whole:
+        out[EVERY] = [(TITLE, TITLE_OFF), (TEXT, KEPT), (WHY, "Why: %s." % ", ".join(whole))]
+    elif some:
+        out[GAME] = [(TITLE, TITLE_SOME),
+                     (TEXT, "Games with %s are not sent to Insider Connected." % _or(some)),
                      (TEXT, "Standard games still count."),
-                     (WHY, "Why: co-op play was added to this game's software.")]
+                     (WHY, "Why: %s added to this game's software." % _were(some))]
     out[OFFLINE] = [(TITLE, TITLE_OFFLINE),
                     (TEXT, "Logins, progress and achievements are kept on this machine."),
                     (TEXT, "Nothing is sent to Stern."),

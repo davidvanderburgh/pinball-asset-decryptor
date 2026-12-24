@@ -281,9 +281,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         "Make a game mode of your own: what starts it, how long it runs, which shots "
         "score, and what the display, lights and speakers do while it runs. Modes are "
         "saved in this project and put on the card by Write, like the other tabs' "
-        "changes. One runs at a time. With modes on the card, players still log in "
-        "to Insider Connected, but the machine sends it no scores, high scores or "
-        "achievements: a mode's points are not the game's stock scoring.")
+        "changes. One runs at a time. Standard games still go to Insider "
+        "Connected. When one of your modes starts, the rest of that game stays on the machine.")
 
     NAME_TIP = ("What the mode is called. It is the title on its screen and clip unless you "
                 "give those their own.")
@@ -912,7 +911,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._open(want, self._found[want])
 
     #: PAD-1017: co-op play (plugins/stern/coop_play.py), the card's game-wide option beside the modes: it runs on the
-    #: mode runtime, and a card with it keeps its scores off Insider Connected as a card with modes does
+    #: mode runtime, and a co-op game stays off Insider Connected
     COOP_TIP = (
         "Lets 2 to 4 players play one game together, on a game with no co-op of its own. On the machine, hold "
         "both flipper buttons in attract to open the start menu and pick CO-OP PLAY or a TEAM PLAY game. Or hold "
@@ -940,12 +939,11 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                 note, kind = why, "err"
             # parity: dispatch, Spike 3 co-op has its own wording
             elif a64:
-                note = ("On the card: " + _CP.HOW_A64[0].upper() + _CP.HOW_A64[1:] + ". Its scores stay off "
-                        "Insider Connected. " + _CP.A64_LEFT_OUT[0].upper() + _CP.A64_LEFT_OUT[1:] + ".")
+                note = ("On the card: " + _CP.HOW_A64[0].upper() + _CP.HOW_A64[1:] + ". " + _CP.INSIDER_HOW + " " + _CP.A64_LEFT_OUT[0].upper() + _CP.A64_LEFT_OUT[1:] + ".")
             else:
                 note = ("On the card: " + _CP.HOW[0].upper() + _CP.HOW[1:] + ". " + _CP.INSIDER_HOW
                         + ("" if not getattr(self, "_slugs", ()) and not getattr(self, "_code_list", ())
-                           else " This project's modes keep the card's scores off Insider Connected anyway."))
+                           else " A game one of your modes starts in stays off it too."))
             # parity: dispatch, Spike 3 co-op has its own wording
             rows = _CP.alt_ticked(project) if not a64 else []
             if rows:                                    # Simon (2026-12-02): the service menu's co-op rows

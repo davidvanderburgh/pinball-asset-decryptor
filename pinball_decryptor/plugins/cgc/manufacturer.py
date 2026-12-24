@@ -26,6 +26,9 @@ class CGCManufacturer(Manufacturer):
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         transcribe=True,
+        # PAD-2361: Auto-name music.  Pulp Fiction plays shortened cuts of
+        # real songs (Jungle Boogie, You Never Can Tell) as pfmusic_sound_nnn.
+        music_id=True,
         # PAD-2119: the Video Modes tab; Write builds the project's video modes into the card
         # (plugins/cgc/video_modes.py, PAD-1676).
         video_modes=True,

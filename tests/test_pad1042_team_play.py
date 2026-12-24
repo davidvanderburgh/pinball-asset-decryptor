@@ -169,8 +169,6 @@ def test_the_top_line_board_and_gate_know_team_play():
     assert "if (n && !coop.teams && !coop.standard && pm_in_game()) coop_scores_same(n);" in tick   # a team's score is the game's own
     line = R._lift(src, "static void coop_line(const char *s)")
     assert '"teams on")) { coop.teams_always = 4;' in line and '"teams 2v1")) { coop.teams_always = 3;' in line
-    assert "return !while_at || coop_row_mode(value) != 0u;" in R._lift(
-        src, "static int insider_holding(unsigned while_at, unsigned value)")
 
 
 def test_the_service_menu_row_has_team_2v2_and_the_tab_says_how_to_play_it(tmp_path, monkeypatch):

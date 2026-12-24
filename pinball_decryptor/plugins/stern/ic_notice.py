@@ -1,4 +1,4 @@
-"""PAD-2389: ``icnotice.cfg``, the power-up notice that Insider Connected is off (:mod:`...core.ic_notice` has the words;
+"""PAD-2389: ``icnotice.cfg``, the power-up notice of what Insider Connected does not get (:mod:`...core.ic_notice` has the words;
 ``pad_mode_runtime.c`` "THE INSIDER NOTICE" shows it, on Spike 2 and Spike 3). The file carries every notice this card
 may need; the runtime reads off its own score gate which one is true, so a card whose gate is not in shows none."""
 import os
@@ -14,27 +14,16 @@ FONT_PX = 56
 
 
 def reasons(result, dex=False):
-    """What of a :class:`.mode_write.ModePlan` holds every game's scores back."""
-    out = []
-    if getattr(result, "mode_names", None):
-        out.append(N.MODES)
-    if getattr(result, "attract_file", "") and _attract_holds(result.attract_file):
-        out.append(N.ATTRACT)
-    if getattr(result, "records_file", ""):
-        out.append(N.RECORDS)
-    if dex:
-        out.append(N.SPECIES)
-    return out
+    """``(whole, some)``: what of a :class:`.mode_write.ModePlan` keeps every game's scores on the machine, and what only
+    the games it takes part in (PAD-2422). Attract screens and custom high scores take part in none."""
+    some = ([N.MODES] if getattr(result, "mode_names", None) else []) + ([N.COOP] if getattr(result, "coop_file", "")
+                                                                         else [])
+    return ([N.SPECIES] if dex else []), some
 
 
-def _attract_holds(path):
-    """The runtime's attract_holds: a flipper code's set alone holds nothing back."""
-    with open(path, encoding="utf-8", errors="replace") as f:
-        return any(ln.startswith(("item ", "champions off", "hide ", "census on")) for ln in f)
-
-
-def write(folder, why, coop, only):
-    """``icnotice.cfg`` and its font set in *folder*: ``(cfg path, font set path)``."""
+def write(folder, whole, some, only, award=""):
+    """``icnotice.cfg`` and its font set in *folder*: ``(cfg path, font set path)``. *award*: ``award <address>``, the
+    game's achievement award, which the runtime refuses in a game it keeps off Insider Connected (PAD-2422)."""
     from . import gfx_set
     os.makedirs(folder, exist_ok=True)
     font = gfx_set.ttf_font(None, FONT_PX, name="notice")      # Pillow's own face: nothing of the maker's, no desktop font
@@ -44,8 +33,10 @@ def write(folder, why, coop, only):
     lines = ["# PAD-2389: the power-up notice that Insider Connected is off"]
     if only:
         lines.append("only")
+    if award:
+        lines.append(award)
     lines.append("gfx " + GFX_NAME)
-    for when, rows in N.notices(why, coop).items():
+    for when, rows in N.notices(whole, some).items():
         for kind, words in rows:
             k = SIZES[kind] / float(font["size"])
             for ln in N.wrap(words, WIDTH, lambda t: k * sum(adv.get(ord(c), 0) for c in t)):
@@ -56,14 +47,17 @@ def write(folder, why, coop, only):
     return cfg, gfx
 
 
-def into(result, scratch, offline=False, dex=False, only=False):
+def into(result, scratch, offline=False, dex=False, only=False, game_elf=None):
     """The notice for *result*'s card, when anything on it can keep scores off Insider Connected."""
-    why, coop = reasons(result, dex), bool(getattr(result, "coop_file", ""))
-    if not (why or coop or offline):
+    whole, some = reasons(result, dex)
+    if not (whole or some or offline):
         return result
-    result.icnotice_file, result.icnotice_gfx = write(os.path.join(scratch, "icnotice"), why, coop, only)
-    result.lines.append("power-up notice: the machine says for 15 seconds that Insider Connected is %s, and why"
-                        % ("offline" if offline else "off for co-op play" if coop and not why else "off"))
+    from .coop_play import award_line
+    award = award_line(game_elf) if some and game_elf else ""
+    result.icnotice_file, result.icnotice_gfx = write(os.path.join(scratch, "icnotice"), whole, some, only, award)
+    result.lines.append("power-up notice: the machine says for 15 seconds that %s, and why"
+                        % ("Insider Connected is offline" if offline else "Insider Connected is off" if whole
+                           else "only standard games are sent to Insider Connected"))
     return result
 
 

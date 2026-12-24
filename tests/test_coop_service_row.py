@@ -58,9 +58,8 @@ def test_the_runtime_reads_an_off_on_row_as_the_card_with_no_row():
     # Off: the row's value still switches co-op off as it always did (no start menu games, Start a competing player)
     assert "coop_row_mode(*(volatile const unsigned *)(unsigned long)coop.setting) != 0u" in R._lift(
         src, "static int coop_switched_on(void)\n{")
-    # Insider Connected: an Off / On card keeps PAD-1443's per-game gate (Off: no game is one of ours, all report)
-    wanted = R._lift(src, "static pm_addr coop_setting_wanted(void)\n{")
-    assert "return only && v && !sw ? setting_addr(v) : 0;" in wanted
+    # PAD-2422: Insider Connected is held back per game on every card, so the row's value is no gate of its own
+    assert "coop_setting_wanted" not in src and "insider_while" not in src
 
 
 def test_an_older_cards_three_value_row_keeps_its_meaning():

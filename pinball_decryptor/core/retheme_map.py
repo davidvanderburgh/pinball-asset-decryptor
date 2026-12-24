@@ -104,7 +104,7 @@ def _sound_kinds(project, mfr, slots, check):
     from . import audio_categories as AC
     rels = [s.rel_path for s in slots]
     cats = AC.classify(project, rels)
-    by_length = AC.needs_length_fallback(cats, AC.mixer_songs(project, rels))
+    by_length = AC.needs_length_fallback(cats, AC.partial_songs(project, rels))
     variants = _hook(mfr.sound_variant_counts, project, rels, default={}) or {}
     out = {}
     for s in slots:

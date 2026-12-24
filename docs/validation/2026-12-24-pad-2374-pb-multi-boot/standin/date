@@ -1,0 +1,3 @@
+#!/bin/sh
+case " $* " in *" -s "*|*" --set"*) exit 0 ;; esac
+exec busybox date "$@"

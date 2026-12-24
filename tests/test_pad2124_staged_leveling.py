@@ -54,6 +54,30 @@ def test_gain_filter_plain_and_limited():
     assert f.startswith("volume=10.0000dB") and "aeval=" in f and "tanh" in f
 
 
+@needs_ffmpeg
+def test_a_loud_mono_recording_goes_into_a_stereo_slot(tmp_path):
+    """PAD-2402: a spoken callout is mono, most games' sounds are stereo, and the limiter between
+    the two crashed ffmpeg 8.1 four times out of five: the build stopped on it."""
+    from pinball_decryptor.core.audio import detect_audio_info
+    rep = str(tmp_path / "take" / "take.wav")
+    _tone(rep, 28000, seconds=1.0)
+    names = ["s%d.wav" % i for i in range(6)]
+    for n in names:
+        _tone(str(tmp_path / "game" / n), 32700, seconds=1.0, channels=2)
+    slots = {n: _slot(str(tmp_path / "game" / n), n) for n in names}
+    said = []
+    done, failed = stage_replacements(
+        slots, {n: rep for n in names}, log_cb=lambda t, lv: said.append(t),
+        level_rule={"how": AB.MATCH, "project": 6})
+    assert (done, failed) == (len(names), []), said
+    assert detect_audio_info(slots[names[0]].abs_path).channels == 2
+
+
+def test_a_crashed_ffmpeg_is_not_quoted_as_its_key_help():
+    from pinball_decryptor.core.audio import _ffmpeg_reason
+    assert "[q]" not in _ffmpeg_reason("ffmpeg", b"Input #0\r\nPress [q] to stop, [?] for help\r\n")
+
+
 def test_level_to_none_without_measurements():
     assert AB.level_to(None, None) == (None, None, 0.0)
 

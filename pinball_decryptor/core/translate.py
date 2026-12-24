@@ -46,11 +46,24 @@ _WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
 _BREAK = re.compile(r"\\n|\n")
 
 
-def offered(mfr):
-    """Whether *mfr*'s games can be translated: it has a Text tab and an Audio tab, and says it is ready for it."""
+def _half(mfr, tab):
     caps = getattr(mfr, "capabilities", None)
-    return bool(getattr(caps, "translate", False) and getattr(caps, "replace_text", False)
-                and getattr(caps, "replace_audio", False))
+    return bool(getattr(caps, "translate", False) and getattr(caps, tab, False))
+
+
+def text_offered(mfr):
+    """Whether the Text tab translates *mfr*'s on-screen lines."""
+    return _half(mfr, "replace_text")
+
+
+def audio_offered(mfr):
+    """Whether the Audio tab translates *mfr*'s callouts."""
+    return _half(mfr, "replace_audio")
+
+
+def offered(mfr):
+    """Whether *mfr*'s games can be translated, on either tab: the maker says so, and has the tab."""
+    return text_offered(mfr) or audio_offered(mfr)
 
 
 # -- spelling ---------------------------------------------------------------------
@@ -76,20 +89,20 @@ def plain(text, lang):
     return "".join(out)
 
 
-def is_caps(text):
-    letters = [c for c in _CODE.sub("", text.replace("\\n", " ")) if c.isalpha()]
+def is_caps(text, codes=_CODE):
+    letters = [c for c in codes.sub("", text.replace("\\n", " ")) if c.isalpha()]
     return bool(letters) and all(c.isupper() for c in letters)
 
 
 # -- what the game fills in ---------------------------------------------------------
-def shield(text):
+def shield(text, codes=_CODE):
     """``(text with <1> <2> … for what must stay, [what they stand for])``."""
     kept = []
 
     def keep(m):
         kept.append(m.group(0))
         return "<%d>" % len(kept)
-    return _CODE.sub(keep, text), kept
+    return codes.sub(keep, text), kept
 
 
 def unshield(text, kept):
@@ -97,6 +110,19 @@ def unshield(text, kept):
     if [int(n) for n in _TOKEN.findall(text)] != list(range(1, len(kept) + 1)):
         return None
     return _TOKEN.sub(lambda m: kept[int(m.group(1)) - 1], text)
+
+
+class GameWords:
+    """What a maker knows of the lines in its own games' files (``Manufacturer.game_words``, PAD-2402)."""
+    codes = None        #: the marks its lines hold for what the game fills in, where they are not the usual ones
+
+    def leaves(self, row):
+        """Is text line *row* one to leave alone: a word the program also compares, or a line in another language?"""
+        return False
+
+    def held(self, row, words):
+        """*words* as the game's file will hold them in *row*'s place, or None when its Write would refuse them."""
+        return words
 
 
 # -- names ------------------------------------------------------------------------
@@ -269,8 +295,9 @@ def _plural(one, many, number):
 class Proposer:
     """Proposals for one game in one language.  *model(text)* -> ``(words, how sure)``, or None to go without."""
 
-    def __init__(self, lang, stock=None, book=None, model=None, names=None):
+    def __init__(self, lang, stock=None, book=None, model=None, names=None, codes=None):
         self.lang = lang
+        self.codes = codes or _CODE
         self.stock = {_key(_BREAK.sub(" ", k)): v for k, v in (stock or {}).items()}
         self.book = book if book is not None else Phrasebook.load(lang)
         self.model = model
@@ -290,7 +317,7 @@ class Proposer:
 
     def _alone(self, text):
         """Nothing here is a word to translate: numbers, codes, names, a file's name."""
-        bare = _TOKEN.sub(" ", _CODE.sub(" ", text))
+        bare = _TOKEN.sub(" ", self.codes.sub(" ", text))
         words = _WORD.findall(bare)
         if not any(len(w) > 1 for w in words):
             return True
@@ -339,8 +366,8 @@ class Proposer:
         flat = " ".join(_BREAK.sub(" ", text).split())
         if self._alone(flat):
             return None
-        caps = is_caps(flat)
-        marked, kept = shield(flat)
+        caps = is_caps(flat, self.codes)
+        marked, kept = shield(flat, self.codes)
         n_lines = len([x for x in _BREAK.split(text) if x.strip()])
         look = ""
         said = self.stock.get(_key(flat))
@@ -381,7 +408,7 @@ class Proposer:
             if w is None:
                 continue
             if caps:
-                w = _upper(w)
+                w = _upper(w, self.codes)
             if n_lines > 1:
                 w = joint.join(spread(w, n_lines))
             out.append(before + w.strip(" ") + after)       # "%d MORE FOR " has a name put behind it
@@ -430,10 +457,10 @@ class Proposer:
         return said, score
 
 
-def _upper(text):
+def _upper(text, codes=_CODE):
     """Capitals, but not in a code (``%d`` is not ``%D``)."""
     out, at = [], 0
-    for m in _CODE.finditer(text):
+    for m in codes.finditer(text):
         out += [text[at:m.start()].upper(), m.group(0)]
         at = m.end()
     return "".join(out) + text[at:].upper()

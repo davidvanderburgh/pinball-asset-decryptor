@@ -26,6 +26,9 @@ class CGCManufacturer(Manufacturer):
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         transcribe=True,
+        # PAD-2361: Auto-name music.  Pulp Fiction plays shortened cuts of
+        # real songs (Jungle Boogie, You Never Can Tell) as pfmusic_sound_nnn.
+        music_id=True,
         # PAD-2119: the Video Modes tab; Write builds the project's video modes into the card
         # (plugins/cgc/video_modes.py, PAD-1676).
         video_modes=True,
@@ -62,6 +65,7 @@ class CGCManufacturer(Manufacturer):
         # ARM program, also in place (pin_text), and so are Pulp Fiction's
         # (its service and test screens; its in-play words are pictures).
         replace_text=True,
+        translate=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Leveling lands exactly for every sound the games play: the loose
         # WAVs, the .bnk banks and Cactus Canyon's new_audio/ (usb.so, PCM).
@@ -285,6 +289,10 @@ class CGCManufacturer(Manufacturer):
     # PAD-2159: the ROM lines are edited in place, never longer (wpc_text)
     text_can_grow = False
     text_empty_hint = "Extract the game again to read its text."
+
+    def game_words(self, assets_dir):
+        from .rom_words import RomWords
+        return RomWords()
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import wpc_text

@@ -1,0 +1,3 @@
+#!/bin/sh
+# the machine's clock, power and board-firmware commands: noted, never done
+echo "$0 $*" >> /var/log/noop.log

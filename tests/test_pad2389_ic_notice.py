@@ -31,16 +31,18 @@ def _cfg(result):
 
 
 def test_each_notice_says_what_is_off_and_why():
-    all_of = N.notices([N.MODES, N.RECORDS], coop=True)
-    assert set(all_of) == {N.EVERY, N.OFFLINE}
-    assert all_of[N.EVERY][-1][1] == "Why: added game modes, custom high scores, co-op play."
-    coop = N.notices([], coop=True)
-    assert set(coop) == {N.ROW, N.GAME, N.OFFLINE}
-    assert "set CO-OP PLAY to Off" in coop[N.ROW][-1][1]
-    assert "Standard games still count" in coop[N.GAME][2][1]
-    for rows in list(all_of.values()) + list(coop.values()):
-        assert (rows[0][0], rows[-1][0]) == (N.TITLE, N.WHY) and {k for k, _w in rows[1:-1]} == {N.TEXT}
-        assert rows[-1][1].startswith("Why: ")
+    every = N.notices([N.SPECIES], [N.MODES, N.COOP])
+    assert set(every) == {N.EVERY, N.OFFLINE} and every[N.EVERY][-1][1] == "Why: added Pokemon."
+    for some, games, why in (([N.MODES], "added modes", "game modes were"), ([N.COOP], "co-op or teams", "co-op play was"),
+                             ([N.MODES, N.COOP], "added modes, co-op or teams", "game modes and co-op play were")):
+        n = N.notices([], some)                          # PAD-2422: a card with modes too, only the games they are in
+        assert set(n) == {N.GAME, N.OFFLINE}
+        assert n[N.GAME][1][1] == "Games with %s are not sent to Insider Connected." % games
+        assert n[N.GAME][2][1] == "Standard games still count."
+        assert n[N.GAME][-1][1] == "Why: %s added to this game's software." % why
+        for rows in list(n.values()) + list(every.values()):
+            assert (rows[0][0], rows[-1][0]) == (N.TITLE, N.WHY) and {k for k, _w in rows[1:-1]} == {N.TEXT}
+            assert rows[-1][1].startswith("Why: ")
 
 
 def test_wrap_keeps_every_word_and_the_width():
@@ -55,19 +57,20 @@ def test_nothing_to_say_writes_nothing(tmp_path):
     assert r.icnotice_file == "" and not os.listdir(tmp_path)
 
 
-def test_a_flipper_codes_set_alone_is_no_reason(tmp_path):
+def test_attract_screens_and_high_scores_are_no_reason(tmp_path):
     a = tmp_path / "attract.cfg"
-    a.write_text("code L R L\nonly\n")
-    assert ICN.reasons(_plan(attract_file=str(a))) == []
-    a.write_text("item 3 clip\n")
-    assert ICN.reasons(_plan(attract_file=str(a))) == [N.ATTRACT]
+    for words in ("code L R L\nonly\n", "item 3 clip\n"):          # PAD-2422: neither takes part in a game
+        a.write_text(words)
+        assert ICN.reasons(_plan(attract_file=str(a), records_file="r")) == ([], [])
+    assert ICN.reasons(_plan(mode_names=["X"], coop_file="c")) == ([], [N.MODES, N.COOP])
+    assert ICN.reasons(_plan(mode_names=["X"]), dex=True) == ([N.SPECIES], [N.MODES])
 
 
 def test_the_file_fits_the_runtime(tmp_path):
     r = ICN.into(_plan(mode_names=["X"], records_file="r", coop_file="c"), str(tmp_path), dex=True)
     lines = _cfg(r)
     assert "only" not in lines and "gfx icnotice.padgfx" in lines
-    body = [ln for ln in lines if ln.split(" ")[0] in ("every", "row", "game", "offline")]
+    body = [ln for ln in lines if ln.split(" ")[0] in ("every", "game", "offline")]
     assert len(body) <= int(re.search(r"#define ICN_LINES\s+(\d+)", _rt()).group(1))
     assert len("\n".join(lines)) < 8191
     font = gfx_set.read(open(r.icnotice_gfx, "rb").read())["fonts"][0]
@@ -82,7 +85,7 @@ def test_offline_alone_is_an_only_card(tmp_path):
     r = ICN.into(_plan(), str(tmp_path), offline=True, only=True)
     lines = _cfg(r)
     assert "only" in lines and any(ln == "offline title " + N.TITLE_OFFLINE for ln in lines)
-    assert not any(ln.startswith(("every ", "row ", "game ")) for ln in lines)
+    assert not any(ln.startswith(("every ", "game ")) for ln in lines)
 
 
 def test_the_payload_and_the_installer_take_both_files(tmp_path):
@@ -101,7 +104,7 @@ def test_the_payload_and_the_installer_take_both_files(tmp_path):
 def test_the_words_of_the_file_are_the_runtimes():
     rt = _rt()
     assert '"/usr/local/padmode/%s"' % ICN.CFG_NAME in rt
-    for when in (N.EVERY, N.ROW, N.GAME, N.OFFLINE):
+    for when in (N.EVERY, N.GAME, N.OFFLINE):
         assert '"%s "' % when in rt
     from pinball_decryptor.core import offline_insider
     assert '#define ICN_AGENT  "%s"' % (
@@ -112,7 +115,7 @@ def test_the_words_of_the_file_are_the_runtimes():
 def test_which_notice_the_runtime_picks(tmp_path):
     src = re.search(r"static int icn_pick\(.*?\n}\n", _rt(), re.S).group(0)
     c = tmp_path / "p.c"
-    c.write_text("enum { ICN_NONE, ICN_EVERY, ICN_ROW, ICN_GAME, ICN_OFFLINE };\n"
+    c.write_text("enum { ICN_NONE, ICN_EVERY, ICN_GAME, ICN_OFFLINE };\n"
                  + src.replace("static int", "int", 1))
     so = tmp_path / ("p.dll" if os.name == "nt" else "p.so")
     if subprocess.run(["gcc", "-shared", "-fPIC", "-o", str(so), str(c)]).returncode:
@@ -121,15 +124,13 @@ def test_which_notice_the_runtime_picks(tmp_path):
         pick = ctypes.CDLL(str(so)).icn_pick
     except OSError:
         pytest.skip("a gcc for another machine")
-    # offline, gated, practice, row, row_holds, per_game
-    assert pick(0, 1, 0, 0, 0, 0) == 1           # modes
-    assert pick(0, 1, 0, 1, 1, 0) == 2           # co-op play with its row on
-    assert pick(0, 1, 0, 1, 0, 0) == 0           # ... and Off: scores are sent
-    assert pick(0, 1, 0, 0, 0, 1) == 3           # co-op play with no row
-    assert pick(0, 0, 0, 0, 0, 0) == 0           # the gate never went in
-    assert pick(0, -1, 0, 0, 0, 1) == 0          # a flipper code's set alone
-    assert pick(0, 1, 1, 0, 0, 0) == 0           # PRACTICE MODE alone
-    assert pick(1, 1, 0, 0, 0, 0) == 4           # Offline Insider says it for both
+    # offline, gated, whole, practice alone, co-op alone with its row Off
+    assert pick(0, 1, 1, 0, 0) == 1              # added Pokemon: every game
+    assert pick(0, 1, 0, 0, 0) == 2              # modes or co-op play: only the games they are in (PAD-2422)
+    assert pick(0, 1, 0, 0, 1) == 0              # co-op play alone, switched Off: no such game can start
+    assert pick(0, 0, 0, 0, 0) == 0              # the gate never went in
+    assert pick(0, 1, 0, 1, 0) == 0              # PRACTICE MODE alone
+    assert pick(1, 1, 1, 0, 0) == 3              # Offline Insider says it for all
 
 
 @pytest.mark.skipif(not shutil.which("gcc"), reason="needs gcc")

@@ -255,8 +255,6 @@ def test_the_pick_not_the_row_sizes_the_team_game():
     assert "return coop.teams_always ? coop.teams_always : tm.size;" in R._lift(
         src, "static unsigned coop_teams_kind(void)")                   # PAD-1224: the kind; its most players
     assert "return team_kind_most(coop_teams_kind());" in R._lift(src, "static unsigned coop_teams_switched_on(void)")
-    assert "return !while_at || coop_row_mode(value) != 0u;" in R._lift(
-        src, "static int insider_holding(unsigned while_at, unsigned value)")
 
 
 def test_the_app_says_off_classic_enhanced():

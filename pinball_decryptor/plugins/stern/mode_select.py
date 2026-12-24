@@ -15,8 +15,8 @@ stored 1 and 2, so the machine showed a bare number and Off (1) still read as On
 The Write puts :data:`CFG_NAME` beside the mode runtime (:func:`cfg_text`): where the row keeps its value, ``only``
 when the card has no modes and no co-op, and one ``mode`` line per mode the card's port can start
 (:func:`.game_mode_start.modes`, the Emulate tab's list). Picked, the game plays a whole Standard game and the game's own
-start of the mode is called as its ball starts. While the row is On, the game's scores, events and achievements stay on
-the machine (the Insider gate); on a card with modes they always do.
+start of the mode is called as its ball starts. That game's scores, events and achievements stay on
+the machine (the Insider gate); a Standard game's are sent.
 
 Only the start menus that step one entry through any number of modes have room for the list (the frame menus:
 Godzilla, Avengers: Infinity Quest, Foo Fighters); :func:`menu_fits` says whether a port's has. Every other game shows

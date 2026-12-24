@@ -1,5 +1,5 @@
 """Accessibility on every maker that runs our modes (PAD-1589 Stern Spike 2, PAD-1607 Spike 3, PAD-2138 JJP, Spooky,
-Pinball Brothers): colour-blind insert colours and spoken scores.
+Pinball Brothers, PAD-2357 Barrels of Fun, American Pinball, Dutch Pinball): colour-blind insert colours and spoken scores.
 
 The maker-free parts live here: the colour-blind presets and their integer hue remap (:func:`remap`, copied
 byte-for-byte into every runtime: tests/test_pad1589_accessibility.py and tests/test_pad2138_accessibility.py hold the
@@ -8,7 +8,7 @@ computer's own voice (:func:`make_words`). Each maker's rows and files are drawn
 
 * Stern Spike 2 and Spike 3: ``plugins/stern/accessibility.py`` (access.cfg, the runtime's COLOR BLIND and SPOKEN
   SCORES rows);
-* JJP, Spooky and Pinball Brothers: title.cfg ``colour_blind`` / ``spoken_scores`` in the shared mode-file format
+* the other makers: title.cfg ``colour_blind`` / ``spoken_scores`` in the shared mode-file format
   (``tools/jjp_emu/MODES.md`` "Accessibility"), the words shipped as ``sounds/speak_NN_<word>.wav``.
 """
 import hashlib
@@ -293,7 +293,7 @@ def trim_silence(path, floor=0.02, keep_ms=20):
 # ---- the mode-file makers (PAD-2138) --------------------------------------------------------------------------------
 
 #: makers whose mode runtime reads title.cfg's ``colour_blind`` / ``spoken_scores`` (the mode-file format)
-MODE_FILE_MAKERS = ("jjp", "spooky", "pb")
+MODE_FILE_MAKERS = ("jjp", "spooky", "pb", "bof", "ap", "dp")
 #: title.cfg's values for ``colour_blind`` (index = the row's value)
 CVD_CHOICES = ("off",) + PRESET_ORDER
 #: the file name each word ships under in a card's sounds/ folder

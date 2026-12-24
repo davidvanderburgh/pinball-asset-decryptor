@@ -757,7 +757,8 @@ HELP_CONTENT = {
             "re-picking.\n\n"
             "- **On:** files are copied in byte for byte and must be game-ready. The ✗ "
             "answers show only then. An .mp4 can go in a .mov slot, and a .mov in an "
-            ".mp4 slot.\n"
+            ".mp4 slot."
+            " On Stern Spike 2, a clip bigger than its slot is still converted to the slot's size unless its **Imported size** is ticked.\n"
             "- **Off:** anything not a match is converted to suit the slot, still at "
             "full size.",
         ]),

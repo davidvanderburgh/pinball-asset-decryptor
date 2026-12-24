@@ -62,9 +62,9 @@ The last row is how much of what could apply each platform has.
 | Phone page | ✓ | ✓ | · | PAD-2383 | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | League night | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Music modes | PAD-2358 | PAD-2358 | · |  | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Practice mode | PAD-2357 | PAD-2357 | · |  | · | PAD-2357 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Practice mode | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Inactivity pauses timers | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | · | ✓ |  | · | · | · |
-| Accessibility | PAD-2357 | PAD-2357 | · |  | · | PAD-2357 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Accessibility | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Sharpen with AI | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Use part of a clip | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 63% | 64% | 29% | 46% | 15% | 66% | 80% | 39% | 72% | 15% | 74% | 95% | 100% | 51% | 79% | 15% | 36% |
+| **Share of what applies** | 66% | 66% | 29% | 46% | 15% | 69% | 80% | 39% | 72% | 15% | 74% | 95% | 100% | 51% | 79% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 

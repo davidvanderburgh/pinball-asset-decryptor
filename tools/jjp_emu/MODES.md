@@ -475,10 +475,10 @@ saved variable is kept only until the machine is switched off; the Modes tab say
 
 ## Prolonged Competition (PAD-2131)
 
-Stern's Prolonged Competition (plugins/stern/prolonged_comp.py) for JJP, Spooky and Pinball Brothers.
+Stern's Prolonged Competition (plugins/stern/prolonged_comp.py) for every maker of this format.
 `competition = on` in title.cfg (the Modes tab's Competition tick box) adds a "Prolonged Competition"
-row, Off and On, Off by default. On JJP it is on CUSTOM CODE under a COMPETITION heading. On Spooky and
-Pinball Brothers it is on PAD's own settings page (both flippers for 5 s in attract).
+row, Off and On, Off by default. On JJP it is on CUSTOM CODE under a COMPETITION heading. On the
+other makers it is on PAD's own settings page (both flippers for 5 s in attract).
 
 While the row is On, every game started is a competition game:
 
@@ -494,6 +494,8 @@ While the row is On, every game started is a competition game:
 - Spooky: the game's random draws are seeded the same at each ball (seed 2131000 + the ball's number;
   Unity `Random.InitState`, Godot `seed()`, P-ROC `random.seed`), so every player sees the same draws.
   A title's own tournament settings are left as they are. pinHeck titles have no row.
+- American Pinball and Dutch Pinball: as Spooky's P-ROC titles.
+- Barrels of Fun: only the draws PAD's own modes make are seeded. The game's own stay random.
 
 The row is read when a game starts, and a game keeps what it read until it ends. Power on turns a row
 left On back to Off: a competition lasts until the machine is switched off. On Spooky and Pinball
@@ -551,8 +553,8 @@ A practice game is one ball. The picked mode starts as the ball goes into play. 
 the auto quit time passes, the flippers go off and the ball drains. Then the game ends, and the menu opens
 again on the same pick, so Start plays it again.
 
-Three rows set it up. On JJP they are on CUSTOM CODE under a PRACTICE heading. On Spooky and Pinball
-Brothers they are on PAD's settings page.
+Three rows set it up. On JJP they are on CUSTOM CODE under a PRACTICE heading. On the other makers they
+are on PAD's settings page.
 
 - **Practice Mode**: Off, On. On by default. Off hides the menu.
 - **Practice Ball Save**: Off, 5 s to 60 s. Off by default. A ball save as each practice ball starts.
@@ -574,6 +576,10 @@ Where it runs:
   afterwards. A running ball save ends with the practice ball.
 - Spooky: the Unity, Godot and P-ROC titles, with our modes on the menu. A practice score can still go
   into the game's own high score table there, because the score is the game's own.
+- Barrels of Fun, American Pinball and Dutch Pinball: every port, with our modes on the menu (PAD-2357).
+  The game's own high score table still takes a practice score. On The Big Lebowski Balls Per Game reads 1
+  while a practice game runs, except in the game's bowling and wizard games, which set their own. That
+  game turns the flippers on by itself at the next ball.
 - Not on pinHeck titles. Their runtime has no hook to end a ball or turn the flippers off, so
   `mkspkmodes.py` leaves the `practice` key out of their title.cfg, and the Modes tab says why.
 
@@ -597,10 +603,10 @@ on Linux) when the Modes tab builds or tries the card, as 34 short WAV files:
 `speak/speak_NN_<word>.wav` in the mode folder (zero to nineteen, the tens, hundred, thousand, million,
 billion, player, points). They are in `speak/`, not `sounds/`, because a project with no sounds of its own
 empties `sounds/`. The checker ships all 34 or none. With no voice the build log says so and the card has
-no words; the runtime adds the Spoken Scores row only when all 34 are there.
+no words. The P-ROC and Godot runtimes then add no Spoken Scores row; the others keep the row and say nothing.
 
 Two operator rows, each there only when the title turns its key on. On JJP they are on CUSTOM CODE under an ACCESSIBILITY heading. On
-Spooky and Pinball Brothers they are on PAD's settings page.
+the other makers they are on PAD's settings page.
 
 - **Color Blind**: Off, Red-Green, Blue-Yellow. Starts on the title's `colour_blind` choice.
 - **Spoken Scores**: Off, On. Off by default.
@@ -618,12 +624,17 @@ Where it runs:
   place each tick, with the game's own values kept aside so Off puts them back. The words play on PAD's
   sound channel.
 - Spooky: the Unity, Godot and P-ROC titles. On P-ROC and on Looney Tunes (Godot) every LED colour the
-  game sends goes through the remap, its own and ours. On Bride of Frankenstein only our modes' colours do.
+  game sends goes through the remap, its own and ours.
   On Unity the runtime hooks the call each title's LED code ends in (Warden's LED calls on Scooby-Doo, the
   serial queue's LED update on Beetlejuice, the board send on Halloween and Ultraman, the pinAPI and warden
   LED calls on Texas Chainsaw and Evil Dead), so the game's colours and ours change. The service menu's
   own LED tests on Beetlejuice and Scooby-Doo's colour-cycling effects keep the game's colours. The
   words play through each runtime's own file player.
+- Barrels of Fun: every port. The runtime extends the game's lamp board nodes, so the lamp commands they
+  send are remapped, the game's colours and our modes'. The service menu's lamp tests, and the lamp in the
+  action button of Dune and Winchester, keep their own colours.
+- American Pinball and Dutch Pinball: every port, as Spooky's P-ROC titles. An LED with one colour is left
+  as it is. On The Big Lebowski the words play at the game's own voice volume.
 - Not on pinHeck titles. Their inserts are one colour each and the runtime plays only the game's own
   sounds, so `mkspkmodes.py` leaves both keys out of their title.cfg, and the Modes tab says why.
 

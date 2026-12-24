@@ -2205,6 +2205,7 @@ def validate_form(form, sources=True):
                         "editor's Make the machine's files." % vm)
     cm = (getattr(form, "custom_modes", "") or "").strip()
     if cm:                                     # PAD-2156, PAD-2155
+        from ..plugins import mode_access      # PAD-2357: practice, spoken scores... with no mode ride too
         be_cm = backend_for(form)
         if not getattr(be_cm, "custom_modes", False):
             errs.append("Custom modes ride only in a Barrels of Fun or Big Lebowski update.")
@@ -2212,7 +2213,7 @@ def validate_form(form, sources=True):
             errs.append("The custom modes folder %s holds no modes: write it again with Build on the Modes tab."
                         % cm)
         elif getattr(be_cm, "key", "") != "bof" and not (os.path.isdir(cm) and any(
-                n.endswith((".mode", ".stock")) for n in os.listdir(cm))):
+                n.endswith((".mode", ".stock")) for n in os.listdir(cm)) or mode_access.settings_on(cm)):
             errs.append("The custom modes folder %s holds no modes: write it again with Build on the Modes tab."
                         % cm)
     be = backend_for(form)

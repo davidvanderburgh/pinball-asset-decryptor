@@ -485,6 +485,22 @@ machine, and each tab's **?** explains its own controls.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
 
+### Auto-name call-outs (Extract)
+
+**Auto-name call-outs** listens to every sound on your computer and writes what is
+said in `callouts.csv`, in the project folder. Nothing is sent out. The first time,
+it downloads the speech model.
+
+- **Chicago Gaming, Stern and Williams** number their sounds, so each one can also be
+  renamed to what it says.
+- **American Pinball, Barrels of Fun, Dutch Pinball, Jersey Jack, Pinball Brothers and
+  Spooky** find each sound by its file name, so the name stays. The words go in the
+  sound's comment on **Replace Audio**, where you can search for them.
+- A comment you wrote yourself is kept. Long clips, such as songs with lyrics, get
+  their words in the CSV and no comment.
+- For a project you already extracted, press **Auto-name now**. Run again, it
+  listens only to the sounds that have no words yet.
+
 ### Translate (Replace Text and Replace Audio)
 
 **Translate…** puts the game in German, French, Spanish or Italian. On

@@ -51,7 +51,7 @@ The last row is how much of what could apply each platform has.
 | Direct card access |  |  | · |  | · | ✓ | ✓ |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Flash |  |  | · | ✓ | · |  | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Save card as image |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Auto-transcribe |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| Auto-transcribe | ✓ | ✓ |  | ✓ |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | Music ID |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Remote access | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Bluetooth |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
@@ -70,7 +70,7 @@ The last row is how much of what could apply each platform has.
 | Emulator starts without a boot after an edit |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Emulator boot shown as steps |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
-| Callouts by voice |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | ✓ | · | · |
+| Callouts by voice | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Translate |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | See it in the game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Play statistics |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
@@ -79,7 +79,7 @@ The last row is how much of what could apply each platform has.
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Quiet hours |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Share reel | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 49% | 49% | 23% | 30% | 15% | 53% | 63% | 25% | 58% | 15% | 61% | 86% | 100% | 36% | 83% | 15% | 31% |
+| **Share of what applies** | 53% | 53% | 23% | 30% | 15% | 56% | 67% | 25% | 61% | 15% | 65% | 86% | 100% | 36% | 83% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 

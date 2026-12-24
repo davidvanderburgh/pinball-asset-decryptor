@@ -97,10 +97,12 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
 
 def pad_entries_at_root(source_dir, extra=()):
     """Names at the root of *source_dir* that the app put there, not the game:
-    :data:`NON_ASSET_DIRS` (and *extra*) always, plus every root dot-entry the
-    Extract baseline doesn't list (the sidecars, ``.orig/`` stock snapshots,
+    :data:`NON_ASSET_DIRS` (and *extra*) always, plus every root dot-entry and
+    :data:`TRACKING_SIDECARS` file the Extract baseline doesn't list
+    (callouts.csv, voices.json, ``.orig/`` stock snapshots,
     ``.hashcache.json`` ...). A packer that zips the whole project folder
-    leaves these out (PAD-2124: an American Pinball build shipped them).
+    leaves these out (PAD-2124: an American Pinball build shipped them;
+    PAD-2360: callouts.csv shipped inside the game).
 
     The baseline check keeps a game's own root dotfile in the build.  The
     Text tab's ``text/`` folder (core.text_manifest, PAD-2159) is ours by
@@ -113,7 +115,8 @@ def pad_entries_at_root(source_dir, extra=()):
         return skips
     from .text_manifest import FILENAME as text_manifest_file
     from .text_manifest import RELDIR as text_dir
-    ours = [n for n in names if n.startswith(".") or n == text_dir]
+    ours = [n for n in names if n.startswith(".") or n == text_dir
+            or n in TRACKING_SIDECARS]
     if not ours:
         return skips
     shipped = {rel.split("/")[0] for rel in read_baseline_any(source_dir)}

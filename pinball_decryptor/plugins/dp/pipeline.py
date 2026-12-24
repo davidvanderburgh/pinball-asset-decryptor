@@ -589,7 +589,7 @@ class TblWritePipeline(BasePipeline):
                            and not d.startswith(".")
                            and (rel_dir or d not in top_skip)]
             for fn in filenames:
-                if fn.startswith("."):
+                if fn.startswith(".") or (not rel_dir and fn in top_skip):
                     continue
                 abs_path = os.path.join(dirpath, fn)
                 if os.path.islink(abs_path):

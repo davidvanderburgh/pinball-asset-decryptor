@@ -136,6 +136,10 @@ HELP_CONTENT = {
                 {"icon": "list", "tone": "info", "title": "Length-prefix names",
                  "text": "Where available: `01m22s235 - idx0001.wav`, so the same "
                          "sounds sort together across firmware versions."}]},
+            "Some games find each sound by its file name, so the app leaves the name "
+            "alone there and puts the words in the sound's comment on the **Audio** tab: "
+            "Jersey Jack, Spooky, Barrels of Fun, Pinball Brothers, "
+            "Dutch Pinball and American Pinball.",
             "Results also go to callouts.csv and music_titles.csv. Better call-out "
             "names: pick a higher **Voice recognition quality** under these options "
             "(slower; bigger model).",

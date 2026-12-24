@@ -756,6 +756,26 @@ def _colour_pass(output_path, original_path, assets_dir, log, key_source, vol=No
                             % e) from None
 
 
+def _check_room(reader, grow_jobs, godot, menu, sounds, mplan, mremove):
+    """PAD-2380: refuse a build that can't fit the card, before the card (62 GB) is copied."""
+    from . import spike3_modes, spike3_room
+    jobs = list(grow_jobs or [])
+    if godot is not None:
+        jobs += godot.jobs
+    if mplan is not None:
+        jobs += mplan.jobs
+    if menu is not None:
+        jobs.append(menu.job)
+    jobs += [(p.card_path, p.staged) for p in sounds if p.staged]
+    if not jobs and mplan is None:
+        return
+    why = spike3_room.check_build(
+        reader, jobs, mplan.files() if mplan is not None else (),
+        spike3_modes.MODE_DIR if mplan is not None or mremove else "")
+    if why:
+        raise PipelineError("Encode", why)
+
+
 def write_card(original_path, assets_dir, output_path, log=None,
                progress=None, cancel=None, phase=None, key_source=None, allow_empty=False,
                _set=None):
@@ -899,6 +919,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 "this project differs from the card it was extracted from.")
         check()
         if _set is None:
+            _check_room(reader, (grow_plan or {}).get("jobs"), godot, menu, sounds, mplan, mremove)
             # the card is copied with the OS's own copy, on a thread of its own
             _write_record(output_path, original_path, complete=False)
             copier = _Copier(original_path, output_path, key_source)
@@ -1015,6 +1036,14 @@ def write_card(original_path, assets_dir, output_path, log=None,
             except ext4_grow.Ext4GrowUnavailable as e:
                 log(str(e), "error")
                 grown = 0
+            except ext4_grow.Ext4GrowNoSpace as e:
+                # PAD-2380: _check_room measures the same files before the copy; what it can't
+                # see yet (a mode's own copy of a shared clip) can still run out of room here
+                from . import spike3_room
+                if e.need is None or e.avail is None:
+                    raise PipelineError("Write card", str(e)) from None
+                raise PipelineError("Write card", spike3_room.refusal(
+                    e.need, e.avail, sorted(e.items, reverse=True))) from None
             if grown < len(jobs):
                 raise PipelineError(
                     "Write card",

@@ -4218,8 +4218,7 @@ class App:
             except Exception:                                    # noqa: BLE001
                 return True
         files = ticked("pack_files_var")
-        # parity: gap, not ported yet: packing mode projects on other makers
-        modes = ticked("pack_modes_var") and self._current_mfr.key == "stern"
+        modes = ticked("pack_modes_var") and modpack.packs_modes(self._current_mfr)
         if modes:
             try:
                 modes = any(os.path.isdir(os.path.join(assets_dir, "modes", n))

@@ -21,10 +21,12 @@ timeline (a dict the Network tab's Game timeline page draws), :func:`export_text
 """
 from __future__ import annotations
 
+import bisect
 import collections
 import io
 import os
 import re
+import tempfile
 import time
 import zipfile
 from dataclasses import dataclass, field
@@ -33,8 +35,9 @@ from . import flight_record as FR
 
 #: the lanes, top to bottom: (id, label, what it holds)
 LANES = (
-    ("mark", "Game", "The game starting and ending, each ball, tilts and the scores."),
+    ("mark", "Game", "The game starting and ending, each ball and tilts."),
     ("mode", "Our modes", "PAD's modes starting and stopping, starts refused, and every line they logged."),
+    ("score", "Scores", "Each player's score, every time it changed."),
     ("switch", "Switches", "Each switch closing and opening."),
     ("coil", "Coils", "Each coil firing or switching off."),
     ("lamp", "Lights and motors", "What the game sent the node boards for lights, flashers and motors."),
@@ -50,6 +53,10 @@ LAMP_MERGE_MS = 250
 #: health samples and crash records this far outside the game still count as its own
 HEALTH_SLACK_S, CRASH_SLACK_S = 15, 60
 CRASH_LINES = 60
+#: the emulator's recorded games: what the page says they are from, and the most it lists
+RIG_ORIGIN, MAX_LISTED = "the emulator on this computer", 60
+#: a score this close to a ball ending (or starting) was written because of it; any other was written as it changed
+SCORE_MARK_MS = 60
 
 HISTORY_PREFIX = "dump/pad_history/"
 FLIGHT_NAMES = ("dump/pad_flight.1", "dump/pad_flight")
@@ -82,6 +89,8 @@ class Bundle:
     trace: str = ""
     jjp: bool = False
     mid: str = ""                                 # the machine's folder, for a game from this computer's copy
+    tables: dict = field(default_factory=dict)    # an emulator rig's name tables: {title: {file name: bytes}}
+    parts: list = field(default_factory=list)     # PAD-2353: the rigs, each a Bundle, when it holds several
     _sessions: list = None
 
     def sessions(self):
@@ -172,6 +181,52 @@ def from_history(mid, name, folder):
     return b
 
 
+def from_rigs(blob):
+    """The games the emulator recorded, from the zip tools/spike2_emu/rec_games.sh makes: a :class:`Bundle` with
+    one part per rig (Spike 2's and Spike 3's)."""
+    rigs = {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            for n in z.namelist():
+                rig, _, rest = n.partition("/")
+                rigs.setdefault(rig, {})[rest] = z.read(n)
+    except zipfile.BadZipFile:
+        raise TimelineError("The emulator's recorded games could not be read. Is the emulator set up on this "
+                            "computer?") from None
+    out = Bundle(origin=RIG_ORIGIN)
+    for rig in sorted(rigs):
+        files = rigs[rig]
+
+        def text(name):
+            return files.get(name, b"").decode("utf-8", "replace")
+        b = Bundle(origin=RIG_ORIGIN, mode_log="".join(text(n) for n in MODE_LOGS),
+                   health="".join(text(n) for n in HEALTH_NAMES))
+        for n in sorted(files):
+            if n.startswith(HISTORY_PREFIX) and FR.HISTORY_NAME.match(n[len(HISTORY_PREFIX):]):
+                b.history[n[len(HISTORY_PREFIX):]] = files[n]
+            elif CRASH_FILE.match(n):
+                b.crashes[n.rsplit("/", 1)[1]] = text(n)
+            elif n.startswith("tables/") and n.count("/") == 2:
+                _t, title, name = n.split("/")
+                b.tables.setdefault(title, {})[name] = files[n]
+        out.parts.append(b)
+    if not games(out):
+        raise TimelineError("The emulator hasn't recorded a game on this computer yet. Play one with one of your "
+                            "modes on, or with Watch the health on, and it is listed here.")
+    return out
+
+
+def part_of(bundle, key):
+    """``(bundle, key)`` of the one source that holds game *key*: the rig's, when *bundle* holds several."""
+    if not bundle.parts:
+        return bundle, key
+    n, _, rest = key.partition(":")
+    try:
+        return bundle.parts[int(n)], rest
+    except (ValueError, IndexError):
+        raise TimelineError("That game is not in these logs.") from None
+
+
 # ---- the games in a source --------------------------------------------------------------------------------------
 
 def _flight_games(session):
@@ -197,6 +252,9 @@ def _flight_games(session):
 def games(bundle):
     """Every game the source holds, oldest first: ``[{'key', 'started', 'seconds', 'title', 'label', 'crash',
     'source'}]``. A session with a crash and no game is listed too: the crash is what is asked about."""
+    if bundle.parts:
+        out = [dict(g, key="%d:%s" % (i, g["key"])) for i, b in enumerate(bundle.parts) for g in games(b)]
+        return sorted(out, key=lambda g: g["started"])[-MAX_LISTED:]
     out = []
     starts = []
     for si, s in enumerate(bundle.sessions()):
@@ -262,6 +320,9 @@ def build(bundle, key, names=None):
     ``{'title', 'started', 'end_ms', 'lo', 'hi', 'events': [[t ms, lane, name, what]], 'details': {index: text},
     'summary', 'notes', 'origin', 'key'}``. Events are in time order; *t* is ms from the game's start."""
     names = names or {"switch": {}, "coil": {}}
+    if bundle.parts:
+        part, inner = part_of(bundle, key)
+        return dict(build(part, inner, names), key=key)
     if key.startswith("f"):
         si, gi = key[1:].split(".")
         try:
@@ -325,6 +386,7 @@ def _from_session(bundle, s, game, names, key):
     crashes = []
     faults = 0
     scores = {}
+    changes = []                                      # [t, player, score]: each score as it became
     balls = []
     players = set()
     lamp_open = {}                                    # board -> the row of its frames being merged
@@ -362,11 +424,14 @@ def _from_session(bundle, s, game, names, key):
         elif k == FR.SCORE:
             was = scores.get(e.node, 0)
             scores[e.node] = e.a | e.b << 32
-            if scores[e.node] != was:                  # the runtime says every player's at each ball's end
-                ev.add(t, "mark", "Player %d" % e.node, "score {:,}".format(scores[e.node]))
+            if scores[e.node] != was:                  # the runtime says every player's at each ball's end too
+                ev.add(t, "score", "Player %d" % e.node, "{:,}".format(scores[e.node]))
+                changes.append([t, e.node, scores[e.node]])
         elif k == FR.MARK:
             _mark(ev, e, t, modes, refused, crashes, balls, players, scores)
     notes = []
+    if changes and not _scores_live(changes, [r for r in ev.rows if r[1] == "mark"]):
+        notes.append("This game's scores were recorded at the end of each ball only.")
     # the mode log, on the recorder's clock
     shift = FR.clock_shift(s)
     if bundle.mode_log and game is not None:
@@ -401,7 +466,17 @@ def _from_session(bundle, s, game, names, key):
         refused=sorted(set(refused)), never_hit=never, switches=len(swmap), crashes=crashes, faults=faults)
     return dict(key=key, origin=bundle.origin, title=_title(s), started=unix, lo=lo_ms - t0, hi=hi_ms - t0,
                 end_ms=(end - t0) if end is not None else None, events=rows, details=details, summary=summary,
-                notes=notes, source="flight")
+                scores=changes, notes=notes, source="flight")
+
+
+def _scores_live(changes, marks):
+    """Whether the record says the scores as they changed (PAD-2353's runtime), not only as each ball ended."""
+    at = sorted(r[0] for r in marks)
+    for t, _p, _v in changes:
+        i = bisect.bisect_left(at, t - SCORE_MARK_MS)
+        if i == len(at) or at[i] > t + SCORE_MARK_MS:
+            return True
+    return False
 
 
 def _mark(ev, e, t, modes, refused, crashes, balls, players, scores):
@@ -568,6 +643,7 @@ def _from_trace(bundle, g, names, key):
     by_id = names.get("switch_id", {})
     hit = set()
     balls = []
+    changes, had = [], {}
     for line in g.lines:
         m = SW_LINE.match(line)
         if m:
@@ -583,6 +659,11 @@ def _from_trace(bundle, g, names, key):
             scores = [int(x) for x in m.group(4).split()]
             ev.add(int(m.group(1)) - t0, "mark", "Ball %s" % m.group(2), "ball %s ended (player %s), scores %s" % (
                 m.group(2), m.group(3), "  ".join("{:,}".format(x) for x in scores if x)))
+            for p, v in enumerate(scores, 1):
+                if v != had.get(p, 0):
+                    had[p] = v
+                    ev.add(int(m.group(1)) - t0, "score", "Player %d" % p, "{:,}".format(v))
+                    changes.append([int(m.group(1)) - t0, p, v])
             continue
         m = OVER_LINE.match(line)
         if m:
@@ -604,9 +685,11 @@ def _from_trace(bundle, g, names, key):
                    never_hit=[], switches=0, crashes=crashes, faults=0)
     notes = ["This game was not recorded by the machine's game recorder: only its switches (from the input trace) "
              "and the mode log are shown."]
+    if changes:
+        notes.append("This game's scores were recorded at the end of each ball only.")
     return dict(key=key, origin=bundle.origin, title="%s %s" % (g.title, g.version), started=g.started,
                 lo=-LEAD_MS, hi=g.end_ms - t0 + TAIL_MS, end_ms=g.end_ms - t0 if g.complete else None,
-                events=ev.rows, details={}, summary=summary, notes=notes, source="trace")
+                events=ev.rows, details={}, summary=summary, scores=changes, notes=notes, source="trace")
 
 
 # ---- as text ----------------------------------------------------------------------------------------------------
@@ -644,6 +727,7 @@ def page_state(tl):
                               if tl["started"] > 1000000000 else ""),
                 lo=tl["lo"], hi=tl["hi"], end_ms=tl["end_ms"], events=tl["events"],
                 has_detail=sorted(tl["details"]), summary=tl["summary"], notes=tl["notes"], source=tl["source"],
+                scores=tl["scores"],
                 lanes=[{"id": k, "label": label, "help": h} for k, label, h in LANES])
 
 
@@ -741,6 +825,36 @@ def tables_for(title):
     except Exception:                                  # noqa: BLE001 - names and pictures are a nicety
         pass
     return ""
+
+
+def _bare_title(session):
+    return FR.game_name(session)[0] or session.title
+
+
+def names_of(bundle, key):
+    """The switch and coil names for game *key*: from its emulator rig's own tables when it was played on one, else
+    as :func:`names_for` finds them."""
+    b, _key = part_of(bundle, key)
+    title = ""
+    sessions = b.sessions()
+    if _key.startswith("f"):
+        try:
+            title = _bare_title(sessions[int(_key[1:].split(".")[0])])
+        except (IndexError, ValueError):
+            pass
+    title = title or next((t for t in map(_bare_title, sessions) if t), "")
+    files = b.tables.get(title) if title else None
+    if files is None and title and _bare_title(sessions[-1]) == title:
+        files = b.tables.get("game")               # a Spike 3 rig keeps the tables of the game it ran last
+    if files:
+        with tempfile.TemporaryDirectory(prefix="pad-names-") as d:
+            for n, blob in files.items():
+                with open(os.path.join(d, os.path.basename(n)), "wb") as f:
+                    f.write(blob)
+            names = FR.names(d)
+        if names["switch"]:
+            return names
+    return names_for(title)
 
 
 def names_for(title):

@@ -72,8 +72,9 @@ nothing; one that isn't gets an amber notice naming each missing piece.
   distro disk), dropping the least recently used cards first. **Cache…**
   shows each card's image and whether a rig is using it, sets the limit, and
   deletes cards; deleting is always safe.
-- **Kept sounds:** extracting a Spike 2 card keeps its decoded sounds, so the
-  next extract of that card is much faster. They count toward the same limit.
+- **Kept sounds:** extracting a Spike 2 card or a SAM game file keeps its
+  decoded sounds, so the next extract of it is much faster. They count toward
+  the same limit.
 - **Use the extracted card** and **Use the last build** switch back to the
   project's own cards.
 
@@ -178,6 +179,15 @@ every insert lit live and every switch clickable.
 - **Replay a machine game** takes a game played on the real machine and plays it again in the emulator. Pick the Grab logs zip, the game and the card, then press Start replay.
 - **It runs on a free rig, muted.** You can pause, change the speed, jump or stop while it plays.
 - **At the end it compares the two games.** It checks the mode logs and the score at each ball end and at game over, and names an extra ball end if there was one.
+
+### Watch a recorded game
+
+The emulator keeps a recording of the games you play on it, on Stern Spike 2 and Spike 3.
+
+- **Open an emulator game** lists them. Pick one and it opens as a timeline: every switch, coil, mode, ball and score, in order.
+- **Press Play and the game runs again at its own speed,** or up to 8 times faster. Each switch and coil has a light that comes on when it did, and the score counts up as it was made.
+- **Drag the playhead to any moment.** The lights and the score show how the game stood right then.
+- **With reduced motion on, nothing plays.** Dragging the playhead still works.
 
 ### Save states
 

@@ -607,10 +607,29 @@ class DefsProject:
     def render(self, cid):
         """The container *cid* drawn on its screen as apiav lays it out (videos as their
         first picture).  Returns (image, [(node, depth)])."""
-        from PIL import Image, ImageDraw
+        from PIL import Image
         items = self.page_nodes(cid)
         W, H = self.screens.get(items[0][0].screen, SCREEN_MAIN)
         img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+        for _n, im, x, y in self.layers(items, (W, H)):
+            img.alpha_composite(im, (x, y)) if x >= 0 and y >= 0 else img.paste(im, (x, y), im)
+        return img, items
+
+    def render_layers(self, cid):
+        """Every item of screen *cid* by itself (PAD-2354): ``(backdrop, [(order, picture,
+        (x, y, w, h))], items)``, bottom to top, each cropped to what it shows."""
+        from PIL import Image
+        from . import scene_layers
+        items = self.page_nodes(cid)
+        size = self.screens.get(items[0][0].screen, SCREEN_MAIN)
+        drawn = ((str(n.order), im.convert("RGBA"), x, y) for n, im, x, y in self.layers(items, size))
+        return Image.new("RGB", size, (0, 0, 0)), scene_layers.pack(drawn, size), items
+
+    def layers(self, items, size):
+        """Each of *items* (:meth:`page_nodes`) that shows something, bottom to top, as
+        ``(node, RGBA picture, x, y)`` on a screen of *size*."""
+        from PIL import Image, ImageDraw
+        W, H = size
         for n, _ in items:
             a = self.attrs(n)
             x, y, w, h = (int(round(v)) for v in n.box)
@@ -628,18 +647,18 @@ class DefsProject:
                     if bw > 0 and bc:
                         for i in range(bw):
                             d.rectangle([x + i, y + i, x + w - 1 - i, y + h - 1 - i], outline=tuple(bc))
-                    img.alpha_composite(layer)
+                    yield n, layer, 0, 0
             elif n.kind in ("Image", "Video"):
                 im = self.picture(a) if n.kind == "Image" else self.frame(a)
                 if im is None:
                     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
                     ImageDraw.Draw(layer).rectangle([x, y, x + w - 1, y + h - 1], fill=(40, 40, 56, 255),
                                                     outline=(110, 110, 140, 255))
-                    img.alpha_composite(layer)
+                    yield n, layer, 0, 0
                     continue
                 if im.size != (w, h):
                     im = im.resize((w, h))
-                img.alpha_composite(im, (x, y)) if x >= 0 and y >= 0 else img.paste(im, (x, y), im)
+                yield n, im, x, y
             elif n.kind == "Text":
                 text = self.words(a)
                 if not text:
@@ -662,8 +681,7 @@ class DefsProject:
                     kw = {"stroke_width": bw, "stroke_fill": tuple(bc)} if bw > 0 and bc else {}
                     # the outline starts at the box's edge (rig): the letters sit in by its width
                     d.text((tx + bw + off, ty + bw + i * (asc + desc)), ln, font=f, fill=tuple(col), anchor="la", **kw)
-                img.alpha_composite(layer)
-        return img, items
+                yield n, layer, 0, 0
 
     # -- what the page may change -------------------------------------------------
     def fixed_reason(self, n):

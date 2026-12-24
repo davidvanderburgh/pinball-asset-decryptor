@@ -550,8 +550,8 @@ class WebWindow:
             "Scenes": (g("scenes") and not g("dmd_shades")) or g("godot_scenes") or g("ap_screens"),
             "Color Profile": ((g("replace_image") or g("replace_video"))
                               and not g("dmd_shades")),
-            # Simon (2026-12-16): themes are Stern Spike 2's (scene_variants), where Scenes is
-            # parity: themes are Stern Spike 2 scene variants
+            # Simon (2026-12-16): Themes shows where Scenes does (scene_variants)
+            # parity: only Stern cards have themes (Spike 2 and Spike 3)
             "Themes": g("scenes") and not g("dmd_shades") and getattr(mfr, "key", "") == "stern",
             "Retheme Map": g("replace_audio") or g("replace_video") or g("replace_image") or g("replace_text"),
             "Write": g("write"),

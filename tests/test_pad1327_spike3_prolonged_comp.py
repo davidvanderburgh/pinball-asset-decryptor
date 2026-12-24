@@ -502,7 +502,7 @@ int main(void)
 
 def test_the_index_menu_frame_at_spike3s_word_size(tmp_path):
     src = RUNTIME.read_text(encoding="utf-8")
-    i = src.index("static unsigned long comp_frame_sp;")
+    i = src.rindex("static unsigned long comp_frame_sp;")      # the block itself: the start menu names it earlier
     fns = "\n".join([_comp_block(src), src[i:src.index("\n\n", i)]] + [R._lift(src, s) for s in (
         "static const char *comp_name(void)", "static void comp_frame_restore(void)",
         "static unsigned comp_frame_cursor(unsigned cursor, unsigned n, unsigned left, unsigned right)",

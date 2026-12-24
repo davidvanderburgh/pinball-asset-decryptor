@@ -241,12 +241,17 @@ def _defaults(title, programs):
     raise CgcSettingsError("This game's settings couldn't be read.")
 
 
-def bake(source, values, names, log=None):
+def bake(source, values, names, log=None, card=None):
     """``(n, {rel: bytes})``: the programs of the project folder *source* with
     *values* as their factory defaults.  The remakes have no editable
-    high-score names, so *names* is not used."""
+    high-score names, so *names* is not used.  A project with no game program
+    in it (Monster Bash ones extracted before PAD-2424) takes the one on the
+    original *card*."""
     n, files = 0, {}
-    for rel, data in _from_project(source).items():
+    programs = _from_project(source)
+    if not programs and card and os.path.isfile(card):
+        programs = _from_card(card)[1]
+    for rel, data in programs.items():
         mod = _kind(rel, data)
         if mod is None:
             continue

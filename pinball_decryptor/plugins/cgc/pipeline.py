@@ -369,6 +369,11 @@ class ExtractPipeline(BasePipeline):
                 f"{rdump_stage_exec}' {inner_exec} 2>&1",
                 timeout=1800,
             )
+            # rdump keeps the card's permissions, and Monster Bash's rom
+            # folder is its owner's alone (0700): read from Windows it looked
+            # empty, so projects came out without the game's ROM (PAD-2424).
+            self.executor.run(f"chmod -R u+rwX,a+rX {rdump_stage_exec}",
+                              timeout=120)
             # debugfs returns 0 even when rdump fails; verify at least
             # one file landed.
             subtree_basename = game_root.rsplit("/", 1)[-1]
@@ -952,7 +957,8 @@ class WritePipeline(BasePipeline):
         from . import settings as cgc_settings
         self._log("Writing the default settings...", "info")
         try:
-            n, files = cgc_settings.bake(self.assets_dir, want, {}, self._log)
+            n, files = cgc_settings.bake(self.assets_dir, want, {}, self._log,
+                                         card=self.original_img)
         except (OSError, ValueError) as e:
             self._log("  ! Couldn't write the default settings (%s); the "
                       "build keeps the game's own." % e, "warning")
@@ -969,8 +975,9 @@ class WritePipeline(BasePipeline):
             os.makedirs(os.path.dirname(out[rel]), exist_ok=True)
             with open(out[rel], "wb") as f:
                 f.write(data)
-            shutil.copymode(os.path.join(self.assets_dir, *rel.split("/")),
-                            out[rel])
+            own = os.path.join(self.assets_dir, *rel.split("/"))
+            if os.path.isfile(own):      # else it came from the card
+                shutil.copymode(own, out[rel])
         return out
 
     def _put_custom_modes(self):
@@ -3300,7 +3307,11 @@ def _copy_tree_into(src_root, dst_root, log_cb=None, progress_cb=None,
     if not os.path.isdir(src_root):
         raise FileNotFoundError(f"Source staging dir missing: {src_root}")
     entries = []
-    for dirpath, dirs, files in os.walk(src_root):
+
+    def unreadable(err):                 # os.walk skips such a folder quietly
+        raise err
+
+    for dirpath, dirs, files in os.walk(src_root, onerror=unreadable):
         for d in dirs:
             entries.append((os.path.join(dirpath, d), True))
         for f in files:

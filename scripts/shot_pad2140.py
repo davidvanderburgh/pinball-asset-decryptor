@@ -1,6 +1,6 @@
 """PAD-2140 proof shots: the Default Settings tab on an American Pinball game.
 
-    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky|spooky-names|spooky-h78|spooky-looney|dp|bof|jjp] [project]
+    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky|spooky-names|spooky-h78|spooky-looney|dp|bof|jjp|cgc|cgc-cactus|pedretti|pedretti-funhouse|stern-sam] [project]
 
 [project] is an extracted project folder to use as the Write tab's project
 (Halloween's settings are read from it); a fresh empty one otherwise.
@@ -53,6 +53,12 @@ ROWS = {
                       ("standard.balls_per_game", "5")),
     # The Godfather (JJP) ships with free play on: the shot turns it off
     "jjp": (("freeplay", "0"), ("ballspergame", "5")),
+    # PAD-2424: Monster Bash ships with free play off, Cactus Canyon with it on
+    "cgc": (("free_play", "1"), ("balls_per_game", "5")),
+    "cgc-cactus": (("free_play", "0"), ("balls_per_game", "5")),
+    "pedretti": (("free_play", "0"), ("balls_per_game", "5")),
+    "pedretti-funhouse": (("enable_free_play", "0"), ("ball_per_play", "5")),
+    "stern-sam": (("SAM_FREE_PLAY", "1"), ("SAM_BALLS_PER_GAME", "5")),
 }
 
 
@@ -63,6 +69,8 @@ def main():
     mode = sys.argv[4] if len(sys.argv) > 4 else "after"
     mfr = sys.argv[5] if len(sys.argv) > 5 else "ap"
     rows = ROWS.get(mfr, ())
+    # SAM has the full list alone, edited a row at a time
+    listed = mfr == "stern-sam"
     mfr = mfr.split("-")[0]              # spooky-names / -h78: Spooky
     scratch = tempfile.mkdtemp(prefix="pad2140-")
     project = os.path.join(scratch, "Game Extract")
@@ -110,19 +118,37 @@ def main():
                 webui_shot.api(url, "ui.select_tab", "defaults")
                 for _ in range(60):
                     st = (webui_shot.state(url) or {}).get("defaults") or {}
-                    if isinstance(st, dict) and st.get("values"):
+                    if isinstance(st, dict) and (st.get("loaded") if listed
+                                                 else st.get("values")):
                         break
                     time.sleep(1)
                 for name, value in rows:
+                    if listed:
+                        webui_shot.api(url, "defaults.edit_apply", name, value)
+                        continue
                     webui_shot.api(url, "ui.set", "defaults",
                                    "val:" + name, value)
-                webui_shot.api(url, "ui.set", "defaults", "hs:0:initials",
-                               "PAD")
+                if not listed:
+                    webui_shot.api(url, "ui.set", "defaults",
+                                   "hs:0:initials", "PAD")
                 webui_shot.api(url, "defaults.commit")
                 time.sleep(3)
+                if listed:
+                    page.mouse.move(800, 700)    # the list draws only what shows
+                    row = page.locator("text=/Balls Per Game.*0x/").first
+                    for _ in range(60):
+                        if row.count():
+                            row.evaluate(
+                                "e => e.scrollIntoView({block: 'center'})")
+                            break
+                        page.mouse.wheel(0, 100)
+                        time.sleep(0.2)
+                    time.sleep(1)
             page.screenshot(path=out, full_page=False)
             print("shot", out, flush=True)
-            if mode not in ("before", "before-tab"):
+            # no high-score card on the remakes and Pedretti's kits
+            if (mode not in ("before", "before-tab")
+                    and page.locator(".dflt-card-hs").count()):
                 page.locator(".dflt-card-hs").scroll_into_view_if_needed()
                 time.sleep(1)
                 hs = out[:-4] + "_hs.png"

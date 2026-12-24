@@ -1,6 +1,7 @@
 """PAD-2424: Default Settings on Chicago Gaming's remakes, Stern SAM and
 Pedretti's two kits.  Every program here is made up: the same tables as the
 games', none of their bytes."""
+import os
 import struct
 import types
 import zipfile
@@ -305,6 +306,59 @@ def test_cgc_project_folder(tmp_path, monkeypatch):
     assert n == 1 and list(files) == ["mm/rom/a.rom"]
     n, files = cgc_settings.bake(str(tmp_path), {"balls_per_game": 3}, {})
     assert not files        # the game's own value changes nothing
+
+
+def test_cgc_project_without_its_rom_uses_the_cards(tmp_path, monkeypatch):
+    """Monster Bash projects extracted on Windows had an empty rom folder."""
+    card = tmp_path / "card.img"
+    card.write_bytes(b"x")
+    project = tmp_path / "project"
+    (project / "mbdata" / "rom").mkdir(parents=True)
+    monkeypatch.setattr(cgc_settings, "_from_card", lambda path: (
+        "Monster Bash Remake", {"mbdata/rom/mb_106b.bin": wpc_rom()}))
+    want = {"balls_per_game": 4}
+    assert cgc_settings.bake(str(project), want, {}) == (0, {})
+    n, files = cgc_settings.bake(str(project), want, {}, card=str(card))
+    assert n == 1 and list(files) == ["mbdata/rom/mb_106b.bin"]
+
+    from pinball_decryptor.plugins.cgc.pipeline import WritePipeline
+    logs = []
+    w = WritePipeline(str(card), str(project), str(tmp_path / "out.img"),
+                      lambda t, level="info": logs.append(t),
+                      lambda *a: None, lambda *a: None, lambda *a: None)
+    w.default_settings = {"settings": want, "high_scores": {}}
+    out = w._bake_defaults()
+    with open(out["mbdata/rom/mb_106b.bin"], "rb") as f:
+        assert f.read() == files["mbdata/rom/mb_106b.bin"]
+    assert any("1 put into the game program" in t for t in logs)
+
+
+def test_cgc_extract_reads_folders_only_their_owner_may():
+    """rdump keeps the card's 0700 on Monster Bash's rom folder; the stage is
+    opened up before Windows copies it out."""
+    import inspect
+    from pinball_decryptor.plugins.cgc import pipeline
+    src = inspect.getsource(pipeline.ExtractPipeline)
+    assert src.index("'rdump {game_root}") < src.index(
+        "chmod -R u+rwX,a+rX {rdump_stage_exec}") < src.index(
+        "_copy_tree_into(")
+
+
+def test_cgc_copy_out_stops_at_a_folder_it_cannot_read(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.cgc import pipeline
+    src = tmp_path / "stage"
+    (src / "rom").mkdir(parents=True)
+    (src / "a.txt").write_text("a")
+    real = os.scandir
+
+    def scandir(path="."):
+        if os.path.basename(str(path)) == "rom":
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    with pytest.raises(PermissionError):
+        pipeline._copy_tree_into(str(src), str(tmp_path / "out"))
 
 
 # ---------------------------------------------------------------------------

@@ -521,7 +521,7 @@ def test_write_card_runs_through_and_closes_the_original(tmp_path, monkeypatch):
         {"jobs": [("pk/v.asset", str(whole))], "cleanup": None}, None, None))
     monkeypatch.setattr(E, "_work_dir", lambda *a, **k: str(tmp_path / "w"))
     monkeypatch.setattr(W, "plan_sounds", lambda *a, **k: [])
-    monkeypatch.setattr(W, "_Copier", lambda s, d: NS(wait=lambda *a: None,
+    monkeypatch.setattr(W, "_Copier", lambda s, d, key_source=None: NS(wait=lambda *a: None,
                                                       join=lambda: None))
     refreshed = []
     monkeypatch.setattr(W, "_sidx_new_files", lambda r, jobs, work, log: ([], None))   # PAD-1284: no new file

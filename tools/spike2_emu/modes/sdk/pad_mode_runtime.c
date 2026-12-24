@@ -42728,7 +42728,8 @@ int pm_cfg_setting(const char *name, int fallback)
  *                                               changed in the service menu AFTER setting a theme override the theme
  *                                               setting"); with no MUSIC MODE row the theme's m plays
  *     vmark <TAB> <hex>                          a piece of one of the game's VIDEO shaders (hex of its text): a shader
- *                                               the game hands GL that holds it draws clips
+ *                                               the game hands GL that holds it draws clips (Spike 3: the line that
+ *                                               declares its video picture, samplerExternalOES)
  *     vlook <TAB> <set> <TAB> <hex>              the theme's video colour profile: GLSL (hex) defining
  *                                               vec4 padv_cp(vec4), run on every video shader's colour while the
  *                                               game started on that set (THEME VIDEO, below)
@@ -43215,6 +43216,13 @@ static void vth_arm(void)
         return;
     }
     if (!scnv_marks) { say("theme video: off - scenes.cfg names none of the game's video shaders"); return; }
+#if PM_A64
+    /* PAD-2377: Spike 3's program is position-independent, so its slot is found in its own tables, as the flip's is */
+    (void)v;
+    vth_real_source = (void (*)(unsigned, int, const char *const *, const int *))hl_slot(
+        "glShaderSource", "libGLESv2.so.2", (void *)vth_source);
+    if (!vth_real_source) { say("theme video: off - the game's glShaderSource cannot be hooked"); return; }
+#else
     if (!scnv_shader_got || !maps_has(scnv_shader_got, 4, MAP_R | MAP_GAME)) {
         say("theme video: off - scenes.cfg names no import slot of the game's program for glShaderSource");
         return;
@@ -43231,6 +43239,7 @@ static void vth_arm(void)
     }
     if (!vth_real_source) { say("theme video: off - no glShaderSource to call on"); return; }
     *(volatile unsigned *)(unsigned long)scnv_shader_got = (unsigned)(unsigned long)vth_source;
+#endif
     say("theme video: armed - theme %u's look on the game's video shaders (%u piece(s) to know them by)", scnv_vset,
         scnv_marks);
 }
@@ -43263,10 +43272,9 @@ static void scnv_arm(void)
     }
 #if PM_A64
     /* PAD-2144: Spike 3. Both fopen exports call on to libc's; the frame is the game's drmModePageFlip, its import slot
-     * found in the program's own tables (no "got" line: the program is position-independent). Pictures only: the
-     * Spike 3 Write stages no video look, music or clips for a theme */
+     * found in the program's own tables (no "got" line: the program is position-independent). PAD-2377: a theme's
+     * video look, music and clips too, so a theme with no scene file arms as well */
     (void)k; (void)v;
-    if (!scnv_n) { say("image sets: off - scenes.cfg names no scene file (Spike 3 swaps the pictures only)"); return; }
     if (!scnv_real_fopen64) scnv_real_fopen64 = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
     if (!scnv_real_fopen) scnv_real_fopen = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen");
     if (!scnv_real_fopen64 || !scnv_real_fopen) { say("image sets: off - no fopen after this object's own"); return; }
@@ -43288,6 +43296,7 @@ static void scnv_arm(void)
     if (scnv_tlive)
         say("themes: THEMES at 0x%08" PMA "; this start shows theme %u (pictures set %u)", scnv_tlive, scnv_tboot,
             scnv_boot);
+    vth_arm();
 #else
     /* eglSwapBuffers: the game program's import slot, re-pointed to note the setting once a frame. What is called on:
      * a slot already bound (to the library, or to the picture settings' hook, armed before this) is kept; a slot still

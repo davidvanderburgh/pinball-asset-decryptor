@@ -424,7 +424,9 @@ def video_marks(elf):
     """Pieces of the game program's VIDEO shaders, by which the runtime knows them: ``[text]``. Each is the shader's
     main() up to its last colour write - what PAD-305's correction (which rewrites that write) leaves as it was. The
     YUV shader (it reads ``textureYSampler``) and the video player's own (reached only pc-relative: shader_profile's
-    pcrel_census, ``SpiVideoPlayer`` on every Spike 2 title on hand)."""
+    pcrel_census, ``SpiVideoPlayer`` on every Spike 2 title on hand). PAD-2377: a Spike 3 (64-bit) program draws its
+    clips through external textures, so there the line declaring one is the piece: nothing else in the game has it, and
+    main() itself is too short in the sprites' shader to tell apart."""
     from . import shader_profile
     raw = bytes(elf)
     shaders = shader_profile.fragment_shaders(raw)
@@ -441,7 +443,17 @@ def video_marks(elf):
         piece = text[main:last] if 0 <= main < last else ""
         if len(piece) >= 24 and piece not in out:
             out.append(piece)
+    # parity: only Spike 3 programs draw their clips through external textures
+    if shader_profile.is_a64(raw):
+        for _off, text in shaders:
+            for piece in _EXTERNAL_RE.findall(text):
+                if piece not in out:
+                    out.append(piece)
     return out
+
+
+#: PAD-2377: how a Spike 3 shader declares the clip it draws
+_EXTERNAL_RE = re.compile(r"uniform\s+samplerExternalOES\s+\w+\s*;")
 
 
 # ---- the sets themselves: names, made and removed on the app's set picker -----------------------------------------
@@ -1300,13 +1312,13 @@ def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=()
     carries no modes, *force* a rig run's own set. Simon (2026-12-16): *music* ``{set: music mode}``, *marks* the
     game's video shaders' pieces (:func:`video_marks`), *looks* ``{set: GLSL}`` (:func:`video_look_glsl`); a look needs
     *slots* to name glShaderSource. PAD-2144: *slots* None on Spike 3 - no ``got`` lines (the
-    64-bit runtime finds the game's drmModePageFlip slot itself, and the program is position-independent)."""
+    64-bit runtime finds the game's drmModePageFlip and glShaderSource slots itself, and the program is position-independent)."""
     out = ["# image sets: which scene file a screen reads, by the operator's IMAGE SET"]
     if only:
         out.append("only")
     for sym in (SYMBOLS if slots is not None else ()):
         out.append("got\t%s\t0x%08x" % (sym, slots[sym]))
-    if looks and marks:
+    if looks and marks and slots is not None:
         out.append("got\tglShaderSource\t0x%08x" % slots["glShaderSource"])
     out.append("setting\t0x%08x\t%d" % (live or 0, sets))
     if theme:       # Simon (2026-12-16): "We need a new service item in there for THEMES"
@@ -1407,12 +1419,7 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
     # Simon (2026-12-16): each theme's music mode and video look (a theme may have nothing else)
     music = {n: m for n, m in (sets.get("music") or {}).items() if n <= len(sets["names"])}
     looks, marks = {}, []
-    # parity: PAD-2377 a theme's video look and music on Spike 3
-    if arch == "a64" and (music or sets.get("video")):     # PAD-2144
-        log("Themes: the themes' video looks and music are left out. A Spike 3 card swaps a theme's pictures only.",
-            "warning")
-        music = {}
-    elif not theme and (music or sets.get("video")):
+    if not theme and (music or sets.get("video")):
         log("Themes: the themes' video looks and music are left out - they need the THEMES row in the service menu "
             "(IMAGE SET picks the pictures only).", "warning")
         music = {}
@@ -1424,7 +1431,8 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
             looks[n] = video_look_glsl(prof)
     if looks:
         try:
-            slots.update(_shader_slot(game_elf))
+            if slots is not None:                       # PAD-2377: a Spike 3 card's runtime finds the slot itself
+                slots.update(_shader_slot(game_elf))
             marks = video_marks(game_elf)
         except SceneVariantError as e:
             log("Themes: the video looks are left out - %s." % e, "warning")

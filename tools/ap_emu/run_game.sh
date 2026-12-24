@@ -52,7 +52,7 @@ LAUNCHER=$(cat "$BUILD/launcher")
 # Which Python: the bytecode says (2.7's magic is 03f3; Galactic Tank
 # Force's 2026 build is 3.14, 2b0e, and ships its sources too).
 GPY=$AP_PY/bin/python2
-if [ "$(find "$BUILD" -maxdepth 3 -name '*.pyc' -print -quit | xargs head -c 2 | od -An -tx1 | tr -d ' ')" != 03f3 ]; then
+if [ "$(find "$BUILD" -maxdepth 3 -name '*.pyc' -print -quit | xargs -d '\n' head -c 2 | od -An -tx1 | tr -d ' ')" != 03f3 ]; then
     GPY=$AP_PY3/bin/python3
 fi
 [ -x "$GPY" ] || { echo "run_game.sh: no $GPY (setup.sh)" >&2; exit 2; }
@@ -180,12 +180,20 @@ fi
 # game the way the machine does: the folder goes beside the launcher as pad/, and the launcher gets the loader its
 # game-code package carries (tools/proc_modes/procloader.py), in the rig's copy only (the hard link is broken first).
 # PADMODES_PORT=1 has the runtime write the title's port report to $AP_RIG/padmodes_port.json.
+# PAD-2427: a watched Try it (watch.id beside the modes) has its Blocks modes keep their files in $AP_RIG/blk, where
+# blkwatch.sh reads them. Made anew at every start.
 MODES_ENV=""
+rm -rf "$AP_RIG/blk"
 if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     LDIR=$(dirname "$G/$LAUNCHER")
     rm -rf "$LDIR/pad"; cp -r "$PADMODES_DIR" "$LDIR/pad"; chown -R "$AP_USER": "$LDIR/pad"
     python3 "$AP_TOOLS/../proc_modes/procloader.py" "$G/$LAUNCHER" && chown "$AP_USER": "$G/$LAUNCHER"
     MODES_ENV="PAD_MODES_LOG=$AP_RIG/padmodes.log"
+    if [ -f "$PADMODES_DIR/watch.id" ]; then
+        mkdir -p "$AP_RIG/blk"; chmod 777 "$AP_RIG/blk"
+        cp "$PADMODES_DIR/watch.id" "$AP_RIG/blk/watch.id"
+        MODES_ENV="$MODES_ENV PAD_BLK_DIR=$AP_RIG/blk"
+    fi
     echo "run_game.sh: custom modes in $LDIR/pad (from $PADMODES_DIR)"
 fi
 [ "${PADMODES_PORT:-0}" = 1 ] && MODES_ENV="$MODES_ENV PADMODES_PORT=$AP_RIG/padmodes_port.json"
@@ -238,7 +246,8 @@ fi
 # big title loads its assets for a minute or more before that.
 for i in $(seq 1 3000); do
     grep -q '^[0-9:]* run_loop' "$AP_RIG/rig.log" && break
-    [ "$i" -gt 50 ] && ! ap_game_alive && break
+    # gone = its start script ended too: a busy PC can take longer than this to get to the game
+    [ "$i" -gt 50 ] && ! ap_game_alive && ! pgrep -f "^bash $AP_RIG/ns.sh" >/dev/null && break
     sleep 0.1
 done
 if ap_game_alive && grep -q '^[0-9:]* run_loop' "$AP_RIG/rig.log"; then

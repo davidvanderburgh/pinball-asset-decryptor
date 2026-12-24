@@ -652,6 +652,8 @@ class MachinesMixin:
                "noun": machines.noun(mfr),
                "page_words": code_watch.page_words(mfr),
                "transfer": self._can_transfer(mfr),
+               # parity: Stern's new code is a card image, with words of its own; the others' is their own file
+               "shared_move": mfr != "stern",
                "title": (info or {}).get("title") or m.get("label") or "",
                "edition": (info or {}).get("edition") or "",
                "build": (info or {}).get("build") or "",
@@ -728,8 +730,7 @@ class MachinesMixin:
             return None
 
     def _can_transfer(self, mfr_key):
-        """Whether the maker's Mod Pack tab carries mods onto new code
-        (Stern's); the others' Mod Pack only exports and imports."""
+        """Whether the maker's Mod Pack tab carries mods onto new code."""
         mfr = next((x for x in getattr(self.window, "manufacturers", ())
                     if x.key == mfr_key), None)
         caps = getattr(mfr, "capabilities", None)
@@ -1318,8 +1319,8 @@ class MachinesMixin:
             return False
         self.window.select_tab("modpack")
         if not r.get("transfer"):
-            # JJP, BoF: their Mod Pack exports and imports a pack; there is
-            # no transfer whose field 1 to fill
+            # a maker without the transfer: its Mod Pack only exports and
+            # imports, and there is no field 1 to fill
             return True
         src = getattr(self.window, "transfer_src_var", None)
         dst = getattr(self.window, "transfer_dst_var", None)
@@ -1333,7 +1334,7 @@ class MachinesMixin:
 
     @rpc
     def machines_update(self, mid, raw=None):
-        """PAD-1585: Update to <newer build> - this machine's project carried onto Stern's new card image by the
+        """PAD-1585: Update to <newer build> - this machine's project carried onto the maker's new file by the
         app (app._start_machine_update), told first what can't be carried.  Built, the machine is shown on the
         update and the Write tab is set to put it on the machine: Send to machine (over the network, its
         settings, audits and high scores stay) or Build / flash SD card.  *raw*: the card image already downloaded
@@ -1388,6 +1389,11 @@ class MachinesMixin:
             if made_only:
                 # PAD-2209: the new project only, no card yet: the machine keeps its card
                 w.select_tab("write")
+                if r.get("shared_move"):
+                    compat.messagebox.showinfo(
+                        "New project made",
+                        "The new project is made:\n    %s\n\nCheck it, then build it on the Write tab." % workspace)
+                    return
                 compat.messagebox.showinfo(
                     "New project made",
                     "The new project is made:\n    %s\n\nCheck it, then build the card from the Write "
@@ -1396,6 +1402,12 @@ class MachinesMixin:
             if os.path.isfile(build):
                 self.machines_rebind(mid, build)
             w.select_tab("write")
+            if r.get("shared_move"):
+                compat.messagebox.showinfo(
+                    "Update built",
+                    "%s is built:\n    %s\n\nPut it on the machine the way you install any build of yours. The Write "
+                    "tab is set to it." % (r["name"] or "The update", build))
+                return
             compat.messagebox.showinfo(
                 "Update built",
                 "%s is built:\n    %s\n\nPut it on the machine from the Write tab: Send to machine sends only "

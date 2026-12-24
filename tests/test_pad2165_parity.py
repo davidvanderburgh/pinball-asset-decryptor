@@ -83,7 +83,7 @@ _FORMS = "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 3,Spike 2,Spike 1"
 
 #: PAD-2355: which platforms have each feature, checked against the app by hand
 EXPECTED = {
-    "Music modes": "JJP,PB,Spooky," + _S23,
+    "Music modes": "JJP,PB,Spooky,BoF,AP,DP," + _S23,
     "Start Menu": "Spike 2,Spike 3",
     "Themes": _S23,
     "Voice studio": _TWELVE,
@@ -95,8 +95,8 @@ EXPECTED = {
     "Video quality report": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Video source search": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Partition Explorer": "BoF,CGC,DP,JJP,PB,Spooky," + _S23 + ",Spike 1",
-    "Random clips": "JJP,PB,Spooky," + _S23,
-    "Theme video look and music": "Spike 2",
+    "Random clips": "JJP,PB,Spooky,BoF,DP," + _S23,
+    "Theme video look and music": _S23,
     "Godot projects": "BoF,Spooky,Spike 3",
     "Build queue": _TWELVE,
     "Write list shows settings, clips and modes": _FORMS,
@@ -105,7 +105,7 @@ EXPECTED = {
     "Keep decoded sounds for the next extract": "Spike 2",
     "Project on the card": _S23,
     "Modes in a mod pack": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 1," + _S23,       # PAD-2363
-    "Transfer to a new version": _S23,
+    "Transfer to a new version": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,SAM,Spike 1," + _S23,       # PAD-2364
     "Fast multi-boot build and update": "Spike 2",
     "My machines": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Captions": _S23,
@@ -122,8 +122,8 @@ EXPECTED = {
 
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
-SURVEY = {2358, 2364, 2367, 2368, 2369, 2370, 2372, 2373,
-          2375, 2376, 2377, 2378, 2379}
+SURVEY = {2367, 2368, 2369, 2370, 2372, 2373,
+          2375, 2376, 2378, 2379}
 
 
 class SurveyTest(unittest.TestCase):

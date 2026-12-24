@@ -132,6 +132,23 @@ def test_get_the_card_for_a_networked_machine(app, stern, tmp_path, monkeypatch)
     assert w.call("shellx.machines_get_close") and not _get(w)
 
 
+def test_update_to_hands_the_download_over(app, stern, tmp_path, monkeypatch):  # noqa: F811
+    """Update to with the downloaded card: the row's project update gets that file, and nothing is picked by hand."""
+    w = app
+    got = []
+    monkeypatch.setattr(shellx_machines.MachinesMixin, "_row", lambda self, mid: {
+        "id": mid, "mfr": "stern", "transfer": True, "card_missing": False, "card": "old.raw", "name": "", "multi": False})
+    monkeypatch.setattr(shellx_machines.MachinesMixin, "_open_machine_project", lambda self, mid: {
+        "id": mid, "mfr": "stern", "card": "old.raw", "project": "proj", "name": "", "multi": False})
+    monkeypatch.setattr(type(w.app), "_start_machine_update",
+                        lambda self, *a, **k: got.append((a[0], k.get("raw"))) or True)
+    card = tmp_path / "down" / CARD
+    card.write_bytes(b"x")
+    w.window.service("shellx")._sg = {"step": "done", "kind": "card", "path": str(card), "target": "m1", "address": ""}
+    assert w.call("shellx.machines_get_update")
+    assert got == [("m1", str(card))]
+
+
 def test_get_the_stick_and_cancel(app, stern, tmp_path, monkeypatch):  # noqa: F811
     w = app
     stick = tmp_path / "stick"

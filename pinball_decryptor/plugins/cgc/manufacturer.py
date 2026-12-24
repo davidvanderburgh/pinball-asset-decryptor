@@ -25,6 +25,7 @@ class CGCManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
+        mod_transfer=True,
         transcribe=True,
         # PAD-2361: Auto-name music.  Pulp Fiction plays shortened cuts of
         # real songs (Jungle Boogie, You Never Can Tell) as pfmusic_sound_nnn.
@@ -35,6 +36,8 @@ class CGCManufacturer(Manufacturer):
         # PAD-2382: the Emulate tab (tools/cgc_emu, tools/cgcpf_emu)
         emulate_cgc=True,
         # PAD-2162: custom modes, hosted in the remake's game program and put in by Write
+        # PAD-2424: the Default Settings tab, plugins/cgc/settings.py
+        settings_editor=True,
         cgc_modes=True,  # parity: the remakes' own rules hosts (the WPC emumm program and Cactus Canyon's pin; Pulp Fiction left out)
         # WPC remakes (MM/AFM/MB) ship the original Williams ROM --
         # surfaces a "Decode DMD scenes (experimental)" checkbox that
@@ -94,6 +97,14 @@ class CGCManufacturer(Manufacturer):
             "card: see the game's files, preview pictures and text, and "
             "extract any file or folder.",
     )
+
+    def version_layout(self, assets_dir):
+        """The bank sounds and DMD pictures are only numbered; Cactus Canyon's own sounds and pictures have
+        their name behind the number."""
+        from ...core.version_pairing import Layout
+        return Layout(self.key, numbered=r"data/.*_sound_\d+\.wav$|dcs_audio/|dmd/",
+                      counted=r"(new_audio|display_art)/",
+                      made_dirs=("new_audio", "display_art", "videos", "dcs_audio", "dmd"))
 
     def open_partition_image(self, path):
         from ...core.partition_image import PartitionImage

@@ -46,8 +46,9 @@ def test_every_port_holds_what_the_runtime_needs():
         assert p["switches"] and p["game_modes"] and p["coils"], label
         assert set(p["coil_holds"]) <= set(p["coils"]), label
         assert p["points_scale"] >= 1 and p["points_round"] == 10, label
-        # a video mode, a start_hold and a penalty are not on BoF: the check names them
-        assert {"video_mode", "start_hold", "penalty"} <= set(BM.ms().keys_not_here(p)), label
+        # a start_hold and a penalty are not on BoF: the check names them; a video mode is (PAD-2358)
+        assert {"start_hold", "penalty"} <= set(BM.ms().keys_not_here(p)), label
+        assert "video_mode" not in BM.ms().keys_not_here(p), label
         # in the place of the game's modes is: cooper's Modes.add is looked at first
         assert "in_place_of" not in BM.ms().keys_not_here(p), label
 
@@ -62,11 +63,11 @@ def test_the_check_names_what_bof_cannot_do(tmp_path):
     d = tmp_path / "m"
     d.mkdir()
     (d / "title.cfg").write_text("game = winchester\n")
-    (d / "1_x.mode").write_text("name = X\nstart = sling_left\nshots = sling_right\nvideo_mode = a.vmode\n"
+    (d / "1_x.mode").write_text("name = X\nstart = sling_left\nshots = sling_right\nstart_hold = yes\n"
                                 "coil_hold = MAGNET_WEB 1000\n")
     _modes, problems = BM.mk().check(str(d), BM.load_port(WIN))
     text = " ".join(problems)
-    assert "video_mode" in text
+    assert "start_hold" in text
     assert "coil_holds" in text                        # a hold needs coil_holds = on in title.cfg
 
 
@@ -78,7 +79,7 @@ def test_a_port_is_made_from_the_runtimes_report():
            "points_scale_measured": {"asked": 100, "scored": 100, "multiplier": 1}}
     p = mk.make_port(raw, WIN, "Winchester Mystery House")
     assert p["title"] == "Winchester Mystery House" and p["game"] == "winchester" and p["version"] == "2026.04.29"
-    assert p["points_scale"] == 1 and "video_mode" in p["keys_not_here"]
+    assert p["points_scale"] == 1 and "video_mode" not in p["keys_not_here"]
     assert "KNOCKER" in p["coils"] and "MAGNET_WEB" in p["coil_holds"]
     assert "coil_names" not in p and "points_scale_measured" not in p
     for bad in (dict(raw, engine="unity"), dict(raw, points_scale_measured={}),
@@ -186,7 +187,7 @@ def test_the_tab_opens_the_selected_games_title(tmp_path, modes_home):
     st = t.state["bof"]
     assert st["on"] and st["ns"] == "bof" and st["label"] == WIN and st["maker"] == "Barrels of Fun"
     assert [m["file"] for m in st["modes"]] == ["2_seance_frenzy.mode", "1_spirit_rush.mode"]      # PAD-2265: by name
-    assert st["check"]["ok"] and st["video_ok"] is False
+    assert st["check"]["ok"] and st["video_ok"] is True
     assert "skillshot" in st["names"]["in_place"]
     b = st["build"]
     assert b["iso"] == str(fun) and b["iso_label"] == "Game update" and b["out_label"] == "Modes folder"

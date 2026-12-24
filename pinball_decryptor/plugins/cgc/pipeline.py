@@ -369,6 +369,11 @@ class ExtractPipeline(BasePipeline):
                 f"{rdump_stage_exec}' {inner_exec} 2>&1",
                 timeout=1800,
             )
+            # rdump keeps the card's permissions, and Monster Bash's rom
+            # folder is its owner's alone (0700): read from Windows it looked
+            # empty, so projects came out without the game's ROM (PAD-2424).
+            self.executor.run(f"chmod -R u+rwX,a+rX {rdump_stage_exec}",
+                              timeout=120)
             # debugfs returns 0 even when rdump fails; verify at least
             # one file landed.
             subtree_basename = game_root.rsplit("/", 1)[-1]
@@ -936,7 +941,44 @@ class WritePipeline(BasePipeline):
         self.output_img = output_img
         self.update = update
         self.update_from = update_from
+        # PAD-2424: {"settings": {row: value}, "high_scores": {}} from the
+        # Default Settings tab (app._hand_default_settings)
+        self.default_settings = None
+        self._defaults_dir = None
         self.executor = create_executor()
+
+    def _bake_defaults(self):
+        """PAD-2424: ``{rel: file}``, the game program with the Default
+        Settings tab's values in it, in a temp folder: the project's own
+        program is left as it is."""
+        want = (self.default_settings or {}).get("settings")
+        if not want:
+            return {}
+        from . import settings as cgc_settings
+        self._log("Writing the default settings...", "info")
+        try:
+            n, files = cgc_settings.bake(self.assets_dir, want, {}, self._log,
+                                         card=self.original_img)
+        except (OSError, ValueError) as e:
+            self._log("  ! Couldn't write the default settings (%s); the "
+                      "build keeps the game's own." % e, "warning")
+            self.default_settings = None    # not in this build (app._on_done)
+            return {}
+        if not files:
+            return {}
+        self._log("Default settings: %d put into the game program" % n,
+                  "success")
+        self._defaults_dir = pad_temp.mkdtemp(prefix="pad_cgc_defaults_")
+        out = {}
+        for rel, data in files.items():
+            out[rel] = os.path.join(self._defaults_dir, *rel.split("/"))
+            os.makedirs(os.path.dirname(out[rel]), exist_ok=True)
+            with open(out[rel], "wb") as f:
+                f.write(data)
+            own = os.path.join(self.assets_dir, *rel.split("/"))
+            if os.path.isfile(own):      # else it came from the card
+                shutil.copymode(own, out[rel])
+        return out
 
     def _put_custom_modes(self):
         """PAD-2162: the title's custom modes (the Modes tab) into the project's pad_mods/pad_rules.so/ and
@@ -957,6 +999,14 @@ class WritePipeline(BasePipeline):
                                 f"original image is unchanged.")
 
     def _run(self):
+        try:
+            self._run_build()
+        finally:
+            if self._defaults_dir:
+                shutil.rmtree(self._defaults_dir, ignore_errors=True)
+                self._defaults_dir = None
+
+    def _run_build(self):
         self._set_phase(0)
         self._log("Detecting game...", "info")
         game_key = detect_game(self.original_img)
@@ -999,6 +1049,7 @@ class WritePipeline(BasePipeline):
                       "success")
         changed, missing = _diff_assets(self.assets_dir, baseline,
                                         log=self._log)
+        changed.update(self._bake_defaults())
         # PAD-877: C under pad_mods/ is built for the machine in phase 3,
         # against the card's own libraries; its library ships like any file.
         mod_plan = M.mod_sources(self.assets_dir)
@@ -3256,7 +3307,11 @@ def _copy_tree_into(src_root, dst_root, log_cb=None, progress_cb=None,
     if not os.path.isdir(src_root):
         raise FileNotFoundError(f"Source staging dir missing: {src_root}")
     entries = []
-    for dirpath, dirs, files in os.walk(src_root):
+
+    def unreadable(err):                 # os.walk skips such a folder quietly
+        raise err
+
+    for dirpath, dirs, files in os.walk(src_root, onerror=unreadable):
         for d in dirs:
             entries.append((os.path.join(dirpath, d), True))
         for f in files:

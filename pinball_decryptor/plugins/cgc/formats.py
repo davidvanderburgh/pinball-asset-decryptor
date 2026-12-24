@@ -105,13 +105,16 @@ def read_mbr_partitions(path):
     (``type == 0``) are omitted.  No support for extended/logical
     partitions -- CGC images don't use them.
     """
-    parts = []
     with open(path, "rb") as f:
-        f.seek(0x1BE)
-        table = f.read(64)
-        f.seek(510)
-        if f.read(2) != MBR_MAGIC:
-            raise ValueError(f"{path}: not an MBR-partitioned image")
+        return parse_mbr(f.read(512), path)
+
+
+def parse_mbr(sector, path="this image"):
+    """:func:`read_mbr_partitions` of a first *sector* already read."""
+    parts = []
+    table = sector[0x1BE:0x1BE + 64]
+    if sector[510:512] != MBR_MAGIC:
+        raise ValueError(f"{path}: not an MBR-partitioned image")
     for i in range(4):
         entry = table[i * 16:(i + 1) * 16]
         boot, _, _, _, ptype, _, _, _, start_lba, sectors = struct.unpack(
@@ -249,7 +252,13 @@ def find_game_partition(emmc_img_path):
     emmc.img has 2 partitions: FAT16 boot + ext4 rootfs.  We want the
     ext4 one.
     """
-    parts = [p for p in read_mbr_partitions(emmc_img_path) if p["type"] == 0x83]
+    with open(emmc_img_path, "rb") as f:
+        return game_partition_of(f.read(512), emmc_img_path)
+
+
+def game_partition_of(sector, path="emmc.img"):
+    """:func:`find_game_partition` of an emmc.img's first *sector*."""
+    parts = [p for p in parse_mbr(sector, path) if p["type"] == 0x83]
     if not parts:
-        raise ValueError(f"{emmc_img_path}: no Linux (0x83) partition")
+        raise ValueError(f"{path}: no Linux (0x83) partition")
     return parts[0]

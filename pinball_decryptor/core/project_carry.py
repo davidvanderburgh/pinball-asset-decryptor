@@ -142,21 +142,22 @@ def _move_slots(val, to):
     return val, 0
 
 
-def apply_sections(src_saved, tgt, target_dir, audio_map):
+def apply_sections(src_saved, tgt, target_dir, audio_map, media=None):
     """Take *src_saved*'s other sections into *tgt* (the target's settings, changed in place). *audio_map* is the
     transfer's ``{old sound slot: [new slots]}``; a picture or clip slot goes to the same slot when the new extract
-    has it. Returns ``{"sections": [taken whole], "slots": [per-slot sections merged], "lost": slots left out}``."""
+    has it, or where *media* (``rel -> [new rel]``, :meth:`core.version_pairing.Pairing.media`) says. Returns ``{"sections": [taken whole], "slots": [per-slot sections merged], "lost": slots left out}``."""
     audio_map = audio_map or {}
 
-    def media(rel):
+    def _media(rel):
         if rel in audio_map:
             return list(audio_map[rel])
         if rel.startswith("audio/"):
             return []                                   # a sound the transfer did not match: its index is not it
         return [rel] if os.path.isfile(os.path.join(target_dir, *rel.split("/"))) else []
 
-    def sound(rel):
+    def _sound(rel):
         return list(audio_map.get(rel) or ())
+    media, sound = media or _media, media or _sound
 
     res = {"sections": [], "slots": [], "lost": 0}
     for key, val in (src_saved or {}).items():
@@ -186,18 +187,18 @@ def apply_sections(src_saved, tgt, target_dir, audio_map):
     return res
 
 
-def carry_marks(source_dir, target_dir, audio_map):
+def carry_marks(source_dir, target_dir, audio_map, media=None):
     """PAD-2288: the marks on the old extract's assets, on the same assets of the new one.  How many."""
     from . import asset_marks
     audio_map = audio_map or {}
 
-    def media(rel):
+    def _media(rel):
         if rel.startswith("audio/"):
             return list(audio_map.get(rel) or ())
         return [rel] if os.path.isfile(os.path.join(target_dir, *rel.split("/"))) else []
 
     try:
-        return asset_marks.carry(source_dir, target_dir, media)
+        return asset_marks.carry(source_dir, target_dir, media or _media)
     except OSError:
         return 0
 
@@ -247,15 +248,16 @@ def _copy(v):
 
 
 # ---------------------------------------------------------------------------------------------------- the files
-def plan_files(source_dir, target_dir):
+def plan_files(source_dir, target_dir, pairing=None):
     """``[(rel, size)]``: the files of the project folder *source_dir* that are its own (not the extraction, which
-    the new extract has its own of) and that *target_dir* does not have yet."""
+    the new extract has its own of) and that *target_dir* does not have yet. *pairing*: the two extracts'
+    :class:`core.version_pairing.Pairing`, for a maker that has one."""
     from . import checksums, project_bundle as PB
     if not source_dir or not target_dir or not os.path.isdir(source_dir) \
             or os.path.normcase(os.path.abspath(source_dir)) == os.path.normcase(os.path.abspath(target_dir)):
         return []
     try:
-        baseline = checksums.read_checksums(source_dir) or {}
+        baseline = (pairing.src_base if pairing else checksums.read_checksums(source_dir)) or {}
     except Exception:                                   # noqa: BLE001 - no baseline: nothing is known to be its own
         return []
     if not baseline:
@@ -265,6 +267,8 @@ def plan_files(source_dir, target_dir):
     for rel, path in PB._project_files(source_dir):
         if rel in baseline or rel in _SKIP_FILES or rel.split("/", 1)[0] in _SKIP_TOP:
             continue
+        if pairing and pairing.layout.made(rel):
+            continue
         if _SLOT_SOUND_RE.match(rel):
             # PAD-2209: one of the old version's sound slots under a name its baseline lost (renamed by
             # an older app), not a file of the project's own: in the new folder it is a second file for
@@ -272,7 +276,7 @@ def plan_files(source_dir, target_dir):
             continue
         if os.path.normcase(os.path.abspath(path)).startswith(inside):
             continue                                    # the new extract kept inside the old project folder
-        if os.path.exists(os.path.join(target_dir, *rel.split("/"))):
+        if os.path.exists(os.path.join(target_dir, *(pairing.to_target(rel) if pairing else rel).split("/"))):
             continue
         try:
             out.append((rel, os.path.getsize(path)))
@@ -281,7 +285,7 @@ def plan_files(source_dir, target_dir):
     return out
 
 
-def carry_files(source_dir, target_dir, files, log=None):
+def carry_files(source_dir, target_dir, files, log=None, to_target=None):
     """Put *files* (:func:`plan_files`) into *target_dir*: hard-linked (the same file, no second copy on the disk),
     or copied where a link can't be made (another drive). A file there is no room for is left where it is, and the
     settings keep naming it there. Returns ``{old full path: new full path}`` of the files carried."""
@@ -289,7 +293,7 @@ def carry_files(source_dir, target_dir, files, log=None):
     moved, linked, copied, left = {}, 0, 0, []
     for rel, size in files:
         src = os.path.join(source_dir, *rel.split("/"))
-        dst = os.path.join(target_dir, *rel.split("/"))
+        dst = os.path.join(target_dir, *(to_target(rel) if to_target else rel).split("/"))
         try:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
         except OSError:

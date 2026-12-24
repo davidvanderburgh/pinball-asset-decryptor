@@ -1452,7 +1452,7 @@ function SternGet({ g, running }) {
   const head = { look: "Looking for ", download: "Downloading ", unpack: "Unpacking ", copy: "Copying to the stick: ",
     failed: "Didn't get ", stopped: "Stopped: " }[g.step];
   const can = g.can || [];
-  return html`<section class=${cx("mach mach-getting", g.step)} aria-live="polite">
+  return html`<section class=${cx("mach-row mach-getting", g.step)} aria-live="polite">
     <span class="sx-logo mach-ic" aria-hidden="true"><${Icon} name=${g.step === "done" ? "check" : g.step === "failed" ? "warn" : "download"} /></span>
     <div class="stack grow" style="gap:4px;min-width:0">
       <b>${g.step === "done" ? g.label + (g.kind === "stick" ? " is on the USB stick" : " is downloaded") : head + g.label}</b>

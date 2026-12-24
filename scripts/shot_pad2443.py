@@ -93,6 +93,52 @@ class Stern(http.server.BaseHTTPRequestHandler):
         pass
 
 
+def clear_toasts(page):
+    for _ in range(8):
+        x = page.locator(".toast button")
+        if not x.count():
+            break
+        x.last.click()
+        page.wait_for_timeout(400)
+
+
+def shoot_motion(page, out_dir, prefix):
+    """From the open Get menu to the finished download, at real speed; stills of both ends."""
+    from PIL import Image
+    frames, t0 = [], time.monotonic()
+
+    def snap():
+        frames.append((time.monotonic() - t0, page.screenshot(type="jpeg", quality=88)))
+
+    def until(done, limit):
+        end = time.monotonic() + limit
+        while time.monotonic() < end and not done():
+            snap()
+            page.wait_for_timeout(60)
+
+    until(lambda: False, 1.2)
+    page.get_by_text("Card image, to send or write to a card").click()
+    ok = page.get_by_role("button", name="Choose this folder")
+    until(ok.is_visible, 10)
+    until(lambda: False, 1.2)
+    ok.click()
+    bar = page.locator(".mach-getting")
+    until(lambda: False, 6)
+    page.screenshot(path=os.path.join(out_dir, prefix + "downloading.png"))
+    until(lambda: "done" in (bar.get_attribute("class") or "") or "failed" in (bar.get_attribute("class") or ""), 60)
+    until(lambda: False, 2.5)
+    clear_toasts(page)
+    page.screenshot(path=os.path.join(out_dir, prefix + "downloaded.png"))
+    ims, waits = [], []
+    for i, (t, raw) in enumerate(frames):
+        im = Image.open(io.BytesIO(raw)).convert("RGB")
+        ims.append(im.resize((900, im.height * 900 // im.width), Image.LANCZOS).quantize(96, dither=0))
+        waits.append(max(20, int(((frames[i + 1][0] if i + 1 < len(frames) else t + 2) - t) * 1000)))
+    gif = os.path.join(out_dir, prefix + "download-motion.gif")
+    ims[0].save(gif, save_all=True, append_images=ims[1:], duration=waits, loop=0, optimize=False)
+    print("gif", len(ims), "frames", round(sum(waits) / 1000, 1), "s", os.path.getsize(gif) // 1024, "KB")
+
+
 def main():
     repo, out_dir, prefix = sys.argv[1:4]
     motion = "motion" in sys.argv[4:]
@@ -123,7 +169,7 @@ def main():
         settings = os.path.join(scratch, "settings.json")
         with open(settings, "w", encoding="utf-8") as f:
             json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern", "machines": rows,
-                       "machine_code_watch": True}, f)
+                       "machine_code_watch": True, "stern_download_dir": cards}, f)
         remote = os.path.join(scratch, "cfg", "pinball_decryptor", "remote_access")
         os.makedirs(remote)
         with open(os.path.join(remote, "machines.json"), "w", encoding="utf-8") as f:
@@ -141,7 +187,7 @@ def main():
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="msedge")
-            page = browser.new_page(viewport={"width": 1500, "height": 900})
+            page = browser.new_page(viewport={"width": 1500, "height": 1250})
             page.add_init_script("try { localStorage.setItem('pad.log.open', '0'); } catch (e) {}")
             page.goto(url)
             page.wait_for_function("window.__padReady === true", timeout=60000)
@@ -152,8 +198,9 @@ def main():
             page.wait_for_timeout(4000)
             ms = webui_shot.state(url)["shellx"]["machines"]
             print([(r["name"], r["build"], r["newer"], r["project_name"]) for r in ms["rows"]], ms["network"])
-            page.mouse.move(5, 890)
+            page.mouse.move(5, 1240)
             page.wait_for_timeout(1500)
+            clear_toasts(page)
             page.screenshot(path=os.path.join(out_dir, prefix + "my_machines.png"))
             get = page.locator("[data-addr='%s'] .mach-get" % DP)
             if get.count():
@@ -161,7 +208,7 @@ def main():
                 page.wait_for_timeout(1500)
                 page.screenshot(path=os.path.join(out_dir, prefix + "get_menu.png"))
                 if motion:
-                    shoot_motion(page, url, out_dir, prefix, cards)
+                    shoot_motion(page, out_dir, prefix)
             browser.close()
     finally:
         if proc is not None:

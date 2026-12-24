@@ -106,6 +106,7 @@ class SternGetMixin:
         """What the page's *target* (a row's id, or a machine's address) is: its watch key, the build it has, its
         words, its address and whether it has a project.  None when it is no Stern machine PAD knows the game of."""
         from ..plugins.stern.machine_info import watch_key
+        from .shellx_machines import update_why
         rows, _on, network = self._mach_last
         r = next((r for r in rows if r["id"] == target), None)
         if r is not None:
@@ -116,7 +117,7 @@ class SternGetMixin:
                     "title": " ".join(x for x in (r.get("title"), r.get("edition")) if x) or r.get("name"),
                     "address": r.get("address") or "", "row": r["id"],
                     # what the row's own Update to needs: a project, and nothing in the way of carrying it
-                    "project": bool(r.get("transfer") and not r.get("update_why"))}
+                    "project": bool(r.get("transfer") and not update_why(r))}
         n = next((n for n in network if n["address"] == target), None)
         if n is None or not n.get("key"):
             return None

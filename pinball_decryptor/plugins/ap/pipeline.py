@@ -136,14 +136,13 @@ class WritePipeline(BasePipeline):
         """PAD-2359: (the module, the title, its mode files as the update holds them) of the custom modes that go in
         with this build, or None.  Modes with problems stay out; with nothing else to write that stops the build."""
         import shutil
-        import tempfile
         from .. import proc_modes
-        from ...core import staged_modes
+        from ...core import pad_temp, staged_modes
         mod = proc_modes.maker("ap")
         label = mod.label_for_card(self.original_pkg)
         if not label or not staged_modes.anything(mod, label):
             return None
-        scratch = tempfile.mkdtemp(prefix="pad_ap_modes_")
+        scratch = pad_temp.mkdtemp(prefix="pad_ap_modes_")
         try:
             files = [(rel, src if isinstance(src, bytes) else open(src, "rb").read(), mode) for rel, src, mode in
                      mod.mk().pad_files(staged_modes.pack_folder(mod, label, scratch), mod.load_port(label))]

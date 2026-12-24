@@ -6566,6 +6566,13 @@ class StandaloneModPipeline(ModPipeline):
     Phases: Scan > Extract > Mount > Encrypt > Convert > Build ISO > Cleanup
     """
 
+    #: PAD-2359: the Default Settings tab's changes (the app fills it in; None again = not in this build)
+    default_settings = None
+    #: the title whose mode folder this build carries, what of it, and why it was left out
+    _title_label = ""
+    _title_words = ""
+    _title_left_out = ""
+
     def __init__(self, image_path, assets_folder, fl_dat_path,
                  log_cb, phase_cb, progress_cb, done_cb,
                  skip_duration_match=False, keep_full_length_paths=None):
@@ -6581,12 +6588,6 @@ class StandaloneModPipeline(ModPipeline):
         # PAD-1587: every file this build writes into the root (its Send record), and the project's remote access
         self._send_paths = set()
         self._remote_config = None
-        #: PAD-2359: the Default Settings tab's changes (the app fills it in; None again = not in this build)
-        self.default_settings = None
-        #: the title whose mode folder this build carries, what of it, and why it was left out
-        self._title_label = ""
-        self._title_words = ""
-        self._title_left_out = ""
 
     # ---- PAD-2359: the title's modes, random clips, sounds and default settings, in the same build
     def _title_gather(self):
@@ -6656,7 +6657,7 @@ class StandaloneModPipeline(ModPipeline):
         self.log("Adding %s..." % self._title_words, "info")
         x = self.executor.to_exec_path
         repo = multiboot_root.root_repo_dir(multiboot_core.rig_repo_dir())
-        scratch = tempfile.mkdtemp(prefix="pad_jjp_title_")
+        scratch = pad_temp.mkdtemp(prefix="pad_jjp_title_")
         lines = []
 
         def tool(args, timeout):

@@ -946,6 +946,9 @@ class Paths:
     def end(self, base, step):
         """Where the table at *base*, of entries *step* long, has to stop: at the next thing the program
         mentions by address."""
+        size = self.mem.sizes.get(base)
+        if size:
+            return base + size
         i = bisect.bisect_left(self.marks, base + max(step, 1))
         return self.marks[i] if i < len(self.marks) else U
 

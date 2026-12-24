@@ -85,7 +85,7 @@ class Reader:
         #: {object's address: the functions that hand it out}
         self.getters = {}
         self._table, self._rows, self._screen, self.show = 0, 0, None, None
-        self._showers = self._firsts = None
+        self._showers = self._firsts = self._tables = None
 
     def start(self, va):
         """Where the function holding *va* starts: its push, or the little before it that callers enter at."""
@@ -228,6 +228,8 @@ class Reader:
         if atom[0] != "m":
             return set()
         base, off = prog_base(atom[1])
+        if base == ("?",):
+            return self._memo(("row", atom), lambda: self.row(atom[1]))
         proc = base is not None and base[0] == "m" and isinstance(base[1], int)
         if proc and self.many(base[1]):
             return self._memo(("launch", at, off), lambda: self.launched(at, off))
@@ -237,7 +239,12 @@ class Reader:
             if self.from_block(base):
                 return self._memo(("screen", off, obj), lambda: self.shown(off + SETTINGS, obj))
             return self._memo(("made", atom), lambda: self.listed(atom[1], base))
-        return self._memo(("kept", atom), lambda: self.stored(atom[1], self.writers(atom[1])))
+        return self._memo(("kept", atom), lambda: self.stored(atom[1], self.writers(atom[1])) | self.first(atom[1]))
+
+    def first(self, addr):
+        """What the start-up code left at *addr*, as :meth:`kept` gives it."""
+        v = self.mem.word(addr) if isinstance(addr, int) and not addr & 3 else None
+        return {(v, 0)} if v and self.mem.word(v & ~3) is not None else set()
 
     def _memo(self, k, work):
         if k not in self._kept:
@@ -360,7 +367,50 @@ class Reader:
             for _a, where, value, _top in self.writes(fn, None, [] if this is None else [this]):
                 if prog_base(where)[0] == base and isinstance(value, int) and value:
                     out.add((value, fn))
-        return out
+        return out or self.copied({fn})
+
+    def row(self, addr):
+        """The names in a list the program keeps in memory it asked for, read at a place that isn't known."""
+        from .prog_paths import _parts
+        for scale, term in _parts(addr)[1]:
+            if scale == 1 and term[0] == "s" and term not in self.paths.given:
+                got = self.listed(addr, term)
+                if got:
+                    return got
+            elif scale == 1 and term[0] == "m" and isinstance(term[1], int) and not self.kept(term):
+                return self.copied(self.near_users(term[1]))
+        return set()
+
+    def near_users(self, addr):
+        return {self.start(x) for v in self.marks_near(addr) if addr - v < 0x80 for x in self.prog.references(v)}
+
+    def copied(self, fns):
+        """The clips in the one table of names the functions *fns* take names from; none when they use two."""
+        tables = {}
+        for fn in fns:
+            for at in self.tables().get(fn, ()):
+                tables.setdefault(at, fn)
+        if len(tables) != 1:
+            return set()
+        (at, fn), = tables.items()
+        return {(v, fn) for v in self._rows_at(at)}
+
+    def _rows_at(self, at):
+        """The clip names in the table at *at*: evenly spaced words, up to the next thing the program names."""
+        end = min(self.paths.end(at, 4), at + 4 * MANY)
+        hits = [(a, v) for a in range(at, end, 4) for v in [self.mem.word(a)] if v and self.clip(v)]
+        gaps = {b[0] - a[0] for a, b in zip(hits, hits[1:])}
+        return [v for _a, v in hits] if hits and hits[0][0] - at < 16 and len(gaps) < 2 else []
+
+    def tables(self):
+        """``{function: the tables of clip names it uses}``."""
+        if self._tables is None:
+            self._tables = {}
+            for at in self.paths.marks:
+                if len(self._rows_at(at)) > 1:
+                    for x in self.prog.references(at):
+                        self._tables.setdefault(self.start(x), set()).add(at)
+        return self._tables
 
     def launched(self, at, off):
         """What the functions that start the process *at* runs in hand it at *off*."""
@@ -368,13 +418,16 @@ class Reader:
         for _up in range(3):
             for entry in sorted(now):
                 numbers = self._numbered(entry)
+                self.showers()
                 fns = {self.start(x) for x in self.prog.references(entry)}
                 for n in numbers:
                     fns |= self._naming(n)
                 for fn in sorted(fns):
                     if any(o == off for _a, o in self.strs(fn)):
-                        out |= {(v, by) for v, by, number, given, _s in self.walk(fn, off)
-                                if entry in given or number in numbers}
+                        # started by its function, by its number, or by a middleman handed the number
+                        out |= {(v, by) for v, by, number, given, screen in self.walk(fn, off)
+                                if entry in given or number in numbers
+                                or given and self.show not in given and screen in numbers}
             seen |= now
             now = {self.start(x) for f in now for x in self.prog.callers(f)} - seen
             if out or not now or len(now) > 20:
@@ -382,11 +435,15 @@ class Reader:
         return out
 
     def _naming(self, number):
-        """The functions that call something with *number* first."""
+        """The functions that use the constant *number*."""
         if self._firsts is None:
-            self._firsts = {}
-            for site, _t, v in zip(*(x.tolist() for x in self.prog.call_constants(0))):
-                self._firsts.setdefault(v, set()).add(self.start(self.prog.tlo + 4 * site))
+            import numpy as np
+            self._firsts, w = {}, self.prog.tw & np.uint32(0x0FFF0000)
+            for i in np.nonzero(((w & np.uint32(0x0FFF0000)) == 0x03A00000) | ((w & np.uint32(0x0FF00000)) == 0x03000000))[0].tolist():
+                x = int(self.prog.tw[i])
+                v = x & 0xFFF if x >> 20 & 0xF == 0xA else x >> 4 & 0xF000 | x & 0xFFF
+                if v < 0x200:
+                    self._firsts.setdefault(v, set()).add(self.start(self.prog.tlo + 4 * i))
         return self._firsts.get(number, set())
 
     def _numbered(self, entry):
@@ -435,23 +492,28 @@ class Reader:
                 base, o = prog_base(where)
                 if base and base[0] == "s" and isinstance(base[1], tuple):
                     rows.setdefault(base[1][0], {}).setdefault(o, set()).add(value)
-            asks = False
+            asks = set()
             for pc, t, regs in heard:
                 had = rows.get(pc, {})
                 screens = had.get(SCREEN, {None})
                 for value in had.get(off, ()):
                     if not value:
                         continue
-                    asks |= any(self._args(x) for x in (value, regs[0], regs[1], *screens) if x is not None)
+                    asks |= {a[1][1] for x in (value, regs[0], regs[1], *screens) if x is not None
+                             for a in self._args(x) if a[1][0] == "a"}
                     given = tuple(x for x in regs[:3] if isinstance(x, int) and self.prog.in_text(x))
                     out |= {(value, by or fn, regs[0] if isinstance(regs[0], int) else None, given, s)
                             for s in screens}
             if asks and up < 2 and this is None:
-                more = set()
+                more, tried = set(), set()
                 for caller in sorted({self.start(x) for x in self.prog.callers(fn)} - {fn})[:40]:
                     for _c, own in self.contexts(caller)[:12]:
                         for _s, _t, regs, _top, _o in self.run(caller, frozenset((fn,)), [] if own is None else [own]):
-                            more |= self._walk(fn, off, list(regs[:4]), up + 1, caller)
+                            # only what it uses of what it is handed matters
+                            given = tuple(r if k in asks else ("s", ("a", k)) for k, r in enumerate(regs[:4]))
+                            if (given, caller) not in tried and given not in [g for g, _c in tried]:
+                                more |= self._walk(fn, off, list(given), up + 1, caller)
+                            tried.add((given, caller))
                 out = {x for x in out if not self._args(x[0])} | more
         return out
 
@@ -544,6 +606,15 @@ class Reader:
         head, rest = idx[0], idx[1:]
         limit = limits.get(head)
         any_, miss = False, 0
+        if limit is None and not rest and self._bytes(expr, head):
+            # how far apart the rows are isn't known: take the names only when they are evenly spaced
+            hits = [(i, v) for i in range(0, 4 * MANY, 4) for v in [get({**env, head: i})] if v is not None]
+            gaps = {b[0] - a[0] for a, b in zip(hits, hits[1:])}
+            if hits and hits[0][0] == 0 and len(gaps) < 2:
+                for i, v in hits:
+                    put({**env, head: i}, v)
+                return True
+            return False
         for i in range((limit + 1) if limit is not None else MANY):
             if self._each(rest, {**env, head: i}, limits, get, put, expr):
                 any_, miss = True, 0
@@ -552,6 +623,15 @@ class Reader:
                 if limit is None and miss > 1:
                     break
         return any_
+
+    def _bytes(self, e, head):
+        """Whether *head* is added to an address just as it is: already times the size of a row."""
+        if not isinstance(e, tuple) or e[0] == "s":
+            return False
+        if e[0] == "+":
+            return any(self._bytes(x, head) for _s, x in e[2])
+        at = e[1]
+        return isinstance(at, tuple) and (at[0] == "+" and (1, head) in at[2] or self._bytes(at, head))
 
     def clip(self, va):
         t = self.mem.text(va) if va else None
@@ -564,11 +644,17 @@ class Reader:
         return t if t in self.labels else None
 
     # -- the program --
-    def read(self):
-        for site in self.prog.callers(self.play):
-            fn = self.start(site)
-            for cls, this in self.contexts(fn):
-                self.follow(fn, cls, [] if this is None else [this], 0)
+    def jobs(self):
+        """``[(function that plays clips, class, this)]``: what :meth:`read` goes through, one by one."""
+        fns = dict.fromkeys(self.start(site) for site in self.prog.callers(self.play))
+        return [(fn, cls, this) for fn in fns for cls, this in self.contexts(fn)]
+
+    def read(self, only=None):
+        """Read every place that plays a clip; *only* picks some of :meth:`jobs` by their number."""
+        jobs = self.jobs()
+        for i in range(len(jobs)) if only is None else only:
+            fn, cls, this = jobs[i]
+            self.follow(fn, cls, [] if this is None else [this], 0)
         return self
 
     def follow(self, fn, cls, args, up, chain=()):

@@ -22,6 +22,9 @@ TITLE = "Compare projects"
 SETTING = "compare_projects"
 #: why Scenes and Themes cannot be ticked
 NO_SCENES = "This project has no scenes that can be compared."
+#: and the service menu and modes, on a game without them
+NO_MENU = "Only Stern Spike 2 projects have these."
+NEEDS_SCENES = {"scenes": NO_SCENES, "themes": NO_SCENES, "service": NO_MENU, "modes": NO_MENU}
 
 #: the window's fields -> what the folder picker is called
 FIELDS = {"there": "Project To Compare (B)",
@@ -41,6 +44,30 @@ def _labels(folder):
 
 def _n(n, word):
     return "%d %s%s" % (n, word, "" if n == 1 else "s")
+
+
+def _fits(row, new):
+    """Whether *new* fits the Text tab's *row*."""
+    from .text_rules import row_budget, row_len
+    return row_len(row, new) <= row_budget(row)
+
+
+#: a row of these parts, counted in a sentence
+WORDS = {"text": "line of text", "video": "video", "audio": "sound", "service": "service menu or option row", "modes": "mode row"}
+
+
+def _count_words(rows):
+    """``["2 videos", "1 mode row"]`` of the ticked rows that are not pictures, scenes or themes."""
+    from ..core import project_parts as pp
+    out = []
+    for part in pp.KEYS:
+        mine = [r for r in rows if pp.part_of(r["id"]) == part]
+        n = sum(r["kind"] == "sound" for r in mine) if part == "audio" else len(mine)
+        if n:
+            out.append(_n(n, "line") + " of text" if part == "text" else _n(n, WORDS[part]))
+        if part == "audio" and len(mine) > n:
+            out.append(_n(len(mine) - n, "music mode row"))
+    return out
 
 
 def _source(res):
@@ -91,8 +118,8 @@ class CompareMixin:
         self.set(compare={
             "here": here, "there": there, "stock_here": "", "stock_there": "",
             "recent": [f for f in folders if os.path.normcase(f) != os.path.normcase(here)][:12],
-            "kinds": [{"key": k, "label": label, "ready": ready and (scenes or k not in ("scenes", "themes")),
-                       "why": NO_SCENES if ready and not scenes and k in ("scenes", "themes") else ""}
+            "kinds": [{"key": k, "label": label, "ready": ready and (scenes or k not in NEEDS_SCENES),
+                       "why": "" if scenes else NEEDS_SCENES.get(k, "")}
                       for k, label, ready in pc.KINDS],
             "result": None, "pack": None, "undo": self._cmp_undo_name(here)})
         self._cmp_stock(("here", "there"))
@@ -289,7 +316,7 @@ class CompareMixin:
                 return names.get(d) or theirs.get(d) or pc._short(card)
             try:
                 return pc.Comparison(st["here"], there, st["stock_here"], st["stock_there"], kinds,
-                                     label, progress, cancel)
+                                     label, progress, cancel, _fits)
             except pc.Cancelled:
                 return None
 
@@ -317,6 +344,7 @@ class CompareMixin:
             self.window.append_log(line, "success")
         self._scenes_reload(folder)
         self.window.reload_assets_tabs()
+        self.window.reread_project(folder)
         sets = self.window.service("imgsets")
         if sets is not None and hasattr(sets, "publish"):
             sets.publish()
@@ -363,7 +391,7 @@ class CompareMixin:
     def compare_merge(self, ids):
         """Simon (2026-12-22): "Most important: We want to be able to selectively merge one file into
         another."  The ticked rows (*ids*), out of (B) into the open project (A)."""
-        from ..core import project_backups, project_compare as pc, project_merge as pm
+        from ..core import project_backups, project_compare as pc, project_merge as pm, project_parts as pp
         res = self._cmp
         if res is None or self.get("job"):
             return False
@@ -390,10 +418,11 @@ class CompareMixin:
         n_s = sum(r["id"].startswith("s") for r in rows)
         n_p = sum(r["id"].startswith("p") for r in rows)
         parts = [_n(n, w) for n, w in ((n_p, "picture"), (n_s, "scene")) if n]
-        n_t = len(rows) - n_s - n_p
+        n_t = sum(r["id"].startswith("t") for r in rows)
         if n_t:
             parts.append("%s of %s" % (_n(n_t, "row"), "theme %s" % found[0]["name"] if len(
                 {r["n"] for r in rows if r["id"].startswith("t")}) == 1 and len(found) == 1 else "the themes"))
+        parts += _count_words(rows)
         what = ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
         text = ["Bring %s from Project B into Project A?" % what,
                 "Project A: %s\nProject B: %s" % (folder, _source(res))]
@@ -406,6 +435,10 @@ class CompareMixin:
         if any(e["ticked"] and e["cards"] for e in found):
             text.append("A theme's scene replaces the changes you made to that scene in the theme it goes into. Theme 1 "
                         "of Project A stays as it is.")
+        if any(r["id"][0] in "va" for r in rows):
+            text.append("Videos and sounds are copied into Project A and picked on its tabs, in place of the ones picked there now (%s)." % _size(pp.size_of(rows)))
+        if any(r["id"][0] in "mc" for r in rows):
+            text.append("An option, a layout or a mode takes the place of the one Project A has. The two are not mixed.")
         if shared:
             text.append("%s not ticked will change too, because they draw the same pictures." % _n(shared, "scene"))
         if fonts:
@@ -416,15 +449,11 @@ class CompareMixin:
                            "\n".join(fonts[:6] + (["and %d more" % (len(fonts) - 6)] if len(fonts) > 6 else [])),
                            " and ".join(w for w, on in (("Pictures", any(" in theme " not in f for f in fonts)),
                                                         ("Themes", any(" in theme " in f for f in fonts))) if on)))
-        text.append("Undo merge takes it all back. If Project A has changed pictures, scenes or text already, PAD "
-                    "makes a backup of them first. Project B is not changed.")
+        text.append("Undo merge takes it all back until you close PAD. If Project A has changed pictures, scenes or text "
+                    "already, PAD makes a backup of them first. Project B is not changed.")
         if not compat.messagebox.askyesno(TITLE, "\n\n".join(text)):
             return False
         self._flush_tabs()                              # what the tabs hold and have not saved yet
-
-        def fits(row, new):
-            from .text_rules import row_budget, row_len
-            return row_len(row, new) <= row_budget(row)
 
         def work(progress, cancel):
             from ..plugins.stern import scene_share
@@ -432,7 +461,7 @@ class CompareMixin:
             kept = scene_share.backup(folder, "Before merging %s.zip" % res.b.name, res.a.trees,
                                       project_backups.keep_of(self._settings()))
             try:
-                return dict(pm.merge(res, ids, fits, progress, cancel, themes), backup=kept)
+                return dict(pm.merge(res, ids, _fits, progress, cancel, themes), backup=kept)
             except pc.Cancelled:
                 return None
 
@@ -492,7 +521,7 @@ class CompareMixin:
         self._flush_tabs()
         text = "Take back the merge of %s?" % u["name"]
         if undo.changed_since():
-            text += "\n\nYou have changed some of the merged pictures, scenes or text since. Those changes are lost too."
+            text += "\n\nYou have changed some of what was merged since. Those changes are lost too."
         if not compat.messagebox.askyesno(TITLE, text):
             return False
         try:
@@ -532,8 +561,37 @@ class CompareMixin:
                  "versus": "" if not r["n"] else "theme 1 of Project A, which has no theme of this name" if not r["m"]
                  else "theme %d of Project A" % r["m"]}
                 for r in res.themes["rows"]]}
+        for key, part in res.more.items():
+            parts[key] = {"same": part["same"], "lone": part.get("lone") or 0, "rows": [
+                {"id": r["id"], "name": r["name"], "who": r["who"], "kind": r["kind"], "say": r["say"], "what": r["what"],
+                 "where": r.get("where", ""), "details": r["details"][:200], "no": pm.why_not(r),
+                 "sides": [bool(f) for f in r.get("files") or ()]}
+                for r in part["rows"]]}
         return {"parts": parts, "names": [res.a.name, res.b.name], "versions": list(res.versions),
                 "who": pc.WHO, "stock": bool(any(res.stock))}
+
+    @rpc(loop=False)
+    def compare_media(self, rid):
+        """What plays both sides of a video or sound row: ``[{"path", "poster"} or None, the same for (B)]``."""
+        from . import video_helpers as vh
+        res = self._cmp
+        row = res.row(rid) if res is not None else None
+        if row is None or not row.get("files"):
+            return None
+        out = []
+        for path in row["files"]:
+            if not path or not os.path.isfile(path):
+                out.append(None)
+                continue
+            if rid.startswith("a"):
+                out.append({"path": path, "poster": ""})
+                continue
+            info, facts = vh.media_facts(path)
+            poster, note = vh.representative_poster(path, info, facts["dur"])
+            out.append({"path": path, "poster": poster or "", "note": note,
+                        "plays": facts["codec"] in ("h264", "vp8", "vp9", "av1") and facts["pix_fmt"] in ("yuv420p", "yuvj420p")
+                        and facts["ext"] in ("mp4", "m4v", "mov", "webm")})
+        return out
 
     @rpc(loop=False)
     def compare_pair(self, rid, w=700, h=520):

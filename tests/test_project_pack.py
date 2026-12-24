@@ -27,7 +27,7 @@ def test_a_pack_lists_and_merges_what_was_ticked(make, tmp_path):
     cmp, was = PC.Comparison(a, b), _stamp(b)
     path, there = _pack(cmp, [_rows(cmp.pictures)["one.png"]["id"]] + _ids(cmp, "s"), tmp_path)
     assert _stamp(b) == was
-    assert PK.about(path)["rows"] == {"pictures": 1, "scenes": 1, "themes": 0}
+    assert {k: n for k, n in PK.about(path)["rows"].items() if n} == {"pictures": 1, "scenes": 1}
     got = PC.Comparison(a, there)
     assert set(_rows(got.pictures)) == {"one.png"} and len(got.scenes["rows"]) == 1 and got.themes is None
     assert [d["text"] for d in got.scenes["rows"][0]["details"]] == [d["text"] for d in cmp.scenes["rows"][0]["details"]]

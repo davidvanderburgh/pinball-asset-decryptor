@@ -756,6 +756,11 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if self._project_hooked is None:
             self._on_project_changed()
 
+    def reread_project(self, folder):
+        """The same project, changed on the disk."""
+        if self._project_hooked is not None:
+            self._on_project_changed()
+
     def on_close(self):
         self._ticker_on = False
         self._watch_stop()

@@ -5604,8 +5604,8 @@ GENERAL_CONTENT = [
      "game's official card image in **Original clips from** and they are read from "
      "there. A clip with no known original plays alone."),
     ("Compare two projects",
-     "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
-     "project differ from another project of the same game, side by side.\n\n"
+     "**Project ▾ > Compare projects…** shows how the open project differs from another project of the same game, "
+     "side by side: pictures, scenes, themes, text, videos, sounds, music modes, options and modes.\n\n"
      "1. Pick the **Project To Compare (B)**. The open project is **(A)**.\n"
      "2. Pick a **Reference For (A)** if you have one: an untouched extraction of "
      "the original game, in the same version as the project. PAD can then say who "
@@ -5626,6 +5626,12 @@ GENERAL_CONTENT = [
      "**Themes** lists what each theme of (B) shows in its own way: scenes, fonts, video look, videos and music mode. "
      "It is compared with your theme of the same name, or with theme 1 if you have none. Tick what you want and PAD asks "
      "which theme it goes into, or makes a new one.\n\n"
+     "**Videos** and **Audio** play both files side by side. A merge copies them into (A), in the folder "
+     "**Merged files**, and picks them on its tabs.\n\n"
+     "**Service menu** lists the layout and every option. An option, a layout or a mode takes the place of the one (A) "
+     "has. The two are not mixed. Server addresses and passwords are never compared or copied.\n\n"
+     "If the two projects are not the same game version, PAD pairs their sounds and videos first. What has no sure "
+     "partner is counted, not listed.\n\n"
      "If (A) already has changes of its own, PAD makes a backup of them first. "
      "**Undo merge** takes the merge back until you close PAD, and (B) is never changed. To go the other way, open project (B) and compare "
      "again."),

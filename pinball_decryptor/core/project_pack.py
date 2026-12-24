@@ -21,6 +21,7 @@ import zipfile
 from . import mod_transfer as MT
 from . import project_compare as PC
 from . import project_merge as PM
+from . import project_parts as parts
 
 EXT = ".padpack"
 KIND = "pad-differences"
@@ -36,6 +37,8 @@ SIDE_CAR = ".staged_changes.json"
 LOOKS = ("image", "image_keep_size", "image_place_own", "image_color_slots", "image_color_profiles",
          "color_all_images", "asset_color_profile", "image_color_unlocked", "text_color_slots", "text_color_profiles",
          "text_color_unlocked", "color_locked_switches", "scene_variants", "video_color_slots", "video_color_profiles")
+#: the first letter of a row's id, by what it is a row of
+ROW_LETTERS = {"pictures": "p", "scenes": "s", "themes": "t", **parts.LETTER}
 _LISTS = ("images/manifest.txt", "images/scene_textures/manifest.txt", "images/scene_textures/radium_images.txt",
           "images/scene_textures/glyph_images.txt", "video/manifest.txt")
 
@@ -63,9 +66,43 @@ def _keys(rows):
             out["pictures"] += [b for _a, b in r.get("letters") or [(r["a"], r["b"])]]
         elif r["id"].startswith("s"):
             out["scenes"].append(r["b"])
-        else:
+        elif r["id"].startswith("t"):
             out["themes"].append([r["n"], r["kind"], r["b"]])
+        else:
+            out.setdefault(parts.part_of(r["id"]), []).append(parts.pack_key(r))
     return {k: v for k, v in out.items() if v}
+
+
+def tokens(v, files):
+    """A setting with every file the pack takes named as the pack's own."""
+    if isinstance(v, dict):
+        return {k: tokens(x, files) for k, x in v.items()}
+    if isinstance(v, list):
+        return [tokens(x, files) for x in v]
+    return files.token(v) or v if isinstance(v, str) and os.path.isabs(v) else v
+
+
+def for_slots(v, slots, files):
+    """What the per-slot setting *v* says of *slots*."""
+    if isinstance(v, dict):
+        return tokens({k: x for k, x in v.items() if k in slots}, files)
+    return [x for x in v if x in slots] if isinstance(v, list) else None
+
+
+def _pairs(cmp, rows):
+    """Which sound and video of (A) the pack's ones are, for a merge into (A)'s game version: a pack is too little of
+    a project to pair them again."""
+    out = {}
+    for part, res in cmp.more.items():
+        if any(parts.part_of(r["id"]) == part for r in rows) and res.get("match"):
+            want = {r["b"] for r in rows if parts.part_of(r["id"]) == part} | {
+                b for r in rows for b in (r.get("plan") or {}).values()}
+            out[part] = {b: a for b, a in res["match"].items() if b in want and a}
+    ver = cmp.versions[0]
+    had = pairs_of(cmp.b.folder) or {}                   # a pack made of a pack
+    if ver and out:
+        had = dict(had, **{"%s %s" % (MT._game_folder(cmp.a.folder), ver): out})
+    return had
 
 
 class _Files:
@@ -165,6 +202,19 @@ def _is_path(v):
     return bool(re.match(r"^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])", v)) or os.path.isabs(v) and os.path.exists(v)
 
 
+def _mode_text(path):
+    """A mode's settings file without the folders of this PC that are in it: a file elsewhere on it is named by its
+    name alone (a font of Windows is on every PC)."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+
+    def bare(m):
+        full = json.loads(m.group(0))
+        return m.group(0) if re.match(r"^[A-Za-z]:[\\/]Windows[\\/]Fonts[\\/]", full, re.IGNORECASE) or not _is_path(full) \
+            else json.dumps(re.split(r"[\\/]", full)[-1])
+    return re.sub(r'"(?:[^"\\]|\\.)*"', bare, text)
+
+
 def _json(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -250,8 +300,8 @@ def write(cmp, ids, path, progress=None, cancel=None):
     named |= {c for c, man in side.trees.items() if in_fonts & {
         o.get("font") for o in ((man or {}).get("objects") or {}).values() if o and o.get("kind") == "Text"}}
     man = {"kind": KIND, "version": VERSION, "game": MT._game_folder(folder) or "", "game_version": PC.version_of(folder),
-           "only": only, "rows": {k: sum(r["id"].startswith(x) for r in rows)
-                                  for k, x in (("pictures", "p"), ("scenes", "s"), ("themes", "t"))}}
+           "only": only, "pairs": _pairs(cmp, rows), "rows": {k: sum(r["id"].startswith(x) for r in rows)
+                                                                for k, x in ROW_LETTERS.items()}}
     part = path + ".part"
     try:
         with tempfile.TemporaryDirectory(prefix="pad_diffpack_") as tmp:
@@ -265,7 +315,8 @@ def write(cmp, ids, path, progress=None, cancel=None):
             _json(os.path.join(tmp, "images", "scene_textures", "scene_tree.json"),
                   {c: side.trees[c] for c in sorted(named) if c in side.trees})
             _scene_records(folder, tmp, cards)
-            _json(os.path.join(tmp, SIDE_CAR), _no_paths(_settings(folder, files, cards)))
+            _json(os.path.join(tmp, SIDE_CAR), _no_paths(dict(
+                _settings(folder, files, cards), **parts.pack(folder, only, files, tmp))))
             _json(os.path.join(tmp, ".extract_source.json"), {"card_version": man["game_version"]})
             _json(os.path.join(tmp, MANIFEST), man)
             lists = [(os.path.join(d, f), os.path.relpath(os.path.join(d, f), tmp).replace("\\", "/"))
@@ -280,7 +331,10 @@ def write(cmp, ids, path, progress=None, cancel=None):
                         clean = os.path.join(tmp, "clean" + os.path.splitext(src)[1])
                         hidden_data.clean_copy(src, clean)
                         src = clean
-                    z.write(src, arc, zipfile.ZIP_STORED)
+                    if arc.startswith("modes/") and arc.endswith(".json"):
+                        z.writestr(arc, _mode_text(src))
+                    else:
+                        z.write(src, arc, zipfile.ZIP_STORED)
         meter.step(1, 1, "Saving the pack")
         os.replace(part, path)
     finally:
@@ -311,7 +365,7 @@ def about(path):
         raise PackError("This pack could not be read:\n%s" % path)
     rows = man.get("rows") if isinstance(man.get("rows"), dict) else {}
     return {"game": str(man.get("game") or ""), "game_version": str(man.get("game_version") or ""),
-            "rows": {k: int(rows.get(k) or 0) for k in ("pictures", "scenes", "themes")}}
+            "rows": {k: int(rows.get(k) or 0) for k in ROW_LETTERS}}
 
 
 def unpack(path, tmp, progress=None, cancel=None):
@@ -345,7 +399,7 @@ def unpack(path, tmp, progress=None, cancel=None):
         data = {}
     data = _own_files(data if isinstance(data, dict) else {}, home)
     modes = data.pop("pack_music_modes", None)
-    if isinstance(modes, list) and modes:
+    if isinstance(modes, list) and modes and "sound_modes" not in data:
         data["sound_modes"] = {"names": [str(m) for m in modes], "slots": {}}
     _json(side, data)
     return home
@@ -380,7 +434,17 @@ def only_of(folder):
     try:
         with open(os.path.join(str(folder), MANIFEST), encoding="utf-8") as f:
             only = json.load(f)["only"]
-        return {"pictures": set(only.get("pictures", ())), "scenes": set(only.get("scenes", ())),
-                "themes": {tuple(x) for x in only.get("themes", ())}}
+        return {k: {tuple(x) if isinstance(x, list) else x for x in only.get(k, ())} for k in ROW_LETTERS}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+
+
+def pairs_of(folder):
+    """``{"<model> <game version>": {"audio": {pack's sound: that version's}, "video": {...}}}`` of the opened pack
+    *folder*, None for an ordinary project."""
+    try:
+        with open(os.path.join(str(folder), MANIFEST), encoding="utf-8") as f:
+            got = json.load(f).get("pairs")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return {k: v for k, v in got.items() if isinstance(v, dict)} if isinstance(got, dict) else {}

@@ -258,6 +258,22 @@ def test_the_game_being_played(two):
     assert [p["up"] for p in view["players"]] == [False, True] and not two.has_scores()
 
 
+def test_a_live_report_that_comes_after_the_final_scores(two):
+    """Seen on two emulated machines: the last ball's tilt is sent after the result, under the next game's number, and
+    the next match showed the old game's scores."""
+    two.take(A, _report("Godzilla LE 1.17", [100, 50], event="ball_end", player=2, ball=3))
+    two.take(A, _report("Godzilla LE 1.17", [100, 50]))
+    two.take(B, _report("Deadpool LE 1.16", [7, 3]))
+    two.take(A, _report("Godzilla LE 1.17", [100, 50], event="ball_end", player=2, ball=3))
+    two.take(A, _report("Godzilla LE 1.17", [100, 50], number=2, event="tilt", player=2, ball=3))
+    assert {m["state"] for m in two.view()["matches"] if m["round"] == 2} == {"up"}
+    two.take(A, _report("Godzilla LE 1.17", [0, 0], event="game_start"))       # restarted: it counts from 1 again
+    two.take(A, _report("Godzilla LE 1.17", [10, 0], event="ball_end", player=1, ball=1))
+    assert [m["state"] for m in two.view()["matches"] if m["round"] == 2].count("playing") == 1
+    two.take(B, _report("Deadpool LE 1.16", [0, 0], number=2, event="ball_start", player=1, ball=1))
+    assert [m["state"] for m in two.view()["matches"] if m["round"] == 2] == ["playing"] * 2
+
+
 # ------------------------------------------------------------------------------------------------ putting things right
 def test_a_correction_and_taking_scores_out(two):
     two.take(A, _report("Godzilla LE 1.17", [5, 9]))
@@ -452,6 +468,7 @@ def test_a_night_in_the_app(app, tmp_path):
     assert app.do("start") is False                             # nobody there yet; said, not raised
     assert app.do("add_players", ["Ann", "Bob"]) and app.do("add_machine", "Godzilla") and app.do("set_rounds", 1)
     assert app.do("start") and app.night()["on"]
+    assert _wait(lambda: app.drain() or app.night()["link"])     # this computer's address is looked up in the background
     at = SimpleNamespace(port=int(re.search(r":(\d+)/night", app.night()["link"]).group(1)))
     assert _ask(at, "POST", "/scores", _report("Godzilla LE 1.17", [5, 9]), key=None)[0] == 204
 

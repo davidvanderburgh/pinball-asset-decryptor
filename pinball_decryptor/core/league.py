@@ -69,7 +69,7 @@ class Night:
         self.players, self.machines, self.rounds, self.others = [], [], [], []
         self._seen, self._next = [], 1
         #: not kept: machines that posted and are not in the night, addresses heard from, games being played
-        self.heard, self._alive, self._live = {}, set(), {}
+        self.heard, self._alive, self._live, self._over = {}, set(), {}, {}
 
     # ------------------------------------------------------------------------------------------------ small things
     def _id(self):
@@ -434,6 +434,7 @@ class Night:
             return "live", None
         if machine is not None:
             self._live.pop(machine["id"], None)
+            self._over[machine["id"]] = _whole(doc.get("game_number"), 2 ** 32)
         if self.state != "on":
             return "", None
         # an unanswered report is sent again: the same game twice is one game
@@ -470,6 +471,12 @@ class Night:
     def _follow(self, machine, doc, scores):
         """What happens during a game, for "playing now"."""
         number = _whole(doc.get("game_number"), 2 ** 32)
+        if machine in self._over:
+            # what is left of a game that ended still comes in, a tilt of its last ball under the next game's number:
+            # only a start is the next game (a ball's, where the game did not announce itself)
+            if doc["event"] != "game_start" and (doc["event"] != "ball_start" or number == self._over[machine]):
+                return
+            del self._over[machine]
         g = self._live.get(machine)
         if g is None or g["number"] != number or doc["event"] == "game_start":
             g = self._live[machine] = dict(number=number, players=0, player=0, ball=0, scores=[], at=0)

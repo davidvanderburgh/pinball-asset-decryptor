@@ -3342,13 +3342,13 @@ HELP_CONTENT = {
         ("What it runs",
          "Runs the real Chicago Gaming game on this PC, in its own window. The emulator "
          "stands in for the machine's boards, with the balls in the trough.\n\n"
-         "| Game | Runs here | Try it for custom modes |\n"
-         "|---|---|---|\n"
-         "| Medieval Madness | Yes | Yes |\n"
-         "| Attack From Mars | Yes | Yes |\n"
-         "| Monster Bash | Yes | Yes |\n"
-         "| Cactus Canyon | Yes | No |\n"
-         "| Pulp Fiction | Yes, with its service monitor as the picture | No |"),
+         "| Game | Runs here |\n"
+         "|---|---|\n"
+         "| Medieval Madness | Yes |\n"
+         "| Attack From Mars | Yes |\n"
+         "| Monster Bash | Yes |\n"
+         "| Cactus Canyon | Yes |\n"
+         "| Pulp Fiction | Yes, with its service monitor as the picture |"),
         ("Getting started", [
             "Pick the game's installer or card image (`.img`): one from Chicago Gaming, "
             "or one you built with this app. The file is only read.",
@@ -3359,7 +3359,7 @@ HELP_CONTENT = {
             "- The unpacked game is kept, so the same file starts quickly again. Pulp "
             "Fiction takes about 4 GB, the others under 1 GB. **Cache…** beside Browse… "
             "shows and deletes them.\n"
-            "- A card you built plays with its own custom modes and video mode in it.\n"
+            "- A card you built plays with your changes in it.\n"
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [

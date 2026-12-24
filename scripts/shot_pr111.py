@@ -2,7 +2,8 @@
 
     python scripts/shot_pr111.py <repo to run> <out dir> --prefix before|after
 
-Serves <repo> on scratch settings with a scratch Godzilla Premium/LE 1.17 project and shoots <prefix>_start_menu.png.
+Serves <repo> on scratch settings with a scratch Godzilla Premium/LE 1.17 project and shoots <prefix>_start_menu.png
+and <prefix>_swap_text_setting.png.
 Nothing is built and nothing talks to a machine.
 """
 import json
@@ -90,6 +91,13 @@ def main():
                 print(name, json.dumps(page.evaluate(NAMES)), flush=True)
             show()
             shot("start_menu")
+            tick = page.locator(".pm-gtick").first            # the Buttons box: the switch for SWAP TEXT, its tip up
+            tick.evaluate("e => e.scrollIntoView({block: 'center'})")
+            tick.hover()
+            time.sleep(1.5)
+            box = tick.bounding_box()
+            page.screenshot(path=os.path.join(out, prefix + "_swap_text_setting.png"), clip={
+                "x": max(0, min(box["x"] - 330, 600)), "y": max(0, box["y"] - 230), "width": 900, "height": 460})
             print("page errors:", errors, flush=True)
             browser.close()
     finally:

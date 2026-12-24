@@ -25,7 +25,8 @@ QUALIFIED_PLATFORMS = {'stern-spike2', 'stern-spike3',  # docs/validation/2026-1
                        'bof',  # PAD-2157: docs/validation/2026-12-16-pad-2157-bof-remote-access.md
                        'spooky',  # PAD-2157: docs/validation/2026-12-16-pad-2157-spooky-remote-access.md
                        'ap',  # PAD-2157: docs/validation/2026-12-17-pad-2157-ap-remote-access.md
-                       'dp'}  # PAD-2157: docs/validation/2026-12-17-pad-2157-dp-remote-access.md
+                       'dp',  # PAD-2157: docs/validation/2026-12-17-pad-2157-dp-remote-access.md
+                       'cgc'}  # PAD-2383: docs/validation/2026-12-24-pad-2383-cgc-remote-access.md
 RESOURCES = Path(__file__).resolve().parents[1] / 'resources' / 'ssh'
 HASHES = {
     'dropbear': '01ccdc69e1047f3c301fad7f0de7d522dde16a5c8cc6684d6846d54714dfe236',
@@ -49,8 +50,9 @@ ERAS = ('spike2', 'spike3')
 #: Pinball Brothers (Alien, Queen, ABBA: the game update the PB Write builds carries it, core/ssh_pb.py) and
 #: Barrels of Fun (Labyrinth, Dune: likewise, core/ssh_bof.py) and Spooky Pinball (its Linux titles: likewise,
 #: core/ssh_spooky.py) and American Pinball (likewise, core/ssh_ap.py)
-#: and Dutch Pinball (The Big Lebowski: likewise, core/ssh_dp.py)
-MAKERS = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp')
+#: and Dutch Pinball (The Big Lebowski: likewise, core/ssh_dp.py); PAD-2383: Chicago Gaming (the installer image
+#: the CGC Write builds carries it, core/ssh_cgc.py)
+MAKERS = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp', 'cgc')
 
 
 def offered(mfr):
@@ -98,6 +100,10 @@ def layout(platform='stern-spike2'):
         from . import ssh_ap
         return dict(files=dict(ssh_ap.FILES), dirs=(), hook=ssh_ap.BOOT, target=ssh_ap.BOOT, linked=False,
                     ssh_dir=ssh_ap.SSH_DIR, arch=ssh_ap.ARCH, hashes=ssh_ap.HASHES)
+    if platform == 'cgc':
+        from . import ssh_cgc
+        return dict(files=dict(ssh_cgc.FILES), dirs=ssh_cgc.DIRS, hook=ssh_cgc.BOOT, target=ssh_cgc.BOOT,
+                    linked=False, ssh_dir=ssh_cgc.SSH_DIR, arch=ssh_cgc.ARCH, hashes=HASHES)
     raise ExtrasError('SSH has not been qualified for this card platform.')
 
 def ensure_not_incomplete(path, links_ok=True):
@@ -244,7 +250,7 @@ def _managed(reader):
 
 def _inspect(path, allow_pending=False, key_source=None):
     _regular(path, allow_pending=allow_pending)
-    from . import ssh_ap, ssh_bof, ssh_dp, ssh_jjp, ssh_pb, ssh_spooky
+    from . import ssh_ap, ssh_bof, ssh_cgc, ssh_dp, ssh_jjp, ssh_pb, ssh_spooky
     if ssh_spooky.is_update(path):
         # PAD-2157: a Spooky game update (a PAD build's Send record says what it carries)
         return ssh_spooky.read_update(path)
@@ -263,6 +269,10 @@ def _inspect(path, allow_pending=False, key_source=None):
     if ssh_jjp.is_iso(path):
         # PAD-1587: a JJP install ISO (its root is partclone inside; a PAD build's Send record says what it carries)
         return ssh_jjp.inspect_iso(path)
+    cgc = ssh_cgc.read_image(path)
+    if cgc is not None:
+        # PAD-2383: a Chicago Gaming installer or game card, read off its own game partition
+        return cgc
     with open(path, 'rb') as f:
         parts = _partitions(f)
         p2 = next((p for p in parts if p[0] == 2 and p[1] == 0x83), None)
@@ -341,6 +351,8 @@ def inspect_root(r, platform, partition):
 def inspect_image(path, *, allow_pending=False, key_source=None):
     try:
         info = _inspect(path, allow_pending=allow_pending, key_source=key_source)
+        if info.get('refused'):
+            return info                             # this version of the game can't carry it; its reason says why
         info['supported'] = info['platform'] in QUALIFIED_PLATFORMS
         info['reason'] = '' if info['supported'] else 'SSH emulator qualification is not complete for this platform.'
         return info

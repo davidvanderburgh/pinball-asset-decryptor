@@ -38,6 +38,9 @@ ORIG = STATE_DIR + '/orig'
 TMP_TAG = '.pad-send'
 #: room left on the machine's root after a Send (its logs and the game's temp files need it)
 SPARE = 64 << 20
+#: the same for a Chicago Gaming machine, whose whole system is a card with a few MB to spare. Its settings and
+#: scores are in a chip and its game writes next to nothing, so it needs far less
+CGC_SPARE = 8 << 20
 GAME_SH = '. /jjpe/gen1/setenv.sh >/dev/null 2>&1; echo "$GAMENAME"'
 
 
@@ -310,8 +313,9 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
         log('Custom modes on the machine now: %s. After this Send: %s.'
             % (was or 'none with a version', brings or was or 'none with a version'), 'info')
     known = ledger.get('paths') or {}
-    need = sum(f.get('size', 0) for f in puts) * 2 + SPARE
-    free = machine.free('/')
+    need = sum(f.get('size', 0) for f in puts) * 2 + (CGC_SPARE if maker == 'cgc' else SPARE)
+    # PAD-2383: a Chicago card holds 86 MB back for root, more than most of them have left. PAD logs in as root
+    free = machine.free_for_root('/') if maker == 'cgc' else machine.free('/')
     if maker in ('spooky', 'ap'):
         # PAD-2157: a Spooky or American Pinball game is on its own disk (/game); the originals stay on the root
         free = min(free, machine.free('/game'))

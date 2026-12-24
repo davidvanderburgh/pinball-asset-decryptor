@@ -85,6 +85,13 @@ VOICE_STUDIO_DIR = "Voice studio"
 # "Cut songs" holds the parts of songs "Use part of a song" saved (core.
 # song_cut, PAD-2313): the user's own sounds for the card's slots.
 CUT_SONGS_DIR = "Cut songs"
+# The time machine (core.time_machine, PAD-2343): its copies of the project, and
+# the user's own picked files it brought back beside a newer version of them.
+TIME_MACHINE_DIR = ".timemachine"
+RESTORED_FILES_DIR = "Restored files"
+# "Cut clips" holds the parts of clips "Use part of a clip" saved (core.
+# clip_cut, PAD-2344): the user's own clips for the card's slots.
+CUT_CLIPS_DIR = "Cut clips"
 # A project kept in source control (core.project_vcs, PAD-2108) holds the
 # tool's own folder at its top: never an asset, never baselined or written.
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
@@ -93,7 +100,9 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             VOICE_STUDIO_DIR,
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
-                            SPLIT_SONGS_DIR, CUT_SONGS_DIR}) | VCS_DIRS
+                            SPLIT_SONGS_DIR, CUT_SONGS_DIR,
+                            CUT_CLIPS_DIR, TIME_MACHINE_DIR,
+                            RESTORED_FILES_DIR}) | VCS_DIRS
 
 def pad_entries_at_root(source_dir, extra=()):
     """Names at the root of *source_dir* that the app put there, not the game:
@@ -137,7 +146,7 @@ def pad_entries_at_root(source_dir, extra=()):
 # PAD-509: the log is written on every line the app logs, so with it in the
 # walk no Start ever found its set current, and a Godzilla project with every
 # picture color-corrected rebuilt 1,243 files on each one.
-FINGERPRINT_SKIP_DIRS = frozenset({"logs", "build", ".write_cache"})
+FINGERPRINT_SKIP_DIRS = frozenset({"logs", "build", ".write_cache", TIME_MACHINE_DIR})
 FINGERPRINT_SKIP_FILES = frozenset({".hashcache.json", ".probecache.json",
                                     ".history.log",
                                     # core.extract_feed's: an Extract's own notes

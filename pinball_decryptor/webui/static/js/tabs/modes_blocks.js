@@ -1250,18 +1250,22 @@ export function readHidden(text) {
     return Array.isArray(v) ? v.filter((x) => Array.isArray(x) && x.length === 3 && x.every((t) => typeof t === "string")) : [];
   } catch (e) { return []; }
 }
+// What a note is hidden by: its words without the number of its script, which changes as scripts are added, moved or
+// deleted (Ben: a hidden note "keeps expanding on its own"). Kept notes are read through it too, so older hides hold.
+export const noteKey = (text) => text.replace(/^Script \d+ /, "Script ");
 // The list with a note of a mode hidden (as its newest) or shown again; the oldest go when it is full.
 export function flipHidden(list, project, slug, text, hide) {
-  const next = list.filter((x) => !(x[0] === project && x[1] === slug && x[2] === text));
+  const next = list.filter((x) => !(x[0] === project && x[1] === slug && noteKey(x[2]) === noteKey(text)));
   if (hide) next.push([project, slug, text]);
   while (next.length > HIDDEN_MAX || JSON.stringify(next).length > HIDDEN_CHARS) next.shift();
   return next;
 }
 // A mode's notes and marks as [notes shown, notes hidden, marks shown]
 export function splitNotes(list, project, slug, notes, marks) {
-  const off = new Set(list.filter((x) => x[0] === project && x[1] === slug).map((x) => x[2]));
-  return [(notes || []).filter((t) => !off.has(t)), (notes || []).filter((t) => off.has(t)),
-    (marks || []).filter((m) => m.kind !== "note" || !off.has(m.text))];
+  const off = new Set(list.filter((x) => x[0] === project && x[1] === slug).map((x) => noteKey(x[2])));
+  const gone = (t) => off.has(noteKey(t));
+  return [(notes || []).filter((t) => !gone(t)), (notes || []).filter(gone),
+    (marks || []).filter((m) => m.kind !== "note" || !gone(m.text))];
 }
 function useHiddenNotes(project, slug) {
   const read = () => { try { return readHidden(localStorage.getItem(HIDDEN_NOTES)); } catch (e) { return []; } };

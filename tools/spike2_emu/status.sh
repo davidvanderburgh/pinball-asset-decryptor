@@ -68,6 +68,10 @@ if [ -z "$pid" ]; then
     exit 0
 fi
 echo "running=1"
+# how long ago this game started, in seconds: after a Restart game the old one still answers for a while, and it is
+# older than the restart (PAD-2348). No line at all when it is gone by now: it was on its way out.
+awk 'NR == FNR { up = $1; next } { sub(/.*\) /, ""); printf "game_age=%.1f\n", up - $20 / 100 }' \
+    /proc/uptime "/proc/$pid/stat" 2>/dev/null
 
 read -r cpu rss <<<"$(ps -o pcpu=,rss= -p "$pid" 2>/dev/null)"
 echo "cpu=${cpu:-0}"

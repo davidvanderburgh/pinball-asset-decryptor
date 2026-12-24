@@ -49,7 +49,8 @@ CARD_DIR = ".pad_project"
 
 # the project folder's own files and folders that never travel
 SKIP_DIRS = frozenset({"build", "logs", "Backups", ".orig", ".write_cache", ".hydrate", ".uncorrected", "card_files",
-                       ".pad_game", "Team files", ".git", ".hg", ".svn", "__pycache__", ".from_card"})
+                       ".pad_game", "Team files", ".git", ".hg", ".svn", "__pycache__", ".from_card",
+                       ".timemachine"})
 SKIP_FILES = frozenset({".history.log", ".hashcache.json", ".probecache.json", ".team_sync.json", "fl_decrypted.dat",
                         ".pinproj", ".extract_source.json", ".checksums.md5", ".extract_dirs", ".modpack.json",
                         "hidden_data_checked.json", "desktop.ini", "Thumbs.db", ".DS_Store",
@@ -509,7 +510,7 @@ def privacy_problems(bundle_dir, words=None):
 #: everything already in the card's files or game program: picks, colour profiles, sizes, trims, scene and text
 #: edits, the screen profile, coin door, final wizard, topper.
 SETTINGS_CARRY = frozenset({
-    "service_menu", "coop_play", "handicap", "difficulty", "colour_blind", "spoken_scores", "captions", "prolonged_comp", "game_history",
+    "service_menu", "coop_play", "handicap", "difficulty", "colour_blind", "spoken_scores", "captions", "caption_look", "prolonged_comp", "game_history", "quiet_hours",
     "boot_show", "boot_timer", "boot_flip", "editions", "audio_profiles", "picture_settings", "attract_items",
     "online_coop", "score_feed", "idle_pause", "mode_records", "scene_variants", "cab_shows", "stock_modes",
     "settings", "high_scores", "setting_ranges", "menu_expose_through", "score_colors", "score_colors_written",

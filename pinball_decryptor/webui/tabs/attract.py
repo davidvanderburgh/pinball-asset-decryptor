@@ -19,6 +19,7 @@ cards the game shows full screen in its attract every so often, kept in the titl
 """
 
 import os
+import shutil
 import threading
 
 from .. import compat
@@ -90,6 +91,8 @@ class AttractTab(TabService):
         self._look = None               # PAD-1843: the item whose look is open: ("round" | "set", index)
         self._screen = None             # the game's screen size the items are made at
         self._seq = 0
+        self._play = None               # PAD-2350: (what it was made for, attract_preview.Preview)
+        self._play_lock = threading.Lock()
         self.set(mk=None)               # PAD-2136: the JJP / Spooky / Pinball Brothers page
 
     # -- PAD-2136: a JJP, Spooky or Pinball Brothers card -----------------------------------------------------------
@@ -234,6 +237,21 @@ class AttractTab(TabService):
         return False
 
     @rpc
+    def mk_move_by(self, i, steps):
+        """A drag: item ``i`` moved ``steps`` places."""
+        MA, CM, label, got = self._mk_items()
+        return self._shift(got["items"], i, steps) and self._mk_save(MA, CM, label, got)
+
+    @staticmethod
+    def _shift(items, i, steps):
+        """Item ``i`` of a plain list moved ``steps`` places: False when it can't."""
+        i, j = int(i), int(i) + int(steps)
+        if i == j or not 0 <= i < len(items) or not 0 <= j < len(items):
+            return False
+        items.insert(j, items.pop(i))
+        return True
+
+    @rpc
     def mk_remove(self, i):
         MA, CM, label, got = self._mk_items()
         it = got["items"].pop(int(i))
@@ -274,6 +292,10 @@ class AttractTab(TabService):
     def _folder(self):
         var = getattr(self.window, "write_assets_var", None)
         return ((var.get() if var is not None else "") or "").strip()
+
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._project = self._rec = None
 
     def on_project(self, folder):
         if self.shown() and not self._mk_publish():      # PAD-1546: else on_show reads it
@@ -328,8 +350,9 @@ class AttractTab(TabService):
                     pages = AI.project_pages(folder, prof)
                     why = AI.project_refusal(folder, prof) if pages else ""
                     if not pages:
-                        why = ("The card this project was extracted from is not on this PC, so the app cannot read "
-                               "which screens the game shows. Point the project at its card on the Extract tab.")
+                        why = ("The card this project was extracted from is not on this PC, and the project has no "
+                               "built card, so the app cannot read which screens the game shows. Point the project "
+                               "at its card on the Extract tab.")
             except Exception as e:                      # noqa: BLE001 - said on the page
                 why = "The game's attract screens could not be read: %s" % e
             self.ctx.loop.post(lambda: self._read_done(rid, prof, pages, why))
@@ -415,6 +438,50 @@ class AttractTab(TabService):
         self._paint()
         return True
 
+    # -- PAD-2350: the preview that plays through ------------------------------------------------------------------
+    def _preview(self):
+        """The drawn attract mode of the project as last read, or None."""
+        folder, prof, pages = self._project, self._prof, self._pages
+        if not folder or prof is None or not pages:
+            return None
+        from ...core import pad_temp
+        from ...plugins.stern import attract_preview as PV
+        with self._play_lock:
+            if self._play is None or self._play[0] != folder or self._play[1] is not pages:
+                old = self._play
+                self._play = (folder, pages, PV.Preview(folder, prof, pages,
+                                                        pad_temp.mkdtemp(prefix="pad-attract-play-")))
+                if old is not None:
+                    shutil.rmtree(old[2].folder, ignore_errors=True)
+            return self._play[2]
+
+    @rpc(loop=False)
+    def play_plan(self):
+        """What Play shows, round by round (core/attract_play.rounds), or None when there is nothing to play."""
+        from ...plugins.stern import attract_items as AI
+        pv = self._preview()
+        if pv is None:
+            return None
+        return {"rounds": pv.rounds(AI.load(pv.project)), "guess": pv.guess}
+
+    @rpc(loop=False)
+    def play_picture(self, key):
+        """The picture of a step as a file ("" when the app cannot draw it): a game's screen, or an item's card."""
+        from ...plugins.stern import attract_items as AI
+        pv, key = self._preview(), str(key)
+        if pv is None or not key[1:].isdigit():
+            return ""
+        if key[0] == "g":
+            return pv.slide(key)
+        items = AI.load(pv.project).items
+        return pv.card(items[int(key[1:])]) if int(key[1:]) < len(items) else ""
+
+    @rpc(loop=False)
+    def play_clip(self, name):
+        """The game's clip *name* as a file the page can play, or ""."""
+        pv = self._preview()
+        return pv.clip(str(name)) if pv is not None else ""
+
     # -- the buttons -----------------------------------------------------------------------------------------------
     @rpc
     def refresh(self):
@@ -476,6 +543,10 @@ class AttractTab(TabService):
     def move(self, i, delta):
         """Move item ``i`` one step up (-1) or down (+1) in the sequence: past another item, or past a game screen
         (a run of them in one step), when it then plays on the other side of it."""
+        return self._step(i, delta) and self._save("")
+
+    def _step(self, i, delta):
+        """``move`` without saving."""
         rec = self._rec
         i, delta = int(i), (1 if int(delta) > 0 else -1)
         if self.get("running") or not 0 <= i < len(rec.items):
@@ -490,10 +561,10 @@ class AttractTab(TabService):
         if kind == "item":                              # past its neighbour: its place, then just before / after it
             other = rec.items[k]
             rec.items.pop(i)
-            kk = rec.items.index(other)
+            kk = next(n for n, o in enumerate(rec.items) if o is other)
             it.entry, it.where = other.entry, other.where
             rec.items.insert(kk if delta < 0 else kk + 1, it)
-            return self._save("")
+            return True
         # past a game screen (and the rest of its run of the same name)
         name = self._pages[k].name
         while 0 <= j + delta < len(seq) and seq[j + delta][0] == "game" and self._pages[seq[j + delta][1]].name == name:
@@ -505,7 +576,7 @@ class AttractTab(TabService):
         rec.items.pop(i)
         same = [n for n, o in enumerate(rec.items) if o.entry == it.entry and o.where == it.where]
         rec.items.insert((same[-1] + 1) if (same and delta < 0) else (same[0] if same else len(rec.items)), it)
-        return self._save("")
+        return True
 
     @rpc
     def move_by(self, i, steps):
@@ -514,10 +585,11 @@ class AttractTab(TabService):
         item = self._rec.items[i] if 0 <= i < len(self._rec.items) else None
         moved = False
         for _ in range(min(abs(steps), 400)):
-            if item is None or not self.move(self._rec.items.index(item), 1 if steps > 0 else -1):
+            at = next((n for n, o in enumerate(self._rec.items) if o is item), -1)        # itself, not one just like it
+            if at < 0 or not self._step(at, 1 if steps > 0 else -1):
                 break
             moved = True
-        return moved
+        return moved and self._save("")
 
     @rpc
     def remove(self, i):
@@ -677,6 +749,11 @@ class AttractTab(TabService):
             return False
         items[i], items[j] = items[j], items[i]
         return self._save("")
+
+    @rpc
+    def code_move_by(self, i, steps):
+        """A drag: item ``i`` of the set moved ``steps`` places."""
+        return bool(self._code_ok() and self._rec and self._shift(self._rec.code_items, i, steps) and self._save(""))
 
     @rpc
     def code_remove(self, i):

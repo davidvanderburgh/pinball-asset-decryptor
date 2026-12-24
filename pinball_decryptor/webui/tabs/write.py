@@ -2052,13 +2052,11 @@ class WriteTab(QueueMixin, TabService):
         """Simon (2026-12-04/05): what goes on the card for PAD - Minimum / Standard / Full (Stern Spike 2 image builds;
         PAD-2146: Spike 3 too)."""
         mfr = self.mfr
-        era = getattr(mfr, "current_era", "spike2") if mfr is not None else ""
-        # parity: PAD card levels are built into Stern Spike 2 and Spike 3 images
-        if not (mfr is not None and mfr.key == "stern" and era in ("spike2", "spike3")
-                and self.cap("write") and not self._is_direct()):
+        from ...plugins.stern import project_on_card as POC
+        if mfr is None or not POC.offered(mfr) or not self.cap("write") or self._is_direct():
             self.set(project_card_cap=False)
             return
-        from ...plugins.stern import project_on_card as POC
+        era = getattr(mfr, "current_era", "spike2")
         assets = self._info_assets_dir()
         lvl = POC.level(assets) if assets else POC.DEFAULT_LEVEL
         note = ""
@@ -2489,6 +2487,11 @@ class WriteTab(QueueMixin, TabService):
                  primary_disabled=bool(disabled), running=running,
                  revert_enabled=revert,
                  refresh_disabled=bool(running and not self._scanning))
+
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._scan_fp = None
+        self._disk_epoch += 1
 
     def on_running(self, running, mode):
         self._run_mode = mode if running else None

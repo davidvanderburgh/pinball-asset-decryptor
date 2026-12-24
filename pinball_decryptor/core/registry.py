@@ -126,6 +126,11 @@ class Capabilities:
     # FAST machines: the tab runs them on a second rig (tools/pbio_emu) and
     # says which games it runs.  See webui/tabs/emulate_pb.py.
     emulate_pb: bool = False
+    # Emulate tab for Chicago Gaming (PAD-2382).  Its own flag for the same
+    # reason: two more rigs, both ARM programs under qemu-arm (tools/cgc_emu:
+    # Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon;
+    # tools/cgcpf_emu: Pulp Fiction).  See webui/tabs/emulate_cgc.py.
+    emulate_cgc: bool = False
     # Multi-boot tab (item 90): build ONE SD card that carries several
     # complete game images and a boot-time menu (the code selector in
     # tools/spike2_emu/codeselect) - stock code and a custom build on the
@@ -682,7 +687,7 @@ class Manufacturer(ABC):
         return name
 
     # Updating a build in place.  A plugin that keeps a record of what a build
-    # put on the card (Stern Spike 2: engine.write_image's build record) can
+    # put on the card (core.build_record: Stern Spike 2, Chicago Gaming) can
     # patch the file already at the output with only what changed since it
     # was built instead of building it whole again.  The Build button asks
     # these two before its overwrite prompt: when the first is True and the
@@ -913,6 +918,15 @@ class Manufacturer(ABC):
         return run_extract(
             lambda *cbs: self.make_extract_pipeline(image_path, out_dir, *cbs),
             log=log, progress=progress, cancel=cancel)
+
+    def extract_stock_videos(self, image_path, out_dir, built=None, log=None,
+                             progress=None, cancel=None):
+        """:meth:`extract_videos` of the stock image a source search compares
+        the *built* image with (PAD-2362).  A plugin whose Write also carries
+        the maker's own files from somewhere other than *image_path* adds
+        those clips here, so they aren't taken for the user's."""
+        return self.extract_videos(image_path, out_dir, log=log,
+                                   progress=progress, cancel=cancel)
 
     def extract_report_file(self, image_path, ref, out_dir):
         """Copy the file *ref* names off *image_path* into *out_dir* and
@@ -1217,6 +1231,13 @@ class Manufacturer(ABC):
         "note": why there is nothing}``, or ``None`` (the default) when this
         plugin cannot say.  Called off the UI thread."""
         return None
+
+    def game_paths(self, assets_dir):
+        """Where the game itself keeps the sounds whose slots are copies in one
+        flat folder (PAD-2407): ``{rel: the game's own path}``.  The share
+        reel reads voices off its folders.  Empty (the default) when the
+        slots already lie in the game's folders.  Called off the UI thread."""
+        return {}
 
     def stock_clips(self, assets_dir, card, rels, out_dir, cancel=None):
         """The game's own versions of the project's clips *rels*, copied off

@@ -645,6 +645,19 @@ HELP_CONTENT = {
             "stops at the end, on ■, on a click on another row, when you open a "
             "replacement picker, or when you go to another tab.",
         ]),
+        ("Use part of a clip", [
+            "**Use part of a clip…** keeps only a stretch of a clip, and crops its picture to the slot. "
+            "Right-click a video and pick it, or press **Use part…** above the replacement.",
+            "- Drag the two handles under the picture, or type **Starts at** and **Length**. "
+            "Drag the part between the handles to move it along the clip.\n"
+            "- Drag the box on the picture to choose what stays. It always has the slot's shape, so there are "
+            "no black bars. Pick **Whole picture** to crop nothing.\n"
+            "- **In the slot** shows the result. **Play the part** plays it.\n"
+            "- **As long as the original** makes the part the length of the clip it replaces.\n"
+            "- **Use in this slot** saves the part in the project's **Cut clips** folder and "
+            "makes it the slot's replacement. Your own file is not changed.\n"
+            "- To change it later, open **Use part of a clip…** on the same video again.",
+        ]),
         ("Search by content",
          "Tick **Search by content** and the search box also finds clips by what "
          "they show: type *explosion*, *a red car* or a character's name. The "
@@ -998,6 +1011,8 @@ HELP_CONTENT = {
             "- After a click in **Layers** or **Contents**, Up and Down pick the row "
             "above or below (Shift+Up/Down in Layers takes a range).\n"
             "- Drag to move, drag a corner to resize, arrows to nudge (Shift: 10 px).\n"
+            "- **Fan out**, by the preview, spreads the layers apart so you can see what is "
+            "under what. Click a layer to pick it and the scene folds flat again.\n"
             "- **Snap** under the preview: **Snap to grid** (pick the **Grid size**) and "
             "**Snap to other parts** pull what you drag onto the grid, or onto the edges and "
             "middles of the other pictures, lines of text and the screen, a pink line showing "
@@ -2035,6 +2050,10 @@ HELP_CONTENT = {
     ],
     # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)
     "Start Menu": [
+        ("Play", [
+            "**Play** on the preview presses the right flipper every 2 seconds while the countdown runs. **Stop** "
+            "ends it.",
+        ]),
         ("What it's for", [
             "The menu the player opens by pressing both flipper buttons in attract, where they pick the kind of game "
             "to play. Lay out everything on it here: the game's own entries, co-op's games and your own folders, and "
@@ -2087,6 +2106,16 @@ HELP_CONTENT = {
             "settings than that, they share two rows: **More Settings** picks one, and the row under it becomes that "
             "setting. The card keeps each setting's value in a file of its own, so it stays set after the machine is "
             "switched off.",
+        ]),
+        ("Quiet hours", [
+            "**Quiet Hours** turns the machine down at night. Pick a start time, an end time and a volume on its tile, "
+            "put it in the menu, then Write. On the machine, set **QUIET HOURS** to On in the operator menu (it is Off "
+            "by default).\n\n"
+            "Between the two times the machine plays no louder than your volume, and the knocker and shaker stay off. "
+            "At the end time everything is as it was. The hours may pass midnight, and they work when the machine is "
+            "switched on in the middle of them. Headphones are not turned down.\n\n"
+            "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
+            "normal volume.",
         ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
@@ -2194,6 +2223,9 @@ HELP_CONTENT = {
         ]),
     ],
     "Attract": [
+        ("Play",
+         "**Play** shows the attract mode screen by screen and lights the row on show. The arrows step one "
+         "screen back or on. The preview has no sound."),
         ("What it's for",
          "Stern Spike 2. Put your own photos, clips and text cards between the screens the game shows in "
          "attract mode, each for as long as you like. The page lists the game's own attract screens in "
@@ -2330,6 +2362,8 @@ HELP_CONTENT = {
          "A rebuild onto this app's own untouched build **updates it in place**: only "
          "what changed since is written, and anything taken back gets its stock content "
          "back. Minutes, not hours, on a big mod.\n\n"
+         "- This works on Stern Spike 2 and Chicago Gaming cards. Other games are "
+         "always built from the original.\n"
          "- Its record is the **.pad-build.json** beside it. Answer **No**, or delete "
          "it, to build from the original.\n"
          "- A build with modes (Stern Spike 2) is updated too, also when you add, change "
@@ -2339,6 +2373,7 @@ HELP_CONTENT = {
         ("Several builds in a row",
          "**Build queue…** builds several projects one after another, so you can leave "
          "them running.\n\n"
+         "- Drag a project, or use its arrows, to build it earlier or later.\n"
          "- A build that fails, or needs an answer from you, doesn't stop the rest.\n"
          "- The computer stays awake until the last one ends, and a desktop notice "
          "tells you about each one."),
@@ -3319,6 +3354,58 @@ HELP_CONTENT = {
          "- The game keeps its settings, audits and high scores between runs, as a "
          "machine does."),
     ],
+    "Emulate CGC": [
+        ("What it runs",
+         "Runs the real Chicago Gaming game on this PC, in its own window. The emulator "
+         "stands in for the machine's boards, with the balls in the trough.\n\n"
+         "| Game | Runs here |\n"
+         "|---|---|\n"
+         "| Medieval Madness | Yes |\n"
+         "| Attack From Mars | Yes |\n"
+         "| Monster Bash | Yes |\n"
+         "| Cactus Canyon | Yes |\n"
+         "| Pulp Fiction | Yes, with its service monitor as the picture |"),
+        ("Getting started", [
+            "Pick the game's installer or card image (`.img`): one from Chicago Gaming, "
+            "or one you built with this app. The file is only read.",
+            {"flow": [
+                {"icon": "file", "title": "Pick", "text": "the game's `.img`"},
+                {"icon": "play", "title": "Start",
+                 "text": "the first time unpacks it, then it loads in under a minute"}]},
+            "- The unpacked game is kept, so the same file starts quickly again. Pulp "
+            "Fiction takes about 4 GB, the others under 1 GB. **Cache…** beside Browse… "
+            "shows and deletes them.\n"
+            "- A card you built plays with your changes in it.\n"
+            "- While a game is starting, **Start** is **Cancel**.",
+        ]),
+        ("Playing", [
+            "The virtual playfield opens beside the game. These games ship no playfield "
+            "picture, so the switches and lamps are lists. Lamps have numbers, "
+            "because the games don't name them.",
+            {"flow": [
+                {"icon": "play", "title": "Start", "text": "add coins, then Start serves a ball"},
+                {"icon": "up", "title": "Plunge", "text": "F fires it into play"},
+                {"icon": "grip", "title": "Hit", "text": "press the switches it would hit"},
+                {"icon": "down", "title": "Drain", "text": "D sends it back to the trough"}]},
+            "- There is no ball physics. Hold a switch with the mouse; hold the right "
+            "button on one to rip it (a spinner spinning).\n"
+            "- Closed the playfield? **Playfield window** brings it back.\n\n"
+            "### Keys (playfield or game window focused)\n"
+            "| Key | Does |\n"
+            "|---|---|\n"
+            "| Arrow keys | flippers |\n"
+            "| 1 | Start |\n"
+            "| 5 | coin |\n"
+            "| F / D | plunge / drain |\n"
+            "| Pause or F9 | freeze the game |",
+        ]),
+        ("Good to know",
+         "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
+         "in its service menu.\n"
+         "- **Stop** ends the game and closes the playfield; so does closing the "
+         "game's window.\n"
+         "- The game keeps its settings and high scores between runs, as a machine does."),
+    ],
     "Emulate": [
         ("What it does", [
             "Runs the real Stern Spike 2 game on this PC, in its own window, at 60 fps "
@@ -3510,8 +3597,9 @@ HELP_CONTENT = {
          "- **Cache…** beside Browse lists every cached card with its size and last "
          "boot, and deletes any of them. The same cards are in **Manage disk space** "
          "(⚙ settings menu).\n"
-         "- Extracting a Spike 2 card keeps its decoded sounds too, so the next extract "
-         "of that card is much faster. They count toward the cache's size limit.\n"
+         "- Extracting a Spike 2 card or a SAM game file keeps its decoded sounds too, "
+         "so the next extract of it is much faster. They count toward the cache's size "
+         "limit.\n"
          "- Deleting is always safe: the card re-copies on its next boot. When disk "
          "space runs low the cache drops the longest-unbooted cards by itself."),
         ("Country, Power and Topper", [
@@ -3539,6 +3627,9 @@ HELP_CONTENT = {
          "The game window and the virtual playfield come out over this app by "
          "themselves. It can take a few seconds: Windows will not put a window in "
          "front of the one you just clicked, so the rig keeps asking.\n\n"
+         "While it starts, **Starting the game** lights a lamp for each step and says "
+         "whether it is a full boot or the saved one. A step that stops the start turns "
+         "red. The panel goes once the game runs.\n\n"
          "| Status line | Means |\n"
          "|---|---|\n"
          "| Passing Tech Alerts… | The boot's operator readout; the emulator steps past it |\n"
@@ -5488,9 +5579,14 @@ CGC_MODES_HELP = [
         "them out, and **Check** says so if a mode asks for one.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    ("Trying them", [
+        "**Try it** starts the game in the Emulate tab with your modes in it, without writing a card. Pick "
+        "the game's image (.img) on the Emulate tab first. Then start a game there and make a mode's start "
+        "shots.",
+    ]),
     ("Putting them on the card", [
         "**Put in the project** adds your modes to the project folder. The Write tab does the same when it "
-        "writes the card, so you can go straight there. There is no Try it for these games.",
+        "writes the card, so you can go straight there.",
         "To take the modes out, delete them and write the card again.",
     ]),
 ]
@@ -5584,7 +5680,8 @@ GENERAL_CONTENT = [
      "- **Fonts**: every letter back from the game's own font pictures\n"
      "- **Modes**: every mode made in the project (its folder under modes) and every "
      "change to the game's own modes\n\n"
-     "It cannot be undone, and works on the whole project only: one scene goes back "
+     "You can take a Reset back: PAD keeps the project as it was first, and **Project ▾ > Change history…** goes back "
+     "to it. Reset works on the whole project only: one scene goes back "
      "with **Revert** on the Scenes tab. Your own files picked from elsewhere stay "
      "where they are; nothing on a card changes until the next Write."),
     ("Recent paths",
@@ -5596,6 +5693,23 @@ GENERAL_CONTENT = [
      "project folder. So a slot that says \"changed on disk\" still shows, months "
      "later, what it was changed with. Open it from **Project ▾ > Change history…**; "
      "it is plain text."),
+    ("Go back to an earlier day",
+     "PAD keeps how the project was as you work. **Project ▾ > Change history…** lists those states, newest first, "
+     "with what changed at each and which ones you built a card from.\n\n"
+     "**Go back to this point** puts the whole project back the way it was then: sounds, videos, images, text, "
+     "fonts, scenes, colors, modes and settings. PAD first tells you what that changes. How the project is now is "
+     "kept too, so you can return to it from the same list.\n\n"
+     "A state is kept when you open the project, a few minutes after a change, when PAD closes, and before a "
+     "Write, an Extract, a Reset, a Revert all or an import.\n\n"
+     "- **Your own files**: a file you picked from elsewhere is never changed. If it has changed or moved since, PAD "
+     "puts its own copy in the project's **Restored files** folder and uses that.\n"
+     "- **Modes outside the project**: on most makers other than Stern, a game's modes are shared by all your projects "
+     "of that game, so they go back in those projects too.\n"
+     "- **What stays**: the cards you built, and the history itself.\n"
+     "- **Another card**: a state from before you extracted a different card into the folder can't be picked.\n\n"
+     "The copies take at most 5 GB of the project folder. Change that at the top of the list, or pick **Off** to "
+     "delete them and keep no more. The oldest states go first when the limit is reached. They are not in "
+     "a project you send to someone or save under another name."),
     ("Make a video of your retheme",
      "**Retheme map > Share reel…** makes a video of about a minute to post: your "
      "clips beside the originals, up to five new callouts, your music, and a count "
@@ -5604,7 +5718,8 @@ GENERAL_CONTENT = [
      "used.\n\n"
      "A project from a custom Stern Spike 2 card has no original clips in it. Pick the "
      "game's official card image in **Original clips from** and they are read from "
-     "there. A clip with no known original plays alone."),
+     "there. For other games, extract the official version into a folder next to "
+     "your project and the reel finds it. A clip with no known original plays alone."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
      "project differ from another project of the same game, side by side.\n\n"

@@ -53,6 +53,7 @@ PHASE_ROW_BY_KEY = {
     "Emulate AP": "emulate",
     "Emulate Spooky": "emulate",
     "Emulate PB": "emulate",
+    "Emulate CGC": "emulate",
     "Multi-boot": "multiboot",
     "Replace Audio": None, "Replace Video": None,
     "Replace Images": None, "Replace Text": None, "Scenes": None, "Network": None, "Play Statistics": None, "Plugins": None, "Key Server": None,
@@ -242,7 +243,7 @@ class WebWindow:
         if not self._running:
             emu = ("Emulate", "Emulate JJP", "Emulate Spike1",
                    "Emulate BoF", "Emulate DP", "Emulate AP",
-                   "Emulate Spooky", "Emulate PB")
+                   "Emulate Spooky", "Emulate PB", "Emulate CGC")
             if ((prev_key in emu and svc.key not in emu)
                     or (prev_key == "Multi-boot" and svc.key != "Multi-boot")):
                 self._set_footer(pct=0, busy=False, index=-1,
@@ -534,7 +535,8 @@ class WebWindow:
     def _gate(self, mfr):
         # every tab that runs a game: the Visual Pinball tab follows them
         VPX_EMULATORS = ("emulate", "emulate_spike1", "emulate_jjp", "emulate_ap",
-                         "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb")
+                         "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb",
+                         "emulate_cgc")
         caps = mfr.capabilities
         g = lambda name: bool(getattr(caps, name, False))   # noqa: E731
         gates = {
@@ -548,8 +550,8 @@ class WebWindow:
             "Scenes": (g("scenes") and not g("dmd_shades")) or g("godot_scenes") or g("ap_screens"),
             "Color Profile": ((g("replace_image") or g("replace_video"))
                               and not g("dmd_shades")),
-            # Simon (2026-12-16): themes are Stern Spike 2's (scene_variants), where Scenes is
-            # parity: themes are Stern Spike 2 scene variants
+            # Simon (2026-12-16): Themes shows where Scenes does (scene_variants)
+            # parity: only Stern cards have themes (Spike 2 and Spike 3)
             "Themes": g("scenes") and not g("dmd_shades") and getattr(mfr, "key", "") == "stern",
             "Retheme Map": g("replace_audio") or g("replace_video") or g("replace_image") or g("replace_text"),
             "Write": g("write"),
@@ -568,6 +570,7 @@ class WebWindow:
             "Emulate DP": g("emulate_dp"),
             "Emulate Spooky": g("emulate_spooky"),
             "Emulate PB": g("emulate_pb"),
+            "Emulate CGC": g("emulate_cgc"),
             "Multi-boot": g("multiboot"),
             # PAD-1279: a test card is made from a Stern Spike 2 card's boot and system
             "Test Card": _testcard_available(mfr),
@@ -1007,23 +1010,28 @@ class WebWindow:
     def set_back_enabled(self, enabled):
         self.ctx.store.set("shell", back_enabled=bool(enabled))
 
-    def set_emulate_progress(self, kind, pct=None, text="", tab=None):
+    def set_emulate_progress(self, kind, pct=None, text="", tab=None, index=None):
+        """*index* (PAD-2348): a start that shows its own steps says which one is
+        lit and how far the bar is, instead of the kind's fixed place."""
         if self._running:
             return
         key = self.current_tab_key()
         if key not in ("Emulate", "Emulate JJP", "Emulate Spike1",
                        "Emulate BoF", "Emulate DP", "Emulate AP",
-                       "Emulate Spooky", "Emulate PB"):
+                       "Emulate Spooky", "Emulate PB", "Emulate CGC"):
             return
         if tab is not None and key != tab:
             return
         if kind in _EMULATE_KINDS:
-            index, value = _EMULATE_KINDS[kind]
-            if kind == "copy":
+            place, value = _EMULATE_KINDS[kind]
+            if index is not None:
+                value = int(pct or 0)
+            elif kind == "copy":
                 value = int((pct or 0) * 0.4)
             elif pct is not None:
                 # PAD-744: how far through the boot, from status.sh's boot_pct
                 value = max(value, min(99, int(pct)))
+            index = place if index is None else index
             self._phase_index["emulate"] = index
             self._set_footer(mode="emulate",
                              phases=list(self._phases["emulate"]),

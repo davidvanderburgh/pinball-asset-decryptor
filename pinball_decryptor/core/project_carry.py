@@ -65,10 +65,10 @@ NAMES = {"coop_play": "co-op and team play", "battle": "split flipper", "practic
          "editions": "the editions", "cab_shows": "the cabinet light shows", "jukebox": "the jukebox",
          "idle_pause": "idle pause", "scene_variants": "the themes", "extras": "remote access",
          "online_coop": "online co-op", "score_feed": "the score feed", "mode_boards": "the mode boards",
-         "mode_records": "mode records",
+         "mode_records": "mode records", "quiet_hours": "quiet hours",
          "insider": "Insider Connected", "boot_show": "the boot show", "boot_timer": "the boot timer",
          "boot_flip": "the boot picture", "picture_settings": "the picture settings",
-         "score_colors": "the score colors", "own_clips": "added clips", "spoken_scores": "spoken scores", "captions": "captions",
+         "score_colors": "the score colors", "own_clips": "added clips", "spoken_scores": "spoken scores", "captions": "captions", "caption_look": "captions",
          "prolonged_comp": "prolonged competition", "mode_select": "mode select", "colour_blind": "color blind",
          "difficulty": "difficulty", "wifi_qr": "the Wi-Fi QR code", "project_on_card": "the project on the card"}
 

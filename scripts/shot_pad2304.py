@@ -9,6 +9,10 @@ blocks mode no block starts (one note about the whole mode, one about a Light ro
   <prefix>_blocks_notes_open.png        that line opened
   <prefix>_blocks_started_by_other.png  Ben's case: another blocks mode now starts it
 After PAD-2304 it also checks a hide outlives a reload and a restart of the app. Nothing is built.
+
+With --moved it shoots the reopened case alone (Ben: a hidden note "keeps expanding on its own"): the note on a script
+that changes the variable it runs on is hidden, then a script is added above it, which gives it another number:
+  <prefix>_blocks_note_moved.png        the page after that
 """
 import json
 import os
@@ -42,6 +46,14 @@ SURGE = {"name": "POWER SURGE", "seconds": 30, "game_modes": "stack",
                              {"op": "score", "points": {"k": "num", "v": 1000000}}]},
                      {"hat": {"kind": "shot", "shot": "Left ramp"},
                       "do": [{"op": "score", "points": {"k": "num", "v": 2000000}}]}]}
+
+
+# Ben's: a script run by a variable changing that changes it too, on purpose
+COUNT = {"hat": {"kind": "var_changed", "var": "drop_target_level", "test": "any"},
+         "do": [{"op": "change", "var": "drop_target_level", "by": {"k": "num", "v": 1}}]}
+LEVELS = {"name": "DROP LEVELS", "seconds": 30, "game_modes": "stack", "vars": [{"name": "drop_target_level", "start": 0}],
+          "scripts": [{"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]}, COUNT]}
+ADDED = {"hat": {"kind": "mode_start"}, "do": [{"op": "score", "points": {"k": "num", "v": 1000000}}]}
 
 
 def starter(slug):
@@ -116,6 +128,29 @@ def main():
         try:
             url = serve()
             page = opened(url, first=True)
+            if "--moved" in sys.argv:
+                slug = webui_shot.api(url, "modes.new_blocks_mode", LEVELS["name"])
+                time.sleep(1)
+                webui_shot.api(url, "modes.blocks_save", slug, LEVELS)
+                page.reload()
+                ready(page)
+                seen(page, "at first")
+                page.locator(".bk-ws .note").get_by_role("button", name="Hide", exact=True).first.click()
+                time.sleep(0.5)
+                seen(page, "hidden")
+                webui_shot.api(url, "modes.blocks_save", slug, dict(LEVELS, scripts=[ADDED] + LEVELS["scripts"]))
+                page.reload()
+                ready(page)
+                shoot(page, "blocks_note_moved")
+                line = page.locator(".bk-hidden-h")
+                if line.count():
+                    line.click()
+                    seen(page, "opened")
+                    page.get_by_role("button", name="Show again").first.click()
+                    time.sleep(0.5)
+                    seen(page, "shown again")
+                browser.close()
+                return
             slug = webui_shot.api(url, "modes.new_blocks_mode", "POWER SURGE")
             slug = slug if isinstance(slug, str) else "power_surge"
             time.sleep(1)

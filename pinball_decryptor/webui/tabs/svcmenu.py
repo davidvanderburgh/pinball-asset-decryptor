@@ -16,6 +16,7 @@ import threading
 from .base import TabService, rpc
 from ...plugins.stern import boot_flip as BF
 from ...plugins.stern import game_history as GH
+from ...plugins.stern import quiet_hours as QH
 from ...plugins.stern import mode_select as MSel
 from ...plugins.stern import split_battle as SB
 
@@ -79,6 +80,10 @@ SETTINGS = (
     ("colour_blind", "Color Blind", "Play options tab: color-blind insert colors."),
     ("spoken_scores", "Spoken Scores", "Play options tab: the machine says each player's score."),
     ("captions", "Captions", "Shows each callout's words on the game's screen while it plays. Off by default."),
+    ("caption_size", "Caption Size", "How big the captions' letters are."),                          # PAD-2410
+    ("caption_place", "Caption Place", "Shows the captions at the bottom or the top of the screen."),
+    ("caption_color", "Caption Color", "The color of the captions' letters."),
+    ("caption_back", "Caption Background", "What is behind the captions' words. None gives the letters a black outline."),
     # Simon (2026-12-16): "We need a new service item in there for THEMES"; Image Set "only should apply if we are
     # ONLY changing images"
     ("themes", "Themes", "Lets the operator pick a theme: its pictures, video look and music. It shows from the next "
@@ -95,6 +100,7 @@ SETTINGS = (
     ("battle_idle", "Battle Auto Quit", SB.IDLE_WHERE),               # PAD-2078 round 6
     *((_k, SB.ROWS[_k][1], SB.ROWS[_k][7]) for _k in SB.ROW_KEYS),   # PAD-2169: the battle's other rows
     ("game_history", "Game History", GH.WHERE),                     # PAD-1790
+    ("quiet_hours", "Quiet Hours", QH.WHERE),                       # PAD-2339
     ("mode_select", "Practice Mode", MSel.WHERE),                     # PAD-2004
     ("practice_save", "Practice Ball Save", MSel.SAVE_WHERE),         # PAD-2004 round 7
     ("practice_idle", "Practice Auto Quit", MSel.IDLE_WHERE),         # PAD-2069
@@ -278,7 +284,10 @@ class ServiceMenuTab(TabService):
             elif key == SM.FLIP_KEY and spike3:         # PAD-2141: Spike 3's way back is BACK held on the coin door
                 row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
                                 "menu.")
-            elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
+            # parity: PAD-2415 Spike 3's volume and clock calls are not mapped yet
+            elif key == SM.QUIET_KEY and spike3:
+                row.update(note="Spike 2 cards only.")
+            elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.QUIET_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key in SM.SMENU_KEYS:                  # Simon (2026-12-14): the start menu's countdown, the same
@@ -325,6 +334,10 @@ class ServiceMenuTab(TabService):
                 from ...plugins.stern import accessibility as AC
                 on = bool({"colour_blind": AC.load_cvd, "captions": AC.load_captions}.get(key, AC.load_spoken)(project))
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
+            elif key.startswith("caption_"):             # PAD-2410: with the captions, not switched here
+                from ...plugins.stern import accessibility as AC
+                on = bool(AC.load_captions(project))
+                row.update(on=on, note="" if on else "Not on the card: Captions is off.")
             elif key == "saved_progress":               # PAD-1402: follows the modes, not switched here
                 on = key in has
                 row.update(on=on, note="" if on else "Not on the card: the project saves nothing between games.")
@@ -356,6 +369,9 @@ class ServiceMenuTab(TabService):
                             or key in SM.EXTRA_KEYS and not _extra_set_up(project, key))
             from ...plugins.stern import menu_settings as MS
             row["fixed_ok"] = key in MS.FIXED_OK
+            if key == SM.QUIET_KEY and row["can"]:      # PAD-2339: its two times and the night volume
+                from ...core import quiet_hours as Q
+                row["quiet"] = dict(Q.load(project), volume_max=Q.VOLUME_MAX)
             out.append(row)
         rank = {k: n for n, k in enumerate(mine["order"])}
         out = [r for _n, r in sorted(enumerate(out), key=lambda x: (rank.get(x[1]["key"], len(rank)), x[0]))]
@@ -374,6 +390,10 @@ class ServiceMenuTab(TabService):
         data["values"] = values
         name = dict((k, n) for k, n, _w in SETTINGS).get(key, key)
         self._save(project, data, "value of %s" % name)
+        from ...plugins.stern import menu_settings as MS
+        modes = self._modes() if key in MS.CAPTION_LOOKS else None
+        if modes is not None:                           # PAD-2410: Play options shows the same choice
+            modes._publish_caption_look(project)
         return True
 
     @rpc
@@ -387,6 +407,22 @@ class ServiceMenuTab(TabService):
         data["most"] = dict(data["most"], **{str(key): int(most)})
         name = dict((k, n) for k, n, _w in SETTINGS).get(key, key)
         self._save(project, data, "most of %s" % name)
+        return True
+
+    @rpc
+    def set_quiet(self, start, end, volume):
+        """PAD-2339: Quiet Hours' two times ("22:00") and its night volume (0 to 63)."""
+        from ...core import quiet_hours as Q
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        try:
+            Q.save(project, start, end, volume)
+        except (TypeError, ValueError):                 # a box left empty: the tab shows the kept value again
+            self.publish()
+            return False
+        self._save(project, SM.load(project), "times and volume of Quiet Hours")
         return True
 
     def publish(self):
@@ -493,7 +529,7 @@ class ServiceMenuTab(TabService):
         # Simon (2026-12-03, Example layout: "Stand-ins only"): a setting on the map whose feature is off is a stand-in
         # there, not one of the Not used panel's
         unused = [x["key"] for x in rows if not x["on"] and x["key"] not in placed]
-        info = {x["key"]: {k: x.get(k) for k in ("on", "can", "empty", "values", "value", "fixed_ok", "note", "most",
+        info = {x["key"]: {k: x.get(k) for k in ("on", "can", "empty", "values", "value", "fixed_ok", "note", "most", "quiet",
                                                  "mosts")}
                 for x in rows}
         for k in placed:
@@ -1066,6 +1102,9 @@ def _values_of(key, wanted):
     elif opts.get("from_zero"):                         # Simon (2026-12-14): MENU COUNTDOWN starts at 10
         low = MS.low_of(opts, n)
         labels = [str(low + i * step) for i in range(n)]
+        from ...plugins.stern import accessibility as AC
+        if key in AC.CAPTION_LOOK_OF:                   # PAD-2410: the machine shows the number, so say what it is
+            labels = ["%s %s" % (v, c[0]) for v, c in zip(labels, AC.CAPTION_LOOK[AC.CAPTION_LOOK_OF[key]]["choices"])]
     else:
         labels = [str(i + 1) for i in range(n)]
     return labels, int(opts.get("default", 1))
@@ -1108,6 +1147,10 @@ def _switched_off(key, project):
             return E._SpokenScoresMenu(None).wanted()
         if key == "captions":
             return E._CaptionsMenu(None).wanted()
+        from ...plugins.stern import accessibility as _ACl
+        if key in _ACl.CAPTION_LOOK_OF:                 # PAD-2410
+            look = _ACl.CAPTION_LOOK_OF[key]
+            return E._CaptionLookMenu(look, _ACl.caption_look(project)[look], None).wanted()
         if key == "colour_blind":
             from ...plugins.stern import accessibility as AC
             return E._ColourBlindMenu(AC.load_cvd(project) or AC.DEFAULT_PRESET, None).wanted()

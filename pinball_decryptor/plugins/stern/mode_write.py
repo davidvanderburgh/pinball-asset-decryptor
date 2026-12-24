@@ -664,6 +664,7 @@ class ModePlan:
     #: BOOT MENU FLIPPER: ``padmenu.cfg`` beside the mode files, where padmenu.so reads the row ("" = none)
     flip_file: str = ""
     history_file: str = ""                     # PAD-1790: history.cfg, GAME HISTORY's value word for the runtime
+    quiet_file: str = ""                       # PAD-2339: quiet.cfg, the QUIET HOURS row, its times and volume
     startmenu_file: str = ""                   # Simon (2026-12-14): startmenu.cfg, the start menu's timing
     modeselect_file: str = ""                  # PAD-2004: modeselect.cfg, MODE SELECT's row and modes for the runtime
     #: image sets: ``scenes.cfg`` beside the mode files ("" = none) and the variants' own scene files with it
@@ -1820,7 +1821,8 @@ def access_into(result, game_elf, scratch, access, only=False):
     if not preset and not spoken and not captions:
         return result
     text = AC.cfg_text(preset, access.get("cvd_setting") or 0, spoken, access.get("spoken_setting") or 0, flippers,
-                       only=only, captions=bool(captions), captions_setting=access.get("captions_setting") or 0)
+                       only=only, captions=bool(captions), captions_setting=access.get("captions_setting") or 0,
+                       look=access.get("caption_look"), look_settings=access.get("look_settings"))
     path = os.path.join(scratch, AC.CFG_NAME)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
@@ -3299,6 +3301,11 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             from . import game_history as GH
             dst = os.path.join(out_dir, GH.CFG_NAME)
             shutil.copyfile(result.history_file, dst)
+            extras.append(dst)
+        if getattr(result, "quiet_file", ""):          # PAD-2339: quiet.cfg, the quiet hours for the runtime
+            from . import quiet_hours as QH
+            dst = os.path.join(out_dir, QH.CFG_NAME)
+            shutil.copyfile(result.quiet_file, dst)
             extras.append(dst)
         if getattr(result, "startmenu_file", ""):      # Simon (2026-12-14): startmenu.cfg, the start menu's timing
             from . import start_menu as SMn

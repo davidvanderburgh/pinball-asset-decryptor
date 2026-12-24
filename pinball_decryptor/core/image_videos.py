@@ -147,11 +147,17 @@ def extract_tar_videos(tf, out_dir, prefix="", log=None, progress=None,
     return n
 
 
-def extract_clips(mfr, image, out_dir, log=None, progress=None, cancel=None):
-    """Pull the clips out of *image* into *out_dir* -> ``{rel: abs path}``."""
+def extract_clips(mfr, image, out_dir, log=None, progress=None, cancel=None,
+                  stock_for=None):
+    """Pull the clips out of *image* into *out_dir* -> ``{rel: abs path}``.
+    *stock_for*: the built image *image* is the stock of, in a search."""
     cancel = cancel or (lambda: False)
-    mfr.extract_videos(image, out_dir, log=log or _noop,
-                       progress=progress or _noop, cancel=cancel)
+    kw = dict(log=log or _noop, progress=progress or _noop, cancel=cancel)
+    read_stock = getattr(mfr, "extract_stock_videos", None)
+    if stock_for and read_stock:
+        read_stock(image, out_dir, built=stock_for, **kw)
+    else:
+        mfr.extract_videos(image, out_dir, **kw)
     if cancel():
         raise source_match.Cancelled()
     return _slots(mfr, out_dir)
@@ -307,7 +313,7 @@ def find_video_sources(mfr, card, stock, assets_dir, roots, cache_dir=None,
         log("Reading the videos out of the stock image %s..."
             % os.path.basename(stock), "info")
         sclips = extract_clips(mfr, stock, os.path.join(tmp, "stock"), log,
-                               progress, cancel)
+                               progress, cancel, stock_for=card)
         log("Reading the videos out of %s..." % os.path.basename(card),
             "info")
         cclips = extract_clips(mfr, card, os.path.join(tmp, "card"), log,
@@ -356,7 +362,9 @@ def find_video_sources(mfr, card, stock, assets_dir, roots, cache_dir=None,
         def clip_fp(clip, sample_fps):
             return source_match.fingerprint(paths[clip.key], clip.width,
                                             clip.height, cancel=cancel,
-                                            sample_fps=sample_fps)
+                                            sample_fps=sample_fps,
+                                            shape=source_match.slot_shape(
+                                                clip.width, clip.height))
 
         matches = source_match.find_sources(
             clips, sources, clip_fp,

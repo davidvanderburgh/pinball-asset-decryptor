@@ -8,6 +8,7 @@ import { html, useEffect, useRef, useState, PageHead, Card, Button, Field, Selec
 import { useNs } from "../core/store.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 import { SeeInGame } from "./emulate_jjp_shared.js";
+import { BootCard } from "../core/bootsteps.js";
 
 export const css = true;
 
@@ -554,6 +555,7 @@ export default function EmulateTab() {
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate" s=${s} />
+        <${BootCard} boot=${s.boot} />
         <${Status} s=${s} />
         <${WindowsCard} s=${s} />
         <${StartMode} s=${s} />

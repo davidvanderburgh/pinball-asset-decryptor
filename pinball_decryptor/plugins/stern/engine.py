@@ -41,7 +41,7 @@ from collections import namedtuple
 from ...core.source_alias import origin as _src_origin  # PAD-2022: an exported copy is the file it was copied from
 from ...core.longpath import ext as _lp
 from ...core.checksums import MUSIC_MODE_FILES_DIR, NON_ASSET_DIRS, is_other_extract
-from ...core import pad_temp
+from ...core import build_record, pad_temp
 from ...core.extract_feed import NO_FEED
 
 # The engine is wired; a missing unicorn/numpy is surfaced via the plugin's
@@ -2471,7 +2471,7 @@ def program_text_needs_refresh(assets_dir, rows):
         with open(os.path.join(assets_dir, text_manifest.RELDIR,
                                _PROGRAM_MODES_FILE), encoding="utf-8") as f:
             got = json.load(f)
-        # parity: PAD-2162 mode maker for Spike 1
+        # parity: a Spike 1 program has no game modes to read
         if got.get("era") == "spike1":
             return False
         rev = int(got.get("rev") or 0)
@@ -10108,7 +10108,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             # Simon (2026-12-20, the Pro 1.17 proof): Practice Mode, the start menu's rows or a start menu laid out
             # on the Start menu tab are a change of their own - a project with only those was written as the
             # stock card
-            # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
+            # parity: PAD-2371 the start menu PAD draws is Spike 2's, Spike 3 not yet
             and not (not _is_spike3(disk_f) and _start_menu_due(assets_dir))):
         # (PR #40 review: a row ticked on the Service menu tab is a change of its own, a placeholder when the
         # project has nothing behind it yet - the Write tab lists it, so the Write must not say there is nothing)
@@ -11526,7 +11526,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _cap_rows = _captions_rows(assets_dir, _cap_edits, params, (sound_mode_used, mode_own_used, mode_sound_used),
                                    log) if _acc_on and _acc_captions else {}
         cap_menu = _CaptionsMenu(log) if _cap_rows else None
+        look_menus = _caption_look_jobs(assets_dir, log) if _cap_rows else []        # PAD-2410: how they look
         cap_setting = 0
+        look_settings = {}
         # PAD-1390: IMAGE SET, which of the project's image sets the screens show (a row of its own, or shared)
         from . import scene_variants as _SvScn
         image_menu = (_ImageSetMenu(scenes_sets["names"], log)
@@ -11568,12 +11570,16 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         online_menu = (_OnlineCoopMenu(log) if not _is_spike3(disk_f) and feed_url
                        and _SvM_f.ONLINE_KEY in _SvM_f.on_keys(assets_dir) and _OC_m.wanted(assets_dir) else None)
         # Simon (2026-12-14): MENU COUNTDOWN, the start menu's countdown, when ticked
-        # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
+        # parity: PAD-2371 the start menu PAD draws is Spike 2's, Spike 3 not yet
         smenu_menus = _start_menu_jobs(assets_dir, log) if not _is_spike3(disk_f) else []
         # PAD-1790: GAME HISTORY, the machine's own game history, when ticked
         # parity: dispatch, Spike 3 game history row is written by spike3_write
         hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f) and _SvM_f.HISTORY_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
+        # PAD-2339: QUIET HOURS, when ticked and the game's clock can be read
+        # parity: PAD-2415 Spike 3's volume and clock calls are not mapped yet
+        quiet_menu = (_quiet_hours_job(reader, cancel, log)
+                      if not _is_spike3(disk_f) and _SvM_f.QUIET_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked
         # parity: dispatch, Spike 3 mode select row is written by spike3_write
         msel_menu = (_ModeSelectMenu(log) if not _is_spike3(disk_f) and _SvM_f.MSEL_KEY in _SvM_f.on_keys(assets_dir)
@@ -11596,11 +11602,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           theme_menu,
                                                                           online_menu, *extra_menus, *alt_menus,
                                                                           *gain_menus, *smenu_menus,
-                                                                          diff_menu, hand_menu, cvd_menu, spk_menu, cap_menu,
+                                                                          diff_menu, hand_menu, cvd_menu, spk_menu, cap_menu, *look_menus,
                                                                           saved_menu,
                                                                           video_menu, bidle_menu, *battle_menus,
                                                                           flip_menu, show_menu,
-                                                                          timer_menu, hist_menu, msel_menu, psave_menu, pidle_menu)
+                                                                          timer_menu, hist_menu, quiet_menu, msel_menu, psave_menu, pidle_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
                     online_menu = _ph
@@ -11623,8 +11629,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               diff_menu, hand_menu,
                                               theme_menu, image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
-                                              cvd_menu, spk_menu, cap_menu, flip_menu,
-                                              show_menu, timer_menu, online_menu, hist_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
+                                              cvd_menu, spk_menu, cap_menu, *look_menus, flip_menu,
+                                              show_menu, timer_menu, online_menu, hist_menu, quiet_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *smenu_menus, *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
@@ -11644,6 +11650,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         cvd_setting = spk_setting = 0
         flip_cfg = ""
         hist_cfg = ""
+        quiet_cfg = ""                          # PAD-2339: QUIET HOURS' quiet.cfg
         smenu_cfg = ""                          # Simon (2026-12-14): the start menu's startmenu.cfg
         msel_cfg = ""                           # PAD-2004: MODE SELECT's modeselect.cfg
         if (text_edits or shader_prof is not None or clip_job is not None
@@ -11695,6 +11702,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             if hist_menu is not None and hist_menu.ok:
                 # PAD-1790: GAME HISTORY's value word, for the runtime
                 hist_cfg = _game_history_cfg(hist_menu, grow_work)
+            if quiet_menu is not None and quiet_menu.ok:
+                quiet_cfg = _quiet_hours_cfg(quiet_menu, grow_work, assets_dir)   # PAD-2339
             if msel_menu is not None and msel_menu.ok:
                 # PAD-2004: MODE SELECT's value word; its modes are added once the card's port is known (below)
                 msel_cfg = _mode_select_cfg(msel_menu, grow_work, save_menu=psave_menu, idle_menu=pidle_menu)
@@ -11720,6 +11729,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 cap_setting = cap_menu.setting.live
             elif cap_menu is not None:
                 _cap_rows = {}
+            if _cap_rows:                                # PAD-2410: one with no row keeps the project's choice
+                look_settings = {m.look: m.setting.live for m in look_menus if m.ok}
+                _said = [m.caption for m in look_menus if not m.ok]
+                if _said:
+                    log("Captions: no room in this game's operator menu for %s, so the captions keep what the Play "
+                        "options tab has for %s." % (", ".join(_said), "it" if len(_said) == 1 else "them"), "info")
             # PAD-1382: settings sharing the MORE SETTINGS rows - the runtime's table of them, and MUSIC MODE's
             # cfg (written before the menu was planned) pointed at the value the menu gave it
             settings_cfg = _shared_settings_cfg(menu_job, grow_work, log)
@@ -11761,7 +11776,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         _f.write(bytes(_gbuf))
                     del _gbuf
 
-        # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
+        # parity: PAD-2371 the start menu PAD draws is Spike 2's, Spike 3 not yet
         if not _is_spike3(disk_f):
             # Simon (2026-12-14): the start menu's countdown, and its row's value word - beside the block above, not
             # in place of its condition (a build with no menu rows and no text edits has no grown text to read)
@@ -12089,7 +12104,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (bank_plan is not None and bank_plan.retired
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
                          or _attract_on or _coop_on or _idle_on or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on
-                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg
+                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg
                          or msel_cfg or smenu_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
             # banks this build took the place of
@@ -12102,7 +12117,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
                 or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
                 or _scenes_on
-                or flip_cfg or hist_cfg or msel_cfg or smenu_cfg):
+                or flip_cfg or hist_cfg or quiet_cfg or msel_cfg or smenu_cfg):
             t0 = time.monotonic()
             if progress:
                 _step("features")
@@ -12129,7 +12144,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # BOOT MENU FLIPPER (or shared rows) with no other feature: none of the features names the
                 # game, so the card's own title does (the first Write of the row alone stopped here)
                 _menu_prof = None
-                if (flip_cfg or settings_cfg or hist_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
+                if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
                     from .clip_variants import project_title as _CV_pt
                     _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
@@ -12213,6 +12228,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     handicap_setting=hand_setting, difficulty_setting=diff_setting,     # PAD-2061
                     access=({"cvd": acc_preset, "cvd_setting": cvd_setting, "spoken": _spoken_on,   # PAD-1589
                              "spoken_setting": spk_setting, "captions": _cap_rows,       # PAD-2337
+                             "caption_look": {m.look: m.value for m in look_menus}, "look_settings": look_settings,
                              "captions_setting": cap_setting} if _acc_on else None),
                     access_prof=acc_prof,
                     cabs=cabs_shows if _cabs_on else None, cabs_prof=cabs_prof,   # PAD-1040
@@ -12228,7 +12244,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     battle_idle_setting=bidle_setting,                 # PAD-2078 round 6: BATTLE AUTO QUIT
                     battle_row_settings=battle_row_settings,           # PAD-2169: the battle's other rows
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
-                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
+                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
                     # PAD-723: a random clip in another of the title's bank scenes
                     read_card=lambda _rel: (lambda _n: bytes(reader.read_file_bytes(_n))
@@ -12246,6 +12262,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 mode_plan.settings_file = settings_cfg      # PAD-1382: the shared rows' table
                 mode_plan.flip_file = flip_cfg              # BOOT MENU FLIPPER: where padmenu.so reads the row
                 mode_plan.history_file = hist_cfg           # PAD-1790: GAME HISTORY, for the runtime
+                if quiet_cfg and not (mode_list or code_list):
+                    # PAD-2339: a card with quiet hours and no mode keeps Insider Connected, as the rows alone do
+                    with open(_lp(quiet_cfg), "a", encoding="utf-8", newline="\n") as _sf:
+                        _sf.write("only\n")
+                mode_plan.quiet_file = quiet_cfg
                 if smenu_cfg and not (mode_list or code_list):
                     # Simon (2026-12-14): a card whose start menu countdown is its only change of ours keeps Insider
                     # Connected, as the service menu's rows alone do
@@ -12720,7 +12741,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "records": ([r["name"] for r in rec_list] if getattr(mode_plan, "records_file", "") else []),
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
                 # Simon (2026-12-09): the service menu's own settings (settings.cfg: sub-pages, MORE SETTINGS)
-                "service_menu": bool(getattr(mode_plan, "settings_file", "")),
+                # PAD-2339: and the quiet hours' and the start menu countdown's rows, which keep Insider Connected too
+                "service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "startmenu_file")),
                 # (Simon, 2026-12-16: and the themes with a video look or music of their own)
                 "themes": ([scenes_sets["names"][n - 1] for n in sorted(
                     {n for per in (scenes_sets.get("scenes") or {}).values() for n in per}
@@ -12866,9 +12888,9 @@ def _apply_writes(out, writes):
 #: what changed since instead of starting over from the stock card
 #: (:func:`write_image`).  A build with no usable record beside it is built
 #: whole, as every build was before the record existed.
-BUILD_MANIFEST_SUFFIX = ".pad-build.json"
-#: Bumped when the record's shape changes; an older record is not trusted.
-BUILD_MANIFEST_VERSION = 1
+#: The parts of it every maker shares are core/build_record.py's (PAD-2332).
+BUILD_MANIFEST_SUFFIX = build_record.BUILD_MANIFEST_SUFFIX
+BUILD_MANIFEST_VERSION = build_record.BUILD_MANIFEST_VERSION
 #: PAD-1765: the rules an update in place goes by, written into every record.  An update
 #: puts the last build's in-place edits back to the stock bytes from the record's own
 #: ranges and works this build's out afresh, and copies a whole file again when its
@@ -12884,48 +12906,10 @@ class _CannotUpdate(Exception):
     The message is the reason, in a form the log can print."""
 
 
-def build_manifest_path(output_path):
-    """Where :func:`write_image` keeps its record of the build at
-    *output_path*."""
-    return str(output_path) + BUILD_MANIFEST_SUFFIX
-
-
-def read_build_manifest(output_path):
-    """The record of the build at *output_path*, or ``{}`` — a missing,
-    half-written or unreadable record means "there is no build here to
-    update", which every caller treats as "build whole", never as an error."""
-    import json
-    try:
-        with open(_lp(build_manifest_path(output_path)),
-                  encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _write_build_manifest(output_path, data):
-    import json
-    path = build_manifest_path(output_path)
-    tmp = path + ".tmp"
-    with open(_lp(tmp), "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.replace(_lp(tmp), _lp(path))
-
-
-def _mark_building(output_path):
-    """Lay the stub record down before the first byte is written, so a build
-    that dies half way leaves a record that refuses to be updated over.
-    ``False`` when it couldn't be written — any old record is removed too, so
-    nothing stale can vouch for the file about to be modified."""
-    try:
-        _write_build_manifest(output_path,
-                              {"version": BUILD_MANIFEST_VERSION,
-                               "building": True})
-        return True
-    except OSError:
-        _safe_remove(build_manifest_path(output_path))
-        return False
+build_manifest_path = build_record.path_for
+read_build_manifest = build_record.read
+_write_build_manifest = build_record.write
+_mark_building = build_record.mark_building
 
 
 def _log_copy_on_disk(output_path, log):
@@ -12949,23 +12933,11 @@ def _discard_output(output_path):
     _safe_remove(build_manifest_path(output_path))
 
 
-def _file_stamp(path):
-    """A file's identity for the record: path, size and mtime.  Size+mtime is
-    the identity every other cache in this app keys on (the emulator's card
-    cache, the override set's card stamp)."""
-    st = os.stat(_lp(path))
-    return {"path": os.path.abspath(str(path)), "size": st.st_size,
-            "mtime_ns": st.st_mtime_ns}
+_file_stamp = build_record.file_stamp
 
 
 def _stamp_matches(stamp, path):
-    try:
-        cur = _file_stamp(path)
-    except OSError:
-        return False
-    stamp = stamp or {}
-    return (stamp.get("size") == cur["size"]
-            and int(stamp.get("mtime_ns") or -1) == cur["mtime_ns"])
+    return build_record.stamp_matches(stamp, path, _file_stamp)
 
 
 def build_update_reason(prev, original_path, output_path, assets_dir):
@@ -12980,33 +12952,13 @@ def build_update_reason(prev, original_path, output_path, assets_dir):
     the app version that wrote the record, a copy that never landed — the
     honest answer is to start from the stock card again.
     """
-    from ... import __version__
-    if not prev:
-        return "there is no record of a build here"
-    if prev.get("building"):
-        return "the last build here did not finish"
-    # PAD-1765: a record that carries BUILD_UPDATE_RULES is updated by any version of
-    # the app that still goes by those rules, so an app update no longer costs every
-    # build a start from the original.  A record from before it names no rules: only
-    # the version that wrote it updates it.
-    if (int(prev.get("version") or 0) != BUILD_MANIFEST_VERSION
-            or (prev.get("rules") != BUILD_UPDATE_RULES
-                and prev.get("app") != __version__)):
-        return ("it was built by a different version of this app (%s)"
-                % (prev.get("app") or "unknown"))
-    if not prev.get("complete"):
-        return "the last build did not land every file"
-    stock = prev.get("stock") or {}
-    if (os.path.normcase(str(stock.get("path") or ""))
-            != os.path.normcase(os.path.abspath(str(original_path)))
-            or not _stamp_matches(stock, original_path)):
-        return ("it was built from a different original, or the original "
-                "has changed since")
-    if (os.path.normcase(os.path.abspath(str(prev.get("assets") or "")))
-            != os.path.normcase(os.path.abspath(str(assets_dir)))):
-        return "it was built from a different project folder"
-    if not _stamp_matches(prev.get("output") or {}, output_path):
-        return "the file has changed since it was built"
+    why = build_record.update_reason(prev, original_path, output_path,
+                                     assets_dir, BUILD_UPDATE_RULES,
+                                     _stamp_matches)
+    if why:
+        return why
+    if prev.get("maker"):       # another maker's build; a Stern record names none
+        return "it is not a build of this game"
     from ...core.card_extras import digest as extras_digest
     if prev.get('ssh_extras') != extras_digest(assets_dir):
         return 'remote access (SSH) changed; the system partition is built from the original'
@@ -13698,32 +13650,8 @@ def copy_build(src_path, dst_path, progress=None, cancel=None):
     *dst_path* must not exist: this never replaces a file.  Anything that stops
     the copy (*cancel* raising, a full drive) takes the half-made copy and its
     record away again and raises."""
-    from ...core import sparse_card
-    import shutil
-    if os.path.exists(_lp(dst_path)):
-        raise FileExistsError("%s already exists" % dst_path)
-    rec = read_build_manifest(src_path)
-    if not rec or rec.get("building"):
-        raise ValueError("%s has no finished build record" % src_path)
-    made = [dst_path]
-    try:
-        sparse_card.sparse_copy(_lp(src_path), _lp(dst_path),
-                                progress=progress, cancel=cancel)
-        side = str(src_path) + P2_SIDECAR_SUFFIX
-        if os.path.isfile(_lp(side)):
-            made.append(str(dst_path) + P2_SIDECAR_SUFFIX)
-            shutil.copyfile(_lp(side), _lp(made[-1]))
-        rec = dict(rec, output=_file_stamp(dst_path))
-        made.append(build_manifest_path(dst_path))
-        _write_build_manifest(dst_path, rec)
-    except BaseException:
-        for path in made:
-            try:
-                os.remove(_lp(path))
-            except OSError:
-                pass
-        raise
-    return rec
+    return build_record.copy_build(src_path, dst_path, progress, cancel,
+                                   sidecars=(P2_SIDECAR_SUFFIX,))
 
 
 def _variants_for_build(assets_dir, dest_is_device, log, ext4_available=None):
@@ -14795,6 +14723,37 @@ class _CaptionsMenu(_MusicModeMenu):
                  % self.why, "warning")
 
 
+class _CaptionLookMenu(_MusicModeMenu):
+    """PAD-2410: one part of how the captions look (core.accessibility CAPTION_LOOK: size, place, color, background) in
+    the game's own service menu, starting on the project's choice. It gives way to every other setting when the menu is
+    full (``yields``): the captions then keep that choice, and the build says so once for all of them."""
+
+    def __init__(self, look, value, log):
+        from . import accessibility as _AC
+        self.look, self.spec, self.value = look, _AC.CAPTION_LOOK[look], int(value)
+        self.KEY, self.caption = self.spec["key"], self.spec["caption"]
+        super().__init__(len(self.spec["choices"]), (), log)
+
+    def wanted(self):
+        return self.KEY, len(self.spec["choices"]), (), {"default": self.value + 1, "help_text": self.spec["help"],
+                                                         "from_zero": True, "yields": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Captions: %s is in the operator menu (%s), %s by default."
+                 % (self.caption, self.setting.where, self.spec["choices"][self.value][0].lower()), "info")
+
+    def fail(self, why):
+        if not (self.why or self.ok):
+            self.why = str(why).rstrip(".") or "unknown"
+
+
+def _caption_look_jobs(project, log):
+    """PAD-2410: the rows for how the captions look, each starting on the project's choice."""
+    from . import accessibility as _AC
+    return [_CaptionLookMenu(k, n, log) for k, n in _AC.caption_look(project).items()]
+
+
 class _BootFlipMenu(_MusicModeMenu):
     """Simon (2026-11-25, on the table: "there is no way to enable or disable the right flipper action"): BOOT MENU
     FLIPPER in the game's own service menu (:mod:`.boot_flip`): seconds with no game on before a multi-boot card's
@@ -15402,6 +15361,48 @@ class _GameHistoryMenu(_MusicModeMenu):
                  "games; Machine care turns that off." % self.why, "warning")
 
 
+class _QuietHoursMenu(_MusicModeMenu):
+    """PAD-2339: QUIET HOURS Off / On in the game's own service menu (:mod:`.quiet_hours`), ticked on the Service menu
+    tab. On, the machine is quieter between the project's two times. Off to start with."""
+
+    KEY = "quiet_hours"
+
+    def __init__(self, log, facts=None):
+        from . import quiet_hours as _QH
+        super().__init__(_QH.MENU_VALUES, _QH.MENU_NAMES, log)
+        self.facts = facts                       # (the game's clock function, the settings that go off)
+
+    def wanted(self):
+        from . import quiet_hours as _QH
+        return self.KEY, self.count, (), {"default": _QH.MENU_DEFAULT, "help_text": _QH.MENU_HELP,
+                                          "onoff": True}         # stored 0 / 1, shown Off / On
+
+    def done(self):
+        self.ok = True
+        self.log("Quiet hours: QUIET HOURS is in the operator menu (%s), Off by default. On: the machine is turned down "
+                 "between the project's two times, with the knocker and shaker off." % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Quiet hours: QUIET HOURS could not be added to the operator menu (%s), so this card has no quiet "
+                 "hours." % self.why, "warning")
+
+
+def _quiet_hours_job(reader, cancel, log):
+    """PAD-2339: the QUIET HOURS row's job, or None (said in the log) for a game whose clock cannot be read."""
+    from . import quiet_hours as _QH
+    _path, node = _game_program_path(reader, cancel)
+    try:
+        if node is None:
+            raise ValueError("the game's program was not found on this card")
+        return _QuietHoursMenu(log, _QH.facts(bytes(reader.read_file_bytes(node))))
+    except ValueError as exc:
+        _QuietHoursMenu(log).fail(exc)
+        return None
+
+
 class _ExtraRowMenu(_MusicModeMenu):
     """Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS,
     CHARACTER PICK TIME (:data:`.coop_play.EXTRA_KEYS`, coop.cfg ``awards_row`` / ``pick_row``) and PROLONGED
@@ -15847,6 +15848,17 @@ def _game_history_cfg(menu, work):
     return path
 
 
+def _quiet_hours_cfg(menu, work, project):
+    """PAD-2339: QUIET HOURS' ``quiet.cfg`` in *work* (:func:`.quiet_hours.cfg_text`), its path."""
+    from ...core import quiet_hours as _Q
+    from . import quiet_hours as _QH
+    os.makedirs(_lp(work), exist_ok=True)
+    path = os.path.join(work, _QH.CFG_NAME)
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write(_QH.cfg_text(menu.setting.live, _Q.load(project), *menu.facts))
+    return path
+
+
 def _boot_flip_cfg(flip_menu, work, show_menu=None, timer_menu=None):
     """BOOT MENU FLIPPER, BOOT MENU and BOOT MENU TIMER (Simon): ``padmenu.cfg`` in *work* (:func:`.boot_flip.cfg_text`,
     :func:`.boot_flip.card_lines`) for the rows that went on (None: not on the card), its path."""
@@ -16091,13 +16103,22 @@ class _MenuJobs:
         # PAD-1394: plan_many takes off the rows an earlier Write gave settings this one no longer wants
         try:
             from .adjustments import menu_label
-            gone = sorted({menu_label(t, i) for _c, i in _MSet.stale_rows(t, _MSet.menu_table(t), settings)})
+            stale = _MSet.stale_rows(t, _MSet.menu_table(t), settings)
+            gone = sorted({menu_label(t, i) for _c, i in stale})
+            # PAD-2410: a setting still wanted that now sits on another adjustment: its stored value stays behind
+            on = {s.id for s in settings}
+            moved = sorted({menu_label(t, i) for _c, i in stale if i not in on} & {s.caption for s in settings})
         except Exception:                                   # noqa: BLE001 - only the log line
-            gone = []
+            gone, moved = [], []
         if gone and getattr(self.jobs[0], "log", None):
             self.jobs[0].log("Operator menu: %s, which an earlier Write added and this card no longer "
                              "has there, %s taken off the menu." % (", ".join(gone),
                                                                     "is" if len(gone) == 1 else "are"), "info")
+        if moved and getattr(self.jobs[0], "log", None):
+            self.jobs[0].log("Operator menu: %s moved to a new place in the menu and %s at the default again. Set %s "
+                             "once more at the machine if you had changed %s." % (
+                                 (", ".join(moved), "starts", "it", "it") if len(moved) == 1 else
+                                 (", ".join(moved), "start", "them", "them")), "info")
         out, blob = list(writes.items()), b""
         if cat is not None:
             blob = _MSet.table_blob(cat, *settings)

@@ -13217,6 +13217,7 @@ static void acc_ball_end(void);             /* PAD-1589, below */
 static void rec_tick(void);                    /* PAD-1280: the records section */
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
 static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
+static void quiet_tick(void);                  /* PAD-2339: QUIET HOURS, below */
 static void trace_tick(void);                  /* PAD-1786: the input trace, below */
 static void rand_trace(unsigned ms, int start);  /* PAD-1824: the game's seed in the trace, with the clip variants */
 static void rand_arm(void);
@@ -13273,6 +13274,7 @@ static void on_tick(pm_reg *r)
     rec_tick();                               /* PAD-1280: the owner's records' counts */
     saved_tick();                             /* PAD-1402: SAVED PROGRESS cleared, the file written */
     hist_tick();                              /* PAD-1790: GAME HISTORY Off / On / Clear */
+    quiet_tick();                             /* PAD-2339: the quiet hours' start and end */
     EACH_MODE(m) if (m->tick) HL_CB(m, m->tick());
     current = 0;
     icn_tick();                               /* PAD-2389: before gfx_tick, which takes an ended notice down */
@@ -18605,9 +18607,42 @@ static void acode_run(void)
  * A whole round of the table saying no would have the sequencer walk it for ever without a frame's sleep, so after
  * one (every screen the owner kept said no this time) the hidden screens are let through until one shows. */
 
+/* PAD-2350: `census on` also says every showing of a screen, not its first alone, and the words the game puts on it:
+ * scripts/attract_census.py makes the Attract tab's times and words (attract_times.json) of these lines. */
+#define AIT_WORDS_MAX 6000
+static unsigned ait_words_n, ait_now, ait_told_n;
+static struct { pm_reg text; char words[48]; } ait_told[32];     /* said since this screen came up: once each */
+
+static void on_ait_text(pm_reg *r)
+{
+    const pm_addr *s = (const pm_addr *)(unsigned long)r[1];
+    const char *w;
+    unsigned i, n;
+    if (!s || ait_words_n >= AIT_WORDS_MAX || pm_in_game()) return;
+    w = (const char *)(unsigned long)s[0];
+    if (!w || !w[0]) return;
+    for (i = 0; i < ait_told_n; i++) {
+        if (ait_told[i].text != r[0]) continue;
+        for (n = 0; n + 1 < sizeof ait_told[i].words && w[n] && ait_told[i].words[n] == w[n]; n++) ;
+        if (ait_told[i].words[n] == w[n] || n + 1 == sizeof ait_told[i].words) return;
+    }
+    if (ait_told_n < 32) {
+        ait_told[ait_told_n].text = r[0];
+        for (n = 0; n + 1 < sizeof ait_told[0].words && w[n]; n++) ait_told[ait_told_n].words[n] = w[n];
+        ait_told[ait_told_n++].words[n] = 0;
+    }
+    ait_words_n++;
+    say("attract census: entry %u text 0x%08" PMA " \"%.80s\"", ait_now, (pm_addr)r[0], w);
+}
+
 static void ait_up(unsigned k)
 {
     ait_noes = 0;
+    if (ait_census) {
+        ait_now = k;
+        ait_told_n = 0;
+        say("attract census: entry %u up", k);
+    }
     if (k < AIT_WRAP && !ait_bit(ait_seen, k)) {
         ait_seen[k >> 3] |= (unsigned char)(1u << (k & 7));
         say("attract items: the game's screen %u (entry %u) comes up", k + 1, k);
@@ -18829,6 +18864,9 @@ static void attract_hide_arm(pm_addr table, unsigned size, unsigned at, unsigned
     if (acode.live) say("attract code: %u of the game's other screens' tests wrapped - they say no while the set plays",
                         wrapped);
     if (!ait_hide_n && !ait_census) return;
+    if (ait_census)
+        say("attract census: the words on each screen are %s", site("set_text") && hook(fn("set_text"), on_ait_text)
+            ? "said too" : "not said (the port names no set_text, or it cannot be hooked)");
     say("attract items: %u of the game's %u attract screens taken off%s (%u entries' tests wrapped)", off, count,
         ait_census ? ", each screen said as it first comes up" : "", wrapped);
 }
@@ -23859,6 +23897,26 @@ static void rec_mark(unsigned what, unsigned id, unsigned a, int scores)
     if (scores && rec_flush) rec_flush();
 }
 
+/* PAD-2353: each player's score as it changes, so the Game timeline plays a game back with its scores: a SCORE record
+ * when one is not what it was, looked at ten times a second at most (160 bytes a second a player at the very worst).
+ * *start*: a game starts: what stands there is the last game's, so it is taken as seen and not written; the change to
+ * 0 is. Nothing is flushed: the recorder writes its buffer as it always does. */
+#define REC_SCORES_MS 100u
+static void rec_scores(unsigned ms, int start)
+{
+    static unsigned long long seen[5];
+    static unsigned looked;
+    unsigned p;
+    if (!rec_event || (!start && ms - looked < REC_SCORES_MS)) return;
+    looked = ms;
+    for (p = 1; p <= 4; p++) {
+        unsigned long long s = trace_score(p);
+        if (s == seen[p] && !start) continue;
+        seen[p] = s;
+        if (!start) rec_event(0x61 /* SCORE */, p, 0, (unsigned)s, (unsigned)(s >> 32));
+    }
+}
+
 /* a mode of ours started (8), stopped (9) or was refused a start (10): its name as a TEXT, then the mark
  * (id = 1 for a layer, a = its priority). A refusal is marked once a mode, as its "not started" line is said. */
 static void rec_mode(unsigned what, const struct pm_mode *m, unsigned prio)
@@ -23977,18 +24035,22 @@ static void who_arm(void)
  * id = the game's switch id, a = its bit | the descriptor's polarity word << 8), sent at each game's start after a
  * 'G' text naming the game and its version. The
  * recorder sees the bus by board and bit and the replay sets switches by the game's id; with these the Emulate tab
- * replays a game from the flight record alone (flight_record.trace_lines). */
+ * replays a game from the flight record alone (flight_record.trace_lines).
+ * Spike 3 sends the name alone (PAD-2394): there a switch's board and bit are learned as it moves (edge64_rec), so a
+ * map sent now would have holes, and a replay rebuilt from it would leave switches out. */
 static void rec_swmap(void)
 {
-#if !PM_A64
     static void (*rec_text)(unsigned, const char *);
+#if !PM_A64
     unsigned id, n, count = N_SWITCH_IDS, base, rec, desc, st, pol, bit, sent = 0;
+#endif
     char g[96];
     rec_mark(0, 0, 0, -1);                    /* looks the recorder up, marks nothing */
     if (!rec_event) return;
     if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
     pm_snprintf(g, sizeof g, "%s %s", port.game, port.version);
     if (rec_text) rec_text('G', g);           /* the game and its version, for the replay's card */
+#if !PM_A64
     if (!edge.records || edge.board_at < 0 || edge.bit_at < 0
         || edge.board_at >= edge.size || edge.bit_at + 2 > edge.size) return;
     if (edge.count) {
@@ -24131,6 +24193,7 @@ static void trace_tick(void)
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
         rec_swmap();                           /* PAD-1813: the flight record's switches by the game's id */
         rec_mark(1 /* game start */, (unsigned)trace_games, (unsigned)wall.s, 0);
+        rec_scores(ms, 1);                     /* PAD-2353 */
         who_logins(1);                         /* PAD-2341 */
     } else if (trace_game && (overs != trace_overs || (go < 0 && !player))) {
         trace_over("");
@@ -24151,6 +24214,7 @@ static void trace_tick(void)
     if (trace_game) {                          /* PAD-1824: a new seed in the game, a login */
         rand_trace((unsigned)pm_ms(), 0);
         trace_owners((unsigned)pm_ms(), 0);
+        rec_scores((unsigned)pm_ms(), 0);      /* PAD-2353 */
         who_logins(0);                         /* PAD-2341: a login that came in during the game */
     }
     trace_overs = overs;
@@ -26412,8 +26476,10 @@ static unsigned (*adj_game)(unsigned);       /* the game's own getter (the wrap'
 static int adj_hand_on, adj_coop_on;
 static unsigned hand_adj_answer(unsigned id, unsigned own);   /* PAD-1033, below */
 static unsigned coop_adj_answer(unsigned id, unsigned own);   /* PAD-1031, below */
-static unsigned adj_chain(unsigned id)
+static int quiet_adj_off(unsigned id, unsigned v, unsigned long from);   /* PAD-2339, below */
+__attribute__((noinline)) static unsigned adj_chain(unsigned id)
 {
+    unsigned long from = (unsigned long)__builtin_return_address(0);
     unsigned v;
     id &= 0xffffu;                       /* PAD-1326: a u16 (`tst w0, #0xffff`); a 64-bit caller's upper bits are not it */
     v = adj_game(id);
@@ -26431,7 +26497,7 @@ static unsigned adj_chain(unsigned id)
             v = 0;
         }
     }
-    return v;
+    return quiet_adj_off(id, v, from) ? 0 : v;                        /* PAD-2339: the knocker and shaker inside the quiet hours */
 }
 
 /* the getter wrapped (once): 1 when it is */
@@ -33160,6 +33226,7 @@ static void on_hand_tick(pm_reg *r)
     cabs_tick();                                /* PAD-1040: an "only" card's expression light shows */
     lamps_tick();
     mgain_tick();                               /* PAD-1909: an "only" card's music mode loudness rows */
+    quiet_tick();                               /* PAD-2339: an "only" card's quiet hours */
     if (icn_wanted()) icn_tick();               /* PAD-2389: Offline Insider's power-up notice, before gfx_tick */
     if (icn_wanted() || cap_live) gfx_tick();   /* PAD-2389, PAD-2337: the drawing of the notice and the captions */
     hl_tick_end();
@@ -41474,6 +41541,329 @@ static void hist_arm(void)
                                     : "no GAME HISTORY row");
 }
 
+/* ---- PAD-2339: quiet hours ----
+ *
+ * Between a start and an end time the machine plays no louder than a level the owner chose, with the knocker and the
+ * shaker off. quiet.cfg (/usr/local/padmode on a card, /dump in the rig; quiet_hours.py cfg_text):
+ *   row <the QUIET HOURS row's value>   an address, or MSET_BASE + 4k on the shared rows; 0 Off (its default), 1 On
+ *   start <min>, end <min>              minutes after midnight; start > end goes past midnight, equal is never
+ *   percent <0-100>                     the level as the game's own mixer percent
+ *   clock <address>                     the game's "local time now" (out, 0): 0 when the clock was never set
+ *   off <adjustment id> [value]         a setting answered 0 inside the hours (the knocker, the shakers); up to 6. With
+ *                                       a value, only where the operator's own is that (Q24 OPTION 2 is a knocker on
+ *                                       that driver, 1 is another accessory, which stays). Only the code that fires
+ *                                       them gets the 0 (quiet_asked): the operator menu shows what is stored
+ *   only                                the card carries nothing else of ours
+ *
+ * Nothing stored is changed, so a power cut inside the hours leaves the operator's settings as they were. Whether it
+ * is quiet is worked out from the clock each time, so a machine switched on inside the hours is quiet too.
+ * The volume: the game sets the codec's "PCM" on ctl backbox and ctl cabinet through alsa-lib's simple mixer, on every
+ * title by name, so those calls are exported here and pass on to alsa-lib's. The game's own last value is kept per card;
+ * inside the hours the lower of it and ours goes out, and each edge sets both cards again. "Headphone" is not touched. */
+#if PM_A64
+/* parity: a Spike 3 program's volume and clock calls are not mapped yet */
+static void quiet_tick(void) { }
+static void quiet_arm(void) { }
+static int quiet_wanted(void) { return 0; }
+static int quiet_cfg_only(void) { return 0; }
+static int quiet_adj_off(unsigned id, unsigned v, unsigned long from) { (void)id; (void)v; (void)from; return 0; }
+#else
+#define QUIET_CARDS 2
+#define QUIET_SLOTS 8
+#define QUIET_OFFS  6
+static const char *const QUIET_CFGS[] = { "/usr/local/padmode/quiet.cfg", "/dump/quiet.cfg" };
+static const char *const QUIET_CTL[QUIET_CARDS] = { "backbox", "cabinet" };
+static struct {
+    pm_addr row;
+    int (*clock)(void *out, int raw);
+    int start, end, percent, only, n_off;
+    unsigned short off[QUIET_OFFS];
+    short off_when[QUIET_OFFS];                  /* -1: whatever the operator's value is */
+    volatile int now;                            /* 1: inside the hours, row On, clock set */
+    int again;                                   /* the edge's volume once more a second later */
+    int told_clock, told_off;
+    unsigned long looked;
+    volatile long own[QUIET_CARDS];              /* the game's own last raw value, -1: none yet */
+    void *mixer[QUIET_SLOTS], *id[QUIET_SLOTS], *elem[QUIET_SLOTS];
+    signed char mixer_card[QUIET_SLOTS], elem_card[QUIET_SLOTS];
+    unsigned n_mixer, n_id, n_elem;
+} quiet;
+
+static int quiet_wanted(void) { return quiet.row != 0; }
+static int quiet_cfg_only(void) { return quiet.row && quiet.only; }
+
+/* minute `m` of the day inside [start, end); past midnight when start > end, never when they are the same (tests lift
+ * it verbatim) */
+static int quiet_inside(int m, int start, int end)
+{
+    if (start == end) return 0;
+    return start < end ? m >= start && m < end : m >= start || m < end;
+}
+
+/* the game's local time in minutes after midnight, -1: its clock was never set */
+static int quiet_minute(void)
+{
+    unsigned char t[16] = { 0 };                 /* u16 year, wday, month, day, hour, minute, second */
+    if (!quiet.clock(t, 0) || t[5] > 23 || t[6] > 59) return -1;
+    return t[5] * 60 + t[6];
+}
+
+/* is it quiet now: the row and the clock read again */
+static int quiet_look(int *minute)
+{
+    int m = -1, on = *(volatile const unsigned *)(unsigned long)quiet.row == 1;
+    if (on) m = quiet_minute();
+    if (minute) *minute = m;
+    if (on && m < 0 && !quiet.told_clock) {
+        quiet.told_clock = 1;
+        say("quiet hours: the machine's clock is not set - the volume, knocker and shaker stay as they are");
+    }
+    return on && m >= 0 && quiet_inside(m, quiet.start, quiet.end);
+}
+
+/* the setting a call that returns to `from` asks for by number: the last `mov r0, #n` or `movw r0, #n` before its `bl`,
+ * else -1. The code that fires the knocker or the shaker asks that way on every Spike 2 title; the operator menu and a
+ * settings backup go through all the settings with a variable, and must show and save what the operator picked. */
+static int quiet_asked(const unsigned *from)
+{
+    int j;
+    for (j = 2; j < 14; j++) {
+        unsigned w = from[-j];
+        if (w >> 28 != 14) continue;
+        if ((w & 0x0f000000u) == 0x0b000000u) return -1;                 /* another call: r0 is its answer */
+        if ((w & 0x0ff0f000u) == 0x03000000u) return (int)((w >> 4 & 0xf000u) | (w & 0xfffu));
+        if ((w & 0x0ffff000u) == 0x03a00000u) {
+            unsigned im = w & 0xffu, ro = w >> 7 & 30u;
+            return (int)(ro ? im >> ro | im << (32 - ro) : im);
+        }
+    }
+    return -1;
+}
+
+static int quiet_adj_off(unsigned id, unsigned v, unsigned long from)
+{
+    int k;
+    if (!quiet.now) return 0;
+    for (k = 0; k < quiet.n_off; k++)
+        if (quiet.off[k] == id && (quiet.off_when[k] < 0 || (unsigned)quiet.off_when[k] == (v & 0xffffu))) {
+            if (from & 3 || from < 0x1000 || quiet_asked((const unsigned *)from) != (int)id) return 0;
+            if (quiet.told_off < 12) {
+                quiet.told_off++;
+                say("quiet hours: the game read setting %u (%u) - answered 0 (off)", id, v & 0xffffu);
+            }
+            return 1;
+        }
+    return 0;
+}
+
+static void *quiet_next(const char *name) { return dlsym((void *)-1L /* RTLD_NEXT */, name); }
+
+static long quiet_cap(void *elem, long own)
+{
+    static int (*range)(void *, long *, long *);
+    long lo = 0, hi = 0, cap;
+    if (!range) range = (int (*)(void *, long *, long *))quiet_next("snd_mixer_selem_get_playback_volume_range");
+    if (!range || range(elem, &lo, &hi) < 0 || hi <= 0) return own;
+    cap = quiet.percent * hi / 100;              /* as the game turns its percent into the codec's value */
+    if (cap < lo) cap = lo;
+    return own < cap ? own : cap;
+}
+
+/* the calls the game makes, in its order: attach(mixer, card), set_name(id, "PCM"), find(mixer, id), set(elem, value) */
+#define QUIET_EXPORT __attribute__((visibility("default")))
+QUIET_EXPORT int snd_mixer_attach(void *mixer, const char *card);
+QUIET_EXPORT int snd_mixer_attach(void *mixer, const char *card)
+{
+    static int (*real)(void *, const char *);
+    if (!real && !(real = (int (*)(void *, const char *))quiet_next("snd_mixer_attach"))) return -1;
+    if (quiet.row && card) {
+        unsigned k;
+        int c = str_eq(card, QUIET_CTL[0]) ? 0 : str_eq(card, QUIET_CTL[1]) ? 1 : -1;
+        for (k = 0; k < QUIET_SLOTS && quiet.mixer[k] != mixer; k++) ;
+        if (k == QUIET_SLOTS) k = quiet.n_mixer++ % QUIET_SLOTS;
+        quiet.mixer[k] = mixer;
+        quiet.mixer_card[k] = (signed char)c;
+    }
+    return real(mixer, card);
+}
+
+QUIET_EXPORT void snd_mixer_selem_id_set_name(void *id, const char *name);
+QUIET_EXPORT void snd_mixer_selem_id_set_name(void *id, const char *name)
+{
+    static void (*real)(void *, const char *);
+    if (!real && !(real = (void (*)(void *, const char *))quiet_next("snd_mixer_selem_id_set_name"))) return;
+    if (quiet.row && name) {
+        unsigned k;
+        for (k = 0; k < QUIET_SLOTS && quiet.id[k] != id; k++) ;
+        if (str_eq(name, "PCM")) {
+            if (k == QUIET_SLOTS) k = quiet.n_id++ % QUIET_SLOTS;
+            quiet.id[k] = id;
+        } else if (k < QUIET_SLOTS) {
+            quiet.id[k] = 0;
+        }
+    }
+    real(id, name);
+}
+
+QUIET_EXPORT void *snd_mixer_find_selem(void *mixer, const void *id);
+QUIET_EXPORT void *snd_mixer_find_selem(void *mixer, const void *id)
+{
+    static void *(*real)(void *, const void *);
+    void *e;
+    if (!real && !(real = (void *(*)(void *, const void *))quiet_next("snd_mixer_find_selem"))) return 0;
+    e = real(mixer, id);
+    if (quiet.row && e) {
+        unsigned k, j;
+        int c = -1;
+        for (k = 0; k < QUIET_SLOTS; k++)
+            if (quiet.id[k] == id)
+                for (j = 0; j < QUIET_SLOTS; j++)
+                    if (quiet.mixer[j] == mixer) c = quiet.mixer_card[j];
+        for (k = 0; k < QUIET_SLOTS && quiet.elem[k] != e; k++) ;
+        if (k < QUIET_SLOTS || c >= 0) {         /* a new element may get a closed one's address */
+            if (k == QUIET_SLOTS) k = quiet.n_elem++ % QUIET_SLOTS;
+            quiet.elem[k] = e;
+            quiet.elem_card[k] = (signed char)c;
+        }
+    }
+    return e;
+}
+
+QUIET_EXPORT int snd_mixer_selem_set_playback_volume_all(void *elem, long value);
+QUIET_EXPORT int snd_mixer_selem_set_playback_volume_all(void *elem, long value)
+{
+    static int (*real)(void *, long);
+    if (!real && !(real = (int (*)(void *, long))quiet_next("snd_mixer_selem_set_playback_volume_all"))) return -1;
+    if (quiet.row) {
+        unsigned k;
+        for (k = 0; k < QUIET_SLOTS; k++)
+            if (elem && quiet.elem[k] == elem && quiet.elem_card[k] >= 0) {
+                quiet.own[quiet.elem_card[k]] = value;
+                /* the clock itself, not the last tick's answer: the first volume of a boot comes before the ticks */
+                if (quiet.now || quiet_look(0)) value = quiet_cap(elem, value);
+                break;
+            }
+    }
+    return real(elem, value);
+}
+
+/* both cards set again: the game's own level, or ours where that is lower. Its own mixer, as the game opens one a call */
+static void quiet_apply(void)
+{
+    static int (*m_open)(void **, int), (*m_close)(void *), (*m_attach)(void *, const char *);
+    static int (*m_reg)(void *, void *, void **), (*m_load)(void *), (*m_set)(void *, long);
+    static void (*id_name)(void *, const char *), (*id_index)(void *, unsigned);
+    static void *(*m_find)(void *, const void *);
+    static unsigned long id[32];                 /* a snd_mixer_selem_id_t is 64 bytes */
+    unsigned c, k;
+    if (!m_open) {
+        m_close = (int (*)(void *))quiet_next("snd_mixer_close");
+        m_attach = (int (*)(void *, const char *))quiet_next("snd_mixer_attach");
+        m_reg = (int (*)(void *, void *, void **))quiet_next("snd_mixer_selem_register");
+        m_load = (int (*)(void *))quiet_next("snd_mixer_load");
+        m_set = (int (*)(void *, long))quiet_next("snd_mixer_selem_set_playback_volume_all");
+        id_name = (void (*)(void *, const char *))quiet_next("snd_mixer_selem_id_set_name");
+        id_index = (void (*)(void *, unsigned))quiet_next("snd_mixer_selem_id_set_index");
+        m_find = (void *(*)(void *, const void *))quiet_next("snd_mixer_find_selem");
+        if (!m_close || !m_attach || !m_reg || !m_load || !m_set || !id_name || !id_index || !m_find) return;
+        m_open = (int (*)(void **, int))quiet_next("snd_mixer_open");
+        if (!m_open) return;
+    }
+    for (c = 0; c < QUIET_CARDS; c++) {
+        void *m = 0, *e;
+        long own = quiet.own[c];
+        if (own < 0 || m_open(&m, 0) < 0 || !m) continue;       /* the game has set none yet: its own set is capped */
+        if (m_attach(m, QUIET_CTL[c]) >= 0 && m_reg(m, 0, 0) >= 0 && m_load(m) >= 0) {
+            for (k = 0; k < sizeof id / sizeof id[0]; k++) id[k] = 0;
+            id_index(id, 0);
+            id_name(id, "PCM");
+            e = m_find(m, id);
+            if (e) m_set(e, quiet.now ? quiet_cap(e, own) : own);
+        }
+        m_close(m);
+    }
+}
+
+static void quiet_tick(void)
+{
+    unsigned long now;
+    int is, m;
+    if (!quiet.row) return;
+    now = pm_ms();
+    if (quiet.looked && now - quiet.looked < 1000u) return;
+    quiet.looked = now ? now : 1;
+    is = quiet_look(&m);
+    if (is != quiet.now) {
+        quiet.now = is;
+        quiet.told_off = 0;
+        if (is)
+            say("quiet hours: on at %02d:%02d (%02d:%02d to %02d:%02d) - volume at %d%% or lower, knocker and shaker off",
+                m / 60, m % 60, quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.percent);
+        else if (m >= 0)
+            say("quiet hours: over at %02d:%02d - the machine's own volume, knocker and shaker", m / 60, m % 60);
+        else
+            say("quiet hours: off - the machine's own volume, knocker and shaker");
+        quiet_apply();
+        quiet.again = 1;
+    } else if (quiet.again) {                    /* a volume the game was setting at that moment */
+        quiet.again = 0;
+        quiet_apply();
+    }
+}
+
+static void quiet_arm(void)
+{
+    char raw[512];
+    long n = -1, i, start = 0;
+    unsigned k;
+    quiet.own[0] = quiet.own[1] = -1;
+    quiet.start = quiet.end = quiet.percent = -1;
+    for (k = 0; k < sizeof QUIET_CFGS / sizeof QUIET_CFGS[0] && n < 0; k++)
+        n = pm_read_file(QUIET_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    pm_addr row = 0;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            const char *l = raw + start, *p = l;
+            int ok = 0;
+            unsigned long v;
+            raw[i] = 0;
+            start = i + 1;
+            while (*p && *p != ' ' && *p != '\t') p++;
+            v = (unsigned long)number(&p, &ok);
+            if (str_eq(l, "only")) quiet.only = 1;
+            if (!ok) continue;
+            if (str_starts(l, "row ") || str_starts(l, "row\t")) row = v ? setting_addr((pm_addr)v) : 0;
+            else if (str_starts(l, "start ")) quiet.start = (int)v;
+            else if (str_starts(l, "end ")) quiet.end = (int)v;
+            else if (str_starts(l, "percent ")) quiet.percent = (int)v;
+            else if (str_starts(l, "clock ")) quiet.clock = (int (*)(void *, int))v;
+            else if (str_starts(l, "off ") && quiet.n_off < QUIET_OFFS) {
+                quiet.off[quiet.n_off] = (unsigned short)v;
+                v = (unsigned long)number(&p, &ok);
+                quiet.off_when[quiet.n_off++] = ok ? (short)v : (short)-1;
+            }
+        }
+    if (!row || !maps_has(row, sizeof(unsigned), MAP_R)) {
+        say("quiet hours: no QUIET HOURS row - never quiet");
+        return;
+    }
+    if (quiet.start < 0 || quiet.start > 1439 || quiet.end < 0 || quiet.end > 1439 || quiet.percent < 0
+        || quiet.percent > 100 || !quiet.clock || !maps_has((unsigned long)quiet.clock, 8, MAP_R)) {
+        say("quiet hours: quiet.cfg has no usable times, level or clock - never quiet");
+        return;
+    }
+    if (quiet.n_off && !adj_wrap_arm()) {
+        quiet.n_off = 0;
+        say("quiet hours: the knocker and shaker stay on - the game's settings cannot be answered for on this title");
+    }
+    quiet.row = row;
+    say("quiet hours: armed - %02d:%02d to %02d:%02d, volume at %d%% or lower, %d setting(s) off, when the service menu's "
+        "QUIET HOURS is On", quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.percent,
+        quiet.n_off);
+}
+#endif
+
 /* ---- PAD-1668: VIDEO MODES - the operator's say over the card's video modes ------------------------------------------
  * A card that carries a video mode (video_mode_build.py) gets VIDEO MODES in the game's own service menu
  * (menu_settings.VIDEO_MODES, video_modes_setting.py): 0 Off, 1 Short, 2 Normal, 3 Long, Normal to start with. The
@@ -42002,7 +42392,7 @@ static void *scnv_fopen_via(scnv_fopen_fn real, const char *path, const char *mo
     return real(path, mode);
 }
 
-/* the one symbol this object exports on Spike 2 (everything else is hidden, build_mode.sh): libstdc++'s std::ifstream
+/* exported on Spike 2 with the quiet hours' four mixer calls (everything else is hidden, build_mode.sh): libstdc++'s std::ifstream
  * and the game program bind their fopen64 to it. A plain call on to the next fopen64 until scnv_arm has armed the image
  * sets - and in any process of the preload that is not the game, where it never is. */
 __attribute__((visibility("default"))) void *fopen64(const char *path, const char *mode);
@@ -42869,6 +43259,9 @@ static int dex_wanted(void) { return 0; }
  *                                   buttons' switches
  *   captions <row> <file>           PAD-2337: captions, the CAPTIONS row's value (0: always on; 1 On) and the picture set
  *                                   that carries their font; the words are in captions.cfg (cap_read)
+ *   caplook <what> <default> <row>  PAD-2410: how the captions look; <what> is size, place, color or back, <default> the
+ *                                   value counted from 0 (cap_size, cap_tint, cap_draw), <row> its row's value (0: no
+ *                                   row, always <default>)
  *   only                            the card carries no modes: these run on their own (no score gate - they change no
  *                                   score, so the card stays on Insider Connected)
  *
@@ -42966,6 +43359,13 @@ static unsigned acc_remap(unsigned rgb, int preset)
     return (unsigned)r << 16 | (unsigned)g << 8 | (unsigned)b;
 }
 
+/* PAD-2410: the captions' look, in access.cfg's `caplook` lines. A card without them looks as captions always did */
+enum { CAP_LK_SIZE, CAP_LK_PLACE, CAP_LK_COLOR, CAP_LK_BACK, CAP_LOOKS };
+static const char *const cap_look_name[CAP_LOOKS] = { "size", "place", "color", "back" };
+static const unsigned cap_look_n[CAP_LOOKS] = { 4, 2, 4, 3 };
+static unsigned cap_look_def[CAP_LOOKS] = { 1, 0, 0, 1 };
+static pm_addr cap_look_at[CAP_LOOKS];
+
 static void acc_line(char *s)
 {
     char *f[4];
@@ -43005,6 +43405,19 @@ static void acc_line(char *s)
         if (!ok) { acc.bad++; return; }
         str_copy(acc.cap_font, sizeof acc.cap_font, f[2], sizeof acc.cap_font);
         acc.cap_wanted = 1;
+        return;
+    }
+    if (n == 4 && str_eq(f[0], "caplook")) {
+        unsigned v, k = 0;
+        pm_addr at;
+        while (k < CAP_LOOKS && !str_eq(f[1], cap_look_name[k])) k++;
+        p = f[2];
+        v = (unsigned)number(&p, &ok);
+        p = f[3];
+        at = (pm_addr)number(&p, &ok2);
+        if (k == CAP_LOOKS || !ok || !ok2 || v >= cap_look_n[k]) { acc.bad++; return; }
+        cap_look_def[k] = v;
+        cap_look_at[k] = at;
         return;
     }
     acc.bad++;
@@ -47032,11 +47445,13 @@ static void pad_mode_start(void)
     cabs_arm();                               /* PAD-1040: nor do the card's expression light shows */
     feed_arm();                               /* PAD-1204: nor does the score feed (it only reads the scores) */
     icn_arm();                                /* PAD-2389: nor does saying that Insider Connected is off */
+    quiet_arm();                              /* PAD-2339: nor do the quiet hours (after mset_arm: their row may be shared) */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
-         || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only())
+         || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()
+         || quiet_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
-        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
             idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
@@ -47044,17 +47459,17 @@ static void pad_mode_start(void)
             comp_cfg_only() ? "prolonged competition " : "", cabs_only && n_cabs ? "expression light shows " : "",
             feed_cfg_only() ? "score feed " : "", acc_cfg_only() ? "accessibility " : "",
             mset_cfg_only() ? "service menu settings " : "", smc_cfg_only() ? "start menu countdown " : "",
-            icn_cfg_only() ? "Offline Insider's notice " : "",
+            icn_cfg_only() ? "Offline Insider's notice " : "", quiet_cfg_only() ? "quiet hours " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
             : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
             : acc_cfg_only() ? "access.cfg" : mset_cfg_only() ? "settings.cfg" : smc_cfg_only() ? "startmenu.cfg"
-            : icn_cfg_only() ? "icnotice.cfg"
+            : icn_cfg_only() ? "icnotice.cfg" : quiet_cfg_only() ? "quiet.cfg"
             : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
-        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on)
+        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on || quiet_wanted())
             && !hook(fn("tick"), on_hand_tick)) {
             if (dex_wanted()) say("species: none added or made catchable - the game's tick could not be hooked");
             hand.on = 0;
@@ -47063,8 +47478,8 @@ static void pad_mode_start(void)
             acc.on = 0;
             spk_live = 0;
             cap_live = 0;
-            say("handicap / expression lights / accessibility / music mode loudness: off - the game's tick could not be "
-                "hooked");
+            say("handicap / expression lights / accessibility / music mode loudness / quiet hours: off - the game's tick "
+                "could not be hooked");
         }
         if (acc.on && spk_live) {                 /* PAD-1589: the ball's end, for its score said */
             ball_end_hold_arm();
@@ -47093,7 +47508,7 @@ static void pad_mode_start(void)
         return;
     }
     if (!insider_arm()) {                     /* no score gate, no modes: see insider_arm */
-        if ((dex_wanted() || icn.on) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
+        if ((dex_wanted() || icn.on || quiet_wanted()) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
                                                                 * the pools already pick, still get their names */
             say("species: none added or made catchable - the game's tick could not be hooked");
         return;
@@ -49161,6 +49576,10 @@ void pm_gfx_clear(void)
  * recording's own length. A request the engine turned away never gets a channel, and never a caption. A newer callout
  * takes the older one's place. Words too long for two lines are shown two lines at a time, each for its share.
  *
+ * HOW THEY LOOK (PAD-2410): the size, the place, the words' color and what is behind them, each a row of the operator
+ * menu or the card's own value. They are read every tick, so a caption on the glass changes at once; with none there, a
+ * row changed in the menu shows CAP_SAMPLE for a moment.
+ *
  * Nothing is drawn, read or loaded while the operator's CAPTIONS row is Off. */
 static const char *const CAP_FILES[] = { "/usr/local/padmode/captions.cfg", "/dump/captions.cfg" };
 #define CAP_MAX      16384
@@ -49169,19 +49588,24 @@ static const char *const CAP_FILES[] = { "/usr/local/padmode/captions.cfg", "/du
 #define CAP_ASK_MS   100ul                       /* a lookup belongs to a request at most this long before it */
 #define CAP_START_MS 300ul                       /* a channel has this long to take the request */
 #define CAP_QUIET_MS 150ul
-#define CAP_SIZE     44.0f
-#define CAP_LINE_H   52.0f
 #define CAP_WIDE     1160.0f                     /* the widest line, of the 1360 */
 #define CAP_BOTTOM   744.0f
+#define CAP_TOP      24.0f
+#define CAP_SAMPLE_MS 3000u
+#define CAP_BOOT_MS  20000ul                     /* no sample this soon: the game is still reading its settings */
 #define CAP_BUS_MUSIC 1u
+/* per CAPTION SIZE: the letters, a line, and which of the set's two fonts (the big one is sharp when large) */
+static const struct { float size, line; int big; } cap_size[] = { { 36, 43, 0 }, { 44, 52, 0 }, { 60, 71, 1 }, { 76, 90, 1 } };
+static const unsigned cap_tint[] = { 0xffffffu, 0xffe62eu, 0x4de8ffu, 0x66f266u };     /* white, yellow, cyan, green */
 struct cap_ent { unsigned char key[8]; unsigned ms; const char *words; };
+static const struct cap_ent cap_sample = { { 0 }, CAP_SAMPLE_MS, "Captions look like this" };
 static struct cap_ent cap_ent[CAP_MAX];
 static char cap_raw[2 << 20];
 static struct { volatile unsigned request; volatile unsigned long at; int used; } cap_req[8];
 static struct { unsigned char key[8]; volatile unsigned long at; volatile unsigned seq; } cap_key[8];
 static volatile unsigned cap_req_n, cap_key_n;
 static struct {
-    int n, on, set, font, state;                 /* state: 0 no font asked for yet, 1 on its way, 2 on GL, -1 none */
+    int n, on, set, font, font_big, state;       /* state: 0 no font asked for yet, 1 on its way, 2 on GL, -1 none */
     unsigned key_seen;
     struct { const struct cap_ent *e; unsigned long at; } wait[4];
     const struct cap_ent *e;                     /* the caption on the glass */
@@ -49190,6 +49614,9 @@ static struct {
     int channels, lines, page;
     unsigned short line[CAP_LINES + 1];          /* where each line starts in text; the last one's end */
     char text[CAP_WORDS + 1];
+    unsigned look[CAP_LOOKS];                    /* as last read */
+    int look_read, look_new;                     /* read since On; changed and not drawn yet */
+    unsigned long first;                         /* the first tick */
 } cap = { .on = -1 };
 
 static int cap_cmp(const unsigned char *a, const unsigned char *b)
@@ -49315,27 +49742,63 @@ static void cap_publish(unsigned n_v, unsigned n_b)
     cap_back = __sync_lock_test_and_set(&cap_ready, cap_back | GFX_FRESH) & 3u;
 }
 
+static int cap_font(void)
+{
+    return cap_size[cap.look[CAP_LK_SIZE]].big ? cap.font_big : cap.font;
+}
+
 static void cap_draw(void)
 {
     const struct pm_mode *was = current;
-    int a = cap.page * 2, n = cap.lines - a > 1 ? 2 : 1, i;
-    unsigned n_v, n_b;
-    float w = 0, h = CAP_LINE_H * (float)n + 20.0f, y = CAP_BOTTOM - h;
+    int a = cap.page * 2, n = cap.lines - a > 1 ? 2 : 1, i, k, font = cap_font();
+    unsigned n_v, n_b, tint = cap_tint[cap.look[CAP_LK_COLOR]], back = cap.look[CAP_LK_BACK];
+    float size = cap_size[cap.look[CAP_LK_SIZE]].size, line_h = cap_size[cap.look[CAP_LK_SIZE]].line, edge = size / 15.0f;
+    float w = 0, h = line_h * (float)n + 20.0f, y = cap.look[CAP_LK_PLACE] ? CAP_TOP : CAP_BOTTOM - h;
     current = &drawn_owner;
     for (i = 0; i < n; i++) {
-        float lw = pm_gfx_text_width(cap.font, cap.text + cap.line[a + i], CAP_SIZE);
+        float lw = pm_gfx_text_width(font, cap.text + cap.line[a + i], size);
         if (lw > w) w = lw;
     }
     if (pm_gfx_begin()) {
-        pm_gfx_box(680.0f - w / 2 - 24.0f, y, w + 48.0f, h, 0x000000u, 0.72f, 0);
-        for (i = 0; i < n; i++)
-            pm_gfx_text(cap.font, cap.text + cap.line[a + i], 680.0f, y + 10.0f + CAP_LINE_H * (float)i, CAP_SIZE,
-                        PM_ALIGN_CENTER, 0xffffffu, 1.0f, 1);
+        if (back) pm_gfx_box(680.0f - w / 2 - 24.0f, y, w + 48.0f, h, 0x000000u, back == 2 ? 1.0f : 0.72f, 0);
+        for (i = 0; i < n; i++) {
+            const char *t = cap.text + cap.line[a + i];
+            float top = y + 10.0f + line_h * (float)i;
+            for (k = 0; !back && k < 9; k++)              /* no box: the words in black all round, for an outline (tint 0 is "no tint": white letters) */
+                if (k != 4)
+                    pm_gfx_text(font, t, 680.0f + edge * (float)(k % 3 - 1), top + edge * (float)(k / 3 - 1), size,
+                                PM_ALIGN_CENTER, 0x000001u, 1.0f, 1);
+            pm_gfx_text(font, t, 680.0f, top, size, PM_ALIGN_CENTER, tint, 1.0f, back ? 1 : 2);
+        }
         gfx_open = 0;
         n_v = gfx_emit(&cap_list[cap_back], &n_b);
         cap_publish(n_v, n_b);
     }
     current = was;
+}
+
+/* cap.e's words broken into lines at the size of now, and the page it is at `gone` ms in */
+static void cap_lay(unsigned long gone)
+{
+    cap.lines = cap_wrap(cap.e->words, cap_font(), cap_size[cap.look[CAP_LK_SIZE]].size, CAP_WIDE);
+    cap.page = cap_page(cap.line, cap.lines, gone, cap.e->ms);
+    cap_draw();
+}
+
+/* the four look values of now; a value no row can have is the card's own */
+static void cap_look_tick(void)
+{
+    unsigned k, v, moved = 0;
+    for (k = 0; k < CAP_LOOKS; k++) {
+        v = cap_look_at[k] ? *(volatile const unsigned *)(unsigned long)cap_look_at[k] : cap_look_def[k];
+        if (v >= cap_look_n[k]) v = cap_look_def[k];
+        if (v != cap.look[k]) moved = 1;
+        cap.look[k] = v;
+    }
+    if (moved || !cap.look_read)
+        say("captions: look size %u place %u color %u back %u", cap.look[0], cap.look[1], cap.look[2], cap.look[3]);
+    if (moved && cap.look_read) cap.look_new = 1;
+    cap.look_read = 1;
 }
 
 /* with the sound log on, each caption's start and end; without it the first few, so a log says they work */
@@ -49367,6 +49830,8 @@ static int cap_font_ready(void)
     if (!cap.set && pm_gfx_preload(acc.cap_font) != 1) {
         cap.set = pm_gfx_load(acc.cap_font);
         cap.font = cap.set ? pm_gfx_font(cap.set, "") : 0;
+        cap.font_big = cap.set ? pm_gfx_font(cap.set, "captions_big") : 0;
+        if (!cap.font_big) cap.font_big = cap.font;
         if (!cap.font) {
             say("captions: off - their font %s could not be loaded", acc.cap_font);
             cap.state = -1;
@@ -49398,14 +49863,18 @@ static void cap_tick(void)
     unsigned reqs[16], buses[16];
     unsigned long now = pm_ms();
     int on = !acc.cap_setting || *(volatile const unsigned *)(unsigned long)acc.cap_setting == 1u, chans, i, k;
+    if (!cap.first) cap.first = now;
     if (on != cap.on) {
         say("captions: %s", on ? "On" : "Off");
+        cap.look_read = cap.look_new = 0;
         if (!on) cap_clear("gone (Off)");
         cap.key_seen = cap_key_n;
         for (i = 0; i < 4; i++) cap.wait[i].e = 0;
         cap.on = on;
     }
-    if (!on || !cap_font_ready() || gfx_open) return;     /* a mode's list being built: the next tick */
+    if (!on) return;
+    cap_look_tick();
+    if (!cap_font_ready() || gfx_open) return;            /* a mode's list being built: the next tick */
     while (cap.key_seen != cap_key_n) {                   /* the recordings looked up since the last tick */
         unsigned q = cap.key_seen & 7u;
         const struct cap_ent *e;
@@ -49430,14 +49899,25 @@ static void cap_tick(void)
             cap.heard = cap.wait[i].at;
             cap.at = cap.played = now;
             cap.channels = chans >= 0;
-            cap.lines = cap_wrap(e->words, cap.font, CAP_SIZE, CAP_WIDE);
-            cap.page = 0;
-            cap_draw();
+            cap.look_new = 0;
+            cap_lay(0);
             cap_say("shown", now - cap.heard);
             for (; i < 4; i++) cap.wait[i].e = 0;         /* and those before it are over */
             break;
         }
         if (now - cap.wait[i].at > CAP_START_MS) cap.wait[i].e = 0;   /* turned away: never on a channel */
+    }
+    if (cap.look_new) {
+        cap.look_new = 0;
+        if (cap.e == &cap_sample) cap.at = now;
+        if (cap.e) cap_lay(now - cap.at);
+        else if (now - cap.first > CAP_BOOT_MS) {
+            cap.e = &cap_sample;
+            cap.request = 0;
+            cap.at = cap.heard = now;
+            cap.channels = 0;
+            cap_lay(0);
+        }
     }
     if (!cap.e) return;
     for (i = 0; i < chans; i++) if (reqs[i] == cap.request) cap.played = now;
@@ -49481,6 +49961,15 @@ static void cap_arm(void)
         if (!maps_has(acc.cap_setting, 4, MAP_R)) {
             say("captions: off - the CAPTIONS setting's value 0x%08" PMA " is not mapped", acc.cap_setting);
             return;
+        }
+    }
+    for (k = 0; k < CAP_LOOKS; k++) {
+        if (!cap_look_at[k]) continue;
+        cap_look_at[k] = setting_addr(cap_look_at[k]);
+        if (!maps_has(cap_look_at[k], 4, MAP_R)) {
+            say("captions: the %s setting's value 0x%08" PMA " is not mapped - the card's own is used", cap_look_name[k],
+                cap_look_at[k]);
+            cap_look_at[k] = 0;
         }
     }
     cap_live = 1;

@@ -903,6 +903,8 @@ A mod pack is a small zip of only your changed files, to share.
   it skips and why (**Details**), and refuses a pack that fits nothing.
 - **A pack also carries** your staged Default Settings, high-score
   defaults, image and scene names, music modes and random clips.
+- **Your modes come along** on every maker that has a Modes tab. If you
+  already have a different mode of the same name, the app asks which to keep.
 - **Files swapped on the Partitions tab** can't be applied by an import.
   Import puts them in the project's `card_files/` folder, ready for one
   right-click **Replace** there.

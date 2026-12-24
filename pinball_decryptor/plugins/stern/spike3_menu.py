@@ -564,9 +564,8 @@ def _placed(s, names, log):
     elif s.key == MS.COOP_PLAY:
         log("Co-op play: CO-OP PLAY is in the operator menu (%s), 0 (Off) by default. At 1 (On) the start "
             "menu offers CO-OP PLAY and the TEAM PLAY games (hold both flipper buttons in attract to open it), "
-            "and holding the right flipper button while pressing Start adds a teammate. At 1 most "
-            "Insider Connected features are off; at 0 the card reports as usual (on a card without "
-            "modes)." % s.where, "info")
+            "and holding the right flipper button while pressing Start adds a teammate. Co-op and "
+            "team games stay off Insider Connected. Every other game is sent as usual." % s.where, "info")
     elif s.key == MS.HANDICAP:
         log("Handicaps: HANDICAP is in the operator menu (%s), Off by default. On: each player picks a handicap at "
             "their first ball." % s.where, "info")

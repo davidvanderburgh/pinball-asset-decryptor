@@ -135,7 +135,7 @@ function Window({ ns, tr }) {
     { key: "note", width: "170px", label: "Note", render: (r) => { const [t, why, c] = noteOf(r);
       return html`<span class=${cx("ellip small", c && `tr-${c}`)} ...${tip(why)}>${t}</span>`; } },
   ];
-  const work = { load: "Reading the project", translate: "Translating", fetch: "Downloading", say: "Speaking" }[busy];
+  const work = { listen: "Listening", load: "Reading the project", translate: "Translating", fetch: "Downloading", say: "Speaking" }[busy];
   const apply = speech ? (n.on === 1 ? "Speak 1 callout" : `Speak ${n.on.toLocaleString()} callouts`)
     : (n.on === 1 ? "Use 1 line" : `Use ${n.on.toLocaleString()} lines`);
   const close = () => { quiet(); call(`${ns}.tr_close`); };
@@ -149,7 +149,11 @@ function Window({ ns, tr }) {
         onClick=${() => { quiet(); call(`${ns}.tr_apply`); }}>${apply}<//>`}>
     <div class="tr-body">
       ${tr.why ? html`<${Note} kind="warn">${tr.why}<//>` : null}
-      ${tr.need === "words" ? html`<${Note} kind="warn">The app does not know yet what the callouts say. On the Extract tab, tick Auto-name call-outs and press Auto-name now.<//>` : null}
+      ${tr.need === "words" && tr.can_listen && busy !== "listen" && busy !== "load" ? html`<div class="row tr-tools">
+        <span class="grow">The app has not listened to the callouts yet. This takes a few minutes, once.</span>
+        <${Button} icon="audio" kind="primary" disabled=${!!busy} title="Writes down what is said in each sound, so it can be translated"
+          onClick=${() => call(`${ns}.tr_listen`)}>Listen<//></div>` : null}
+      ${tr.need === "words" && !tr.can_listen ? html`<${Note} kind="warn">The app does not know yet what the callouts say. On the Extract tab, tick Auto-name call-outs and press Auto-name now.<//>` : null}
       <div class="row tr-tools">
         <span class="lbl nw">Language</span><${Select} value=${tr.lang} options=${tr.langs} disabled=${!!busy} width=${190} onChange=${(v) => call(`${ns}.tr_lang`, v)} />
         <${Seg} value=${filter} options=${FILTERS.map((f) => (f.value === "look" && n.look ? { ...f, label: `${f.label} (${n.look.toLocaleString()})` } : f))} onChange=${setFilter} />

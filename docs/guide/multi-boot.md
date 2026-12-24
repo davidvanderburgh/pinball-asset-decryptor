@@ -304,6 +304,53 @@ The tab takes the stock version plus more builds of the game, and **Build update
 - If anything goes wrong, the machine starts the stock version.
 - To take the menu away, Version Select another version and Delete the menu's version and its builds.
 
+## American Pinball
+
+The tab takes up to seven versions of one game (the maker's own, or mods you built here),
+and **Build update…** writes one update, such as `lov-gamecode_multi.pkg`.
+
+1. **Install it.** Copy it onto a USB stick as the only update there, and run the
+   machine's own code update.
+2. **Every power-up**: the flippers choose, START boots, and the countdown boots the
+   version you chose last.
+3. **Back to the menu:** switch the machine off and on.
+
+- The first version travels whole, and the machine falls back to it if anything goes wrong.
+  Every other version carries only the files it changes.
+- Each version keeps its own settings and scores. They start as a copy of the first
+  version's.
+- The machine unpacks the update beside the game before it replaces it. The size strip says
+  how much free room that takes.
+- Pick full updates. An update that holds only part of a game is refused.
+- Installing a normal update afterwards takes the menu away. The other versions' settings
+  stay on the machine and come back with the next multi-boot update.
+
+## Pinball Brothers
+
+The tab takes up to seven versions of one game, and **Build update…** writes one update,
+such as `pbap_multi.upd`.
+
+1. **Install it.** Copy it onto a USB stick as the only `pb*.upd` there, plug it in and
+   switch the machine on.
+2. **Every power-up**: the flippers choose, START boots, and the countdown boots the
+   version you chose last.
+3. **Back to the menu:** switch the machine off and on.
+
+- Each version keeps its own settings and scores. They start as a copy of the first
+  version's.
+- Pinball Brothers sends whole updates (gigabytes) and small ones that hold only what
+  changed. Put a whole one first and the small ones are laid over it. A list of small ones
+  only is laid over the game already on the machine.
+- A normal update installed later goes into the first version, and the menu stays.
+- **To take the menu away**, put a text file named `pinball.conf` on an empty USB stick with
+  the one line `gamedir=/game/abba` (or `/game/alien`, `/game/queen`), plug it in and switch
+  the machine on.
+
+| Game | Supported |
+|---|---|
+| Alien, ABBA, Queen | Yes |
+| Predator | No: that machine starts its game another way, with no place for a menu |
+
 ## Spooky Pinball
 
 The tab takes a game's stock update plus more builds of the same game (a mod you made

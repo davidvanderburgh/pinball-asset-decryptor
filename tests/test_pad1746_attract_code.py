@@ -63,18 +63,12 @@ def test_the_runtime_reads_every_line_the_app_writes():
     assert src.count("if (acode.live) acode_edge(") == 2
 
 
-def test_a_set_alone_on_a_card_of_no_modes_keeps_insider_connected_the_games():
+def test_attract_screens_hold_no_game_back():
+    """PAD-2422: an attract item, a screen taken off or a flipper code's set changes no score."""
     src = RUNTIME.read_text(encoding="utf-8")
-    holds = re.search(r"static int attract_holds\(void\)\n\{(.*?)\n\}", src, re.S).group(1)
-    assert "(a & 2) || ((a & 1) && !(a & 4))" in holds
-    asks = re.search(r"static int attract_asks\(void\)\n\{(.*?)\n\}", src, re.S).group(1)
-    # an item, the champions off, a screen taken off hold it back (PAD-782); a code alone does not
-    assert re.search(r'"item ".*?"census on"\)\)\s*got \|= 3;', asks, re.S)
-    assert re.search(r'"code "\)\).*?got \|= 1;', asks, re.S)
-    assert 'str_starts(raw + i, "only")) got |= 4;' in asks
-    assert "insider_per_game = 1;                     /* PAD-1746" in src
-    # the co-op rows' gates follow the same rule
-    assert src.count("!attract_holds()") >= 3
+    assert "attract_holds" not in src
+    whole = re.search(r"insider_whole = ([^;]*);", src).group(1)
+    assert whole == "dex_wanted() || dex_pools_on"
 
 
 # ---- the Write log ---------------------------------------------------------------------------------------------

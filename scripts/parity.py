@@ -245,7 +245,7 @@ CORE_ROWS = [
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
-    ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2
+    ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first, PAD-2392 most others
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
@@ -324,7 +324,6 @@ PORTS = {
     "Write list shows settings, clips and modes": [("PAD-2359", _OTHERS + ["CGC", "Spike 1"])],
     "Auto-transcribe": [("PAD-2425", ["Pedretti"])],
     "Callouts by voice": [("PAD-2425", ["Pedretti"])],
-    "Music ID": [("PAD-2361", ["CGC", "AP", "DP", "Pedretti", "JJP", "PB", "BoF"])],
     "Modes in a mod pack": [("PAD-2363", _OTHERS + ["CGC", "Spike 1"])],
     "Transfer to a new version": [("PAD-2364", _OTHERS + ["CGC", "Pedretti", "Spike 1", "SAM"])],
     "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],
@@ -332,7 +331,6 @@ PORTS = {
     "Play Options": [("PAD-2370", _OTHERS)],
     "Start Menu": [("PAD-2372", ["JJP", "Spooky", "PB"])],
     "Remote buttons": [("PAD-2373", _OTHERS)],
-    "Multi-boot": [("PAD-2374", ["AP", "PB"])],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Theme video look and music": [("PAD-2377", ["Spike 3"])],
@@ -343,7 +341,6 @@ PORTS = {
     "Partition Explorer": [("PAD-2386", ["CGC"])],
     "Save card as image": [("PAD-2386", ["CGC"])],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
-    "Translate": [("PAD-2402", _OTHERS + ["CGC", "Pedretti", "Spike 3", "Spike 1", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],
 }
@@ -393,6 +390,13 @@ CANT = [
     ("Replace Text", {"JJP"}, "a Jersey Jack game's words are inside its sealed program, which can't be read or changed"),
     ("Color Profile", {"Spike 1"}, _DOT_MATRIX),
     ("Inactivity pauses timers", {"Spike 3"}, "Spike 3 games have a setting of their own for this"),
+    ("Music ID", {"JJP", "PB", "BoF"},
+     "these games already name each song in its file name"),
+    ("Music ID", {"DP"},
+     "The Big Lebowski, Bride of Pinbot 2.0 and Alice's Adventures in Wonderland play short loops "
+     "and original music, and the online song database knew none of it"),
+    ("Music ID", {"Pedretti"},
+     "Funhouse 2.0 plays its own original music, and the online song database knew none of it"),
     ("Longer replacement sounds", {"SAM"}, "a SAM game file has a fixed size"),
     ("Keep the unpacked game between builds", {"Spike 1", "Spike 2", "Spike 3", "CGC"}, _PATCHED),
     ("Keep decoded sounds for the next extract",

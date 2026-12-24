@@ -1,10 +1,10 @@
-"""PAD-2336 The translations a Spike 2 game already carries.
+"""PAD-2336 The translations a Stern game already carries.
 
-A game's numbered lines are a table, five ``char*`` a line (English, German, French, Spanish, Italian) and a zero
+A Spike 2 game's numbered lines are a table, five ``char*`` a line (English, German, French, Spanish, Italian) and a zero
 (:func:`.text_modes.find_table`).  Most lines point all five at the English, but some hundreds a game are translated:
 "SHOOT AGAIN" / "SCHIESS WEITER".  Extract keeps those beside the project's text, so a translation can use the words
 Stern chose without the card at hand.  Every line of the table is kept, translated or not: it is what tells a line the
-game shows from a word its program only works with.
+game shows from a word its program only works with.  The other eras' games are read by :mod:`.line_groups`.
 """
 
 import csv
@@ -111,9 +111,31 @@ def load(assets_dir):
     return said
 
 
-def from_card(assets_dir):
+def _by_groups(assets_dir, era):
+    """:func:`from_card` for a game without a line table (:mod:`.line_groups`)."""
+    from ...core.extract_source import read_extract_source
+    from . import line_groups
+    src = (read_extract_source(assets_dir) or {}).get("input_path")
+    if not src or not os.path.isfile(src):
+        return None
+    # parity: dispatch, a SAM game is one ROM image, the others a program on a card
+    if era == "sam":
+        from .sam_audio import read_image
+        raw = read_image(src)[0]
+    else:
+        from .title_reader import game_program
+        raw = game_program(src)[2]
+    said = line_groups.read(raw)
+    save(assets_dir, said)
+    return said
+
+
+def from_card(assets_dir, era="spike2"):
     """Read them off the card this project was extracted from (one extracted before they were kept) and keep them.
     None when the card is not there any more."""
+    # parity: dispatch, only a Spike 2 program numbers its lines in a table
+    if era != "spike2":
+        return _by_groups(assets_dir, era)
     from . import engine
     raw = engine.project_game_program(assets_dir)
     if raw is None:
@@ -126,12 +148,12 @@ def from_card(assets_dir):
     return said
 
 
-def stock_lines(assets_dir, lang):
-    """``{English: translated}`` for this project's game ("en": every numbered line), ``{}`` when nothing is known."""
+def stock_lines(assets_dir, lang, era="spike2"):
+    """``{English: translated}`` for this project's game ("en": every line the game shows), ``{}`` when nothing is known."""
     said = load(assets_dir)
     if said is None:
         try:
-            said = from_card(assets_dir)
+            said = from_card(assets_dir, era)
         except Exception:                               # noqa: BLE001 - a card half there: do without
             said = None
     return (said or {}).get(lang, {})

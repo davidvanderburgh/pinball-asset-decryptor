@@ -42,6 +42,7 @@ import os
 import re
 import struct
 
+from ...core.translate import GameWords
 from ..stern.progtext import _SPAN_RE, _fmt_tokens, is_display_string
 
 #: The game programs whose strings are offered.
@@ -447,3 +448,16 @@ def patched_programs(assets_dir, work_dir, log=None):
         log("  Text: %d line(s) changed in %s" % (n, rel), "info")
         out[rel] = dst
     return out
+
+
+class ProgramWords(GameWords):
+    """What Translate has to know of these lines (PAD-2402).
+
+    The programs' lines hold more than what a player reads: lists of lamp colours, shell commands, the video player's
+    own words.  Those are written in lower case or have no word in them."""
+    _LIST = re.compile(r"\S*(?:[0-9A-F]{8},|--|[|;]|-\d+dB)|\d[A-Z][a-z]")
+    _TOOL = re.compile(r"[a-z][\w.-]*(?:\s|$)")
+
+    def leaves(self, row):
+        en = row.get("original") or ""
+        return bool(self._LIST.search(en) or self._TOOL.match(en))

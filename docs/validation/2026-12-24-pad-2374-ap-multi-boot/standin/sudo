@@ -1,0 +1,4 @@
+#!/bin/sh
+# stand-in for sudo: this is root already
+[ "$1" = -H ] && shift
+exec "$@"

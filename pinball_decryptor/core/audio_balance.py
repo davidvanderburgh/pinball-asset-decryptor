@@ -203,8 +203,10 @@ def gain_filter(gain, peak):
         t = KNEE * c
         r = c - t
         x = "abs(val(ch))"
+        # aresample: a mono recording (every spoken take) going to a stereo slot crashes ffmpeg 8.1
+        # inside aeval unless something after it does the channel change (PAD-2402)
         out += (",aeval='if(gt(%s,%.6f),sgn(val(ch))*(%.6f+%.6f*tanh((%s-%.6f)/%.6f)),val(ch))'"
-                ":c=same" % (x, t, t, r, x, t, r))
+                ":c=same,aresample" % (x, t, t, r, x, t, r))
     return out
 
 

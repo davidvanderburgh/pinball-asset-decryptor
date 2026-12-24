@@ -39,6 +39,8 @@ const showClips = (rel, files) => (files.length ? [{ sep: true }, ...files.map((
 const T = {
   // PAD-2440 (DoomWalrus666: "best size for every clip")
   bestSize: "Puts every replacement clip on at the biggest size that needs no more video memory than the original. For most clips that is the original's size. PAD shows what changes and asks first.",
+  // PAD-2440 (DoomWalrus666: "seen full frame as they are intended")
+  fullFrame: "Shows the whole picture of every in-game clip. The game normally zooms in on many of them and cuts off the edges. Applies to the game's own clips too. Score panels still cover part of the screen. Off by default.",
   part: "Keeps only a stretch of a clip, and crops its picture to the slot's shape. Your own file is not changed.",
   notesHide: "Hides the notes about this clip (its size, its sound, where it plays) so the players get more room. Warnings stay in sight. PAD remembers your choice.",
   notesShow: "Shows the notes about this clip again: its size, its sound and where it plays.",
@@ -1577,6 +1579,8 @@ export default function VideoTab() {
             onChange=${(v) => call("video.set_trim", v)} />
           ${s.best_supported && (s.words || {}).best_tick !== false ? html`<${Check} checked=${s.best_quality} label="Best quality" title=${s.best_tip} cls="small"
             onChange=${(v) => call("video.set_best_quality", v)} />` : null}
+          ${s.full_frame ? html`<${Check} checked=${s.full_frame.on} label="Full frame" title=${T.fullFrame} cls="small" disabled=${running}
+            onChange=${(v) => call("video.set_full_frame", v)} />` : null}
           <${Check} checked=${s.gpu && s.gpu_ok !== false} label="Use graphics card" title=${s.gpu_tip} cls="small" disabled=${s.gpu_ok === false}
             onChange=${(v) => call("video.set_gpu", v)} />
         </span>

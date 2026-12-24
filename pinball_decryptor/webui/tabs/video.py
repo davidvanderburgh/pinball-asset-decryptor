@@ -353,6 +353,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             quality_report=bool(getattr(caps, "video_quality_report", False)),
             best_supported=bool(getattr(caps, "video_source_search", False)),
             best_size=video_sizes.frame_cost(mfr) is not None,         # PAD-2440
+            full_frame=None,
             # parity: Video extras (scenes, modes, themes) read the Stern game program
             stern=getattr(mfr, "key", "") == "stern",
             # PAD-2127: a Stern card is a "card"; any other maker's an image.
@@ -375,6 +376,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._default_assets_from_extract()
         self._update_project()
         self._maybe_rescan()
+        self._full_frame_async()            # PAD-2440: a Scenes tab revert drops it
         if self._m_seen_changed():          # PAD-827: an Emulate run saw clips since
             self._refresh_list()
         self.publish_look()
@@ -1060,6 +1062,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._sh_kick()                     # PAD-2290
         self._probe_metadata_async(scan_id)
         self._screens_async(scan_id, scan_dir)
+        self._full_frame_async()
         self._targets_read()                # the Colors bar's Copy count, asked before this tab had opened
 
     def _load_staged(self, assets_dir):
@@ -1806,6 +1809,44 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self.log("Replace Video: best size set for %d clip%s (%d smaller, %d bigger than before)."
                  % (len(picks), "" if len(picks) == 1 else "s", smaller, bigger), "info")
         self._save_staged()
+        self._probe_conv_async()
+        self._refresh_list()
+        if self._current:
+            self._update_note(self._current)
+        return True
+
+    # ---- PAD-2440 (DoomWalrus666: "seen full frame as they are intended"): the game's own zoom, off ----
+    def _full_frame_async(self):
+        """Publish the Full frame tick (``None`` hides it): worked out on a worker, the scene file is a big read."""
+        folder = self._assets_path()
+        # parity: the crops are labels of the Spike 2 scene's own video player
+        if self._mfr_key() != "stern" or not folder:
+            self.set(full_frame=None)
+            return
+        self._ff_run = run = getattr(self, "_ff_run", 0) + 1
+
+        def _work():
+            from ...plugins.stern import full_frame
+            try:
+                got = full_frame.state(folder)
+            except Exception:                               # noqa: BLE001 - no tick
+                got = None
+            self.ctx.loop.post(lambda: self._ff_run == run and self.set(full_frame=got))
+
+        threading.Thread(target=_work, name="video-full-frame", daemon=True).start()
+
+    @rpc
+    def set_full_frame(self, value):
+        """Show the clips of the card's in-game player whole, or as the game crops them (plugins/stern/full_frame)."""
+        from ...plugins.stern import full_frame
+        folder = self._assets_path()
+        if self._is_running() or not folder:
+            return False
+        full_frame.set_on(folder, bool(value))
+        self._ff_run = getattr(self, "_ff_run", 0) + 1
+        self.set(full_frame=full_frame.state(folder))
+        self.log("Replace Video: " + ("the game shows its in-game clips at full frame." if value
+                                      else "the game zooms its in-game clips as it always has."), "info")
         self._probe_conv_async()
         self._refresh_list()
         if self._current:

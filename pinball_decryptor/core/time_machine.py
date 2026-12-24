@@ -721,6 +721,22 @@ def _stock_lines(project, rel):
         return []
 
 
+def _users_of(project, path, *states):
+    """``{(kind, entry)}`` of the picks in *states* that use the user's own file *path*."""
+    want, kinds, out = os.path.normcase(os.path.normpath(path)), _sidecar_kinds(), set()
+
+    def names(v):
+        if isinstance(v, str):
+            return bool(v) and os.path.normcase(os.path.normpath(v)) == want
+        return any(map(names, v.values() if isinstance(v, dict) else v)) if isinstance(v, (dict, list)) else False
+    for st in states:
+        side = _json_piece(project, st["files"].get(staged_changes.SIDE_CAR)) or {}
+        for key, val in side.items():
+            if isinstance(val, dict) and kinds.get(key, "settings") != "settings":
+                out |= {(kinds[key], k) for k, v in val.items() if names(v)}
+    return out
+
+
 def changes(project, a, b):
     """``{kind: how many}`` things that differ between the points (or states) *a* and *b*, only the kinds that do."""
     units = {}
@@ -778,7 +794,8 @@ def changes(project, a, b):
             add(_kind_of(rel), rel)
     for path in set(a["outside"]) & set(b["outside"]):
         if a["outside"][path] != b["outside"][path]:
-            add("settings", path)
+            for kind, unit in _users_of(project, path, a, b) or [("settings", path)]:
+                add(kind, unit)
     for key in set(a["roots"]) | set(b["roots"]):
         ra = a["roots"].get(key, {}).get("files", {})
         rb = b["roots"].get(key, {}).get("files", {})

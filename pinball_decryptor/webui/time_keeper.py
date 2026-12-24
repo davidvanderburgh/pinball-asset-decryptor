@@ -6,7 +6,6 @@ replaces a lot at once (Write, Revert, Reset, an import) asks for one first and 
 A change nothing told of (a file edited in another program) is found by the look every :data:`LOOK_EVERY` seconds.
 """
 import logging
-import os
 import threading
 import time
 

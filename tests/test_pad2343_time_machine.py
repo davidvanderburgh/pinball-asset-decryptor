@@ -152,6 +152,15 @@ def test_a_picked_file_that_changed_comes_back_beside_the_users_own(proj, mine, 
     assert not os.path.exists(os.path.join(proj, "Restored files"))
 
 
+def test_a_picked_file_written_over_counts_as_its_sound(proj, mine):
+    save_picks(proj, audio={"audio/idx0001.wav": mine})
+    a = tm.take(proj)
+    put(mine, b"a new take")
+    save_picks(proj, audio={"audio/idx0001.wav": mine, "audio/idx0002.wav": mine})
+    b = tm.take(proj)
+    assert tm.changes(proj, a, b) == {"sounds": 2}
+
+
 def test_a_renamed_song_gets_its_old_name_back(proj):
     a = tm.take(proj)
     one = tree(proj)

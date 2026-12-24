@@ -921,7 +921,7 @@ function HistoryDialog({ close, path }) {
       <${Button} kind="primary" onClick=${close}>Close<//>`}>
     <div class="sx-tm-top">
       <div class="small muted grow">PAD keeps how the project was as you work. Going back changes the whole project, and how it is now is kept too, so you can return.</div>
-      ${tm && tm.limits ? html`<label class="sx-tm-limit small" title="The most the kept states may take on this disk. When it is full, the oldest go first.">
+      ${tm && tm.limits ? html`<label class="sx-tm-limit small" ...${tip("The most the kept states may take on this disk. When it is full, the oldest go first.")}>
         <span>${tm.size} kept, at most</span>
         <${Select} sm value=${String(tm.limit)} options=${limits} disabled=${busy} width=${84}
           onChange=${(v) => call("shellx.tm_limit", Number(v))} /></label>` : null}

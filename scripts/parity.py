@@ -320,8 +320,6 @@ PORTS = {
     "Auto-transcribe": [("PAD-2360", _OTHERS + ["Pedretti"])],
     "Callouts by voice": [("PAD-2360", _OTHERS + ["Pedretti"])],
     "Music ID": [("PAD-2361", ["CGC", "AP", "DP", "Pedretti", "JJP", "PB", "BoF"])],
-    "Video quality report": [("PAD-2362", ["Pedretti"])],
-    "Video source search": [("PAD-2362", ["Pedretti"])],
     "Modes in a mod pack": [("PAD-2363", _OTHERS + ["CGC", "Spike 1"])],
     "Transfer to a new version": [("PAD-2364", _OTHERS + ["CGC", "Pedretti", "Spike 1", "SAM"])],
     "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],

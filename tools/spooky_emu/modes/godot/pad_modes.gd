@@ -62,6 +62,8 @@ var video = null           # PAD-1675: the video mode playing (pad_video.gd), if
 var PadVideo = null
 var PadBlocks = null       # PAD-2039: modes made of blocks (pad_blocks.gd), loaded when a mode has a .blk
 var blocks = null          # its player over every blocks mode
+var clock_was := 0           # PAD-2392: now_ms, which never goes back
+var frame_at := 0.0
 var b_lit := {}            # LED -> our colour (0xRRGGBB) a block put there: set again four times a second
 var b_lit_at := 0.0
 var b_held := []           # [[mode, coil, name, until]]: the coils blocks hold
@@ -840,7 +842,7 @@ func playing() -> bool:
 func _on_switch(sw) -> void:
 	if all.is_empty() or not playing() or video != null:     # PAD-1675: a play's buttons are its own
 		return
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := now_ms() / 1000.0
 	if not valid_seen and _is_playfield(_Switches.items[sw].name):
 		valid_seen = true
 		_event("valid_playfield")
@@ -878,7 +880,7 @@ func _blocked(m: Dictionary) -> String:
 	if m["start_max"] > 0 and m["runs_game"] >= m["start_max"]:
 		return "started %d time(s) this game, its start_max" % m["runs_game"]
 	if m["cooldown"] > 0 and m["ended_at"] > 0.0:
-		var left: float = m["cooldown"] - (Time.get_ticks_msec() / 1000.0 - m["ended_at"])
+		var left: float = m["cooldown"] - (now_ms() / 1000.0 - m["ended_at"])
 		if left > 0.0:
 			return "cooling down, %d s left" % int(ceil(left))
 	if m["needs"] != "":
@@ -1010,7 +1012,7 @@ func _running_modes() -> Array:
 # Ten times a second in a ball: the score, extra balls, the balls in play (a multiball's end)
 # and the game's running modes (start_after).
 func _rules() -> void:
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := now_ms() / 1000.0
 	if not playing() or now - rules_at < 0.1:
 		return
 	rules_at = now
@@ -1102,7 +1104,7 @@ func _multiball(m: Dictionary) -> void:
 	var have := maxi(1, _balls_in_play())
 	m["mb_served"] = true
 	m["mb_seen"] = false
-	m["mb_at"] = Time.get_ticks_msec() / 1000.0
+	m["mb_at"] = now_ms() / 1000.0
 	m["one_since"] = 0.0
 	plog("%s: multiball, %d balls in play wanted, %d now%s" % [m["name"], m["mb_balls"], have,
 		(": " + _add_balls(m["mb_balls"] - have)) if m["mb_balls"] > have else ""])
@@ -1133,7 +1135,7 @@ func _hold(m: Dictionary) -> void:
 		plog("%s: coil_hold %s is not one of this game's coils" % [m["name"], h[3]])
 		return
 	_coil_hold(h[0], int(h[2] * 100 / 32))
-	m["held_until"] = Time.get_ticks_msec() / 1000.0 + h[1] / 1000.0
+	m["held_until"] = now_ms() / 1000.0 + h[1] / 1000.0
 	plog("%s: holding %s for %d ms at %d of 32 (Coils.dangerous_hold %d%%, released by us)" % [m["name"], h[3], h[1], h[2],
 		int(h[2] * 100 / 32)])
 
@@ -1237,7 +1239,7 @@ func _start(m: Dictionary) -> void:
 	_online(m, 0, -1)      # PAD-2137: online start
 	plog("%s: STARTED (%s)" % [m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends"])
 	_sound(m, "sound_start")
-	m["started_at"] = Time.get_ticks_msec() / 1000.0
+	m["started_at"] = now_ms() / 1000.0
 	m["run_player"] = int(_Game.current_player_index)      # PAD-2293
 	m["mb_served"] = false
 	m["one_since"] = 0.0
@@ -1314,7 +1316,7 @@ func _stop(m: Dictionary, why: String) -> void:
 		video = null
 		p.finish(why if why != "" else "the mode ended", not (why in ["won", "lost"]))
 	m["running"] = false
-	m["ended_at"] = Time.get_ticks_msec() / 1000.0     # cooldown (PAD-1508)
+	m["ended_at"] = now_ms() / 1000.0     # cooldown (PAD-1508)
 	# PAD-2137: online won (completed, its end shot, a video mode won, or its clock run out when it has neither an
 	# end shot nor shots to finish), then online end
 	var won: bool = (why == "" and m["complete"] > 0 and m["made"] >= m["complete"]) or why == "won" \
@@ -1413,7 +1415,10 @@ func _process(delta: float) -> void:
 		blocks.tick()
 	if all.is_empty() or _Game.timers_paused or ip_paused:      # PAD-2164: ours wait with the game's
 		return
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := now_ms() / 1000.0
+	if blocks != null and not blocks.watched.is_empty():      # PAD-2392: no jump after a pause
+		delta = minf(delta, now - frame_at)
+		frame_at = now
 	for m in all:
 		if not m["running"]:
 			continue
@@ -2463,8 +2468,17 @@ func _timer(m: Dictionary) -> void:
 
 # ------------------------------------------------------------------ PAD-2039: what a mode made of blocks asks of the game
 # (pad_blocks.gd's host, as padblocks_proc.py's Host and PadModes.cs's BlocksHost)
+# The clock our modes go by, in ms. In a run Try it watches, the time the game was paused is taken off (PAD-2392).
+func now_ms() -> int:
+	var t := Time.get_ticks_msec()      # first the clock, then the pause: a pause between them only takes more off
+	if blocks == null or blocks.watched.is_empty():
+		return t
+	clock_was = maxi(clock_was, t - blocks.frozen_ms())
+	return clock_was
+
+
 func b_now() -> float:
-	return Time.get_ticks_msec() / 1000.0
+	return now_ms() / 1000.0
 
 
 func b_log(msg: String) -> void:

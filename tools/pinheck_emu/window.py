@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "spike2_emu"))
 
 import pfweb  # noqa: E402  (the rig windows' shared web host)
 
+from tools.pinheck_emu import blockwatch  # noqa: E402
 from tools.pinheck_emu.audio import RATE  # noqa: E402
 from tools.pinheck_emu.board import CAB  # noqa: E402
 from tools.pinheck_emu.machine import Machine  # noqa: E402
@@ -50,11 +51,18 @@ class App:
         self.gain, self.muted = 1.0, mute
         self._frame_lock = threading.Lock()
         self._png = b""
+        self.blocks = self.block_server = None
         self._boot()
 
     # ---- the game ------------------------------------------------------------
     def _boot(self):
-        self.machine = Machine(self.path, mute=True, prg=self.prg)
+        self.machine = Machine(self.path, mute=True, prg=self.prg,
+                               on_unpack=lambda: say("== Unpack =="))
+        conf = blockwatch.wanted(self.prg)          # PAD-2392: a Try it whose blocks the Modes tab watches
+        if conf:
+            self.blocks = blockwatch.Blocks(self.machine, conf)
+            if self.block_server is None:
+                self.block_server = blockwatch.Server(conf, self.prg, lambda: self.blocks)
         self.machine.start()
         self._apply_volume()
 
@@ -186,6 +194,21 @@ def _sw(v):
     return int(v) if str(v).isdigit() else str(v)
 
 
+def say(line):
+    """A step of the start, for the app's Emulate tab (PAD-2414)."""
+    try:
+        print(line, flush=True)
+    except (OSError, ValueError, AttributeError):           # nobody is reading
+        pass
+
+
+def say_ready(app):
+    """The game is up once its display shows a picture."""
+    while app.machine.frame().getbbox() is None:
+        time.sleep(0.2)
+    say("== Ready ==")
+
+
 def run_script(app, script):
     """--script: press things at emulated times (see main)."""
     steps = []
@@ -240,6 +263,8 @@ def main(argv=None):
                     help="no window: run this many seconds and print the status (tests)")
     args = ap.parse_args(argv)
     app = App(args.game, args.audio_ctl, args.mute, args.prg)
+    say("== Game ==")
+    threading.Thread(target=say_ready, args=(app,), daemon=True, name="pinheck-ready").start()
     threading.Thread(target=app.poll_audio_ctl, daemon=True, name="pinheck-vol").start()
     if args.script:
         threading.Thread(target=run_script, args=(app, args.script), daemon=True,

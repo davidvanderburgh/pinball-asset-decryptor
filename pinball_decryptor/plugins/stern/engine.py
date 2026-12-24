@@ -3702,7 +3702,10 @@ def _card_own_sounds(assets_dir, audio_edits):
     out = {}
     for idx, wav in (audio_edits or {}).items():
         path = _asset_path(assets_dir, wav)
-        rel = os.path.relpath(path, assets_dir).replace("\\", "/")
+        try:
+            rel = os.path.relpath(path, assets_dir).replace("\\", "/")
+        except ValueError:                               # a copy cut to its room, in the temp folder of another drive
+            continue
         if rel not in own:
             continue
         try:
@@ -11577,7 +11580,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f) and _SvM_f.HISTORY_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
         # PAD-2339: QUIET HOURS, when ticked and the game's clock can be read
-        # parity: PAD-2415 Spike 3's volume and clock calls are not mapped yet
+        # parity: dispatch, Spike 3's quiet hours row is written by spike3_write
         quiet_menu = (_quiet_hours_job(reader, cancel, log)
                       if not _is_spike3(disk_f) and _SvM_f.QUIET_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked
@@ -15468,7 +15471,8 @@ class _StartMenuRowMenu(_MusicModeMenu):
               # Simon (2026-12-17): "make it very clear that this will allow the operator to completely turn off all
               # custom code Start menus and restore standard Stern ones"
               "custom_menus": ("CUSTOM START MENUS", "Off turns every custom start menu off and brings back the "
-                                                     "game's own start menu as Stern made it; On by default")}
+                                                     "game's own start menu as Stern made it, with no co-op, team or "
+                                                     "practice games to pick. On by default")}
 
     def __init__(self, key, project, log):
         from . import start_menu as _SMn

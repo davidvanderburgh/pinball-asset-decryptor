@@ -641,13 +641,11 @@ class MachinesMixin:
             if machine_kinds.newer(newest, info.get("version")):
                 row["newer"] = machines.version_words(mfr, newest)
                 row["newer_url"] = code_watch.page_url(mfr, info["key"])
-        # PAD-2122: a Spike 3 multi-boot card offers Update too, which says it can't update one in place yet
-        # (looked at only when there is newer code: it opens the card's encrypted games partition)
+        # PAD-2408: a Spike 3 multi-boot card is updated as a Spike 2 one (looked at only when there is newer
+        # code: it opens the card's encrypted games partition)
         # parity: Spike 3 multi-boot games sit on an encrypted partition only Stern uses
-        row["multi_s3"] = bool(row["newer"] and mfr == "stern" and not row["multi"]
-                               and not row["card_missing"] and _multi_s3(card))
-        if row["multi_s3"]:
-            row["multi"] = True
+        if row["newer"] and mfr == "stern" and not row["multi"] and not row["card_missing"]:
+            row["multi"] = _multi_s3(card)
         return row
 
     @staticmethod

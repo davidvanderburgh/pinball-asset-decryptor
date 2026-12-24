@@ -34,9 +34,9 @@ from . import mod_transfer as MT
 from . import staged_originals
 
 #: what a comparison can take in, in the order the window lists them: ``(key, label, ready)``
-KINDS = (("pictures", "Pictures", True), ("scenes", "Scenes", True), ("themes", "Themes", True), ("text", "Text", False),
-         ("video", "Videos", False), ("audio", "Audio and music modes", False),
-         ("service", "Service menu", False), ("modes", "Modes", False))
+KINDS = (("pictures", "Pictures", True), ("scenes", "Scenes", True), ("themes", "Themes", True), ("text", "Text", True),
+         ("video", "Videos", True), ("audio", "Audio and music modes", True),
+         ("service", "Service menu and options", True), ("modes", "Modes", True))
 
 #: who made a difference -> the words for it
 WHO = {"here": "Project A", "there": "Project B", "both": "Both projects",
@@ -525,10 +525,10 @@ class _Meter:
         return out
 
 
-def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
+def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None, only=None):
     """``{"rows": [...], "same": n, "unread": n}``.  A row is ``{"id", "a", "b", "name", "what",
     "who", "far", "size_a", "size_b", "scenes"}`` (*a* / *b* None: only in the other), a font's
-    ``"letters": [(a, b), ...]`` too."""
+    ``"letters": [(a, b), ...]`` too.  *only*: the pictures of *sb* to look at (a pack has no others)."""
     meter = meter or _Meter(None, None)
     label_of = label_of or _short
     to_there = MT._model_remap(sa.folder, sb.folder)
@@ -537,7 +537,7 @@ def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
     sheets_a, sheets_b = _letter_sheets(sa.folder), _letter_sheets(sb.folder)
     _at, used = _drawers(sa)
     _at, used_b = _drawers(sb)
-    jobs = [(a, b) for a, bs in pairs.items() if a not in sheets_a for b in bs]
+    jobs = [(a, b) for a, bs in pairs.items() if a not in sheets_a for b in bs if only is None or b in only]
     got = dict(zip(jobs, meter.map(lambda j: _apart(sa, j[0], sb, j[1]), jobs, "Comparing pictures")))
     off = {j: r for j, r in got.items() if r and r[0]}
 
@@ -576,7 +576,8 @@ def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
     for side, ref, exact, seen, sheets, by, key, own in (
             (sa, ref_a, exact_a, pairs, sheets_a, used, "a", "here"),
             (sb, ref_b, exact_b, paired_b, sheets_b, used_b, "b", "there")):
-        alone = sorted(_loose(side.folder) - set(seen) - sheets)
+        alone = sorted(_loose(side.folder) - set(seen) - sheets) if only is None else sorted(
+            only - set(seen)) if key == "b" else []
         stock = _pairs(side, ref, MT._model_remap(side.folder, ref.folder)) if ref and alone else {}
         for rel in alone:
             who = "" if ref is None else "game" if stock.get(rel) else own if exact else ""
@@ -963,16 +964,16 @@ def scene_apart(sa, a, sb, b, inks=False):
     return out
 
 
-def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
+def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None, only=None):
     """``{"rows": [...], "same": n}``: a row is a scene, ``{"id", "a", "b", "name", "who",
-    "details": [{"part", "key", "text", "who", "n": parts alike}, ...]}``."""
+    "details": [{"part", "key", "text", "who", "n": parts alike}, ...]}``.  *only*: the scenes of *sb* to look at."""
     meter = meter or _Meter(None, None)
     label_of = label_of or _short
     to_there = MT._model_remap(sa.folder, sb.folder)
     (ref_a, exact_a), (ref_b, exact_b) = _refs(ref_a, ref_b)
     rows, same = [], 0
     seen = set()
-    cards = [c for c, m in sa.trees.items() if isinstance(m, dict) and m.get("root")]
+    cards = [c for c, m in sa.trees.items() if isinstance(m, dict) and m.get("root") and (only is None or to_there(c) in only)]
 
     def unlike_stock(side, ref, card):
         if ref is None:
@@ -1016,7 +1017,7 @@ def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
         rows.append({"a": card, "b": other, "name": label_of(card), "details": details,
                      "who": _whos(whos)})
     for card, m in sb.trees.items():
-        if card not in seen and isinstance(m, dict) and m.get("root"):
+        if card not in seen and isinstance(m, dict) and m.get("root") and (only is None or card in only):
             rows.append({"a": None, "b": card, "name": label_of(card), "who": "", "details": [
                 {"part": "The scene", "key": "only", "text": "Only in B", "who": "", "n": 1}]})
     rows.sort(key=lambda r: (-len(r["details"]), r["name"]))
@@ -1103,12 +1104,12 @@ def _same_layout(a, b):
     return float((np.abs(x - y) > FAR_OFF).mean()) <= 0.02
 
 
-def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
+def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None, only=None):
     """``{"rows": [...], "same": n, "twins": {theme of B: theme of A or 0}}``.  A row is one thing a theme
     shows in its own way: ``{"id", "a", "b", "kind": "scene" | "font" | "look" | "clip" | "music" | "whole",
     "n": the theme in B (0: only in A), "m": in A (0: none, and it is compared with theme 1), "theme": its
     name, "name", "details", "sheets": a font's pictures in A, "say": [in A, in B] in words, "no": why it cannot be merged}``.
-    *side_of* ``("a" | "b", theme) -> Side``."""
+    *side_of* ``("a" | "b", theme) -> Side``.  *only*: the ``(theme, kind, name)`` of *sb* to look at."""
     from ..plugins.stern import scene_variants as SV
     meter = meter or _Meter(None, None)
     label_of = label_of or _short
@@ -1124,6 +1125,9 @@ def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
             sheets["scene_textures/%s.png" % _font_of(x)] = "scene_textures/%s.png" % _font_of(ys[0])
     rows, same = [], 0
 
+    def wanted(n, kind, b):
+        return only is None or (n, kind, b) in only
+
     def add(n, m, kind, key, name, text="", details=None, say=None, no=""):
         rows.append({"a": key[0], "b": key[1], "kind": kind, "n": n, "m": m, "who": "", "name": name, "no": no,
                      "theme": names_b[n - 1] if n else names_a[m - 1], "say": say,
@@ -1134,7 +1138,7 @@ def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
         if n > 1:
             ta, tb = side_of("a", m or 1), side_of("b", n)
             theirs, mine = own_cards(sb, n), own_cards(sa, m) if m else set()
-            todo = [(cards[c], c) for c in sb.trees if c in cards and (c in theirs or cards[c] in mine)]
+            todo = [(cards[c], c) for c in sb.trees if c in cards and (c in theirs or cards[c] in mine) and wanted(n, "scene", c)]
             for i, (a, b) in enumerate(todo):
                 meter.step(i, len(todo), "Comparing theme %s: %d of %d" % (names_b[n - 1], i, len(todo)))
                 off = scene_apart(ta, a, tb, b, inks=True) or {}
@@ -1154,7 +1158,7 @@ def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
             own = {r[7:] for r in _theme_rels(there, n)} | ({r[7:] for r in _theme_rels(here, m)} if m else set())
             fonts = {}
             for x, y in sorted(sheets.items()):
-                if x not in own and y not in own:
+                if x not in own and y not in own or not wanted(n, "font", y):
                     continue
                 off = _apart(ta, x, tb, y)
                 if off is not None and not off[0]:
@@ -1171,6 +1175,8 @@ def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
                 rows[-1]["sheets"] = fit
             clips_a, clips_b = SV.set_clips(here, m) if m else {}, SV.set_clips(there, n)
             for rel in sorted(set(clips_a) | set(clips_b)):
+                if not wanted(n, "clip", rel):
+                    continue
                 x, y = clips_a.get(rel), clips_b.get(rel)
                 if x and y and _same_file(x, y):
                     same += 1
@@ -1181,21 +1187,21 @@ def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
                     no="" if not y or os.path.isfile(y) and os.path.isfile(os.path.join(here, *rel.split("/"))) else
                     "Its file is missing: %s" % y if not os.path.isfile(y) else "Project A has no such video.")
         look_a, look_b = _look(here, m), _look(there, n)
-        if look_a[0] != look_b[0]:
+        if look_a[0] != look_b[0] and wanted(n, "look", "look"):
             add(n, m, "look", ("look", "look"), "Video look", "Another color profile over the videos",
                 say=["Off" if p is None else name or "Its own color profile" for p, name in (look_a, look_b)])
         play_a, play_b = _music(here, m), _music(there, n)
-        if play_a.lower() != play_b.lower():
+        if play_a.lower() != play_b.lower() and wanted(n, "music", "music"):
             have = [x.strip().lower() for x in SV.music_modes(here)]
             add(n, m, "music", ("music", "music"), "Music mode", "Plays another music mode",
                 say=[x or "None of its own" for x in (play_a, play_b)],
                 no="" if not play_b or play_b.lower() in have else
                 "Project A has no music mode called %s. Make it first, then compare again." % play_b)
-        if n > 1 and not m and len(rows) == first:
+        if n > 1 and not m and len(rows) == first and wanted(n, "whole", "theme"):
             add(n, 0, "whole", ("theme", "theme"), "The theme itself", "Only in B. It looks like theme 1 of Project A.",
                 say=["Not in this project", names_b[n - 1]])
     for m in range(2, len(names_a) + 1):
-        if m not in twins.values():
+        if m not in twins.values() and only is None:
             add(0, m, "whole", ("theme", None), "The theme itself", "Only in A",
                 say=[names_a[m - 1], "Not in this project"])
     for i, r in enumerate(rows):
@@ -1215,14 +1221,17 @@ class Comparison:
     """The result, which can still draw what its rows are about."""
 
     def __init__(self, here, there, stock_here="", stock_there="", kinds=("pictures", "scenes", "themes"), label_of=None,
-                 progress=None, cancel=None):
+                 progress=None, cancel=None, fits=None):
+        from . import project_pack, project_parts
         check(here, there)
         for f in (stock_here, stock_there):
             if f:
                 check_stock(f, here)
         meter = _Meter(progress, cancel)
         meter.step(0, 1, "Reading the projects")
-        self.kinds = [k for k, _l, ready in KINDS if ready and k in kinds]
+        # an opened pack holds only what it was made of
+        self.only = project_pack.only_of(there)
+        self.kinds = [k for k, _l, ready in KINDS if ready and k in kinds and (self.only is None or self.only.get(k))]
         if not self.kinds:
             raise CompareError("Tick at least one thing to compare.")
         self.a, self.b = Side(here), Side(there)
@@ -1234,13 +1243,31 @@ class Comparison:
         ref_a = Side(stock_here, True) if stock_here else None
         ref_b = (ref_a if stock_there == stock_here else Side(stock_there, True)) if stock_there else None
         self.pictures = self.scenes = self.themes = None
-        self.label_of, self._sides = label_of, {}
+        self.label_of, self._sides, self.fits, self.more = label_of, {}, fits, {}
         if "pictures" in self.kinds:
-            self.pictures = compare_pictures(self.a, self.b, ref_a, ref_b, label_of, meter)
+            self.pictures = compare_pictures(self.a, self.b, ref_a, ref_b, label_of, meter, self.only_in("pictures"))
         if "scenes" in self.kinds:
-            self.scenes = compare_scenes(self.a, self.b, ref_a, ref_b, label_of, meter)
+            self.scenes = compare_scenes(self.a, self.b, ref_a, ref_b, label_of, meter, self.only_in("scenes"))
         if "themes" in self.kinds:
-            self.themes = compare_themes(self.a, self.b, self.side_of, label_of, meter)
+            self.themes = compare_themes(self.a, self.b, self.side_of, label_of, meter, only=self.only_in("themes"))
+        self.more = self.other_parts([k for k in self.kinds if k in project_parts.KEYS], meter)
+
+    def other_parts(self, kinds, meter):
+        """The parts of :mod:`.project_parts` among *kinds*, compared: ``{part: result}``."""
+        from . import project_parts
+        if not kinds:
+            return {}
+        pair = project_parts.Pair(self.a.folder, self.b.folder, *self.stock)
+        return {k: project_parts.compare(k, pair, meter, self.only_in(k), self.label_of, self.fits) for k in kinds}
+
+    def only_in(self, part):
+        """What of *part* the pack (B) holds, None for a whole project."""
+        return None if self.only is None else self.only.get(part) or set()
+
+    def results(self):
+        """``[(part, its title, its result)]`` of what was compared."""
+        got = {"pictures": self.pictures, "scenes": self.scenes, "themes": self.themes, **self.more}
+        return [(k, label, got[k]) for k, label, _r in KINDS if got.get(k)]
 
     def side_of(self, side, n):
         """The project *side* (``"a"`` / ``"b"``) as its theme *n* shows it."""
@@ -1253,8 +1280,8 @@ class Comparison:
         return self._sides[side, n]
 
     def row(self, rid):
-        for part in (self.pictures, self.scenes, self.themes):
-            for r in (part or {}).get("rows", ()):
+        for _key, _title, part in self.results():
+            for r in part["rows"]:
                 if r["id"] == rid:
                     return r
         return None
@@ -1264,7 +1291,7 @@ class Comparison:
         bigger than *w* x *h*, or None when that project has none."""
         r = self.row(rid)
         s = self.a if side == "a" else self.b
-        if r is None or not r.get(side):
+        if r is None or not r.get(side) or r["id"][:1] not in "pst":
             return None
         if rid.startswith("t"):
             s = self.side_of(side, (r["m"] if side == "a" else r["n"]) or 1)
@@ -1315,6 +1342,9 @@ def _letters(side, rels, cell=48, across=8, most=48):
     return sheet
 
 
+#: said of the entries of a part that no entry of the other project could be paired with
+LONE = "%d could not be matched between the two projects, and are not in the list."
+
 #: a picture row's ``what`` -> its words
 WHAT = {"picture": "Another picture", "colors": "Other colors", "only_a": "Only in A",
         "only_b": "Only in B", "font": "Font letters"}
@@ -1354,8 +1384,7 @@ def write_report(cmp, path, ids=None, progress=None, cancel=None):
     for word, side, ver in (("Project A", cmp.a, cmp.versions[0]), ("Project B", cmp.b, cmp.versions[1])):
         out.append("<tr><th>%s</th><td>%s%s</td></tr>" % (word, esc(side.name), " (game version %s)" % esc(ver) if ver else ""))
     out.append("</table>")
-    parts = [(k, title, p) for k, title, p in (("pictures", "Pictures", cmp.pictures), ("scenes", "Scenes", cmp.scenes),
-                                               ("themes", "Themes", cmp.themes)) if p]
+    parts = cmp.results()
     rows = {k: [r for r in p["rows"] if ids is None or r["id"] in ids] for k, _t, p in parts}
     total = sum(len(v) for v in rows.values())
     done = 0
@@ -1365,6 +1394,8 @@ def write_report(cmp, path, ids=None, progress=None, cancel=None):
             out.append("<p>This report lists %d of them.</p>" % len(rows[key]))
         if part.get("unread"):
             out.append("<p>%d could not be read.</p>" % part["unread"])
+        if part.get("lone"):
+            out.append("<p>%s</p>" % LONE % part["lone"])
         for r in rows[key]:
             meter.step(done, total, "Writing the report: %d of %d" % (done, total))
             done += 1

@@ -30,6 +30,7 @@ from .. import compat
 from ...core import rigslot, runtime, timesync
 from .. import emulate_ap_core as ap
 from .. import runtime_prompt as _runtime_ui
+from ...plugins.ap.boot_steps import ApBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
@@ -609,6 +610,7 @@ class EmulateAPTab(RigTabMixin, TabService):
         self._starting = True
         self._cancelling = False
         self._started_here = True
+        self._boot_begin(ApBoot)
         self._set_go("Cancel", True)
 
         # PAD-2155: a Try it from the Modes tab, for this start only
@@ -634,35 +636,19 @@ class EmulateAPTab(RigTabMixin, TabService):
                              "PAD_LABEL=PAD",
                              "PAD_TITLE=%s" % title] + rigslot.board_env()
                              + rigslot.quiet_env() + overlay),
-                    timeout=3600, on_line=self._footer_line)
+                    timeout=3600)
                 if self._cancelling:
                     self._started_here = False
                     self._log("AP: start canceled.")
-                elif rc not in (0, None):
-                    self._log("AP: start failed (exit %d). %s"
-                              % (rc, ap.EXIT_TEXT.get(rc, "")))
-                else:
+                    self._post(self._boot_clear)
+                elif self._start_over(rc, ap.EXIT_TEXT.get(rc, "")):
                     self._open_switches()
             except Exception as exc:                       # noqa: BLE001
-                self._log("AP: start failed: %s" % exc)
+                self._start_broke(exc)
             finally:
                 self._release()
 
         threading.Thread(target=work, daemon=True, name="pad-ap-start").start()
-
-    def _footer_line(self, line):
-        for head, kind, pct, text in ap.FOOTER_STEPS:
-            if line.startswith(head):
-                self._footer(kind, pct, text)
-                return
-        if line.startswith("progress "):
-            try:
-                pct = int(line.split()[1])
-            except (IndexError, ValueError):
-                return
-            # prepare.py: decrypting is the first half, unpacking the rest
-            self._footer("copy", pct, "%s the game… %d%%" % (
-                "Decrypting" if pct < 50 else "Unpacking", pct))
 
     def _stop_async(self):
         if self._refuse_off():
@@ -671,6 +657,7 @@ class EmulateAPTab(RigTabMixin, TabService):
         self._go_busy = True
         self._started_here = False
         self._set_go("Stopping…", False)
+        self._boot_clear()
         self._close_switches()
 
         def work():

@@ -29,6 +29,7 @@ import { LayoutEditor } from "./modes_layout.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
 import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
 import { useModeOrder } from "./modes_order.js";   // PAD-2263
+import { WatchStrip } from "./modes_watch.js";   // PAD-2392
 import { useFolders, NewFolderButton } from "./modes_groups.js";   // PAD-2264
 
 // PAD-1417: the page serves Spooky too (webui/modes_spooky.py): its calls go to modes.<ns>_*, the
@@ -778,6 +779,7 @@ function JjpBlocks({ j, pg }) {
       <${Palette} ed=${ed} />
       <${Workspace} pg=${pg} ed=${ed} sections=${sections}
           notes=${(b.problems || []).map((t) => html`<${MarkNote} kind="warn" key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal} />`)}>
+        <${WatchStrip} pg=${pg} />
         <div class="bk-scripts">
           ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
           <${NewScript} ed=${ed} any=${scripts.length > 0} />
@@ -1015,14 +1017,13 @@ function SpookyBuildCard({ j }) {
 function SpookyTryCard({ j }) {
   const b = j.build || {};
   const c = j.check || {};
-  if (b.no_try) return null;                              // PAD-2162: Chicago Gaming has no Try it
   const why = !c.ok ? "Fix what the check found first" : !b.iso ? b.try_need || "Pick the stock update under Build first" : "";
   return html`<section class="card jjpm-try">
-    <div class="hd"><span class="h2">Try it</span><span class="muted small">these modes in the emulator, on the stock update, without building anything</span></div>
+    <div class="hd"><span class="h2">Try it</span><span class="muted small">${b.try_sub || "these modes in the emulator, on the stock update, without building anything"}</span></div>
     <div class="bd"><div class="row" style="gap:8px">
       <${Button} kind="primary" icon="play" disabled=${!!why} title=${why || "Starts the game in the Emulate tab with these modes in it"}
         onClick=${() => call(R("try"))}>Try it<//>
-      <span class="small muted">Then start a game there and make a mode's start shots: its panel shows over the game's screen.</span>
+      <span class="small muted">${b.try_note || "Then start a game there and make a mode's start shots: its panel shows over the game's screen."}</span>
     </div></div>
   </section>`;
 }
@@ -1055,7 +1056,7 @@ export function S1Modes({ s }) {
   return html`<${MakerModes} s=${s} ns="s1m" />`;
 }
 
-// PAD-2162: and on a Chicago Gaming game: the project folder is the card, Build puts the modes into it, no Try it
+// PAD-2162: and on a Chicago Gaming game: the project folder is the card, Build puts the modes into it, Try it starts the Emulate tab's image
 export function CgModes({ s }) {
   return html`<${MakerModes} s=${s} ns="cgm" />`;
 }

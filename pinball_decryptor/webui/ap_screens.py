@@ -24,6 +24,7 @@ import tempfile
 
 from ..core import ap_defs as D
 from ..core import ap_screens as A
+from .scene_fan import SceneFan
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +41,11 @@ def _label(n, a):
     if isinstance(p, str):
         return p.rsplit("/", 1)[-1]
     return n.kind
+
+
+def _name(n, a):
+    """What the page's list calls item *n*."""
+    return n.id.rsplit(".", 1)[-1] if n.id else _label(n, a)
 
 
 def _hex(rgb):
@@ -64,6 +70,9 @@ class ApScreens:
         self._samples = {}
         self.dfile = ""         # apiav: the screen file shown
         self.items = []         # apiav: [(node, depth)] of the screen shown
+        self.fan = SceneFan(lambda fn, *a: tab.window.ctx.loop.post(fn, *a),
+                            lambda _fan, _busy: self._push(),
+                            lambda text: tab.toast(text, "info"), "fan")
 
     # -- state ---------------------------------------------------------------
     def _push(self, **extra):
@@ -100,6 +109,7 @@ class ApScreens:
         st = {"on": True, "defs": True, "page": self.page, "sel": self.sel, "undo": len(self.undo),
               "changed": bool(p.changed()), "error": self.error, "file": self.dfile,
               "files": [g["file"] for g in pages],
+              "fan": self.fan.fan, "fan_busy": self.fan.busy,
               "pages": [{"id": i, "label": i} for g in pages if g["file"] == self.dfile for i in g["ids"]],
               "broken": ["%s: %s" % b for b in p.broken()]}
         if self.items:
@@ -109,8 +119,9 @@ class ApScreens:
                 a = p.attrs(n)
                 why = p.fixed_reason(n)
                 nodes.append({
-                    "path": str(n.order), "name": n.id.rsplit(".", 1)[-1] if n.id else _label(n, a),
-                    "type": n.kind, "depth": depth, "box": [round(v) for v in n.box], "shown": True,
+                    "path": str(n.order), "name": _name(n, a),
+                    "type": n.kind, "depth": depth, "box": [round(v) for v in n.box],
+                    "exact": [round(float(v), 3) for v in n.box], "shown": True,
                     "movable": not why, "resizable": not why and p.resizable(n), "fixed": why,
                     "colours": {k: _hex(c) for k, (_, c) in p.colours(n).items()},
                     "text": D.DefsProject.words(a)[:80], "picture": a.get("pathname") if isinstance(a.get("pathname"), str) else ""})
@@ -123,6 +134,7 @@ class ApScreens:
         self.proj = self._orig = None
         self.sel = ""
         self.undo = []
+        self.fan.clear()
         self.tab.set(ap={"on": False})
 
     def open(self, assets):
@@ -180,6 +192,25 @@ class ApScreens:
         img.convert("RGB").save(path, optimize=False, compress_level=1)
         return path
 
+    def fan_out(self, on):
+        """Draw every item of the screen by itself, for the page to spread apart (PAD-2354);
+        *on* False folds it."""
+        p = self.proj
+        if not on or not isinstance(p, D.DefsProject) or not self.items:
+            self.fan.clear()
+            return bool(not on)
+        assets, game, page, pictures = self.assets, p.game, self.page, dict(p._img_cache)
+
+        def draw():
+            # the files as saved, read again: the project being edited stays with the UI thread
+            proj = D.DefsProject(assets, game)
+            proj._img_cache = pictures                   # decoded for the page already
+            back, layers, items = proj.render_layers(page)
+            return back, layers, {str(n.order): _name(n, proj.attrs(n)) for n, _ in items}
+
+        self.fan.start(self._folder(), draw)
+        return True
+
     def _first_page(self, p):
         for g in p.pages():
             if g["file"] == self.dfile:
@@ -215,6 +246,7 @@ class ApScreens:
         p = self.proj
         if p is None:
             return
+        self.fan.clear()
         self._render_original()
         try:
             if isinstance(p, D.DefsProject):

@@ -224,6 +224,15 @@ def test_a_new_release_fits_a_card_only_when_its_partitions_do(tmp_path):
     assert not G.release_fits_in_place(card, str(tmp_path / "gone.raw"), "store")
 
 
+def test_a_spike3_release_fits_when_boot_and_system_do(tmp_path):
+    """PAD-2408: the images are folders of one games partition, so only its place has to match."""
+    card = _image(tmp_path / "card.raw")
+    assert G.release_fits_in_place(card, _image(tmp_path / "same.raw"), "spike3")
+    assert G.release_fits_in_place(card, _image(tmp_path / "p6.raw", p6=3000), "spike3")
+    assert not G.release_fits_in_place(card, _image(tmp_path / "p3.raw", p3=4094), "spike3")
+    assert not G.release_fits_in_place(card, str(tmp_path / "gone.raw"), "spike3")
+
+
 def test_a_new_release_as_the_first_image_goes_onto_the_same_card_when_it_fits(tmp_path, monkeypatch):
     from pinball_decryptor import app as A
     from pinball_decryptor.webui import multiboot_core

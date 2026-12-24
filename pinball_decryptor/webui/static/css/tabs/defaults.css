@@ -18,9 +18,10 @@
    every row lines up, a sticky header, the page is the one scroller */
 .dflt .dflt-grid { display: flex; flex-direction: column; min-width: 0; overflow-x: auto; }
 .dflt .dflt-form { --cols: minmax(170px, 1.5fr) minmax(90px, 1fr) minmax(160px, 1.1fr) 16px minmax(110px, 1.4fr); }
-.dflt .dflt-hs { --cols: minmax(150px, 1.4fr) 84px minmax(150px, 1.3fr) minmax(96px, .9fr) minmax(160px, 1.1fr) 16px minmax(110px, 1.4fr); }
+.dflt .dflt-hs { --cols: minmax(150px, 1.4fr) var(--ini, 84px) minmax(150px, 1.3fr) minmax(96px, .9fr) minmax(160px, 1.1fr) 16px minmax(110px, 1.4fr); }
 .dflt .dflt-tr { display: grid; grid-template-columns: var(--cols); gap: 10px; align-items: center; min-height: 38px;
   padding: 3px 4px; border-bottom: 1px solid var(--line); min-width: 0; }
+.dflt .dflt-hs.long { --ini: 150px; }
 .dflt .dflt-form .dflt-tr { min-width: 560px; }
 .dflt .dflt-hs .dflt-tr { min-width: 830px; }
 .dflt .dflt-tr > * { min-width: 0; }
@@ -63,7 +64,7 @@
    counts): the High Scores rows drop their fixed minimum width and each
    Range goes onto a second line under its score, instead of the whole Range
    column sliding into a side scroll at the foot of a 40-100 row block. */
-html.bp-1020 .dflt .dflt-hs { --cols: minmax(96px, 1.3fr) 64px minmax(96px, 1.2fr) minmax(84px, .9fr) minmax(112px, 1.1fr) 16px; }
+html.bp-1020 .dflt .dflt-hs { --cols: minmax(96px, 1.3fr) var(--ini, 64px) minmax(96px, 1.2fr) minmax(84px, .9fr) minmax(112px, 1.1fr) 16px; }
 html.bp-1020 .dflt .dflt-hs .dflt-tr { min-width: 0; row-gap: 2px; }
 html.bp-1020 .dflt .dflt-hs .dflt-rng { grid-column: 4 / -1; padding-bottom: 2px; }
 html.bp-1020 .dflt .dflt-hs .dflt-rng:empty,

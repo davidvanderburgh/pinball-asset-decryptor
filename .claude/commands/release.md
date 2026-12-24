@@ -21,13 +21,12 @@ its retries.  So:
   already went out in the same attended turn as the push, with local
   pytest as the ship gate; since 2026-09-17 that local gate is gone
   too, because its ~2 minutes were most of the budget.  The Tests CI
-  run is the only gate, applied after the fact as a post-tag TRIPWIRE
-  (step 7b): red with the app wrong means a yank; a flake or a wrong
-  test never yanks.  Test
+  run gates nothing either: David turned its post-tag tripwire off on
+  2026-09-29 (step 7b).  Test
   discipline belongs to the work itself (/next, /finish, targeted runs
   while iterating), never to this command.
 - Push, tag, and draft release (steps 7-9) all happen in one attended
-  turn; the background `gh run watch` tasks (tests tripwire +
+  turn; the background `gh run watch` task (the
   installer run) and the asset watchers (step 9b) re-invoke this
   session as they finish, and the publish/report steps happen in those
   background-notified turns.
@@ -55,15 +54,8 @@ foreground-block on a CI run, and never poll in a sleep loop.
    before the commit; David removed it to hit the 5-minute target ("if
    we have to turn off tests then so be it").  Do not run pytest, and
    do not run `scripts/testpick.py` in its place: any local run puts
-   minutes back on the critical path, and a background run that is not
-   joined is a second yank source that tells us nothing the CI tripwire
-   won't.  The Tests CI run (step 7b) is the gate, after the fact.  It
-   also catches what a local run can't — CI runners have less installed
-   than the dev env (Pillow lived in my dev env but not the CI
-   pip-install step, which silently broke Williams plugin discovery for
-   the entire v0.4.0 release).  A red run after the tag yanks only when
-   the APP is wrong (step 7b); CI retries a failed test twice, so a
-   flake never turns it red.
+   minutes back on the critical path.  The Tests CI run on main is not a
+   gate either (step 7b).
 
 4. **Decide the bump.**
    - Default to **patch** for bugfixes / small tweaks.
@@ -253,85 +245,14 @@ foreground-block on a CI run, and never poll in a sleep loop.
     Mention what happened (cleaned up / left alone and why / nothing to
     do) in the interim report below.
 
-7b. **Start the Tests-CI TRIPWIRE watch — then proceed STRAIGHT to
-    step 8.  The tag does not wait for this run.**
+7b. **Do not look for, watch or act on the Tests CI run.**  David turned
+    the post-tag tripwire off on 2026-09-29: a red Tests run never holds
+    or yanks a release.  A newer push to main cancels an older push's
+    jobs (PAD-2433), so this release's run may well end "cancelled".
+    Failures on main are found and ticketed by pad-triage's CI janitor.
 
-    Nothing gated the push (step 3); from here the tests CI run and
-    the installer builds run in PARALLEL (2026-08-31: David chose this
-    over the old serialize-tests-first flow — a rare post-tag yank
-    beats a 5-minute wait on every release; 2026-09-17: the local gate
-    went the same way).  This run is now the ONLY test run a release
-    gets, and it is watched as a tripwire that yanks the release if it
-    fires, not as a gate ahead of the tag.  (It also does the
-    environment check a local run can't — v0.4.0 shipped a broken
-    Williams plugin because Pillow lived in my local Python but wasn't
-    in the CI pip-install step; `load_plugins()` swallowed the
-    ImportError on all three runner OSes.)
-
-    Resolve the run id in the foreground (fast):
-    ```bash
-    HEAD_SHA=$(git rev-parse HEAD)
-    sleep 5  # let GitHub register the workflow trigger
-    RUN_ID=$(gh run list --workflow=test.yml --commit "$HEAD_SHA" \
-                       --json databaseId --jq '.[0].databaseId')
-    ```
-    - If `RUN_ID` is empty, retry the lookup once after a few more
-      seconds; if still empty, proceed to step 8 anyway and NAME the
-      missing tripwire in the interim report — a lookup failure is a
-      reporting problem now, not a blocker.
-    - Otherwise start `gh run watch "$RUN_ID" --exit-status` **as a
-      background task** and continue to step 8 IN THIS SAME TURN —
-      tag `$HEAD_SHA`, draft the release (step 9), start the step-9b
-      watchers, print the interim report (see "What to report back"),
-      and only then end the turn.  Do not pre-announce results the
-      watches haven't produced.
-
-    **FLAKES NEVER YANK A RELEASE** (David, 2026-09-23, after flaky
-    macOS UI tests pulled v1.2.0 and turned v1.2.1's tripwire red three
-    times with nothing wrong in the app).  CI retries a failed test
-    twice (`pytest-rerunfailures`, `--reruns 2` in `test.yml`), so a
-    flake that passes on a retry never turns the run red; the run's
-    "Flaky tests" step lists every test that needed a retry, and those
-    get DELETED, not patched.  A red run yanks only when the APP is
-    wrong.
-
-    Read the verdict with `gh run view $RUN_ID --json conclusion`, never
-    through a pipe.  When the tripwire watch completes (a later
-    background turn; by then the tag is out and assets may be live):
-    - **Green** → nothing to do; the final report notes "tests CI
-      green" in one line.  If "Flaky tests" listed any (`gh run view
-      $RUN_ID --log | grep "Flaky test::"`), delete those tests in a
-      follow-up commit (no release) and say so in one line.
-    - **Red** → read `gh run view $RUN_ID --log-failed` FIRST.  A red run
-      means a test failed three times running, or the job died:
-      - **Infrastructure** (runner died, pip or network error, GitHub
-        5xx, an xdist "worker crashed", a test that needed the network)
-        → `gh run rerun $RUN_ID --failed`, fresh background watch,
-        release stays live.  Delete a test that needs the network.
-      - **The test is wrong, not the app**: the failure shows the app
-        doing what it is designed to do (a test that assumed
-        Windows/Linux on the macOS leg, a stale expectation, a race in
-        the test's own polling), or the failing test covers nothing
-        this release changed (`git diff $BASE..$REL_SHA` touches
-        neither the test file nor the code it tests) and it passed on
-        the previous release's run → **release stays live**; fix or
-        delete the test forward on main (no release) and rerun.
-      - **The app is wrong**: the failing test covers what this release
-        changed and the assertion shows a real defect → YANK, now and
-        without asking; an update banner pointing at a regression is
-        worse than a missing release.  Follow "Yanking a release"
-        below, report the yank LOUDLY, fix forward (commit + push),
-        and start the release over; the re-release derives a FRESH
-        version number.  The yanked number is burned: re-tagging it
-        with different content confuses release caches and any
-        updater that already saw it.
-      When unsure between the last two, read the failing assertion
-      against the diff: a yank is for a regression a user would hit,
-      never for a test that is wrong.
-    - **Transient GitHub 503s / watch died** → just start a fresh
-      background watch on the same run id.
-
-    **Yanking a release** (the one sanctioned tag deletion).  Order
+    **Yanking a release** (only when David asks for it; the one
+    sanctioned tag deletion).  Order
     matters: the installer jobs' attach step re-CREATES a deleted
     release, so cancel the builds first, and kill this session's own
     step-9b watcher tasks so a stale first-asset poller can't flip a
@@ -596,15 +517,14 @@ Because the command spans background turns, there are two reports.
 
 **Interim report** — printed at the end of the attended turn, after
 the push, tag, and draft release (steps 7-9) have all landed and the
-step-7b/9b watches are running (this is where the user walks away):
+step-9b watches are running (this is where the user walks away):
 
 - New version + previous version, and the commit count since last tag.
 - Confirmation the release commit is pushed and tagged, which runs are
   being watched in the background, and what happens next without the
   user ("publishes at the first asset; the Windows asset has a 5-minute
   deadline and gets re-attached from the artifact if it misses it;
-  tests CI is a tripwire — if it goes red the release is yanked and
-  I'll say so loudly; Intel DMG backfills on its own — no action
+  Intel DMG backfills on its own — no action
   needed").
 - Any item worktree(s) cleaned up in step 7a — or, if none qualified,
   say so in one clause rather than silently skipping it.

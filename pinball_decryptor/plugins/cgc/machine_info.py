@@ -53,6 +53,8 @@ def identify(path):
 
 def parse_code_page(text):
     table = {_norm(d): k for k, d in titles().items()}
+    # CGC lists Cactus Canyon's newer code under its programmer's name
+    table.setdefault("lymansheats", "cactus_canyon")
     body = html.unescape(re.sub(r"<[^>]+>", "\n", text or ""))
     newest = {}
     for m in _LISTED.finditer(body):

@@ -338,19 +338,22 @@ def notes(program, port):
     return out
 
 
-def blk_lines(program, port, slug="mode"):
+def blk_lines(program, port, slug="mode", watch=None):
     """The program -> the lines of its mode's .blk (its own files go beside it in pad/modes, by their own names;
-    *slug*: the mode's, for its saved variables' keys, PAD-2133)."""
+    *slug*: the mode's, for its saved variables' keys, PAD-2133; *watch*: Try it's name for a watched mode,
+    PAD-2392)."""
     P, J = pb(), jb()
     prog = J.normalize(program)
     files = files_used(prog)[:FILES_MAX]
     g = _cfg_class()(prog, port, files)
+    watched = [P.watch_line(g.watch(), watch)] if watch else []
     scripts = []
     for s in prog["scripts"][:SCRIPTS_MAX]:
         h = g.hat(s["hat"])
         if h:
-            scripts.append("bs %s %s" % (h, g.body(s["do"])))
+            scripts.append("bs %s %s" % (h, g.body(s["do"], s["hat"])))
     out = ["# PAD-2039 blocks, read by the runtime's interpreter (tools/spooky_emu/modes/spkblocks.py)"]
+    out += watched
     if prog["vars"]:
         if _engine(port) in SAVED_ENGINES:        # PAD-2133: 2 saved, 3 saved for everyone, and their keys
             out.append("bvars %s" % " ".join("%d" % J.RESETS.index(v["reset"]) for v in prog["vars"][:VARS_MAX]))
@@ -368,8 +371,17 @@ def blk_lines(program, port, slug="mode"):
     return out + scripts
 
 
-def blk_text(program, port, slug="mode"):
-    return "\n".join(blk_lines(program, port, slug)) + "\n"
+def blk_text(program, port, slug="mode", watch=None):
+    return "\n".join(blk_lines(program, port, slug, watch)) + "\n"
+
+
+def watch_fits(program, port):
+    """PAD-2392: whether a watched mode's blocks still fit the runtime's room for a program."""
+    return sum(len(x) for x in blk_lines(program, port, watch="w")) <= CODE_MAX
+
+
+def watch_names(program):
+    return pb().watch_names(program)
 
 
 def problems(program, names, port, marks=None):

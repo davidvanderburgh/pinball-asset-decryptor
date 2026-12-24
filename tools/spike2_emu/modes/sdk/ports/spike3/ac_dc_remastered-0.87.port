@@ -171,7 +171,9 @@ data sw_blocks              0x0460d648   # 6 of 6 lined-up instructions
 # data message_table          NOT PLACED: no lined-up instruction makes it
 data message_count          0x0074c330   # 16 of 16 lined-up instructions
 data message_remap          0x045feb98   # 9 of 9 lined-up instructions
-# data challenge_scores_table NOT PLACED: no lined-up instruction makes it
+# PAD-2394: read off the program: challenge_score_entry loads the pointer at 0x8864d8 (-> 0x8963d0), whose first word is
+# the table; the count is 8 past it, as below. 28 categories of 72 bytes, their titles in place (HIGHEST SCORES first)
+data challenge_scores_table 0x0456bc70
 data challenge_scores_count 0x008963d8   # 1 of 1 lined-up instructions
 data plunger_device         0x046051c2   # 13 of 13 lined-up instructions
 

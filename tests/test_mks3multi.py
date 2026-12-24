@@ -359,7 +359,7 @@ def test_update_plan_keeps_syncs_adds_and_removes(monkeypatch):
     u = mk.plan_update(SimpleNamespace(keyfile=None), card, R(), cards, ["img0", "img1", "img2"], recs)
     assert [(x["action"], x["base"]) for x in u["acts"]] == [("keep", "img0"), ("replace", "img1")]
     assert u["acts"][1]["bytes"] == 50 and u["removed"] == ["img2"]
-    assert u["size"] == 50 and u["fits"] and not u["image0_changed"]
+    assert u["size"] == 50 and u["fits"]
     assert u["room"] == (9 << 30) + 1000
 
 

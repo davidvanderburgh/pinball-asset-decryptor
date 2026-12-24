@@ -659,7 +659,7 @@ def _sidx_new_files(reader, jobs, work, log):
 def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, hand_setting=0, saved_setting=0,
                 cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None, comp_setting=0, video_setting=0,
                 history_setting=0, shared_cfg="", boot_cfg="", practice=None, online_setting=0,
-                scene_sets=None, image_setting=0, battle_rows=None):
+                scene_sets=None, image_setting=0, battle_rows=None, quiet_setting=0):
     """PAD-1272: ``(plan, remove)`` - the project's modes for this card, and its score
     feed (:func:`.spike3_modes.plan`, or None), and whether the card carries an
     earlier build's modes that this build, with none, takes off.  A mode that
@@ -676,7 +676,8 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                                   shared_cfg=shared_cfg, boot_cfg=boot_cfg, practice=practice,
                                   online_setting=online_setting,                      # PAD-2142
                                   scene_sets=scene_sets, image_setting=image_setting,   # PAD-2144
-                                  battle_rows=battle_rows)                            # PAD-2251
+                                  battle_rows=battle_rows,                            # PAD-2251
+                                  quiet_setting=quiet_setting)                        # PAD-2415
     except MW.ModeWriteError as e:
         raise PipelineError("Encode", "Modes: %s. Nothing was written." % e) from None
     if mplan is not None:
@@ -690,6 +691,7 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                                         "Prolonged Competition:", "Records on the high scores:",   # PAD-1327
                                         "Color-blind inserts:", "Spoken scores:",                  # PAD-1607
                                         "Video modes:", "Game history:", "Practice mode:",       # PAD-2141
+                                        "Quiet hours:",                                            # PAD-2415
                                         "Image sets:"))                                            # PAD-2144
                 else "Modes: %s" % line,
                 "info")
@@ -833,6 +835,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
         comp_setting = menu.live(MS.PROLONGED_COMP) if menu is not None else 0
         video_setting = menu.live(MS.VIDEO_MODES) if menu is not None else 0
         history_setting = menu.live(MS.GAME_HISTORY) if menu is not None else 0
+        quiet_setting = menu.live(MS.QUIET_HOURS) if menu is not None else 0       # PAD-2415: quiet.cfg
         shared_cfg = MS.shared_cfg_text(menu.settings) if menu is not None else ""   # PAD-2141: settings.cfg
         boot_cfg = spike3_menu.boot_cfg_text(menu.settings) if menu is not None else ""   # PAD-2141: padmenu.cfg
         # PAD-2141: PRACTICE MODE and its two rows (modeselect.cfg)
@@ -848,7 +851,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
                                      history_setting=history_setting, shared_cfg=shared_cfg, boot_cfg=boot_cfg,
                                      practice=practice, online_setting=online_setting,
                                      scene_sets=scene_sets, image_setting=image_setting,
-                                     battle_rows=battle_rows)
+                                     battle_rows=battle_rows, quiet_setting=quiet_setting)
         sounds = plan_sounds(reader, assets_dir, baseline, work, log, check,
                              adds=mplan.sound_adds if mplan is not None else None,
                              own_db=getattr(mplan, "own_db", None))

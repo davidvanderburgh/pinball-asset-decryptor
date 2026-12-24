@@ -57,6 +57,7 @@
 #include <string.h>
 #include <signal.h>
 #include <sys/mman.h>
+#include <sys/time.h>
 #include <sys/ucontext.h>
 #include <unistd.h>
 
@@ -391,17 +392,60 @@ int drmModeAddFB(int fd, uint32_t w, uint32_t h, uint8_t depth, uint8_t bpp,
 }
 int drmModeRmFB(int fd, uint32_t id) { (void)fd; (void)id; return 0; }
 
-int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y,
-                   uint32_t *conns, int n, void *mode)
+static void show_fb(uint32_t fb)
 {
-    (void)fd; (void)crtc; (void)x; (void)y; (void)conns; (void)n; (void)mode;
     for (int i = 0; i < FB_NBUF; i++) {
         if (fb_ids[i] == fb && hdr) {
             hdr->front = i;
             hdr->frames++;
-            return 0;
+            return;
         }
     }
+}
+
+int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y,
+                   uint32_t *conns, int n, void *mode)
+{
+    (void)fd; (void)crtc; (void)x; (void)y; (void)conns; (void)n; (void)mode;
+    show_fb(fb);
+    return 0;
+}
+
+/* Cactus Canyon 1.1.7 flips instead: it asks for an event, draws on, and
+ * polls the display (timeout 0) until the event says the flip is done.  The
+ * display is a plain file here, so poll() always calls it ready; the event is
+ * held back one 60 Hz frame, or the game would draw as fast as it can. */
+#define FLIP_USEC 16667
+typedef struct {
+    int version;
+    void (*vblank_handler)(int, unsigned, unsigned, unsigned, void *);
+    void (*page_flip_handler)(int, unsigned, unsigned, unsigned, void *);
+} event_context;
+static struct { int busy; void *data; struct timeval at; } flip;
+
+int drmModePageFlip(int fd, uint32_t crtc, uint32_t fb, uint32_t flags, void *data)
+{
+    (void)fd; (void)crtc;
+    if (flip.busy) { errno = EBUSY; return -EBUSY; }
+    show_fb(fb);
+    if (flags & 1) {                    /* DRM_MODE_PAGE_FLIP_EVENT */
+        flip.data = data;
+        gettimeofday(&flip.at, NULL);
+        flip.busy = 1;
+    }
+    return 0;
+}
+
+int drmHandleEvent(int fd, event_context *ctx)
+{
+    struct timeval now;
+    if (!flip.busy) return 0;
+    gettimeofday(&now, NULL);
+    long us = (now.tv_sec - flip.at.tv_sec) * 1000000L + (now.tv_usec - flip.at.tv_usec);
+    if (us >= 0 && us < FLIP_USEC) return 0;
+    flip.busy = 0;
+    if (ctx->version >= 2 && ctx->page_flip_handler)
+        ctx->page_flip_handler(fd, hdr ? hdr->frames : 0, now.tv_sec, now.tv_usec, flip.data);
     return 0;
 }
 
@@ -1032,12 +1076,49 @@ static void *state_thread(void *unused)
  * Cactus Canyon's bcd_clear stores a score with STRD at an address only
  * 2-aligned, every ball start.  qemu-arm raises SIGBUS instead, so do
  * what the kernel does: the access byte by byte, then step past it.
- * Thumb-2 only (the CGC programs are Thumb); 1 = done. */
+ * Thumb-2, and ARM below for Cactus Canyon 1.1.7; 1 = done. */
 static unsigned long n_fixups;
+static int fixup_arm(mcontext_t *m)
+{
+    unsigned long *r = &m->arm_r0;
+    uint32_t in = *(const uint32_t *)(uintptr_t)m->arm_pc;
+    int p = in >> 24 & 1, u = in >> 23 & 1, w = in >> 21 & 1, rn = in >> 16 & 15;
+    if (in >> 28 == 15 || rn == 15) return 0;
+    if ((in & 0x0e1000d0) == 0x000000d0) {              /* LDRD/STRD */
+        int st = in >> 5 & 1, rt = in >> 12 & 15;
+        uint32_t off = in & 1 << 22 ? (in >> 4 & 0xf0) | (in & 15) : (uint32_t)r[in & 15];
+        uint32_t base = r[rn], wb = u ? base + off : base - off, a = p ? wb : base, v[2];
+        if (rt & 1 || rt == 14) return 0;
+        if (st) { v[0] = r[rt]; v[1] = r[rt + 1]; memcpy((void *)(uintptr_t)a, v, 8); }
+        else { memcpy(v, (void *)(uintptr_t)a, 8); r[rt] = v[0]; r[rt + 1] = v[1]; }
+        if (!p || w) r[rn] = wb;
+    } else if ((in & 0x0e400000) == 0x08000000) {       /* LDM/STM */
+        int l = in >> 20 & 1, n = __builtin_popcount(in & 0xffff);
+        uint32_t base = r[rn], next = u ? base + 4 * n : base - 4 * n;
+        uint32_t a = (u ? base : next) + (p == u ? 4 : 0);
+        if (in & 0x8000) return 0;                      /* pc: only a stack does that */
+        for (int k = 0; k < 15; k++) {
+            uint32_t v;
+            if (!(in & 1u << k)) continue;
+            if (l) { memcpy(&v, (void *)(uintptr_t)a, 4); r[k] = v; }
+            else { v = r[k]; memcpy((void *)(uintptr_t)a, &v, 4); }
+            a += 4;
+        }
+        if (w && !(l && in & 1u << rn)) r[rn] = next;
+    } else {
+        return 0;
+    }
+    if (n_fixups++ < 5)
+        slog("unaligned access fixed up at pc %#lx (%08x), as the machine's kernel does",
+             m->arm_pc, in);
+    m->arm_pc += 4;
+    return 1;
+}
+
 static int fixup_unaligned(mcontext_t *m)
 {
     unsigned long *r = &m->arm_r0;      /* r0..r15 in order */
-    if (!(m->arm_cpsr & 0x20)) return 0;                /* ARM state */
+    if (!(m->arm_cpsr & 0x20)) return fixup_arm(m);
     if (m->arm_cpsr & 0x0600fc00) return 0;             /* inside an IT block */
     const uint16_t *pc = (const uint16_t *)(uintptr_t)m->arm_pc;
     uint16_t h1 = pc[0], h2 = pc[1];

@@ -13,8 +13,8 @@
 #
 # The machine runs /home/debian/emumm/emumm from its own folder (it opens
 # ../emumm/appdata/rom/... and ./cgc.so relative to it; Cactus Canyon's
-# /home/debian/pin/pin opens ./ccdata/...).  Here that folder
-# is $CGC_RIG/home/emumm, the build hard-linked, with the files the game
+# /home/debian/pin/pin, /opt/pin/pin on 1.1.7, opens ./ccdata/...).
+# Here that folder is $CGC_RIG/home/emumm, the build hard-linked, with the files the game
 # writes linked to this slot's kept copies in $CGC_NV (the FRAM, CGC's
 # adjustments samadj.bin, the clock offset); CGC_FRESH=1 starts over.  The
 # game logs to /tmp/z4.log (pin: /tmp/z5.log), so it gets a private /tmp

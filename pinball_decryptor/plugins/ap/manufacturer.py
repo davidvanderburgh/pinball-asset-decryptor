@@ -28,6 +28,9 @@ class AmericanPinballManufacturer(Manufacturer):
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         replace_audio=True,
         transcribe=True,  # PAD-2360: the words as each sound's comment
+        # PAD-2361: Auto-name music.  Legends of Valhalla plays released
+        # tracks; the other games' music is original and gets no name.
+        music_id=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # PAD-2119: the Video Modes tab; its Make the machine's files puts the mode in the game-code package
         # (core/video_mode/deliver.py).

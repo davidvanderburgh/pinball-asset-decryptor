@@ -14,7 +14,7 @@ and [Multi-boot cards](multi-boot.md).
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
   Settings, Compare, Emulate, Modes, Video Modes, Network, Visual Pinball
-- **Inside the tabs:** Auto-transcribe
+- **Inside the tabs:** Auto-transcribe, Music ID
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020
@@ -106,7 +106,7 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
   Profile, Retheme Map, Write, Mod Pack, Compare, Emulate, Modes, Video
   Modes, Visual Pinball
-- **Inside the tabs:** Flash, Auto-transcribe
+- **Inside the tabs:** Flash, Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
 encryption. The app opens all three; you get the game's asset tree.

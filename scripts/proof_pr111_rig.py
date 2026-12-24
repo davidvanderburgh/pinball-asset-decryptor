@@ -24,6 +24,7 @@ P, REPO, say = Q.P, Q.REPO, Q.say
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2004", "PAD-2417").replace("PAD-2253", "PAD-2417").replace(
     "    tilt) ",
     "    again)   python3 swpoke.py %d 1100 & python3 swpoke.py %d 1100; wait; sleep ${2:-0.1}; python3 swpoke.py %d 150 ;;\n"
+    "    stop)    PAD_SLOT=%%(slot)s PAD_LABEL=PAD-2417 bash killgame.sh 2>&1 | tail -3 ;;\n"
     "    tilt) " % (RIGHT, LEFT, ACTION))
 if "--card" in sys.argv:
     CARD = sys.argv[sys.argv.index("--card") + 1]
@@ -36,6 +37,7 @@ def main():
     from pinball_decryptor.plugins.stern import (block_modes as BM, coop_play as CP, practice_menu as PM,
                                                  service_menu as SM, video_mode_build as VMB)
     rig = P.Rig(slot, out)
+    say("clear:", rig("stop").strip()[-200:])
     scratch = P.rig_scratch.make("pr111rig-")
     project = os.path.join(scratch, "Godzilla LE 1.17 Extract")
     os.makedirs(os.path.join(project, "modes"))
@@ -134,6 +136,7 @@ def main():
         except Exception as e:                            # noqa: BLE001
             print("stop:", e, flush=True)
         proc.terminate()
+        say("stop:", rig("stop").strip()[-200:])           # Try it leaves its game up: this slot's alone
         say("rig after:", rig("ps").strip() or "(nothing running)")
 
 

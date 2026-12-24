@@ -395,9 +395,16 @@ def _text_edits(project):
         return [], {}
 
 
-def part_content(project, part, staged, changed):
+def _title_home(mfr, project, source=""):
+    """The title's own modes folder of a maker that keeps them outside the project (PAD-2363)."""
+    from . import title_modes
+    return title_modes.title_of(mfr, project, source) if mfr is not None else None
+
+
+def part_content(project, part, staged, changed, home=None):
     """What *part* holds in *project*, as plain data: its records with each file's size
-    and time, and the edits kept outside the sidecar.  Empty: the part is as extracted."""
+    and time, and the edits kept outside the sidecar.  Empty: the part is as extracted.
+    *home*: the title's modes folder (:func:`_title_home`)."""
     from .replacement_export import recorded_files
     out = {}
     recs = records_of(staged, [part])
@@ -415,6 +422,11 @@ def part_content(project, part, staged, changed):
         files = _mode_files(project)
         if files:
             out["modes"] = files
+        if home is not None:
+            from . import title_modes
+            titled = title_modes.digests(home)
+            if titled:
+                out["title_modes"] = titled
     elif part == "text":
         edits, colours = _text_edits(project)
         if edits or colours:
@@ -493,9 +505,10 @@ def when(stamp):
     return time.strftime("%d %b %H:%M", t)
 
 
-def status(project, cancel=None):
+def status(project, cancel=None, mfr=None, source=""):
     """Everything the Team window shows.  Reads the project's parts (the changed files
-    through the hash cache), so it runs off the UI loop."""
+    through the hash cache), so it runs off the UI loop.  *mfr* and *source* (the card picked
+    now) find the modes of a maker that keeps them outside the project."""
     st = load_state(project)
     team, me = st.get("team") or "", st.get("me") or ""
     out = {"team": team, "me": me, "joined": bool(team and me), "ok": False,
@@ -518,6 +531,7 @@ def status(project, cancel=None):
     src = _source_name(project)
     staged = staged_changes.load(project)
     changed = _changed(project, cancel)
+    home = _title_home(mfr, project, source)
     got, fps = st.get("got") or {}, st.get("fp") or {}
     fresh = {p for p, _w, _s in news(project)}
     for name, card in cards.items():
@@ -534,7 +548,7 @@ def status(project, cancel=None):
     mine_shared = (cards.get(me) or {}).get("shared") or {}
     for part in KEYS:
         who = own.get(part) or ""
-        content = part_content(project, part, staged, changed)
+        content = part_content(project, part, staged, changed, home)
         fp = fingerprint(content)
         row = {"key": part, "label": LABELS[part], "owner": who, "mine": who == me,
                "news": False, "changed_here": False, "has": bool(content)}
@@ -600,17 +614,17 @@ def _remove(path):
         pass
 
 
-def share(project, game="", progress=None, cancel=None):
+def share(project, game="", progress=None, cancel=None, mfr=None, source=""):
     """See :func:`_share`; one at a time with the team's Git work (:data:`.team_git.LOCK`)."""
     with team_git.LOCK:
-        return _share(project, game, progress, cancel)
+        return _share(project, game, progress, cancel, mfr, source)
 
 
-def _share(project, game="", progress=None, cancel=None):
+def _share(project, game="", progress=None, cancel=None, mfr=None, source=""):
     """Write the parts this member owns into their folder of the team.  Returns ``{"parts",
-    "files", "copied", "bytes", "gone", "cancelled"}`` (*gone*: files the project names
+    "files", "copied", "bytes", "gone", "cancelled", "notes"}`` (*gone*: files the project names
     that are not on this PC, left out)."""
-    from . import replacement_export as rx
+    from . import replacement_export as rx, title_modes
     st, team, me = _team_of(project)
     cards = members(team)
     own = owners(team, cards)
@@ -627,7 +641,8 @@ def _share(project, game="", progress=None, cancel=None):
     plan = rx.plan(recs, dest, project)
     out = rx.export(recs, plan, progress=progress, cancel=cancel)
     result = {"parts": parts, "files": len(out["mapping"]), "copied": out["copied"],
-              "bytes": out["bytes"], "gone": list(plan["gone"]), "cancelled": False}
+              "bytes": out["bytes"], "gone": list(plan["gone"]), "cancelled": False,
+              "notes": []}
     if out["cancelled"]:
         result["cancelled"] = True
         return result
@@ -644,6 +659,15 @@ def _share(project, game="", progress=None, cancel=None):
     if "modes" in parts and rx.export_modes(project, dest):
         rec["modes"] = rx.MODES_NAME
         keep.add(rx.MODES_NAME)
+    home = _title_home(mfr, project, source)
+    if "modes" in parts and home is not None:           # PAD-2363
+        titled = title_modes.record_of(home, empty=True)
+        rec[title_modes.RECORD_KEY] = titled
+        keep |= {title_modes.DIR_NAME + "/" + r for r in title_modes.copy_out(
+            home, titled, os.path.join(dest, title_modes.DIR_NAME))}
+        result["files"] += len(titled["files"])
+    elif "modes" in parts and title_modes.staged_modes.capability(mfr) and title_modes.unknown_title(mfr):
+        result["notes"].append(title_modes.unknown_title(mfr))
     if "text" in parts:
         edits, colours = _text_edits(project)
         rec["text"], rec["text_colors"] = edits, colours
@@ -683,7 +707,7 @@ def _share(project, game="", progress=None, cancel=None):
     changed_all = _changed(project)
     staged = staged_changes.load(project)
     for p in parts:
-        fps[p] = fingerprint(part_content(project, p, staged, changed_all))
+        fps[p] = fingerprint(part_content(project, p, staged, changed_all, home))
     st["fp"] = fps
     save_state(project, st)
     result["git"] = team_git.sync(team, me, "%s shared %s" % (
@@ -782,13 +806,35 @@ def _import_text(project, edits):
     return len(pairs), len(missing)
 
 
-def receive(project, parts=None, progress=None, import_text=None):
+def receive(project, parts=None, progress=None, import_text=None, mfr=None, source="", replace_modes=False):
     """See :func:`_receive`; one at a time with the team's Git work."""
     with team_git.LOCK:
-        return _receive(project, parts, progress, import_text)
+        return _receive(project, parts, progress, import_text, mfr, source, replace_modes)
 
 
-def _receive(project, parts=None, progress=None, import_text=None):
+def _title_modes_in(project, rec, base, st, mfr, source, replace, result):
+    """PAD-2363: the owner's modes into this title's folder. A mode this PC has its own version
+    of stays unless *replace*. Returns the words for the line, or ""."""
+    from . import title_modes
+    titled = rec[title_modes.RECORD_KEY]
+    had = st.get("title_modes") or {}
+    try:
+        home = title_modes.home_for(mfr, project, titled, source)
+    except title_modes.TitleModesError as e:
+        result["notes"].append(str(e))
+        return ""
+    known = dict(had.get("files") or {}) if had.get("label") == home.label else {}
+    res = title_modes.put(
+        home, titled, os.path.join(base, title_modes.DIR_NAME), replace=replace, known=known, prune=True,
+        backup=os.path.join(project, "Backups", "team modes %s" % time.strftime("%Y-%m-%d %H%M%S")))
+    st = load_state(project)
+    st["title_modes"] = {"label": home.label, "files": res["known"]}
+    save_state(project, st)
+    result["notes"] += [ln for ln in title_modes.result_lines(titled, res) if not ln.startswith("Modes: ")]
+    return title_modes.words({"names": res["names"]}) if res["names"] else ""
+
+
+def _receive(project, parts=None, progress=None, import_text=None, mfr=None, source="", replace_modes=False):
     """Take the parts other members own and have shared into *project*: each is put back
     as extracted, then the owner's records, files and edits go on.  *parts*: which (all
     with news when ``None``).  *import_text*: ``fn(project, edits)`` for the Text tab's
@@ -872,6 +918,10 @@ def _receive(project, parts=None, progress=None, import_text=None):
             if report is not None:
                 n = len([m for m in report.modes if m.new_slug])
                 bits.append("%d mode(s)" % n)
+        if "modes" in ps and isinstance(rec.get("title_modes"), dict):
+            came = _title_modes_in(project, rec, base, st, mfr, source, replace_modes, result)
+            if came:
+                bits.append(came)
         if "text" in ps:
             if rec.get("text"):
                 n, gone = (import_text or _import_text)(project, rec["text"])[:2]
@@ -901,10 +951,11 @@ def _receive(project, parts=None, progress=None, import_text=None):
     got, fps = dict(st.get("got") or {}), dict(st.get("fp") or {})
     staged = staged_changes.load(project)
     changed = _changed(project)
+    home = _title_home(mfr, project, source)
     for who, (rec, ps) in ready.items():
         for p in ps:
             got[p] = {"from": who, "stamp": rec.get("stamp")}
-            fps[p] = fingerprint(part_content(project, p, staged, changed))
+            fps[p] = fingerprint(part_content(project, p, staged, changed, home))
     st.update(got=got, fp=fps)
     save_state(project, st)
     return result

@@ -185,16 +185,21 @@ def label_for_sounds(rels):
     return MS.guess_label(rels, {label: load_port(label) or {} for label in labels()})
 
 
+def label_for_name(name):
+    """PAD-2363: the port report whose stock update has this file name, or ""."""
+    base = os.path.basename(name or "")
+    return next((lb for lb in labels() if base and (load_port(lb) or {}).get("update_name") == base), "")
+
+
 def label_for_card(path):
     """The port report the selected update is, or "": the port whose stock update has this name, else the one whose
     game program the update carries (read once per file)."""
     path = (path or "").strip()
     if not path or not os.path.isfile(path) or not path.lower().endswith(".upd"):
         return ""
-    base = os.path.basename(path)
-    for lb in labels():
-        if (load_port(lb) or {}).get("update_name") == base:
-            return lb
+    label = label_for_name(path)
+    if label:
+        return label
     game = game_of(path)
     cands = [lb for lb in labels() if (load_port(lb) or {}).get("game") == game] if game else labels()
     if not cands:

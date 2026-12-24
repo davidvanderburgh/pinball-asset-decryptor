@@ -104,7 +104,7 @@ EXPECTED = {
     "Keep the unpacked game between builds": "JJP",
     "Keep decoded sounds for the next extract": "Spike 2",
     "Project on the card": _S23,
-    "Modes in a mod pack": _S23,
+    "Modes in a mod pack": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 1," + _S23,       # PAD-2363
     "Transfer to a new version": _S23,
     "Fast multi-boot build and update": "Spike 2",
     "My machines": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky," + _S23,
@@ -122,7 +122,7 @@ EXPECTED = {
 
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
-SURVEY = {2358, 2363, 2364, 2367, 2368, 2369, 2370, 2372, 2373,
+SURVEY = {2358, 2364, 2367, 2368, 2369, 2370, 2372, 2373,
           2375, 2376, 2377, 2378, 2379}
 
 

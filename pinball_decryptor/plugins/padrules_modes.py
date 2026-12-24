@@ -96,9 +96,13 @@ def _adapt(M, key):
         path = (path or "").strip()
         if path and os.path.isdir(path):                    # a project (extract) folder
             return label_for_extract(path)
-        if not path or not os.path.isfile(path):
+        return label_for_name(path) if path and os.path.isfile(path) else ""
+
+    def label_for_name(path):
+        """PAD-2363: the same from the file's name alone."""
+        stem = os.path.splitext(os.path.basename(path or ""))[0].lower()
+        if not stem:
             return ""
-        stem = os.path.splitext(os.path.basename(path))[0].lower()
         labels = [t["label"] for t in M.titles()]
         for lb in labels:
             if lb.lower() == stem:
@@ -154,7 +158,7 @@ def _adapt(M, key):
         return ""
 
     for name, fn in (("tools_dir", tools_dir_), ("modes_root", modes_root), ("mk", mk), ("labels_of", labels_of),
-                     ("version_of", version_of), ("label_for_card", label_for_card),
+                     ("version_of", version_of), ("label_for_card", label_for_card), ("label_for_name", label_for_name),
                      ("screen_keys_out", screen_keys_out), ("install_note", install_note),
                      ("loads_how", loads_how), ("refresh_video", refresh_video),
                      ("label_for_extract", label_for_extract), ("default_out", default_out),

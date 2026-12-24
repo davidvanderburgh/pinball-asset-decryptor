@@ -2628,6 +2628,8 @@ HELP_CONTENT = {
          "come along, ready for the next Build.\n"
          "- Music modes come along too: the pack holds their files, and Import puts "
          "them in the project's **Music mode files** folder.\n"
+         "- Your own modes come along on every maker that has a Modes tab. If you already "
+         "have a different mode of the same name, PAD asks which one to keep.\n"
          "- Files swapped on the Partitions tab (like SternLogo.png) can't be applied: "
          "Import puts them in the project's **card_files** folder for one right-click "
          "**Replace** there."),

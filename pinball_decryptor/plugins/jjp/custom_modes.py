@@ -361,6 +361,12 @@ def label_for_sounds(rels):
     return MS.guess_label(rels, ports)
 
 
+def label_for_name(name):
+    """PAD-2363: the port report a card's file name says, or ""."""
+    stem = _squash(re.sub(r"\.(iso|img|raw|bin)$", "", os.path.basename(name or ""), flags=re.I))
+    return next((t["label"] for t in titles() if stem and _squash(t["label"]) == stem), "")
+
+
 def label_for_card(path):
     """PAD-1412: the port report a selected card is, or "".  The card's own file name first
     (a mod like CHAKA's LOTLJ carries its base game's volume ID, so its name is what tells it
@@ -369,11 +375,10 @@ def label_for_card(path):
     path = (path or "").strip()
     if not path or not os.path.isfile(path):
         return ""
+    label = label_for_name(path)
+    if label:
+        return label
     labels = [t["label"] for t in titles()]
-    stem = _squash(re.sub(r"\.(iso|img|raw|bin)$", "", os.path.basename(path), flags=re.I))
-    for label in labels:
-        if _squash(label) == stem:
-            return label
     try:
         from .machine_info import read_volume_id
         got = read_volume_id(path)

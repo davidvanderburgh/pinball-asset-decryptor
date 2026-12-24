@@ -128,3 +128,17 @@ def test_the_question_names_each_file_under_its_line():
     _title, words = game_update.question({"carried": [], "clean": False, "modes": "", "left_out": [
         "Transfer: 1 picture replacement(s) NOT carried:", "    graphics/old.png: gone"]}, build=False)
     assert "\n  - 1 picture replacement(s) NOT carried:\n      graphics/old.png: gone\n" in words
+
+
+def test_a_rig_takes_a_build_with_spaces_in_its_name():
+    """The app names a moved build "<file> - <project>": a path cut at its spaces read as "not Python 2"."""
+    import glob
+    import os
+    import re
+    tools = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")
+    bad = []
+    for path in glob.glob(os.path.join(tools, "*_emu", "run_game.sh")):
+        with open(path, encoding="utf-8") as f:
+            bad += ["%s: %s" % (path, line.strip()) for line in f
+                    if re.search(r'find "\$(BUILD|G)".*\| xargs (?!-d|-0)', line)]
+    assert not bad

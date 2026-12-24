@@ -13,12 +13,17 @@ are no symbols: the table is found through the name every game has,
 ``BALLS PER GAME``, walking its records both ways.  Record 0 is a filler
 called ``INVALID``.
 
-A machine with no saved settings copies the defaults out of the table.  A
+A machine with no saved settings copies the defaults out of the table.  Four
+of the 24 titles checked (Indiana Jones, Batman: The Dark Knight, Mustang and
+Spider-Man) then put their own replay and high scores over them, from a list
+of ``(record number, value)`` pairs in the program that ends in a zero pair.
+On those games that list is where the score defaults are read and written.  A
 changed default is the same size, and only the update's own checksums move
 (:func:`...pinmame_classic.sam_sound.fix_checksums`).
 """
 from __future__ import annotations
 
+import re
 import struct
 
 from ...core import adj_records as AR
@@ -30,6 +35,16 @@ _REC = struct.Struct("<IiiiiiII")
 _RAM = (0x02100000, 0x02200000)
 ANCHOR = b"BALLS PER GAME\0"
 _FIELD = {"default": 4, "min": 8, "max": 12}
+
+#: The settings of a game's own score list, in its order.
+_SCORES = ("AUTO REPLAY START", "DYNAMIC REPLAY START", "REPLAY LEVEL #1",
+           "REPLAY LEVEL #2", "REPLAY LEVEL #3", "REPLAY LEVEL #4",
+           "GRAND CHAMPION SCORE", "HIGH SCORE #1", "HIGH SCORE #2",
+           "HIGH SCORE #3", "HIGH SCORE #4")
+
+#: Rows a machine with blank memory sets itself, whatever their default says:
+#: the language one on all 23 titles booted, the pricing one on seven.
+_UNKEPT = {"INVALID", "PLAYER LANGUAGE SELECT", "GAME PRICING"}
 
 #: The one type whose captions are certain; the rest show their number.
 _TYPE_YES_NO = 9
@@ -45,6 +60,7 @@ class SamAdjustments:
     def __init__(self, data):
         self.data = bytes(data)
         self.records = self._find()
+        self._own_scores()
 
     # -- finding the table ------------------------------------------------
     def _name(self, ptr):
@@ -108,12 +124,34 @@ class SamAdjustments:
                     if len(out) >= 20:
                         return out
 
+    def _own_scores(self):
+        """Point the score records at the game's own list, if it has one."""
+        ids = {r["label"]: i for i, r in enumerate(self.records)}
+        if not all(name in ids for name in _SCORES):
+            return
+        recs = [self.records[ids[name]] for name in _SCORES]
+        want = re.compile(b"".join(
+            re.escape(struct.pack("<I", ids[name])) + b"(.{4})"
+            for name in _SCORES) + bytes(8), re.DOTALL)
+        for hit in want.finditer(self.data):
+            values = [struct.unpack("<i", v)[0] for v in hit.groups()]
+            if hit.start() % 4 == 0 and all(
+                    r["min"] <= v <= r["max"] for r, v in zip(recs, values)):
+                for k, (r, v) in enumerate(zip(recs, values)):
+                    r["default"], r["default_at"] = v, hit.start(k + 1)
+                return
+
     # -- the tab's rows ---------------------------------------------------
     def _named(self):
         """``[(row, record)]`` of every setting an operator can change."""
         rows, recs = [], []
+        unkept = set(_UNKEPT)
+        if any(r["label"] == "PUNCH IT BUTTON BALL LAUNCH"
+               for r in self.records):
+            # Star Trek sets this one itself on a blank memory
+            unkept.add("FLIPPER BALL LAUNCH")
         for i, r in enumerate(self.records):
-            if r["label"] == "INVALID" or not (
+            if r["label"] in unkept or not (
                     r["min"] <= r["default"] <= r["max"]) \
                     or r["min"] == r["max"]:
                 continue
@@ -165,6 +203,8 @@ class SamAdjustments:
             n += 1
             for field, value in new.items():
                 at = rec["offset"] + _FIELD[field]
+                if field == "default":
+                    at = rec.get("default_at", at)
                 old = bytes(image[at:at + 4])
                 now = struct.pack("<i", value)
                 if now != old:

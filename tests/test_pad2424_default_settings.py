@@ -310,7 +310,7 @@ def test_cgc_project_folder(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 # Stern SAM
 # ---------------------------------------------------------------------------
-def sam_image():
+def sam_image(more=(), own=None):
     from pinball_decryptor.plugins.pinmame_classic import sam_sound
     b = bytearray(0x4000)
     at = [0x100]
@@ -326,11 +326,17 @@ def sam_image():
     rows = [("INVALID", 0, 0, 0, 0), ("BALLS PER GAME", 3, 2, 5, 0),
             ("FREE PLAY", 0, 0, 1, 9)]
     rows += [("ROW %d" % i, i, 0, 50, 0) for i in range(20)]
+    rows += [(n, 100, 0, 1000, 0) for n in more]
     lists = [put(struct.pack("<I", put(n.encode() + b"\0") + base))
              for n, *_v in rows]
     put(b"".join(struct.pack("<IiiiiiII", 0x02100000 + 4 * i, d, lo, hi, 1, 1,
                              lists[i] + base, typ)
                  for i, (_n, d, lo, hi, typ) in enumerate(rows)))
+    if own:
+        ids = [n for n, *_v in rows]
+        put(b"".join(struct.pack("<Ii", ids.index(n), v)
+                     for n, v in own) + bytes(8))
+    assert at[0] < 0x2000
     table, end = 0x2000, 0x3FFB
     struct.pack_into("<6I", b, table, 0, table - 1, 0, table + 0x100, end, 0)
     for k, (s, e) in enumerate(((0, table - 1), (table + 0x100, end))):
@@ -358,6 +364,39 @@ def test_sam_read_and_bake_keeps_the_checksums():
     assert now["SAM_BALLS_PER_GAME"]["default"] == 5
     assert now["SAM_ROW_7"]["default"] == 50            # pulled into range
     assert now["SAM_FREE_PLAY"]["default"] == 0
+
+
+def test_sam_scores_come_from_the_games_own_list():
+    """Four titles put their own scores over the table's on a blank memory."""
+    pytest.importorskip("numpy")
+    from pinball_decryptor.plugins.pinmame_classic import sam_sound
+    names = sam_adjustments._SCORES
+    data = sam_image(names, [(n, 200 + i) for i, n in enumerate(names)])
+    rows = by_name(sam_adjustments.SamAdjustments(data).rows())
+    assert rows["SAM_AUTO_REPLAY_START"]["default"] == 200
+    assert rows["SAM_HIGH_SCORE_4"]["default"] == 210
+    _n, new = sam_adjustments.SamAdjustments(data).patched(
+        {"SAM_HIGH_SCORE_4": 777})
+    assert sam_sound.has_trailer(new)
+    a = sam_adjustments.SamAdjustments(new)
+    assert by_name(a.rows())["SAM_HIGH_SCORE_4"]["default"] == 777
+    # written in the list, not in the table the game writes over
+    rec = next(r for r in a.records if r["label"] == "HIGH SCORE #4")
+    assert struct.unpack_from("<i", new, rec["offset"] + 4)[0] == 100
+    # a game with no list of its own keeps the table's
+    rows = by_name(sam_adjustments.SamAdjustments(sam_image(names)).rows())
+    assert rows["SAM_HIGH_SCORE_4"]["default"] == 100
+
+
+def test_sam_leaves_out_rows_the_machine_sets_itself():
+    def names(*more):
+        a = sam_adjustments.SamAdjustments(sam_image(more))
+        return {r["label"].upper() for r in a.rows()} & {
+            m.upper() for m in more}
+    assert not names("PLAYER LANGUAGE SELECT", "GAME PRICING")
+    assert names("FLIPPER BALL LAUNCH") == {"FLIPPER BALL LAUNCH"}
+    assert "FLIPPER BALL LAUNCH" not in names(
+        "FLIPPER BALL LAUNCH", "PUNCH IT BUTTON BALL LAUNCH")
 
 
 # ---------------------------------------------------------------------------

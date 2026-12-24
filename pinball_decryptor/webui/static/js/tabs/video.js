@@ -267,7 +267,7 @@ const RES_TIPS = {
   wri: "Written: the resolution PAD will write to the card - your video in the slot's shape, never bigger than you imported it, than Current, or than the 1920×1088 the machine's video decoder plays. Orange: smaller than you imported it.",
 };
 // Simon (2026-11-21): "the image rules need to apply to the video rules" - the Images tab's Imported size
-const KEEP_TIP = "Imported size. On: your clip keeps its own size, in the slot's shape - at most what the machine's video player shows (Current, where PAD can measure it) and what its decoder plays (the Written column). Off: it is converted to the slot's size. Off by default.";
+const KEEP_TIP = "Imported size. On: your clip keeps its own size, in the slot's shape - at most what the machine's video player shows (Current, where PAD can measure it) and what its decoder plays (the Written column). Off: it is converted to the slot's size, even with \"Use my files as-is\" ticked on a Spike 2 game. Off by default.";
 const ORG_TIP = "Origin: Original is the official card's asset; Custom is not the official card's, but was on the card this project was extracted from.";
 // PAD-1232 (DoomWalrus666): the Vs stock column's header tip
 const FIT_TIP = { head: "Vs stock", lines: [

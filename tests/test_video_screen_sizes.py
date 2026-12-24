@@ -186,6 +186,63 @@ def test_a_clip_converted_bigger_before_goes_back_to_the_slots_size(tmp_path, mo
     assert written() == (1360, 768)
 
 
+def test_as_is_never_puts_on_a_clip_bigger_than_its_slot(tmp_path, monkeypatch, manufacturers_by_key):
+    """PAD-2421, "ensure videos only go on in a size that will be played": with "Use my files as-is" on, a Spike 2
+    clip bigger than its slot is still converted, as are its random clips; one with Imported size ticked, or on a
+    machine that plays bigger clips, is copied as it is."""
+    from pinball_decryptor.core import staged_changes, video_sizes as core_sizes
+    from pinball_decryptor.core.video import detect_video_info, find_ffmpeg
+    from pinball_decryptor.plugins.stern import clip_variants
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        pytest.skip("ffmpeg not available")
+    stern = manufacturers_by_key["stern"]
+    stern.set_era("spike2")
+    (tmp_path / "video").mkdir()
+    picks = {}
+    for name, size in (("big", "1920x1080"), ("fits", "1360x768"), ("chosen", "1920x1080")):
+        _clip(ffmpeg, str(tmp_path / "video" / (name + ".mp4")), "1360x768")
+        _clip(ffmpeg, str(tmp_path / ("my_" + name + ".mp4")), size)
+        picks["video/%s.mp4" % name] = str(tmp_path / ("my_" + name + ".mp4"))
+    slots = {s.rel_path: s for s in video_slots.scan_video_slots(str(tmp_path))}
+    saved = {core_sizes.KEEP_KEY: {"video/chosen.mp4": True}, "video_no_conversion": True}
+
+    def big(mfr, asis=None, noconv=True):
+        return core_sizes.oversized_asis(mfr, str(tmp_path), slots, picks, asis, noconv, saved=saved)
+    assert big(stern) == ["video/big.mp4"]
+    assert big(stern, noconv=False) == []
+    assert big(stern, {"video/big.mp4": False}) == []
+    stern.set_era("spike3")
+    try:
+        assert big(stern) == []
+    finally:
+        stern.set_era("spike2")
+
+    # what Write stages, through the app's own arguments
+    from pinball_decryptor.app import App
+    monkeypatch.setattr(staged_changes, "load", lambda d: saved)
+
+    class Host:
+        _current_mfr = stern
+
+        class window:
+            @staticmethod
+            def pending_video_assignments(d):
+                return slots, picks, False, True, {}
+        _stock_colour_pending = _sidecar_pending = lambda self, *a: None
+    args = App._video_staging(Host(), str(tmp_path))
+    video_slots.stage_replacements(**args)
+
+    def dims(p):
+        i = detect_video_info(str(p))
+        return i.width, i.height
+    assert dims(tmp_path / "video" / "big.mp4") == (1360, 768)
+    assert dims(tmp_path / "video" / "chosen.mp4") == (1920, 1080)
+    for rel, want in (("video/big.mp4", (1360, 768)), ("video/chosen.mp4", (1920, 1080))):
+        made = clip_variants.stage(str(tmp_path), rel, [picks[rel]])
+        assert [dims(p) for p in made] == [want]
+
+
 def test_the_write_lists_a_reduced_clip(tmp_path, monkeypatch):
     from pinball_decryptor.webui import write_scan
     monkeypatch.setattr(scene_edit, "trees_of", lambda d: {"card": _man(1.32)})

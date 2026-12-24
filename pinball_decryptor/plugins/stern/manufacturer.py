@@ -1744,6 +1744,10 @@ class SternManufacturer(Manufacturer):
                 return None
             except _cs.WontFit:
                 pass
+            # a clip set to go on as it is but too big for its slot is
+            # converted all the same, to a size nobody knows yet (PAD-2421)
+            known, clips = clips, self._without_oversized(assets_dir, clips)
+            uncounted += len(known) - len(clips)
             settled = self._settle_floor(maybe)
             # a clip counted short of the file that goes on makes the need
             # a floor: the refusal says so, and names no size as enough
@@ -1891,6 +1895,33 @@ class SternManufacturer(Manufacturer):
             if why is None:
                 clips.append((fname, cards[fname], n))
         return clips, maybe, uncounted
+
+    def _without_oversized(self, assets_dir, clips):
+        """The *clips* of :meth:`_video_floor` less the ones "use my files
+        as-is" doesn't copy, being bigger than their slot
+        (video_sizes.oversized_asis, as the staging asks it)."""
+        from concurrent.futures import ThreadPoolExecutor
+        from ...core import staged_changes as _sc
+        from ...core import video as _video
+        from ...core import video_sizes as _vz
+        from ...core import video_slots as _vs
+        saved = _sc.load(assets_dir)
+        picks = {rel: src for rel, src in (saved.get("video") or {}).items()
+                 if rel in {"video/" + c[0] for c in clips}}
+        slots = {rel: _vs.VideoSlot(
+            rel_path=rel, abs_path=os.path.join(assets_dir, *rel.split("/")),
+            info=None, size=0, stock_path="",
+            ext=os.path.splitext(rel)[1].lower()) for rel in picks}
+        if self.VIDEO_BIGGER_RISK:
+            # the slot's own size, where no build has kept its first clip
+            def look(slot):
+                slot.info = _video.detect_video_info(slot.abs_path)
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(look, slots.values()))
+        big = set(_vz.oversized_asis(
+            self, assets_dir, slots, picks, saved.get("video_asis_slots"),
+            bool(saved.get("video_no_conversion")), saved=saved))
+        return [c for c in clips if "video/" + c[0] not in big]
 
     @staticmethod
     def _settle_floor(maybe):

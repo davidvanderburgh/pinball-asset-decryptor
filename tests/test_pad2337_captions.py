@@ -164,7 +164,7 @@ def test_the_runtime_reads_breaks_and_pages_the_words(project, tmp_path):
     rt = _read(RUNTIME)
     parts = [_lift(rt, h) for h in ("static int hexval(int c)", "static void str_copy(char *dst", "static uint64_t number(const char **p",
                                     "static int key_hex(const char *p")]
-    caps = [ln for ln in rt.splitlines() if ln.startswith("#define CAP_") and "FILES" not in ln]
+    caps = [ln for ln in rt.splitlines() if ln.startswith(("#define CAP_", "enum { CAP_LK_")) and "FILES" not in ln]
     i = rt.index("struct cap_ent { unsigned char key[8];")
     data = rt[i:rt.index("static int cap_cmp(", i)]
     fns = [_lift(rt, h) for h in ("static int cap_cmp(", "static const struct cap_ent *cap_find(", "static int cap_parse(",

@@ -3606,7 +3606,8 @@ card the app wrote grades itself P/P/P (the validation bypass), so Insider Conne
 those games as real. The runtime therefore keeps the reports of such a game on the machine, and
 sends every other game's (PAD-2422: per game, not per card). A game is held from the moment custom
 content takes part in it (`insider_taint`): a mode begins (`pm_begin`, `pm_begin_layer`), points of
-ours are added or taken, a multiball, extra ball, wizard or game mode of ours starts, or it is a
+ours are added or taken, a multiball, extra ball, ball save, wizard or game mode of ours starts, a
+changed shot rule (`stock.cfg`, `pm_stock_own`) redirects or drops a shot, or it is a
 co-op, team, ENHANCED or practice game. `mode.log` says which: `insider: <why> - the rest of this
 game stays off Insider Connected`. The hold ends when the next game starts, so the held game's late
 `session_end` and high scores stay on the machine too. A card with added Pokemon (`dex.cfg`) holds

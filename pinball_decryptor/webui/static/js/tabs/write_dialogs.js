@@ -3,9 +3,10 @@
 // every check live in Python (webui/write_dialogs.py); these only draw it
 // and send the edits back.
 
-import { html, useRef, useEffect, useLayoutEffect, Modal, Button, Chip, Empty, Field, Note, Select, Check, Radio, Spinner, call, cx }
+import { html, useRef, useEffect, useLayoutEffect, Modal, Button, Chip, Empty, Field, Note, Select, Check, Radio, Spinner, Icon, tip, call, cx }
   from "../core/ui.js";
 import { SkelKv } from "../core/skeleton.js";
+import { useReorder } from "../core/reorder.js";
 import { useNs } from "../core/store.js";
 
 // The Build / flash dialog over ANY tab.  Tk opened it over whatever tab was
@@ -69,11 +70,13 @@ function driveOptions(drives, text) {
 // ------------------------------------------------------------ Build queue (webui/write_queue.py)
 const QMark = ({ r }) => html`<${Chip} kind=${r.warned ? "warn" : r.kind} sm>${r.warned ? "Built, see note" : r.label}<//>`;
 
-function QueueRow({ r, first, last }) {
+function QueueRow({ r, first, last, more }) {
   const iconBtn = (icon, title, method, args, off) => html`<${Button} kind="ghost" size="sm" icon=${icon} title=${title}
     disabled=${off} onClick=${() => call(method, ...args)} />`;
   const waiting = r.state === "waiting", building = r.state === "building";
-  return html`<div class=${cx("wq-row", building && "on")}>
+  return html`<div class=${cx("wq-row", building && "on")} ...${more}>
+    ${waiting ? html`<span class="wq-grip ro-grip" ...${tip("Drag to build it earlier or later, or use the arrows.")}><${Icon} name="grip" /></span>`
+      : html`<span class="wq-grip"></span>`}
     <div class="wq-main">
       <div class="row wq-top"><b>${r.name}</b><span class="dim small">${r.maker}</span>
         ${building ? html`<${Spinner} />` : null}<${QMark} r=${r} />
@@ -96,6 +99,9 @@ export function QueueDialog({ q }) {
   const close = useCloser(() => call("write.queue_close"));
   const rows = q.rows || [];
   const wait = rows.filter((r) => r.state === "waiting");
+  const ro = useReorder({ handle: ".wq-grip", canDrag: (id) => wait.length > 1 && wait.some((r) => r.id === id),
+    order: rows.map((r) => (r.state === "waiting" ? r.id : r.id + " " + r.state)),
+    onDrop: (id, to) => call("write.queue_place", id, to.by, to.after) });
   const status = q.held ? "Starts when the running job ends."
     : q.stopping ? "Stops after this build."
       : q.active ? `Build ${q.at} of ${q.of}. The computer stays awake until the last one ends.` : "";
@@ -111,8 +117,8 @@ export function QueueDialog({ q }) {
       the end. If a build asks something, the queue leaves it for you and goes on to the next one.</p>
     ${q.notices_off ? html`<${Note} kind="warn" icon="warn" action=${html`<${Button} size="sm"
       onClick=${() => call("write.queue_notice_settings")}>Open Windows settings<//>`}>Windows notifications are off, so you won't see a notice when a build ends. The taskbar button flashes instead.<//>` : null}
-    <div class="wq-list">${rows.length
-      ? rows.map((r) => html`<${QueueRow} key=${r.id} r=${r} first=${r === wait[0]} last=${r === wait[wait.length - 1]} />`)
+    <div class="wq-list" ...${ro.list}>${rows.length
+      ? rows.map((r) => html`<${QueueRow} key=${r.id} r=${r} more=${r.state === "waiting" ? ro.row(r.id) : ro.part(r.id)} first=${r === wait[0]} last=${r === wait[wait.length - 1]} />`)
       : html`<${Empty} icon="list">Nothing in the queue yet. Add this project or some of your others.<//>`}</div>
     <div class="row wq-add">
       ${q.here ? html`<${Button} icon="plus" onClick=${() => call("write.queue_add")}

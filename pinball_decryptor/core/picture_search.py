@@ -143,13 +143,12 @@ def look(path, kind):
         if kind != "video":
             with Image.open(path) as im:
                 return [prepare(im)]
-        from .video import extract_frame_png, probe_video_duration
+        from .video import extract_frames_png, probe_video_duration
         out = []
-        for at in frame_times(probe_video_duration(path)):
-            png = extract_frame_png(path, at, SIZE, SIZE)
-            if png:
-                with Image.open(io.BytesIO(png)) as im:
-                    out.append(prepare(im))
+        for png in extract_frames_png(
+                path, frame_times(probe_video_duration(path)), SIZE, SIZE):
+            with Image.open(io.BytesIO(png)) as im:
+                out.append(prepare(im))
         return out
     except Exception:                                       # noqa: BLE001
         return []       # a damaged or foreign file: it is only found by name

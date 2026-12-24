@@ -73,7 +73,7 @@ The last row is how much of what could apply each platform has.
 | Emulator boot shown as steps | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Callouts by voice | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | PAD-2425 | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
-| Translate | PAD-2402 | PAD-2402 | · | PAD-2402 | · | PAD-2402 | PAD-2402 | PAD-2402 | PAD-2402 | · | PAD-2402 | PAD-2402 | ✓ | PAD-2402 | PAD-2402 | · | · |
+| Translate | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | See it in the game | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Watch a Blocks mode run |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Split Flipper Battle | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 59% | 61% | 29% | 42% | 15% | 63% | 76% | 32% | 67% | 15% | 71% | 94% | 100% | 49% | 75% | 15% | 36% |
+| **Share of what applies** | 60% | 62% | 29% | 44% | 15% | 64% | 78% | 34% | 68% | 15% | 73% | 95% | 100% | 50% | 79% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 

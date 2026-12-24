@@ -27,6 +27,7 @@ from __future__ import absolute_import
 import os
 import struct
 
+from ...core.translate import GameWords
 from ..cgc import pin_text
 
 _ELF_MAGIC = b"\x7fELF"
@@ -264,3 +265,10 @@ def apply_text_edits(project, log_cb=None):
     mine = {k: dict(v) for k, v in edits.items() if k == PROGRAM}
     rels = set(mine) | text_files.pending(project, {PROGRAM})
     return text_files.rebuild(project, rels, mine, _edit, log_cb=log_cb)
+
+
+class ProgramWords(GameWords):
+    """What Translate has to know of these lines (PAD-2402)."""
+
+    def held(self, row, words):
+        return pin_text.fit(row["original"], words, row.get("budget") or len(row["original"]))[0]

@@ -34,7 +34,9 @@ TRACKING_SIDECARS = frozenset({"callouts.csv", "music_titles.csv",
                                ".picsearch.npz",
                                # core.asset_marks (PAD-2288)
                                ".asset_marks.json",
-                               VOICES_FILE, VOICE_PRINTS})
+                               VOICES_FILE, VOICE_PRINTS,
+                               # core.translate: it went into the game (PAD-2402)
+                               "translation.json"})
 
 # Top-level folders inside a project that hold generated or staged state rather
 # than card assets: the build output, the hydrate parking lot, and the copies a
@@ -161,7 +163,7 @@ FINGERPRINT_SKIP_FILES = frozenset({".hashcache.json", ".probecache.json",
                                     ".team_sync.json",
                                     # core.asset_marks: a mark changes nothing a build makes
                                     ".asset_marks.json", ".asset_marks.json.bak",
-                                    VOICES_FILE, VOICE_PRINTS})
+                                    VOICES_FILE, VOICE_PRINTS, "translation.json"})
 
 
 def is_other_extract(path):

@@ -1214,9 +1214,11 @@ def check_scripts(executor, scripts, stage, log=None):
     checker = os.path.join(stage, "pad_check.gd")
     with open(checker, "w", encoding="utf-8", newline="\n") as f:
         f.write(_CHECKER)
-    out = _gdre(executor, "-s %s -- %s" % (
-        _q(executor, checker), " ".join(_q(executor, p) for _r, p in scripts)),
-        timeout=600)
+    # a hundred at a time: Windows takes no command line over 32,767 characters
+    out = "\n".join(_gdre(executor, "-s %s -- %s" % (
+        _q(executor, checker),
+        " ".join(_q(executor, p) for _r, p in scripts[i:i + 100])), timeout=600)
+        for i in range(0, len(scripts), 100))
     if "PADCHECK-END" not in out:
         if log:
             log("Godot project: these GDRE Tools can't check scripts, so %d "

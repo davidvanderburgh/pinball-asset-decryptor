@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import sys
 
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
@@ -391,6 +392,17 @@ def label_for_card(path):
         if _squash(label) == vol:
             return label
     return ""
+
+
+def label_for_project(project):
+    """PAD-2438: the title *project* came from, by its sounds, for a write that names no install ISO (Write to SSD).
+    Only looked for when some title has something staged; ``""`` when none does."""
+    from ...core import staged_modes
+    from .. import mode_sounds as MS
+    me = sys.modules[__name__]
+    if not any(staged_modes.anything(me, t["label"]) for t in titles()):
+        return ""
+    return label_for_sounds([f for _d, _dirs, files in os.walk(project) for f in files if MS.is_sound(f)])
 
 
 # ============================================================================ a title's folder

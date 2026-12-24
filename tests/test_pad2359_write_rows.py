@@ -240,3 +240,102 @@ def test_the_jjp_build_takes_a_folder_with_only_one_thing_in_it(tmp_path, only):
     assert any("no .mode or .stock files" in p for p in check(str(tmp_path), None)[1])
     (tmp_path / only).write_text("", encoding="utf-8")
     assert not any("no .mode or .stock files" in p for p in check(str(tmp_path), None)[1])
+
+
+# ---- PAD-2438: a title.cfg that does something with no modes ----------------------------------------------------------
+TITLE_CFG = ("jjp", "spooky", "pb")
+
+
+def _attract(mod, label, *more):
+    """Two attract items as the Attract tab keeps them, and any other title.cfg lines."""
+    from pinball_decryptor.plugins.jjp import maker_attract
+    clip = "one." + (maker_attract.exts(mod, label)["video_file"] or ("mp4",))[0].lstrip(".")
+    d = mod.title_dir(label, seed=False)
+    os.makedirs(d, exist_ok=True)
+    for name in (clip, "two.png"):
+        with open(os.path.join(d, name), "wb") as f:
+            f.write(b"x")
+    with open(os.path.join(d, "title.cfg"), "a", encoding="utf-8") as f:
+        f.write("attract_every = 30\nattract_item = %s\nattract_item = two.png 8\n" % clip)
+        f.writelines(line + "\n" for line in more)
+    return clip
+
+
+@every_maker
+def test_attract_items_alone_are_a_row_and_are_written(maker, monkeypatch, tmp_path):
+    mfr, mod, label, root = maker
+    project = str(tmp_path / "project")
+    os.makedirs(project)
+    assert write_scan.title_extra_rows(mfr, project, "x.upd") == []
+    assert not root.exists(), "looking at the list made a folder"
+    if mfr.key not in TITLE_CFG:
+        return
+    from pinball_decryptor.plugins.jjp import maker_attract
+    if maker_attract.why_not(mod, label):               # this title's machine can't: nothing to write
+        _attract(mod, label)
+        assert staged_modes.title_extras(mod, label) == []
+        label = next(t["label"] for t in mod.titles() if not maker_attract.why_not(mod, t["label"]))
+        monkeypatch.setattr(mod, "label_for_card", lambda path: label if path else "")
+    before = staged_modes.fingerprint(mfr)
+    clip = _attract(mod, label)
+    assert write_scan.title_extra_rows(mfr, project, "x.upd") == [
+        ("Attract: 1 clip, 1 picture", "program", write_scan.PENDING_ATTRACT, "pending")]
+    assert staged_modes.anything(mod, label)
+    assert staged_modes.carries(mod, label) == "attract mode items (1 clip, 1 picture)"
+    assert staged_modes.fingerprint(mfr) != before
+    packed = staged_modes.pack_folder(mod, label, str(tmp_path / "scratch"))
+    assert os.path.isfile(os.path.join(packed, "title.cfg"))
+    assert os.path.isfile(os.path.join(packed, clip))
+
+
+@pytest.mark.parametrize("maker", TITLE_CFG, indirect=True)
+def test_a_plain_title_cfg_is_nothing_to_write(maker):
+    _mfr, mod, label, _root = maker
+    d = mod.title_dir(label)
+    assert os.path.isfile(os.path.join(d, "title.cfg"))
+    assert staged_modes.title_extras(mod, label) == []
+
+
+def test_write_to_ssd_finds_the_title_by_the_projects_sounds(monkeypatch, tmp_path):
+    from pinball_decryptor.plugins import mode_sounds
+    monkeypatch.setenv(ENV["jjp_modes"], str(tmp_path / "modes"))
+    mod = staged_modes.module("jjp_modes")
+    label = "ToyStory-v02.04"
+    project = tmp_path / "project"
+    project.mkdir()
+    for name in sorted(mode_sounds.port_sound_names(mod.load_port(label)))[:60]:
+        (project / (name + ".wav")).write_bytes(b"x")
+    assert staged_modes.label_for(mod, "", str(project)) == ""        # nothing staged: not even looked for
+    _attract(mod, label)
+    assert staged_modes.label_for(mod, "", str(project)) == label
+    assert staged_modes.label_for(mod, "unknown.iso", str(project)) == ""
+
+
+@every_maker
+def test_accessibility_options_alone_are_written(maker, tmp_path):
+    """PAD-2438: color blind colors or spoken scores and nothing else, on every maker whose machines have them."""
+    mfr, mod, label, _root = maker
+    project = str(tmp_path / "project")
+    os.makedirs(project)
+    d = mod.title_dir(label)
+    with open(os.path.join(d, "title.cfg"), "a", encoding="utf-8") as f:
+        f.write("\ncolour_blind = red_green\n")
+    if not getattr(mod, "has_access", lambda _l: True)(label):
+        assert staged_modes.title_extras(mod, label) == []
+        return
+    assert staged_modes.anything(mod, label)
+    assert staged_modes.carries(mod, label) == "color blind colors"
+    assert write_scan.title_extra_rows(mfr, project, "x.upd") == [
+        ("Accessibility: color blind colors", "program", _status(mfr, mod, label), "pending")]
+
+
+def test_pinheck_has_no_accessibility_to_write(monkeypatch, tmp_path):
+    monkeypatch.setenv(ENV["spooky_modes"], str(tmp_path / "modes"))
+    mod = staged_modes.module("spooky_modes")
+    label = next(t["label"] for t in mod.titles() if not mod.has_access(t["label"]))
+    for name in os.listdir(mod.title_dir(label)):
+        if name.endswith((".mode", ".stock")):
+            os.remove(os.path.join(mod.title_dir(label), name))
+    with open(os.path.join(mod.title_dir(label), "title.cfg"), "a", encoding="utf-8") as f:
+        f.write("\ncolour_blind = red_green\n")
+    assert mod.write_pad_modes(label) is None

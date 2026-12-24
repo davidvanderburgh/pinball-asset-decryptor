@@ -111,8 +111,8 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Games:** 5 (Medieval Madness Remake, AFM Remake, MB Remake, Pulp Fiction, Cactus Canyon)
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
-  Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Compare,
-  Emulate, Modes, Video Modes, Network, Visual Pinball
+  Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
+  Settings, Compare, Emulate, Modes, Video Modes, Network, Visual Pinball
 - **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
@@ -303,7 +303,12 @@ Sonic's support was worked out.
 - **Games:** 2 (Funhouse 2.0, "Rudy's Nightmare", the FAST and PinSound kit for a Williams Funhouse; Tales of the Arabian Nights Remake)
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Compare, Modes
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
+  Compare, Modes
+- **Inside the tabs:** Auto-transcribe
+
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name.
 
 ### Funhouse 2.0
 
@@ -602,7 +607,7 @@ needed, so a PC with WSL but no distro can emulate.
 - **Reads:** the code update as Stern ships it for the USB stick: the `.bin` (The Walking Dead 1.05: `.ebi`), the `.zip` it comes in, or a MAME romset zip
 - **Writes:** a copy of that `.bin` with your sounds, pictures and animation frames in, for the game's USB update
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
-  Map, Write, Mod Pack, Compare
+  Map, Write, Mod Pack, Default Settings, Compare
 - **Inside the tabs:** PinMAME capture, Auto-transcribe, Music ID
 
 | Extracted | Count on TRON | Replace notes |

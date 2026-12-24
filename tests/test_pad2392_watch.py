@@ -344,10 +344,47 @@ def test_which_makers_show_the_running_block():
     class Maker:
         def __init__(self, key, era=""):
             self.key, self._era = key, era
-    assert all(BW.offered(Maker(k)) for k in ("jjp", "pb", "spooky", "bof"))
+    assert all(BW.offered(Maker(k)) for k in ("jjp", "pb", "spooky", "bof", "ap", "dp"))
     assert all(BW.offered(Maker("stern", e)) for e in ("spike2", "spike3"))
-    assert not any(BW.offered(Maker(k)) for k in ("ap", "dp", "cgc", "pedretti", "williams"))
+    assert not any(BW.offered(Maker(k)) for k in ("cgc", "pedretti", "williams"))
     assert not BW.offered(Maker("stern", "spike1"))
+
+
+# ============================================================================ American Pinball and Dutch Pinball (PAD-2427)
+def test_the_makers_made_from_spookys_modes_tab_watch_where_there_are_blocks():
+    from pinball_decryptor.webui import modes_proc as P
+    for key in P.MAKERS:
+        src = P._rewrite(P._source(), key)
+        assert ("WATCHES = True" in src) == (key in ("ap", "dp")), key
+        assert "proc/blkwatch.sh" not in src
+
+
+@pytest.mark.parametrize("label", ["houdini-21.10.25", "big_lebowski-1.15"])
+def test_ap_and_dp_stage_a_watched_mode(label, tmp_path):
+    mk = T39._load("mkproc2427", os.path.join(ROOT, "tools", "proc_modes", "mkprocmodes.py"))
+    port = mk.load_port(label)
+    modes = tmp_path / "modes"
+    modes.mkdir()
+    (modes / "1_w.mode").write_text("name = W\ntitle = W\nseconds = 0\npoints = 0\n")
+    (modes / "1_w.blocks.json").write_text(json.dumps(program(list(port["switches"])[:3])))
+    texts = {}
+    for name, watch in (("plain", None), ("watched", BW.Watched())):
+        mk.stage(str(modes), str(tmp_path / name), port, watch=watch)
+        found = list((tmp_path / name).rglob("*.blk"))
+        assert len(found) == 1
+        texts[name] = found[0].read_text().splitlines()
+    assert any(ln.startswith("bwatch ") for ln in texts["watched"])
+    assert not any(ln.startswith("bwatch ") for ln in texts["plain"])
+
+
+@pytest.mark.parametrize("rig, var", [("ap_emu", "AP"), ("dp_emu", "DP")])
+def test_ap_and_dp_rigs_serve_the_watch_files(rig, var):
+    with open(os.path.join(ROOT, "tools", rig, "run_game.sh"), encoding="utf-8") as f:
+        run = f.read()
+    assert run.index('rm -rf "$%s_RIG/blk"' % var) < run.index("PAD_BLK_DIR=$%s_RIG/blk" % var)
+    with open(os.path.join(ROOT, "tools", rig, "blkwatch.sh"), "rb") as f:
+        helper = f.read()
+    assert b"\r" not in helper and helper.rstrip().endswith(b'"$1" group')
 
 
 def test_the_spike_3_helper_is_asked_for_by_slot(monkeypatch):

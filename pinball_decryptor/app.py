@@ -10094,6 +10094,30 @@ class App:
                     "warning")
         return True
 
+    def _apply_sam_default_settings(self, out, vals, source, ranges=None):
+        """PAD-2424: write staged/preset default settings into a built SAM
+        code update.  Returns True when *out* is one (handled here), False to
+        fall through to the card eras."""
+        from .plugins.stern import sam_adjustments
+        if not sam_adjustments.is_sam_file(out):
+            return False
+        if not vals and not ranges:
+            return True
+        try:
+            n = sam_adjustments.bake_file(out, vals or {}, ranges,
+                                          log=self.window.append_log)
+            if n:
+                self.window.append_log(
+                    "Applied %s (%d setting(s)) to the built game file. A "
+                    "fresh machine, or one after a factory reset, starts "
+                    "with them." % (source, n), "success")
+        except Exception as e:
+            self.window.append_log(
+                "Couldn't apply %s to the game file (%s). They stay set on "
+                "the Defaults tab for the next build." % (source, e),
+                "warning")
+        return True
+
     def _apply_spike3_default_settings(self, out, vals, source, ranges=None,
                                        names=None, expose=None):
         """PAD-1998: bake staged/preset default settings (and high-score
@@ -10183,6 +10207,10 @@ class App:
         except Exception:
             out = None
         if not out or not os.path.isfile(out):
+            return
+        if self._apply_sam_default_settings(
+                out, vals, "Default Settings preset \"%s\"" % active,
+                ranges=ranges):
             return
         if self._apply_spike1_default_settings(
                 out, vals, "Default Settings preset \"%s\"" % active,
@@ -10281,6 +10309,9 @@ class App:
         except Exception:
             out = None
         if not out or not os.path.isfile(out):
+            return
+        if self._apply_sam_default_settings(
+                out, vals, "staged default setting(s)", ranges=ranges):
             return
         if self._apply_spike1_default_settings(
                 out, vals, "staged default setting(s)", ranges=ranges):

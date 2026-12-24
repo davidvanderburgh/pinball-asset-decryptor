@@ -126,6 +126,7 @@ NAMES = (
     _n("cc_anim_", "Chicago Gaming Company", "Cactus Canyon video render"),
     _n("pad_cgc_libs_", "Chicago Gaming Company", "game library staging"),
     _n("pad_cgc_edit_", "Chicago Gaming Company", "card edit staging"),
+    _n("pad_cgc_defaults_", "Chicago Gaming Company", "default settings staging"),
     _n("pad_cgc_ra_", "Chicago Gaming Company", "network and score feed staging"),
     _n("pad_cc_usb_", "Chicago Gaming Company", "USB stick staging"),
     _n("pad_pf_bnk_", "Chicago Gaming Company", "Pulp Fiction sound bank staging"),

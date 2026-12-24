@@ -260,6 +260,7 @@ _SPIKE3_CAPS = Capabilities(
 
 # Capture-only capabilities for the Whitestar era (no write/replace/Direct-SD
 # — you can't repack a MAME ROM; extraction is a libpinmame attract capture).
+# parity: Whitestar has no Write, so no Default Settings tab (PAD-2424)
 _WHITESTAR_CAPS = Capabilities(extract=False, capture=True)
 # SAM has the same libpinmame capture of the DMD animations...
 _CAPTURE_ERAS = ("whitestar", "sam")
@@ -287,6 +288,9 @@ _SAM_CAPS = Capabilities(
     # PAD-2159: the DMD's text lines are strings in the code update
     # (sam_text.py), edited in place
     replace_text=True,
+    # PAD-2424: the operator settings' defaults, a table in the code update
+    # (sam_adjustments.py); the app writes them into the built file
+    settings_editor=True,
     translate=True,
 )
 

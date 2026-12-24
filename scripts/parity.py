@@ -257,7 +257,7 @@ CORE_ROWS = [
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
-    ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first, PAD-2392 most others
+    ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3
@@ -273,7 +273,7 @@ CORE_ROWS = [
     ("Video quality report", _cap("video_quality_report")),
     ("Video source search", _cap("video_source_search")),
     ("Random clips", _random_clips),
-    ("Theme video look and music", lambda m: _on(m, "spike2")),
+    ("Theme video look and music", lambda m: _on(m, "spike2", "spike3")),
     ("Godot projects", lambda m: any(c[0] == "godot" for c in m.capabilities.extract_categories or ())),
     # building and moving a project
     ("Build queue", _cap("write")),
@@ -329,8 +329,6 @@ PORTS = {
     "Attract": [("PAD-2358", _PROC)],
     "Random clips": [("PAD-2358", _PROC)],
     "Expression Lights": [("PAD-2358", _PROC)],
-    "Auto-transcribe": [("PAD-2425", ["Pedretti"])],
-    "Callouts by voice": [("PAD-2425", ["Pedretti"])],
     "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],
     "Service Menu": [("PAD-2370", ["Spooky", "PB"] + _PROC)],
     "Play Options": [("PAD-2370", _OTHERS)],
@@ -338,7 +336,6 @@ PORTS = {
     "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
-    "Theme video look and music": [("PAD-2377", ["Spike 3"])],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],
@@ -367,6 +364,8 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
+     "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
     ("Partition Explorer", {"AP"},
      "an American Pinball update is a set of loose files, with no disk image to look inside"),
     ("Partition Explorer", {"Pedretti"},
@@ -385,6 +384,8 @@ CANT = [
      "these take new code as ROM chips, not from a USB stick"),
     ("Copy an update to a USB stick", {"Spike 1", "Spike 2", "Spike 3", "CGC"},
      "Write makes a whole card or drive for a Stern Spike or Chicago Gaming machine, not an update file"),
+    ("Default Settings", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
+     "the app only reads these ROMs and can't build a changed one"),
     ("Scenes", {"CGC"}, _CGC_SCREEN),
     ("Scenes", {"Spike 1"}, _DOT_MATRIX),
     ("Replace Text", {"JJP"}, "a Jersey Jack game's words are inside its sealed program, which can't be read or changed"),

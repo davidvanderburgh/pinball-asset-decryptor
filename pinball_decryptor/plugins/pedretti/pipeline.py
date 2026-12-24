@@ -21,6 +21,7 @@ import shutil
 import tarfile
 import zlib
 
+from ...core import default_settings as DS
 from ...core import pad_temp
 from ...core.checksums import generate_checksums, md5_file, read_checksums
 from ...core.image_videos import extract_tar_videos
@@ -206,6 +207,7 @@ class _Assets:
         self.dirs = {}          # dir name -> TarInfo, from the updates
         self.infos = {}         # rel -> the installed member's TarInfo
         self.unchecked = []     # changed files the game doesn't check
+        self.settings = 0       # default settings put in the program
 
 
 class WritePipeline(BasePipeline):
@@ -216,6 +218,7 @@ class WritePipeline(BasePipeline):
         self.original_code = original_code
         self.assets_dir = assets_dir
         self.output_code = output_code
+        self.default_settings = None    # the Default Settings tab, PAD-2424
 
     def _changed(self):
         baseline = read_checksums(self.assets_dir)
@@ -260,15 +263,23 @@ class WritePipeline(BasePipeline):
                 "Only sounds, clips and pictures can be changed on this "
                 "kit. Put these files back as they were:"
                 f"\n{shown}{more}")
-        if not by_pack and not assets:
+        settings = not DS.is_empty(self.default_settings)
+        if not by_pack and not assets and not settings:
             raise PipelineError("Scan",
                 "Nothing has been changed, so there is nothing to put in "
-                "an update. Swap a sound, clip or picture first.")
+                "an update. Swap a sound, clip or picture, or change a "
+                "default setting first.")
         for stem, sounds in by_pack.items():
             self._log(f"  {stem}: {len(sounds)} changed sound(s)", "info")
             for inner in list(sounds)[:25]:
                 self._log(f"    {inner}", "info")
-        plan = self._plan_assets(assets) if assets else None
+        plan = self._plan_assets(assets) if assets or settings else None
+        if plan and not plan.settings and not assets:
+            if not by_pack:
+                raise PipelineError("Scan",
+                    "No default setting was changed, so there is nothing to "
+                    "put in an update. The log has the details.")
+            plan = None                 # sounds alone need no game program
 
         self._set_phase(2)
         self._log(f"Building {os.path.basename(self.output_code)}...",
@@ -298,10 +309,14 @@ class WritePipeline(BasePipeline):
                 lines.append(f"Changed clips: {clips}")
             if len(plan.files) - clips:
                 lines.append(f"Changed pictures: {len(plan.files) - clips}")
+            if plan.settings:
+                lines.append(f"Default settings: {plan.settings}")
         holds = ("It holds only the changed sound pack"
                  if not plan else
                  "It holds only the changed files, and the game program "
-                 "with their new checks written in")
+                 "with their new checks written in" if plan.files else
+                 "It holds only what you changed, and the game program with "
+                 "the new default settings written in")
         prog = (f"\n\nThe game program is the one from "
                 f"{plan.program_from}. If the kit runs a newer update, put "
                 f"that update file next to "
@@ -363,9 +378,9 @@ class WritePipeline(BasePipeline):
                     "Download the update again."))
         if program is None:
             raise PipelineError("Scan",
-                "This update holds no game program, so changed clips and "
-                "pictures can't go in. Extract the full update "
-                "(pinball-fh2-10.code) and swap them there.")
+                "This update holds no game program, so changed clips, "
+                "pictures and default settings can't go in. Extract the "
+                "full update (pinball-fh2-10.code) and change them there.")
         base_hashes = assetcheck.hashes(program[1])
         plan.program_from = os.path.basename(self.original_code)
 
@@ -382,7 +397,7 @@ class WritePipeline(BasePipeline):
                 continue
             if p_prog is None:
                 continue
-            if assetcheck.hashes(p_prog[1]) != base_hashes:
+            if files and assetcheck.hashes(p_prog[1]) != base_hashes:
                 self._log(f"  Not using {os.path.basename(path)}: its game "
                           f"program checks other files.", "info")
                 continue
@@ -434,6 +449,8 @@ class WritePipeline(BasePipeline):
                                         f"updated: {e}")
         self._log(f"  {len(swaps)} check(s) updated in the game program",
                   "info")
+        from . import settings
+        plan.settings, patched = settings.put(PROGRAM, patched, self)
         plan.program = (program[0], patched)
         plan.dirs = dirs
         plan.infos = {name: m for name, (m, _) in infos.items()}

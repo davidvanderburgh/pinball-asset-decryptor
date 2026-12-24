@@ -7725,17 +7725,21 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
 
     # ------------------------------------------------------------------
     # column widths: the ones the user drags, kept in settings.json under
-    # column_widths["audio"] exactly as the Tk tree kept them
-    # (``_persist_tree_columns(self._audio_tree, "audio", ...)``), so a
-    # layout tuned in either UI opens the same in the other
+    # column_widths["audio_cols"]; the page fits or stretches the others
     # ------------------------------------------------------------------
-    _WIDTHS_KEY = "audio"
-    #: The key an earlier web build saved under; dropped on the next save.
-    _OLD_WIDTHS_KEY = "audio_web"
+    _WIDTHS_KEY = "audio_cols"
+    #: The keys earlier builds saved under; dropped on the next save.  Until
+    #: then "audio" still counts, unless it holds every one of
+    #: _ZOOMED_WIDTHS: away from 100 % app zoom each drag saved every column,
+    #: wider or narrower each time (PAD-2442), so that set is no layout
+    #: anybody chose.
+    _OLD_WIDTHS_KEYS = ("audio", "audio_web")
+    _ZOOMED_WIDTHS = {"#0", "org", "len", "fmt", "type", "rep"}
     #: Each column's Tk ``minwidth`` (``_build_audio_tab``): a saved width
     #: never shows narrower than the Tk tree let it be dragged.
     _MIN_WIDTHS = {"#0": 80, "len": 66, "fmt": 104, "rep": 110, "loop": 40,
-                   "keep": 40, "type": 64, "lvl": 58, "cm": 90, "org": 58, "mark": 58, "voice": 64}
+                   "keep": 40, "type": 64, "lvl": 58, "cm": 90, "org": 58, "mark": 58, "voice": 64,
+                   "rq": 58}
 
     def _all_widths(self):
         s = getattr(self.app, "_settings", None) if self.app else None
@@ -7751,13 +7755,20 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         return (isinstance(v, (int, float)) and not isinstance(v, bool)
                 and 20 <= v <= 4000)
 
+    def _kept_widths(self, allw):
+        got = allw.get(self._WIDTHS_KEY)
+        if isinstance(got, dict):
+            return dict(got)
+        old = allw.get(self._OLD_WIDTHS_KEYS[0])
+        if not isinstance(old, dict) or self._ZOOMED_WIDTHS <= set(old):
+            return {}
+        return dict(old)
+
     def _saved_widths(self):
         try:
-            got = self._all_widths().get(self._WIDTHS_KEY) or {}
+            got = self._kept_widths(self._all_widths())
         except Exception:                               # noqa: BLE001
             got = {}
-        if not isinstance(got, dict):
-            return {}
         # Tk restored any positive width and let minwidth hold the floor
         return {k: min(max(int(v), self._MIN_WIDTHS[k]), 4000)
                 for k, v in got.items()
@@ -7766,18 +7777,16 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
 
     @rpc
     def save_widths(self, widths):
-        """The columns a header drag just changed (only those, as the Tk
-        ``_save_tree_columns`` saved them), merged into the saved ones."""
+        """The columns a header drag set (the dragged one, and Original
+        Track held in place), merged into the saved ones."""
         changed = {str(k): int(round(v)) for k, v in (widths or {}).items()
                    if str(k) in self._MIN_WIDTHS and self._width_ok(v)}
         if not changed:
             return False
         allw = dict(self._all_widths())
-        tuned = allw.get(self._WIDTHS_KEY)
-        tuned = dict(tuned) if isinstance(tuned, dict) else {}
-        tuned.update(changed)
-        allw[self._WIDTHS_KEY] = tuned
-        allw.pop(self._OLD_WIDTHS_KEY, None)
+        allw[self._WIDTHS_KEY] = {**self._kept_widths(allw), **changed}
+        for old in self._OLD_WIDTHS_KEYS:
+            allw.pop(old, None)
         self._widths_local = allw
         cb = self.window.cb.get("on_column_widths_change")
         if cb is not None:

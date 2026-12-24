@@ -429,10 +429,9 @@ class TblWritePipeline(BasePipeline):
             said = "Your custom modes were left out. Open the Modes tab and fix this first: %s" % e
             self._log(said, "warning")
             return said + "\n\n"
-        n = len(staged_modes.staged(mod, label))
-        return ("Custom modes: %d, in this folder:\n%s\n"
+        return ("For a Multi-boot card: %s, in this folder:\n%s\n"
                 "The update cannot carry them. Pick that folder as Custom modes on the Multi-boot tab and write "
-                "the card.\n\n" % (n, out))
+                "the card.\n\n" % (staged_modes.carries(mod, label), out))
 
     def _run(self):
         self._set_phase(0)

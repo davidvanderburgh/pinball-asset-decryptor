@@ -28,6 +28,7 @@ PENDING_TEXT_GROW_OFF = "Pending (Replace Text — too long, grow is off)"
 TEXT_STATUSES = (PENDING_TEXT, PENDING_TEXT_GROWS, PENDING_TEXT_GROWS_SCENE,
                  PENDING_TEXT_GROW_OFF)
 PENDING_MODE = "Pending (Modes)"
+PENDING_ATTRACT = "Pending (Attract)"
 PENDING_MODE_FOLDER = "Pending (Modes: in a folder for the Multi-boot tab)"
 PENDING_MODE_OFF = "Pending (left out: this machine can't take modes yet)"
 PENDING_STOCK_MODES = "Pending (game's own modes)"
@@ -456,6 +457,7 @@ def pending_rows(window, mfr, assets_path, *, grow_on, direct):
                          "image", "Pending (scene edit)", "pending"))
     rows.extend(mode_rows(mfr, assets_path, direct=direct))
     rows.extend(_ssd_left_off(mfr, direct, title_mode_rows(mfr, assets_path, picked_source(window))))
+    rows.extend(_ssd_left_off(mfr, direct, title_extra_rows(mfr, assets_path, picked_source(window))))
     rows.extend(_ssd_left_off(mfr, direct, variant_rows(mfr, assets_path)))
     rows.extend(stock_mode_rows(mfr, assets_path))
     rows.extend(own_clip_rows(mfr, assets_path, direct=direct))
@@ -564,19 +566,15 @@ PENDING_SCORE_COLOURS = "Pending (score colors)"
 PENDING_THEMES = "Pending (Themes)"
 #: ... and the Write leaves them off the card (engine: neither THEMES nor IMAGE SET is ticked on the Service menu tab)
 PENDING_THEMES_OFF = "Pending (Themes — left off: tick Themes on the Service menu tab)"
-#: ... the same on a Spike 3 project, whose menu has the Image Set row only
-PENDING_IMAGE_SET_OFF = "Pending (Themes — left off: tick Image Set on the Service menu tab)"
 
 
-def _image_set_off(assets_path, spike3=False):
+def _image_set_off(assets_path):
     """``(pictures off, look and music off)``: Simon (2026-12-16) - THEMES carries the whole theme, IMAGE SET the
     pictures only; with neither ticked on the Service menu tab the Write leaves the themes out (PAD-1393), and without
-    THEMES their video looks and music. A Spike 3 card has no THEMES row: IMAGE SET alone decides."""
+    THEMES their video looks and music."""
     try:
         from ..plugins.stern import service_menu
         off = service_menu.off_keys(assets_path)
-        if spike3:                              # parity: PAD-2377 the THEMES row comes with a theme's look and music
-            return "image_set" in off, True
         return ("themes" in off and "image_set" in off), ("themes" in off)
     except Exception:                                   # noqa: BLE001
         return False, False
@@ -586,7 +584,7 @@ def theme_rows(mfr, assets_path):
     """Themes (PAD-1462): each picture a theme changes - a file chosen for it on the Images tab, or a color profile
     of its own - as a row, so the Write tab lists what the Write will build into the theme's scenes. Simon: the
     Write already wrote them, but its list did not say ("theme changes in the Write tab's change list")."""
-    # parity: only Stern cards have themes (Spike 2, and pictures on Spike 3)
+    # parity: only Stern cards have themes (Spike 2 and Spike 3)
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -601,11 +599,8 @@ def theme_rows(mfr, assets_path):
     colour_by = sets.get("colour") or {}
     # the Write leaves the themes off a card whose IMAGE SET row is unticked: the rows say so, as a too-long text with
     # grow off does
-    from .tabs.lights import project_from_spike3
-    # parity: PAD-2377 a Spike 3 card has the Image Set row only
-    spike3 = project_from_spike3(assets_path)
-    pics_off, extras_off = _image_set_off(assets_path, spike3)
-    status = (PENDING_IMAGE_SET_OFF if spike3 else PENDING_THEMES_OFF) if pics_off else PENDING_THEMES
+    pics_off, extras_off = _image_set_off(assets_path)
+    status = PENDING_THEMES_OFF if pics_off else PENDING_THEMES
     scenes_by = {}
     for card, per in (sets.get("scenes") or {}).items():
         for n in per:
@@ -628,8 +623,6 @@ def theme_rows(mfr, assets_path):
             own = "its own scene edits" if SV.has_edits(src) else "a scene file of its own"
             out.append(("%s: scene %s  —  %s" % (who, SV.scene_id(card)[:8], own),
                         "image", status, "pending"))
-    if spike3:                                  # parity: PAD-2377 a Spike 3 card takes a theme's pictures and scenes only
-        return out
     # Simon (2026-12-16): a theme's video look and music, from the Themes tab
     music = sets.get("music") or {}
     looks = sets.get("video") or set()
@@ -920,6 +913,23 @@ def title_mode_rows(mfr, assets_path, source):
     except Exception as e:                              # noqa: BLE001
         return [("Modes — %s" % e, "mode", PENDING_MODE, "pending")]
     return [("%s  —  %s" % (name, file), "mode", status, "pending") for file, name in modes]
+
+
+def title_extra_rows(mfr, assets_path, source):
+    """PAD-2438: the Attract tab's items (and the accessibility and service menu options kept beside them) of the
+    makers whose modes live in the title's own folder, a row a kind."""
+    if not assets_path:
+        return []
+    from ..core import staged_modes
+    named = {"attract": ("Attract: ", PENDING_ATTRACT), "access": ("Accessibility: ", PENDING_MODE),
+             "service": ("Service menu: ", PENDING_SERVICE_MENU)}
+    try:
+        extras = staged_modes.pending_extras(mfr, source, assets_path)
+        off = {"folder": PENDING_MODE_FOLDER, "nowhere": PENDING_MODE_OFF}.get(
+            staged_modes.goes(mfr, source, assets_path) if extras else "")
+        return [(named[kind][0] + words, "program", off or named[kind][1], "pending") for kind, words in extras]
+    except Exception as e:                              # noqa: BLE001
+        return [("Attract: %s" % e, "program", PENDING_ATTRACT, "pending")]
 
 
 # ----------------------------------------------------------------------

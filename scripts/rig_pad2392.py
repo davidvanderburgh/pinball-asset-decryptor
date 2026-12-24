@@ -25,7 +25,7 @@ import rig_scratch  # noqa: E402
 import webui_shot  # noqa: E402
 from proof_pad1030_rig import LAUNCHER  # noqa: E402
 
-IMAGES = r"C:\Users\david\Documents\development\pinball-asset-decryptor\images"
+IMAGES = os.environ.get("PAD_IMAGES") or r"C:\Users\david\Documents\development\pinball-asset-decryptor\images"
 # maker, port, stock file, coin, start, the switches a ball needs to get going, the shot, its switch
 GAMES = {
     "dune": ("bof", "dune-2026.11.10", r"BoF\dune.fun"),
@@ -37,6 +37,8 @@ GAMES = {
     "looney": ("spooky", "legends_of_tera-2025.10.08", r"Spooky\2025.10.08.looney"),
     "wonka": ("jjp", "Wonka-v03.03", r"C:\tmp\pad2392_iso\Wonka-v03.03.iso"),     # needs its own purple USB key
     "rick": ("spooky", "rick_and_morty-2022.09.02", r"Spooky\rm-gamecode-20220902.pkg"),
+    "houdini": ("ap", "houdini-21.10.25", r"AP\houdini-gamecode_21.10.25.pkg"),                   # PAD-2427
+    "tbl": ("dp", "big_lebowski-1.15", r"Dutch Pinball\TBL-v1.15.zip"),      # and --image <a machine's disk image>
 }
 HELPER = {"rick": "proc/blkwatch.sh"}       # a game of the maker's older kind has a helper of its own
 MAKER = {   # state/rpc prefix, plugin's mode module, emulator core, modes folder env, page state
@@ -44,6 +46,8 @@ MAKER = {   # state/rpc prefix, plugin's mode module, emulator core, modes folde
     "pb": ("pb", "pb.custom_modes", "emulate_pb_core", "PAD_PB_MODES_DIR"),
     "spooky": ("spk", "spooky.custom_modes", "emulate_spooky_core", "PAD_SPOOKY_MODES_DIR"),
     "jjp": ("jjp", "jjp.custom_modes", "emulate_jjp_core", "PAD_JJP_MODES_DIR"),
+    "ap": ("apm", "ap", "emulate_ap_core", "PAD_AP_MODES_DIR"),
+    "dp": ("dpm", "dp", "emulate_dp_core", "PAD_DP_MODES_DIR"),
 }
 # The JJP rig's own driver plays the ball (it stays, so the ball does too) and presses the shot.
 JJP_STEPS = """autodrain 0
@@ -75,6 +79,7 @@ def arg(name, default=""):
 
 
 LOCK = "spike2_emu/riglock.sh"
+WHO = os.environ.get("PAD_WHO") or "PAD-2392"          # the ticket the rig slot is taken for
 
 
 def linux(path):
@@ -115,10 +120,10 @@ def main():
     os.makedirs(out, exist_ok=True)
     slot = arg("--slot")
     if not slot:
-        m = re.search(r"slot=(\d+)", riglock("take", "--any", "PAD-2392", "watch a Blocks mode"))
+        m = re.search(r"slot=(\d+)", riglock("take", "--any", WHO, "watch a Blocks mode"))
         slot = m.group(1) if m else ""
     if slot not in ("1", "2", "3", "4", "5"):
-        print("refused: no rig slot for PAD-2392")
+        print("refused: no rig slot for", WHO)
         return 2
     say(game, "slot", slot)
     done = threading.Event()
@@ -126,20 +131,24 @@ def main():
     def keep():
         while not done.wait(60):
             if maker != "jjp":              # a JJP rig is held for as long as its game runs
-                riglock("use", slot, "PAD-2392", "watch a Blocks mode")
+                riglock("use", slot, WHO, "watch a Blocks mode")
     threading.Thread(target=keep, daemon=True).start()
 
     scratch = rig_scratch.make("pad2392rig-")
     modes_dir = os.path.join(scratch, "modes")
-    own = {env_name: modes_dir, "PAD_SLOT": slot, "PAD_LABEL": "PAD-2392", "PAD_TICKET": "", "PAD_HIDDEN": "1",
+    own = {env_name: modes_dir, "PAD_SLOT": slot, "PAD_LABEL": WHO, "PAD_TICKET": "", "PAD_HIDDEN": "1",
            "PAD_AUDIO": "0"}
     os.environ.update(own)
-    M = importlib.import_module("pinball_decryptor.plugins." + plugin)
+    if maker in ("ap", "dp"):
+        from pinball_decryptor.plugins import proc_modes
+        M = proc_modes.maker(plugin)
+    else:
+        M = importlib.import_module("pinball_decryptor.plugins." + plugin)
     C = importlib.import_module("pinball_decryptor.webui." + core)
     port = json.load(open(glob.glob(os.path.join(REPO, "tools", "*", "**", "ports", label + ".json"), recursive=True)[0],
                           encoding="utf-8"))
     ids = port.get("switch_ids") or {k: -1 for k in port["switches"]}
-    coin, start = pick(ids, r"coin_?1", r"coin_?2", r"coin(_drop|left)?")[1], pick(ids, r"start(_?button)?")[1]
+    coin, start = pick(ids, r"coin_?1", r"coin_?2", r"coin(_drop|left)?", r"credit1")[1], pick(ids, r"start(_?button)?")[1]
     launch = pick(ids, r"launch(_?ball)?(_?button)?")[1]
     shot, shot_sw = pick(ids, arg("--shot", "-"), r"left_?inlane", r"left_?orbit(_made)?", r"left_ramp.*", r"pit_wall.*")
     if maker == "jjp":
@@ -173,6 +182,15 @@ def main():
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=seconds,
                            stdin=subprocess.DEVNULL, creationflags=flags)
         return ((r.stdout or "") + (r.stderr or "")).strip()
+
+    def tap(sw, ms):
+        """A switch by its number, as the port has it; the Dutch Pinball rig's own numbers are others, so by name."""
+        if maker != "dp":
+            return rig("ctl.sh", "tap", sw, ms)
+        name = next(k for k, v in ids.items() if v == sw)
+        cmd = ["wsl", "-d", DISTRO, "-u", "root", "--", "env", "PAD_SLOT=" + slot, "python3",
+               linux(REPO) + "/tools/dp_emu/sw.py", name, "tap", str(ms)]
+        return subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, creationflags=flags).stdout
 
     def tab(name):
         return webui_shot.state(url).get(name, {}) or {}
@@ -222,16 +240,20 @@ def main():
                     return False
                 for _ in range(4):
                     if coin is not None:
-                        rig("ctl.sh", "tap", coin, 100)
+                        tap(coin, 150)
                         time.sleep(0.4)
-                rig("ctl.sh", "tap", start, 150)
+                tap(start, 200)
                 time.sleep(8)
-            say("plunge", rig("ctl.sh", "plunge")[:80])
+            if maker != "dp":
+                say("plunge", rig("ctl.sh", "plunge")[:80])
             if launch is not None:
-                rig("ctl.sh", "tap", launch, 150)
+                tap(launch, 200)
+            if maker == "dp":                           # its ball leaves by the lane's own switch
+                time.sleep(1)
+                tap(ids["shooterLaneExit"], 150)
             time.sleep(4)
             for _ in range(3):
-                rig("ctl.sh", "tap", shot_sw, 60)
+                tap(shot_sw, 100 if maker == "dp" else 60)
                 if until(lambda w: w.get("on"), 1.5):
                     return True
             n += 1
@@ -241,6 +263,8 @@ def main():
         api = webui_shot.api
         api(url, "ui.pick_manufacturer", maker)
         api(url, "ui.set", "extract", "input", stock)
+        if maker == "dp":
+            api(url, "ui.set", "emulate_dp", "img", arg("--image"))
         if maker == "jjp":
             api(url, "ui.select_tab", "modes")
             time.sleep(2)
@@ -311,6 +335,15 @@ def main():
         api(url, "modes.watch_resume")
         w = watch()
         check("Resume after Step", until(lambda x: x["vars"]["count"] >= w["vars"]["count"] + 2, 8))
+        if maker == "ap":                       # its playfield window has a Pause of its own (PAD-2427)
+            rig("ctl.sh", "pause", "1")
+            w = until(lambda x: x.get("paused"), 5)
+            time.sleep(5)
+            x = watch()
+            check("the window's Pause shows in the app", w and x["vars"] == w["vars"] and x["timers"] == w["timers"], brief(x))
+            api(url, "modes.watch_resume")
+            check("and the app's Resume lets it go on",
+                  until(lambda y: not y.get("paused") and y["vars"]["count"] >= x["vars"]["count"] + 2, 8), brief(watch()))
         api(url, "modes.watch_pause")
         until(lambda w: w.get("paused"), 5)
         say("closing the app while the game is paused")
@@ -330,7 +363,7 @@ def main():
             proc.terminate()
         if "--keep" not in sys.argv:
             say("stop", rig("stop.sh", seconds=120)[-160:])
-            riglock("release", slot, "PAD-2392")
+            riglock("release", slot, WHO)
 
 
 def shots(url, art, game, api, name="after_%s-watch.png"):

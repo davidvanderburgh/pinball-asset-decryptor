@@ -1307,10 +1307,9 @@ class ModifyPipeline(_BasePipeline):
             said = "Your custom modes were left out: %s" % e
             self._log(said, "warning")
             return "\n\n" + said
-        n = len(staged_modes.staged(CM, label))
-        return ("\n\nCustom modes: %d, in this folder:\n%s\n"
+        return ("\n\nFor a Multi-boot card: %s, in this folder:\n%s\n"
                 "The update cannot carry them. Pick that folder as Custom modes on the Multi-boot tab and write "
-                "the card." % (n, out))
+                "the card." % (staged_modes.carries(CM, label), out))
 
     def _wants_defaults(self):
         ds = self.default_settings or {}

@@ -139,7 +139,7 @@ HELP_CONTENT = {
             "Some games find each sound by its file name, so the app leaves the name "
             "alone there and puts the words in the sound's comment on the **Audio** tab: "
             "Jersey Jack, Spooky, Barrels of Fun, Pinball Brothers, "
-            "Dutch Pinball and American Pinball. Song names go in the comment for "
+            "Dutch Pinball, American Pinball and Pedretti. Song names go in the comment for "
             "Chicago Gaming too.",
             "Results also go to callouts.csv and music_titles.csv. Better call-out "
             "names: pick a higher **Voice recognition quality** under these options "
@@ -811,6 +811,11 @@ HELP_CONTENT = {
          "- Only clips the game plays by name (modes, battles, awards, bonuses). A clip "
          "a scene plays on its own says **Why not this clip?** instead.\n"
          "- Needs an image build, not a direct SD write."),
+        ("Full frame (Spike 2)",
+         "Some games, Godzilla among them, zoom in on many in-game clips and cut off the edges. "
+         "Tick **Full frame** to show the whole picture of every in-game clip, the game's own too. "
+         "Score panels still cover part of the screen. Off by default, and the tick appears only when "
+         "the game on the card zooms its clips."),
         ("Clip length",
          "Right-click > **This clip's length**: follow the **Trim / pad** box (default), "
          "match the stock clip, loop your file to it, speed your file to it, keep your "
@@ -2618,19 +2623,7 @@ HELP_CONTENT = {
                      "first, and keep each firmware version in its own folder.",
              "kind": "warn"},
         ]),
-        ("Import",
-         "**Import** writes only the files this extract has; the pack knows which game "
-         "and version it came from.\n\n"
-         "- Everything else is skipped and counted. **Details** lists each with why. "
-         "For a pack from another card (LE onto Pro), use "
-         "[Transfer mods](#transfer-mods).\n"
-         "- Staged Defaults, high-score defaults and your image group and scene names "
-         "come along, ready for the next Build.\n"
-         "- Music modes come along too: the pack holds their files, and Import puts "
-         "them in the project's **Music mode files** folder.\n"
-         "- Files swapped on the Partitions tab (like SternLogo.png) can't be applied: "
-         "Import puts them in the project's **card_files** folder for one right-click "
-         "**Replace** there."),
+        ("Import", lambda: _mod_pack_import()),
         ("Mod library",
          "Lists packs other owners made for your maker's games.\n\n"
          "- **Install** downloads a pack and adds it to the open project. You see what "
@@ -5193,12 +5186,6 @@ PREVIEW_HELP = {
 }
 
 # PAD-1658: the Video modes tab rides the mode maker's switch
-PREVIEW_HELP["modes"]["Mod Pack"] = [
-    ("Modes",
-     "Your own modes come along on every maker that has a Modes tab. If you already "
-     "have a different mode of the same name, PAD asks which one to keep."),
-]
-
 PREVIEW_HELP["modes"]["Video Modes"] = [
     ("What it's for", [
         "A video mode is a short game on the machine's screen, played with the left and right flipper buttons and "
@@ -5266,6 +5253,32 @@ PREVIEW_HELP["modes"]["Video Modes"] += [
         "history are on disk after every step.",
     ]),
 ]
+
+
+def _mod_pack_import():
+    """The Mod Pack tab's Import section. Its line about the user's own modes
+    is there only while the mode maker is on: a copy without the preview
+    code shows nothing of it."""
+    from ..core import preview
+    modes = ""
+    if preview.enabled("modes"):
+        modes = (
+            "- Your own modes come along on every maker that has a Modes tab. If you already "
+            "have a different mode of the same name, PAD asks which one to keep.\n")
+    return (
+        "**Import** writes only the files this extract has; the pack knows which game "
+        "and version it came from.\n\n"
+        "- Everything else is skipped and counted. **Details** lists each with why. "
+        "For a pack from another card (LE onto Pro), use "
+        "[Transfer mods](#transfer-mods).\n"
+        "- Staged Defaults, high-score defaults and your image group and scene names "
+        "come along, ready for the next Build.\n"
+        "- Music modes come along too: the pack holds their files, and Import puts "
+        "them in the project's **Music mode files** folder.\n"
+        + modes +
+        "- Files swapped on the Partitions tab (like SternLogo.png) can't be applied: "
+        "Import puts them in the project's **card_files** folder for one right-click "
+        "**Replace** there.")
 
 
 def _play_options_intro():

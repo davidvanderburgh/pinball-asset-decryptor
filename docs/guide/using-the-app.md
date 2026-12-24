@@ -404,6 +404,10 @@ The **Convert** column says it before you build:
 - **Best size for every clip** (Stern Spike 2) puts every replacement clip on
   at the biggest size that needs no more video memory than the original. For
   most clips that is the original's size.
+- **Full frame** (Stern Spike 2) shows the whole picture of every in-game clip.
+  Some games, Godzilla among them, zoom in on many clips and cut off the edges.
+  It applies to the game's own clips too. Off by default, and the tick
+  appears when the game on the card zooms its clips.
 - **Encode your own?** Right-click > **What this slot needs…** gives the
   container, codec, size and frame rate, plus a ready ffmpeg command.
 - **MP4 or QuickTime** makes no difference on Stern Spike 2: the machine
@@ -516,8 +520,8 @@ it downloads the speech model.
 
 - **Chicago Gaming, Stern and Williams** number their sounds, so each one can also be
   renamed to what it says.
-- **American Pinball, Barrels of Fun, Dutch Pinball, Jersey Jack, Pinball Brothers and
-  Spooky** find each sound by its file name, so the name stays. The words go in the
+- **American Pinball, Barrels of Fun, Dutch Pinball, Jersey Jack, Pedretti, Pinball
+  Brothers and Spooky** find each sound by its file name, so the name stays. The words go in the
   sound's comment on **Replace Audio**, where you can search for them.
 - A comment you wrote yourself is kept. Long clips, such as songs with lyrics, get
   their words in the CSV and no comment.

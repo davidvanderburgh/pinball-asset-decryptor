@@ -25,6 +25,7 @@ import importlib.util
 import os
 import re
 import shutil
+import sys
 
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
@@ -794,17 +795,22 @@ def sync_sounds(label, project, log=None, cancel=None):
     return MS.sync(project, title_dir(label, seed=False), log=log, cancel=cancel)
 
 
+def has_access(label):
+    """Whether *label*'s runtime has the color blind colors and spoken scores."""
+    return mk().engine(load_port(label)) != "pinheck"      # parity: pinHeck draws its lamps and sounds on its own board
+
+
 def write_pad_modes(label, folder=None):
     """The person's modes for *label* as the Write tab packs them -> ``(files, rewrite, pad, top)``
     for formats.create_tar_gz / create_tar (*pad*: where pad/ goes, beside the extract's
     main.x86_64; ``top``: files beside main.x86_64, Godot's override.cfg), None when they have
     none; ValueError with the check's problems."""
     d = title_dir(label, seed=False)
-    # PAD-2135: a folder of only the score feed (PAD-2101) or only random clips goes too
-    # PAD-2357: and one of only the colour-blind colours or spoken scores (pinHeck has neither)
-    if not os.path.isdir(d) or not (any(f.endswith((".mode", ".stock")) or f in ("scorefeed.cfg", "clips.cfg", "sounds.cfg")
-                                        for f in os.listdir(d))
-                                    or mk().MJ.access_on(d) and mk().engine(load_port(label)) != "pinheck"):
+    # PAD-2438: with no mode in it, whatever plays without one goes too (the score feed, clips, sounds, light shows,
+    # attract items, color blind colors, spoken scores)
+    from ...core import staged_modes
+    if not os.path.isdir(d) or not (any(f.endswith((".mode", ".stock")) for f in os.listdir(d))
+                                    or staged_modes.anything(sys.modules[__name__], label)):
         return None
     broken = refresh_video(label)                    # PAD-1675: the video modes built as they are now
     if broken:

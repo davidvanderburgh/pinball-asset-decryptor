@@ -30,6 +30,10 @@ CLIPS = (("battle_intro", (1360, 768), 1.32, (1920, 1080), True),
          ("monster_wins", (1360, 768), 1.32, (1280, 720), False),
          ("tv_in_the_corner", (176, 128), 1.6, (640, 480), False))
 
+#: the shared player's crops: label, zoom, place
+CROPS = (("Normal", 1.0, 0, 0), ("ScoreFrame", 1.065, -43, -98), ("SquareCrop", 1.29, -197, -126),
+         ("LetterboxCrop", 1.32, -217, -123))
+
 
 def clip(path, wh, hue):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -40,18 +44,26 @@ def clip(path, wh, hue):
 
 def make(root):
     project, mine = os.path.join(root, "My Spike 2 project"), os.path.join(root, "my clips")
-    kids, objects, picks = [], {}, {}
+    kids, objects, picks, shared = [], {}, {}, []
     for i, (name, slot, zoom, rep, _keep) in enumerate(CLIPS):
         clip(os.path.join(project, "video", name + ".mp4"), slot, 0)
         picks["video/%s.mp4" % name] = os.path.join(mine, "my_%s.mp4" % name)
         clip(picks["video/%s.mp4" % name], rep, 120)
-        kids.append({"id": i + 1, "kf": [[1, 1]], "tr": [[1, [zoom, 0, 0, zoom, 0, 0]]], "comps": [[1, 100 + i]]})
-        objects[str(100 + i)] = {"kind": "Video", "name": "video.%s" % name, "w": slot[0], "h": slot[1],
-                                 "clips": [name]}
+        if zoom == CROPS[-1][1]:
+            shared.append(name)
+        else:
+            kids.append({"id": i + 1, "kf": [[1, 1]], "tr": [[1, [zoom, 0, 0, zoom, 0, 0]]], "comps": [[1, 100 + i]]})
+            objects[str(100 + i)] = {"kind": "Video", "name": "video.%s" % name, "w": slot[0], "h": slot[1],
+                                     "clips": [name]}
+    # the in-game clips share one player, with a labelled frame for each way the game shows one (as Godzilla's does)
+    kids.insert(0, {"id": 600, "kf": [[1, 1]], "comps": [[1, 600]],
+                    "tr": [[i + 1, [z, 0, 0, z, x, y]] for i, (_n, z, x, y) in enumerate(CROPS)]})
+    objects["600"] = {"kind": "Video", "name": "video.VideoSurface", "w": 1360, "h": 768, "clips": shared}
     scenes = os.path.join(project, *RELDIR)
     os.makedirs(scenes, exist_ok=True)
     with open(os.path.join(scenes, "scene_tree.json"), "w", encoding="utf-8") as f:
-        json.dump({"card": {"root": {"kids": kids}, "objects": objects}}, f)
+        json.dump({"/card": {"root": {"kids": kids, "frames": len(CROPS),
+                                      "labels": [[c[0], i + 1] for i, c in enumerate(CROPS)]}, "objects": objects}}, f)
     with open(os.path.join(project, ".staged_changes.json"), "w", encoding="utf-8") as f:
         json.dump({"video": picks, "video_keep_size_slots":
                    {"video/%s.mp4" % c[0]: True for c in CLIPS if c[4]}}, f)
@@ -95,6 +107,16 @@ def main():
             page.get_by_text("battle_intro").first.click(timeout=5000)
             time.sleep(2)
             if prefix == "after":
+                tick = page.get_by_text("Full frame", exact=True).first
+                tick.click()
+                time.sleep(2.5)
+                tick.hover()
+                time.sleep(1.5)
+                page.screenshot(path=os.path.join(out, "after_full-frame.png"))
+                print("full frame", [(r["name"], r.get("ri"), r.get("rc"), r.get("rw")) for r in
+                                     webui_shot.state(url)["video"]["rows"]])
+                tick.click()
+                time.sleep(2)
                 page.get_by_role("button", name="Best size for every clip").click()
                 time.sleep(1.5)
                 page.screenshot(path=os.path.join(out, "after_best-size-summary.png"))

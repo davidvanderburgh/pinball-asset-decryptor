@@ -6647,9 +6647,6 @@ class StandaloneModPipeline(ModPipeline):
             return
         if not self._raw_img_path:
             return self._title_refuse("They need the game's install ISO as the card.")
-        if isinstance(self.executor, DockerExecutor):
-            # parity: the Mac's small tools container has no compiler for the mode runtime; its Modes tab does
-            return self._title_refuse("On a Mac, build the install ISO on the Modes tab to put them on the machine.")
         from ...core import staged_modes
         from ...webui import multiboot_core, multiboot_root
         from . import custom_modes as CM
@@ -6657,13 +6654,25 @@ class StandaloneModPipeline(ModPipeline):
         self.log("Adding %s..." % self._title_words, "info")
         x = self.executor.to_exec_path
         repo = multiboot_root.root_repo_dir(multiboot_core.rig_repo_dir())
-        scratch = pad_temp.mkdtemp(prefix="pad_jjp_title_")
+        # a Mac's worker container has no compiler for the mode runtime: the Modes tab's toolbox does it (PAD-2438)
+        docker = isinstance(self.executor, DockerExecutor)
+        if docker:
+            try:
+                self.executor.toolbox_ready(repo, lambda line: self.log("  " + line, "info"))
+            except Exception as e:                      # noqa: BLE001 - said, and the replaced files still go
+                self._check_cancel()
+                return self._title_refuse(str(e))
+            self._check_cancel()
+        # in the folder every container of ours sees
+        scratch = pad_temp.mkdtemp(prefix="pad_jjp_title_", **({"dir": self.executor.host_tmp_dir()} if docker else {}))
         lines = []
 
         def tool(args, timeout):
             cmd = "cd %s && python3 -u tools/jjp_emu/mkjjpmodes.py %s 2>&1" % (
                 shlex.quote(x(repo)), " ".join(shlex.quote(a) for a in args))
-            for line in self.executor.stream(cmd, timeout=timeout):
+            run = self.executor.toolbox(["python3", "-u", "tools/jjp_emu/mkjjpmodes.py"] + args, timeout=timeout) \
+                if docker else self.executor.stream(cmd, timeout=timeout)
+            for line in run:
                 line = line.rstrip()
                 if line:
                     lines.append(line)
@@ -6672,18 +6681,29 @@ class StandaloneModPipeline(ModPipeline):
                 self._check_cancel()
 
         try:
-            if CM.code_stale(label):
-                tool(["code", "--modes", x(CM.title_dir(label, seed=False))], 900)
+            mine = CM.title_dir(label, seed=False)
             folder = staged_modes.pack_folder(CM, label, scratch)
+            if docker and os.path.normpath(folder) == os.path.normpath(mine):
+                folder = os.path.join(scratch, label)
+                shutil.copytree(mine, folder)
+            stale = CM.code_stale(label)
+            if stale and staged_modes.staged(CM, label):
+                build_in = folder if docker else mine
+                tool(["code", "--modes", x(build_in)], 900)
+                for _file, code in stale if docker else ():         # built once: the Modes tab finds it too
+                    shutil.copy2(os.path.join(build_in, code + ".so"), mine)
             title, _v, version = label.rpartition("-v")
             tool(["stage", "--raw", self._raw_img_path, "--modes", x(folder),
-                  "--port", x(os.path.join(CM.ports_dir(), label + ".json")),
+                  "--port", "tools/jjp_emu/modes/ports/%s.json" % label if docker else
+                  x(os.path.join(CM.ports_dir(), label + ".json")),
                   "--source", os.path.basename(self.image_path), "--title", title or label,
                   "--game-version", version], 1800)
         except CommandError as e:
+            self._check_cancel()
             said = [ln for ln in lines if ln.startswith(("problem: ", "refused: "))]
             why = said[0].split(": ", 1)[1] if said else (lines[-1] if lines else str(e))
-            return self._title_refuse("Open the Modes tab and fix this first: %s" % why if said and
+            tab = "Attract" if "attract_item" in why else "Modes"
+            return self._title_refuse("Open the %s tab and fix this first: %s" % (tab, why) if said and
                                       said[0].startswith("problem: ") else "The app could not add them: %s" % why)
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
@@ -10550,6 +10570,15 @@ class DirectSSDModPipeline(StandaloneModPipeline):
         if not DS.is_empty(self.default_settings or DS.EMPTY):
             words.append("default settings")
         self.default_settings = None
+        from ...core import staged_modes
+        from . import custom_modes as CM
+        try:
+            label = staged_modes.label_for(CM, "", self.assets_folder)
+            extras = staged_modes.title_extras(CM, label) if label else []
+            if extras:
+                words.append(staged_modes.extras_words(extras))
+        except Exception:                                   # noqa: BLE001 - only a note
+            pass
         for said, wanted in (("random clips", clip_variants.load), ("music and sound options", mode_sounds.any_wanted)):
             try:
                 if wanted(self.assets_folder):

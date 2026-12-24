@@ -185,7 +185,7 @@ def test_for_run_layers_staged_over_the_preset():
     assert got == {"settings": {"a": 1, "b": 5},
                    "high_scores": {"X/1": {"initials": "PAD"}}}
     assert DS.is_empty(DS.for_run())
-    assert DS.supported("ap") and not DS.supported("cgc")
+    assert DS.supported("ap") and not DS.supported("wpc")
 
 
 # ------------------------------------------------------------- the tab

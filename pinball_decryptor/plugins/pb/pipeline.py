@@ -320,8 +320,8 @@ class WritePipeline(BasePipeline):
             self._log("  %s: %s" % (CM.display_name(label), self._carries), "success")
         except Exception as e:                          # noqa: BLE001 - the update still goes
             self._overlay = []
-            self._modes_why = ("Your custom modes, random clips and sounds are not in this build. Open the Modes tab "
-                               "and fix this first: %s" % e)
+            self._modes_why = ("Your custom modes, attract items, random clips and sounds are not in this build. "
+                               "Fix this first: %s" % e)
             self._log(self._modes_why, "warning")
 
     def _add_overlay(self, dst, prefix=""):

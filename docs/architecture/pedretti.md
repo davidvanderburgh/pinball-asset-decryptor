@@ -160,8 +160,8 @@ by the network update check.
 
 ## Not proven
 
-No emulator runs a Pi 5 TOTAN, so the rebuilt files were proven by decoding
-them again and comparing bytes, not by playing them on the machine.
+The rebuilt pictures and sounds were proven by decoding them again and comparing
+bytes, not by playing them on the machine.
 
 ## Custom modes (PAD-2384)
 
@@ -203,3 +203,10 @@ test fails when a source moves on without them.
 under `qemu-aarch64` with a stand-in for its FAST boards and display
 (`scripts/totan_shim_pad2384.c`) and plays a list of switch hits. The log shows
 the score, lamps, coils, sounds and the library's own lines.
+
+`BLANK=1` starts it with blank memory, and the play line `<ms> settings` prints
+every setting as the game holds it. That is how the changed default settings were
+checked (PAD-2424): 157 of 157 rows, stock and with every one changed. Funhouse
+2.0's `pinterface` was checked the same way under `qemu-arm` in a 32-bit Ubuntu
+userland with a stand-in for its PinSound service. It writes each setting to
+`/tmp/pinsound/eeprom/<number>` as it starts: 92 of 92 on 1.0, 95 of 95 on 1.0.10.

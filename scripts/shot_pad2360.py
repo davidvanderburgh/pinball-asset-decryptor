@@ -1,12 +1,12 @@
 """PAD-2360 proof shots: Auto-name call-outs on the makers that find sounds by name.
 
-    python scripts/shot_pad2360.py <repo> <out_dir> <maker> <project> <game_file>
+    python scripts/shot_pad2360.py <repo> <out_dir> <maker> <project> <game_file> [search]
 
 Serves <repo> with <maker> picked and takes two shots:
 
 * ``extract.png`` - the Extract tab, the pointer on "Auto-name call-outs"
   (absent before PAD-2360) so its tooltip shows;
-* ``audio.png`` - the Audio tab with the comments shown, searched to the
+* ``audio.png`` - the Audio tab with the comments shown, searched to <search>, or the
   speech, where each callout's words are its comment.
 
 Serve an untouched checkout for the before shots and the ticket branch for the
@@ -35,6 +35,7 @@ sys.exit(host.main())
 
 def main():
     repo, out_dir, maker, project, card = sys.argv[1:6]
+    search = sys.argv[6] if len(sys.argv) > 6 else "speech/"
     os.makedirs(out_dir, exist_ok=True)
     scratch = tempfile.mkdtemp(prefix="pad2360-")
     launcher = os.path.join(scratch, "launch2360.py")
@@ -76,7 +77,7 @@ def main():
             time.sleep(4)
             webui_shot.api(url, "audio.set_show_comments", True)
             time.sleep(1)
-            webui_shot.api(url, "ui.set", "audio", "search", "speech/")
+            webui_shot.api(url, "ui.set", "audio", "search", search)
             time.sleep(3)
             page.mouse.move(5, 5)
             time.sleep(1)

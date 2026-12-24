@@ -208,6 +208,8 @@ if [ "$JJP_SLOT" != "0" ] && [ "$rc" = "7" ] && [ "${JJP_JAIL_HEAL:-1}" = "1" ] 
         echo "watch.sh: the game refused key ${k:-?} - trying the next free key"
         bash "$HERE/unjail.sh" >/dev/null 2>&1
         bash "$HERE/jail.sh" >/dev/null 2>&1 || { echo "watch.sh: re-jail failed"; break; }
+        # a new jail has no asound.conf, and a title that must open its sound (Godfather) stops with exit 255
+        bash "$HERE/audio.sh" >/dev/null 2>&1
         bash "$HERE/dongle.sh" || break
         bash "$HERE/jjpcuse.sh" start >/dev/null 2>&1
         JJP_JAIL_HEAL=0 JJP_DISPLAY=$RUN_DISPLAY bash "$HERE/run_game.sh" --detach
@@ -218,6 +220,7 @@ elif [ "$rc" = "7" ] && [ "${JJP_JAIL_HEAL:-1}" = "1" ] && key_visible; then
     echo "  rebuilding the jail (stale licence-daemon state survives a stop)"
     bash "$HERE/unjail.sh" >/dev/null 2>&1
     bash "$HERE/jail.sh" >/dev/null 2>&1 || echo "watch.sh: re-jail failed"
+    bash "$HERE/audio.sh" >/dev/null 2>&1    # the new jail has none
     bash "$HERE/dongle.sh" >/dev/null 2>&1 || echo "watch.sh: dongle re-register failed"
     bash "$HERE/jjpcuse.sh" start >/dev/null 2>&1
     JJP_JAIL_HEAL=0 JJP_DISPLAY=$RUN_DISPLAY bash "$HERE/run_game.sh" --detach

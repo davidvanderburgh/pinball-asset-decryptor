@@ -106,11 +106,19 @@ def open_crypt(name, device, offset_sectors, length_sectors, key,
     major, minor = _decode_dev(dev)
     os.makedirs(node_dir, exist_ok=True)
     node = os.path.join(node_dir, name)
+    # Made beside and swapped in: where udev runs it makes this node too, at
+    # its own moment, so "remove, then make" could meet udev's (PAD-2408).
+    fresh = "%s.%d.new" % (node, os.getpid())
     try:
-        os.unlink(node)
+        os.unlink(fresh)
     except OSError:
         pass
-    os.mknod(node, 0o600 | stat.S_IFBLK, os.makedev(major, minor))
+    try:
+        os.mknod(fresh, 0o600 | stat.S_IFBLK, os.makedev(major, minor))
+        os.replace(fresh, node)
+    except BaseException:
+        close_crypt(name)
+        raise
     return node
 
 

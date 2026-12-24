@@ -1715,7 +1715,7 @@ def verify_card(a):
                     print("contents %d %s: not on record" % (i, d))
             if not trees:
                 print("contents: not checked (this card was written before PAD kept a record of them; "
-                      "an update adds it)")
+                      "a card built now has one)")
         for name, was in sorted(system.items()):
             PROGRESS.step("checking the system")
             got = system_digests(card.path, {name: [(o, n) for o, n, _d in was]})[name]

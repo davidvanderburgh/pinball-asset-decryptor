@@ -365,7 +365,7 @@ class Bench:
             return n, how, r.returncode, r.stdout.decode("utf-8", "replace")
         jobs = [(n, "kill") for n in range(len(steps))] + [(n, "power") for n in range(1, len(steps), 2)] \
             + [(n, "stop") for n in range(0, len(steps), 5)]
-        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        with concurrent.futures.ThreadPoolExecutor(min(8, max(2, (os.cpu_count() or 4) - 2))) as pool:
             bad = [(steps[n], how, out[-1500:]) for n, how, rc, out in pool.map(one, jobs) if rc]
         assert not bad, "\n".join("after %s (%s): %s" % x for x in bad)
         print("   %d stops: %s" % (len(jobs), ", ".join(steps)))

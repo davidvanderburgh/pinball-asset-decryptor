@@ -35,6 +35,8 @@ class CGCManufacturer(Manufacturer):
         # PAD-2382: the Emulate tab (tools/cgc_emu, tools/cgcpf_emu)
         emulate_cgc=True,
         # PAD-2162: custom modes, hosted in the remake's game program and put in by Write
+        # PAD-2424: the Default Settings tab, plugins/cgc/settings.py
+        settings_editor=True,
         cgc_modes=True,  # parity: the remakes' own rules hosts (the WPC emumm program and Cactus Canyon's pin; Pulp Fiction left out)
         # WPC remakes (MM/AFM/MB) ship the original Williams ROM --
         # surfaces a "Decode DMD scenes (experimental)" checkbox that

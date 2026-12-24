@@ -118,6 +118,11 @@ def _program_names(project):
             raw = f.read()
     except OSError:
         return None
+    return program_names(raw)
+
+
+def program_names(raw):
+    """:func:`_program_names` of the emumm program *raw*."""
     if b"%s.rom\x00" in raw:
         return None
     return {m.decode("latin-1") for m in re.findall(rb"[\w.-]+\.bin(?=\x00)",

@@ -44,7 +44,7 @@ class PedrettiManufacturer(Manufacturer):
         # parity: the updates are archives of game files, with no partitions
         # inside, so there is no Partition Explorer (PAD-2426)
         extract=True, write=True, modpack=True, apply_delta=False,
-        iso=False, replace_audio=True,
+        iso=False, replace_audio=True, settings_editor=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # PAD-2425: the words as each sound's comment.  Funhouse 2.0's Write
         # finds a sound by its path in the pack, so no file is renamed.

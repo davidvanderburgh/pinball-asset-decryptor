@@ -219,28 +219,25 @@ The other families keep their defaults inside the game program:
 - **Alice's Adventures in Wonderland.** It is a native program on its own
   disk image, with no settings file to change.
 
-### CGC: not found
+### CGC, Stern SAM and Pedretti: done in PAD-2424
 
-- **What runs.** The remakes run the Williams WPC ROM.
-- **What was found.** The adjustment names are in the ROM.
-- **What's missing.** The default table was not found, which would take 6809
-  disassembly.
-- **Cactus Canyon and Pulp Fiction.** Their defaults are unknown.
-- **Live settings.** These are in FRAM.
+This page first said these could not be done. They can:
 
-### Williams WPC, Data East, Sega, Capcom and Stern SAM (ROM games): not found
+- **Monster Bash, Attack from Mars, Medieval Madness.** The defaults are a
+  table in the WPC ROM the remake runs (`plugins/cgc/wpc_adjustments.py`).
+- **Cactus Canyon, Tales of the Arabian Nights Remake.** Records in the game
+  program (`core/adj_records.py`).
+- **Pulp Fiction.** Its own records (`plugins/cgc/pulp_adjustments.py`).
+- **Stern SAM.** A table in the code file, on every title
+  (`plugins/stern/sam_adjustments.py`).
+- **Funhouse 2.0.** The game's `eeprom_init()` hands each default to one
+  function. The app runs that routine to read them, and Write adds a small
+  hook to that function (`plugins/pedretti/fh2_settings.py`).
 
-- **What runs.** Each game is its CPU ROM, run in PinMAME (the `williams` and
-  `pinmame_classic` plugins). Its settings live in battery RAM (PinMAME's `.nv`).
-- **Why not.** The factory defaults are a table inside each title's ROM code,
-  found the way CGC's would be: by disassembling that ROM (6809 for WPC and Data
-  East, 68000 for Capcom, ARM for SAM). A patched ROM also needs its checksum
-  fixed, or the game halts at boot. That is a separate job for each title, so
-  none was done here.
+### Williams WPC, Data East, Sega, Capcom and Whitestar: no Write
 
-### Pedretti: can't be done
-
-There are no game files on hand and no emulator. Funhouse 2.0's config is encrypted.
+The app reads these ROMs and can't build a changed one, so there is nowhere to
+put a changed default.
 
 ## Rig results (2026-12-15)
 

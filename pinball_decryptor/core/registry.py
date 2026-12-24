@@ -1466,6 +1466,17 @@ class Manufacturer(ABC):
         """Optional 'How to install' text shown beneath the Write button."""
         return None
 
+    def usb_update(self, output_path, original_path):
+        """How the update built at *output_path* goes onto a USB stick for
+        the machine: a :class:`~..core.usb_update.UsbUpdate` (PAD-2365).
+
+        *original_path* is the update the project came from ("" when there is
+        none).  A maker whose machines update from a stick overrides this,
+        which is what puts "Copy to USB stick" on its Write tab; an update
+        that can't go on one comes back with ``why`` set.
+        """
+        return None
+
     # NOTE: the Write tab used to lead with per-manufacturer wording hooks
     # (write_intro / build_write_description / direct_write_description);
     # all of that guidance moved into the "?" tips window (feedback batches

@@ -247,9 +247,12 @@ class TranscribePipeline(BasePipeline):
                  log_cb, phase_cb, progress_cb, done_cb,
                  model_size="tiny.en", rename_after=False,
                  music_min_seconds=DEFAULT_MUSIC_MIN_SECONDS,
-                 comment_after=False, sound_dirs=None, sound_exts=None):
+                 comment_after=False, sound_dirs=None, sound_exts=None, sounds=None):
+        """*sounds*: listen to these files (paths below *assets_dir*, any kind the listener opens) instead of every
+        unnamed .wav (PAD-2402)."""
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.assets_dir = assets_dir
+        self.sounds = None if sounds is None else list(sounds)
         self.model_size = model_size
         self.rename_after = rename_after
         self.comment_after = bool(comment_after) and not rename_after
@@ -286,6 +289,8 @@ class TranscribePipeline(BasePipeline):
             wavs = self._find_uncommented()
             if wavs is None:
                 return
+        elif self.sounds is not None:
+            wavs = [os.path.join(self.assets_dir, *rel.split("/")) for rel in self.sounds]
         else:
             wavs = _find_wavs(self.assets_dir)
         if not wavs and _has_named_wavs(self.assets_dir):

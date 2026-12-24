@@ -56,6 +56,7 @@ class SpookyManufacturer(Manufacturer):
         # (Rob Zombie, AMH, Domino's, Jetsons) get no rows: their text is
         # drawn by PIC32 firmware Write cannot rebuild.
         replace_text=True,
+        translate=True,
         # PAD-2160: the Scenes tab lays out Looney Tunes' Godot scenes
         godot_scenes=True,
         replace_audio=True,
@@ -155,6 +156,10 @@ class SpookyManufacturer(Manufacturer):
     # Extract writes only when its box is ticked
     text_empty_hint = ("Extract again to read the game's text. For Looney "
                        "Tunes, tick Godot project first.")
+
+    def game_words(self, assets_dir):
+        from ..stern.godot_text import ScriptWords
+        return ScriptWords(assets_dir)
 
     def open_partition_image(self, path):
         from ...core.clonezilla_image import BackupImage

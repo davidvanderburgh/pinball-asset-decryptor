@@ -47,6 +47,7 @@ class AmericanPinballManufacturer(Manufacturer):
         # Python (plugins/ap/ap_text.py); Write zips the files back as they
         # are, so a line may grow
         replace_text=True,
+        translate=True,
         # PAD-2127: "Check card…" and "Best quality…" on the Video tab read
         # the clips straight out of the .pkg (extract_videos).
         video_quality_report=True,

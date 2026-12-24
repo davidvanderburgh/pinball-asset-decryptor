@@ -211,6 +211,8 @@ def extract_text(data, assets_dir, log=None):
         log("Couldn't write text/strings.tsv (%s); text skipped." % e,
             "warning")
         return 0
+    from . import line_groups
+    line_groups.keep(data, assets_dir, log)
     log("Display text: %d line(s) of the game code in text/strings.tsv "
         "(edit them on the Text tab)." % len(rows), "info")
     return len(rows)

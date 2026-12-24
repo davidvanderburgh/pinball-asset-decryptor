@@ -2263,6 +2263,9 @@ def extract_radium_text(reader, output_dir, log=None, progress=None, cancel=None
             from . import stock_lines
             if prog_ctx.get("table"):
                 stock_lines.save(output_dir, stock_lines.read(fw_raw, *prog_ctx["table"], shown=prog_ctx.get("shown", ())))
+            elif fw_raw[4:5] == b"\x02":  # a 64-bit program (Spike 3) has no line table
+                from . import line_groups
+                line_groups.keep(fw_raw, output_dir, log)
         except Exception as e:                                  # noqa: BLE001
             log("Couldn't read the game's own translations (%s)." % e, "info")
         if prog_rows:

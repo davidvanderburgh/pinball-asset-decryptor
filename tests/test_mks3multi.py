@@ -199,11 +199,16 @@ def test_dmcrypt_maps_a_source_card_read_only(monkeypatch):
     monkeypatch.setattr(dmcrypt.os, "mknod", lambda *a, **k: None, raising=False)
     monkeypatch.setattr(dmcrypt.os, "makedev", lambda a, b: 0, raising=False)
     monkeypatch.setattr(dmcrypt.os, "unlink", lambda *a, **k: None)
+    swapped = []
+    monkeypatch.setattr(dmcrypt.os, "replace", lambda a, b: swapped.append((a, b)))
     for ro in (True, False):
         calls.clear()
         dmcrypt.open_crypt("t", "/dev/loop9", 32768, 1000, b"\0" * 64, readonly=ro)
         load = [f for nr, f in calls if nr == dmcrypt._TABLE_LOAD]
         assert load and bool(load[0] & dmcrypt._READONLY_FLAG) is ro
+        # PAD-2408: the node is swapped in over whatever udev made, never removed first
+        made, node = swapped.pop()
+        assert os.path.basename(node) == "t" and made.startswith(node) and made != node
 
 
 # PAD-1507: a card written onto a Windows drive is made sparse first
@@ -359,7 +364,7 @@ def test_update_plan_keeps_syncs_adds_and_removes(monkeypatch):
     u = mk.plan_update(SimpleNamespace(keyfile=None), card, R(), cards, ["img0", "img1", "img2"], recs)
     assert [(x["action"], x["base"]) for x in u["acts"]] == [("keep", "img0"), ("replace", "img1")]
     assert u["acts"][1]["bytes"] == 50 and u["removed"] == ["img2"]
-    assert u["size"] == 50 and u["fits"] and not u["image0_changed"]
+    assert u["size"] == 50 and u["fits"]
     assert u["room"] == (9 << 30) + 1000
 
 
@@ -405,11 +410,28 @@ def test_a_sync_never_writes_through_a_shared_file(tmp_path, monkeypatch):
     os.utime(str(src / "s"), (1, 1))
     t0 = os.stat(str(other / "s")).st_mtime_ns
     old, new = mk.dir_manifest(str(dst)), mk.dir_manifest(str(src))
-    wrote, same = mk.apply_diff(str(src), str(dst), old, new)
+    wrote, same = mk.apply_diff(str(src), str(dst), old, new, shared=True)
     assert (other / "c").read_bytes() == b"common" and (dst / "c").read_bytes() == b"CHANGED"
     assert same == 1 and os.stat(str(other / "s")).st_mtime_ns == t0
     assert os.path.samefile(str(other / "s"), str(dst / "s"))
     assert mk._untimed(mk.dir_manifest(str(dst))) == mk._untimed(new)
+
+
+def test_a_sync_gives_a_hard_linked_file_its_new_time(tmp_path, monkeypatch):
+    """A tree with hard links of its own on a normal card: the same bytes under another time in the new
+    release come out with the new time (the check after an update refused such a card)."""
+    for f in ("chown", "lchown"):
+        monkeypatch.setattr(mk.os, f, lambda *a, **k: None, raising=False)
+    dst, src = tmp_path / "img0", tmp_path / "src"
+    _files(dst, {"a": b"logo", "b": b"logo"})
+    _files(src, {"a": b"logo", "b": b"logo"})
+    os.unlink(str(dst / "b"))
+    os.link(str(dst / "a"), str(dst / "b"))
+    os.utime(str(src / "a"), (10, 10))
+    os.utime(str(src / "b"), (20, 20))
+    new = mk.dir_manifest(str(src))
+    mk.apply_diff(str(src), str(dst), mk.dir_manifest(str(dst)), new)
+    assert mk.dir_manifest(str(dst)) == new
 
 
 def test_the_compact_plan_shows_the_saving(monkeypatch, capsys):

@@ -226,7 +226,7 @@ public static class PadVideo {
         }
         for (int i = 0; i < 3; i++) btn[i] = vf.Buttons[i].Length > 0 ? PadRuntime.FindSwitch(vf.Buttons[i]) : -1;
         on = m;
-        began = t0 = lastSearch = statT = Time.unscaledTime;
+        began = t0 = lastSearch = statT = PadTime.Now;
         steps = behind = frames = 0; drawMs = drawMax = 0; lastSub = uint.MaxValue; totAt = -1f; totA = -1; nchg = 0; lastIn = 0; clip = -1; clipDone = false; finished = false;
         outcome = -1; paid = 0;
         // the ball held, the flippers dead, the ball search waiting, the game's music quiet
@@ -297,7 +297,7 @@ public static class PadVideo {
             try { if (File.Exists(Trigger(r, "go"))) go = File.ReadAllText(Trigger(r, "go")).Trim(); } catch (Exception) { }
             if (go != heldAt.ToString()) return true;
             held = false;
-            t0 = Time.unscaledTime - steps / 60f;          // the held time is not owed
+            t0 = PadTime.Now - steps / 60f;          // the held time is not owed
             Loader.Log("vm " + vf.Slug + ": goes on from step " + pStepNo());
             return false;
         }
@@ -308,7 +308,7 @@ public static class PadVideo {
 
     public static void Tick(PadRuntime r) {
         if (on == null) return;
-        float now = Time.unscaledTime;
+        float now = PadTime.Now;
         if (totAt >= 0f) {             // the total on the last frame, then the game has its screen back
             if ((now - totAt) * 1000f >= TOTAL_MS) { var tm = on; Finish(r, totWord, false); r.EndVideo(tm, totWord); return; }
             Draw();
@@ -362,7 +362,7 @@ public static class PadVideo {
         bool clipOurs = clip >= 0 && vp != null;
         uint sn = pStepNo();
         if (totAt >= 0f) {             // the band fading in: the same list again, a frame a fade
-            float ms = (Time.unscaledTime - totAt) * 1000f;
+            float ms = (PadTime.Now - totAt) * 1000f;
             int a = ms >= TOTAL_FADE_MS ? 256 : (int)(ms * 256f / TOTAL_FADE_MS);
             if (a != totA) { pTotal(1, totPts, a); if (pSubmit(fw, fh, pCover() != 0 ? 0u : STRAIGHT) != 0) totA = a; }
         } else if (sn != lastSub && pSubmit(fw, fh, pCover() != 0 ? 0u : STRAIGHT) != 0) lastSub = sn;   // a new list only
@@ -454,7 +454,7 @@ public static class PadVideo {
         Loader.Log("vm " + vf.Slug + ": END steps=" + pStepNo() + " hash=" + pHash().ToString("x16") + " outcome=" + pOutcome() +
             " score=" + pScore() + " (" + why + ")");
         on = null;
-        m.EndedAt = Time.unscaledTime;
+        m.EndedAt = PadTime.Now;
         string kick = "";
         // the coil named after the holder that started the play goes first; the game's own asks are the fallback
         string hold = m.Start.Count > 0 ? Glue.SwitchName(m.Start[0]) : "";
@@ -496,7 +496,7 @@ public static class PadVideo {
         if (pFree != null) pFree();
         Loader.Log("vm " + vf.Slug + ": ended - " + why + kick + "; flippers " + (!flippersOff ? "were never off" : outside && why.Contains("tilt") ? "left to the game" : "back") +
             "; " + frames + " frames drawn, " + (frames > 0 ? (drawMs / frames).ToString("0.00") : "-") + " ms a frame on average (" + drawMax.ToString("0.00") +
-            " the most) on the drawing thread; " + (Time.unscaledTime - began).ToString("0.0") + " s");
+            " the most) on the drawing thread; " + (PadTime.Now - began).ToString("0.0") + " s");
     }
 }
 }

@@ -29,6 +29,9 @@ from ...core.rawdevice import RawDeviceFile
 from ..stern.ext4 import Ext4Error, Ext4Reader
 
 PINSTALL_DIR = "/home/ubuntu/pinstall"
+#: Where the installer program sits: CGC's Debian cards, then the buildroot
+#: cards, which keep the payload beside it (formats.EMMC_PATHS).
+PINSTALL_DIRS = (PINSTALL_DIR, "/opt/pinstall")
 PROCSTAT = "procstat.txt"
 
 # procstat.txt progress tick, e.g. "[37% of 3472Mb]".
@@ -244,12 +247,12 @@ def _armed_journal_problem(pending, payload_mtime):
         "the card.")
 
 
-# A real CGC install payload (emmc.img) is 2-4 GB.  Anything under this is an
+# A real CGC install payload (emmc.img) is 0.7-4 GB.  Anything under this is an
 # empty or truncated payload the installer can't copy.
 MIN_PLAUSIBLE_EMMC = 256 * 1024 * 1024
 
 
-def _assess_payload_size(size, mtime, now):
+def _assess_payload_size(size, mtime, now, path="/emmc.img"):
     """Return a problem string if the emmc.img payload is implausibly small,
     else ``None``.  Pure (no I/O) so the verdict wording is unit-testable.
 
@@ -280,8 +283,8 @@ def _assess_payload_size(size, mtime, now):
         "on v0.34.1+ (which aborts a build with an empty payload), and "
         "re-flash.")
     return (
-        f"The install payload /emmc.img is only {size:,} bytes (should be "
-        "~2-4 GB). This empty/truncated payload IS the SHELL ERROR: the "
+        f"The install payload {path} is only {size:,} bytes (should be "
+        "0.7 to 4 GB). This empty/truncated payload IS the SHELL ERROR: the "
         "machine's copy step has nothing to write. " + origin)
 
 
@@ -293,19 +296,41 @@ def _holds_a_game(dev, linux):
     """True when a Linux partition holds a CGC game folder at its root (the
     game partition of a card that boots it directly) and none holds the
     installer's emmc.img."""
-    from .games import GAME_DB
-    paths = [f"{i['asset_subtree']}/{i.get('data_dir', '')}".rstrip("/")
-             for i in GAME_DB.values() if i.get("asset_subtree")]
+    from .formats import EMMC_PATHS
+    from .games import GAME_DB, asset_subtrees
+    paths = [f"{sub}/{i.get('data_dir', '')}".rstrip("/")
+             for i in GAME_DB.values() for sub in asset_subtrees(i)]
     game = False
     for p in linux:
         try:
             r = Ext4Reader(dev, p["start_bytes"], p["size_bytes"])
-            if _resolve(r, "/emmc.img") is not None:
+            if any(_resolve(r, x) is not None for x in EMMC_PATHS):
                 return False
             game = game or any(_resolve(r, x) is not None for x in paths)
         except Exception:
             continue
     return game
+
+
+def _pinstall_dir(reader):
+    """``(folder, inode)`` of the installer program, or ``(None, None)``."""
+    for d in PINSTALL_DIRS:
+        ino = _resolve(reader, d)
+        if ino is not None:
+            return d, ino
+    return None, None
+
+
+def _one_partition_installer(dev, linux):
+    """True for a card whose only Linux partition holds the installer and its
+    payload both (Cactus Canyon 1.1.7 by Lyman Sheats, PAD-2432)."""
+    if len(linux) != 1:
+        return False
+    try:
+        r = Ext4Reader(dev, linux[0]["start_bytes"], linux[0]["size_bytes"])
+        return _resolve(r, PINSTALL_DIRS[1]) is not None
+    except Exception:
+        return False
 
 
 def diagnose_installer_card(path, log=None):
@@ -341,7 +366,7 @@ def diagnose_installer_card(path, log=None):
                 "This is a game card that starts the game directly, not a CGC "
                 "installer card. Card diagnostics checks installer cards only; "
                 "this one has no installer step that could fail.")
-        if len(linux) < 2:
+        if len(linux) < 2 and not _one_partition_installer(dev, linux):
             raise ValueError(
                 "This doesn't look like a CGC installer card (expected two "
                 "Linux partitions; found %d)." % len(linux))
@@ -350,21 +375,22 @@ def diagnose_installer_card(path, log=None):
                 f"{p['size_bytes'] / 2**30:.2f} GiB")
         say("")
 
-        # P2 = installer rootfs (lowest-LBA 0x83); P3 = data (highest).
+        # P2 = installer rootfs (lowest-LBA 0x83); P3 = data (highest).  A
+        # one-partition card has both on the same one.
         rootfs = min(linux, key=lambda p: p["start_bytes"])
         data = max(linux, key=lambda p: p["start_bytes"])
 
         # ---- installer rootfs: pinstall dir + procstat.txt ----------------
         _log("Reading installer rootfs (P%d)..." % rootfs["index"])
         r2 = Ext4Reader(dev, rootfs["start_bytes"], rootfs["size_bytes"])
-        pin_ino = _resolve(r2, PINSTALL_DIR)
+        pin_dir, pin_ino = _pinstall_dir(r2)
         if pin_ino is None:
             raise ValueError(
                 f"No {PINSTALL_DIR} directory on P{rootfs['index']} -- not a "
                 f"CGC installer card (or a game/backup card, not an "
                 f"installer).")
 
-        say(f"[P{rootfs['index']}] installer files ({PINSTALL_DIR}):")
+        say(f"[P{rootfs['index']}] installer files ({pin_dir}):")
         entries = {}
         for name, child, _ft in r2._iter_dir(r2.read_inode(pin_ino)):
             if name in (".", ".."):
@@ -477,22 +503,28 @@ def diagnose_installer_card(path, log=None):
                 else:
                     say(f"    pending transactions: {journal_pending[0]}, "
                         f"newest committed {_fmt_when(journal_pending[1])}")
-        emmc_ino = _resolve(r3, "/emmc.img")
+        from .formats import EMMC_PATHS
+        emmc_path = (EMMC_PATHS[1] if len(linux) == 1 else EMMC_PATHS[0])
+        for cand in EMMC_PATHS:
+            emmc_ino = _resolve(r3, cand)
+            if emmc_ino is not None:
+                emmc_path = cand
+                break
         if emmc_ino is None:
-            say("  /emmc.img: MISSING -- the installer has nothing to copy; "
+            say(f"  {emmc_path}: MISSING -- the installer has nothing to copy; "
                 "this alone causes SHELL ERROR immediately after the "
                 "countdown.")
             problems.append(
-                "The install payload /emmc.img is MISSING from the card. The "
+                f"The install payload {emmc_path} is MISSING from the card. The "
                 "installer's copy step has no source file, so it fails "
                 "instantly (SHELL ERROR).")
         else:
             node = r3.read_inode(emmc_ino)
             mt = _inode_mtime(r3, emmc_ino)
-            say(f"  /emmc.img: present, {node['size']:,} bytes, modified "
+            say(f"  {emmc_path}: present, {node['size']:,} bytes, modified "
                 f"{_fmt_when(mt)}")
             now = datetime.datetime.now(datetime.timezone.utc)
-            bad = _assess_payload_size(node["size"], mt, now)
+            bad = _assess_payload_size(node["size"], mt, now, emmc_path)
             if bad is not None:
                 say(f"  *** PROBLEM: this payload is far too small (a real "
                     f"Pulp Fiction payload is ~3.6 GB). An empty or truncated "

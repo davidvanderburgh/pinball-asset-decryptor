@@ -5,7 +5,9 @@ CGC's own card image, the way `tools/pb_emu` runs Predator: the machine's
 real program on its real OS, with the boards it talks to emulated. It boots
 to attract mode and takes switches: coins give credits, Start starts a game,
 the trough serves a ball into the shooter lane, the plunger puts it in play,
-targets score, a drain returns it (PAD-274). Always hidden, always muted.
+targets score, a drain returns it (PAD-274). The app's Emulate tab
+starts it with `watch.sh` (PAD-2382); its windows and sound are the ones in
+`tools/cgc_emu`. `run_game.sh` on its own is hidden and muted.
 
 | title | image | status (2026-09-30) |
 |---|---|---|
@@ -55,7 +57,7 @@ python3 tools/cgcpf_emu/sw.py tap "jet left"    # any name from `sw.py list`
 python3 tools/cgcpf_emu/sw.py drain
 bash tools/cgcpf_emu/shot.sh /mnt/c/tmp/pf.png
 bash tools/cgcpf_emu/killgame.sh
-bash tools/cgcpf_emu/bootcheck.sh PulpFiction102   # VERDICT line
+bash tools/cgcpf_emu/bootcheck.sh PulpFiction102-<key>   # VERDICT line
 bash tools/cgcpf_emu/build.sh                   # developers: rebuild pfshim.so
 ```
 
@@ -93,8 +95,6 @@ network socket (it only asks the interface for its IP and MAC).
 
 ## Not done yet
 
-* **The Emulate tab.** A follow-up ticket: this rig speaks `status.sh`
-  key=value lines and posts to the rig board like the others.
 * **Drop targets, the briefcase motor, the saucers** are not modelled: the
   power-up test logs 4 switch errors and a briefcase motor timeout, and the
   game plays on.

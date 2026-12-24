@@ -85,6 +85,11 @@ public sealed class Detour {
     }
 }
 
+// Unity's clock without what a watched run (PAD-2392: Try it, Pause) stood still: a machine's is Unity's own.
+public static class PadTime {
+    public static float Now { get { return (float)BWatch.Clock(Time.unscaledTime); } }
+}
+
 public static class Loader {
     public const string Version = "2";
     public static readonly string LogPath =
@@ -200,8 +205,8 @@ public class CMode : IBMode {
     public string BFile { get { return File; } }
     public bool BRunning { get { return Running; } }
     public int BSeconds { get { return Seconds; } }
-    public double BLeft { get { return EndsAt > 0 ? Math.Max(0.0, EndsAt - Time.unscaledTime) : 0.0; } }
-    public void BSetLeft(double secs) { EndsAt = Time.unscaledTime + (float)Math.Max(0.0, secs); }
+    public double BLeft { get { return EndsAt > 0 ? Math.Max(0.0, EndsAt - PadTime.Now) : 0.0; } }
+    public void BSetLeft(double secs) { EndsAt = PadTime.Now + (float)Math.Max(0.0, secs); }
     public long BMade { get { return Made; } }
     public long BTotal { get { return Total; } set { Total = value; } }
     public string BTitle { get { return Title; } set { Title = value; } }
@@ -362,7 +367,7 @@ public class PadRuntime {
         float litAt;
 
         public BlocksHost(PadRuntime r) { this.r = r; }
-        public double Now() { return Time.unscaledTime; }
+        public double Now() { return PadTime.Now; }
         public void Log(string s) { Loader.Log(s); }
         public bool Playing() { return r.Playing(); }
         public bool InGame() { return r.Playing(); }
@@ -398,7 +403,7 @@ public class PadRuntime {
                 ms = Math.Max(100, Math.Min(5000, ms));
                 string how = Glue.CoilHold(name, 8);
                 if (how == null) { Loader.Log(m.Name + ": coil " + name + " is not one of this game's coils"); return; }
-                held.Add(new HeldCoil { M = m, Coil = name, Until = Time.unscaledTime + ms / 1000f });
+                held.Add(new HeldCoil { M = m, Coil = name, Until = PadTime.Now + ms / 1000f });
                 Loader.Log(m.Name + ": coil " + name + " held " + ms + " ms (" + how + ")");
                 return;
             }
@@ -408,7 +413,7 @@ public class PadRuntime {
 
         // a held coil's time up, or its mode's end: let go
         public void Release(CMode m) {
-            foreach (var h in held.Where(x => m == null ? x.Until <= Time.unscaledTime : x.M == m).ToList()) {
+            foreach (var h in held.Where(x => m == null ? x.Until <= PadTime.Now : x.M == m).ToList()) {
                 held.Remove(h);
                 Glue.CoilRelease(h.Coil);
                 Loader.Log(h.M.Name + ": let go of " + h.Coil);
@@ -426,7 +431,7 @@ public class PadRuntime {
 
         public void Tick() {
             Release(null);
-            float now = Time.unscaledTime;
+            float now = PadTime.Now;
             if (now - litAt < 0.25f) return;
             litAt = now;
             foreach (var kv in lit) Glue.LampSet(kv.Key, PadAccess.Ours(kv.Key, Rgb(kv.Value)));   // PAD-2138
@@ -614,7 +619,7 @@ public class PadRuntime {
 
     public void OnBallStart() {
         ballLive = true;
-        ballAt = Time.unscaledTime;
+        ballAt = PadTime.Now;
         validSeen = false;
         mbSince = 0f; mbWas = false;
         lastRunning = null;
@@ -665,7 +670,7 @@ public class PadRuntime {
         // a game on, its ball about to start (Scooby-Doo and Looney Tunes start their Skillshot a moment before
         // their ball_start): a start something takes the place of waits for the ball, then is looked at
         if (!Playing() && Glue.HasPlayers() && PlaceClaims(names)) {
-            if (placeEarly.Count == 0) placeEarlyAt = Time.unscaledTime;
+            if (placeEarly.Count == 0) placeEarlyAt = PadTime.Now;
             placeEarly.Add(new KeyValuePair<string[], Action>(names, go));
             return true;
         }
@@ -719,7 +724,7 @@ public class PadRuntime {
         if (m.Once == "game" && m.RanThisGame) return "already ran this game (start_once)";
         if (m.StartMax > 0 && m.RunsGame >= m.StartMax) return "started " + m.RunsGame + " time(s) this game, its start_max";
         if (m.Cooldown > 0 && m.EndedAt > 0f) {
-            float left = m.Cooldown - (Time.unscaledTime - m.EndedAt);
+            float left = m.Cooldown - (PadTime.Now - m.EndedAt);
             if (left > 0f) return "cooling down, " + (int)Math.Ceiling(left) + " s left";
         }
         if (m.Needs.Length > 0) {
@@ -891,7 +896,7 @@ public class PadRuntime {
         try { PadSounds.Shot(sw); } catch (Exception e) { Loader.Log("sounds: " + e); }        // PAD-2134: sounds on shots
         try { IdlePause.Saw(sw); } catch (Exception e) { Loader.Log("idle_pause: " + e); }    // PAD-2164: play
         if (PadVideo.Any()) return;          // PAD-1675: the ball is held; the buttons are the video mode's
-        float now = Time.unscaledTime;
+        float now = PadTime.Now;
         if (!validSeen && IsPlayfield(sw)) { validSeen = true; GameEvent("valid_playfield"); }
         var ran = HasBlocks ? new HashSet<IBMode>(All.Where(x => x.Running).Cast<IBMode>()) : null;
         foreach (var m in All) {
@@ -922,11 +927,11 @@ public class PadRuntime {
         m.Total = 0;
         ApplyLevels(m);                          // PAD-2130: the player up's handicap and the difficulty
         Coop.Online(m, 0, -1);                   // PAD-2137: online start
-        m.EndsAt = m.Seconds > 0 ? Time.unscaledTime + m.Seconds : 0f;
+        m.EndsAt = m.Seconds > 0 ? PadTime.Now + m.Seconds : 0f;
         if (m.Blk != null) { m.Title = m.Title0; m.K["music"] = m.Music0; }    // PAD-2039: a run starts with its own
         Loader.Log(m.Name + ": STARTED (" + (m.Seconds > 0 ? m.Seconds + " s" : "until the ball ends") + ")");
         Sound(m, "sound_start");
-        m.StartedAt = Time.unscaledTime;
+        m.StartedAt = PadTime.Now;
         m.RunPlayer = Glue.Player();             // PAD-2293
         m.MbServed = false; m.OneSince = 0f; m.Added = 0; m.LampPhase = -1;
         try { Files.Music(this, m, true); Files.Show(this, m, true); } catch (Exception e) { Loader.Log(m.Name + ": files: " + e); }
@@ -1006,7 +1011,7 @@ public class PadRuntime {
         if (!m.Running) return;
         if (PadVideo.Playing(m)) PadVideo.Finish(this, why ?? "the mode ended", true);   // PAD-1675: from outside
         m.Running = false;
-        m.EndedAt = Time.unscaledTime;           // cooldown (PAD-1508)
+        m.EndedAt = PadTime.Now;           // cooldown (PAD-1508)
         // PAD-2137: online won (completed, its end shot, a video mode won, or its clock run out when it has neither an
         // end shot nor shots to finish), then online end
         bool won = (why == null && m.Complete > 0 && m.Made >= m.Complete) || why == "won" ||
@@ -1038,7 +1043,7 @@ public class PadRuntime {
     }
 
     public void Frame() {
-        float now = Time.unscaledTime;
+        float now = PadTime.Now;
         try { PadPage.Tick(); } catch (Exception e) { Loader.Log("settings page: " + e); }   // PAD-2130
         try { Practice.Tick(this); } catch (Exception e) { Loader.Log("practice: " + e); }    // PAD-2132
         try { IdlePause.Tick(this, Playing()); } catch (Exception e) { Loader.Log("idle_pause: " + e); }   // PAD-2164
@@ -1139,7 +1144,7 @@ public class PadRuntime {
         string how = Glue.CoilHold(m.HoldCoil, m.HoldPower);
         if (how == null) { Loader.Log(m.Name + ": coil_hold " + m.HoldCoil + ": not one of this game's coils"); return; }
         m.Held = true;
-        m.HeldUntil = Time.unscaledTime + m.HoldMs / 1000f;
+        m.HeldUntil = PadTime.Now + m.HoldMs / 1000f;
         Loader.Log(m.Name + ": holding " + m.HoldCoil + " for " + m.HoldMs + " ms at " + m.HoldPower + " of 32 (" + how + ")");
     }
 
@@ -1156,7 +1161,7 @@ public class PadRuntime {
 
     void Multiball(CMode m) {
         int have = Math.Max(1, Glue.BallsInPlay());
-        m.MbServed = true; m.MbSeen = false; m.MbAt = Time.unscaledTime; m.OneSince = 0f;
+        m.MbServed = true; m.MbSeen = false; m.MbAt = PadTime.Now; m.OneSince = 0f;
         Loader.Log(m.Name + ": multiball, " + m.MbBalls + " balls in play wanted, " + have + " now" +
             (m.MbBalls > have ? ": " + Glue.AddBalls(m.MbBalls - have) : ""));
         if (m.MbSave > 0) Save(m, m.MbSave, Math.Max(2, m.MbBalls));       // every ball in play
@@ -1487,7 +1492,7 @@ public static class PadLevels {
             if (File.Exists(SavePath) && PadRuntime.Parse(File.ReadAllText(SavePath)).TryGetValue("saved_progress", out sv) &&
                 Array.IndexOf(SvKeys, sv) >= 0) Sv = Array.IndexOf(SvKeys, sv);
         } catch (Exception) { }
-        Store = new SavedStore(Loader.Log, () => Time.unscaledTime);
+        Store = new SavedStore(Loader.Log, () => PadTime.Now);
         Store.Load(Path.Combine(Path.GetDirectoryName(SavePath) ?? ".", SvFile));
         SavedCheck("boot");
     }
@@ -1587,7 +1592,7 @@ public static class PadPage {
         if (r && !rDown) Down(false);
         if (!l && lDown) Up(true);
         if (!r && rDown) Up(false);
-        float now = Time.unscaledTime;
+        float now = PadTime.Now;
         if (open) {
             if (now - last >= Idle && !(lDown || rDown)) Close((int)Idle + " s with no press");
             return;
@@ -1607,7 +1612,7 @@ public static class PadPage {
     static void Up(bool isLeft) {
         if (isLeft) lDown = false; else rDown = false;
         if (!open) return;
-        last = Time.unscaledTime;
+        last = PadTime.Now;
         if (chord || opening) {
             if (!(lDown || rDown)) {
                 if (opening) opening = false;
@@ -1628,7 +1633,7 @@ public static class PadPage {
     }
 
     static void Open() {
-        open = true; opening = true; row = 0; last = Time.unscaledTime; heldAt = -1f;
+        open = true; opening = true; row = 0; last = PadTime.Now; heldAt = -1f;
         Loader.Log("settings page: OPEN");
         Draw();
     }
@@ -1670,13 +1675,13 @@ public static class IdlePause {
 
     public static void Saw(int sw) {
         if (!PadLevels.IpOn || !PadRuntime.IsPlayfield(sw)) return;
-        last = Time.unscaledTime;
+        last = PadTime.Now;
         if (held) Hold(false, "a playfield switch: " + Glue.SwitchName(sw));
     }
 
     public static void Release(string why) {
         if (held) Hold(false, why);
-        last = Time.unscaledTime;
+        last = PadTime.Now;
     }
 
     static void Hold(bool on, string why) {
@@ -1689,7 +1694,7 @@ public static class IdlePause {
     }
 
     public static void Tick(PadRuntime r, bool playing) {
-        float now = Time.unscaledTime, dt = was > 0 && now > was ? now - was : 0f;
+        float now = PadTime.Now, dt = was > 0 && now > was ? now - was : 0f;
         was = now;
         if (!PadLevels.IpOn) return;
         bool multi = playing && Glue.BallsInPlay() > 1;
@@ -1736,7 +1741,7 @@ public static class Practice {
 
     // once a frame, after the settings page
     public static void Tick(PadRuntime r) {
-        float now = Time.unscaledTime;
+        float now = PadTime.Now;
         bool l = PadPage.IsReady && Glue.SwitchHeld(PadPage.LeftSw), rt = PadPage.IsReady && Glue.SwitchHeld(PadPage.RightSw);
         bool lEdge = l != lWas, rEdge = rt != rWas;
         lWas = l; rWas = rt;
@@ -1778,7 +1783,7 @@ public static class Practice {
     }
 
     static void Open(PadRuntime r, int s, string why) {
-        open = true; sel = s; last = Time.unscaledTime; armed = 0;
+        open = true; sel = s; last = PadTime.Now; armed = 0;
         Loader.Log("practice: menu OPEN (" + why + "), " + Picks(r).Count + " of ours: " + Name(r));
         Draw(r);
     }
@@ -1810,7 +1815,7 @@ public static class Practice {
 
     public static void BallStart(PadRuntime r) {
         if (Game == null) return;
-        ballAt = flipAt = Time.unscaledTime; endAt = -1f; started = false;
+        ballAt = flipAt = PadTime.Now; endAt = -1f; started = false;
         string lb;
         try { lb = Glue.LastBall() ?? "no player"; } catch (Exception e) { lb = "FAILED: " + e.Message; }
         Loader.Log("practice: the player's last ball (" + lb + ")");
@@ -1849,7 +1854,7 @@ public static class Practice {
         try { Glue.LastBallUndo(); } catch (Exception) { }
         Loader.Log("practice: the practice game is over (not posted)");
         again = Game;
-        againAt = Time.unscaledTime + AgainAfter;
+        againAt = PadTime.Now + AgainAfter;
     }
 }
 
@@ -1869,7 +1874,7 @@ public static class PadAttract {
     static readonly List<int> door = new List<int>();
     static readonly HashSet<int> doorDown = new HashSet<int>();
     static float every = 60f, nextAt, until, doorAt = -1e9f;
-    // the wall clock: Time.unscaledTime ran seconds ahead in a few frames while Halloween's attract loaded (PAD-2136 rig)
+    // the wall clock: PadTime.Now ran seconds ahead in a few frames while Halloween's attract loaded (PAD-2136 rig)
     static readonly long born = DateTime.UtcNow.Ticks;
     static float Wall() { return (float)((DateTime.UtcNow.Ticks - born) / 1e7); }
     static bool inside, ended, lWas, rWas;
@@ -2329,7 +2334,7 @@ public class Panel {
     }
 
     public void Timer(CMode m) {
-        int secs = m.EndsAt > 0 ? Mathf.Max(0, Mathf.CeilToInt(m.EndsAt - Time.unscaledTime)) : -1;
+        int secs = m.EndsAt > 0 ? Mathf.Max(0, Mathf.CeilToInt(m.EndsAt - PadTime.Now)) : -1;
         if (secs == lastSecs) return;
         lastSecs = secs;
         timer.text = secs < 0 ? "" : secs.ToString(CultureInfo.InvariantCulture);
@@ -2792,7 +2797,7 @@ public static class Coop {
             if (panel == null) panel = new Panel();
             style.Title = title;
             panel.Page(style, val, foot);
-            hideAt = Time.unscaledTime + secs;
+            hideAt = PadTime.Now + secs;
         } catch (Exception e) { Loader.Log("co-op: drawing failed: " + e.Message); }
     }
 
@@ -2802,7 +2807,7 @@ public static class Coop {
     // once a frame: the player up's score, and the banner's time
     public static void Tick() {
         if (inGame && Game != 0 && Glue.HasPlayers()) See(Glue.Player(), Glue.PlayerScore());
-        if (hideAt > 0f && Time.unscaledTime >= hideAt) Hide();
+        if (hideAt > 0f && PadTime.Now >= hideAt) Hide();
     }
 
     // ---- online lines: online = <start|shot|won|end> <count> <n> [switch]
@@ -3218,7 +3223,7 @@ public class Boards {
                 return;
             }
             var r = new Best { Points = Math.Max(0, Math.Min(PointsMax, (long)m.Total)), Won = won,
-                Seconds = Math.Max(0, Math.Min(SecondsMax, (int)(Time.unscaledTime - m.StartedAt))) };
+                Seconds = Math.Max(0, Math.Min(SecondsMax, (int)(PadTime.Now - m.StartedAt))) };
             bool top = false;
             foreach (var b in list) {      // every board it is on: two groups can share one mode
                 if (b.Mode != m.Name) continue;

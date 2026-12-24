@@ -193,19 +193,6 @@ def test_switches_button_needs_a_running_game(rig, monkeypatch, tmp_path):
         assert not w.call(NS + ".switches")
 
 
-def test_launch_lines_move_the_footer(rig, tmp_path):
-    with web_app(tmp_path, mfr="bof") as w:
-        w.call("ui.select_tab", NS)
-        svc = _svc(w)
-        seen = []
-        svc._footer = lambda kind, pct=None, text="": seen.append((kind, pct))
-        for line in ("== Decrypt ==", "progress 40", "== Boards ==",
-                     "== Game ==", "== Ready =="):
-            svc._footer_line(line)
-        assert seen == [("copy", 0), ("copy", 40), ("boot", None),
-                        ("techalerts", None), ("run", None)]
-
-
 def test_title_keys_come_from_the_plugin():
     from pinball_decryptor.webui import emulate_bof_core as core
     from pinball_decryptor.plugins.bof.games import GAME_DB

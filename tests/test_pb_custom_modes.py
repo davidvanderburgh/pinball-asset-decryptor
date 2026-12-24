@@ -286,6 +286,9 @@ def _tab(card):
 
         def get(self, k):
             return self.state.get(k)
+
+        def _watch_show(self):
+            pass
     return Tab()
 
 

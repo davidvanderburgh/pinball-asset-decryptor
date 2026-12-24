@@ -511,13 +511,14 @@ class ProjectsMixin:
     @rpc
     def change_history(self):
         """Project ▾ → Change history…: the folder's .history.log in a window
-        (with the OS viewer one click away), or why there is none yet."""
-        from ..core import history_log
+        (with the OS viewer one click away) with the states it can go back to
+        (PAD-2343), or why there is none yet."""
+        from ..core import history_log, time_machine
         assets_dir = self._active_folder()
         if not assets_dir:
             return False
         path = history_log.path_for(assets_dir)
-        if not os.path.isfile(path):
+        if not os.path.isfile(path) and not self._tm_on(assets_dir) and not time_machine.points(assets_dir):
             _mb().showinfo(
                 "Change history",
                 "Nothing recorded for this folder yet.\n\nFrom now on, every "
@@ -1176,6 +1177,8 @@ class ProjectsMixin:
         if not _mb().askyesno(title, msg):
             return False
         self._flush_tabs()
+        if not self._tm_keep(target):
+            return False
         data, n_slots = rx.import_record(staged_changes.load(target), records)
         staged_changes.save(target, data)
         bits = ["%s on %d slot(s)" % (rx.words(counts), n_slots)]

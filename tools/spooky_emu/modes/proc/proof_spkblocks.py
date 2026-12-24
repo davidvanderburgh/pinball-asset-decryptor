@@ -23,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MODES = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(MODES)), "mode_views"))
 import bits_case as BC  # noqa: E402
+import log_case as LC  # noqa: E402
 
 #: A lights B; B (lit) starts BLK; a ramp is one of its scoring shots; A then C is its combo and C's first hit;
 #: the warm timer runs out; D: BLK starts TWO (2 balls, PAD-2240); C again: BLK ends TWO, then itself; the drains
@@ -44,7 +45,7 @@ EXPECT = (
     "BLK says: C twice: the end", "BLK ends the mode TWO", "BLK: lights off", "BLK says: ended after 3 or more switches",
 "the game's Skillshot", "BLK says: BLK: the game's Skillshot started",
     "BLK says: BLK: a drain", "TWO says: TWO over", "BLK says: BLK: the ball ended",
-) + tuple("BLK says: " + e for e in BC.expect())
+) + tuple("BLK says: " + e for e in BC.expect()) + tuple("BLK " + e for e in LC.expect("bonus"))
 
 
 def n(v):
@@ -223,7 +224,7 @@ def programs(port):
                 {"op": "panel", "show": "on"},
                 {"op": "sound", "sound": "hit.wav"}, {"op": "music", "bed": "tune.wav"},
                 {"op": "timer_start", "timer": "warm", "ms": n(6000)},
-                {"op": "ball_save", "seconds": 5}] + every_cond + BC.blocks()},
+                {"op": "ball_save", "seconds": 5}] + every_cond + BC.blocks() + LC.blocks("bonus")},
             {"hat": {"kind": "timer_done", "timer": "warm"}, "do": [
                 log("warm timer done"), {"op": "set_time", "seconds": n(40), "at_least": True},
                 {"op": "set_time", "seconds": n(35)}, {"op": "jjp_coil", "coil": coil, "ms": 0},

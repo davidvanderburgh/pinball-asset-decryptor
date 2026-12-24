@@ -133,11 +133,17 @@ fi
 # restart of it), reading the folder the app built (plugins/pb/video_modes.py), copied into the rig.
 VM_PRE=""
 VM_ENV=""
+rm -rf "$PB_RIG/blk"
 if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     rm -rf "$PB_RIG/vm"; cp -r "$PADVM_DIR" "$PB_RIG/vm"; chmod -R a+rwX "$PB_RIG/vm"
     cp -f "${PADVM_SO:-$(dirname "$0")/../padvm/padvm_pbio.so}" "$PB_RIG/padvm_pbio.so"; chmod 755 "$PB_RIG/padvm_pbio.so"
     VM_PRE="$PB_RIG/padvm_pbio.so:"
     VM_ENV="PADVM_DIR=$PB_RIG/vm "
+    # PAD-2392: a watched Blocks mode (the Modes tab's Try it) says in here which block runs
+    if [ -f "$PB_RIG/vm/watch.id" ]; then
+        mkdir -p "$PB_RIG/blk"; chmod 777 "$PB_RIG/blk"; cp -f "$PB_RIG/vm/watch.id" "$PB_RIG/blk/watch.id"
+        VM_ENV="${VM_ENV}PAD_BLK_DIR=$PB_RIG/blk "
+    fi
     echo "run_game.sh: video mode folder $PB_RIG/vm (from $PADVM_DIR)"
 fi
 # The video link: pinprog's fixed TCP 5555, moved per slot by the shim.

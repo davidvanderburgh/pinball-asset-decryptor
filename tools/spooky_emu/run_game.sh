@@ -288,7 +288,13 @@ fi
 [ -f "$UPTEST/override.cfg" ] && grep -q 'pad_modes.gd' "$UPTEST/override.cfg"     && echo "run_game.sh: override.cfg adds PAD's mode runtime (pad/pad_modes.gd)"
 [ -n "$LAUNCH_PRE" ] && echo "run_game.sh: the launch line preloads $LAUNCH_PRE" && LAUNCH_PRE="$LAUNCH_PRE:"
 PADMODES_ENV=""
-[ "${SPK_PADMODES_PORT:-0}" = 1 ] && PADMODES_ENV="PADMODES_PORT=/game/logs/padmodes_port.json"
+rm -rf "$SPK_RIG/blk"
+if [ -n "${SPK_PAD_OVERLAY:-}" ] && [ -f "$SPK_PAD_OVERLAY/watch.id" ]; then
+    # PAD-2392: the Modes tab watches these blocks run (blkwatch.sh)
+    mkdir -p "$SPK_RIG/blk"; cp -f "$SPK_PAD_OVERLAY/watch.id" "$SPK_RIG/blk/"; chown -R "$SPK_USER": "$SPK_RIG/blk"
+    PADMODES_ENV="PAD_BLK_DIR=$SPK_RIG/blk"
+fi
+[ "${SPK_PADMODES_PORT:-0}" = 1 ] && PADMODES_ENV="$PADMODES_ENV PADMODES_PORT=/game/logs/padmodes_port.json"
 
 cat > "$SPK_RIG/ns.sh" <<EOF
 hostname pad-rig-$SPK_SLOT

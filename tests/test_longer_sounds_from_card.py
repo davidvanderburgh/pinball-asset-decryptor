@@ -8,6 +8,7 @@ its sound in audio/ as a replacement, the stock file kept in .orig/.
 Fast, no card and no firmware.
 """
 import json
+import os
 import struct
 
 from pinball_decryptor.core import checksums, staged_originals
@@ -89,6 +90,21 @@ def test_the_card_s_own_sounds_keep_their_loudness_until_replaced(tmp_path):
     # a sound the user replaces after the extract is theirs again
     (proj / "audio" / "idx0200.wav").write_bytes(b"the user's own")
     assert sorted(E._card_own_sounds(str(proj), edits)) == [100]
+
+
+def test_a_sound_cut_in_the_temp_folder_of_another_drive_is_not_the_card_s_own(tmp_path, monkeypatch):
+    # a Write cuts a sound to its room in the temp folder: with the project on H: and that on C: it stopped with
+    # "path is on mount 'C:', start on mount 'H:'"
+    proj = _project(tmp_path)
+    E.longer_sounds_from_card(str(proj))
+    real, cut = os.path.relpath, str(tmp_path / "work" / "idx0200.wav")
+
+    def relpath(path, *a):
+        if path == cut:
+            raise ValueError("path is on mount 'C:', start on mount 'H:'")
+        return real(path, *a)
+    monkeypatch.setattr(E.os.path, "relpath", relpath)
+    assert sorted(E._card_own_sounds(str(proj), {100: "audio/idx0100 - ROAR.wav", 200: cut})) == [100]
 
 
 def test_on_a_card_grown_before_every_bankable_sound_goes_into_a_bank(monkeypatch, tmp_path):

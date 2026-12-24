@@ -769,9 +769,12 @@ def test_relink_and_history_without_records(tmp_path):
         _new_project(w, tmp_path)
         assert w.call("shellx.relink_open") is None
         assert w.asked[-1]["title"] == "Relink moved files"
+        from pinball_decryptor.core import history_log, time_machine
+        # PAD-2343: the window lists the states kept too, so it opens before anything is recorded
+        assert w.call("shellx.change_history") is True
+        time_machine.set_limit_gb(str(tmp_path / "p1"), 0)
         assert w.call("shellx.change_history") is False
         assert w.asked[-1]["title"] == "Change history"
-        from pinball_decryptor.core import history_log
         history_log.record(str(tmp_path / "p1"), ["picked a sound"])
         assert w.call("shellx.change_history") is True
         path = history_log.path_for(str(tmp_path / "p1"))

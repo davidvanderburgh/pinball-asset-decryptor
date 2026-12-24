@@ -79,12 +79,19 @@ PIXEL_EDITS_DIR = "Pixel edits"
 # (core.stem_split, PAD-2286): the user's own sounds for the card's slots,
 # never slots of their own.
 SPLIT_SONGS_DIR = "Split songs"
+
+#: Simon (2026-12-22): the videos, sounds and other files Compare projects brought in from another project
+MERGED_FILES_DIR = "Merged files"
 # "Voice studio" holds the callouts typed or recorded in the Replace Audio tab
 # (core.voice_takes, PAD-2284): the user's own sounds for the card's slots.
 VOICE_STUDIO_DIR = "Voice studio"
 # "Cut songs" holds the parts of songs "Use part of a song" saved (core.
 # song_cut, PAD-2313): the user's own sounds for the card's slots.
 CUT_SONGS_DIR = "Cut songs"
+# The time machine (core.time_machine, PAD-2343): its copies of the project, and
+# the user's own picked files it brought back beside a newer version of them.
+TIME_MACHINE_DIR = ".timemachine"
+RESTORED_FILES_DIR = "Restored files"
 # "Cut clips" holds the parts of clips "Use part of a clip" saved (core.
 # clip_cut, PAD-2344): the user's own clips for the card's slots.
 CUT_CLIPS_DIR = "Cut clips"
@@ -97,14 +104,17 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
                             SPLIT_SONGS_DIR, CUT_SONGS_DIR,
-                            CUT_CLIPS_DIR}) | VCS_DIRS
+                            CUT_CLIPS_DIR, TIME_MACHINE_DIR,
+                            RESTORED_FILES_DIR, MERGED_FILES_DIR}) | VCS_DIRS
 
 def pad_entries_at_root(source_dir, extra=()):
     """Names at the root of *source_dir* that the app put there, not the game:
-    :data:`NON_ASSET_DIRS` (and *extra*) always, plus every root dot-entry the
-    Extract baseline doesn't list (the sidecars, ``.orig/`` stock snapshots,
+    :data:`NON_ASSET_DIRS` (and *extra*) always, plus every root dot-entry and
+    :data:`TRACKING_SIDECARS` file the Extract baseline doesn't list
+    (callouts.csv, voices.json, ``.orig/`` stock snapshots,
     ``.hashcache.json`` ...). A packer that zips the whole project folder
-    leaves these out (PAD-2124: an American Pinball build shipped them).
+    leaves these out (PAD-2124: an American Pinball build shipped them;
+    PAD-2360: callouts.csv shipped inside the game).
 
     The baseline check keeps a game's own root dotfile in the build.  The
     Text tab's ``text/`` folder (core.text_manifest, PAD-2159) is ours by
@@ -117,7 +127,8 @@ def pad_entries_at_root(source_dir, extra=()):
         return skips
     from .text_manifest import FILENAME as text_manifest_file
     from .text_manifest import RELDIR as text_dir
-    ours = [n for n in names if n.startswith(".") or n == text_dir]
+    ours = [n for n in names if n.startswith(".") or n == text_dir
+            or n in TRACKING_SIDECARS]
     if not ours:
         return skips
     shipped = {rel.split("/")[0] for rel in read_baseline_any(source_dir)}
@@ -141,7 +152,7 @@ def pad_entries_at_root(source_dir, extra=()):
 # PAD-509: the log is written on every line the app logs, so with it in the
 # walk no Start ever found its set current, and a Godzilla project with every
 # picture color-corrected rebuilt 1,243 files on each one.
-FINGERPRINT_SKIP_DIRS = frozenset({"logs", "build", ".write_cache"})
+FINGERPRINT_SKIP_DIRS = frozenset({"logs", "build", ".write_cache", TIME_MACHINE_DIR})
 FINGERPRINT_SKIP_FILES = frozenset({".hashcache.json", ".probecache.json",
                                     ".history.log",
                                     # core.extract_feed's: an Extract's own notes

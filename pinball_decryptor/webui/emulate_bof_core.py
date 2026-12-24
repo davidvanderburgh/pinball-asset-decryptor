@@ -36,14 +36,14 @@ POLL_IDLE_MS = 10000
 POLL_FIRST_MS = 700
 
 #: watch.sh's step headers -> the footer ladder (copy = first chip).
-FOOTER_STEPS = (("== Decrypt ==", "copy", 0, "Decrypting the game…"),
-                ("== Boards ==", "boot", None, "Starting the boards…"),
-                ("== Game ==", "techalerts", None, "Starting the game…"),
-                ("== Ready ==", "run", None, "Game running"))
+SPLIT_STEPS = (("== Decrypt ==", "copy", "Decrypting the game…"),
+               ("== Boards ==", "boot", "Starting the boards…"),
+               ("== Game ==", "techalerts", "Starting the game…"))
 PHASES = ("Decrypt", "Boards", "Game", "Ready")
 
 #: watch.sh's exit codes that mean something a user can act on.
 EXIT_TEXT = {
+    2: "The .fun could not be read.",
     3: "Not enough free space in the app's Linux to unpack this build.",
     4: "This file is not a Barrels of Fun build the emulator knows "
        "(Dune, Winchester Mystery House or Labyrinth), or it is damaged.",

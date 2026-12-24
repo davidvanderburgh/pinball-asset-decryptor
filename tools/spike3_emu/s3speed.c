@@ -45,7 +45,8 @@
  *
  * THE WATCHDOG GUARD. As on Spike 2, a timed wait of 5 s or more keeps its
  * real length (PAD_SPEED_GUARD_MS): a watchdog must not fire because a
- * CPU-bound stretch took its real time at 4x. */
+ * CPU-bound stretch took its real time at 4x. While the clock is HELD such a
+ * wait does not run at all (PAD-2392, struct lwait). */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -283,6 +284,29 @@ static long long warp_budget(long long left)
     return r;
 }
 
+/* PAD-2392: A LONG WAIT WHILE THE CLOCK IS HELD. The game's dispatch thread
+ * polls for up to 10 s and ends the game (exit 5, DISPATCH TIMEOUT) when
+ * nothing came: a Pause of longer than that ended a game in play. So a
+ * poll or select of the guard's length counts only the real time the clock is
+ * NOT held, whether the hold came before it or while it waited: it waits in
+ * slices, each at most a second, 50 ms while held. `left`: what remains. */
+struct lwait { long long left, slice, from; int held; };
+static void lwait_next(struct lwait *w, struct shim_ts *ts)
+{
+    warp_poll();
+    w->held = w_on && !w_k;
+    w->slice = w->held ? 50000 : w->left < 1000000 ? w->left : 1000000;
+    w->from = real_clk_us(1);
+    us_ts(w->slice, ts);
+}
+/* The slice ran out with nothing there: is the whole wait over? */
+static int lwait_over(struct lwait *w)
+{
+    warp_poll();
+    if (!w->held && !(w_on && !w_k)) w->left -= real_clk_us(1) - w->from;
+    return w->left <= 0;
+}
+
 /* Sleep `d` game microseconds, in slices of at most 50 ms real, each one
  * re-reading the game clock, so a change of speed or a pause mid-sleep is
  * honoured. A signal ends it with EINTR and what is left in `rem`. */
@@ -381,9 +405,14 @@ int shim_cond_timedwait(void *c, void *m, const struct shim_ts *t)
     struct shim_ts k;
     if (!real) real = dlsym(RTLD_NEXT, "pthread_cond_timedwait");
     warp_poll();
-    if (!w_on || !t) return real(c, m, t);
+    if (!t) return real(c, m, t);
     dl = ts_us(t);
     clk = warp_dl_clock(dl);
+    if (!w_on) {                     /* a hold may come while this waits: then its time is not up */
+        r = real(c, m, t);
+        warp_poll();
+        if (r != 110 || !w_on || game_clk_us(clk) >= dl) return r;
+    }
     for (;;) {
         left = dl - game_clk_us(clk);
         us_ts(real_clk_us(clk) + warp_budget(left), &k);
@@ -449,6 +478,28 @@ int shim_select(int n, void *r, void *w, void *e, struct shim_tv *tv)
     int ret;
     if (!real) real = dlsym(RTLD_NEXT, "select");
     warp_poll();
+    if (tv && (long long)tv->s * 1000000LL + tv->us >= guard_us() && n >= 0 && n <= 1024) {
+        struct lwait lw = { (long long)tv->s * 1000000LL + tv->us, 0, 0, 0 };
+        void *set[3] = { r, w, e };
+        unsigned long was[3][16];
+        size_t len = ((size_t)n + 63) / 64 * 8;
+        int i;
+        for (i = 0; i < 3; i++) if (set[i]) memcpy(was[i], set[i], len);
+        for (;;) {
+            struct shim_ts ts;
+            lwait_next(&lw, &ts);
+            k.s = ts.s;
+            k.us = ts.ns / 1000;
+            ret = real(n, r, w, e, &k);
+            if (ret || lwait_over(&lw)) break;
+            for (i = 0; i < 3; i++) if (set[i]) memcpy(set[i], was[i], len);
+        }
+        left = ret ? lw.left - (lw.held ? 0 : lw.slice - ((long long)k.s * 1000000LL + k.us)) : 0;
+        if (left < 0) left = 0;
+        tv->s = (long)(left / 1000000LL);
+        tv->us = (long)(left % 1000000LL);
+        return ret;
+    }
     if (!w_on || !tv) return real(n, r, w, e, tv);
     g = (long long)tv->s * 1000000LL + tv->us;
     b = warp_budget(g);
@@ -478,6 +529,18 @@ int shim_pselect(int n, void *r, void *w, void *e, const struct shim_ts *ts,
 
 static int (*real_ppoll)(void *, unsigned long, const struct shim_ts *, const void *);
 
+static int long_ppoll(void *fds, unsigned long nfds, long long us, const void *mask)
+{
+    struct lwait lw = { us, 0, 0, 0 };
+    struct shim_ts ts;
+    int ret;
+    do {
+        lwait_next(&lw, &ts);
+        ret = real_ppoll(fds, nfds, &ts, mask);
+    } while (!ret && !lwait_over(&lw));
+    return ret;
+}
+
 /* poll's whole milliseconds are too coarse at speed: a wait goes to ppoll */
 int shim_poll(void *fds, unsigned long nfds, int ms) __asm__("poll");
 int shim_poll(void *fds, unsigned long nfds, int ms)
@@ -486,8 +549,9 @@ int shim_poll(void *fds, unsigned long nfds, int ms)
     struct shim_ts k;
     if (!real) real = dlsym(RTLD_NEXT, "poll");
     warp_poll();
-    if (!w_on || ms <= 0) return real(fds, nfds, ms);
     if (!real_ppoll) real_ppoll = dlsym(RTLD_NEXT, "ppoll");
+    if (real_ppoll && ms * 1000LL >= guard_us()) return long_ppoll(fds, nfds, ms * 1000LL, 0);
+    if (!w_on || ms <= 0) return real(fds, nfds, ms);
     if (!real_ppoll) return real(fds, nfds, ms);
     us_ts(warp_budget((long long)ms * 1000LL), &k);
     return real_ppoll(fds, nfds, &k, 0);
@@ -501,6 +565,7 @@ int shim_ppoll(void *fds, unsigned long nfds, const struct shim_ts *ts,
     struct shim_ts k;
     if (!real_ppoll) real_ppoll = dlsym(RTLD_NEXT, "ppoll");
     warp_poll();
+    if (ts && ts_us(ts) >= guard_us()) return long_ppoll(fds, nfds, ts_us(ts), mask);
     if (!w_on || !ts) return real_ppoll(fds, nfds, ts, mask);
     us_ts(warp_budget(ts_us(ts)), &k);
     return real_ppoll(fds, nfds, &k, mask);

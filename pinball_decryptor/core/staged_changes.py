@@ -231,14 +231,14 @@ def load(assets_dir):
 
 
 #: the project folders the app keeps files it made for the user in (checksums.PIXEL_EDITS_DIR, VOICE_STUDIO_DIR,
-#: SPLIT_SONGS_DIR, CUT_SONGS_DIR, CUT_CLIPS_DIR)
-_OWN_FILE = re.compile(r"[\\/]((?:Pixel edits|Voice studio|Split songs|Cut songs|Cut clips)[\\/].+)$")
+#: SPLIT_SONGS_DIR, CUT_SONGS_DIR, CUT_CLIPS_DIR, RESTORED_FILES_DIR, MERGED_FILES_DIR)
+_OWN_FILE = re.compile(r"[\\/]((?:Pixel edits|Voice studio|Split songs|Cut songs|Cut clips|Restored files|Merged files)[\\/].+)$")
 
 
 def _own_files(data, assets_dir):
     """A project that was moved or copied (PAD-2284): a pick whose file is gone from where it was, but which the app
     saved inside the project, is the one in this folder."""
-    for kind in ("audio", "video", "images"):
+    for kind in ("audio", "video", "image"):
         picks = data.get(kind)
         if not isinstance(picks, dict):
             continue

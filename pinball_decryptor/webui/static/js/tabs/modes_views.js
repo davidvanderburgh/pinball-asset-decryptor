@@ -286,7 +286,8 @@ export function stmtWords(b, ch = {}) {
       return `Run the light show ${quote(s ? s.label : b.show)}`;
     }
     case "game_show": return `Play the game's light show ${/^#\d+$/.test(b.name || "") ? b.name.slice(1) : b.name || "?"}`;
-    case "log": return `Write ${quote(b.text)} in the log`;
+    case "log": return b.what === "data" ? `Write ${valWords(b.value)}${b.text ? ` named ${quote(b.text)}` : ""} in the log`
+      : `Write ${quote(b.text)} in the log`;
     case "clip": return `Play the clip ${b.clip || "?"}`;
     case "sound": return `Play the sound ${b.sound || "?"}`;
     case "music": return b.bed ? `Play the music bed ${b.bed}` : "Play its own music";     // PAD-658

@@ -17,6 +17,7 @@ import os
 import tempfile
 
 from ..core import godot_scenes as G
+from .scene_fan import SceneFan
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +38,9 @@ class GodotScenes:
         self.error = ""
         self.wipe = False              # PAD-2298: the page shows the original too
         self._orig_img = ""
+        self.fan = SceneFan(lambda fn, *a: tab.window.ctx.loop.post(fn, *a),
+                            lambda _fan, _busy: self._push(),
+                            lambda text: tab.toast(text, "info"), "fan")
 
     # -- state ---------------------------------------------------------------
     def _push(self, **extra):
@@ -58,6 +62,8 @@ class GodotScenes:
             "undo": len(self.undo.get((self.project, s.rel), ())) if s else 0,
             "changed": bool(s and G.original_text(self.project, s.rel) not in (None, s.text)),
             "error": self.error,
+            "fan": self.fan.fan,
+            "fan_busy": self.fan.busy,
         }
         st.update(extra)
         self.tab.set(godot=st)
@@ -69,6 +75,7 @@ class GodotScenes:
         self.scene = None
         self.sel = ""
         self.cache = {}
+        self.fan.clear()
         self.tab.set(godot={"on": False})
 
     def is_for(self, assets):
@@ -117,6 +124,7 @@ class GodotScenes:
 
     def _render(self):
         s = self.scene
+        self.fan.clear()
         orig, area = None, s.bounds()
         if self.wipe:
             try:
@@ -129,8 +137,7 @@ class GodotScenes:
         img = s.render(self.cache, area=area)
         self._origin = area[:2]
         self._size = img.size
-        folder = os.path.join(tempfile.gettempdir(), "pad_godot_scenes")
-        os.makedirs(folder, exist_ok=True)
+        folder = self._folder()
         key = hashlib.md5((self.project + "|" + s.rel).encode("utf-8")).hexdigest()[:12]
         self.renders += 1
         # a new name each time, so the page never shows a cached picture
@@ -148,7 +155,32 @@ class GodotScenes:
             self._orig_img = path[:-4] + "o.png"
             orig.convert("RGB").save(self._orig_img, optimize=False, compress_level=1)
 
+    @staticmethod
+    def _folder():
+        folder = os.path.join(tempfile.gettempdir(), "pad_godot_scenes")
+        os.makedirs(folder, exist_ok=True)
+        return folder
+
     # -- calls ---------------------------------------------------------------
+    def fan_out(self, on):
+        """Draw every item by itself, for the page to spread apart (PAD-2354); *on* False
+        folds it."""
+        s = self.scene
+        if not on or s is None:
+            self.fan.clear()
+            return bool(not on)
+        project, rel, cache = self.project, s.rel, dict(self.cache)
+        area = tuple(self._origin) + tuple(self._size)
+
+        def draw():
+            # the scene as saved, read again: the one being edited stays with the UI thread
+            scene = G.Scene(project, rel)
+            back, layers = scene.render_layers(cache, area)
+            return back, layers, {n.path: n.name for n in scene.nodes}
+
+        self.fan.start(self._folder(), draw)
+        return True
+
     def set_wipe(self, on):
         """Draw the scene as it came off the card too, for the wipe."""
         if bool(on) == self.wipe:

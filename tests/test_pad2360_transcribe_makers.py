@@ -20,17 +20,17 @@ from pinball_decryptor.core.transcribe import (CALLOUTS_CSV, CalloutsFile,
 
 registry.load_plugins()
 
-COMMENT_MAKERS = ("ap", "bof", "dp", "jjp", "pb", "spooky")
+COMMENT_MAKERS = ("ap", "bof", "dp", "jjp", "pb", "pedretti", "spooky")
 RENAME_MAKERS = ("cgc", "stern", "williams")
 
 
-def _wav(path, seconds=1.0):
+def _wav(path, seconds=1.0, rate=8000):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(8000)
-        w.writeframes(b"\0\0" * int(8000 * seconds))
+        w.setframerate(rate)
+        w.writeframes(b"\0\0" * int(rate * seconds))
 
 
 def _ogg(path, seconds=2.0):
@@ -302,3 +302,58 @@ def test_a_sound_that_is_not_a_wav_is_decoded_for_the_voices(tmp_path,
     assert len(got) == voice_groups.RATE and got.dtype == "f4"
     monkeypatch.setattr(audio_eq, "decode_mono", lambda *a, **k: None)
     assert voice_groups.read_sound(str(p)) is None
+
+
+# -- PAD-2425: Pedretti's two games, extract to build -----------------------
+
+def _names(build):
+    import tarfile
+    import zipfile
+    if zipfile.is_zipfile(build):
+        with zipfile.ZipFile(build) as z:
+            return z.namelist()
+    with tarfile.open(build) as t:
+        return t.getnames()
+
+
+@pytest.mark.parametrize("make, src, out, folder", [
+    ("make_fh2_code", "pinball-fh2-10.code", "pinball-fh2-mine.code",
+     "sound packs/"),
+    ("make_totan_zip", "totan.zip", "totan-mine.zip", "sounds/")])
+def test_pedretti_from_extract_to_build(tmp_path, ears, make, src, out,
+                                        folder):
+    from tests import synthetic
+    from tests._runner import run_pipeline_sync
+    from pinball_decryptor.core.audio_slots import scan_audio_slots
+    mfr = registry.get_manufacturer("pedretti")
+    code = str(getattr(synthetic, make)(tmp_path / src))
+    proj = str(tmp_path / "proj")
+    none = (None,) * 4
+    r = run_pipeline_sync(mfr.make_extract_pipeline(code, proj, *none))
+    assert r.success, r.log_text()
+    slots = scan_audio_slots(proj, roots=mfr.audio_slot_dirs(proj),
+                             exts=mfr.audio_slot_exts(proj), probe=False)
+    rels = sorted(s.rel_path for s in slots)
+    assert rels and all(rel.startswith(folder) for rel in rels)
+    said = rels[0]
+    ears.words = {said.rpartition("/")[2]: "It's midnight!"}
+
+    assert _run("pedretti", proj)[0]
+    assert sorted(ears.asked) == rels
+    row = _rows(proj)[said.rpartition("/")[2]]
+    assert row["text"] == row["comment"] == "It's midnight!"
+    assert all(os.path.isfile(os.path.join(proj, rel)) for rel in rels)
+
+    # nothing but the CSV was added, so there is still nothing to build
+    dest = str(tmp_path / out)
+    r = run_pipeline_sync(mfr.make_write_pipeline(code, proj, dest, *none))
+    assert not r.success and "Nothing has been changed" in r.summary
+    path = os.path.join(proj, said)
+    if said.endswith(".wav"):
+        _wav(path, rate=48000)
+    else:
+        with open(path, "ab") as f:
+            f.write(b"new")
+    r = run_pipeline_sync(mfr.make_write_pipeline(code, proj, dest, *none))
+    assert r.success, r.log_text()
+    assert not [n for n in _names(dest) if CALLOUTS_CSV in n]

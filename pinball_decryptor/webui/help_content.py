@@ -139,7 +139,7 @@ HELP_CONTENT = {
             "Some games find each sound by its file name, so the app leaves the name "
             "alone there and puts the words in the sound's comment on the **Audio** tab: "
             "Jersey Jack, Spooky, Barrels of Fun, Pinball Brothers, "
-            "Dutch Pinball and American Pinball. Song names go in the comment for "
+            "Dutch Pinball, American Pinball and Pedretti. Song names go in the comment for "
             "Chicago Gaming too.",
             "Results also go to callouts.csv and music_titles.csv. Better call-out "
             "names: pick a higher **Voice recognition quality** under these options "

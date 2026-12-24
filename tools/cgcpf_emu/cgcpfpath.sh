@@ -62,11 +62,12 @@ cgcpf_find_game() {
     done
     return 1
 }
-# Every other process of this slot (pfball.py, the namespace shell), found
-# by this rig's marker in their environment.
-cgcpf_slot_pids() {
+# Every other process of this slot (pfball.py, the namespace shell, the sound,
+# the picture window; or only those matching <pattern>), found by this rig's
+# marker in their environment.
+cgcpf_slot_pids() {     # [<pattern>]
     local p
-    for p in $(pgrep -f 'pfball\.py|cgcpf_emu/ns\.sh|rig[0-9]+/ns\.sh'); do
+    for p in $(pgrep -f "${1:-pfball\.py|cgcview\.py|pbioaudio\.py|cgc_emu/sound\.sh|cgcpf_emu/ns\.sh|rig[0-9]+/ns\.sh}"); do
         tr '\0' '\n' 2>/dev/null < "/proc/$p/environ" | grep -qx "CGCPF_MARK=$CGCPF_RIG" && echo "$p"
     done
 }

@@ -199,11 +199,16 @@ def test_dmcrypt_maps_a_source_card_read_only(monkeypatch):
     monkeypatch.setattr(dmcrypt.os, "mknod", lambda *a, **k: None, raising=False)
     monkeypatch.setattr(dmcrypt.os, "makedev", lambda a, b: 0, raising=False)
     monkeypatch.setattr(dmcrypt.os, "unlink", lambda *a, **k: None)
+    swapped = []
+    monkeypatch.setattr(dmcrypt.os, "replace", lambda a, b: swapped.append((a, b)))
     for ro in (True, False):
         calls.clear()
         dmcrypt.open_crypt("t", "/dev/loop9", 32768, 1000, b"\0" * 64, readonly=ro)
         load = [f for nr, f in calls if nr == dmcrypt._TABLE_LOAD]
         assert load and bool(load[0] & dmcrypt._READONLY_FLAG) is ro
+        # PAD-2408: the node is swapped in over whatever udev made, never removed first
+        made, node = swapped.pop()
+        assert os.path.basename(node) == "t" and made.startswith(node) and made != node
 
 
 # PAD-1507: a card written onto a Windows drive is made sparse first

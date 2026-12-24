@@ -19,6 +19,9 @@ the games partition (p6, LUKS2 over ext4) differs:
     /games/game           -> pad/padselect.sh   (game_monitor runs this)
     /games/conagent, data, spike3, spk  -> pad/img0/...  (what the boot splash
                           and conagent look for before the menu has run)
+    /games/pad/hashes.json  the sha256 of every file of every tree and of the
+                          system's used blocks (PAD-2408), what `verify` reads
+                          the card back against
 
 The signed boot partition and the rootfs are image 0's, byte for byte: every
 image runs on image 0's rootfs (all eleven cards measured carry Buildroot
@@ -47,11 +50,13 @@ mapping, mount); `plan`, `inspect` and `update --dry-run` read the cards with
 PAD's own decryptor and need nothing.
 
 PAD-2148, what a Stern Spike 2 card has, on this one:
-  * UPDATE IN PLACE (`update`): only what changed since the card was written. An
+  * UPDATE IN PLACE (`update`): only what changed since the card was written
+    (and, PAD-2408, image 0's boot and rootfs when they are of another release). An
     image whose .raw is the one recorded (path, size, time) is kept, renamed when
     it moved; one whose file changed, or another image put in its slot, is synced
     file by file against the tree already there; a new one is copied whole; one
-    taken off is removed. The menu is written again every time.
+    taken off is removed. The menu is written again every time. An update cut
+    short is finished by the next one: it plans again from what is on the card.
   * RECOVER (`extract`): each image's games tree as a card of its own, named after
     the .raw it was built from. Its boot and rootfs are the card's (image 0's):
     the card holds no other.
@@ -62,6 +67,13 @@ PAD-2148, what a Stern Spike 2 card has, on this one:
     (fallout_le 0.82: 2,918 entries, all under fallout_le/; pokemon_le 0.88: 854,
     all under pokemon_le/), and the hook binds each image's own tree over /games,
     so every image passes as it does on its own card.
+
+PAD-2408, SPEED. A build copies only the blocks the cards use, still encrypted
+(core/used_copy.py), and hashes what it writes as it goes. On a Windows drive a
+build, and an update that writes a lot, work on a Linux-side copy that replaces
+the card at the end. /data (p3) and /connectivity (p5) are the machine's own: an
+update never writes them. A release that lays its partitions out differently
+needs a fresh card.
 
 THE KEY. The user's own board key (padkeys.json with `otp_keyfile`), the one
 Extract and Emulate use: --keyfile, else $PAD_SPIKE3_KEYFILE, a padkeys.json

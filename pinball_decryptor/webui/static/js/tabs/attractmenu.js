@@ -60,12 +60,12 @@ function StartMenus({ s }) {
           title="Untick it to give the card the game's own start menu, as Stern made it. Your arranged menu is kept for when you tick it again."
           onChange=${(v) => call("attractmenu.set_start_menus", v)} />
         <span class="am-tick-link"><${Check} checked=${!!s.menus_row} wrap disabled=${!on && !s.menus_row} label="Custom Start Menus in the service menu"
-          title=${on ? `Adds a Custom Start Menus row (Off / On, On by default) to the operator menu.\nOff turns off every custom start menu and brings back the game's own start menu, as Stern made it, with no practice, co-op or other entries added.\nIts help line on the machine: "${s.menus_help || ""}"`
+          title=${on ? `Adds a Custom Start Menus row (Off / On, On by default) to the operator menu.\nOff turns off every custom start menu and brings back the game's own start menu, as Stern made it. Players can't pick co-op, team or practice games, or a STANDARD style, while it is Off.\nIts help line on the machine: "${s.menus_help || ""}"`
             : "The custom start menus are off for this card, so the row would switch nothing."}
           onChange=${(v) => call("attractmenu.set_start_menu_row", v, "custom_menus")} />
         ${toRow("custom_menus", "Custom Start Menus")}</span>
       </div>
-      ${on && s.menus_row ? html`<${Note} kind="warn">The operator can turn off every custom start menu at the machine, with Custom Start Menus in the service menu. Off brings back the game's own start menu, exactly as Stern made it.<//>` : null}
+      ${on && s.menus_row ? html`<${Note} kind="warn">The operator can turn off every custom start menu at the machine, with Custom Start Menus in the service menu. Off brings back the game's own start menu, exactly as Stern made it, so players can't pick co-op, team or practice games, or a STANDARD style.<//>` : null}
     </div>
   <//>`;
 }

@@ -273,7 +273,7 @@ CORE_ROWS = [
     ("Video quality report", _cap("video_quality_report")),
     ("Video source search", _cap("video_source_search")),
     ("Random clips", _random_clips),
-    ("Theme video look and music", lambda m: _on(m, "spike2")),
+    ("Theme video look and music", lambda m: _on(m, "spike2", "spike3")),
     ("Godot projects", lambda m: any(c[0] == "godot" for c in m.capabilities.extract_categories or ())),
     # building and moving a project
     ("Build queue", _cap("write")),
@@ -340,7 +340,6 @@ PORTS = {
     "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
-    "Theme video look and music": [("PAD-2377", ["Spike 3"])],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],

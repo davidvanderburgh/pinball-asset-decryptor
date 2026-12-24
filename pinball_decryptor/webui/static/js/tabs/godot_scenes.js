@@ -192,12 +192,19 @@ export function Stage({ g, api = GODOT_API, wiping = false }) {
   </div>`;
 }
 
+// scrolls *list* until its picked row shows.  Only the list: scrollIntoView would move the page too,
+// and with it the picture the row was picked in.
+export function showPicked(list) {
+  const on = list && list.querySelector(".gsc-item.on");
+  if (!on) return;
+  const a = list.getBoundingClientRect(), b = on.getBoundingClientRect();
+  if (b.top < a.top) list.scrollTop += b.top - a.top;
+  else if (b.bottom > a.bottom) list.scrollTop += b.bottom - a.bottom;
+}
+
 function ItemTree({ g }) {
   const box = useRef(null);
-  useEffect(() => {
-    const on = box.current && box.current.querySelector(".gsc-item.on");
-    if (on) on.scrollIntoView({ block: "nearest" });
-  }, [g.sel, g.rel]);
+  useEffect(() => { showPicked(box.current); }, [g.sel, g.rel]);
   return html`<div class="gsc-items" role="listbox" ref=${box} ...${tip(TIPS.items)}>
     ${(g.nodes || []).map((n) => html`<div key=${n.path} role="option" aria-selected=${n.path === g.sel}
         class=${cx("gsc-item", n.path === g.sel && "on", !n.shown && "off")}

@@ -29,7 +29,7 @@ The last row is how much of what could apply each platform has.
 | Play Statistics |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Write | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Mod Pack | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
-| Partition Explorer | · | ✓ | · | PAD-2386 | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Partition Explorer | · | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Default Settings | ✓ | ✓ |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Compare | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | Emulate | ✓ | ✓ |  | ✓ |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
@@ -50,7 +50,7 @@ The last row is how much of what could apply each platform has.
 | Apply Delta | · | · | · | · | · | ✓ | · | · | ✓ | · | · | · | · | · | · | · | · |
 | Direct card access |  |  | · |  | · | ✓ | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Flash |  |  | · | ✓ | · |  | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
-| Save card as image |  |  | · | PAD-2386 | · | · | · |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
+| Save card as image | · |  | · | ✓ | · | · | · | · |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Auto-transcribe | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | PAD-2425 | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | Music ID | ✓ | · |  | ✓ |  | · | · | · | · |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Remote access | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 66% | 66% | 29% | 54% | 15% | 69% | 80% | 39% | 72% | 15% | 74% | 97% | 100% | 51% | 79% | 15% | 36% |
+| **Share of what applies** | 67% | 66% | 29% | 56% | 15% | 69% | 80% | 40% | 72% | 15% | 74% | 97% | 100% | 51% | 79% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 
@@ -129,6 +129,7 @@ Why a cell is · (can't apply there):
 - **Partition Explorer** (AP): an American Pinball update is a set of loose files, with no disk image to look inside.
 - **Partition Explorer** (Pedretti): a Funhouse 2.0 update is a plain zip, with no disk image to look inside.
 - **Save card as image** (DP, JJP): the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy.
+- **Save card as image** (AP, Pedretti): the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy.
 - **Pick while extracting** (Capcom, DE, Sega, Whitestar, WPC): these have no Replace tabs to open while an Extract runs.
 - **Scenes** (DP, JJP, Pedretti, PB): Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
 - **Copy an update to a USB stick** (Capcom, DE, Sega, Whitestar, WPC): these take new code as ROM chips, not from a USB stick.

@@ -94,7 +94,7 @@ EXPECTED = {
     "Animated pictures": _S23,
     "Video quality report": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Video source search": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
-    "Partition Explorer": "BoF,DP,JJP,PB,Spooky," + _S23 + ",Spike 1",
+    "Partition Explorer": "BoF,CGC,DP,JJP,PB,Spooky," + _S23 + ",Spike 1",
     "Random clips": "JJP,PB,Spooky," + _S23,
     "Theme video look and music": "Spike 2",
     "Godot projects": "BoF,Spooky,Spike 3",
@@ -123,7 +123,7 @@ EXPECTED = {
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
 SURVEY = {2358, 2363, 2364, 2367, 2368, 2369, 2370, 2372, 2373,
-          2375, 2376, 2377, 2378, 2379, 2386}
+          2375, 2376, 2377, 2378, 2379}
 
 
 class SurveyTest(unittest.TestCase):

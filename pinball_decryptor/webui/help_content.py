@@ -85,9 +85,9 @@ HELP_CONTENT = {
          "in progress.\n"
          "- A file from another manufacturer gets a one-click switch."),
         ("Save card as image",
-         "In **From SD card** mode, **Save card as image…** copies the whole card, "
-         "sector for sector, into one .raw file as big as the card. Nothing on the card "
-         "is changed.\n\n"
+         "**Save card as image…** copies the whole card into one file as big as the "
+         "card. Nothing on the card is changed. For Stern it is in **From SD card** "
+         "mode, for Chicago Gaming beside the file box.\n\n"
          "- Back a stock card up before modding it.\n"
          "- Save a card before and after a change on the machine, then diff the two on "
          "the Compare tab."),
@@ -2676,12 +2676,14 @@ HELP_CONTENT = {
             {"note": "Browsing never changes the card. Only **Replace with…** writes "
                      "to it, and only after you confirm."},
             {"note": "It also opens game files and disk images from Jersey Jack, "
-                     "Pinball Brothers, Spooky, Dutch Pinball and Barrels of Fun. "
-                     "Files inside backups and signed updates are read-only."},
+                     "Pinball Brothers, Spooky, Dutch Pinball and Barrels of Fun, and "
+                     "Chicago Gaming installer images and saved cards. Files inside "
+                     "backups and signed updates are read-only."},
         ]),
         ("Open and browse",
          "Pick the card in **Card Image** and press **Open**.\n\n"
-         "- The app opens the first Linux (ext4) partition. Switch with the partition "
+         "- The app opens the first Linux (ext4) partition, or on Chicago Gaming the "
+         "game's own (emmc.img p2). Switch with the partition "
          "dropdown. FAT and extended partitions are listed but can't be browsed.\n"
          "- Expand folders in the tree. Each loads as you open it, so even a full card "
          "opens at once.\n"

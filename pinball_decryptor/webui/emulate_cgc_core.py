@@ -7,8 +7,8 @@ The machines are ARM boards, so the game's own program runs under qemu-arm,
 which the app's own Linux carries, with a stand-in for the boards it drives
 over SPI and GPIO.  See each rig's README.md.
 
-TWO RIGS, ONE TAB (as Pinball Brothers').  The file's name says which rig
-runs it; an image with a name we don't know is offered to each rig in turn,
+TWO RIGS, ONE TAB (as Pinball Brothers').  The file's name, else the
+game folder inside it, says which rig runs it; any other image is offered to each rig in turn,
 and the rig looks inside it (``kinds_to_try``).
 """
 
@@ -87,17 +87,17 @@ def _match(path):
 
 
 def supported_file(path):
-    """Is *path* an image named as one of the games the emulator runs?"""
+    """Is *path* an image of one of the games the emulator runs?"""
     return bool(_match(path)[0])
 
 
 def title_of(path):
-    """The game an image is for by its name, else ""."""
+    """The game an image is for, else ""."""
     return _match(path)[0]
 
 
 def kind_of(path):
-    """The rig that runs *path* by its name: "cgc", "cgcpf" (Pulp Fiction),
+    """The rig that runs *path*: "cgc", "cgcpf" (Pulp Fiction),
     else ""."""
     return _match(path)[1]
 

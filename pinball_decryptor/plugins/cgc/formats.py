@@ -1,17 +1,19 @@
 """CGC installer `.img` detection.
 
-Detection is filename-based: reading P3 to peek at the package.dat
-version string takes ~20 s per probe (3 GB dd) and the picker pings
-every plugin on every browse.  CGC's installer images have always
-shipped with the game's name in the filename, either run together
-(``MedievalMadness300Installer.img``) or spaced (``Pulp Fiction
-v1.0.4.img``); the match ignores case, spaces and punctuation.
+The file's name is tried first.  CGC's installer images have always shipped
+with the game's name in it, either run together
+(``MedievalMadness300Installer.img``) or spaced (``Pulp Fiction v1.0.4.img``);
+the match ignores case, spaces and punctuation.
+
+A name that says nothing (a card saved with Save card as image is called after
+the card reader) is settled by the game's own folder inside the image
+(PAD-2386).  That reads a few directory blocks, not the payload.
 """
 
 import os
 import struct
 
-from .games import GAME_DB
+from .games import GAME_DB, asset_subtrees
 
 MBR_MAGIC = b"\x55\xaa"
 
@@ -39,6 +41,43 @@ def detect_game(img_path):
         for hint in info["filename_hints"]:
             if _squash(hint) in name:
                 return key
+    return _game_inside(img_path)
+
+
+_INSIDE = {}            # path -> ((mtime, size), key): the picker asks often
+
+
+def _game_inside(img_path):
+    """The game whose folder *img_path* holds, or None."""
+    try:
+        st = os.stat(img_path)
+    except OSError:
+        return None
+    stamp = (st.st_mtime_ns, st.st_size)
+    known = _INSIDE.get(img_path)
+    if known is None or known[0] != stamp:
+        try:
+            key = _read_game_inside(img_path)
+        except Exception:               # noqa: BLE001 - not an image of ours
+            key = None
+        known = _INSIDE[img_path] = (stamp, key)
+    return known[1]
+
+
+def _read_game_inside(img_path):
+    from ...core.partition_image import PartitionImage
+    with PartitionImage(img_path, images_inside=EMMC_PATHS) as image:
+        parts = [p for p in image.partitions() if p.browsable]
+        # the game's own partition before the installer around it
+        for part in sorted(parts, key=lambda p: not p.inside):
+            for key, info in GAME_DB.items():
+                for folder in asset_subtrees(info):
+                    try:
+                        image.list_dir(part.index,
+                                       folder + "/" + info["data_dir"])
+                    except Exception:   # noqa: BLE001 - not in this one
+                        continue
+                    return key
     return None
 
 

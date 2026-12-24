@@ -111,9 +111,9 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Games:** 5 (Medieval Madness Remake, AFM Remake, MB Remake, Pulp Fiction, Cactus Canyon)
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
-  Profile, Retheme Map, Write, Mod Pack, Compare, Emulate, Modes, Video
-  Modes, Network, Visual Pinball
-- **Inside the tabs:** Flash, Auto-transcribe, Music ID
+  Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Compare,
+  Emulate, Modes, Video Modes, Network, Visual Pinball
+- **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
 encryption. The app opens all three; you get the game's asset tree.

@@ -112,8 +112,12 @@ project: the Replace, Write and Mod Pack tabs all work out of it.
 - **Which game is this card?** In **From SD card** mode (Stern Spike 2)
   the line under the dropdown names the game on the card, read in place.
   Plug cards in one by one to sort a stack.
-- **Save card as image…** copies the whole card into a `.raw` file, sector
-  for sector. Take this backup before you mod a stock card.
+- **Save card as image…** copies the whole card into one file. The card's
+  unused space is left blank. Take this backup before you mod a stock card.
+  - **Stern:** the button is in **From SD card** mode and saves a `.raw` file.
+  - **Chicago Gaming:** it is beside the file box on the **Select card** tab
+    and saves an `.img` file you can extract. Cactus Canyon is only sold on
+    a card, so start there.
   - It checks the free space first and won't save onto the card it reads.
   - The file only gets its name once the whole card is read, so a
     cancelled read can't pass for a backup.
@@ -991,6 +995,11 @@ What each maker's tab opens:
 | Spooky | game ISOs and ZIPs, disk images | in disk images |
 | Dutch Pinball | the Alice in Wonderland image, disk images | in disk images without a backup inside |
 | Barrels of Fun | the Bon Jovi update, disk images | in disk images |
+| Chicago Gaming | installer images, saved Cactus Canyon cards | on the card's own partitions, not in the game's |
+
+A Chicago Gaming image holds the game in a second image, `emmc.img`. The tab
+lists its partitions as `emmc.img p1` and `p2` and opens on the game's files.
+Change those on the Replace tabs and use **Write**.
 
 A game ISO or ZIP holds a compressed backup of the machine's drive. PAD
 unpacks a partition to a temporary folder before showing it. A big one waits

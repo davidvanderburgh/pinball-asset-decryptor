@@ -14,7 +14,8 @@ is edited in place in its program on the Text tab (``pp_text``, PAD-2159).
 
 import os
 
-from ...core.registry import Capabilities, Game, InputSpec, Manufacturer
+from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
+                              Prerequisite)
 from ...core.usb_update import UsbUpdate
 from .formats import (GAME_DISPLAY, GAME_KEY, TOTAN_DISPLAY, TOTAN_KEY,
                       is_code_update, is_totan_update, totan_name_for, totan_root,
@@ -45,6 +46,9 @@ class PedrettiManufacturer(Manufacturer):
         extract=True, write=True, modpack=True, apply_delta=False,
         iso=False, replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
+        # PAD-2425: the words as each sound's comment.  Funhouse 2.0's Write
+        # finds a sound by its path in the pack, so no file is renamed.
+        transcribe=True,
         # PAD-2159: the Text tab, for TOTAN Remake only.  Its words are C
         # strings in its aarch64 program update/pp, edited in place
         # (pp_text), so none may grow.  Funhouse 2.0's words are drawn from
@@ -73,9 +77,15 @@ class PedrettiManufacturer(Manufacturer):
     extract_phases = ("Detect", "Unpack", "Sounds", "Pictures", "Checksums",
                       "Done")
     write_phases = ("Detect", "Scan", "Repack", "Done")
-    # Pure Python: gzip + tar, zip, the PinSound pack format and CGC's
-    # sound and picture files.
-    prerequisites = ()
+    # Extract and Write are pure Python: gzip + tar, zip, the PinSound pack
+    # format and CGC's sound and picture files.
+    prerequisites = (
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
+    )
 
     def detect(self, path):
         if is_code_update(path):

@@ -2448,9 +2448,7 @@
   "RAMP_RIGHT_DIVERTER",
   "SEANCE_TABLE_PEG"
  ],
- "keys_not_here": [
-  "video_mode"
- ],
+ "keys_not_here": [],
  "place_never": {
   "wifi_scan": "it is part of how the game runs, not a mode played for points",
   "wifi_password": "it is part of how the game runs, not a mode played for points",

@@ -2981,8 +2981,13 @@
   "RAMP_RIGHT_DIVERTER_UP",
   "RAMP_RIGHT_POST"
  ],
- "keys_not_here": [
-  "video_mode"
+ "keys_not_here": [],
+ "video_mode_never": [
+  "pain_box",
+  "sand_trap_trigger",
+  "sand_trap_behind_target",
+  "sand_trap_target",
+  "sand_trap_kicker"
  ],
  "place_never": {
   "sw_monitor": "it is part of how the game runs, not a mode played for points",

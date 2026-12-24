@@ -189,7 +189,10 @@ def blocks_path(label, fn):
 
 
 def mode_kind(label, fn):
-    return "blocks" if os.path.isfile(blocks_path(label, fn)) else "form"
+    """blocks, video (PAD-2358: it plays one of the title's video modes) or form"""
+    if os.path.isfile(blocks_path(label, fn)):
+        return "blocks"
+    return "video" if read_mode(label, fn).get("video_mode") else "form"
 
 
 def _jb():
@@ -287,8 +290,10 @@ def delete_mode(label, fn):
 def check(label):
     from .. import mode_feed
     mode_feed.refresh_boards(globals(), label)       # PAD-2293
+    built = SM.refresh_video(label)                  # PAD-2358: as the runtime will read the folder
     try:
-        return mk().check(title_dir(label), load_port(label))
+        modes, problems = mk().check(title_dir(label), load_port(label))
+        return modes, built + problems
     except ms().Refused as e:
         return [], [str(e)]
 

@@ -832,6 +832,11 @@ def check_modes(mode_dir, port=None, blocks=True):
                 problems.append("%s: title %s" % (fn, tp))
         if m.get("video_mode"):                         # PAD-1675: what the runtime reads is there
             problems.extend("%s: %s" % (fn, p) for p in video_problems(mode_dir, m["video_mode"], port))
+            never = set((port or {}).get("video_mode_never") or ())     # PAD-2358: Dune's sand trap
+            for s in MJ._names(m.get("start") or "") + MJ._names(m.get("start_combo") or ""):
+                if s in never:
+                    problems.append("%s: %s cannot start a video mode: the game's coils wait while one plays, and "
+                                    "that part of the playfield needs its own to let the ball go" % (fn, s))
         complete = _int(m.get("complete") or "0") or 0
         if complete > 0 and not m.get("shots"):
             problems.append("%s: complete = %s but no shots = (nothing can score it)" % (fn, m["complete"]))

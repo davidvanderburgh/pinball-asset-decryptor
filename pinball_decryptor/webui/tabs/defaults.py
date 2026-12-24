@@ -198,6 +198,11 @@ def read_image(path, mfr_key="stern"):
             parts = spike1_linux_partitions(path)
             adj = Spike1Adjustments(spike1.read_game_elf(path, parts))
             return ("ok_spike1", adj.rows(), path)
+        # PAD-2424: a SAM game's code update is one plain program with the
+        # same table, so it takes the same "all settings" list
+        from ...plugins.stern import sam_adjustments
+        if sam_adjustments.is_sam_file(path):
+            return ("ok_spike1", sam_adjustments.read_rows(path), path)
         from ...plugins.stern import factory_volume
         from ...plugins.stern.adjustments import all_rows, curated_rows
         from ...plugins.stern.explorer import CardImage

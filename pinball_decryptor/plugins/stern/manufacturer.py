@@ -842,10 +842,19 @@ class SternManufacturer(Manufacturer):
         # parity: Spike 3 plays HEVC on a Pi 4, Spike 2's VPU plays H.264 only
         return ("h264", "hevc") if self._era == "spike3" else ("h264",)
 
+    @property
+    def VIDEO_BIGGER_RISK(self):
+        """Spike 2: see plugins/stern/video_sizes.py."""
+        # parity: the decoder memory limit is Spike 2's kernel's; Spike 3 is a Pi 4
+        if self._era != "spike2":
+            return None
+        from . import video_sizes
+        return video_sizes.RISK
+
     def video_size_limit(self, assets_dir, rel, slot):
-        """Spike 2: the i.MX6's VPU decodes H.264 up to 1920x1088, and a 4K
-        clip on tilt_warning showed right in the emulator, scaled into its
-        box (Simon, 2026-11-21).  Spike 3: the Pi 4 decodes HEVC up to 4K and
+        """Spike 2: the i.MX6's VPU decodes H.264 up to 1920x1088.  Not
+        *tested*: it showed right in the emulator, which has no VPU, but a
+        real machine froze and went black (PAD-2421, video_sizes.py).  Spike 3: the Pi 4 decodes HEVC up to 4K and
         H.264 up to 1920x1088 (the slot's own codec is kept); not yet tested."""
         # parity: dispatch, each era has its own video decoder limits (Pi 4 vs i.MX6)
         if self._era == "spike3":
@@ -853,7 +862,7 @@ class SternManufacturer(Manufacturer):
                      .lower())
             return ((4096, 2160) if codec == "hevc" else (1920, 1088)), None, False
         from . import video_sizes
-        return video_sizes.DECODER_MAX, None, True
+        return video_sizes.DECODER_MAX, None, False
 
     def video_players(self, assets_dir):
         """Spike 2: the scenes' video players (plugins/stern/video_sizes.py);
@@ -1735,6 +1744,10 @@ class SternManufacturer(Manufacturer):
                 return None
             except _cs.WontFit:
                 pass
+            # a clip set to go on as it is but too big for its slot is
+            # converted all the same, to a size nobody knows yet (PAD-2421)
+            known, clips = clips, self._without_oversized(assets_dir, clips)
+            uncounted += len(known) - len(clips)
             settled = self._settle_floor(maybe)
             # a clip counted short of the file that goes on makes the need
             # a floor: the refusal says so, and names no size as enough
@@ -1882,6 +1895,33 @@ class SternManufacturer(Manufacturer):
             if why is None:
                 clips.append((fname, cards[fname], n))
         return clips, maybe, uncounted
+
+    def _without_oversized(self, assets_dir, clips):
+        """The *clips* of :meth:`_video_floor` less the ones "use my files
+        as-is" doesn't copy, being bigger than their slot
+        (video_sizes.oversized_asis, as the staging asks it)."""
+        from concurrent.futures import ThreadPoolExecutor
+        from ...core import staged_changes as _sc
+        from ...core import video as _video
+        from ...core import video_sizes as _vz
+        from ...core import video_slots as _vs
+        saved = _sc.load(assets_dir)
+        picks = {rel: src for rel, src in (saved.get("video") or {}).items()
+                 if rel in {"video/" + c[0] for c in clips}}
+        slots = {rel: _vs.VideoSlot(
+            rel_path=rel, abs_path=os.path.join(assets_dir, *rel.split("/")),
+            info=None, size=0, stock_path="",
+            ext=os.path.splitext(rel)[1].lower()) for rel in picks}
+        if self.VIDEO_BIGGER_RISK:
+            # the slot's own size, where no build has kept its first clip
+            def look(slot):
+                slot.info = _video.detect_video_info(slot.abs_path)
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(look, slots.values()))
+        big = set(_vz.oversized_asis(
+            self, assets_dir, slots, picks, saved.get("video_asis_slots"),
+            bool(saved.get("video_no_conversion")), saved=saved))
+        return [c for c in clips if "video/" + c[0] not in big]
 
     @staticmethod
     def _settle_floor(maybe):

@@ -542,6 +542,7 @@ def test_a_music_mode_s_files_in_turn_go_to_the_file_and_off_the_card(tmp_path):
 
 
 def test_the_audio_tab_gives_a_music_mode_files_in_turn_of_its_own(tmp_path, monkeypatch):
+    from pinball_decryptor.webui.shellx_common import reveal_menu_label
     from tests.test_webui_audio import _open, _project, _sidecar, _wav as wav
     from tests.webui_harness import web_app
     from pinball_decryptor.webui import compat
@@ -575,14 +576,12 @@ def test_the_audio_tab_gives_a_music_mode_files_in_turn_of_its_own(tmp_path, mon
         sm = _sidecar(proj)["sound_modes"]
         assert sm["mode_turns"] == {rel: {"2": [os.path.normpath(b), os.path.normpath(c)]}}
         assert sm["mode_random"] == {rel: ["2"]} and sm["mode_turn_levels"] == {rel: {"2": {"3": -3}}}
-        # PAD-2430: each file has a line that shows it in the system's file browser too, named after that browser
-        assert [s["action"] for s in sub(w) if str(s.get("action", "")).startswith("mturn_show")] \
-            == ["mturn_show:2:2", "mturn_show:2:3"]
-        labels = [s.get("label") for s in sub(w) if not str(s.get("action", "")).startswith("mturn_show")]
-        assert labels[-6:] == [
+        labels = [s.get("label") for s in sub(w)]
+        assert labels[-8:] == [                          # PAD-2430: each file's own place too
             "Play sound 2 (Orch B.wav)", "Loudness of sound 2 (0 dB)\u2026",
-            "Take off sound 2 (Orch B.wav)", "Play sound 3 (Orch C.wav)",
-            "Loudness of sound 3 (-3 dB)\u2026", "Take off sound 3 (Orch C.wav)"]
+            "Take off sound 2 (Orch B.wav)", reveal_menu_label("Orch B.wav"), "Play sound 3 (Orch C.wav)",
+            "Loudness of sound 3 (-3 dB)\u2026", "Take off sound 3 (Orch C.wav)",
+            reveal_menu_label("Orch C.wav")]
         assert [s["checked"] for s in sub(w) if str(s.get("action", "")).startswith("mturn_order")] \
             == [False, True]
         r = next(r for r in w.state("audio")["rows"] if r["k"] == rel)

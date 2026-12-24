@@ -36,6 +36,7 @@ for a in "$W/apps/app" "$W/home/dev/app"; do
     echo x > "$a/tools/spike2_emu/pfweb.py"
     echo x > "$a/tools/spike2_emu/docker/boxctl.py"
     echo x > "$a/tools/rigboard.sh"
+    echo x > "$a/tools/blkwatch_core.py"
     echo keys > "$a/pinball_decryptor/plugins/spooky/games.py"
     echo FROM > "$a/tools/spooky_emu/docker/Dockerfile"
     echo x > "$a/tools/spooky_emu/docker/entrypoint.sh"
@@ -156,7 +157,7 @@ def test_an_installed_app_is_copied_under_home_with_the_games_keys():
     assert stage + ":/pad/app:ro" in run
     assert "/apps/app:/pad/app" not in run
     listing = text.split("--LOG--", 1)[1]
-    for f in ("games.py", "watch.sh", "pfweb.py", "rigboard.sh", "boxctl.py"):
+    for f in ("games.py", "watch.sh", "pfweb.py", "rigboard.sh", "boxctl.py", "blkwatch_core.py"):
         assert f in listing, listing
 
 

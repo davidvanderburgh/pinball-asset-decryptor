@@ -345,6 +345,7 @@ WIZ_HOST = r'''
 #include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
+static void insider_taint(const char *why, int began) { (void)why; (void)began; }   /* PAD-2422: test_pad2422 has it */
 #define PM_CAN_GAME_WIZARDS 0x2000000u
 #define PM_WIZARD_LIGHT 0
 #define PM_WIZARD_START 1
@@ -384,7 +385,6 @@ static int wizard_start(void)                 /* the game's 0x110d98: ready = no
 unsigned long pm_ms(void) { return now; }
 int pm_event(const char *n) { return !strcmp(n, "game_start") ? 7 : -1; }
 static unsigned event_count(int id) { return id == 7 ? games : 0; }
-static void insider_taint(const char *why, int began) { (void)why; (void)began; }   /* PAD-2422: tests/test_pad2422_* */
 static void say(const char *fmt, ...) { va_list a; va_start(a, fmt); printf("SAY "); vprintf(fmt, a); printf("\n"); va_end(a); }
 static unsigned data(const char *n)
 {
@@ -671,6 +671,7 @@ WIZM_HOST = r'''
 #include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
+static void insider_taint(const char *why, int began) { (void)why; (void)began; }   /* PAD-2422: test_pad2422 has it */
 #define PM_CAN_GAME_WIZARDS 0x2000000u
 #define PM_WIZARD_LIGHT 0
 #define PM_WIZARD_START 1
@@ -711,7 +712,6 @@ static int maps_has(unsigned long a, unsigned long len, unsigned how) { return b
 unsigned long pm_ms(void) { return now; }
 int pm_event(const char *n) { return !strcmp(n, "game_start") ? 7 : -1; }
 static unsigned event_count(int id) { return id == 7 ? games : 0; }
-static void insider_taint(const char *why, int began) { (void)why; (void)began; }   /* PAD-2422: tests/test_pad2422_* */
 static void say(const char *fmt, ...) { va_list a; va_start(a, fmt); printf("SAY "); vprintf(fmt, a); printf("\n"); va_end(a); }
 static int str_eq(const char *a, const char *b) { return !strcmp(a, b); }
 /* the function route (the plain-C titles): each mini-wizard's start function; its ACTIVE game flag is the object's

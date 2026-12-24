@@ -1292,6 +1292,26 @@ class ModifyPipeline(_BasePipeline):
         # from the Default Settings tab (app._hand_default_settings)
         self.default_settings = None
 
+    def _modes_folder(self):
+        """PAD-2359: the title's custom modes, checked, in a folder beside the update: this game takes modes only from
+        a Multi-boot card.  -> the finish message's lines about them, or ""."""
+        from ...core import staged_modes
+        from . import custom_modes as CM
+        label = staged_modes.label_for(CM, self.original_fun, self.assets_dir)
+        if not label or not staged_modes.anything(CM, label):
+            return ""
+        out = CM.default_out(label, os.path.dirname(os.path.abspath(self.output_fun_path)))
+        try:
+            CM.build(label, out, lambda m, lv="info": self._log("  " + m, lv))
+        except Exception as e:                          # noqa: BLE001 - the update itself is fine
+            said = "Your custom modes were left out: %s" % e
+            self._log(said, "warning")
+            return "\n\n" + said
+        n = len(staged_modes.staged(CM, label))
+        return ("\n\nCustom modes: %d, in this folder:\n%s\n"
+                "The update cannot carry them. Pick that folder as Custom modes on the Multi-boot tab and write "
+                "the card." % (n, out))
+
     def _wants_defaults(self):
         ds = self.default_settings or {}
         return bool(ds.get("settings") or ds.get("high_scores"))
@@ -2533,8 +2553,9 @@ class ModifyPipeline(_BasePipeline):
         self._bp(100, 100, "Done.")
         self._log("Cleanup complete.", "success")
 
+        modes = self._modes_folder()
         self._done(True,
             f"{game_info['display']} re-packed successfully.\n\n"
             f"Output: {self.output_fun_path}\n\n"
             f"Copy this .fun file to a USB drive (FAT32) and insert it "
-            f"into the machine to install the update.")
+            f"into the machine to install the update." + modes)

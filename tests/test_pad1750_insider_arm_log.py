@@ -24,6 +24,7 @@ static struct site_words site_keep(pm_addr a) { struct site_words k = { a, { 0, 
 static void site_put_back(const struct site_words *k) { (void)k; }
 static int on_agent_header(pm_reg *r) { (void)r; return 0; }
 static int on_agent_begin(pm_reg *r) { (void)r; return 0; }
+static void insider_scores_arm(void) { }              /* PAD-2422: the kept scores, test_pad2422 has them */
 static int insider_achq = -1;
 static pm_addr insider_achq_at = 0x3000u;
 static int insider_gated, insider_whole, insider_award, dex, award, dex_pools_on;

@@ -140,6 +140,13 @@ def main():
             time.sleep(0.3)
         say("not seen:", pat)
         return False
+    def press_until(button, pat, tries=4):
+        """A press can be lost on a busy PC: press again only while the log shows no answer to it."""
+        for _ in range(tries):
+            rig("press", button, 150)
+            if wait(pat, 2.5):
+                return True
+        return False
     try:
         api(url, "ui.pick_manufacturer", "stern")
         api(url, "ui.select_tab", "modes")
@@ -178,13 +185,23 @@ def main():
             return 1
         note("01 menu open", 0.2)
         if part == "home":                                # COMPETITION, no folder: taken, the Home Team roster is back
-            rig("press", RIGHT, 150)
+            if not press_until(RIGHT, r"shows COMPETITION"):
+                return 1
             note("10 COMPETITION", 0.3)
             rig("press", ACTION, 150)
             note("11 taken - the Home Team screen", 1.5)
+            for _ in range(4):                            # its cursor starts on a player or on GAME MODE SELECT (5/3)
+                if "overlay 5/3" in rig("mem", mem, "overlay"):
+                    break
+                rig("press", RIGHT, 150)
+                time.sleep(0.6)
+            else:
+                say("GAME MODE SELECT not reached")
+                return 1
             rig("press", ACTION, 150)                     # the game mode select again, and on to STANDARD, a folder
             time.sleep(1)
-            rig("press", LEFT, 150)
+            if not press_until(LEFT, r"shows STANDARD, a folder"):
+                return 1
             note("12 STANDARD in the game mode select", 0.3)
             say(rig("mem", mem, "roster").strip())
             note("13 the Home Team screen, STANDARD under it", 0.8)

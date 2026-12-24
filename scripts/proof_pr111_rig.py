@@ -23,7 +23,7 @@ from proof_pr101_rig import ACTION, CARD, LEFT, RIGHT  # noqa: E402
 P, REPO, say = Q.P, Q.REPO, Q.say
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-2004", "PAD-2417").replace("PAD-2253", "PAD-2417").replace(
     "    tilt) ",
-    "    again)   python3 swpoke.py %d 1100 & python3 swpoke.py %d 1100; wait; sleep ${2:-0.1}; python3 swpoke.py %d 150 ;;\n"
+    "    again)   python3 swpoke.py %d 1300 & python3 swpoke.py %d 1300; wait; sleep ${2:-0.1}; python3 swpoke.py %d 150 ;;\n"
     "    stop)    PAD_SLOT=%%(slot)s PAD_LABEL=PAD-2417 bash killgame.sh 2>&1 | tail -3 ;;\n"
     "    tilt) " % (RIGHT, LEFT, ACTION))
 if "--card" in sys.argv:
@@ -74,11 +74,12 @@ def main():
     def note(what, wait=1.0):
         time.sleep(wait)
         steps.write("== %s\n" % what)
-        for ln in rig.new_lines():
-            steps.write("   %s\n" % ln.strip()[-220:])
+        new = [ln.strip()[-220:] for ln in rig.new_lines()]
+        steps.writelines("   %s\n" % ln for ln in new)
         steps.flush()
         rig.shot(what.replace(" ", "_") + ".png")
         say("step:", what)
+        return "\n".join(new)
     try:
         api(url, "ui.pick_manufacturer", "stern")
         api(url, "ui.select_tab", "modes")
@@ -105,9 +106,11 @@ def main():
         note("00 attract")
         rig("both", 1600)
         note("01 menu open", 2)
-        for k, gap in enumerate((0.9, 0.7, 0.5), 1):      # BACK at the top closes it, Action opens it again at once
+        for k, gap in enumerate((0.7, 0.5, 0.3), 1):      # BACK at the top closes it, Action opens it again at once
             rig("again", gap)                             # (sooner than that and the closing menu takes the Action)
-            note("1%d closed and opened again" % k, 1.5)
+            if "the start menu closes" not in note("1%d closed and opened again" % k, 1.5):
+                say("the menu did not close: a flipper hold cut short by a busy PC proves nothing, run it again")
+                return 1
         first = [n["name"] for n in PM.load(project)].index("CO-OP PLAY")
         for _ in range(first):
             rig("press", RIGHT, 150)
@@ -116,12 +119,14 @@ def main():
         time.sleep(0.8)
         rig("press", ACTION, 150)
         note("17 TEAM PLAY opened", 0.8)
-        rig("both", 1100)
+        rig("both", 1300)
         note("18 out of it", 0.5)
         rig("press", LEFT, 150)
         note("19 on CO-OP PLAY", 0.5)
         rig("press", ACTION, 150)
-        note("20 one Action on CO-OP PLAY", 2)
+        if "CO-OP PLAY" not in note("20 one Action on CO-OP PLAY", 2):
+            say("Action did not land on CO-OP PLAY: run it again")
+            return 1
         note("21 after it", 6)
         return 0
     finally:

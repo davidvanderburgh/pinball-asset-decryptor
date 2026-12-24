@@ -237,6 +237,21 @@ class AttractTab(TabService):
         return False
 
     @rpc
+    def mk_move_by(self, i, steps):
+        """A drag: item ``i`` moved ``steps`` places."""
+        MA, CM, label, got = self._mk_items()
+        return self._shift(got["items"], i, steps) and self._mk_save(MA, CM, label, got)
+
+    @staticmethod
+    def _shift(items, i, steps):
+        """Item ``i`` of a plain list moved ``steps`` places: False when it can't."""
+        i, j = int(i), int(i) + int(steps)
+        if i == j or not 0 <= i < len(items) or not 0 <= j < len(items):
+            return False
+        items.insert(j, items.pop(i))
+        return True
+
+    @rpc
     def mk_remove(self, i):
         MA, CM, label, got = self._mk_items()
         it = got["items"].pop(int(i))
@@ -524,6 +539,10 @@ class AttractTab(TabService):
     def move(self, i, delta):
         """Move item ``i`` one step up (-1) or down (+1) in the sequence: past another item, or past a game screen
         (a run of them in one step), when it then plays on the other side of it."""
+        return self._step(i, delta) and self._save("")
+
+    def _step(self, i, delta):
+        """``move`` without saving."""
         rec = self._rec
         i, delta = int(i), (1 if int(delta) > 0 else -1)
         if self.get("running") or not 0 <= i < len(rec.items):
@@ -538,10 +557,10 @@ class AttractTab(TabService):
         if kind == "item":                              # past its neighbour: its place, then just before / after it
             other = rec.items[k]
             rec.items.pop(i)
-            kk = rec.items.index(other)
+            kk = next(n for n, o in enumerate(rec.items) if o is other)
             it.entry, it.where = other.entry, other.where
             rec.items.insert(kk if delta < 0 else kk + 1, it)
-            return self._save("")
+            return True
         # past a game screen (and the rest of its run of the same name)
         name = self._pages[k].name
         while 0 <= j + delta < len(seq) and seq[j + delta][0] == "game" and self._pages[seq[j + delta][1]].name == name:
@@ -553,7 +572,7 @@ class AttractTab(TabService):
         rec.items.pop(i)
         same = [n for n, o in enumerate(rec.items) if o.entry == it.entry and o.where == it.where]
         rec.items.insert((same[-1] + 1) if (same and delta < 0) else (same[0] if same else len(rec.items)), it)
-        return self._save("")
+        return True
 
     @rpc
     def move_by(self, i, steps):
@@ -562,10 +581,11 @@ class AttractTab(TabService):
         item = self._rec.items[i] if 0 <= i < len(self._rec.items) else None
         moved = False
         for _ in range(min(abs(steps), 400)):
-            if item is None or not self.move(self._rec.items.index(item), 1 if steps > 0 else -1):
+            at = next((n for n, o in enumerate(self._rec.items) if o is item), -1)        # itself, not one just like it
+            if at < 0 or not self._step(at, 1 if steps > 0 else -1):
                 break
             moved = True
-        return moved
+        return moved and self._save("")
 
     @rpc
     def remove(self, i):
@@ -725,6 +745,11 @@ class AttractTab(TabService):
             return False
         items[i], items[j] = items[j], items[i]
         return self._save("")
+
+    @rpc
+    def code_move_by(self, i, steps):
+        """A drag: item ``i`` of the set moved ``steps`` places."""
+        return bool(self._code_ok() and self._rec and self._shift(self._rec.code_items, i, steps) and self._save(""))
 
     @rpc
     def code_remove(self, i):

@@ -108,7 +108,7 @@ def test_the_frame_hook_appends_the_entry_and_names_the_mode():
     assert "at = frame_append_at(list, cnt, copy)" in frame and "frame_own(list, ours_at)" in frame
     assert "pm_message_set((unsigned)msg, back_row ? name" in frame   # the mode or (PAD-1715) the folder shown (or a phrase)
     assert "pm_message_restore((unsigned)msg)" in frame             # off the entry: the game's own name again
-    assert "own_pending = back_row || item < 0 || frame_shows_hold || frame_shows_coop ? -1 : frame_ver_pick(own[item]);" in frame and "own_pending = -1" in frame
+    assert "own_pending = play < 0 || frame_shows_coop ? -1 : item >= 0 ? frame_ver_pick(play) : play;" in frame and "own_pending = -1" in frame
     # on the entry the King of the Monsters challenge's own flag is cleared (set, the game starts its battle with the
     # game and the picked mode is refused); back onto the game's own entry it is set again
     assert "game_flag_clear((unsigned)flag)" in frame and "game_flag_set((unsigned)flag)" in frame

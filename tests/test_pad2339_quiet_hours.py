@@ -107,14 +107,11 @@ def test_the_row_is_off_by_default_and_in_every_list():
     assert dict((k, n) for k, n, _w in svcmenu.SETTINGS)[QH.KEY] == "Quiet Hours"
 
 
-def test_a_ticked_row_becomes_a_job(project):
-    assert not [j for j in SM.wanted(project) if j.KEY == QH.KEY]
-    data = SM.load(project)
-    data["on"] = [QH.KEY]
-    SM.save(project, data)
-    job = [j for j in SM.wanted(project) if j.KEY == QH.KEY][0]
-    key, count, names, opts = job.wanted()
-    assert (key, count, tuple(names), opts["default"]) == (QH.KEY, 2, ("Off", "On"), 1)
+def test_a_ticked_row_is_wanted(project):
+    assert not [w for w in SM.wanted(project) if w[0] == QH.KEY]
+    SM.save(project, {"on": [QH.KEY]})
+    got = [w for w in SM.wanted(project) if w[0] == QH.KEY]
+    assert got == [(QH.KEY, 2, ["Off", "On"], {"default": 1, "help_text": QH.MENU_HELP})]
 
 
 def test_the_write_puts_the_projects_times_on_the_card(project, tmp_path):

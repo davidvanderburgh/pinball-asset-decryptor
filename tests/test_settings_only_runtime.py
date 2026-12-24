@@ -55,11 +55,11 @@ def test_the_runtime_arms_the_rows_and_nothing_else_on_such_a_card():
     assert 'if (n == 1 && str_eq(f[0], "only")) { mset_only = 1; return; }' in src
     assert "static int mset_cfg_only(void) { return mset_n && mset_only; }" in src
     gate = src[src.index("    mset_arm();                               /* PAD-1382"):src.index("if (!insider_arm()) {")]
-    assert "|| acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only())" in gate          # the "no modes" way out, before the score gate
+    assert "|| acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()" in gate          # the "no modes" way out, before the score gate
     assert 'mset_cfg_only() ? "settings.cfg"' in gate
-    # the armed line's slots match its arguments (15 %s: 14 names and the file; Simon 2026-12-14: + the start menu; PAD-2389: + the notice)
+    # the armed line's slots match its arguments (16 %s: 15 names and the file; Simon 2026-12-14: + the start menu; PAD-2389: + the notice; PAD-2339: + quiet hours)
     line = gate[gate.index('say("armed: '):]
-    assert line[:line.index("only (")].count("%s") == 14
+    assert line[:line.index("only (")].count("%s") == 15
 
 
 def test_the_write_names_it_and_does_not_call_it_a_modes_card():

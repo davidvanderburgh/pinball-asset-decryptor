@@ -801,6 +801,9 @@ decides at the next Start. Measured on Pokemon LE 0.87 and Fallout LE 0.82:
 - **Video**: the journal names a frame's place in the video ring, not its pixels. `s3frames.py` keeps those frames and the
   ones still waiting to be drawn (else the first picture was green), and the video host decodes a clip that is re-opened
   half way from its last key frame (else it was grey until the next one).
+- **Recorded games stay** (PAD-2353's timeline reads them from the slot's `/dump`): every load carries the slot's own
+  recordings, mode log, health log and crash records over (`s3rec.py`). An earlier run from the same save gets a session
+  number of its own, or the reader would join the two runs' switches.
 - Scores and audits made after the save go back to the save's. `PAD_WARM=0` turns it off.
 
 ## The window's balls: plunge, drain, multiball (PAD-1181, 2026-11-11)

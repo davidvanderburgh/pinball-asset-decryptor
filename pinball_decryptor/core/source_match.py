@@ -62,7 +62,9 @@ from .video import detect_video_info
 SAMPLE_FPS = 2.0
 
 #: Thumbnail size.  16:9, like every Spike 2 slot measured (1360x768,
-#: 1366x768, 1920x1080, 520x294, 454x256).
+#: 1366x768, 1920x1080, 520x294, 454x256).  A clip of another shape
+#: (Funhouse 2.0's 1280x390) is squeezed to fill it, and so is the slot-shaped
+#: frame its sources are fitted into (:func:`slot_shape`).
 THUMB_W, THUMB_H = 48, 27
 FRAME_BYTES = THUMB_W * THUMB_H * 3
 
@@ -244,6 +246,19 @@ def probe_source(path: str) -> Optional[SourceFile]:
                       codec=(info.vcodec or "").lower())
 
 
+def slot_shape(width: int, height: int) -> float:
+    """The shape (width over height) of the slot a clip of this size fills,
+    or 0.0 for one within 3% of the thumbnail's own (or not known).  The
+    conversion fits a source into the SLOT, so that is the frame a source has
+    to be fitted into here too: a 16:9 film in a 1280x390 slot has wide bars
+    at its sides (PAD-2362)."""
+    canvas = THUMB_W / THUMB_H
+    if width <= 0 or height <= 0:
+        return 0.0
+    aspect = width / height
+    return 0.0 if abs(aspect - canvas) / canvas < 0.03 else round(aspect, 2)
+
+
 def _letterbox(width: int, height: int):
     """``(w, h)`` of the picture inside a THUMB_W x THUMB_H canvas, fitted the
     way the conversion fits a source into its slot (scale down, keep the
@@ -261,20 +276,42 @@ def _letterbox(width: int, height: int):
     return max(2, int(round(THUMB_H * aspect))), THUMB_H
 
 
+def _slot_frame(width: int, height: int, shape: float):
+    """``(w, h)`` of the smallest frame of *shape* that holds a picture of this
+    size: what the conversion makes of a source, at the source's own scale.
+    The picture's own size when it is that shape already, within 3%."""
+    if width <= 0 or height <= 0 or abs(width / height - shape) / shape < 0.03:
+        return width, height
+    if width / height > shape:
+        return width, int(round(width / shape / 2)) * 2
+    return int(round(height * shape / 2)) * 2, height
+
+
 def fingerprint(path: str, width: int = 0, height: int = 0,
                 max_seconds: Optional[float] = None,
                 cancel: Optional[Callable] = None,
-                sample_fps: float = SAMPLE_FPS) -> Optional[np.ndarray]:
+                sample_fps: float = SAMPLE_FPS,
+                shape: float = 0.0) -> Optional[np.ndarray]:
     """``(n, THUMB_H, THUMB_W, 3)`` uint8 thumbnails of *path*, one every
     ``1/sample_fps`` seconds from its first frame, or None when ffmpeg can't
     read it.  *width*/*height* are the picture's own size (for the
-    letterbox); *max_seconds* stops the decode early."""
+    letterbox); *max_seconds* stops the decode early; *shape* is the
+    :func:`slot_shape` of the clip being matched."""
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         raise RuntimeError("need ffmpeg to compare video")
-    w, h = _letterbox(width, height)
-    vf = ["setpts=PTS-STARTPTS", "fps=%g" % sample_fps,
-          "scale=%d:%d:flags=area" % (w, h), "format=rgb24"]
+    vf = ["setpts=PTS-STARTPTS", "fps=%g" % sample_fps]
+    if shape:
+        # Bars first, at full size, then the squeeze: the clip had its bars
+        # before it was squeezed, and a few columns either way matter when
+        # the picture is only half the thumbnail wide.
+        w, h = THUMB_W, THUMB_H
+        fw, fh = _slot_frame(width, height, shape)
+        if (fw, fh) != (width, height):
+            vf.append("pad=%d:%d:(ow-iw)/2:(oh-ih)/2" % (fw, fh))
+    else:
+        w, h = _letterbox(width, height)
+    vf += ["scale=%d:%d:flags=area" % (w, h), "format=rgb24"]
     if (w, h) != (THUMB_W, THUMB_H):
         vf.append("pad=%d:%d:(ow-iw)/2:(oh-ih)/2" % (THUMB_W, THUMB_H))
     limit = min(max_seconds or MAX_FINGERPRINT_S, MAX_FINGERPRINT_S)
@@ -378,9 +415,11 @@ def source_identity(src: SourceFile) -> str:
 
 
 def _source_fp(src: SourceFile, need_seconds: float, cache: FingerprintCache,
-               cancel=None, sample_fps: float = SAMPLE_FPS
-               ) -> Optional[np.ndarray]:
+               cancel=None, sample_fps: float = SAMPLE_FPS,
+               shape: float = 0.0) -> Optional[np.ndarray]:
     ident = source_identity(src)
+    if shape:
+        ident += "|%.2f" % shape
     fp = cache.get(ident, need_seconds, sample_fps)
     if fp is not None:
         return fp
@@ -388,7 +427,7 @@ def _source_fp(src: SourceFile, need_seconds: float, cache: FingerprintCache,
     whole = src.duration <= want + 0.5
     fp = fingerprint(src.path, src.width, src.height,
                      max_seconds=None if whole else want, cancel=cancel,
-                     sample_fps=sample_fps)
+                     sample_fps=sample_fps, shape=shape)
     if fp is None:
         return None
     cache.put(ident, fp, whole, sample_fps)
@@ -747,8 +786,27 @@ def find_sources(clips: Sequence[Clip], sources: Sequence[SourceFile],
     *clip_fp(clip, sample_fps)* returns the clip's fingerprint at that rate
     (the caller knows where the clip's bytes live; a card clip is read out of
     the image).  *progress(done, total, text)* is called as work completes.
+
+    Clips are matched one slot shape at a time, since a source looks
+    different fitted into each (:func:`slot_shape`).
     """
     cache = cache or FingerprintCache()
+    by_shape: Dict[float, List[Clip]] = {}
+    for c in clips:
+        by_shape.setdefault(slot_shape(c.width, c.height), []).append(c)
+    results: Dict[str, Match] = {}
+    for shape, group in by_shape.items():
+        results.update(_find_for_shape(group, sources, clip_fp, cache,
+                                       progress, cancel, shape))
+    return results
+
+
+def _find_for_shape(clips: Sequence[Clip], sources: Sequence[SourceFile],
+                    clip_fp: Callable[..., Optional[np.ndarray]],
+                    cache: FingerprintCache, progress: Optional[Callable],
+                    cancel: Optional[Callable], shape: float
+                    ) -> Dict[str, Match]:
+    """:func:`find_sources` for clips whose slots are all of one *shape*."""
     cancel = cancel or (lambda: False)
     progress = progress or (lambda *a: None)
     clips = list(clips)
@@ -782,7 +840,8 @@ def find_sources(clips: Sequence[Clip], sources: Sequence[SourceFile],
     def do_src(s, secs=None):
         if cancel():
             raise Cancelled()
-        src_fps[s.path] = _source_fp(s, secs or s.duration, cache, cancel)
+        src_fps[s.path] = _source_fp(s, secs or s.duration, cache, cancel,
+                                     shape=shape)
         tick("Reading %s" % os.path.basename(s.path))
 
     with ThreadPoolExecutor(_WORKERS) as pool:
@@ -863,7 +922,7 @@ def find_sources(clips: Sequence[Clip], sources: Sequence[SourceFile],
             dense = {}
             for cand in reps:
                 dense[cand.source.path] = _source_fp(
-                    cand.source, c.duration + 1.0, cache, cancel, fps)
+                    cand.source, c.duration + 1.0, cache, cancel, fps, shape)
             for path, rep in copy_of.items():
                 dense[path] = dense.get(rep)
             _refine(c, m, clip_dense, dense)

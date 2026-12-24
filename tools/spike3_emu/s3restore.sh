@@ -66,6 +66,8 @@ if [ -n "$TITLE" ] && [ -d "$SD/aside/data.up/nv" ]; then
         [ -d "$t" ] && [ "$(basename "$t")" != "$TITLE" ] && cp -a "${t%/}" "$SD/data.up/nv/"
     done
 fi
+# the games recorded in this slot since stay on the timeline (PAD-2353)
+python3 "$S/s3rec.py" carry "$SD/aside/connectivity.up/dump" "$SD/connectivity.up/dump"
 [ "${PAD_S3_WARM:-0}" = 1 ] || rm -rf "$SD/aside"
 
 # the node boards as they were: found, in service, their coils armed (PAD-2381).

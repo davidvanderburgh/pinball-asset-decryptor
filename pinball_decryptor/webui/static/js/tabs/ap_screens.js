@@ -4,12 +4,12 @@
 // core/ap_defs.py (the screen files).
 
 import { html, useEffect, useRef, Button, Field, Select, Note, Empty, call, mediaUrl, tip, cx } from "../core/ui.js";
-import { Stage, StageHead, useStageWipe, Num } from "./godot_scenes.js";
+import { Stage, StageHead, useStageWipe, Num, showPicked } from "./godot_scenes.js";
 
 export const AP_INTRO = "The game's loading screen and the styles its text is drawn in. Drag the loading bar to move or resize it, or pick new colors. Each change is saved at once, and Write puts it in the game.";
 export const AP_DEFS_INTRO = "The game's screens. Pick one, then drag what it shows to move or resize it, or pick new colors. Each change is saved at once, and Write puts it in the game.";
 
-const API = { select: "scenes.a_select", move: "scenes.a_move", box: "scenes.a_box" };
+const API = { select: "scenes.a_select", move: "scenes.a_move", box: "scenes.a_box", fan: "scenes.a_fan" };
 
 const TIPS = {
   undo: "Takes back the last change.",
@@ -45,10 +45,7 @@ function DefsList({ a }) {
 
 function DefsItems({ a }) {
   const box = useRef(null);
-  useEffect(() => {
-    const on = box.current && box.current.querySelector(".gsc-item.on");
-    if (on) on.scrollIntoView({ block: "nearest" });
-  }, [a.sel, a.page]);
+  useEffect(() => { showPicked(box.current); }, [a.sel, a.page]);
   return html`<div class="gsc-items" role="listbox" ref=${box} ...${tip(TIPS.items)}>
     ${(a.nodes || []).map((n) => html`<div key=${n.path} role="option" aria-selected=${n.path === a.sel}
         class=${cx("gsc-item", n.path === a.sel && "on")}
@@ -87,7 +84,7 @@ function DefsPage({ a, wipe, setWipe }) {
     <div class="gsc-body">
       <${DefsList} a=${a} />
       <div class="gsc-mid">
-        <${StageHead} path=${a.file || ""} wipe=${wipe} onWipe=${setWipe} />
+        <${StageHead} g=${a} api=${API} path=${a.file || ""} wipe=${wipe} onWipe=${setWipe} />
         ${a.img ? html`<${Stage} g=${a} api=${API} wiping=${wipe} />` : null}
         <div class="muted small">The game switches parts of a screen on and off as it plays, so on the machine some of these show at different times. Videos show their first picture.</div>
       </div>
@@ -172,7 +169,7 @@ export function ApScreensPage({ a, empty }) {
     <div class="gsc-body">
       <${Pages} a=${a} />
       <div class="gsc-mid">
-        ${a.page === "loading" ? html`<${StageHead} path=${a.file || ""} wipe=${wipe} onWipe=${setWipe} />`
+        ${a.page === "loading" ? html`<${StageHead} g=${a} api=${API} path=${a.file || ""} wipe=${wipe} onWipe=${setWipe} />`
           : html`<div class="muted small gsc-path">${a.file || ""}</div>`}
         ${a.page === "loading" ? html`<${Stage} g=${a} api=${API} wiping=${wipe} />
           <div class="muted small">Shown about a third of the way through loading.</div>`

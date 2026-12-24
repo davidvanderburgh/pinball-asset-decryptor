@@ -274,3 +274,89 @@ def test_a_save_and_a_load_carry_the_frames_and_the_boards():
     save, load = _read("s3save.sh"), _read("s3restore.sh")
     assert 's3frames.py" save' in save and 's3frames.py" load' in load
     assert "bridge.req" in save and "bridge.load" in load
+
+
+# -- the games recorded in the slot stay (PAD-2353's timeline) ------------------
+FIRST = 1764000000
+
+
+def _rec(start, *marks, cont=False):
+    out = struct.pack("<IBBHII", 0, 3 if cont else 1, 1, 16, 0x52444150, start)
+    for ms, node, a in marks:
+        out += struct.pack("<IBBHII", ms, 0x60, node, 1, a, 0)
+    return out
+
+
+def _dump(folder, history, **logs):
+    (folder / "pad_history").mkdir(parents=True)
+    for name, blob in history.items():
+        (folder / "pad_history" / name).write_bytes(blob)
+    for name, text in logs.items():
+        (folder / name.replace("_log", ".log")).write_text(text)
+    return folder
+
+
+def _load(rec, tmp_path, n, old):
+    """The save (made at FIRST in attract) put in, then the slot's own carried over."""
+    new = _dump(tmp_path / ("load%d" % n), {"%d-000.part" % FIRST: _rec(FIRST - 40)}, mode_log="0 boot\n")
+    rec.carry(str(old), str(new))
+    return new
+
+
+def _played(folder, at):
+    """What the recorder does as a game starts: its file ends, the game gets one of its own."""
+    h = folder / "pad_history"
+    os.replace(h / ("%d-000.part" % FIRST), h / ("%d-000.rec" % FIRST))
+    (h / ("%d-001.part" % at)).write_bytes(_rec(FIRST - 40, (50000, 1, at), (90000, 2, 0), cont=True))
+    with open(folder / "mode.log", "a") as f:
+        f.write("%d played\n" % at)
+    return folder
+
+
+def test_games_played_since_the_save_stay_and_are_never_joined(tmp_path):
+    from pinball_decryptor.core import game_timeline as T
+    rec = _tool("s3rec")
+    slot = _dump(tmp_path / "boot", {"%d-000.part" % FIRST: _rec(FIRST - 40)}, mode_log="0 boot\n")
+    for n in range(4):                      # played, then started again from the same save, four times
+        slot = _load(rec, tmp_path, n, _played(slot, FIRST + 100 * (n + 1)))
+    history = {p.name: p.read_bytes() for p in (slot / "pad_history").iterdir()}
+    assert sorted(history) == ["%d-000.part" % FIRST] + ["%d-001.cut" % (FIRST + 100 * n) for n in (1, 2, 3, 4)]
+    assert history["%d-000.part" % FIRST] == _rec(FIRST - 40)       # the file the loaded recorder goes on with
+    b = T.Bundle(origin="t")
+    b.history = history
+    assert [g["started"] for g in T.games(b)] == [FIRST + 100 * n for n in (1, 2, 3, 4)]
+    assert len(b.sessions()) == 5
+    assert (slot / "mode.log").read_text() == "0 boot\n"            # held open by the loaded game: as it was saved
+    assert (slot / "mode.log.1").read_text().count("played") == 4
+
+
+def test_a_game_in_the_file_the_save_goes_on_with_is_kept_beside_it(tmp_path):
+    rec, name = _tool("s3rec"), "%d-000" % FIRST
+    game = _rec(FIRST - 40, (50000, 1, FIRST), (90000, 2, 0))
+    old = _dump(tmp_path / "old", {name + ".rec": game})
+    new = _load(rec, tmp_path, 0, old)
+    assert sorted(p.name for p in (new / "pad_history").iterdir()) == [name + ".part", "%d-999.rec" % FIRST]
+
+
+def test_a_cleared_or_switched_off_history_stays_so(tmp_path):
+    rec = _tool("s3rec")
+    old = _dump(tmp_path / "old", {"off": b""})
+    new = _dump(tmp_path / "new", {"%d-000.rec" % (FIRST - 900): _rec(FIRST - 950, (1, 1, 1))})
+    rec.carry(str(old), str(new))
+    assert [p.name for p in (new / "pad_history").iterdir()] == ["off"]
+
+
+def test_a_save_with_nothing_recorded_yet_still_tells_the_runs_apart(tmp_path):
+    rec = _tool("s3rec")
+    old = _dump(tmp_path / "old", {"%d-001.rec" % (FIRST + 9): _rec(FIRST - 40, (1, 1, 1), cont=True)})
+    new = tmp_path / "new"
+    new.mkdir()
+    rec.carry(str(old), str(new))
+    assert rec.session((new / "pad_history" / ("%d-001.rec" % (FIRST + 9))).read_bytes()) == FIRST + 9
+
+
+def test_every_load_carries_them_before_the_old_disk_goes():
+    load = _read("s3restore.sh")
+    assert 0 < load.index("s3rec.py\" carry") < load.index('|| rm -rf "$SD/aside"')
+    run = _read("s3run.sh")                 # and a load that failed boots with the recorder PAD-2353 adds
+    assert run.index('if [ -z "$RESTORE" ]; then\nexport REC_SRC=') < run.index("<<'INNER' &")

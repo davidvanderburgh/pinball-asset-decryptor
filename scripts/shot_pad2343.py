@@ -90,6 +90,79 @@ def make_project(repo, scratch):
     return project, day
 
 
+def state(project):
+    """Every file a build of the project reads, but for the times."""
+    out = {}
+    for base, dirs, files in os.walk(project):
+        dirs[:] = [d for d in dirs if d not in (".timemachine", ".write_cache")]
+        for n in files:
+            rel = os.path.relpath(os.path.join(base, n), project).replace("\\", "/")
+            if rel in (".history.log", ".hashcache.json", ".pinproj"):
+                continue
+            with open(os.path.join(base, n), "rb") as f:
+                data = f.read()
+            if n == ".staged_changes.json":
+                data = json.dumps({k: v for k, v in json.loads(data).items()
+                                   if v and not k.endswith("_filter")}, sort_keys=True).encode()
+            out[rel] = data
+    return out
+
+
+def check(ok, what, more=""):
+    print("%s  %s%s" % ("ok  " if ok else "FAIL", what, "" if ok else "  " + str(more)), flush=True)
+
+
+def differing(a, b):
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
+def go_back(page, project, shot, api):
+    row = page.locator(".sx-tm-row")
+
+    def go(at):
+        row.nth(at).get_by_role("button", name="Go back to this point").click()
+        page.wait_for_selector("text=This changes:")
+        time.sleep(0.4)
+
+    def finish(n_before):
+        page.get_by_role("button", name="Yes").click()
+        page.wait_for_function("n => document.querySelectorAll('.sx-tm-row').length > n && "
+                               "document.querySelectorAll('.sx-tm-row.now').length === 1", arg=n_before, timeout=30000)
+        time.sleep(1.5)
+
+    today = state(project)
+    n = row.count()
+    go(2)
+    page.screenshot(path=shot)
+    finish(n)
+    then = state(project)
+    picks = json.loads(then[".staged_changes.json"])
+    check(picks["audio"].get("audio/idx0002.wav", "").endswith("theme.wav"), "yesterday's sound is picked again", picks)
+    check(b"GOJIRA" in then["text/strings.tsv"] and b"QUEEN" not in then["text/strings.tsv"], "yesterday's text")
+    check("modes/drop_targets/blocks.json" not in then, "today's mode is gone")
+    page.screenshot(path=shot.replace("confirm", "back"))
+    page.get_by_role("button", name="Close", exact=True).last.click()
+    time.sleep(1)
+    page.screenshot(path=shot.replace("confirm", "tab"))
+    check("theme.wav" in page.inner_text("body"), "the Audio tab shows yesterday's pick")
+    check("theme louder.wav" not in page.inner_text("body"), "and no longer today's")
+    for tab in ("images", "text", "modes", "defaults", "color", "scenes", "write", "audio"):
+        api("ui.select_tab", tab)               # each tab shown (what it holds is saved as it goes)
+        time.sleep(0.7)
+    api("shellx.change_history")
+    page.wait_for_function("document.querySelectorAll('.sx-tm-row.now').length === 1")
+    again = state(project)
+    check(not differing(then, again), "no tab wrote today's state back", [(then[k].decode()[:900], again[k].decode()[:900]) for k in differing(then, again)])
+    n = row.count()
+    texts = [row.nth(i).inner_text() for i in range(n)]
+    at = next((i for i, t in enumerate(texts) if "Before going back" in t), None)
+    check(at is not None, "how it was before going back is in the list", texts)
+    go(at)
+    finish(n)
+    back = state(project)
+    check(not differing(today, back), "returning gives today's project", differing(today, back))
+
+
 def main():
     repo, out = (os.path.abspath(a) for a in sys.argv[1:3])
     prefix = sys.argv[sys.argv.index("--prefix") + 1] if "--prefix" in sys.argv else "after"
@@ -115,6 +188,7 @@ def main():
     _proc, url = webui_shot.start_server(
         settings, scratch, app_cmd=[sys.executable, launcher],
         extra_env={"PYTHONPATH": site.getusersitepackages(), "PAD_UI_NO_RIG": "1", "PAD_UI_NO_PREREQS": "1",
+                   "PAD_TIME_KEEPER": "1",
                    "PAD_TITLE_CACHE": os.path.join(scratch, "titles")})
     api = lambda m, *a: webui_shot.api(url, m, *a)                  # noqa: E731
     from playwright.sync_api import sync_playwright
@@ -134,7 +208,11 @@ def main():
                 page.get_by_role("button", name="Got it").first.click()
             api("shellx.change_history")
             time.sleep(2)
+            if prefix != "before":
+                page.wait_for_function("document.querySelectorAll('.sx-tm-row.now').length === 1")
             page.screenshot(path=os.path.join(out, "%s_history.png" % prefix))
+            if prefix != "before":
+                go_back(page, project, os.path.join(out, "%s_history-confirm.png" % prefix), api)
     finally:
         webui_shot.stop_all()
 

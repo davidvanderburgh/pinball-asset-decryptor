@@ -880,20 +880,61 @@ function PropertiesDialog({ close, folder }) {
 registerDialog("project_properties", PropertiesDialog);
 
 // --------------------------------------------------- Change history
+// PAD-2343: the states kept of the project (shellx.tm, shellx_timemachine.py), newest first by day, each with what
+// changed up to it and the way back to it; the history's older lines, from before the first of them, stay below.
+function HistoryPoint({ p, busy }) {
+  const [open, setOpen] = useState(false);
+  const lines = p.lines || [];
+  const shown = open ? lines : lines.slice(-6);
+  const hidden = lines.length - shown.length + (p.more || 0);
+  return html`<div class=${cx("sx-tm-row", p.now && "now", p.why_not && "off")}>
+    <div class="sx-tm-at mono">${p.at}</div>
+    <div class="sx-tm-what">
+      ${p.now ? html`<b>How the project is now</b>` : null}
+      ${(p.marks || []).map((m) => html`<span class="sx-tm-mark">${m}</span>`)}
+      <span class="sx-tm-kinds">${(p.what || []).length ? p.what.join(", ") : "The project's own notes and settings"}</span>
+      ${shown.map((l) => html`<div class="sx-tm-line">${l}</div>`)}
+      ${hidden > 0 ? html`<button class="sx-link small" onClick=${() => setOpen(true)} disabled=${open}>${open ? `${hidden} more in the text file` : `${hidden} more`}</button>` : null}
+      ${p.why_not ? html`<div class="small muted">${p.why_not}</div>` : null}
+    </div>
+    ${p.now ? null : html`<${Button} sm disabled=${busy || !!p.why_not} onClick=${() => call("shellx.tm_go", p.id)}>Go back to this point<//>`}
+  </div>`;
+}
+
 function HistoryDialog({ close, path }) {
-  const [r, setR] = useState(null);
-  const box = useRef(null);
+  const sx = useNs("shellx") || {};
+  const shell = useNs("shell") || {};
+  const tm = sx.tm;
   const [uid, onClose] = useWin(close);
-  useEffect(() => { call("shellx.read_text_tail", path, 4000).then(setR); }, [path]);
-  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [r]);
+  useEffect(() => { call("shellx.tm_open"); return () => { call("shellx.tm_close"); }; }, []);
+  const pts = (tm && tm.points) || [];
+  const old = (tm && tm.old_lines) || [];
+  const busy = !tm || tm.busy || !!shell.running || !!sx.job;
+  const days = [];
+  pts.forEach((p) => {
+    if (!days.length || days[days.length - 1].day !== p.day) days.push({ day: p.day, rows: [] });
+    days[days.length - 1].rows.push(p);
+  });
+  const limits = [...((tm && tm.limits) || []).map((n) => ({ value: String(n), label: `${n} GB` })), { value: "0", label: "Off" }];
   return html`<${Modal} title="Change history" icon="list" xwide onClose=${onClose} cls=${uid}
-    footer=${html`<${Button} icon="external" onClick=${() => call("shellx.open_in_viewer", path)}>Open in text viewer<//>
+    footer=${html`<${Button} icon="external" disabled=${!tm || !tm.log} onClick=${() => call("shellx.open_in_viewer", path)}>Open in text viewer<//>
       <${Button} kind="primary" onClick=${close}>Close<//>`}>
-    <div class="small muted mono sx-wrap">${path}</div>
-    ${!r ? html`<div class="row"><${Spinner} /><span class="muted">Loading…</span></div>`
-      : r.error ? html`<${Note} kind="err">${r.error}<//>`
-      : html`${r.total > r.lines.length ? html`<div class="small muted">The last ${r.lines.length} of ${r.total} lines; the whole file opens in the text viewer.</div>` : null}
-        <pre class="sx-logview mono" ref=${box}>${r.lines.join("\n")}</pre>`}
+    <div class="sx-tm-top">
+      <div class="small muted grow">PAD keeps how the project was as you work. Going back changes the whole project, and how it is now is kept too, so you can return.</div>
+      ${tm && tm.limits ? html`<label class="sx-tm-limit small" title="The most the kept states may take on this disk. When it is full, the oldest go first.">
+        <span>${tm.size} kept, at most</span>
+        <${Select} sm value=${String(tm.limit)} options=${limits} disabled=${busy} width=${84}
+          onChange=${(v) => call("shellx.tm_limit", Number(v))} /></label>` : null}
+    </div>
+    ${tm && tm.note ? html`<${Note} kind="err">${tm.note}<//>` : null}
+    ${tm && tm.limits && !tm.limit ? html`<${Note}>No earlier states are kept for this project. Pick a size above to keep them from now on.<//>` : null}
+    ${!tm || (tm.busy && !pts.length) ? html`<div class="row"><${Spinner} /><span class="muted">Loading…</span></div>`
+      : html`<div class="sx-tm-list">
+        ${days.map((d) => html`<div class="sx-tm-day" key=${d.day}><div class="sx-tm-dayname">${d.day}</div>
+          ${d.rows.map((p) => html`<${HistoryPoint} key=${p.id} p=${p} busy=${busy} />`)}</div>`)}
+        ${old.length ? html`<div class="sx-tm-day"><div class="sx-tm-dayname">Before the first state kept</div>
+          <pre class="sx-logview mono">${old.slice().reverse().join("\n")}</pre></div>` : null}
+      </div>`}
   <//>`;
 }
 registerDialog("project_history", HistoryDialog);

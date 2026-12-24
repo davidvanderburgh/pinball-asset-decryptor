@@ -173,6 +173,26 @@ def _rewrite_point(project, p, **changes):
     return point(project, p["id"])
 
 
+def mark(project, pid, why):
+    """Say *why* on the point *pid* ("Built x.raw"): the card came from that state."""
+    with _LOCK:
+        p = point(project, pid)
+        if p is None:
+            return None
+        return _rewrite_point(project, p, marks=p.get("marks", []) + [{"time": time.time(), "why": why}])
+
+
+def keep_files(project, rels, cancel=None):
+    """Copies of the project's files *rels* as they are now: something is about to write over them."""
+    with _LOCK:
+        for rel in rels:
+            path = _abs(project, rel)
+            if os.path.isfile(path):
+                ent = [_md5(path, cancel), os.path.getsize(path)]
+                if not has_piece(project, ent):
+                    _store(project, path, ent, cancel)
+
+
 def _entries(p):
     """Every ``[md5, size]`` the point *p* wants kept."""
     yield p["baseline"]
@@ -717,7 +737,7 @@ def changes(project, a, b):
             da, db = _json_piece(project, ea) or {}, _json_piece(project, eb) or {}
             kinds = _sidecar_kinds()
             for key in set(da) | set(db):
-                if da.get(key) == db.get(key):
+                if (da.get(key) or None) == (db.get(key) or None) or key.endswith("_filter"):     # what a list shows
                     continue
                 kind = kinds.get(key, "settings")
                 va, vb = da.get(key), db.get(key)
@@ -733,6 +753,8 @@ def changes(project, a, b):
             la, lb = (_lines(project, e) or _stock_lines(project, rel) for e in (ea, eb))
             n = len(set(lb) - set(la)) or len(set(la) - set(lb))
             extra["text"] = extra.get("text", 0) + n
+        elif rel == _ANCHOR and not (ea and eb):
+            continue                            # the first save of the project: its fields, not a change to it
         elif rel == _ANCHOR:
             da, db = _json_piece(project, ea) or {}, _json_piece(project, eb) or {}
             for key in set(da) | set(db):
@@ -999,8 +1021,8 @@ def go_back(project, p, roots=None, *, cancel=None, progress=None, label="", saf
     say = progress or (lambda *_a: None)
     with _LOCK:
         recover(project)
-        left = None
-        if safety:
+        left = safety if isinstance(safety, dict) else None     # the caller kept it already
+        if safety is True:
             say("Keeping how the project is now", 0, 0)
             left = take(project, label or "Before going back", roots, cancel=cancel, safety=True, now=now)
         state = _Now(project, roots, cancel)

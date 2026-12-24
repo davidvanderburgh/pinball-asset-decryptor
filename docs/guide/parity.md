@@ -66,6 +66,7 @@ The last row is how much of what could apply each platform has.
 | Accessibility |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Sharpen with AI | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
+| Go back to an earlier state | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ |
 | Emulator starts without a boot after an edit |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Callouts by voice |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | ✓ | · | · |
@@ -76,11 +77,11 @@ The last row is how much of what could apply each platform has.
 | Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Share reel | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 50% | 50% | 23% | 31% | 15% | 54% | 65% | 26% | 59% | 15% | 63% | 89% | 100% | 38% | 83% | 15% | 31% |
+| **Share of what applies** | 51% | 51% | 29% | 33% | 15% | 55% | 65% | 28% | 60% | 15% | 64% | 89% | 100% | 39% | 84% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 
-- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Attract, Bluetooth, Callouts by voice, Color Profile, Direct card access, Emulator starts without a boot after an edit, Expression Lights, Flash, Inactivity pauses timers, Mode boards, Modes, Multi-boot, Music modes, Network, Partition Explorer, Phone page, Play Options, Play Statistics, Play statistics, Plugins, Practice mode, Remote access, Remote buttons, Replace Video, Retheme Map, Save card as image, Scenes, Score feed, Search by content, See it in the game, Service Menu, Share reel, Sharpen with AI, Split Flipper Battle, Start Menu, Themes, Translate, Video Modes, Watch a Blocks mode run, Wi-Fi options.
+- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Attract, Bluetooth, Callouts by voice, Color Profile, Direct card access, Emulator starts without a boot after an edit, Expression Lights, Flash, Go back to an earlier state, Inactivity pauses timers, Mode boards, Modes, Multi-boot, Music modes, Network, Partition Explorer, Phone page, Play Options, Play Statistics, Play statistics, Plugins, Practice mode, Remote access, Remote buttons, Replace Video, Retheme Map, Save card as image, Scenes, Score feed, Search by content, See it in the game, Service Menu, Share reel, Sharpen with AI, Split Flipper Battle, Start Menu, Themes, Translate, Video Modes, Watch a Blocks mode run, Wi-Fi options.
 - **Key Server**: only JJP games have a USB key for it to share.
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.

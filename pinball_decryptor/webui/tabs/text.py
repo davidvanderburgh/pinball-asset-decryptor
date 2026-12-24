@@ -237,6 +237,13 @@ class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
             for r in self._text_rows:
                 r["replacement"] = ""
 
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self.scenes.close()
+        self.scenes._thist, self.scenes._tbatches = {}, []
+        self.fonts.close(force=True)
+        self.fonts._undo, self.fonts._pending = [], {}
+
     def refresh_after_revert(self):
         """The revert wiped the manifest: reload it if it had been scanned."""
         if self._text_scan_dir:

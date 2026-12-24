@@ -5582,7 +5582,8 @@ GENERAL_CONTENT = [
      "- **Fonts**: every letter back from the game's own font pictures\n"
      "- **Modes**: every mode made in the project (its folder under modes) and every "
      "change to the game's own modes\n\n"
-     "It cannot be undone, and works on the whole project only: one scene goes back "
+     "You can take a Reset back: PAD keeps the project as it was first, and **Project ▾ > Change history…** goes back "
+     "to it. Reset works on the whole project only: one scene goes back "
      "with **Revert** on the Scenes tab. Your own files picked from elsewhere stay "
      "where they are; nothing on a card changes until the next Write."),
     ("Recent paths",
@@ -5594,6 +5595,23 @@ GENERAL_CONTENT = [
      "project folder. So a slot that says \"changed on disk\" still shows, months "
      "later, what it was changed with. Open it from **Project ▾ > Change history…**; "
      "it is plain text."),
+    ("Go back to an earlier day",
+     "PAD keeps how the project was as you work. **Project ▾ > Change history…** lists those states, newest first, "
+     "with what changed at each and which ones you built a card from.\n\n"
+     "**Go back to this point** puts the whole project back the way it was then: sounds, videos, images, text, "
+     "fonts, scenes, colors, modes and settings. PAD first tells you what that changes. How the project is now is "
+     "kept too, so you can return to it from the same list.\n\n"
+     "A state is kept when you open the project, a few minutes after a change, when PAD closes, and before a "
+     "Write, an Extract, a Reset, a Revert all or an import.\n\n"
+     "- **Your own files**: a file you picked from elsewhere is never changed. If it has changed or moved since, PAD "
+     "puts its own copy in the project's **Restored files** folder and uses that.\n"
+     "- **Modes outside the project**: on most makers other than Stern, a game's modes are shared by all your projects "
+     "of that game, so they go back in those projects too.\n"
+     "- **What stays**: the cards you built, and the history itself.\n"
+     "- **Another card**: a state from before you extracted a different card into the folder can't be picked.\n\n"
+     "The copies take at most 5 GB of the project folder. Change that at the top of the list, or pick **Off** to "
+     "delete them and keep no more. The oldest states go first when the limit is reached. They are not in "
+     "a project you send to someone or save under another name."),
     ("Make a video of your retheme",
      "**Retheme map > Share reel…** makes a video of about a minute to post: your "
      "clips beside the originals, up to five new callouts, your music, and a count "

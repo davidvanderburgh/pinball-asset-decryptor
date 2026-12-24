@@ -402,6 +402,15 @@ class BOFManufacturer(Manufacturer):
                         out[rel] = paths[stem, hash6]
         return out
 
+    def sound_modes_offer(self, assets_dir, rels):
+        # PAD-2358: music modes and the sound options, kept with the title's modes (plugins/mode_extras.py)
+        from .. import mode_extras
+        return mode_extras.sounds_offer("bof", assets_dir, rels)
+
+    def video_variants_offer(self, assets_dir, rels):
+        from .. import mode_extras
+        return mode_extras.clips_offer("bof", assets_dir, rels)
+
     def image_slot_dirs(self, assets_dir):
         """The Images tab lists the editable folder's pictures only: the
         textures' copies Write re-imports (PAD-2158).  A project without

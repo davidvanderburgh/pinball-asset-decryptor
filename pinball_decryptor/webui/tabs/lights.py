@@ -32,6 +32,9 @@ INSIDER = ("These shows change only the cabinet's lights, not the game or its sc
 MAKER_INTRO = ("Light shows of your own for the cabinet's lights - the strips down its sides and rails and the lights "
                "on its backbox. Each show plays whenever the game plays its song, and goes onto the card with this "
                "game's modes.")
+#: PAD-2358: a game whose only such lights are on its backbox (every Barrels of Fun game so far)
+BACKBOX_INTRO = ("Light shows of your own for the lights on the game's backbox. Each show plays whenever the game plays "
+                 "its song, and goes onto the machine with this game's modes.")
 #: PAD-2139: a JJP game's intro: JJP calls the cabinet's light strips its Hot Rails
 JJP_INTRO = ("Light shows of your own for the game's hot rails, the light strips along its cabinet, and the lights "
              "on its backbox. Each show plays whenever the game plays its song, and goes onto the card with this "
@@ -241,7 +244,8 @@ class LightsTab(TabService):
         self._maker_port = port
         self._shows = ML.load(folder) if folder and not why else []
         self._added = {}
-        self.set(intro=JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, stock=[],
+        backbox = bool(lights) and all(x["lane"] == 1 for x in lights)
+        self.set(intro=BACKBOX_INTRO if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, stock=[],
                  stock_meta={}, stock_why="", addable=False, added={}, recs=[],
                  maker={"key": mk, "name": ML.MAKER_NAMES[mk], "label": label, "page": ML.page_name(mk),
                         "title": getattr(CM, "display_name", lambda x: x)(label) if label else "",
@@ -266,11 +270,17 @@ class LightsTab(TabService):
             scanned = []
         if not scanned and audio is not None and getattr(audio, "_scan_dir", "") == self._project_folder():
             scanned = _plain_songs(audio)
+        at = None
+        if mk == "bof" and scanned:             # PAD-2358: its project's files carry a code after the song's name
+            from ...plugins import mode_extras
+            at = mode_extras.game_path(mk, getattr(self, "_maker_label", ""), self._project_folder())
         for s in scanned:
-            k = ML.song_key(s["rel"])
+            where = at(s["rel"]) if at else s["rel"]
+            k = ML.song_key(where)
             if not k:
                 continue
-            got[k] = dict(s, slot=ML.song_slot(k), key=k, name=got.get(k, {}).get("name") or s["name"])
+            name = os.path.splitext(os.path.basename(where))[0] if at else s["name"]
+            got[k] = dict(s, slot=ML.song_slot(k), key=k, name=got.get(k, {}).get("name") or name)
         return sorted(got.values(), key=lambda r: r["name"].lower())
 
     def forget_project(self):
@@ -639,6 +649,10 @@ class LightsTab(TabService):
                 s["name"] = song["name"].split(" - ")[-1][:CS.NAME_MAX] or s["name"]
         if self._maker():
             s = self._maker_norm(s)
+            have = {x["lane"] for x in getattr(self, "_maker_lights", None) or []}
+            for lane, k in enumerate(("blades", "speakers")):
+                if have and lane not in have:      # PAD-2358: no steps for lights the game doesn't have
+                    s[k] = []
         names = {x["name"] for x in self._shows}
         base, n = s["name"], 2
         while s["name"] in names:

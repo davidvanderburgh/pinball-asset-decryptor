@@ -218,6 +218,15 @@ class DutchPinballManufacturer(Manufacturer):
         from ...core.image import IMAGE_EXTS
         return IMAGE_EXTS + (".cdmd",)
 
+    def sound_modes_offer(self, assets_dir, rels):
+        # PAD-2358: music modes and the sound options, kept with the title's modes (plugins/mode_extras.py)
+        from .. import mode_extras
+        return mode_extras.sounds_offer("dp", assets_dir, rels)
+
+    def video_variants_offer(self, assets_dir, rels):
+        from .. import mode_extras
+        return mode_extras.clips_offer("dp", assets_dir, rels)
+
     def video_slot_exts(self, assets_dir):
         # Add The Big Lebowski's native .cdmd colour-DMD clips to the standard
         # video set so they're replaceable (re-encoded back into .cdmd via the

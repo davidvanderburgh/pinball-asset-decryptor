@@ -58,6 +58,12 @@ def labels():
     return sorted(fn[:-5] for fn in (os.listdir(PORTS) if os.path.isdir(PORTS) else ()) if fn.endswith(".json"))
 
 
+#: PAD-2358: switches a video mode must not start from. Dune's sand trap and pain box have motors and magnets of
+#: their own, which the held coils would stop with a ball inside.
+VIDEO_MODE_NEVER = {"dune": ("pain_box", "sand_trap_trigger", "sand_trap_behind_target", "sand_trap_target",
+                             "sand_trap_kicker")}
+
+
 def load_port(path_or_label):
     p = path_or_label if os.path.isfile(path_or_label) else os.path.join(PORTS, path_or_label + ".json")
     with open(p, encoding="utf-8") as f:
@@ -147,8 +153,11 @@ def make_port(raw, label, title, defaults=None):
             out[k] = v
     out["coils"] = pulse
     out["coil_holds"] = hold
-    # a video mode needs padvm_gd.so playing on the game's screen, which no BoF title has been watched doing
-    out["keys_not_here"] = sorted(set(raw.get("keys_not_here") or ()) | {"video_mode"})
+    # PAD-2358: a video mode plays on Labyrinth with the ball in its scoop and the game's coils held back
+    out["keys_not_here"] = sorted(set(raw.get("keys_not_here") or ()) - {"video_mode"})
+    never = [s for s in VIDEO_MODE_NEVER.get(game, ()) if s in (raw.get("switches") or ())]
+    if never:
+        out["video_mode_never"] = never
     out["place_never"] = place_never(raw.get("game_mode_types"))
     out["points_scale"] = int(round(float(m["scored"]) / float(m["asked"])))
     return out

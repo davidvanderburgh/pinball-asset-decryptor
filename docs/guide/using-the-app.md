@@ -629,7 +629,8 @@ between them with **Add**, each for as many seconds as you like.
 **Play** shows the attract mode screen by screen, without sound, and lights the
 row on show. The screen times are measured for Godzilla LE 1.16, LE 1.17 and
 Pro 1.17; other games may differ a little from the machine.
-On Jersey Jack, Spooky and Pinball Brothers games, **Play** shows your own
+On Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball and
+Dutch Pinball games, **Play** shows your own
 attract items.
 
 For a whole new game of your own, **Replace the game's attract** takes off

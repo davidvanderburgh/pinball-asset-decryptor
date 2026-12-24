@@ -241,7 +241,7 @@ CORE_ROWS = [
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
-    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
+    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2, PAD-2381 Spike 3
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
@@ -336,7 +336,6 @@ PORTS = {
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Theme video look and music": [("PAD-2377", ["Spike 3"])],
-    "Emulator starts without a boot after an edit": [("PAD-2381", ["Spike 3"])],
     "Remote access": [("PAD-2383", ["CGC"])],
     "Network": [("PAD-2383", ["CGC"])],
     "Score feed": [("PAD-2383", ["CGC"])],

@@ -315,6 +315,19 @@ if [ "$(cat "$B/.srcsum" 2>/dev/null)" != "$(bash "$S/s3build.sh" --sum)" ] || [
     ) 9>"$B.lock"
 fi
 [ -e "$B/pad_nosync.so" ] || { echo "[s3run] no $B/pad_nosync.so: the game's sync() would wedge WSL (bash s3build.sh)" >&2; exit 1; }
+# A START WITHOUT THE BOOT (PAD-2381, s3warm.py). An app start (PAD_WARM=1, s3launch.sh) keeps the state of the game as
+# its boot reaches attract, once per title. The next start loads it when every edit since is one the game takes from the
+# file later, or one that can be put into the state (sound, video, picture); anything else boots, and says what it was.
+# Not for a run that picks a save, a card with more than one game, or a debugging run.
+WARMABLE=0; WARMLOAD=0
+if [ "${PAD_WARM:-0}" = 1 ] && [ "$SAVES" = 1 ] && [ "$WINDOW" = 1 ] && [ "$BRIDGE" = 1 ] && [ -z "$RESTORE" ] \
+        && [ "$STRACE" = 0 ] && [ "${#ARGS[@]}" = 0 ] && [ ! -f "$TREE/games/pad/images.conf" ]; then
+    WARMABLE=1
+    if [ "$FRESH" != 1 ] && python3 "$S/s3warm.py" open "$SLOT" "$TREE" "$GPROG" "$B"; then
+        RESTORE=$SD.load; WARMLOAD=1
+        echo "[s3run] progress boot 50 Loading the saved boot"
+    fi
+fi
 if [ "$BRIDGE" = 1 ]; then
     for f in libGLESv2.so.2 libEGL.so.1 s3kms.so padglhost; do
         [ -e "$B/$f" ] || { echo "[s3run] --bridge needs $B/$f: bash s3build.sh" >&2; exit 1; }
@@ -529,9 +542,14 @@ if [ "$BUS" = 1 ]; then
         python3 "$S/s3keys.py" "$SLOT" "$SD/dump/padsw" "$SD/tables/game/switch_list.txt" \
             > "$SD/s3keys.log" 2>&1 &
         BUSPIDS="$BUSPIDS $!"
-        # the boot's progress for the Emulate tab's footer ([s3run] progress)
-        python3 "$S/s3prog.py" "$SD" &
-        BUSPIDS="$BUSPIDS $!"
+        # the boot's progress for the Emulate tab's footer ([s3run] progress);
+        # a run that loads a state has no boot to follow (PAD-2381)
+        if [ -z "$RESTORE" ]; then
+            python3 "$S/s3prog.py" "$SD" &
+            BUSPIDS="$BUSPIDS $!"
+        elif [ "$WARMLOAD" = 0 ]; then
+            echo "[s3run] progress boot 50 Loading the save state"
+        fi
         # THE VIRTUAL PLAYFIELD: Spike 2's window (playfield.py) on this run,
         # its layout and pictures from the card's own device records
         # (s3pf.py), its lamps from the node bus (s3leds.py via s3bridge). The
@@ -655,7 +673,7 @@ if [ -n "$RESTORE" ]; then
     ln -sfn "$SD/connectivity.up/dump/pad_game.err" "$SD/game.err"
     # its lines through a file, not `tee /dev/stderr`: that REOPENS this
     # run's log when it is a file, truncating everything written before it
-    bash "$S/s3restore.sh" "$SLOT" "$RESTORE" > "$SD/restore.out" 2>&1
+    PAD_S3_WARM=$WARMLOAD bash "$S/s3restore.sh" "$SLOT" "$RESTORE" > "$SD/restore.out" 2>&1
     cat "$SD/restore.out"
     GPID=$(sed -n 's/^\[s3restore\] pid //p' "$SD/restore.out")
     if [ -n "$GPID" ]; then
@@ -663,9 +681,29 @@ if [ -n "$RESTORE" ]; then
         # criu is done with the images once the game runs: an unpacked copy
         # (s3launch.sh --restore's, ~1.2 GB) goes
         [ "$RESTORE" = "$SD.load" ] && rm -rf "$SD.load"
+        rm -rf "$SD/aside"
+        if [ "$WINDOW" = 1 ]; then
+            T=Running; [ "$WARMLOAD" = 1 ] && T="Running - the game is in attract"
+            echo "[s3run] progress run 100 $T"
+            echo "run 100 $T" > "$SD/dump/s3boot"
+        fi
+        # still up in a few seconds: the saved boot is good for the next start too
+        if [ "$WARMLOAD" = 1 ]; then python3 "$S/s3warm.py" loaded "$SLOT" "$TREE" "$GPROG" "$B" "$GPID" < /dev/null & fi
+    elif [ "$WARMLOAD" = 1 ]; then
+        # the slot as it was, and the boot this start would have been
+        for l in root data connectivity; do
+            [ -d "$SD/aside/$l.up" ] && { rm -rf "${SD:?}/$l.up"; mv "$SD/aside/$l.up" "$SD/$l.up"; }
+            rm -rf "${SD:?}/$l.wk"; mkdir -p "$SD/$l.up" "$SD/$l.wk"
+        done
+        rm -rf "$SD/aside" "$SD.load"; rm -f "$SD/game.out" "$SD/game.err"
+        RESTORE=""
+        echo "[s3run] Booting: the saved boot would not load."
+        python3 "$S/s3prog.py" "$SD" &
+        BUSPIDS="$BUSPIDS $!"
     fi
     INNERPID=""
-else
+fi
+if [ -z "$RESTORE" ]; then
 export REC_SRC="$S/../../pinball_decryptor/resources/remote/pad-rec64.so"   # PAD-2353: read in the namespace below
 GPID=""
 SETSID=""; [ "$PIVOT" = 1 ] && SETSID=setsid
@@ -1043,6 +1081,7 @@ case $RC in
 esac
 INNER
 INNERPID=$!
+if [ "$WARMABLE" = 1 ]; then python3 "$S/s3warm.py" keep "$SLOT" "$TREE" "$GPROG" "$B" "$$" < /dev/null & fi
 fi
 # THE RUN'S GAME, until it ends: the booted one (INNERPID, unshare, whose
 # --kill-child ends the namespace) or a restored one (GPID, pid 1 of its own

@@ -43,17 +43,48 @@ fi
 [ "$CHECK" = 1 ] && exit 0
 
 # --- 1. the disk as it was --------------------------------------------------
+# PAD_S3_WARM=1 (s3run.sh's start from the saved boot, PAD-2381): the game
+# files are this run's own, just staged, and what the slot had is left in
+# $SD/aside, for a boot should this fail.
+rm -rf "${SD:?}/aside"; mkdir -p "$SD/aside"
 for l in root games data connectivity; do
-    rm -rf "${SD:?}/$l.up" "${SD:?}/$l.wk"
+    rm -rf "${SD:?}/$l.wk"; mkdir -p "$SD/$l.wk"
+    # a run with no edited game file has no games layer yet, and the overlay needs one
+    if [ "$l" = games ] && [ "${PAD_S3_WARM:-0}" = 1 ]; then mkdir -p "$SD/games.up"; continue; fi
+    [ -d "$SD/$l.up" ] && mv "$SD/$l.up" "$SD/aside/$l.up"
     if [ -d "$DDIR/up/$l" ]; then cp -a "$DDIR/up/$l" "$SD/$l.up"; else mkdir -p "$SD/$l.up"; fi
-    mkdir -p "$SD/$l.wk"
 done
+# a slot holds the settings of every title played in it (data/nv/<title>): only
+# this title's are the save's, the others stay as they are now (PAD-2381)
+TITLE=$(basename "$(dirname "$(readlink "$TREE/games/game" 2>/dev/null)")" 2>/dev/null)
+[ -f "$TREE/games/pad/images.conf" ] && TITLE=""          # a multi-boot card: all of them its own
+if [ -n "$TITLE" ] && [ -d "$SD/aside/data.up/nv" ]; then
+    mkdir -p "$SD/data.up/nv"
+    for t in "$SD"/data.up/nv/*/; do
+        [ -d "$t" ] && [ "$(basename "$t")" != "$TITLE" ] && rm -rf "$t"
+    done
+    for t in "$SD"/aside/data.up/nv/*/; do
+        [ -d "$t" ] && [ "$(basename "$t")" != "$TITLE" ] && cp -a "${t%/}" "$SD/data.up/nv/"
+    done
+fi
+# the games recorded in this slot since stay on the timeline (PAD-2353)
+python3 "$S/s3rec.py" carry "$SD/aside/connectivity.up/dump" "$SD/connectivity.up/dump"
+[ "${PAD_S3_WARM:-0}" = 1 ] || rm -rf "$SD/aside"
+
+# the node boards as they were: found, in service, their coils armed (PAD-2381).
+# Without it the game's coins and Start did nothing after a load into a new run.
+if [ -n "$(cat "$SD/bridge.path" 2>/dev/null)" ]; then
+    if [ -s "$DDIR/bridge.state" ]; then cp -f "$DDIR/bridge.state" "$SD/bridge.load.new"
+    else echo '{}' > "$SD/bridge.load.new"; fi
+    mv -f "$SD/bridge.load.new" "$SD/bridge.load"
+fi
 
 # --- 2. the renderer's GL world ---------------------------------------------
 # padglhost answers glreplay.req from its idle poll (no guest yet): it resets
 # its world and feeds the journal through dispatch, then writes glreplay.ok.
 if [ -s "$DDIR/glstate.bin" ] && [ -e "$SD/padgl.ring" ]; then
     rm -f "$SD/glreplay.ok"
+    [ -s "$DDIR/frames.bin" ] && python3 "$S/s3frames.py" load "$DDIR" "$SD"
     cp -f "$DDIR/glstate.bin" "$SD/glreplay.bin"
     : > "$SD/glreplay.req"
     for _ in $(seq 1 300); do [ -e "$SD/glreplay.ok" ] && break; sleep 0.1; done
@@ -75,6 +106,9 @@ if [ -s "$SD/s3vid.feed" ]; then
     python3 "$S/s3vidhost.py" --new-session "$SD/s3vid.feed" \
         || say "NOTE: the video feed could not be reset; clips may stall until the next one"
 fi
+
+for _ in $(seq 1 20); do [ -e "$SD/bridge.load" ] || break; sleep 0.1; done
+rm -f "$SD/bridge.load"
 
 # --- 3. the externals, and 4. the restore -----------------------------------
 EXTD=$SD/rst                       # where the non-root overlays are mounted
@@ -143,8 +177,10 @@ for _ in $(seq 1 600); do
 done
 if [ "$OK" != 1 ] || [ ! -s "$DDIR/restored.pid" ]; then
     kill -KILL "$CPID" 2>/dev/null
-    grep -a 'Error' "$DDIR/restore.log" | tail -8 | sed 's/^/    /'
-    why=$(grep -a 'Error' "$DDIR/restore.log" | grep -av 'Restoring FAILED' | head -1 \
+    # no log at all: what it is restored in could not be set up, and says so itself
+    [ -s "$DDIR/restore.log" ] || tail -4 "$DDIR/restore.out" 2>/dev/null | sed 's/^/    /'
+    grep -a 'Error' "$DDIR/restore.log" 2>/dev/null | tail -8 | sed 's/^/    /'
+    why=$(grep -a 'Error' "$DDIR/restore.log" 2>/dev/null | grep -av 'Restoring FAILED' | head -1 \
           | sed 's/^([^)]*) *//; s/^Error ([^)]*): *//')
     say "could not load: ${why:-criu stopped without saying why}"
     exit 1

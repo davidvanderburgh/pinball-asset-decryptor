@@ -119,22 +119,27 @@ def row_range_editable(r):
                                       "max": r.get("card_max", r["max"])})
 
 
+def option_text(labels, v):
+    """One choice of an enum row.  Stern's captions are a dict and its menu
+    counts the choices, so the number shows too; another maker's list
+    (:mod:`core.default_settings`) has only positions, never shown."""
+    if isinstance(labels, dict):
+        return "%d - %s" % (v, labels[v]) if v in labels else fmt_num(v)
+    return str(labels[v]) if 0 <= v < len(labels) else fmt_num(v)
+
+
 def fmt_value(r, v):
     """A curated row's value the way the operator menu shows it."""
     if r["kind"] == "toggle":
         return "On" if v else "Off"
-    if r.get("labels") and v in r["labels"]:
-        return "%d - %s" % (v, r["labels"][v])
-    return fmt_num(v)
+    return option_text(r["labels"], v) if r.get("labels") else fmt_num(v)
 
 
 def all_value_text(r, v):
     """A value from the all-settings list, the way the machine shows it."""
     if r["min"] == 0 and r["max"] == 1:
         return "On" if v else "Off"
-    if r.get("labels") and v in r["labels"]:
-        return "%d - %s" % (v, r["labels"][v])
-    return fmt_num(v)
+    return option_text(r["labels"], v) if r.get("labels") else fmt_num(v)
 
 
 def _as_int(value):
@@ -750,8 +755,7 @@ class DefaultsTab(TabService):
             ed["ui"] = "toggle"
         elif r["kind"] == "enum" and r.get("labels"):
             ed["ui"] = "enum"
-            ed["options"] = [{"value": v, "label": "%d - %s"
-                              % (v, r["labels"][v])}
+            ed["options"] = [{"value": v, "label": option_text(r["labels"], v)}
                              for v in range(r["min"], r["max"] + 1)]
         else:
             ed["ui"] = "number"

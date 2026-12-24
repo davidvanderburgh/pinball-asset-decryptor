@@ -7556,11 +7556,13 @@ class App:
                         f"{h:02d}:{m:02d}:{s:02d}.", "success")
                 # Bake in the auto-apply Default Settings preset, if any, so a
                 # user who set it up never has to revisit the Defaults tab.
-                # (PAD-2140: a non-Stern Write set it when it took the values)
+                # (PAD-2140: a non-Stern Write set it when it took the values,
+                # and drops the pipeline's when it couldn't write them)
                 # parity: dispatch, Stern bakes defaults after the build, other makers inside it
                 self._defaults_baked = bool(
                     getattr(self, "_defaults_baked", False)
-                    and getattr(self._current_mfr, "key", "") != "stern")
+                    and getattr(self._current_mfr, "key", "") != "stern"
+                    and getattr(self.pipeline, "default_settings", None))
                 if not flash_run:
                     self._apply_active_preset_to_build()
                     # Then the folder's staged settings (Defaults tab "Apply

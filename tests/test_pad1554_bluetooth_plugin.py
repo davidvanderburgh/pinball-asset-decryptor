@@ -105,7 +105,7 @@ def test_the_plugin_names_its_author_project_and_the_release_it_was_tested_with(
     p = BT.PLUGIN
     assert P.PLUGINS['bluetooth'] is p and p.project == 'https://gitlab.com/mattlqx/spike-pinball-bluetooth'
     # PAD-1647: the newest release proven with the app is the tested one; every one proven stays pinned
-    assert p.author == 'mattlqx' and p.license == 'GPL-2.0' and p.tested == 'v0.6.2'
+    assert p.author == 'mattlqx' and p.license == 'GPL-2.0' and p.tested == 'v0.6.3'
     assert p.tested == max(p.pinned, key=P.tag_key) and 'v0.3.0' in p.pinned
     for pin in p.pinned.values():
         assert set(pin) == {ARMV7, ARM64} and all(len(h) == 64 for h in pin.values())
@@ -313,6 +313,19 @@ def test_on_puts_the_release_on_the_card_unchanged_and_off_takes_it_all_back(tmp
     assert node(out, BT.DIR) is None and node(out, BT.WRAPPER) is None
     assert all(node(out, p) is None for p in RTL.FILES) and all(node(out, d) is None for d in RTL.OWN_DIRS)
     assert node(out, BT.MONITOR)['data'].decode() == STOCK and not BT.inspect_image(str(out))['enabled']
+
+
+def test_off_keeps_the_flight_recorder_the_card_carries(tmp_path, store, plugin):
+    """PAD-2434: a card with nothing else but the flight recorder keeps the block that loads it."""
+    script = B.monitor_text(STOCK, False, rec=True)
+    image = _card(tmp_path, script=script, extra={B.REC_SO.lstrip('/'): b'rec'})
+    on, off = tmp_path / 'on.raw', tmp_path / 'off.raw'
+    shutil.copyfile(image, on)
+    _installed(plugin)
+    BT.apply_to_build(str(image), str(on), {'enabled': True})
+    shutil.copyfile(on, off)
+    BT.apply_to_build(str(on), str(off), {'enabled': False})
+    assert node(off, BT.MONITOR)['data'].decode() == script and node(off, B.REC_SO)['data'] == b'rec'
 
 
 def test_another_release_replaces_the_one_on_the_card(tmp_path, store, plugin):
@@ -1091,7 +1104,7 @@ class Live:
             real = self._real(BT.MONITOR)
             if real in self.files:
                 out.append('monitor ' + real)
-            out += ['have ' + p for p in (B.MENU_SO, B.SO, B.MODE_SO, BT.WRAPPER, BT.S40, BT.S40_KEPT)
+            out += ['have ' + p for p in (B.MENU_SO, B.SO, B.MODE_SO, B.REC_SO, BT.WRAPPER, BT.S40, BT.S40_KEPT)
                     + tuple(sorted(RTL.FILES)) if p in self.files]
             for d in RTL.OWN_DIRS:                          # PAD-1685: PAD's Realtek folders and how full
                 n = sum(p.startswith(d + '/') for p in self.files)
@@ -1232,6 +1245,16 @@ def test_on_the_machine_the_other_preloads_and_a_linked_script_are_kept(store, p
     # the Network tab's own direct route rewrites the link's file too, and keeps the Bluetooth block
     from pinball_decryptor.core import network_apply as A
     assert A._real(m, BT.MONITOR) == real and A._real(Live({BT.MONITOR: b'x'}), BT.MONITOR) == BT.MONITOR
+
+
+def test_off_the_machine_keeps_the_flight_recorder(store, plugin, monkeypatch):
+    """PAD-2434: the machine's start-up script loads the recorder again once the plugin is off."""
+    _on_computer(store, plugin, monkeypatch)
+    script = B.monitor_text(STOCK, False, rec=True)
+    m = Live({BT.MONITOR: script.encode(), B.REC_SO: b'rec'})
+    assert BT.to_machine(m, True)['result'] == 'done'
+    assert BT.to_machine(m, False)['result'] == 'done'
+    assert m.files[BT.MONITOR][0].decode() == script and m.files[B.REC_SO][0] == b'rec'
 
 
 def test_a_machine_that_cannot_take_it_is_left_exactly_as_it_was(store, plugin, monkeypatch):

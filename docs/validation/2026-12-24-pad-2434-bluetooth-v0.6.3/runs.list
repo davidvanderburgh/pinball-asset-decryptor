@@ -1,0 +1,6 @@
+foo_fighters_le-v063|/mnt/wsl/cards/pad2434/foo_fighters_le-1_06_0_spike2.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6_SEL_w5_BACK_PLUS_SEL_SEL_PLUS_PLUS_BACK_BACK_BACK_SEL_PLUS_PLUS_SEL_BACK_BACK_BACK_BACK_BACK_w10_LFH_LF_ACT_RF_RF_ACT
+foo_fighters_pro-v063|/mnt/wsl/cards/pad2434/foo_fighters_pro-1_06_0_spike2.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6_SEL_w5
+king_kong_le-v063|/mnt/wsl/cards/pad2434/king_kong_le-1_03_0_spike2.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6_SEL_w5
+king_kong_pro-v063|/mnt/wsl/cards/pad2434/king_kong_pro-1_03_0_spike2.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6_SEL_w5
+godzilla_le-v063|/mnt/wsl/cards/cardcache/godzilla_le-1_17_0_spike2.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6_SEL_w5
+foo_fighters_le-v062|/mnt/wsl/cards/pad2434/foo_fighters_le-1_06_0_spike2.raw|PADBT_EXPECT_DECLINE=1 PADBT_SEQ=w2 BT_STORE=/mnt/c/tmp/PAD-2434/store62/bluetooth

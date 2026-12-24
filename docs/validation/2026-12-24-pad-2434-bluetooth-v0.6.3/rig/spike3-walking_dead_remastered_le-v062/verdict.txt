@@ -1,0 +1,1 @@
+VERDICT s3 not armed:       1 spikebt: no compatible interfaces discovered; stock game unchanged

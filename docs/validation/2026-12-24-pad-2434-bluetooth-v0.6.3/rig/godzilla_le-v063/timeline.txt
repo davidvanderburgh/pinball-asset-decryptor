@@ -1,0 +1,4 @@
+12:09:32 +1s rig 3 (/home/david/padslots/3/root): godzilla_le-v063 off /mnt/wsl/cards/cardcache/godzilla_le-1_17_0_spike2.raw, x1 once in attract
+12:09:32 +1s run started (watch.sh 30; /home/david/padslots/3/rigjob.godzilla_le-v063/watch.log)
+12:09:35 +4s the run ended by itself at 4s: [watch] cannot be opened from inside WSL, which is where the emulator
+12:09:45 +14s rig stopped: 0 process(es) left (must be 0)

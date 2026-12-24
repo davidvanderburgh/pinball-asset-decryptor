@@ -388,6 +388,7 @@ The **Convert** column says it before you build:
 | Repackage | The slot's video in the wrong container: rewrapped, every frame kept |
 | Re-encode | The picture is converted: the only one that costs quality |
 
+- **A clip bigger than its slot** (Stern Spike 2) is converted to the slot's size, even with **Use my files as-is** ticked. Ticking its **Imported size** keeps your size.
 - **Encode your own?** Right-click > **What this slot needs…** gives the
   container, codec, size and frame rate, plus a ready ffmpeg command.
 - **MP4 or QuickTime** makes no difference on Stern Spike 2: the machine

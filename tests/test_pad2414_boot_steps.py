@@ -3,6 +3,11 @@
 Each reader is fed the lines its rig's script prints, for a first start (with
 the work ahead of it), a warm one, and one that breaks."""
 
+import shutil
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
 import pytest
 
 from pinball_decryptor.core.boot_steps import LineBoot
@@ -192,3 +197,18 @@ def test_the_tab_shows_and_fails_a_start(mfr, make, tmp_path, monkeypatch):
         w.run(lambda: None)
         b = w.state(ns)["boot"]
         assert b["failed"] and b["words"]
+
+
+def test_every_rig_script_parses():
+    """An apostrophe inside ``"${NAME:-...}"`` kept Alice's Adventures in
+    Wonderland from starting: nothing had read that script but its own run."""
+    if not shutil.which("bash"):
+        pytest.skip("no bash here")
+    scripts = sorted((Path(__file__).parents[1] / "tools").glob("*_emu/*.sh"))
+    assert len(scripts) > 50
+
+    def parse(sh):
+        r = subprocess.run(["bash", "-n"], input=sh.read_bytes(), capture_output=True)
+        return r.returncode and "%s: %s" % (sh.name, r.stderr.decode(errors="replace"))
+    with ThreadPoolExecutor(8) as pool:
+        assert [bad for bad in pool.map(parse, scripts) if bad] == []

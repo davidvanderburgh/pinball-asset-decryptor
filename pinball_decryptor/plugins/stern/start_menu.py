@@ -7,8 +7,7 @@ corners and starting again at each flipper press. The Play options page sets how
 sidecar's ``start_menu``: ``{"count": s}``), and the Service menu tab can add MENU COUNTDOWN (10 to 60 seconds, by 5)
 so the operator can change it at the machine; the row starts at the project's value.
 
-The countdown is the game's own code: it needs the game's port to name it (Godzilla LE 1.16 so far,
-:func:`countdown_known`). Nothing else on the start menu changes.
+The countdown is the game's own code: it needs the game's port to name it (:func:`countdown_known`). Nothing else on the start menu changes.
 
 Simon (2026-12-17: "This entire system should have an off facility. On by default"; "I don't see any harm in having a
 service menu facility as well ... make it very clear that this will allow the operator to completely turn off all
@@ -133,7 +132,7 @@ def cfg_text(settings, count_row=0, only=False, menus_row=0):
 
 
 def countdown_known(project):
-    """Whether the project's game has a port that names the start menu's countdown (Godzilla LE 1.16 so far): the
+    """Whether the project's game has a port that names the start menu's countdown: the
     setting and its row change nothing on the others."""
     from . import coop_play as CP
     from . import mode_project as MP
@@ -147,3 +146,55 @@ def countdown_known(project):
     except Exception:                                   # noqa: BLE001 - no card or no port: not known
         return False
     return all(s in names for s in PORT_SITES)
+
+
+#: PAD-2371: what a Spike 3 build leaves out of the start menu, in the words the Start Menu tab, the Write tab and
+#: the build log all use
+MENU_LEFT = ("PAD can't redraw this game's start menu yet, so the menu laid out here is left out. The card keeps the "
+             "game's own start menu.")
+COUNT_LEFT = "PAD can't change this game's start menu countdown yet, so the card keeps the game's own 10 seconds."
+MODES_LEFT = "PAD can't start this game's own modes yet, so entries that play them are left out."
+
+
+def port_can(text):
+    """PAD-2371: ``{"menu", "countdown", "modes"}``: what the port *text* lets PAD do to the game's start menu - draw
+    the menu laid out, set its countdown, start the game's own modes from it."""
+    from . import game_mode_start as GMS
+    from . import mode_select as MSel
+    sites = {w[1] for w in (ln.split() for ln in (text or "").splitlines()) if len(w) > 1 and w[0] == "site"}
+    moved = any(w[:2] == ["value", "challenge_menu_frame_moved"] and w[2:3] == ["1"]
+                for w in (ln.split() for ln in (text or "").splitlines()))   # the flippers never reach PAD's menu there
+    return {"menu": MSel.menu_fits(text) and not moved, "countdown": all(s in sites for s in PORT_SITES),
+            "modes": bool(GMS.modes(text or ""))}
+
+
+def asked(project, rows=()):
+    """PAD-2371: ``{"menu", "countdown", "modes"}``: what *project* asks of the start menu (*rows*: the start menu rows
+    of the operator menu it has)."""
+    from . import engine as E
+    from . import service_menu as SvM
+    return {"menu": E._own_menu_changed(project), "countdown": load(project)["count"] is not None or COUNT_KEY in rows,
+            "modes": SvM.MSEL_KEY in SvM.on_keys(project)}
+
+
+def left_out(project, port_text=None, every=False):
+    """PAD-2371: the plain lines for what a Spike 3 build of *project* leaves out of its start menu ([] when it all goes
+    on, or the game is not a Spike 3 one). *port_text*: the card's port when the build has it, else the title's.
+    *every*: also what the project has not asked for (the Start Menu tab says it before anything is laid out)."""
+    from . import coop_play as CP
+    from . import mode_project as MP
+    from . import service_menu as SvM
+    from .accessibility import is_spike3
+    try:
+        prof = CP.project_title(project)
+        if prof is None or not is_spike3(prof):  # parity: Spike 2's page and build log say their own
+            return []
+        if port_text is None:
+            path = MP.port_path(prof)
+            port_text = open(path, encoding="utf-8").read() if path and os.path.isfile(path) else ""
+        want = asked(project, SvM.on_keys(project))
+    except Exception:                                   # noqa: BLE001 - no card to tell by: nothing to say
+        return []
+    can = port_can(port_text)
+    return [line for key, line in (("menu", MENU_LEFT), ("countdown", COUNT_LEFT), ("modes", MODES_LEFT))
+            if not can[key] and (every or want[key]) and (key != "modes" or can["menu"])]

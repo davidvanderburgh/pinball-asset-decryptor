@@ -1160,6 +1160,12 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                         "(Start menu tab, Copy request)." % (ah["game"], PMn.options(assets).get("hold_ms") / 1000.0))})
         except Exception:                               # noqa: BLE001 - the note just isn't shown
             pass
+        try:                                            # PAD-2371: what a Spike 3 build leaves out of the start menu
+            from ...plugins.stern import start_menu as SMn
+            for line in SMn.left_out(assets):
+                warns.append({"kind": "warn", "text": "Start menu: " + line})
+        except Exception:                               # noqa: BLE001 - the build log says it too
+            pass
         # PAD-1531: who a card written from here lets in over the network (a shared image must let nobody in)
         try:
             from ...core import card_extras, ssh_card

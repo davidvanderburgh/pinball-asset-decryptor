@@ -1,0 +1,12 @@
+name = Rush
+title = SHOT RUSH
+start = r_return l_return
+start_count = 2
+shots = r_ramp_make l_ramp_make c_ramp_make
+points = 250000
+seconds = 25
+complete = 4
+complete_points = 2000000
+sound_start = sound_259
+lamps = l_ramp_combo r_ramp_combo c_ramp_combo
+lamp_blink = 4

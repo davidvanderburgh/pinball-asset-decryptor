@@ -472,7 +472,7 @@ const SPK_KINDS = [
 // PAD-2156: a Barrels of Fun game's: the same runtime as Looney Tunes, so Spooky's kinds; Build writes a folder
 const BOF_KINDS = SPK_KINDS.map((k) => (k.key === "blocks" ? { ...k, workIn: "Build puts the blocks in the modes folder with the other modes." } : k));
 // the pages whose runtime is Spooky's (Looney Tunes' Godot runtime runs Barrels of Fun's too)
-const spkLike = (ns) => ns === "spk" || ns === "bof" || ns === "apm" || ns === "dpm" || ns === "s1m" || ns === "cgm";   // PAD-2155: AP, DP (Spooky P-ROC)
+const spkLike = (ns) => ns === "spk" || ns === "bof" || ns === "apm" || ns === "dpm" || ns === "s1m" || ns === "cgm" || ns === "pgm";   // PAD-2155: AP, DP (Spooky P-ROC)
 const KIND_PILL = { blocks: ["Blocks", "Made of blocks", "bk-pill"], cpp: ["C++", "Its own C++", ""],
                     video: ["Video", "A video mode: its game is made on the Video modes tab", "vm-pill"] };
 
@@ -998,14 +998,14 @@ function SpookyBuildCard({ j }) {
     <div class="bd">
       ${b.in_project ? null : html`<div class="jjpm-row"><span class="jjpm-lbl">${b.iso_label || "Stock update"}</span><div class="jjpm-in"><${PathField} ns="modes" k=${NS + "_stock"} value=${b.iso}
         placeholder=${b.iso_hint || "the game's update as " + (j.maker || "Spooky") + " ships it"} onBrowse=${() => call(R("iso_browse"))} onCommit=${(v) => call(R("set_iso"), v)} disabled=${b.running} /></div></div>`}
-      <div class="jjpm-row"><span class="jjpm-lbl">${b.out_label || "New update"}</span><div class="jjpm-in"><${PathField} ns="modes" k=${NS + "_out"} value=${b.out}
-        onBrowse=${() => call(R("out_browse"))} onCommit=${(v) => call(R("set_out"), v)} disabled=${b.running} /></div></div>
+      ${b.in_project ? null : html`<div class="jjpm-row"><span class="jjpm-lbl">${b.out_label || "New update"}</span><div class="jjpm-in"><${PathField} ns="modes" k=${NS + "_out"} value=${b.out}
+        onBrowse=${() => call(R("out_browse"))} onCommit=${(v) => call(R("set_out"), v)} disabled=${b.running} /></div></div>`}
       <div class="row" style="gap:8px;margin-top:8px">
         <${Button} kind="primary" icon="disk" busy=${b.running} done=${!!b.ok} disabled=${b.busy || !c.ok || !b.iso || !!b.no_build}
-          title=${b.no_build ? b.no_build : !c.ok ? "Fix what the check found first" : j.build_tip || "Copies the stock update with the modes added: a minute or two"}
-          onClick=${() => call(R("build"))}>${b.running ? "Building…" : "Build"}<//>
+          title=${b.no_build ? b.no_build : !c.ok ? "Fix what the check found first" : b.tip || j.build_tip || "Copies the stock update with the modes added: a minute or two"}
+          onClick=${() => call(R("build"))}>${b.running ? "Building…" : b.button || "Build"}<//>
         ${b.running ? html`<${Button} kind="ghost" onClick=${() => call(R("build_cancel"))}>Cancel<//>` : null}
-        ${b.done && b.ok ? html`<${Button} kind="ghost" onClick=${() => call(R("reveal"), "out")}>Show it<//>` : null}
+        ${b.done && b.ok && !b.in_project ? html`<${Button} kind="ghost" onClick=${() => call(R("reveal"), "out")}>Show it<//>` : null}
         <span class=${cx("small", b.done ? (b.ok ? "ok-ink" : "warn-ink") : "muted")}>${b.msg || ""}</span>
       </div>
       ${lines.length && (b.running || (b.done && !b.ok)) ? html`<pre class="jjpm-log">${lines.join("\n")}</pre>` : null}
@@ -1061,6 +1061,11 @@ export function CgModes({ s }) {
   return html`<${MakerModes} s=${s} ns="cgm" />`;
 }
 
+// PAD-2384: and on a Pedretti game: the project folder again, Write puts the modes into the update
+export function PgModes({ s }) {
+  return html`<${MakerModes} s=${s} ns="pgm" />`;
+}
+
 function MakerModes({ s, ns }) {
   NS = ns;
   const j = s[ns] || {};
@@ -1086,14 +1091,14 @@ function MakerModes({ s, ns }) {
       <div style="margin-top:8px"><${Button} size="xs" icon="sd" onClick=${selectCard}>Select another update<//></div><//>` : null}
     ${j.label && !j.can_run ? html`<${Note} kind="warn">${(j.title || {}).name} can't run custom modes: ${(j.title || {}).why}.<//>` : null}
     ${j.can_run ? html`
-      <${SoundsRow} j=${j} />
+      ${ns === "pgm" ? null : html`<${SoundsRow} j=${j} />`}
       <div class="jjpm-body">
         <${ModeList} j=${j} onNew=${() => (ns === "pb" || (spkLike(ns) && j.blocks_ok) ? setNewMode(true) : call(R("new"), "New Mode", "form"))} />
         <div class="jjpm-main">
           <${Editor} j=${j} have=${have} />
           <${TitleSettings} j=${j} have=${have} />
           <${CheckCard} j=${j} />
-          <${SpookyTryCard} j=${j} />
+          ${(j.build || {}).no_try ? null : html`<${SpookyTryCard} j=${j} />`}
           <${SpookyBuildCard} j=${j} />
         </div>
       </div>` : null}

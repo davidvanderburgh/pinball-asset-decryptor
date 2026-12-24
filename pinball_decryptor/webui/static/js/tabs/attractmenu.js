@@ -104,6 +104,7 @@ export default function AttractMenuTab() {
         onChange=${(v) => { if (v) tipsAgain(); call("attractmenu.set_tip", null, v); }} />
     <//>
     ${!a.project ? html`<${Empty} icon="list" title="No project">${a.none_why}<//>` : html`<div class="am-body">
+      ${(a.left_out || []).length ? html`<${Note} kind="warn">${a.left_out.join(" ")}<//>` : null}
       <${StartMenus} s=${a.startmenu || {}} />
       <${Countdown} m=${a.startmenu || {}} />
       <${Linked} l=${a.links || {}} />

@@ -102,6 +102,20 @@ CONF_HEADER = [
     "# default = highlight when there is no last choice; timeout = seconds before it boots by itself"]
 VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+)*$")
 
+#: title.cfg keys that do something with no .mode file (plugins/mode_access.py ALONE_KEYS)
+ALONE_KEYS = ("practice", "colour_blind", "spoken_scores", "coop", "competition", "handicap", "difficulty", "idle_pause")
+
+
+def settings_on(modes):
+    """Whether *modes*' title.cfg turns on a feature that needs no mode (PAD-2357)."""
+    try:
+        with open(os.path.join(modes, "title.cfg"), encoding="utf-8", errors="replace") as f:
+            rows = [ln.split(" #", 1)[0].strip() for ln in f]
+    except OSError:
+        return False
+    kv = dict((p.strip() for p in r.split("=", 1)) for r in rows if "=" in r and not r.startswith(("#", ";")))
+    return any(kv.get(k, "").lower() not in ("", "off", "no", "none", "0") for k in ALONE_KEYS)
+
 
 def _gb(n):
     return "%.2f GB" % (n / 1e9) if n is not None else "?"
@@ -393,9 +407,9 @@ def _write_menu(zout, v, a, conf, builds_txt, manifest, media, media_dir):
         vm_files.update((n, os.path.join(a.video_mode, n)) for n in names)
     modes = getattr(a, "modes", None)
     if modes:                                              # PAD-2155: custom modes -> pad/vm/modes + the runtime
-        if not os.path.isdir(modes) or not any(n.endswith((".mode", ".stock")) or n == "scorefeed.cfg"
-                                               for n in os.listdir(modes)):
-            raise Refused("--modes %s holds no .mode or .stock file: not custom modes the app built" % modes)
+        if not os.path.isdir(modes) or not (settings_on(modes) or any(
+                n.endswith((".mode", ".stock")) or n == "scorefeed.cfg" for n in os.listdir(modes))):
+            raise Refused("--modes %s holds no mode and turns no setting on: not custom modes the app built" % modes)
         tools = os.path.join(HERE, "..")
         for n, src in MODES_RUNTIME:
             src = os.path.join(tools, src)
@@ -403,7 +417,7 @@ def _write_menu(zout, v, a, conf, builds_txt, manifest, media, media_dir):
                 raise Refused("--modes needs %s (the modes runtime) in tools" % src)
             vm_files[n] = src                              # newer than a video mode's copy: it loads the modes
         for root, dirs, fns in os.walk(modes):              # pictures and sounds may sit in folders of their own
-            dirs.sort()
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))      # .speak_cache stays on the PC
             rel = os.path.relpath(root, modes).replace(os.sep, "/")
             for n in sorted(fns):
                 if not n.endswith((".log", ".json")):

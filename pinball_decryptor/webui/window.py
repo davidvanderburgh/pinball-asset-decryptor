@@ -635,7 +635,8 @@ class WebWindow:
                                or getattr(mfr.capabilities, "ap_modes", False)      # PAD-2155
                                or getattr(mfr.capabilities, "dp_modes", False)
                                or getattr(mfr.capabilities, "spike1_modes", False)   # PAD-2162
-                               or getattr(mfr.capabilities, "cgc_modes", False)):
+                               or getattr(mfr.capabilities, "cgc_modes", False)
+                               or getattr(mfr.capabilities, "pedretti_modes", False)):   # PAD-2384
             return False
         from ..core import preview
         return preview.enabled("modes")

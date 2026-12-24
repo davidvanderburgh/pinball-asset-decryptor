@@ -23,7 +23,7 @@ from .tabs.base import rpc
 
 SHOW_MS = 80
 #: the page states of the makers whose Modes page is not Stern's; the one on screen is "on"
-OTHER_PAGES = ("jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm")
+OTHER_PAGES = ("jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm", "pgm")
 AGAIN_S = 5.0           # a helper that went away by itself is started again no sooner than this
 
 

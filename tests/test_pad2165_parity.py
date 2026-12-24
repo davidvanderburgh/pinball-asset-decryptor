@@ -79,12 +79,12 @@ class ParityMatrixTest(unittest.TestCase):
 
 _S23 = "Spike 3,Spike 2"
 _TWELVE = "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 3,Spike 2,Spike 1,SAM"
-_FORMS = "AP,BoF,CGC,DP,JJP,PB,Spooky,Spike 3,Spike 2,Spike 1"
+_FORMS = "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 3,Spike 2,Spike 1"
 
 #: PAD-2355: which platforms have each feature, checked against the app by hand
 EXPECTED = {
     "Music modes": "JJP,PB,Spooky," + _S23,
-    "Start Menu": "Spike 2",
+    "Start Menu": "Spike 2,Spike 3",
     "Themes": _S23,
     "Voice studio": _TWELVE,
     "Split a song": _TWELVE,
@@ -122,8 +122,8 @@ EXPECTED = {
 
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
-SURVEY = {2357, 2358, 2363, 2364, 2367, 2368, 2369, 2370, 2371, 2372, 2373,
-          2375, 2376, 2377, 2378, 2379, 2383, 2384, 2386}
+SURVEY = {2358, 2363, 2364, 2367, 2368, 2369, 2370, 2372, 2373,
+          2375, 2376, 2377, 2378, 2379, 2383, 2386}
 
 
 class SurveyTest(unittest.TestCase):
@@ -165,7 +165,12 @@ class SurveyTest(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
 
     def test_a_page_that_does_nothing_yet_gets_no_tick(self):
-        self.assertEqual(self.cells["Start Menu"]["Spike 3"], "PAD-2371")
+        for row, ps in parity.NOT_YET:
+            for p in ps:
+                self.assertNotEqual(self.cells[row][p], "on", (row, p))
+
+    def test_start_menu_works_on_spike_3(self):
+        self.assertEqual(self.cells["Start Menu"]["Spike 3"], "on")         # PAD-2371
 
     def test_the_page_says_what_is_still_missing(self):
         with open(parity.PAGE, encoding="utf-8") as fh:

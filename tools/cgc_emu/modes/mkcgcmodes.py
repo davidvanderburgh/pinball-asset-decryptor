@@ -7,6 +7,10 @@ Monster Bash).  The modes run in a small library the start script preloads into 
 playfield switches the ROM reads, adds points to the ROM's own score in its RAM, lights lamps and fires coils by
 setting the outputs the ROM drives, and plays the ROM's own sounds by their DCS command number.
 
+Cactus Canyon (PAD-2384) has no emulator: its program ``pin`` is the game itself, on CGC's "z5" engine.  Its library is
+``plugins/cgc/padrules_z5.c``, which calls the program's own functions by name, and its port reads the switch, lamp and
+coil names out of the program.
+
 A port (``ports/<label>.json``) is made from a prepared build (tools/cgc_emu/prepare.sh): the ROM's own switch and
 coil names (tools/cgc_emu/cgcroms.py, its opto marks kept), the lamps by number (a WPC ROM names none), the sounds by
 number (the program's ``dcs_command_XXXX`` table; no names exist) and where the ROM keeps its scores
@@ -32,6 +36,7 @@ REPO = os.path.dirname(TOOLS)
 PORTS = os.path.join(HERE, "ports")
 EXAMPLES = os.path.join(HERE, "examples")
 HOST_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_cgc.c")
+HOST_Z5_C = os.path.join(REPO, "pinball_decryptor", "plugins", "cgc", "padrules_z5.c")
 MAKER = "cgm"
 LIB = "pad_rules.so"
 MODS_DIR = "pad_mods"
@@ -41,12 +46,9 @@ LAUNCH_LINE = ('[ -f "$HOME_PATH/%s" ] && export LD_PRELOAD="${LD_PRELOAD:+$LD_P
                % (LIB, LIB, LAUNCH_MARK))
 
 #: the ROM a remake runs -> the port label
-LABELS = {"mm_10.rom": "MM", "mars1_1.rom": "AFM", "mb_106b.bin": "MB"}
+LABELS = {"mm_10.rom": "MM", "mars1_1.rom": "AFM", "mb_106b.bin": "MB", "cc_g11.1_3": "CC"}
 #: titles that cannot take modes, and why
 LEFT_OUT = {
-    # parity: Cactus Canyon runs CGC's z5 engine ("pin"), not emumm: no emu_getPF_Sw/emuio of its own to host the core
-    "cc_g11.1_3": "Cactus Canyon runs a different CGC program, which keeps its switches and outputs where PAD has not "
-                  "mapped them yet.",
     # parity: Pulp Fiction is a new game on CGC's own hardware, with no Williams ROM or RAM map to read
     "pulp": "Pulp Fiction is not a Williams ROM, so PAD cannot find its switches or scores.",
 }
@@ -59,7 +61,22 @@ HOST_NOT_HERE = (
     # parity: the DMD is the ROM's own; the host does not draw on it
     "panel",
 )
+#: the same on the z5 engine (Cactus Canyon), whose program says when each ball starts and ends
+Z5_NOT_HERE = (
+    # parity: the game starts its ball save only as part of its own ball start, with no call to ask it for one
+    "ball_save",
+    # parity: the DMD is the game's own; the host does not draw on it
+    "panel",
+)
 NEEDS = ("emu_getPF_Sw", "emuio", "CPU1Memory")
+#: what padrules_z5.c calls and reads in the program, by name
+Z5_NEEDS = ("z5_sw_get", "z5_lamp_override", "z5_wmsio_sol_assert", "sys_sound_req", "nvram_read", "sys_get_adj_b",
+            "NVP_get_scores", "sys", "z5_sw_wms_to_cgc_map", "z5_lp_wms_to_cgc_map", "game_gameloop",
+            "game_gameloop_post_flip", "game_gameloop_post_sleep")
+#: the names the port is made from, in the program
+Z5_TABLES = ("hook_switch_english", "hook_lamp_english", "hook_lamp_table", "hook_coil_english", "cc_coil_test",
+             "hook_sound_table_start", "hook_sound_table")
+Z5_SOLENOIDS = 16                                # above these are motors, gates and flashers, with other drivers
 #: the mode keys that play a sound
 SOUND_KEYS = ("sound_start", "sound_shot", "sound_shot_every", "sound_complete", "sound_end", "sound_at")
 
@@ -175,6 +192,80 @@ def _sounds(elf):
     return {"sound_%04x" % n: n for n in nums if n}
 
 
+def is_z5(port):
+    return (port or {}).get("host") == "z5"
+
+
+def host_not_here(port):
+    return Z5_NOT_HERE if is_z5(port) else HOST_NOT_HERE
+
+
+def _wpc(n):
+    """The WPC matrix number of the *n*-th place counted straight through from 1: 1 -> 11, 64 -> 88."""
+    return ((n - 1) // 8 + 1) * 10 + (n - 1) % 8 + 1
+
+
+def _z5_program(path):
+    """The z5 program at *path* as an ELF with its names, or Refused in words for the person."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+        elf = s1elf()._Elf(raw)
+    except (OSError, ValueError):
+        raise Refused("this project has no Cactus Canyon game program PAD can read") from None
+    if any(n not in elf.syms for n in Z5_NEEDS):
+        raise Refused("this is a Cactus Canyon version PAD cannot put custom modes in. They need version 1.1.3")
+    return raw, elf
+
+
+def _z5_port(t, rom_name, prog, rom):
+    """Cactus Canyon's port: every name is the program's own, in the order its operator tests show them."""
+    raw, elf = _z5_program(prog)
+    miss = [n for n in Z5_TABLES if n not in elf.syms]
+    if miss:
+        raise Refused("%s's program has no %s to name its parts from" % (t["game"], miss[0]))
+
+    def names(table, count):
+        at = elf.syms[table]
+        ptrs = (elf.read_u32(at + 4 * i) for i in range(count))
+        return [((elf.read_cstr(p) if p else None) or "").strip() for p in ptrs]
+
+    def used(name):
+        return bool(name) and not name.lstrip("*").startswith("UNUSED") and name != "NULL"
+
+    seen, sw = set(), {}
+    for lin, name in enumerate(names("hook_switch_english", 73)):
+        if lin >= 9 and used(name):                         # 1..8 are the coin door's; the matrix starts at 9
+            sw[_uniq(key(name.lstrip("*")), seen)] = (_wpc(lin - 8), name.lstrip("*"))
+    seen, lamps = set(), {}
+    for i, name in enumerate(names("hook_lamp_english", 65)):
+        if i and used(name):
+            lamps[_uniq(key(name), seen)] = (_wpc(elf.read_u8(elf.syms["hook_lamp_table"] + i)), name)
+    seen, coils = set(), {}
+    for i, name in enumerate(names("hook_coil_english", 30)):
+        num = elf.read_u32(elf.syms["cc_coil_test"] + 12 * i)
+        if used(name) and 1 <= num <= Z5_SOLENOIDS and not _NOT_A_MODE_COIL.search(name):
+            coils[_uniq(key(name), seen)] = (num, name)
+    at, count = elf.syms["hook_sound_table_start"], elf.read_u32(elf.syms["hook_sound_table"])
+    snd = {"sound_%03d" % n: n for n in range(1, count) if elf.read_u32(at + 8 * n)}
+    return {
+        "title": t["game"], "game": LABELS[rom_name], "version": rom_name, "maker": MAKER, "engine": "padrules",
+        "host": "z5", "rom": rom_name, "rom_sha256": hashlib.sha256(rom).hexdigest(),
+        "program": t["program"], "program_sha256": hashlib.sha256(raw).hexdigest(),
+        "switches": list(sw), "switch_ids": {k: v[0] for k, v in sw.items()},
+        "switch_names": {k: v[1] for k, v in sw.items()}, "optos": [],     # the program turns its optos round itself
+        "cabinet_ids": sorted({v[0] for v in sw.values() if _CABINET.search(v[1])}),
+        "coils": list(coils), "coil_ids": {k: v[0] for k, v in coils.items()},
+        "coil_names": {k: v[1] for k, v in coils.items()},
+        "coil_holds": [k for k, v in coils.items() if _HOLD.search(v[1])],
+        "coil_pulse": {k: COIL_PULSE for k in coils},
+        "lamps": list(lamps), "lamp_ids": {k: v[0] for k, v in lamps.items()},
+        "lamp_names": {k: v[1] for k, v in lamps.items()},
+        "sounds": list(snd), "sound_ids": snd,
+        "keys_not_here": list(Z5_NOT_HERE), "points_scale": 1, "display": [128, 32],
+    }
+
+
 def make_port(game_dir):
     """The port of the remake in the game folder *game_dir* (the folder with ``emumm`` and its data folder)."""
     rom_path, rom_name = find_rom(game_dir)
@@ -186,6 +277,9 @@ def make_port(game_dir):
         raise Refused("%s has no custom modes yet" % rom_name)
     t = video_modes().TITLES[rom_name]
     prog = os.path.join(game_dir, t["program"])
+    if t.get("engine") == "z5":                             # parity: dispatch, each CGC engine has its own reader
+        with open(rom_path, "rb") as f:
+            return _z5_port(t, rom_name, prog, f.read())
     with open(prog, "rb") as f:
         raw_prog = f.read()
     elf = s1elf()._Elf(raw_prog)
@@ -240,13 +334,13 @@ def label_for_rom(rom_name):
 
 def keys_not_here(port):
     return sorted(set(ms().keys_not_here(port)) | set(rules().NOT_HERE) | set((port or {}).get("keys_not_here") or ())
-                  | set(HOST_NOT_HERE))
+                  | set(host_not_here(port)))
 
 
 def runtime_files(port):
     if (port or {}).get("rom") in LEFT_OUT:
         raise Refused(LEFT_OUT[port["rom"]])
-    return (rules().CORE_H, HOST_C)
+    return (rules().CORE_H, HOST_Z5_C if is_z5(port) else HOST_C)
 
 
 # ============================================================================ check and build
@@ -255,9 +349,10 @@ def runtime_files(port):
 def check_modes(mode_dir, port, blocks=False):
     modes, problems = rules().check(mode_dir, port)
     for m in modes or ():
-        for k in HOST_NOT_HERE:
+        for k in host_not_here(port):
             if (m.get(k) or "").strip():
-                problems.append("%s: %s is not on Chicago Gaming remakes" % (m.get("name") or "a mode", k))
+                problems.append("%s: %s is not on %s" % (m.get("name") or "a mode", k, port["title"] if is_z5(port) else
+                                                               "Chicago Gaming remakes"))
     return modes, problems
 
 
@@ -275,7 +370,10 @@ def rules_h(mode_dir, port):
 
 
 def title_h(port):
-    """cgr_title.h: the title's program, where its ROM keeps the scores, its optos."""
+    """cgr_title.h: the title's program and, on a WPC remake, where its ROM keeps the scores and its optos."""
+    if is_z5(port):
+        return ("/* %s - %s (PAD-2384) */\n#define CGR_PROGRAM \"%s\"\n#define CGR_SLUG \"%s\"\n"
+                "#define CGR_MAKER \"Chicago Gaming\"\n" % (GEN_MARK, port["title"], port["program"], port["game"]))
     r = port["ram"]
     optos = ", ".join(str(n) for n in port.get("optos") or ()) or "0"
     return ("/* %s - %s (PAD-2162) */\n"
@@ -289,13 +387,13 @@ def title_h(port):
 def write_lib(mode_dir, port, out_dir):
     """The library's sources in *out_dir* (a ``pad_rules.so`` folder: pad_rules.c + include/), for mods.py."""
     data = rules_h(mode_dir, port)
-    runtime_files(port)
+    core_h, host_c = runtime_files(port)
     inc = os.path.join(out_dir, "include")
     os.makedirs(inc, exist_ok=True)
-    with open(HOST_C, encoding="utf-8") as f:
+    with open(host_c, encoding="utf-8") as f:
         host = f.read()
     files = {os.path.join(out_dir, "pad_rules.c"): "/* %s */\n%s" % (GEN_MARK, host),
-             os.path.join(inc, "padrules.h"): open(rules().CORE_H, encoding="utf-8").read(),
+             os.path.join(inc, "padrules.h"): open(core_h, encoding="utf-8").read(),
              os.path.join(inc, "padrules_data.h"): data,
              os.path.join(inc, "cgr_title.h"): title_h(port)}
     for p, text in files.items():
@@ -337,6 +435,11 @@ def set_launch(assets_dir, on, script="launch.sh"):
     return True
 
 
+def launch_script(port):
+    """The script that starts *port*'s game program: launch.sh, or Cactus Canyon's service.sh."""
+    return video_modes().TITLES.get((port or {}).get("rom") or "", {}).get("launch") or "launch.sh"
+
+
 def refresh(assets_dir, mode_dir, port, log=None):
     """Put the modes of *mode_dir* into the extract *assets_dir* (pad_mods/pad_rules.so/ and the launch line), or
     clear what an earlier build left when *mode_dir* is None or holds no modes.  True when modes went in."""
@@ -346,18 +449,21 @@ def refresh(assets_dir, mode_dir, port, log=None):
     if not has or port is None:
         if _ours(gen):
             shutil.rmtree(gen, ignore_errors=True)
-        set_launch(assets_dir, False)
+        for script in ("launch.sh", "service.sh"):
+            set_launch(assets_dir, False, script)
         return False
     rom_path, rom_name = find_rom(assets_dir)
     if rom_path:
         with open(rom_path, "rb") as f:
             if port.get("rom_sha256") and hashlib.sha256(f.read()).hexdigest() != port["rom_sha256"]:
                 raise Refused("this remake's ROM is not the %s one the modes were made for" % port["title"])
+    if is_z5(port):
+        _z5_program(os.path.join(assets_dir, port["program"]))
     if os.path.isdir(gen) and not _ours(gen):
         raise Refused("%s/%s is someone's own mod, not PAD's custom modes" % (MODS_DIR, LIB))
     shutil.rmtree(gen, ignore_errors=True)
     write_lib(mode_dir, port, gen)
-    set_launch(assets_dir, True)
+    set_launch(assets_dir, True, launch_script(port))
     n = len([fn for fn in os.listdir(mode_dir) if fn.endswith(".mode")])
     say("Custom modes: %d mode file(s) put into the game program's start" % n)
     return True
@@ -372,6 +478,8 @@ def examples(port):
     sw = [s for s in port["switches"] if port["switch_ids"][s] not in cab]
     shots = ([s for s in sw if re.search(r"(?i)ramp_exit|loop|orbit", s)] +
              [s for s in sw if re.search(r"(?i)ramp|scoop|saucer|top_lane", s)])
+    if is_z5(port):                                         # a ramp's own "make" switch, once per shot
+        shots = [s for s in sw if s.endswith("ramp_make")]
     shots = list(dict.fromkeys(shots))[:3] or sw[:3]
     targets = [s for s in sw if re.search(r"(?i)target|standup|drop|spinner|bank", s) and s not in shots
                and not re.search(r"(?i)_up$|_down$|position|table|motor", s)][:4] or \
@@ -388,7 +496,10 @@ def examples(port):
     if snd:
         for lines in (first, second):
             lines.append("sound_start = %s" % snd[min(len(snd) - 1, len(snd) // 3)])
-    if lamps:
+    if is_z5(port):                                         # its lamps have names: the ramps' own arrows
+        lamps = [n for n in lamps if re.fullmatch(r"[clr]_ramp_combo", n)]
+        first += ["lamps = %s" % " ".join(lamps), "lamp_blink = 4"]
+    elif lamps:
         first += ["lamps = %s" % " ".join(lamps[10:12]), "lamp_blink = 4"]
     return {"rush.mode": "\n".join(first) + "\n", "frenzy.mode": "\n".join(second) + "\n",
             "title.cfg": "game = %s\n" % port["game"]}

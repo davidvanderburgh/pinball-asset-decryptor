@@ -60,7 +60,10 @@ class PedrettiManufacturer(Manufacturer):
         replace_video=True,
         # PAD-2362: the Video tab's "Check image..." and its source search
         # read Funhouse 2.0's clips through extract_videos().
-        video_quality_report=True, video_source_search=True)
+        video_quality_report=True, video_source_search=True,
+        # PAD-2384: custom modes inside TOTAN Remake's game program, put in by
+        # Write (tools/pedretti_emu/modes)
+        pedretti_modes=True)  # parity: TOTAN Remake's own rules host; Funhouse 2.0 is another program and is left out
     input_spec = InputSpec(
         label="Pedretti Gaming update files",
         extensions=(".code", ".zip"),

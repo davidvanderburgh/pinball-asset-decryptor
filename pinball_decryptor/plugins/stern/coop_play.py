@@ -10,9 +10,8 @@ card: ``coop on`` and the right flipper button's switch id, read off the card's 
 
 Round 2 (DoomWalrus666, David): ``coop_play: {"on": true, "menu": true}`` also gives the game's own service menu a
 CO-OP PLAY row (Off/On like the game's CUSTOM MESSAGE, stored 0 and 1; :mod:`.menu_settings`, on a spare setting), and ``coop.cfg`` names its live value
-(``setting <address>``): teammates join only while it says On, and on a card of co-op and nothing else (no mode, no
-attract item) the Insider Connected gate holds back only while it says On - Off, the card is the game's own on Insider
-Connected.
+(``setting <address>``): teammates join only while it says On. Insider Connected is held back per game (PAD-2422):
+a co-op or team game stays on the machine, every other game is sent.
 
 PAD-1031: ``coop_play: {"characters": ...}`` gives the team characters to pick from (the pick, their abilities and
 their select cards: the second half of this module).
@@ -68,7 +67,7 @@ NO_EDGE = ("The app cannot read %s's buttons as they are pressed yet, so a teamm
 #: Simon (2026-11-27, agreed with daveyvandy): "PAD - Item for coop play in service menu OFF/ON. SERVICE MENU - if
 #: set to have the item on will be able to turn coop off/on.. thats it."
 #: Back as Off / On, ticked on the Service menu tab: On plays exactly as a card with no row (the start menu's own
-#: games and style step); Off, the game is the stock game and reports to Insider Connected as it always has. coop.cfg
+#: games and style step); Off, there are no co-op or team games. Standard games reach Insider Connected either way. coop.cfg
 #: says ``switch`` so the runtime reads it so (coop_row_styles); a card of the old three-value row keeps its meaning.
 MENU_VALUES = 2
 MENU_OFF, MENU_ON = 0, 1
@@ -151,7 +150,7 @@ CLASSIC_HOW = ("1 (Classic) plays co-op and the team games with no special abili
 #: runtime's team-menu hooks read 64-bit frames and registers), and the awards and characters (the general powers
 #: its port allows, picked on the game's top line). CO-OP PLAY is Off / On, written ``switch`` as Spike 2's row
 MENU_VALUES_A64 = 2
-MENU_HELP_A64 = "0 Off. 1 On: co-op and team games on start menu. Insider off"
+MENU_HELP_A64 = "0 Off. 1 On: co-op and team games on the start menu."
 HOW_A64 = ("hold both flipper buttons in attract to open the start menu. It offers CO-OP PLAY and TEAM PLAY 2 VS 2, "
            "2 VS 1 and 3 VS 1. In CO-OP PLAY, 2-4 players take turns on one game and share one score, and each Start "
            "in the first ball adds a teammate. In any game, holding the right flipper button while pressing Start adds "

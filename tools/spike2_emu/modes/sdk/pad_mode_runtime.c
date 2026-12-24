@@ -1054,6 +1054,7 @@ static unsigned score32_points(unsigned player, uint64_t points)
     return (unsigned)(points < room ? points : room);
 }
 
+static int insider_own_save;             /* co-op's CHARACTERS: the ball save is its Standard game's own */
 static void insider_taint(const char *why, int began);   /* PAD-2422: the Insider Connected gate's section */
 
 uint64_t pm_score_add(unsigned player, uint64_t points)
@@ -7762,6 +7763,7 @@ int pm_ball_save(unsigned seconds)
     unsigned r, arg3;
     int now = pm_balls_in_play();
     if (!multiball_ok() || !pm_in_game() || !seconds) return 0;
+    if (!insider_own_save) insider_taint("a mode of ours gives a ball save", 0);     /* PAD-2422 */
     if (seconds > 120) seconds = 120;
     if (now < 1) now = 1;                   /* a ball on its way to the plunger counts as the one in play */
     arg3 = (unsigned)pm_port_value("multiball_arg3", 0xbb);
@@ -12016,6 +12018,7 @@ static int stock_remap_shot(struct stock_rule *x, uint64_t *shot)
     /* Munsters has no switch-hit flag: bit 0 is its left-orbit shot. */
     uint64_t switch_flag = stock_narrow() ? 0ull : 1ull;
     int d = stock_decide(stock_live, x->id, shot, field, switch_flag, &r);
+    if (d) insider_taint("a changed shot rule counted", 0);           /* PAD-2422: no mode of ours need run */
     if (d == 2) {
         x->drops++;
         if (x->drops <= 200 || x->drops % 100 == 0)
@@ -12062,13 +12065,18 @@ static uint64_t stock_w_shot(pm_addr r0, pm_addr r1, pm_addr r2, pm_addr r3,
     if (!x) return 0;                            /* cannot happen: only wrapped rules' vtables point here */
     if (x->obj != r0) return x->orig(r0, r1, r2, r3, s0, s1, s2, s3);   /* another object of the class: not ours, untouched */
     if (x->in_original) return x->orig(r0, r1, r2, r3, s0, s1, s2, s3);   /* item 161: a replay of the game's handler passes straight through */
-    if (x->h161 && stock161_first(x, &shot, s0f)) return 0;                  /* item 161: the C handler took the shot */
+    if (x->h161 && stock161_first(x, &shot, s0f)) {                          /* item 161: the C handler took the shot */
+        insider_taint("a changed shot rule counted", 0);
+        return 0;
+    }
     if (x->fn) {
         const struct pm_mode *was = current;
+        uint64_t came = shot;
         int keep;
         current = x->fn_by;
         keep = x->fn(x->id, &shot, (void *)(unsigned long)r0);
         current = was;
+        if (!keep || shot != came) insider_taint("a changed shot rule counted", 0);
         if (!keep) return 0;                     /* item 161: the hook handled it; the game's handler does not run */
     } else if (stock_remap_shot(x, &shot) == 2) {
         return 0;                                /* PAD-699: an instead_of row's old shot: the handler does not see it */
@@ -12922,6 +12930,7 @@ int pm_stock_pw_set(struct pm_stock_rule *r, long at, unsigned player, int value
 {
     volatile unsigned *w = stock161_word(r, at, player, 1);
     if (!w) return 0;
+    insider_taint("a mode of ours changed one of the game's rules", 0);     /* PAD-2422 */
     *w = (unsigned)value;
     return 1;
 }
@@ -12936,6 +12945,7 @@ int pm_stock_w_set(struct pm_stock_rule *r, long at, int value)
 {
     volatile unsigned *w = stock161_word(r, at, 0, 0);
     if (!w) return 0;
+    insider_taint("a mode of ours changed one of the game's rules", 0);     /* PAD-2422 */
     *w = (unsigned)value;
     return 1;
 }
@@ -28337,7 +28347,9 @@ static void coop_pick_close(const char *how)
     if (c >= 0 && coop_ch[c].bs_adj && pk.who == coop.turn && coop_adj_game && !coop_classic() && !ci.holding) {
         unsigned v = adj_chain(coop_ch[c].bs_adj);           /* what the game reads: a handicap, then theirs */
         say("co-op: %s - the ball in play gets its ball save now (%u s)", coop_ch[c].name, v);
+        insider_own_save = coop_insider_free();              /* PAD-2422: CHARACTERS stays the game's own */
         if (v) pm_ball_save(v);
+        insider_own_save = 0;
     }
 }
 
@@ -36336,7 +36348,7 @@ static int achq_find(pm_addr begin)
 /* PAD-2422 (DoomWalrus666: "Insider connected should ONLY be disabled for custom game modes, NOT simply having custom
  * modes on the card"): the gate holds back per GAME, on every card. A game is held from the moment something of ours takes
  * part in it - a mode of ours begins, scores, or hands the player one of the game's own; a co-op, team or ENHANCED game; a
- * practice game - to its end and past it: its session's end and its high scores are sent once it is over. Every other game
+ * practice game; or a shot rule the card changed (stock.cfg) counts a shot its own way - to its end and past it: its session's end and its high scores are sent once it is over. Every other game
  * is the game's own on Insider Connected. Only added Pokemon (dex.cfg) change every game, so that card holds them all.
  *
  * What a hold belongs to is the game's own count of game starts (event game_start), not its session_start message: that one

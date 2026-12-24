@@ -2549,9 +2549,8 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
     if a64:                                           # PAD-1326: a Spike 3 card's co-op
         result.lines.append("co-op play: %s" % CP.HOW_A64)
         if setting:
-            result.lines.append("co-op play: switched in the service menu (CO-OP PLAY: 0 Off, 1 On); %s" % (
-                "Insider Connected is off only while it is 1" if only
-                else "the card's modes keep its scores off Insider Connected either way"))
+            result.lines.append("co-op play: switched in the service menu (CO-OP PLAY: 0 Off, 1 On); "
+                                "standard games go to Insider Connected either way")
         got = [line.split(" ", 3)[3] for line in text.splitlines() if line.startswith("award ")]
         result.lines.append("co-op awards after each co-op game: %s" % (", ".join(got) if got else "none"))
         got = [line.split(" ", 2)[2].split("|")[0] for line in text.splitlines() if line.startswith("character ")]
@@ -2580,9 +2579,7 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
     elif setting:
         # Simon (2026-11-27): the row is Off / On (coop.cfg `switch`); On is the card with no row, as HOW says
         result.lines.append("co-op play: switched in the service menu by CO-OP PLAY, On by default. Off: no co-op or "
-                            "team games. %s." % (
-            "At Off every game reports to Insider Connected as usual" if only
-            else "The card's modes keep its scores off Insider Connected either way"))
+                            "team games. Standard games go to Insider Connected either way.")
     got = [line.split(" ", 3)[3] for line in text.splitlines() if line.startswith("award ")]
     result.lines.append("co-op awards after each co-op game: %s" % (", ".join(got) if got else "none"))
     got = [line.split(" ", 2)[2].split("|")[0] for line in text.splitlines() if line.startswith("character ")]
@@ -2664,7 +2661,7 @@ def attract_into(project, result, stock_bank, tree, log=None, progress=None, can
     result.replaced.extend(getattr(ab, "reused", ()))     # a card an earlier build gave them
     result.attract_file = ab.cfg
     result.lines += ["attract items: %s" % line for line in ab.lines]
-    if ab.items or not AI.load(project).round_empty():     # PAD-1746: a flipper code's set alone holds nothing back
+    if ab.items or not AI.load(project).round_empty():     # PAD-1746: a flipper code's set says so itself
         result.lines.append("attract items: %s" % AI.INSIDER_WORDS.rstrip("."))
     return result
 
@@ -3540,7 +3537,7 @@ def install_p2(image_path, payload, epoch, log=None, executor=None, timeout=900,
     """Put the payload on the card's system partition (mode_install.py: debugfs, e2fsck
     before and after, a fresh read-back, game_monitor hooked). Returns its report line.
     *modes* False (PAD-446): the card carries random clips and no mode, so the runtime keeps
-    no score off Insider Connected and the log does not say it does."""
+    no score off Insider Connected and the log does not talk about it."""
     log = log or (lambda *a, **k: None)
     if executor is None:
         from ...core.executor import create_executor

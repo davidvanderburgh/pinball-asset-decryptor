@@ -15023,8 +15023,8 @@ def _battle_row_jobs(project, log):
 
 
 class _CoopMenu(_MusicModeMenu):
-    """PAD-1017 round 2 (DoomWalrus666): CO-OP PLAY in the game's own service menu, on a spare setting; co-op (and, on
-    a card of nothing else, the Insider Connected gate) only while it says On. PAD-1042: 0 Off, 1 Co-op, 2 Team 2v2.
+    """PAD-1017 round 2 (DoomWalrus666): CO-OP PLAY in the game's own service menu, on a spare setting; co-op only
+    while it says On. PAD-1042: 0 Off, 1 Co-op, 2 Team 2v2.
     PAD-1073: 0 Off, 1 Classic, 2 Enhanced; the game is the start menu's pick. PAD-1443 took it away; Simon
     (2026-11-27, agreed with daveyvandy) put it back as Off / On, ticked on the Service menu tab: On is the card
     with no row (the start menu's games and its own style step), Off the stock game."""
@@ -15072,8 +15072,7 @@ class _CoopMenu(_MusicModeMenu):
             return
         self.log("Co-op play: CO-OP PLAY is in the operator menu (%s), On by default. On: the start menu (both "
                  "flipper buttons in attract) offers the co-op and team games, and those games stay off Insider "
-                 "Connected. Off: no co-op or team games, and the game reports to Insider Connected as usual (on a "
-                 "card without modes)." % self.setting.where, "info")
+                 "Connected. Off: no co-op or team games. Standard games go to Insider Connected either way." % self.setting.where, "info")
 
     def fail(self, why):
         if self.why or self.ok:
@@ -15150,7 +15149,7 @@ class _OnlineCoopMenu(_MusicModeMenu):
 class _ModeSelectMenu(_MusicModeMenu):
     """PAD-2004: MODE SELECT Off / On in the game's own service menu (:mod:`.mode_select`), ticked on the Service menu
     tab. On, the start menu's MODE CHALLENGE entry steps through the game's own modes and the picked one starts as the
-    ball does; scores stay off Insider Connected. On by default."""
+    ball does; that game's scores stay off Insider Connected. On by default."""
 
     KEY = "mode_select"
 
@@ -18349,12 +18348,10 @@ def _install_modes(output_path, modes, landed, planned, log):
                _MW.sound_words(own["key"])), "info")
     if modes.get("attract"):                  # PAD-782
         log("Attract items: %d item(s) of your own between the game's attract screens on the card. %s"
-            % (len(modes["attract"]), "A card with attract items of your own keeps its scores off Insider "
-               "Connected: they stay on the machine."), "success")
+            % (len(modes["attract"]), "They change no score, so games still go to Insider Connected."), "success")
     if modes.get("coop"):                     # PAD-1017
         from . import coop_play as _CP
-        log("Co-op play on the card: %s. A card with co-op play keeps its scores off Insider Connected: they "
-            "stay on the machine." % _CP.HOW, "success")
+        log("Co-op play on the card: %s. %s" % (_CP.HOW, _CP.INSIDER_HOW), "success")
     if modes.get("idle"):                     # PAD-1022
         from . import idle_pause as _IP
         log("Inactivity pauses timers on the card: %s." % _IP.HOW, "success")

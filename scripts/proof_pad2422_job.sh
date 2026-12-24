@@ -1,0 +1,85 @@
+#!/bin/bash
+# PAD-2422 emulator proof: which games reach Insider Connected on a card with added modes and co-op.
+#
+#   PAD_SLOT=N JOB_OUT=<dir> KIT=<padagent kit dir> STAGE=<Try it stage dir> GAMES="std mode std" \
+#       bash scripts/proof_pad2422_job.sh godzilla_le-1.16 <stock card .raw>
+#
+# The stand-in agent (padagent -v, started before the game as proof_pad2187_job.sh does) logs every message the game
+# sends it. Each entry of GAMES is one whole game (balls ended by the tilt and a drain):
+#   std    a standard game, nothing of ours in it          mode   a custom mode started in ball 1 (mode.start)
+#   early  a custom mode asked for as the game starts      reset  a custom mode, then Start + left flipper: no game over
+#   coop / team / split / ...   MENU_<name>="right-steps": the start menu's pick that many steps along
+# Kept in JOB_OUT: agent_<n>_<game>.txt (what the agent got from that game's Start to the next one's), mode.log,
+# padagent.log, game.log, frames.
+W=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+. "$W/tools/spike2_emu/rigjob.sh"
+job_begin "$1" "$2"
+mountpoint -q "$ROOT" || bash "$RIG/slot.sh" up "$PAD_SLOT" > /dev/null || job_fail "slot $PAD_SLOT would not mount"
+A=$DUMP/pad2422
+mkdir -p "$A" "$DUMP/log/connectivity"
+cp "$KIT"/{padagent,padinsider.cfg,achievements.json,properties.txt} "$A/"; chmod 755 "$A/padagent"
+rm -rf "$DUMP/pad_insider" "$DUMP"/log/connectivity/padagent.log* "$DUMP/mode.log"*
+cat > "$A/pregame.sh" <<'EOF'
+#!/bin/sh
+mkdir -p /dump/log/connectivity /connectivity
+[ -e /dev/mmcblk2p1 ] || : > /dev/mmcblk2p1
+[ -e /connectivity/EULA ] || echo accepted > /connectivity/EULA
+/dump/pad2422/padagent -v -c /dump/pad2422 > /dump/pad2422/agent.out 2>&1 &
+EOF
+export PAD_PREGAME=/dump/pad2422/pregame.sh
+bash "$W/tools/spike2_emu/modes/tryit.sh" install "$STAGE" > "$JOB_OUT/install.txt" 2>&1 || job_fail "tryit install: $(tail -1 "$JOB_OUT/install.txt")"
+export PAD_MODE_SO=/lib/pad_mode.so
+AL=$DUMP/log/connectivity/padagent.log
+ML=$DUMP/mode.log
+job_boot 50
+if [ -n "${NOTICE:-}" ]; then       # the power-up notice, as soon as the runtime says it is up
+    job_wait_log "$ML" "notice" 400 && for i in 1 2 3; do job_shot "$JOB_OUT/notice$i.png"; sleep 1; done
+fi
+job_wait_attract 600 || job_fail "$JOB_WHY"
+job_wait_log "$AL" "picked protocol" 90 || job_say "no protocol line yet: $JOB_WHY"
+job_sleep 20
+job_shot "$JOB_OUT/attract.png"
+P() { python3 "$RIG/plunge.py" "$@" > /dev/null 2>&1 < /dev/null; }
+
+over() {                            # play the balls out by tilt
+    local b
+    for b in 1 2 3; do
+        job_sleep 6
+        for i in 1 2 3; do job_press 38 120; job_sleep 4.5; done
+        P drain; job_sleep 11
+        [ "$b" -lt 3 ] && P plunge
+    done
+}
+n=0
+for g in $GAMES; do
+    n=$((n + 1)); a0=$(wc -l < "$AL"); m0=$(wc -l < "$ML")
+    P coin 4; job_sleep 2
+    menu=MENU_$g
+    [ "$g" = early ] && echo 1 > "$DUMP/mode.start"
+    if [ -n "${!menu:-}" ]; then
+        python3 "$RIG/swpoke.py" 59 3500 > /dev/null 2>&1 & python3 "$RIG/swpoke.py" 60 3500 > /dev/null 2>&1; wait $!
+        job_sleep 2
+        for i in $(seq 1 "${!menu}"); do job_press 59 150; job_sleep 1; job_shot "$JOB_OUT/menu_${n}_$i.png"; done
+    fi
+    job_press 36; job_sleep 5; job_shot "$JOB_OUT/g${n}_${g}_start.png"
+    [ -n "${!menu:-}" ] && { job_press 36; job_sleep 4; job_press 36; job_sleep 4; job_shot "$JOB_OUT/g${n}_${g}_start2.png"; }
+    job_press 34; job_sleep 5; job_press 34; job_sleep 5      # the game's own questions, if it asks
+    [ "$g" = early ] && echo 1 > "$DUMP/mode.start"
+    P plunge || { job_press 36; job_sleep 6; P plunge; }
+    job_sleep 8
+    case $g in mode|reset) echo 1 > "$DUMP/mode.start"; job_sleep 12;; esac
+    job_shot "$JOB_OUT/g${n}_${g}_play.png"
+    if [ "$g" = reset ]; then
+        python3 "$RIG/swpoke.py" 36 3000 > /dev/null 2>&1 & python3 "$RIG/swpoke.py" 60 3000 > /dev/null 2>&1; wait $!
+        job_sleep 8; P drain
+    else
+        over
+        for i in 1 2 3 4 5 6 7 8; do job_press 34; job_sleep 1.5; done      # initials, if asked
+    fi
+    job_sleep 25
+    sed -n "$((a0 + 1)),\$p" "$AL" > "$JOB_OUT/agent_${n}_$g.txt"
+    sed -n "$((m0 + 1)),\$p" "$ML" > "$JOB_OUT/mode_${n}_$g.txt"
+    job_say "game $n $g: $(wc -l < "$JOB_OUT/agent_${n}_$g.txt") agent lines; $(grep -a 'insider:' "$JOB_OUT/mode_${n}_$g.txt" | tail -2 | cut -c1-160 | tr '\n' '|')"
+done
+cp "$AL" "$JOB_OUT/padagent.log"; cp "$ML" "$JOB_OUT/mode.log"; cp "$DUMP/log/connectivity/game.log" "$JOB_OUT/" 2>/dev/null
+job_pass "$n games"

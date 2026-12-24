@@ -1631,14 +1631,37 @@ def ac_say(p0, p1, scores, why):
 
 
 def _ac_play(i):
-    from pygame import mixer
+    """Play word i over whatever is playing -> its length in seconds."""
+    vol = ACCESS["volume"]
+    vol = 1.0 if vol is None else max(0.0, min(1.0, float(vol())))
+    try:
+        from pygame import mixer
+    except ImportError:         # American Pinball: its procgame plays through SDL2's own mixer (PAD-2357)
+        return _ac_play_sdl2(i, vol)
     s = ACCESS["snd"].get(i)
     if s is None:
         s = ACCESS["snd"][i] = mixer.Sound(ac_word_path(i))
-    vol = ACCESS["volume"]
-    s.set_volume(1.0 if vol is None else max(0.0, min(1.0, float(vol()))))
+    s.set_volume(vol)
     s.play()
     return s.get_length()
+
+
+def _ac_play_sdl2(i, vol):
+    from ctypes import byref, c_int, c_ushort
+    from sdl2 import sdlmixer as M
+    s = ACCESS["snd"].get(i)
+    if s is None:
+        s = M.Mix_LoadWAV(ac_word_path(i).encode("utf-8"))
+        if not s:
+            raise RuntimeError("SDL2's mixer did not load it: %s" % M.Mix_GetError())
+        ACCESS["snd"][i] = s
+    M.Mix_VolumeChunk(s, int(vol * 128))
+    if M.Mix_PlayChannelTimed(-1, s, 0, -1) < 0:
+        raise RuntimeError("SDL2's mixer did not play it: %s" % M.Mix_GetError())
+    rate, fmt, chans = c_int(), c_ushort(), c_int()
+    M.Mix_QuerySpec(byref(rate), byref(fmt), byref(chans))
+    # a loaded sound is in the mixer's own format; the format's low byte is its bits a sample
+    return s.contents.alen / float(max(1, rate.value * chans.value * ((fmt.value & 0xFF) // 8)))
 
 
 def ac_tick(now, page):
@@ -1676,6 +1699,7 @@ def ac_tick(now, page):
         except Exception:
             log("spoken scores: %s did not play: %s" % (os.path.basename(ac_word_path(i)), traceback.format_exc()))
             ACCESS["q"] = []
+            return
         if not ACCESS["q"]:
             log("spoken scores: %d words played" % ACCESS["n"])
 

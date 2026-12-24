@@ -1388,6 +1388,7 @@ func _process(delta: float) -> void:
 		ip_tick()           # PAD-2164
 	if page_ready:      # PAD-2130: the operator's page, in attract
 		page_tick()
+		chooser_tick()
 		if pr_on:
 			pr_tick()      # PAD-2132
 	if co_in_game or co_until > 0.0:      # PAD-2137
@@ -2004,6 +2005,32 @@ func page_tick() -> void:
 			page_show()
 	else:
 		page_holding = false
+
+
+# Barrels of Fun's attract mode has a chooser of its own (Standard Game, Barrel
+# Ball, co-operative...): the right flipper held 3 s opens it, and then each
+# flipper press picks another kind of game. Both flippers held, and the presses
+# that step our lists, would do that behind our picture, and Start would begin
+# whatever it landed on. So while a list of ours is open, the game's is put
+# away the way it does it itself: its own countdown run out, which is also what
+# puts the game back to its standard one.
+func chooser_tick() -> void:
+	if not (page_open or pr_open) or game_on:
+		return
+	var delays = get_tree().root.get_node_or_null("Delays")
+	if delays == null:
+		return
+	for k in _Modes.all_modes:
+		var md = _Modes.all_modes[k]
+		if not (md is Object and is_instance_valid(md) and "menu_active" in md \
+				and "menu_time" in md and md.has_method("_menu_loop")):
+			continue
+		delays.cancel(md.id, "_do_menu")
+		if md.menu_active:
+			delays.cancel(md.id, "menu_loop")
+			md.menu_time = 0
+			md._menu_loop()
+			plog("the game's own chooser put away: a %s next" % str(_Game.get("play_mode")).to_lower())
 
 
 func page_show() -> void:

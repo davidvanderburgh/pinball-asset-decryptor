@@ -350,15 +350,12 @@ def dp_lines(mode, title, value, lines):
     big = _pick_font(TITLE_FONT, names, TITLE_FONT)
     small = _pick_font(TEXT_FONT, names, TEXT_FONT)
     w, h = _display_size(_state["main"])
-    hb, hs = _font_height(big) or 19, _font_height(small) or 10
-    rows = [(small, title, hs), (big, value, hb)] + [(small, t, hs) for t in lines]
-    y = max(0, (h - sum(x[2] + 2 for x in rows)) // 2)
+    rows = [(small, title), (big, value)] + [(small, t) for t in lines]
     layers = []
-    for f, text, fh in rows:
+    for (f, text), y in zip(rows, _line_tops([f for f, _text in rows], h)):
         t = dp.TextLayer(w // 2, y, _font(mode, f), justify="center")
         t.set_text(str(text))
         layers.append(t)
-        y += fh + 2
     layer = dp.GroupedLayer(w, h, layers)
     layer.opaque = True                 # the attract screen stays under it, not through it
     return layer
@@ -511,6 +508,43 @@ def _font_height(name):
     return nums[0] if nums else 0
 
 
+_ink = {}           # font name -> (the first row its capitals, digits and commas use, the row after the last)
+
+
+def _font_ink(name):
+    """The rows of a font's cell its capitals, digits and commas are drawn in. The name's px is the letters' size
+    only: 19px_clarendon_yellow draws them in rows 4 to 28 of a 35-row cell. The font is a .cdmd picture, 10 cells
+    wide from the space on, 4 bytes a pixel with the opacity first. asset_file's True asks for the path, not the open file."""
+    if name not in _ink:
+        ink = (0, _font_height(name) or 10)
+        try:
+            import dp
+            import struct
+            with open(dp.Main.asset_file("assets/fonts/%s/%s.cdmd" % (name, name), True), "rb") as f:
+                head = f.read(16)
+                _frames, w, h = struct.unpack("<3I", head[4:16])
+                px, cell = bytearray(f.read(w * h * 4)), w // 10
+            rows = [y for ch in "N0," for y in range(cell)
+                    if max(px[(((ord(ch) - 32) // 10 * cell + y) * w + (ord(ch) - 32) % 10 * cell) * 4:][:cell * 4:4]) > 110]
+            if head[:4] == b"dmd\0" and rows:
+                ink = (min(rows), max(rows) + 1)
+        except Exception as e:
+            log("font %s: its letter rows could not be read (%s), its name's size is used" % (name, e))
+        _ink[name] = ink
+    return _ink[name]
+
+
+def _line_tops(fonts, h, gap=4):
+    """Where to put one line of text per font so the letters stand *gap* rows apart, the block centred in *h*."""
+    inks = [_font_ink(f) for f in fonts]
+    y = max(0, (h - sum(b - a for a, b in inks) - gap * (len(inks) - 1)) // 2)
+    tops = []
+    for a, b in inks:
+        tops.append(y - a)
+        y += b - a + gap
+    return tops
+
+
 def _pick_font(want, names, default):
     for n in (want, default):
         if n and n in names:
@@ -552,10 +586,9 @@ def dp_panel(rt):
             log("%s: the game has no DMD fonts: no panel" % m["name"])
             return None
         w, h = _display_size(_state["main"])
-        hb, hs = _font_height(big) or 19, _font_height(small) or 10
-        y = max(0, (h - hb - hs - 2) // 2)
+        y, y2 = _line_tops([big, small], h)
         top = dp.TextLayer(w // 2, y, _font(rt, big), justify="center")
-        low = dp.TextLayer(w // 2, y + hb + 2, _font(rt, small), justify="center")
+        low = dp.TextLayer(w // 2, y2, _font(rt, small), justify="center")
         p = rt.dp_panel = {"file": m["file"], "key": None, "top": top, "low": low,
                            "layer": dp.GroupedLayer(w, h, [top, low])}
         log("%s: panel on the game's display (%dx%d): fonts %s / %s" % (m["name"], w, h, big, small))

@@ -131,6 +131,18 @@ def test_godot_remaps_the_lamp_command_and_not_twice():
     assert re.search(r"ac_hooked or ac_cvd == 0", gd)      # our modes' colours go through the hook once
 
 
+def test_a_list_of_ours_puts_barrels_of_funs_own_chooser_away():
+    gd = _src("tools", "spooky_emu", "modes", "godot", "pad_modes.gd")
+    fn = gd.split("func chooser_tick() -> void:")[1].split("\nfunc ")[0]
+    assert "page_open or pr_open" in fn and "or game_on" in fn
+    assert '"menu_active" in md' in fn                     # a title without a chooser is left alone
+    # its own countdown puts the standard game back and takes the picture down, once
+    act = fn.split("if md.menu_active:")[1]
+    assert act.index('cancel(md.id, "menu_loop")') < act.index("md.menu_time = 0") < act.index("md._menu_loop()")
+    assert 'cancel(md.id, "_do_menu")' in fn.split("if md.menu_active:")[0]
+    assert gd.index("\t\tpage_tick()\n\t\tchooser_tick()") > 0
+
+
 # ---------------------------------------------------------------------------- the P-ROC runtime's LED hook
 def _pm(tmp_path, monkeypatch, name):
     monkeypatch.setenv("PAD_MODES_LOG", str(tmp_path / "padmodes.log"))
@@ -159,6 +171,33 @@ def test_rgb_leds_are_remapped_and_one_colour_lamps_are_not(tmp_path, monkeypatc
     leds[1].color([255])
     leds[2].color((255, 0, 0))
     assert leds[0].got == [want] and leds[1].got == [(255,)] and leds[2].got == [want]
+
+
+def test_words_play_through_sdl2_where_there_is_no_pygame(tmp_path, monkeypatch):
+    """American Pinball: no pygame on the machine; its own procgame plays through SDL2's mixer."""
+    pm = _pm(tmp_path, monkeypatch, "pad_pm_2357s")
+    calls, chunk = [], types.SimpleNamespace(contents=types.SimpleNamespace(alen=44100 * 2 * 2))
+
+    def spec(rate, fmt, chans):
+        rate._obj.value, fmt._obj.value, chans._obj.value = 44100, 0x8010, 2
+    mix = types.ModuleType("sdl2.sdlmixer")
+    mix.Mix_LoadWAV = lambda p: calls.append(("load", p)) or chunk
+    mix.Mix_VolumeChunk = lambda c, v: calls.append(("vol", v))
+    mix.Mix_PlayChannelTimed = lambda *a: calls.append(("play", a)) or 0
+    mix.Mix_QuerySpec, mix.Mix_GetError = spec, lambda: b"busy"
+    sdl = types.ModuleType("sdl2")
+    sdl.sdlmixer = mix
+    monkeypatch.setitem(sys.modules, "pygame", None)       # ImportError
+    monkeypatch.setitem(sys.modules, "sdl2", sdl)
+    monkeypatch.setitem(sys.modules, "sdl2.sdlmixer", mix)
+    pm.ACCESS["snd"] = {}
+    pm.ACCESS["volume"] = lambda: 0.5
+    assert pm._ac_play(3) == 1.0
+    assert calls[1:] == [("vol", 64), ("play", (-1, chunk, 0, -1))]
+    assert pm._ac_play(3) == 1.0 and [c[0] for c in calls].count("load") == 1
+    mix.Mix_PlayChannelTimed = lambda *a: -1
+    with pytest.raises(RuntimeError):
+        pm._ac_play(3)
 
 
 # ---------------------------------------------------------------------------- The Big Lebowski, joined for real
@@ -279,3 +318,39 @@ def test_the_games_own_ball_save_is_used(tbl):
     assert g.ball_save.is_active() and g.ball_save.time_remaining() == 15
     g.ball_save.disable()
     assert not g.ball_save.is_active()
+
+
+def test_big_lebowski_lines_stand_apart_by_their_letters(monkeypatch, tmp_path):
+    """A font's px is its letters' size, not where its cell draws them: placed by name, the menu's big line ran into
+    the hint under it on the rig (19px_clarendon_yellow uses rows 4 to 28)."""
+    import struct
+    monkeypatch.syspath_prepend(os.path.join(REPO, "tools", "spooky_emu", "modes", "proc"))
+    spec = importlib.util.spec_from_file_location("padmodes_dp_t2357", os.path.join(REPO, "tools", "proc_modes", "padmodes_dp.py"))
+    pm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pm)
+
+    def font(name, cell, first, last):
+        w = cell * 10
+        px = bytearray(b"\0\xff\xff\xff" * (w * w))         # a see-through cell is still white underneath
+        for ch in "N0,":
+            for y in (first, last):
+                i = ord(ch) - 32
+                px[((i // 10 * cell + y) * w + i % 10 * cell + 3) * 4] = 255
+        d = tmp_path / "assets" / "fonts" / name
+        d.mkdir(parents=True)
+        (d / (name + ".cdmd")).write_bytes(b"dmd\0" + struct.pack("<3I", 1, w, w) + bytes(px))
+    font("19px_big", 35, 4, 28)
+    font("10px_small", 22, 3, 14)
+    dp = types.ModuleType("dp")
+    dp.Main = type("Main", (), {"asset_file": staticmethod(
+        lambda p, return_path=False: str(tmp_path / p) if return_path else open(tmp_path / p, "rb"))})
+    monkeypatch.setitem(sys.modules, "dp", dp)
+    said = []
+    monkeypatch.setattr(pm, "log", said.append)
+    fonts = ["10px_small", "19px_big", "10px_small", "10px_small"]
+    tops = pm._line_tops(fonts, 102)
+    letters = [(y + pm._font_ink(f)[0], y + pm._font_ink(f)[1]) for f, y in zip(fonts, tops)]
+    assert [b[0] - a[1] for a, b in zip(letters, letters[1:])] == [4, 4, 4]
+    assert not said                     # the rows came from the fonts, not from their names
+    assert letters[0][0] >= 0 and letters[-1][1] <= 102
+    assert pm._font_ink("12px_gone") == (0, 12)             # no such picture: the name's size

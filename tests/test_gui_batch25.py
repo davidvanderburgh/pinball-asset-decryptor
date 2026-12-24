@@ -256,6 +256,8 @@ class _NoteStub:
     _conv_cached = VideoTab._conv_cached
     _conv_key = VideoTab._conv_key
     _asis_for = VideoTab._asis_for
+    _goes_asis = VideoTab._goes_asis
+    _dims_of = lambda self, path: None    # size not measured (PAD-2421)
     _trim_for = VideoTab._trim_for
     _m_preview = VideoTab._m_preview
     _m_sounds = VideoTab._m_sounds

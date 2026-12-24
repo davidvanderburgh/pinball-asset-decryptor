@@ -231,7 +231,16 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic.sam_art" \
     --hidden-import "pinball_decryptor.plugins.stern.sam_anim_assets" \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic.sam_anim" \
+    --hidden-import "pinball_decryptor.plugins.stern.sam_adjustments" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_adjustments" \
+    --hidden-import "pinball_decryptor.plugins.ap.settings" \
+    --hidden-import "pinball_decryptor.plugins.dp.settings" \
+    --hidden-import "pinball_decryptor.plugins.spooky.settings" \
+    --hidden-import "pinball_decryptor.plugins.pb.settings" \
+    --hidden-import "pinball_decryptor.plugins.bof.settings" \
+    --hidden-import "pinball_decryptor.plugins.jjp.settings" \
+    --hidden-import "pinball_decryptor.plugins.cgc.settings" \
+    --hidden-import "pinball_decryptor.plugins.pedretti.settings" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_emulate" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_images" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_text" \

@@ -676,3 +676,15 @@ def test_sam_file_is_baked_by_the_app(tmp_path, monkeypatch):
     now = by_name(sam_adjustments.SamAdjustments(out.read_bytes()).rows())
     assert now["SAM_BALLS_PER_GAME"]["default"] == 4
     assert any("Applied" in t for t in said)
+
+
+@pytest.mark.parametrize("script", ["build_linux.sh", "build_macos.sh"])
+def test_every_makers_reader_is_in_the_mac_and_linux_builds(script):
+    """core/default_settings.py loads them by name, which PyInstaller cannot
+    follow."""
+    path = os.path.join(os.path.dirname(__file__), "..", "installer", script)
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    for name in DS.MODULES.values():
+        full = "pinball_decryptor." + name.lstrip(".")
+        assert '--hidden-import "%s"' % full in text, full

@@ -14680,5 +14680,13 @@
 "The speed the game was played at": "La vitesse à laquelle la partie a été jouée",
 "This game's scores were recorded at the end of each ball only.": "Les scores de cette partie n'ont été enregistrés qu'à la fin de chaque bille.",
 "the emulator on this computer": "l'émulateur de cet ordinateur",
-"{} times as fast": "{} fois plus vite"
+"{} times as fast": "{} fois plus vite",
+"The scene's layers, spread apart. The arrow keys step through them, Enter picks one, Escape folds them flat.": "Les calques de la scène, écartés. Les flèches les parcourent, Entrée en choisit un, Échap les remet à plat.",
+"Click a layer to pick it": "Cliquez sur un calque pour le choisir",
+"This scene has only one layer.": "Cette scène n'a qu'un seul calque.",
+"Puts the layers back into one flat picture.": "Remet les calques en une seule image à plat.",
+"Spreads the scene's layers apart so you can see what is under what. Click one to pick it.": "Écarte les calques de la scène pour voir ce qui se trouve sous quoi. Cliquez sur l'un d'eux pour le choisir.",
+"Fold flat": "Remettre à plat",
+"Fan out": "Déployer les calques",
+"The layers could not be drawn.": "Les calques n'ont pas pu être dessinés."
 }

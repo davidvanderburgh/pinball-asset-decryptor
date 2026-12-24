@@ -564,6 +564,10 @@ order, named by what they show where the card says so (High Scores,
 Replay At, the champions...). Put your own photos, clips and text cards
 between them with **Add**, each for as many seconds as you like.
 
+**Play** shows the attract mode screen by screen, without sound, and lights the
+row on show. The screen times are measured for Godzilla LE 1.16, LE 1.17 and
+Pro 1.17; other games may differ a little from the machine.
+
 For a whole new game of your own, **Replace the game's attract** takes off
 every screen of the game's except its high score and champion screens, and
 puts a title card of yours first (type your game's name on it, PRESS START
@@ -576,7 +580,8 @@ result before you Write.
 
 The **Start Menu** tab lays out the menu that both flipper buttons open in
 attract. Drag its entries and folders on the map, and set how long the menu
-waits before it closes. The tab's **?** explains each control.
+waits before it closes. **Play** on the preview steps through the menu with its
+countdown running. The tab's **?** explains each control.
 
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.
@@ -585,6 +590,11 @@ waits before it closes. The tab's **?** explains each control.
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
   tournament as separate entries.
+
+### Quiet hours (Stern Spike 2)
+
+- **Turn the machine down at night.** On the Service menu tab, pick a start time, an end time and a night volume on the Quiet Hours tile. Tick it, then Write.
+- **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
 ## Play statistics tab
 
@@ -672,7 +682,8 @@ card image with every change since the extract, from every session.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
 - **Building again** onto this app's own untouched build updates it in
-  place, so only what changed is written.
+  place, so only what changed is written. This works on Stern Spike 2 and
+  Chicago Gaming cards; other games are always built from the original.
 - **Picks made in another folder?** The warning names both folders and says
   which field to change (**Project Folder** on the Extract tab).
 - **Building onto another card** than the project came from asks first,

@@ -709,8 +709,58 @@ int shim_clock_gettime(int clk, struct shim_ts *t)
 
 struct shim_tv { long s, us; };
 
+/* PAD-2339: THE MACHINE'S TIME OF DAY MOVED, for a run that must see an hour of the day: /dump/clock_offset holds whole
+ * seconds (a minus sign for back), read again at most once a real second, so a job can move the clock while the game
+ * runs. Only gettimeofday and time() move (the game's own date and time reads them, nothing else); clock_gettime does
+ * not. A condvar deadline built from a moved gettimeofday is moved back below. No file, no change. */
+extern int close(int);
+static long clock_moved(void)
+{
+    static long (*rd)(int, void *, unsigned long);
+    static long off;
+    static long long next;
+    long long now = real_clk_us(1);
+    if (now >= next) {
+        char b[24];
+        long v = 0, neg = 0;
+        int fd, n = 0, k = 0;
+        next = now + 1000000LL;
+        if (!rd) rd = dlsym(RTLD_NEXT, "read");
+        fd = real_open && rd ? real_open("/dump/clock_offset", 0, 0) : -1;
+        if (fd >= 0) {
+            n = (int)rd(fd, b, sizeof b - 1);
+            close(fd);
+        }
+        if (n > 0 && b[0] == '-') { neg = 1; k = 1; }
+        for (; k < n && b[k] >= '0' && b[k] <= '9'; k++) v = v * 10 + (b[k] - '0');
+        off = neg ? -v : v;
+    }
+    return off;
+}
+
+/* a REALTIME deadline (us) nearer the moved clock than the real one was built from it */
+static long long clock_unmove(long long dl)
+{
+    long long off = clock_moved() * 1000000LL, now, a, b;
+    if (!off || dl < 1000000000LL * 1000000LL) return dl;
+    now = real_clk_us(0);
+    a = dl - now; b = a - off;
+    if (a < 0) a = -a;
+    if (b < 0) b = -b;
+    return b < a ? dl - off : dl;
+}
+
+static int real_gettimeofday_us(struct shim_tv *tv, void *tz);
 int shim_gettimeofday(struct shim_tv *tv, void *tz) __asm__("gettimeofday");
 int shim_gettimeofday(struct shim_tv *tv, void *tz)
+{
+    int r = real_gettimeofday_us(tv, tz);
+    if (r == 0 && tv) tv->s += clock_moved();
+    return r;
+}
+
+/* the game's clock as it was before PAD-2339: real, warped or paused */
+static int real_gettimeofday_us(struct shim_tv *tv, void *tz)
 {
     static int (*real)(struct shim_tv *, void *);
     unsigned p;
@@ -787,10 +837,11 @@ int shim_cond_timedwait(void *c, void *m, void *t)
     if (!real) real = dlsym(RTLD_NEXT, "pthread_cond_timedwait");
     if (ra > 0x16a00 && ra < 0x5d3168) synclog("pthread_cond_timedwait", c, ra);
     if (!t) return real(c, m, t);
+    us_ts(clock_unmove(ts_us((const struct shim_ts *)t)), &dl);    /* PAD-2339: the time of day a run moved */
+    dl.ns += ((const struct shim_ts *)t)->ns % 1000;
     warp_poll();
-    if (w_on) return warp_cond_wait(real, c, m, (const struct shim_ts *)t);
+    if (w_on) return warp_cond_wait(real, c, m, &dl);
     /* the game's (paused) clock -> the kernel's */
-    dl = *(const struct shim_ts *)t;
     ts_add_ms(&dl, p0);
     r = real(c, m, &dl);
     /* a pause that began DURING the wait moves the deadline out again */

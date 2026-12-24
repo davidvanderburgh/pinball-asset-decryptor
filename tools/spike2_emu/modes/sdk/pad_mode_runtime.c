@@ -13217,6 +13217,7 @@ static void acc_ball_end(void);             /* PAD-1589, below */
 static void rec_tick(void);                    /* PAD-1280: the records section */
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
 static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
+static void quiet_tick(void);                  /* PAD-2339: QUIET HOURS, below */
 static void trace_tick(void);                  /* PAD-1786: the input trace, below */
 static void rand_trace(unsigned ms, int start);  /* PAD-1824: the game's seed in the trace, with the clip variants */
 static void rand_arm(void);
@@ -13273,6 +13274,7 @@ static void on_tick(pm_reg *r)
     rec_tick();                               /* PAD-1280: the owner's records' counts */
     saved_tick();                             /* PAD-1402: SAVED PROGRESS cleared, the file written */
     hist_tick();                              /* PAD-1790: GAME HISTORY Off / On / Clear */
+    quiet_tick();                             /* PAD-2339: the quiet hours' start and end */
     EACH_MODE(m) if (m->tick) HL_CB(m, m->tick());
     current = 0;
     icn_tick();                               /* PAD-2389: before gfx_tick, which takes an ended notice down */
@@ -18605,9 +18607,42 @@ static void acode_run(void)
  * A whole round of the table saying no would have the sequencer walk it for ever without a frame's sleep, so after
  * one (every screen the owner kept said no this time) the hidden screens are let through until one shows. */
 
+/* PAD-2350: `census on` also says every showing of a screen, not its first alone, and the words the game puts on it:
+ * scripts/attract_census.py makes the Attract tab's times and words (attract_times.json) of these lines. */
+#define AIT_WORDS_MAX 6000
+static unsigned ait_words_n, ait_now, ait_told_n;
+static struct { pm_reg text; char words[48]; } ait_told[32];     /* said since this screen came up: once each */
+
+static void on_ait_text(pm_reg *r)
+{
+    const pm_addr *s = (const pm_addr *)(unsigned long)r[1];
+    const char *w;
+    unsigned i, n;
+    if (!s || ait_words_n >= AIT_WORDS_MAX || pm_in_game()) return;
+    w = (const char *)(unsigned long)s[0];
+    if (!w || !w[0]) return;
+    for (i = 0; i < ait_told_n; i++) {
+        if (ait_told[i].text != r[0]) continue;
+        for (n = 0; n + 1 < sizeof ait_told[i].words && w[n] && ait_told[i].words[n] == w[n]; n++) ;
+        if (ait_told[i].words[n] == w[n] || n + 1 == sizeof ait_told[i].words) return;
+    }
+    if (ait_told_n < 32) {
+        ait_told[ait_told_n].text = r[0];
+        for (n = 0; n + 1 < sizeof ait_told[0].words && w[n]; n++) ait_told[ait_told_n].words[n] = w[n];
+        ait_told[ait_told_n++].words[n] = 0;
+    }
+    ait_words_n++;
+    say("attract census: entry %u text 0x%08" PMA " \"%.80s\"", ait_now, (pm_addr)r[0], w);
+}
+
 static void ait_up(unsigned k)
 {
     ait_noes = 0;
+    if (ait_census) {
+        ait_now = k;
+        ait_told_n = 0;
+        say("attract census: entry %u up", k);
+    }
     if (k < AIT_WRAP && !ait_bit(ait_seen, k)) {
         ait_seen[k >> 3] |= (unsigned char)(1u << (k & 7));
         say("attract items: the game's screen %u (entry %u) comes up", k + 1, k);
@@ -18829,6 +18864,9 @@ static void attract_hide_arm(pm_addr table, unsigned size, unsigned at, unsigned
     if (acode.live) say("attract code: %u of the game's other screens' tests wrapped - they say no while the set plays",
                         wrapped);
     if (!ait_hide_n && !ait_census) return;
+    if (ait_census)
+        say("attract census: the words on each screen are %s", site("set_text") && hook(fn("set_text"), on_ait_text)
+            ? "said too" : "not said (the port names no set_text, or it cannot be hooked)");
     say("attract items: %u of the game's %u attract screens taken off%s (%u entries' tests wrapped)", off, count,
         ait_census ? ", each screen said as it first comes up" : "", wrapped);
 }
@@ -26412,8 +26450,10 @@ static unsigned (*adj_game)(unsigned);       /* the game's own getter (the wrap'
 static int adj_hand_on, adj_coop_on;
 static unsigned hand_adj_answer(unsigned id, unsigned own);   /* PAD-1033, below */
 static unsigned coop_adj_answer(unsigned id, unsigned own);   /* PAD-1031, below */
-static unsigned adj_chain(unsigned id)
+static int quiet_adj_off(unsigned id, unsigned v, unsigned long from);   /* PAD-2339, below */
+__attribute__((noinline)) static unsigned adj_chain(unsigned id)
 {
+    unsigned long from = (unsigned long)__builtin_return_address(0);
     unsigned v;
     id &= 0xffffu;                       /* PAD-1326: a u16 (`tst w0, #0xffff`); a 64-bit caller's upper bits are not it */
     v = adj_game(id);
@@ -26431,7 +26471,7 @@ static unsigned adj_chain(unsigned id)
             v = 0;
         }
     }
-    return v;
+    return quiet_adj_off(id, v, from) ? 0 : v;                        /* PAD-2339: the knocker and shaker inside the quiet hours */
 }
 
 /* the getter wrapped (once): 1 when it is */
@@ -33160,6 +33200,7 @@ static void on_hand_tick(pm_reg *r)
     cabs_tick();                                /* PAD-1040: an "only" card's expression light shows */
     lamps_tick();
     mgain_tick();                               /* PAD-1909: an "only" card's music mode loudness rows */
+    quiet_tick();                               /* PAD-2339: an "only" card's quiet hours */
     if (icn_wanted()) icn_tick();               /* PAD-2389: Offline Insider's power-up notice, before gfx_tick */
     if (icn_wanted() || cap_live) gfx_tick();   /* PAD-2389, PAD-2337: the drawing of the notice and the captions */
     hl_tick_end();
@@ -41474,6 +41515,329 @@ static void hist_arm(void)
                                     : "no GAME HISTORY row");
 }
 
+/* ---- PAD-2339: quiet hours ----
+ *
+ * Between a start and an end time the machine plays no louder than a level the owner chose, with the knocker and the
+ * shaker off. quiet.cfg (/usr/local/padmode on a card, /dump in the rig; quiet_hours.py cfg_text):
+ *   row <the QUIET HOURS row's value>   an address, or MSET_BASE + 4k on the shared rows; 0 Off (its default), 1 On
+ *   start <min>, end <min>              minutes after midnight; start > end goes past midnight, equal is never
+ *   percent <0-100>                     the level as the game's own mixer percent
+ *   clock <address>                     the game's "local time now" (out, 0): 0 when the clock was never set
+ *   off <adjustment id> [value]         a setting answered 0 inside the hours (the knocker, the shakers); up to 6. With
+ *                                       a value, only where the operator's own is that (Q24 OPTION 2 is a knocker on
+ *                                       that driver, 1 is another accessory, which stays). Only the code that fires
+ *                                       them gets the 0 (quiet_asked): the operator menu shows what is stored
+ *   only                                the card carries nothing else of ours
+ *
+ * Nothing stored is changed, so a power cut inside the hours leaves the operator's settings as they were. Whether it
+ * is quiet is worked out from the clock each time, so a machine switched on inside the hours is quiet too.
+ * The volume: the game sets the codec's "PCM" on ctl backbox and ctl cabinet through alsa-lib's simple mixer, on every
+ * title by name, so those calls are exported here and pass on to alsa-lib's. The game's own last value is kept per card;
+ * inside the hours the lower of it and ours goes out, and each edge sets both cards again. "Headphone" is not touched. */
+#if PM_A64
+/* parity: a Spike 3 program's volume and clock calls are not mapped yet */
+static void quiet_tick(void) { }
+static void quiet_arm(void) { }
+static int quiet_wanted(void) { return 0; }
+static int quiet_cfg_only(void) { return 0; }
+static int quiet_adj_off(unsigned id, unsigned v, unsigned long from) { (void)id; (void)v; (void)from; return 0; }
+#else
+#define QUIET_CARDS 2
+#define QUIET_SLOTS 8
+#define QUIET_OFFS  6
+static const char *const QUIET_CFGS[] = { "/usr/local/padmode/quiet.cfg", "/dump/quiet.cfg" };
+static const char *const QUIET_CTL[QUIET_CARDS] = { "backbox", "cabinet" };
+static struct {
+    pm_addr row;
+    int (*clock)(void *out, int raw);
+    int start, end, percent, only, n_off;
+    unsigned short off[QUIET_OFFS];
+    short off_when[QUIET_OFFS];                  /* -1: whatever the operator's value is */
+    volatile int now;                            /* 1: inside the hours, row On, clock set */
+    int again;                                   /* the edge's volume once more a second later */
+    int told_clock, told_off;
+    unsigned long looked;
+    volatile long own[QUIET_CARDS];              /* the game's own last raw value, -1: none yet */
+    void *mixer[QUIET_SLOTS], *id[QUIET_SLOTS], *elem[QUIET_SLOTS];
+    signed char mixer_card[QUIET_SLOTS], elem_card[QUIET_SLOTS];
+    unsigned n_mixer, n_id, n_elem;
+} quiet;
+
+static int quiet_wanted(void) { return quiet.row != 0; }
+static int quiet_cfg_only(void) { return quiet.row && quiet.only; }
+
+/* minute `m` of the day inside [start, end); past midnight when start > end, never when they are the same (tests lift
+ * it verbatim) */
+static int quiet_inside(int m, int start, int end)
+{
+    if (start == end) return 0;
+    return start < end ? m >= start && m < end : m >= start || m < end;
+}
+
+/* the game's local time in minutes after midnight, -1: its clock was never set */
+static int quiet_minute(void)
+{
+    unsigned char t[16] = { 0 };                 /* u16 year, wday, month, day, hour, minute, second */
+    if (!quiet.clock(t, 0) || t[5] > 23 || t[6] > 59) return -1;
+    return t[5] * 60 + t[6];
+}
+
+/* is it quiet now: the row and the clock read again */
+static int quiet_look(int *minute)
+{
+    int m = -1, on = *(volatile const unsigned *)(unsigned long)quiet.row == 1;
+    if (on) m = quiet_minute();
+    if (minute) *minute = m;
+    if (on && m < 0 && !quiet.told_clock) {
+        quiet.told_clock = 1;
+        say("quiet hours: the machine's clock is not set - the volume, knocker and shaker stay as they are");
+    }
+    return on && m >= 0 && quiet_inside(m, quiet.start, quiet.end);
+}
+
+/* the setting a call that returns to `from` asks for by number: the last `mov r0, #n` or `movw r0, #n` before its `bl`,
+ * else -1. The code that fires the knocker or the shaker asks that way on every Spike 2 title; the operator menu and a
+ * settings backup go through all the settings with a variable, and must show and save what the operator picked. */
+static int quiet_asked(const unsigned *from)
+{
+    int j;
+    for (j = 2; j < 14; j++) {
+        unsigned w = from[-j];
+        if (w >> 28 != 14) continue;
+        if ((w & 0x0f000000u) == 0x0b000000u) return -1;                 /* another call: r0 is its answer */
+        if ((w & 0x0ff0f000u) == 0x03000000u) return (int)((w >> 4 & 0xf000u) | (w & 0xfffu));
+        if ((w & 0x0ffff000u) == 0x03a00000u) {
+            unsigned im = w & 0xffu, ro = w >> 7 & 30u;
+            return (int)(ro ? im >> ro | im << (32 - ro) : im);
+        }
+    }
+    return -1;
+}
+
+static int quiet_adj_off(unsigned id, unsigned v, unsigned long from)
+{
+    int k;
+    if (!quiet.now) return 0;
+    for (k = 0; k < quiet.n_off; k++)
+        if (quiet.off[k] == id && (quiet.off_when[k] < 0 || (unsigned)quiet.off_when[k] == (v & 0xffffu))) {
+            if (from & 3 || from < 0x1000 || quiet_asked((const unsigned *)from) != (int)id) return 0;
+            if (quiet.told_off < 12) {
+                quiet.told_off++;
+                say("quiet hours: the game read setting %u (%u) - answered 0 (off)", id, v & 0xffffu);
+            }
+            return 1;
+        }
+    return 0;
+}
+
+static void *quiet_next(const char *name) { return dlsym((void *)-1L /* RTLD_NEXT */, name); }
+
+static long quiet_cap(void *elem, long own)
+{
+    static int (*range)(void *, long *, long *);
+    long lo = 0, hi = 0, cap;
+    if (!range) range = (int (*)(void *, long *, long *))quiet_next("snd_mixer_selem_get_playback_volume_range");
+    if (!range || range(elem, &lo, &hi) < 0 || hi <= 0) return own;
+    cap = quiet.percent * hi / 100;              /* as the game turns its percent into the codec's value */
+    if (cap < lo) cap = lo;
+    return own < cap ? own : cap;
+}
+
+/* the calls the game makes, in its order: attach(mixer, card), set_name(id, "PCM"), find(mixer, id), set(elem, value) */
+#define QUIET_EXPORT __attribute__((visibility("default")))
+QUIET_EXPORT int snd_mixer_attach(void *mixer, const char *card);
+QUIET_EXPORT int snd_mixer_attach(void *mixer, const char *card)
+{
+    static int (*real)(void *, const char *);
+    if (!real && !(real = (int (*)(void *, const char *))quiet_next("snd_mixer_attach"))) return -1;
+    if (quiet.row && card) {
+        unsigned k;
+        int c = str_eq(card, QUIET_CTL[0]) ? 0 : str_eq(card, QUIET_CTL[1]) ? 1 : -1;
+        for (k = 0; k < QUIET_SLOTS && quiet.mixer[k] != mixer; k++) ;
+        if (k == QUIET_SLOTS) k = quiet.n_mixer++ % QUIET_SLOTS;
+        quiet.mixer[k] = mixer;
+        quiet.mixer_card[k] = (signed char)c;
+    }
+    return real(mixer, card);
+}
+
+QUIET_EXPORT void snd_mixer_selem_id_set_name(void *id, const char *name);
+QUIET_EXPORT void snd_mixer_selem_id_set_name(void *id, const char *name)
+{
+    static void (*real)(void *, const char *);
+    if (!real && !(real = (void (*)(void *, const char *))quiet_next("snd_mixer_selem_id_set_name"))) return;
+    if (quiet.row && name) {
+        unsigned k;
+        for (k = 0; k < QUIET_SLOTS && quiet.id[k] != id; k++) ;
+        if (str_eq(name, "PCM")) {
+            if (k == QUIET_SLOTS) k = quiet.n_id++ % QUIET_SLOTS;
+            quiet.id[k] = id;
+        } else if (k < QUIET_SLOTS) {
+            quiet.id[k] = 0;
+        }
+    }
+    real(id, name);
+}
+
+QUIET_EXPORT void *snd_mixer_find_selem(void *mixer, const void *id);
+QUIET_EXPORT void *snd_mixer_find_selem(void *mixer, const void *id)
+{
+    static void *(*real)(void *, const void *);
+    void *e;
+    if (!real && !(real = (void *(*)(void *, const void *))quiet_next("snd_mixer_find_selem"))) return 0;
+    e = real(mixer, id);
+    if (quiet.row && e) {
+        unsigned k, j;
+        int c = -1;
+        for (k = 0; k < QUIET_SLOTS; k++)
+            if (quiet.id[k] == id)
+                for (j = 0; j < QUIET_SLOTS; j++)
+                    if (quiet.mixer[j] == mixer) c = quiet.mixer_card[j];
+        for (k = 0; k < QUIET_SLOTS && quiet.elem[k] != e; k++) ;
+        if (k < QUIET_SLOTS || c >= 0) {         /* a new element may get a closed one's address */
+            if (k == QUIET_SLOTS) k = quiet.n_elem++ % QUIET_SLOTS;
+            quiet.elem[k] = e;
+            quiet.elem_card[k] = (signed char)c;
+        }
+    }
+    return e;
+}
+
+QUIET_EXPORT int snd_mixer_selem_set_playback_volume_all(void *elem, long value);
+QUIET_EXPORT int snd_mixer_selem_set_playback_volume_all(void *elem, long value)
+{
+    static int (*real)(void *, long);
+    if (!real && !(real = (int (*)(void *, long))quiet_next("snd_mixer_selem_set_playback_volume_all"))) return -1;
+    if (quiet.row) {
+        unsigned k;
+        for (k = 0; k < QUIET_SLOTS; k++)
+            if (elem && quiet.elem[k] == elem && quiet.elem_card[k] >= 0) {
+                quiet.own[quiet.elem_card[k]] = value;
+                /* the clock itself, not the last tick's answer: the first volume of a boot comes before the ticks */
+                if (quiet.now || quiet_look(0)) value = quiet_cap(elem, value);
+                break;
+            }
+    }
+    return real(elem, value);
+}
+
+/* both cards set again: the game's own level, or ours where that is lower. Its own mixer, as the game opens one a call */
+static void quiet_apply(void)
+{
+    static int (*m_open)(void **, int), (*m_close)(void *), (*m_attach)(void *, const char *);
+    static int (*m_reg)(void *, void *, void **), (*m_load)(void *), (*m_set)(void *, long);
+    static void (*id_name)(void *, const char *), (*id_index)(void *, unsigned);
+    static void *(*m_find)(void *, const void *);
+    static unsigned long id[32];                 /* a snd_mixer_selem_id_t is 64 bytes */
+    unsigned c, k;
+    if (!m_open) {
+        m_close = (int (*)(void *))quiet_next("snd_mixer_close");
+        m_attach = (int (*)(void *, const char *))quiet_next("snd_mixer_attach");
+        m_reg = (int (*)(void *, void *, void **))quiet_next("snd_mixer_selem_register");
+        m_load = (int (*)(void *))quiet_next("snd_mixer_load");
+        m_set = (int (*)(void *, long))quiet_next("snd_mixer_selem_set_playback_volume_all");
+        id_name = (void (*)(void *, const char *))quiet_next("snd_mixer_selem_id_set_name");
+        id_index = (void (*)(void *, unsigned))quiet_next("snd_mixer_selem_id_set_index");
+        m_find = (void *(*)(void *, const void *))quiet_next("snd_mixer_find_selem");
+        if (!m_close || !m_attach || !m_reg || !m_load || !m_set || !id_name || !id_index || !m_find) return;
+        m_open = (int (*)(void **, int))quiet_next("snd_mixer_open");
+        if (!m_open) return;
+    }
+    for (c = 0; c < QUIET_CARDS; c++) {
+        void *m = 0, *e;
+        long own = quiet.own[c];
+        if (own < 0 || m_open(&m, 0) < 0 || !m) continue;       /* the game has set none yet: its own set is capped */
+        if (m_attach(m, QUIET_CTL[c]) >= 0 && m_reg(m, 0, 0) >= 0 && m_load(m) >= 0) {
+            for (k = 0; k < sizeof id / sizeof id[0]; k++) id[k] = 0;
+            id_index(id, 0);
+            id_name(id, "PCM");
+            e = m_find(m, id);
+            if (e) m_set(e, quiet.now ? quiet_cap(e, own) : own);
+        }
+        m_close(m);
+    }
+}
+
+static void quiet_tick(void)
+{
+    unsigned long now;
+    int is, m;
+    if (!quiet.row) return;
+    now = pm_ms();
+    if (quiet.looked && now - quiet.looked < 1000u) return;
+    quiet.looked = now ? now : 1;
+    is = quiet_look(&m);
+    if (is != quiet.now) {
+        quiet.now = is;
+        quiet.told_off = 0;
+        if (is)
+            say("quiet hours: on at %02d:%02d (%02d:%02d to %02d:%02d) - volume at %d%% or lower, knocker and shaker off",
+                m / 60, m % 60, quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.percent);
+        else if (m >= 0)
+            say("quiet hours: over at %02d:%02d - the machine's own volume, knocker and shaker", m / 60, m % 60);
+        else
+            say("quiet hours: off - the machine's own volume, knocker and shaker");
+        quiet_apply();
+        quiet.again = 1;
+    } else if (quiet.again) {                    /* a volume the game was setting at that moment */
+        quiet.again = 0;
+        quiet_apply();
+    }
+}
+
+static void quiet_arm(void)
+{
+    char raw[512];
+    long n = -1, i, start = 0;
+    unsigned k;
+    quiet.own[0] = quiet.own[1] = -1;
+    quiet.start = quiet.end = quiet.percent = -1;
+    for (k = 0; k < sizeof QUIET_CFGS / sizeof QUIET_CFGS[0] && n < 0; k++)
+        n = pm_read_file(QUIET_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    pm_addr row = 0;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            const char *l = raw + start, *p = l;
+            int ok = 0;
+            unsigned long v;
+            raw[i] = 0;
+            start = i + 1;
+            while (*p && *p != ' ' && *p != '\t') p++;
+            v = (unsigned long)number(&p, &ok);
+            if (str_eq(l, "only")) quiet.only = 1;
+            if (!ok) continue;
+            if (str_starts(l, "row ") || str_starts(l, "row\t")) row = v ? setting_addr((pm_addr)v) : 0;
+            else if (str_starts(l, "start ")) quiet.start = (int)v;
+            else if (str_starts(l, "end ")) quiet.end = (int)v;
+            else if (str_starts(l, "percent ")) quiet.percent = (int)v;
+            else if (str_starts(l, "clock ")) quiet.clock = (int (*)(void *, int))v;
+            else if (str_starts(l, "off ") && quiet.n_off < QUIET_OFFS) {
+                quiet.off[quiet.n_off] = (unsigned short)v;
+                v = (unsigned long)number(&p, &ok);
+                quiet.off_when[quiet.n_off++] = ok ? (short)v : (short)-1;
+            }
+        }
+    if (!row || !maps_has(row, sizeof(unsigned), MAP_R)) {
+        say("quiet hours: no QUIET HOURS row - never quiet");
+        return;
+    }
+    if (quiet.start < 0 || quiet.start > 1439 || quiet.end < 0 || quiet.end > 1439 || quiet.percent < 0
+        || quiet.percent > 100 || !quiet.clock || !maps_has((unsigned long)quiet.clock, 8, MAP_R)) {
+        say("quiet hours: quiet.cfg has no usable times, level or clock - never quiet");
+        return;
+    }
+    if (quiet.n_off && !adj_wrap_arm()) {
+        quiet.n_off = 0;
+        say("quiet hours: the knocker and shaker stay on - the game's settings cannot be answered for on this title");
+    }
+    quiet.row = row;
+    say("quiet hours: armed - %02d:%02d to %02d:%02d, volume at %d%% or lower, %d setting(s) off, when the service menu's "
+        "QUIET HOURS is On", quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.percent,
+        quiet.n_off);
+}
+#endif
+
 /* ---- PAD-1668: VIDEO MODES - the operator's say over the card's video modes ------------------------------------------
  * A card that carries a video mode (video_mode_build.py) gets VIDEO MODES in the game's own service menu
  * (menu_settings.VIDEO_MODES, video_modes_setting.py): 0 Off, 1 Short, 2 Normal, 3 Long, Normal to start with. The
@@ -42002,7 +42366,7 @@ static void *scnv_fopen_via(scnv_fopen_fn real, const char *path, const char *mo
     return real(path, mode);
 }
 
-/* the one symbol this object exports on Spike 2 (everything else is hidden, build_mode.sh): libstdc++'s std::ifstream
+/* exported on Spike 2 with the quiet hours' four mixer calls (everything else is hidden, build_mode.sh): libstdc++'s std::ifstream
  * and the game program bind their fopen64 to it. A plain call on to the next fopen64 until scnv_arm has armed the image
  * sets - and in any process of the preload that is not the game, where it never is. */
 __attribute__((visibility("default"))) void *fopen64(const char *path, const char *mode);
@@ -47055,11 +47419,13 @@ static void pad_mode_start(void)
     cabs_arm();                               /* PAD-1040: nor do the card's expression light shows */
     feed_arm();                               /* PAD-1204: nor does the score feed (it only reads the scores) */
     icn_arm();                                /* PAD-2389: nor does saying that Insider Connected is off */
+    quiet_arm();                              /* PAD-2339: nor do the quiet hours (after mset_arm: their row may be shared) */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
-         || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only())
+         || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()
+         || quiet_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
-        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
             idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
@@ -47067,17 +47433,17 @@ static void pad_mode_start(void)
             comp_cfg_only() ? "prolonged competition " : "", cabs_only && n_cabs ? "expression light shows " : "",
             feed_cfg_only() ? "score feed " : "", acc_cfg_only() ? "accessibility " : "",
             mset_cfg_only() ? "service menu settings " : "", smc_cfg_only() ? "start menu countdown " : "",
-            icn_cfg_only() ? "Offline Insider's notice " : "",
+            icn_cfg_only() ? "Offline Insider's notice " : "", quiet_cfg_only() ? "quiet hours " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
             : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
             : acc_cfg_only() ? "access.cfg" : mset_cfg_only() ? "settings.cfg" : smc_cfg_only() ? "startmenu.cfg"
-            : icn_cfg_only() ? "icnotice.cfg"
+            : icn_cfg_only() ? "icnotice.cfg" : quiet_cfg_only() ? "quiet.cfg"
             : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
-        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on)
+        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on || quiet_wanted())
             && !hook(fn("tick"), on_hand_tick)) {
             if (dex_wanted()) say("species: none added or made catchable - the game's tick could not be hooked");
             hand.on = 0;
@@ -47086,8 +47452,8 @@ static void pad_mode_start(void)
             acc.on = 0;
             spk_live = 0;
             cap_live = 0;
-            say("handicap / expression lights / accessibility / music mode loudness: off - the game's tick could not be "
-                "hooked");
+            say("handicap / expression lights / accessibility / music mode loudness / quiet hours: off - the game's tick "
+                "could not be hooked");
         }
         if (acc.on && spk_live) {                 /* PAD-1589: the ball's end, for its score said */
             ball_end_hold_arm();
@@ -47116,7 +47482,7 @@ static void pad_mode_start(void)
         return;
     }
     if (!insider_arm()) {                     /* no score gate, no modes: see insider_arm */
-        if ((dex_wanted() || icn.on) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
+        if ((dex_wanted() || icn.on || quiet_wanted()) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
                                                                 * the pools already pick, still get their names */
             say("species: none added or made catchable - the game's tick could not be hooked");
         return;

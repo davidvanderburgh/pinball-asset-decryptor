@@ -682,7 +682,7 @@ class Manufacturer(ABC):
         return name
 
     # Updating a build in place.  A plugin that keeps a record of what a build
-    # put on the card (Stern Spike 2: engine.write_image's build record) can
+    # put on the card (core.build_record: Stern Spike 2, Chicago Gaming) can
     # patch the file already at the output with only what changed since it
     # was built instead of building it whole again.  The Build button asks
     # these two before its overwrite prompt: when the first is True and the

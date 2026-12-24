@@ -747,7 +747,9 @@ function MenuMap({ lay, onOpen }) {
   const tileX = deepest ? colX[deepest] + colW[deepest] + COL_GAP : MAP.sX;
   let y = 0;
   const tiles = [], nodeY = {}, rootY = {}, bands = [];
-  const putTiles = (keys, to) => { keys.forEach((k, j) => tiles.push({ k, to, y: y + j * M.row })); y += keys.length * M.row; };
+  // PAD-2339: Quiet Hours' tile is taller, with its times and volume under its name
+  const tallOf = (k) => { const q = (info[k] || {}).quiet; return !q ? M.tileH : q.start === q.end ? 104 : 86; };
+  const putTiles = (keys, to) => { for (const k of keys) { tiles.push({ k, to, y, h: tallOf(k) }); y += M.row + tallOf(k) - M.tileH; } };
   const centre = (top) => top + (y - top - (M.row - M.tileH)) / 2 - M.pageH / 2;
   for (const r of ROOTS) {
     const top = y;
@@ -909,7 +911,7 @@ function MenuMap({ lay, onOpen }) {
       for (const r of ROOTS) look("root:" + r.id, M.rootX + ROOT_X[r.id], rootY[r.id], M.rootW, 80, "into");
       tiles.forEach((t, j) => {
         const next = tiles[j + 1] && tiles[j + 1].to === t.to ? tiles[j + 1].k : null;
-        look("tile:" + t.k, tileX, t.y, M.tW, M.tileH, "tile", { into: t.to, before: t.k, next });
+        look("tile:" + t.k, tileX, t.y, M.tW, t.h, "tile", { into: t.to, before: t.k, next });
       });
     }
     return best;
@@ -921,7 +923,7 @@ function MenuMap({ lay, onOpen }) {
     let x, y, name, h;
     if (kind === "root") { x = M.rootX + ROOT_X[id]; y = rootY[id]; name = rootName(id); h = 80; }
     else if (kind === "pg") { const p = byId(id); if (!p || nodeY[id] == null) return null; x = nodeX(p); y = nodeY[id]; name = p.name; h = M.pageH; }
-    else if (kind === "tile") { const t = tiles.find((q) => q.k === id); if (!t) return null; x = tileX; y = t.y; name = names[id] || label(id); h = M.tileH; }
+    else if (kind === "tile") { const t = tiles.find((q) => q.k === id); if (!t) return null; x = tileX; y = t.y; name = names[id] || label(id); h = t.h; }
     else return null;
     const how = kind === "tile" ? (over.how === "after" ? "after" : "before") : over.how;
     let why = "";
@@ -976,6 +978,20 @@ function MenuMap({ lay, onOpen }) {
         onChange=${(e) => setValue(k, Number(e.target.value))}>
       ${labels.map((l, i) => html`<option key=${i} value=${String(i + 1)}>${l}</option>`)}
     </select>`;
+    // PAD-2339: Quiet Hours' two times and its volume, set here and not on the machine
+    if (it.quiet && to !== "unused") {
+      const q = it.quiet, hold = (e) => e.stopPropagation();
+      const put = (part) => call("svcmenu.set_quiet", ...["start", "end", "volume"].map((n) => (n in part ? part[n] : q[n])));
+      const time = (n, label) => html`<input class="mm-val" type="time" value=${q[n]} aria-label=${label}
+          title=${label} onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ [n]: e.target.value })} />`;
+      return html`${start}<div class="mm-quiet">
+        ${time("start", "When the quiet hours start")} to ${time("end", "When the quiet hours end")}
+        <span class="mm-quiet-vol">volume <input class="mm-val" type="number" min="0" max=${q.volume_max} step="1" value=${String(q.volume)} aria-label="Loudest volume in the quiet hours"
+          title=${`The loudest the machine plays in the quiet hours, 0 to ${q.volume_max}, as its own volume counts. A lower volume set on the machine stays.`}
+          onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ volume: e.target.value })} /> of ${q.volume_max}</span>
+        ${q.start === q.end && html`<span class="mm-quiet-same">Same start and end: never quiet</span>`}
+      </div>`;
+    }
     // PAD-2068 (DoomWalrus666): the most the row offers on the machine, picked here (Practice Ball Save's seconds)
     if (!(it.mosts || []).length) return start;
     return html`${start}<select class="mm-val mm-most" value=${String(it.most)} disabled=${to === "unused"}

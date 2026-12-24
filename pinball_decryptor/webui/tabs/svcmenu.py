@@ -16,6 +16,7 @@ import threading
 from .base import TabService, rpc
 from ...plugins.stern import boot_flip as BF
 from ...plugins.stern import game_history as GH
+from ...plugins.stern import quiet_hours as QH
 from ...plugins.stern import mode_select as MSel
 from ...plugins.stern import split_battle as SB
 
@@ -99,6 +100,7 @@ SETTINGS = (
     ("battle_idle", "Battle Auto Quit", SB.IDLE_WHERE),               # PAD-2078 round 6
     *((_k, SB.ROWS[_k][1], SB.ROWS[_k][7]) for _k in SB.ROW_KEYS),   # PAD-2169: the battle's other rows
     ("game_history", "Game History", GH.WHERE),                     # PAD-1790
+    ("quiet_hours", "Quiet Hours", QH.WHERE),                       # PAD-2339
     ("mode_select", "Practice Mode", MSel.WHERE),                     # PAD-2004
     ("practice_save", "Practice Ball Save", MSel.SAVE_WHERE),         # PAD-2004 round 7
     ("practice_idle", "Practice Auto Quit", MSel.IDLE_WHERE),         # PAD-2069
@@ -282,7 +284,10 @@ class ServiceMenuTab(TabService):
             elif key == SM.FLIP_KEY and spike3:         # PAD-2141: Spike 3's way back is BACK held on the coin door
                 row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
                                 "menu.")
-            elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
+            # parity: PAD-2339 ships on Spike 2 first; Spike 3's volume and clock calls are not mapped yet
+            elif key == SM.QUIET_KEY and spike3:
+                row.update(note="Spike 2 cards only.")
+            elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.QUIET_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key in SM.SMENU_KEYS:                  # Simon (2026-12-14): the start menu's countdown, the same
@@ -364,6 +369,9 @@ class ServiceMenuTab(TabService):
                             or key in SM.EXTRA_KEYS and not _extra_set_up(project, key))
             from ...plugins.stern import menu_settings as MS
             row["fixed_ok"] = key in MS.FIXED_OK
+            if key == SM.QUIET_KEY and row["can"]:      # PAD-2339: its two times and the night volume
+                from ...core import quiet_hours as Q
+                row["quiet"] = dict(Q.load(project), volume_max=Q.VOLUME_MAX)
             out.append(row)
         rank = {k: n for n, k in enumerate(mine["order"])}
         out = [r for _n, r in sorted(enumerate(out), key=lambda x: (rank.get(x[1]["key"], len(rank)), x[0]))]
@@ -399,6 +407,22 @@ class ServiceMenuTab(TabService):
         data["most"] = dict(data["most"], **{str(key): int(most)})
         name = dict((k, n) for k, n, _w in SETTINGS).get(key, key)
         self._save(project, data, "most of %s" % name)
+        return True
+
+    @rpc
+    def set_quiet(self, start, end, volume):
+        """PAD-2339: Quiet Hours' two times ("22:00") and its night volume (0 to 63)."""
+        from ...core import quiet_hours as Q
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        try:
+            Q.save(project, start, end, volume)
+        except (TypeError, ValueError):                 # a box left empty: the tab shows the kept value again
+            self.publish()
+            return False
+        self._save(project, SM.load(project), "times and volume of Quiet Hours")
         return True
 
     def publish(self):
@@ -505,7 +529,7 @@ class ServiceMenuTab(TabService):
         # Simon (2026-12-03, Example layout: "Stand-ins only"): a setting on the map whose feature is off is a stand-in
         # there, not one of the Not used panel's
         unused = [x["key"] for x in rows if not x["on"] and x["key"] not in placed]
-        info = {x["key"]: {k: x.get(k) for k in ("on", "can", "empty", "values", "value", "fixed_ok", "note", "most",
+        info = {x["key"]: {k: x.get(k) for k in ("on", "can", "empty", "values", "value", "fixed_ok", "note", "most", "quiet",
                                                  "mosts")}
                 for x in rows}
         for k in placed:

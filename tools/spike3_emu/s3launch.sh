@@ -234,4 +234,6 @@ if [ -n "$RESTORE" ]; then
     RARGS=(--restore "$LD")
 fi
 echo "s3launch: starting slot $SLOT for $MIN min$( [ $AUDIO = 1 ] && echo ', with sound')"
+# PAD-2381: the app's own starts may skip the boot (s3warm.py); PAD_WARM=0 never does
+export PAD_WARM=${PAD_WARM:-1}
 PAD_S3_AUDIO=$AUDIO exec bash "$S/s3run.sh" "$CARD" --slot "$SLOT" --secs $((MIN * 60)) --window ${RARGS[@]+"${RARGS[@]}"}

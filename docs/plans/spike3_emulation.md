@@ -763,17 +763,45 @@ state, the tab's slot list, Launch from a slot.
   the feed/ring are the run's; handed vs a zero write_idx read as frames
   always waiting (5 million a minute). The feed carries a per-run `session`
   (s3vid.h, the old pad word); a stream opened on another session is
-  re-opened (from its next key frame), releases of older frames ignored.
+  re-opened, releases of older frames ignored.
   An in-run load gets a new session and every channel closed
   (`s3vidhost.py --new-session`).
 - **Proven** on pokemon_le: saved at BALL 1 / 1,560; drained to BALL 2;
   Load state brought back BALL 1 / 1,560 and the slingshots scored on
   (1,950); a save of a loaded game and its load; a cold Launch from a slot
   straight into BALL 1 / 1,560; a default window boot is checkpointable.
-- **Not carried**: the node-board model (s3bridge) keeps the run's state
-  through an in-run load and starts fresh on a cold one; the game re-arms
-  coil rules at its next ball start. No clock credit for the freeze (Spike 3
-  showed no watchdog at 1.3 s).
+- **Not carried**: no clock credit for the freeze (Spike 3 showed no watchdog
+  at 1.3 s).
+
+### PAD-2381: starting from the saved boot after an edit (2026-12-24)
+
+Same feature as Spike 2's (`docs/plans/game_speed.md`), same rule (`core/warm_start.py`), own facts
+(`plugins/stern/warm_start3.py`). `s3warm.py` saves each full boot at attract in the title's hidden `.boot` slot and
+decides at the next Start. Measured on Pokemon LE 0.87 and Fallout LE 0.82:
+
+| Change since the saved boot | What happens |
+|---|---|
+| A video replaced (any size) or put back | loads; a clip that was playing at the save is a full boot |
+| A sound replaced at the same packed size | loads |
+| A picture replaced at the same size, or put back | loads: the new bytes are written into the save |
+| A sound that grows `image.bin`; text, colours or layout in a scene; modes; the game program | full boot |
+| A picture that an unchanged scene also uses, or too plain to find | full boot |
+| A game setting, Mute, a save that will not load | full boot |
+
+| Title | Full boot | From the saved boot | With pictures and a clip changed |
+|---|---|---|---|
+| Pokemon LE 0.87 | 42-45 s | 9-13 s | 15.6 s (106 pictures, a clip, the whole sound bank) |
+| Fallout LE 0.82 | 43 s | 12 s | 16.6 s (70 pictures and a clip) |
+
+- **Pictures** are never read twice, so the changed file alone shows nothing. They sit, byte for byte, in the GL journal,
+  the game's memory, both, or neither (scene not loaded yet). `s3swap.py` overwrites every copy before anything starts.
+  Copies in memory malloc has taken back have links over their first bytes; those are told apart and left alone.
+- **Coins and Start did nothing after a cold load** (every save slot): the game had found its boards before the save and
+  does not look again, while the new bridge waited for that. The bridge now saves its side (`bridge.state`).
+- **Video**: the journal names a frame's place in the video ring, not its pixels. `s3frames.py` keeps those frames and the
+  ones still waiting to be drawn (else the first picture was green), and the video host decodes a clip that is re-opened
+  half way from its last key frame (else it was grey until the next one).
+- Scores and audits made after the save go back to the save's. `PAD_WARM=0` turns it off.
 
 ## The window's balls: plunge, drain, multiball (PAD-1181, 2026-11-11)
 

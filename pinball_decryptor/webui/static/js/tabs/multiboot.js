@@ -632,6 +632,12 @@ const TEST_ENTRY_TIP = { head: "TEST CARD entry", lines: [
   "Adds TEST CARD as one of the menu's choices: it opens the test card screens (pictures, videos, scenes and sounds) without a separate test card. ACTION on the test card's top screen goes back to the games.",
   "Its files are the Test card tab's list when the card is built, plus the default PAD test card. Remembered as the last choice like a game.",
   "Not with editions (No menu: boot the edition ...)." ] };
+// PAD-2380: the same entry on a Spike 3 card, whose menu plays no sound and no layered tests
+const TEST_ENTRY_TIP_S3 = { head: "TEST CARD entry", lines: [
+  "Adds TEST CARD to the end of the menu. Picking it opens the test screens with your pictures, videos and scenes.",
+  "Going back from the test screens returns to the menu.",
+  "Sounds and layered tests are left out: the Spike 3 menu cannot play them.",
+  "A card that boots by edition has no menu, so it cannot have this entry." ] };
 
 // Simon (2026-11-26): the boot menu on the network with no game running, as a test card is
 // (core/menu_network.py): the wired port and the Wi-Fi saved for both tabs, put on the card after it is written.
@@ -782,7 +788,7 @@ function MenuDialog({ s, w }) {
     ${w.test_entry ? html`<${Box} legend="Test card">
       <${Check} ns=${NS} k="test_entry" checked=${s.test_entry} wrap
         label="Add a TEST CARD entry to the menu (the Test card tab's list, and the default PAD test card)"
-        title=${TEST_ENTRY_TIP} />
+        title=${w.test_sounds ? TEST_ENTRY_TIP : TEST_ENTRY_TIP_S3} />
       <span class="small muted">The list is the one on the Test card tab, as it is when the card is built; it goes on the card with the games, so the card needs room for it.</span>
     <//>` : null}
     </div>

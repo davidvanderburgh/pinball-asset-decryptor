@@ -155,6 +155,13 @@ class MultibootBackend:
     #: the preview's line.  Every update-file backend does; a CARD built that
     #: way too (Spike 3, PAD-1263), whose words stay a card's.
     own_tool: bool = False
+    #: A TEST CARD ENTRY in the menu (the builder's --test-entry): the test screens beside the games
+    test_entry: bool = False
+    #: ...what its pictures are fitted to, when not the media tool's own screen ("1920x1080")
+    test_screen: str = ""
+    #: ...and whether its menu plays the videos as hardware clips, and sounds
+    test_clips: bool = False
+    test_sounds: bool = False
 
     # ---- pure helpers -----------------------------------------------------
     def device(self, img):
@@ -267,6 +274,7 @@ _JJP = "tools/jjp_emu"
 
 STERN = MultibootBackend(
     key="stern", label="Stern Spike 2",
+    test_entry=True, test_clips=True, test_sounds=True,
     tool_dir=_SPIKE2, tool=_SPIKE2 + "/mkmulticard.py",
     media_tool=(_SPIKE2 + "/selectmedia.py", "prepare"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_SPIKE2 + "/ensureselect.sh",
@@ -599,6 +607,9 @@ S3 = MultibootBackend(
     add_choices=frozenset({"_add_image"}),
     # PAD-1325: a card of editions (each Written with EDITION in its menu) boots by the setting
     editions=True,
+    # PAD-2380: the test card's screens in this menu too, at the machine's own screen size; no hardware
+    # clips and no sound, as on a Spike 3 test card
+    test_entry=True, test_screen="1920x1080",
     own_tool=True)
 
 BACKENDS = {STERN.key: STERN, JJP.key: JJP, BOF.key: BOF, DP.key: DP, SPOOKY.key: SPOOKY,

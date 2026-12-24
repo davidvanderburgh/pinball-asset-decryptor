@@ -3238,6 +3238,7 @@ def _bof_media_args(form, media_dir, visual_only=False):
         for i, _path, ri, mi in form_trees(form):
             args += ["--sound-confirm", "%d=%s"
                      % (i, _row_sound_arg(form, form.images[ri], "confirm") if mi is None else "none")]
+        args += test_entry_media_args(form)
     args += keep_sound_args(form, visual_only) + ["--volume", str(int(form.volume))]
     return args
 
@@ -3343,8 +3344,7 @@ def prepare_args(form, media_dir, visual_only=False):
         # the menu's own picture never shows them: the preview leaves them out
         args += test_args(form)
         # the TEST CARD entry's files (the Test card tab's list, staged by the panel)
-        if getattr(form, "test_entry", False):
-            args += list(getattr(form, "test_specs", ()) or ())
+        args += test_entry_media_args(form)
     args += keep_sound_args(form, visual_only) + ["--volume", str(int(form.volume))]
     return args
 
@@ -3363,6 +3363,8 @@ def plan_args(form):
         args = [be.tool, "plan"] + _image_args(form) + group_roll_args(form) + s3_key_args(be)
         if be.key == "s3" and form_compact(form):
             args += ["--layout", "store"]    # PAD-2148: the saving, as a Stern plan shows it
+        if be.key == "s3" and getattr(form, "test_entry", False):
+            args += test_entry_args(form)    # its files count in what must fit
         if form.media_dir:
             args += ["--media-dir", wsl(form.media_dir)]
         if be.key == "dp" and (form.out or "").strip():
@@ -3431,6 +3433,7 @@ def _bof_build_args(form):
     ] + heading_args(form) + text_size_args(form) + menu_text_args(form) \
         + theme_args(form)
     args += default_card_args(form) + s3_key_args(be) + s3_menu_rows_args(form, be)
+    args += test_entry_args(form)
     args += editions_args(form)          # PAD-1325: a Spike 3 card of editions
     args += own_scores_args(form) + hiscores_args(form)   # PAD-2088 tables, PAD-2148 own stores
     if form_compact(form):
@@ -3462,9 +3465,24 @@ def flip_args(form):
     return (["--boot-menu", str(form.boot_menu or "menu"), "--flip-guard", str(int(form.flip_guard))]
             # Simon (2026-11-27): the service menus' BOOT MENU rows decide, or never
             + (["--menu-rows"] if getattr(form, "menu_rows", False) else ["--no-menu-rows"])
-            # the TEST CARD entry (Stern cards only, as the tab offers it): on, or taken off a card that has one
-            # (build, update and inject all take both)
-            + (["--test-entry"] if getattr(form, "test_entry", False) else ["--no-test-entry"]))
+            + test_entry_args(form))
+
+
+def test_entry_args(form):
+    """``--test-entry`` / ``--no-test-entry``: the TEST CARD entry on, or taken off a card that has one (build,
+    update and inject all take both); nothing for a builder without one."""
+    if not backend_for(form).test_entry:
+        return []
+    return ["--test-entry"] if getattr(form, "test_entry", False) else ["--no-test-entry"]
+
+
+def test_entry_media_args(form):
+    """The TEST CARD entry's files for the media step (the Test card tab's list, staged by the panel), fitted to
+    the machine's screen where that is not the tool's own."""
+    be = backend_for(form)
+    if not (be.test_entry and getattr(form, "test_entry", False)):
+        return []
+    return list(getattr(form, "test_specs", ()) or ()) + (["--screen", be.test_screen] if be.test_screen else [])
 
 
 def build_args(form):
@@ -3579,7 +3597,7 @@ def inject_args(form, card):
                 "--back-hold", str(int(form.back_hold)),
                 "--default", str(row_first_image(form, int(form.default))),
                 "--volume", str(int(form.volume))]
-        args += default_card_args(form) + s3_key_args(be) + s3_menu_rows_args(form, be)
+        args += default_card_args(form) + s3_key_args(be) + s3_menu_rows_args(form, be) + test_entry_args(form)
         args += (heading_args(form) + text_size_args(form)
                  + menu_text_args(form) + theme_args(form))
         args += editions_args(form)      # PAD-1325: a Spike 3 card of editions
@@ -3688,7 +3706,7 @@ def s3_update_args(form, card, dry_run=False, expect_bytes=None):
     args += (heading_args(form) + text_size_args(form)
              + menu_text_args(form) + theme_args(form))
     args += own_scores_args(form) + hiscores_args(form) + editions_args(form)
-    args += s3_key_args(be)
+    args += s3_key_args(be) + s3_menu_rows_args(form, be) + test_entry_args(form)
     if form.media_dir:
         args += ["--media-dir", wsl(form.media_dir)]
     if dry_run:
@@ -13406,7 +13424,11 @@ class MultibootPanel:
         on as the default PAD test card alone."""
         import shutil
         from . import testcard_core as tc
+        be = self._backend
         items = list(tc.shared().items)
+        if not be.test_sounds and any(it.kind == "sound" for it in items):
+            self._log_sink("[test card] " + tc.S3_NO_SOUND)
+            items = [it for it in items if it.kind != "sound"]
         folder = os.path.join(tempfile.gettempdir(), "pad_multiboot_testcard")
         self._ok("Getting the TEST CARD entry's %d file%s ready\u2026" % (len(items), "" if len(items) == 1 else "s"))
         self._stage_busy = True
@@ -13417,7 +13439,7 @@ class MultibootPanel:
         def run():
             try:
                 shutil.rmtree(folder, ignore_errors=True)
-                staged = tc.stage(items, folder, None, log=log, clips=True) if items else []
+                staged = tc.stage(items, folder, None, log=log, clips=be.test_clips) if items else []
                 specs = tuple(tc.test_specs(staged, wsl))
             except Exception as exc:                        # noqa: BLE001 - reported, never lost
                 err = str(exc)

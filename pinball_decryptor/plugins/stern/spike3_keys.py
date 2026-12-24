@@ -102,8 +102,11 @@ class Spike3KeySource:
         otp = _resolve(doc.get("otp_keyfile"))
         spk = _resolve(doc.get("spk_keyfile"))
         mks = {k: _resolve(v) for k, v in (doc.get("master_keys") or {}).items()}
-        return cls(otp_keyfile=otp, master_keys=mks, image_id=image_id,
-                   spk_keyfile=spk)
+        src = cls(otp_keyfile=otp, master_keys=mks, image_id=image_id,
+                  spk_keyfile=spk)
+        #: where it was read from, for a helper process that reads it again (PAD-2380)
+        src.path = os.path.abspath(path)
+        return src
 
     @classmethod
     def discover(cls, image_path=None, image_id=None):

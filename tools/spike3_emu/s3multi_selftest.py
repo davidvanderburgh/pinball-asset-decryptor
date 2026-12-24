@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "spike2_emu"), os.path.join(HERE, "..", "..")]
@@ -361,6 +362,74 @@ class Bench:
         assert "carries on" in out
         self.holds(card, [self.b, self.a1, self.c])
 
+    def test_media(self, name, n, *tests):
+        """A media folder for *n* images whose TEST CARD entry has a picture per name of *tests*."""
+        d = os.path.join(self.work, name)
+        os.makedirs(d)
+        for i, t in enumerate(tests):
+            w = 32 + i
+            chunks = [(b"IHDR", struct.pack(">IIBBBBB", w, 8, 8, 2, 0, 0, 0)),
+                      (b"IDAT", zlib.compress((b"\0" + os.urandom(3 * w)) * 8)), (b"IEND", b"")]
+            with open(os.path.join(d, t), "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n" + b"".join(
+                    struct.pack(">I", len(b)) + k + b + struct.pack(">I", zlib.crc32(k + b)) for k, b in chunks))
+        with open(os.path.join(d, "media.json"), "w", encoding="utf-8") as f:
+            json.dump({"images": [{} for _ in range(n)], "volume": 0,
+                       "tests": [{"file": t, "label": t[:-4], "kind": "image"} for t in tests]}, f)
+        return d
+
+    def has_entry(self, card, media, *tests):
+        """The menu's TEST CARD entry lists *tests* and the card has exactly their files; none: no entry."""
+        with self.mounted(card) as m:
+            pad = os.path.join(m, "pad")
+            with open(os.path.join(pad, "images.conf"), encoding="utf-8") as f:
+                text = f.read()
+            assert bool(mk.parse_conf(text)["test_entry"]) == bool(tests), text
+            assert mk.conf_test_files(text) == list(tests), text
+            d = os.path.join(pad, mk.TEST_ENTRY_SUBDIR)
+            assert sorted(os.listdir(d) if os.path.isdir(d) else []) == sorted(tests)
+            for t in tests:
+                with open(os.path.join(d, t), "rb") as f, open(os.path.join(media, t), "rb") as g:
+                    assert f.read() == g.read(), t
+
+    def cut_at(self, name, argv):
+        """The tool run with *argv*, killed at its step *name*."""
+        pid = os.fork()
+        if not pid:
+            mk.STEP = lambda s: os.kill(os.getpid(), signal.SIGKILL) if s == name else None
+            with contextlib.redirect_stdout(io.StringIO()):
+                os._exit(mk.main(argv))
+        assert os.WIFSIGNALED(os.waitpid(pid, 0)[1]), "no step %s" % name
+
+    def test_test_entry(self):
+        """PAD-2380: the TEST CARD entry and its files ride through an update, also one cut short."""
+        one, two = self.test_media("tests-1", 2, "a.png", "b.png"), self.test_media("tests-2", 3, "c.png")
+        base = self.build("m-entry.raw", [self.a1, self.b], "--media-dir", one, "--test-entry")
+        self.holds(base, [self.a1, self.b])
+        self.has_entry(base, one, "a.png", "b.png")
+        new = [self.b, self.a2, self.d]                  # one renamed, one synced, one new, another system
+        card = self.copy(base, "m-entry-kept.raw")
+        self.ok(*self.update_args(card, new))            # neither flag: the card keeps what it has
+        self.holds(card, new)
+        self.has_entry(card, one, "a.png", "b.png")
+        self.ok(*self.update_args(card, new), "--media-dir", two, "--test-entry")
+        self.has_entry(card, two, "c.png")
+        self.ok(*self.update_args(card, new), "--no-test-entry")
+        self.holds(card, new)
+        self.has_entry(card, None)
+        for step in ("moved", "menu"):
+            card = self.copy(base, "m-entry-%s.raw" % step)
+            self.cut_at(step, self.update_args(card, new))
+            self.ok(*self.update_args(card, new))        # carries on, the entry with it
+            self.holds(card, new)
+            self.has_entry(card, one, "a.png", "b.png")
+            card = self.copy(base, "m-entry-new-%s.raw" % step)
+            argv = self.update_args(card, new) + ["--media-dir", two, "--test-entry"]
+            self.cut_at(step, argv)
+            self.ok(*argv)
+            self.holds(card, new)
+            self.has_entry(card, two, "c.png")
+
     #: killed after every step: another image 0, one renamed, one synced, one replaced, one removed
     OLD, NEW = ("a1", "b", "c", "d"), ("b", "a2", "d")
 
@@ -446,7 +515,8 @@ def main():
         t = time.time()
         Bench(work)
         print("cards made in %.0f s" % (time.time() - t), flush=True)
-        names = [n for n in ("killed", "build", "compact", "check_catches", "update", "beside", "extract", "old_leftovers")
+        names = [n for n in ("killed", "build", "compact", "check_catches", "update", "beside", "extract", "old_leftovers",
+                             "test_entry")
                  if not a.only or n in a.only.split(",")]
         # each in a process of its own, side by side
         with concurrent.futures.ThreadPoolExecutor(4) as pool:

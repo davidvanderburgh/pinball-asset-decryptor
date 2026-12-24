@@ -651,6 +651,8 @@ countdown running. The tab's **?** explains each control.
 - **On Spike 3**, some games can't take every part of this. AC/DC, Star Wars
   (Elwin) and The Walking Dead keep their own menu. The tab says what is left out.
 
+- **Start plays, Action chooses.** Start on a closed folder plays its default,
+  or what you pick in the folder's **Start** box. Action opens the folder.
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.
 - **Try the example.** **Example layout** puts a sample menu on the map with

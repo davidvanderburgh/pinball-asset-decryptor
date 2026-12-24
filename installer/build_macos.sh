@@ -163,6 +163,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/tools/proc_emu:tools/proc_emu" \
     --add-data "$ROOT_DIR/tools/ap_emu:tools/ap_emu" \
     --add-data "$ROOT_DIR/tools/rigboard.sh:tools" \
+    --add-data "$ROOT_DIR/tools/blkwatch_core.py:tools" \
     --add-data "$ROOT_DIR/tools/see_over_game.sh:tools" \
     --hidden-import "Crypto" \
     --hidden-import "Crypto.Cipher" \
@@ -264,6 +265,12 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spks" \
     --hidden-import "pinball_decryptor.plugins.stern.valpatch" \
     --hidden-import "pinball_decryptor.plugins.stern.ext4" \
+    --hidden-import "pinball_decryptor.core.ext4_reader" \
+    --hidden-import "pinball_decryptor.core.partition_image" \
+    --hidden-import "pinball_decryptor.core.clonezilla_image" \
+    --hidden-import "pinball_decryptor.core.iso9660" \
+    --hidden-import "pinball_decryptor.core.partclone" \
+    --hidden-import "pinball_decryptor.plugins.bof.explorer" \
     --hidden-import "pinball_decryptor.plugins.stern.explorer" \
     --hidden-import "pinball_decryptor.plugins.stern.adjustments" \
     --hidden-import "pinball_decryptor.plugins.stern.factory_volume" \
@@ -441,6 +448,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.theme_readback" \
     --hidden-import "pinball_decryptor.plugins.stern.theme_file" \
     --hidden-import "pinball_decryptor.plugins.stern.warm_start" \
+    --hidden-import "pinball_decryptor.plugins.stern.warm_start3" \
     --hidden-import "pinball_decryptor.plugins.stern.boot_steps" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.prolonged_comp" \

@@ -265,6 +265,22 @@ function Stepper({ row, picks, setPicks, onOpen }) {
 // round 5 (David): "we should just be checking off items that exist ... with a 'custom code' tab, we shouldn't have the
 // option to add these custom settings to those other ones" - the app's settings, ticked here or on their tabs, in the
 // owner's order (their order on the page and their numbers on More Settings)
+// PAD-2339: Quiet Hours' two times and its volume, set here and not on the machine: on its tile in the map, and under its
+// tick in the plain list (a Spike 3 game has no map, PAD-2415)
+function QuietTimes({ quiet: q }) {
+  const hold = (e) => e.stopPropagation();
+  const put = (part) => call("svcmenu.set_quiet", ...["start", "end", "volume"].map((n) => (n in part ? part[n] : q[n])));
+  const time = (n, label) => html`<input class="mm-val" type="time" value=${q[n]} aria-label=${label}
+      title=${label} onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ [n]: e.target.value })} />`;
+  return html`<div class="mm-quiet">
+    ${time("start", "When the quiet hours start")} to ${time("end", "When the quiet hours end")}
+    <span class="mm-quiet-vol">volume <input class="mm-val" type="number" min="0" max=${q.volume_max} step="1" value=${String(q.volume)} aria-label="Loudest volume in the quiet hours"
+      title=${`The loudest the machine plays in the quiet hours, 0 to ${q.volume_max}, as its own volume counts. A lower volume set on the machine stays.`}
+      onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ volume: e.target.value })} /> of ${q.volume_max}</span>
+    ${q.start === q.end && html`<span class="mm-quiet-same">Same start and end: never quiet</span>`}
+  </div>`;
+}
+
 function Rows({ s, menu }) {
   const where = {};
   for (const p of (menu && menu.pages) || []) {
@@ -296,6 +312,7 @@ function Rows({ s, menu }) {
             onClick=${() => call("svcmenu.move", x.key, 1)} />`}
         </div>
         <span class="small muted">${placed ? `On ${placed}.${x.on && x.note ? " " + x.note : ""}` : why ? `Not on the card: ${why}.` : x.note}</span>
+        ${x.quiet && x.on ? html`<${QuietTimes} quiet=${x.quiet} />` : null}
       </div>`;
     })}
     ${menu ? html`<p class="small muted sm-count">${menu.sub_pages
@@ -980,17 +997,7 @@ function MenuMap({ lay, onOpen }) {
     </select>`;
     // PAD-2339: Quiet Hours' two times and its volume, set here and not on the machine
     if (it.quiet && to !== "unused") {
-      const q = it.quiet, hold = (e) => e.stopPropagation();
-      const put = (part) => call("svcmenu.set_quiet", ...["start", "end", "volume"].map((n) => (n in part ? part[n] : q[n])));
-      const time = (n, label) => html`<input class="mm-val" type="time" value=${q[n]} aria-label=${label}
-          title=${label} onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ [n]: e.target.value })} />`;
-      return html`${start}<div class="mm-quiet">
-        ${time("start", "When the quiet hours start")} to ${time("end", "When the quiet hours end")}
-        <span class="mm-quiet-vol">volume <input class="mm-val" type="number" min="0" max=${q.volume_max} step="1" value=${String(q.volume)} aria-label="Loudest volume in the quiet hours"
-          title=${`The loudest the machine plays in the quiet hours, 0 to ${q.volume_max}, as its own volume counts. A lower volume set on the machine stays.`}
-          onClick=${hold} onMouseDown=${hold} onChange=${(e) => put({ volume: e.target.value })} /> of ${q.volume_max}</span>
-        ${q.start === q.end && html`<span class="mm-quiet-same">Same start and end: never quiet</span>`}
-      </div>`;
+      return html`${start}<${QuietTimes} quiet=${it.quiet} />`;
     }
     // PAD-2068 (DoomWalrus666): the most the row offers on the machine, picked here (Practice Ball Save's seconds)
     if (!(it.mosts || []).length) return start;

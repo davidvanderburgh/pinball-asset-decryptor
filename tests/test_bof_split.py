@@ -334,7 +334,8 @@ def test_a_start_opens_the_split_and_tells_it_how_the_run_goes(tab_split, tmp_pa
 
     class Proc:
         def __init__(self, cmd, **kw):
-            started.append(cmd)
+            if cmd[0] == "pythonw.exe":     # not the app's own look at the network
+                started.append(cmd)
 
         def wait(self, timeout=None):
             return 0
@@ -343,10 +344,15 @@ def test_a_start_opens_the_split_and_tells_it_how_the_run_goes(tab_split, tmp_pa
             pass
     # only this tab's Popen: the app starts programs of its own while it opens (ffmpeg, the Mac theme check)
     monkeypatch.setattr(emulate_bof, "subprocess", types.SimpleNamespace(**{**vars(subprocess), "Popen": Proc}))
+    from pinball_decryptor.webui import theme
+    # on macOS the window asks `defaults read -g AppleInterfaceStyle` for its theme through that same Popen
+    monkeypatch.setattr(theme, "detect_system_theme", lambda: "light")
     monkeypatch.setattr(emulate_bof, "windows_python", lambda *a, **k: "pythonw.exe")
     monkeypatch.setattr(emulate_bof.rigslot, "hidden", lambda: False)
     monkeypatch.setattr(emulate_bof.tempfile, "gettempdir", lambda: str(tmp_path))
     with web_app(tmp_path, mfr="bof") as w:
+        # once the app is up: it asks ffmpeg what it can write through the same Popen
+        monkeypatch.setattr(emulate_bof.subprocess, "Popen", Proc)
         svc = w.window.service("emulate_bof")
         assert svc._split_begin(str(tmp_path / "dune.fun")) == []      # off: nothing
         assert started == []
@@ -359,7 +365,7 @@ def test_a_start_opens_the_split_and_tells_it_how_the_run_goes(tab_split, tmp_pa
         status = cmd[cmd.index("--status") + 1]
         svc._footer = lambda *a, **k: None
         for line in ("== Decrypt ==", "progress 50", "== Boards =="):
-            svc._footer_line(line)
+            svc._split_line(line)
         lines = open(status, encoding="utf-8").read().splitlines()
         assert lines[0] == "boot 0 Getting ready"
         assert padsplit.read_status(status)[:2] == ("boot", 65)

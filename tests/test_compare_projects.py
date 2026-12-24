@@ -288,8 +288,9 @@ def test_scenes_are_offered_only_where_the_project_has_some(make, monkeypatch):
         _cmp_folders = lambda self: []
         _cmp_stock = lambda self, sides=(): None
     kinds = {k["key"]: k for k in Win().compare_open()["kinds"]}
-    assert all(kinds[k]["ready"] and not kinds[k]["why"] for k in ("pictures", "scenes", "themes"))
+    assert all(kinds[k]["ready"] and not kinds[k]["why"] for k in kinds)
     monkeypatch.setattr(scene_edit, "trees_of", lambda _d: {})
     kinds = {k["key"]: k for k in Win().compare_open()["kinds"]}
-    assert kinds["pictures"]["ready"] and not kinds["text"]["ready"] and not kinds["text"]["why"]
+    assert all(kinds[k]["ready"] and not kinds[k]["why"] for k in ("pictures", "text", "video", "audio"))
     assert not kinds["scenes"]["ready"] and kinds["themes"]["why"] == SC.NO_SCENES
+    assert not kinds["service"]["ready"] and kinds["modes"]["why"] == SC.NO_MENU

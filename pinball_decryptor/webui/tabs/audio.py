@@ -792,7 +792,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                  adv_cap=(mfr.key == "stern" or staged), adv_full=self._adv_full,
                  adv_profile=self._adv_norm,
                  sel=[],
-                 pex=bool(getattr(caps, "partition_explorer", False)),
+                 pex=mfr.finds_partition_files(),
                  profile_busy=False)
         self._audio_profile_btn._state = "normal"
         self._clear_preview()
@@ -4793,7 +4793,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                           "action": "open_rep", "icon": "file"})
         items.append({"label": self._reveal_label(), "action": "reveal",
                       "icon": "folder"})
-        if self.window.tab_visible("Partition Explorer"):
+        if self.mfr.finds_partition_files():
             items.append({"label": "Find in Partition Explorer",
                           "action": "find_pex", "icon": "search"})
         return items

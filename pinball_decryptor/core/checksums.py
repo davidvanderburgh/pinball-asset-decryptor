@@ -81,6 +81,9 @@ PIXEL_EDITS_DIR = "Pixel edits"
 # (core.stem_split, PAD-2286): the user's own sounds for the card's slots,
 # never slots of their own.
 SPLIT_SONGS_DIR = "Split songs"
+
+#: Simon (2026-12-22): the videos, sounds and other files Compare projects brought in from another project
+MERGED_FILES_DIR = "Merged files"
 # "Voice studio" holds the callouts typed or recorded in the Replace Audio tab
 # (core.voice_takes, PAD-2284): the user's own sounds for the card's slots.
 VOICE_STUDIO_DIR = "Voice studio"
@@ -104,27 +107,30 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
                             SPLIT_SONGS_DIR, CUT_SONGS_DIR,
                             CUT_CLIPS_DIR, TIME_MACHINE_DIR,
-                            RESTORED_FILES_DIR}) | VCS_DIRS
+                            RESTORED_FILES_DIR, MERGED_FILES_DIR}) | VCS_DIRS
 
 def pad_entries_at_root(source_dir, extra=()):
     """Names at the root of *source_dir* that the app put there, not the game:
-    :data:`NON_ASSET_DIRS` (and *extra*) always, plus every root dot-entry the
-    Extract baseline doesn't list (the sidecars, ``.orig/`` stock snapshots,
+    :data:`NON_ASSET_DIRS` (and *extra*) always, plus every root dot-entry and
+    :data:`TRACKING_SIDECARS` file the Extract baseline doesn't list
+    (callouts.csv, voices.json, ``.orig/`` stock snapshots,
     ``.hashcache.json`` ...). A packer that zips the whole project folder
-    leaves these out (PAD-2124: an American Pinball build shipped them).
+    leaves these out (PAD-2124: an American Pinball build shipped them;
+    PAD-2360: callouts.csv shipped inside the game).
 
     The baseline check keeps a game's own root dotfile in the build.  The
     Text tab's ``text/`` folder (core.text_manifest, PAD-2159) is ours by
     the same test, and also when it holds nothing but the manifest (Extract
     writes it before the baseline, so the baseline lists it)."""
-    skips = set(NON_ASSET_DIRS) | set(extra) | TRACKING_SIDECARS
+    skips = set(NON_ASSET_DIRS) | set(extra)
     try:
         names = os.listdir(source_dir)
     except OSError:
         return skips
     from .text_manifest import FILENAME as text_manifest_file
     from .text_manifest import RELDIR as text_dir
-    ours = [n for n in names if n.startswith(".") or n == text_dir]
+    ours = [n for n in names if n.startswith(".") or n == text_dir
+            or n in TRACKING_SIDECARS]
     if not ours:
         return skips
     shipped = {rel.split("/")[0] for rel in read_baseline_any(source_dir)}

@@ -211,6 +211,8 @@ need. On Linux both tool columns are plain packages, installed together.
 | Stern SAM / Whitestar, Sega, Data East | ffmpeg | – | **libpinmame** ([vpinball/pinmame releases](https://github.com/vpinball/pinmame/releases)). No ROMs bundled. |
 | Williams (WPC) | ffmpeg; `faster-whisper` *(optional)* | – | **libpinmame**, for the optional capture path. No ROMs bundled. |
 
+- **Auto-name call-outs** uses `faster-whisper`, installed for you, on every maker
+  that has it.
 - **WSL 1 won't do.** It has no loop devices, so it can't mount card or
   game images. The prerequisites strip checks for a real loop device and
   names the fix (`wsl --set-version <name> 2`).

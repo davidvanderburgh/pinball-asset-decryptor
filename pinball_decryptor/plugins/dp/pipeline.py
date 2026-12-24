@@ -9,7 +9,7 @@ import time
 import zipfile
 import zlib
 
-from ...core.checksums import (TRACKING_SIDECARS, generate_checksums, md5_file,
+from ...core.checksums import (generate_checksums, md5_file,
                                note_extract_files, read_checksums)
 from ...core.executor import CommandError, create_executor
 from ...core.pipeline_base import BasePipeline, PipelineError
@@ -591,7 +591,7 @@ class TblWritePipeline(BasePipeline):
                            and not d.startswith(".")
                            and (rel_dir or d not in top_skip)]
             for fn in filenames:
-                if fn.startswith(".") or (not rel_dir and fn in TRACKING_SIDECARS):
+                if fn.startswith(".") or (not rel_dir and fn in top_skip):
                     continue
                 abs_path = os.path.join(dirpath, fn)
                 if os.path.islink(abs_path):

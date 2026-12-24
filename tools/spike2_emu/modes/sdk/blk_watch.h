@@ -16,6 +16,9 @@
  * A STOP is the mode's half of a handshake. It says held and waits; blkwatch.py sees that and freezes the whole game
  * (PAD-204's Pause, which hides the frozen time from every clock the game reads), and clears held as it lets the game
  * go on. With nobody there it goes on by itself after two seconds, long before the game's 10 s watchdog.
+ *
+ * SPIKE 3 (PAD-2392) is not frozen: its Pause holds the game's clock and the game runs on (tools/spike3_emu/s3speed.py).
+ * The two seconds are the game's own, so a mode that is stopped there waits for as long as the clock is held.
  */
 #ifndef BLK_WATCH_H
 #define BLK_WATCH_H
@@ -71,15 +74,32 @@ static void blk_write(int fd)           /* all but cmd and held */
         blk_said = 0;
 }
 
+#if defined(__aarch64__)
+static void blk_nap(void)               /* 5 ms of real time: a libc sleep would wait for the held clock */
+{
+    long ts[2] = {0, 5000000};
+    register long x8 __asm__("x8") = 101;       /* nanosleep */
+    register long x0 __asm__("x0") = (long)ts;
+    register long x1 __asm__("x1") = 0;
+    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x8), "r"(x1) : "memory");
+}
+#endif
+
 static void blk_hold(int fd, unsigned id)
 {
     uint32_t ctl[2] = {0, id + 1};
     unsigned long t0 = pm_ms();
+#if !defined(__aarch64__)
     unsigned n;
+#endif
     blk_values();
     blk_write(fd);
     if (pwrite(fd, ctl, sizeof ctl, 48) != (long)sizeof ctl) return;
+#if defined(__aarch64__)
+    for (; pm_ms() - t0 < BLK_HOLD_MS; blk_nap())
+#else
     for (n = 0; n < BLK_HOLD_SPINS && pm_ms() - t0 < BLK_HOLD_MS; n++)
+#endif
         if (pread(fd, &ctl[1], 4, 52) != 4 || !ctl[1]) return;
     ctl[1] = 0;
     if (pwrite(fd, &ctl[1], 4, 52) != 4) return;

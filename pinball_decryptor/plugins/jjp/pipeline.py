@@ -2145,6 +2145,8 @@ class DecryptionPipeline(HasFeed):
                     continue
                 ap = os.path.join(dirpath, fn)
                 rel = os.path.relpath(ap, out_dir).replace(os.sep, "/")
+                if rel in TRACKING_SIDECARS:    # callouts.csv ... at the root
+                    continue
                 if rel not in covered:
                     to_hash.append((rel, ap))
 
@@ -4927,10 +4929,10 @@ class ModPipeline(DecryptionPipeline):
                     continue
                 full_path = os.path.join(root, name)
                 rel_path = os.path.relpath(full_path, self.assets_folder).replace('\\', '/')
+                if rel_path in TRACKING_SIDECARS:   # PAD-2360
+                    continue
                 if rel_path in saved:
                     all_files.append((rel_path, full_path))
-                elif rel_path in TRACKING_SIDECARS:
-                    continue        # the project's own (callouts.csv ...)
                 elif rel_path.startswith("system/"):
                     untracked_system += 1
                 else:

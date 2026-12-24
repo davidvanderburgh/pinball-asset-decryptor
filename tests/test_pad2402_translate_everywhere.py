@@ -1,5 +1,6 @@
 """PAD-2402: Translate on every maker with a Text or an Audio tab.  The words here are our own, not a game's."""
 
+import dataclasses
 import os
 import struct
 
@@ -110,11 +111,12 @@ def test_jersey_jack_has_the_callouts_only(tmp_path):
 
 class _Ear:
     """The listener, without its model: it hears the same words in every sound."""
-    asked = None
+    asked = how = None
 
-    def __init__(self, folder, log, phase, progress, done, sounds=None, **_kw):
+    def __init__(self, folder, log, phase, progress, done, sounds=None, **how):
         self.folder, self.done, self.log = folder, done, log
-        _Ear.asked = list(sounds)
+        _Ear.how = how
+        _Ear.asked = list(sounds or ("audio/vo_0001.wav", "audio/vo_0002.wav"))
 
     def cancel(self):
         pass
@@ -128,8 +130,13 @@ class _Ear:
         self.done(True, "")
 
 
-def test_a_maker_without_auto_naming_listens_from_the_window(tmp_path, fakes, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("comments", [False, True])
+def test_a_maker_that_renames_no_sound_listens_from_the_window(tmp_path, fakes, monkeypatch, comments):  # noqa: F811
+    """With Auto-name on its Extract tab too (PAD-2360) it is that same run: the words are the sounds' comments."""
     from pinball_decryptor.core import transcribe
+    from pinball_decryptor.plugins.dp import manufacturer as dp
+    cls = next(c for c in vars(dp).values() if isinstance(c, type) and c.__module__ == dp.__name__)
+    monkeypatch.setattr(cls, "capabilities", dataclasses.replace(cls.capabilities, transcribe=comments))
     monkeypatch.setattr(transcribe, "TranscribePipeline", _Ear)
     folder = A._project(tmp_path, ("audio/vo_0001.wav", "audio/vo_0002.wav"))
     with web_app(tmp_path, mfr="dp") as w:
@@ -140,6 +147,7 @@ def test_a_maker_without_auto_naming_listens_from_the_window(tmp_path, fakes, mo
         w.call("audio.tr_listen")
         got = _idle(w, "audio")
         assert not got["error"] and got["need"] == ""
+        assert bool(_Ear.how.get("comment_after")) == comments
         rows = {r["key"]: r for r in w.call("audio.tr_rows", 0)["rows"]}
         assert {k: r["en"] for k, r in rows.items()} == {
             "audio/vo_0001.wav": "The tower falls!", "audio/vo_0002.wav": "The tower falls!"}

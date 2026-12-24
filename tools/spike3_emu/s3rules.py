@@ -139,6 +139,18 @@ class Rules:
         self.fires = 0
         self.budget = 400
 
+    # ---- save states (PAD-2381): the rules a saved game armed before its save ----
+    def saved(self):
+        return [[node, r] for (node, _coil), r in sorted(self.rules.items())]
+
+    def load(self, rules):
+        """The rules of a save state in place of this run's, every coil at rest."""
+        self.rules = {(node, r["coil"]): r for node, r in rules}
+        self.prev = {(node, r["trig"]): self._get(node, r["trig"])
+                     for (node, _coil), r in self.rules.items() if r["trig"] is not None}
+        for d in (self.runs, self.held, self.motors):
+            d.clear()
+
     def say(self, msg):
         if self.log and self.budget > 0:
             self.budget -= 1

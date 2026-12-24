@@ -63,11 +63,21 @@ static void say(const char *fmt, ...)
     pthread_mutex_unlock(&log_mx);
 }
 
+/* PAD-2392: the ms the game has stood still while Try it watched a mode of it (the watch file's word 14), else 0: every
+ * clock of a mode stands still with the game */
+static volatile uint32_t *now_frozen;
+
 static double now_s(void)
 {
+    static double last;
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec + t.tv_nsec / 1e9;
+    double s = t.tv_sec + t.tv_nsec / 1e9;
+    if (!now_frozen) return s;
+    __sync_synchronize();                                         /* the clock first, then the pauses */
+    s -= *now_frozen / 1000.0;
+    if (s < last) return last;
+    return last = s;
 }
 
 /* ------------------------------------------------------------------------------------------------ the video mode */

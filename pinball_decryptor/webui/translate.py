@@ -471,7 +471,8 @@ class TranslateCalloutsMixin(TranslateMixin):
         return self._running()
 
     def _tr_listens(self):
-        return not getattr(self.mfr.capabilities, "transcribe", False)      # the others' Extract tab does it
+        # where listening renames the files (Stern, Chicago Gaming) the Extract tab does it
+        return not (getattr(self.mfr.capabilities, "transcribe", False) and self.mfr.transcribe_renames)
 
     def _tr_entries(self, tr):
         return tr["book"].callouts
@@ -487,9 +488,11 @@ class TranslateCalloutsMixin(TranslateMixin):
         def work(tr):
             from ..core import transcribe
             end = []
-            ear = tr["ear"] = transcribe.TranscribePipeline(
-                tr["project"], lambda t, level="info": self._tr_later(lambda: self.log(t, level)), lambda i: None, lambda d, t, what="": self._tr_tick(tr, d, t),
-                lambda ok, message, *a: end.append((ok, message)), sounds=rels)
+            calls = (tr["project"], lambda t, level="info": self._tr_later(lambda: self.log(t, level)), lambda i: None,
+                     lambda d, t, what="": self._tr_tick(tr, d, t), lambda ok, message, *a: end.append((ok, message)))
+            # the same run as Auto-name now where the maker has it: the words are each sound's comment too (PAD-2360)
+            ear = tr["ear"] = tr["mfr"].make_transcribe_pipeline(*calls) if tr["mfr"].capabilities.transcribe \
+                else transcribe.TranscribePipeline(*calls, sounds=rels)
             try:
                 if tr["stop"]:
                     return None
@@ -501,6 +504,7 @@ class TranslateCalloutsMixin(TranslateMixin):
                 return {"said": "Stopped. Nothing was written down."}
             if not ok:
                 return {"error": message}
+            self._tr_later(self._refresh_list)      # the comments it wrote
             with tr["lock"]:
                 tr["rows"], tr["by"] = [], {}
             out = self._tr_load(tr)

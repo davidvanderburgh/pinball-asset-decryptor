@@ -492,6 +492,22 @@ machine, and each tab's **?** explains its own controls.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
 - **Fan out on Scenes:** spreads the scene's layers apart so you can see what is under what. Click a layer to pick it, and the scene folds flat again.
 
+### Auto-name call-outs (Extract)
+
+**Auto-name call-outs** listens to every sound on your computer and writes what is
+said in `callouts.csv`, in the project folder. Nothing is sent out. The first time,
+it downloads the speech model.
+
+- **Chicago Gaming, Stern and Williams** number their sounds, so each one can also be
+  renamed to what it says.
+- **American Pinball, Barrels of Fun, Dutch Pinball, Jersey Jack, Pinball Brothers and
+  Spooky** find each sound by its file name, so the name stays. The words go in the
+  sound's comment on **Replace Audio**, where you can search for them.
+- A comment you wrote yourself is kept. Long clips, such as songs with lyrics, get
+  their words in the CSV and no comment.
+- For a project you already extracted, press **Auto-name now**. Run again, it
+  listens only to the sounds that have no words yet.
+
 ### Translate (Replace Text and Replace Audio)
 
 **Translate…** puts the game in German, French, Spanish or Italian. On
@@ -603,10 +619,12 @@ countdown running. The tab's **?** explains each control.
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
   tournament as separate entries.
+- **Going back.** An open folder shows HOLD BOTH FLIPPERS TO GO BACK, on the
+  machine and in the preview.
 
-### Quiet hours (Stern Spike 2)
+### Quiet hours (Stern Spike 2 and Spike 3)
 
-- **Turn the machine down at night.** On the Service menu tab, pick a start time, an end time and a night volume on the Quiet Hours tile. Tick it, then Write.
+- **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
 ## Play statistics tab
@@ -838,11 +856,14 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 **Project ▾ > Compare projects…** lists how the open project (A) differs from another project (B) of the same game.
 
-- **Compare:** pictures, scenes and themes side by side, with search, filters and a web page report. Comparing changes nothing in either project.
-- **Scenes and themes:** these need a Stern scene list. On other projects only pictures are compared.
+- **Compare:** pictures, scenes, themes, text, videos, sounds, music modes, service menu, options and modes side by side, with search, filters and a web page report. Comparing changes nothing in either project.
+- **Scenes, themes, service menu and modes:** these need a Stern Spike 2 project. On other projects pictures, text, videos and sounds are compared.
+- **Options, layouts and modes:** one that is merged takes the place of the one in (A). The two are not mixed. Server addresses and passwords are never compared or copied.
+- **Videos and sounds:** a merge copies them into the folder **Merged files** in (A) and picks them on its tabs.
 - **Reference:** add an untouched extract of the original game to see who made each change.
 - **Merge into (A):** brings the ticked rows in as ordinary edits and lists what it could not match.
 - **Undo merge:** takes the merge back until you close PAD.
+- **Save pack…** keeps the ticked rows in one file (.padpack). **Open pack…** uses it in place of project (B), so it can be merged later or on another PC. A pack holds the changed files, but no folder names from your PC.
 
 ## Mod Pack tab
 
@@ -930,15 +951,32 @@ and other file as Added, Modified, Moved or Deleted.
 
 ## Partition Explorer
 
-Browses a card image's ext4 filesystem directly, with no mounting and no
-WSL.
+Shows the partitions and files inside a card image, a disk image or a game
+file, with no mounting and no WSL.
 
 ![The Partition Explorer tab browsing the 6.4 GB game partition of a Godzilla LE card image](../../docs/screenshots/partition-explorer.png)
 
 - **Preview** shows text, images and fonts.
 - **Changed** marks the files the app replaced on that image.
-- **Replace with…** (right-click) swaps any file on the card for one of
+- **Replace with…** (right-click) swaps a file in the image for one of
   your own, at any size. It writes into the image at once, with no undo.
+  It is hidden where files can't be replaced, and the tab says why.
+
+What each maker's tab opens:
+
+| Maker | Files | Replace files |
+| --- | --- | --- |
+| Stern Spike 1, 2 and 3 | card images | yes |
+| Jersey Jack | game ISOs, disk images | no |
+| Pinball Brothers | game ISOs, disk images | in disk images |
+| Spooky | game ISOs and ZIPs, disk images | in disk images |
+| Dutch Pinball | the Alice in Wonderland image, disk images | in disk images without a backup inside |
+| Barrels of Fun | the Bon Jovi update, disk images | in disk images |
+
+A game ISO or ZIP holds a compressed backup of the machine's drive. PAD
+unpacks a partition to a temporary folder before showing it. A big one waits
+for you to press **Unpack**, takes minutes and needs as much free space as the
+button says. The folder is deleted when you open another file or close PAD.
 
 ## Projects, history and the log
 

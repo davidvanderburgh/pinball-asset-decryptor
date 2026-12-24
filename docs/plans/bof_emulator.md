@@ -124,7 +124,7 @@ other (Labyrinth's modes/attract.gd vs its lampshow attract.gd).
 `emulate_bof` capability. Input: a `.fun` (the machine's, or one Write
 built). Start runs `watch.sh` as root in PAD-Runtime (the app's own Linux:
 gpg, Xvfb, Mesa, 90 GB free) - decrypt into a size+mtime keyed cache
-(`prepare.sh`, two builds kept), boards, game in a window on the desktop.
+(`prepare.sh`; Extract and Write share it, see `bofstore.py`), boards, game in a window on the desktop.
 The playfield switches are ON THE TAB (quick buttons, Plunge / Drain, coin
 door, service buttons, every switch lit while active), sent down one
 `ctl.sh --stream` pipe. Rendering: Godot's OpenGL compatibility renderer,

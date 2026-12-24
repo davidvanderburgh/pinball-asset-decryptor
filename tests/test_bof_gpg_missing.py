@@ -21,6 +21,8 @@ class _NoGpg(CommandExecutor):
         return ""
 
     def stream(self, bash_cmd, timeout=600):
+        if "bofstore.py" in bash_cmd:       # no unpacked copy is kept (PAD-2409)
+            raise CommandError(bash_cmd, 1, "")
         return iter(())
 
     def to_exec_path(self, host_path):

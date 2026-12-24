@@ -1,15 +1,15 @@
 
 Discarded input sections
 
- .reginfo       0x00000000       0x18 /tmp/ccaHdPE2.o
+ .reginfo       0x00000000       0x18 /tmp/ccsgPga0.o
  .MIPS.abiflags
-                0x00000000       0x18 /tmp/ccaHdPE2.o
- .pdr           0x00000000      0xc00 /tmp/ccaHdPE2.o
- .comment       0x00000000       0x2c /tmp/ccaHdPE2.o
+                0x00000000       0x18 /tmp/ccsgPga0.o
+ .pdr           0x00000000      0xc20 /tmp/ccsgPga0.o
+ .comment       0x00000000       0x2c /tmp/ccsgPga0.o
  .note.GNU-stack
-                0x00000000        0x0 /tmp/ccaHdPE2.o
+                0x00000000        0x0 /tmp/ccsgPga0.o
  .gnu.attributes
-                0x00000000       0x10 /tmp/ccaHdPE2.o
+                0x00000000       0x10 /tmp/ccsgPga0.o
 
 Memory Configuration
 
@@ -45,40 +45,40 @@ Linker script and memory map
                 0xa0002735                        GAME_ball_limit = 0xa0002735
                 0xa00021e8                        GAME_coil_busy = 0xa00021e8
                 0xa00007d0                        GAME_players = 0xa00007d0
-LOAD /tmp/ccaHdPE2.o
+LOAD /tmp/ccsgPga0.o
                 0x9d040000                        . = PAD_FLASH
 
 .head           0x9d040000       0x18
  *(.head)
- .head          0x9d040000       0x18 /tmp/ccaHdPE2.o
+ .head          0x9d040000       0x18 /tmp/ccsgPga0.o
                 0x9d040000                PAD_HEAD
 
-.text           0x9d040020     0x9bb0
+.text           0x9d040020     0x9c10
  *(.text.entry)
- .text.entry    0x9d040020     0x2ecc /tmp/ccaHdPE2.o
+ .text.entry    0x9d040020     0x2ecc /tmp/ccsgPga0.o
                 0x9d040020                pad_entry
  *(.text .text.*)
  *fill*         0x9d042eec        0x4 
- .text          0x9d042ef0     0x6ce0 /tmp/ccaHdPE2.o
-                0x9d046500                pad_link_send
+ .text          0x9d042ef0     0x6d40 /tmp/ccsgPga0.o
+                0x9d046524                pad_link_send
 
-.rodata         0x9d049bd0     0x13f0
+.rodata         0x9d049c30     0x1400
  *(.rodata .rodata.*)
  .rodata.str1.4
-                0x9d049bd0     0x123c /tmp/ccaHdPE2.o
-                               0x126c (size before relaxing)
- *fill*         0x9d04ae0c        0x4 
- .rodata        0x9d04ae10      0x1b0 /tmp/ccaHdPE2.o
+                0x9d049c30     0x1248 /tmp/ccsgPga0.o
+                               0x1278 (size before relaxing)
+ *fill*         0x9d04ae78        0x8 
+ .rodata        0x9d04ae80      0x1b0 /tmp/ccsgPga0.o
 
-.data           0x9d04afc0        0x0
+.data           0x9d04b030        0x0
  *(.data .data.* .sdata .sdata.*)
- .data          0x9d04afc0        0x0 /tmp/ccaHdPE2.o
+ .data          0x9d04b030        0x0 /tmp/ccsgPga0.o
 
-.bss            0x9d04afc0        0x0
+.bss            0x9d04b030        0x0
  *(.bss .bss.* .sbss .sbss.* COMMON)
- .bss           0x9d04afc0        0x0 /tmp/ccaHdPE2.o
-                0x9d04b000                        . = ALIGN (0x100)
-                0x9d04b000                        PAD_DATA = .
+ .bss           0x9d04b030        0x0 /tmp/ccsgPga0.o
+                0x9d04b100                        . = ALIGN (0x100)
+                0x9d04b100                        PAD_DATA = .
                 0xa0010000                        PAD_RUN = PAD_RAM_AT
                 0x00000001                        ASSERT ((SIZEOF (.data) == 0x0), padheck: no initialised variables (no start-up code runs them))
                 0x00000001                        ASSERT ((SIZEOF (.bss) == 0x0), padheck: every variable lives in struct run (PAD_RUN))
@@ -94,4 +94,4 @@ LOAD /tmp/ccaHdPE2.o
 OUTPUT(/tmp/padheck_DOM_V006.elf elf32-tradlittlemips)
 
 .mdebug.abi32   0x00000000        0x0
- .mdebug.abi32  0x00000000        0x0 /tmp/ccaHdPE2.o
+ .mdebug.abi32  0x00000000        0x0 /tmp/ccsgPga0.o

@@ -206,6 +206,8 @@ def rows(rom):
              for i, n in enumerate(names) if n in _SCORES}
     # Attack from Mars scores in billions
     unit = "100 MILLIONS" if b"ATTACK FROM MARS" in rom.data else "MILLIONS"
+    # Medieval Madness turns this one down itself on a blank memory
+    unkept = {"GI POWER SAVER"} if b"MEDIEVAL MADNESS" in rom.data else set()
     swap = rom.swaps(standard)
     if not swap:
         raise R.AdjError("This ROM keeps its score settings in a way the app "
@@ -217,7 +219,7 @@ def rows(rom):
             if base == standard[0]:
                 at = swap.get(i + 1, at)
             row = _row(rom, at, name, group, score, unit)
-            if row:
+            if row and name not in unkept:
                 out.append(row)
     return R.unique_names(out)
 

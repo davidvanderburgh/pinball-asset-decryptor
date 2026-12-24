@@ -56,7 +56,10 @@ HIDDEN_NAMES = {"", "NULL", "ERROR", "DUMMY", "RESERVED", "UNUSED",
                 "NOT USED", "COLLECTION TEXT", "PRICING EDITOR",
                 # the menu copies four slot values along with this one, so its
                 # default alone would leave the coin slots as they were
-                "COIN DOOR TYPE"}
+                "COIN DOOR TYPE",
+                # a machine with blank memory sets these two from its pricing
+                # and ignores their defaults (seen on four games)
+                "DOLLAR BILL SLOT", "ALLOW HUNDREDTHS"}
 # Values kept as decimal digits in hex (0x1500 is 1500), counted in millions
 # of points.
 MILLIONS = {"adj_score", "adj_replay_start", "adj_replay_level",

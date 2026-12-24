@@ -1698,6 +1698,7 @@
 "Browse… to it (or press Enter in the path box)": "Utilisez Parcourir… pour y aller (ou appuyez sur Enter dans la zone de chemin)",
 "Browse…<": "Parcourir…<",
 "Browsing never changes the card. Only **Replace with…** writes to it, and only after you confirm.": "Parcourir ne modifie jamais la carte. Seul **Remplacer par…** y écrit, et seulement après votre confirmation.",
+"It also opens game files and disk images from Jersey Jack, Pinball Brothers, Spooky, Dutch Pinball and Barrels of Fun. Files inside backups and signed updates are read-only.": "Ouvre aussi les fichiers de jeu et les images disque de Jersey Jack, Pinball Brothers, Spooky, Dutch Pinball et Barrels of Fun. Les fichiers contenus dans les sauvegardes et les mises à jour signées sont en lecture seule.",
 "Buffer {}: size-neutral splice produced {} bytes, expected {} -- refusing to ship a size-shifted bank.": "Tampon {} : l'épissure sans changement de taille a produit {} octets, {} attendus — une banque à la taille décalée ne sera pas livrée.",
 "Buffer {}: the stock music payload isn't a parseable RIFF/WAVE (no data chunk) -- refusing to splice, which would corrupt the bank.": "Tampon {} : la charge musicale d'origine n'est pas un RIFF/WAVE analysable (pas de bloc de données) — l'épissure est refusée, elle corromprait la banque.",
 "Build": "Générer",

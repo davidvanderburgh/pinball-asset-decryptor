@@ -481,7 +481,7 @@ export function PathField({ ns, k, value, onBrowse, browseLabel = "Browse…", p
   </div>`;
 }
 
-export function Select({ value, options, onChange, ns, k, sm, disabled, width, cls = "", title, id }) {
+export function Select({ value, options, onChange, ns, k, sm, disabled, width, cls = "", title, label, id }) {
   const opts = (options || []).map((o) => (typeof o === "object" ? o : { value: o, label: String(o) }));
   const change = (e) => {
     const v = e.target.value;
@@ -498,7 +498,7 @@ export function Select({ value, options, onChange, ns, k, sm, disabled, width, c
   }
   return html`<div class=${cx("field", sm && "sm", disabled && "disabled", cls)}
       style=${width ? `width:${typeof width === "number" ? width + "px" : width}` : undefined} ...${tip(title)}>
-    <select id=${id} value=${value ?? ""} onChange=${change} disabled=${!!disabled}>
+    <select id=${id} aria-label=${label} value=${value ?? ""} onChange=${change} disabled=${!!disabled}>
       ${runs.map((r) => (r.group ? html`<optgroup label=${r.group}>${r.items.map(one)}</optgroup>` : r.items.map(one)))}
     </select>
     <span class="caret">▾</span>

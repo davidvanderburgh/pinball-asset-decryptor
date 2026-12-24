@@ -142,6 +142,11 @@ def _while_extracting(mfr):
     return bool(c.extract and (c.replace_audio or c.replace_video or c.replace_image or c.replace_text))
 
 
+def _time_machine(mfr):
+    """Going back to an earlier state of the project (PAD-2343, core/time_machine.py): every maker with a project."""
+    return bool(mfr.capabilities.extract)
+
+
 def _warm_start(mfr):
     from pinball_decryptor.plugins.stern import warm_start
     return warm_start.offered(mfr)
@@ -230,6 +235,7 @@ CORE_ROWS = [
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
     ("Pick while extracting", _while_extracting),
+    ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348 Stern Spike 2 first
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace

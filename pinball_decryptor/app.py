@@ -651,6 +651,7 @@ class App:
             self.window.show_picker()
         self._session_started = True
         self._early_start()
+        self._keeper_start()
         self._poll_queue()
         # Compose (not overwrite) the title: the manufacturer restore above
         # may already have detected the saved card and set its caption —
@@ -818,6 +819,10 @@ class App:
             jobs.close()
         try:
             self._early_stop()
+        except Exception:
+            pass
+        try:
+            self._keeper_stop()                 # PAD-2343: how the project was left
         except Exception:
             pass
         # Stop any preview that's still playing -- an ffplay child is a
@@ -990,6 +995,7 @@ class App:
     def _apply_manufacturer(self, mfr):
         self._current_mfr = mfr
         self._load_manufacturer_paths(mfr.key)
+        App._recover_project(self, self._project_folder())
         # The restored folder may already BE a project — put it (back) in
         # the title bar.  Without this, a restart showed the detected card's
         # caption while every tab pointed at the loaded project, and the
@@ -2283,6 +2289,8 @@ class App:
         if self._current_mfr.capabilities.write:
             self.window.write_upd_var.set(original)
 
+        if not App._keep_first(self, output_path):
+            return
         self._active_mode = "extract"
         self._cancel_requested = False
         self._last_extract_io = (original, output_path)
@@ -2700,6 +2708,8 @@ class App:
         # card (same as the file Extract path).
         self.window.write_assets_var.set(output_path)
 
+        if not App._keep_first(self, output_path):
+            return
         self._active_mode = "extract"
         self._current_run_is_direct_ssd = True
         self._cancel_requested = False
@@ -3104,8 +3114,11 @@ class App:
                                   write_output=output_dir)
         self._save_settings()
 
+        if not App._keep_first(self, assets_dir):
+            return
         self._active_mode = "write"
         self._scene_edits_run = assets_dir      # PAD-251: its scene edits, once it succeeds
+        self._built_point = self._kept_point
         self._cancel_requested = False
         self.window.set_running(True, mode="write")
         self.window.reset_steps(mode="write")
@@ -3361,8 +3374,11 @@ class App:
         self._record_path_history(write_assets=assets_dir)
         self._save_settings()
 
+        if not App._keep_first(self, assets_dir):
+            return
         self._active_mode = "write"
         self._scene_edits_run = assets_dir      # PAD-251: its scene edits, once it succeeds
+        self._built_point = self._kept_point
         self._current_run_is_direct_ssd = True
         self._cancel_requested = False
         self.window.set_running(True, mode="write")
@@ -3895,6 +3911,8 @@ class App:
             f"folder, and new files will be added.\n\nContinue?"
         ):
             return
+        if not App._keep_first(self, assets_dir):
+            return
 
         self.window.append_log(
             f"Applying delta: {os.path.basename(delta_path)}", "info")
@@ -4309,6 +4327,8 @@ class App:
                                    "an earlier import of this pack brought is replaced; your own "
                                    "modes stay." % (game_file.game_file_words(head), assets_dir)):
             return
+        if not App._keep_first(self, assets_dir):
+            return
         self.window.append_log("Importing mod pack started: %s" % os.path.basename(zip_path), "info")
 
         def _run():
@@ -4403,6 +4423,8 @@ class App:
         if not self.window.ask_with_details(
                 "Import Mod Pack", "\n\n".join(lines),
                 modpack.skipped_rows(plan), "Details — skipped files"):
+            return
+        if not App._keep_first(self, assets_dir):
             return
 
         # "started" / "completed" bracket + a by-kind breakdown at the end —
@@ -5023,6 +5045,8 @@ class App:
         # On the worker too: copying a few hundred clips into the new extract
         # froze the window for as long as it took, with the footer still on
         # the last job's number.  A failed apply stops the chain (see above).
+        if not App._keep_first(self, target_dir):
+            return
         self._transfer_worker(
             lambda: mod_transfer.apply_transfer(
                 source_dir, target_dir, plan, include_flagged=include_flagged,
@@ -6338,8 +6362,76 @@ class App:
         if early is not None:
             early.poke()
 
+    # -- PAD-2343: the project's earlier states -------------------------------
+    def _keeper_start(self):
+        """Keep how the open project was, a while after each change (Project > Change history)."""
+        if self._capture_run() and not os.environ.get("PAD_TIME_KEEPER"):
+            return
+        from .core import history_log, staged_changes
+        from .webui.time_keeper import TimeKeeper, modes_maker
+
+        def look():
+            folder = self._project_folder()
+            if not folder or not os.path.isdir(folder):
+                return None
+            return (folder,) + tuple(modes_maker(self.window))
+
+        self._keeper = TimeKeeper(self.root, look, lambda text, level="info": self.msg_queue.put(LogMsg(text, level)))
+        staged_changes.watch(self._keeper.poke)
+        history_log.WATCHERS.append(self._keeper.poke)
+        self._keeper.start()
+
+    def _keeper_stop(self):
+        keeper, self._keeper = getattr(self, "_keeper", None), None
+        if keeper is None:
+            return
+        from .core import history_log, staged_changes
+        staged_changes.unwatch(keeper.poke)
+        if keeper.poke in history_log.WATCHERS:
+            history_log.WATCHERS.remove(keeper.poke)
+        keeper.close()
+
+    def _keep_first(self, folder):
+        """Before something replaces a lot of the project in *folder*: keep how it is now.  False when the user
+        pressed Cancel meanwhile, or something else started: the caller stops there."""
+        self._kept_point = None
+        if getattr(self, "_keeper", None) is None or not folder:
+            return True
+        svc = self.window.service("shellx")
+        if svc is None or not svc.tm_first(folder):
+            return svc is None
+        self._kept_point = (folder, svc._tm_point) if svc._tm_point else None
+        return not self.window._is_running()
+
+    def _undo_words(self, folder):
+        """The last line of a question that throws changes away: whether they can come back."""
+        svc = self.window.service("shellx") if getattr(self, "_keeper", None) is not None else None
+        if svc is not None and svc._tm_on(folder):
+            return "You can take it back in Project > Change history."
+        return "It can't be undone."
+
+    def _recover_project(self, folder):
+        """A going back that was cut off (a crash, the power) left *folder* half changed: put it as it was before.
+        Returns the project's anchor when that changed something, else None."""
+        from .core import project_file, time_machine
+        try:
+            if not folder or not time_machine.unfinished(folder):
+                return None
+            if time_machine.recover(folder):
+                self.msg_queue.put(LogMsg("Going back to an earlier state was cut off, so PAD put the project as it "
+                                          "was before.", "warning"))
+            else:
+                self.msg_queue.put(LogMsg("Going back to an earlier state was cut off, and some files are in use by "
+                                          "another program. Close it and open the project again.", "error"))
+            return project_file.load_anchor(folder)
+        except (OSError, ValueError):
+            return None
+
     def _on_running_change(self, running):
         self._early_running(running)
+        keeper = getattr(self, "_keeper", None)
+        if keeper is not None:
+            keeper.set_running(running)
         self.jobs.running(running)
 
     def _early_running(self, running):
@@ -6858,8 +6950,10 @@ class App:
                        "untouched")
         if not messagebox.askyesno(
                 "Revert all changes",
-                "Revert all changes in:\n\n  %s\n\nThis:\n%s\n\nIt can't be "
-                "undone." % (assets_dir, "\n".join(bullets))):
+                "Revert all changes in:\n\n  %s\n\nThis:\n%s\n\n%s"
+                % (assets_dir, "\n".join(bullets), App._undo_words(self, assets_dir))):
+            return
+        if not App._keep_first(self, assets_dir):
             return
 
         # Say so in the log right away — the first worker line ("Checking for
@@ -6916,6 +7010,8 @@ class App:
 
         kinds = project_reset.normalise(kinds)
         if not kinds or not assets_dir or not os.path.isdir(assets_dir)                 or self.window._running:
+            return False
+        if not App._keep_first(self, assets_dir):
             return False
         everything = len(kinds) == len(project_reset.KEYS)
         labels = ", ".join(project_reset.LABELS[k] for k in kinds)
@@ -7395,7 +7491,14 @@ class App:
         # Scenes tab can go back to (edits are kept as they are made; there is no Save)
         built_from = getattr(self, "_scene_edits_run", None)
         self._scene_edits_run = None
+        kept, self._built_point = getattr(self, "_built_point", None), None
         if success and not self._cancel_requested and built_from and not is_extract:
+            if kept:
+                try:
+                    from .core import time_machine
+                    time_machine.mark(kept[0], kept[1], "Built a card")
+                except Exception:                               # noqa: BLE001
+                    pass
             try:
                 from .plugins.stern import scene_edit as _scene_edit
                 if os.path.isdir(os.path.join(built_from, *_scene_edit.RELDIR)):
@@ -9305,6 +9408,7 @@ class App:
         """Push an anchored project onto the UI: manufacturer, stock image,
         the folder itself (build location derives), options, file name."""
         from .core.admin import resolve_mapped_drive as _rmd
+        data = App._recover_project(self, folder) or data
         # THE PROJECT BEING LEFT IS SAVED FIRST, before one line of this
         # method has replaced anything on screen - the Multi-boot tab's form
         # is per-project state that nothing else on this path writes (see
@@ -9341,7 +9445,7 @@ class App:
         self.window.invalidate_asset_scans()
         self.window.append_log("Project loaded: %s" % folder, "success")
 
-    def _close_active_project(self):
+    def _close_active_project(self, quiet=False):
         """Point the UI at no project: clear the shared project-folder field
         (the Replace tabs mirror it), the title, and the saved restore
         state.  Used after archiving the open project — the tabs must not
@@ -9351,6 +9455,8 @@ class App:
         self._set_loaded_project(None)
         self.window.invalidate_asset_scans()
         self._save_settings()
+        if quiet:                               # PAD-2343: it opens again in a moment
+            return
         self.window.append_log(
             "Project closed. Emulate, Key Server and Visual Pinball still "
             "work; open or make a project to change the game.", "info")

@@ -30,7 +30,7 @@ anchor.  So:
 import os
 import shutil
 
-from .checksums import CHECKSUMS_FILE, md5_file, read_baseline_any
+from .checksums import TIME_MACHINE_DIR, CHECKSUMS_FILE, md5_file, read_baseline_any
 from . import project_file
 
 # Default build-output subfolder name (overridable per project via the
@@ -105,12 +105,13 @@ def project_sizes(folder, build_dir=None):
 def iter_fork_files(folder, build_dir=None):
     """Yield ``(abs, rel)`` for everything Save As copies: the whole tree —
     dotfiles and ``.orig/`` included (the fork must revert like the
-    original) — EXCEPT the build dir and any ``.hydrate/`` leftovers."""
+    original) — EXCEPT the build dir, any ``.hydrate/`` leftovers and the time
+    machine's copies (gigabytes; the copy starts keeping its own)."""
     build_abs = _build_abs(folder, build_dir)
     for dirpath, dirnames, filenames in os.walk(folder):
         dirnames[:] = [d for d in dirnames
                        if not _is_under(os.path.join(dirpath, d), build_abs)
-                       and d != HYDRATE_DIR]
+                       and d not in (HYDRATE_DIR, TIME_MACHINE_DIR)]
         for fn in filenames:
             abs_path = os.path.join(dirpath, fn)
             yield abs_path, os.path.relpath(abs_path, folder)

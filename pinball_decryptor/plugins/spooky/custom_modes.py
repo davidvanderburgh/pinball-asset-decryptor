@@ -276,6 +276,18 @@ def labels_of(game):
                   if fn.endswith(".json") and fn.startswith(pre))
 
 
+def label_for_name(name):
+    """PAD-2363: the port report an update's file name says, or "" (no size to tell two undated ones apart)."""
+    game, ver = game_of(name or ""), version_of(name)
+    if not game:
+        return ""
+    if ver:
+        return "%s-%s" % (game, ver) if load_port("%s-%s" % (game, ver)) else ""
+    labels = labels_of(game)
+    named = [lb for lb in labels if (load_port(lb) or {}).get("update_name") == os.path.basename(name)]
+    return named[0] if len(named) == 1 else labels[0] if len(labels) == 1 else ""
+
+
 def label_for_card(path):
     """The port report the selected update is (its game and version), or "".  Texas Chainsaw's,
     Halloween's and Ultraman's update names carry no date (tcm-1_00.pkg, code_H78.pkg): the port

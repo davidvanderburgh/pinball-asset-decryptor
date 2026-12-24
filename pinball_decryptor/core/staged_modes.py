@@ -20,9 +20,10 @@ MODULES = {
     "dp_modes": ("..plugins.proc_modes", "dp"),
     "cgc_modes": ("..plugins.padrules_modes", "cgm"),
     "spike1_modes": ("..plugins.padrules_modes", "s1m"),
+    "pedretti_modes": ("..plugins.padrules_modes", "pgm"),
 }
 #: the makers whose Write packs the title's folder as it is, untouched examples too
-PACKS_EXAMPLES = ("spooky_modes", "cgc_modes")
+PACKS_EXAMPLES = ("spooky_modes", "cgc_modes", "pedretti_modes")
 #: the makers whose update cannot hold a mode: Write puts them in a folder the Multi-boot tab puts on a card
 CARD_ONLY = ("bof_modes", "dp_modes")
 #: files of a title's folder besides its modes that the runtime plays

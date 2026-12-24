@@ -14,7 +14,8 @@ from pinball_decryptor.webui import write_scan
 
 ENV = {"jjp_modes": "PAD_JJP_MODES_DIR", "spooky_modes": "PAD_SPOOKY_MODES_DIR", "pb_modes": "PAD_PB_MODES_DIR",
        "bof_modes": "PAD_BOF_MODES_DIR", "ap_modes": "PAD_AP_MODES_DIR", "dp_modes": "PAD_DP_MODES_DIR",
-       "cgc_modes": "PAD_CGM_MODES_DIR", "spike1_modes": "PAD_S1M_MODES_DIR"}
+       "cgc_modes": "PAD_CGM_MODES_DIR", "spike1_modes": "PAD_S1M_MODES_DIR",
+       "pedretti_modes": "PAD_PGM_MODES_DIR"}
 MAKERS = {"jjp": "jjp_modes", "spooky": "spooky_modes", "pb": "pb_modes", "bof": "bof_modes", "ap": "ap_modes",
           "dp": "dp_modes"}
 

@@ -20691,7 +20691,7 @@ static void challenge_menu_frame(pm_reg *r)
                 int *secs = (int *)(sp + secs_at);                            /* BACK at its top runs its countdown out */
                 say("challenge menu: BACK at the top of the start menu PAD draws - its countdown (%d s) run out, the start "
                     "menu closes", *secs);
-                *secs = -1;
+                *secs = -1;                                  /* (the word after it is the second's fraction, a float) */
                 r[breg] &= ~(lbit | rbit);
                 both = 0;
             }
@@ -27593,16 +27593,23 @@ static unsigned smc_count_of(int row, unsigned v, unsigned card)
     return v < SMC_COUNT_MIN ? SMC_COUNT_MIN : v > SMC_COUNT_MAX ? SMC_COUNT_MAX : v;
 }
 
-#if !PM_A64
-/* the countdown into the game's two `mov rN, #9` (the seconds less one: it leaves below 0) */
+/* the game's own `mov rN, #9` holding *secs* less one instead (it leaves below 0): the 8 bits of a Spike 2 program's
+ * `mov`, the 16 at bit 5 of a Spike 3 one's `movz` (PAD-2371; tests lift it verbatim) */
+static unsigned smc_word_of(unsigned w, unsigned secs, int a64)
+{
+    if (a64) return (w & ~(0xffffu << 5)) | (((secs - 1u) & 0xffffu) << 5);
+    return (w & ~0xffu) | ((secs - 1u) & 0xffu);
+}
+
+/* the countdown into the game's two `mov rN, #9` */
 static void smc_put_word(struct site *x, unsigned secs)
 {
     unsigned *p, want;
     if (!x || !x->ok) return;
     p = (unsigned *)(unsigned long)x->addr;
-    want = (x->w0 & ~0xffu) | ((secs - 1u) & 0xffu);
+    want = smc_word_of(x->w0, secs, PM_A64);
     if (*p == want) return;
-    mprotect((void *)(unsigned long)(x->addr & ~0xfffu), 0x2000, 7);
+    mprotect((void *)((unsigned long)x->addr & ~0xffful), 0x2000, 7);
     *p = want;
     __builtin___clear_cache((char *)p, (char *)(p + 1));
 }
@@ -27623,7 +27630,6 @@ static void on_smc_open(pm_reg *r)
     (void)r;
     smc_countdown_put();
 }
-#endif
 
 static int smc_cfg_only(void) { return smc.read && smc.only; }
 
@@ -27633,7 +27639,6 @@ static void smc_arm(void)
     if (smc_menus_card_off) say("start menu: the custom start menus are switched off for this card");
     else if (smc_menus_row) say("start menu: CUSTOM START MENUS is %s now", custom_menus_off() ? "Off" : "On");
     if (!smc.count && !smc.count_row) return;
-#if !PM_A64
     if (fn("start_menu_open") && site("start_menu_count") && site("start_menu_count")->ok
         && site("start_menu_count_press") && site("start_menu_count_press")->ok) {
         smc_countdown_put();
@@ -27643,9 +27648,6 @@ static void smc_arm(void)
     } else {
         say("start menu: the port does not name the menu's countdown - it stays the game's own");
     }
-#else
-    (void)smc_count_of;                       /* Spike 3: no port names its countdown yet */
-#endif
 }
 
 /* Simon (2026-12-15, review): co-op's style step is open, or a style was taken - co-op letters the entry's line */
@@ -44968,7 +44970,9 @@ static int msel_wanted(void)
     if (n <= 0) return 0;
     raw[n] = 0;
     for (i = 0; i + 5 <= n; i++)
-        if ((!i || raw[i - 1] == '\n') && (str_starts(raw + i, "mode ") || str_starts(raw + i, "mode\t"))) return 1;
+        if ((!i || raw[i - 1] == '\n') && (str_starts(raw + i, "mode ") || str_starts(raw + i, "mode\t")
+                || str_starts(raw + i, "takeover") || str_starts(raw + i, "coopgame "))) return 1;   /* PAD-2371: so does
+                                     * the owner's own start menu with no mode on it (Fallout, whose modes PAD cannot start) */
     return 0;
 }
 #define MSEL_MSG_ID 0xC0093u             /* our borrow of the BALL line (STY_HINT_ID + 1) */

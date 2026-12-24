@@ -1,0 +1,10 @@
+name = Frenzy
+title = TARGET FRENZY
+start = r_ramp_make
+start_count = 3
+shots = r_standup_bot r_standup_top drop_1_l drop_2_lc
+points = 100000
+seconds = 20
+complete = 6
+complete_points = 1500000
+sound_start = sound_259

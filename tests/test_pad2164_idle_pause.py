@@ -141,7 +141,9 @@ def test_dutch_pinball_join_reads_the_row_before_the_runtime():
     join = d[d.index("def _join("):d.index("def _stock(")]
     assert "pm.load_idle(title)" in join
     assert join.index("pm.load_idle(title)") < join.index("make_runtime(")
-    assert 'pm.IDLE["on"]' in join[join.index("make_runtime("):]       # the page opens for the row alone
+    assert "page = pm.page_wanted()" in join                            # the page opens for the row alone
+    p = _src("tools", "spooky_emu", "modes", "proc", "padmodes_proc.py")
+    assert 'IDLE["on"]' in p[p.index("def page_wanted("):p.index("def join(")]
 
 
 def test_modes_md_documents_it():

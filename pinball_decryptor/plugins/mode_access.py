@@ -1,4 +1,5 @@
-"""Spoken scores' words in a title's mode folder (PAD-2138): Jersey Jack, Spooky and Pinball Brothers.
+"""Spoken scores' words in a title's mode folder (PAD-2138, PAD-2357): Jersey Jack, Spooky,
+Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball.
 
 Stern's spoken scores (:mod:`.stern.accessibility`, PAD-1589) on the makers whose games carry PAD's mode runtime. When
 the title's title.cfg says ``spoken_scores = on``, the Modes tab's build (and Try it) first makes the 34 number words
@@ -8,8 +9,8 @@ and puts them in the mode folder, where every writer carries them to the machine
     <mode folder>/speak/speak_NN_<word>.wav    the words, 16-bit PCM WAV
     <mode folder>/.speak_cache/                  the voice's own files, kept between builds
 
-With ``spoken_scores`` off the words are taken out again. With no voice the build goes on without them, and the
-runtime adds no Spoken Scores row (it needs every word)."""
+With ``spoken_scores`` off the words are taken out again. With no voice the build goes on without them: the P-ROC
+and Godot runtimes then add no Spoken Scores row, and the others keep the row but say nothing."""
 import filecmp
 import os
 import shutil
@@ -18,6 +19,9 @@ from ..core import accessibility as AC
 
 DIR_NAME = "speak"
 CACHE_NAME = ".speak_cache"
+
+#: title.cfg keys that do something with no .mode file (tools/dp_emu/mkdpmulti.py keeps the same list)
+ALONE_KEYS = ("practice", "colour_blind", "spoken_scores", "coop", "competition", "handicap", "difficulty", "idle_pause")
 
 
 def _title_cfg(mode_dir):
@@ -33,6 +37,12 @@ def _title_cfg(mode_dir):
     except OSError:
         pass
     return out
+
+
+def settings_on(mode_dir):
+    """True when *mode_dir*'s title.cfg turns on a feature that needs no mode, so the folder is worth a card."""
+    t = _title_cfg(mode_dir)
+    return any(t.get(k, "").lower() not in ("", "off", "no", "none", "0") for k in ALONE_KEYS)
 
 
 def wanted(mode_dir):

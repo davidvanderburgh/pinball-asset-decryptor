@@ -1,0 +1,12 @@
+name = Frenzy
+title = TARGET FRENZY
+start = left_loop
+start_count = 3
+shots = left_standups right_standups mini_standups genie_target
+points = 100000
+seconds = 20
+complete = 6
+complete_points = 1500000
+sound_start = sound_139
+lamps = g_enie g_e_nie ge_n_ie gen_i_e geni_e
+lamp_pattern = chase

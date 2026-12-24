@@ -388,6 +388,7 @@ The **Convert** column says it before you build:
 | Repackage | The slot's video in the wrong container: rewrapped, every frame kept |
 | Re-encode | The picture is converted: the only one that costs quality |
 
+- **A clip bigger than its slot** (Stern Spike 2) is converted to the slot's size, even with **Use my files as-is** ticked. Ticking its **Imported size** keeps your size.
 - **Encode your own?** Right-click > **What this slot needs…** gives the
   container, codec, size and frame rate, plus a ready ffmpeg command.
 - **MP4 or QuickTime** makes no difference on Stern Spike 2: the machine
@@ -599,7 +600,7 @@ on the game's own playfield picture, which was taken before the rings were
 fitted. **Ring map** in the toolbar hides or shows it. Which ring shows a
 given picture is decided by the game.
 
-### Attract screens (Stern Spike 2)
+### Attract screens (Stern Spike 2 and 3)
 
 The **Attract** tab lists the screens the game shows in attract mode, in
 order, named by what they show where the card says so (High Scores,
@@ -609,6 +610,8 @@ between them with **Add**, each for as many seconds as you like.
 **Play** shows the attract mode screen by screen, without sound, and lights the
 row on show. The screen times are measured for Godzilla LE 1.16, LE 1.17 and
 Pro 1.17; other games may differ a little from the machine.
+On Jersey Jack, Spooky and Pinball Brothers games, **Play** shows your own
+attract items.
 
 For a whole new game of your own, **Replace the game's attract** takes off
 every screen of the game's except its high score and champion screens, and
@@ -618,12 +621,15 @@ The high score screens keep the game's own words (GRAND CHAMPION, HIGH
 SCORE #1...): rename them on the Text tab. **Run in emulator** shows the
 result before you Write.
 
-### Start menu (Stern Spike 2)
+### Start menu (Stern Spike 2 and 3)
 
 The **Start Menu** tab lays out the menu that both flipper buttons open in
 attract. Drag its entries and folders on the map, and set how long the menu
 waits before it closes. **Play** on the preview steps through the menu with its
 countdown running. The tab's **?** explains each control.
+
+- **On Spike 3**, some games can't take every part of this. AC/DC, Star Wars
+  (Elwin) and The Walking Dead keep their own menu. The tab says what is left out.
 
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.

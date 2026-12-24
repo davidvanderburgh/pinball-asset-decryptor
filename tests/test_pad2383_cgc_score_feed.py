@@ -73,6 +73,7 @@ def test_video_modes_and_player_rules_go_in_the_script_the_machine_runs(tmp_path
     finally:
         sys.path.pop(0)
     assert MK.start_scripts(str(tmp_path)) == ["launch.sh", "service.sh"]
+    assert MK.start_scripts(str(tmp_path), {"rom": "cc_g11.1_3"}) == ["service.sh"]      # Cactus Canyon: once
 
 
 def test_the_network_page_promises_only_what_these_machines_have():

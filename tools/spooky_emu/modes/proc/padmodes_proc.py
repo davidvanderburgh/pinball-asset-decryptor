@@ -982,6 +982,14 @@ def make_lights(game, d):
         return None
 
 
+def page_wanted():
+    """Whether title.cfg asks for anything the settings page's mode does (its rows, the practice menu, co-op's
+    result, spoken scores)."""
+    # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134, PAD-2164, PAD-2138
+    return bool(LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or COMP["on"] or SAVED["on"] or PRACTICE["on"]
+                or IDLE["on"] or snd_rows_on() or ac_any())
+
+
 def join(game, mode_dir=None):
     """Read the mode files and add PadRuntime to the game (once)."""
     if _state["made"]:
@@ -1027,8 +1035,7 @@ def join(game, mode_dir=None):
         "beside %d game modes" % (len(modes), PRIORITY, known))
     if port:
         rt.write_port()
-    if (LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or COMP["on"] or SAVED["on"] or PRACTICE["on"]
-            or IDLE["on"] or snd_rows_on() or ac_any()):               # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134, PAD-2164, PAD-2138
+    if page_wanted():
         try:
             _state["page"] = make_page(game)
         except Exception:
@@ -1404,7 +1411,8 @@ AC_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eigh
 AC_HOLD, AC_GAP, AC_AGAIN = 2.0, 0.04, 30.0
 ACCESS = {"cvd_on": False, "cvd": 0, "sp_on": False, "sp": 0, "dir": "", "depth": 0, "hooked": False,
           "count": 0, "seen": set(), "said": 0, "said_at": 0.0, "said_n": -1, "said_p": -1,
-          "q": [], "n": 0, "busy_to": 0.0, "snd": {}, "end": None, "last": None, "hold_t0": None, "hold_said": False}
+          "q": [], "n": 0, "busy_to": 0.0, "snd": {}, "end": None, "last": None, "hold_t0": None, "hold_said": False,
+          "volume": None}       # a call that gives the speech's volume 0-1 (PAD-2357: Dutch Pinball's voice volume)
 
 
 def ac_any():
@@ -1502,6 +1510,9 @@ def load_access(title, mode_dir):
         n = sum(1 for i in range(len(AC_WORDS)) if os.path.isfile(ac_word_path(i)))
         log("spoken scores: %s on the settings page; %d of %d words in %s" % (
             "On" if ACCESS["sp"] else "Off", n, len(AC_WORDS), ACCESS["dir"]))
+        if n < len(AC_WORDS):                   # PAD-2357: a row that could say only some numbers is no use
+            ACCESS["sp_on"] = False
+            log("spoken scores: off, no row - it needs every word")
 
 
 def ac_word_path(i):
@@ -1567,12 +1578,15 @@ def hook_leds(game):
     if not leds:
         log("colour-blind inserts: this game has no LEDs")
         return
-    cls = type(leds[0])
+    classes = []                                # PAD-2357: a game can have more than one LED class
+    for x in leds:
+        if type(x) not in classes:
+            classes.append(type(x))
 
     def wrap(fn):
         def run(self, color, *a, **k):
-            if ACCESS["depth"]:
-                return fn(self, color, *a, **k)
+            if ACCESS["depth"] or len(getattr(self, "addrs", None) or (0, 0, 0)) != 3:
+                return fn(self, color, *a, **k)         # a one-colour lamp takes a brightness, not a colour
             ACCESS["depth"] += 1
             try:
                 try:
@@ -1583,14 +1597,16 @@ def hook_leds(game):
             finally:
                 ACCESS["depth"] -= 1
         return run
-    done = []
-    for nm in ("color", "fade_to_color", "color_with_fade"):
-        fn = getattr(cls, nm, None)
-        if fn is not None:
-            setattr(cls, nm, wrap(getattr(fn, "__func__", fn)))
-            done.append(nm)
     ACCESS["hooked"] = True
-    log("colour-blind inserts: %d LEDs, %s.%s remapped" % (len(leds), cls.__name__, "/".join(done)))
+    for cls in classes:
+        done = []
+        for nm in ("color", "fade_to_color", "color_with_fade"):
+            fn = getattr(cls, nm, None)
+            if fn is not None:
+                setattr(cls, nm, wrap(getattr(fn, "__func__", fn)))
+                done.append(nm)
+        log("colour-blind inserts: %d LEDs, %s.%s remapped" % (
+            sum(1 for x in leds if type(x) is cls), cls.__name__, "/".join(done)))
 
 
 def ac_ball_end(game):
@@ -1615,13 +1631,37 @@ def ac_say(p0, p1, scores, why):
 
 
 def _ac_play(i):
-    from pygame import mixer
+    """Play word i over whatever is playing -> its length in seconds."""
+    vol = ACCESS["volume"]
+    vol = 1.0 if vol is None else max(0.0, min(1.0, float(vol())))
+    try:
+        from pygame import mixer
+    except ImportError:         # American Pinball: its procgame plays through SDL2's own mixer (PAD-2357)
+        return _ac_play_sdl2(i, vol)
     s = ACCESS["snd"].get(i)
     if s is None:
         s = ACCESS["snd"][i] = mixer.Sound(ac_word_path(i))
-    s.set_volume(1.0)
+    s.set_volume(vol)
     s.play()
     return s.get_length()
+
+
+def _ac_play_sdl2(i, vol):
+    from ctypes import byref, c_int, c_ushort
+    from sdl2 import sdlmixer as M
+    s = ACCESS["snd"].get(i)
+    if s is None:
+        s = M.Mix_LoadWAV(ac_word_path(i).encode("utf-8"))
+        if not s:
+            raise RuntimeError("SDL2's mixer did not load it: %s" % M.Mix_GetError())
+        ACCESS["snd"][i] = s
+    M.Mix_VolumeChunk(s, int(vol * 128))
+    if M.Mix_PlayChannelTimed(-1, s, 0, -1) < 0:
+        raise RuntimeError("SDL2's mixer did not play it: %s" % M.Mix_GetError())
+    rate, fmt, chans = c_int(), c_ushort(), c_int()
+    M.Mix_QuerySpec(byref(rate), byref(fmt), byref(chans))
+    # a loaded sound is in the mixer's own format; the format's low byte is its bits a sample
+    return s.contents.alen / float(max(1, rate.value * chans.value * ((fmt.value & 0xFF) // 8)))
 
 
 def ac_tick(now, page):
@@ -1659,6 +1699,7 @@ def ac_tick(now, page):
         except Exception:
             log("spoken scores: %s did not play: %s" % (os.path.basename(ac_word_path(i)), traceback.format_exc()))
             ACCESS["q"] = []
+            return
         if not ACCESS["q"]:
             log("spoken scores: %d words played" % ACCESS["n"])
 
@@ -2027,8 +2068,11 @@ def _in_game(game):
 
 
 def _entering_initials(game):
-    """The game's high score entry is up (procgame.highscore's EntrySequenceManager or its initials mode)."""
+    """The game's high score entry is up (procgame.highscore's EntrySequenceManager or its initials mode; a game
+    on another framework gives its own answer as _state["initials"])."""
     try:
+        if _state.get("initials") is not None:
+            return bool(_state["initials"]())
         for m in list(getattr(game.modes, "modes", None) or []):
             if type(m).__module__.startswith("procgame.highscore") or "InitialEntry" in type(m).__name__:
                 return True
@@ -2144,22 +2188,37 @@ def _page_class(base):
             if COOP.get("result") is not None and not _in_game(self.game) and not _entering_initials(self.game):
                 res, COOP["result"] = COOP["result"], None
                 self.co_until, self.co_drawn = now + CO_RESULT, res
-                fake = {"cfg": {"panel_color": "000000"}, "total": 0, "title": res[0]}
-                scr = (True, res[1], dict((k, (t, 0xffd040 if k == 0 else 0xffffff)) for k, t in enumerate(res[2])))
                 log("co-op: in attract for %d s - %s, %s, %s" % (CO_RESULT, res[0], res[1], " / ".join(res[2])))
                 try:
-                    tcp = unity_client(self.game)
-                    if tcp is not None:
-                        unity_panel(tcp, fake, -1, scr)
-                    else:
-                        self.layer = panel_layer(self.game, fake, -1, scr)
+                    self.pad_show(res[0], res[1], [(t, 0xffd040 if k == 0 else 0xffffff)
+                                                   for k, t in enumerate(res[2])])
                 except Exception:
                     log("co-op: drawing the result failed: %s" % traceback.format_exc())
             elif self.co_drawn is not None and (now >= self.co_until or _in_game(self.game)):
-                self.co_drawn, self.layer = None, None
-                tcp = unity_client(self.game)
-                if tcp is not None:
-                    unity_clear(tcp)
+                self.co_drawn = None
+                self.pad_clear()
+
+        # ------------------------------------------------------------ our screens in attract
+        #: the settings page's help lines, and the practice menu's
+        PAGE_HELP = ("LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE", "BOTH FLIPPERS: SAVE AND CLOSE")
+        PR_HELP = ("FLIPPERS: CHOOSE   START: PLAY",)
+
+        def pad_show(self, title, value, lines):
+            """A title, a value under it and up to a few (text, colour) lines, on black over the game's attract.
+            A game on another framework draws its own way (PAD-2357)."""
+            fake = {"cfg": {"panel_color": "000000"}, "total": 0, "title": title}
+            scr = (True, value, dict(enumerate(lines)))
+            tcp = unity_client(self.game)
+            if tcp is not None:
+                unity_panel(tcp, fake, -1, scr)
+            else:
+                self.layer = panel_layer(self.game, fake, -1, scr)
+
+        def pad_clear(self):
+            self.layer = None
+            tcp = unity_client(self.game)
+            if tcp is not None:
+                unity_clear(tcp)
 
         # ------------------------------------------------------------ practice menu (PAD-2132)
         def pr_tick(self, now):
@@ -2211,11 +2270,8 @@ def _page_class(base):
 
         def pr_close(self, why):
             PRACTICE["open"] = self.pr_chord = self.pr_opening = False
-            self.layer = None
             try:
-                tcp = unity_client(self.game)
-                if tcp is not None:
-                    unity_clear(tcp)
+                self.pad_clear()
             except Exception:
                 pass
             log("practice: menu closed (%s)" % why)
@@ -2242,15 +2298,9 @@ def _page_class(base):
             return None
 
         def pr_draw(self, rt):
-            fake = {"cfg": {"panel_color": "000000"}, "total": 0,
-                    "title": "PRACTICE  (%d of %d)" % (PRACTICE["sel"] + 1, len(pr_picks(rt.pad_modes)) + 1)}
-            scr = (True, self.pr_name(rt), {0: ("FLIPPERS: CHOOSE   START: PLAY", 0xffffff)})
             try:
-                tcp = unity_client(self.game)
-                if tcp is not None:
-                    unity_panel(tcp, fake, -1, scr)
-                else:
-                    self.layer = panel_layer(self.game, fake, -1, scr)
+                self.pad_show("PRACTICE  (%d of %d)" % (PRACTICE["sel"] + 1, len(pr_picks(rt.pad_modes)) + 1),
+                              self.pr_name(rt), [(t, 0xffffff) for t in self.PR_HELP])
             except Exception:
                 log("practice: drawing failed: %s" % traceback.format_exc())
 
@@ -2276,24 +2326,14 @@ def _page_class(base):
                 + ((", prolonged competition %s" % CP_NAMES[COMP["row"]]) if COMP["on"] else "")
                 + ((", inactivity pauses timers %s" % IP_NAMES[IDLE["row"]]) if IDLE["on"] else "")
                 + ((", music mode %d (%s)" % (SND["mode"], SND["cfg"]["names"][SND["mode"] - 1])) if snd_rows_on() else ""))
-            self.layer = None
-            tcp = unity_client(self.game)
-            if tcp is not None:
-                unity_clear(tcp)
+            self.pad_clear()
 
         def draw(self):
             rows = page_rows()
             label, values, i, _put = rows[self.row]
-            fake = {"cfg": {"panel_color": "000000"}, "total": 0,          # opaque: attract text stays under it
-                    "title": "%s  (%d of %d)" % (label.upper(), self.row + 1, len(rows))}
-            scr = (True, values[i], {0: ("LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE", 0xffffff),
-                                     1: ("BOTH FLIPPERS: SAVE AND CLOSE", 0xffffff)})
             try:
-                tcp = unity_client(self.game)
-                if tcp is not None:
-                    unity_panel(tcp, fake, -1, scr)
-                else:
-                    self.layer = panel_layer(self.game, fake, -1, scr)
+                self.pad_show("%s  (%d of %d)" % (label.upper(), self.row + 1, len(rows)), values[i],
+                              [(t, 0xffffff) for t in self.PAGE_HELP])
             except Exception:
                 log("settings page: drawing failed: %s" % traceback.format_exc())
     return PadPage
@@ -3063,7 +3103,13 @@ def _runtime_class(base):
         def pr_tick(self, now):
             P = PRACTICE
             m = P["game"]
-            if m is None or P["ball_at"] <= 0 or P["flip_off"] or not self.ball_live:
+            if m is None or P["ball_at"] <= 0 or not self.ball_live:
+                return
+            if P["flip_off"]:
+                # PAD-2357: a mode of the game's own can turn them on again (Dutch Pinball's special flippers)
+                if getattr(self.game, "flippers_enabled", None) is True and now - P.get("off_at", 0.0) >= 0.25:
+                    P["off_at"] = now
+                    self.game.enable_flippers(False)
                 return
             if m["running"]:
                 P["started"] = True
@@ -3089,9 +3135,20 @@ def _runtime_class(base):
         def pr_ball_end(self):
             P = PRACTICE
             P["ball_at"] = 0.0
+            if P["game"] is not None:           # PAD-2357: an extra ball won in it would play the last ball again
+                try:
+                    p = self.game.current_player()
+                    if p is not None and int(getattr(p, "extra_balls", 0) or 0) > 0:
+                        log("practice: %d extra ball(s) not played, the practice game ends" % p.extra_balls)
+                        p.extra_balls = 0
+                except Exception:
+                    log("practice: the extra balls: %s" % traceback.format_exc())
             if not P["flip_off"]:
                 return
             P["flip_off"] = False
+            self.pr_flippers_on()
+
+        def pr_flippers_on(self):
             try:
                 self.game.enable_flippers(True)
             except Exception:
@@ -3102,10 +3159,7 @@ def _runtime_class(base):
             if P["game"] is None:
                 return
             self.pr_ball_end()
-            try:
-                self.game.enable_flippers(True)
-            except Exception:
-                pass
+            self.pr_flippers_on()
             if P["old_balls"] is not None:
                 try:
                     self.game.balls_per_game = P["old_balls"]

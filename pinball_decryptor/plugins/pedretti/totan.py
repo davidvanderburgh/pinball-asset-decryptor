@@ -14,14 +14,20 @@ sounds into ``sounds/`` (WAV) and the pictures into ``pictures/`` (PNG).
 Write rebuilds ``usb.so`` and ``dtt.so`` from the project's own copies with
 the changed sounds and pictures in them, moves the sound scripts on when a
 sound's length changed, and builds a full update zip shaped like the
-official one: the machine's USB update copies every file in the ``update``
-folder, so the zip carries them all, and ``dtt.so`` must always travel with
-the ``pp`` whose picture list matches it.  Any other file changed by hand in
+official one.  The machine's USB update copies only ``pp`` and
+``andata/{dtt,i2c,usb}.so``; the zip carries the whole folder as the
+official one does, and ``dtt.so`` must always travel with the ``pp`` whose
+picture list matches it.  Any other file changed by hand in
 the project's ``update`` folder goes in as it is.
 
 The Text tab's lines are the program's own (``pp_text``, PAD-2159): Write
 edits them into ``update/pp`` in place before it looks for changes, so the
 edited ``pp`` travels like any other changed file.
+
+Custom modes (the Modes tab, PAD-2384) go inside the ``pp`` of the update
+Write builds, for only that file reaches the machine
+(``tools/pedretti_emu/modes/mkpedmodes.py``).  The project's own ``pp``
+never holds them.
 """
 
 import os
@@ -170,6 +176,29 @@ class TotanWritePipeline(BasePipeline):
                 changed.append(rel.replace("\\", "/"))
         return sorted(changed)
 
+    def _modes(self):
+        """The project's custom modes: ``(maker module, folder, port)``, or None with none made."""
+        from .. import padrules_modes as RM
+        M = RM.maker("pgm")
+        label = M.label_for_extract(self.assets_dir)
+        folder = M.title_dir(label, seed=False) if label else ""
+        if folder and os.path.isdir(folder) and any(
+                fn.endswith(".mode") for fn in os.listdir(folder)):
+            return M.mk(), folder, M.load_port(label)
+        return None
+
+    def _put_modes(self, modes, new, work):
+        """The modes into the update's own copy of the game program."""
+        mk, folder, port = modes
+        out = os.path.join(work, "pp")
+        try:
+            n = mk.build(folder, port, new.get(_PP, self._path(_PP)), out)
+        except (mk.Refused, OSError) as e:
+            raise PipelineError("Repack", f"{e}. Nothing was written.")
+        new[_PP] = out
+        self._log(f"  {n} custom mode(s) put into the game program", "success")
+        return n
+
     def _run(self):
         self._set_phase(0)
         root = totan_root(self.original_zip)
@@ -207,11 +236,12 @@ class TotanWritePipeline(BasePipeline):
                 self._log(f"  {len(rels)} changed {label}(s)", "info")
                 for r in rels[:25]:
                     self._log(f"    {r}", "info")
-        if not (sounds or pictures or loose):
+        modes = self._modes()
+        if not (sounds or pictures or loose or modes):
             raise PipelineError("Scan",
                 "Nothing has been changed, so there is nothing to put in an "
-                "update. Swap a sound or a picture, or edit a line of text, "
-                "first.")
+                "update. Swap a sound or a picture, edit a line of text, or "
+                "make a custom mode first.")
 
         self._set_phase(2)
         work = pad_temp.mkdtemp(prefix="pad_totan_")
@@ -219,6 +249,7 @@ class TotanWritePipeline(BasePipeline):
             new = self._rebuild(sounds, pictures, work)
             for rel in loose:
                 new.setdefault(rel, self._path(rel))
+            n_modes = self._put_modes(modes, new, work) if modes else 0
             self._log(f"Building {os.path.basename(self.output_zip)}...",
                       "info")
             os.makedirs(os.path.dirname(self.output_zip) or ".",
@@ -244,7 +275,8 @@ class TotanWritePipeline(BasePipeline):
             f"Output: {self.output_zip}\n"
             f"Changed sounds: {len(sounds)}\n"
             f"Changed pictures: {len(pictures)}\n"
-            f"Changed lines of text: {n_text}\n\n"
+            f"Changed lines of text: {n_text}\n"
+            f"Custom modes: {n_modes}\n\n"
             f"Unzip it and copy its \"update\" folder to an empty USB drive. "
             f"Then install it from the machine's menu: 2026 REMAKE MENU, "
             f"NETWORK, UPDATE FROM USB DRIVE.")

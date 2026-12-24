@@ -108,7 +108,7 @@ EXPECTED = {
     "Transfer to a new version": _S23,
     "Fast multi-boot build and update": "Spike 2",
     "My machines": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky," + _S23,
-    "Captions": "Spike 2",
+    "Captions": _S23,
     "Co-op play": _FORMS,
     "Handicap": _FORMS,
     "Competition": "AP,BoF,DP,JJP,PB,Spooky," + _S23,

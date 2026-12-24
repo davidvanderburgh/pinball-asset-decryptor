@@ -393,6 +393,8 @@ CANT = [
      "these take new code as ROM chips, not from a USB stick"),
     ("Copy an update to a USB stick", {"Spike 1", "Spike 2", "Spike 3", "CGC"},
      "Write makes a whole card or drive for a Stern Spike or Chicago Gaming machine, not an update file"),
+    ("Default Settings", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
+     "the app only reads these ROMs and can't build a changed one"),
     ("Scenes", {"CGC"}, _CGC_SCREEN),
     ("Scenes", {"Spike 1"}, _DOT_MATRIX),
     ("Replace Text", {"JJP"}, "a Jersey Jack game's words are inside its sealed program, which can't be read or changed"),

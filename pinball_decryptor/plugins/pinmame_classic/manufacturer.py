@@ -37,6 +37,8 @@ class _ClassicManufacturer(Manufacturer):
     beta = True
     # No Images tab (PAD-2158): capture only, no Write, and the ROM draws
     # every display frame in code, so there is no picture file to swap.
+    # parity: with no Write there is no way to put a changed setting in the
+    # ROM, so there is no Default Settings tab (PAD-2424)
     capabilities = Capabilities(extract=False, capture=True)
     extract_phases = _capture.PHASES
     capture_phases = _capture.PHASES
@@ -126,6 +128,7 @@ class CapcomManufacturer(_ClassicManufacturer):
     input_spec = InputSpec(
         label="Capcom MAME ROM zips", extensions=(".zip",))
     pipeline_class = _capture.CapcomCapturePipeline
+    # parity: no Write, so no Default Settings tab either (PAD-2424)
     capabilities = Capabilities(extract=True, capture=True)
     extract_phases = _capture.CAPCOM_SOUND_PHASES
     combined_phases = _capture.CAPCOM_COMBINED_PHASES

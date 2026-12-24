@@ -693,6 +693,10 @@ class Machine:
     def free(self, mount):
         raise NotImplementedError
 
+    def free_for_root(self, mount):
+        """Free room counting what the file system holds back for root."""
+        raise NotImplementedError
+
     def remount(self, mount, rw):
         raise NotImplementedError
 
@@ -1355,7 +1359,9 @@ GAME_LINK = ('readlink /games/game 2>/dev/null || { [ -f /jjpe/gen1/setenv.sh ] 
              # PAD-2157: an American Pinball machine: the title PAD's update named (legends_of_valhalla)
              '{ [ -f /usr/local/lib/pad/src ] && G=$(' + _GAME_SH['ap'] + ') && [ -n "$G" ] && echo "/ap/$G/game"; } || '
              # PAD-2157: a Dutch Pinball machine (The Big Lebowski)
-             '{ [ -f /home/dp/game/run.sh ] && echo "/dp/tbl/game"; }')
+             '{ [ -f /home/dp/game/run.sh ] && echo "/dp/tbl/game"; } || '
+             # PAD-2383: a Chicago Gaming machine: the game PAD's Write named (mm_remake)
+             '{ [ -f /usr/local/lib/pad/cgc ] && G=$(' + _GAME_SH['cgc'] + ') && [ -n "$G" ] && echo "/cgc/$G/game"; }')
 DESCRIBE_SCRIPT = GAME_LINK + '; cat /etc/hostname 2>/dev/null; df -k /games 2>/dev/null | tail -n 1'
 
 #: the delta's view of a machine file: its size, then the sha1 of each block (busybox dd + sha1sum, both cards)
@@ -2177,6 +2183,14 @@ class SshMachine(Machine):
         toks = out.split()
         try:
             return int(toks[-3]) * 1024
+        except (IndexError, ValueError):
+            raise SendError("Couldn't read how much room the machine has on %s." % mount) from None
+
+    def free_for_root(self, mount):
+        _rc, out = self.sh("df -k %s | tail -n 1" % _q(mount))
+        toks = out.split()
+        try:
+            return (int(toks[-5]) - int(toks[-4])) * 1024
         except (IndexError, ValueError):
             raise SendError("Couldn't read how much room the machine has on %s." % mount) from None
 

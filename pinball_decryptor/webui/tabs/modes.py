@@ -2194,7 +2194,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if self._title_feed():                               # PAD-2101: a JJP or Spooky game's is kept with its modes
             self._publish_feed_title()
             return
-        from ...plugins.stern import score_feed as _SF
+        _SF = self._project_feed()
         prof = _SF.project_title(project) if project else None
         shown = bool(project) and prof is not None and not _SF.title_refusal(prof)
         on, url = _SF.own(project) if project else (False, "")      # PAD-1479: online co-op shows on its own box
@@ -2206,12 +2206,24 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             else:
                 note = _SF.NOTE
         live = bool(project) and _SF.live_on(project)                   # PAD-1575: also during the game
-        self.set(feed_shown=shown or on, feed_modes=False, feed_tip=self.FEED_TIP, feed_on=on, feed_url=url, feed_note=note, feed_note_kind=kind,
+        self.set(feed_shown=shown or on, feed_modes=False, feed_tip=getattr(_SF, "TIP", self.FEED_TIP), feed_on=on, feed_url=url, feed_note=note, feed_note_kind=kind,
                  feed_placeholder=_SF.PLACEHOLDER, feed_contract=_SF.contract(url),   # the Network tab shows it
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
                  feed_live_note=_SF.LIVE_NOTE if on and live and kind != "err" else "",
                  feed_overlay_tip=_SF.OVERLAY_TIP)
         self._feed_published()
+
+    def _project_feed(self):
+        """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383) or Stern's."""
+        try:
+            cgc = self._cgm_on()
+        except AttributeError:                              # no window (the tests' bare tab)
+            cgc = False
+        if cgc:
+            from ...plugins.cgc import score_feed
+        else:
+            from ...plugins.stern import score_feed
+        return score_feed
 
     def _feed_published(self):
         """PAD-2273: the Score feed page and its dot in the left menu are the Network tab's to set."""

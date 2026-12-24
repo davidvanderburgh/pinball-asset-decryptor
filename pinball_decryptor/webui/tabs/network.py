@@ -58,12 +58,18 @@ SPOOKY_SEND_INTRO = ("Changes go to the machine over your network instead of ins
                      "ends). Use Send to machine on the Write tab after you change something. Install an update "
                      "with Remote access on once first, from a USB stick. The machine's settings, audits and high "
                      "scores stay as they are.")
+#: PAD-2383: a Chicago Gaming machine's Send: the game's changed files go over, no installer card
+CGC_SEND_INTRO = ("Changes go to the machine over your network instead of with an installer card: only the files you "
+                  "changed are copied, and the game restarts on them (a game being played ends). Use Send to machine "
+                  "on the Write tab after you change something. Install a build with Remote access on once first, "
+                  "from the installer card. The machine's settings, audits and high scores stay as they are.")
 SEND_INTROS = {'jjp': JJP_SEND_INTRO, 'pb': PB_SEND_INTRO, 'bof': BOF_SEND_INTRO, 'spooky': SPOOKY_SEND_INTRO,
-               'ap': SPOOKY_SEND_INTRO, 'dp': SPOOKY_SEND_INTRO}
+               'ap': SPOOKY_SEND_INTRO, 'dp': SPOOKY_SEND_INTRO, 'cgc': CGC_SEND_INTRO}
 #: the makers remote access works on, for the note where it does not
 NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey Jack Pinball installs, '
                'Pinball Brothers Alien, Queen and ABBA updates, Barrels of Fun Labyrinth and Dune updates, '
-               'the updates of Spooky\'s Linux games, American Pinball updates and The Big Lebowski updates.')
+               'the updates of Spooky\'s Linux games, American Pinball updates, The Big Lebowski updates '
+               'and Chicago Gaming installer cards.')
 
 
 #: PAD-2273: the tab's pages, listed under it in the left menu as Play options' are: key, label, icon. Which of them
@@ -72,7 +78,7 @@ SUBS = (('feed', 'Score feed', 'upload'), ('wifi', 'Wi-Fi', 'online'), ('remote'
         ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'),
         ('league', 'League night', 'trophy'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
-BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp')
+BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp', 'cgc')
 
 
 def _maker(mfr):

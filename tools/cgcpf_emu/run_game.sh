@@ -25,6 +25,9 @@
 # CGCPF_AUDIO_FILE=<path>: SDL's disk driver writes the game's sound mix there
 # (raw s16 stereo at the game's rate) instead of the dummy driver.  Still
 # muted: no speaker is ever opened.
+# PAD_MODS=<folder>: its *.so load beside the shim, as the machine's startup.sh loads a card's
+# own pad_mods/cgc_feed.so (PAD-2383); PAD_FEED_DIR=<folder> holds that library's scorefeed.cfg.
+# The game then keeps this PC's network, or the score feed could reach nothing.
 set -u
 . "$(dirname "$0")/cgcpfpath.sh"
 BUILD= VISIBLE=0 AUDIO=0
@@ -72,11 +75,16 @@ cp "$CGCPF_SHIM" "$CGCPF_RIG/io/pfshim.so"
 python3 "$CGCPF_TOOLS/sw.py" home               # balls home, the coin door shut
 python3 "$CGC/cgcswitches.py" --rig cgcpf "$CGCPF_RIG" || echo "run_game.sh: no switch table" >&2
 [ "$AUDIO" = 1 ] && mkfifo "$CGCPF_RIG/io/audio.fifo"
+MODS= NONET=-n
+for f in "${PAD_MODS:-/nonexistent}"/*.so; do
+    [ -f "$f" ] && cp "$f" "$CGCPF_RIG/io/" && MODS="$MODS:/pfrig/io/$(basename "$f")"
+done
+[ -f "${PAD_FEED_DIR:-/nonexistent}/scorefeed.cfg" ] && cp "$PAD_FEED_DIR/scorefeed.cfg" "$CGCPF_RIG/io/" && NONET=
 chown -R "$UID_:$GID_" "$CGCPF_RIG/io" "$CGCPF_RIG/tmp" "$NV"
 echo "$BUILD" > "$CGCPF_RIG/build"
 
 ENVS="PATH=/usr/bin:/bin HOME=/home/ubuntu PF_RIG=/pfrig/io PF_NV=/pfnv PF_MODES=${CGCPF_MODES:-} \
-PF_SHIMLOG=/pfrig/io/shim.log LD_PRELOAD=/pfrig/io/pfshim.so \
+PF_SHIMLOG=/pfrig/io/shim.log LD_PRELOAD=/pfrig/io/pfshim.so$MODS PAD_FEED_DIR=/pfrig/io PAD_FEED_LOG=/pfrig/io/feed.log \
 SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy CGCPF_MARK=$CGCPF_RIG"
 # The disk driver writes inside the chroot: the io folder is /pfrig/io there.
 if [ "$AUDIO" = 1 ]; then
@@ -118,7 +126,7 @@ EOF
 # started this dies with it (tools/bof_emu learned it).  A private mount,
 # pid, network, UTS and IPC namespace: the game sees no network (it only
 # shows its IP) and cannot touch this PC's processes.
-setsid -f env CGCPF_MARK="$CGCPF_RIG" unshare -m -n -u -i -p --fork --propagation private \
+setsid -f env CGCPF_MARK="$CGCPF_RIG" unshare -m $NONET -u -i -p --fork --propagation private \
     bash "$CGCPF_RIG/ns.sh" < /dev/null > "$CGCPF_RIG/ns.out" 2>&1
 setsid -f env CGCPF_MARK="$CGCPF_RIG" python3 -u "$CGCPF_TOOLS/pfball.py" \
     < /dev/null > "$CGCPF_RIG/ball.log" 2>&1

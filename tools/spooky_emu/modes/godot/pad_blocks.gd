@@ -23,7 +23,8 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
 	"cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
 	"pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-	"startn", "endn"]                   # PAD-2240
+	"startn", "endn",                   # PAD-2240
+	"logn"]                             # PAD-2413
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2
@@ -240,6 +241,9 @@ static func _stmt(rd: Dictionary):
 		return ["words", t, has, v, _int(rd)]
 	if w == "log":
 		return ["log", _text(rd)]
+	if w == "logn":                     # PAD-2413: a number, by its name
+		var lt = _text(rd)
+		return ["logn", lt, _val(rd)]
 	if w == "startn" or w == "endn":    # PAD-2240: another of your modes, by its file's name
 		return [w, _text(rd)]
 	if w == "ctr":
@@ -766,6 +770,8 @@ func stmt(m: Dictionary, s: Array) -> void:
 			h.b_coil(m, n, s[2])
 	elif w == "log":
 		h.b_log("%s says: %s" % [m["name"], s[1]])
+	elif w == "logn":
+		h.b_log("%s says: %s = %d" % [m["name"], s[1], val(m, s[2])])
 
 
 # ------------------------------------------------------------ lamps

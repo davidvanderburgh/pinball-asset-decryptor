@@ -152,7 +152,7 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `panel` | middle | `middle`, `bottom` or `top` (the game's score panel is at the bottom on most titles), or `none` (no text panel: the mode's picture or video says it) |
 | `panel_at` | the `panel` place | the panel's own box, `x y w h` in percent of the screen (PAD-1515); it takes the place of `middle` / `bottom` / `top`, and `panel = none` still hides the panel and its text |
 | `title_at`, `value_at`, `timer_at` | where the panel puts them | the title's, the total's and the timer's own boxes, `x y w h` in percent of the PANEL (so they move with it). Set, the text is fitted into its box: as tall as the box, narrower when it would overflow its width, centred in it; in the game's font when one is set (scaled to the box), else the built-in font. Unset, the text sits where it always did (the game's font at its own size) |
-| `game_modes` | hold | `hold` (PAD-1348): while this mode runs, a start of the game's that goes through its class's start or restart (on Wonka 03.03: the multiballs, proven with the Gobstopper multiball) is refused and the game carries on as if it was not asked. Some game modes start another way (Wonka's Oompa hurry-up, Wonka Wash Frenzy) and are not held: this mode pauses for them, as `pause` does, and resumes after. Or the older choices for when a game mode or multiball runs: `pause` (timer held, shots not scored, panel hidden, lamps handed back), `end`, or `ignore` (none of these refuse the game's starts) |
+| `game_modes` | hold | `hold` (PAD-1348): while this mode runs, no game mode or multiball starts: every start and restart is refused (on Wonka 03.03 proven with the Gobstopper multiball) and the game carries on as if it was not asked. A lit mystery award stays lit for after the mode, and a hole gives the ball back in about 1.5 s (PAD-2445). A few game modes are not Mode objects at all (Wonka's Oompa hurry-up, Wonka Wash Frenzy) and are not held: this mode pauses for them, as `pause` does, and resumes after. Or the older choices for when a game mode or multiball runs: `pause` (timer held, shots not scored, panel hidden, lamps handed back), `end`, or `ignore` (none of these refuse the game's starts) |
 | `hold_multiballs` | yes | with `hold`: `no` lets the game's multiballs start (and pause this mode) |
 | `allow_game_modes` | none | with `hold`: the game's mode globals or classes (e.g. `mtv_mode`, `OompaHurryUp`) that may still start. With `hold` no ball is locked for a multiball the mode refuses either (PAD-2437): see "Locks while a mode holds the game off" |
 | `multiball` | none | `<balls> [ball save s]` (PAD-1353): 2-6 balls in play, ball save 0-120 s (10 when absent). When the mode starts the game serves balls until that many are in play, and serves back any that drain inside the ball save. One ball (or none) for 2 s, once the ball save and 3 s more have passed, ends the mode (`one ball left`), unless `multiball_until = last_ball`. With `seconds = 0` the mode has no clock: only that, or the ball's end, ends it |
@@ -320,6 +320,19 @@ they were, and a ball that was locked before the mode stays locked.
 - The number of balls each lock (`MultiballDevice`) is told to keep is noted when the mode starts. A
   lock told to keep more while it runs is told the noted number again.
 - A multiball named in `allow_game_modes` (its class or its global) locks balls as usual.
+
+## Holes while a mode holds the game off (PAD-2445)
+
+While a mode with `game_modes = hold` runs, a ball in a scoop, a VUK, a lockup or a saucer is kicked
+out about 1.5 s after it lands. The game's own kick-out waits for its shows to finish, which can take
+many seconds. Under a mode of yours that wait stops after 0.9 s and the kick goes.
+
+- The game's settle time (about half a second) and its kick-out warning flasher stay.
+- A ball your mode holds (`hold_ball`, `jm_hold_ball`) stays held until the mode lets go.
+- The trough and the auto plunger are left alone.
+- With no mode running, the game waits as long as it always did.
+- The log gives each ball's time: `mbd_scoop gave the ball back after 1.42 s`, with
+  `(the game was still waiting; let go at the cap)` when the wait was cut short.
 
 ## Flippers off (PAD-2437)
 
@@ -1961,7 +1974,9 @@ moved Elton John's, Godfather's and Pirates' starter lamps onto their start shot
 With `game_modes = hold` (the default) the runtime points the start and restart
 slots of every class derived from `Mode` or `MultiballRule` at its own gate: while
 one of ours runs, the gate refuses the start, and the game reads that as "did not
-start". The classes are found from the game's own exported typeinfo, so each title
+start". The game also calls some starts directly, without the slot (Godfather's
+Sicily multiball). So the start functions themselves are shut as well while the mode
+runs, and the game's own code goes back when it ends (PAD-2445). The classes are found from the game's own exported typeinfo, so each title
 brings its own. `jjpport.py` reports what the gate covers on a title (`hold` in its
 port report), read from the file the same way the runtime reads it in the game.
 
@@ -1977,7 +1992,9 @@ from the file (`hold.award_functions`, and a `hold: award gate shuts` line): God
 `ModeManager::award`; proven live: five action-button awards refused under a mode,
 all 8 put back, the game played on), Elton John 02.03 5, Pirates 01.01 5, Dialed In
 02.02 2, The Hobbit 04.02 6, Toy Story 02.04 1 and Wonka 03.03 1 (each has
-`ModeManager::award`). The runtime can shut up to 48.
+`ModeManager::award`). The runtime can shut up to 48. The mystery award is one of
+them too (PAD-2445): `mystery_shot_collect`, or `*mystery_shot_dispatch` on a title
+with no collect of its own (Guns N' Roses). Refused, it stays lit.
 
 | Image | Mode classes | Multiball classes | Slots (start, restart; multiball start, restart) | Library loads (2026-11-16 build) |
 |---|---|---|---|---|
@@ -1994,7 +2011,7 @@ all 8 put back, the game played on), Elton John 02.03 5, Pirates 01.01 5, Dialed
 the 40 named shots while PAD Mode ran. The Gobstopper multiball's start was refused
 three times (`HELD OFF the game's multiball gobstopper_mb`), and once PAD Mode's timer
 ran out the same shots started it (`went ahead`). The game's own modes stack on
-JJP titles, and some start without going through these slots: the Oompa hurry-up
+JJP titles, and some are not Mode objects, so no gate sees them: the Oompa hurry-up
 started while PAD Mode ran, PAD Mode paused for it (`PAUSED for oompa_hurryup (it
 started past the hold)`) and resumed when it was over. On Wonka Wonka Wash Frenzy also
 starts this way. Pirates has only two Mode classes: most of what it runs are

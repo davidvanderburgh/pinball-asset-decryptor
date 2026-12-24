@@ -3529,8 +3529,9 @@ HELP_CONTENT = {
          "- **Cache…** beside Browse lists every cached card with its size and last "
          "boot, and deletes any of them. The same cards are in **Manage disk space** "
          "(⚙ settings menu).\n"
-         "- Extracting a Spike 2 card keeps its decoded sounds too, so the next extract "
-         "of that card is much faster. They count toward the cache's size limit.\n"
+         "- Extracting a Spike 2 card or a SAM game file keeps its decoded sounds too, "
+         "so the next extract of it is much faster. They count toward the cache's size "
+         "limit.\n"
          "- Deleting is always safe: the card re-copies on its next boot. When disk "
          "space runs low the cache drops the longest-unbooted cards by itself."),
         ("Country, Power and Topper", [

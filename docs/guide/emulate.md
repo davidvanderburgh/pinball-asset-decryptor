@@ -71,8 +71,9 @@ nothing; one that isn't gets an amber notice naming each missing piece.
   distro disk), dropping the least recently used cards first. **Cache…**
   shows each card's image and whether a rig is using it, sets the limit, and
   deletes cards; deleting is always safe.
-- **Kept sounds:** extracting a Spike 2 card keeps its decoded sounds, so the
-  next extract of that card is much faster. They count toward the same limit.
+- **Kept sounds:** extracting a Spike 2 card or a SAM game file keeps its
+  decoded sounds, so the next extract of it is much faster. They count toward
+  the same limit.
 - **Use the extracted card** and **Use the last build** switch back to the
   project's own cards.
 

@@ -3651,7 +3651,8 @@ HELP_CONTENT = {
          "- **Faster starts after an edit.** With \"Apply my replaced assets\" "
          "ticked, the emulator saves the game once it has booted. If you then "
          "change only videos, or replace sounds, the next start skips the boot. "
-         "Anything else you change boots the game as usual. The log says which "
+         "On Spike 3, pictures of the same size skip it too. Anything else you "
+         "change boots the game as usual. The log says which "
          "one happened. If nothing changed, Restart game does a full boot."),
         ("Sound and video",
          "- **Volume** and **Mute** set the emulator's own sound, live, and are "

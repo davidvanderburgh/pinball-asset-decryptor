@@ -275,6 +275,7 @@ without them the game still runs and the log says save states are off.
 
 The differences:
 
+- **Faster starts after an edit.** Changed videos, same-size pictures and sounds that keep their packed size load from the saved boot. Text, layout, game settings and a sound that makes the bank grow need a full boot, and the log says why.
 - **Your own OTP key unlocks it.** The Emulate and Compare tabs stay locked
   until the key is on file; paste it in the key gate or point at a keyfile.
   The key is verified once and kept per user.

@@ -11,6 +11,7 @@ import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } fr
 import { skelRows } from "../core/skeleton.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { useNs } from "../core/store.js";
+import { openDialog } from "../core/dialogs.js";
 import { LookRow } from "../core/look.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { LookGL } from "./video_gl.js";
@@ -21,6 +22,7 @@ import { ContentSearch } from "../core/content_search.js";
 import { goTo } from "../core/goto.js";
 import { useClipScrub } from "../core/clipscrub.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
+import { ClipCutModal } from "./clip_cut.js";
 
 export const css = true;
 
@@ -29,8 +31,12 @@ export const css = true;
 const NOTES_KEY = "pad.video.notes";
 // a warning or an error about the clip stays in sight when the notes are folded
 const noteFolds = (n) => n.kind !== "err" && n.kind !== "warn";
+// the random clips submenu's last lines: each file, shown in the file browser
+const showClips = (rel, files) => (files.length ? [{ sep: true }, ...files.map((f) => (
+  { label: f.show, onClick: () => call("video.reveal_pick", rel, f.i) }))] : []);
 
 const T = {
+  part: "Keeps only a stretch of a clip, and crops its picture to the slot's shape. Your own file is not changed.",
   notesHide: "Hides the notes about this clip (its size, its sound, where it plays) so the players get more room. Warnings stay in sight. PAD remembers your choice.",
   notesShow: "Shows the notes about this clip again: its size, its sound and where it plays.",
   intro: "Assign a replacement clip to any slot — a matching clip is used as-is, anything else is auto-re-encoded — then build the update on the Write tab.",
@@ -1052,7 +1058,7 @@ const LOOK_TIP = "A theme's video look is a color filter the machine puts over e
 function ThemeLooks() {
   const t = useNs("themes");
   useEffect(() => { call("themes.refresh").catch(() => {}); }, []);
-  if (!t.stern || !t.on) return null;
+  if (!t.stern || !t.on || t.spike3) return null;
   const looks = (t.enabled && t.themes || []).filter((x) => x.video_on);
   const words = looks.length
     ? "Video looks: " + looks.map((x) => `theme ${x.n} (${x.name})${x.video_name ? " " + x.video_name : ""}`).join(", ")
@@ -1184,6 +1190,8 @@ export default function VideoTab() {
   // PAD-2345: the clip under the pointer, wherever on its row that is
   const scrubRef = useClipScrub("video", LookFilter, [s.rows, s.view, s.look, s.sharp]);
   const choose = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.choose", rel)); };
+  // PAD-2344: a stretch of a clip, and a piece of its picture
+  const cutClip = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.clipcut_open", rel)); };
   // PAD-838: a video file dropped on a row from the desktop is its replacement
   const dropOn = (rel) => {
     setSel(new Set([rel])); anchor.current = rel;
@@ -1245,6 +1253,7 @@ export default function VideoTab() {
     openMenu(at, [
       { label: "▶  Play original", onClick: () => playRow(rel, "orig") },
       { label: "Choose replacement…", onClick: () => choose(rel) },
+      info.cut && { label: "Use part of a clip…", onClick: () => cutClip(rel) },
       info.has_pick && { label: "▶  Play replacement", onClick: () => playRow(rel, "rep") },
       { label: "Compare side by side", onClick: () => openCompare([rel]) },
       info.see && { label: info.see.label, title: info.see.tip, onClick: () => call("video.see_game", rel) },
@@ -1269,13 +1278,15 @@ export default function VideoTab() {
       // PAD-446: more clips for this slot, one of them played at random each time
       info.variants && { label: info.variants.n ? `Random clips (${info.variants.n + 1} in turn)` : "Random clips", submenu: info.variants.why
         ? [{ label: "Why not this clip?", onClick: () => call("video.variants_why", rel) },
-           ...info.variants.files.map((f) => ({ label: `Take off ${f.name}`, onClick: () => call("video.remove_variant", rel, f.i) }))]
+           ...info.variants.files.map((f) => ({ label: `Take off ${f.name}`, onClick: () => call("video.remove_variant", rel, f.i) })),
+           ...showClips(rel, info.variants.files)]
         : [
           { label: info.variants.n ? "Add more clips to play at random…" : "Add clips to play at random…",
             disabled: info.variants.n >= info.variants.max, onClick: () => call("video.add_variants", rel) },
           ...(info.variants.n ? [{ sep: true }] : []),
           ...info.variants.files.map((f) => ({ label: `Take off ${f.name}`, onClick: () => call("video.remove_variant", rel, f.i) })),
           ...(info.variants.n > 1 ? [{ label: "Take them all off", onClick: () => call("video.clear_variants", rel) }] : []),
+          ...showClips(rel, info.variants.files),
         ] },
       { label: "This clip's length", submenu: [
         { label: `Follow the Trim / pad box (${info.length_follow})`, checked: info.length === "box", onClick: () => call("video.set_length", rel, null) },
@@ -1291,6 +1302,8 @@ export default function VideoTab() {
       { label: "Open in default app", onClick: () => call("video.open_default", rel, "orig") },
       info.open_rep && { label: "Open replacement in default app", onClick: () => call("video.open_default", rel, "rep") },
       { label: info.reveal, onClick: () => call("video.reveal", rel) },
+      info.show_rep && { label: info.show_rep, onClick: () => call("video.reveal_pick", rel) },
+      (info.show_rep || (info.variants && info.variants.n > 0)) && { label: "File locations…", onClick: () => openDialog("project_files", { slot: rel }) },
       info.partition && { label: "Find in Partition Explorer", onClick: () => call("video.find_in_partition", rel) },
       { sep: true }, marked([rel]),
     ]);
@@ -1383,7 +1396,7 @@ export default function VideoTab() {
       render: (r) => html`<span class="vid-repcell"><button type="button" class=${cx("vid-rep", r.rep_cls || "muted")}
         ...${tip(r.rep_tip ? r.rep_tip : r.rep_cls && profileLine(r, colorNs) ? { head: r.rep, lines: [profileLine(r, colorNs)] } : r.rep)}
         onClick=${(e) => { e.stopPropagation(); setSel(new Set([r.rel])); anchor.current = r.rel; choose(r.rel); }}>${r.rep}</button>${r.var
-        ? html`<span class="vid-var" aria-label=${`${r.var} more clips play at random`} ...${tip({ head: "Random clips", lines: [r.var_tip] })}><${Icon} name="shuffle" />+${r.var}</span>`
+        ? html`<span class="vid-var" aria-label=${`${r.var} more clips play at random`} ...${tip({ head: "Random clips", lines: [r.var_tip, ...(r.var_paths || [])] })}><${Icon} name="shuffle" />+${r.var}</span>`
         : null}</span>` },
     { key: "imp", label: "Imported", width: width("imp"), sort: "imp", title: RES_TIPS.imp,
       render: (r) => (r.ri ? html`<span ...${tip(RES_TIPS.imp)}>${r.ri}</span>` : "") },
@@ -1489,6 +1502,7 @@ export default function VideoTab() {
       ? { head: rep.path, lines: [repLine] } : rep.path)}>— ${rep.label}</span>` : null}
     <span class="grow"></span>
     <${Button} drop size="sm" onClick=${() => currentRel && choose(currentRel)} disabled=${!currentRel}>Choose…<//>
+    ${pv.cut !== false ? html`<${Button} size="sm" title=${T.part} onClick=${() => currentRel && cutClip(currentRel)} disabled=${!currentRel}>Use part…<//>` : null}
     ${pv.can_clear ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("video.clear", [pv.rel])}>Clear replacement<//>` : null}
   </div>`;
   const origHead = html`<div class="row vid-panehead">
@@ -1644,5 +1658,6 @@ export default function VideoTab() {
     ${spec ? html`<${SpecDialog} spec=${spec} onClose=${() => setSpec(null)} />` : null}
     ${q.open ? html`<${QualityWindow} q=${q} w=${s.words || {}} />` : null}
     ${best.open ? html`<${BestWindow} b=${best} w=${s.words || {}} />` : null}
+    ${s.clip_cut ? html`<${ClipCutModal} key=${s.clip_cut.rel} v=${s.clip_cut} plays=${enginePlays} proxyFormat=${proxyFormat} />` : null}
   </div>`);
 }

@@ -100,7 +100,15 @@ fi
 
 nbcap="$S1_WORK/ttyS4.cap"
 if [ -f "$nbcap" ]; then
-    if grep -qaE $'\x02\x11|\x03\xf9' "$nbcap" 2>/dev/null; then
+    if [ "$(cat "$S1_WORK/s1era" 2>/dev/null)" = early ]; then
+        # The 2012 cards speak s1early.py's wire format, which has neither
+        # frame.  Theirs is the health poll of the one board (node 8), sent
+        # round and round once the game has set the board up.
+        frames=$'\x88\x01\xff'
+    else
+        frames=$'\x02\x11|\x03\xf9'
+    fi
+    if LC_ALL=C grep -qaE "$frames" "$nbcap" 2>/dev/null; then
         echo "nodes_registered=1"
     else
         echo "nodes_registered=0"

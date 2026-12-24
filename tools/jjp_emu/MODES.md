@@ -523,7 +523,7 @@ The game's own timers, per runtime:
   runtime adds one and takes it back. The count is found by its code shape when the program loads
   (ABBA, Alien, Predator, Queen). An old build without it pauses PAD's mode clocks only; the log says so.
 - Spooky Godot (Looney Tunes) and Barrels of Fun: the game's `pause_timers()` / `resume_timers()`.
-- Spooky P-ROC: the game's `pause_timers()` where it has one (Rob Zombie). Otherwise each running mode's
+- Spooky P-ROC: the game's `pause_timers()` where it has one (Rick and Morty). Otherwise each running mode's
   delays (American Pinball's `pause_all_delays()`, with its `evt_pause_timer` event). Dutch Pinball's
   games show neither, so only PAD's mode clocks wait.
 - Spooky Unity: Scooby-Doo and Beetlejuice pause each running game timer (`Timer.Pause`). Evil Dead
@@ -796,16 +796,18 @@ another folder.
 ## Spike 2's rules (PAD-1508)
 
 What Spike 2 modes could do that these could not, now the same words on every runtime: JJP
-(`jjpmodes.c`), Spooky's four (Unity, Godot, P-ROC, pinHeck; `docs/plans/spooky_modes.md`) and Barrels of
-Fun's, which is Spooky's Godot runtime in BoF's games (`docs/plans/bof_custom_modes.md`, PAD-2156).
-The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`.
+(`jjpmodes.c`), Spooky's four (Unity, Godot, P-ROC, pinHeck; `docs/plans/spooky_modes.md`), Barrels of
+Fun's, which is Spooky's Godot runtime in BoF's games (`docs/plans/bof_custom_modes.md`, PAD-2156), and
+Pinball Brothers' (`tools/padvm/pbrules.h`; `docs/plans/pb_custom_modes.md`, PAD-2366).
+The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`. Pinball Brothers does
+not run `penalty`: a mode there can only add points.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `shot_points` | none | `<switches> <points>`, a line each (up to 8): a hit of one of these switches pays these points instead of `points`, and scores even when it is not in `shots`. The first line holding the switch wins |
 | `points_ladder` | fixed | `rising`: the Nth scoring shot pays N x its value (Spike 2's rising award) |
 | `end_shots` | none | switches whose hit ends the mode (scoring first if it is a scoring shot) |
-| `penalty` | none | `<switches> <points>`, a line each: a hit takes the points away, never below 0. Only where the game's own score call takes points away: Spooky's P-ROC titles. JJP's engine exports only `score_add_to_player_up` and Spooky's Unity, Godot and pinHeck award calls only add, so the check refuses it there by name |
+| `penalty` | none | `<switches> <points>`, a line each: a hit takes the points away, never below 0. Only where the game's own score call takes points away: Spooky's P-ROC titles. JJP's engine exports only `score_add_to_player_up` and Spooky's Unity, Godot and pinHeck and Pinball Brothers' award calls only add, so the check refuses it there by name |
 | `start_max` | 0 (no limit) | starts at most this many times a game |
 | `cooldown` | 0 | seconds after its end before it can start again; a new game clears it |
 | `start_also` | none | `<switches> [hits]`, a line each (up to 3), on top of `start`: these too must be hit (`hits` times, 1 when absent), in any order, before the start shots start it. Counted like the start count (`start_count_reset`) |
@@ -814,7 +816,7 @@ The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`.
 | `sound_at` | none | `<seconds left> <sound>`, a line each (up to 8): plays when the time left reaches that number, once a run (a countdown). The game's sound or a file of the mode's own, as the other `sound_*` keys |
 | `sound_shot_every` | 0 (every shot) | the shot sound on every Nth scoring shot only |
 | `in_place_of` | none | the game's modes (as `start_after` names them, without `any`): when the game starts one of them, this mode starts instead and the game's never runs (Spike 2's `in_place_of`). It is a start rule of its own. JJP: the hold gate refuses the game's start and the start tick starts ours (not on The Wizard of Oz's proc engine, which has no Mode class). Spooky: P-ROC, where every game mode goes through SkeletonGame's `game.modes.add` first, and Unity and Godot, where the runtime looks at the game's start of a mode first (PAD-2042); pinHeck sees a game mode only once it runs, so its check refuses it. Barrels of Fun: the game's `Modes.add` is looked at first; the trough, service, attract and other modes that run the game are refused by name (the port's `place_never`, PAD-2156) |
-| `inside` | none | `<a mode of ours>`: starts only while that mode runs and ends when it ends (`the mode it runs inside ended`), Spike 2's `inside`. Spooky only: ours run side by side there. JJP runs ours one at a time, so its check refuses it |
+| `inside` | none | `<a mode of ours>`: starts only while that mode runs and ends when it ends (`the mode it runs inside ended`), Spike 2's `inside`. Spooky and Pinball Brothers only: ours run side by side there. JJP runs ours one at a time, so its check refuses it |
 | `lamp_pattern` | blink, or solid with `lamp_blink = 0` | `solid`, `blink`, `pulse` (the colour rising and falling) or `chase` (one lamp at a time, in the `lamps` line's order); `lamp_blink` is its rate (flashes, pulses or chase steps a second) |
 | `colour_blind` | off | title.cfg: `red_green` or `blue_yellow` recolours the game's RGB inserts and ours (Spike 2's COLOR BLIND row). See Accessibility (PAD-2138). Not on pinHeck |
 | `spoken_scores` | off | title.cfg: `on` says each player's score at ball end in the computer's voice (Spike 2's SPOKEN SCORES row). Not on pinHeck |
@@ -839,6 +841,8 @@ a second); the untimed combo started C across a 7 s gap; A ran a second time and
 refused a third; and when the test switch started Candy Lane the gate held it off (`HELD OFF the
 game's mode cl_mode`) and RULES D started in its place. A's lamps chased 0, 1, 2. Wonka is not on
 free play: a rig game needs coins before Start, once the game is in attract.
+**Pinball Brothers, Predator 1.0.1** (hidden, muted, 2026-12-24; `tools/pb_modes/proof_pb2366.sh`): every
+rule but `penalty`, and `start_on` with `last_ball`, `ball_saved`, `extra_ball` and `multiball_end`.
 
 ## A wizard mode and a game type (PAD-1512)
 
@@ -1209,6 +1213,11 @@ mode that another mode's blocks start needs no start rule of its own. Each maker
 
 Every player logs "X starts the mode Y", "X ends the mode Y", "X asks the mode
 Y to start: it cannot start now" and "X asks for the mode Y: no such mode".
+
+The log block takes `what: "data"` with a value or a condition in `value`, and
+writes "name = 4" or "name = yes". The name is the block's `text`, or the item in
+words. Stern and JJP compile it to a log call; Pinball Brothers and Spooky play
+the word `logn '<name> <value>`, last in the word list.
 
 **In the app**, New mode offers the Stern tab's three ways: Blocks, C++ or the
 form. A Blocks or C++ mode has the form too, as its Settings page. The tab

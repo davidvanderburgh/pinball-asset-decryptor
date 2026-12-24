@@ -299,7 +299,10 @@ def test_a_fun_file_points_at_the_project_folder(game, tmp_path):
 
 
 def test_bof_is_a_default_settings_maker(game):
+    from pinball_decryptor.plugins.bof.manufacturer import BOFManufacturer
     assert DS.supported("bof")
+    # PAD-2356: without it the tab is hidden and Write never gets the values
+    assert BOFManufacturer().capabilities.settings_editor
     d = DS.read("bof", str(game[1]))
     assert d.rows and d.slots
 
@@ -341,6 +344,50 @@ def test_write_pipeline_bakes_only_when_asked(game):
     p.default_settings = {"settings": {"standard.balls_per_game": 5}}
     assert p._bake_defaults(str(binary / "gone")) == {}
     assert any("Couldn't write the default settings" in m for m in logs)
+    # so the app doesn't end with "The build carries your default settings"
+    assert p.default_settings is None
+
+
+def _bonjovi_binary(path):
+    """Bon Jovi's pack: the shared scripts sit under BICS_cooper."""
+    path.write_bytes(_pck_binary([(("BICS_" + S.STEM).encode(), _stem()),
+                                  (S.GAME.encode(), _game()),
+                                  (S.DATA.encode(), _data())]))
+
+
+def test_bon_jovi_reads_from_its_own_folder_and_says_it_cant_be_built(tmp_path):
+    binary = tmp_path / "BonJovi.x86_64"
+    _bonjovi_binary(binary)
+    d = S.read(str(tmp_path))
+    assert {r["name"] for r in d.rows} >= {"standard.balls_per_game",
+                                           "pricing.free_play"}
+    assert d.where == S.NO_BUILD_WHERE
+    # baked files are keyed by the path in the pack, so the packer finds them
+    _n, files = S.bake(str(binary), {"standard.balls_per_game": 5}, {})
+    assert set(files) == {"BICS_" + S.STEM}
+    fun = tmp_path / "bon-jovi_2026.10.01.fun"
+    fun.write_bytes(b"x")
+    assert S.read(str(fun)).where == S.NO_BUILD_FUN_WHERE
+
+
+def test_an_encrypted_script_is_refused_with_a_plain_reason(tmp_path,
+                                                            monkeypatch):
+    from pinball_decryptor.plugins.bof import pck_directory as pd
+    binary = tmp_path / "GDCraze_l.x86_64"
+    _bonjovi_binary(binary)
+    real = pd.read
+
+    def flagged(*a):
+        d = real(*a)
+        for e in d.entries:
+            e["flags"] |= 1
+        return d
+    monkeypatch.setattr(pd, "read", flagged)
+    for call in (lambda: S.read(str(binary)),
+                 lambda: S.bake(str(binary), {"standard.balls_per_game": 5},
+                                {})):
+        with pytest.raises(S.BofSettingsError, match="encrypted"):
+            call()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows path rules")

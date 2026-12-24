@@ -29,6 +29,7 @@ from ...core import payloads, rigdata, rigslot, runtime, timesync
 from ...core import wsl_up as _wsl_up
 from pinball_decryptor.webui import rig as _rig
 from pinball_decryptor.webui import runtime_prompt as _runtime_ui
+from ...plugins.stern.boot_steps import Spike1Boot
 from .. import emulate_spike1_core as s1
 from .. import compat
 from ..emulate_jjp_common import (RigTabMixin, audio_ctl_file, rig_off,
@@ -259,13 +260,12 @@ class EmulateSpike1Tab(RigTabMixin, TabService):
         if self._extracting:
             self._patch_row("state", "Extracting the game…")
             self.set(hint="")
-            self._footer_now("copy", 50, "Extracting the game…")
+        self._boot_begin(Spike1Boot)
 
         def on_line(line):
             # the extract phase ends when the game files land
             if "extracted" in line and "game files" in line:
                 self._extracting = False
-                self._footer("boot", None, "Booting…")
 
         def work():
             try:
@@ -304,10 +304,9 @@ class EmulateSpike1Tab(RigTabMixin, TabService):
                               "finish. The lines just above name what this "
                               "machine still needs — install those, then "
                               "press Start again.")
-                elif rc not in (0, None):
-                    self._log("Spike 1: start failed (exit %d)." % rc)
+                self._start_over(rc, s1.EXIT_TEXT.get(rc, ""))
             except Exception as exc:                       # noqa: BLE001
-                self._log("Spike 1: start failed: %s" % exc)
+                self._start_broke(exc)
             finally:
                 self._extracting = False
                 self._release()
@@ -320,6 +319,7 @@ class EmulateSpike1Tab(RigTabMixin, TabService):
         self._busy = True
         self._go_busy = True
         self._started_here = False
+        self._boot_clear()
         self._set_go("Stopping…", False)
 
         def work():
@@ -1257,6 +1257,8 @@ class EmulateSpike1Tab(RigTabMixin, TabService):
         label, hint = s1.state_text(info)
         if self._busy and self._extracting:
             label = "Extracting the game…"
+        elif self._boot_under_way():
+            label = self._boot.words
         vals = {"state": label}
         procs = info.get("game_procs", "0")
         vals["procs"] = "%s running%s" % (

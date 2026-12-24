@@ -3,7 +3,7 @@
  *   jjp_feed_harness <mode folder> <script>
  *
  * The folder holds scorefeed.cfg.  The script, one step a line, runs the game's hooks as the game would:
- *   start | ball <player> | players <n> | score <player> <points> | scorehook | ballend | attract | diag | zero
+ *   start | ball <player> | players <n> | score <player> <points> | scorehook | ballend | attract | diag | zero | left <n>
  *   | sleep <ms> | noattract (before anything: the title has no attract list, so the state says it) | state <n>
  *   | inplay <0|1> | result <player> <points> <won> <ms> <mode> (PAD-2293: a mode ended) | nocount <the same>
  * At its end it waits till every report and event was sent (or 40 s).  Log lines go to stderr. */
@@ -36,6 +36,8 @@ static int f_up(void) { return g_up; }
 static int f_players(void) { return g_players; }
 static int f_state(void) { return g_state; }
 static int f_inplay(void) { return g_inplay; }
+static int g_left = 2;                      /* balls left after this one, for the player up */
+static int f_left(void) { return g_left; }
 static void *sym(const char *name)
 {
     if (!strcmp(name, "_Z22score_get_player_scorei")) return (void *)f_score;
@@ -43,6 +45,7 @@ static void *sym(const char *name)
     if (!strcmp(name, "_Z25game_flow_get_num_playersv")) return (void *)f_players;
     if (!strcmp(name, "_Z14jjpe_state_getv")) return (void *)f_state;
     if (!strcmp(name, "_Z26game_flow_get_ball_in_playv")) return (void *)f_inplay;
+    if (!strcmp(name, "_Z34game_flow_get_balls_left_player_upv")) return (void *)f_left;
     return NULL;
 }
 
@@ -94,6 +97,7 @@ int main(int argc, char **argv)
         else if (!strcmp(w, "attract")) { g_inplay = 0; g_state = 2; run("HookAttractModeStart_"); }
         else if (!strcmp(w, "state")) g_state = (int)a;
         else if (!strcmp(w, "inplay")) g_inplay = (int)a;
+        else if (!strcmp(w, "left")) g_left = (int)a;
         else if (!strcmp(w, "diag")) run("HookDiagStart_");
         else if (!strcmp(w, "result") || !strcmp(w, "nocount")) {
             int p = 0, won = 0; long long pts = 0; long ms = 0; char name[64] = "";

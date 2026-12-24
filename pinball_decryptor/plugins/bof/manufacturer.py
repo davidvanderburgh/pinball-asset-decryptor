@@ -8,7 +8,8 @@ import os
 import sys
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
+                              PartitionImages, Prerequisite)
+from ...core.usb_update import UsbUpdate
 from .executor import create_executor
 from .games import FUN_FILE_TO_GAME, GAME_DB
 from .pipeline import DecryptPipeline, ModifyPipeline, detect_game
@@ -186,6 +187,11 @@ def build_prerequisites(platform=None):
             probe="command -v xvfb-run",
             reason="Headless X server — GDRE Tools needs it on Linux/WSL.",
             install_hint="apt-get install xvfb (in WSL)"),
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
     )
 
 
@@ -194,6 +200,9 @@ class BOFManufacturer(Manufacturer):
     display = "Barrels of Fun"
     games = _GAMES
     capabilities = Capabilities(
+        # PAD-2426: a Bon Jovi .fun is a disk image with the game's system
+        # inside.  The older games' .fun is one encrypted file
+        partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         # PAD-2125: the game's Godot screens as a Godot editor project (off
         # by default: recovering the pack adds minutes)
@@ -204,6 +213,9 @@ class BOFManufacturer(Manufacturer):
         replace_text=True,
         # PAD-2160: the Scenes tab lays out the Godot project's scenes
         godot_scenes=True,
+        # Default Settings tab (PAD-2356): the factory settings and high-score
+        # names in the game's own scripts (plugins/bof/settings.py)
+        settings_editor=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,
@@ -233,6 +245,7 @@ class BOFManufacturer(Manufacturer):
         # there back into the PCK.  audio_slot_dirs() restricts the scan to
         # that folder so the dot-prefixed import cache never shows up.
         replace_audio=True,
+        transcribe=True,  # PAD-2360: the words as each sound's comment
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Replace-Video tab.  BOF ships its mode videos as plain standalone
         # Ogg Theora entries in the PCK (Dune: 297 clips, 1280x720) — not as
@@ -256,6 +269,15 @@ class BOFManufacturer(Manufacturer):
         label="Barrels of Fun game files",
         extensions=(".fun",),
     )
+    partition_images = PartitionImages(
+        extensions=(".fun", ".img", ".raw"),
+        noun="game file", label="BoF updates and disk images",
+        field="Game File",
+        hint="The Bon Jovi update (.fun), or a disk image (.img, .raw)",
+        sub="Browse the Bon Jovi update or a disk image: see its partitions "
+            "and files, preview pictures and text, and extract any file or "
+            "folder.",
+    )
     # BOF flows match the upstream DECRYPT_PHASES / MODIFY_PHASES — see
     # plugins/bof/games.py.  5 phases each; the unified contract used to
     # silently clamp to 4.
@@ -272,6 +294,10 @@ class BOFManufacturer(Manufacturer):
     # Godot project, which Extract writes only when its box is ticked
     text_empty_hint = ("Extract again with Godot project ticked: the "
                        "game's text is read from its scenes and scripts.")
+
+    def open_partition_image(self, path):
+        from .explorer import FunImage
+        return FunImage(path)
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from ..stern import godot_text
@@ -341,6 +367,30 @@ class BOFManufacturer(Manufacturer):
     def audio_slot_dirs(self, assets_dir):
         """Restrict the Replace-Audio scan to the editable folder(s)."""
         return self._editable_roots(assets_dir)
+
+    def game_paths(self, assets_dir):
+        """The editable sounds are one flat folder of ``<name>-<hash6>.wav``;
+        hash6 begins the md5 of the sound's ``res://`` path, and every sound
+        has its ``.import`` sidecar at that path (PAD-2407)."""
+        import hashlib
+        from .inverse_converter import parse_source_name
+        out = {}
+        for root in self._editable_roots(assets_dir) or []:
+            pck, paths = os.path.dirname(root), {}
+            for folder, dirs, files in os.walk(pck):
+                dirs[:] = [d for d in dirs if not d.startswith(".") and d != os.path.basename(root)]
+                for name in files:
+                    if name.lower().endswith((".wav.import", ".ogg.import", ".mp3.import")):
+                        path = os.path.relpath(os.path.join(folder, name[:-len(".import")]), pck).replace(os.sep, "/")
+                        md5 = hashlib.md5(("res://" + path).encode("utf-8")).hexdigest()
+                        paths[os.path.splitext(name[:-len(".import")])[0], md5[:6]] = path
+            for folder, _dirs, files in os.walk(root):
+                for name in files:
+                    stem, hash6, _ext = parse_source_name(name)
+                    if (stem, hash6) in paths:
+                        rel = os.path.relpath(os.path.join(folder, name), assets_dir).replace(os.sep, "/")
+                        out[rel] = paths[stem, hash6]
+        return out
 
     def image_slot_dirs(self, assets_dir):
         """The Images tab lists the editable folder's pictures only: the
@@ -415,6 +465,18 @@ class BOFManufacturer(Manufacturer):
                 "but changes can't be built into an installable update yet, so "
                 "editing has no effect for now (see the Image Info window for "
                 "why, and how you can help).")
+
+    def usb_update(self, output_path, original_path):
+        key = detect_game(output_path) or detect_game(original_path or "")
+        if key == "bonjovi":
+            return UsbUpdate(output_path, why=BONJOVI_WHY)
+        if key is None:
+            return UsbUpdate(output_path, why="PAD can't tell which game this update is for. Pick the game's own "
+                                              ".fun file on the Extract tab, then try again.")
+        return UsbUpdate(
+            output_path, GAME_DB[key]["fun_file"],
+            steps=("Plug the stick into the machine and follow the update on its screen.",
+                   "Pull the stick out when the update is done."))
 
     def write_install_help(self):
         return ("1. Copy the output .fun file to a USB drive (FAT32).\n"

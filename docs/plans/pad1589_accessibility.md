@@ -181,4 +181,9 @@ display-list triple of its own over the modes' one, so a mode's picture and a ca
   newer one's words show. Words too long for two lines are shown a page at a time over the callout's length.
 * A sound the user replaced has no caption until its new words are known; the old words would be wrong.
 * mode.log says each one: `captions: shown | gone | replaced | next lines <key> request <n> <ms> "<words>"`.
-* Spike 2 only for now. Spike 3 needs the same two sound sites and an overlay list proven on its programs.
+* Spike 3 too (PAD-2399), from the same runtime code. Write reads each sound's key off the card's own `image.bin`, since
+  projects extracted before this change have none saved. The CAPTIONS row goes under Adjustments > Machine Settings >
+  Attract Mode, with the other rows this app adds. Star Wars 2025 (LE 0.96, Pro 0.84) and Walking Dead LE 0.92 have no
+  spare setting for a row, so Write says so and leaves captions off the card; Try it still shows them, and the later
+  builds (0.98 and 0.95) have room.
+* mode.log names only the first few captions unless the sound log is on (`soundlog.on`).

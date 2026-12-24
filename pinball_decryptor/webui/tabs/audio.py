@@ -244,6 +244,7 @@ _SHOT_TIP_PLAIN = ("Sounds the machine plays when a shot is hit while one of the
 _SHOT_MAX = 32
 
 from .. import compat, see_in_game
+from ..shellx_common import open_dialog, reveal_menu_label, reveal_picked
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import WAITING, LiveExtractMixin
 from ..song_cut import SongCutMixin
@@ -792,7 +793,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                  adv_cap=(mfr.key == "stern" or staged), adv_full=self._adv_full,
                  adv_profile=self._adv_norm,
                  sel=[],
-                 pex=bool(getattr(caps, "partition_explorer", False)),
+                 pex=mfr.finds_partition_files(),
                  profile_busy=False)
         self._audio_profile_btn._state = "normal"
         self._clear_preview()
@@ -915,6 +916,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             self._keep_whole = []
             self._cut_rels = []
             self._modes = {}
+
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._dup_groups, self._dup_scan_dir = None, ""
 
     def refresh_after_revert(self):
         self._changed = set()
@@ -2037,11 +2042,14 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if md:
             row["md"] = sorted(md)
             row["md_tip"] = self._modes_words(rel)
+            row["md_paths"] = [f for _m, f in sorted((self._modes.get(rel) or {}).items())]   # PAD-2430
         tn = self._turns.get(rel)
         mtn = self._mode_turns.get(rel) or {}
         if tn or mtn:
             row["tn"] = (len(tn) + 1 if tn else 0) + sum(len(v) + 1 for v in mtn.values())
             row["tn_tip"] = self._turns_words(rel)
+            row["tn_paths"] = list(self._turns.get(rel) or []) + [
+                f for _m, fs in sorted((self._mode_turns.get(rel) or {}).items()) for f in fs]
             if rel in self._random or self._mode_random.get(rel):
                 row["tr"] = True
         if rel in self._comments:
@@ -2284,7 +2292,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         offer = self._sm_offer
         project = self._scan_dir
         if (offer is None or offer.get("why") or not project or self._scanning
-                or "picks" in offer         # parity: the bank budget is Stern's sound banks (PAD-2134)
+                or "picks" in offer         # parity: the bank budget is Stern's sound banks
                 or not (any(self._modes.values()) or any(self._turns.values()))):
             self.set(mem=None)
             return
@@ -4789,7 +4797,12 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                           "action": "open_rep", "icon": "file"})
         items.append({"label": self._reveal_label(), "action": "reveal",
                       "icon": "folder"})
-        if self.window.tab_visible("Partition Explorer"):
+        if has_assignment:                          # PAD-2430: the picked files, not the game's own
+            items.append({"label": reveal_menu_label("replacement"), "action": "show_rep",
+                          "icon": "folder"})
+        if has_assignment or self._modes.get(rel) or self._turns.get(rel):
+            items.append({"label": "File locations…", "action": "locations", "icon": "folder"})
+        if self.mfr.finds_partition_files():
             items.append({"label": "Find in Partition Explorer",
                           "action": "find_pex", "icon": "search"})
         return items
@@ -4860,6 +4873,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             slot = self._by_rel.get(rel)
             if slot is not None:
                 self._reveal(slot.abs_path)
+        elif action == "show_rep":
+            return reveal_picked(self.ctx, self._assign.get(rel))
+        elif action == "locations":
+            open_dialog(self.ctx, "project_files", slot=rel)
         elif action in ("open_orig", "open_rep"):
             path = self._open_target(rel, action[5:])
             if path is None:
@@ -5264,7 +5281,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                                   " with EQ" if self._mode_eq(rel, m) else "")
                   for m, f in sorted(md.items())]
         picks = (self._sm_offer or {}).get("picks")
-        if picks:                   # parity: each maker names its own MUSIC MODE row (PAD-2134)
+        if picks:                   # parity: each maker names its own MUSIC MODE row
             return "Music modes - %s picks which plays: %s." % (picks, "; ".join(parts))
         return ("Music modes - the machine's MUSIC MODE setting picks which "
                 "plays: " + "; ".join(parts) + "." + self._modes_unticked())
@@ -5312,6 +5329,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                                 "action": "mode_level:%d" % m, "icon": "wave"})
                 sub.append({"label": "Take off mode %d's sound (%s)" % (m, os.path.basename(f)),
                             "action": "mode_off:%d" % m, "icon": "x"})
+                sub.append({"label": reveal_menu_label(os.path.basename(f)),
+                            "action": "mode_show:%d" % m, "icon": "folder"})
         if not why:
             sub.append({"sep": True})
             if self._modes_max() < self._modes_cap():
@@ -5377,6 +5396,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         f = md.get(m)
         if not f:
             return False
+        if kind == "mode_show":                     # PAD-2430
+            return reveal_picked(self.ctx, md.get(m))
         if kind == "mode_play":
             # the loudness box and the EQ (PAD-1774) are this file's own while it is in the pane
             return self._mode_pane_load(rel, m)
@@ -5561,6 +5582,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                                 "action": "turn_level:%d" % k, "icon": "wave"})
                 sub.append({"label": "Take off sound %d (%s)" % (k, os.path.basename(f)),
                             "action": "turn_off:%d" % k, "icon": "x"})
+                sub.append({"label": reveal_menu_label(os.path.basename(f)),
+                            "action": "turn_show:%d" % k, "icon": "folder"})
         # PAD-638: a slot with music mode files: each mode's file can have files in turn of its own
         md = self._modes.get(rel) or {}
         if md and not why:
@@ -5590,7 +5613,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                                 k, self._db_words(self._mode_level(rel, self._mturn(m, k)))),
                              "action": "mturn_level:%d:%d" % (m, k), "icon": "wave"},
                             {"label": "Take off sound %d (%s)" % (k, os.path.basename(f)),
-                             "action": "mturn_off:%d:%d" % (m, k), "icon": "x"}]
+                             "action": "mturn_off:%d:%d" % (m, k), "icon": "x"},
+                            {"label": reveal_menu_label(os.path.basename(f)),
+                             "action": "mturn_show:%d:%d" % (m, k), "icon": "folder"}]
         return {"label": ("Play at random" if tn and rel in self._random else "Play in turn")
                 + (" (%d sounds)" % (len(tn) + 1) if tn else ""),
                 "icon": "shuffle", "submenu": sub}
@@ -5606,6 +5631,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             return False
         m, k = nums[0], (nums[1] if len(nums) > 1 else 0)
         files = (self._mode_turns.get(rel) or {}).get(m) or []
+        if kind == "mturn_show":                    # PAD-2430
+            return 2 <= k < len(files) + 2 and reveal_picked(self.ctx, files[k - 2])
         if kind == "mturn_add":
             if len(files) + 1 >= _TURNS_MAX:
                 return False
@@ -5715,6 +5742,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             if why:
                 compat.messagebox.showinfo("Play in turn", why)
             return bool(why)
+        if kind == "turn_show":                     # PAD-2430
+            return 2 <= k < len(tn) + 2 and reveal_picked(self.ctx, tn[k - 2])
         if kind == "turn_add":
             if self._turns_why(rel) or len(tn) + 1 >= _TURNS_MAX:
                 return False
@@ -5936,7 +5965,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             from ...plugins.stern import sound_modes as _SMo
             offer = self._sm_offer or {}
             try:
-                if "shot_switches" in offer:    # parity: dispatch, the maker's port names its modes and shots (PAD-2134)
+                if "shot_switches" in offer:    # parity: dispatch, the maker's port names its modes and shots
                     got = ("", list(offer.get("shot_modes") or ()), list(offer.get("shot_switches") or ()), set())
                 else:
                     got = _SMo.shot_choices(assets)
@@ -5959,7 +5988,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 "shots": [{"value": str(i), "label": n} for i, n in switches],
                 # round 2: the conditions on the shot's light, and the shots whose light can be read
                 "lits": [{"value": v, "label": shot_lit_words(v) or "any time"} for v in SHOT_LIT
-                         # parity: only Stern's shot lights are read (PAD-2134 reads none elsewhere)
+                         # parity: only Stern's shot lights are read
                          if not v or (self._sm_offer or {}).get("shot_lit", True)],
                 "lit_ok": sorted(str(i) for i in lit),
                 "pick": os.path.basename(self._shot_pick) if self._shot_pick else "",

@@ -73,14 +73,7 @@ TITLE_NOTES = {
              "scores and text over it."),
 }
 
-#: watch.sh's step headers -> the footer ladder (copy = first chip).
-FOOTER_STEPS = (("== Setup ==", "copy", 0,
-                 "Setting up the emulator (once, about 700 MB)…"),
-                ("== Unpack ==", "copy", 0, "Unpacking the game…"),
-                ("== Board ==", "boot", None, "Starting the board…"),
-                ("== Game ==", "techalerts", None,
-                 "Starting the game (under a minute)…"),
-                ("== Ready ==", "run", None, "Game running"))
+#: the footer's row while no start is on show (those have their own steps)
 PHASES = ("Unpack", "Board", "Game", "Ready")
 
 #: watch.sh's exit codes that mean something a user can act on - Predator's

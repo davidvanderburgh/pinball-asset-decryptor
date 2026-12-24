@@ -55,6 +55,7 @@ class WilliamsManufacturer(Manufacturer):
     # runs on top).  GUI phase indicator switches to this set when
     # the user ticks "Use PinMAME runtime capture".
     combined_phases = COMBINED_PHASES
+    transcribe_renames = True
     transcribe_phases = ("Load model", "Transcribe", "Rename", "Write CSV")
     prerequisites = (
         Prerequisite(

@@ -43,7 +43,9 @@ enum { C_CMP = 1, C_AND, C_OR, C_NOT, C_RUN, C_CAN, C_LIT, C_STOCK, C_F, C_PL };
 enum { S_STARTM = 1, S_ENDM, S_UNLIGHT, S_ALLOFF, S_PASS, S_ADDT, S_SETT, S_SETL, S_SCORE, S_PROG, S_MB, S_COIL,
        S_TSTOP, S_SHOWOFF, S_SAVE, S_GSND, S_LAMPOFF, S_PANEL, S_SET, S_CHG, S_SETHITS, S_TSTART, S_IF, S_LAMP,
        S_LIGHT, S_FADE, S_TITLE, S_HUD, S_WORDS, S_LOG, S_CTR, S_AWARD, S_SHOW,
-       S_STARTN, S_ENDN };                 /* PAD-2240: last, so the others keep their numbers */
+       S_STARTN, S_ENDN,                   /* PAD-2240: last, so the others keep their numbers */
+       S_LOGN,                             /* PAD-2413 */
+       S_AT };                             /* PAD-2392: Try it: this block runs now */
 #define WHEN_RUNNING 0
 #define WHEN_IDLE 1
 #define WHEN_ANY 2
@@ -512,9 +514,16 @@ static void p_stmt(void)
     } else if (is(w, n, "log")) {
         emit(S_LOG);
         p_text();
+    } else if (is(w, n, "logn")) {                          /* PAD-2413: a number, by its name */
+        emit(S_LOGN);
+        p_text();
+        p_val();
     } else if (is(w, n, "startn") || is(w, n, "endn")) {    /* PAD-2240: another of your modes, by file name */
         emit(is(w, n, "startn") ? S_STARTN : S_ENDN);
         p_text();
+    } else if (is(w, n, "at")) {                            /* PAD-2392: only a watched Try it has these */
+        emit(S_AT);
+        p_int_out();
     } else if (is(w, n, "ctr")) {
         emit(S_CTR);
         p_int_out();
@@ -1355,6 +1364,21 @@ static void b_coil(int i, int k, int ms)
 /* ------------------------------------------------------------------ playing */
 static void run(int i, const u8 *p);
 
+/* PAD-2392: the Modes tab watches a Try it's blocks run. The emulator hooks this call (tools/pinheck_emu/blockwatch.py):
+ * mode *i* is about to run its block *n*. */
+void __attribute__((noinline)) pad_blk_at(int i, int n)
+{
+    __asm__ volatile("" : : "r"(i), "r"(n));
+}
+
+/* and reads the variables and timers where this says they are */
+const u32 pad_blk_layout[10] = {
+    BLK_RAM + __builtin_offsetof(struct bglob, magic), BLK_RAM + __builtin_offsetof(struct bglob, bm),
+    __builtin_offsetof(struct bmode, var), __builtin_offsetof(struct bmode, t_end),
+    __builtin_offsetof(struct bmode, nvars), __builtin_offsetof(struct bmode, ntimers),
+    (u32)&R.m[0].running, (u32)&R.m[0].ends_at, sizeof R.m[0], (u32)&GAME_player,
+};
+
 /* skip a body: past its count and length */
 static const u8 *body_end(const u8 *p)
 {
@@ -1593,6 +1617,9 @@ static const u8 *stmt(int i, const u8 *p)
         lb_end();
         break;
     }
+    case S_AT:
+        pad_blk_at(i, rd(&p));
+        break;
     case S_STARTN:
     case S_ENDN: {                                          /* PAD-2240: another of your modes */
         int j;
@@ -1639,6 +1666,16 @@ static const u8 *stmt(int i, const u8 *p)
         lb_begin(i);
         lb_s(" says: ");
         lb_text(b->text + k);
+        lb_end();
+        break;
+    case S_LOGN:
+        k = rd(&p);
+        v = val(i, &p);
+        lb_begin(i);
+        lb_s(" says: ");
+        lb_text(b->text + k);
+        lb_s(" = ");
+        lb_n(v);
         lb_end();
         break;
     case S_CTR: {

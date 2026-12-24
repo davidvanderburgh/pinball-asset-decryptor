@@ -138,9 +138,22 @@ if [ "$RC" != 0 ] || grep -aq 'Dumping FAILED' "$DDIR/dump.log"; then
 fi
 
 # --- while frozen: the disk, the renderer, the boards ----------------------
+rm -f "$SD/bridge.state"
+if [ -n "$BUSPTY" ]; then : > "$SD/bridge.req"; fi       # s3bridge.py answers while the copies are made
+# the files it has open (PAD-2381): a clip that is playing is part of the save
+{ readlink /proc/$PID/fd/*; awk '$6 ~ /^\// {print $6}' "/proc/$PID/maps"; } 2>/dev/null \
+    | sed -n 's|^/games/||p' | sort -u > "$SD/s3held"
 mkdir -p "$DDIR/up"
 for l in root games data connectivity; do
-    [ -d "$SD/$l.up" ] && cp -a "$SD/$l.up" "$DDIR/up/$l"
+    [ -d "$SD/$l.up" ] || continue
+    if [ "$l" = games ] && [ "${PAD_S3_SAVE_SKIP_BANK:-0}" = 1 ]; then
+        # the saved boot (s3warm.py) is loaded over the run's own edits: a
+        # changed sound bank (~1 GB) need not be in it
+        mkdir -p "$DDIR/up/games"
+        tar -C "$SD/games.up" --xattrs --exclude='image*.bin' -cf - . | tar -C "$DDIR/up/games" --xattrs -xpf -
+    else
+        cp -a "$SD/$l.up" "$DDIR/up/$l"
+    fi
 done
 rm -f "$SD/glstate.bin"
 if [ -e "$SD/padgl.ring" ] && pgrep -f "padglhost $SD/padgl.ring" >/dev/null; then
@@ -148,10 +161,16 @@ if [ -e "$SD/padgl.ring" ] && pgrep -f "padglhost $SD/padgl.ring" >/dev/null; th
     for _ in $(seq 1 100); do [ -e "$SD/glstate.req" ] || break; sleep 0.1; done
     if [ -s "$SD/glstate.bin" ]; then
         mv -f "$SD/glstate.bin" "$DDIR/glstate.bin"
+        python3 "$S/s3frames.py" save "$DDIR" "$SD"
     else
         rm -f "$SD/glstate.req"
         echo "[s3save] NOTE: the renderer gave no GL journal; a load rebuilds pictures as the game redraws"
     fi
+fi
+if [ -n "$BUSPTY" ]; then
+    for _ in $(seq 1 20); do [ -e "$SD/bridge.req" ] || break; sleep 0.1; done
+    rm -f "$SD/bridge.req"
+    [ -s "$SD/bridge.state" ] && mv -f "$SD/bridge.state" "$DDIR/bridge.state"
 fi
 thaw
 echo "[s3save] frozen $(( $(date +%s%3N) - T0 )) ms; $(du -sh "$DDIR" | cut -f1) raw"

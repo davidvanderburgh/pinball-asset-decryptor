@@ -91,6 +91,13 @@ if [ -n "${SPK_PAD_OVERLAY:-}" ] && [ -f "$SPK_PAD_OVERLAY/padmodes_proc.py" ] &
     rm -f "$G/config.yaml"; mv "$SPP_RIG/config.yaml.pad" "$G/config.yaml"
     echo "run_game.sh: Try it: $SPK_PAD_OVERLAY as pad/, config.yaml loads pad.padmodes_proc"
 fi
+# PAD-2392: a watched Try it (watch.id beside the modes): its Blocks modes keep their files in $SPP_RIG/blk
+# (netns.sh names it as PAD_BLK_DIR), where blkwatch.sh reads them.  Made anew at every start.
+rm -rf "$SPP_RIG/blk"
+if [ -f "$G/pad/watch.id" ] && [ -z "${SPP_MACHINE_GAME:-}" ]; then
+    mkdir -p "$SPP_RIG/blk"; chmod 777 "$SPP_RIG/blk"
+    cp "$G/pad/watch.id" "$SPP_RIG/blk/watch.id"
+fi
 # A machine game's replay (PAD-1806, ../spkreplayrun.sh): SPK_GAME_SETTINGS=<folder> holds the
 # machine's settings by their path under /game (RickAndMorty/config/game_user_settings.yaml).  Each
 # replaces the rig's file - a new file, never a write through the cache's hard link.

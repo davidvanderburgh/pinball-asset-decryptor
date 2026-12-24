@@ -49,7 +49,7 @@ from ...core.transcribe import CALLOUTS_CSV
 from ..williams import wpc_extract
 from .formats import (detect_game, find_card_layout, find_data_partition,
                       find_game_partition, is_img_file, read_mbr_partitions)
-from .games import GAME_DB
+from .games import GAME_DB, asset_subtrees
 from . import mapped_edit as ME
 from . import mods as M
 from . import video_modes as VM
@@ -114,7 +114,7 @@ _DERIVED_SUBDIRS = (DMD_SUBDIR, DCS_SUBDIR, NEW_AUDIO_SUBDIR, ART_SUBDIR,
 
 # Path of emmc.img inside the installer's P3 ext4 partition.  Same for
 # every CGC title we've inspected -- package.dat hardcodes it.
-EMMC_INNER_PATH = "/emmc.img"
+EMMC_INNER_PATH = "/emmc.img"     # a card whose layout could not be read
 
 # Subtree under the staging dir where we keep extracted partition images.
 # Lives on the executor side (in WSL: /var/tmp/cgc_stage_<pid>/).
@@ -237,6 +237,8 @@ class ExtractPipeline(BasePipeline):
         layout = _card_layout(self.img_path, game_key)
         data_part = layout["part"]
         direct = layout["kind"] == "direct"
+        emmc_path = layout.get("emmc_path") or EMMC_INNER_PATH
+        p_name = _part_name(layout)
         if direct:
             self._log(
                 f"  Game partition at sector {data_part['start_lba']} "
@@ -245,7 +247,7 @@ class ExtractPipeline(BasePipeline):
                 "info")
         else:
             self._log(
-                f"  Installer P3 at sector {data_part['start_lba']} "
+                f"  Installer {p_name} at sector {data_part['start_lba']} "
                 f"({data_part['size_bytes'] / (1024 ** 3):.2f} GiB ext4)",
                 "info")
 
@@ -270,8 +272,9 @@ class ExtractPipeline(BasePipeline):
                 )
                 self._set_phase(2)
             else:
-                self._log("Extracting installer data partition (P3)...", "info")
-                self._progress(0, 100, "dd P3")
+                self._log(f"Extracting installer data partition "
+                          f"({p_name})...", "info")
+                self._progress(0, 100, f"dd {p_name}")
                 self.executor.run(f"mkdir -p {stage} && rm -f {p3_exec}",
                                   timeout=30)
                 # Byte-exact copy (_dd_range): a partition whose size
@@ -286,9 +289,9 @@ class ExtractPipeline(BasePipeline):
                     timeout=_dd_timeout(data_part['size_bytes']),
                 )
                 self._progress(50, 100, "dump emmc.img")
-                self._log("Dumping emmc.img from P3...", "info")
+                self._log(f"Dumping emmc.img from {p_name}...", "info")
                 self.executor.run(
-                    f"debugfs -R 'dump {EMMC_INNER_PATH} {emmc_exec}' "
+                    f"debugfs -R 'dump {emmc_path} {emmc_exec}' "
                     f"{p3_exec} 2>&1",
                     timeout=900,
                 )
@@ -343,8 +346,10 @@ class ExtractPipeline(BasePipeline):
                 # staging peak is inner.img+assets, not emmc.img+inner.img+assets.
                 self.executor.run(f"rm -f {emmc_exec}", timeout=30)
             self._progress(50, 100, "rdump assets")
+            game_root = layout.get("root") or _game_root(
+                self.executor, inner_exec, info, "Extract")
             self._log(
-                f"Dumping {info['asset_subtree']!r} to staging...",
+                f"Dumping {game_root!r} to staging...",
                 "info")
 
             # rdump into a no-space staging path on the executor side.
@@ -359,13 +364,13 @@ class ExtractPipeline(BasePipeline):
                 f"rm -rf {rdump_stage_exec} && mkdir -p {rdump_stage_exec}",
                 timeout=30)
             rdump_out = self.executor.run(
-                f"debugfs -R 'rdump {info['asset_subtree']} "
+                f"debugfs -R 'rdump {game_root} "
                 f"{rdump_stage_exec}' {inner_exec} 2>&1",
                 timeout=1800,
             )
             # debugfs returns 0 even when rdump fails; verify at least
             # one file landed.
-            subtree_basename = info["asset_subtree"].rsplit("/", 1)[-1]
+            subtree_basename = game_root.rsplit("/", 1)[-1]
             file_count_str = self.executor.run(
                 f"find {rdump_stage_exec}/{subtree_basename} -type f 2>/dev/null "
                 f"| wc -l", timeout=60).strip()
@@ -386,7 +391,7 @@ class ExtractPipeline(BasePipeline):
             # against its true on-disk (inode) size and abort if any came
             # up short, so the user gets a clear disk-space error instead
             # of a quietly-incomplete extraction.
-            src_data = f"{info['asset_subtree']}/{info['data_dir']}"
+            src_data = f"{game_root}/{info['data_dir']}"
             staged_data = (f"{rdump_stage_exec}/{subtree_basename}/"
                            f"{info['data_dir']}")
             short = _verify_staged_sizes(
@@ -715,8 +720,9 @@ class ExtractPipeline(BasePipeline):
 
         rom_dir = os.path.join(self.output_dir, info["data_dir"], "rom")
         if not os.path.isdir(rom_dir):
-            self._log(f"  No {info['data_dir']}/rom/ directory — skipping DCS "
-                      f"audio decode.", "warning")
+            self._log("  This version has no 1998 sound ROMs, so there is no "
+                      "dcs_audio folder. Its sounds are in new_audio.",
+                      "info")
             return 0
         if dcs_decode.find_dcs_explorer(
                 log=lambda m: self._log(m, "info")) is None:
@@ -1207,7 +1213,8 @@ class WritePipeline(BasePipeline):
             # (the long way round does the same).
             self.executor = _HeldClock(tools, p3.before.clock)
             self._replay_stale_journal(self._stage_path(tools, p3.path),
-                                       "installer data partition (P3)")
+                                       "installer data partition "
+                                       f"({_part_name(self._layout)})")
             emmc = self._map_emmc(p3)
             parts.append((p3.path, p3.changes(p3.scan())))
             try:
@@ -1236,7 +1243,7 @@ class WritePipeline(BasePipeline):
         return ME.Delta(parts, self._check_cancel)
 
     def _map_emmc(self, p3):
-        """``/emmc.img`` as the card holds it: a :class:`mapped_edit.MappedFile`
+        """The card's ``emmc.img`` as it lies on it: a :class:`mapped_edit.MappedFile`
         over the card.  Its place must be the same before and after the
         journal of the partition it lies on was replayed."""
         from ..stern.ext4 import Ext4Error
@@ -1246,7 +1253,9 @@ class WritePipeline(BasePipeline):
             for reader in (p3.before.reader,
                            ME.Ext4Reader(f, 0, p3.src.size)):
                 try:
-                    ino = _ext4_lookup(reader, EMMC_INNER_PATH)
+                    ino = _ext4_lookup(
+                        reader, self._layout.get("emmc_path")
+                        or EMMC_INNER_PATH)
                     node = reader.read_inode(ino) if ino else None
                     size = node["size"] if node else 0
                     runs = reader._runs_flagged(node) if size else []
@@ -1344,7 +1353,8 @@ class WritePipeline(BasePipeline):
                              mod_plan):
         """Phase 2: put every changed file into the game partition staged at
         *inner_exec* and check it, without touching the output."""
-        inner_root = info["asset_subtree"]
+        inner_root = self._layout.get("root") or _game_root(
+            self.executor, inner_exec, info, "Write")
         card_dir = pad_temp.mkdtemp(prefix="pad_cgc_libs_")
         try:
             self._build_mods(inner_exec, mod_plan, changed, card_dir)
@@ -1409,6 +1419,8 @@ class WritePipeline(BasePipeline):
         # Stage the nested partitions on the executor side.
         data_part = self._layout["part"]
         direct = self._layout["kind"] == "direct"
+        emmc_path = self._layout.get("emmc_path") or EMMC_INNER_PATH
+        p_name = _part_name(self._layout)
         run_id = os.getpid()
         stage = _stage_dir_for(run_id, game_key)
         out_exec = self.executor.to_exec_path(self.output_img)
@@ -1433,7 +1445,8 @@ class WritePipeline(BasePipeline):
                 self._replay_stale_journal(inner_exec, "game partition")
                 inner_part = data_part
             else:
-                self._log("Extracting installer P3 from output .img...", "info")
+                self._log(f"Extracting installer {p_name} from output "
+                          f".img...", "info")
                 # Byte-exact (_dd_range) — see the matching note in
                 # Extract. Whole-MiB rounding here dropped P3's sub-MiB tail
                 # (Pulp Fiction P3 = 4607.998 MiB), so the round-tripped ext4 came
@@ -1455,16 +1468,16 @@ class WritePipeline(BasePipeline):
                 # Replay + retire the journal here, BEFORE any debugfs touches the
                 # filesystem, so the machine finds nothing to replay.
                 self._replay_stale_journal(
-                    p3_exec, "installer data partition (P3)")
+                    p3_exec, f"installer data partition ({p_name})")
                 self.executor.run(
-                    f"debugfs -R 'dump {EMMC_INNER_PATH} {emmc_exec}' "
+                    f"debugfs -R 'dump {emmc_path} {emmc_exec}' "
                     f"{p3_exec} 2>&1", timeout=900)
                 # Sanity-floor the dumped payload BEFORE we build on it.  If the
                 # source .img's emmc.img is empty/truncated (RTS's Pulp Fiction
                 # card shipped a 0-byte emmc.img carried straight from a bad
                 # source), the dump is empty too -- and the later staged-vs-
                 # repacked size guard can't catch it (0 == 0 passes).  A real
-                # payload is 2-4 GB; anything under 256 MB is broken.  Abort loudly
+                # payload is 0.7-4 GB; anything under 256 MB is broken.  Abort loudly
                 # here rather than flash a card the machine SHELL-ERRORs on.
                 self._verify_dumped_emmc(emmc_exec)
                 mbr_hex = self.executor.run(
@@ -1507,18 +1520,19 @@ class WritePipeline(BasePipeline):
                               seek=inner_part['start_bytes']),
                     timeout=_dd_timeout(inner_part['size_bytes']))
 
-                self._log("Re-packing installer P3 (emmc.img into P3)...", "info")
+                self._log(f"Re-packing installer {p_name} (emmc.img into "
+                          f"it)...", "info")
                 emmc_meta = _parse_inode_meta(
-                    self._inner_stat(p3_exec, EMMC_INNER_PATH))
+                    self._inner_stat(p3_exec, emmc_path))
                 self.executor.run(
-                    f"debugfs -w -R 'rm {EMMC_INNER_PATH}' {p3_exec} 2>&1 "
+                    f"debugfs -w -R 'rm {emmc_path}' {p3_exec} 2>&1 "
                     f"|| true", timeout=120)
                 self.executor.run(
-                    f"debugfs -w -R 'write {emmc_exec} {EMMC_INNER_PATH}' "
+                    f"debugfs -w -R 'write {emmc_exec} {emmc_path}' "
                     f"{p3_exec} 2>&1", timeout=900)
-                self._restore_meta(p3_exec, EMMC_INNER_PATH, emmc_meta,
+                self._restore_meta(p3_exec, emmc_path, emmc_meta,
                                    _parse_inode_meta(
-                                       self._inner_stat(p3_exec, EMMC_INNER_PATH)))
+                                       self._inner_stat(p3_exec, emmc_path)))
 
                 # debugfs `write` exits 0 even when it never created the file or
                 # ran P3 out of space partway.  e2fsck below can't catch that
@@ -1526,7 +1540,7 @@ class WritePipeline(BasePipeline):
                 # CLEAN filesystem.  On the machine it is exactly what the
                 # installer's `dcfldd if=/data/emmc.img` copy trips over as a
                 # "SHELL ERROR", so check presence + exact byte size here.
-                self._verify_repacked_emmc(p3_exec, emmc_exec)
+                self._verify_repacked_emmc(p3_exec, emmc_exec, emmc_path)
 
                 # Guard the unguarded debugfs re-pack: a P3 ext4 that ends up
                 # short or inconsistent makes the machine hang mounting /data at
@@ -1534,9 +1548,11 @@ class WritePipeline(BasePipeline):
                 # Fiction card). debugfs exits 0 on such damage, so verify the
                 # re-packed P3 read-only and abort loudly rather than shipping an
                 # image the on-machine kernel can't mount.
-                self._verify_partition_fs(p3_exec, "installer data partition (P3)")
+                self._verify_partition_fs(
+                    p3_exec, f"installer data partition ({p_name})")
 
-                self._log("Re-packing installer .img (P3 into output)...", "info")
+                self._log(f"Re-packing installer .img ({p_name} into "
+                          f"output)...", "info")
                 try:
                     self.executor.run(
                         _dd_range(p3_exec, out_exec, 0, data_part['size_bytes'],
@@ -2072,7 +2088,7 @@ class WritePipeline(BasePipeline):
                 f"The build was aborted; the original image is "
                 f"unchanged.\n\ndebugfs stat output:\n{out.strip()}")
 
-    # A real CGC install payload (emmc.img) is 2-4 GB; anything under this
+    # A real CGC install payload (emmc.img) is 0.7-4 GB; anything under this
     # is an empty/truncated payload the machine can't install.
     _MIN_PLAUSIBLE_EMMC = 256 * 1024 * 1024
 
@@ -2167,7 +2183,8 @@ class WritePipeline(BasePipeline):
                 r = Ext4Reader(f, data_part["start_bytes"],
                                data_part["size_bytes"])
                 ino = 2
-                for part in EMMC_INNER_PATH.strip("/").split("/"):
+                for part in (layout.get("emmc_path")
+                             or EMMC_INNER_PATH).strip("/").split("/"):
                     found = None
                     for name, child, _ft in r._iter_dir(r.read_inode(ino)):
                         if name == part:
@@ -2193,7 +2210,7 @@ class WritePipeline(BasePipeline):
         if size < self._MIN_PLAUSIBLE_EMMC:
             raise PipelineError("Verify",
                 f"The finished installer holds an empty or truncated emmc.img "
-                f"payload ({size:,} bytes; a real one is 2-4 GB). The machine "
+                f"payload ({size:,} bytes; a real one is 0.7 to 4 GB). The machine "
                 f"would reject it with a SHELL ERROR -- its copy step has "
                 f"nothing to write. This almost always means the ORIGINAL "
                 f".img you built from already has an empty payload: run Card "
@@ -2256,14 +2273,15 @@ class WritePipeline(BasePipeline):
             raise PipelineError("Stage partitions",
                 f"The source installer image holds an empty or truncated "
                 f"emmc.img payload ({size:,} bytes; a real payload is "
-                f"2-4 GB). Building from it would produce a card the machine "
+                f"0.7 to 4 GB). Building from it would produce a card the machine "
                 f"rejects with a SHELL ERROR (nothing to copy). The build was "
                 f"aborted; the original image is unchanged.\n\nThis almost "
                 f"always means the ORIGINAL .img you selected is itself bad — "
                 f"re-check or re-image your source installer, then rebuild.")
 
-    def _verify_repacked_emmc(self, p3_exec, emmc_exec):
-        """Check that ``/emmc.img`` inside the re-packed P3 exists and matches
+    def _verify_repacked_emmc(self, p3_exec, emmc_exec,
+                              emmc_path=EMMC_INNER_PATH):
+        """Check that *emmc_path* inside the re-packed P3 exists and matches
         the staged emmc.img byte-for-byte in size.
 
         The on-machine installer (pinstall) has no checksum of its payload --
@@ -2273,11 +2291,11 @@ class WritePipeline(BasePipeline):
         Neither is visible to ``e2fsck`` (both leave a consistent filesystem),
         so compare the inode size debugfs reports against the staged source.
         """
-        self._log("Verifying re-packed emmc.img inside P3...", "info")
+        self._log("Verifying the re-packed emmc.img...", "info")
         want = int(self.executor.run(
             _size_cmd(emmc_exec), timeout=10).strip())
         out = self.executor.run(
-            f"debugfs -R 'stat {EMMC_INNER_PATH}' {shlex.quote(p3_exec)} "
+            f"debugfs -R 'stat {emmc_path}' {shlex.quote(p3_exec)} "
             f"2>&1", timeout=60)
         m = re.search(r"\bSize:\s*(\d+)", out)
         got = int(m.group(1)) if m else None
@@ -2489,6 +2507,30 @@ class FlashImagePipeline(BasePipeline):
 # Helpers
 # ---------------------------------------------------------------------------
 
+def _part_name(layout):
+    """The log's short name for a layout's partition: ``P3``, or ``P2`` on a
+    card with a single Linux partition."""
+    return f"P{(layout.get('part') or {}).get('index', 3)}"
+
+
+def _game_root(executor, inner_exec, info, phase):
+    """The folder a game partition staged at *inner_exec* keeps the game in.
+    A title whose builds all use one folder has nothing to look up."""
+    subs = asset_subtrees(info)
+    if len(subs) < 2:
+        return subs[0]
+    for sub in subs:
+        cmd = shlex.quote(f"stat {_quote_dbg(sub + '/' + info['data_dir'])}")
+        out = executor.run(f"debugfs -R {cmd} {shlex.quote(inner_exec)} 2>&1",
+                           timeout=60)
+        if re.search(r"\bInode:\s*\d+", out or ""):
+            return sub
+    raise PipelineError(phase,
+        f"The card's game partition has no {info['display']} game folder "
+        f"({' or '.join(subs)}). The image may be damaged or be another "
+        f"kind of card.")
+
+
 def _card_layout(img_path, game_key):
     """:func:`formats.find_card_layout` for the pipelines (PAD-2220).
 
@@ -2501,10 +2543,11 @@ def _card_layout(img_path, game_key):
     except ValueError as e:
         raise PipelineError("Detect", str(e))
     if layout["kind"] == "unknown":
-        return {"kind": "installer", "part": find_data_partition(img_path)}
+        return {"kind": "installer", "part": find_data_partition(img_path),
+                "emmc_path": EMMC_INNER_PATH}
     if layout["kind"] == "direct":
         info = GAME_DB.get(game_key) or {}
-        layout["game_path"] = (f"{info.get('asset_subtree', '')}/"
+        layout["game_path"] = (f"{layout['root']}/"
                                f"{info.get('data_dir', '')}").rstrip("/")
     return layout
 

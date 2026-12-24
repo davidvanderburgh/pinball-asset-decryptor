@@ -29,8 +29,10 @@ class CGCManufacturer(Manufacturer):
         # PAD-2119: the Video Modes tab; Write builds the project's video modes into the card
         # (plugins/cgc/video_modes.py, PAD-1676).
         video_modes=True,
+        # PAD-2382: the Emulate tab (tools/cgc_emu, tools/cgcpf_emu)
+        emulate_cgc=True,
         # PAD-2162: custom modes, hosted in the remake's game program and put in by Write
-        cgc_modes=True,  # parity: PAD-2162 (the remake's own rules host; the WPC emumm program only, Cactus Canyon and Pulp Fiction left out)
+        cgc_modes=True,  # parity: the remake's own rules host (the WPC emumm program only, Cactus Canyon and Pulp Fiction left out)
         # WPC remakes (MM/AFM/MB) ship the original Williams ROM --
         # surfaces a "Decode DMD scenes (experimental)" checkbox that
         # decodes scenes/animations/fonts into output_dir/dmd/.
@@ -111,6 +113,7 @@ class CGCManufacturer(Manufacturer):
     write_phases = ("Detect", "Stage partitions", "Patch", "Write image")
     flash_phases = ("Check card", "Write image", "Verify card", "Flush")
     flash_skip_verify = True
+    transcribe_renames = True
     transcribe_phases = ("Load model", "Transcribe", "Rename", "Write CSV")
     # Flash-dialog wording.  CGC installs from a microSD card or a USB drive
     # (depends on the cabinet), so the noun covers both; the picker still

@@ -44,7 +44,7 @@ class StandIn : IBlocksHost {
     public Dictionary<string, int> Lamps = new Dictionary<string, int>();
     readonly List<KeyValuePair<string, double>> held = new List<KeyValuePair<string, double>>();
 
-    public double Now() { return SMode.Now; }
+    public double Now() { return BWatch.Clock(SMode.Now); }
     public void Log(string s) { Console.WriteLine(s); }
     public bool Playing() { return BallLive; }
     public bool InGame() { return BallLive; }

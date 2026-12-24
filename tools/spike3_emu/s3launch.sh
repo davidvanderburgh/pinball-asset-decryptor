@@ -20,6 +20,7 @@
 #                                           and log reader (../see_over_game.sh)
 #   s3launch.sh --load SLOT NAME            load save state NAME into the run
 #                                           on rig slot SLOT
+#   s3launch.sh --watch SLOT                which blocks of a Blocks mode run, pause and step
 #   s3launch.sh --slots list|label|delete ...   the Spike 3 save states
 #                                           (Spike 2's slots.sh, on these)
 #
@@ -175,6 +176,9 @@ case "${1:-}" in
     --see)
         PAD_SLOT=${2:?usage: s3launch.sh --see SLOT ACT} exec bash "$S/../see_over_game.sh" spike3 "${@:3}"
         ;;
+    --watch)
+        exec python3 "$S/blkwatch.py" "${2:?usage: s3launch.sh --watch SLOT}"
+        ;;
     --slots)
         shift
         PAD_S3_SAVES_LIST=1 exec bash "$S/../spike2_emu/slots.sh" "$@"
@@ -234,4 +238,6 @@ if [ -n "$RESTORE" ]; then
     RARGS=(--restore "$LD")
 fi
 echo "s3launch: starting slot $SLOT for $MIN min$( [ $AUDIO = 1 ] && echo ', with sound')"
+# PAD-2381: the app's own starts may skip the boot (s3warm.py); PAD_WARM=0 never does
+export PAD_WARM=${PAD_WARM:-1}
 PAD_S3_AUDIO=$AUDIO exec bash "$S/s3run.sh" "$CARD" --slot "$SLOT" --secs $((MIN * 60)) --window ${RARGS[@]+"${RARGS[@]}"}

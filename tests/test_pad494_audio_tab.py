@@ -6,6 +6,7 @@ cannot have them saying why. The Stern plugin's answer is stubbed (no card)."""
 
 import os
 
+from pinball_decryptor.webui.shellx_common import reveal_menu_label
 from tests.test_webui_audio import _open, _project, _sidecar, _wav
 from tests.webui_harness import web_app
 
@@ -72,6 +73,7 @@ def test_a_sound_takes_a_file_for_another_music_mode(tmp_path, monkeypatch):
                                   "Play mode 2's sound (Orchestral jackpot.wav)",
                                   "Loudness of mode 2's sound (0 dB)…",
                                   "Take off mode 2's sound (Orchestral jackpot.wav)",
+                                  reveal_menu_label("Orchestral jackpot.wav"),
                                   "Add a music mode…", "Name the music modes…"]
         assert w.call("audio.menu_action", "mode_play:2", REL) is True
         assert w.state("audio")["panes"]["rep"]["name"] == \

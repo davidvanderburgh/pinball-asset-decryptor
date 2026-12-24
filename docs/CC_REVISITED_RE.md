@@ -60,6 +60,15 @@ Key facts:
   (`installer P3 → emmc.img → inner P2`) is directly reusable; what's new is the
   **game** (not in the game DB) and its **asset formats**.
 
+## The 1.1.7 card (Lyman Sheats' code)
+
+CGC's `Lyman_Sheats_1.1.7.img` holds the same game in a new system: one ext4
+partition, the payload at `/opt/pinstall/emmc.img`, the game in `/opt/pin`, no
+`ccdata/rom/`, and a stripped `pin` built as ARM code. `usb.so` and `cgc.so`
+use the same containers and ciphers. All 757 sounds have the same names and
+content as in 1.1.5, and both have 2044 pictures. See "The one-partition
+installer" in [architecture/cgc.md](architecture/cgc.md).
+
 ## Game asset inventory  (`emmc.img:P2:/home/debian/pin/`)
 
 ```

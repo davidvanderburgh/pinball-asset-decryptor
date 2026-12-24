@@ -1,4 +1,5 @@
-"""Practice mode on every maker that runs it (PAD-2004 Stern, PAD-2132 JJP, Spooky, Pinball Brothers).
+"""Practice mode on every maker that runs it (PAD-2004 Stern, PAD-2132 JJP, Spooky, Pinball Brothers,
+PAD-2357 Barrels of Fun, American Pinball, Dutch Pinball).
 
 A player picks one mode at the start of a game and plays only that mode, as a practice game: each player plays it
 once, the ball drains a moment after the mode ends, and the game ends after the last player. Practice games keep
@@ -7,7 +8,7 @@ off the game's high scores and the score feed.
 The numbers every runtime shares live here. Each maker's rows are drawn by its own code:
 
 * Stern Spike 2 and Spike 3: ``plugins/stern/mode_select.py`` (modeselect.cfg, the runtime's PRACTICE rows);
-* JJP, Spooky and Pinball Brothers: title.cfg ``practice = on`` in the shared mode-file format
+* the other makers: title.cfg ``practice = on`` in the shared mode-file format
   (``tools/jjp_emu/MODES.md`` "Practice mode"), rows from ``tools/jjp_emu/mkjjpmodes.py`` ``practice_rows``, which
   carries the same numbers (``tests/test_pad2132_practice.py`` pins them together).
 """
@@ -28,7 +29,7 @@ ENTRY_PREFIX = "PRACTICE: "
 ENTRY_CHARS = 31
 
 #: makers whose mode runtime plays practice games from title.cfg's ``practice`` (the mode-file format)
-MODE_FILE_MAKERS = ("jjp", "spooky", "pb")
+MODE_FILE_MAKERS = ("jjp", "spooky", "pb", "bof", "ap", "dp")
 
 
 def save_values(top=SAVE_TOP):

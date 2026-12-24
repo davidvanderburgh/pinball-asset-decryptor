@@ -43,7 +43,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SUFFIX = ".blocks.json"
 
+_BW = []
 _JB = []
+
+
+def bw():
+    """core/block_watch.py, loaded once by its path as :func:`jb` is (PAD-2392)."""
+    if not _BW:
+        spec = importlib.util.spec_from_file_location(
+            "pad_block_watch", os.path.join(REPO, "pinball_decryptor", "core", "block_watch.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _BW.append(mod)
+    return _BW[0]
 
 
 def jb():
@@ -106,7 +118,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk",
          "place", "pass",                             # PAD-2038: last, so the others keep their numbers
          "startn", "endn",                            # PAD-2240: start / end another of your modes, by file name
-         "logn")                                      # PAD-2413: a log line of a number: its name, then the value
+         "logn",                                      # PAD-2413: a log line of a number: its name, then the value
+         "at")                                        # PAD-2392: Try it: this block runs now
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -472,8 +485,23 @@ class _Cfg:
         v = b.get(key)
         return ("1 %s" % self.val(v)) if isinstance(v, dict) else "0 n 0"
 
-    def body(self, lst):
-        out = [s for s in (self.stmt(b) for b in lst or []) if s]
+    #: PAD-2392: a watched build's block numbers, by id(block); None in everything a machine gets
+    ids = None
+
+    def watch(self):
+        """Try it's build: an ``at <number>`` before each block, which the runtime says and can stop at -> how many."""
+        blocks = bw().block_ids(self.prog)
+        self.ids = {id(b): i for i, (_p, b) in enumerate(blocks)}
+        return len(blocks)
+
+    def body(self, lst, hat=None):
+        out = []
+        if self.ids is not None and hat is not None:
+            out.append("at %d" % self.ids[id(hat)])
+        for b in lst or []:
+            s = self.stmt(b)
+            if s:
+                out += ["at %d" % self.ids[id(b)], s] if self.ids is not None else [s]
         return " ".join(["%d" % len(out)] + out)
 
     def show_table(self, b):
@@ -693,18 +721,39 @@ def _ops(lst):
     return out
 
 
-def cfg_lines(program, port, files, slug="mode"):
+def watch_line(count, key):
+    """PAD-2392: a watched mode's own line: how many blocks it has, and the name of the file it says them in."""
+    return "bwatch %d %s" % (count, key)
+
+
+def watch_names(program):
+    """PAD-2392: ``{"program", "paths", "vars", "timers"}`` of a watched build, as core.block_watch.Watch takes a
+    mode: the names by the numbers the runtime gives them. And ``normalize``, what the program was read by."""
+    J = jb()
+    prog = J.normalize(program)
+    return {"normalize": J.normalize, "program": prog, "paths": [p for p, _b in bw().block_ids(prog)],
+            "vars": [v["name"] for v in prog["vars"][:VARS_MAX]],
+            "timers": [t["name"] if isinstance(t, dict) else t for t in (prog.get("timers") or [])[:J.MAX_TIMERS]]}
+
+
+def watch_fits(program, port):
+    """PAD-2392: whether a watched mode's blocks still fit the runtime's room for a program."""
+    return len(" ".join(cfg_lines(program, port, files_used(program), watch="w"))) // 2 <= CODE_MAX
+
+
+def cfg_lines(program, port, files, slug="mode", watch=None):
     """The program -> padmodes.cfg's lines under its mode (*files*: its own, as files_used gives them, and copied
-    beside the cfg as ``modes_<file>``; *slug*: the mode's, for its saved variables' keys, PAD-2133)."""
+    beside the cfg as ``modes_<file>``; *slug*: the mode's, for its saved variables' keys, PAD-2133; *watch*: Try it's
+    name for a watched mode, PAD-2392)."""
     J = jb()
     prog = J.normalize(program)
     g = _Cfg(prog, port, files)
+    out = [watch_line(g.watch(), watch)] if watch else []
     scripts = []
     for s in prog["scripts"][:SCRIPTS_MAX]:
         h = g.hat(s["hat"])
         if h:
-            scripts.append("bs %s %s" % (h, g.body(s["do"])))
-    out = []
+            scripts.append("bs %s %s" % (h, g.body(s["do"], s["hat"])))
     if prog["vars"]:
         out.append("bvars %s" % " ".join("%d" % J.RESETS.index(v["reset"]) for v in prog["vars"][:VARS_MAX]))
         out += J.start_line(prog["vars"][:VARS_MAX])                                                 # PAD-2266

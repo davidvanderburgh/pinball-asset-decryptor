@@ -8,7 +8,7 @@ import os
 import sys
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
+                              PartitionImages, Prerequisite)
 from ...core.usb_update import UsbUpdate
 from .executor import create_executor
 from .games import FUN_FILE_TO_GAME, GAME_DB
@@ -195,6 +195,9 @@ class BOFManufacturer(Manufacturer):
     display = "Barrels of Fun"
     games = _GAMES
     capabilities = Capabilities(
+        # PAD-2426: a Bon Jovi .fun is a disk image with the game's system
+        # inside.  The older games' .fun is one encrypted file
+        partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         # PAD-2125: the game's Godot screens as a Godot editor project (off
         # by default: recovering the pack adds minutes)
@@ -260,6 +263,15 @@ class BOFManufacturer(Manufacturer):
         label="Barrels of Fun game files",
         extensions=(".fun",),
     )
+    partition_images = PartitionImages(
+        extensions=(".fun", ".img", ".raw"),
+        noun="game file", label="BoF updates and disk images",
+        field="Game File",
+        hint="The Bon Jovi update (.fun), or a disk image (.img, .raw)",
+        sub="Browse the Bon Jovi update or a disk image: see its partitions "
+            "and files, preview pictures and text, and extract any file or "
+            "folder.",
+    )
     # BOF flows match the upstream DECRYPT_PHASES / MODIFY_PHASES — see
     # plugins/bof/games.py.  5 phases each; the unified contract used to
     # silently clamp to 4.
@@ -276,6 +288,10 @@ class BOFManufacturer(Manufacturer):
     # Godot project, which Extract writes only when its box is ticked
     text_empty_hint = ("Extract again with Godot project ticked: the "
                        "game's text is read from its scenes and scripts.")
+
+    def open_partition_image(self, path):
+        from .explorer import FunImage
+        return FunImage(path)
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from ..stern import godot_text

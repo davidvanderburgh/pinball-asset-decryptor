@@ -10,7 +10,10 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/cgcpath.sh"
-SR=${1:-$(ls -1td "$CGC_CACHE"/*/sysroot 2>/dev/null | head -1)}
+# the newest build with a Debian libc (2.13): a shim linked to the newer libc of
+# a /opt/pin card (Cactus Canyon 1.1.7) would not load on the older machines
+SR=${1:-$(ls -1td "$CGC_CACHE"/*/sysroot/lib/arm-linux-gnueabihf/libc.so.6 2>/dev/null |
+          head -1 | sed 's|/lib/arm-linux-gnueabihf/libc.so.6$||')}
 OUT=$HERE/cgcshim.so
 command -v arm-linux-gnueabihf-gcc >/dev/null ||
     { echo "build.sh: no arm-linux-gnueabihf-gcc (apt-get install -y gcc-arm-linux-gnueabihf)" >&2; exit 4; }

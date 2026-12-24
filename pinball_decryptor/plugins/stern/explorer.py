@@ -6,123 +6,38 @@ files or whole subtrees to disk.  A tester's use cases: pull radium files out
 of an old modded card to transfer into a new stock version, read/copy the boot
 ``.sh`` scripts, and dump partitions/folders to diff a modded card vs stock.
 
-Browsing composes the existing size-neutral machinery (:mod:`.formats` for the
-MBR + :class:`.ext4.Ext4Reader` for read-only ext4).  The one write the
-explorer offers is :meth:`CardImage.replace_file`, which takes one of two
-routes depending on the replacement's size:
-
-  * **same size** — rewritten in place through the ext4 extent map.  No
-    filesystem metadata moves at all, so this needs nothing but the image
-    file itself (feedback batch 14 wishlist: swap a radium/script file
-    straight into a card without a full Write cycle).
-  * **any other size** (opt-in via ``allow_resize``) — handed to the
-    platform's own ext4 driver via :mod:`...core.ext4_grow`, the same
-    loop-mount-and-``cp`` path full-size video replacement already uses.
-    The kernel reallocates the file's blocks; we never hand-edit an extent
-    tree or a bitmap.  Needs WSL2 on Windows / e2fsprogs on macOS.
-
-Either way the file's Spike 2 ``.sidx`` validation record is refreshed
-afterwards — including the two stored copies of its SIZE when the length
-changed.  Renaming, creating and deleting files stay out of scope; that's
-the engine's Write path.
+The browsing itself, and the one write (:meth:`CardImage.replace_file`), are
+:class:`...core.partition_image.PartitionImage`, shared with every other
+maker's disk images (PAD-2426).  What is Stern's own is here: a Spike 3
+card's encrypted partitions, the Spike 2 ``.sidx`` validation record that is
+refreshed after a replace (including the two stored copies of the file's SIZE
+when its length changed), and the settings compiled into the game program.
+Renaming, creating and deleting files stay out of scope; that's the engine's
+Write path.
 
 ``Ext4Reader``/``formats`` are referenced as module globals so tests can swap in
 a lightweight fake filesystem.
 """
 
-import functools
 import os
-import threading
-from dataclasses import dataclass
-from typing import Optional
 
-from ...core import rawdevice
+from ...core.partition_image import (            # noqa: F401  (re-exported)
+    _EXTENDED_TYPES, _FAT_TYPES, PREVIEW_CAP, S_IFDIR, S_IFLNK, S_IFMT, S_IFREG,
+    Entry, HoleWriteError, Partition, PartitionImage, _extent_writes)
 from . import formats, sidx
-from .ext4 import S_IFDIR, S_IFMT, S_IFREG, Ext4Reader
-
-# ext4 mode bits the reader doesn't export.
-S_IFLNK = 0xA000
+from .ext4 import Ext4Reader
 
 
-def _serialised(method):
-    """Run *method* holding the card's read lock (see ``CardImage.__init__``).
-
-    Applied to the short, interactive reads only — a decorator rather than an
-    indented ``with`` block so the diff stays on the locking and not on
-    re-indenting bodies that didn't otherwise change.
-    """
-    @functools.wraps(method)
-    def wrapper(self, *a, **kw):
-        with self._lock:
-            return method(self, *a, **kw)
-    return wrapper
-
-# MBR partition-type buckets (the type byte at entry+4).
-_EXT_TYPE = 0x83
-_FAT_TYPES = frozenset({0x01, 0x04, 0x06, 0x0B, 0x0C, 0x0E})
-_EXTENDED_TYPES = frozenset({0x05, 0x0F})
-
-# Files larger than this aren't previewed inline (extract them instead) — keeps
-# a "preview" from pulling a 700 MB image.bin fully into memory.
-PREVIEW_CAP = 256 * 1024
+#: a Spike 3 partition is browsed through its decryption only: the card is
+#: changed by Write (spike3_write), which re-encrypts what it touches, never by
+#: a byte patch here (PAD-1586)
+ENCRYPTED_NOTE = (
+    "this partition is encrypted (a Spike 3 card): it can be browsed and its "
+    "files extracted, but a file is changed on the card with the Replace tabs "
+    "and Write")
 
 
-def _extent_writes(reader, node, file_off, buf):
-    """``[(disk_offset, bytes), ...]`` placing *buf* at *file_off* within
-    *node*'s file, split across whatever extents that range spans.
-
-    PAD-1648: a file this app's own Build grew onto the card (debugfs) can
-    have a HOLE, a block of zeros left unallocated: Iron Maiden LE's grown
-    game program had one at 0x60b000, and the staged Defaults then failed
-    with "file offset 0x60b000 not allocated".  Zeros over a hole need no
-    write (the file already reads as them, :meth:`Ext4Reader.place`); only
-    other bytes there raise :class:`HoleWriteError`, for the caller to write
-    the file whole instead."""
-    writes, held = reader.place(node, file_off, buf)
-    if held:
-        raise HoleWriteError(held[0][0])
-    return writes
-
-
-class HoleWriteError(Exception):
-    """Bytes other than zeros land where a card file has no block (a hole),
-    so they can't be written in place.  ``.file_off`` is the first one."""
-
-    def __init__(self, file_off):
-        self.file_off = file_off
-        super().__init__("file offset 0x%x not allocated" % file_off)
-
-
-@dataclass
-class Partition:
-    """One MBR primary partition and how the explorer treats it."""
-    index: int          # MBR primary slot 0..3
-    ptype: int          # MBR type byte
-    lba_start: int
-    sectors: int
-    offset: int         # byte offset of the partition on the disk
-    size: int           # byte size
-    kind: str           # 'ext' | 'fat' | 'extended' | 'other'
-    browsable: bool     # ext4 the reader could open
-    label: str          # human label for the tab
-    # PAD-1586: a Spike 3 card's LUKS2 partition, browsed through its
-    # decrypted view (read-only: nothing here writes through the encryption)
-    encrypted: bool = False
-
-
-@dataclass
-class Entry:
-    """One directory child."""
-    name: str
-    path: str           # full POSIX path within the partition (leading '/')
-    is_dir: bool
-    is_symlink: bool
-    size: int
-    inode: int
-    link_target: Optional[str] = None
-
-
-class CardImage:
+class CardImage(PartitionImage):
     """Open a Spike 2 card image/device for read-only browsing.
 
     *source* is a path to a ``.raw``/``.img`` file, a raw-device path (the card
@@ -137,39 +52,23 @@ class CardImage:
     card (Compare, Image Info, the firmware finders) look at the game's files.
     """
 
+    KEEPS_RECORD = True             # the Spike 2 .sidx, Spike 1 checksums
+
     def __init__(self, source, logical=False):
-        self._logical = logical
-        if hasattr(source, "read") and hasattr(source, "seek"):
-            self._f = source
-            self._owns = False
-            self._source_path = None       # replace_file needs a real path
-        else:
-            self._f = formats.open_card(source)
-            self._owns = True
-            # A device is browsed read-only: replace_file grows a file inside
-            # an ext4 image, which is a file operation (and a card is patched
-            # in place by the Direct-SD engine, not through here).
-            self._source_path = (
-                None if rawdevice.is_device_path(source) else source)
-        self._readers = {}                 # partition index -> Ext4Reader
         # PAD-1586: a Spike 3 card (LUKS2 over ext4) unlocks with the card's
         # key; *spike3_locked* says why its partitions could not be opened.
         self.spike3 = False
         self.spike3_locked = ""
-        # Every read seeks the ONE shared handle, so two at once interleave
-        # their seeks and the loser gets nonsense — a bogus FileNotFoundError
-        # or a short struct unpack for a file that is plainly there.  The GUI
-        # renders image/font previews on a worker thread now, so arrowing down
-        # a folder of PNGs overlaps a read with the next one (and with the Tk
-        # thread's own directory fills).  This serialises the short,
-        # interactive reads; the streaming extract paths are deliberately
-        # outside it so a multi-GB dump can't freeze the browsing UI behind it.
-        self._lock = threading.RLock()
-        try:
-            self._parts = self._scan_partitions()
-        except Exception:
-            self.close()
-            raise
+        super().__init__(source, logical=logical)
+
+    def _open_source(self, path):
+        return formats.open_card(path)
+
+    def _open_ext(self, offset, size):
+        return Ext4Reader(self._f, offset, size)
+
+    def _preview_cap(self):
+        return PREVIEW_CAP
 
     # ---- partitions ---------------------------------------------------------
     def _scan_partitions(self):
@@ -177,30 +76,10 @@ class CardImage:
         if spike3_parts is not None:
             return spike3_parts
         self._f.seek(0)
-        mbr = self._f.read(512)
-        parts = []
-        entries = list(formats.parse_mbr_partitions_bytes(mbr))
+        entries = list(formats.parse_mbr_partitions_bytes(self._f.read(512)))
         if self._logical and any(t in _EXTENDED_TYPES for _i, t, _l, _s in entries):
             entries += [e for e in formats.parse_all_partitions_file(self._f) if e[0] >= 4]
-        for index, ptype, lba, sectors in entries:
-            offset, size = lba * 512, sectors * 512
-            if ptype == _EXT_TYPE:
-                # Confirm it really is ext (and cache the reader) so the tab can
-                # gray out anything that won't open.
-                try:
-                    self._readers[index] = Ext4Reader(self._f, offset, size)
-                    kind, browsable, label = "ext", True, "Linux (ext4)"
-                except Exception:
-                    kind, browsable, label = "ext", False, "Linux (unreadable)"
-            elif ptype in _FAT_TYPES:
-                kind, browsable, label = "fat", False, "FAT (boot)"
-            elif ptype in _EXTENDED_TYPES:
-                kind, browsable, label = "extended", False, "Extended"
-            else:
-                kind, browsable, label = "other", False, "0x%02X" % ptype
-            parts.append(Partition(index, ptype, lba, sectors, offset, size,
-                                   kind, browsable, label))
-        return parts
+        return self._scan_mbr(entries)
 
     # Roles of a Spike 3 card's encrypted partitions, in the words the tab
     # shows (spike3._ROLE_BY_INDEX: disk order 2, 3, 5, 6).
@@ -261,7 +140,8 @@ class CardImage:
                         self.spike3_locked = self.spike3_locked or str(e)
                 parts.append(Partition(index, ptype, lba, sectors, offset,
                                        size, "ext", browsable, label,
-                                       encrypted=True))
+                                       encrypted=True,
+                                       read_only=ENCRYPTED_NOTE))
                 continue
             if ptype in _FAT_TYPES:
                 kind, label = "fat", "FAT (signed boot)"
@@ -273,383 +153,31 @@ class CardImage:
                                    kind, False, label))
         return parts
 
-    def partitions(self):
-        """The card's primary partitions, and with ``logical`` the ones inside
-        an extended partition after them (the Spike 2 rootfs and data
-        partitions are both primary)."""
-        return list(self._parts)
-
-    def _reader(self, part_index):
-        r = self._readers.get(part_index)
-        if r is None:
-            raise ValueError("partition %r is not a browsable ext filesystem"
-                             % part_index)
-        return r
-
-    def reader(self, part_index):
-        """The read-only :class:`Ext4Reader` for a browsable partition.
-        Raises ``ValueError`` for a partition that isn't browsable ext.
-        Used by the Image Info probe to walk the data partition directly."""
-        return self._reader(part_index)
-
-    # ---- browsing -----------------------------------------------------------
-    @staticmethod
-    def _norm(path):
-        return "/" + (path or "").strip("/")
-
-    def _resolve(self, reader, path):
-        """``(inode_number, inode)`` for *path* within *reader*, or ``None``."""
-        ino, node = 2, reader.read_inode(2)
-        for name in self._norm(path).strip("/").split("/"):
-            if not name:
-                continue
-            if (node["mode"] & S_IFMT) != S_IFDIR:
-                return None
-            child = next((c for n, c, _t in reader._iter_dir(node) if n == name),
-                         None)
-            if child is None:
-                return None
-            ino, node = child, reader.read_inode(child)
-        return ino, node
-
-    @_serialised
-    def list_dir(self, part_index, path="/"):
-        """Directory children of *path*, directories first then case-folded by
-        name.  Symlinks carry their (fast-symlink) target for display."""
-        reader = self._reader(part_index)
-        res = self._resolve(reader, path)
-        if res is None:
-            raise FileNotFoundError(path)
-        _ino, node = res
-        if (node["mode"] & S_IFMT) != S_IFDIR:
-            raise NotADirectoryError(path)
-        base = self._norm(path).rstrip("/")
-        out = []
-        for name, child, _ftype in reader._iter_dir(node):
-            if name in (".", ".."):
-                continue
-            try:
-                cn = reader.read_inode(child)
-            except Exception:
-                continue
-            m = cn["mode"] & S_IFMT
-            is_lnk = m == S_IFLNK
-            target = None
-            if is_lnk and 0 < cn["size"] < 60:
-                target = cn["i_block"][:cn["size"]].decode("utf-8", "replace")
-            out.append(Entry(name=name, path=base + "/" + name,
-                             is_dir=(m == S_IFDIR), is_symlink=is_lnk,
-                             size=cn["size"], inode=child, link_target=target))
-        out.sort(key=lambda e: (not e.is_dir, e.name.lower()))
-        return out
-
-    @_serialised
-    def preview(self, part_index, path, cap=None):
-        """The bytes of a regular file up to *cap*, or ``None`` when it's a
-        directory or bigger than that (extract it instead).
-
-        *cap* defaults to :data:`PREVIEW_CAP`, which is sized for the text
-        preview; the GUI raises it for the file types it can actually render
-        (a card's PNGs run past 256 KB) and reads those off the Tk thread.
-        Late-bound (``None`` -> the global) rather than a def-time default:
-        ``cap=PREVIEW_CAP`` froze the value at import, which quietly ignored
-        anything that changes the global afterwards - the test suite does,
-        and its cap test failed on every platform the moment the parameter
-        appeared.
-        """
-        if cap is None:
-            cap = PREVIEW_CAP
-        reader = self._reader(part_index)
-        res = self._resolve(reader, path)
-        if res is None:
-            raise FileNotFoundError(path)
-        _ino, node = res
-        if (node["mode"] & S_IFMT) != S_IFREG:
+    # ---- the .sidx validation record ------------------------------------------
+    def _record_writes(self, reader, rel, data=None, src_path=None, size=None):
+        """The file's validation record (HMAC-SHA1 + MD5, and its stored size
+        when that changed), so the card still passes Stern's SD validation.
+        ``None`` for a file the manifest doesn't index, or a card with none."""
+        try:
+            _sidx_path, node = sidx.find_sidx(reader)
+        except Exception:                            # noqa: BLE001
+            node = None
+        if node is None:
             return None
-        if node["size"] > cap:
+        recs, _crc, fmt = sidx.parse_records(reader.read_file_bytes(node))
+        po = recs.get(rel)
+        if po is None:
             return None
-        return reader.read_file_bytes(node)
-
-    # ---- extraction ---------------------------------------------------------
-    def extract_file(self, part_index, path, out_path, progress=None):
-        """Stream one regular file to *out_path*; returns its byte size."""
-        reader = self._reader(part_index)
-        res = self._resolve(reader, path)
-        if res is None:
-            raise FileNotFoundError(path)
-        _ino, node = res
-        if (node["mode"] & S_IFMT) != S_IFREG:
-            raise IsADirectoryError(path)
-        parent = os.path.dirname(out_path)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        reader.extract_file(node, out_path, progress=progress)
-        return node["size"]
-
-    def extract_tree(self, part_index, path, out_dir, progress=None,
-                     max_depth=64, chunk_progress=None, top_name=None):
-        """Extract *path* (a file or directory) under *out_dir*, mirroring the
-        card's layout beneath a folder named after *path*'s basename —
-        overridable via *top_name*, so a whole-partition extract can land in
-        e.g. ``Partition 2`` instead of a generic ``root`` (two partitions
-        extracted into the same folder used to mix together there).
-
-        Returns ``(n_files, n_bytes)``.  Only regular files are written
-        (symlinks/devices are skipped).  *progress* is called
-        ``(n_files, n_bytes, current_rel_path)`` after each file;
-        *chunk_progress* is forwarded to each file's streaming extract
-        (``(written, size)`` per chunk) so a caller can cancel mid-file
-        instead of waiting out a 700 MB image.bin."""
-        reader = self._reader(part_index)
-        res = self._resolve(reader, path)
-        if res is None:
-            raise FileNotFoundError(path)
-        ino, node = res
-        m = node["mode"] & S_IFMT
-        base = self._norm(path).rstrip("/")
-
-        if m == S_IFREG:
-            out = os.path.join(out_dir, os.path.basename(base) or "file")
-            n = self.extract_file(part_index, base, out,
-                                  progress=chunk_progress)
-            if progress:
-                progress(1, n, base)
-            return 1, n
-        if m != S_IFDIR:
-            raise ValueError("not a file or directory: %s" % path)
-
-        top = top_name or os.path.basename(base) or "root"
-        n_files = n_bytes = 0
-        for rel_path, _fino, fnode in reader.iter_regular_files(
-                root_ino=ino, max_depth=max_depth, min_size=0):
-            parts = [p for p in rel_path.strip("/").split("/") if p]
-            out = os.path.join(out_dir, top, *parts)
-            parent = os.path.dirname(out)
-            if parent:
-                os.makedirs(parent, exist_ok=True)
-            reader.extract_file(fnode, out, progress=chunk_progress)
-            n_files += 1
-            n_bytes += fnode["size"]
-            if progress:
-                progress(n_files, n_bytes, rel_path)
-        return n_files, n_bytes
-
-    @_serialised
-    def file_size(self, part_index, path):
-        """Byte size of the regular file at *path*.
-
-        The tree's Size column is a rounded human string ("162.1 KB"), and a
-        replace has to compare against the file's real length — so callers
-        that need the number ask here rather than parsing the display.
-        """
-        reader = self._reader(part_index)
-        res = self._resolve(reader, path)
-        if res is None:
-            raise FileNotFoundError(path)
-        _ino, node = res
-        if (node["mode"] & S_IFMT) != S_IFREG:
-            raise IsADirectoryError(path)
-        return node["size"]
-
-    @_serialised
-    def dir_stats(self, part_index, path, max_depth=64):
-        """``(n_files, n_bytes)`` of every regular file at/under directory
-        *path* — recursive folder sizes for the Properties view."""
-        reader = self._reader(part_index)
-        res = self._resolve(reader, path)
-        if res is None:
-            raise FileNotFoundError(path)
-        ino, node = res
-        if (node["mode"] & S_IFMT) != S_IFDIR:
-            return 1, node["size"]
-        n = b = 0
-        for _rel, _fino, fnode in reader.iter_regular_files(
-                root_ino=ino, max_depth=max_depth, min_size=0):
-            n += 1
-            b += fnode["size"]
-        return n, b
-
-    # ---- in-place replace ----------------------------------------------------
-    def replace_file(self, part_index, path, src_path, allow_resize=False,
-                     log=None):
-        """Replace the regular file *path* with the contents of *src_path* and
-        refresh its ``.sidx`` validation record when the manifest indexes it.
-
-        A same-size replacement is rewritten into the file's own allocated
-        blocks, touching no filesystem metadata at all (no inode, allocation
-        or checksum changes) — the discipline the engine's size-neutral Write
-        uses, and why it needs nothing but the image file.
-
-        A different-size one is refused unless *allow_resize* is set, because
-        it cannot be done that way: the file needs blocks allocated or freed,
-        its extent tree rewritten and the group/superblock accounting kept
-        consistent.  With *allow_resize* the copy is handed to the platform's
-        own ext4 driver (:func:`...core.ext4_grow.grow_files`) so the kernel
-        does all of that, which is the same route full-size video replacement
-        takes; the record's stored size is then refreshed alongside its
-        digests.  *log* is an optional ``(message, level)`` callable for that
-        step's progress.
-
-        Raises ``ValueError`` when the card was opened from a stream rather
-        than an image file, when a resize is needed but not allowed, or when
-        the platform can't mount ext4.
-
-        Returns ``(n_bytes, sidx_refreshed)``."""
-        self._refuse_encrypted(part_index)
-        new_size = os.path.getsize(src_path)
-        if allow_resize and new_size != self.file_size(part_index, path):
-            return self._resize_file(part_index, path, src_path, new_size, log)
-        with open(src_path, "rb") as f:
-            new = f.read()
-        return self.replace_file_bytes(part_index, path, new)
-
-    def _resize_file(self, part_index, path, src_path, new_size, log=None):
-        """The different-size half of :meth:`replace_file`: let the platform's
-        ext4 driver copy *src_path* over the file (growing or shrinking the
-        inode), then refresh the ``.sidx`` record against the new bytes.
-
-        The refresh runs over a FRESH reader: the copy moved the file's blocks,
-        so every extent this instance cached is stale.  ``.sidx`` itself keeps
-        its length, so its own record fields are still patchable at raw disk
-        offsets the way a size-neutral write does it.
-        """
-        from ...core import ext4_grow
-        if not self._source_path:
-            raise ValueError(
-                "replace requires a card image file (not a raw stream)")
-        part = next((p for p in self._parts if p.index == part_index), None)
-        if part is None:
-            raise ValueError("no partition %r on this card" % part_index)
-        cur_size = self.file_size(part_index, path)
-        rel = self._norm(path).lstrip("/")
-
-        # Checked before the copy, not after it fails inside the mount script,
-        # so the user gets the fix (install/convert WSL) rather than a losetup
-        # error — and gets it while the card is still untouched.
-        ok, why = ext4_grow.available()
-        if not ok:
-            raise ValueError(
-                "a replacement of a different size has to go through the "
-                "platform's Linux filesystem driver, which isn't available "
-                "here: %s. Until then, replace %s with a file of exactly %d "
-                "bytes." % (why, rel, cur_size))
-        try:
-            grown = ext4_grow.grow_files(self._source_path, part.offset,
-                                         [(rel, src_path)], log=log)
-        except ext4_grow.Ext4GrowNoSpace as e:
-            raise ValueError(
-                "partition sda%d hasn't enough free space to hold %s at %d "
-                "bytes (it is %d bytes now); nothing was changed on the card."
-                % (part_index + 1, rel, new_size, cur_size)) from e
-        except ext4_grow.Ext4GrowUnavailable as e:
-            # available() said yes and the mount still couldn't run — report it
-            # as the platform problem it is rather than as a failed replace.
-            raise ValueError(
-                "the platform's Linux filesystem driver couldn't open the "
-                "card image: %s" % e) from e
-        if not grown:
-            raise ValueError("%s was not written to the card" % rel)
-
-        refreshed = False
-        with CardImage(self._source_path, logical=self._logical) as fresh:
-            reader = fresh._reader(part_index)
-            try:
-                _sidx_path, sidx_node = sidx.find_sidx(reader)
-            except Exception:
-                sidx_node = None
-            if sidx_node is not None:
-                sdata = reader.read_file_bytes(sidx_node)
-                recs, _crc, fmt = sidx.parse_records(sdata)
-                po = recs.get(rel)
-                if po is not None:
-                    hm, md = sidx.digests_file(src_path)
-                    writes = []
-                    for foff, b in sidx.record_field_writes(
-                            po, hm, md, fmt, size=new_size):
-                        writes.extend(_extent_writes(reader, sidx_node, foff, b))
-                    with open(self._source_path, "r+b") as wf:
-                        for doff, chunk in writes:
-                            wf.seek(doff)
-                            wf.write(chunk)
-                    refreshed = True
-        return new_size, refreshed
-
-    def replace_file_bytes(self, part_index, path, new):
-        """As :meth:`replace_file` but the replacement content is passed
-        directly as *new* (bytes) — used by callers that generate the bytes in
-        memory (e.g. the adjustment-default patcher).  Same exact-size rule and
-        ``.sidx`` refresh.  Returns ``(n_bytes, sidx_refreshed)``."""
-        self._refuse_encrypted(part_index)
-        if not self._source_path:
-            raise ValueError(
-                "replace requires a card image file (not a raw stream)")
-        reader = self._reader(part_index)
-        res = self._resolve(reader, path)
-        if res is None:
-            raise FileNotFoundError(path)
-        _ino, node = res
-        if (node["mode"] & S_IFMT) != S_IFREG:
-            raise IsADirectoryError(path)
-        if len(new) != node["size"]:
-            raise ValueError(
-                "size mismatch: the replacement is %d bytes but %s is %d "
-                "bytes on the card — an in-place replace must be exact-size "
-                "(pad or trim the file, or allow the file to be resized)"
-                % (len(new), path, node["size"]))
-
-        try:
-            writes = _extent_writes(reader, node, 0, new) if new else []
-        except HoleWriteError:
-            # PAD-1648: the new bytes put something other than zeros in a
-            # hole of the file on the card, which can't be filled in place:
-            # the platform's filesystem driver writes the file whole (the
-            # route a resize takes; it allocates the blocks and refreshes the
-            # .sidx record the same way).
-            return self._replace_through_driver(part_index, path, new)
-
-        # Refresh the file's validation record (HMAC-SHA1 + MD5) so the card
-        # still passes Stern's SD validation.  Files the manifest doesn't
-        # index (or a card with no manifest at all) need nothing.
-        refreshed = False
-        try:
-            sidx_path, sidx_node = sidx.find_sidx(reader)
-        except Exception:
-            sidx_path, sidx_node = None, None
-        if sidx_node is not None:
-            sdata = reader.read_file_bytes(sidx_node)
-            recs, _crc, fmt = sidx.parse_records(sdata)
-            rel = self._norm(path).lstrip("/")
-            po = recs.get(rel)
-            if po is not None:
-                hm, md = sidx.digests(new)
-                for foff, b in sidx.record_field_writes(po, hm, md, fmt):
-                    writes.extend(_extent_writes(reader, sidx_node, foff, b))
-                refreshed = True
-
-        # All extents resolved before the first byte is written — a mapping
-        # failure can't leave a half-replaced file.
-        with open(self._source_path, "r+b") as wf:
-            for doff, chunk in writes:
-                wf.seek(doff)
-                wf.write(chunk)
-        return len(new), refreshed
-
-    def _replace_through_driver(self, part_index, path, new):
-        """*new* over the file at *path* written whole by the platform's ext4
-        driver (:meth:`_resize_file`), for a same-size replace that can't go
-        in place because the file has a hole the new bytes don't leave zero."""
-        import tempfile
-        fd, tmp = tempfile.mkstemp(prefix="pad_replace_", suffix=".bin")
-        try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(new)
-            n, refreshed = self._resize_file(part_index, path, tmp, len(new))
-        finally:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-        return n, refreshed
+        if data is not None:
+            hm, md = sidx.digests(data)
+            fields = sidx.record_field_writes(po, hm, md, fmt)
+        else:
+            hm, md = sidx.digests_file(src_path)
+            fields = sidx.record_field_writes(po, hm, md, fmt, size=size)
+        writes = []
+        for foff, b in fields:
+            writes.extend(_extent_writes(reader, node, foff, b))
+        return writes
 
     # ---- game firmware (adjustment defaults) ---------------------------------
     def find_firmwares(self):
@@ -902,29 +430,3 @@ class CardImage:
                 "this game's built-in %d (on a fresh card or after a factory "
                 "reset)." % (want, spot["value"]), "info")
         return out
-
-    def _refuse_encrypted(self, part_index):
-        """A Spike 3 partition is browsed through its decryption only: the
-        card is changed by Write (spike3_write), which re-encrypts what it
-        touches, never by a byte patch here."""
-        part = next((p for p in self._parts if p.index == part_index), None)
-        if part is not None and part.encrypted:
-            raise ValueError(
-                "this partition is encrypted (a Spike 3 card): it can be "
-                "browsed and its files extracted, but a file is changed on "
-                "the card with the Replace tabs and Write")
-
-    # ---- lifecycle ----------------------------------------------------------
-    def close(self):
-        if getattr(self, "_owns", False):
-            try:
-                self._f.close()
-            except Exception:
-                pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        self.close()
-        return False

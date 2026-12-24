@@ -2108,8 +2108,8 @@ HELP_CONTENT = {
             "switched off.",
         ]),
         ("Quiet hours", [
-            "**Quiet Hours** turns the machine down at night. Pick a start time, an end time and a volume on its tile, "
-            "put it in the menu, then Write. On the machine, set **QUIET HOURS** to On in the operator menu (it is Off "
+            "**Quiet Hours** turns the machine down at night. Pick a start time, an end time and a volume beside "
+            "it, put it in the menu, then Write. On the machine, set **QUIET HOURS** to On in the operator menu (it is Off "
             "by default).\n\n"
             "Between the two times the machine plays no louder than your volume, and the knocker and shaker stay off. "
             "At the end time everything is as it was. The hours may pass midnight, and they work when the machine is "
@@ -2669,6 +2669,9 @@ HELP_CONTENT = {
             "an old modded card to reuse, or dump a folder to compare two cards.",
             {"note": "Browsing never changes the card. Only **Replace with…** writes "
                      "to it, and only after you confirm."},
+            {"note": "It also opens game files and disk images from Jersey Jack, "
+                     "Pinball Brothers, Spooky, Dutch Pinball and Barrels of Fun. "
+                     "Files inside backups and signed updates are read-only."},
         ]),
         ("Open and browse",
          "Pick the card in **Card Image** and press **Open**.\n\n"
@@ -5206,6 +5209,12 @@ def _play_options_intro():
             "are what keep a card's scores on the machine."]
 
 
+WATCH_TIP = (
+    "While the game runs, a mode made of blocks lights each block as it runs and shows its variables "
+    "and timers in the **Now** column. **Pause** freezes the game, **Step** runs to the mode's next "
+    "block, and **Resume** carries on.")
+
+
 def _jjp_modes_games():
     """The JJP titles that can run custom modes, read off their port reports now."""
     from ..plugins.jjp import custom_modes as CM
@@ -5272,6 +5281,7 @@ JJP_MODES_HELP = [
         "Press Try it again: a running game is stopped and started again with the change. The "
         "Emulate tab's own Start button runs the stock game, without your modes. The purple "
         "key is needed, as for any JJP game in the emulator.",
+        WATCH_TIP,
     ]),
     ("Putting it on the machine", [
         "**Write to USB stick** is the everyday way: it writes a hotfix folder to a "
@@ -5336,6 +5346,7 @@ PB_MODES_HELP = [
     ("Trying and building", [
         "**Try it** starts the stock update in the Emulate PB tab with your modes in it. Start a game there and "
         "make a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes a small update with your modes. On Alien, ABBA and Queen, copy it to the top folder "
         "of a USB stick and power the machine up with the stick in. On Predator, put it on the update stick "
         "beside the stock update it follows. The modes play only in the game program of the stock update you "
@@ -5442,6 +5453,7 @@ BOF_MODES_HELP = [
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes a folder with the mode runtime and your modes. On Labyrinth, pick that folder as "
         "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start. "
         "Dune's and Winchester's machines can't take them yet, so on those games try them in the emulator.",
@@ -5509,6 +5521,7 @@ SPOOKY_MODES_HELP = [
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate tab with your modes in it, from the stock "
         "update, without building anything. Start a game there and make a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes the stock update again with your modes in it, under the same name "
         "(the machine reads an update by its name). Install it as you would a stock update. "
         "Scooby-Doo restarts once by itself on its first start after the update, to take up the "

@@ -76,7 +76,7 @@ for every refusal (exit 2), `verify: PASS|FAIL`, `inspect --json` one object.
         redo the staging on an existing multi ISO IN PLACE (a menu/media/conf change):
         its own sda3 is restored, re-staged, re-imaged and spliced back; the provenance
         in build.json is carried through
-  mkjjpmulti.py verify  --iso OUT.iso [--primary ISO0] [--extra ISO1] [--quick] [--workdir DIR]
+  mkjjpmulti.py verify  --iso OUT.iso [--primary ISO0] [--extra ISO1] [--quick | --deep] [--workdir DIR]
         the cfg lines, the installer diff (against the ISO's own squashfs copy), every
         piece present and gunzip -t clean, sda5 == ISO1's sda3 byte for byte, and the
         staged files inside sda3 (restored to scratch) against the shas build.json
@@ -123,9 +123,11 @@ written under David's image library (mkmulticard's refusal, shared).
 """
 import argparse
 import collections
+import concurrent.futures
 import difflib
 import hashlib
 import json
+import mmap
 import os
 import re
 import shutil
@@ -157,6 +159,8 @@ PIECE_RE = re.compile(r"^(sda\d+)\.(vfat|ext4)-ptcl-img\.gz\.([a-z]{2})$")
 ROOT_PART, ROOTB_PART = "sda3", "sda5"
 ROOT_PIECE = "sda3.ext4-ptcl-img"
 ROOTB_PIECE = "sda5.ext4-ptcl-img"
+#: every partition a multi-boot ISO carries as pieces
+ALL_PARTS = (ROOT_PART, ROOTB_PART, "sda1", "sda2", "sda4")
 SQUASHFS = "/live/filesystem.squashfs"
 SQ_INSTALLER = "jjp/bin/jjp_install.sh"              # inside the squashfs
 PAD_INSTALLER = "/jjp/pad_install.sh"                # on the ISO / the stick
@@ -1916,7 +1920,9 @@ def build_iso(a):
     say("workdir %s" % work)
     t0 = time.time()
     try:
-        with IsoMount(primary, os.path.join(work, "iso0")) as m0, IsoMount(extras[0], os.path.join(work, "iso1")) as m1:
+        # (the pool closes before the ISOs are unmounted: it reads them)
+        with IsoMount(primary, os.path.join(work, "iso0")) as m0, IsoMount(extras[0], os.path.join(work, "iso1")) as m1, \
+                concurrent.futures.ThreadPoolExecutor(1) as pool:
             infos = [iso_info(primary, m0), iso_info(extras[0], m1)]
             for i, info in enumerate(infos):
                 info.check_stock_shape("image %d" % i)
@@ -1957,6 +1963,11 @@ def build_iso(a):
             rows = version_rows(infos, [id0, id1])
             print_version_table(rows)
             check_same_version(infos, [id0, id1], allow=a.allow_version_mismatch)
+            # the pieces that go on verbatim are hashed while root A is packed (image 1's root under its new name)
+            verbatim = part_files(m0, infos[0], ("sda1", "sda2", "sda4"))
+            for name, _size in infos[1].pieces[ROOT_PART]:
+                verbatim[ROOTB_PIECE + ".gz." + name.rsplit(".", 1)[-1]] = os.path.join(m1, PARTIMAG.lstrip("/"), name)
+            hashing = pool.submit(hash_pieces, verbatim, 2)
             # the menu
             titles = ["%s %s" % (infos[0].title or infos[0].name, infos[0].game_version), default_title(extras[0])]
             conf_text = conf_for_args(DEVICES, a, media=media, default_titles=titles)
@@ -1978,10 +1989,12 @@ def build_iso(a):
             staged = stage_into_root(work_raw, a.selector_dir, conf_text, media, sidecars, PROGRESS)
             man_iso = build_manifest(conf, [primary, extras[0]], infos, [id0, id1], staged=staged,
                                      split_size=split_size, installer=installer_rec, written=man_root["written"])
+            check_staged(work_raw, man_iso, conf_text)
             # image 0's pieces
             PROGRESS.step("partclone image 0", b["partclone"])
             chunks = partclone_root(work_raw, os.path.join(work, "chunks"), split_size, PROGRESS, b["partclone"])
             say("image 0: %d piece(s), %s compressed" % (len(chunks), _gb(sum(os.path.getsize(c) for c in chunks))))
+            man_iso["piece_sha256"] = dict(hash_pieces({os.path.basename(c): c for c in chunks}), **hashing.result())
             # what goes on the ISO beside the pieces
             iso_stage = os.path.join(work, "isofiles")
             if os.path.isdir(iso_stage):
@@ -2042,7 +2055,6 @@ def build_iso(a):
             shutil.rmtree(work, ignore_errors=True)
 
 
-# ============================================================================= inspect
 def read_pad_dir(iso, dest):
     """/jjp/padselect off the ISO into dest (no root) -> its local path, or None."""
     files = iso_files(iso)
@@ -2144,7 +2156,62 @@ def print_inspect(rep):
 
 
 # ============================================================================= verify
-def verify_iso(iso, primary=None, extra=None, quick=False, workdir=None):
+def staged_checks(raw, build, conf_text, check):
+    """What the menu's staging must have left in root A (the raw *raw*): every staged file as *build* records it,
+    the hook once, the same images.conf, the recorded game. *check(name, ok, detail)* gets each answer."""
+    bad = []
+    for path, sha in build["staged"].items():
+        data = debugfs_cat(raw, path)
+        if data is None or sha256_bytes(data) != sha:
+            bad.append(path)
+    check("every staged file inside root A matches build.json (%d file(s))" % len(build["staged"]),
+          not bad, ", ".join(bad[:5]))
+    rg = (debugfs_cat(raw, RUNGAME) or b"").decode("utf-8", "replace")
+    check("rungame.sh carries the hook exactly once", hook_line_count(rg) == 1)
+    check("rungame.sh's maintenance reboots tell the hook first", rg.count(MAINT_CALL) >= 1,
+          "%d case(s)" % rg.count(MAINT_CALL) if rg.count(MAINT_CALL)
+          else "no '# maintenance reboot' case: the menu shows again after one")
+    ic = debugfs_cat(raw, PADSELECT_DIR + "/images.conf")
+    check("images.conf inside root A = the ISO's copy",
+          ic is not None and ic.decode("utf-8", "replace") == conf_text)
+    try:
+        ident = root_identity(raw)
+        im0 = (build.get("images") or [{}])[0]
+        check("root A's game binary = image 0's record", ident["game_sha256"] == im0.get("game_sha256"),
+              ident["game_sha256"][:16])
+    except Refused as e:
+        check("root A reads as a JJP root", False, str(e))
+
+
+def hash_pieces(files, workers=4):
+    """``{name: sha256}`` of *files* ``{name: path}``, several read at once."""
+    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+        return collections.OrderedDict(zip(files, pool.map(sha256_file, files.values())))
+
+
+def part_files(mnt, info, parts):
+    """``{piece name: its path}`` of the partitions *parts* of the mounted ISO."""
+    return collections.OrderedDict((os.path.basename(p), p) for part in parts for p in piece_paths(mnt, info, part))
+
+
+def check_staged(raw, build, conf_text):
+    """Root A looked at before it is packed (PAD-2408), so checking the finished ISO needs no unpacking."""
+    bad = []
+
+    def check(name, ok, detail=""):
+        words = name + (" - " + detail if detail else "")
+        if not ok and name.startswith("rungame.sh's maintenance"):
+            say("warning: " + words)                # the menu works; it only shows once more after such a reboot
+        elif not ok:
+            bad.append(words)
+    staged_checks(raw, build, conf_text, check)
+    if bad:
+        raise Refused("the menu did not go into image 0 as it should have: " + "; ".join(bad))
+
+
+def verify_iso(iso, primary=None, extra=None, quick=False, workdir=None, deep=False):
+    """Check a multi-boot ISO. One that records its pieces' sha256s (PAD-2408) has every piece read back off the
+    drive and compared; *deep*, or an older ISO, unpacks them all and restores root A as well."""
     require_root("verify")
     need_tools("mount", "umount", "gunzip", "debugfs", "xorriso")
     iso = os.path.abspath(iso)
@@ -2211,8 +2278,23 @@ def verify_iso(iso, primary=None, extra=None, quick=False, workdir=None):
                         check("version_info.txt matches image 0's record",
                               (info.name, info.game_version) == (im0.get("name"), im0.get("game_version")),
                               "%s %s" % (info.name, info.game_version))
+            files = part_files(m, info, ALL_PARTS)
+            record = (build or {}).get("piece_sha256")
+            shas = {}
+            if not quick and isinstance(record, dict) and record:
+                mkc.drop_page_cache(iso)
+                shas = hash_pieces(files)
+                wrong = sorted(set(record) ^ set(shas)) + [n for n, h in shas.items() if record.get(n, h) != h]
+                check("every piece reads back as it was written (%d piece(s))" % len(record), not wrong,
+                      ", ".join(wrong[:5]))
+            elif not quick:
+                deep = True                        # an ISO from before PAD-2408: nothing to compare with
+
+            def sha(mnt, name):
+                return shas.get(name) if mnt == m and name in shas else \
+                    sha256_file(os.path.join(mnt, PARTIMAG.lstrip("/"), name))
             if not quick:
-                for part in (ROOT_PART, ROOTB_PART, "sda1", "sda2", "sda4"):
+                for part in ALL_PARTS if deep else ("sda1", "sda2", "sda4"):
                     paths = piece_paths(m, info, part)
                     if not paths:
                         continue
@@ -2231,7 +2313,7 @@ def verify_iso(iso, primary=None, extra=None, quick=False, workdir=None):
                     if same and not quick:
                         ok = True
                         for (sn, _ss), (dn, _ds) in zip(src, dst):
-                            if sha256_file(os.path.join(m1, PARTIMAG.lstrip("/"), sn)) != sha256_file(os.path.join(m, PARTIMAG.lstrip("/"), dn)):
+                            if sha(m1, sn) != sha(m, dn):
                                 ok = False
                                 break
                         check("sda5 pieces byte-identical to image 1's sda3", ok)
@@ -2242,37 +2324,15 @@ def verify_iso(iso, primary=None, extra=None, quick=False, workdir=None):
                         a_, b_ = info0.pieces.get(part, []), info.pieces.get(part, [])
                         ok = a_ == b_
                         if ok and not quick:
-                            ok = all(sha256_file(os.path.join(m0, PARTIMAG.lstrip("/"), n)) == sha256_file(os.path.join(m, PARTIMAG.lstrip("/"), n))
-                                     for n, _s in a_)
+                            ok = all(sha(m0, n) == sha(m, n) for n, _s in a_)
                         check("%s pieces untouched from image 0" % part, ok)
                     check("split size kept", info.split_size() == info0.split_size(), "%d" % info.split_size())
-            if not quick and build and isinstance(build.get("staged"), dict):
+            if deep and not quick and build and isinstance(build.get("staged"), dict):
                 raw = os.path.join(work, "verify_sda3.raw")
                 ensure_room([(work, int(info.piece_bytes(ROOT_PART) * ROOT_USED_RATIO), True)], replaced=[raw],
                             what="check this multi-boot ISO")
                 restore_pieces(piece_paths(m, info, ROOT_PART), raw, None, "verify sda3")
-                bad = []
-                for path, sha in build["staged"].items():
-                    data = debugfs_cat(raw, path)
-                    if data is None or sha256_bytes(data) != sha:
-                        bad.append(path)
-                check("every staged file inside root A matches build.json (%d file(s))" % len(build["staged"]),
-                      not bad, ", ".join(bad[:5]))
-                rg = (debugfs_cat(raw, RUNGAME) or b"").decode("utf-8", "replace")
-                check("rungame.sh carries the hook exactly once", hook_line_count(rg) == 1)
-                check("rungame.sh's maintenance reboots tell the hook first", rg.count(MAINT_CALL) >= 1,
-                      "%d case(s)" % rg.count(MAINT_CALL) if rg.count(MAINT_CALL)
-                      else "no '# maintenance reboot' case: the menu shows again after one")
-                ic = debugfs_cat(raw, PADSELECT_DIR + "/images.conf")
-                check("images.conf inside root A = the ISO's copy",
-                      ic is not None and conf is not None and ic.decode("utf-8", "replace") == conf_text)
-                try:
-                    ident = root_identity(raw)
-                    im0 = (build.get("images") or [{}])[0]
-                    check("root A's game binary = image 0's record", ident["game_sha256"] == im0.get("game_sha256"),
-                          ident["game_sha256"][:16])
-                except Refused as e:
-                    check("root A reads as a JJP root", False, str(e))
+                staged_checks(raw, build, conf_text, check)
                 os.unlink(raw)
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -2343,8 +2403,14 @@ def inject_iso(a):
             staged = stage_into_root(work_raw, a.selector_dir, conf_text, media, sidecars, PROGRESS)
             man_iso = build_manifest(conf, sources, [info, None], [id0, None], staged=staged,
                                      split_size=info.split_size(), existing=old_build, written=man_root["written"])
+            check_staged(work_raw, man_iso, conf_text)
             PROGRESS.step("partclone root A", b["partclone"])
             chunks = partclone_root(work_raw, os.path.join(work, "chunks"), info.split_size(), PROGRESS, b["partclone"])
+            # the other pieces go on as they were: their record is carried, never made again from what is there now
+            kept = {n: h for n, h in ((old_build or {}).get("piece_sha256") or {}).items()
+                    if not n.startswith(ROOT_PIECE)}
+            if kept:
+                man_iso["piece_sha256"] = dict(hash_pieces({os.path.basename(c): c for c in chunks}), **kept)
             newpad = os.path.join(work, "padselect")
             if os.path.isdir(newpad):
                 shutil.rmtree(newpad)
@@ -3703,6 +3769,24 @@ def selftest(root_dir, selector=None):
     expect("inject: log turned off without --debug-log", rep2["log"] is None)
     ok = verify_iso(out, primary=iso0, extra=iso1, quick=True, workdir=os.path.join(work, "wverify2"))
     expect("verify --quick PASS after inject", ok)
+    expect("verify PASS after inject, by the recorded pieces", verify_iso(out, workdir=os.path.join(work, "wverify3")))
+    expect("verify --deep PASS after inject", verify_iso(out, deep=True, workdir=os.path.join(work, "wverify4")))
+    # one byte of a piece of each root wrong on the drive: the check must say so
+    with IsoMount(out, os.path.join(work, "m")) as m:
+        heads = {}
+        for part in (ROOT_PART, ROOTB_PART):
+            with open(piece_paths(m, iso_info(out, m), part)[0], "rb") as f:
+                heads[part] = f.read(4096)
+    for part, head in heads.items():
+        with open(out, "r+b") as f, mmap.mmap(f.fileno(), 0) as mm:
+            at = mm.find(head)
+            expect("%s's first piece is found in the ISO" % part, at > 0)
+            mm[at + 2000] ^= 1
+        expect("verify FAILS with one byte of %s wrong" % part,
+               not verify_iso(out, workdir=os.path.join(work, "wverify5")))
+        with open(out, "r+b") as f, mmap.mmap(f.fileno(), 0) as mm:
+            mm[at + 2000] ^= 1
+    expect("verify PASS with the bytes put back", verify_iso(out, workdir=os.path.join(work, "wverify6")))
     # the gate
     ns3 = argparse.Namespace(**dict(vars(ns), extra=[iso2], out=os.path.join(work, "multi2.iso"), media_dir=None,
                                     workdir=os.path.join(work, "wbuild2"), allow_version_mismatch=False))
@@ -3930,6 +4014,8 @@ def main(argv=None):
     s.add_argument("--primary", help="also compare the untouched pieces against image 0's ISO")
     s.add_argument("--extra", action="append", default=[], metavar="ISO", help="also compare sda5 against image 1's sda3")
     s.add_argument("--quick", action="store_true", help="skip gunzip -t, the piece shas and the root restore")
+    s.add_argument("--deep", action="store_true",
+                   help="also unpack every piece and restore root A (always done for an ISO without piece shas)")
     s.add_argument("--workdir")
     s.add_argument("--host-disk", default="", help="FREE:TOTAL:LABEL:WHERE of the drive the Linux side keeps its own disk on (the app passes it; the run refuses early when the work will not fit)")
     s = sub.add_parser("install", help="write an install ISO onto a disk (a docked SSD) the way JJP's installer does on "
@@ -3984,7 +4070,8 @@ def main(argv=None):
         if a.cmd == "inject":
             return inject_iso(a)
         if a.cmd == "verify":
-            return 0 if verify_iso(a.iso, a.primary, a.extra[0] if a.extra else None, a.quick, a.workdir) else 1
+            return 0 if verify_iso(a.iso, a.primary, a.extra[0] if a.extra else None, a.quick, a.workdir,
+                                   a.deep) else 1
         if a.cmd == "install":
             return install_disk(a)
         if a.cmd == "inspect":

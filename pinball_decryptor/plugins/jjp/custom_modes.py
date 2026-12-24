@@ -563,6 +563,63 @@ def save_blocks(label, fn, program):
     os.replace(code_path(label, fn) + ".tmp", code_path(label, fn))
 
 
+def watch_dir(label):
+    """PAD-2392: where Try it's own builds of the title's Blocks modes are: the ones that say which block runs."""
+    return os.path.join(modes_root(), ".watch", os.path.basename(title_dir(label, seed=False)))
+
+
+def stage_watch(label, watched):
+    """PAD-2392: every Blocks mode's watched C++ into :func:`watch_dir`, *watched* (core.block_watch.Watched) told of
+    each -> whether any must be built (:func:`watch_args`). The project's own files are not touched."""
+    d = watch_dir(label)
+    os.makedirs(d, exist_ok=True)
+    keep, stale = set(), False
+    for fn in mode_files(label):
+        if mode_kind(label, fn) != "blocks":
+            continue
+        code = code_of(label, fn)
+        try:
+            program = read_blocks(label, fn)
+        except (OSError, ValueError):
+            continue                                    # its own build plays; the check says what is wrong with it
+        key = watched.add(fn, BM.watch_names(program))
+        text = BM.to_cpp(program, read_mode(label, fn).get("name") or fn[:-5], code, watch=key)
+        src, so = os.path.join(d, code + ".cpp"), os.path.join(d, code + ".so")
+        try:
+            with open(src, encoding="utf-8") as f:
+                same = f.read() == text
+        except OSError:
+            same = False
+        if not same:
+            if os.path.isfile(so):
+                os.remove(so)
+            with open(src, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            with open(os.path.join(d, fn), "w", encoding="utf-8", newline="\n") as f:
+                f.write("code = %s\n" % code)
+        stale = stale or not os.path.isfile(so)
+        keep |= {fn, code + ".cpp", code + ".so"}
+    for f in os.listdir(d):
+        if f not in keep and f.endswith((".mode", ".cpp", ".so")):      # a mode that is gone, or no longer blocks
+            os.remove(os.path.join(d, f))
+    return stale
+
+
+def watch_built(label, watched):
+    """After the build: the modes with no watched library play as their own, and nothing waits for them. -> their files"""
+    out = []
+    for key, fn in list(watched.files.items()):
+        if not os.path.isfile(os.path.join(watch_dir(label), code_of(label, fn) + ".so")):
+            out.append(fn)
+            del watched.files[key], watched.modes[key]
+    return out
+
+
+def watch_args(label, to_linux):
+    """The mkjjpmodes.py code argv of the watched builds, as :func:`code_args`."""
+    return ["tools/jjp_emu/mkjjpmodes.py", "code", "--modes", to_linux(watch_dir(label))]
+
+
 def blocks_to_cpp(label, fn):
     """A blocks mode becomes a C++ mode for good: its program is kept as <code>.blocks.json.bak."""
     p = code_path(label, fn, BM.SUFFIX)
@@ -912,7 +969,7 @@ def runtime_path(iso):
     h = hashlib.sha256()
     h.update(("%s|%d|%d|" % (os.path.normcase(os.path.abspath(iso)), st.st_size, int(st.st_mtime))).encode())
     eng = os.path.join(os.path.dirname(os.path.dirname(tools_dir())), "pinball_decryptor", "core", "video_mode", "engine")
-    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_feed.c", "mode_board.h", "buildmods.sh",
+    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_feed.c", "blk_rt.h", "mode_board.h", "buildmods.sh",
                                                    os.path.join("modes", "sdk", "jjp_mode.h"))]   # PAD-1384: its API too
     srcs += [os.path.join(eng, n) for n in ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c")]
     for src in srcs:                   # PAD-1674: the video mode engine it links

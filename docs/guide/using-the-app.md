@@ -597,10 +597,12 @@ countdown running. The tab's **?** explains each control.
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
   tournament as separate entries.
+- **Going back.** An open folder shows HOLD BOTH FLIPPERS TO GO BACK, on the
+  machine and in the preview.
 
-### Quiet hours (Stern Spike 2)
+### Quiet hours (Stern Spike 2 and Spike 3)
 
-- **Turn the machine down at night.** On the Service menu tab, pick a start time, an end time and a night volume on the Quiet Hours tile. Tick it, then Write.
+- **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
 ## Play statistics tab
@@ -924,15 +926,32 @@ and other file as Added, Modified, Moved or Deleted.
 
 ## Partition Explorer
 
-Browses a card image's ext4 filesystem directly, with no mounting and no
-WSL.
+Shows the partitions and files inside a card image, a disk image or a game
+file, with no mounting and no WSL.
 
 ![The Partition Explorer tab browsing the 6.4 GB game partition of a Godzilla LE card image](../../docs/screenshots/partition-explorer.png)
 
 - **Preview** shows text, images and fonts.
 - **Changed** marks the files the app replaced on that image.
-- **Replace with…** (right-click) swaps any file on the card for one of
+- **Replace with…** (right-click) swaps a file in the image for one of
   your own, at any size. It writes into the image at once, with no undo.
+  It is hidden where files can't be replaced, and the tab says why.
+
+What each maker's tab opens:
+
+| Maker | Files | Replace files |
+| --- | --- | --- |
+| Stern Spike 1, 2 and 3 | card images | yes |
+| Jersey Jack | game ISOs, disk images | no |
+| Pinball Brothers | game ISOs, disk images | in disk images |
+| Spooky | game ISOs and ZIPs, disk images | in disk images |
+| Dutch Pinball | the Alice in Wonderland image, disk images | in disk images without a backup inside |
+| Barrels of Fun | the Bon Jovi update, disk images | in disk images |
+
+A game ISO or ZIP holds a compressed backup of the machine's drive. PAD
+unpacks a partition to a temporary folder before showing it. A big one waits
+for you to press **Unpack**, takes minutes and needs as much free space as the
+button says. The folder is deleted when you open another file or close PAD.
 
 ## Projects, history and the log
 

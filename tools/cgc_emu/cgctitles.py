@@ -8,8 +8,10 @@
 
 A CGC remake card's game folder is /home/debian/emumm (the WPC remakes:
 emumm is a WPC-95 emulator running the Williams ROM, CGC's LCD and sound on
-top) or /home/debian/pin (Cactus Canyon: CGC's own "Z5" engine, no 6809).
-The ROM file names the title: appdata/rom/mm_10.rom, afm..., mb...
+top) or /home/debian/pin (Cactus Canyon: CGC's own "Z5" engine, no 6809).  Cactus
+Canyon 1.1.7 moved it to /opt/pin.  The ROM file names the title:
+appdata/rom/mm_10.rom, afm..., mb...  Cactus Canyon 1.1.7 has no ROM file:
+its names are read from the pin program itself.
 
 The ball model's switches and coils come from the ROM's own names
 (cgcroms.py, kept beside the build as names.json): the trough switches
@@ -113,6 +115,7 @@ def detect(game_dir):
 
 
 def find_rom(game_dir):
+    """The file cgcroms.py reads this game's names from."""
     any_rom = None
     for root, _dirs, files in sorted(os.walk(game_dir)):
         for f in sorted(files):
@@ -120,6 +123,8 @@ def find_rom(game_dir):
                 return os.path.join(root, f)
             if f.endswith(".rom") and not any_rom:
                 any_rom = os.path.join(root, f)
+    if not any_rom and os.path.isfile(os.path.join(game_dir, "pin")):
+        return os.path.join(game_dir, "pin")    # 1.1.7: the program has them
     return any_rom
 
 

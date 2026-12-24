@@ -95,6 +95,12 @@ for g in $GAMES; do
         grep -a "MODE CHALLENGE shows" "$ML" | tail -1 | grep -q "a folder" && { job_press 34 150; job_sleep 1.5; }
         job_shot "$JOB_OUT/menu_$n.png"; job_say "menu: $(grep -a "MODE CHALLENGE shows" "$ML" | tail -1 | cut -c1-120)"
     fi
+    # on the game's Home Team select Action takes the mode (Start leaves it with nothing taken)
+    [ -n "${!menu:-}" ] && grep -a "styles: the start menu shows" "$ML" | tail -1 | grep -q "Home Team game-mode select" &&
+        for i in 1 2 3; do
+            job_press 34 150; job_sleep 3; job_say "home team: $(grep -a "challenge menu\|styles:\|session begins" "$ML" | tail -1 | cut -c1-150)"
+            tail -n +$((m0 + 1)) "$ML" | grep -qa "session begins" && break
+        done
     job_press 36; job_sleep 5; job_shot "$JOB_OUT/g${n}_${g}_start.png"
     [ -n "${!menu:-}" ] && { job_press 36; job_sleep 4; job_press 36; job_sleep 4; job_shot "$JOB_OUT/g${n}_${g}_start2.png"; }
     job_press 34; job_sleep 5; job_press 34; job_sleep 5      # the game's own questions, if it asks

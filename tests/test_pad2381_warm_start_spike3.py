@@ -401,10 +401,12 @@ def rig(tmp_path, monkeypatch):
     r.press = {"node": lambda: (slot / "nodesw").write_bytes(bytes(9) + b"\x04" + bytes(54)),
                "cpu": lambda: (slot / "spi.in").write_bytes(b"\xff\xfe\xff\xff"),
                "up": lambda: (slot / "nodesw").write_bytes(bytes(64))}
-    r.during, r.waiting, r.runs, r.said = [], [], [], said
+    r.during, r.waiting, r.runs, r.said, r.fails = [], [], [], said, 0
 
     def save(cmd, **kw):
         r.runs.append(cmd)
+        if len(r.runs) <= r.fails:
+            return types.SimpleNamespace(returncode=1, stdout=b"[save] could not save: a thread was busy\n")
         os.makedirs(os.path.dirname(r.record))
         for f in r.during:
             f()
@@ -434,6 +436,19 @@ def test_a_boot_is_not_saved_once_a_game_was_started(rig, board):
     rig.waiting = [rig.press[board], rig.press["up"]]
     assert rig.keep(1) == 1
     assert not rig.runs and "a game was started before" in rig.said[-1]
+
+
+def test_a_save_that_trips_is_tried_again(rig):
+    rig.fails = 2
+    assert rig.keep(1) == 0
+    assert len(rig.runs) == 3 and rig.said[-1].startswith("Saved this boot")
+
+
+def test_a_save_that_never_works_says_why(rig):
+    rig.fails = 9
+    assert rig.keep(1) == 1
+    assert len(rig.runs) == 3 and not os.path.exists(rig.record)
+    assert "a thread was busy" in rig.said[-2] and "could not be saved" in rig.said[-1]
 
 
 def test_a_game_started_during_the_save_drops_that_save(rig):

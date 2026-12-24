@@ -45,6 +45,7 @@ from pinball_decryptor.plugins.stern import machine_settings       # noqa: E402
 from pinball_decryptor.plugins.stern import warm_start3 as stern   # noqa: E402
 
 SLOT = ".boot"
+SAVE_TRIES = 3
 VERSION = 1
 #: The longest a boot takes to reach attract before the save is given up.
 ATTRACT_S = 300
@@ -305,13 +306,21 @@ class Rig:
                 return 1
             if not _alive(pid) or os.path.exists(os.path.join(self.sd, "load.result")):
                 return 1
-            if presses.seen():
-                say("a game was started before this boot could be saved: the next start boots again.")
-                return 1
-            got = subprocess.run(["bash", os.path.join(RIG, "s3state.sh"), "save", self.slot, SLOT],
-                                 env=dict(os.environ, PAD_S3_SAVE_SKIP_BANK="1"),
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            for again in range(SAVE_TRIES):
+                if again:
+                    time.sleep(1)
+                if presses.seen():
+                    say("a game was started before this boot could be saved: the next start boots again.")
+                    return 1
+                # criu can meet a thread or a socket at a bad moment on a busy PC; the next try gets past it
+                got = subprocess.run(["bash", os.path.join(RIG, "s3state.sh"), "save", self.slot, SLOT],
+                                     env=dict(os.environ, PAD_S3_SAVE_SKIP_BANK="1"),
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                if not got.returncode or not _alive(pid):
+                    break
             if got.returncode:
+                for line in (got.stdout or b"").decode("utf-8", "replace").splitlines()[-6:]:
+                    say("  " + line)
                 say("this boot could not be saved: the next start boots again.")
                 return 1
             if presses.seen():

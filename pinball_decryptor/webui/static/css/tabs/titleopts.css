@@ -1,0 +1,7 @@
+/* Play options of the makers with title mode folders (js/tabs/titleopts.js, PAD-2370): one card an option. */
+.to-page { gap: 16px; }
+.to-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; align-items: start; }
+html.bp-1100 .to-grid { grid-template-columns: 1fr; }
+.to-opt .bd { display: flex; flex-direction: column; gap: 10px; }
+.to-does { margin: 0; color: var(--ink-2); line-height: 1.45; }
+.to-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

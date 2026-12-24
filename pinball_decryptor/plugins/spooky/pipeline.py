@@ -989,6 +989,7 @@ class WritePipeline(_BasePipeline):
             return None
         try:
             from . import custom_modes as SM
+            from .. import mode_access
             label = SM.label_for_extract(self.assets_dir, meta)
             if not label:
                 return None
@@ -1000,6 +1001,10 @@ class WritePipeline(_BasePipeline):
                 SM.sync_sounds(label, self.assets_dir, log=lambda m, lv="info": self.log(m, lv))
             except Exception as e:                          # noqa: BLE001 - the rest still goes
                 self.log("Music modes and sounds skipped: %s" % e, "warning")
+            try:                                            # PAD-2370: the spoken scores' words, as the Modes tab's build
+                mode_access.sync(SM.title_dir(label, seed=False), log=self.log)
+            except Exception as e:                          # noqa: BLE001 - the rest still goes
+                self.log("The spoken scores' words could not be made (%s)." % e, "warning")
             pm = SM.write_pad_modes(label, self.assets_dir)
         except ValueError as e:
             self.log("Your custom modes for this game are NOT in this update - the Modes "

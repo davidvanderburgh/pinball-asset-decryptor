@@ -146,7 +146,7 @@ class WritePipeline(BasePipeline):
         scratch = pad_temp.mkdtemp(prefix="pad_ap_modes_")
         try:
             files = [(rel, src if isinstance(src, bytes) else open(src, "rb").read(), mode) for rel, src, mode in
-                     mod.mk().pad_files(staged_modes.pack_folder(mod, label, scratch), mod.load_port(label))]
+                     mod.mk().pad_files(staged_modes.pack_folder(mod, label, scratch, log=self._log), mod.load_port(label))]
         except Exception as e:                          # noqa: BLE001 - the rest still goes
             said = "Your custom modes are not in this build. Open the Modes tab and fix this first: %s" % e
             if nothing_else:

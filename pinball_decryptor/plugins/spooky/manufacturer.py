@@ -3,7 +3,7 @@
 import os
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
+                              PartitionImages, Prerequisite)
 from ...core.usb_update import UsbUpdate, pick_name
 from .formats import GENERATED_DIRS, detect_game as _detect_game
 from .games import GAME_DB, P3_GAMES, PINHECK_INSTALL, USB_NAMING_BY_FORMAT
@@ -40,6 +40,9 @@ class SpookyManufacturer(Manufacturer):
     display = "Spooky Pinball"
     games = _GAMES
     capabilities = Capabilities(
+        # PAD-2426: the ISOs and most ZIPs are Clonezilla backups, and Rick and
+        # Morty is a bare ext4 filesystem
+        partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,
         # PAD-2125: Looney Tunes' Godot screens as a Godot editor project
         # (off by default: recovering the pack adds minutes)
@@ -104,6 +107,15 @@ class SpookyManufacturer(Manufacturer):
         extensions=(".pkg", ".ed", ".scooby", ".beetlejuice", ".looney",
                     ".iso", ".zip"),
     )
+    partition_images = PartitionImages(
+        extensions=(".iso", ".zip", ".img", ".raw"),
+        noun="game file", label="Spooky game ISOs, ZIPs and disk images",
+        field="Game File",
+        hint="A game ISO or ZIP, or a disk image (.img, .raw)",
+        sub="Browse a Spooky game ISO or ZIP, or a disk image: see its "
+            "partitions and files, preview pictures and text, and extract "
+            "any file or folder.",
+    )
     # Spooky flows: Extract = Detect → Decrypt → Checksums → Done.
     # Write     = Detect → Scan → Repack → Done.
     extract_phases = ("Detect", "Decrypt", "Checksums", "Done")
@@ -137,6 +149,10 @@ class SpookyManufacturer(Manufacturer):
     # Extract writes only when its box is ticked
     text_empty_hint = ("Extract again to read the game's text. For Looney "
                        "Tunes, tick Godot project first.")
+
+    def open_partition_image(self, path):
+        from ...core.clonezilla_image import BackupImage
+        return BackupImage(path, read_only="")
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import unity_text

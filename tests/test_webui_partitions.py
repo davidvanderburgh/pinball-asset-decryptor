@@ -53,8 +53,11 @@ def _names(rows):
 # else two project folders for anyone that extracts (PAD-442).
 @pytest.mark.parametrize("mfr,era,visible,compare", [
     ("stern", "", True, True), ("stern", "spike1", True, True),
-    ("stern", "whitestar", False, False), ("jjp", "", False, True),
-    ("spooky", "", False, True), ("williams", "", False, True)])
+    ("stern", "whitestar", False, False), ("jjp", "", True, True),
+    ("spooky", "", True, True), ("pb", "", True, True),
+    ("dp", "", True, True), ("bof", "", True, True),
+    ("ap", "", False, True), ("pedretti", "", False, True),
+    ("williams", "", False, True)])
 def test_tabs_follow_the_capabilities(tmp_path, mfr, era, visible, compare):
     with web_app(tmp_path, mfr=mfr, era=era or None) as w:
         if mfr not in {m.key for m in w.window.manufacturers}:
@@ -62,7 +65,8 @@ def test_tabs_follow_the_capabilities(tmp_path, mfr, era, visible, compare):
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
         assert tabs["partitions"]["visible"] is visible
         assert tabs["compare"]["visible"] is compare
-        assert w.state("compare")["images_ok"] is (visible and era != "spike1")
+        assert w.state("compare")["images_ok"] is (
+            mfr == "stern" and visible and era != "spike1")
         # nothing open, nothing enabled, the report empty
         p = w.state("partitions")
         assert p["rows"] == [] and p["parts"] == [] and not p["can_part"]
@@ -164,7 +168,7 @@ def test_non_browsable_partition(tmp_path, card):
         s = w.state("partitions")
         assert s["rows"] == [] and not s["can_part"]
         assert s["status"] == \
-            "This partition isn't a browsable ext filesystem."
+            "This partition can't be browsed."
 
 
 def test_find_next_reveals_and_reports_misses(tmp_path, card):
@@ -443,8 +447,8 @@ def test_replace_same_size_journals_and_marks(tmp_path, card):
         w.answers.extend([str(src), "yes"])
         assert w.call("partitions.replace", "/etc/init.d/game") is True
         confirm = w.asked[-1]
-        assert confirm["title"] == "Replace on card"
-        assert "This WRITES to the card image" in confirm["message"]
+        assert confirm["title"] == "Replace in this image"
+        assert "This WRITES to the image" in confirm["message"]
         assert confirm["icon"] == "warning"
         _wait(w, lambda: not svc._busy)
         off, _old = placed["/etc/init.d/game"]

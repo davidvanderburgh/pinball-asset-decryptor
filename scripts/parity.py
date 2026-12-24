@@ -380,6 +380,12 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Partition Explorer", {"AP"},
+     "an American Pinball update is a set of loose files, with no disk image to look inside"),
+    ("Partition Explorer", {"Pedretti"},
+     "a Funhouse 2.0 update is a plain zip, with no disk image to look inside"),
+    ("Save card as image", {"JJP", "DP"},
+     "the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy"),
     ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
      "these have no Replace tabs to open while an Extract runs"),
     ("Scenes", {"JJP", "PB", "Pedretti", "DP"},

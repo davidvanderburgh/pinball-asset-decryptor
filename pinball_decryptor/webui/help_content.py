@@ -5626,7 +5626,8 @@ GENERAL_CONTENT = [
      "used.\n\n"
      "A project from a custom Stern Spike 2 card has no original clips in it. Pick the "
      "game's official card image in **Original clips from** and they are read from "
-     "there. A clip with no known original plays alone."),
+     "there. For other games, extract the official version into a folder next to "
+     "your project and the reel finds it. A clip with no known original plays alone."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
      "project differ from another project of the same game, side by side.\n\n"

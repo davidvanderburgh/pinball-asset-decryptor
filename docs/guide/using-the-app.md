@@ -816,7 +816,8 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 - **What it shows:** the title you type, your clips beside the originals, up to five new callouts, your music, and a last page that counts what you replaced.
 - **Only your work:** a clip or sound you did not replace is never shown as yours, and the game's own music is never used. With no new music, you hear your clips' own sound.
-- **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there. A clip with no known original plays alone.
+- **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there.
+- **Originals of other games:** extract the official version into a folder next to your project and the reel finds it. A clip with no known original plays alone.
 - The video is an .mp4 that plays in any browser. Making it changes nothing in the project.
 
 ## Compare two projects

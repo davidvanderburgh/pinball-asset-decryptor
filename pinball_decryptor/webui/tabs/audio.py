@@ -4789,7 +4789,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                           "action": "open_rep", "icon": "file"})
         items.append({"label": self._reveal_label(), "action": "reveal",
                       "icon": "folder"})
-        if self.window.tab_visible("Partition Explorer"):
+        if self.mfr.finds_partition_files():
             items.append({"label": "Find in Partition Explorer",
                           "action": "find_pex", "icon": "search"})
         return items

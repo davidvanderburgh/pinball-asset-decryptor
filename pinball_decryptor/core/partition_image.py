@@ -338,6 +338,10 @@ class PartitionImage:
         """False while :meth:`prepare` has work to do for this partition."""
         return True
 
+    def unpack_size(self, part_index):
+        """The disk space :meth:`prepare` takes, 0 when it only reads."""
+        return 0
+
     def prepare(self, part_index, progress=None, cancel=None):
         """Get a partition ready to browse.  Nothing to do for a disk image;
         :class:`.clonezilla_image.BackupImage` unpacks the partition here."""

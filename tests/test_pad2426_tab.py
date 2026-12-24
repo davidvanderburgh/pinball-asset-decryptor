@@ -74,6 +74,14 @@ def test_a_big_partition_waits_for_the_button(tmp_path, monkeypatch, iso):
         w.call("partitions.open_image", iso)
         s = _state(w)
         assert s["unpack"].startswith("Unpack sda3 (") and not s["rows"] and not s["busy"]
+        # the button says the space it takes, not how big the partition is
+        from pinball_decryptor.core.clonezilla_image import BackupImage
+        from pinball_decryptor.webui.tabs.partitions import human
+        with BackupImage(iso) as card:
+            part = next(p for p in card.partitions() if p.device == "sda3")
+            need = card.unpack_size(part.index)
+        assert 0 < need < part.size
+        assert s["unpack"] == "Unpack sda3 (%s)" % human(need)
         assert w.call("partitions.unpack") is True
         s = _until(w, lambda s: s["rows"] and not s["busy"])
         assert s["unpack"] == ""

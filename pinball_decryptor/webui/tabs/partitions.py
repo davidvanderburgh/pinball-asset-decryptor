@@ -396,7 +396,7 @@ class PartitionsTab(TabService):
             return
         self.set(status="")
         if not self._card.ready(p.index):
-            if auto and p.size > AUTO_UNPACK:
+            if auto and self._card.unpack_size(p.index) > AUTO_UNPACK:
                 self._offer_unpack(p)
             else:
                 self._run_prepare(p)
@@ -407,7 +407,9 @@ class PartitionsTab(TabService):
         return any(q.browsable for q in self._part_labels.values())
 
     def _offer_unpack(self, p, status=""):
-        self.set(unpack="Unpack %s (%s)" % (p.device, human(p.size)),
+        size = self._card.unpack_size(p.index)
+        self.set(unpack="Unpack %s (%s)" % (p.device, human(size)) if size
+                 else "Open %s" % p.device,
                  status=status, can_all=self._any_browsable())
 
     def _run_prepare(self, p):

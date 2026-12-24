@@ -393,6 +393,11 @@ class BackupImage(PartitionImage):
             item = _cache.get(self._key(part_index))
             return item is not None and item.path is not None
 
+    def unpack_size(self, part_index):
+        """The disk space unpacking this partition takes: its used blocks."""
+        saved = self._saved.get(part_index)
+        return saved.need if saved is not None else 0
+
     def prepare(self, part_index, progress=None, cancel=None):
         """Unpack a backed-up partition and open it.  *progress* is called
         with ``(done, total)`` bytes of the backup read; *cancel* returns True

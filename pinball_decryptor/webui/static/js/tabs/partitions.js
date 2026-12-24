@@ -168,7 +168,7 @@ export default function PartitionsTab() {
     <span class=${cx("pex-status small", statusKind(s.status))} title=${s.status || undefined}>${s.status || ""}</span>`;
 
   const imageOpen = (s.parts || []).length > 0;
-  const empty = html`<${Empty} icon="disk" title=${imageOpen ? "Nothing to list" : "Nothing open"}>
+  const empty = html`<${Empty} icon="disk" title=${!imageOpen ? "Nothing open" : s.unpack && !running ? "Not unpacked yet" : "Nothing to list"}>
     ${imageOpen ? (s.status || "") : (s.status || "Pick a file above: Browse…, a recent one, or type its path and press Enter.")}
     ${s.unpack && !running ? html`<div class="pex-unpack"><${Button} kind="primary" icon="download" onClick=${() => call("partitions.unpack")}>${s.unpack}<//></div>` : null}<//>`;
 

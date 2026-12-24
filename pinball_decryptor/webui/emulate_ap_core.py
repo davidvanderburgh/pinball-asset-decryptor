@@ -37,14 +37,7 @@ POLL_MS = 2000
 POLL_IDLE_MS = 10000
 POLL_FIRST_MS = 700
 
-#: watch.sh's step headers -> the footer ladder (copy = first chip; the
-#: one-time setup shares it with the unpack, and says so in the status).
-FOOTER_STEPS = (("== Setup ==", "copy", 0, "Checking the emulator…"),
-                ("note: first start", "copy", 0,
-                 "Setting the emulator up (once, a few minutes)…"),
-                ("== Prepare ==", "copy", 0, "Unpacking the game…"),
-                ("== Game ==", "boot", None, "Starting the game…"),
-                ("== Ready ==", "run", None, "Game running"))
+#: the footer's row while no start is on show (those have their own steps)
 PHASES = ("Unpack", "Game", "Ready")
 
 #: watch.sh's exit codes that mean something a user can act on.

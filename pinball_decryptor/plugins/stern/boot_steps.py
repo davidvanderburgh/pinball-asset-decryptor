@@ -1,6 +1,8 @@
-"""PAD-2348: a Stern Spike 2 start, read as steps for ``core/boot_steps.py``.
+"""PAD-2348: a Stern start, read as steps for ``core/boot_steps.py``.  Each era
+has its own rig, so its own reader: :class:`Spike2Boot`, and (PAD-2414)
+:class:`Spike3Boot` and :class:`Spike1Boot`.
 
-Two sources, because neither is enough alone:
+Spike 2 has two sources, because neither is enough alone:
 
 * what the run prints.  ``warmstart.py`` says within half a second of the game
   process whether this is a full boot or the saved one (PAD-2281);
@@ -15,7 +17,7 @@ therefore only read for the end.
 import re
 import time
 
-from ...core.boot_steps import Boot, Step
+from ...core.boot_steps import COPY, SETUP, START, UNPACK, Boot, LineBoot, Step
 
 BOOT = Step("boot", "Boot", "Booting the game…", 55)
 NODES = Step("nodes", "Node boards", "Bringing up node boards…", 80)
@@ -37,7 +39,7 @@ PCT_PROBED = 92
 
 def offered(mfr):
     """Does *mfr*'s Emulate tab show its start as steps?"""
-    return mfr.key == "stern" and mfr.current_era == "spike2"  # parity: PAD-2414 the others need a reader of their own rig
+    return mfr.current_era in ("spike2", "spike3", "spike1")  # parity: the eras with an emulator, each has its own reader below
 
 
 class Spike2Boot(Boot):
@@ -103,3 +105,115 @@ class Spike2Boot(Boot):
             self.go("alerts", "At Tech Alerts: press a switch in the game window to carry on.", pct)
         else:
             self.go("nodes", info.get("boot_words", ""), pct)
+
+
+MENU = Step("menu", "Boot menu", "At the boot menu: pick a game in its window.", 50)
+GUIDED = Step("guided", "Guided Setup", "Guided Setup is waiting for you.", 97)
+FROM_STATE = "From the save state"
+
+#: s3prog.py's two percents for Guided Setup: being cleared, waiting for the user
+_GUIDED_PCTS = (97, 98)
+
+
+class Spike3Boot(Boot):
+    """A Spike 3 start.  ``s3launch.sh`` says the work ahead of it and
+    ``s3prog.py`` how the boot goes, so the lines are enough; ``status.sh`` is
+    the Spike 2 rig's and knows nothing of this game."""
+
+    POLLED = False
+
+    def __init__(self, serial=0):
+        super().__init__(serial)
+        self.why = ""                   # why the run ended, once it has said
+        self._state = self._menu = False
+
+    def new_game(self, info):
+        return False
+
+    def status(self, info, stuck=""):
+        return False
+
+    def line(self, text, words="", pct=None):
+        """One line the run printed; *words* and *pct* are the tab's own for a
+        line that says how far the card copy is."""
+        was = self.page(), self.pct
+        self._line(text, words, pct)
+        return (self.page(), self.pct) != was
+
+    def _line(self, text, words, pct):
+        launch = re.match(r"s3launch: (.*)", text)
+        if launch:
+            self._launch(launch.group(1), words, pct)
+            return
+        m = re.match(r"\[s3run\] progress (\w+) (\d+) (.*)", text)
+        if m:
+            self._progress(m.group(1), int(m.group(2)), m.group(3))
+        elif text.startswith("[s3run] multi-boot card: the menu runs first"):
+            self._menu = True
+            self.plan(FULL, [MENU, BOOT, NODES])
+        elif text.startswith("[s3run] the game is back from the save state"):
+            self.ready()
+        elif text.startswith("[s3run] the load failed, so this run is over"):
+            self.why = "The save state could not be loaded%s" % text[44:]
+        else:
+            m = re.match(r"\[s3run\]   (\d+) = (DISPATCH TIMEOUT|FATAL ERROR)", text)
+            if m:
+                self.why = "The game stopped during its boot (%s)." % m.group(2).lower()
+
+    def _launch(self, text, words, pct):
+        if text.startswith("failed - "):
+            self.why = "The game did not start: %s." % text[9:].rstrip(".")
+        elif text.startswith("decrypting the card") or "[s3store] progress" in text:
+            self.before(COPY, words or "Preparing the card (only once)…", pct)
+        elif text.startswith(("installing ", "building ")):
+            self.before(SETUP)
+        elif text.startswith("unpacking save state"):
+            self._state = True
+            self.before_over()
+            self.go(START, "Unpacking the save state…")
+        elif text.startswith("starting slot"):
+            self.before_over()
+            if self._state:
+                self.plan(FROM_STATE, [Step("saved", "Save state", "Loading the save state…", 70)])
+            else:
+                self.plan(FULL, [BOOT, NODES])
+
+    def _progress(self, kind, pct, words):
+        if kind == "run":
+            self.ready()
+        elif self._state:
+            pass                        # the load is one step
+        elif kind == "boot":
+            if not self._menu:          # no board answers while the menu waits
+                self.go("boot", words, pct)
+        elif pct in _GUIDED_PCTS:
+            if GUIDED not in self.steps:
+                self.steps.insert(-1, GUIDED)
+            self.go("guided", words, pct)
+        else:
+            self.go("nodes", words, pct)
+
+
+class Spike1Boot(LineBoot):
+    """A Spike 1 start: ``start.sh``'s lines, then ``status.sh``, because the
+    script says READY seconds after the launch, with the game still booting."""
+
+    MIDDLE = (BOOT, NODES)
+    RULES = ((r"Setup: ", SETUP, "Building the emulator (only once, a few minutes)…"),
+             (r"Extracting the game", UNPACK, "Extracting the game from the card (only once)…"),
+             (r"Using the cached extraction", START, ""),
+             (r"Game starting under the emulator", "boot", ""))
+    WAITS = True
+
+    def up(self, info):
+        return (info.get("game_procs") or "0") != "0"
+
+    def status(self, info):
+        if self.ended(self.up(info)):
+            return
+        if info.get("nodes_registered") == "1":
+            self.ready()
+        elif (info.get("dmd_frames") or "0") != "0":
+            self.go("nodes")            # its picture is up, the boards are not yet
+        else:
+            self.go("boot")

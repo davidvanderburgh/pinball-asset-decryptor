@@ -25,6 +25,7 @@ from pinball_decryptor.webui import rig as _rig
 from .. import compat
 from ...core import rigslot, timesync
 from .. import emulate_bof_core as bof
+from ...plugins.bof.boot_steps import BofBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, load_audio_ctl,
                                   windows_python)
 from .base import TabService, rpc
@@ -498,6 +499,7 @@ class EmulateBoFTab(RigTabMixin, TabService):
         self._starting = True
         self._cancelling = False
         self._started_here = True
+        self._boot_begin(BofBoot)
         self._set_go("Cancel", True)
         _vol, muted = load_audio_ctl()
         split_env = self._split_begin(fun)
@@ -518,33 +520,32 @@ class EmulateBoFTab(RigTabMixin, TabService):
                              "PAD_AUDIO=%d" % (0 if muted else 1)]
                         + split_env
                         + rigslot.board_env() + rigslot.quiet_env()),
-                    timeout=1800, on_line=self._footer_line)
+                    timeout=1800, on_line=self._split_line)
                 if self._cancelling:
                     self._started_here = False
                     self._log("BoF: start canceled.")
+                    self._post(self._boot_clear)
                     self._split_end()
-                elif rc not in (0, None):
-                    self._log("BoF: start failed (exit %d). %s"
-                              % (rc, bof.EXIT_TEXT.get(rc, "")))
+                elif not self._start_over(rc, bof.EXIT_TEXT.get(rc, "")):
                     # it shows why for a few seconds, then closes itself
-                    self._split_say("failed " + (bof.EXIT_TEXT.get(rc) or "exit %d" % rc))
+                    self._split_say("failed " + (bof.EXIT_TEXT.get(rc) or "exit %s" % rc))
                     self._split_proc = None
                     self._split_status = None
                 else:
                     self._split_say("up")
                     self._open_switches()
             except Exception as exc:                       # noqa: BLE001
-                self._log("BoF: start failed: %s" % exc)
+                self._start_broke(exc)
                 self._split_say("failed %s" % exc)
             finally:
                 self._release()
 
         threading.Thread(target=work, daemon=True, name="pad-bof-start").start()
 
-    def _footer_line(self, line):
-        for head, kind, pct, text in bof.FOOTER_STEPS:
+    def _split_line(self, line):
+        """A line of the start, for the picture the split displays show."""
+        for head, kind, text in bof.SPLIT_STEPS:
             if line.startswith(head):
-                self._footer(kind, pct, text)
                 if kind in SPLIT_BOOT:
                     self._split_say("boot %d %s" % (SPLIT_BOOT[kind], text))
                 return
@@ -553,7 +554,6 @@ class EmulateBoFTab(RigTabMixin, TabService):
                 pct = int(line.split()[1])
             except (IndexError, ValueError):
                 return
-            self._footer("copy", pct, "Decrypting the game… %d%%" % pct)
             self._split_say("boot %d Decrypting the game… %d%%"
                             % (5 + pct * 55 // 100, pct))
 
@@ -564,6 +564,7 @@ class EmulateBoFTab(RigTabMixin, TabService):
         self._go_busy = True
         self._started_here = False
         self._set_go("Stopping…", False)
+        self._boot_clear()
         self._close_switches()
         self._split_end()
 

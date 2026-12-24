@@ -5336,11 +5336,6 @@ class App:
         if self.window._running:
             messagebox.showinfo("Update", "Finish or cancel the current operation first.")
             return False
-        if card and game_update.spike3_multiboot(card):
-            # PAD-2122: the Spike 3 multi-boot builder cannot read a card back or update one in place, and the
-            # one-game way would build a one-game card over the machine's multi-boot one
-            messagebox.showinfo("Update", game_update.SPIKE3_MULTI_WORDS)
-            return False
         raw = filedialog.askopenfilename(
             title="The new card image from Stern, for this machine",
             initialdir=os.path.dirname(card) if card else None,
@@ -5396,9 +5391,12 @@ class App:
         """True when the card image *card* carries more than one game image."""
         try:
             from .plugins.stern import multiimage
-            return len(multiimage.images_for_path(card)) > 1
+            if len(multiimage.images_for_path(card)) > 1:
+                return True
         except Exception:                               # noqa: BLE001
-            return False
+            pass
+        from .core import game_update
+        return game_update.spike3_multiboot(card)
 
     def _update_gate(self, projects, raw, new_label, builds=None):
         """The question an update asks after each job's transfer is planned
@@ -5547,7 +5545,8 @@ class App:
             first = any(i == 0 and kind in ("project", "stock") for i, kind, _w in plan)
             # a release laid out differently does not fit the card's partitions: that one is built again
             fresh = first and not game_update.release_fits_in_place(
-                card, raw, (getattr(panel, "_loaded_info", None) or {}).get("layout"))
+                card, raw, "spike3" if game_update.spike3_multiboot(card)
+                else (getattr(panel, "_loaded_info", None) or {}).get("layout"))
             how = ("a new card is then built beside the old one, because %s does not fit the old one's layout"
                    % new_label if fresh else
                    "the card is then updated in place: only what changed is written")

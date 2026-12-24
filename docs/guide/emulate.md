@@ -5,6 +5,9 @@
 The Emulate tabs run a machine's own game program on this PC, so you can
 watch what you built before it goes near the machine.
 
+Every Emulate tab shows the start as steps, and the status line names the one
+under way.
+
 | Machine | Runs on | Needs | Playfield window | Save states |
 |---|---|---|---|---|
 | Stern Spike 2 | Windows (WSL2), Linux, macOS (container) | a card image | Clickable playfield | Yes (on Linux, run as root) |
@@ -28,8 +31,8 @@ Pick a card image and press **Start emulator**. The real game runs in its
 own window at 60 fps, with sound, video, lamps and keyboard. It boots the
 way the machine does: splash, boot checks, then attract.
 
-- **The start is shown as steps.** A lamp lights for each one, marked Full
-  boot or From the saved boot. A step that stops the start turns red.
+- **The start steps** are marked Full boot or From the saved boot. A step that
+  stops the start turns red.
 - **The card is never written to.** Its game partition is mounted read
   only. A stock card and your own build both work.
 - **No time limit.** It runs until you press Stop, which then checks that

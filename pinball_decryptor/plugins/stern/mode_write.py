@@ -1821,7 +1821,8 @@ def access_into(result, game_elf, scratch, access, only=False):
     if not preset and not spoken and not captions:
         return result
     text = AC.cfg_text(preset, access.get("cvd_setting") or 0, spoken, access.get("spoken_setting") or 0, flippers,
-                       only=only, captions=bool(captions), captions_setting=access.get("captions_setting") or 0)
+                       only=only, captions=bool(captions), captions_setting=access.get("captions_setting") or 0,
+                       look=access.get("caption_look"), look_settings=access.get("look_settings"))
     path = os.path.join(scratch, AC.CFG_NAME)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)

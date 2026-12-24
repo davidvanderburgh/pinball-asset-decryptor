@@ -289,6 +289,8 @@ def before_send(machine, keep, log=None):
     stopped by a backup that could not be taken, it is said."""
     say = log or (lambda *a, **k: None)
     try:
+        if machine_care.no_backup(machine):         # PAD-2383: no Send can change them
+            return None
         from . import pad_ssh_key
         hk = getattr(machine, "identity", None) or pad_ssh_key.host_key(machine.host, machine.port)
         address = machine.host if int(getattr(machine, "port", 22)) == 22 else "%s:%d" % (machine.host, machine.port)

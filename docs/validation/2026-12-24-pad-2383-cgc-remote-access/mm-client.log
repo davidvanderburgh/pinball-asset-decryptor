@@ -1,0 +1,48 @@
+VERDICT a strange key is refused     PASS  127.0.0.1 didn't let this computer in. Write the card onto the machine once with Remote access on, from this computer, and Send works after that.
+VERDICT login and status             PASS  [('Game on the card', 'mm_remake'), ('System', 'Debian GNU/Linux 7 6.18.58.1-microsoft-standard-WSL2'), ('Switched on for', '3 h 12 min'), ('Network', 'eth0 10.9.9.2/24'), ('Room on the disk, system', '63.4 MB free of 1.6 GB'), ('From PAD on this card', ['Remote access'])]
+  send v2 11 s {'ok': True, 's': 'Sent 2 changed files (20.3 KB) to the machine; the game restarted on them.'}
+     Sending MedievalMadness300Installer-v2.img to the machine at 127.0.0.1:55548...
+     Holding the machine's game for the Send (a game being played ends).
+     Sent 2 changed files (20.3 KB) to the machine; the game restarted on them.
+VERDICT Send, changed files only     PASS  Sent 2 changed files (20.3 KB) to the machine; the game restarted on them.
+VERDICT the game was started again   PASS  1 -> 2
+VERDICT owner and mode kept          PASS  root 644
+  send v2 1 s {'ok': True, 's': 'The machine already has this build: nothing to send.'}
+     Sending MedievalMadness300Installer-v2.img to the machine at 127.0.0.1:55548...
+     The machine already has this build: nothing to send.
+VERDICT second Send has nothing to do PASS  The machine already has this build: nothing to send.
+  send v3 9 s {'ok': True, 's': 'Sent 1 changed file (212 bytes), 1 put back as the install has it to the machine; the game restarted on them.'}
+     Sending MedievalMadness300Installer-v3.img to the machine at 127.0.0.1:55548...
+     Holding the machine's game for the Send (a game being played ends).
+     Sent 1 changed file (212 bytes), 1 put back as the install has it to the machine; the game restarted on them.
+VERDICT Send takes the feed off      PASS  Sent 1 changed file (212 bytes), 1 put back as the install has it to the machine; the game restarted on them.
+VERDICT logs                         PASS  ((8, 2000697), ['README.txt', 'report.txt', 'var/run/pad-remote.log', 'var/log/syslog', 'var/log/messages', 'var/log/kern.log', 'var/log/dmesg', 'dmesg.txt', 'settings-missing.txt'])
+  report: == when
+Thu Dec 24 16:39:57 UTC 2026
+ 16:39:57 up  3:13,  0 users,  load average: 2.53, 2.36, 5.64
+== versions
+maker cgc
+game mm_remake
+Debian GNU/Linux 7
+
+BeagleBoard.org BeagleBone Debian Image 2014-05-14
+
+Support/FAQ: http://elinux.org/Beagleboard:BeagleBoneBlack_Debian
+6.18.58.1-microsoft-standard-WSL2
+beaglebone
+== disk
+Filesystem     1K-blocks      Used Available Use% Mounted on
+/dev/loop0       1713344   1543300     64828  96% /
+dev             15402596         0  15402596   0% /dev
+run             15402596        56  15402540   1% /run
+/dev/sdd       263114392 170612840  79063460  69% /standin
+/dev/sdd       263114392 170612840  79063460  69% /usr/bin/nice
+/dev/loop0       1713344   1543300     64828  96% /sbin/udevd
+run             15402596        56  15402540   1% /etc/avahi/services
+/dev/loop0 / ext4 rw,relatime 0 0
+proc /proc proc rw,relatime 0 0
+sys /sys sysfs ro,relatime 0 
+VERDICT game history says why not    PASS  These logs have no games in them. Chicago Gaming games don't record the games played where PAD can read them, so there is no game to replay.
+VERDICT settings backup says why not PASS  A Chicago Gaming machine keeps its settings, audits and high scores in a memory chip on the game's board, not on its card. Nothing PAD writes or sends changes them, so there is nothing to back up.
+VERDICT restart the game             PASS  PAD_SEND_RESTARTED 2254
+11 of 11 pass, 77 commands

@@ -374,13 +374,21 @@ function Others({ n, locked }) {
 // secrets or keys"): the machine's card in this computer's reader gets remote access in place
 // PAD-1587: a JJP machine gets remote access with an install (the Write tab's build, on a USB stick once)
 // PAD-2157: a Pinball Brothers, Barrels of Fun, Spooky or American Pinball machine gets it the same way, with the game update the Write tab builds
-const byInstall = (n) => ["jjp", "pb", "bof", "spooky", "ap", "dp"].includes(n.maker);
+const byInstall = (n) => ["jjp", "pb", "bof", "spooky", "ap", "dp", "cgc"].includes(n.maker);
+
+// PAD-2383: a Chicago Gaming machine records no games and has no mode log, crash reports, co-op or mode boards, and its
+// settings are in a chip
+const isCgc = (n) => n.maker === "cgc";
 
 function RemoteAccessJjp({ n }) {
   return html`<${Card} cls="net-opt" title="Remote access">
-    <p class="net-does">Lets PAD send your changes to the machine over your home network, without making a USB
+    <p class="net-does">${isCgc(n)
+      ? "Lets PAD send your changes to the machine over your home network, without making an installer card each time. "
+        + "Set it up once: turn it on below, build on the Write tab, and install that build on the machine. There is "
+        + "nothing to type: PAD keeps its own key on this computer."
+      : `Lets PAD send your changes to the machine over your home network, without making a USB
       stick each time. Set it up once: turn it on below, build on the Write tab, and install that build on the
-      machine from a USB stick. There is nothing to type: PAD keeps its own key on this computer.</p>
+      machine from a USB stick. There is nothing to type: PAD keeps its own key on this computer.`}</p>
     <${ProjectRemote} n=${n} />
   <//>`;
 }
@@ -668,9 +676,13 @@ function GameHistory({ n, off }) {
 function MachineCare({ n }) {
   const off = n.running || !!n.care_busy || !n.address;
   const jjp = n.maker === "jjp";
+  const cgc = isCgc(n);
+  const plain = jjp || cgc;                 // no recorded games, mode log or one game without PAD's modes
   return html`<${Card} cls="net-opt" title="Machine care">
-    <p class="net-does">Look after your machine from here, over remote access: see how it is doing, collect its
-      logs for a problem report, keep its settings and high scores safe, or restart it.</p>
+    <p class="net-does">${cgc
+      ? "Look after your machine from here, over remote access: see how it is doing, collect its logs for a problem report, or restart it."
+      : `Look after your machine from here, over remote access: see how it is doing, collect its
+      logs for a problem report, keep its settings and high scores safe, or restart it.`}</p>
     <div class="lbl">Status</div>
     <div class="row"><${Button} disabled=${off} busy=${n.care_busy === "Reading the status"} done=${n.care_kind === "ok"} onClick=${() => call("network.machine_status")}>Read the status<//></div>
     ${(n.care_status || []).length ? html`<table class="net-fields net-wifi-details">
@@ -680,32 +692,34 @@ function MachineCare({ n }) {
     <div class="lbl">Logs</div>
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.grab_logs")}>Save the logs…<//>
-      ${jjp ? null : html`<${Select} sm value=${n.hist_span || "all"} options=${HISTORY_SPANS}
+      ${plain ? null : html`<${Select} sm value=${n.hist_span || "all"} options=${HISTORY_SPANS}
         title="How much of the game history goes in the zip. The whole history can be tens of MB."
         onChange=${(v) => call("network.history_span", v)} />`}
-      ${jjp ? null : html`<${Button} disabled=${n.running || !n.address}
+      ${plain ? null : html`<${Button} disabled=${n.running || !n.address}
         onClick=${() => call("network.follow_log", !n.care_following)}>${n.care_following ? "Stop following" : "Follow the mode log"}<//>`}
     </div>
-    <span class="small muted">${jjp ? `One zip: the game's own logs, the system, kernel and display logs, the
+    <span class="small muted">${cgc ? `One zip: the kernel log, the score feed's log and a report of the machine's
+      state. It names your network and the machine's addresses; it holds no password.` : jjp ? `One zip: the game's own logs, the system, kernel and display logs, the
       systemd journal and a report of the machine's state. It names your network and the machine's addresses; it
       holds no password. If a game is being played, it waits for the game to end, so the whole game is in the logs.` : `One zip: the system and kernel logs, PAD's mode log, the connectivity logs, the
       game history you pick and a report of the machine's state. It names your Wi-Fi network and the machine's addresses; it holds no
       password. If a game is being played, it waits for the game to end, so the whole game is in the logs.`}</span>
     ${n.care_following || n.care_log ? html`<pre class="net-log">${n.care_log || ""}</pre>` : null}
-    ${jjp ? null : html`<${GameHistory} n=${n} off=${off} />`}
+    ${plain ? null : html`<${GameHistory} n=${n} off=${off} />`}
     <div class="lbl">Settings, audits and high scores</div>
-    <div class="row">
+    ${cgc ? html`<span class="small muted">This game keeps them in a chip on its board, not on its card, so there is
+      nothing to back up. Sending changes doesn't touch them.</span>` : html`<div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.backup_settings")}>Back up…<//>
       <${Button} disabled=${off} onClick=${() => call("network.restore_settings")}>Restore…<//>
     </div>
     <span class="small muted">${jjp ? "The game keeps them on a small partition of its own that a full install wipes." : "The game keeps them on a small part of the card that writing a whole card wipes."}${" "}
       A backup is a small zip; a restore holds the game for a few seconds and keeps what it replaces on the
-      machine once.</span>
+      machine once.</span>`}
     <div class="lbl">Restart</div>
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.restart_game")}>Restart the game<//>
       <${Button} disabled=${off} onClick=${() => call("network.restart_machine")}>Restart the machine<//>
-      ${jjp ? null : html`<${Button} disabled=${off} onClick=${() => call("network.play_stock_once")}
+      ${plain ? null : html`<${Button} disabled=${off} onClick=${() => call("network.play_stock_once")}
         title="Restarts the game once without PAD's modes, to see if a fault happens in the stock game too. The modes are back at the next restart.">Play one game with PAD's modes off<//>`}
     </div>
     ${n.care_busy ? html`<span class="small">${n.care_busy}…</span>` : null}
@@ -775,6 +789,14 @@ const SUB_DOES = {
   league: "Draws the matches, takes the scores from your machines and shows the standings on a TV.",
   care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
 };
+// PAD-2383: a Chicago Gaming game has no co-op or mode boards, no screen or buttons over the network, and keeps its
+// settings and scores in a chip
+const CGC_DOES = {
+  ...SUB_DOES,
+  feed: "Sends every game's scores to a server of yours.",
+  phone: "The machine's scores on a phone in your home, live during a game.",
+  care: "How the machine is doing, and its logs.",
+};
 const SETTINGS = ["feed", "wifi"];          // saved and put on with the card; the rest is done over the network
 
 const settingsSub = (s) => s.feed_modes
@@ -804,7 +826,7 @@ function Overview({ n, s }) {
   const remote = subs.filter((x) => !SETTINGS.includes(x.key));
   const group = (title, sub, list) => list.length ? html`<section class="net-group" aria-label=${title}>
     <div class="net-group-hd"><b>${title}</b><span class="muted small">${sub}</span></div>
-    <${SubTiles} tab="network" subs=${list} does=${SUB_DOES} />
+    <${SubTiles} tab="network" subs=${list} does=${isCgc(n) ? CGC_DOES : SUB_DOES} />
   </section>` : null;
   return html`
     ${n.offered === false ? html`<${Note}>Remote access works on Stern Spike 2 and Spike 3 cards and Jersey Jack
@@ -822,6 +844,7 @@ function FeedPage({ n, s }) {
         ? html`<${Progress} pct=${s.reading.pct || 0} />` : null}
     <//>` : null;
   }
+  if (isCgc(n)) return html`<${ScoreFeed} s=${s} n=${n} />`;
   return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /></div>
     ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
 }

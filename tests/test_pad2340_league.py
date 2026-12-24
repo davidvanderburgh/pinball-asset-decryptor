@@ -478,7 +478,7 @@ def test_pinball_brothers_own_sender_shows_its_first_ball_and_fills_a_match(two,
     assert seen[-1] == (None, 2, "filled", "done") and m["scores"] == [40000, 31000]
 
 
-@pytest.mark.parametrize("maker, name", [("ap", "Houdini"), ("bof", "Labyrinth"), ("dp", "Big Lebowski"),
+@pytest.mark.parametrize("maker, name", [("ap", "Houdini"), ("bof", "Labyrinth"), ("cgc", "Medieval Madness"), ("dp", "Big Lebowski"),
                                          ("jjp", "Godfather"), ("pb", "Queen"), ("spooky", "Beetlejuice"),
                                          ("stern", "Godzilla")])
 def test_every_makers_report_finds_its_machine_and_match(two, maker, name):

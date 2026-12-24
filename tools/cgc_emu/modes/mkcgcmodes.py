@@ -440,6 +440,14 @@ def launch_script(port):
     return video_modes().TITLES.get((port or {}).get("rom") or "", {}).get("launch") or "launch.sh"
 
 
+def start_scripts(assets_dir, port=None):
+    """Every start script of this game folder the line goes in: the title's own, and service.sh when there is one.
+    The machine runs service.sh (its init.sh names that one); launch.sh is the same script for a person at a
+    keyboard (PAD-2383)."""
+    first = launch_script(port)
+    return [first] + [s for s in ("service.sh",) if s != first and os.path.isfile(os.path.join(assets_dir, s))]
+
+
 def refresh(assets_dir, mode_dir, port, log=None):
     """Put the modes of *mode_dir* into the extract *assets_dir* (pad_mods/pad_rules.so/ and the launch line), or
     clear what an earlier build left when *mode_dir* is None or holds no modes.  True when modes went in."""
@@ -463,7 +471,8 @@ def refresh(assets_dir, mode_dir, port, log=None):
         raise Refused("%s/%s is someone's own mod, not PAD's custom modes" % (MODS_DIR, LIB))
     shutil.rmtree(gen, ignore_errors=True)
     write_lib(mode_dir, port, gen)
-    set_launch(assets_dir, True, launch_script(port))
+    for script in start_scripts(assets_dir, port):
+        set_launch(assets_dir, True, script)
     n = len([fn for fn in os.listdir(mode_dir) if fn.endswith(".mode")])
     say("Custom modes: %d mode file(s) put into the game program's start" % n)
     return True

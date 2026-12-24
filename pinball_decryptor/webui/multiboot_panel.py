@@ -713,15 +713,16 @@ def _png_of(path):
     return png, size[0], size[1]
 
 
-def band_keys(bands):
+def band_keys(bands, files):
     """A name for each band of the size bar that stays with it when an image
     is added or taken away, so the page can slide it: ``[(label, bytes,
-    kind), ...]`` -> ``[key, ...]``.  An image's place on the card is in its
-    label ("Image 2 - x.raw") and changes, so its file names it, with a
-    number when the same file is there twice."""
-    keys, seen = [], {}
-    for label, _nbytes, kind in bands or ():
-        name = label.split(" - ", 1)[-1] if kind == "image" else ""
+    kind), ...]`` -> ``[key, ...]``.  An image is named by its game file
+    (*files*, one per image band), with a number when the same file is there
+    twice.  Never by its label: that counts places, and past Spike 2 it says
+    how the game is stored ("root B, verbatim"), not which game it is."""
+    keys, seen, files = [], {}, iter(files)
+    for _label, _nbytes, kind in bands or ():
+        name = os.path.normcase(next(files, "")) if kind == "image" else ""
         n = seen[kind, name] = seen.get((kind, name), 0) + 1
         keys.append("%s:%s:%d" % (kind, name, n))
     return keys
@@ -974,7 +975,7 @@ class WebMultibootPanel(_Base):
             scale = float(view.get("scale") or 1)
             bands = []
             raw = view.get("bands") or ()
-            for key, (label, nbytes, kind) in zip(band_keys(raw), raw):
+            for key, (label, nbytes, kind) in zip(band_keys(raw, view.get("files") or ()), raw):
                 band = {"key": key, "label": label, "kind": kind,
                         "pct": 100.0 * nbytes / scale,
                         "gb": mt._gbytes(nbytes)}

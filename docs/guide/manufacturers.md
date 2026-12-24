@@ -112,7 +112,7 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
   Profile, Retheme Map, Write, Mod Pack, Compare, Emulate, Modes, Video
-  Modes, Visual Pinball
+  Modes, Network, Visual Pinball
 - **Inside the tabs:** Flash, Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
@@ -130,6 +130,15 @@ encryption. The app opens all three; you get the game's asset tree.
 - **Video modes (Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon):** a video mode made in the Video modes tab goes on the card with Write and plays on the remake's dot-matrix display as colored dots. On Medieval Madness it takes the place of the game's own video mode: when the game lights it (spell F-I-R-E) and the ball lands in the left popper.
 - **When a video mode starts on the other three:** they have no video mode of their own to replace, so every third ball a player puts in the left popper (Attack From Mars), the right popper (Monster Bash) or the saloon popper (Cactus Canyon) starts one. The game pauses with the ball held, the video mode plays on the flipper buttons and the launch button (Start on Cactus Canyon, which has none), its score is added to the player's, and the game goes on. The player's Dots view shows what the panel will show.
 - **Checked before writing:** every program or library going onto the card must be 32-bit ARM hard-float and need nothing newer than the machine's glibc 2.13. One that fails stops the Write before anything changes, since a bad preloaded library boot-loops the machine.
+
+### Remote access and the score feed (Network tab)
+
+- **Games:** Medieval Madness 3.00, Attack From Mars, Monster Bash, Pulp Fiction and Cactus Canyon 1.13. Not Lyman Sheats' Cactus Canyon 1.1.7, which runs on a different system.
+- **What you need:** a network cable from the machine's computer board to your router. Install the image PAD builds once, the usual way.
+- **Remote access:** lets PAD see the machine, send your changes over the network, start the game again and collect its logs. Only a computer with your key can log in.
+- **Send:** copies only the files that changed, then starts the game again.
+- **Score feed:** posts each finished game's scores to an address you choose. It can post live scores during a game too.
+- **No settings backup:** these games keep settings, audits and high scores in a chip on the board, not in files. A Send doesn't touch them.
 
 ### Options on the Extract and Replace tabs
 

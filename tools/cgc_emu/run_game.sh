@@ -124,6 +124,9 @@ elif [ -n "${CGC_AUDIO_FILE:-}" ]; then
 else
     ENVS="$ENVS SDL_AUDIODRIVER=dummy"
 fi
+# PAD-2383: the score feed's library (cgc_feed.c) reads its settings and writes its log here
+[ -n "${PAD_FEED_DIR:-}" ] && ENVS="$ENVS PAD_FEED_DIR=$PAD_FEED_DIR"
+[ -n "${PAD_FEED_LOG:-}" ] && ENVS="$ENVS PAD_FEED_LOG=$PAD_FEED_LOG"
 [ "${CGC_STRACE:-0}" = 1 ] && ENVS="$ENVS QEMU_STRACE=1"
 # ns.sh: a private /tmp for the game's z4.log, then the game.  Detached
 # whole (setsid -f, stdin closed): a child of runuser dies with the wsl.exe

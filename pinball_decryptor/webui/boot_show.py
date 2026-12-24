@@ -1,40 +1,15 @@
-"""PAD-2348: the Emulate tab's start, shown: the steps and the game's screen.
+"""PAD-2348: the Emulate tab's start, shown as steps.
 
 A mixin for a tab service.  The steps are ``core/boot_steps.py``'s, moved by
 the tab with what its rig says; this publishes them (``boot`` in the tab's
-namespace, drawn by ``static/js/core/bootsteps.js``), gives the footer the same
-row, and fetches the game's screen now and then (``boot_pic``).
-
-A tab gives :meth:`_boot_shot_cmd` (a command that writes a PNG of the game's
-screen to standard output) and :attr:`BOOT_PHASES` (its footer row otherwise).
+namespace, drawn by ``static/js/core/bootsteps.js``) and gives the footer the
+same row.  A tab gives :attr:`BOOT_PHASES`, its footer row otherwise.
 """
 
-import base64
-import io
 import logging
-import subprocess
 import time
 
 log = logging.getLogger(__name__)
-
-#: a picture this wide is sharp in the panel and small on the wire
-PIC_WIDTH = 640
-#: a frame whose lightest and darkest grey are closer than this shows nothing
-BLANK_SPREAD = 24
-
-
-def screen_jpeg(png):
-    """The page's picture of a screen, or None for a frame with nothing on it
-    (the renderer answers before the game has drawn)."""
-    from PIL import Image
-    im = Image.open(io.BytesIO(png)).convert("RGB")
-    im.thumbnail((PIC_WIDTH, PIC_WIDTH))
-    low, high = im.convert("L").getextrema()
-    if high - low <= BLANK_SPREAD:
-        return None
-    out = io.BytesIO()
-    im.save(out, "JPEG", quality=82)
-    return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
 
 class BootShowMixin:
@@ -42,18 +17,11 @@ class BootShowMixin:
     POLL_BOOT_MS = 700
     #: a start still under way after this long is asked at the normal pace
     BOOT_LONG_S = 300
-    #: seconds between two pictures: while it boots, and once it runs
-    BOOT_PIC_S, READY_PIC_S = 0.6, 5.0
-    #: the renderer gave no answer this many times running: no more pictures
-    BOOT_PIC_TRIES = 6
     BOOT_PHASES = ()
 
     _boot = None
     _boot_serial = 0
     _boot_t0 = 0.0
-    _boot_pic_busy = False
-    _boot_pic_at = 0.0
-    _boot_pic_misses = 0
 
     # -- the start itself ----------------------------------------------------
     def _boot_begin(self, make):
@@ -61,15 +29,13 @@ class BootShowMixin:
         self._boot_serial += 1
         self._boot = make(self._boot_serial)
         self._boot_t0 = time.monotonic()
-        self._boot_pic_at, self._boot_pic_misses = 0.0, 0
-        self.set(boot_pic="")
         self._boot_paint()
 
     def _boot_clear(self):
         if self._boot is None:
             return
         self._boot = None
-        self.set(boot=None, boot_pic="")
+        self.set(boot=None)
         self._boot_phases()
 
     def _boot_fail(self, words):
@@ -124,50 +90,5 @@ class BootShowMixin:
             log.exception("set_emulate_progress")
         return True
 
-    # -- the game's own screen ------------------------------------------------
-    def _boot_shot_cmd(self):
-        raise NotImplementedError
 
-    def _boot_wants_pic(self, info):
-        """Is what the game shows now worth a look?  Not the screen of a game
-        that is about to be replaced, and not for a tab nobody sees."""
-        b = self._boot
-        return b is not None and not b.failed and b.new_game(info) \
-            and (b.done or b.key not in ("start", "saved", "edits", "copy"))
-
-    def _boot_picture(self, info):
-        """After a poll: fetch the screen on a thread of its own, one at a
-        time, so a renderer that is slow to answer holds up nothing."""
-        if self._boot_pic_busy or not self._boot_wants_pic(info) or not self._tab_visible() \
-                or self._boot_pic_misses >= self.BOOT_PIC_TRIES:
-            return
-        every = self.READY_PIC_S if self._boot.done and self.get("boot_pic") else self.BOOT_PIC_S
-        now = time.monotonic()
-        if now - self._boot_pic_at < every:
-            return
-        self._boot_pic_at, self._boot_pic_busy = now, True
-        serial = self._boot.serial
-
-        def run():
-            pic, answered = None, False
-            try:
-                out = self._run(self._boot_shot_cmd(), stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, timeout=12)
-                if out.returncode == 0 and out.stdout:
-                    pic, answered = screen_jpeg(out.stdout), True
-            except Exception as exc:                     # noqa: BLE001
-                log.debug("boot picture: %s", exc)
-            self._post(self._boot_pic_done, serial, pic, answered)
-
-        self._thread(run)
-
-    def _boot_pic_done(self, serial, pic, answered):
-        self._boot_pic_busy = False
-        if self._boot is None or self._boot.serial != serial:
-            return
-        self._boot_pic_misses = 0 if answered else self._boot_pic_misses + 1
-        if pic:
-            self.set(boot_pic=pic)
-
-
-__all__ = ["BootShowMixin", "screen_jpeg"]
+__all__ = ["BootShowMixin"]

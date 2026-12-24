@@ -555,7 +555,7 @@ export default function EmulateTab() {
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate" s=${s} />
-        <${BootCard} boot=${s.boot} pic=${s.boot_pic} />
+        <${BootCard} boot=${s.boot} />
         <${Status} s=${s} />
         <${WindowsCard} s=${s} />
         <${StartMode} s=${s} />

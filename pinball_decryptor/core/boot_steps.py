@@ -20,7 +20,7 @@ START = "start"
 class Step:
     key: str
     label: str      # under the lamp
-    words: str      # beside the picture while the step is lit
+    words: str      # under the row while the step is lit
     pct: int = 0    # the footer's bar while the step is lit
 
 

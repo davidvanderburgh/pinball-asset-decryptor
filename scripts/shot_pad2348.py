@@ -136,13 +136,13 @@ def main():
                 cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 85, "everyNthFrame": 2})
                 t0 = time.time()
                 api("emulate.restart" if run == "restart" else "emulate.toggle")
-                last, up_at, shot = None, None, False
+                last, up_at, shot, box = None, None, False, None
                 was_up = run != "restart"
                 while time.time() - t0 < 1500:
                     s = state()
                     b = s.get("boot") or {}
                     now = (b.get("key"), tuple(x["key"] for x in b.get("steps") or ()), b.get("words"), b.get("failed"),
-                           bool(s.get("boot_pic")), (s.get("vals") or {}).get("state"), (s.get("run_btn") or {}).get("label"))
+                           (s.get("vals") or {}).get("state"), (s.get("run_btn") or {}).get("label"))
                     if now != last:
                         if last and last[0] == "edits" and now[0] != "edits":
                             del frames[:-20]                        # minutes of encoding: film the boot itself
@@ -155,6 +155,8 @@ def main():
                         page.wait_for_timeout(1300)
                         page.screenshot(path=os.path.join(out, "%s_emulate-%s.png" % (a.prefix, run)))
                         shot = True
+                        card = page.locator(".boot-card")           # gone once the game runs: measured now
+                        box = card.first.bounding_box() if card.count() else None
                     if was_up and label == "Game running" and up_at is None:
                         up_at = time.time()
                     if up_at and time.time() - up_at > a.hold:
@@ -165,7 +167,6 @@ def main():
                     page.wait_for_timeout(100)
                 cdp.send("Page.stopScreencast")
                 page.screenshot(path=os.path.join(out, "%s_emulate-%s-ready.png" % (a.prefix, run)))
-                box = page.locator(".boot-card").first.bounding_box() if page.locator(".boot-card").count() else None
                 if truth:
                     truth.kill()
                 with open(os.path.join(out, "%s_%s.txt" % (a.prefix, run)), "w", encoding="utf-8") as f:

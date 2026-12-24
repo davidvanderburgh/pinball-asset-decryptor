@@ -2,15 +2,11 @@
 (Godzilla LE 1.16 on a real rig) are replayed through the reader, and the tab
 is driven the way its run and its poll drive it."""
 
-import io
-import subprocess
-
 import pytest
-from PIL import Image
 
 from pinball_decryptor.core import boot_steps
 from pinball_decryptor.plugins.stern.boot_steps import FROM_SAVED, FULL, Spike2Boot
-from pinball_decryptor.webui import boot_show, emulate_rig
+from pinball_decryptor.webui import emulate_rig
 from tests.test_webui_emulate import _svc, no_wsl, rig_on  # noqa: F401
 from tests.webui_harness import web_app
 
@@ -134,20 +130,6 @@ def test_stuck_says_so_and_lets_go_when_it_gets_through():
     assert b.done and not b.failed
 
 
-def _png(colours):
-    im = Image.new("RGB", (1360, 768), colours[0])
-    im.paste(colours[-1], (0, 0, 400, 400))
-    out = io.BytesIO()
-    im.save(out, "PNG")
-    return out.getvalue()
-
-
-def test_a_blank_frame_is_no_picture():
-    assert boot_show.screen_jpeg(_png([(0, 0, 0)])) is None
-    pic = boot_show.screen_jpeg(_png([(0, 0, 0), (240, 200, 90)]))
-    assert pic.startswith("data:image/jpeg;base64,") and len(pic) < 60000
-
-
 @pytest.fixture
 def tab(tmp_path, monkeypatch):
     with web_app(tmp_path, mfr="stern") as w:
@@ -159,13 +141,6 @@ def tab(tmp_path, monkeypatch):
         monkeypatch.setattr(svc, "_thread", lambda fn: fn())
         monkeypatch.setattr(svc, "_post", lambda fn, *a: fn(*a))
         monkeypatch.setattr(emulate_rig, "status_cmd", lambda script="status.sh": ["AS-ROOT", script])
-        shots = []
-
-        def run(cmd, **kw):
-            shots.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, _png([(0, 0, 0), (240, 200, 90)]), b"")
-        monkeypatch.setattr(svc, "_run", run)
-        svc.shots = shots
         yield w, svc
 
 
@@ -180,15 +155,14 @@ def test_the_tab_follows_a_saved_boot(tab):
         assert svc.get("boot")["key"] == "start"
         svc._boot_line(5, SAVED_LINE)
         svc._apply_inner(up("booting", 55))
-        assert svc.get("vals")["state"] == "Loading the saved boot…" and not svc.shots
+        assert svc.get("vals")["state"] == "Loading the saved boot…"
         svc._apply_inner(dict(OFF))
         assert svc.get("vals")["state"] == "Loading the saved boot…"
         svc._apply_inner(up("attract", game="7.200"))
         assert svc.get("boot")["done"] and svc.get("vals")["state"] == "Game running"
-        assert svc.shots and svc.get("boot_pic").startswith("data:image/jpeg")
         assert svc._boot_poll_ms() is None
         svc._apply_inner(dict(OFF))
-        assert svc.get("boot") is None and svc.get("boot_pic") == ""
+        assert svc.get("boot") is None
     w.run(go)
 
 
@@ -205,22 +179,6 @@ def test_a_run_that_dies_on_the_way_keeps_its_step(tab):
         svc._boot_begin(Spike2Boot)
         svc._boot_run_over(5, 0)
         assert svc.get("boot") is None
-    w.run(go)
-
-
-def test_a_renderer_with_no_answer_is_left_alone(tab, monkeypatch):
-    w, svc = tab
-    asked = []
-    monkeypatch.setattr(svc, "_run", lambda cmd, **kw: asked.append(cmd) or subprocess.CompletedProcess(cmd, 1, b"", b""))
-    monkeypatch.setattr(svc, "BOOT_PIC_S", 0)
-
-    def go():
-        svc._boot_begin(Spike2Boot)
-        svc._boot_line(svc._launch_serial, FULL_LINE)
-        for _ in range(20):
-            svc._apply_inner(up("booting", 55))
-        assert len(asked) == svc.BOOT_PIC_TRIES
-        assert "bootshot.sh" in " ".join(asked[0])
     w.run(go)
 
 

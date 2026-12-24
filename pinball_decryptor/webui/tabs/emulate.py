@@ -4806,9 +4806,6 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
     # -- PAD-2348: the start as steps (boot_show.py, plugins/stern/boot_steps.py)
     BOOT_PHASES = rig.EMULATE_PHASES
 
-    def _boot_shot_cmd(self):
-        return rig.status_cmd("bootshot.sh")
-
     def _boot_ahead(self):
         """The edits are ready, or the card is copied: on to the start."""
         if self._boot is not None:
@@ -4925,7 +4922,6 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._boot_status(info)
         self._set("state", label)
         self._boot_state()
-        self._boot_picture(info)
         # a start that failed keeps its reason on show until the next Start
         self._hint(self._start_error if not self._last_up else "")
         self._paint_footer(info)

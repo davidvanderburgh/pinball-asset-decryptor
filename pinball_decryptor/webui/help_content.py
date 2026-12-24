@@ -760,7 +760,12 @@ HELP_CONTENT = {
             ".mp4 slot."
             " On Stern Spike 2, a clip bigger than its slot is still converted to the slot's size unless its **Imported size** is ticked.\n"
             "- **Off:** anything not a match is converted to suit the slot, still at "
-            "full size.",
+            "full size."
+            "\n\n### Best size for every clip (Spike 2)\n"
+            "It puts every replacement clip on at the biggest size that needs no more video memory than "
+            "the original. PAD shows what changes and asks first, and you can undo it.\n\n"
+            "A clip of another shape that goes on untouched is stretched. A converted clip keeps its "
+            "proportions, with black bars.",
         ]),
         ("What the machine can play", [
             "A Spike 2 card takes a clip untouched only when it is a true drop-in for the "
@@ -2623,6 +2628,8 @@ HELP_CONTENT = {
          "come along, ready for the next Build.\n"
          "- Music modes come along too: the pack holds their files, and Import puts "
          "them in the project's **Music mode files** folder.\n"
+         "- Your own modes come along on every maker that has a Modes tab. If you already "
+         "have a different mode of the same name, PAD asks which one to keep.\n"
          "- Files swapped on the Partitions tab (like SternLogo.png) can't be applied: "
          "Import puts them in the project's **card_files** folder for one right-click "
          "**Replace** there."),

@@ -393,6 +393,11 @@ The **Convert** column says it before you build:
 | Re-encode | The picture is converted: the only one that costs quality |
 
 - **A clip bigger than its slot** (Stern Spike 2) is converted to the slot's size, even with **Use my files as-is** ticked. Ticking its **Imported size** keeps your size.
+- **A clip of another shape** (Stern Spike 2) is stretched to fill its place if it
+  goes on untouched. A converted clip keeps its proportions, with black bars.
+- **Best size for every clip** (Stern Spike 2) puts every replacement clip on
+  at the biggest size that needs no more video memory than the original. For
+  most clips that is the original's size.
 - **Encode your own?** Right-click > **What this slot needs…** gives the
   container, codec, size and frame rate, plus a ready ffmpeg command.
 - **MP4 or QuickTime** makes no difference on Stern Spike 2: the machine
@@ -642,8 +647,8 @@ countdown running. The tab's **?** explains each control.
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
   tournament as separate entries.
-- **Going back.** An open folder shows HOLD BOTH FLIPPERS TO GO BACK, on the
-  machine and in the preview.
+- **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
+  **⇄ SWAP TEXT** on for it, which is off by default.
 
 ### Quiet hours (Stern Spike 2 and Spike 3)
 
@@ -898,6 +903,8 @@ A mod pack is a small zip of only your changed files, to share.
   it skips and why (**Details**), and refuses a pack that fits nothing.
 - **A pack also carries** your staged Default Settings, high-score
   defaults, image and scene names, music modes and random clips.
+- **Your modes come along** on every maker that has a Modes tab. If you
+  already have a different mode of the same name, the app asks which to keep.
 - **Files swapped on the Partitions tab** can't be applied by an import.
   Import puts them in the project's `card_files/` folder, ready for one
   right-click **Replace** there.

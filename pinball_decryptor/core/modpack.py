@@ -25,8 +25,12 @@ MANIFEST_NAME = ".modpack.json"
 
 
 def packs_modes(mfr):
-    """Whether a pack made for *mfr* can carry the project's own modes (PAD-1408)."""
-    # parity: PAD-2363 the other makers' modes live in a folder of the title, not in the project
+    """Whether a pack made for *mfr* can carry the project's own modes (PAD-1408), or the modes of its title where
+    the maker keeps them outside the project (PAD-2363, :mod:`.title_modes`)."""
+    from . import staged_modes
+    if staged_modes.capability(mfr):
+        return True
+    # parity: Stern keeps its modes in the project, and only its Spike 2 and Spike 3 projects have any
     return getattr(mfr, "key", "") == "stern" and (getattr(mfr, "current_era", "") or "spike2") in ("spike2", "spike3")
 
 

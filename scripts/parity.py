@@ -331,7 +331,6 @@ PORTS = {
     "Expression Lights": [("PAD-2358", _PROC)],
     "Auto-transcribe": [("PAD-2425", ["Pedretti"])],
     "Callouts by voice": [("PAD-2425", ["Pedretti"])],
-    "Modes in a mod pack": [("PAD-2363", _OTHERS + ["CGC", "Spike 1"])],
     "Transfer to a new version": [("PAD-2364", _OTHERS + ["CGC", "Pedretti", "Spike 1", "SAM"])],
     "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],
     "Service Menu": [("PAD-2370", ["Spooky", "PB"] + _PROC)],

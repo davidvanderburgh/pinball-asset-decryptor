@@ -55,8 +55,8 @@ def test_the_game_ends_at_the_ball_end_of_the_last_player():
     assert "static int *ch_ball_var(" in c
     # flippers off at the challenge's end, back at the next ball's start
     over = _body(c, "static void ch_over(")
-    assert "fl_active(0)" in over and "ch_draining = 1" in over
-    assert "fl_active(1)" in _body(c, "static void played_ball_start(")
+    assert "fl_set(FL_CHALLENGE, 1" in over and "drain_begin(m->name)" in over
+    assert "fl_set(FL_CHALLENGE | FL_PRACTICE, 0" in _body(c, "static void played_ball_start(")
     # a challenge earned inside a normal game is left alone: only the picked game type ends the game
     assert "ch_ends()" in b and "ch_mode &&" in _body(c, "static int ch_ends(void)")   # PAD-2132: the check is ch_ends()
 

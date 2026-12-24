@@ -669,6 +669,9 @@ window.addEventListener("drop", async (e) => {
 // resizable: drag a header's right edge; widths = {key: px} saved widths;
 // onResize(widths) gets every column's px after a drag (Tk saved the dragged
 // widths under column_widths).  The last column always takes what is left.
+// keepOthers: a drag gives onResize only the dragged column, plus the stretching
+// columns before it (held where they are, so the divider stays under the
+// pointer); every other column goes on fitting or stretching.
 // onFileDrop(row, i): files from the desktop dropped on a row, once armed (see
 // armDrop): open the row's picker and they answer it.  The row lights while
 // they are over it; fileDropOk(row, i) says which rows take them.
@@ -678,7 +681,7 @@ window.addEventListener("drop", async (e) => {
 // the top of the view stays where it is when others come in above it.
 export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect, onActivate,
                         rowClass, sort, onSort, empty, rowHeight = 34, cls = "", style,
-                        onContext, header = true, multi, resizable, widths, onResize,
+                        onContext, header = true, multi, resizable, widths, onResize, keepOthers,
                         onFileDrop, fileDropOk, landing, waiting }) {
   const scroller = useRef(null);
   const headRef = useRef(null);
@@ -696,13 +699,19 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
     const start = {};
     columns.forEach((c, i) => { if (cells[i]) start[c.key] = cells[i].getBoundingClientRect().width / z; });
     const x0 = e.clientX, key = columns[idx].key, w0 = start[key] || 80;
-    let cur = { ...start };
-    const move = (ev) => { cur = { ...start, [key]: Math.max(36, Math.round(w0 + (ev.clientX - x0) / z)) }; setLive(cur); };
+    const held = {};
+    if (keepOthers) columns.slice(0, idx).forEach((c) => {
+      if (start[c.key] && !(widths && widths[c.key]) && !/^[\d.]+px$/.test(c.width || "")) held[c.key] = start[c.key];
+    });
+    const base = keepOthers ? { ...widths, ...held } : start;
+    let cur = keepOthers ? null : { ...start };
+    const move = (ev) => { cur = { ...base, [key]: Math.max(36, Math.round(w0 + (ev.clientX - x0) / z)) }; setLive(cur); };
     const up = () => {
       window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
       setLive(null);
+      if (!cur) return;                // pressed and let go: nothing was dragged
       const out = {};
-      columns.slice(0, -1).forEach((c) => { if (cur[c.key]) out[c.key] = Math.round(cur[c.key]); });
+      columns.slice(0, -1).forEach((c) => { if (cur[c.key] && (!keepOthers || c.key === key || held[c.key])) out[c.key] = Math.round(cur[c.key]); });
       if (onResize) onResize(out);
     };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);

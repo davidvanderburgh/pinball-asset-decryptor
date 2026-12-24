@@ -1,0 +1,7 @@
+12:17:07 +0s rig 2 (/home/david/padslots/2/root): foo_fighters_le-v062 off /mnt/wsl/cards/pad2434/foo_fighters_le-1_06_0_spike2.raw, x1 once in attract
+12:17:08 +1s run started (watch.sh 30; /home/david/padslots/2/rigjob.foo_fighters_le-v062/watch.log)
+12:18:05 +58s attract at 58s (state=attract)
+12:20:05 +178s no attract clip by 178s; going on
+12:20:11 +184s switches: select=25 plus=26 minus=27 back=28 lf=62 rf=61 action= start=36
+12:20:15 +188s his menu said:       1 spikebt: no compatible interfaces discovered; stock game unchanged
+12:20:25 +198s rig stopped: 0 process(es) left (must be 0)

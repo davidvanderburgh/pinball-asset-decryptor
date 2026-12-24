@@ -24,6 +24,8 @@ if sys.platform == "darwin":
 # Docker image/container names
 _DOCKER_IMAGE = "jjp-decryptor"
 _DOCKER_CONTAINER = "jjp-decryptor-worker"
+#: PAD-2438: the one-shot container that puts custom modes into the image the worker unpacked
+_TOOLBOX_CONTAINER = "jjp-decryptor-toolbox"
 
 
 def _decode_output(data):
@@ -495,6 +497,7 @@ class DockerExecutor(CommandExecutor):
         super().__init__()
         self._container_running = False
         self._host_mounts = []  # list of host paths to bind-mount
+        self._toolbox = ""      # what the toolbox is doing: "", "image" or "run"
 
     def _cli(self):
         try:
@@ -580,14 +583,18 @@ class DockerExecutor(CommandExecutor):
         self._ensure_image()
 
         # Stop any leftover container
-        subprocess.run(
-            [self._cli(), "rm", "-f", _DOCKER_CONTAINER],
-            capture_output=True, timeout=15, env=self._env(),
-        )
+        # (-v: with its /var/tmp volume, or every build would leave a game image behind)
+        for name in (_TOOLBOX_CONTAINER, _DOCKER_CONTAINER):
+            subprocess.run(
+                [self._cli(), "rm", "-f", "-v", name],
+                capture_output=True, timeout=60, env=self._env(),
+            )
 
         mount_args = []
         cache_dir = self._cache_dir()
         mount_args.extend(["-v", f"{cache_dir}:/tmp"])
+        # PAD-2438: a volume of its own for the unpacked game image, so toolbox() can reach it too
+        mount_args.extend(["-v", "/var/tmp"])
 
         if host_paths:
             for hp in host_paths:
@@ -628,13 +635,64 @@ class DockerExecutor(CommandExecutor):
             return
         try:
             subprocess.run(
-                [self._cli(), "rm", "-f", _DOCKER_CONTAINER],
-                capture_output=True, timeout=30, env=self._env(),
+                [self._cli(), "rm", "-f", "-v", _DOCKER_CONTAINER],
+                capture_output=True, timeout=60, env=self._env(),
             )
         except Exception:
             pass
         self._container_running = False
         self._host_mounts.clear()
+
+    def kill(self):
+        super().kill()
+        doing = self._toolbox
+        if doing == "image":
+            from ...webui import multiboot_docker
+            multiboot_docker.cancel_build()
+        elif doing == "run":
+            # off the caller's thread: the stager gets time to unmount the game image
+            threading.Thread(target=self._stop_toolbox, daemon=True).start()
+
+    def _stop_toolbox(self):
+        try:
+            subprocess.run([self._cli(), "stop", "-t", "20", _TOOLBOX_CONTAINER],
+                           capture_output=True, timeout=60, env=self._env())
+        except Exception:                               # noqa: BLE001 - its run() ends with an rm -f
+            pass
+
+    def toolbox_ready(self, repo, log=None):
+        """PAD-2438: the Modes tab's Linux toolbox image (a compiler, which the worker's image has not) and a copy of
+        *repo*'s tools where a container can see it. RuntimeError with the reason when there is none."""
+        from ...webui import multiboot_docker as MD
+        why = MD.unavailable_reason()
+        if why:
+            raise RuntimeError(why)
+        self._toolbox = "image"
+        try:
+            MD.ensure_image(log)
+        finally:
+            self._toolbox = ""
+        MD.stage_rig(repo)
+
+    def toolbox(self, argv, timeout=600):
+        """Run *argv* from the staged tools in the toolbox image, beside the worker and with its files (/tmp, /host
+        and the /var/tmp the game image is unpacked in), yielding its output lines. After :meth:`toolbox_ready`."""
+        if not self._container_running:
+            raise CommandError(" ".join(argv), -1, "Docker container not running. Call start_container() first.")
+        from ...webui import multiboot_docker as MD
+        cmd = [self._cli(), "run", "--rm", "--name", _TOOLBOX_CONTAINER, "--privileged", "--platform", MD.PLATFORM,
+               "--volumes-from", _DOCKER_CONTAINER, "-v", "%s:/padrepo:ro" % MD.staged_repo(), "-w", "/padrepo",
+               "-e", "PYTHONDONTWRITEBYTECODE=1", MD.IMAGE] + list(argv)
+        self._toolbox = "run"
+        try:
+            yield from self._stream_argv(cmd, " ".join(argv), timeout)
+        finally:
+            self._toolbox = ""
+            try:
+                subprocess.run([self._cli(), "rm", "-f", _TOOLBOX_CONTAINER],
+                               capture_output=True, timeout=60, env=self._env())
+            except Exception:                           # noqa: BLE001 - --rm has normally done it
+                pass
 
     def run(self, bash_cmd, timeout=120):
         if not self._container_running:
@@ -669,10 +727,11 @@ class DockerExecutor(CommandExecutor):
             raise CommandError(bash_cmd, -1,
                 "Docker container not running. Call start_container() first.")
 
-        full_cmd = [
-            self._cli(), "exec", _DOCKER_CONTAINER,
-            "bash", "-c", bash_cmd,
-        ]
+        yield from self._stream_argv([self._cli(), "exec", _DOCKER_CONTAINER, "bash", "-c", bash_cmd],
+                                     bash_cmd, timeout)
+
+    def _stream_argv(self, full_cmd, bash_cmd, timeout):
+        """*full_cmd*'s output lines as they come; CommandError, naming *bash_cmd*, when it fails."""
         proc = subprocess.Popen(
             full_cmd,
             stdout=subprocess.PIPE,

@@ -41,8 +41,8 @@ game writes the frame about every millisecond and does the timing itself.
   pattern.
 - **Flippers are software.** `Flipper::realtime_work` reads the button and
   drives the coil each tick. `change_hold_duty_cycle` and the `adj_*_duty`
-  adjustments set the hold, and `jjpe_flippers_active(bool)` turns flipping on
-  and off.  The board takes no rule, so the block has no `rule_enabled`.
+  adjustments set the hold. A byte in each `Flipper` turns it on and off;
+  `jjpe_flippers_active(bool)` only answers whether flipping is allowed now.  The board takes no rule, so the block has no `rule_enabled`.
 - **Motors driven straight off IO bits**: `coil_motor_stepper_1..4`,
   `coil_motor_gobstopper`, `coil_motor_shaker`, `coil_motor_ticket_mech`.  They
   are on/off (or PWM) bits like any coil.  The home switch the game watches for

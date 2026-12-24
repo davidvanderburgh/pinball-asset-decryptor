@@ -12,6 +12,7 @@ import os
 import shutil
 import site
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -47,6 +48,10 @@ def make_project(root):
     os.makedirs(os.path.join(root, "images"))
     for i in range(12):
         Image.new("RGB", (128, 32), (20 * i, 90, 40)).save(os.path.join(root, "images", "picture_%03d.png" % i))
+    os.makedirs(os.path.join(root, "video"))
+    for i in range(4):
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x176:rate=30:duration=%d" % (i + 1),
+                        "-pix_fmt", "yuv420p", os.path.join(root, "video", "attract_loop_with_a_long_name_%02d.mp4" % i)], check=True)
 
 
 WIDTHS = """() => { const z = Number(document.documentElement.style.zoom) || 1;
@@ -68,6 +73,9 @@ def run(p, repo, tab, zoom, drags, shots=(), size=(1280, 800)):
     scratch = tempfile.mkdtemp(prefix="pad2442-")
     project = os.path.join(scratch, "family_guy")
     make_project(project)
+    sys.path.insert(0, repo)
+    from pinball_decryptor.core import checksums
+    checksums.generate_checksums(project)
     launcher = os.path.join(scratch, "launch2442.py")
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(LAUNCHER % repo)
@@ -82,11 +90,14 @@ def run(p, repo, tab, zoom, drags, shots=(), size=(1280, 800)):
         page = browser.new_page(viewport={"width": size[0], "height": size[1]})
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.add_init_script("try { localStorage.setItem('pad.log.open', '0'); } catch (e) {}")
+        page.add_init_script("try { localStorage.setItem('pad.log.open', '0'); localStorage.setItem('pad.hint.mymachines', '1'); } catch (e) {}")
         page.goto(url)
         page.wait_for_function("window.__padReady === true", timeout=60000)
         webui_shot.api(url, "ui.pick_manufacturer", "stern")
         time.sleep(1)
+        if tab == "audio":
+            webui_shot.api(url, "ui.set_era", "sam")
+            time.sleep(1)
         webui_shot.api(url, "ui.select_tab", tab)
         time.sleep(5)
         page.evaluate("(z) => { document.documentElement.style.zoom = String(z); }", zoom)
@@ -130,9 +141,10 @@ def main():
     shots = [os.path.join(out, "%s_audio-%s.png" % (pre, n)) for n in ("columns", "dragged")]
     audio = [("Original Track", 200), ("Format", -60), ("Replacement", -40)]
     images = [("Original Image", 100), ("Format", 40), ("Replacement", 40)]
-    cases = [(repo, "audio", 1, audio, shots)]
+    video = [("Original Video", 100), ("Format", 40), ("Replacement", 40)]
+    cases = [(repo, "audio", 1, audio, shots, (1440, 1000)), (repo, "audio", 1, audio)]
     for z in (0.8, 1.25):
-        cases += [(repo, "audio", z, audio), (repo, "images", z, images)]
+        cases += [(repo, "audio", z, audio), (repo, "images", z, images), (repo, "video", z, video)]
     with ProcessPoolExecutor(3) as pool:            # three at a time, so the PC stays usable
         for text in pool.map(case, cases):
             print(text, flush=True)

@@ -27,7 +27,7 @@ Store namespace ``video``:
   gpu_ok     whether this PC has a card that can: None until it was tested
   gpu_tip    its tooltip
   widths     {column key: px} the columns the user dragged (settings.json
-             column_widths["video_web"]); the rest fit their content
+             column_widths["video_cols"]); the rest fit their content
   compare    {open, max, tiles: [{id, rel, side, sides, pane, look}]}: the
              Compare view's players (PAD-440), each with its colour steps
   report_busy  the compare report CSV is being made (PAD-812)
@@ -4641,9 +4641,15 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
     # the user drags are kept in settings.json and stop fitting to their
     # content; the page fits the others, as _autosize_tree_columns did)
     # ==================================================================
-    _WIDTHS_KEY = "video_web"
+    _WIDTHS_KEY = "video_cols"
+    #: Where earlier builds saved them.  Dropped on the next save; until then
+    #: it counts unless it holds every one of _ZOOMED_WIDTHS (away from 100 %
+    #: app zoom each drag saved every column, wider or narrower each time:
+    #: PAD-2442).
+    _OLD_WIDTHS_KEY = "video_web"
+    _ZOOMED_WIDTHS = {"rel", "len", "res", "fmt", "aud", "org", "rep"}
     _WIDTH_COLS = ("rel", "len", "res", "imp", "cur", "wri", "keep", "fmt", "aud", "org", "mark", "rep", "fit",
-                   "col", "conv")
+                   "col", "conv", "modes", "seen")
 
     def _all_widths(self):
         s = getattr(self.app, "_settings", None) if self.app else None
@@ -4652,13 +4658,20 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             widths = dict(self.window.cb.get("initial_column_widths") or {})
         return widths
 
+    def _kept_widths(self, allw):
+        got = allw.get(self._WIDTHS_KEY)
+        if isinstance(got, dict):
+            return dict(got)
+        old = allw.get(self._OLD_WIDTHS_KEY)
+        if not isinstance(old, dict) or self._ZOOMED_WIDTHS <= set(old):
+            return {}
+        return dict(old)
+
     def _saved_widths(self):
         try:
-            got = self._all_widths().get(self._WIDTHS_KEY) or {}
+            got = self._kept_widths(self._all_widths())
         except Exception:                                   # noqa: BLE001
             got = {}
-        if not isinstance(got, dict):
-            return {}
         return {k: int(v) for k, v in got.items()
                 if k in self._WIDTH_COLS and isinstance(v, (int, float))
                 and not isinstance(v, bool) and v > 0}
@@ -4677,6 +4690,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         tuned.update(changed)
         allw = dict(self._all_widths())
         allw[self._WIDTHS_KEY] = tuned
+        allw.pop(self._OLD_WIDTHS_KEY, None)
         self.set(widths=tuned)
         cb = self.window.cb.get("on_column_widths_change")
         if cb is not None:

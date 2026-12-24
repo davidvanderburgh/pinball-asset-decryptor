@@ -11,6 +11,7 @@ import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Page
          Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, thumbUrl, cx, Twist }
   from "../core/ui.js";
 import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
+import { fonts, headWidth, rowMin, widest } from "../core/colfit.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { SharpenRow } from "../core/sharpen.js";
@@ -97,27 +98,6 @@ const AUTOSIZE_MAX = 480;
 // the Tk tree's minwidths
 const MIN_W = { th: 36, "#0": 160, n: 50, res: 64, imp: 64, cur: 64, wri: 64, fmt: 80, src: 70, org: 58, mark: 58, keep: 64, color: 56, rep: 110 };
 const FIT_COLS = [["n", "Images"], ["res", "Original"], ["imp", "Imported"], ["cur", "Current"], ["wri", "Written"], ["fmt", "Format"], ["src", "Source"], ["org", "Origin"], ["mark", "Mark"], ["keep", "Imported size"], ["color", "Color"]];
-let measureCtx = null;
-function textWidth(font, text, spacing = 0) {
-  if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
-  if (!measureCtx) return 0;
-  measureCtx.font = font;
-  return measureCtx.measureText(text).width + spacing * text.length;
-}
-function fonts() {
-  const cs = getComputedStyle(document.documentElement);
-  const v = (n, d) => cs.getPropertyValue(n).trim() || d;
-  const sans = v("--sans", "sans-serif");
-  return { sans, mono: v("--mono", "monospace"), cond: v("--cond", sans) };
-}
-function widest(font, values) {
-  let w = 0;
-  for (const v of values) {
-    const x = textWidth(font, String(v == null ? "" : v));
-    if (x > w) { w = x; if (w >= AUTOSIZE_MAX) break; }
-  }
-  return Math.ceil(w) + 6;
-}
 const fit = (key, w) => Math.max(MIN_W[key] || 36, Math.min(AUTOSIZE_MAX, Math.ceil(w)));
 
 const base = (p) => { const s = String(p || "").replace(/\\/g, "/"); return s.slice(s.lastIndexOf("/") + 1); };
@@ -455,8 +435,7 @@ export default function ImagesTab() {
     }
     const out = {};
     for (const [key, label] of FIT_COLS) {
-      // the heading, with room for the ▲/▼ and the drag grip
-      out[key] = Math.ceil(textWidth(`600 12px ${f.cond}`, label.toUpperCase(), 0.72) + textWidth(`600 12px ${f.cond}`, " ▼", 0.72)) + 16;
+      out[key] = headWidth(f.cond, label);
     }
     const resW = widest(`12.5px ${f.mono}`, res);
     for (const k of ["res", "imp", "cur", "wri"]) out[k] = Math.max(out[k], resW);
@@ -472,16 +451,6 @@ export default function ImagesTab() {
   const countFit = useMemo(() => (grouped ? widest(`13.5px ${fonts().sans}`, groupCounts) : 0),
     [fontsReady, grouped, groupCounts.join("|")]);
   const autoW = (key) => `${fit(key, key === "n" ? Math.max(cellFit.n, countFit) : cellFit[key])}px`;
-
-  // Tk saved only the columns the user dragged: note every column's width
-  // as a drag starts, and send the ones that changed when it ends.
-  const dragStart = useRef(null);
-  const onCardMouseDown = (ev) => {
-    const g = ev.target && ev.target.closest ? ev.target.closest(".img-tbl .col-grip") : null;
-    if (!g) return;
-    const hdr = g.closest(".tr");
-    dragStart.current = hdr ? [...hdr.children].map((c) => c.getBoundingClientRect().width) : null;
-  };
 
   const runAct = async (act, id, selIds) => {
     const r = await call("images.act", act, id, selIds);
@@ -662,39 +631,13 @@ export default function ImagesTab() {
   const fillCol = { key: "_fill", label: "", width: "minmax(0,1fr)", render: () => "" };
   const columns = [thumbCol, nameCol, orgCol, markCol, grouped && countCol, resCol, repCol, impCol, curCol, wriCol, fmtCol, srcCol, keepCol && keepColDef, colorCol && colorColDef, s.test_on && testColDef, fillCol].filter(Boolean);
 
-  // the dragged widths (never below the Tk tree's minwidths); Replacement and
-  // the last column take none (Replacement takes what is left)
+  // the dragged widths (never below the Tk tree's minwidths); the filler
+  // at the end takes none
   const saved = s.widths || {};
   const widths = {};
   for (const c of columns.slice(0, -1)) {
-    if (c.key !== "rep" && c.key !== "_fill" && saved[c.key] > 0) widths[c.key] = Math.max(MIN_W[c.key] || 36, saved[c.key]);
+    if (c.key !== "_fill" && saved[c.key] > 0) widths[c.key] = Math.max(MIN_W[c.key] || 36, saved[c.key]);
   }
-  const onResize = (out) => {
-    const start = dragStart.current;
-    dragStart.current = null;
-    const changed = {};
-    columns.forEach((c, i) => {
-      if (out[c.key] == null) return;
-      if (!start || start[i] == null || Math.round(start[i]) !== out[c.key]) changed[c.key] = out[c.key];
-    });
-    if (!Object.keys(changed).length) return;
-    // Under the global zoom the table measures on-screen pixels; save CSS
-    // pixels, or the column comes back zoom times wider.  A column that was
-    // not dragged and has a known width tells which the table reported.
-    const z = parseFloat(document.documentElement.style.zoom) || 1;
-    let scale = 1;
-    if (Math.abs(z - 1) > 0.01) {
-      for (const c of columns.slice(0, -1)) {
-        const w = widths[c.key] || parseFloat(c.width);
-        if (c.key in changed || !(w > 0) || out[c.key] == null) continue;
-        if (Math.abs(out[c.key] - w * z) < Math.abs(out[c.key] - w)) scale = z;
-        break;
-      }
-    }
-    for (const k of Object.keys(changed)) changed[k] = Math.round(changed[k] / scale);
-    call("images.save_widths", changed);
-  };
-
   const rowClass = (e) => {
     const id = idOf(e);
     const on = sel.has(id) && id !== cur ? "sel" : "";
@@ -807,7 +750,7 @@ export default function ImagesTab() {
     ${s.pil_ok === false ? html`<${Note} kind="err">${PILLOW}<//>` : null}
 
     <${SetStrip} />
-    <section class="card img-card" onMouseDownCapture=${onCardMouseDown} onKeyDown=${onTreeKey}>
+    <section class="card img-card" onKeyDown=${onTreeKey}>
       <${PickBar} ns="images" s=${s} />
       <div class="toolbar">
         <${Field} ns="images" k="search" value=${s.search} placeholder="Search" cls="search"
@@ -825,7 +768,8 @@ export default function ImagesTab() {
       <${Table} cls="img-tbl" columns=${columns} rows=${view} rowKey=${idOf} selected=${cur}
         onSelect=${onSelect} onActivate=${onActivate} onContext=${onContext} rowClass=${rowClass}
         sort=${s.sort} onSort=${(k) => call("images.sort", k)} empty=${tableEmpty} rowHeight=${36}
-        resizable widths=${widths} onResize=${onResize}
+        resizable keepOthers widths=${widths} onResize=${(w) => call("images.save_widths", w)}
+        style=${`--img-minw:${rowMin(columns, widths, { pad: 28 })}px`}
         fileDropOk=${(e) => typeof e === "number"} onFileDrop=${onFileDrop} landing=${landing} />
       <div class=${cx("ft img-prev", look.offered && "img-looks", wiping && "img-wipe")} style=${wiping ? `${wipe.style};--ar:${Math.max(shapes.orig || 0, shapes.rep || 0) || 1.78}` : undefined}>
         <div class=${cx(look.offered && "img-lk", "lookbar-row")}>${look.offered ? html`<${LookRow} look=${look} ns="images" note=${false}

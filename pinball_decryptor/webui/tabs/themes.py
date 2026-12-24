@@ -25,7 +25,7 @@ class ThemesService(TabService):
 
     def __init__(self, window):
         super().__init__(window)
-        self.set(on=False, project="", themes=[], music=[], most=8, edit=0, enabled=False, why="", spike3=False)
+        self.set(on=False, project="", themes=[], music=[], most=8, edit=0, enabled=False, why="")
 
     # -- the project ---------------------------------------------------------
     def _sets(self):
@@ -43,7 +43,7 @@ class ThemesService(TabService):
         from ...plugins.stern import scene_variants as SV
         project = self._project()
         if not project:
-            self.set(on=False, project="", themes=[], music=[], edit=0, enabled=False, why=why, spike3=False)
+            self.set(on=False, project="", themes=[], music=[], edit=0, enabled=False, why=why)
             return
         side = staged_changes.peek(project) or {}
         raw = side.get(SV.STAGED_KEY) if isinstance(side.get(SV.STAGED_KEY), dict) else {}
@@ -75,9 +75,8 @@ class ThemesService(TabService):
                 "video_shows": look is not None,
                 "music": m if 1 <= m <= len(music) else 0,
             })
-        spike3 = self._spike3(project)
         edit = int(self.get("edit", 0) or 0)
-        if edit > len(names) or spike3:         # parity: PAD-2377 no video look to edit on Spike 3 yet
+        if edit > len(names):
             edit = 0
         # Simon (2026-12-16): the THEMES row picks the theme on the machine (IMAGE SET the pictures only)
         try:
@@ -87,7 +86,7 @@ class ThemesService(TabService):
             ticked = set()
         self.set(include=self._include())
         self.set(on=True, project=project, enabled=SV.themes_on(project), themes=themes, music=music,
-                 most=SV.MAX_SETS, edit=edit, why=why, spike3=spike3,
+                 most=SV.MAX_SETS, edit=edit, why=why,
                  rows={"themes": "themes" in ticked, "image_set": "image_set" in ticked})
 
     # ---- Simon (2026-12-16): save a theme, load one ----------------------------------------------------------------
@@ -234,17 +233,11 @@ class ThemesService(TabService):
         reveal_in_file_manager(target)
         return True
 
-    @staticmethod
-    def _spike3(project):
-        """A Spike 3 project: its themes are pictures and scenes, picked with the Image Set row (PAD-2377 the rest)."""
-        from .lights import project_from_spike3
-        return project_from_spike3(project)       # parity: PAD-2377 a theme's look and music on Spike 3
-
     def _tick_row(self, on=True):
-        """THEMES (IMAGE SET on Spike 3) on the card or off it, through the Service menu tab's own switch."""
+        """THEMES on the card or off it, through the Service menu tab's own switch."""
         try:
             svc = self.window.service("svcmenu")
-            return bool(svc.set_row("image_set" if self._spike3(self._project()) else "themes", bool(on)))
+            return bool(svc.set_row("themes", bool(on)))
         except Exception:                               # noqa: BLE001
             logging.getLogger(__name__).exception("themes row")
             return False
@@ -361,7 +354,7 @@ class ThemesService(TabService):
         self.publish()
 
     def on_manufacturer(self, mfr):
-        # the Video tab's "Video looks" button is for a Stern project only (hidden on Spike 3, PAD-2377)
+        # the Video tab's "Video looks" button is for a Stern project only
         # parity: themes are kept in Stern's scene files, Spike 2 and Spike 3
         self.set(stern=getattr(mfr, "key", "") == "stern" and not getattr(getattr(mfr, "capabilities", None),
                                                                            "dmd_shades", False))

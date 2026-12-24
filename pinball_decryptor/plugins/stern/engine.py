@@ -10053,18 +10053,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         variant_slots, variant_prof, sound_modes, sound_modes_prof = {}, None, None, None
         _juke_clips = _clips_on = False
         editions, picture_prof = [], None
-        # PAD-2144: the image sets are spike3_modes.plan's (scenes.cfg beside the 64-bit runtime, IMAGE SET
-        # spike3_menu's); each theme's scene files are still built below, as on Spike 2, and handed over
+        # PAD-2144: the image sets are spike3_modes.plan's (scenes.cfg beside the 64-bit runtime, IMAGE SET and
+        # PAD-2377's THEMES spike3_menu's); each theme's scene files are still built below, as on Spike 2, and handed over
         _s3_scene_sets = scenes_sets if scenes_prof is not None else None
-        if _s3_scene_sets and "image_set" in _menu_off:
-            # Simon's THEMES row (the whole theme: pictures, video look, music) is Spike 2's; a Spike 3 card swaps the
-            # pictures only, which IMAGE SET picks
-            _s3_scene_sets = None
-            log("Themes: left out of this card. A Spike 3 card swaps a theme's pictures only, picked by the Image Set "
-                "row. Tick Image Set on the Service menu tab to carry them.", "warning")
-        elif _s3_scene_sets and "themes" not in _menu_off:
-            log("Themes: the THEMES row is left off this card. A Spike 3 card swaps a theme's pictures only, picked by "
-                "IMAGE SET.", "info")
         scenes_prof, scenes_sets = None, None
         # PAD-2143: phone Wi-Fi QR codes are spike3_modes.wifi_wanted's (_wifi_qr_for_build above has said whether
         # they go on)

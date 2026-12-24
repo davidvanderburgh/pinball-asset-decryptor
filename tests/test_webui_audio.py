@@ -756,11 +756,11 @@ def test_sidecar_restores_on_a_new_folder(tmp_path):
         assert side["audio_levels"] == {"audio/idx0001 - Jackpot.wav": 5}
 
 
-def test_column_widths_are_the_tk_trees(tmp_path):
-    """Dragged widths live where the Tk tree kept them
-    (column_widths["audio"]): the ones already tuned in Tk open the web
-    table, a drag merges only the columns it changed, and a width below the
-    Tk column's minwidth never shows."""
+def test_column_widths_persist(tmp_path):
+    """Dragged widths live in column_widths["audio_cols"]: the ones an
+    earlier build kept under "audio" still open the table and move over on
+    the next drag, a drag merges only the columns it changed, and a width
+    below the column's minimum never shows."""
     tk = {"#0": 404, "len": 80, "fmt": 151, "rep": 293, "loop": 44,
           "keep": 44, "type": 78}
     settings = {"column_widths": {"audio": dict(tk), "audio_web": {"x": 1},
@@ -772,18 +772,27 @@ def test_column_widths_are_the_tk_trees(tmp_path):
         assert w.call("audio.save_widths", {"fmt": 190.4, "play": 30,
                                             "len": 5, "bogus": 100}) is True
         saved = w.app._settings["column_widths"]
-        assert saved["audio"] == dict(tk, fmt=190)
+        assert saved["audio_cols"] == dict(tk, fmt=190)
         assert saved["video"] == {"#0": 222}          # other trees kept
-        assert "audio_web" not in saved               # the old web key goes
+        assert "audio_web" not in saved and "audio" not in saved
         assert w.state("audio")["widths"]["fmt"] == 190
         assert w.call("audio.save_widths", {"play": 30}) is False
         import pinball_decryptor.core.config as config
         with open(config.SETTINGS_FILE, encoding="utf-8") as f:
             on_disk = json.load(f)["column_widths"]
-        assert on_disk["audio"]["fmt"] == 190 and "audio_web" not in on_disk
+        assert on_disk["audio_cols"]["fmt"] == 190 and "audio" not in on_disk
     narrow = {"column_widths": {"audio": {"#0": 30, "len": 10, "lvl": 20}}}
     with web_app(tmp_path / "b", mfr="stern", settings=narrow) as w:
         assert w.state("audio")["widths"] == {"#0": 80, "len": 66, "lvl": 58}
+    # PAD-2442: a drag away from 100 % zoom used to save every column, wider
+    # or narrower each time.  Such a set is not used, and goes on the next drag
+    grown = {"#0": 268, "org": 149, "len": 188, "fmt": 243, "type": 180,
+             "rep": 110, "lvl": 149}
+    with web_app(tmp_path / "c", mfr="stern",
+                 settings={"column_widths": {"audio": grown}}) as w:
+        assert w.state("audio")["widths"] == {}
+        assert w.call("audio.save_widths", {"#0": 500}) is True
+        assert w.app._settings["column_widths"] == {"audio_cols": {"#0": 500}}
 
 
 def test_a_remembered_folder_that_is_gone_is_not_opened(tmp_path):
@@ -1042,7 +1051,7 @@ def test_row_controls_never_fire_the_row_double_click():
         assert "onClick=${once(" in tag, cls
     assert "const once = (fn) => (e) => { e.stopPropagation(); " \
            "if (e.detail > 1) return; fn(e); };" in src
-    assert "resizable widths=${tblWidths} onResize=${onResize}" in src
+    assert "resizable keepOthers widths=${tblWidths} onResize=" in src
     assert "aud-grip" not in src and "audio_web" not in src
 
 

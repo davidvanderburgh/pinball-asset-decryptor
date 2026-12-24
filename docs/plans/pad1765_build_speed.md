@@ -148,14 +148,11 @@ Write, could be kept. "Again" is with the file already in the system's cache.
 | Stern Spike 1 | Find the sounds and read their directory | 16.5 s off a cold hard disk, again 0.1 s | Nothing to skip: the Write has just copied the card, so it is in the cache |
 | Stern SAM | Read the ROM | 1.3 s, again 0.03 s | Nothing to skip |
 | Chicago Gaming | Copy the 3.6 GB partition out | 55 s cold, again 1.1 s | No: gigabytes per card to save a file copy |
-| Barrels of Fun | Decrypt and unpack the update | over 100 s (stopped at 1.9 GB) | No: gigabytes per game |
+| Barrels of Fun | Decrypt and unpack the update | 37 s for Dune on an idle PC | Yes, since PAD-2409: see the end of this page |
 | Jersey Jack | Unpack the game partition | 46 to 73 s on an idle drive | Yes, since PAD-2328: see the end of this page |
 | Dutch Pinball, Pinball Brothers | None: the original is repacked straight into the output | not timed | Nothing to skip |
 | American Pinball, Spooky | None | not timed | Nothing to skip |
 | Pedretti | One pass over the update | not timed, no update file at hand | No |
-
-The Barrels of Fun time is of the same data through gpg on Windows, not of the
-app's own step.
 
 ## The modes step of a build now (PAD-2277)
 
@@ -281,3 +278,33 @@ files, byte for byte, except the build time written in `padmodes/build.json`.
 A Write differs in 28 bytes, all clock times in the disk's own bookkeeping.
 
 On a Mac, Extract and Write work as before: nothing is kept there yet.
+
+## The unpacked Barrels of Fun game (PAD-2409)
+
+Extract and Write both started by decrypting and unpacking the whole update.
+Now the unpacked game is kept, in the folder the Emulate tab runs its games
+from, so any of the three saves the others the work.
+
+On an idle PC, Dune takes 37 s to decrypt and unpack and 4 s to copy. On a
+busy PC the first run took 110 to 315 s and a kept game 6 to 137 s, the slow
+end being an Extract that copies straight to a folder on the Windows drive.
+
+What decides whether a kept copy is used (`tools/bof_emu/bofstore.py`):
+
+- **It must come from this very update.** A note beside the game (`.pad_id`)
+  holds the size of the `.fun` and a checksum of its two ends.
+- **It must be untouched and whole.** The note lists every file of the
+  update. A copy where one changed is unpacked again.
+- **The emulator's own files stay behind.** It writes settings and pictures
+  beside the game it runs. They are not in the note, so no build gets them.
+- **A copy without a note is unpacked once more.** That is every copy the
+  emulator made before PAD-2409.
+
+The kept games count under the same 40 GB limit as the others, which replaces
+the emulator's old rule of two games. With little room left, nothing is kept.
+
+A Write from a kept game gives the same update as one that unpacked it. Only
+the version date differs, which the app moves on with every build.
+
+Bon Jovi is left out: its update is a disk image, not an encrypted archive, so
+there is nothing to decrypt or unpack first.

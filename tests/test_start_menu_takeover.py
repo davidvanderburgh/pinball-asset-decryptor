@@ -44,6 +44,9 @@ static char own_order[OWN_MENU_MAX][16], own_hide[OWN_MENU_MAX][16];
 static unsigned own_order_n, own_hide_n;
 static unsigned long own_menu_sp, team_frame_sp;
 static unsigned team_frame_at, team_frame_n;
+static unsigned own_menu_raw[OWN_MENU_MAX], own_menu_raw_n, comp_frame_at;
+static int own_menu_placed;
+static unsigned long comp_frame_sp;
 static int msel_takeover;
 static long pm_port_value(const char *k, long d)
 {

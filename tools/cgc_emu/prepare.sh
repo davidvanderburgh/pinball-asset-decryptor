@@ -7,13 +7,15 @@
 #            5 unpack failed
 #
 # A CGC card (the "...Installer.img" CGC publishes, or a dump of a card) is
-# an SD image whose third partition holds /emmc.img - the image the
+# an SD image with a partition that holds /emmc.img (/opt/pinstall/emmc.img
+# on Cactus Canyon 1.1.7's one-partition installer) - the image the
 # installer writes to the BeagleBone's eMMC - and that image's second
 # partition is the game's Debian 7 (armhf).  Both are mounted READ-ONLY on
 # loop devices, one inside the other, so nothing the size of either is
 # ever copied: only
 #
-#   <build>/<emumm|pin>/   the game folder (/home/debian/<program>): the
+#   <build>/<emumm|pin>/   the game folder (/home/debian/<program>, or
+#                          /opt/<program> on Cactus Canyon 1.1.7): the
 #                          program, the Williams ROM, CGC's art and sounds
 #                          (pin: Cactus Canyon's Z5 engine, ccdata/)
 #   <build>/sysroot/       the machine's own libraries the program loads
@@ -79,34 +81,50 @@ mount_part() {      # <file> <offset> <size> <dir>
     mount -t ext4 -o ro,noload "$l" "$4" 2>/dev/null
 }
 
-# The outer partition with /emmc.img (installer / card), or the game's own
+# <root> -> the folder in it that holds the game's folder, if it has one
+home_of() {
+    local h p
+    for h in home/debian opt; do
+        for p in emumm pin; do
+            [ -f "$1/$h/$p/$p" ] && { echo "$h"; return 0; }
+        done
+    done
+    return 1
+}
+
+# The outer partition with emmc.img (installer / card), or the game's own
 # root if this image IS the eMMC.
 GAME=
+GHOME=
 while read -r off size; do
     mount_part "$IMG" "$off" "$size" "$M/outer" || continue
-    if [ -f "$M/outer/emmc.img" ]; then
+    EMMC=
+    for e in emmc.img opt/pinstall/emmc.img; do
+        [ -f "$M/outer/$e" ] && { EMMC=$M/outer/$e; break; }
+    done
+    if [ -n "$EMMC" ]; then
         while read -r o2 s2; do
-            mount_part "$M/outer/emmc.img" "$o2" "$s2" "$M/game" || continue
-            [ -d "$M/game/home/debian" ] && { GAME=$M/game; break; }
+            mount_part "$EMMC" "$o2" "$s2" "$M/game" || continue
+            GHOME=$(home_of "$M/game") && { GAME=$M/game; break; }
             umount "$M/game"
-        done < <(parts "$M/outer/emmc.img")
-    elif [ -d "$M/outer/home/debian" ]; then
+        done < <(parts "$EMMC")
+    elif GHOME=$(home_of "$M/outer"); then
         GAME=$M/outer
     fi
     [ -n "$GAME" ] && break
     cleanup; mkdir -p "$M/outer" "$M/game"; LOOPS=()
 done < <(parts "$IMG")
-[ -n "$GAME" ] || { echo "prepare.sh: $IMG holds no Chicago Gaming game (no /emmc.img, no /home/debian)" >&2; exit 4; }
+[ -n "$GAME" ] || { echo "prepare.sh: $IMG holds no Chicago Gaming game (no emmc.img, and no emumm or pin folder in /home/debian or /opt)" >&2; exit 4; }
 
 PROG=
 for p in emumm pin; do
-    [ -f "$GAME/home/debian/$p/$p" ] && { PROG=$p; break; }
+    [ -f "$GAME/$GHOME/$p/$p" ] && { PROG=$p; break; }
 done
 [ -n "$PROG" ] || { echo "prepare.sh: no emumm or pin program on the card" >&2; exit 4; }
-TITLE=$(python3 "$CGC_TOOLS/cgctitles.py" detect "$GAME/home/debian/$PROG") ||
+TITLE=$(python3 "$CGC_TOOLS/cgctitles.py" detect "$GAME/$GHOME/$PROG") ||
     { echo "prepare.sh: a CGC card, but not a title this rig knows" >&2; exit 4; }
 
-need=$(( $(du -sk "$GAME/home/debian/$PROG" | cut -f1) + 64 * 1024 ))
+need=$(( $(du -sk "$GAME/$GHOME/$PROG" | cut -f1) + 64 * 1024 ))
 mkdir -p "$CGC_CACHE"
 free=$(df -Pk "$CGC_CACHE" | awk 'NR==2 {print $4}')
 if [ "$free" -lt "$need" ]; then
@@ -117,11 +135,17 @@ fi
 rm -rf "$DEST.tmp"
 mkdir -p "$DEST.tmp/sysroot"
 echo "progress 5"
-cp -a "$GAME/home/debian/$PROG" "$DEST.tmp/$PROG" ||
+cp -a "$GAME/$GHOME/$PROG" "$DEST.tmp/$PROG" ||
     { rm -rf "$DEST.tmp"; echo "prepare.sh: copying the game folder failed" >&2; exit 5; }
+# A stripped program (Cactus Canyon 1.1.7) gets the names the shim hooks by
+if [ "$PROG" = pin ]; then
+    python3 "$CGC_TOOLS/cgcsyms.py" "$DEST.tmp/$PROG/$PROG" ||
+        { rm -rf "$DEST.tmp"; echo "prepare.sh: this build of Cactus Canyon is not one the rig knows" >&2; exit 4; }
+fi
 echo "progress 80"
 # The libraries: the program's DT_NEEDED, and theirs, from the card's own
-# Debian - plus libdl (build.sh links the shim against it).
+# system - plus libdl (build.sh links the shim against it) and libgcc_s, which
+# the C library only loads when a thread ends (Cactus Canyon 1.1.7).
 python3 - "$GAME" "$DEST.tmp/$PROG/$PROG" "$DEST.tmp/sysroot" <<'EOF' ||
 import os, shutil, struct, sys
 root, prog, out = sys.argv[1:4]
@@ -151,7 +175,8 @@ def needed(path):
     return out
 
 
-todo = needed(prog) + ["ld-linux-armhf.so.3", "libdl.so.2", "libpthread.so.0", "libc.so.6"]
+todo = needed(prog) + ["ld-linux-armhf.so.3", "libdl.so.2", "libpthread.so.0", "libc.so.6",
+                      "libgcc_s.so.1"]
 seen = set()
 while todo:
     n = todo.pop()
@@ -194,7 +219,7 @@ EOF
 ROM=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import cgctitles; print(cgctitles.find_rom(sys.argv[2]) or "")' \
     "$CGC_TOOLS" "$DEST.tmp/$PROG")
 [ -n "$ROM" ] && python3 "$CGC_TOOLS/cgcroms.py" "$ROM" --json > "$DEST.tmp/names.json" ||
-    { rm -rf "$DEST.tmp"; echo "prepare.sh: no switch table in the ROM ($ROM)" >&2; exit 5; }
+    { rm -rf "$DEST.tmp"; echo "prepare.sh: no switch table in the ROM or program ($ROM)" >&2; exit 5; }
 python3 "$CGC_TOOLS/cgctitles.py" balls "$TITLE" "$DEST.tmp/names.json" > "$DEST.tmp/.pad_balls"
 echo "$TITLE" > "$DEST.tmp/.pad_title"
 echo "$PROG" > "$DEST.tmp/.pad_program"

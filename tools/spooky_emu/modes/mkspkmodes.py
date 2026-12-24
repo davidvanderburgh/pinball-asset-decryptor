@@ -166,7 +166,7 @@ LIBPADVM_PB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 #: PAD-1508: Spike 2's rules, and the engines whose runtime runs them so far
 SPIKE2_KEYS = ("shot_points", "points_ladder", "end_shots", "penalty", "start_max", "cooldown", "start_also",
                "start_needs", "sound_at", "sound_shot_every", "lamp_pattern")
-SPIKE2_ENGINES = ("proc", "unity", "godot", "pinheck", "padrules")
+SPIKE2_ENGINES = ("proc", "unity", "godot", "pinheck", "padrules", "freewpc")   # PAD-2366: freewpc
 #: penalty takes points away through the game's own score call: SkeletonGame's game.score does; the
 #: other engines' award calls are not known to (Unity's titles each have their own)
 PENALTY_ENGINES = ("proc",)

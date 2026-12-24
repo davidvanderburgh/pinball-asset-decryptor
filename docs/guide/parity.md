@@ -146,7 +146,6 @@ Why a cell is · (can't apply there):
 
 Ticked, with more on the way:
 
-- **Modes** (PB): still missing the newer mode rules, such as a rising award or a cooldown (PAD-2366).
 - **Modes** (AP, BoF, DP, PB, Spooky): still missing placing things on the screen, and rules for multiballs (PAD-2367).
 - **Modes** (AP, BoF, DP, JJP, PB, Spooky): still missing some of the blocks of the Blocks editor (PAD-2369).
 - **Modes** (AP): still missing Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge (PAD-2375).

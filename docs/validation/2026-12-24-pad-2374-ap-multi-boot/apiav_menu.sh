@@ -8,7 +8,7 @@ A=$(dirname "$(find "$B" -maxdepth 2 -type d -name assets | head -1)")
   exec "$B/apiav" -d "$A/assets" -x ) > /tmp/apiav.pad2374 2>&1 & P=$!
 sleep 5; ffmpeg -loglevel error -y -f x11grab -video_size 1366x768 -i $DISPLAY+0,0 -frames:v 1 "${OUT%.png}_before.png"
 echo "windows before:"; xwininfo -root -tree | grep -E '^ +0x' | head -5
-timeout 8 "$S/dpselect" --conf "$S/images.conf" --media "$S/media" --font "$S/font.ttf" --choice /tmp/c.pad2374 --input none >/tmp/sel.pad2374 2>&1 &
+( echo ready; sleep 7 ) | timeout 8 "$S/dpselect" --input pipe --conf "$S/images.conf" --out /tmp/c.pad2374 --last /tmp/l.pad2374 --font "$S/font.ttf" --audio none >/tmp/sel.pad2374 2>&1 &
 sleep 4; ffmpeg -loglevel error -y -f x11grab -video_size 1366x768 -i $DISPLAY+0,0 -frames:v 1 "$OUT"
 echo "windows with the menu, top first:"; xwininfo -root -tree | grep -E '^ +0x' | head -5; tail -3 /tmp/sel.pad2374
 kill $P; pkill -xf "Xvfb -nolisten tcp $DISPLAY .*"

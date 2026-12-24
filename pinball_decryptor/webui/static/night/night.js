@@ -36,6 +36,8 @@ function setCell(cell, text, flash) {
   cell.classList.remove("moved");
   void cell.offsetWidth;                  // so the same animation starts again
   cell.classList.add("moved");
+  // a row that changes place is put in again, and that plays a glow left on it once more
+  cell.addEventListener("animationend", () => cell.classList.remove("moved"), { once: true });
 }
 
 function drawStandings(list) {

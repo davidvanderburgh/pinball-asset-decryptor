@@ -2,6 +2,7 @@
 at ball 1. "The game should just start with the DEFAULT which has been set in the service menu"; Action "should then show
 the choices"; "the start button should be reserved for starting games and adding players"."""
 import os
+import re
 import shutil
 import subprocess
 
@@ -85,6 +86,14 @@ def test_what_start_plays_on_a_folder_goes_on_the_card_and_survives_a_rename():
     assert lines({k: v for k, v in f.items() if k != "start"}) == []
 
 
+def test_the_lists_help_line_is_the_machines():
+    """PR #113 review: inside a folder Action chooses, and the List's preview says so in the machine's own words."""
+    said = P.list_help({})["choose"]
+    assert said == "FLIPPERS: UP / DOWN   ACTION: SELECT   START: PLAY   HOLD BOTH FLIPPERS: BACK"
+    assert '"%s"' % said.replace("   HOLD BOTH FLIPPERS: BACK", "") in _fn(_src(), "static const char *flist_help(int kind)")
+    assert P.list_help({"words": {"help_entry": "GO"}})["choose"] == "GO"      # the owner's words are the whole line
+
+
 # ---- the machine -----------------------------------------------------------------------------------------------------
 
 def test_no_card_at_ball_1_from_pads_start_menu():
@@ -138,3 +147,13 @@ int main(void) {
     assert out == ["CO-OP PLAY=CO-OP NORMAL", "CO-OP PLAY=CO-OP ENHANCED", "TEAM PLAY=2V2 ENHANCED",
                    "STANDARD=STANDARD NORMAL", "GAME MODES=-", "BLANK=-", "GAME MODES=KING GHIDORAH", "STANDARD=-",
                    "CO-OP PLAY=CO-OP ENHANCED", "9 -1 -1"]
+
+
+def test_a_folder_box_has_room_for_its_start_list():
+    """The Start list sits in the box beside the name: without its own width in the sum, every folder's name is squeezed to nothing."""
+    web = os.path.join(ROOT, "pinball_decryptor", "webui", "static")
+    with open(os.path.join(web, "js", "tabs", "practice_map.js"), encoding="utf-8") as f:
+        chrome = int(re.search(r"const FOLDER_CHROME = (\d+)", f.read()).group(1))
+    with open(os.path.join(web, "css", "tabs", "playopts.css"), encoding="utf-8") as f:
+        chip = int(re.search(r"^\.pm-board \.pm-style-chip \{ max-width: (\d+)px", f.read(), re.M).group(1))
+    assert chrome >= 288 + chip + 6         # 288: all the rest of the box; 6: the gap before the chip

@@ -566,6 +566,10 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
     const heads = nav.folders.map((f) => f.name);   // (at the top: START MENU)
     const help = scr.help || {};
     const kindOf = (n) => (n.kind === "back" ? "back" : opensAt(n) ? "folder" : n.kind === "hold" && !(n.times || []).length ? "hold" : "entry");
+    // the help line the machine shows: Action chooses an entry inside a folder, and a folder it chose for says so
+    const helpWord = picked ? "hint_picked" : "help_" + kindOf(cur), helpSaid = wordHere(helpWord);
+    const helpNow = picked ? helpSaid[0] || "START TO PLAY / ACTION TO CHANGE"
+      : helpSaid[1] === "pad" && kindOf(cur) === "entry" && picks && nav.folders.length ? help.choose : helpSaid[0] || "";
     const entries = list.length - 1;
     // Simon (2026-12-18: "Leave the place holder in place in the preview for the back button since it appears there in
     // game anyway"): the box is there for the whole list, BACK's row too, so the panel keeps its height
@@ -609,10 +613,10 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
       ${/* Simon (2026-12-18): the picked row's help lines, one under the other (change them with its Help text box) */""}
       <div class="pm-l-text" title="The picked row's help lines. Change them with the row's Help text on the map.">${
         lineEls(cur)}</div>
-      ${zoneEdit === "lhelp" ? html`<div class="pm-l-help">${html`<${EditBox} text=${wordHere("help_" + kindOf(cur))[0] || help[kindOf(cur)] || ""} max=${wordMost["help_" + kindOf(cur)] || 60}
-          onClose=${() => setZoneEdit(null)} onSave=${(v) => edits.words(fHere, "help_" + kindOf(cur), v)} />`}</div>`
+      ${zoneEdit === "lhelp" ? html`<div class="pm-l-help">${html`<${EditBox} text=${helpNow} max=${wordMost[helpWord] || 60}
+          onClose=${() => setZoneEdit(null)} onSave=${(v) => edits.words(fHere, helpWord, v)} />`}</div>`
         : html`<div key=${"lh" + (demo ? demo.n : "")} class=${cx("pm-l-help sm-editable", demo && shotReady && "goto-flash pm-demo-line")} title=${`The help for this kind of row${fHere ? ", in this folder and the folders inside it" : ""}. Click to change it. Leave it empty to use ${fHere ? "the words of the folder it is in" : "PAD's own words"}.`}
-            onClick=${() => setZoneEdit("lhelp")}>${wordHere("help_" + kindOf(cur))[0] || help[kindOf(cur)] || ""}<span class="sm-pencil">✎</span></div>`}
+            onClick=${() => setZoneEdit("lhelp")}>${helpNow}<span class="sm-pencil">✎</span></div>`}
       ${lopt.holdbar === false || lopt.bar_menu === false ? null : html`<div class="pm-l-holdbar" style=${`--track:${trackPct}%`} title="The bar that fills while the player holds to go back (shown part filled here). It goes full in its gone back color once it has gone back. Switch it off in Buttons."><i></i></div>`}
     </div></div>`;
   }
@@ -724,7 +728,7 @@ export function StyleBar({ m }) {
       <p class="eyebrow">Buttons</p>
       <div class="pm-gbox pm-gbox-off" title="The game always uses the Start button, so it can't be changed.">
         <span class="pm-gk">Start button</span>
-        <span class="small">Starts the game shown. On a folder, it starts what the folder's <b>Start plays</b> box says.</span></div>
+        <span class="small">Starts the game shown. On a folder, it starts what you pick in the folder's <b>Start</b> list.</span></div>
       <div class="pm-gbox"><span class="pm-gk">Action button</span>
         <${Seg} value=${opts.action} onChange=${(v) => set("action", v)} options=${[
           { value: "pick", label: "Only chooses", title: "Action opens folders and chooses the entry shown.\nStart then starts the game." },
@@ -901,7 +905,7 @@ const LOZ_H = 22;                                     // a help / alternative te
 // .mm-node), more than the map's row for it, so its help box goes under its real bottom, clear of the picked outline
 const NODE_H = 40, LOZ_GAP = 4;
 const OFF_COLOUR = "#7a7f88";
-const FOLDER_CHROME = 288, TILE_CHROME = 170;     // a folder box: icon, count, ×, its Swap button and style chip
+const FOLDER_CHROME = 386, TILE_CHROME = 170;     // a folder box: icon, count, ×, its Swap button, Start list and style chip
 const HOVER_IN_MS = 350, HOVER_OUT_MS = 250;
 let hoverTimer = null;
 const PAD_FOLDERS = [];   // (2026-12-20: no folders PAD fills - every mode and length is an entry on the map)

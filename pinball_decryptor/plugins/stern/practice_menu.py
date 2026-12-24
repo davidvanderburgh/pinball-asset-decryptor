@@ -2227,8 +2227,11 @@ def list_help(opts=None):
     hold = {"both": "   HOLD BOTH FLIPPERS: BACK", "left": "   HOLD LEFT FLIPPER: BACK",
             "right": "   HOLD RIGHT FLIPPER: BACK", "action": "   HOLD ACTION: BACK", "none": ""}[o["hold"]]
     pad = {k: w for k, w, _n in WORDS}
-    return {kind: o["words"].get("help_" + kind) or pad["help_" + kind] + hold
-            for kind in ("entry", "folder", "hold", "back")}
+    out = {kind: o["words"].get("help_" + kind) or pad["help_" + kind] + hold
+           for kind in ("entry", "folder", "hold", "back")}
+    # an entry inside a folder, where Action chooses it (the owner's own words still win)
+    out["choose"] = o["words"].get("help_entry") or "FLIPPERS: UP / DOWN   ACTION: SELECT   START: PLAY" + hold
+    return out
 
 
 def svc_rows():

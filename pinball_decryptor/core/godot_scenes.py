@@ -957,6 +957,18 @@ class Scene:
         (``(x, y, w, h)``; :meth:`bounds` when not given)."""
         return Renderer(self, cache if cache is not None else {}).draw(area)
 
+    def render_layers(self, cache=None, area=None):
+        """Every item of the scene by itself (PAD-2354), drawn as :meth:`render` draws it:
+        ``(backdrop, [(path, picture, (x, y, w, h))])``, bottom to top, each cropped to what
+        it shows; the places count from the corner of *area*."""
+        from PIL import Image
+        from . import scene_layers
+        bx, by, bw, bh = area or self.bounds()
+        size = (max(bw, 1), max(bh, 1))
+        drawn = Renderer(self, cache if cache is not None else {}).layers((bx, by), size)
+        return (Image.new("RGB", size, (0, 0, 0)),
+                scene_layers.pack(((n.path, img, x, y) for n, img, x, y in drawn), size))
+
 
 class OriginalScene(Scene):
     """The scene as it came off the card, for the wipe (PAD-2298): the
@@ -1134,17 +1146,28 @@ class Renderer:
     def draw(self, area=None):
         from PIL import Image
         bx, by, bw, bh = area or self.s.bounds()
-        self.origin = (bx, by)
-        canvas = Image.new("RGBA", (max(bw, 1), max(bh, 1)), (0, 0, 0, 255))
-        self.canvas = canvas
+        size = (max(bw, 1), max(bh, 1))
+        canvas = Image.new("RGBA", size, (0, 0, 0, 255))
+        for _n, img, px, py in self.layers((bx, by), size):
+            layer = Image.new("RGBA", size, (0, 0, 0, 0))
+            layer.paste(img, (px, py))
+            canvas.alpha_composite(layer)
+        return canvas
+
+    def layers(self, origin, size):
+        """Each item drawn, bottom to top, as ``(node, RGBA picture, x, y)`` on a picture of
+        *size* whose top-left corner is at *origin*."""
+        self.origin = origin
+        self.size = size
         for n in self.s.nodes:
             if not n.drawn:
                 continue
             try:
-                self._node(n)
+                got = self._node(n)
             except Exception:                            # noqa: BLE001
                 continue            # one item it can't draw never loses the rest
-        return canvas
+            if got is not None:
+                yield (n,) + got
 
     # one item: drawn in its own space, then placed
     def _node(self, n):
@@ -1165,9 +1188,10 @@ class Renderer:
         tint = tuple(mod[i] * (list(sm) + [1.0] * 4)[i] for i in range(4))
         if any(abs(v - 1.0) > 1e-4 for v in tint):
             img = _multiply(img, tint)
-        self._place(img, mul(n.xform, translate(x, y)), w, h)
+        return self._placed(img, mul(n.xform, translate(x, y)), w, h)
 
-    def _place(self, img, m, w, h):
+    def _placed(self, img, m, w, h):
+        """*img* where it lands on the picture: ``(picture, x, y)``, None when it is off it."""
         from PIL import Image
         ox, oy = self.origin
         m = mul(translate(-ox, -oy), m)
@@ -1178,21 +1202,18 @@ class Renderer:
             tw = max(1, int(round(img.size[0] * m[0])))
             th = max(1, int(round(img.size[1] * m[3])))
             px, py = int(round(m[4])), int(round(m[5]))
-            if px >= self.canvas.size[0] or py >= self.canvas.size[1] or px + tw <= 0 or py + th <= 0:
-                return
+            if px >= self.size[0] or py >= self.size[1] or px + tw <= 0 or py + th <= 0:
+                return None
             if (tw, th) != img.size:
                 img = img.resize((tw, th), Image.BILINEAR)
-            layer = Image.new("RGBA", self.canvas.size, (0, 0, 0, 0))
-            layer.paste(img, (px, py))
-            self.canvas.alpha_composite(layer)
-            return
+            return img, px, py
         inv = invert(m)
         if inv is None:
-            return
-        out = img.transform(self.canvas.size, Image.AFFINE,
+            return None
+        out = img.transform(self.size, Image.AFFINE,
                             (inv[0], inv[2], inv[4], inv[1], inv[3], inv[5]),
                             resample=Image.BILINEAR)
-        self.canvas.alpha_composite(out)
+        return out, 0, 0
 
     def _texture(self, path):
         from PIL import Image

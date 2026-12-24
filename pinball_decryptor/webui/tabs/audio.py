@@ -2284,7 +2284,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         offer = self._sm_offer
         project = self._scan_dir
         if (offer is None or offer.get("why") or not project or self._scanning
-                or "picks" in offer         # parity: the bank budget is Stern's sound banks (PAD-2134)
+                or "picks" in offer         # parity: the bank budget is Stern's sound banks
                 or not (any(self._modes.values()) or any(self._turns.values()))):
             self.set(mem=None)
             return
@@ -5264,7 +5264,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                                   " with EQ" if self._mode_eq(rel, m) else "")
                   for m, f in sorted(md.items())]
         picks = (self._sm_offer or {}).get("picks")
-        if picks:                   # parity: each maker names its own MUSIC MODE row (PAD-2134)
+        if picks:                   # parity: each maker names its own MUSIC MODE row
             return "Music modes - %s picks which plays: %s." % (picks, "; ".join(parts))
         return ("Music modes - the machine's MUSIC MODE setting picks which "
                 "plays: " + "; ".join(parts) + "." + self._modes_unticked())
@@ -5936,7 +5936,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             from ...plugins.stern import sound_modes as _SMo
             offer = self._sm_offer or {}
             try:
-                if "shot_switches" in offer:    # parity: dispatch, the maker's port names its modes and shots (PAD-2134)
+                if "shot_switches" in offer:    # parity: dispatch, the maker's port names its modes and shots
                     got = ("", list(offer.get("shot_modes") or ()), list(offer.get("shot_switches") or ()), set())
                 else:
                     got = _SMo.shot_choices(assets)
@@ -5959,7 +5959,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                 "shots": [{"value": str(i), "label": n} for i, n in switches],
                 # round 2: the conditions on the shot's light, and the shots whose light can be read
                 "lits": [{"value": v, "label": shot_lit_words(v) or "any time"} for v in SHOT_LIT
-                         # parity: only Stern's shot lights are read (PAD-2134 reads none elsewhere)
+                         # parity: only Stern's shot lights are read
                          if not v or (self._sm_offer or {}).get("shot_lit", True)],
                 "lit_ok": sorted(str(i) for i in lit),
                 "pick": os.path.basename(self._shot_pick) if self._shot_pick else "",

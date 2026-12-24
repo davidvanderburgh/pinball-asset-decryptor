@@ -23,6 +23,7 @@ from ..core import project_backups
 from . import compat
 from . import look_switches
 from .rpc import rpc
+from .scene_fan import SceneFan
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +88,8 @@ class TreeEditMixin:
         self._thist = {}             # (project, card) -> undo / redo lists of (ops, eyes) steps
         self._tbatches = []          # changes made to several scenes at once (PAD-528)
         self._telist = False         # the list of edits is open (PAD-540)
+        self._tlast_job = None       # what the picture shown was drawn from (PAD-2354)
+        self._tfan = SceneFan(self._tree_fan_post, self._tree_fan_show, self._tree_fan_say, "fan")
 
     def _tree_reset(self):
         self._trees = None
@@ -263,6 +266,7 @@ class TreeEditMixin:
         card, stock = self._tree_card(scene_dir)
         if not quiet:
             self._play_stop()
+            self._tfan.clear()
         self._ttoken += 1
         token = self._ttoken
         man, notes = self._tree_edited(card, stock)
@@ -315,6 +319,7 @@ class TreeEditMixin:
         new_scene = card != self._tshown_card
         state = {"tree": True, "animated": False, "screens": []}
         if new_scene:
+            self._tfan.clear()
             state.update(frames=[], orig_frames=[], tree_layers=None, tree_loading=True, tree_busy=False,
                          can_save=False, can_video=False, canvas_msg="")
         elif not quiet:
@@ -337,12 +342,62 @@ class TreeEditMixin:
             job["orig"] = self._wipe_still(card, stock, frame, job["view"], pins=pins,
                                            show=peek, force=force, through=through,
                                            unveil=unveil, hidden=gone)
+        self._tlast_job = job
         with self._tlock:
             self._tjob = job
             start = not self._trunning
             self._trunning = True
         if start:
             threading.Thread(target=self._tree_worker, daemon=True, name="scene-tree").start()
+
+    # ------------------------------------------------------------------
+    # the scene's layers spread apart (PAD-2354)
+    # ------------------------------------------------------------------
+    def _tree_fan_post(self, fn, *args):
+        if self._alive:
+            self.ctx.loop.post(fn, *args)
+
+    def _tree_fan_show(self, fan, busy):
+        self.set(tree_fan=fan, tree_fan_busy=busy)
+
+    def _tree_fan_say(self, text):
+        self.window.toast(text, "info")
+
+    @rpc
+    def tree_fan(self, on=True):
+        """Draw every layer of the scene by itself, for the page to spread apart; *on* False
+        folds it."""
+        job = self._tlast_job
+        if not on:
+            self._tfan.clear()
+            return True
+        if job is None or self._tman is None or self._tree_card()[0] != job["card"]:
+            return False
+        self._play_stop()
+        fonts, draws = self._fonts, job["draws"]
+        if self._tpeek is not None:
+            # the preview draws a picked layer on top of the rest; here each is in its own place
+            from ..plugins.stern import scene_eval
+            worlds = {}
+            draws = scene_eval.draw_list(job["man"], job["frame"], pins=job["pins"], worlds=worlds,
+                                         force=self._tree_force_set(job["card"]),
+                                         unveil=self._tree_hidden(job["card"]),
+                                         hidden=self._tree_view_hidden(job["card"]))
+            self._fit_kept(draws, worlds)
+            draws = _with_tries(draws, self._tree_tries(job["card"], job["man"]))
+
+        def draw():
+            from ..plugins.stern import fontrender, scene_render
+            back, layers = scene_render.render_layers(
+                job["assets"], job["man"], job["frame"], pins=job["pins"],
+                fonts=fontrender.load_fonts(job["assets"]) if fonts is None else fonts,
+                background=job["bg"], colors=job["colors"], text_edits=job["text_edits"],
+                draws=draws, cache=dict(job["cache"]), pictures=job["pictures"],
+                sizes=job["sizes"], view=job["view"], as_made=job["as_made"])
+            return back, layers, {d["node"]: d["path"][-1] for d in draws}
+
+        self._tfan.start(job["tmp"], draw)
+        return True
 
     def _tree_ancestors(self, nid):
         """The sprites *nid* sits in, up to the root."""
@@ -705,6 +760,7 @@ class TreeEditMixin:
         self._play_stop()
         if not on:
             return True
+        self._tfan.clear()
         card, stock = self._tree_card()
         if card is None or self._tman is None:
             return False

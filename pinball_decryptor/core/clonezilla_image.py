@@ -267,10 +267,7 @@ class _Saved:
                 self.label = "Unreadable"
                 return
             self.size = img.totalblock * img.block_size
-            crcs = (img.usedblocks // img.blocks_per_checksum + 1
-                    if img.blocks_per_checksum else 0)
-            self.need = (_HEAD + img.bitmap_bytes + crcs * img.checksum_size
-                         + img.usedblocks * img.block_size)
+            self.need = img.packed_size
             fs = img.fs.upper()
             if fs.startswith("EXT"):
                 self.kind, self.label, self.browsable = "ext", "Linux (ext4)", True
@@ -493,7 +490,7 @@ def _unpack(saved, progress, cancel):
                             "unpacking %s." % (folder, saved.device))
                 if progress:
                     progress(min(joined.consumed, saved.in_size), saved.in_size)
-        if written < saved.need - _HEAD and saved.need:
+        if written < saved.need:
             raise BackupError("The backup of %s is cut short." % saved.device)
         ok = True
         return out_path

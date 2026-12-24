@@ -81,9 +81,10 @@ def test_damaged_isos_never_hang_or_crash():
 
 # ---- partclone read in place ----------------------------------------------------
 
-@pytest.mark.parametrize("bpc,csize", [(7, 4), (1, 4), (0, 0), (256, 4)])
+@pytest.mark.parametrize("bpc,csize", [(7, 4), (1, 4), (0, 0), (256, 4), ("v1", 4)])
 def test_view_equals_restore(ext4, bpc, csize):
-    pc = fake.partclone(ext4, bpc=bpc or 10 ** 9, csize=csize)
+    pc = (fake.partclone_v1(ext4) if bpc == "v1"
+          else fake.partclone(ext4, bpc=bpc or 10 ** 9, csize=csize))
     if not bpc:
         pc = bytearray(pc)
         pc[100:104] = bytes(4)

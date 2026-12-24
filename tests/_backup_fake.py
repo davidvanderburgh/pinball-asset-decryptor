@@ -37,6 +37,17 @@ def partclone(raw, bs=1024, bpc=7, csize=4, fs=b"EXTFS"):
     return b"".join(out)
 
 
+def partclone_v1(raw, bs=1024, fs=b"EXTFS"):
+    """The 2018 format: a byte per block, a checksum after every one."""
+    blocks = [raw[i:i + bs] for i in range(0, len(raw), bs)]
+    used = [b for b in blocks if b.strip(b"\0")]
+    head = (b"partclone-image" + fs.ljust(15, b"\0") + b"0001" + bytes(2)
+            + struct.pack("<I3Q", bs, len(raw), len(blocks), len(used)))
+    return (head.ljust(4160, b"\0")
+            + bytes(1 if b.strip(b"\0") else 0 for b in blocks)
+            + b"BiTmAgIc" + b"".join(b + b"CRC4" for b in used))
+
+
 def _record(name, lba, size, flags, rr=None, ce=None):
     use = b""
     if rr is not None:

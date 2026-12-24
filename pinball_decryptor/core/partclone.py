@@ -38,6 +38,11 @@ partclone 0.3.36 / Clonezilla output and cross-checked with the upstream
     data                   for each set bit in block order: block_size bytes,
                            with a checksum_size CRC after every
                            blocks_per_checksum data blocks written.
+
+The older v1 (``"0001"``, partclone 0.2: Spooky's 2018 Alice Cooper backup,
+PAD-2426) is a 4160-byte header (magic[15], fs[15], version[4], padding[2],
+block_size u32, device_size, totalblock and usedblocks u64, 4096 spare), one
+BYTE per block for the bitmap, ``"BiTmAgIc"``, and a CRC after every block.
 """
 
 import io
@@ -52,6 +57,12 @@ _FSINFO_SIZE = 52
 _OPTIONS_SIZE = 18
 _DESC_CRC = 4
 _HEADER_SIZE = _HEAD_SIZE + _FSINFO_SIZE + _OPTIONS_SIZE + _DESC_CRC  # 110
+_V1_HEADER_SIZE = 4160
+_V1_BITMAP_END = b"BiTmAgIc"
+
+
+#: a v1 bitmap byte as a binary digit
+_V1_DIGITS = b"0" + b"1" * 255
 
 
 class PartcloneError(Exception):
@@ -62,7 +73,8 @@ class PartcloneImage:
     """Parsed partclone v2 header plus a streaming restore."""
 
     def __init__(self, fs, device_size, totalblock, usedblocks, block_size,
-                 checksum_size, blocks_per_checksum):
+                 checksum_size, blocks_per_checksum, v1=False):
+        self.v1 = v1
         self.fs = fs
         self.device_size = device_size
         self.totalblock = totalblock
@@ -80,10 +92,19 @@ class PartcloneImage:
         if header[:15] != IMAGE_MAGIC:
             raise PartcloneError("Not a partclone image (bad magic)")
         version = header[30:34]
+        if version == b"0001":
+            fs = header[15:30].split(b"\0")[0].decode("latin1")
+            block_size, device_size, totalblock, usedblocks = \
+                struct.unpack_from("<I3Q", header, 36)
+            if block_size == 0 or totalblock == 0:
+                raise PartcloneError(
+                    "Invalid partclone geometry (zero block/total)")
+            return cls(fs, device_size, totalblock, usedblocks, block_size,
+                       4, 1, v1=True)
         if version != b"0002":
             raise PartcloneError(
                 f"Unsupported partclone image version {version!r} "
-                f"(only v2 '0002' is supported)")
+                f"(only '0001' and '0002' are supported)")
         endian = struct.unpack_from("<H", header, 34)[0]
         if endian != ENDIAN_MAGIC:
             raise PartcloneError(
@@ -103,11 +124,48 @@ class PartcloneImage:
     @classmethod
     def from_stream(cls, stream):
         """Read and parse the header from *stream*, leaving it at the bitmap."""
-        return cls.parse_header(_read_exact(stream, _HEADER_SIZE))
+        img = cls.parse_header(_read_exact(stream, _HEADER_SIZE))
+        if img.v1:
+            _read_exact(stream, _V1_HEADER_SIZE - _HEADER_SIZE)
+        return img
 
     @property
     def bitmap_bytes(self):
         return (self.totalblock + 7) // 8
+
+    @property
+    def data_offset(self):
+        """Where the first used block is, from the start of the image."""
+        if self.v1:
+            return _V1_HEADER_SIZE + self.totalblock + len(_V1_BITMAP_END)
+        return _HEADER_SIZE + self.bitmap_bytes + self.checksum_size
+
+    @property
+    def packed_size(self):
+        """How long the whole (decompressed) partclone image is, give or take
+        a last checksum."""
+        bpc = self.blocks_per_checksum
+        crcs = self.usedblocks // bpc if bpc else 0
+        return (self.data_offset + self.usedblocks * self.block_size
+                + crcs * self.checksum_size)
+
+    def read_bitmap(self, stream):
+        """The used-block bitmap (one bit per block, LSB first), leaving
+        *stream* at the first data block."""
+        if not self.v1:
+            bitmap = _read_exact(stream, self.bitmap_bytes)
+            _read_exact(stream, self.checksum_size)  # its CRC (not verified)
+            return bitmap
+        out, left = [], self.totalblock
+        while left:
+            flags = _read_exact(stream, min(left, 8 * 4096))
+            left -= len(flags)
+            # one 0/1 byte per block -> one bit, the first block lowest
+            out.append(int(flags[::-1].translate(_V1_DIGITS), 2)
+                       .to_bytes((len(flags) + 7) // 8, "little"))
+        if _read_exact(stream, len(_V1_BITMAP_END)) != _V1_BITMAP_END:
+            raise PartcloneError("The partclone image is damaged (bitmap)")
+        return b"".join(out)
 
     # ------------------------------------------------------------------
     # Restore
@@ -123,8 +181,7 @@ class PartcloneImage:
 
         Returns the number of data blocks written (== ``usedblocks``).
         """
-        bitmap = _read_exact(stream, self.bitmap_bytes)
-        _read_exact(stream, self.checksum_size)  # bitmap CRC (not verified)
+        bitmap = self.read_bitmap(stream)
 
         bs = self.block_size
         bpc = self.blocks_per_checksum or 0
@@ -373,8 +430,8 @@ class PartcloneView(io.RawIOBase):
         self._f = f
         f.seek(0)
         self.image = img = PartcloneImage.from_stream(f)
-        self._bitmap = _read_exact(f, img.bitmap_bytes)
-        self._data = _HEADER_SIZE + img.bitmap_bytes + img.checksum_size
+        self._bitmap = img.read_bitmap(f)
+        self._data = img.data_offset
         self._ranks = [0]
         for i in range(0, len(self._bitmap), self._STEP):
             self._ranks.append(self._ranks[-1] + int.from_bytes(

@@ -14,6 +14,7 @@ Emulate tab, and no video modes yet.
 """
 import os
 import re
+import shutil
 
 from ..plugins import padrules_modes as _RM
 from ..plugins import proc_modes as _PM
@@ -33,7 +34,7 @@ MAKERS = {
     "s1m": ("s1m", "S1ModesMixin", "Stern Spike 1", "emulate_spike1", ("Spike 1 card images", "*.iso"),
             "Custom modes that run inside a Stern Spike 1 game: started by its switches, scored by its own scoring "
             "and driving its own lamps and coils. The game's own modes go on as they were."),
-    "cgm": ("cgm", "CgModesMixin", "Chicago Gaming", "", ("Chicago Gaming card images", "*.img"),
+    "cgm": ("cgm", "CgModesMixin", "Chicago Gaming", "emulate_cgc", ("Chicago Gaming card images", "*.img"),
             "Custom modes that run inside a Chicago Gaming remake's game program: started by its switches, adding "
             "points to the game's own score and lighting its lamps. The game's own modes go on as they were."),
 }
@@ -88,6 +89,8 @@ def _rewrite(src, key):
             src = src.replace(a, b)
     src = re.sub(r'"Where the update with your modes goes[^)]*\)"', '"Where the card with your modes goes"', src) \
         if key == "s1m" else src
+    # parity: only Spooky's own rigs serve the watch helper (PAD-2392); these makers' rigs have none
+    src = src.replace("WATCHES = True", "WATCHES = False")
     src = src.replace("emulate_spooky", emu)
     src = src.replace("PAD_SPOOKY_TRY_DIR", "PAD_%s_TRY_DIR" % key.upper())
     src = src.replace("spooky_modes", "%s_modes" % key).replace("spooky-modes-build", "%s-modes-build" % key)
@@ -100,16 +103,20 @@ def _rewrite(src, key):
 
 def _chicago(cls, SM):
     """PAD-2162: Chicago Gaming's project is an extract folder and its card is written on the Write tab, so the tab
-    reads the project, Build puts the modes into the project (Write compiles them) and there is no Try it."""
+    reads the project and Build puts the modes into the project (Write compiles them).  PAD-2382: Try it hands the
+    same sources to the Emulate tab, whose rig compiles them against the picked image's own libraries."""
 
     def card(self):
         return self.project() or ""
 
     def build_state(self, _orig=cls._cgm_build_state):
         b = _orig(self)
-        b.update({"iso": self.project() or "", "out": "", "in_project": True, "no_try": True,
+        b.update({"iso": self.project() or "", "out": "", "in_project": True,
                   "head": "Put the modes into the project",
-                  "sub": "the card gets them when you write it on the Write tab", "button": "Put in the project"})
+                  "sub": "the card gets them when you write it on the Write tab", "button": "Put in the project",
+                  "try_sub": "these modes in the emulator, without writing a card",
+                  "try_note": "It starts the image picked on the Emulate tab. Start a game there and make a mode's "
+                              "start shots: its points go on the score, and you hear its sounds and see its lamps."})
         return b
 
     def build(self):
@@ -132,7 +139,34 @@ def _chicago(cls, SM):
         self._cgm_publish(build=self._cgm_build_state())
 
     def try_it(self):
-        raise ValueError("Try it is not on Chicago Gaming games: the modes run on the machine's own game program")
+        """The picked image in the Emulate tab with these modes in it -> True when the start was handed over."""
+        from ..plugins.cgc import mods
+        from . import emulate_cgc_core as cgc
+        label = self._cgm_need()
+        name = SM.display_name(label)
+        emu = self.window.service("emulate_cgc")
+        if emu is None or not hasattr(emu, "launch_file"):
+            raise ValueError("the Emulate tab is not in this app")
+        image = emu.file_path()
+        if not image or not os.path.isfile(image):
+            raise ValueError("Pick the image (.img) of %s on the Emulate tab first" % name)
+        port = SM.load_port(label)
+        on_file = cgc.title_of(image).replace(" (CGC)", "")
+        if on_file and on_file.lower() != port["title"].lower():
+            raise ValueError("The Emulate tab has %s picked. Pick the image of %s there first" % (on_file, name))
+        _modes, problems = SM.check(label)
+        if problems:
+            raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
+        mk = SM.mk()
+        base = self._cgm_try_base()
+        shutil.rmtree(base, ignore_errors=True)
+        try:
+            mk.write_lib(SM.title_dir(label), port, base)
+        except mk.Refused as e:
+            raise ValueError(str(e)) from None
+        mods.write_try(base, mk.LIB, ["pad_rules.c"], ["include"], port.get("rom", ""))
+        self.window.select_tab("emulate_cgc")
+        return bool(emu.launch_file(image, mods_dir=base))
 
     cls._cgm_card, cls._cgm_build_state, cls.cgm_build, cls.cgm_try = card, build_state, rpc(build), rpc(try_it)
 

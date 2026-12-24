@@ -1,7 +1,10 @@
 """Pinball Brothers manufacturer plugin."""
 
+import os
+
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                               PartitionImages, Prerequisite)
+from ...core.usb_update import UsbUpdate
 from .formats import (detect_game, detect_iso_game, is_iso_file, is_upd_file,
                       update_name_for)
 from .games import GAME_DB
@@ -159,6 +162,16 @@ class PBManufacturer(Manufacturer):
     def extract_input_help(self):
         return ("Extract a Pinball Brothers `.upd` update file, or a "
                 "Clonezilla `.iso` (Alien / Queen).")
+
+    def usb_update(self, output_path, original_path):
+        name = os.path.basename(output_path)
+        if not name.lower().startswith("pb"):
+            name = update_name_for(name, detect_game(output_path))
+        return UsbUpdate(
+            output_path, name, takes=r"pb.*\.upd",
+            steps=("Turn the machine on and plug the stick in.",
+                   "Open the coin door, pick GAME UPDATE in the menu and press ENTER.",
+                   "The machine restarts by itself when the update is done."))
 
     def write_install_help(self):
         return ("1. Copy the output .upd file to a USB drive formatted FAT32.\n"

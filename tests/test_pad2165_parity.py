@@ -100,7 +100,7 @@ EXPECTED = {
     "Godot projects": "BoF,Spooky,Spike 3",
     "Build queue": _TWELVE,
     "Write list shows settings, clips and modes": _S23,
-    "Copy an update to a USB stick": "JJP",
+    "Copy an update to a USB stick": "AP,BoF,DP,JJP,Pedretti,PB,Spooky",
     "Keep the unpacked game between builds": "JJP",
     "Keep decoded sounds for the next extract": "Spike 2",
     "Project on the card": _S23,
@@ -120,9 +120,10 @@ EXPECTED = {
     "Replay speed and jump": _S23,
 }
 
-#: tickets of the 2026-12 parity survey: each is on a cell (PORTS) or under the table (PARTLY)
-SURVEY = {2356, 2357, 2358, 2359, 2360, 2361, 2363, 2364, 2365, 2366, 2367, 2368, 2369, 2370, 2371, 2372, 2373, 2374,
-          2375, 2376, 2377, 2378, 2379, 2380, 2381, 2382, 2383, 2384, 2386}
+#: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
+#: A ticket that ships comes off this list and out of PORTS.
+SURVEY = {2357, 2358, 2359, 2360, 2361, 2363, 2364, 2366, 2367, 2368, 2369, 2370, 2371, 2372, 2373, 2374,
+          2375, 2376, 2377, 2378, 2379, 2380, 2381, 2383, 2384, 2386}
 
 
 class SurveyTest(unittest.TestCase):

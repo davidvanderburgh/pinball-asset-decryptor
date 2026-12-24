@@ -16,11 +16,14 @@ import os
 import threading
 import time
 
+from ..core import block_watch as BW   # PAD-2392
 from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.bof import custom_modes as BM
+from . import emulate_bof_core as bof
 from . import modes_maker_views as MV
+from .modes_blockwatch import rig_helper
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
@@ -127,6 +130,7 @@ class BofModesMixin:
             st["points_round"] = int(port.get("points_round") or 0)
             st["game_name"] = port.get("title") or ""
         self.set(bof=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     def _bof_blocks_state(self, port):
         """The open blocks mode: its program, what the editor offers on this game, what is wrong with it."""
@@ -190,6 +194,7 @@ class BofModesMixin:
         st = dict(self.get("bof") or {})
         st.update(parts)
         self.set(bof=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     # ------------------------------------------------------------------ rpcs
     @rpc
@@ -402,9 +407,14 @@ class BofModesMixin:
         _modes, problems = BM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        pad = BM.stage_try(label, self._bof_try_base())
+        watch = BW.Watched()                       # PAD-2392: its blocks light up as they run
+        pad = BM.stage_try(label, self._bof_try_base(), watch=watch)
+        watch.mark(pad)
         emu = self.window.service("emulate_bof")
         if emu is None or not hasattr(emu, "launch_fun"):
             raise ValueError("the Emulate BoF tab is not in this app")
         self.window.select_tab("emulate_bof")
-        return bool(emu.launch_fun(fun, pad_dir=pad))
+        if not emu.launch_fun(fun, pad_dir=pad):
+            return False
+        self._watch_begin("bof", label, watch, rig_helper(bof, watch.run))
+        return True

@@ -35,7 +35,8 @@ start of the mode, or read back as saved, is not a change).
 statements: start_mode (from a script that runs while it is not running), end_mode, add_time {seconds},
 set_time {seconds, at_least}, multiball {balls, save}, ball_save {seconds}, score {points},
 set {var, value}, change {var, by}, if {cond, then, else}, jjp_sound {sound}, jjp_lamp {lamp,
-color, blink}, jjp_lamp_off {lamp}, jjp_title {text, value}, jjp_coil {coil, ms}, log {text}.
+color, blink}, jjp_lamp_off {lamp}, jjp_title {text, value}, jjp_coil {coil, ms}, log {text},
+or log {what: data, text, value}: a value or a condition's state, named by text (PAD-2413).
 PAD-2040: light_mode {shot, lamp, color, blink}, unlight_mode, lights_off, jjp_lamp_fade {lamp,
 color, ms}, light_show {strip, lamps, first, last, fx, color, color2, ms, size}, light_show_off
 {strip}, flippers {to}, hold_ball {to}, set_hits {shot, value}, score_weapon {points},
@@ -70,9 +71,19 @@ except ImportError:      # loaded by its path (tools/pb_modes/pbblocks.py jb()):
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "block_vars.py"))
     BV = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(BV)
+    _spec = _ilu.spec_from_file_location("pad_block_watch", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "block_watch.py"))
+    BW = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(BW)
+    _spec = _ilu.spec_from_file_location("pad_block_words", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "block_words.py"))
+    BWD = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(BWD)
 else:
     from ...core import block_change as BC
     from ...core import block_vars as BV
+    from ...core import block_watch as BW
+    from ...core import block_words as BWD
 
 FORMAT = 1
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "played",
@@ -474,6 +485,8 @@ def problems(program, names=None, marks=None):
                      "set_hits": "value", "score_weapon": "points", "timer_start": "ms", "hud_counter": "value"}
             if op in slots and not isinstance(b.get(slots[op]), dict):
                 out.append("%s: %s has an empty slot" % (where, stmt_words(b)))
+            if op == "log" and b.get("what") == "data" and not isinstance(b.get("value"), dict):      # PAD-2413
+                out.append("%s: it writes data in the log, but no data is picked" % where)
             for v in _values({k: v for k, v in b.items() if k not in ("then", "else")}):
                 if v.get("k") == "var" and v.get("name") not in var_names:
                     out.append("%s: a value names the variable %r, which this mode does not have" % (where, v.get("name")))
@@ -765,11 +778,21 @@ class _Gen:
             return "(jm_video_playing() != 0)"
         return "false"
 
+    #: PAD-2392: a watched build's block numbers, by id(block); None in everything a machine gets
+    ids = None
+
+    def at(self, b, ind):
+        return [] if self.ids is None else ["    " * ind + "jb_at(%d);" % self.ids[id(b)]]
+
     def stmts(self, lst, ind):
         out = []
         for b in lst or []:
-            out.extend(self.stmt(b, ind))
+            out.extend(self.at(b, ind) + self.stmt(b, ind))
         return out
+
+    def script(self, s, ind):
+        """A script's blocks where its hat's moment is."""
+        return self.at(s["hat"], ind) + self.stmts(s["do"], ind)
 
     def _say(self, b, line, place, rgb=0xFFFFFF):
         value = b.get("value")
@@ -827,6 +850,11 @@ class _Gen:
             return [t + "jm_title(%s);" % _str(b.get("text"))]
         if op == "jjp_coil":
             return [t + "jm_coil(%s, %d);" % (_str(b.get("coil")), _int(b.get("ms"), 0))]
+        if op == "log" and b.get("what") == "data":      # PAD-2413: "shots = 4", "the mode is lit = yes"
+            v, called = b.get("value"), _str(BWD.log_name(b))
+            if isinstance(v, dict) and v.get("k") in CONDS:
+                return [t + 'jm_log("%%s = %%s", %s, (%s) ? "yes" : "no");' % (called, self.cond(v))]
+            return [t + 'jm_log("%%s = %%lld", %s, (long long)(%s));' % (called, self.val(v))]
         if op == "log":
             return [t + "jm_log(\"%%s\", %s);" % _str(b.get("text"))]
         # ---- PAD-2040: Spike 2's catalogue on JJP
@@ -940,8 +968,42 @@ def _when_test(h, run):
 _RESET_WORDS = {"mode": "each time it starts", "kept": "kept", "saved": "saved, each player's", "saved_all": "saved, everyone's"}
 
 
-def to_cpp(program, name="", code=""):
-    """The C++ a program makes (jjp_mode.h): one function per moment, its scripts in order."""
+def watch_names(program):
+    """PAD-2392: ``{"program", "paths", "vars", "timers"}`` of a watched build, as core.block_watch.Watch takes a
+    mode: the names by the numbers :func:`to_cpp` gives them. And ``normalize``, what the program was read by."""
+    prog = normalize(program)
+    return {"normalize": normalize, "program": prog, "paths": [p for p, _b in BW.block_ids(prog)],
+            "vars": [v["name"] for v in prog["vars"]], "timers": [t["name"] for t in prog.get("timers") or []]}
+
+
+def _watch_helpers(prog, g, blocks, key):
+    """PAD-2392: Try it's own lines: each block says it runs (jjpmodes.c keeps the numbers for the app), and waits
+    there when the app asked for a stop."""
+    timers = prog.get("timers") or []
+    nv, nt = len(prog["vars"]), len(timers)
+    return ["// Try it's build (PAD-2392): the app shows which block runs. What a machine gets has none of this.",
+            'extern "C" void jm_blk_open(const char *key, int blocks, int vars, int timers);',
+            'extern "C" int jm_blk_at(int id);',
+            'extern "C" void jm_blk_say(const long long *vars, const long long *timers);',
+            'extern "C" void jm_blk_hold(int id);',
+            "static void jb_look()",
+            "{",
+            "    long long v[%d] = {%s};" % (max(1, nv), ", ".join(g.var[v["name"]] for v in prog["vars"]) or "0"),
+            "    long long t[%d] = {%s};" % (max(1, nt), ", ".join("jb_t[%d] ? jb_tleft(%d) : -1LL" % (i, i)
+                                                                   for i in range(nt)) or "-1LL"),
+            "    jm_blk_open(%s, %d, %d, %d);" % (_str(key), blocks, nv, nt),
+            "    jm_blk_say(v, t);",
+            "}",
+            "static __attribute__((unused)) void jb_at(int id)",
+            "{",
+            "    if (jm_blk_at(id) < 0) { jb_look(); jm_blk_at(id); }",
+            "    if (jm_blk_at(-1)) { jb_look(); jm_blk_hold(id); }",
+            "}"]
+
+
+def to_cpp(program, name="", code="", watch=None):
+    """The C++ a program makes (jjp_mode.h): one function per moment, its scripts in order. *watch*: Try it's name for
+    a watched mode (PAD-2392)."""
     prog = normalize(program)
     g = _Gen(prog)
     by = {}
@@ -1042,6 +1104,10 @@ def to_cpp(program, name="", code=""):
         L.append(HELPERS["light"])
     if menus:
         L += _menu_helpers(menus)
+    if watch:
+        blocks = BW.block_ids(prog)
+        g.ids = {id(b): i for i, (_p, b) in enumerate(blocks)}
+        L += _watch_helpers(prog, g, len(blocks), watch)
     L.append("")
     regs = []
 
@@ -1061,7 +1127,7 @@ def to_cpp(program, name="", code=""):
         for i, s in by.get("menu_pick", []):
             k = g.menu(s["hat"].get("menu"))
             if k is not None:
-                lines += ["    if (i == %d) {   // script %d" % (k, i + 1)] + g.stmts(s["do"], 2) + ["    }"]
+                lines += ["    if (i == %d) {   // script %d" % (k, i + 1)] + g.script(s, 2) + ["    }"]
         fn("static void jb_menu_picked(int i)", ["    (void)i;"] + lines, None)
     switchy = [(i, s) for i, s in by.get("switch", [])] + [(i, s) for i, s in by.get("combo", []) if s["hat"] in combos]
     if switchy:
@@ -1071,7 +1137,7 @@ def to_cpp(program, name="", code=""):
             w = h.get("when") if h.get("when") in WHEN else "running"
             gate = "" if w == "any" else ("run && " if w == "running" else "!run && ")
             if h["kind"] == "switch":
-                lines += ["    if (%s1) {   // script %d: any switch" % (gate, i + 1)] + g.stmts(s["do"], 2) + ["    }"]
+                lines += ["    if (%s1) {   // script %d: any switch" % (gate, i + 1)] + g.script(s, 2) + ["    }"]
                 continue
             k = combos.index(h)
             steps = combo_steps(h)[:COMBO_STEPS_MAX]
@@ -1092,7 +1158,7 @@ def to_cpp(program, name="", code=""):
                       "                jb_cstep[%d] = 0;" % k,
                       "                jb_chain++;",
                       "                jm_log(\"combo %%s made (%%d in a row)\", %s, jb_chain);" % _str(h.get("name"))]
-            lines += g.stmts(s["do"], 4) + ["            }", "        }", "    }"]
+            lines += g.script(s, 4) + ["            }", "        }", "    }"]
         fn("static void jb_switch(const char *sw, int run)", ["    (void)sw; (void)run;"] + lines, None)
 
     start = ["    %s = %d;" % (g.var[v["name"]], start_of(v)) for v in prog["vars"] if v["reset"] == "mode"]
@@ -1105,7 +1171,7 @@ def to_cpp(program, name="", code=""):
     if "award" in g.used:
         start.append("    jb_award_until = 0;")
     for i, s in by.get("mode_start", []):
-        start += ["    // script %d" % (i + 1)] + g.stmts(s["do"], 1)
+        start += ["    // script %d" % (i + 1)] + g.script(s, 1)
     if watched:
         start.append("    jb_vsync();   // PAD-2234: the values it starts with are not changes")
     if start:
@@ -1115,25 +1181,25 @@ def to_cpp(program, name="", code=""):
         lines = []
         for i, s in running:
             lines += ["    if (jm_is(sw, %s)) {   // script %d" % (_str(s["hat"].get("shot")), i + 1)]
-            lines += g.stmts(s["do"], 2) + ["    }"]
+            lines += g.script(s, 2) + ["    }"]
         if switchy:
             lines.append("    jb_switch(sw, 1);")
         fn("static int shot(const char *sw)", lines + ["    return JM_GO_ON;"], ".shot = shot")
     if by.get("any_shot"):
         lines = ["    (void)sw;"]
         for i, s in by["any_shot"]:
-            lines += ["    // script %d" % (i + 1)] + g.stmts(s["do"], 1)
+            lines += ["    // script %d" % (i + 1)] + g.script(s, 1)
         fn("static void scored(const char *sw)", lines, ".scored = scored")
     if timed or left or menus or "award" in g.used:
         lines = []
         for i, s in timed:
             ms = max(100, int(float(s["hat"].get("seconds") or 1) * 1000)) if _pos_num(s["hat"].get("seconds")) else 1000
             lines += ["    if (jm_ms() - jb_every_%d >= %d) {   // script %d: every %s s" % (i, ms, i + 1, s["hat"].get("seconds")),
-                      "        jb_every_%d += %d;" % (i, ms)] + g.stmts(s["do"], 2) + ["    }"]
+                      "        jb_every_%d += %d;" % (i, ms)] + g.script(s, 2) + ["    }"]
         for i, s in left:
             secs = _int(s["hat"].get("seconds"), 5)
             lines += ["    if (!jb_left_%d && jm_seconds_left() <= %d) {   // script %d" % (i, secs, i + 1),
-                      "        jb_left_%d = true;" % i] + g.stmts(s["do"], 2) + ["    }"]
+                      "        jb_left_%d = true;" % i] + g.script(s, 2) + ["    }"]
         if menus:
             lines += ["    if (jb_mopen >= 0) {   // a menu is open: the clock stands still, and it picks itself at its time",
                       "        jm_set_seconds(jb_msecs);",
@@ -1153,16 +1219,16 @@ def to_cpp(program, name="", code=""):
             lines.append("    jb_menu_shut();")
         for i, s in by.get("video_done", []):
             lines += ["    if (jm_video_outcome() >= 0) {   // script %d: its video mode played to its end" % (i + 1)]
-            lines += g.stmts(s["do"], 2) + ["    }"]
+            lines += g.script(s, 2) + ["    }"]
         for i, s in by.get("mode_end", []):
-            lines += ["    // script %d" % (i + 1)] + g.stmts(s["do"], 1)
+            lines += ["    // script %d" % (i + 1)] + g.script(s, 1)
         fn("static void end(const char *why)", lines, ".end = end")
     idle = [(i, s) for i, s in by.get("shot", []) if s["hat"].get("when") in ("idle", "any")]
     if idle or light or switchy:
         lines = []
         for i, s in idle:
             lines += ["    if (jm_is(sw, %s)) {   // script %d" % (_str(s["hat"].get("shot")), i + 1)]
-            lines += g.stmts(s["do"], 2) + ["    }"]
+            lines += g.script(s, 2) + ["    }"]
         if light:
             lines += ["    if (jb_lit && jm_is(sw, jb_lit_shot)) {   // lit: its shot starts it",
                       "        jm_log(\"%s hit while lit: start\", sw);",
@@ -1179,7 +1245,7 @@ def to_cpp(program, name="", code=""):
             m = _str(s["hat"].get("mode"))
             lines += ["    if (started == %d && (jm_is(name, %s) || jm_is(cls, %s))) {   // script %d"
                       % (0 if s["hat"].get("when") == "ended" else 1, m, m, i + 1)]
-            lines += g.stmts(s["do"], 2) + ["    }"]
+            lines += g.script(s, 2) + ["    }"]
         if not by.get("played"):
             lines.insert(0, "    (void)name; (void)cls;")
         fn("static void game_mode(const char *name, const char *cls, int started)", lines, ".game_mode = game_mode")
@@ -1193,12 +1259,12 @@ def to_cpp(program, name="", code=""):
         for i, s in places:
             m = _str(place_name(s["hat"]))
             lines += ["    if (jm_is(name, %s) || jm_is(cls, %s)) {   // script %d" % (m, m, i + 1)]
-            lines += g.stmts(s["do"], 2) + ["    }"]
+            lines += g.script(s, 2) + ["    }"]
         fn("static void place(const char *name, const char *cls)", lines, ".place = place")
         regs.append(".place_of = %s" % _str(" %s " % " ".join(re.sub(r"\s+", "_", n) for n in names)))
     # ---- API 14 (PAD-2040)
-    if timers or combos or light or watched:
-        lines = []
+    if timers or combos or light or watched or watch:
+        lines = ["    jb_look();"] if watch else []
         if watched:                                     # PAD-2234: each against the value last seen, then its scripts
             nw = len(watched)
             lines += ["    long long jb_vnow[%d] = {%s};" % (nw, ", ".join(g.var[v] for v in watched)),
@@ -1217,14 +1283,14 @@ def to_cpp(program, name="", code=""):
                 test = " && jb_vnow[%d] == %dLL" % (k, _int(h.get("value"), 0)) if h.get("test") == "is" else ""
                 lines += ["    if (%sjb_vhit[%d]%s) {   // script %d: %s" % (gate, k, test, i + 1,
                                                                        hat_words(h).replace("*/", ""))]
-                lines += g.stmts(s["do"], 2) + ["    }"]
+                lines += g.script(s, 2) + ["    }"]
         for k, t in enumerate(timers):
             lines += ["    if (jb_t[%d] && jm_now() >= jb_t[%d]) {   // timer %s ran out" % (k, k, t["name"].replace("*/", "")),
                       "        jb_t[%d] = 0;" % k,
                       "        jm_log(\"timer %%s ran out\", %s);" % _str(t["name"])]
             for i, s in by.get("timer_done", []):
                 if g.timer(s["hat"].get("timer")) == k:
-                    lines += ["        // script %d" % (i + 1)] + g.stmts(s["do"], 2)
+                    lines += ["        // script %d" % (i + 1)] + g.script(s, 2)
             lines.append("    }")
         for k, h in enumerate(combos):
             ms = max(100, int(float(h.get("seconds")) * 1000)) if _pos_num(h.get("seconds")) else 3000
@@ -1254,14 +1320,14 @@ def to_cpp(program, name="", code=""):
             lines.append("        jb_vsync();   // a new game's values are not changes")
         lines.append("    }")
         for i, s in by.get("drain", []):
-            lines += ["    if (jm_is(what, \"drain\")) {   // script %d" % (i + 1)] + g.stmts(s["do"], 2) + ["    }"]
+            lines += ["    if (jm_is(what, \"drain\")) {   // script %d" % (i + 1)] + g.script(s, 2) + ["    }"]
         lines.append("    if (jm_is(what, \"end\")) {")
         if combos:
             lines.append("        memset(jb_cstep, 0, sizeof jb_cstep); jb_chain = 0;")
         if light:
             lines.append("        jb_lit_on = false;   // the ball's end gives its lamp back to the game; always() lights it again")
         for i, s in by.get("ball_end", []):
-            lines += ["        // script %d" % (i + 1)] + g.stmts(s["do"], 2)
+            lines += ["        // script %d" % (i + 1)] + g.script(s, 2)
         lines.append("    }")
         fn("static void ball(const char *what)", lines, ".ball = ball")
     if menus:

@@ -1,8 +1,10 @@
 """American Pinball manufacturer plugin."""
 
 import os
+import re
 
 from ...core.registry import Capabilities, Game, InputSpec, Manufacturer
+from ...core.usb_update import UsbUpdate, pick_name
 from .formats import detect_game as _detect_game
 from .games import GAME_DB
 from .pipeline import ExtractPipeline, WritePipeline
@@ -115,9 +117,23 @@ class AmericanPinballManufacturer(Manufacturer):
                 "Galactic Tank Force, Barry-O's BBQ). The package is an "
                 "AES-256-CBC encrypted ZIP of the P-ROC game tree.")
 
+    def usb_update(self, output_path, original_path):
+        name = (pick_name(r"[a-z0-9]+-gamecode_\d\d\.\d\d\.\d\d[a-z]?\.pkg", output_path, original_path)
+                or os.path.basename(output_path))
+        # the machine's codeupdate takes any file whose name starts with its
+        # game's "<code>-gamecode" (or -inc-gamecode), and stops with an
+        # error when there are two
+        code = re.match(r"([a-z0-9]+)-(?:inc-)?gamecode", name, re.I)
+        return UsbUpdate(
+            output_path, name, takes="%s-(inc-)?gamecode.*" % (code.group(1) if code else "[a-z0-9]+"), alone=True,
+            like="" if code else "houdini-gamecode_21.10.25.pkg",
+            steps=("Plug the stick into the machine.",
+                   "Open the coin door and pick CODE UPDATE in the menu.",
+                   "The machine unpacks the update and restarts by itself."))
+
     def write_install_help(self):
         return ("1. Copy the output .pkg to a USB drive formatted FAT32.\n"
-                "2. Name it like the original ('<game>-gamecode_YYYY.MM.DD.pkg').\n"
+                "2. Name it like the original ('<game>-gamecode_YY.MM.DD.pkg').\n"
                 "3. Insert the USB drive and run CODE UPDATE from the coin-door "
                 "menu.\n"
                 "4. The machine decrypts, unzips, and reboots into the new code.")

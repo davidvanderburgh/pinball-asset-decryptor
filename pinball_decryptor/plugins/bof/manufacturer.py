@@ -9,6 +9,7 @@ import sys
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                               PartitionImages, Prerequisite)
+from ...core.usb_update import UsbUpdate
 from .executor import create_executor
 from .games import FUN_FILE_TO_GAME, GAME_DB
 from .pipeline import DecryptPipeline, ModifyPipeline, detect_game
@@ -207,6 +208,9 @@ class BOFManufacturer(Manufacturer):
         replace_text=True,
         # PAD-2160: the Scenes tab lays out the Godot project's scenes
         godot_scenes=True,
+        # Default Settings tab (PAD-2356): the factory settings and high-score
+        # names in the game's own scripts (plugins/bof/settings.py)
+        settings_editor=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,
@@ -455,6 +459,18 @@ class BOFManufacturer(Manufacturer):
                 "but changes can't be built into an installable update yet, so "
                 "editing has no effect for now (see the Image Info window for "
                 "why, and how you can help).")
+
+    def usb_update(self, output_path, original_path):
+        key = detect_game(output_path) or detect_game(original_path or "")
+        if key == "bonjovi":
+            return UsbUpdate(output_path, why=BONJOVI_WHY)
+        if key is None:
+            return UsbUpdate(output_path, why="PAD can't tell which game this update is for. Pick the game's own "
+                                              ".fun file on the Extract tab, then try again.")
+        return UsbUpdate(
+            output_path, GAME_DB[key]["fun_file"],
+            steps=("Plug the stick into the machine and follow the update on its screen.",
+                   "Pull the stick out when the update is done."))
 
     def write_install_help(self):
         return ("1. Copy the output .fun file to a USB drive (FAT32).\n"

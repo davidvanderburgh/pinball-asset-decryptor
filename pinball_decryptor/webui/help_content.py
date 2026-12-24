@@ -1011,6 +1011,8 @@ HELP_CONTENT = {
             "- After a click in **Layers** or **Contents**, Up and Down pick the row "
             "above or below (Shift+Up/Down in Layers takes a range).\n"
             "- Drag to move, drag a corner to resize, arrows to nudge (Shift: 10 px).\n"
+            "- **Fan out**, by the preview, spreads the layers apart so you can see what is "
+            "under what. Click a layer to pick it and the scene folds flat again.\n"
             "- **Snap** under the preview: **Snap to grid** (pick the **Grid size**) and "
             "**Snap to other parts** pull what you drag onto the grid, or onto the edges and "
             "middles of the other pictures, lines of text and the screen, a pink line showing "
@@ -3352,6 +3354,58 @@ HELP_CONTENT = {
          "- The game keeps its settings, audits and high scores between runs, as a "
          "machine does."),
     ],
+    "Emulate CGC": [
+        ("What it runs",
+         "Runs the real Chicago Gaming game on this PC, in its own window. The emulator "
+         "stands in for the machine's boards, with the balls in the trough.\n\n"
+         "| Game | Runs here |\n"
+         "|---|---|\n"
+         "| Medieval Madness | Yes |\n"
+         "| Attack From Mars | Yes |\n"
+         "| Monster Bash | Yes |\n"
+         "| Cactus Canyon | Yes |\n"
+         "| Pulp Fiction | Yes, with its service monitor as the picture |"),
+        ("Getting started", [
+            "Pick the game's installer or card image (`.img`): one from Chicago Gaming, "
+            "or one you built with this app. The file is only read.",
+            {"flow": [
+                {"icon": "file", "title": "Pick", "text": "the game's `.img`"},
+                {"icon": "play", "title": "Start",
+                 "text": "the first time unpacks it, then it loads in under a minute"}]},
+            "- The unpacked game is kept, so the same file starts quickly again. Pulp "
+            "Fiction takes about 4 GB, the others under 1 GB. **Cache…** beside Browse… "
+            "shows and deletes them.\n"
+            "- A card you built plays with your changes in it.\n"
+            "- While a game is starting, **Start** is **Cancel**.",
+        ]),
+        ("Playing", [
+            "The virtual playfield opens beside the game. These games ship no playfield "
+            "picture, so the switches and lamps are lists. Lamps have numbers, "
+            "because the games don't name them.",
+            {"flow": [
+                {"icon": "play", "title": "Start", "text": "add coins, then Start serves a ball"},
+                {"icon": "up", "title": "Plunge", "text": "F fires it into play"},
+                {"icon": "grip", "title": "Hit", "text": "press the switches it would hit"},
+                {"icon": "down", "title": "Drain", "text": "D sends it back to the trough"}]},
+            "- There is no ball physics. Hold a switch with the mouse; hold the right "
+            "button on one to rip it (a spinner spinning).\n"
+            "- Closed the playfield? **Playfield window** brings it back.\n\n"
+            "### Keys (playfield or game window focused)\n"
+            "| Key | Does |\n"
+            "|---|---|\n"
+            "| Arrow keys | flippers |\n"
+            "| 1 | Start |\n"
+            "| 5 | coin |\n"
+            "| F / D | plunge / drain |\n"
+            "| Pause or F9 | freeze the game |",
+        ]),
+        ("Good to know",
+         "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
+         "in its service menu.\n"
+         "- **Stop** ends the game and closes the playfield; so does closing the "
+         "game's window.\n"
+         "- The game keeps its settings and high scores between runs, as a machine does."),
+    ],
     "Emulate": [
         ("What it does", [
             "Runs the real Stern Spike 2 game on this PC, in its own window, at 60 fps "
@@ -5152,6 +5206,12 @@ def _play_options_intro():
             "are what keep a card's scores on the machine."]
 
 
+WATCH_TIP = (
+    "While the game runs, a mode made of blocks lights each block as it runs and shows its variables "
+    "and timers in the **Now** column. **Pause** freezes the game, **Step** runs to the mode's next "
+    "block, and **Resume** carries on.")
+
+
 def _jjp_modes_games():
     """The JJP titles that can run custom modes, read off their port reports now."""
     from ..plugins.jjp import custom_modes as CM
@@ -5218,6 +5278,7 @@ JJP_MODES_HELP = [
         "Press Try it again: a running game is stopped and started again with the change. The "
         "Emulate tab's own Start button runs the stock game, without your modes. The purple "
         "key is needed, as for any JJP game in the emulator.",
+        WATCH_TIP,
     ]),
     ("Putting it on the machine", [
         "**Write to USB stick** is the everyday way: it writes a hotfix folder to a "
@@ -5282,6 +5343,7 @@ PB_MODES_HELP = [
     ("Trying and building", [
         "**Try it** starts the stock update in the Emulate PB tab with your modes in it. Start a game there and "
         "make a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes a small update with your modes. On Alien, ABBA and Queen, copy it to the top folder "
         "of a USB stick and power the machine up with the stick in. On Predator, put it on the update stick "
         "beside the stock update it follows. The modes play only in the game program of the stock update you "
@@ -5388,6 +5450,7 @@ BOF_MODES_HELP = [
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes a folder with the mode runtime and your modes. On Labyrinth, pick that folder as "
         "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start. "
         "Dune's and Winchester's machines can't take them yet, so on those games try them in the emulator.",
@@ -5455,6 +5518,7 @@ SPOOKY_MODES_HELP = [
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate tab with your modes in it, from the stock "
         "update, without building anything. Start a game there and make a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes the stock update again with your modes in it, under the same name "
         "(the machine reads an update by its name). Install it as you would a stock update. "
         "Scooby-Doo restarts once by itself on its first start after the update, to take up the "
@@ -5525,9 +5589,14 @@ CGC_MODES_HELP = [
         "them out, and **Check** says so if a mode asks for one.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    ("Trying them", [
+        "**Try it** starts the game in the Emulate tab with your modes in it, without writing a card. Pick "
+        "the game's image (.img) on the Emulate tab first. Then start a game there and make a mode's start "
+        "shots.",
+    ]),
     ("Putting them on the card", [
         "**Put in the project** adds your modes to the project folder. The Write tab does the same when it "
-        "writes the card, so you can go straight there. There is no Try it for these games.",
+        "writes the card, so you can go straight there.",
         "To take the modes out, delete them and write the card again.",
     ]),
 ]
@@ -5621,7 +5690,8 @@ GENERAL_CONTENT = [
      "- **Fonts**: every letter back from the game's own font pictures\n"
      "- **Modes**: every mode made in the project (its folder under modes) and every "
      "change to the game's own modes\n\n"
-     "It cannot be undone, and works on the whole project only: one scene goes back "
+     "You can take a Reset back: PAD keeps the project as it was first, and **Project ▾ > Change history…** goes back "
+     "to it. Reset works on the whole project only: one scene goes back "
      "with **Revert** on the Scenes tab. Your own files picked from elsewhere stay "
      "where they are; nothing on a card changes until the next Write."),
     ("Recent paths",
@@ -5633,6 +5703,23 @@ GENERAL_CONTENT = [
      "project folder. So a slot that says \"changed on disk\" still shows, months "
      "later, what it was changed with. Open it from **Project ▾ > Change history…**; "
      "it is plain text."),
+    ("Go back to an earlier day",
+     "PAD keeps how the project was as you work. **Project ▾ > Change history…** lists those states, newest first, "
+     "with what changed at each and which ones you built a card from.\n\n"
+     "**Go back to this point** puts the whole project back the way it was then: sounds, videos, images, text, "
+     "fonts, scenes, colors, modes and settings. PAD first tells you what that changes. How the project is now is "
+     "kept too, so you can return to it from the same list.\n\n"
+     "A state is kept when you open the project, a few minutes after a change, when PAD closes, and before a "
+     "Write, an Extract, a Reset, a Revert all or an import.\n\n"
+     "- **Your own files**: a file you picked from elsewhere is never changed. If it has changed or moved since, PAD "
+     "puts its own copy in the project's **Restored files** folder and uses that.\n"
+     "- **Modes outside the project**: on most makers other than Stern, a game's modes are shared by all your projects "
+     "of that game, so they go back in those projects too.\n"
+     "- **What stays**: the cards you built, and the history itself.\n"
+     "- **Another card**: a state from before you extracted a different card into the folder can't be picked.\n\n"
+     "The copies take at most 5 GB of the project folder. Change that at the top of the list, or pick **Off** to "
+     "delete them and keep no more. The oldest states go first when the limit is reached. They are not in "
+     "a project you send to someone or save under another name."),
     ("Make a video of your retheme",
      "**Retheme map > Share reel…** makes a video of about a minute to post: your "
      "clips beside the originals, up to five new callouts, your music, and a count "

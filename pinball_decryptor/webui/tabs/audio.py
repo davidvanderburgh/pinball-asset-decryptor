@@ -916,6 +916,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             self._cut_rels = []
             self._modes = {}
 
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._dup_groups, self._dup_scan_dir = None, ""
+
     def refresh_after_revert(self):
         self._changed = set()
         self._foreign = set()

@@ -7,6 +7,7 @@ stop_pid() {        # <pid>: TERM, wait up to 3 s, then KILL
     local p=$1
     [ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 0
     kill -TERM "$p" 2>/dev/null
+    kill -CONT "$p" 2>/dev/null                 # paused by the Modes tab (PAD-2392): it hears TERM as it goes on
     for _ in $(seq 1 30); do kill -0 "$p" 2>/dev/null || return 0; sleep 0.1; done
     kill -KILL "$p" 2>/dev/null
 }

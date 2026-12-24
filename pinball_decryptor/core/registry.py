@@ -126,6 +126,11 @@ class Capabilities:
     # FAST machines: the tab runs them on a second rig (tools/pbio_emu) and
     # says which games it runs.  See webui/tabs/emulate_pb.py.
     emulate_pb: bool = False
+    # Emulate tab for Chicago Gaming (PAD-2382).  Its own flag for the same
+    # reason: two more rigs, both ARM programs under qemu-arm (tools/cgc_emu:
+    # Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon;
+    # tools/cgcpf_emu: Pulp Fiction).  See webui/tabs/emulate_cgc.py.
+    emulate_cgc: bool = False
     # Multi-boot tab (item 90): build ONE SD card that carries several
     # complete game images and a boot-time menu (the code selector in
     # tools/spike2_emu/codeselect) - stock code and a custom build on the
@@ -1488,6 +1493,17 @@ class Manufacturer(ABC):
 
     def write_install_help(self) -> Optional[str]:
         """Optional 'How to install' text shown beneath the Write button."""
+        return None
+
+    def usb_update(self, output_path, original_path):
+        """How the update built at *output_path* goes onto a USB stick for
+        the machine: a :class:`~..core.usb_update.UsbUpdate` (PAD-2365).
+
+        *original_path* is the update the project came from ("" when there is
+        none).  A maker whose machines update from a stick overrides this,
+        which is what puts "Copy to USB stick" on its Write tab; an update
+        that can't go on one comes back with ``why`` set.
+        """
         return None
 
     # NOTE: the Write tab used to lead with per-manufacturer wording hooks

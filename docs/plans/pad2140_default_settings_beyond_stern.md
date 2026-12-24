@@ -184,11 +184,15 @@ The other families keep their defaults inside the game program:
   the script's size and line maps don't change (a leading MINUS stores the
   negated value). Both `current` and `default` are set. The rebuilt scripts
   ride into the pack through `may_packer.pack_pck(extra=...)`, which needs
-  the pack's file directory; an encrypted directory (Winchester) is fine,
-  and an encrypted file entry is re-encrypted with the directory key.
-- **Not proven.** Dune and Bon Jovi encrypt their file entries; that path is
-  covered by code but not by a real build (none on hand). A `.fun` update
-  shows a note to extract it and pick the project folder.
+  the pack's file directory; an encrypted directory (Dune, Bon Jovi) is fine.
+- **Encrypted entries (PAD-2356).** No game encrypts its settings or score
+  scripts: Labyrinth 2026.01.30, Dune 2026.11.10, Winchester 2026.04.29 and
+  Bon Jovi 2026.10.01 were read. Dune has no encrypted entry at all; Bon
+  Jovi's 64 are tiny `.gd.uid` files. A build that does encrypt them is
+  refused with a plain reason.
+- **Bon Jovi** keeps the shared scripts under `BICS_cooper/`. The tab reads
+  it, and says the app can't build its updates (a signed disk image).
+- A `.fun` update shows a note to extract it and pick the project folder.
 
 ### Dutch Pinball (The Big Lebowski): done
 
@@ -257,6 +261,15 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
   Saved `user_settings.cfg`: balls 3 / free play true (stock), 5 / false
   (baked). Stock attract shows PRESS START, FREE PLAY and GRAND CHAMP BUGS;
   baked shows INSERT COIN, CREDITS: 0 and GRAND CHAMP PAD.
+
+- Barrels of Fun, whole path (PAD-2356, 2026-12-24): Winchester 2026.04.29,
+  Dune 2026.11.10 and Labyrinth 2026.01.30, each extracted and written to a
+  new `.fun` by the app's own pipelines with Free Play off, Balls per game 5,
+  PAD as Grand Champion and TST first; that `.fun` then unpacked and booted
+  by the emulator (hidden, muted, fresh Godot user folder) beside the stock
+  build. The changed builds ask for coins and list PAD and TST. For a stock
+  run use the binary from the `.fun`: Extract relabels the project's copy
+  (GBOF to GDPC), which the game won't load.
 
 - Barrels of Fun, Winchester (2026-12-16; game binary rebuilt by the real
   `pack_pck` with Free Play off, Balls per game 5, PAD as Grand Champion and

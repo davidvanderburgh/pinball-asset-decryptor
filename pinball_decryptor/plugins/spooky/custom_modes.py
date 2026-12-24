@@ -659,11 +659,12 @@ def default_out(stock, folder):
     return os.path.join(folder, "PAD modes", os.path.basename(stock))
 
 
-def stage_try(label, base, stock=None):
+def stage_try(label, base, stock=None, watch=None):
     """The Try it folder (the runtime + the modes as the update's pad/ holds them) -> its path;
     on a pinHeck title the modes PRG made from *stock* (the update zip) -> that file's path."""
     refresh_video(label)                             # PAD-1675: the check names one that did not build
-    return mk().stage(title_dir(label), os.path.join(base, label, "pad"), load_port(label), stock)
+    return mk().stage(title_dir(label), os.path.join(base, label, "pad"), load_port(label), stock,
+                      **({"watch": watch} if watch else {}))
 
 
 # ============================================================================ Write (the Write tab)

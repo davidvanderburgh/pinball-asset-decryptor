@@ -24035,18 +24035,22 @@ static void who_arm(void)
  * id = the game's switch id, a = its bit | the descriptor's polarity word << 8), sent at each game's start after a
  * 'G' text naming the game and its version. The
  * recorder sees the bus by board and bit and the replay sets switches by the game's id; with these the Emulate tab
- * replays a game from the flight record alone (flight_record.trace_lines). */
+ * replays a game from the flight record alone (flight_record.trace_lines).
+ * Spike 3 sends the name alone (PAD-2394): there a switch's board and bit are learned as it moves (edge64_rec), so a
+ * map sent now would have holes, and a replay rebuilt from it would leave switches out. */
 static void rec_swmap(void)
 {
-#if !PM_A64
     static void (*rec_text)(unsigned, const char *);
+#if !PM_A64
     unsigned id, n, count = N_SWITCH_IDS, base, rec, desc, st, pol, bit, sent = 0;
+#endif
     char g[96];
     rec_mark(0, 0, 0, -1);                    /* looks the recorder up, marks nothing */
     if (!rec_event) return;
     if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
     pm_snprintf(g, sizeof g, "%s %s", port.game, port.version);
     if (rec_text) rec_text('G', g);           /* the game and its version, for the replay's card */
+#if !PM_A64
     if (!edge.records || edge.board_at < 0 || edge.bit_at < 0
         || edge.board_at >= edge.size || edge.bit_at + 2 > edge.size) return;
     if (edge.count) {

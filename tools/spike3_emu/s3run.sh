@@ -666,6 +666,7 @@ if [ -n "$RESTORE" ]; then
     fi
     INNERPID=""
 else
+export REC_SRC="$S/../../pinball_decryptor/resources/remote/pad-rec64.so"   # PAD-2353: read in the namespace below
 GPID=""
 SETSID=""; [ "$PIVOT" = 1 ] && SETSID=setsid
 unshare -m -p -n -f --kill-child --mount-proc=/proc $SETSID bash -s "$TREE" "$SD" "$SECS" "$STRACE" "$BRIDGE" "$B" "$PROG" "${ARGS[@]}" <<'INNER' &
@@ -827,6 +828,12 @@ fi
 # PAD-1796: PAD_S3_REC=<host .so> (resources/remote/pad-rec64.so) - the machine's flight recorder, preloaded FIRST,
 # ahead of s3dev.so, so it sees the bridge and the SPI reads as the game makes them. It writes /dump/pad_flight and
 # /dump/pad_crashes (<slot>/connectivity.up/dump/) and /run/pad-rec.now, as on a machine.
+# PAD-2353: on by itself when the run has PAD's mode library (Try it) and no recorder of the card's own, as
+# run_game.sh does on Spike 2, so a game played here can be opened on its timeline; PAD_S3_REC=0 leaves it out.
+if [ -z "${PAD_S3_REC:-}" ] && [ -n "${PAD_S3_MODE_SO:-}" ] && [ -f "$REC_SRC" ]; then
+    case ":$PRELOAD:" in *pad-rec*) ;; *) PAD_S3_REC=$REC_SRC ;; esac
+fi
+[ "${PAD_S3_REC:-}" = 0 ] && PAD_S3_REC=
 if [ -n "${PAD_S3_REC:-}" ]; then
     [ -f "$PAD_S3_REC" ] || { echo "[s3run] PAD_S3_REC $PAD_S3_REC: no such file" >&2; exit 1; }
     mkdir -p "$R/usr/lib/pad"; cp "$PAD_S3_REC" "$R/usr/lib/pad/pad-rec.so"

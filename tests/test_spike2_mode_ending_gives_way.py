@@ -127,6 +127,7 @@ def test_the_runtime_stops_another_modes_full_screen_clip_when_a_mode_begins(tmp
     code = r"""
 #include <stdio.h>
 #include <stdarg.h>
+static void insider_taint(const char *why, int began) { (void)why; (void)began; }   /* PAD-2422: test_pad2422 has it */
 struct pm_mode { const char *name; };
 static const struct pm_mode *current, *running;
 static int layer_of(const struct pm_mode *m) { return -1; }   /* PAD-1401: no layer of ours here */

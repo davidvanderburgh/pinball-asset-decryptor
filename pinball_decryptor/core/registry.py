@@ -177,10 +177,12 @@ class Capabilities:
     # rules core (core/padrules.py) into the game program that Write grows (tools/padvm/s1).  Its own
     # flag, as bof_modes.  See plugins/padrules_modes.py and webui/modes_proc.py.
     spike1_modes: bool = False
-    # PAD-2162: the Modes tab on a Chicago Gaming remake (Medieval Madness, Attack From Mars, Monster Bash) - the
-    # same mode files and rules core, hosted in the remake's game program (plugins/cgc/padrules_cgc.c) and put
-    # in by the Write tab.  See plugins/padrules_modes.py and webui/modes_proc.py.
+    # PAD-2162: the Modes tab on a Chicago Gaming remake (Medieval Madness, Attack From Mars, Monster Bash,
+    # Cactus Canyon) - the same mode files and rules core, hosted in the remake's game program
+    # (plugins/cgc/padrules_cgc.c, padrules_z5.c) and put in by the Write tab.  See plugins/padrules_modes.py and webui/modes_proc.py.
     cgc_modes: bool = False
+    #: PAD-2384: custom modes for a Pedretti game (Tales of the Arabian Nights), put into its update by Write
+    pedretti_modes: bool = False
     # PAD-2119: the Video Modes tab on a maker with no mode maker of its own, where the video mode engine still
     # delivers: Barrels of Fun, Dutch Pinball and American Pinball (the tab's "Make the machine's files", from the
     # game's own update or package: core/video_mode/deliver.py), Chicago Gaming (its Write builds the project's video
@@ -1336,12 +1338,16 @@ class Manufacturer(ABC):
     #: machine" warning, until a machine says otherwise
     VIDEO_SIZE_LIMIT = (1920, 1080)
 
+    #: what a clip bigger than its slot may do on this machine, one sentence
+    #: for the user (None: core/video_sizes.RISK, not tested yet)
+    VIDEO_BIGGER_RISK = None
+
     def video_size_limit(self, assets_dir, rel, slot):
         """``(limit, why, tested)`` for one video slot: the biggest ``(w, h)``
         the machine's decoder plays (None: only the slot's size); *why* the
         slot can't change size (None: it can); *tested*, a bigger clip has
-        been seen to show right on this machine (a new pick's Imported size
-        starts on).  Default: a custom-format slot (a fixed canvas) can't;
+        been seen to play right on a real machine, not only the emulator (a
+        new pick's Imported size starts on).  Default: a custom-format slot (a fixed canvas) can't;
         anything else up to :attr:`VIDEO_SIZE_LIMIT`, untested."""
         from .video_slots import backend_for
         path = getattr(slot, "abs_path", None)

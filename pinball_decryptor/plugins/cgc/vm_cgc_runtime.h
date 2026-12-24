@@ -89,6 +89,7 @@ static uint8_t vmc_dots[VMD_W * VMD_H * 3];
 static unsigned long vmc_tot_at;
 static const char *vmc_tot_word;
 static int vmc_ready, vmc_on;
+volatile int pad_vm_playing;               /* 1 while a play runs: the custom modes' library reads it (PAD-2384) */
 static unsigned long vmc_t0, vmc_steps, vmc_hold_since;
 static int32_t vmc_clip = -1;
 static uint32_t vmc_clip_step;
@@ -309,7 +310,19 @@ static void vmc_z5_post_sleep(int a)
         memset(vmc_sw_edges[i], 0, VMC_Z5_SW_BYTES);
 }
 
-/* the three hooks side by side in pin's memory (set at power-up, before the first frame): take the first and last */
+/* outside pin's own memory: another library's wrapper round a hook (the custom modes', padrules_z5.c) */
+static int vmc_foreign(const uint8_t *m, uint32_t a)
+{
+    const Elf32_Ehdr *eh = (const Elf32_Ehdr *)m;
+    const Elf32_Phdr *ph = (const Elf32_Phdr *)(m + eh->e_phoff);
+    int i;
+    for (i = 0; i < eh->e_phnum; i++)
+        if (ph[i].p_type == PT_LOAD && a >= ph[i].p_vaddr && a - ph[i].p_vaddr < ph[i].p_memsz) return 0;
+    return a > 0xffff;
+}
+
+/* the three hooks side by side in pin's memory (set at power-up, before the first frame): take the first and last.
+ * The custom modes may hold the last one already: theirs is called in its place, and calls the game's. */
 static int vmc_take_freeze(void)
 {
     int fd, i;
@@ -331,7 +344,8 @@ static int vmc_take_freeze(void)
         w = (uint32_t *)(uintptr_t)(ph[i].p_vaddr & ~3u);
         end = (uint32_t *)(uintptr_t)(ph[i].p_vaddr + ph[i].p_memsz - 8);
         for (; w < end; w++)
-            if ((w[0] | 1) == vmc_loop_fn_at && (w[1] | 1) == vmc_flip_fn_at && (w[2] | 1) == vmc_sleep_fn_at) {
+            if ((w[0] | 1) == vmc_loop_fn_at && (w[1] | 1) == vmc_flip_fn_at &&
+                ((w[2] | 1) == vmc_sleep_fn_at || vmc_foreign(m, w[2]))) {
                 vmc_hooks = w;
                 break;
             }
@@ -475,6 +489,7 @@ static void vmc_start(const char *why)
     vmc_clip = -1; vmc_steps = 0;
     vmc_t0 = vmc_ms();
     vmc_on = 1;
+    pad_vm_playing = 1;
     vmc_log("vm %s: START (%s) player %d of %d%s", VMC_SLUG, why, vmc_player_up(), vmc_players(),
             vmc_replay ? ", buttons from the replay" : "");
 }
@@ -483,6 +498,7 @@ static void vmc_end(const char *why, int pay)
 {
     uint64_t paid = 0;
     vmc_on = 0;
+    pad_vm_playing = 0;
     vmc_tot_at = 0;
     vmc_freeze_end();
     if (pay && vmc_py.points > 0) {

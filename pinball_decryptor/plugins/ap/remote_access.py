@@ -44,9 +44,10 @@ def _sha1_file(path):
     return h.hexdigest()
 
 
-def write_send_record(out, folder, game_key, changed, config, source, log):
+def write_send_record(out, folder, game_key, changed, config, source, log, put=None):
     """The Send record beside the built update *out*, from the extract at *folder*: its *changed* files (rels,
-    ``/``-separated) and PAD's own files.  Only with remote access on: a Send needs it."""
+    ``/``-separated) and PAD's own files.  *put*: {rel: (bytes, mode)} the build added to the package itself (the
+    custom modes and the launcher that loads them, PAD-2359).  Only with remote access on: a Send needs it."""
     d = remote_send_jjp.set_dir(out)
     shutil.rmtree(d, ignore_errors=True)
     if not (config and config.get('enabled')):
@@ -60,8 +61,10 @@ def write_send_record(out, folder, game_key, changed, config, source, log):
         files.append(dict(path=path, file=name, sha1=sha1, size=size, mode=mode & 0o7777, uid=0, gid=0,
                           owner='folder'))
 
-    # PAD's own first: they take the place of the extract's launcher
-    for path, data, mode in ssh_ap.installed(config, game_key or '', folder):
+    # PAD's own first: they take the place of the extract's launcher.  The launcher with the modes' loader is the
+    # one with remote access's already in it, so it goes before that one
+    own = [(ssh_ap.machine_path(rel), data, mode) for rel, (data, mode) in (put or {}).items()]
+    for path, data, mode in own + list(ssh_ap.installed(config, game_key or '', folder)):
         if path in seen:
             continue
         seen.add(path)

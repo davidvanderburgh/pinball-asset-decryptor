@@ -194,6 +194,15 @@ def _longer_sounds(mfr):
     return bool(c.replace_audio and (mfr.audio_grows() or not mfr.audio_forces_length_match()))
 
 
+def _write_list(mfr):
+    """The Write tab's rows for staged default settings, random clips and custom modes (PAD-2359): each maker lists
+    the ones it has."""
+    from pinball_decryptor.core import staged_modes
+    if mfr.key == "stern":                      # parity: dispatch, the older eras have none of the three to list
+        return mfr.current_era in ("spike2", "spike3") or bool(staged_modes.capability(mfr))
+    return bool(staged_modes.capability(mfr) or mfr.capabilities.settings_editor)
+
+
 def _random_clips(mfr):
     """Random clips (PAD-1009, PAD-2135): a maker whose plugin offers them (Stern's need a mode runtime)."""
     from pinball_decryptor.core.registry import Manufacturer
@@ -234,9 +243,10 @@ CORE_ROWS = [
     ("Phone page", _core("phone_page")),
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("Music modes", _music_modes),
-    ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB
+    ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB, PAD-2357 BoF, AP, DP
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
-    ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB
+    ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB,
+                                                # PAD-2357 BoF, AP, DP
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
     ("Pick while extracting", _while_extracting),
@@ -267,7 +277,7 @@ CORE_ROWS = [
     ("Godot projects", lambda m: any(c[0] == "godot" for c in m.capabilities.extract_categories or ())),
     # building and moving a project
     ("Build queue", _cap("write")),
-    ("Write list shows settings, clips and modes", lambda m: _on(m, "spike2", "spike3")),
+    ("Write list shows settings, clips and modes", _write_list),
     ("Copy an update to a USB stick", _usb_stick),   # PAD-2365
     ("Keep the unpacked game between builds", lambda m: _on(m, jjp=True)),      # PAD-2328
     ("Keep decoded sounds for the next extract", lambda m: _on(m, "spike2")),   # PAD-2326
@@ -315,13 +325,10 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Practice mode": [("PAD-2357", _PROC)],
-    "Accessibility": [("PAD-2357", _PROC)],
     "Music modes": [("PAD-2358", _PROC)],
     "Attract": [("PAD-2358", _PROC)],
     "Random clips": [("PAD-2358", _PROC)],
     "Expression Lights": [("PAD-2358", _PROC)],
-    "Write list shows settings, clips and modes": [("PAD-2359", _OTHERS + ["CGC", "Spike 1"])],
     "Auto-transcribe": [("PAD-2425", ["Pedretti"])],
     "Callouts by voice": [("PAD-2425", ["Pedretti"])],
     "Modes in a mod pack": [("PAD-2363", _OTHERS + ["CGC", "Spike 1"])],
@@ -355,7 +362,6 @@ PARTLY = [
     ("Modes", ["AP"], "PAD-2375", "Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge"),
     ("Modes", ["Spike 3"], "PAD-2378", "AC/DC Remastered"),
     ("Practice mode", ["Spike 3"], "PAD-2379", "it is not on every title yet"),
-    ("Modes", ["CGC"], "PAD-2384", "Cactus Canyon and Tales of the Arabian Nights"),
     ("Play Statistics", ["Spike 2", "Spike 3"], "PAD-2394", "numbers for each player"),
     ("Share reel", _OTHERS + ["Pedretti", "Spike 3"], "PAD-2407", "a check on real games of these makers"),
     ("League night", _OTHERS + ["Spike 3"], "PAD-2412", "a check on real games of these makers"),

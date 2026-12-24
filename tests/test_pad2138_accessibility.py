@@ -33,7 +33,7 @@ def test_offered():
     class M:
         def __init__(self, key, era=""):
             self.key, self._era = key, era
-    for k in ("jjp", "spooky", "pb"):
+    for k in ("jjp", "spooky", "pb", "bof", "ap", "dp"):
         assert AC.offered(M(k))
     assert AC.offered(M("stern", "spike2")) and AC.offered(M("stern", "spike3"))
     assert not AC.offered(M("stern", "spike1")) and not AC.offered(M("williams"))
@@ -362,6 +362,11 @@ def test_proc_rows_saved_and_leds(tmp_path):
     P = _proc()
     P.LEVELS["path"] = str(tmp_path / "pad_settings.cfg")
     (tmp_path / "pad_settings.cfg").write_text("spoken_scores = on\n")
+    P.load_access({"colour_blind": "blue_yellow", "spoken_scores": "on"}, str(tmp_path))
+    assert [r[0] for r in P.access_rows()] == ["Color Blind"]          # PAD-2357: no words, no row
+    (tmp_path / "speak").mkdir()
+    for _i, n in AC.word_files():
+        (tmp_path / "speak" / os.path.basename(n)).write_bytes(b"RIFF")
     P.load_access({"colour_blind": "blue_yellow", "spoken_scores": "on"}, str(tmp_path))
     assert (P.ACCESS["cvd"], P.ACCESS["sp"]) == (2, 1)                 # the title's choice; the saved On
     rows = P.access_rows()

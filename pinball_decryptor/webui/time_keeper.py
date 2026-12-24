@@ -23,7 +23,8 @@ CLOSE_WAIT = 15.0           # the app closing waits this long for the last one
 
 #: the capability that keeps a maker's modes outside the project -> (root key, module) in :func:`_maker`
 _CAPS = (("jjp_modes", "jjp"), ("spooky_modes", "spooky"), ("pb_modes", "pb"), ("bof_modes", "bof"),
-         ("ap_modes", "ap"), ("dp_modes", "dp"), ("spike1_modes", "s1m"), ("cgc_modes", "cgm"))
+         ("ap_modes", "ap"), ("dp_modes", "dp"), ("spike1_modes", "s1m"), ("cgc_modes", "cgm"),
+         ("pedretti_modes", "pgm"))
 
 
 def _maker(key):
@@ -41,7 +42,7 @@ def modes_maker(window):
     for cap, key in _CAPS:
         if getattr(caps, cap, False):
             # Chicago Gaming's modes tab reads the project folder, the others' the selected card
-            var = getattr(window, "write_assets_var" if key == "cgm" else "extract_input_var", None)
+            var = getattr(window, "write_assets_var" if key in ("cgm", "pgm") else "extract_input_var", None)
             try:
                 return key, (var.get() or "").strip() if var is not None else ""
             except Exception:                               # noqa: BLE001

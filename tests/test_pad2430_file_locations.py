@@ -227,7 +227,7 @@ def test_an_image_row_shows_its_replacement(tmp_path, shown):
 
 @pytest.mark.parametrize("on, env", [
     ("jjp", "JJP"), ("spk", "SPOOKY"), ("pb", "PB"), ("bof", "BOF"),
-    ("apm", "AP"), ("dpm", "DP"), ("s1m", "S1M"), ("cgm", "CGM")])
+    ("apm", "AP"), ("dpm", "DP"), ("s1m", "S1M"), ("cgm", "CGM"), ("pgm", "PGM")])
 def test_every_maker_with_modes_has_its_folder_listed(tmp_path, monkeypatch, on, env):
     """The modes of these makers are kept beside the app's settings, a folder per title."""
     from pinball_decryptor.plugins import padrules_modes, proc_modes
@@ -235,7 +235,7 @@ def test_every_maker_with_modes_has_its_folder_listed(tmp_path, monkeypatch, on,
     monkeypatch.setenv("PAD_%s_MODES_DIR" % env, str(root))
     with web_app(tmp_path, mfr="stern") as w:
         svc = w.window.service("modes")
-        for ns in ("jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm"):
+        for ns in ("jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm", "pgm"):
             monkeypatch.setattr(type(svc), "_%s_on" % ns, lambda self, ns=ns: ns == on)
         if on in ("jjp", "spk", "pb", "bof"):
             import importlib

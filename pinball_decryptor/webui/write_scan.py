@@ -28,6 +28,8 @@ PENDING_TEXT_GROW_OFF = "Pending (Replace Text — too long, grow is off)"
 TEXT_STATUSES = (PENDING_TEXT, PENDING_TEXT_GROWS, PENDING_TEXT_GROWS_SCENE,
                  PENDING_TEXT_GROW_OFF)
 PENDING_MODE = "Pending (Modes)"
+PENDING_MODE_FOLDER = "Pending (Modes: in a folder for the Multi-boot tab)"
+PENDING_MODE_OFF = "Pending (left out: this machine can't take modes yet)"
 PENDING_STOCK_MODES = "Pending (game's own modes)"
 
 _MD5SUM_RE = re.compile(r'^([a-f0-9]{32})\s+\*?(.+)$')
@@ -274,6 +276,15 @@ def _window_getter(window, name):
     return None
 
 
+def picked_source(window):
+    """The card or update picked on the Write tab, or ""."""
+    var = _window_getter(window, "write_upd_var")
+    try:
+        return (var.get() or "").strip() if var is not None else ""
+    except Exception:                                   # noqa: BLE001
+        return ""
+
+
 def modes_preview_on(mfr):
     if mfr is None or not getattr(mfr.capabilities, "modes", False):
         return False
@@ -443,14 +454,15 @@ def pending_rows(window, mfr, assets_path, *, grow_on, direct):
             rows.append(("scene %s  —  %d edit(s) from the Scenes tab" % (scene, len(ops)),
                          "image", "Pending (scene edit)", "pending"))
     rows.extend(mode_rows(mfr, assets_path, direct=direct))
-    rows.extend(variant_rows(mfr, assets_path))
+    rows.extend(_ssd_left_off(mfr, direct, title_mode_rows(mfr, assets_path, picked_source(window))))
+    rows.extend(_ssd_left_off(mfr, direct, variant_rows(mfr, assets_path)))
     rows.extend(stock_mode_rows(mfr, assets_path))
     rows.extend(own_clip_rows(mfr, assets_path, direct=direct))
     rows.extend(colour_rows(mfr, assets_path))
     rows.extend(chosen_files_rows(mfr, assets_path))
     rows.extend(score_colour_rows(mfr, assets_path))
     rows.extend(service_menu_rows(mfr, assets_path))
-    rows.extend(defaults_rows(mfr, assets_path))
+    rows.extend(_ssd_left_off(mfr, direct, defaults_rows(mfr, assets_path)))
     rows.extend(theme_rows(mfr, assets_path))
     from ..core import card_extras, ssh_card
     try:
@@ -645,13 +657,23 @@ PENDING_SERVICE_MENU = "Pending (Service menu)"
 
 
 PENDING_DEFAULTS = "Pending (Defaults)"
+PENDING_SSD_OFF = "Pending (left off: Write to SSD only puts replaced files on the drive)"
+
+
+def _ssd_left_off(mfr, direct, rows):
+    """PAD-2359: *rows* as they are, or saying a direct write to the game's own drive leaves them out (JJP, Dutch
+    Pinball: that write knows files, not which game version the drive holds)."""
+    if not direct or not getattr(getattr(mfr, "capabilities", None), "direct_ssd", False):
+        return rows
+    if getattr(mfr, "key", "") == "stern":              # parity: Stern's card write carries all of these
+        return rows
+    return [(what, kind, PENDING_SSD_OFF, tag) for what, kind, _status, tag in rows]
 
 
 def defaults_rows(mfr, assets_path):
     """PAD-2112: what the Defaults tab staged for the next Write, a row each. The reporter staged the topper and six
     settings, and the change scan said "0 total change(s)"."""
-    # parity: PAD-2359 the Write list does not show other makers' default settings yet
-    if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
+    if not assets_path or not getattr(getattr(mfr, "capabilities", None), "settings_editor", False):
         return []
     from ..core import staged_changes
     out = []
@@ -703,9 +725,10 @@ def score_colour_rows(mfr, assets_path):
 
 def variant_rows(mfr, assets_path):
     """PAD-446: each Video slot given random clips, as one pending row."""
-    # parity: PAD-2359 the Write list does not show other makers' random clips yet
-    if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
-        return []
+    from ..core.registry import Manufacturer
+    offer = getattr(type(mfr), "video_variants_offer", None)
+    if not assets_path or offer in (None, Manufacturer.video_variants_offer):
+        return []                                       # a maker without the Video tab's random clips
     try:
         from ..plugins.stern import clip_variants
         variants = clip_variants.load(assets_path)
@@ -884,6 +907,20 @@ def mode_rows(mfr, assets_path, *, direct):
     return [(line, "mode", PENDING_MODE, "pending") for line in lines]
 
 
+def title_mode_rows(mfr, assets_path, source):
+    """PAD-2359: the custom modes of the makers whose modes live in the title's own folder, a row each."""
+    if not assets_path:
+        return []
+    from ..core import staged_modes
+    try:
+        modes = staged_modes.pending(mfr, source, assets_path)
+        status = {"folder": PENDING_MODE_FOLDER, "nowhere": PENDING_MODE_OFF}.get(
+            staged_modes.goes(mfr, source, assets_path) if modes else "", PENDING_MODE)
+    except Exception as e:                              # noqa: BLE001
+        return [("Modes — %s" % e, "mode", PENDING_MODE, "pending")]
+    return [("%s  —  %s" % (name, file), "mode", status, "pending") for file, name in modes]
+
+
 # ----------------------------------------------------------------------
 # the fingerprint (MainWindow._current_write_fingerprint)
 # ----------------------------------------------------------------------
@@ -955,6 +992,18 @@ def fingerprint(window, assets_path, epoch, grow_on):
     except Exception:                                   # noqa: BLE001
         parts.append(None)
     parts.append(_modes_fingerprint(assets_path))
+    try:
+        # PAD-2359: the modes in the title's own folder
+        from ..core import staged_modes
+        parts.append(staged_modes.fingerprint(getattr(window, "current_mfr", None)))
+    except Exception:                                   # noqa: BLE001
+        parts.append(None)
+    try:
+        # the Default Settings tab's rows
+        from ..core import staged_changes
+        parts.append(staged_changes.defaults_staged(assets_path))
+    except Exception:                                   # noqa: BLE001
+        parts.append(None)
     try:
         # PAD-444: the modes' own copies of clips
         from ..plugins.stern import clip_modes

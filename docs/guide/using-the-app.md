@@ -40,12 +40,18 @@ The **?** in the top bar opens the tips for the tab you are on.
   BoF machine, with its card or file, its projects and the build it runs.
   Add a machine by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
-  day" to hear when a newer build is out.
+  day" to hear when a newer build is out. **Check now** looks right away,
+  with or without that box.
   Each row can open the project, extract, write, or change and rename the
   machine, or transfer its mods to a newer build.
+- **Get 1.17** shows on a Stern machine when newer code is out, also on one
+  that was only found on your network. It downloads the card image, or the
+  update for a USB stick, from Stern into a folder you pick. Then choose
+  **Send to machine**, **Build / flash SD card**, or **Update to** when the
+  machine has a project. A stopped download carries on where it was.
 - **Update to 1.17** shows on a Stern Spike 2 row when newer code is out:
-  pick the new card image you downloaded from Stern, and the app carries
-  the machine's whole project onto it: replacements, text, modes, add-ons
+  let the app download the new card image from Stern, or pick one you have,
+  and the app carries the machine's whole project onto it: replacements, text, modes, add-ons
   like co-op, split flipper and practice, the Service menu rows, settings,
   themes and changes to the game's own modes. The project's own files
   (random clips, music mode files, pictures) go into the new project too,

@@ -215,11 +215,11 @@ def game_of(describe_out):
 
 
 def probe(host, port=PORT, timeout=8):
-    """Log in to *host* with this computer's key: ``{'lets_in', 'game', 'host_key', 'note'}``.  Nothing is
-    remembered or changed."""
+    """Log in to *host* with this computer's key: ``{'lets_in', 'game', 'host_key', 'note', 'build'}``
+    (*build*: a Stern machine's, :mod:`.machine_build`).  Nothing is remembered or changed."""
     import paramiko
-    from . import pad_ssh_key, remote_send
-    res = dict(lets_in=False, game="", host_key=None, note="")
+    from . import machine_build, pad_ssh_key, remote_send
+    res = dict(lets_in=False, game="", host_key=None, note="", build="")
     try:
         sock = socket.create_connection((str(host), int(port)), timeout=timeout)
     except OSError as e:
@@ -246,14 +246,16 @@ def probe(host, port=PORT, timeout=8):
         res["lets_in"] = True
         ch = t.open_session(timeout=timeout)
         ch.settimeout(timeout)
-        ch.exec_command(remote_send.GAME_LINK)  # PAD-1587: a JJP machine names its game too
+        ch.exec_command(remote_send.GAME_LINK + machine_build.SCRIPT)  # PAD-1587: a JJP machine names its game too
         out = b""
         while True:
             got = ch.recv(4096)
             if not got:
                 break
             out += got
-        res["game"] = game_of(out.decode("utf-8", "replace"))
+        text = out.decode("utf-8", "replace")
+        res["game"] = game_of(text)
+        res["build"] = machine_build.read(text, res["game"])
     except Exception as e:                              # noqa: BLE001 - a scan says what it found, never raises
         res["note"] = res["note"] or str(e) or e.__class__.__name__
     finally:
@@ -495,7 +497,8 @@ def remember(found, port=PORT):
                     replaces = same[0]["address"]
                     moved[replaces] = r["address"]
         pad_ssh_key.remember_machine(r["address"], r.get("host_key"), r.get("game") or "", make_current=False,
-                                     replaces=replaces, announces=True if r.get("announces") else None)
+                                     replaces=replaces, announces=True if r.get("announces") else None,
+                                     build=r.get("build") or "")
     current = pad_ssh_key.last_address()
     if ours and current not in {m["address"] for m in pad_ssh_key.machines()} | {r["address"] for r in ours}:
         current = ""

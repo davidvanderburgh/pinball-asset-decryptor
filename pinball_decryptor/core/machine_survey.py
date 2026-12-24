@@ -80,6 +80,7 @@ _SECTION = re.compile(r"^@@(\w+)(?: (.*))?$")
 SURVEY_SCRIPT = r"""
 echo "@@game"; readlink /games/game 2>/dev/null
 echo "@@host"; cat /etc/hostname 2>/dev/null
+echo "@@sidx"; ls /games/spk/index 2>/dev/null
 echo "@@spike"
 if grep -q "Spike 3" /etc/issue 2>/dev/null || [ -d /games/spike3 ]; then echo spike3; elif [ -d /usr/local/spike ]; then echo spike2; fi
 echo "@@card"; cat /sys/block/mmcblk0/size 2>/dev/null
@@ -404,6 +405,10 @@ def parse(text, test_text=""):
                last=int(last) if last.isdigit() else None, imgs=imgs,
                game_parts=GAME_PARTS_S3 if s3 else GAME_PARTS,  # parity: dispatch, each era has its own game partitions
                media_dir=((sec.get("mediadir") or [""])[0]).strip() or MENU_MEDIA)
+    from . import machine_build
+    # PAD-2443: the build it runs, by its own index of the release
+    # parity: Stern numbers its two boards' releases apart
+    out["build"] = machine_build.pick(sec.get("sidx") or [], game, platform == "spike3")
     out["stern_update"] = stern_update(sec)
     out["kind"] = ("testcard" if menu and menu["settings"].get("testcard", "").lower() == "on"
                    else "menu" if menu is not None else "game")

@@ -34,6 +34,8 @@ SEND_INTRO = ("Changes go to the machine over your network instead of writing th
 
 #: the page's lead: what the tab is for, said to someone who has never heard of either
 INTRO = "For a machine connected to your home network, by the same cable or Wi-Fi Insider Connected uses."
+#: PAD-2383: a Chicago Gaming machine has a network socket on its computer board and no Wi-Fi
+CGC_INTRO = "For a machine connected to your home network, by a cable from its computer board to your router."
 #: PAD-1587: a JJP machine's Send: the build's changed files go over, no USB stick
 JJP_SEND_INTRO = ("Changes go to the machine over your network instead of installing from a USB stick: only the "
                   "files your build changed are copied, and the game restarts on them (a game being played ends). "
@@ -510,6 +512,7 @@ class NetworkTab(BoardsCard, TabService):
                  reason=info['reason'] if project else 'Select a project folder on the Extract tab first.',
                  enabled=enabled, public_keys=keys, error=error, offered=ssh_card.offered(self.mfr),
                  known=self._known(), maker=_maker(self.mfr), pad_key=pad_ssh_key.public_line(),
+                 intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else INTRO,
                  send_intro=SEND_INTROS.get(_maker(self.mfr), SEND_INTRO))
         self._publish_subs()
 

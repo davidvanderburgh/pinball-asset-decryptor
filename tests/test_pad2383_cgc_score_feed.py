@@ -73,3 +73,17 @@ def test_video_modes_and_player_rules_go_in_the_script_the_machine_runs(tmp_path
     finally:
         sys.path.pop(0)
     assert MK.start_scripts(str(tmp_path)) == ["launch.sh", "service.sh"]
+
+
+def test_the_network_page_promises_only_what_these_machines_have():
+    from pinball_decryptor.core import machine_care as MC
+    from pinball_decryptor.webui.tabs import network as N
+    assert "Insider" not in N.CGC_INTRO and "Wi-Fi" not in N.CGC_INTRO
+    assert MC.PROFILES["cgc"]["backup"] is None
+    with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "network.js"),
+              encoding="utf-8") as f:
+        js = f.read()
+    assert "if (isCgc(n)) return html`<${ScoreFeed} s=${s} n=${n} />`;" in js            # no co-op, no mode boards
+    assert "${plain ? null : html`<${GameHistory}" in js
+    does = js[js.index("const CGC_DOES"):js.index("const SETTINGS = ")]
+    assert not any(w in does for w in ("co-op", "boards", "settings and high", "buttons"))

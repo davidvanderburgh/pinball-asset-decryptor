@@ -33,10 +33,13 @@ const VCS_TIP = "Gets the project folder ready for a team to keep in source cont
   + "Git: .gitignore + git init also makes the Git repository, with videos, sounds and pictures "
   + "in Git LFS when it is installed. Nothing is committed for you. "
   + "A new pick applies at once to a project already extracted.";
-const readCardText = (ext) => `Copies the whole card into one ${ext || ".raw"} file: a backup you can flash back later, open in the Partition Explorer, or check against another card on the Compare tab. Nothing on the card changes.`;
+const readCardText = (ext, compare) => !compare
+  ? `Copies the whole card into one ${ext || ".raw"} file: a backup you can flash back later or open in the Partition Explorer. Nothing on the card changes.`
+  : `Copies the whole card into one ${ext || ".raw"} file: a backup you can flash back later, open in the Partition Explorer, or check against another card on the Compare tab. Nothing on the card changes.`;
+const saveCardText = (s) => s.read_card_help || readCardText(s.image_ext, s.compare_cap);
 
 function SaveCardButton({ s }) {
-  return html`<${Button} onClick=${() => call("extract.open_read_card")} title=${readCardText(s.image_ext)}>Save card as image…<//>`;
+  return html`<${Button} onClick=${() => call("extract.open_read_card")} title=${saveCardText(s)}>Save card as image…<//>`;
 }
 
 export const article = (noun) => (/^\.?[aeiou]/i.test(noun || "") ? "an" : "a");
@@ -647,7 +650,7 @@ function ReadCard({ s }) {
   return html`<${Modal} title=${"Save " + noun + " to an image file"} icon="sd" wide onClose=${cancel}
       footer=${html`<${Button} kind="danger" onClick=${cancel}>Cancel<//><${Button} kind="primary" onClick=${() => call("extract.rc_start")}>Start<//>`}>
     <div class="h2">Save the ${noun} to one ${s.image_ext || ".raw"} file</div>
-    <div class="small dim">${readCardText(s.image_ext)}</div>
+    <div class="small dim">${saveCardText(s)}</div>
     <div class="x-rcgrid">
       <label class="lbl" for="x-rc-drive">Read from:</label>
       <div class="row"><${Select} id="x-rc-drive" cls="grow" value=${rc.drive} options=${opts} disabled=${rc.detecting || !(rc.drives || []).length}

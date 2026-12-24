@@ -388,7 +388,7 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
   Video Modes, Network, Expression Lights, Visual Pinball
-- **Inside the tabs:** Auto-transcribe, Music ID
+- **Inside the tabs:** Save card as image, Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
   any container (Halloween alone has 242 `.webm`).

@@ -34,7 +34,7 @@ The last row is how much of what could apply each platform has.
 | Compare | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | Emulate | ✓ | ✓ |  | ✓ |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Key Server | · | · | · | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | · |
-| Multi-boot | PAD-2374 | ✓ | · |  | · | ✓ | ✓ |  | PAD-2374 | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Multi-boot | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Test Card | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Attract | PAD-2358 | PAD-2358 | · |  | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
@@ -52,7 +52,7 @@ The last row is how much of what could apply each platform has.
 | Flash |  |  | · | ✓ | · |  | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Save card as image |  |  | · | PAD-2386 | · | · | · |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Auto-transcribe | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | PAD-2425 | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
-| Music ID | PAD-2361 | PAD-2361 |  | PAD-2361 |  | PAD-2361 | PAD-2361 | PAD-2361 | PAD-2361 |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
+| Music ID | ✓ | · |  | ✓ |  | · | · | · | · |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Remote access | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Bluetooth | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Wi-Fi options | · | · | · | · | · | · | · | · | · | · | · | · | ✓ | · | · | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 60% | 62% | 29% | 51% | 15% | 64% | 78% | 34% | 68% | 15% | 73% | 95% | 100% | 50% | 79% | 15% | 36% |
+| **Share of what applies** | 62% | 63% | 29% | 52% | 15% | 65% | 78% | 34% | 70% | 15% | 73% | 95% | 100% | 50% | 79% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 
@@ -137,6 +137,9 @@ Why a cell is · (can't apply there):
 - **Scenes, Color Profile, Replace Video, Themes, Theme video look and music, Share reel, Video quality report, Video source search, Random clips** (Spike 1): Spike 1 games have a dot matrix display, with no videos, layouts or colors to change.
 - **Replace Text** (JJP): a Jersey Jack game's words are inside its sealed program, which can't be read or changed.
 - **Inactivity pauses timers** (Spike 3): Spike 3 games have a setting of their own for this.
+- **Music ID** (BoF, JJP, PB): these games already name each song in its file name.
+- **Music ID** (DP): The Big Lebowski, Bride of Pinbot 2.0 and Alice's Adventures in Wonderland play short loops and original music, and the online song database knew none of it.
+- **Music ID** (Pedretti): Funhouse 2.0 plays its own original music, and the online song database knew none of it.
 - **Longer replacement sounds** (SAM): a SAM game file has a fixed size.
 - **Keep the unpacked game between builds** (CGC, Spike 3, Spike 2, Spike 1): Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked.
 - **Keep decoded sounds for the next extract** (AP, BoF, CGC, DP, JJP, Pedretti, PB, Spooky, Spike 1): the other makers' sounds take no slow decoding, so there is nothing to keep.

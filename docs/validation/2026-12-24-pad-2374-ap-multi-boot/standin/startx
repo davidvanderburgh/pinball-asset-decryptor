@@ -1,0 +1,9 @@
+#!/bin/bash
+# stand-in for startx (the machine's game loop runs "startx -- -nocursor vt1"): a hidden X server of its own, then the
+# machine's own X start file; the server ends with it, as on the machine.
+setsid -f Xvfb -nolisten tcp $DISPLAY -screen 0 1366x768x24 -noreset </dev/null >/dev/null 2>&1
+for _ in $(seq 1 50); do xdpyinfo -display $DISPLAY >/dev/null 2>&1 && break; sleep 0.1; done
+bash /etc/X11/xinit/xinitrc
+R=$?
+pkill -xf "Xvfb -nolisten tcp $DISPLAY .*"
+exit $R

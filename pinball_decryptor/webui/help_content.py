@@ -139,7 +139,8 @@ HELP_CONTENT = {
             "Some games find each sound by its file name, so the app leaves the name "
             "alone there and puts the words in the sound's comment on the **Audio** tab: "
             "Jersey Jack, Spooky, Barrels of Fun, Pinball Brothers, "
-            "Dutch Pinball and American Pinball.",
+            "Dutch Pinball and American Pinball. Song names go in the comment for "
+            "Chicago Gaming too.",
             "Results also go to callouts.csv and music_titles.csv. Better call-out "
             "names: pick a higher **Voice recognition quality** under these options "
             "(slower; bigger model).",
@@ -1890,8 +1891,8 @@ HELP_CONTENT = {
             "- When the server is off, the machine tries three times, 10 seconds apart, then lets that game "
             "go. The game itself never waits for it.\n"
             "- Nothing goes to Stern, and no score is changed. On its own it keeps the card on Insider "
-            "Connected; with modes on the same card, the scores stay off Insider Connected as they always "
-            "do, and still come to your server.\n\n"
+            "Connected; a game that stays off Insider Connected (one of your modes started in it, or it was a "
+            "co-op game) still comes to your server.\n\n"
             "A message looks like "
             "`{\"source\":\"PAD score feed\",\"game\":\"Godzilla Premium/LE 1.16\",\"players\":2,"
             "\"scores\":[123456780,98765430],\"insider\":[\"3f2a9c1e-...\",null],...}`:\n\n"
@@ -2166,8 +2167,7 @@ HELP_CONTENT = {
             "settings of the app's than the game has spare rows, they share two: pick HANDICAP's number on "
             "**MORE SETTINGS** and the row under it becomes HANDICAP (the card keeps each one's value). A "
             "game that cannot give even those has handicaps always on.\n"
-            "- Like the operator's own settings, handicaps keep the card on Insider Connected. With "
-            "modes or co-op play on the same card, the scores stay on the machine as those always do.\n"
+            "- Like the operator's own settings, handicaps keep the card on Insider Connected.\n"
             "- In a co-op game each teammate picks one at their first ball.",
         ]),
         ("Game difficulty", [
@@ -2200,8 +2200,7 @@ HELP_CONTENT = {
             "- It lasts until the machine is switched off. To end it sooner, pick the same entry again: "
             "it now reads **STANDARD / ENDS PROLONGED COMPETITION**.\n"
             "- The machine's settings are never changed.\n"
-            "- On its own it keeps the card on Insider Connected, as the game's own Competition does. With "
-            "modes or co-op play on the same card, the scores stay on the machine as those always do.",
+            "- On its own it keeps the card on Insider Connected, as the game's own Competition does.",
         ]),
         ("Inactivity pauses timers", [
             "**Inactivity pauses timers** shows on Guardians of the Galaxy (Pro and "
@@ -2214,8 +2213,7 @@ HELP_CONTENT = {
             "- A mission's clock on this game is its song. The song keeps playing while the clock waits, "
             "and if a long wait outlasts the song, the clock counts down the rest by itself.\n"
             "- Turn the setting off in the operator menu and the clocks never wait, as before.\n"
-            "- On its own, it keeps the card's scores on Insider Connected. With modes or co-op play on "
-            "the same card, the scores stay on the machine as those always do.",
+            "- On its own, it keeps the card's scores on Insider Connected.",
         ]),
         ("Phone Wi-Fi QR codes", [
             "**Phone Wi-Fi QR codes** lets the machine join Wi-Fi from the QR code a phone shows when it "
@@ -2255,9 +2253,7 @@ HELP_CONTENT = {
          "- **Run in emulator** starts the emulator with this project's changes.\n"
          "- Needs an image build, not a direct SD write."),
         ("Insider Connected",
-         "A card with attract items of your own keeps its scores off Insider Connected: they stay on the "
-         "machine. The page and the Write log say so. A flipper code's set alone (no other attract items, no "
-         "modes on the card) keeps nothing off: scores go to Insider Connected as the game's own do."),
+         "Attract items and a flipper code's clips change no score, so games still go to Insider Connected."),
         ("Flipper code",
          "A secret for the attract mode. Set a code of flipper presses (3 to 16, left and right) and a set of "
          "your own clips, photos and text cards. In attract, with no game being played, press the flipper "
@@ -4313,6 +4309,59 @@ HELP_CONTENT = {
             {"note": "Installing any normal update afterwards takes the menu away "
                      "again.", "kind": "warn"},
         ]),
+        ("American Pinball (one update file)", [
+            "Pick **American Pinball** and the tab takes up to seven versions of one "
+            "game. **Build update…** writes ONE update, such as "
+            "lov-gamecode_multi.pkg.",
+            {"flow": [
+                {"icon": "file", "title": "Build update…", "text": "one .pkg"},
+                {"icon": "upload", "title": "USB stick",
+                 "text": "the only update on it; run the machine's code update"},
+                {"icon": "multiboot", "title": "Next power-up",
+                 "text": "the menu shows before the game"}]},
+            "- Flippers choose, START boots, and the countdown boots the version "
+            "chosen last.\n"
+            "- The first version travels whole, and the machine falls back to it if "
+            "anything goes wrong. Every other version carries only the files it "
+            "changes.\n"
+            "- Each version keeps its own settings and scores. They start as a copy "
+            "of the first version's.\n"
+            "- To see the menu again, switch the machine off and on.\n"
+            "- Pick full updates. An update that holds only part of a game is "
+            "refused.",
+            {"note": "Installing a normal update afterwards takes the menu away. The "
+                     "other versions' settings stay on the machine and come back with "
+                     "the next multi-boot update.", "kind": "warn"},
+        ]),
+        ("Pinball Brothers (one update file)", [
+            "Pick **Pinball Brothers** and the tab takes up to seven versions of one "
+            "game. **Build update…** writes ONE update, such as pbap_multi.upd.",
+            {"flow": [
+                {"icon": "file", "title": "Build update…", "text": "one .upd"},
+                {"icon": "upload", "title": "USB stick",
+                 "text": "the only pb*.upd on it; plug it in and switch on"},
+                {"icon": "multiboot", "title": "Next power-up",
+                 "text": "the menu shows before the game"}]},
+            "- Flippers choose, START boots, and the countdown boots the version "
+            "chosen last.\n"
+            "- Each version keeps its own settings and scores. They start as a copy "
+            "of the first version's.\n"
+            "- Pinball Brothers sends whole updates (gigabytes) and small ones that "
+            "hold only what changed. Put a whole one first and the small ones are "
+            "laid over it. A list of small ones only is laid over the game already "
+            "on the machine.\n"
+            "- To see the menu again, switch the machine off and on.\n"
+            "- A normal update installed later goes into the first version, and the "
+            "menu stays.\n"
+            "- **To take the menu away,** put a text file named pinball.conf on an "
+            "empty USB stick with the one line gamedir=/game/abba (or /game/alien, "
+            "/game/queen), plug it in and switch on.\n\n"
+            "| Game | Supported |\n"
+            "|---|---|\n"
+            "| Alien, ABBA, Queen | Yes |\n"
+            "| Predator | No: that machine starts its game another way, with no "
+            "place for a menu |",
+        ]),
         ("Spooky Pinball (one update file)", [
             "Pick **Spooky Pinball** and the tab takes a game's stock update plus up "
             "to eight more builds of the same game (Halloween and Ultraman are one "
@@ -4580,8 +4629,8 @@ PREVIEW_HELP = {
                 "Long names (the game's 10-letter name entry) are shortened so they all fit.\n"
                 "- Co-op and team games, and STANDARD or a challenge played ENHANCED or joined by a "
                 "teammate, keep their scores and achievements off Insider Connected: they stay on the machine. "
-                "Every other game reports to Insider Connected as usual. A card that also carries modes keeps "
-                "every game's scores on the machine.\n\n"
+                "Every other game reports to Insider Connected as usual. A game "
+                "also stays on the machine from the moment one of your modes starts in it.\n\n"
                 "**Awards…**, under the tick, picks the awards shown after each co-op game: who of the "
                 "team scored the most points, used the most ball saves, had the longest ball, started "
                 "the most modes, and any count the game keeps itself (on Godzilla, the jet fighters "
@@ -4731,7 +4780,7 @@ PREVIEW_HELP = {
                 "- A plain **Start** is still a normal one-player game, and it reports to Insider Connected as it "
                 "always has; so do STANDARD and a challenge played NORMAL or CHARACTERS. CO-OP PLAY, the TEAM PLAY "
                 "games, ENHANCED (and a game a teammate joined) keep their scores, high scores and achievements on "
-                "the machine. A card that also carries modes keeps every game's scores off Insider Connected.",
+                "the machine. A game also stays on the machine from the moment one of your modes starts in it.",
             ]),
             ("Making a mode", [
                 "**New mode**, over the list, asks how you want to build it, with a "
@@ -4991,13 +5040,16 @@ PREVIEW_HELP = {
             ("Before you flash a real machine", [
                 {"note": _limits("Before you flash a real machine"), "kind": "warn"},
                 "### Scores and Insider Connected\n"
-                "A mode scores through the game's own scoring, so its points are not "
-                "the game's stock scoring. With modes on the card, players still log in "
-                "to Insider Connected and see its message of the day, but the machine "
-                "sends it no game, no scores, no high scores and no achievements: the "
-                "mode runtime holds those reports back, and the game logs each as a "
-                "failed message and plays on. The game is not given the list of "
-                "Insider achievements either, so it awards none on the machine.\n\n"
+                "Players still log in to Insider Connected, and standard games are sent to it as usual: "
+                "scores, high scores and achievements.\n\n"
+                "When one of your modes starts, the rest of that game stays on the machine, because a mode's "
+                "points are not the game's own scoring. That includes a mode that starts by itself, on a shot, "
+                "in a standard game. The next game is sent as usual again. A mode that only starts from the "
+                "start menu never touches a standard game.\n\n"
+                "Co-op, team and practice games stay on the machine too. On a card with added Pokemon, every "
+                "game does.\n\n"
+                "The machine sends its list of high scores as a whole. While a score from one of those games is "
+                "in that list, the list is not sent. Standard games' own scores still are.\n\n"
                 "The page says so under the title. A title whose port cannot do this "
                 "(one worked out before the gate existed) cannot carry modes until its "
                 "port is worked out again.",
@@ -5214,9 +5266,8 @@ def _play_options_intro():
             "**Insider Connected keeps working.** Nothing here changes a score, so ")
     if not preview.enabled("modes"):
         return [text + "players keep Insider Connected as before: scores, high scores and achievements."]
-    return [text + "on a card with these and none of your modes or co-op play, players keep Insider Connected "
-            "as before: scores, high scores and achievements. Your own modes and co-op play (on the Modes tab) "
-            "are what keep a card's scores on the machine."]
+    return [text + "players keep Insider Connected as before: scores, high scores and achievements. Only a game "
+            "that one of your own modes, co-op or teams takes part in stays on the machine."]
 
 
 WATCH_TIP = (

@@ -33,7 +33,7 @@ import time
 import zipfile
 
 from . import machine_screen, maker_machines
-from .maker_machines import PB_GAMEDIR
+from .maker_machines import AP_CONFIG, PB_GAMEDIR
 
 SETTINGS_DIR = '/data/nv'
 MODE_LOG = '/dump/mode.log'
@@ -1080,8 +1080,8 @@ AP_README = ('Logs from an American Pinball machine, collected by Pinball Asset 
              'It names your network and the machine\'s addresses. It holds no password.\n'
              'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
 AP_OLD = '/var/lib/pad/local_config.pad-old.tar'
-AP_RESTORE = _refill(REFILL, 'cd /game', 'local_config', AP_OLD)
-AP_ROLL_BACK = _refill(REFILL_BACK, 'cd /game', 'local_config', AP_OLD)
+AP_RESTORE = _refill(REFILL, AP_CONFIG + '; cd "$C"', 'local_config', AP_OLD)
+AP_ROLL_BACK = _refill(REFILL_BACK, AP_CONFIG + '; cd "$C"', 'local_config', AP_OLD)
 
 #: PAD-2157: a Dutch Pinball machine (The Big Lebowski: Arch Linux, the game run as the user dp, whom PAD logs in
 #: as): the game is in a folder named after its version (/home/dp/game/1.15), which keeps the settings, audits and
@@ -1186,7 +1186,7 @@ PROFILES = {
                    upload=JJP_UPLOAD, restore=SPK_RESTORE, roll_back=SPK_ROLL_BACK),
     'ap': dict(key='ap', status=AP_STATUS, logs=AP_LOG_LIST, report=AP_REPORT, readme=AP_README,
                kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=None, trace=None,
-               backup='cd /game && tar cf - local_config 2>/dev/null', dir='the game settings folder in /game',
+               backup=AP_CONFIG + '; cd "$C" && tar cf - local_config 2>/dev/null', dir='the game settings folder in /game',
                root='local_config', tar='local_config.tar', upload=JJP_UPLOAD, restore=AP_RESTORE,
                roll_back=AP_ROLL_BACK),
     'dp': dict(key='dp', status=DP_STATUS, logs=DP_LOG_LIST, report=DP_REPORT, readme=DP_README,

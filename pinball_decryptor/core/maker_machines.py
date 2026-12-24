@@ -65,16 +65,24 @@ DETECT = {
     'cgc': '[ -f /usr/local/lib/pad/cgc ]',
 }
 
-#: Pinball Brothers: sets ``G`` to the game's folder (``/game/alien``), S02pinprog's own default, then
-#: /etc/pinball.conf (which the game update may carry), as S02pinprog reads them
-PB_GAMEDIR = ('G=$(sed -n "s/^gamedir=//p" /etc/init.d/S02pinprog /etc/pinball.conf 2>/dev/null | tail -n 1 '
+#: Pinball Brothers: sets ``G`` to the installed game's folder (``/game/alien``), S02pinprog's own default, then
+#: /etc/pinball.conf (which the game update may carry), as S02pinprog reads them.  Its name is the game's
+PB_GAMEHOME = ('G=$(sed -n "s/^gamedir=//p" /etc/init.d/S02pinprog /etc/pinball.conf 2>/dev/null | tail -n 1 '
               '| tr -d "\\"\'"); G=${G:-/game/unknown}')
+#: PAD-2374: ... and to the folder of the version that plays, on a machine with PAD's boot menu
+#: (tools/pbio_emu/MULTIBOOT.md): each version keeps its own nvram
+PB_GAMEDIR = (PB_GAMEHOME + '; if grep -qs padboot /etc/pinball.conf && [ -d /game/padboot/current/ ]; then '
+              'G=$(readlink /game/padboot/current); fi')
+#: PAD-2374: American Pinball: sets ``C`` to the folder that holds the ``local_config`` of the version that plays:
+#: /game, or the version's own on a machine with PAD's boot menu (tools/ap_emu/MULTIBOOT.md)
+AP_CONFIG = ('C=/game; v=$(cat /game/*/pad/boot/start 2>/dev/null | head -n 1); '
+             'if [ -n "$v" ] && [ -d "/game/pad_boot/$v/local_config" ]; then C=/game/pad_boot/$v; fi')
 
 #: the game's name, as the maker's builds name it (JJP: setenv.sh's GAMENAME; PB: the game folder, ``alien``)
 GAME_SH = {
     'jjp': '. /jjpe/gen1/setenv.sh >/dev/null 2>&1; echo "$GAMENAME"',
     # S02pinprog's own default, then /etc/pinball.conf (which the game update may carry), as S02pinprog reads them
-    'pb': PB_GAMEDIR + '; basename "$G"',
+    'pb': PB_GAMEHOME + '; basename "$G"',
     # the update file the machine's updater looks for (lab.fun, dune.fun): ``lab``, ``dune``
     'bof': ("sed -n 's#.*/\\([A-Za-z0-9_-]*\\)\\.fun.*#\\1#p' /home/pinball/updatecode.sh "
             "/home/pinball/updatecode.py 2>/dev/null | head -n 1"),

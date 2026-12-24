@@ -447,6 +447,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.theme_readback" \
     --hidden-import "pinball_decryptor.plugins.stern.theme_file" \
     --hidden-import "pinball_decryptor.plugins.stern.warm_start" \
+    --hidden-import "pinball_decryptor.plugins.stern.warm_start3" \
     --hidden-import "pinball_decryptor.plugins.stern.boot_steps" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.prolonged_comp" \

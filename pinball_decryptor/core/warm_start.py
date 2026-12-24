@@ -7,7 +7,7 @@ what a boot would be made of NOW, and :func:`decide` compares the two: "load"
 when nothing the game read while booting has changed, "boot" otherwise.
 
 This module knows no maker.  A platform's own adapter
-(``plugins/stern/warm_start.py`` is the first) says which kind each file is
+(``plugins/stern/warm_start.py`` for Spike 2, ``warm_start3.py`` for Spike 3) says which kind each file is
 and does the reading; here is only the rule.  Standard library alone: the rig
 runs it with whatever Python its Linux has.
 
@@ -21,6 +21,10 @@ import collections
 LATE = "late"
 #: Read when needed too, but held open by the game: its size may not change.
 SAME_SIZE = "same size"
+#: Read once and never again, but the platform can put the new bytes into the
+#: saved state itself.  *digest* covers everything it can NOT put in, *stamp*
+#: the whole file; the size may not change.  :attr:`Decision.swap` names them.
+SWAP = "swap"
 #: Read while booting (or not known): any change is a boot.
 FROZEN = "frozen"
 
@@ -34,8 +38,9 @@ VERSION = 1
 File = collections.namedtuple("File", "kind size digest what stamp")
 
 #: ``load``: start from the saved state.  ``reason``: plain words for the log.
-#: ``changed``: whether anything at all differs from the record.
-Decision = collections.namedtuple("Decision", "load reason changed")
+#: ``changed``: whether anything at all differs from the record.  ``swap``: the
+#: SWAP files that differ, for the platform to put into the state before a load.
+Decision = collections.namedtuple("Decision", "load reason changed swap", defaults=((),))
 
 
 def _a(what):
@@ -82,7 +87,7 @@ def decide(record, facts, files, settings):
     except (KeyError, TypeError, ValueError, IndexError, AttributeError):
         return _boot("the saved boot could not be read")
 
-    late = set()
+    late, swap = set(), []
     for path in sorted(set(old_files) | set(files)):
         was, now = old_files.get(path), files.get(path)
         f = now or was
@@ -94,17 +99,19 @@ def decide(record, facts, files, settings):
             continue
         if was.kind != now.kind:
             return _boot("%s changed" % _a(f.what))
-        if now.kind != LATE and was.digest != now.digest:
-            return _boot("%s changed" % _a(f.what))
-        if now.kind == SAME_SIZE and was.size != now.size:
+        if now.kind in (SAME_SIZE, SWAP) and was.size != now.size:
             return _boot("the %ss no longer fit where they were" % f.what)
+        if now.kind != LATE and was.digest != now.digest:
+            return _boot("%s%s changed" % ("more than " if now.kind == SWAP else "", _a(f.what)))
         if now.kind != FROZEN and (was.size, was.stamp) != (now.size, now.stamp):
             late.add(f.what)
+            if now.kind == SWAP:
+                swap.append(path)
 
     if not settings or not old_settings:
         return _boot("the game's settings could not be read")
     if old_settings != {str(k): v for k, v in settings.items()}:
         return _boot("a game setting changed")
     if late:
-        return Decision(True, "only %s changed" % _plural(late), True)
+        return Decision(True, "only %s changed" % _plural(late), True, tuple(swap))
     return Decision(True, "nothing changed since then", False)

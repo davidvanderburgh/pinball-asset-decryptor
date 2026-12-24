@@ -167,6 +167,7 @@ class Pic32:
         self.idle_stops = 0
         self._parked = False        # main code idle until millis() moves
         self._resumed_at = None     # the idle branch the main code resumes on
+        self._halted = False        # halt(): run_ms ends where the code stands (PAD-2392)
         self._idle_loops = find_idle_loops(prg, self._gpoff) if chipkit else {}
         for a, kind in self._idle_loops.items():
             mu.hook_add(UC_HOOK_CODE, self._idle, begin=a, end=a, user_data=kind)
@@ -424,8 +425,15 @@ class Pic32:
             return self.clock // MS
         return struct.unpack("<I", self.mu.mem_read(self.millis_addr, 4))[0]
 
+    def halt(self):
+        """From a code hook: the main code stops before this instruction and ``run_ms`` returns at once. The next
+        ``run_ms`` goes on from here, and that hook is called once more first (PAD-2392)."""
+        self._halted = True
+        self.mu.emu_stop()
+
     def run_ms(self, ms):
         """Run ``ms`` emulated milliseconds."""
+        self._halted = False
         if self.millis_addr is None and self._gpoff is not None:   # crt0 sets gp first
             self._slice(2000)
             self.millis_addr = (self.mu.reg_read(UC_MIPS_REG_GP) + self._gpoff) & 0x1FFFFFFF
@@ -443,6 +451,8 @@ class Pic32:
                     self.clock += max(step, 100)    # nothing to run but handlers
                 else:
                     self._slice(max(step, 100))
+                    if self._halted:
+                        return
                 for irq in self._deferred:
                     self.raise_irq(irq)
                 self._deferred.clear()

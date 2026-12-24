@@ -29,6 +29,7 @@ import { LayoutEditor } from "./modes_layout.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
 import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
 import { useModeOrder } from "./modes_order.js";   // PAD-2263
+import { WatchStrip } from "./modes_watch.js";   // PAD-2392
 import { useFolders, NewFolderButton } from "./modes_groups.js";   // PAD-2264
 
 // PAD-1417: the page serves Spooky too (webui/modes_spooky.py): its calls go to modes.<ns>_*, the
@@ -778,6 +779,7 @@ function JjpBlocks({ j, pg }) {
       <${Palette} ed=${ed} />
       <${Workspace} pg=${pg} ed=${ed} sections=${sections}
           notes=${(b.problems || []).map((t) => html`<${MarkNote} kind="warn" key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal} />`)}>
+        <${WatchStrip} pg=${pg} />
         <div class="bk-scripts">
           ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
           <${NewScript} ed=${ed} any=${scripts.length > 0} />

@@ -57,6 +57,6 @@ def test_other_callers_see_the_primaries_only(tmp_path, monkeypatch):
 
 def test_the_partitions_tab_opens_cards_with_logical_partitions():
     import inspect
-    from pinball_decryptor.webui.tabs import partitions
-    src = inspect.getsource(partitions)
-    assert src.count("CardImage(") == src.count("logical=True)") == 3
+    from pinball_decryptor.plugins.stern import manufacturer
+    src = inspect.getsource(manufacturer)
+    assert "return CardImage(path, logical=True)" in src

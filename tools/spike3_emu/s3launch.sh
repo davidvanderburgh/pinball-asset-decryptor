@@ -20,6 +20,7 @@
 #                                           and log reader (../see_over_game.sh)
 #   s3launch.sh --load SLOT NAME            load save state NAME into the run
 #                                           on rig slot SLOT
+#   s3launch.sh --watch SLOT                which blocks of a Blocks mode run, pause and step
 #   s3launch.sh --slots list|label|delete ...   the Spike 3 save states
 #                                           (Spike 2's slots.sh, on these)
 #
@@ -174,6 +175,9 @@ case "${1:-}" in
         ;;
     --see)
         PAD_SLOT=${2:?usage: s3launch.sh --see SLOT ACT} exec bash "$S/../see_over_game.sh" spike3 "${@:3}"
+        ;;
+    --watch)
+        exec python3 "$S/blkwatch.py" "${2:?usage: s3launch.sh --watch SLOT}"
         ;;
     --slots)
         shift

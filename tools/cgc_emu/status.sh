@@ -3,6 +3,8 @@
 # the other rigs' status.sh, so an Emulate tab can read it):
 #   wsl=1  running=0|1  title= title_name= build= pid= rss_kb= uptime_s=
 #   slot= attract=0|1 balls=<trough>/<shooter>/<in play> frames=
+#   display= visible=0|1 window=<w>x<h> (the picture window) switches=<count>
+#   switches_json=<file> leds_lit= paused=0|1 mods=<loaded mode libraries>
 #   summary=<one line for a person>
 . "$(dirname "$0")/cgcpath.sh"
 echo "wsl=1"
@@ -34,4 +36,19 @@ except ValueError:
 b = s["balls"]
 print("balls=%d/%d/%d" % (b["trough"], 1 if b["shooter"] else 0, b["in_play"]))
 print("frames=%d" % s["frames"])'
+V=0; [ -n "$(cgc_slot_pids 'cgcview\.py')" ] && V=1
+echo "display=$([ $V = 1 ] && echo "${CGC_DISPLAY:-:0}")"
+echo "visible=$V"
+echo "window=$(cat "$CGC_RIG/window" 2>/dev/null)"
+[ -f "$CGC_RIG/switches.json" ] && echo "switches_json=$CGC_RIG/switches.json"
+echo "mods=$(cd "$CGC_RIG/mods" 2>/dev/null && ls | tr '\n' ' ')"
+PAD_SLOT=$CGC_SLOT bash "$CGC_TOOLS/ctl.sh" state 2>/dev/null | python3 -c '
+import json, sys
+try:
+    s = json.load(sys.stdin)
+    print("switches=%d" % len(s["switches"]))
+    print("leds_lit=%d" % sum(1 for c in s["lights"].values() if any(c)))
+    print("paused=%d" % s["paused"])
+except (ValueError, KeyError):
+    pass'
 echo "summary=rig $CGC_SLOT: running $(basename "$B"), lamps $([ $A = 1 ] && echo lit || echo dark)"

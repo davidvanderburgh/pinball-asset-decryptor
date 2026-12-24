@@ -1313,6 +1313,7 @@ class ModifyPipeline(_BasePipeline):
         except (GdcError, ValueError, OSError) as e:
             self._log("  ! Couldn't write the default settings (%s); the "
                       "build keeps the game's own." % e, "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return {}
         return files
 
@@ -2276,6 +2277,7 @@ class ModifyPipeline(_BasePipeline):
             self._log("  ! This game's pack has no file directory, so the "
                       "default settings can't be written into it.", "warning")
             want_defaults = False
+            self.default_settings = None    # not in this build (app._on_done)
         if changed_pck or want_defaults or project_todo:
             if changed_pck:
                 self._log(f"Found {len(changed_pck)} modified source file(s):", "info")

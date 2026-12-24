@@ -645,6 +645,19 @@ HELP_CONTENT = {
             "stops at the end, on ■, on a click on another row, when you open a "
             "replacement picker, or when you go to another tab.",
         ]),
+        ("Use part of a clip", [
+            "**Use part of a clip…** keeps only a stretch of a clip, and crops its picture to the slot. "
+            "Right-click a video and pick it, or press **Use part…** above the replacement.",
+            "- Drag the two handles under the picture, or type **Starts at** and **Length**. "
+            "Drag the part between the handles to move it along the clip.\n"
+            "- Drag the box on the picture to choose what stays. It always has the slot's shape, so there are "
+            "no black bars. Pick **Whole picture** to crop nothing.\n"
+            "- **In the slot** shows the result. **Play the part** plays it.\n"
+            "- **As long as the original** makes the part the length of the clip it replaces.\n"
+            "- **Use in this slot** saves the part in the project's **Cut clips** folder and "
+            "makes it the slot's replacement. Your own file is not changed.\n"
+            "- To change it later, open **Use part of a clip…** on the same video again.",
+        ]),
         ("Search by content",
          "Tick **Search by content** and the search box also finds clips by what "
          "they show: type *explosion*, *a red car* or a character's name. The "
@@ -2358,6 +2371,7 @@ HELP_CONTENT = {
         ("Several builds in a row",
          "**Build queue…** builds several projects one after another, so you can leave "
          "them running.\n\n"
+         "- Drag a project, or use its arrows, to build it earlier or later.\n"
          "- A build that fails, or needs an answer from you, doesn't stop the rest.\n"
          "- The computer stays awake until the last one ends, and a desktop notice "
          "tells you about each one."),

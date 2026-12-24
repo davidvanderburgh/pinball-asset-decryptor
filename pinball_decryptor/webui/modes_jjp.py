@@ -40,6 +40,7 @@ import sys
 import threading
 import time
 
+from ..core import block_watch as BW   # PAD-2392
 from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
@@ -49,7 +50,9 @@ from ..plugins.jjp import score_feed as JSF
 from ..plugins.jjp import machinestick as MS
 from ..plugins.jjp import mode_packs as MP
 from ..plugins.jjp import screen_layout as SL
+from . import emulate_jjp_core as jjpc
 from . import modes_maker_views as MV
+from .modes_blockwatch import rig_helper
 from .tabs.base import rpc
 
 #: app settings key: {"iso": {label: path}, "out": {label: path},
@@ -933,35 +936,62 @@ class JjpModesMixin:
         if self.window.service("emulate_jjp") is None:
             raise ValueError("the Emulate tab is not in this app")
         runtime = CM.runtime_path(iso)
-        if os.path.isfile(runtime):
-            return self._jjp_try_hand_over(label, iso, runtime)
+        have = os.path.isfile(runtime)
+        watch = BW.Watched()                    # PAD-2392: the blocks modes say which block runs
+        try:
+            stale = CM.stage_watch(label, watch)
+        except OSError as e:                    # no room for it, a file held open: the modes play without it
+            self.log("JJP modes: the running blocks will not light up: %s" % e, "warning")
+            watch, stale = BW.Watched(), False
+        if have and not stale:
+            return self._jjp_try_hand_over(label, iso, runtime, watch)
         os.makedirs(os.path.dirname(runtime), exist_ok=True)
         self._jjp_try_lines = []
         self._jjp_try = {"lines": [], "done": False, "ok": False, "started": time.time(),
-                         "msg": "Building the mode runtime for %s (once for this ISO)..." % os.path.basename(iso)}
+                         "msg": ("Building your blocks modes for the emulator..." if have else
+                                 "Building the mode runtime for %s (once for this ISO)..." % os.path.basename(iso))}
         self._jjp_proc = True
         self._jjp_job = "try"
         self._jjp_publish(**{"try": self._jjp_try_state(), "build": self._jjp_build_state()})
-        threading.Thread(target=self._jjp_try_worker, args=(label, iso, runtime, self.jjp_runtime_argv(iso, runtime)),
+        threading.Thread(target=self._jjp_try_worker, args=(label, iso, runtime, None if have else self.jjp_runtime_argv(iso, runtime),
+                                                                watch, self.jjp_watch_argv(label) if stale else None),
                          daemon=True, name="jjp-modes-try").start()
         return False
 
-    def _jjp_try_hand_over(self, label, iso, runtime):
+    def jjp_watch_argv(self, label):
+        """The watched modes' build, as :meth:`jjp_code_argv` (PAD-2392)."""
+        from . import multiboot_core as MC
+        return MC.root_command(CM.watch_args(label, MC.wsl))
+
+    def _jjp_try_hand_over(self, label, iso, runtime, watch=None):
         emu = self.window.service("emulate_jjp")
         if emu is None or not hasattr(emu, "launch_iso"):
             raise ValueError("the Emulate tab is not in this app")
         self.window.select_tab("emulate_jjp")
-        ok = bool(emu.launch_iso(iso, modes=(runtime, CM.title_dir(label))))
+        modes = (runtime, CM.title_dir(label))
+        watch = watch or BW.Watched()
+        for fn in CM.watch_built(label, watch):
+            self.log("JJP modes: %s plays, but its running blocks will not light up: that build of it failed" % fn, "warning")
+        if watch.modes:
+            watch.mark(CM.watch_dir(label))
+            modes += (CM.watch_dir(label),)
+        ok = bool(emu.launch_iso(iso, modes=modes))
+        if ok:
+            self._watch_begin("jjp", label, watch, rig_helper(jjpc, watch.run))
         self._jjp_try = {"done": True, "ok": ok, "lines": [],
                          "msg": ("Started in the Emulate tab with your modes." if ok else
                                  "The Emulate tab is starting or stopping a game: Try it again when it is done.")}
         self._jjp_publish(**{"try": self._jjp_try_state()})
         return ok
 
-    def _jjp_try_worker(self, label, iso, runtime, argv):
+    def _jjp_try_worker(self, label, iso, runtime, argv, watch=None, watch_argv=None):
+        """*argv*: the runtime's build, None when it is there; *watch_argv*: the watched modes' (PAD-2392), whose
+        failure only leaves them unwatched."""
         ok, msg = False, ""
         try:
-            rc = self._jjp_stream(argv, self._jjp_try_lines, self._jjp_try_tick)
+            rc = self._jjp_stream(argv, self._jjp_try_lines, self._jjp_try_tick) if argv else 0
+            if rc == 0 and watch_argv and not getattr(self, "_jjp_cancelled", False):
+                self._jjp_stream(watch_argv, self._jjp_try_lines, self._jjp_try_tick)
             if getattr(self, "_jjp_cancelled", False):
                 msg = "Stopped."
             elif rc != 0 or not os.path.isfile(runtime):
@@ -973,7 +1003,7 @@ class JjpModesMixin:
                 ok = True
         except Exception as e:                              # noqa: BLE001
             msg = "The mode runtime build could not start: %s" % e
-        self.ctx.loop.post(self._jjp_try_end, label, iso, runtime, ok, msg)
+        self.ctx.loop.post(self._jjp_try_end, label, iso, runtime, ok, msg, watch)
 
     def _jjp_try_tick(self):
         if getattr(self, "_jjp_try", None) is None:
@@ -982,13 +1012,13 @@ class JjpModesMixin:
         self._jjp_try["msg"] = self._jjp_try_lines[-1] if self._jjp_try_lines else ""
         self._jjp_publish(**{"try": self._jjp_try_state()})
 
-    def _jjp_try_end(self, label, iso, runtime, ok, msg):
+    def _jjp_try_end(self, label, iso, runtime, ok, msg, watch=None):
         self._jjp_proc = None
         self._jjp_job = ""
         self._jjp_cancelled = False
         if ok and label == self._jjp_label:
             try:
-                self._jjp_try_hand_over(label, iso, runtime)
+                self._jjp_try_hand_over(label, iso, runtime, watch)
             except Exception as e:                          # noqa: BLE001
                 ok, msg = False, str(e)
         if not ok:

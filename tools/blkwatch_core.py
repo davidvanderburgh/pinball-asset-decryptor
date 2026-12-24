@@ -159,6 +159,18 @@ class SigRig(Files):
                 pass
 
 
+class GroupRig(SigRig):
+    """A game started by a script of its own (Jersey Jack's): the first process's whole group is stopped with it, as
+    the window's own Pause does."""
+
+    def freeze(self, on):
+        for pid in self.pids()[:1]:
+            try:
+                os.killpg(os.getpgid(pid), signal.SIGSTOP if on else signal.SIGCONT)
+            except OSError:
+                pass
+
+
 class Watcher:
     def __init__(self, rig, say):
         self.rig, self.say = rig, say
@@ -316,9 +328,10 @@ def serve(rig, alive=None, wait_s=1800.0):
 
 
 def follow(args):
-    """The helper of a rig whose game is one process: ``<watch files' folder> <pid file> <the run's id file> <id>``.
+    """The helper of a rig whose game is one process: ``<watch files' folder> <pid file> <the run's id file> <id>``,
+    and ``group`` when it is a group of them.
     Live from the moment the game that carries this id is up, until it is gone."""
-    dump, pidfile, idfile, run_id = args
+    dump, pidfile, idfile, run_id = args[:4]
 
     def pids():
         try:
@@ -331,7 +344,7 @@ def follow(args):
     def alive():
         return _pread(idfile, 64).decode("ascii", "replace").strip() == run_id and bool(pids())
 
-    return serve(SigRig(dump, pids), alive=alive)
+    return serve((GroupRig if args[4:] == ["group"] else SigRig)(dump, pids), alive=alive)
 
 
 def run(main):
@@ -342,4 +355,4 @@ def run(main):
 
 
 if __name__ == "__main__":
-    run(lambda: follow(sys.argv[1:5]))
+    run(lambda: follow(sys.argv[1:6]))

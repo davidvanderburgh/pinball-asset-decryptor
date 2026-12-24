@@ -119,7 +119,7 @@ def test_pb_words_and_cfg_lines(tmp_path):
     import pbblocks as B
     import proof_pbblocks as P
     import mkpbmodes as M
-    assert B.WORDS[-2:] == ("startn", "endn")              # appended: older words keep their numbers
+    assert B.WORDS[-3:] == ("startn", "endn", "at")        # appended: older words keep their numbers
     port = M.load_port("queen-2.1G")
     modes, problems = P.write_modes(port, str(tmp_path / "md"), False)
     assert problems == []                                   # TWO has no start rule: BLK starts it

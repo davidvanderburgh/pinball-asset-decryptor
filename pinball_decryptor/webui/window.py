@@ -1178,6 +1178,12 @@ class WebWindow:
     def invalidate_asset_scans(self, rescan_visible=True):
         self._fan("invalidate_asset_scans", rescan_visible)
 
+    def reread_project(self, folder):
+        """The open project's settings changed on the disk (Compare projects merged into it): every tab that reads them
+        when a project opens reads them again."""
+        self._fan("on_project", folder)
+        self._fan("reread_project", folder)
+
     def reload_assets_tabs(self):
         self._fan("reload_assets_tabs")
 

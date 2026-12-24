@@ -208,7 +208,7 @@ class Match:
 #: files the app made for the user in it.
 _EXTRACT_SKIP = frozenset(("build", ".hydrate", "card_files", "logs",
                            ".write_cache", ".timemachine", "Pixel edits", "Voice studio",
-                           "Split songs", "Cut songs", "Cut clips"))
+                           "Split songs", "Cut songs", "Cut clips", "Merged files"))
 
 
 class CardFiles:

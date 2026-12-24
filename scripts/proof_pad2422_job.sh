@@ -9,6 +9,7 @@
 #   std    a standard game, nothing of ours in it          mode   a custom mode started in ball 1 (mode.start)
 #   early  a custom mode asked for as the game starts      reset  a custom mode, then Start + left flipper: no game over
 #   coop / team / split / ...   MENU_<name>="right-steps": the start menu's pick that many steps along
+#   HITS=n HIT_SW=id     in a mode game, press that switch n times (points)   REBOOT=1  one more power-up at the end
 # Kept in JOB_OUT: agent_<n>_<game>.txt (what the agent got from that game's Start to the next one's), mode.log,
 # padagent.log, game.log, frames.
 W=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -36,7 +37,13 @@ if [ -n "${NOTICE:-}" ]; then       # the power-up notice, as soon as the runtim
     job_wait_log "$ML" "notice" 400 && for i in 1 2 3; do job_shot "$JOB_OUT/notice$i.png"; sleep 1; done
 fi
 job_wait_attract 600 || job_fail "$JOB_WHY"
-job_wait_log "$AL" "picked protocol" 90 || job_say "no protocol line yet: $JOB_WHY"
+for t in 1 2 3; do                  # the game and the stand-in agent do not always shake hands: power up again
+    job_wait_log "$AL" "picked protocol" 60 && break
+    [ "$t" = 3 ] && job_fail "the game never took the agent: $JOB_WHY"
+    job_say "no protocol line - powering up again"
+    (cd "$RIG" && bash killgame.sh) > /dev/null 2>&1 < /dev/null; rm -f "$AL" "$ML"
+    job_boot 50; job_wait_attract 600 || job_fail "$JOB_WHY"
+done
 job_sleep 20
 job_shot "$JOB_OUT/attract.png"
 P() { python3 "$RIG/plunge.py" "$@" > /dev/null 2>&1 < /dev/null; }
@@ -68,6 +75,7 @@ for g in $GAMES; do
     P plunge || { job_press 36; job_sleep 6; P plunge; }
     job_sleep 8
     case $g in mode|reset) echo 1 > "$DUMP/mode.start"; job_sleep 12;; esac
+    case $g in mode|reset) for i in $(seq 1 ${HITS:-0}); do job_press "${HIT_SW:-0}" 120; job_sleep 2; done;; esac
     job_shot "$JOB_OUT/g${n}_${g}_play.png"
     if [ "$g" = reset ]; then
         python3 "$RIG/swpoke.py" 36 3000 > /dev/null 2>&1 & python3 "$RIG/swpoke.py" 60 3000 > /dev/null 2>&1; wait $!
@@ -81,5 +89,12 @@ for g in $GAMES; do
     sed -n "$((m0 + 1)),\$p" "$ML" > "$JOB_OUT/mode_${n}_$g.txt"
     job_say "game $n $g: $(wc -l < "$JOB_OUT/agent_${n}_$g.txt") agent lines; $(grep -a 'insider:' "$JOB_OUT/mode_${n}_$g.txt" | tail -2 | cut -c1-160 | tr '\n' '|')"
 done
+if [ -n "${REBOOT:-}" ]; then       # power off and on: what the game sends by itself at power-up
+    cp "$ML" "$JOB_OUT/mode_before.log"; cp "$AL" "$JOB_OUT/padagent_before.log"
+    cat "$DUMP/pad_insider_scores" > "$JOB_OUT/kept.txt" 2>&1
+    (cd "$RIG" && bash killgame.sh) > /dev/null 2>&1 < /dev/null; rm -f "$ML" "$AL"
+    job_boot 10; job_wait_attract 600 || job_fail "$JOB_WHY"; job_sleep 60
+    cp "$AL" "$JOB_OUT/agent_90_boot.txt"; cp "$ML" "$JOB_OUT/mode_90_boot.txt"
+fi
 cp "$AL" "$JOB_OUT/padagent.log"; cp "$ML" "$JOB_OUT/mode.log"; cp "$DUMP/log/connectivity/game.log" "$JOB_OUT/" 2>/dev/null
 job_pass "$n games"

@@ -4927,6 +4927,8 @@ PREVIEW_HELP = {
                 "start menu never touches a standard game.\n\n"
                 "Co-op, team and practice games stay on the machine too. On a card with added Pokemon, every "
                 "game does.\n\n"
+                "The machine sends its list of high scores as a whole. While a score from one of those games is "
+                "in that list, the list is not sent. Standard games' own scores still are.\n\n"
                 "The page says so under the title. A title whose port cannot do this "
                 "(one worked out before the gate existed) cannot carry modes until its "
                 "port is worked out again.",
@@ -5143,9 +5145,8 @@ def _play_options_intro():
             "**Insider Connected keeps working.** Nothing here changes a score, so ")
     if not preview.enabled("modes"):
         return [text + "players keep Insider Connected as before: scores, high scores and achievements."]
-    return [text + "on a card with these and none of your modes or co-op play, players keep Insider Connected "
-            "as before: scores, high scores and achievements. Your own modes and co-op play (on the Modes tab) "
-            "are what keep a card's scores on the machine."]
+    return [text + "players keep Insider Connected as before: scores, high scores and achievements. Only a game "
+            "that one of your own modes, co-op or teams takes part in stays on the machine."]
 
 
 def _jjp_modes_games():

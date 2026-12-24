@@ -17788,10 +17788,12 @@ static chg_fn4 scores_orig;
 static int chg_scores_on;
 static void rec_file(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3);   /* PAD-1280, below */
 static void who_scores(int after);                                 /* PAD-2341, below */
+static void insider_scores(int after);                             /* PAD-2422, below */
 static unsigned scores_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
 {
     unsigned ret;
     who_scores(0);
+    insider_scores(0);
     if (chg_scores_on) ret = chg_scores_wrap(r0, r1, r2, r3);
     else {
         chg_scores_running = 1;
@@ -17799,6 +17801,7 @@ static unsigned scores_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
         chg_scores_running = 0;
     }
     who_scores(1);                                               /* PAD-2341: whose initials went in */
+    insider_scores(1);                                           /* PAD-2422: a held game's stay on the machine */
     rec_file(r0, r1, r2, r3);                                    /* PAD-1280: then the owner's records */
     return ret;
 }
@@ -36399,6 +36402,7 @@ static void insider_new_game(unsigned game, unsigned long now)
 }
 
 /* something of ours takes part in the game being played: the rest of it is held (tests lift it verbatim) */
+static void insider_unseen(void);                /* the high score table, below */
 static void insider_taint(const char *why, int began)
 {
     if (!insider_gated || !(pm_in_game() || pm_player())) return;
@@ -36407,6 +36411,7 @@ static void insider_taint(const char *why, int began)
     if (insider_held) return;
     insider_held = 1;
     say("insider: %s - the rest of this game stays off Insider Connected", why);
+    insider_unseen();
 }
 
 /* PAD-1449: a game of ours that is still the game's own for Insider Connected: Standard or a challenge while its style
@@ -36454,6 +36459,165 @@ static void insider_tick(void)
         insider_taint("the start menu began a mode of ours", 0);
 }
 
+/* ---- PAD-2422: THE HIGH SCORE TABLE ------------------------------------------------------------------------------
+ * high_score_events carries the machine's whole HIGHEST SCORES table (measured, Godzilla LE 1.16: five {name, score},
+ * trigger "hstd_sync"), and the game sends it at every power-up as well as after a game. So a score made in a held game
+ * would leave with a later game's, or at the next power-up. The scores held games put in the table are kept in
+ * INSIDER_SCORES, and the table stays on the machine while one of them is in it; every other message goes as it would.
+ * Once better games have pushed it out (or the owner resets the high scores) the table goes again. It also stays back
+ * for the moment one of our own records stands in the table's place (a mode's board, an owner's record, an attract
+ * page). A build whose port does not name the table: "all" in the file, the table stays from the first held game on. */
+#define INSIDER_SCORES "/dump/pad_insider_scores"
+#define INSIDER_HIGH "/api/v1/game/high_score_events"
+#define INSIDER_KEEP 48
+static unsigned long long insider_kept[INSIDER_KEEP], insider_were[16];
+static unsigned insider_kept_n, insider_were_n;
+static int insider_kept_all, insider_scores_held;
+
+/* v among the n of l (tests lift it verbatim) */
+static int insider_among(unsigned long long v, const unsigned long long *l, unsigned n)
+{
+    unsigned k;
+    for (k = 0; k < n; k++) if (l[k] == v) return 1;
+    return 0;
+}
+
+/* the file's text: a score a line, "all" (tests lift it verbatim) */
+static void insider_kept_read(const char *b, long n)
+{
+    long i = 0;
+    insider_kept_n = 0;
+    insider_kept_all = 0;
+    while (i < n) {
+        unsigned long long v = 0;
+        if (b[i] == 'a') insider_kept_all = 1;
+        for (; i < n && b[i] >= '0' && b[i] <= '9'; i++) v = v * 10 + (unsigned)(b[i] - '0');
+        if (v && insider_kept_n < INSIDER_KEEP && !insider_among(v, insider_kept, insider_kept_n)) insider_kept[insider_kept_n++] = v;
+        while (i < n && b[i] != '\n') i++;
+        i++;
+    }
+}
+
+/* the same, written; returns its length (tests lift it verbatim) */
+static long insider_kept_text(char *b)
+{
+    long o = 0;
+    unsigned k;
+    if (insider_kept_all) { b[o++] = 'a'; b[o++] = 'l'; b[o++] = 'l'; b[o++] = '\n'; }
+    for (k = 0; k < insider_kept_n; k++) {
+        char d[24];
+        int c = 0;
+        unsigned long long v = insider_kept[k];
+        for (; v; v /= 10) d[c++] = (char)('0' + (int)(v % 10));
+        while (c) b[o++] = d[--c];
+        b[o++] = '\n';
+    }
+    return o;
+}
+
+/* one more score to keep; a full list first drops what is no longer in the table (tests lift it verbatim) */
+static int insider_keep_score(unsigned long long v, const unsigned long long *table, unsigned table_n)
+{
+    unsigned k, o = 0;
+    if (!v || insider_among(v, insider_kept, insider_kept_n)) return 0;
+    if (insider_kept_n == INSIDER_KEEP) {
+        for (k = 0; k < insider_kept_n; k++)
+            if (insider_among(insider_kept[k], table, table_n)) insider_kept[o++] = insider_kept[k];
+        if (o == INSIDER_KEEP) o--;                              /* not possible: the table holds 16 at most */
+        insider_kept_n = o;
+    }
+    insider_kept[insider_kept_n++] = v;
+    return 1;
+}
+
+extern int fsync(int);
+static void insider_kept_write(void)
+{
+    static const char tmp[] = INSIDER_SCORES ".new";
+    static char b[INSIDER_KEEP * 21 + 8];
+    long n = insider_kept_text(b);
+    int fd, ok;
+    unlink(tmp);
+    fd = open(tmp, O_WRONLY | O_CREAT, 0644);
+    ok = fd >= 0 && write(fd, b, (unsigned long)n) == n;
+    if (ok) fsync(fd);
+    if (fd >= 0) ok = close(fd) == 0 && ok;
+    if (!(ok && rename(tmp, INSIDER_SCORES) == 0))
+        say("insider: %s cannot be written - after a power-off this game's high score could be sent", INSIDER_SCORES);
+}
+
+/* the table's scores into out (16); *ours = one of its records is one of ours (in this object, not the game's) */
+extern const char __bss_start[] __attribute__((visibility("hidden")));      /* with _end, above */
+static unsigned insider_table(unsigned long long *out, int *ours)
+{
+    const unsigned char *r;
+    unsigned n, id = 0;
+    for (n = 0; n < 16 && (r = who_record(n, &id)) != 0; n++) {
+        out[n] = who_rec_score(r);
+        if (ours && (const char *)r >= __bss_start && (const char *)r < _end) *ours = 1;
+    }
+    return n;
+}
+
+/* a held game began on a build whose table cannot be watched: from here on it stays on the machine */
+static void insider_unseen(void)
+{
+    if (insider_kept_all || (data("challenge_scores_table") && fn("challenge_score_entry") && scores_orig)) return;
+    insider_kept_all = 1;
+    say("insider: this build's high score table cannot be read - from this game on it stays on the machine");
+    insider_kept_write();
+}
+
+/* around the game's own end-of-game high scores. Before: a held game's scores are kept at once - the call lasts until
+ * the initials are in, and a machine switched off there has the score in its table already. After: whatever is new. */
+static void insider_scores(int after)
+{
+    unsigned long long now[16];
+    unsigned n, k, p, add = 0;
+    if (!insider_gated) return;
+    if (!after) {
+        insider_were_n = insider_table(insider_were, 0);
+        insider_scores_held = insider_holding_now();
+        if (!insider_scores_held) return;
+        for (p = 1; p <= 4; p++) add += (unsigned)insider_keep_score(trace_score(p), insider_were, insider_were_n);
+    } else {
+        if (!insider_scores_held) return;
+        insider_scores_held = 0;
+        n = insider_table(now, 0);
+        for (k = 0; k < n; k++)
+            if (!insider_among(now[k], insider_were, insider_were_n)) add += (unsigned)insider_keep_score(now[k], now, n);
+    }
+    if (add) insider_kept_write();
+}
+
+/* the table stays on the machine: 1 a held game's score is in it, 2 a record of ours is, 3 it cannot be read */
+static int insider_table_held(void)
+{
+    unsigned long long now[16];
+    int ours = 0;
+    unsigned k, n = insider_table(now, &ours);
+    if (ours) return 2;
+    if (!n) return insider_kept_all ? 3 : 0;
+    for (k = 0; k < n; k++) if (now[k] && insider_among(now[k], insider_kept, insider_kept_n)) return 1;
+    return 0;
+}
+
+static void insider_scores_arm(void)
+{
+    static char b[INSIDER_KEEP * 21 + 8];
+    long at = pm_port_value("challenge_record_score_at", 72), size = pm_port_value("challenge_record_score_size", 8);
+    long n = pm_read_file(INSIDER_SCORES, b, sizeof b);
+    insider_kept_read(b, n < 0 ? 0 : n);
+    if (at >= 32 && size >= 1 && size <= 8 && at + size <= (long)CHG_REC_SIZE) {
+        who_score_at = (unsigned)at;
+        who_score_size = (unsigned)size;
+    }
+    scores_wrap_arm();
+    if (insider_kept_n || insider_kept_all)
+        say("insider: %u score%s made in games of ours kept off Insider Connected%s", insider_kept_n,
+            insider_kept_n == 1 ? "" : "s", insider_kept_all ? ", and the whole high score table" : "");
+}
+
 static void on_agent_header(pm_reg *r)
 {
     const char *s = (const char *)(unsigned long)r[1];
@@ -36466,6 +36630,7 @@ static void on_agent_header(pm_reg *r)
     if (!insider_held && (coop_game_now() || (own_pending >= 0 && !own_challenge[own_pending].stock))) {
         insider_held = 1;                                           /* PAD-1443: picked on the start menu */
         insider_held_ms = pm_ms();
+        insider_unseen();
     }
     say("insider: a game's session begins (game %u) - %s", insider_game, insider_whole || insider_held
         ? "not a Standard game: it stays off Insider Connected"
@@ -36503,7 +36668,15 @@ static int on_agent_begin(pm_reg *r)
     /* PAD-698: the achievement list. PAD-2422: asked for out of any game, so what decides is whether an award can be
      * refused later, in a game that is held (on_insider_award) */
     if (query && insider_award && !insider_whole) return 0;
-    if (!(query && !insider_no_modes()) && !insider_holding_now()) return 0;
+    if (!(query && !insider_no_modes()) && !insider_holding_now()) {
+        static int said;
+        int why = !query && str_starts(insider_endpoint, INSIDER_HIGH) ? insider_table_held() : 0;
+        if (!why) { said = 0; return 0; }
+        if (said != why)
+            say("insider: the high score table is not sent - %s", why == 1 ? "a score in it was made in a game of ours"
+                : why == 2 ? "a record of ours stands in it for now" : "this build's table cannot be read");
+        said = why;
+    }
     if (query) {
         n = ++insider_achq_held;
         if (n == 1)
@@ -36593,6 +36766,7 @@ static int insider_arm(void)
         return 0;
     }
     insider_award_arm();
+    insider_scores_arm();
     insider_whole = dex_wanted() || dex_pools_on;
     insider_gated = 1;
     say("insider: the gate is in (agent_header 0x%08" PMA ", agent_begin 0x%08" PMA ") - %s; the login and the rest of "

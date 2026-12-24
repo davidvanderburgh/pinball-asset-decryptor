@@ -3615,6 +3615,12 @@ every game: its pools are changed from boot. The game
 builds each report itself and hands it to Stern's agent (`conagent`) over a local socket; two
 sites in the port say where (`pad_mode_runtime.c`, `insider_arm`):
 
+The game sends its high score table as a whole, after a game and at every power-up. The scores held games made are
+listed in `/dump/pad_insider_scores`, and the table stays on the machine while one of them is in it (`insider: the high
+score table is not sent - a score in it was made in a game of ours`). It goes again once better scores push it out or the
+owner resets the high scores. A port without `data challenge_scores_table` cannot tell, so there the table stays on the
+machine from the first held game on.
+
 | Site | What it is | Found by |
 |---|---|---|
 | `agent_header` | the request header constructor: r1 is the endpoint path (`/api/v3/game/session_end`, ...) | the first call after a sender loads its endpoint string |

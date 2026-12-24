@@ -159,6 +159,12 @@ rec() {          # rec <name> <seconds>: the screen at 12 pictures a second, for
     [ $KIND = spk ] && return 0            # its screen is inside the rig's own network namespace
     ffmpeg -loglevel error -y -f x11grab -framerate 12 -video_size $size -i "$(cat "$RIG/display")" -t "$2" \
         -c:v libx264 -preset ultrafast -crf 18 -pix_fmt yuv420p "$A/${NAME}_$1.mp4" 2>>"$A/${NAME}_rec.err" || say "no recording $1"; }
+ledrec() {       # ledrec <seconds>: the lights over and over, a line each ("<ms> <json>"), for a motion GIF of the light show
+    [ $KIND = bof ] || return 0
+    local end=$(( $(date +%s) + $1 )); : > "$A/${NAME}_show.leds.txt"
+    while [ "$(date +%s)" -lt "$end" ]; do
+        echo "$(date +%s%3N) $(bash "$T/ctl.sh" leds 2>/dev/null | tr -d '\n')" >> "$A/${NAME}_show.leds.txt"
+    done; }
 page() {         # opens the settings page, one RIGHT on row 0 (Music Mode), saves
     local n0 k; n0=$(lines); say "=== settings page: Music Mode, one RIGHT"
     for k in 1 2 3 4; do
@@ -186,9 +192,10 @@ find "$STORE" \( -name pad_settings.cfg -o -name pad_saved.progress \) -print -d
 over ""; boot
 n0=1
 say "=== attract items"
-waitlog 'attract item 1 up' 1 150 && { sleep 2; shot attract_picture; }
-waitlog 'attract item 2 up' 1 120 && { sleep 2; shot attract_text; }
-waitlog 'attract item 3 up' 1 120 && { rec attract_motion 8; sleep 3; shot attract_after; }
+n=$(( $(lines) + 1 ))      # a whole round from here: a quick boot has shown the first ones already
+waitlog 'attract item 1 up' "$n" 150 && { sleep 2; shot attract_picture; }
+waitlog 'attract item 2 up' "$n" 120 && { sleep 2; shot attract_text; }
+waitlog 'attract item 3 up' "$n" 120 && { rec attract_motion 8; sleep 3; shot attract_after; }
 show "$PAT" 1
 n=$(lines); say "=== flippers in attract"; tap l; sleep 3; tap r; sleep 2; show "$PAT" "$n"
 page; dump "after the page"
@@ -198,6 +205,7 @@ n=$(lines); waitlog 'attract item [0-9]+ up' "$n" 120; sleep 1; n0=$(lines)
 begin; wait $R; shot game
 say "=== ball 1"; sw plunge; sleep 3
 for k in 1 2 3; do lamps "play$k"; sleep 0.8; done
+ledrec 9
 for k in 1 2 3; do sw "$SW"; sleep 1.5; done
 for k in 1 2 3 4 5 6; do sw "$SPIN"; sleep 0.7; done
 sleep 4; shot play; show "$PAT" "$n0"

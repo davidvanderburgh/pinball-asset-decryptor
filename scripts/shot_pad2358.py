@@ -73,8 +73,10 @@ def make_project(root, maker, m):
             cdmd.video_to_cdmd(clip, dst, 272, 102, 60)
         else:
             from pinball_decryptor.core import audio
+            from pinball_decryptor.core.video import theora_args
+            v = ["-c:v", "libtheora", "-q:v", "8"]
             subprocess.run([audio.find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", clip,
-                            "-c:v", "libtheora", "-q:v", "8", "-an", dst], check=True)
+                            *v, *theora_args(audio.find_ffmpeg(), v), "-an", dst], check=True)
     return (os.path.splitext(os.path.basename(rels[0]))[0],
             os.path.splitext(os.path.basename(m["video"]))[0] if m["video"] else "")
 

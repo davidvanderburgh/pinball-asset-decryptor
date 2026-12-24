@@ -40,6 +40,7 @@ static struct { int on; unsigned button, game, n, turn; int plain; unsigned styl
 static struct { volatile int open, ready, walk, take; int at; unsigned kind; } sty;   /* PAD-1449: no chooser here */
 static void sty_menu_edge(unsigned id, int press) { (void)id; (void)press; }          /* PAD-1449 round 2 */
 static int challenge_frame_edge(unsigned id, int press) { (void)id; (void)press; return 0; }   /* PAD-1715 */
+static int insider_own_save; static int coop_insider_free(void) { return 0; }   /* PAD-2422: the Insider gate */
 static unsigned frame_eat_id;                            /* PAD-1715: a folder of MODE CHALLENGE took none here */
 static void coop_go_edge(unsigned id, int press) { (void)id; (void)press; }           /* PAD-1449 round 9 */
 static unsigned coop_teammates(void) { return coop.n; }

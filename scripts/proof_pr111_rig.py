@@ -1,12 +1,15 @@
 """PR #111 (PAD-2417) emulator proof: CO-OP PLAY starts on one Action, and a start menu opened again at once is PAD's.
 
-    python scripts/proof_pr111_rig.py <out> --slot N [--card image.raw]
+    python scripts/proof_pr111_rig.py <out> --slot N [--card image.raw] [--swap]
 
 Godzilla LE 1.17 with co-op play and Practice Mode ticked and no layout saved, through the app's Try it (Write's own
 code) on rig slot N (hidden, muted). In attract the menu is opened, closed with BACK at its top and opened again inside a
 second (sooner each time until the log says so): PAD's menu must show every time. Then one Action on CO-OP PLAY must begin co-op's game. Run it from
 a tree of main for the before. A tree whose port says `value challenge_menu_frame_entry 1` stands in for the builds where
 PAD's entry shares STANDARD's index (Avengers 1.12, Foo Fighters 1.05).
+
+--swap proves the go-back words instead: SWAP TEXT is on for the menu's first folder and off for its second. Each is
+opened for about 7 s, four frames: only the first may say how to go back.
 
 Saved in <out>: steps.txt (what mode.log said after every press), mode.log, layout.json, modeselect.cfg and a frame a step.
 """
@@ -48,6 +51,12 @@ def main():
         json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": "1.17"}, f)
     SM.save(project, {"on": ["mode_select"], "values": {}})
     CP.save(project, True)
+    folders = [n["name"] for n in PM.load(project) if n["kind"] == "folder"][:2]
+    if "--swap" in sys.argv:
+        tree = PM.load(project)
+        next(n for n in tree if n["name"] == folders[0])["alt"] = True
+        PM.save(project, tree, from_map=True)
+        say("SWAP TEXT on:", folders[0], "- off:", folders[1])
     with open(os.path.join(out, "layout.json"), "w", encoding="utf-8") as f:
         json.dump({"map": [[n["name"], n["kind"], len(n.get("items") or [])] for n in PM.load(project)], "off": [n["name"] for n in PM.load_unused(project)]}, f, indent=1)
     say(open(os.path.join(out, "layout.json"), encoding="utf-8").read())
@@ -106,6 +115,21 @@ def main():
         note("00 attract")
         rig("both", 1600)
         note("01 menu open", 2)
+        if "--swap" in sys.argv:
+            names = [n["name"] for n in PM.load(project)]
+            for name in folders:                          # a menu each: its own countdown closes it after about 8 s
+                if name != folders[0]:
+                    rig("both", 1600)
+                    note("menu open for %s" % name, 1)
+                for _ in range(names.index(name)):
+                    rig("press", RIGHT, 150)
+                    time.sleep(0.6)
+                rig("press", ACTION, 150)
+                for k in range(4):
+                    note("%s open %d" % (name, k), 0.6)
+                time.sleep(12)
+                note("%s timed out" % name)
+            return 0
         # BACK at the top closes it, Action opens it again: sooner each time, until it is soon enough to be taken for the
         # menu already arranged (under a second). Too soon and the closing menu takes the Action, a game begins: run again
         for k, gap in enumerate((0.6, 0.5, 0.4, 0.3, 0.2, 0.1), 1):

@@ -41,6 +41,40 @@ SPOKEN_MENU_HELP = "On: says the player and score at each ball's end"
 #: PAD-2337: the service menu's CAPTIONS row
 CAPTIONS_MENU_HELP = "On: shows each callout's words on the screen"
 
+#: PAD-2410: how the captions look, one list for the service menu's rows, the Play options tab (its choices and its
+#: picture) and the build: each setting's name on the tab, its row's caption and help line (63 characters), the choice
+#: it starts on and its choices in the order of the row's values from 0. The runtime's own copy (pad_mode_runtime.c
+#: cap_size, cap_tint, cap_look_def) is held to this one by tests/test_pad2410_caption_look.py.
+#: A size is (letter height, line height) and a color (red, green, blue), on the game's 1360 x 768 screen.
+CAPTION_LOOK = {
+    "size": {"key": "caption_size", "name": "Size", "caption": "CAPTION SIZE", "default": 1,
+             "help": "0 small, 1 medium, 2 large, 3 extra large",
+             "choices": (("Small", (36, 43)), ("Medium", (44, 52)), ("Large", (60, 71)), ("Extra large", (76, 90)))},
+    "place": {"key": "caption_place", "name": "Place", "caption": "CAPTION PLACE", "default": 0,
+              "help": "0 bottom of the screen, 1 top of the screen",
+              "choices": (("Bottom", "bottom"), ("Top", "top"))},
+    "color": {"key": "caption_color", "name": "Color", "caption": "CAPTION COLOR", "default": 0,
+              "help": "0 white, 1 yellow, 2 cyan, 3 green",
+              "choices": (("White", (0xff, 0xff, 0xff)), ("Yellow", (0xff, 0xe6, 0x2e)),
+                          ("Cyan", (0x4d, 0xe8, 0xff)), ("Green", (0x66, 0xf2, 0x66)))},
+    "back": {"key": "caption_back", "name": "Background", "caption": "CAPTION BACKGROUND", "default": 1,
+             "help": "0 none, 1 see-through box, 2 solid black box",
+             "choices": (("None", 0.0), ("See-through box", 0.72), ("Solid box", 1.0))},
+}
+#: the rows' setting keys, in the order the rows are listed
+CAPTION_LOOK_KEYS = tuple(v["key"] for v in CAPTION_LOOK.values())
+CAPTION_LOOK_OF = {v["key"]: k for k, v in CAPTION_LOOK.items()}
+
+
+def clean_caption_look(raw):
+    """``{"size", "place", "color", "back"}``, each a choice's number: *raw*'s where it names one, else the default."""
+    raw = raw if isinstance(raw, dict) else {}
+    out = {}
+    for k, v in CAPTION_LOOK.items():
+        n = raw.get(k)
+        out[k] = n if type(n) is int and 0 <= n < len(v["choices"]) else v["default"]
+    return out
+
 
 def _tdiv(a, b):
     """C's integer division (towards zero), so the copies in C and JavaScript give the same bytes."""

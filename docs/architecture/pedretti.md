@@ -78,6 +78,15 @@ along with every other file.
 Tales of the Arabian Nights Remake has no clips: its update holds no video
 file, and its display is drawn from `dtt.so` pictures.
 
+**Check image** and **Best quality** (PAD-2362) read the clips with
+`pipeline.extract_videos`, straight from the `.code`'s tar. For the stock side
+of the search, `extract_stock_videos` also takes the clips of any other kit
+update beside the stock file that the stock file lacks. Write carries those
+into a build, so without this 1.1's `emulation/dot` clip would be listed as
+one of the user's replacements. The search compares clips in the shape of the
+display (`source_match.slot_shape`): a 16:9 file fitted into 1280x390 has wide
+bars at its sides.
+
 ## Pipelines
 
 - **Extract** unpacks the tree except the packs, and decodes each pack into

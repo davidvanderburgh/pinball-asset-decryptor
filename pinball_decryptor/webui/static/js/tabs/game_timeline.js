@@ -1,9 +1,15 @@
 // PAD-1792: a recorded machine game as a timeline (core/game_timeline.py, NetworkTab.timeline_*). Opened from
 // the Network tab's Game history (this computer's copy), from a logs zip made on any computer, or from a mode's
 // page in the mode maker. Every lane is on one clock: ms from the game's start.
-import { html, useState, useEffect, useMemo, useRef, Card, Button, Select, call, cx, Twist, tip } from "../core/ui.js";
+// PAD-2353: Play moves the playhead along it (core/timeplay.js), and each switch, coil and score lights as it happened.
+import { html, useState, useEffect, useLayoutEffect, useMemo, useRef, Card, Button, Seg, Select, call, cx, Twist, tip } from "../core/ui.js";
+import { useStill } from "../core/playline.js";
+import { SPEEDS, LIT_MS, makePlayer, indexOf, closedAt, litAt, scoreAt, ballAt, between } from "../core/timeplay.js";
 
 const CONTEXT_MS = 2000;            // a clicked event's surroundings, either side
+const LAMPS = 60;                   // the switches, and the coils, that get a light each, the busiest
+const FADE_MS = 350;                // a row's flash as the playhead passes an event on it
+const STILL_WORDS = "Play is off because this computer is set to reduce motion. Drag the playhead to see any moment.";
 const NAME_ROWS = 40;               // an opened lane shows at most this many names, the busiest first
 const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000];
 
@@ -71,8 +77,8 @@ function useRows(p, open) {
   }, [p, open]);
 }
 
-function Lanes({ p, rows, view, setView, sel, onPick, hits }) {
-  const box = useRef(null);
+function Lanes({ p, rows, view, setView, sel, onPick, hits, player, ix, still }) {
+  const box = useRef(null), names = useRef(null), head = useRef(null), knob = useRef(null), svg = useRef(null);
   const [w, setW] = useState(1200);
   const drag = useRef(null);
   useEffect(() => {
@@ -98,15 +104,78 @@ function Lanes({ p, rows, view, setView, sel, onPick, hits }) {
     if (nhi - nlo > full) { nlo = p.lo; nhi = p.hi; }
     setView([nlo, nhi]);
   };
+  // the playhead: placed by hand, a frame at a time, so the lanes are not drawn again for it
+  const place = () => {
+    const el = head.current, k = knob.current, t = player.t;
+    if (!el || !k) return;
+    el.style.transform = `translateX(${x(t)}px)`;
+    el.style.visibility = t < lo - 1 || t > hi + 1 ? "hidden" : "visible";
+    k.setAttribute("aria-valuenow", String(Math.round(t / 1000)));
+    k.setAttribute("aria-valuetext", clock(t));
+  };
+  useLayoutEffect(place);
+  const now = useRef(null);
+  now.current = { rows, place };
+  useEffect(() => player.watch((t, was, how) => {
+    const { rows: rs, place: put } = now.current;
+    put();
+    if (how !== "play" || still || !names.current) return;
+    const [a, b] = between(ix, was, t);
+    if (a === b) return;
+    const lit = new Set();
+    for (let i = a; i < b; i++) { const e = p.events[i]; lit.add(e[1]); lit.add(e[1] + ":" + e[2]); }
+    rs.forEach((r, i) => {
+      if (!lit.has(r.head ? r.lane : r.lane + ":" + r.label)) return;
+      const line = names.current.children[i], dot = head.current.querySelector(".tl-dots").children[i];
+      if (line) line.animate([{ backgroundColor: "color-mix(in srgb, var(--tl-c) 45%, transparent)" }, { backgroundColor: "transparent" }], FADE_MS);
+      if (dot) dot.animate([{ opacity: 1, transform: "scale(1.5)" }, { opacity: 0, transform: "scale(.6)" }], FADE_MS);
+    });
+  }), [player, ix, still]);
+  // dragging the playhead: past an edge of what is shown, the lanes move along under it
+  const scrub = (clientX) => {
+    const r = svg.current.getBoundingClientRect(), f = (clientX - r.left) / r.width, len = hi - lo;
+    const off = f < 0 ? Math.max(-len / 25, p.lo - lo) : f > 1 ? Math.min(len / 25, p.hi - hi) : 0;
+    if ((f < 0 && off < 0) || (f > 1 && off > 0)) setView([lo + off, hi + off]);
+    player.seek((f < 0 ? lo + off : f > 1 ? hi + off : lo + f * len));
+  };
+  const onKnobDown = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.focus();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { scrub: true };
+    player.hold(true);
+  };
+  const onKnobMove = (e) => { if (drag.current && drag.current.scrub) scrub(e.clientX); };
+  const letGo = () => { if (drag.current && drag.current.scrub) player.hold(false); drag.current = null; };
+  const onKnobKey = (e) => {
+    const by = e.shiftKey ? 10000 : 1000;
+    const to = { ArrowLeft: player.t - by, ArrowDown: player.t - by, ArrowRight: player.t + by, ArrowUp: player.t + by,
+      PageDown: player.t - 10000, PageUp: player.t + 10000, Home: p.lo, End: p.hi }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    player.seek(to);
+  };
   const fxOf = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
   };
   const onWheel = (e) => { e.preventDefault(); zoomAt(fxOf(e), e.deltaY > 0 ? 1.25 : 0.8); };
-  const onDown = (e) => { drag.current = { x: e.clientX, lo, hi, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); };
+  const onDown = (e) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const r = e.currentTarget.getBoundingClientRect();
+    if ((e.clientY - r.top) / r.height * H < HEAD) {            // on the times: the playhead comes here
+      drag.current = { scrub: true };
+      player.hold(true);
+      scrub(e.clientX);
+      return;
+    }
+    drag.current = { x: e.clientX, lo, hi, moved: false };
+  };
   const onMove = (e) => {
     const d = drag.current;
     if (!d) return;
+    if (d.scrub) return scrub(e.clientX);
     const dx = e.clientX - d.x;
     if (Math.abs(dx) > 3) d.moved = true;
     if (!d.moved) return;
@@ -116,8 +185,8 @@ function Lanes({ p, rows, view, setView, sel, onPick, hits }) {
   };
   const onUp = (e) => {
     const d = drag.current;
-    drag.current = null;
-    if (!d || d.moved) return;
+    letGo();
+    if (!d || d.moved || d.scrub) return;
     // a click: the nearest event on that row, within 8 pixels
     const r = e.currentTarget.getBoundingClientRect();
     const px = ((e.clientX - r.left) / r.width) * w;
@@ -132,16 +201,18 @@ function Lanes({ p, rows, view, setView, sel, onPick, hits }) {
     if (best >= 0) onPick(best, false);
   };
   return html`<div class="tl-lanes" ref=${box}>
-    <div class="tl-names" style=${{ paddingTop: HEAD + "px" }}>
+    <div class="tl-names" ref=${names} style=${{ paddingTop: HEAD + "px" }}>
       ${rows.map((r) => html`<div class=${cx("tl-name", r.head ? "tl-head" : "tl-sub", "tl-k-" + r.lane)}
         style=${{ height: ROW + "px" }} ...${tip(r.head ? r.help : "")}>
         ${r.head && r.lane !== "health" && r.names > 1 ? html`<button class="tl-open" aria-label=${"Show each of " + r.label}
           onClick=${() => r.toggle && r.toggle()}><${Twist} open=${r.isOpen} /></button>` : html`<span class="tl-open-gap"></span>`}
         <span class="tl-label">${r.label}</span>${r.head ? html`<span class="tl-count">${r.idx.length}</span>` : null}</div>`)}
     </div>
-    <svg class="tl-svg" width=${w} height=${H} viewBox=${`0 0 ${w} ${H}`} role="img"
+    <div class="tl-stage">
+    <svg class="tl-svg" ref=${svg} width=${w} height=${H} viewBox=${`0 0 ${w} ${H}`} role="img"
       aria-label=${`The game from ${clock(lo)} to ${clock(hi)}`}
-      onWheel=${onWheel} onPointerDown=${onDown} onPointerMove=${onMove} onPointerUp=${onUp}>
+      onWheel=${onWheel} onPointerDown=${onDown} onPointerMove=${onMove} onPointerUp=${onUp} onPointerCancel=${letGo}>
+      <rect class="tl-times" x="0" y="0" width=${w} height=${HEAD} />
       ${ticks.map((t) => html`<g key=${"t" + t}><line x1=${x(t)} x2=${x(t)} y1=${HEAD - 6} y2=${H} class="tl-grid" />
         <text x=${x(t) + 3} y=${12} class="tl-tick">${axisLabel(t, step)}</text></g>`)}
       ${0 >= lo && 0 <= hi ? html`<line x1=${x(0)} x2=${x(0)} y1=${HEAD - 8} y2=${H} class="tl-edge" />` : null}
@@ -150,6 +221,15 @@ function Lanes({ p, rows, view, setView, sel, onPick, hits }) {
       ${rows.map((r, ri) => html`<${Row} key=${r.lane + ":" + r.label + ":" + r.head} r=${r} y=${HEAD + ri * ROW}
         h=${ROW} ev=${ev} lo=${lo} hi=${hi} w=${w} x=${x} sel=${sel} hits=${hits} />`)}
     </svg>
+    <div class="tl-play" ref=${head}>
+      <span class="tl-knob" ref=${knob} role="slider" tabindex="0" aria-label="Playhead" aria-valuemin=${Math.round(p.lo / 1000)}
+        aria-valuemax=${Math.round(p.hi / 1000)} onPointerDown=${onKnobDown} onPointerMove=${onKnobMove}
+        onPointerUp=${letGo} onPointerCancel=${letGo} onKeyDown=${onKnobKey}
+        ...${tip("Drag to any moment of the game. The arrow keys move it 1 second, or 10 with Shift.")}></span>
+      <div class="tl-dots" style=${{ top: HEAD + "px" }}>${rows.map((r) => html`<i key=${r.lane + ":" + r.label + ":" + r.head}
+        class=${"tl-k-" + r.lane} style=${{ height: ROW + "px" }}></i>`)}</div>
+    </div>
+    </div>
   </div>`;
 }
 
@@ -170,15 +250,20 @@ function Row({ r, y, h, ev, lo, hi, w, x, sel, hits }) {
     for (const [b, n] of bins) parts.push(html`<rect x=${b * 3} y=${y + 3} width="3" height=${h - 6}
       class=${cx("tl-mark", cls)} style=${{ opacity: 0.25 + 0.75 * (n / top) }} />`);
   } else {
+    const isBig = (e) => r.lane === "mark" || r.lane === "crash" || (r.lane === "mode" && /^(started|stopped|start refused)/.test(e[3]));
+    const bigs = r.head ? vis.filter((i) => isBig(ev[i])).map((i) => x(ev[i][0])) : [];
     let lastLabel = -1e9;
     for (const i of vis) {
       const e = ev[i], px = x(e[0]);
       const on = i === sel, hit = hits && hits.has(i);
-      const big = r.lane === "mark" || r.lane === "crash" || (r.lane === "mode" && /^(started|stopped|start refused)/.test(e[3]));
+      const big = isBig(e);
       parts.push(html`<rect x=${px - (big ? 1.5 : 1)} y=${y + (big ? 2 : 5)} width=${big ? 3 : 2} height=${h - (big ? 4 : 10)}
         class=${cx("tl-mark", cls, on && "tl-sel", hit && "tl-hit")} />`);
       if (big && r.head && px - lastLabel > 90) {
-        parts.push(html`<text x=${px + 4} y=${mid + 4} class="tl-evlabel">${r.lane === "mode" ? e[2] + " " + e[3].split(" ")[0] : e[3].slice(0, 28)}</text>`);
+        // the words end where the next event's mark is
+        const next = bigs.find((b) => b > px + 3) || w, room = Math.floor((next - px - 8) / 6);
+        const words = r.lane === "mode" ? e[2] + " " + e[3].split(" ")[0] : e[3].slice(0, 28);
+        parts.push(html`<text x=${px + 4} y=${mid + 4} class="tl-evlabel">${words.length <= room ? words : room > 4 ? words.slice(0, room - 1) + "…" : ""}</text>`);
         lastLabel = px;
       }
     }
@@ -206,6 +291,67 @@ function Context({ p, sel, onPick }) {
   <//>`;
 }
 
+// Play and Pause, how fast, and where in the game it is
+function PlayBar({ player, still }) {
+  const [, again] = useState(0);
+  const at = useRef(null);
+  useEffect(() => player.watch((t, was, how) => {
+    if (how === "state") again((v) => v + 1);
+    if (at.current) at.current.textContent = clock(t).slice(0, -2);
+  }), [player]);
+  return html`<div class="row tl-tools tl-playbar">
+    <${Button} size="sm" kind="primary" icon=${player.playing ? "pause" : "play"} disabled=${still}
+      onClick=${() => (player.playing ? player.pause() : player.play())}
+      title=${still ? STILL_WORDS : "Plays the game from the playhead. Space does the same."}>${player.playing ? "Pause" : "Play"}<//>
+    <${Button} size="sm" onClick=${() => player.seek(player.lo)}>Back to the start<//>
+    <${Seg} value=${player.speed} disabled=${still} onChange=${(v) => player.setSpeed(v)}
+      options=${SPEEDS.map((v) => ({ value: v, label: v + "x", title: v === 1 ? "The speed the game was played at" : `${v} times as fast` }))} />
+    <span class="tl-clock"><b ref=${at}>${clock(player.t).slice(0, -2)}</b> / ${clock(player.hi).slice(0, -2)}</span>
+    ${still ? html`<span class="small muted">${STILL_WORDS}</span>` : null}
+  </div>`;
+}
+
+// What is on at the playhead: the scores, and a light for each switch and coil the game used
+function Now({ p, ix, player }) {
+  const box = useRef(null);
+  const some = (map) => [...map.entries()].sort((a, b) => b[1].hits.length - a[1].hits.length).slice(0, LAMPS)
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  const sw = useMemo(() => some(ix.switches), [ix]), co = useMemo(() => some(ix.coils), [ix]);
+  useLayoutEffect(() => {
+    const q = (s) => [...box.current.querySelectorAll(s)];
+    const lamps = [...q(".tl-lamps-switch .tl-lamp").map((el, i) => [el, sw[i][1], true]),
+      ...q(".tl-lamps-coil .tl-lamp").map((el, i) => [el, co[i][1], false])];
+    const scores = q(".tl-score b"), ball = box.current.querySelector(".tl-ball");
+    const draw = (t) => {
+      const ms = LIT_MS * player.speed;
+      for (const [el, s, isSwitch] of lamps) {
+        const on = (isSwitch && closedAt(s, t)) || litAt(s.hits, t, ms);
+        if (el.lit !== on) { el.lit = on; el.classList.toggle("on", on); }
+      }
+      [...ix.players.values()].forEach((s, i) => {
+        const v = scoreAt(s, t).toLocaleString();
+        if (scores[i].textContent !== v) scores[i].textContent = v;
+        const up = litAt(s.at, t, ms);
+        if (scores[i].lit !== up) { scores[i].lit = up; scores[i].classList.toggle("on", up); }
+      });
+      const words = ballAt(ix, t) || "Before the first ball";
+      if (ball.textContent !== words) ball.textContent = words;
+    };
+    draw(player.t);
+    return player.watch(draw);
+  }, [player, ix]);
+  const lamps = (lane, label, help, list, of) => list.length ? html`<div class=${"tl-lamps tl-lamps-" + lane + " tl-k-" + lane}>
+    <span class="tl-lamps-hd" ...${tip(help)}>${label}</span>
+    <div class="tl-lamps-in">${list.map(([name]) => html`<span key=${name} class="tl-lamp">${name}</span>`)}
+      ${of > list.length ? html`<span class="small muted">and ${of - list.length} more</span>` : null}</div></div>` : null;
+  return html`<div class="tl-now" ref=${box} role="group" aria-label="At the playhead">
+    <div class="tl-scores"><span class="tl-ball"></span>
+      ${[...ix.players.keys()].map((who) => html`<span key=${who} class="tl-score">${ix.players.size > 1 ? html`<em>Player ${who}</em>` : null}<b></b></span>`)}</div>
+    ${lamps("switch", "Switches", "Every switch that moved in this game. Lit while it is closed.", sw, ix.switches.size)}
+    ${lamps("coil", "Coils", "Every coil that fired in this game. Lights as it fires.", co, ix.coils.size)}
+  </div>`;
+}
+
 export function GameTimeline({ n }) {
   const tl = n.tl || {};
   const p = tl.page;
@@ -214,6 +360,26 @@ export function GameTimeline({ n }) {
   const [sel, setSel] = useState(-1);
   const [find, setFind] = useState("");
   const [said, setSaid] = useState("");
+  const still = useStill();
+  const ix = useMemo(() => p && indexOf(p), [p]);
+  const player = useMemo(() => p && makePlayer({ lo: p.lo, hi: p.hi, frame: (f) => requestAnimationFrame(f), drop: (i) => cancelAnimationFrame(i) }), [p]);
+  const follow = useRef(true);        // the lanes keep up with the playhead, until moved away from it by hand
+  const shown = useRef(view);
+  shown.current = view;
+  const look = (v) => { follow.current = !!player && player.t >= v[0] && player.t <= v[1]; setView(v); };
+  useEffect(() => {
+    if (!player) return;
+    const off = player.watch((t, was, how) => {
+      if (how === "state") { if (player.playing) follow.current = true; else return; }
+      if (how === "play" && !follow.current) return;
+      const [lo, hi] = shown.current, len = hi - lo;
+      if (t >= lo && t <= (how === "play" && hi < p.hi ? hi - len / 10 : hi)) return;
+      const nlo = Math.max(p.lo, Math.min(t - len / 10, p.hi - len));
+      if (nlo !== lo) setView(shown.current = [nlo, nlo + len]);
+    });
+    return () => { off(); player.pause(); };
+  }, [player]);
+  useEffect(() => { if (still && player) player.pause(); }, [still, player]);
   useEffect(() => {
     if (!p) return;
     setView([p.lo, p.hi]);
@@ -224,6 +390,11 @@ export function GameTimeline({ n }) {
   }, [p && p.key, p && p.origin]);
   useEffect(() => {
     const onKey = (e) => {
+      if (e.key === " " && player && !still && !e.defaultPrevented && !e.target.closest("button, input, select, textarea, a, [contenteditable]")) {
+        e.preventDefault();
+        if (player.playing) player.pause(); else player.play();
+        return;
+      }
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector(".scrim, body > div > .menu")) return;
       e.preventDefault();
@@ -231,7 +402,7 @@ export function GameTimeline({ n }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [player, still]);
   const base = useRows(p, open);
   const rows = base.map((r) => r.head ? { ...r, isOpen: !!open[r.lane], toggle: () => setOpen({ ...open, [r.lane]: !open[r.lane] }) } : r);
   const f = find.trim().toLowerCase();
@@ -250,16 +421,20 @@ export function GameTimeline({ n }) {
   }, [p && p.key]);
   function pick(i, centre) {
     setSel(i);
-    if (!centre || !p) return;
+    if (!p) return;
     const t = p.events[i][0];
     const [lo, hi] = view;
-    if (t >= lo && t <= hi && hi - lo <= 60000) return;
-    const half = Math.min(Math.max((hi - lo) / 2, 1000), 10000);
-    setView([t - half, t + half]);
+    if (centre && !(t >= lo && t <= hi && hi - lo <= 60000)) {
+      const half = Math.min(Math.max((hi - lo) / 2, 1000), 10000);
+      setView(shown.current = [t - half, t + half]);
+    }
+    follow.current = true;
+    player.seek(t);
   }
   function jump(test, dir = 1) {
     if (!p) return;
-    const from = sel >= 0 ? p.events[sel][0] : dir > 0 ? view[0] - 1 : view[1] + 1;
+    // from the playhead, or from what is shown while that has not left the start
+    const from = player.t > p.lo ? player.t : dir > 0 ? view[0] - 1 : view[1] + 1;
     const ev = p.events;
     if (dir > 0) {
       for (let i = 0; i < ev.length; i++) if (ev[i][0] > from && test(ev[i], i)) return pick(i, true);
@@ -269,11 +444,11 @@ export function GameTimeline({ n }) {
     setSaid("None further on.");
   }
   const zoom = (fct) => {
-    const [lo, hi] = view, c = sel >= 0 && p.events[sel][0] >= lo && p.events[sel][0] <= hi ? p.events[sel][0] : (lo + hi) / 2;
+    const [lo, hi] = view, c = player.t > p.lo && player.t >= lo && player.t <= hi ? player.t : (lo + hi) / 2;
     let nlo = c - (c - lo) * fct, nhi = c + (hi - c) * fct;
     if (nhi - nlo < 20) return;
     if (nhi - nlo > p.hi - p.lo) { nlo = p.lo; nhi = p.hi; }
-    setView([nlo, nhi]);
+    look([nlo, nhi]);
   };
   const copy = () => {
     const lanes = rows.filter((r) => r.head).map((r) => r.lane);
@@ -295,14 +470,18 @@ export function GameTimeline({ n }) {
         <span class="grow"></span>
         <${Button} disabled=${!p} onClick=${() => call("network.timeline_replay")}
           title="Opens the Emulate tab with this game ready to play back, switch for switch, on the emulator.">Replay this on the emulator<//>
+        <${Button} disabled=${tl.busy} onClick=${() => call("network.timeline_open_emulator")}
+          title="Lists the games the emulator recorded on this computer.">Open an emulator game<//>
         <${Button} onClick=${() => call("network.timeline_open_zip")}>Open a logs zip…<//>
         <${Button} kind="ghost" icon="x" title="Close (Esc)" label="Close" onClick=${() => call("network.timeline_close")} />
       </div>
       ${p ? html`
         <${Summary} p=${p} />
         ${(p.notes || []).map((t) => html`<p class="small muted tl-note">${t}</p>`)}
+        <${PlayBar} player=${player} still=${still} />
+        <${Now} key=${p.key + p.origin} p=${p} ix=${ix} player=${player} />
         <div class="row tl-tools">
-          <${Button} size="sm" onClick=${() => setView([p.lo, p.hi])} title="Show the whole game">Whole game<//>
+          <${Button} size="sm" onClick=${() => look([p.lo, p.hi])} title="Show the whole game">Whole game<//>
           <${Button} size="sm" onClick=${() => zoom(0.5)} title="Zoom in. The mouse wheel zooms too.">Zoom in<//>
           <${Button} size="sm" onClick=${() => zoom(2)}>Zoom out<//>
           <span class="small muted">${span(view[1] - view[0])} shown. Drag to move along.</span>
@@ -324,7 +503,8 @@ export function GameTimeline({ n }) {
             title="Copies what is shown, as text, ready to paste into a ticket or a message.">Copy what's shown<//>
           ${said ? html`<span class="small" role="status">${said}</span>` : null}
         </div>
-        <${Lanes} p=${p} rows=${rows} view=${view} setView=${setView} sel=${sel} onPick=${pick} hits=${hits} />
+        <${Lanes} p=${p} rows=${rows} view=${view} setView=${look} sel=${sel} onPick=${pick} hits=${hits}
+          player=${player} ix=${ix} still=${still} />
         ${empty.length ? html`<p class="small muted tl-note">Nothing recorded: ${empty.join(", ")}.</p>` : null}
         ${sel >= 0 ? html`<${Context} p=${p} sel=${sel} onPick=${pick} />`
           : html`<p class="small muted tl-note">Click an event to see what happened 2 seconds either side of it.</p>`}

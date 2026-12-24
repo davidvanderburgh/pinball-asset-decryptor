@@ -135,6 +135,10 @@ class ScenesTab(TabService):
         self.godot.set_wipe(on)
 
     @rpc
+    def g_fan(self, on):
+        return self.godot.fan_out(on)
+
+    @rpc
     def g_move(self, path, dx, dy):
         return self.godot.move(path, dx, dy)
 
@@ -178,6 +182,10 @@ class ScenesTab(TabService):
     @rpc
     def a_wipe(self, on):
         self.ap.set_wipe(on)
+
+    @rpc
+    def a_fan(self, on):
+        return self.ap.fan_out(on)
 
     @rpc
     def a_move(self, path, dx, dy):

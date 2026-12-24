@@ -42,6 +42,7 @@ from .. import compat
 from ...core import rigslot, runtime, timesync
 from .. import emulate_pb_core as pb
 from .. import runtime_prompt as _runtime_ui
+from ...plugins.pb.boot_steps import PbBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
@@ -629,6 +630,7 @@ class EmulatePBTab(RigTabMixin, TabService):
         self._starting = True
         self._cancelling = False
         self._started_here = True
+        self._boot_begin(PbBoot)
         self._set_go("Cancel", True)
 
         # sound always on, on both rigs: Volume / Mute follow live through
@@ -660,34 +662,20 @@ class EmulatePBTab(RigTabMixin, TabService):
                 rc = self._run_streaming(
                     pb.rig_cmd_root("watch.sh", _rig.wsl_path(path),
                                     kind=kind, env=env),
-                    timeout=3600, on_line=self._footer_line)
+                    timeout=3600)
                 if self._cancelling:
                     self._started_here = False
                     self._log("PB: start canceled.")
-                elif rc not in (0, None):
-                    self._log("PB: start failed (exit %d). %s"
-                              % (rc, pb.exit_text(kind, rc)))
-                else:
+                    self._post(self._boot_clear)
+                elif self._start_over(rc, pb.exit_text(kind, rc)):
                     self._open_switches()
             except Exception as exc:                       # noqa: BLE001
-                self._log("PB: start failed: %s" % exc)
+                self._start_broke(exc)
             finally:
                 self._release()
 
         threading.Thread(target=work, daemon=True,
                          name="pad-pb-start").start()
-
-    def _footer_line(self, line):
-        for head, kind, pct, text in pb.FOOTER_STEPS:
-            if line.startswith(head):
-                self._footer(kind, pct, text)
-                return
-        if line.startswith("progress "):
-            try:
-                pct = int(line.split()[1])
-            except (IndexError, ValueError):
-                return
-            self._footer("copy", pct, "Unpacking the game… %d%%" % pct)
 
     def _stop_async(self):
         if self._refuse_off():
@@ -696,6 +684,7 @@ class EmulatePBTab(RigTabMixin, TabService):
         self._go_busy = True
         self._started_here = False
         self._set_go("Stopping…", False)
+        self._boot_clear()
         self._close_switches()
         kind = self._kind
 

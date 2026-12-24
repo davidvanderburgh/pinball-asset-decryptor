@@ -169,8 +169,9 @@ def test_a_waiting_size_check_goes_before_all_but_the_two_beside(tmp_path, snaps
 def test_a_band_keeps_its_key_when_its_place_changes():
     from pinball_decryptor.webui.multiboot_panel import band_keys
     before = band_keys([("Image 1 - a.raw", 1, "image"), ("Image 2 - b.raw", 1, "image"),
-                        ("Image 3 - a.raw", 1, "image"), ("Free for updates", 1, "free")])
-    after = band_keys([("Image 1 - b.raw", 1, "image"), ("Free for updates", 9, "free")])
+                        ("Image 3 - a.raw", 1, "image"), ("Free for updates", 1, "free")],
+                       ["a.raw", "b.raw", "a.raw"])
+    after = band_keys([("Image 1 - b.raw", 1, "image"), ("Free for updates", 9, "free")], ["b.raw"])
     assert len(set(before)) == 4
     assert after == [before[1], before[3]]
 

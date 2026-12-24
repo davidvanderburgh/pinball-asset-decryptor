@@ -89,7 +89,7 @@ The last row is how much of what could apply each platform has.
 | Video quality report | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Video source search | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Random clips | PAD-2358 | PAD-2358 | · | · | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
-| Theme video look and music |  |  | · | · | · |  |  |  |  | · |  | PAD-2377 | ✓ | · | · | · | · |
+| Theme video look and music |  |  | · | · | · |  |  |  |  | · |  | ✓ | ✓ | · | · | · | · |
 | Godot projects | · | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Build queue | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Write list shows settings, clips and modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 68% | 67% | 29% | 58% | 15% | 70% | 81% | 41% | 73% | 15% | 75% | 97% | 100% | 53% | 79% | 15% | 36% |
+| **Share of what applies** | 68% | 67% | 29% | 58% | 15% | 70% | 81% | 41% | 73% | 15% | 75% | 98% | 100% | 53% | 79% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 

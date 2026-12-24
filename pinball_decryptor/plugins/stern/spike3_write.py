@@ -673,7 +673,7 @@ def _sidx_new_files(reader, jobs, work, log):
 def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, hand_setting=0, saved_setting=0,
                 cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None, comp_setting=0, video_setting=0,
                 history_setting=0, shared_cfg="", boot_cfg="", practice=None, online_setting=0,
-                scene_sets=None, image_setting=0, battle_rows=None, cap_setting=0,
+                scene_sets=None, image_setting=0, theme_setting=0, battle_rows=None, cap_setting=0,
                 look_settings=None, quiet_setting=0, start_rows=None):
     """PAD-1272: ``(plan, remove)`` - the project's modes for this card, and its score
     feed (:func:`.spike3_modes.plan`, or None), and whether the card carries an
@@ -691,6 +691,7 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                                   shared_cfg=shared_cfg, boot_cfg=boot_cfg, practice=practice,
                                   online_setting=online_setting,                      # PAD-2142
                                   scene_sets=scene_sets, image_setting=image_setting,   # PAD-2144
+                                  theme_setting=theme_setting,                        # PAD-2377
                                   battle_rows=battle_rows,                            # PAD-2251
                                   cap_setting=cap_setting,                            # PAD-2399
                                   look_settings=look_settings,                        # PAD-2410
@@ -860,7 +861,10 @@ def write_card(original_path, assets_dir, output_path, log=None,
         if progress:
             progress(97, 100, "Planning the operator menu, modes and sounds...")
         menu = spike3_menu.plan(assets_dir, reader, os.path.join(work, "menu"), log,
-                                image_names=(scene_sets or {}).get("names") or ())
+                                image_names=(spike3_menu.image_row_asked(assets_dir)
+                                             if scene_sets else ()),
+                                theme_names=(spike3_menu.themes_row_asked(assets_dir)
+                                             if scene_sets else ()))
         coop_setting = menu.live(MS.COOP_PLAY) if menu is not None else 0
         coop_ok = bool(coop_setting) or not spike3_menu.coop_row_asked(assets_dir)
         hand_setting = menu.live(MS.HANDICAP) if menu is not None else 0
@@ -886,6 +890,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
         start_rows = ({k: menu.live(k) for k in (MS.CUSTOM_MENUS, MS.MENU_COUNTDOWN) if menu.live(k)}
                       if menu is not None else {})
         image_setting = menu.live(MS.IMAGE_SET) if menu is not None else 0          # PAD-2144
+        theme_setting = menu.live(MS.THEMES) if menu is not None else 0             # PAD-2377
         online_setting = menu.live(MS.ONLINE_COOP) if menu is not None else 0      # PAD-2142
         battle_rows = spike3_menu.battle_live(menu)                                 # PAD-2251
         mplan, mremove = _plan_modes(assets_dir, reader, work, log, coop_setting=coop_setting,
@@ -894,7 +899,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
                                      coop_rows=coop_rows, comp_setting=comp_setting, video_setting=video_setting,
                                      history_setting=history_setting, shared_cfg=shared_cfg, boot_cfg=boot_cfg,
                                      practice=practice, online_setting=online_setting,
-                                     scene_sets=scene_sets, image_setting=image_setting,
+                                     scene_sets=scene_sets, image_setting=image_setting, theme_setting=theme_setting,
                                      battle_rows=battle_rows, cap_setting=cap_setting,
                                      look_settings=look_settings, quiet_setting=quiet_setting,
                                      start_rows=start_rows)

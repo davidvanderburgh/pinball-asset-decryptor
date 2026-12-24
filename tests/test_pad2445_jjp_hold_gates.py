@@ -257,21 +257,21 @@ int main(void) {
 def test_the_cap_gives_the_ball_back(tmp_path):
     out = _pk(tmp_path, r"""
     H = &M; takes = 2001;
-    CHECK(settle_gate(&scoop) == 1); pk_gate(&scoop, 3); dw_out(&scoop);
+    CHECK(settle_gate(&scoop) == 1); pk_gate(&scoop, 3); dw_out(&scoop, 0);
     CHECK(ticks == PK_CAP && kills == 1 && runs == 0 && !alive);""")
     assert '"KTR": mbd_scoop gave the ball back after 1.29 s (the game was still waiting; let go at the cap)' in out
 
 
 def test_a_prekick_that_is_done_early_is_not_cut(tmp_path):
     out = _pk(tmp_path, r"""
-    H = &M; takes = 60; settle_gate(&scoop); pk_gate(&scoop, 3); dw_out(&scoop);
+    H = &M; takes = 60; settle_gate(&scoop); pk_gate(&scoop, 3); dw_out(&scoop, 0);
     CHECK(ticks == 60 && runs == 1 && kills == 0);""")
     assert '"KTR": mbd_scoop gave the ball back after 0.88 s' in out
 
 
 def test_the_games_own_play_waits_as_long_as_it_likes(tmp_path):
     out = _pk(tmp_path, r"""
-    takes = 2001; settle_gate(&scoop); pk_gate(&scoop, 3); dw_out(&scoop);
+    takes = 2001; settle_gate(&scoop); pk_gate(&scoop, 3); dw_out(&scoop, 0);
     CHECK(ticks == 2001 && runs == 1 && kills == 0);""")
     assert not any("gave the ball back" in x for x in out)
 
@@ -288,9 +288,17 @@ def test_without_a_proc_the_wait_is_short(tmp_path):
     H = &M; pk_gate(&scoop, 3); CHECK(runs == 1 && ticks == PK_PLAIN);""")
 
 
+def test_the_ball_search_on_an_empty_hole_is_not_a_stay(tmp_path):
+    """Seen live on Guns N' Roses: the settle ran at power-up, the ball search kicked a minute later."""
+    out = _pk(tmp_path, """
+    H = &M; settle_gate(&scoop); T += 60000; dw_out(&scoop, 0);
+    dw_out(&scoop, 1);""")
+    assert len([x for x in out if "gave the ball back" in x]) == 1
+
+
 def test_a_ball_the_mode_holds_says_so(tmp_path):
     out = _pk(tmp_path, r"""
-    H = &M; takes = 60; settle_gate(&scoop); pk_gate(&scoop, 3); dw_kept(&scoop); T += 5000; dw_out(&scoop);""")
+    H = &M; takes = 60; settle_gate(&scoop); pk_gate(&scoop, 3); dw_kept(&scoop); T += 5000; dw_out(&scoop, 0);""")
     assert '"KTR": mbd_scoop gave the ball back after 5.88 s (held by the mode)' in out
     v = _src("jjp_vmode.c")
     assert "if (hb.on && hb_keep(self, n)) { dw_kept(self); return 1; }" in v

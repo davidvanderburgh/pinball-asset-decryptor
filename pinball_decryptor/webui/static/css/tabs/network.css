@@ -225,13 +225,13 @@ html:not(.bp-1100) .tl-wrap .mh-hd .btn, html:not(.bp-1100) .tl-wrap .mh-hd h2 {
 .tl-scores { display: flex; align-items: baseline; gap: 18px; }
 .tl-ball { min-width: 130px; color: var(--ink-3); }
 .tl-score em { font-style: normal; font-size: 12px; color: var(--ink-3); margin-right: 6px; }
-.tl-score b { font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; transition: color .25s; }
+.tl-score b { font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; transition: color var(--dur-slow); }
 .tl-score b.on { color: #14a3a3; transition-duration: 0s; }
 .tl-lamps { display: flex; gap: 8px; }
 .tl-lamps-hd { width: 62px; flex: none; font-size: 12px; font-weight: 600; padding-top: 2px; }
 .tl-lamps-in { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .tl-lamp { font-size: 11px; line-height: 16px; padding: 0 7px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink-3);
-  white-space: nowrap; transition: background-color .25s, color .25s, border-color .25s; }
+  white-space: nowrap; transition: background-color var(--dur-slow), color var(--dur-slow), border-color var(--dur-slow); }
 .tl-lamp.on { background: var(--tl-c); border-color: var(--tl-c); color: #fff; transition-duration: 0s; }
 html.bp-1100 .tl-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* PAD-2292: the phone page: the code stays black on white in both themes, cameras read it badly the other way round */

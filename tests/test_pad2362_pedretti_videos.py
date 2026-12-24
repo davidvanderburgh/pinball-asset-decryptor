@@ -6,6 +6,7 @@ import pytest
 
 from pinball_decryptor.core import image_videos as iv
 from pinball_decryptor.core import registry
+from pinball_decryptor.core import source_match
 from pinball_decryptor.core.audio import find_ffmpeg
 from tests import synthetic
 
@@ -40,6 +41,12 @@ def _search(ped, tmp_path, built, stock, project):
                                  [str(tmp_path / "empty")])
 
 
+@pytest.fixture
+def no_picture(monkeypatch):
+    """What ffmpeg finds in these stand-in clips, on a computer without it too."""
+    monkeypatch.setattr(source_match, "fingerprint", lambda *a, **k: None)
+
+
 def test_only_the_clips_come_out_at_their_slot_paths(ped, tmp_path):
     code = _code(tmp_path / "pinball-fh2-10.code", {
         A: b"one", EXTRA: b"bg", FH2 + "pictures/p.png": b"png"})
@@ -52,7 +59,7 @@ def test_only_the_clips_come_out_at_their_slot_paths(ped, tmp_path):
     assert slots == {A, EXTRA}
 
 
-def test_the_kits_own_patch_clip_is_not_the_users(ped, tmp_path):
+def test_the_kits_own_patch_clip_is_not_the_users(ped, tmp_path, no_picture):
     stock = _code(tmp_path / "s" / "pinball-fh2-10.code",
                   {A: b"one", B: b"two"})
     _code(tmp_path / "s" / "pinball-fh2-1010_1.code", {EXTRA: b"bg"},
@@ -65,7 +72,7 @@ def test_the_kits_own_patch_clip_is_not_the_users(ped, tmp_path):
     assert r["unnamed"] == []
 
 
-def test_another_build_beside_the_stock_hides_nothing(ped, tmp_path):
+def test_another_build_beside_the_stock_hides_nothing(ped, tmp_path, no_picture):
     stock = _code(tmp_path / "pinball-fh2-10.code", {A: b"one"})
     _code(tmp_path / "pinball-fh2-old.code", {A: b"mine"}, with_packs=False)
     built = _code(tmp_path / "pinball-fh2-mine.code", {A: b"mine"},

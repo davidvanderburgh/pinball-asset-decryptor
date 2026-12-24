@@ -340,14 +340,14 @@ def shots(url, art, game, api, name="after_%s-watch.png"):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         b = p.chromium.launch(channel="msedge")
-        page = b.new_page(viewport={"width": 1440, "height": 1100})
+        page = b.new_page(viewport={"width": 1440, "height": 1500})
         page.add_init_script("try { localStorage.setItem('pad.log.open', '0'); "
                              "localStorage.setItem('pad.hint.mymachines', '1'); } catch (e) {}")
         page.goto(url + "&motion=1")
         page.wait_for_function("window.__padReady === true", timeout=60000)
         first = "[data-bk-path]" if name.startswith("before") else ".bk-watch"
         page.wait_for_selector(first, timeout=30000)
-        page.evaluate("s => document.querySelector(s).scrollIntoView({block: 'start'})", first)
+        page.evaluate("document.querySelector('.bk-vars').scrollIntoView({block: 'start'})")   # the live values
         page.wait_for_timeout(1300)
         page.screenshot(path=os.path.join(art, name % game))
         if name == "after_%s-watch.png":

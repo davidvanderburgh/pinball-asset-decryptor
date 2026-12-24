@@ -78,8 +78,9 @@ The last row is how much of what could apply each platform has.
 | Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Quiet hours |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
+| Copy update to USB stick | ✓ | ✓ | · | · | · | ✓ | · | ✓ | ✓ | · | ✓ | · | · | · |  | · | · |
 | Share reel | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 49% | 49% | 23% | 30% | 15% | 53% | 63% | 25% | 58% | 15% | 61% | 86% | 100% | 36% | 83% | 15% | 31% |
+| **Share of what applies** | 50% | 50% | 23% | 30% | 15% | 53% | 63% | 26% | 59% | 15% | 62% | 86% | 100% | 36% | 79% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 
@@ -91,5 +92,7 @@ Why a cell is · (can't apply there):
 - **Insider Connected notice**: only Stern Spike 2 and Spike 3 games have Insider Connected.
 - **Pick while extracting**: these have no Replace tabs to open while an Extract runs.
 - **Scenes**: Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
+- **Copy update to USB stick**: these take new code as ROM chips, not from a USB stick.
+- **Copy update to USB stick**: Write makes a whole card or drive for a Stern Spike or Chicago Gaming machine, not an update file, and Jersey Jack's Write already makes the install stick itself.
 - **See it in the game**: a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it is, without the project's edits.
 <!-- end of parity matrix -->

@@ -118,3 +118,11 @@ html.bp-640 .wr-frow > .lbl { grid-column: 1 / 3; }
 .wq-path { overflow-wrap: anywhere; }
 .wq-note { white-space: pre-line; max-height: 150px; overflow: auto; margin-top: 4px; user-select: text; }
 .wq-acts { gap: 2px; flex: none; }
+
+/* the Copy to USB stick window */
+.modal.wu .bd { display: flex; flex-direction: column; gap: 12px; }
+.wu-kv { align-items: start; }
+.wu-path { overflow-wrap: anywhere; }
+.wu-line { margin: 0; }
+.wu-run { display: flex; flex-direction: column; gap: 6px; }
+.wu-steps { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }

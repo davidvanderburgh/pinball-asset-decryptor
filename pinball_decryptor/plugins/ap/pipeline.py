@@ -229,5 +229,5 @@ class WritePipeline(BasePipeline):
             f"Output: {self.output_pkg}\n"
             f"Modified files: {len(changed)}\n\n"
             f"Copy to a FAT32 USB drive named like "
-            f"'<game>-gamecode_YYYY.MM.DD.pkg' and run the in-game "
+            f"'<game>-gamecode_YY.MM.DD.pkg' and run the in-game "
             f"code update from the coin-door menu.")

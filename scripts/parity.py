@@ -70,7 +70,7 @@ ROM = {"Capcom", "DE", "Sega", "SAM", "Whitestar", "WPC"}
 ROM_WHY = "a ROM machine"
 
 #: features a ROM machine can still have: they work on its ROM images here
-ROM_ROWS = {"Extract", "Replace Audio", "Replace Images", "Replace Text", "Write",
+ROM_ROWS = {"Extract", "Replace Audio", "Replace Images", "Replace Text", "Write", "Copy update to USB stick",
             "Mod Pack", "Compare", "Emulate", "Visual Pinball",
             "PinMAME capture", "Auto-transcribe", "Music ID", "Default Settings"}
 
@@ -177,6 +177,7 @@ CORE_ROWS = [
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2 first
+    ("Copy update to USB stick", _core("usb_update")),   # PAD-2365 every maker whose games update from a stick
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
 ]
 
@@ -207,6 +208,11 @@ CANT = [
      "Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, "
      "and Dutch Pinball's screens are Python code and encoded clips, so there is no "
      "layout file to edit (PAD-2160)"),
+    ("Copy update to USB stick", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
+     "these take new code as ROM chips, not from a USB stick"),
+    ("Copy update to USB stick", {"Spike 1", "Spike 2", "Spike 3", "CGC", "JJP"},
+     "Write makes a whole card or drive for a Stern Spike or Chicago Gaming machine, not an update file, "
+     "and Jersey Jack's Write already makes the install stick itself"),
     ("See it in the game", {"Spike 1"},
      "a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it "
      "is, without the project's edits"),

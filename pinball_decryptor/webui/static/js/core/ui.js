@@ -6,7 +6,7 @@
 
 import { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback }
   from "../vendor/preact-htm.js";
-import { call, setField } from "./rpc.js";
+import { call, setField, holdUnsent, dropUnsent } from "./rpc.js";
 import { byHand, rowSlider } from "./rowslide.js";
 import { arrivals, shiftOf } from "./arrivals.js";
 import { dropLeavingMenus, enterPage, leaveMenu, pictureOf, worked } from "./motion.js";
@@ -1043,4 +1043,4 @@ export function thumbUrl(path, w, h, ver = "") {
   return mediaUrl(path).replace("/media?", "/thumb?") + `&w=${Math.ceil(w * k)}&h=${Math.ceil(h * k)}`
     + (ver ? "&v=" + encodeURIComponent(ver) : "");
 }
-export { call, setField };
+export { call, setField, holdUnsent, dropUnsent };

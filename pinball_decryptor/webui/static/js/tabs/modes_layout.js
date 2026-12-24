@@ -8,7 +8,7 @@
 // modes.jjp_place(scope, key, box) and modes.jjp_panel_word(scope, word). Every move writes at once
 // through the same save as the form, so the check runs after it.
 
-import { html, useEffect, useRef, useState, Button, Select, call, cx, mediaUrl } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Button, Select, call, holdUnsent, dropUnsent, cx, mediaUrl } from "../core/ui.js";
 
 const SNAP_PX = 6;        // screen pixels: a box edge or centre this close to a guide snaps to it
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -251,8 +251,12 @@ export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse 
       boxes[kk] = b;
     });
     setNudged({ boxes });
-    clearTimeout(nudgeT.current);
-    nudgeT.current = setTimeout(() => placeAll(boxes), 350);
+    const was = nudgeT.current;
+    if (was) { clearTimeout(was.timer); dropUnsent(was.send); }
+    const send = () => { clearTimeout(mine.timer); dropUnsent(send); return placeAll(boxes); };   // PAD-2411: any other call sends it first
+    const mine = { send, timer: setTimeout(send, 350) };
+    nudgeT.current = mine;
+    holdUnsent(send);
   };
 
   const cur = byKey[sel];

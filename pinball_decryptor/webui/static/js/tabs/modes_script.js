@@ -9,7 +9,7 @@
 // CodeEditor colors the words and numbers the lines; the C it makes is shown in it, and a mode written in C is edited
 // in it too (modes.js CodePane), so C no longer needs the OS's editor.
 
-import { html, useEffect, useRef, useState, Button, Note, tip, cx, call } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Button, Note, tip, cx, call, holdUnsent, dropUnsent } from "../core/ui.js";
 import { tabKey } from "../core/tabkey.js";
 import { hatTemplates, hatLabel, stmtTemplates, stmtLabel } from "./modes_blocks.js";
 
@@ -198,17 +198,19 @@ export function ScriptView({ c, pg }) {
       if (!live || !r || typeof r.text !== "string") return;
       mine.current = progJson;
       seq.current += 1;
-      clearTimeout(timer.current);
+      unwait();
       setText(r.text);
       setErr(null);
       setReading(false);
     });
     return () => { live = false; };
   }, [progJson]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const waiting = useRef(null);         // PAD-2411: the read that waits, done at once by any other call and on leaving
+  useEffect(() => () => { if (waiting.current) waiting.current(); }, []);
+  const unwait = () => { clearTimeout(timer.current); dropUnsent(waiting.current); waiting.current = null; };
   const read = (t) => {
     const n = ++seq.current;
-    Promise.resolve(call(c.read_script_rpc || "modes.blocks_read_script", t)).then((r) => {
+    return Promise.resolve(call(c.read_script_rpc || "modes.blocks_read_script", t)).then((r) => {
       if (n !== seq.current || !r) return;
       setReading(false);
       if (r.error) { setErr({ line: r.line || 0, msg: r.error }); return; }
@@ -220,8 +222,10 @@ export function ScriptView({ c, pg }) {
   const onInput = (t) => {
     setText(t);
     setReading(true);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => read(t), READ_MS);
+    unwait();
+    waiting.current = () => { unwait(); return read(t); };
+    holdUnsent(waiting.current);
+    timer.current = setTimeout(waiting.current, READ_MS);
   };
   const putAt = (lines, end) => {
     const el = ta.current;

@@ -19,7 +19,7 @@
 // work them as on the Color profile tab (a text box keeps its own undo).
 
 import { html, render, useEffect, useLayoutEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, Twist, call,
-         openMenu, pageZoom } from "../core/ui.js";
+         holdUnsent, dropUnsent, openMenu, pageZoom } from "../core/ui.js";
 import { keepOrder, nextSort, sortedOrder } from "../core/colsort.js";
 import { still } from "../core/motion.js";
 import { LINE, LINE_EMPTY, ROOM_MIN, roomFor, makeAim, aimY, landPath, lift, popSlot, stopLanding } from "../core/blockmotion.js";   // PAD-2349
@@ -2129,15 +2129,25 @@ export function useModeProgram(c) {
     hist.current = { past: [], future: [], key: null, when: 0 };
     setProg(progRef.current);
   }, [c.slug]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // PAD-2411: the save that waits, sent at once by any other call (rpc.js) and when the editor closes
+  const waiting = useRef(null);
+  useEffect(() => () => { if (waiting.current) waiting.current(); }, []);
 
   const save = (next) => {
     clearTimeout(timer.current);
+    dropUnsent(waiting.current);
     setSaving(true);
     const slug = slugRef.current;
-    timer.current = setTimeout(() => {
-      Promise.resolve(call(c.save_rpc || "modes.blocks_save", slug, next)).finally(() => setSaving(false));   // PAD-1384
-    }, SAVE_MS);
+    const send = () => {
+      clearTimeout(timer.current);
+      dropUnsent(send);
+      waiting.current = null;
+      return Promise.resolve(call(c.save_rpc || "modes.blocks_save", slug, next))   // PAD-1384
+        .finally(() => { if (!waiting.current) setSaving(false); });
+    };
+    waiting.current = send;
+    holdUnsent(send);
+    timer.current = setTimeout(send, SAVE_MS);
   };
   const show = (next) => { progRef.current = next; setProg(next); save(next); };
   // key: the box changed, so a run of changes to it is one step (none = a step of its own)

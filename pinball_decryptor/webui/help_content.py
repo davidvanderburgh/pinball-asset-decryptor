@@ -2579,6 +2579,10 @@ HELP_CONTENT = {
          "plays with it.\n"
          "- A picture is kept pixel for pixel, only fitted down when it is bigger "
          "than the screen."),
+        ("Spike 3 and Send to machine",
+         "A Spike 3 test card plays no sounds.\n\n"
+         "**Send to machine** puts a test card on a Spike 2 or Spike 3 machine over "
+         "remote access, without taking the card out."),
         ("On the machine",
          "Flippers move between the entries, **START** opens one, **ACTION** goes "
          "back. In a list, START shows the one picked full screen; the flippers "

@@ -424,6 +424,10 @@ as the first one (64 GB) and can write it to an SD card.
   update carries on when you run it again.
 - **Recover** turns each image on a card back into a card of its own, named after the
   card it came from. It keeps the multi-boot card's boot and system partitions.
+- The menu can carry a **TEST CARD** entry with the Test card tab's pictures, videos and
+  scenes. It plays no sounds.
+- **Send to machine** puts a multi-boot card on a machine over remote access, without
+  taking the card out.
 - **Run in emulator** boots the card on the Spike 3 emulator, menu first.
 - Building a Spike 3 card needs Windows with WSL2, or Linux.
 

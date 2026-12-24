@@ -491,6 +491,9 @@ then work much as they do on Spike 2.
 - **The card in a reader** can be extracted in place or saved as an image.
   Writing straight onto it is not offered: Write builds an image, and
   Build / flash puts it on the card.
+- **Flashing** can keep the project's network settings on the card.
+- **Send to machine** puts a test card or a multi-boot card on a machine over
+  remote access.
 - **Default Settings** sets the settings and high scores a fresh card boots
   with. The menu-widening, coin-door and topper patches are Spike 2 only.
 - **Captions** (Play Options) shows each callout's words on the screen while

@@ -37,7 +37,7 @@ PCT_PROBED = 92
 
 def offered(mfr):
     """Does *mfr*'s Emulate tab show its start as steps?"""
-    return mfr.key == "stern" and mfr.current_era == "spike2"  # parity: PAD-2348 shipped here first, the others need a reader of their own rig
+    return mfr.key == "stern" and mfr.current_era == "spike2"  # parity: PAD-2414 the others need a reader of their own rig
 
 
 class Spike2Boot(Boot):

@@ -445,7 +445,7 @@ def auto_pass(games, cap_mb, connect=None, now=None, log=None):
             out.append((m, None, str(e) or e.__class__.__name__))
             continue
         try:
-            # parity: PAD-2157
+            # parity: only Stern cards carry the game recorder (pad-rec)
             if machine_kind(machine) != "stern":
                 out.append((m, None, "not a Stern machine"))
                 continue

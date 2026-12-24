@@ -9,19 +9,20 @@
 #
 # A build is cached by the .fun's size + mtime, so emulating the same file
 # again starts at once, and a rebuilt mod (new mtime) is never confused with
-# the old one.  Only BOF_CACHE_KEEP builds are kept (each is 2-4 GB); the
-# oldest idle ones go first.  The .fun itself is only ever read.
+# the old one.  The app's Extract and Write keep their unpacks here too and use
+# this one's (bofstore.py, PAD-2409).  The app's limit on unpacked games
+# (core/space_keeper.py) says how many stay; BOF_CACHE_KEEP=n, when set, keeps
+# n at most.  The .fun itself is only ever read.
 set -u
 . "$(dirname "$0")/bofpath.sh"
 FUN=${1:-}
 [ -f "$FUN" ] || { echo "prepare.sh: no such file: $FUN" >&2; exit 2; }
 [ -n "${BOF_PASS:-}" ] || { echo "prepare.sh: BOF_PASS not set" >&2; exit 2; }
-KEEP=${BOF_CACHE_KEEP:-2}
+store() { BOF_ROOT="$BOF_ROOT" python3 "$BOF_TOOLS/bofstore.py" "$@"; }
 
 size=$(stat -c %s "$FUN")
-mtime=$(stat -c %Y "$FUN")
-name=$(basename "$FUN" .fun | tr -c 'A-Za-z0-9_\n-' '_')
-DEST="$BOF_CACHE/$name-$size-$mtime"
+DEST=$(store folder --fun "$FUN")
+[ -n "$DEST" ] || { echo "prepare.sh: cannot read $FUN" >&2; exit 2; }
 mkdir -p "$BOF_CACHE"
 
 find_bin() { find "$1" -maxdepth 2 -name '*.x86_64' -type f 2>/dev/null | head -1; }
@@ -41,26 +42,19 @@ if [ -f "$DEST/.complete" ]; then
     exit 0
 fi
 
-# Evict the oldest complete builds beyond KEEP-1 (this one makes KEEP), never
-# one a live rig is running.
-live=$(cat "$BOF_ROOT"/rig*/binary 2>/dev/null)
-ls -1t "$BOF_CACHE"/*/.complete 2>/dev/null | tail -n +"$KEEP" | while read -r c; do
-    d=$(dirname "$c")
-    case "$live" in *"$d"*) continue ;; esac
-    rm -rf "$d"
-done
-rm -rf "$BOF_CACHE"/*.partial
-
-need_kb=$(( size / 1024 * 11 / 10 ))
-free_kb=$(df -Pk "$BOF_CACHE" | awk 'NR==2 {print $4}')
-if [ "$free_kb" -lt "$need_kb" ]; then
-    echo "prepare.sh: need $((need_kb / 1048576 + 1)) GB free in $BOF_CACHE, have $((free_kb / 1048576)) GB" >&2
+# Room for this one (the unpacked game is under twice the .fun): the oldest
+# idle builds go when there is none, never one a live rig is running.
+need=$(( size / 10 * 18 ))
+if ! store room --need "$need" --builds "${BOF_CACHE_KEEP:-0}"; then
+    free_kb=$(df -Pk "$BOF_CACHE" | awk 'NR==2 {print $4}')
+    echo "prepare.sh: need $((need / 1073741824 + 1)) GB free in $BOF_CACHE, have $((free_kb / 1048576)) GB" >&2
     exit 3
 fi
 
-TMP="$DEST.partial"
+TMP="$DEST.$$.partial"
 rm -rf "$TMP"; mkdir -p "$TMP"
-( gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 3 \
+( set -o pipefail      # gpg finds a damaged file at its end, after tar is happy
+  gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 3 \
       --decrypt "$FUN" 3<<<"$BOF_PASS" | tar -xz -C "$TMP" 2>/dev/null ) &
 job=$!
 last=-1
@@ -82,11 +76,19 @@ if [ -z "$bin" ]; then
     echo "prepare.sh: $FUN holds no game binary (*.x86_64)" >&2
     exit 5
 fi
+# What the archive gave, noted before anything below changes it.
+store stamp --fun "$FUN" --dir "$TMP" || true
 chmod 755 "$bin"
 echo "progress 99"
 art "$TMP"
 chmod -R a+rX "$TMP"
-mv "$TMP" "$DEST"
-touch "$DEST/.complete"
+if [ -f "$DEST/.complete" ]; then
+    rm -rf "$TMP"       # a Write kept the same game meanwhile
+else
+    rm -rf "$DEST"
+    touch "$TMP/.complete"
+    mv "$TMP" "$DEST"
+fi
+store trim --fun "$FUN" > /dev/null 2>&1
 echo "progress 100"
 echo "binary=$(find_bin "$DEST")"

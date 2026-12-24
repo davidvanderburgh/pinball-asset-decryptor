@@ -24,6 +24,9 @@ and [Multi-boot cards](multi-boot.md).
   Valhalla first), with a virtual playfield of lights and switches.
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
+- **Practice and accessibility:** hold both flipper buttons in attract to play one
+  mode as a practice game. Color-blind insert colors and spoken scores are set up
+  on the Modes tab, with their rows on the game's settings page.
 - **Planned:** extracting from the Clonezilla `.iso`.
 - Format notes: [docs/AP_PKG_RE.md](../../docs/AP_PKG_RE.md).
 
@@ -49,6 +52,9 @@ and [Multi-boot cards](multi-boot.md).
   Replace Audio. The file keeps its name, which the game needs.
 - **Multi-boot** (Labyrinth): the stock `.fun` and other builds become one
   update with a boot menu. See [Multi-boot cards](multi-boot.md).
+- **Practice and accessibility:** hold both flipper buttons in attract to play one
+  mode as a practice game. Color-blind insert colors and spoken scores are set up
+  on the Modes tab, with their rows on the game's settings page.
 - **Bon Jovi is extract-only for now.** Its `.fun` is a vendor-signed disk
   image, so the app can read every asset but can't build an update or
   emulate it yet. Image Info says how an owner could help; notes in
@@ -212,6 +218,9 @@ per scene.
   build lets this PC log in to the machine, Send it later updates and
   look after its settings and logs. Alice can't take it: it has no update
   to carry it.
+- **Practice and accessibility:** hold both flipper buttons in attract to play one
+  mode as a practice game. Color-blind insert colors and spoken scores are set up
+  on the Modes tab, with their rows on the game's settings page.
 - **Emulate DP** plays either game from its disk image: see
   [Emulate](emulate.md#dutch-pinball).
 

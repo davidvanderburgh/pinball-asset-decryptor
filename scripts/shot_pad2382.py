@@ -6,6 +6,9 @@ Serves <repo> with Chicago Gaming picked and *project* (a folder with the game's
 ``appdata/rom`` in it) as the open project, and photographs the sidebar with the tab
 that is open: Emulate where the maker has one, and Modes with its build card.
 
+PAD2382_IMAGE=<the .img a rig already runs> picks that image and lets the tab ask the
+rig, so the shot shows the running game (PAD_SLOT says which rig).
+
 Needs Playwright (the user site-packages one) and the installed Edge.
 """
 import json
@@ -32,6 +35,7 @@ sys.exit(host.main())
 def main():
     repo, out, when, project = sys.argv[1:5]
     os.makedirs(out, exist_ok=True)
+    image = os.environ.get("PAD2382_IMAGE", "")
     scratch = tempfile.mkdtemp(prefix="pad2382-")
     launcher = os.path.join(scratch, "launch.py")
     with open(launcher, "w", encoding="utf-8") as f:
@@ -43,7 +47,8 @@ def main():
                                              "write_assets": project}}}, f)
     proc, url = webui_shot.start_server(
         settings, scratch, app_cmd=[sys.executable, launcher],
-        extra_env={"PYTHONPATH": site.getusersitepackages()})
+        extra_env=dict({"PYTHONPATH": site.getusersitepackages()},
+                       **({"PAD_UI_NO_RIG": "0"} if image else {})))
     from playwright.sync_api import sync_playwright
     try:
         with sync_playwright() as p:
@@ -66,7 +71,11 @@ def main():
                     webui_shot.api(url, "ui.select_tab", tab)
                 except RuntimeError as e:         # before: the maker has no such tab
                     print(str(e).splitlines()[0])
-                time.sleep(4)
+                if image and name == "emulate":
+                    box = page.locator("input[placeholder*='Installer.img']").first
+                    box.fill(image)
+                    box.press("Tab")
+                time.sleep(12 if image else 4)
                 if name == "modes":
                     b = page.locator("text=/Try it|Put in the project/").first
                     if b.count():

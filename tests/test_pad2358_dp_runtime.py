@@ -119,6 +119,10 @@ class AnimatedLayer(Layer):
     def __init__(self, animation):
         Layer.__init__(self)
         self._animation, self.frame_pointer = animation, 0
+        self.last_frame_index = 0                   # as the game's: a clip plays only after reset_last_frame()
+
+    def reset_last_frame(self):
+        self.last_frame_index = len(self._animation.frames) - 1
 
     @property
     def animation(self):
@@ -126,6 +130,8 @@ class AnimatedLayer(Layer):
 
     def next_frame(self):
         at = self.frame_pointer
+        if at > self.last_frame_index:
+            return None
         self.frame_pointer = min(at + 1, len(self._animation.frames) - 1)
         return self._animation, at
 
@@ -140,6 +146,7 @@ class Sequence(AnimatedLayer):
     def load_animation(self):
         if not self._animation:
             self._animation = Animation().load(self.path + self.anim_name)
+            self.reset_last_frame()
 
 
 class Mode(object):
@@ -151,8 +158,8 @@ class Mode(object):
 
 
 class Surface(object):
-    def __init__(self, size=(8, 4)):
-        self.size, self.blits = size, []
+    def __init__(self, size=(8, 4), flags=0, depth=0):
+        self.size, self.blits, self.flags = size, [], flags
 
     def get_size(self):
         return self.size
@@ -194,7 +201,7 @@ def dp(monkeypatch, tmp_path):
     d.FrameLayer = d.GroupedLayer = d.TextLayer = Layer
     pg = types.ModuleType("pygame")
     pg.mixer = types.SimpleNamespace(Sound=Sound)
-    pg.Surface = Surface
+    pg.Surface, pg.SRCALPHA = Surface, 0x10000
     pg.image = types.SimpleNamespace(load=lambda p: Surface((544, 102)))
     pg.transform = types.SimpleNamespace(smoothscale=lambda pic, size: Surface(size))
     monkeypatch.setitem(sys.modules, "dp", d)
@@ -350,7 +357,8 @@ def test_an_attract_picture_keeps_its_shape_on_black(dp):
     a = _attract(dp, "p.png 4")
     assert a.begin(0, 0.0) and a.until == 4.0
     black = a.layer.a[2][0].a[1]
-    assert a.layer.opaque and black.size == (272, 102) and black.colour == (0, 0, 0)
+    assert a.layer.opaque and black.size == (272, 102) and black.colour == (0, 0, 0, 255)
+    assert black.flags                      # The Big Lebowski dies on a full-screen picture without an alpha channel
     assert black.blits == [((272, 51), (0, 25))]
 
 

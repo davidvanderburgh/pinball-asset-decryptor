@@ -238,7 +238,8 @@ fi
 # big title loads its assets for a minute or more before that.
 for i in $(seq 1 3000); do
     grep -q '^[0-9:]* run_loop' "$AP_RIG/rig.log" && break
-    [ "$i" -gt 50 ] && ! ap_game_alive && break
+    # gone = its start script ended too: a busy PC can take longer than this to get to the game
+    [ "$i" -gt 50 ] && ! ap_game_alive && ! pgrep -f "^bash $AP_RIG/ns.sh" >/dev/null && break
     sleep 0.1
 done
 if ap_game_alive && grep -q '^[0-9:]* run_loop' "$AP_RIG/rig.log"; then

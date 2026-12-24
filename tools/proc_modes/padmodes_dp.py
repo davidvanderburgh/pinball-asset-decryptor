@@ -442,8 +442,9 @@ def make_attract(g, at):
             import dp
             import pygame
             w, h = _display_size(_state["main"])
-            black = pygame.Surface((w, h))
-            black.fill((0, 0, 0))
+            # the game asks a full-screen picture for its alpha channel, and dies on one without
+            black = pygame.Surface((w, h), pygame.SRCALPHA, 32)
+            black.fill((0, 0, 0, 255))
             layers = [dp.FrameLayer(True, black)]
             path = os.path.join(self.at["dir"], it["file"])
             if it["kind"] == 2:
@@ -463,6 +464,7 @@ def make_attract(g, at):
                 anim = dp.Animation().load(path)
                 top = dp.AnimatedLayer(anim)
                 top.hold = True
+                top.reset_last_frame()          # the constructor leaves it at 0: one frame, then black for good
                 top.set_target_position((w - anim.width) // 2, (h - anim.height) // 2)
                 self.clip = top
                 layers.append(top)

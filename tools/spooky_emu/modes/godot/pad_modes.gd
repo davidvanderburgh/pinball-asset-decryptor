@@ -3951,6 +3951,7 @@ func at_begin(i: int, t: float) -> bool:
 			l.size = Vector2(size.x * 0.88, lh * 0.76)
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			l.clip_text = true        # else the label grows to its text, and _fit fits nothing
 			if f != null:
 				l.add_theme_font_override("font", f)
 			l.add_theme_color_override("font_color", colour(at_color))

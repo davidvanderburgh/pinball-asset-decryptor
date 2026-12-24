@@ -436,6 +436,20 @@ def _music_tracks(e):
     return [t for t in (e if isinstance(e, list) else [e]) if isinstance(t, dict)]
 
 
+def _snd_objs(e):
+    """A sound key's objects: under "sound_list" on some procgames, the entry itself a list on others (Houdini's)."""
+    return list(e.get("sound_list") or ()) if isinstance(e, dict) else list(e or ())
+
+
+def _snd_vol(s, vol):
+    if hasattr(s, "volume"):            # Houdini's loads a sound late, and at this volume
+        s.volume = vol
+    s.set_volume(vol)
+
+
+SND_LIKE = ("sound_type", "duck", "duck_speed", "unduck_speed", "unduck_duration_offset")
+
+
 def _snd_alt(snd, key, ent, full):
     """Our file registered beside the game's *key* (once), at the game's volume times the mode's loudness: its key."""
     kind, base = ent[1], ent[2]
@@ -460,8 +474,12 @@ def _snd_alt(snd, key, ent, full):
             if e.get("sound_obj") is not None:
                 e["sound_obj"].set_volume(vol)
     else:
-        for s in store[alt].get("sound_list") or ():
-            s.set_volume(vol)
+        own = _snd_objs(store.get(key))
+        for s in _snd_objs(store[alt]):
+            for a in SND_LIKE:          # a voice stays a voice, a ducking sound ducks
+                if own and hasattr(s, a) and hasattr(own[0], a):
+                    setattr(s, a, getattr(own[0], a))
+            _snd_vol(s, vol)
     return alt
 
 
@@ -479,8 +497,9 @@ def _snd_note(snd, kind, key, path):
             extra["streaming"] = e.get("sound_obj") is None
         else:
             e = snd.sounds[key]
-            extra["is_voice"] = bool(e.get("is_voice"))
-            base = float(e["sound_list"][0].get_volume())
+            extra["is_voice"] = bool(isinstance(e, dict) and e.get("is_voice"))
+            s = _snd_objs(e)[0]
+            base = float(s.volume if hasattr(s, "volume") else s.get_volume())
     except Exception:
         pass
     SND["keys"][key] = (os.path.abspath(path), kind, base, extra)
@@ -625,8 +644,8 @@ def _snd_play_file(game, full, why):
         reg(snd, alt, full)
     if alt not in store:
         return
-    for s in store[alt].get("sound_list") or ():
-        s.set_volume(min(1.0, snd_gain()))
+    for s in _snd_objs(store[alt]):
+        _snd_vol(s, min(1.0, snd_gain()))
     log("sounds: %s -> %s (music mode %d)" % (why, os.path.basename(full), SND["mode"]))
     snd.play(alt)
 
@@ -700,7 +719,8 @@ def join_sounds(game, mode_dir):
     if SND["cfg"] is None:
         return
     load_sound_rows()
-    log("sounds: %d of the game's sounds have music modes or sound options" % len(SND["keys"]))
+    if not SND.get("play_file"):         # The Big Lebowski loads its sounds after this
+        log("sounds: %d of the game's sounds have music modes or sound options" % len(SND["keys"]))
     if SND["cfg"]["shot"] or SND["cfg"]["attract"]:
         try:
             SND["mode_obj"] = make_sounds_mode(game)

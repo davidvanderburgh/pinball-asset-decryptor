@@ -505,6 +505,18 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
   stroke-dasharray: 1; animation: tick-draw var(--dur-slow) var(--ease-out); }
 @keyframes tick-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 
+/* A list reordered by dragging (core/reorder.js): the row that is lifted, the ones making room for it, and with reduced
+   motion a dimmed row and a line where it would land. */
+[data-ro-grab] { user-select: none; }
+.ro-grip { cursor: grab; touch-action: none; }
+html[data-ro-drag], html[data-ro-drag] * { cursor: grabbing !important; user-select: none !important; }
+[data-ro-state="room"] { transition: transform var(--dur) var(--ease-out) !important; }
+[data-ro-state="wait"] { transition: none !important; }
+[data-ro-state="lift"], [data-ro-state="land"] { position: relative; z-index: 5; }
+[data-ro-state="lift"] { transition: none !important; background-color: var(--panel-2) !important; border-radius: 6px; box-shadow: var(--shadow) !important; }
+[data-ro-state="still"] { opacity: .5; }
+.ro-line { position: fixed; z-index: 9000; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+
 /* Nothing moves for a computer set to reduce motion (html.still is the same for a page a script drives): every animation
    and transition in the app jumps to its end, and loops run once. */
 @media (prefers-reduced-motion: reduce) {

@@ -113,6 +113,7 @@ html.bp-640 .wr-frow > .lbl { grid-column: 1 / 3; }
 .wq-proj { padding: 7px 0; align-items: center; }
 .wq-row + .wq-row, .wq-proj + .wq-proj { border-top: 1px solid var(--line); }
 .wq-row.on { background: var(--accent-soft); }
+.wq-grip { flex: 0 0 16px; align-self: center; color: var(--ink-3); display: inline-flex; }
 .wq-main { flex: 1; min-width: 0; }
 .wq-top { gap: 8px; flex-wrap: wrap; }
 .wq-path { overflow-wrap: anywhere; }

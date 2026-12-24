@@ -216,7 +216,7 @@ def title_refusal(prof, what):
     64-bit port as a Spike 2 one by its own, and its spoken words need a carrier (:func:`carrier_calls`)."""
     if prof is None:
         return NO_TITLE
-    if what == "captions" and is_spike3(prof):  # parity: PAD-2337 ships on Spike 2 first, Spike 3 is its next step
+    if what == "captions" and is_spike3(prof):  # parity: PAD-2399 captions are not drawn on Spike 3 yet
         return NO_CAPTIONS_SPIKE3 % prof.label
     from . import mode_project as MP
     try:

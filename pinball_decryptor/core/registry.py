@@ -914,6 +914,15 @@ class Manufacturer(ABC):
             lambda *cbs: self.make_extract_pipeline(image_path, out_dir, *cbs),
             log=log, progress=progress, cancel=cancel)
 
+    def extract_stock_videos(self, image_path, out_dir, built=None, log=None,
+                             progress=None, cancel=None):
+        """:meth:`extract_videos` of the stock image a source search compares
+        the *built* image with (PAD-2362).  A plugin whose Write also carries
+        the maker's own files from somewhere other than *image_path* adds
+        those clips here, so they aren't taken for the user's."""
+        return self.extract_videos(image_path, out_dir, log=log,
+                                   progress=progress, cancel=cancel)
+
     def extract_report_file(self, image_path, ref, out_dir):
         """Copy the file *ref* names off *image_path* into *out_dir* and
         return the written path.

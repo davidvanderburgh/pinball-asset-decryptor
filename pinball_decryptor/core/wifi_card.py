@@ -190,7 +190,7 @@ NO_STERN_DRIVER = ("The original card already carries the newer adapter driver, 
 
 def offered(mfr):
     """True when the options apply to cards of *mfr* as it is set now (Stern Spike 2)."""
-    # parity: gap, not ported yet: Wi-Fi card options on Spike 3 and other makers
+    # parity: the fix is for Spike 2's own system and its USB Wi-Fi drivers, no other machine has been measured
     return getattr(mfr, 'key', '') == 'stern' and getattr(mfr, '_era', 'spike2') == 'spike2'
 
 

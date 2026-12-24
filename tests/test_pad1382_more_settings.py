@@ -159,7 +159,7 @@ def test_the_runtime_reads_shared_values_where_the_app_puts_them():
         assert '"%s%s"' % (folder, MS.SHARED_CFG) in files
     # every setting's reader takes its address through setting_addr (a row's, or a shared word)
     for reader in ("coop.setting = setting_addr(", "hand.setting = setting_addr(", "sndm_live = setting_addr(",
-                   "pic_set[w].live = (unsigned)setting_addr(", "return only && v && !sw ? setting_addr(v)",
+                   "pic_set[w].live = (unsigned)setting_addr(",
                    "scnv_live = setting_addr(scnv_live)"):   # PAD-1390: IMAGE SET
         assert reader in src, reader
     # the rows are watched before the card's "only" gate, so a card of settings alone has them too

@@ -596,7 +596,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         # PAD-1005: the machine-memory estimate's generation (a newer one drops an older's answer)
         self._mem_gen = 0
         self._cats = {}
-        self._songs = set()      # PAD-2118: DJ Mixer songs (Music, not the length rule's say)
+        self._songs = set()      # PAD-2118: DJ Mixer / Music ID songs (Music, not the length rule's say)
         self._music_by_length = True
         self._sort = ("#0", False)
         self._scan_id = 0
@@ -1184,7 +1184,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._cats = cats or {}
         try:
             from ...core import audio_categories as _ac
-            self._songs = _ac.mixer_songs(scan_dir, self._cats)
+            self._songs = _ac.partial_songs(scan_dir, self._cats)
         except Exception:                               # noqa: BLE001
             self._songs = set()
         self._uses = uses if isinstance(uses, dict) else None

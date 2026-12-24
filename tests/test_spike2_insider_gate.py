@@ -177,8 +177,10 @@ def test_a_port_without_the_gate_is_refused_for_try_it_and_for_a_card(tmp_path):
 
 
 def test_the_words_the_page_and_a_write_show():
-    assert "log in" in MP.INSIDER_NOTE and "no game, score, high-score or achievement" in MP.INSIDER_NOTE
-    assert "awards no Insider achievements" in MP.INSIDER_NOTE           # PAD-698
+    for note in (MP.INSIDER_NOTE, MP.INSIDER_TAB_NOTE):                  # PAD-2422: per game, not per card
+        assert "tandard games" in note and "the rest of that game stays on the machine" in note
+        assert "achievements" in note and "\u2014" not in note
+    assert "log in" in MP.INSIDER_NOTE
     assert "—" not in MP.INSIDER_NOTE and "—" not in MP.insider_gate_words("X")
 
 

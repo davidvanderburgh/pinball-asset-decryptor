@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -50,6 +51,27 @@ DEFAULT_MIN_MUSIC_SECONDS = 20.0
 MUSIC_EXTS = (".wav", ".ogg", ".mp3", ".flac", ".opus")
 # AcoustID match scores run 0..1; below this we treat it as "no confident id".
 DEFAULT_MIN_SCORE = 0.50
+# PAD-2361: AcoustID only compares a clip with recordings within about 7 s of
+# the length it is told, so a song a game shortened never matches under its
+# own length.  A clip with no match is asked about again under these lengths
+# (6 minutes covers the songs games use).
+CUT_LENGTHS = tuple(range(90, 370, 14))
+# That widens the search, so it takes a surer match.  Measured on real games:
+# the right song scored 0.81-0.93 (Pulp Fiction, Rob Zombie), a wrong one
+# 0.75 at most.
+CUT_MIN_SCORE = 0.80
+# Under a minute of audio can score high by chance: Metallica (SAM) sounds of
+# 29 and 42 s matched dance and rock songs at 0.81 and 0.95, sent in by 3
+# people and 1.  A clip that short needs a recording many people sent in (Galactic
+# Tank Force's 36 s end credits: 569).
+CUT_SURE_SECONDS = 60
+CUT_SHORT_SOURCES = 10
+# AcoustID refused a 90 KB batch and took a 72 KB one (before gzip).
+_BATCH_BYTES = 74000
+# AcoustID allows 3 requests a second and answers 429 past that.
+_REQUEST_GAP = 0.34
+_BUSY_WAITS = (1, 3, 6)
+_last_request = [0.0]
 
 # A decode WAV that already carries a name label ("idx0384 - SE FX ZEPPELIN
 # AWARD.wav", "idx0100 - Welcome to the machine.wav"), with the optional
@@ -257,11 +279,34 @@ def fingerprint_file(path, *, backend=None):
     raise ValueError("ffmpeg: " + "; ".join(errs))
 
 
+def _post(fields, timeout, _opener):
+    """POST *fields* to AcoustID; return the parsed JSON dict.  Requests are
+    spaced to its limit, and one it was too busy for is sent again."""
+    body = urllib.parse.urlencode(fields)
+    body = gzip.compress(body.encode("ascii"))   # fingerprints are long
+    req = urllib.request.Request(
+        ACOUSTID_LOOKUP_URL, data=body,
+        headers={"Content-Type": "application/x-www-form-urlencoded",
+                 "Content-Encoding": "gzip",
+                 "User-Agent": "PinballAssetDecryptor/1.0"})
+    for wait in _BUSY_WAITS + (None,):
+        time.sleep(max(0.0, min(
+            _REQUEST_GAP, _last_request[0] + _REQUEST_GAP - time.monotonic())))
+        _last_request[0] = time.monotonic()
+        try:
+            with _opener(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.URLError as e:
+            if wait is None or getattr(e, "code", None) != 429:
+                raise ValueError("AcoustID request failed: %s" % e)
+        time.sleep(wait)
+
+
 def lookup(fingerprint, duration, client_key, timeout=20,
            _opener=net.urlopen):
     """Query AcoustID; return the parsed JSON dict.  ``_opener`` is injectable
     for tests.  Raises ValueError on a transport/HTTP error."""
-    fields = [
+    return _post([
         ("client", client_key),
         ("duration", str(int(duration))),
         # ``sources`` = how many people submitted each recording's fingerprint;
@@ -271,19 +316,29 @@ def lookup(fingerprint, duration, client_key, timeout=20,
         # separator AcoustID expects (encoding the '+' literally breaks it).
         ("meta", "recordings sources"),
         ("fingerprint", fingerprint),
-    ]
-    body = urllib.parse.urlencode(fields)
-    body = gzip.compress(body.encode("ascii"))   # fingerprints are long
-    req = urllib.request.Request(
-        ACOUSTID_LOOKUP_URL, data=body,
-        headers={"Content-Type": "application/x-www-form-urlencoded",
-                 "Content-Encoding": "gzip",
-                 "User-Agent": "PinballAssetDecryptor/1.0"})
-    try:
-        with _opener(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.URLError as e:
-        raise ValueError("AcoustID request failed: %s" % e)
+    ], timeout, _opener)
+
+
+def lookup_cut(fingerprint, client_key, lengths=CUT_LENGTHS, timeout=30,
+               _opener=net.urlopen):
+    """Look *fingerprint* up as if its song were each of *lengths* seconds
+    long, for a song the game shortened (PAD-2361).  One batch request where
+    it fits.  Returns the same shape as :func:`lookup`."""
+    lengths = list(lengths)
+    size = max(1, _BATCH_BYTES // (len(fingerprint) + 40))
+    results = []
+    for at in range(0, len(lengths), size):
+        fields = [("client", client_key), ("meta", "recordings sources"),
+                  ("batch", "1")]
+        for i, n in enumerate(lengths[at:at + size]):
+            fields += [("duration.%d" % i, str(int(n))),
+                       ("fingerprint.%d" % i, fingerprint)]
+        data = _post(fields, timeout, _opener)
+        if not isinstance(data, dict) or data.get("status") != "ok":
+            raise ValueError("AcoustID refused the lookup")
+        for one in data.get("fingerprints") or []:
+            results += one.get("results") or []
+    return {"status": "ok", "results": results}
 
 
 def recording_candidates(acoustid_json, min_score=0.0):
@@ -311,6 +366,15 @@ def recording_candidates(acoustid_json, min_score=0.0):
 
 def _norm_artist(s):
     return "".join(c for c in (s or "").lower() if c.isalnum())
+
+
+def cut_candidates(acoustid_json, seconds, min_score=DEFAULT_MIN_SCORE):
+    """The candidates of a :func:`lookup_cut` answer sure enough to name a
+    clip of *seconds*."""
+    cands = recording_candidates(acoustid_json, max(CUT_MIN_SCORE, min_score))
+    if seconds < CUT_SURE_SECONDS:
+        cands = [c for c in cands if c[3] >= CUT_SHORT_SOURCES]
+    return cands
 
 
 def pick_best(cands, prefer_artist=None):
@@ -464,6 +528,9 @@ class MusicIdPipeline(BasePipeline):
                 fp, dur = fingerprint_file(wp, backend=backend)
                 data = lookup(fp, dur, self.client_key)
                 cands = recording_candidates(data, self.min_score)
+                if not cands:
+                    cands = cut_candidates(
+                        lookup_cut(fp, self.client_key), dur, self.min_score)
             except (OSError, ValueError, PipelineError) as e:
                 self._log("  %s: %s" % (rel, e), "warning")
                 cands = []
@@ -519,8 +586,9 @@ class MusicIdPipeline(BasePipeline):
         # A low hit-rate is normal for some titles and is NOT a failure:
         # AcoustID does exact-recording matching, so it only IDs a clip when the
         # pin plays the same master that's been fingerprinted in its database.
-        # Pins that use re-masters / re-mixes / game-edited cuts (or original
-        # soundtracks not in any database) just won't match, even for famous
+        # A shortened song gets a second try (lookup_cut, PAD-2361).  Pins that
+        # use re-masters / re-mixes (or original soundtracks not in any
+        # database) just won't match, even for famous
         # songs — the audio still extracted fine; only the auto-naming is
         # limited.  Matches per title therefore vary a lot (a band pin using the
         # commercial remasters can hit most tracks; another can hit only a few).
@@ -528,14 +596,13 @@ class MusicIdPipeline(BasePipeline):
         note = (
             "A low match count is expected for some pins and does NOT mean "
             "extraction failed — the audio is fine, only the auto-naming is "
-            "limited.\nAcoustID matches the exact commercial recording; pins "
-            "that use non-standard masters / re-mixes / game-edited cuts (or "
-            "original soundtracks) won't match even well-known songs. Unmatched "
+            "limited.\nAcoustID matches the exact commercial recording. Re-mixes, "
+            "very short cuts and music made for the game won't match. Unmatched "
             "clips keep their 'music' tag; you can name those by ear (e.g. "
             "Shazam)."
             if low else
-            "No match usually means a non-standard master / game-edited cut or "
-            "an original-soundtrack track not in any fingerprint database.")
+            "No match usually means a re-mix, a very short cut or music made "
+            "for the game.")
         self._done(True,
             "Identified %d of %d music clip(s) (score >= %.2f).%s\n\n"
             "Output: %s\n\n%s"

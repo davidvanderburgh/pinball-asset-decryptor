@@ -15,7 +15,7 @@ and [Multi-boot cards](multi-boot.md).
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
   Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network,
   Visual Pinball
-- **Inside the tabs:** Auto-transcribe
+- **Inside the tabs:** Auto-transcribe, Music ID
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020
@@ -107,7 +107,7 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
   Profile, Retheme Map, Write, Mod Pack, Compare, Emulate, Modes, Video
   Modes, Visual Pinball
-- **Inside the tabs:** Flash, Auto-transcribe
+- **Inside the tabs:** Flash, Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
 encryption. The app opens all three; you get the game's asset tree.
@@ -433,9 +433,8 @@ decode and re-encode them bit-exact.
 - **Full-size files** (videos, longer sounds, longer text) need an image
   build through the Linux filesystem driver: WSL2 on Windows, `debugfs` on
   macOS (`brew install e2fsprogs`).
-- **The machine says when Insider Connected is off** (Spike 2 and Spike 3).
-  A panel at power-up says what is off and why. Write a card built earlier
-  again to get it.
+- **Standard games report to Insider Connected** (Spike 2 and Spike 3). Co-op, team, split flipper, practice and ENHANCED games stay on the machine, as does any game where a custom mode starts or a changed shot rule acts. Added Pokemon keep every game there.
+- **The machine says what stays off** in a panel at power-up. Write a card built earlier again to get both.
 - **SD card size** builds for a bigger card when the stock card's free
   room runs out: see [SD card size](using-the-app.md#sd-card-size-stern-spike-2).
 - **Rebuilds are quick:** a second build onto the same image updates it in

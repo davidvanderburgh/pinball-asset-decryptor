@@ -775,6 +775,26 @@ def _colour_pass(output_path, original_path, assets_dir, log, key_source, vol=No
                             % e) from None
 
 
+def _check_room(reader, grow_jobs, godot, menu, sounds, mplan, mremove):
+    """PAD-2380: refuse a build that can't fit the card, before the card (62 GB) is copied."""
+    from . import spike3_modes, spike3_room
+    jobs = list(grow_jobs or [])
+    if godot is not None:
+        jobs += godot.jobs
+    if mplan is not None:
+        jobs += mplan.jobs
+    if menu is not None:
+        jobs.append(menu.job)
+    jobs += [(p.card_path, p.staged) for p in sounds if p.staged]
+    if not jobs and mplan is None:
+        return
+    why = spike3_room.check_build(
+        reader, jobs, mplan.files() if mplan is not None else (),
+        spike3_modes.MODE_DIR if mplan is not None or mremove else "")
+    if why:
+        raise PipelineError("Encode", why)
+
+
 def write_card(original_path, assets_dir, output_path, log=None,
                progress=None, cancel=None, phase=None, key_source=None, allow_empty=False,
                _set=None):
@@ -922,6 +942,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 "this project differs from the card it was extracted from.")
         check()
         if _set is None:
+            _check_room(reader, (grow_plan or {}).get("jobs"), godot, menu, sounds, mplan, mremove)
             # the card is copied with the OS's own copy, on a thread of its own
             _write_record(output_path, original_path, complete=False)
             copier = _Copier(original_path, output_path, key_source)
@@ -1038,6 +1059,14 @@ def write_card(original_path, assets_dir, output_path, log=None,
             except ext4_grow.Ext4GrowUnavailable as e:
                 log(str(e), "error")
                 grown = 0
+            except ext4_grow.Ext4GrowNoSpace as e:
+                # PAD-2380: _check_room measures the same files before the copy; what it can't
+                # see yet (a mode's own copy of a shared clip) can still run out of room here
+                from . import spike3_room
+                if e.need is None or e.avail is None:
+                    raise PipelineError("Write card", str(e)) from None
+                raise PipelineError("Write card", spike3_room.refusal(
+                    e.need, e.avail, sorted(e.items, reverse=True))) from None
             if grown < len(jobs):
                 raise PipelineError(
                     "Write card",
@@ -1405,7 +1434,7 @@ class Spike3WritePipeline(BasePipeline):
     def _run(self):
         from . import spike3, engine
         from .spike3_keys import Spike3KeyError
-        from ...core import bluetooth_card, offline_insider, ssh_card
+        from ...core import bluetooth_card, offline_insider, remote_buttons, ssh_card
         from ...core.card_extras import ExtrasError
         self._set_phase(0)  # Detect
         try:
@@ -1432,6 +1461,14 @@ class Spike3WritePipeline(BasePipeline):
                 ssh_card.validate_output(self.original_path, self.output_path)
         except ExtrasError as e:
             raise PipelineError('Offline Insider', str(e)) from e
+        try:
+            # PAD-2380: the project's remote-buttons choice (core/remote_buttons.py), which a Spike 3 build dropped
+            btn_config = remote_buttons.validate_request(self.original_path, self.assets_dir,
+                                                         key_source=self.key_source)
+            if btn_config is not None:
+                ssh_card.validate_output(self.original_path, self.output_path)
+        except ExtrasError as e:
+            raise PipelineError('Remote buttons', str(e)) from e
         # parity: dispatch, this pipeline only writes Spike 3 cards
         if not spike3.is_spike3_card(self.original_path):
             raise PipelineError("Detect", "The original is not a Stern Spike 3 "
@@ -1447,7 +1484,7 @@ class Spike3WritePipeline(BasePipeline):
                                 phase=self._set_phase,
                                 key_source=self.key_source,
                                 **({'allow_empty': True} if config is not None or bt_config is not None
-                                   or ins_config is not None or recovering
+                                   or ins_config is not None or btn_config is not None or recovering
                                    or _defaults_staged(self.assets_dir) else {}))
         except _Cancelled:
             _discard(self.output_path)
@@ -1467,8 +1504,8 @@ class Spike3WritePipeline(BasePipeline):
             if n:
                 bits.append("%d %s%s" % (n, word, "" if n == 1 else "s"))
         marker = ssh_card.pending_marker(self.output_path)
-        note = bt_note = ins_note = ''
-        if config is not None or bt_config is not None or ins_config is not None:
+        note = bt_note = ins_note = btn_note = ''
+        if any(c is not None for c in (config, bt_config, ins_config, btn_config)):
             step = 'Remote access'
             try:
                 marker.write_text('Incomplete SSH preparation; do not flash.\n')
@@ -1488,6 +1525,12 @@ class Spike3WritePipeline(BasePipeline):
                         self.original_path, self.output_path, ins_config,
                         log=self._log, cancel=lambda: self._cancelled, key_source=self.key_source)
                     self._check_cancel()
+                if btn_config is not None:
+                    step = 'Remote buttons'
+                    btn_note = remote_buttons.apply_to_build(
+                        self.original_path, self.output_path, btn_config,
+                        log=self._log, cancel=lambda: self._cancelled, key_source=self.key_source)
+                    self._check_cancel()
                 ssh_card.note_build(self.output_path, self.assets_dir)
                 marker.unlink(missing_ok=True)
             except Exception as e:
@@ -1504,7 +1547,7 @@ class Spike3WritePipeline(BasePipeline):
             marker.unlink(missing_ok=True)
         guard_note = '' if self._cancelled else self._guard_updater(marker)
         named = ' and '.join(n for n, said in (('remote access (SSH)', note), ('Bluetooth headphones', bt_note),
-                                               ('Offline Insider', ins_note)) if said)
+                                               ('Offline Insider', ins_note), ('remote buttons', btn_note)) if said)
         # PAD-2112: a Write for the Defaults tab's changes alone; the app puts them in once this is done
         dflt_note = ('The settings staged on the Defaults tab go in next.'
                      if not bits and _defaults_staged(self.assets_dir) else '')
@@ -1512,7 +1555,7 @@ class Spike3WritePipeline(BasePipeline):
         project_note = '' if self._cancelled else self._put_project()
         if project_note:
             project_note = 'The card carries %s.' % project_note
-        notes = '\n'.join(n for n in (note, bt_note, ins_note, guard_note, project_note, dflt_note) if n)
+        notes = '\n'.join(n for n in (note, bt_note, ins_note, btn_note, guard_note, project_note, dflt_note) if n)
         self._done(True, "Wrote %s to %s%s" % (", ".join(bits) or named or 'the card',
                        self.output_path, ('\n' + notes) if notes else ''))
 

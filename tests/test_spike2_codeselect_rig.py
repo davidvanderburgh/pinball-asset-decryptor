@@ -1342,7 +1342,7 @@ EXPECTED_SRCS = ["codeselect.c", "conf.c", "conf.h",
                  # PAD-1194: the boot hook's high-score hand-over
                  "scores.c", "scores.h",
                  # PAD-1309: hold BACK / EXIT in a game for the menu (padmenu.so, P-ROC hook)
-                 "padmenu.c", "padmenu_proc.py",
+                 "padmenu.c", "padmenu_proc.py", "pbiosw.c",
                  "Makefile", "select.sh", "materialize.py", "images.conf.example",
                  "third_party/stb_truetype.h", "third_party/stb_image.h"]
 

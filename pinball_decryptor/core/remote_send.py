@@ -242,7 +242,8 @@ class _ChunkFile(io.RawIOBase):
 
 
 class Op:
-    """One change: ``mkdir`` / ``put`` (a file whole) / ``link`` / ``delete`` / ``patch`` (byte ranges)."""
+    """One change: ``mkdir`` / ``put`` (a file whole) / ``link`` / ``delete`` / ``patch`` (byte ranges) / ``move`` (a
+    file the machine has under another name, :func:`take_moves`)."""
 
     def __init__(self, kind, path, **kw):
         self.kind, self.path = kind, path
@@ -256,6 +257,7 @@ class Op:
         self.target = kw.get("target")
         self.ranges = kw.get("ranges") or []  # [(off, built bytes, stock bytes)]
         self.from_ledger = kw.get("from_ledger", False)
+        self.moved = ""                       # PAD-2380: the machine's file renamed to this one first (take_moves)
 
     def __repr__(self):
         return "Op(%s %s)" % (self.kind, self.path)
@@ -750,6 +752,10 @@ class Machine:
     def umount_part(self, path):
         raise NotImplementedError
 
+    def mount_dev(self, dev, path):
+        """PAD-2380: mount the machine's device *dev*, mounted elsewhere already, at *path* too.  -> done?"""
+        return False
+
     def raw_sha1(self, num):
         raise NotImplementedError
 
@@ -881,7 +887,7 @@ def _q(path):
 
 #: PAD-2157: which processes are the game's loop and the game itself, by maker (core/maker_machines.py): the
 #: scripts below say ``$PAD_LOOPS`` and ``$PAD_GAMES``
-from .maker_machines import names_script as _names_script, PB_GAMEDIR as _PB_GAMEDIR, GAME_SH as _GAME_SH  # noqa: E402
+from .maker_machines import names_script as _names_script, PB_GAMEHOME as _PB_GAMEHOME, GAME_SH as _GAME_SH  # noqa: E402
 
 #: Processes by the KERNEL's name for them (``/proc/<pid>/stat``): ``game`` is the program /games/game started on
 #: both platforms, with or without modes (a hook that execs it hands the name on), ``game_monitor`` the card's
@@ -1318,6 +1324,10 @@ done
 c=$(pids_named codeselect)
 echo "$c" > $W/menu
 [ -n "$c" ] && kill -STOP $c
+# PAD-2380: a Spike 3 card's menu (s3select) is run by the script /games/game leads to, so that script was ended above
+# as "game", and the held loop starts both again: the menu left alone would draw beside the message screen
+s=$(pids_named s3select)
+[ -n "$s" ] && kill -9 $s
 sleep 1
 # PAD-1587: a game the loop started as the hold began (its restart and the hold crossed) is ended too, so no game
 # runs on files a Send changes; the loop is stopped now, so none comes after it
@@ -1337,7 +1347,7 @@ echo "PAD_SEND_PAUSED $m"
 # PAD-2157: a Pinball Brothers machine says its game folder's program (/game/alien/pinprog: the game is "alien")
 GAME_LINK = ('readlink /games/game 2>/dev/null || { [ -f /jjpe/gen1/setenv.sh ] && '
              '. /jjpe/gen1/setenv.sh >/dev/null 2>&1 && echo "/jjpe/$GAMENAME/game"; } || '
-             '{ [ -f /etc/init.d/S02pinprog ] && { ' + _PB_GAMEDIR + '; } && echo "$G/pinprog"; } || '
+             '{ [ -f /etc/init.d/S02pinprog ] && { ' + _PB_GAMEHOME + '; } && echo "$G/pinprog"; } || '
              # PAD-2157: a Barrels of Fun machine has no game folder: its updater names the update it takes
              '{ [ -d /home/pinball/craze ] && G=$(' + _GAME_SH['bof'] + ') && [ -n "$G" ] && echo "/bof/$G/game"; } || '
              # PAD-2157: a Spooky machine: the title PAD's update named (scooby_doo)
@@ -2322,6 +2332,13 @@ class SshMachine(Machine):
         self.sh("mkdir -p %s && { awk -v p=%s '$2 == p {f = 1} END {exit !f}' /proc/mounts || "
                 "mount -t ext4 -o ro /dev/mmcblk0p%d %s; }" % (_q(path), _q(path), int(num), _q(path)))
 
+    def mount_dev(self, dev, path):
+        # a file system mounted twice is read-only in both places or in neither, so the second try asks for the other
+        q = {"d": _q(dev), "p": _q(path)}
+        rc, _ = self.sh("mkdir -p %(p)s && { awk -v p=%(p)s '$2 == p {f = 1} END {exit !f}' /proc/mounts || "
+                        "mount -t ext4 %(d)s %(p)s 2>/dev/null || mount -t ext4 -o ro %(d)s %(p)s; }" % q, check=False)
+        return rc == 0
+
     def umount_part(self, path):
         self.sh("sync; umount %s && rmdir %s" % (_q(path), _q(path)), check=False)
 
@@ -2407,6 +2424,15 @@ class SshMachine(Machine):
                     continue
                 if stat.S_ISREG(mode):
                     out[parts[2]] = names
+        if paths and not out:
+            # PAD-2380: a Spike 3 card has no stat: "-rw-r--r-- 1 root root 512 Jan 1 00:00 /games/a"
+            for i in range(0, len(paths), 200):
+                _rc, text = self.sh("ls -ld -- %s 2>/dev/null; true" % " ".join(_q(p) for p in paths[i:i + 200]),
+                                    check=False, timeout=600)
+                for line in text.splitlines():
+                    parts, at = line.split(None, 2), line.find(" /")
+                    if line.startswith("-") and len(parts) == 3 and parts[1].isdigit() and line[at + 1:] in asked:
+                        out[line[at + 1:]] = int(parts[1])
         return out
 
     def file_ids(self, paths):
@@ -4059,6 +4085,67 @@ def games_room(ops, existing, shared, running=()):
     return need + programs_room(puts, existing, running) + SPARE, freed
 
 
+#: PAD-2380: a changed file smaller than this is sent whole, not moved and then brought up to date
+MOVE_LEAST = 1 << 20
+
+
+def take_moves(machine, tree, walk, ops, log=None):
+    """PAD-2380: *ops* with the files the machine has in another folder renamed there instead of deleted and sent
+    again.  A Spike 3 test card or multi-boot card keeps a one-game card's whole game in a folder of its own, so a
+    Send between the two would send tens of gigabytes the machine has.  A file that is the same byte for byte
+    becomes a ``move`` op.  A big one that differs stays a ``put`` whose ``moved`` is its old path: renamed, then
+    updated like any other the machine has.  *walk* (the machine's files) is made to say what it has once they are
+    renamed.  A file with a second name stays as it was, and so does a changed program or one in use."""
+    gone = {}
+    for op in ops:
+        m = walk.get(op.path)
+        if op.kind == "delete" and m and m[0] == "file" and m[1]:
+            gone.setdefault(posixpath.basename(op.path), []).append(op.path)
+    wants = [op for op in ops if op.kind == "put" and op.path not in walk and op.size
+             and posixpath.basename(op.path) in gone]
+    if not wants:
+        return ops
+    names = machine.link_counts(sorted(p for olds in gone.values() for p in olds))
+
+    def alike(path, old, size):
+        a, b = path.split("/")[::-1], old.split("/")[::-1]
+        n = 0
+        while n < min(len(a), len(b)) and a[n] == b[n]:
+            n += 1
+        return walk[old][1] == size, n
+    taken, pairs = set(), []
+    for op in wants:
+        best = max(((alike(op.path, old, op.size), old) for old in gone[posixpath.basename(op.path)]
+                    if old not in taken and names.get(old) == 1), default=None)
+        if best is None or (best[0][1] < 2 and not best[0][0]):
+            continue
+        taken.add(best[1])
+        pairs.append((op, best[1], best[0][0]))
+    have = machine.file_sha1s([old for _op, old, same_size in pairs if same_size])
+    moves, busy = {}, None
+    for op, old, _same in pairs:
+        if have.get(old) == ("file", op.sha1):
+            moves[op.path] = Op("move", op.path, node=op.node, size=op.size, sha1=op.sha1, mode=op.mode, uid=op.uid,
+                                gid=op.gid)
+            moves[op.path].moved = old
+            continue
+        if min(op.size, walk[old][1]) < MOVE_LEAST or _read_node(tree, op.node, 0, len(ELF)) == ELF:
+            continue
+        if busy is None:
+            busy = machine.in_use()
+        if old not in busy:
+            op.moved = old
+    out = [moves.get(op.path, op) if op.kind == "put" else op for op in ops]
+    renamed = [op for op in out if op.moved]
+    left = {op.moved for op in renamed}
+    for op in renamed:
+        walk[op.path] = walk.pop(op.moved)
+    if renamed and log:
+        log("%d file(s) (%s) are on the machine already, in another folder: they are moved, not sent again."
+            % (len(renamed), _human(sum(op.size for op in renamed))), "info")
+    return [op for op in out if not (op.kind == "delete" and op.path in left)]
+
+
 def _check_games_room(machine, all_ops, walks, shared, running=()):
     """Every game partition's room, checked before anything on the machine is touched (PAD-1715: a Send that
     found out halfway had already put the new menu over the old games)."""
@@ -4168,12 +4255,22 @@ def _gb(sectors):
     return "%.1f GB" % (sectors * 512 / 1e9)
 
 
+def _menu_conf(target):
+    """The entry of the boot menu's conf on *target*, with its tree: on the system partition, or (PAD-2380) on the
+    game partition of a Spike 3 card, whose menu lives there.  ``(None, None)``: the image has no PAD menu."""
+    trees = getattr(target, "trees", None) or {}
+    for mount, path in ((ROOT, TESTCARD_CONF), (GAMES, GAMES_MENU_CONF)):
+        tree = trees.get(mount)
+        ent = tree.entries.get(path) if tree is not None else None
+        if ent and ent[0] == "file":
+            return tree, ent
+    return None, None
+
+
 def _has_boot_menu(target):
-    """PAD-1543: is *target* a multi-boot image: its system partition carries the boot menu's list of games (and it
-    isn't a test card, whose menu runs no game)?"""
-    tree = (getattr(target, "trees", None) or {}).get(ROOT)
-    ent = tree.get(TESTCARD_CONF) if tree is not None else None
-    return bool(ent) and ent[0] == "file" and not is_test_card(target)
+    """PAD-1543: is *target* a multi-boot image: it carries the boot menu's list of games (and it isn't a test card,
+    whose menu runs no game)?"""
+    return _menu_conf(target)[1] is not None and not is_test_card(target)
 
 
 def check_layout(target, machine_layout, replace_ok=False):
@@ -4334,7 +4431,13 @@ def sync_ops(tree, mine, prefix, protected, own_mounts, hashes_on_machine, log=N
                 ops.append(Op("mkdir", path, **own))
             continue
         if m is not None and m[0] == "dir":
-            raise SendError("%s is a folder on the machine but not on the image; write the card instead." % path)
+            if prefix == ROOT:
+                raise SendError("%s is a folder on the machine but not on the image; write the card instead." % path)
+            # PAD-2380: a Spike 3 menu or test card has links where a one-game card has the game's folders: what is
+            # in the folder isn't on the image, so it is deleted below, and the emptied folder with it
+            ops.append(Op("delete", path, from_ledger=True))
+            ops[-1].cur = ("dir",)
+            m = None
         if kind == "symlink":
             t = tree.link(node)
             if m is None or m[0] != "symlink" or m[6] != t:
@@ -4431,6 +4534,13 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             raise SendError("The machine has nothing mounted at %s; it isn't running a Spike card PAD knows." % need)
     trees = dict(target.trees)
     games_at = games_partition_at(mounts)
+    games_dev = None
+    at_games = [dev for dev, mp in mounts if mp == GAMES]
+    if games_at == GAMES and len(at_games) > 1:
+        # PAD-2380: a Spike 3 menu binds the chosen game's folder over /games and keeps the whole partition mounted
+        # nowhere else: it is mounted once more for the Send
+        games_dev, games_at = at_games[0], TEMP_MOUNT + "/games"
+        on.add(games_at)
     if games_at != GAMES:
         log("The machine runs one of the card's other games (its folder over %s): the whole game partition, at %s, "
             "is compared." % (GAMES, games_at), "info")
@@ -4471,6 +4581,12 @@ def sync(target, machine, log=None, progress=None, cancel=None):
     machine.pause_game()                    # already held when it came through send_image
     progress = _also_on_screen(machine, progress)
     try:
+        if games_dev:
+            mounted.append(games_at)
+            if not machine.mount_dev(games_dev, games_at):
+                raise SendError("The machine is running one of its multi-boot card's games, and its whole game "
+                                "partition couldn't be opened beside it. Nothing was changed. Restart the machine, "
+                                "leave its menu on the screen and send again.")
         for mount, num in sorted(target.parts.items()):
             machine.mount_part(num, mount)
             mounted.append(mount)
@@ -4497,6 +4613,8 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                 ops = [op for op in ops if not (op.kind == "put" and op.path in differ)]
                 ops += store_link_ops(tree, mine, followers, {op.path for op in ops if op.kind == "put"}, ids,
                                       differ)
+            if mount == games_at and not followers:
+                ops = take_moves(machine, tree, mine, ops, log)
             if ops:
                 all_ops[mount] = ops
         raws = {}
@@ -4539,7 +4657,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             if mount == ROOT or mount in shared:
                 # PAD-1543: nothing of a shared store is changed in place (below), so no pieces job there
                 continue
-            mine_puts = [op for op in ops if op.kind == "put"]
+            mine_puts = [op for op in ops if op.kind == "put" and not op.moved]
             has = {op.path for op in mine_puts if (walks[mount].get(op.path) or ("",))[0] == "file"}
             # PAD-2323: its programs change in a copy beside them, one by one: some run through a Send
             mine_programs, mine_running = game_programs(machine, trees[mount], mine_puts, has)
@@ -4553,10 +4671,12 @@ def sync(target, machine, log=None, progress=None, cancel=None):
         puts = [op for ops in all_ops.values() for op in ops if op.kind == "put"]
         total = sum(op.size for op in puts) or 1
         relinks = sum(op.kind == "hardlink" for v in all_ops.values() for op in v)
-        log("Sending %d change(s): %d file(s) (%s), %d link(s), %d removal(s)%s%s."
+        shifted = sum(op.kind == "move" for v in all_ops.values() for op in v)
+        log("Sending %d change(s): %d file(s) (%s), %d link(s), %d removal(s)%s%s%s."
             % (n, len(puts), _human(sum(op.size for op in puts)),
                sum(op.kind == "link" for v in all_ops.values() for op in v),
                sum(op.kind == "delete" for v in all_ops.values() for op in v),
+               (", %d file(s) moved" % shifted if shifted else ""),
                (", %d name(s) of files the card's games share" % relinks if relinks else ""),
                (", and the boot partition" if raws else "")), "info")
         # the system partition is what the session runs on: its files change by copy and rename, never in place,
@@ -4587,8 +4707,11 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                     for op in sorted((o for o in ops if o.kind == "delete"), key=lambda o: -o.path.count("/"))]
             # game files go first (their room is wanted); system files last, so every command the Send still runs
             # finds the libraries it was built against
+            moves = [(op.moved, op.path) for op in ops if op.moved]
+            # a folder a moved file is still in goes once the file has left it
+            later = [d for d in dels if d[1] and any(old.startswith(d[0] + "/") for old, _new in moves)]
             if dels and mount != ROOT:
-                machine.commit([], [], dels)
+                machine.commit([], [], [d for d in dels if d not in later])
             if mount == ROOT and leftovers:
                 log("Clearing %d copy(s) an earlier Send left on the system partition (%s)..."
                     % (len(leftovers), _human(sum(walks[ROOT][p][1] for p in leftovers))), "info")
@@ -4596,6 +4719,11 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                 dels = [d for d in dels if d[0] not in leftovers]
             for op in sorted((o for o in ops if o.kind == "mkdir"), key=lambda o: o.path.count("/")):
                 machine.mkdir(op.path, op.mode, op.uid, op.gid)
+            if moves:
+                machine.commit(moves, [], later)
+                for op in ops:
+                    if op.kind == "move" and walks[mount][op.path][3:6] != (op.mode, op.uid, op.gid):
+                        machine.set_attrs(op.path, op.mode, op.uid, op.gid)
             job = jobs.get(mount)
             if job is not None and job.ops:
                 check()
@@ -4709,7 +4837,8 @@ def sync(target, machine, log=None, progress=None, cancel=None):
         rec = target.plan.record() if target.plan is not None else {"paths": [], "ranges": {}}
         machine.write_ledger(dict(rec, card=target.card_id, pending=False))
         # PAD-1444: every file it put there was checked on the machine: the next compare needn't read it again
-        cache.remember({op.path: op.sha1 for ops in all_ops.values() for op in ops if op.kind == "put"})
+        cache.remember({op.path: op.sha1 for ops in all_ops.values() for op in ops
+                        if op.kind in ("put", "move")})
         cache.save(rebooting=reboot)
         if GAMES in trees:
             cache.remember_sent(trees[GAMES])
@@ -4754,6 +4883,8 @@ def _also_on_screen(machine, progress):
 
 #: a PAD TEST CARD (PAD-1279; mkmulticard testcard): its boot menu's conf says testcard=on, and it runs no game
 TESTCARD_CONF = "/usr/local/codeselect/images.conf"
+#: PAD-2380: the same file on a Spike 3 card, whose menu lives on the game partition
+GAMES_MENU_CONF = "/games/pad/images.conf"
 _TESTCARD_ON = re.compile(rb"^[ \t]*testcard[ \t]*=[ \t]*on[ \t]*\r?$", re.M)
 TESTCARD_ONLY = ("This is a PAD test card, and the machine isn't running one: a Send makes the machine's "
                  "/games what the image has, so its game would be deleted. Write this test card to an SD card "
@@ -4767,9 +4898,8 @@ TESTCARD_OVER_MENU = ("This is a PAD test card, and the machine runs a PAD multi
 
 def is_test_card(target):
     """Is *target* a PAD test card image: its menu's conf says testcard=on?"""
-    tree = target.trees.get(ROOT)
-    ent = tree.entries.get(TESTCARD_CONF) if tree is not None else None
-    if not ent or ent[0] != "file":
+    tree, ent = _menu_conf(target)
+    if ent is None:
         return False
     try:
         return bool(_TESTCARD_ON.search(bytes(tree.reader.read_file_bytes(ent[1]))))
@@ -4779,10 +4909,14 @@ def is_test_card(target):
 
 def machine_card_kind(machine):
     """What the machine runs: "testcard" (a PAD test card), "menu" (a PAD multi-boot card: the boot menu's list on
-    its system partition) or "game" (a one-game card)."""
-    _rc, text = machine.sh("if grep -qE '^[[:space:]]*testcard[[:space:]]*=[[:space:]]*on[[:space:]]*$' %s; then "
-                           "echo PAD_TESTCARD; elif [ -f %s ]; then echo PAD_MENU_CARD; fi"
-                           % (TESTCARD_CONF, TESTCARD_CONF), check=False)
+    its system partition, or on the game partition of a Spike 3 one) or "game" (a one-game card).  PAD-2380: a
+    Spike 3 menu that started a game has that game's folder over /games, which hides the list: two mounts at /games
+    say it is a multi-boot card (a test card starts no game)."""
+    _rc, text = machine.sh("for f in %s %s; do [ -f $f ] || continue; "
+                           "if grep -qE '^[[:space:]]*testcard[[:space:]]*=[[:space:]]*on[[:space:]]*$' $f; then "
+                           "echo PAD_TESTCARD; else echo PAD_MENU_CARD; fi; exit 0; done; "
+                           "[ \"$(grep -c ' /games ' /proc/mounts)\" -gt 1 ] && echo PAD_MENU_CARD"
+                           % (TESTCARD_CONF, GAMES_MENU_CONF), check=False)
     text = text or ""
     return "testcard" if "PAD_TESTCARD" in text else "menu" if "PAD_MENU_CARD" in text else "game"
 
@@ -4810,6 +4944,10 @@ def _image_kind(target):
 _KIND_WORDS = {"testcard": "a PAD test card", "menu": "a PAD multi-boot card", "game": "a one-game card"}
 
 
+_PART7_STAYS = ("Partition 7, which held them, stays on the card unused, so a multi-boot card can be sent again later "
+                "without laying the card out again.")
+
+
 def replace_question(image, machine, log=None):
     """Simon (2026-11-27): "whatever they write it must be possible to change it to anything else".  The question
     to ask before sending *image* to *machine* when the Send changes what kind of card the machine runs and that
@@ -4818,14 +4956,14 @@ def replace_question(image, machine, log=None):
     (a multi-boot image that doesn't fit the machine's SD card)."""
     from . import card_relayout
     with open_target(image, log) as target:
-        if getattr(target, "platform", "") != "stern-spike2":
-            return None
+        spike2 = getattr(target, "platform", "") == "stern-spike2"
         new = _image_kind(target)
     now = machine_card_kind(machine)
     name = os.path.basename(image)
     keep = ("Its remote access and settings are kept. Only the files that differ are copied; leave the machine "
             "switched on until it is done.")
-    if new == "menu" and card_relayout.needs(image, machine.layout()):
+    # parity: only a Spike 2 multi-boot card has a partition of its own for the other games
+    if spike2 and new == "menu" and card_relayout.needs(image, machine.layout()):
         p, _need, _free = card_relayout.survey(machine, image)
         return ("Lay out the machine's card for this multi-boot image (%s)?\n\nThe machine runs %s, which has no "
                 "partition 7 for the multi-boot card's other games. The machine restarts twice while its card is "
@@ -4835,9 +4973,10 @@ def replace_question(image, machine, log=None):
         return ("Replace %s on the machine with this test card (%s)?\n\nWhat it runs now is deleted: afterwards the "
                 "machine has only the test card.\n\n%s" % (_KIND_WORDS[now], name, keep))
     if new == "game" and now == "menu":
+        # parity: only a Spike 2 multi-boot card has a partition of its own for the other games
+        after = _PART7_STAYS if spike2 else "To have them again, send the multi-boot card again."
         return ("Replace the multi-boot card on the machine with this one game (%s)?\n\nIts menu and its other "
-                "games are deleted. Partition 7, which held them, stays on the card unused, so a multi-boot card "
-                "can be sent again later without laying the card out again.\n\n%s" % (name, keep))
+                "games are deleted. %s\n\n%s" % (name, after, keep))
     return None
 
 

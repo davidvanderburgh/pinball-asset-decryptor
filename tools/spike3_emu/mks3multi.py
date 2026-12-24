@@ -256,12 +256,12 @@ def _inputs(a):
 
 # ============================================================================== the plan
 def menu_bytes(media):
-    return 4_000_000 + (media["total"] if media else 0)
+    return 4_000_000 + (media["total"] + media.get("test_bytes", 0) if media else 0)
 
 
 def make_plan(a):
     cards = _inputs(a)
-    media = mkc.plan_media(a.media_dir, len(cards)) if getattr(a, "media_dir", None) else None
+    media = plan_menu_media(getattr(a, "media_dir", None), len(cards), getattr(a, "test_entry", False))
     p0 = cards[0]
     # the copies land beside image 0's tree in its own games filesystem; ext4
     # keeps ~5 % for root and the trees' metadata grows, so a tenth is held back
@@ -456,6 +456,8 @@ def with_edition(text, edition):
     """images.conf *text* with its edition= line replaced by *edition*'s (none when None)."""
     lines = [ln for ln in text.splitlines()
              if not re.match(r"^\s*edition\s*=", ln) and not ln.startswith("# PAD-1325: no menu")]
+    if edition and parse_conf(text)["test_entry"]:
+        raise Refused("the TEST CARD entry is a menu entry, and an editions card has no menu")
     if edition:
         lines.append("# PAD-1325: no menu - the game's EDITION setting picks the image at power-up")
         lines.append("edition=%s|%s|%d" % (edition["store"], edition["key"], edition["values"]))
@@ -499,7 +501,111 @@ def render_conf(dirs, titles, subtitles, default, timeout, rows, sound_move, sou
 
 
 def parse_conf(text):
-    return bof.parse_conf(text)
+    """bof's reading of images.conf, with the TEST CARD entry taken out of the images: it is a
+    line of the menu and no game (no folder of its own), so nothing that walks the games sees it.
+    ``test_entry`` is its (title, subtitle), or None."""
+    out = bof.parse_conf(text)
+    out["test_entry"] = None
+    for i, (dev, title, subtitle) in enumerate(out["images"]):
+        if dev == mkc.TEST_ENTRY_DEVICE:
+            out["test_entry"] = (title, subtitle)
+            del out["images"][i], out["media"][i]
+            break
+    return out
+
+
+# ============================================================================== PAD-2380: the TEST CARD entry
+#: its test files, under /games/pad beside the menu
+TEST_ENTRY_SUBDIR = mkc.TEST_ENTRY_SUBDIR
+_TEST_LINE_RE = re.compile(r"^\s*(?:test|test_dir|test_(?:%s))\s*=" % "|".join(mkc.TEST_KINDS))
+
+
+def plan_menu_media(media_dir, n, test_entry=False):
+    """mkmulticard's plan_media for a menu of *n* games. With the TEST CARD entry the test files
+    are planned apart (``test_files``), at the Spike 3 screen's size, and a test with a sound is
+    refused: the menu plays none on a Spike 3 machine."""
+    if not media_dir:
+        return None
+    was, mkc.PNG_MAX = mkc.PNG_MAX, SCREEN
+    try:
+        media = mkc.plan_media(media_dir, n, tests_apart=True)
+    finally:
+        mkc.PNG_MAX = was
+    if test_entry:
+        refuse_test_sounds(media)
+        if any(not mkc.test_parts(t)[2] for t in media["tests"]):
+            raise Refused("a test of the TEST CARD entry needs its kind: --test KIND:PATH|LABEL, KIND one of %s"
+                          % ", ".join(mkc.TEST_KINDS))
+    else:                                    # a folder made for a menu with the entry: not staged
+        media.update(tests=[], test_files=collections.OrderedDict(), test_bytes=0)
+    return media
+
+
+def refuse_test_sounds(media):
+    sounds = [t for t in (media.get("tests") or []) if mkc.test_parts(t)[2] == "sound"]
+    if sounds:
+        raise Refused("%d test sound(s): the menu plays no sound on a Spike 3 machine "
+                      "(the cabinet amplifier is the game's to start); leave them off" % len(sounds))
+
+
+#: no sounds: the Spike 3 menu plays none
+TEST_ENTRY_SUBTITLE = "test pictures, videos and scenes"
+
+
+def with_test_entry(text, on, media=None, old_text=None):
+    """images.conf *text* with the TEST CARD entry on or off. It is the last image line, after
+    every game, so no game's index moves. Its tests are *media*'s; without media, the ones the
+    card's own conf *old_text* lists."""
+    lines = [ln for ln in text.splitlines()
+             if not ln.startswith("image=%s|" % mkc.TEST_ENTRY_DEVICE) and not _TEST_LINE_RE.match(ln)]
+    if on:
+        last = max(i for i, ln in enumerate(lines) if ln.startswith("image="))
+        lines.insert(last + 1, "image=%s|%s|%s" % (
+            mkc.TEST_ENTRY_DEVICE, mkc.TEST_ENTRY_TITLE, TEST_ENTRY_SUBTITLE))
+        lines.append("test_dir=%s/%s" % (PAD_DIR, TEST_ENTRY_SUBDIR))
+        if media:
+            lines.extend(mkc.conf_test_lines(media["tests"]))
+        else:
+            lines.extend(ln for ln in (old_text or "").splitlines()
+                         if _TEST_LINE_RE.match(ln) and not re.match(r"^\s*test_dir\s*=", ln))
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def conf_test_files(text):
+    """The file names images.conf *text*'s test lines list."""
+    return [ln.split("=", 1)[1].split("|")[0].strip() for ln in text.splitlines()
+            if _TEST_LINE_RE.match(ln) and not re.match(r"^\s*test_dir\s*=", ln)]
+
+
+def check_test_files_room(need, room):
+    if need and need * 1.02 + mkc.TEST_ENTRY_HEADROOM > room:
+        raise Refused("the TEST CARD entry's files need %s and the card's games partition has %s free"
+                      % (_gb(need), _gb(max(room, 0))))
+
+
+def put_test_files(folder, media):
+    """*media*'s test files into *folder* of the mounted card, in place of what is there;
+    None empties it."""
+    files = (media or {}).get("test_files") or {}
+    shutil.rmtree(folder, ignore_errors=True)
+    if not files:
+        return
+    os.makedirs(folder)
+    for nm, src in files.items():
+        shutil.copyfile(src, os.path.join(folder, nm))
+        os.chmod(os.path.join(folder, nm), 0o644)
+
+
+def _put_test_entry(pad, media, on):
+    """The entry's files follow its line: written with new media, kept without, gone when it is off."""
+    d = os.path.join(pad, TEST_ENTRY_SUBDIR)
+    if not on:
+        put_test_files(d, None)
+    elif media:
+        put_test_files(d, media)
+        say("TEST CARD entry: %d test file%s in %s/%s (%s)" % (
+            len(media["test_files"]), "" if len(media["test_files"]) == 1 else "s", PAD_DIR,
+            TEST_ENTRY_SUBDIR, _gb(media["test_bytes"])))
 
 
 def default_titles(cards):
@@ -507,7 +613,8 @@ def default_titles(cards):
             for i, c in enumerate(cards)]
 
 
-def conf_from_args(a, cards, media):
+def conf_from_args(a, cards, media, old_text=None):
+    """images.conf from the flags; *old_text* is the card's own, for a card being rewritten."""
     dirs = ["img%d" % i for i in range(len(cards))]
     if getattr(a, "conf", None):
         with open(a.conf, encoding="utf-8") as f:
@@ -525,7 +632,10 @@ def conf_from_args(a, cards, media):
         volume = a.volume
     # no footer= at all: the menu's own, which on Spike 3 names the coin door
     footer = None if a.footer_own else a.footer
-    text = render_conf(dirs, titles, subtitles, a.default or 0, 15 if a.timeout is None else a.timeout,
+    entry = mkc.test_entry_wanted(a, parse_conf(old_text or ""))
+    default = a.default or 0
+    on_entry = entry and default == len(dirs)        # --default can name the TEST CARD entry
+    text = render_conf(dirs, titles, subtitles, 0 if on_entry else default, 15 if a.timeout is None else a.timeout,
                        rows, move, confirm, volume, theme=a.theme, colors=mkc.parse_color_flags(a.color),
                        heading=a.heading, text_size=a.text_size, counter=a.counter,
                        countdown_word=a.countdown_word, footer=footer,
@@ -533,7 +643,10 @@ def conf_from_args(a, cards, media):
     # PAD-2088: which high-score table each image plays into
     text = with_hiscores(text, getattr(a, "hiscores", None), len(dirs))
     # PAD-2148: which images keep a store of their own
-    return with_scores(text, getattr(a, "own_scores", None), len(dirs))
+    text = with_scores(text, getattr(a, "own_scores", None), len(dirs))
+    if on_entry:
+        text = re.sub(r"(?m)^default=.*$", "default=%d" % default, text)
+    return with_test_entry(text, entry, media, old_text)
 
 
 #: a high-score group name, as padselect.sh accepts one (PAD-2088; Spike 2's SCORES_NAME_RE)
@@ -1431,6 +1544,7 @@ def build_card(a):
         doc["system"] = system_record(cards[0])
         with games_mounted(cards[0], part, True, os.path.join(tmp, "out")) as mo:
             _lay_out(mo, conf, a.selector_dir, media, a.media_dir, doc)
+            _put_test_entry(os.path.join(mo, PAD), media, getattr(a, "test_entry", False))
             say("image 0 (%s) moved to /games/pad/img0" % cards[0].iid)
             img0 = os.path.join(mo, PAD, "img0")
             _record_tree(doc["images"][0], img0)
@@ -1520,10 +1634,7 @@ def testcard_card(a):
     mkc.PNG_MAX = SCREEN
     media = mkc.plan_media(a.media_dir, 1, tests_apart=True) if a.media_dir else None
     if media:
-        sounds = [t for t in (media.get("tests") or []) if mkc.test_parts(t)[2] == "sound"]
-        if sounds:
-            raise Refused("%d test sound(s): the menu plays no sound on a Spike 3 machine "
-                          "(the cabinet amplifier is the game's to start); leave them off" % len(sounds))
+        refuse_test_sounds(media)
     colour = mkc.parse_testcard_colour(a.color)
     check_selector_dir(a.selector_dir)
     out = os.path.abspath(a.out)
@@ -1533,7 +1644,7 @@ def testcard_card(a):
         raise Refused("%s exists (--force replaces it)" % out)
     ks = _key_source(getattr(a, "keyfile", None), card.path)
     pieces = used_pieces(card.path, ks)
-    need = menu_bytes(media) + (media["test_bytes"] if media else 0)
+    need = menu_bytes(media)
     whole = _bytes_of(pieces) + need
     room = card.fs_bytes - card.used
     if need * 1.10 + (256 << 20) > room:
@@ -1567,11 +1678,7 @@ def testcard_card(a):
             _lay_out(mo, conf, a.selector_dir, media, a.media_dir, doc)
             tests = (media or {}).get("test_files") or {}
             if tests:
-                sub = os.path.join(mo, PAD, TESTCARD_SUBDIR)
-                os.makedirs(sub)
-                for nm, src in tests.items():
-                    shutil.copyfile(src, os.path.join(sub, nm))
-                    os.chmod(os.path.join(sub, nm), 0o644)
+                put_test_files(os.path.join(mo, PAD, TESTCARD_SUBDIR), media)
                 say("test card: %d test file%s in %s/%s (%s)" % (
                     len(tests), "" if len(tests) == 1 else "s", PAD_DIR, TESTCARD_SUBDIR,
                     _gb(media["test_bytes"])))
@@ -1615,9 +1722,16 @@ def inject_card(a):
             if not os.path.isfile(conf_p):
                 raise Refused("%s has no /games/pad/images.conf: not a Spike 3 multi-boot card" % a.card)
             with open(conf_p, encoding="utf-8") as f:
-                old = parse_conf(f.read())
+                old_text = f.read()
+            old = parse_conf(old_text)
             dirs = [p for p, _t, _s in old["images"]]
-            media = mkc.plan_media(a.media_dir, len(dirs)) if a.media_dir else None
+            # PAD-2380: the TEST CARD entry, put on, taken off, or kept as the card has it
+            entry = mkc.test_entry_wanted(a, old)
+            media = plan_menu_media(a.media_dir, len(dirs), entry)
+            if media and entry:
+                have = os.path.join(pad, TEST_ENTRY_SUBDIR)
+                check_test_files_room(media["test_bytes"], shutil.disk_usage(m).free +
+                                      (_tree_bytes(have)[0] if os.path.isdir(have) else 0))
             if a.titles is None:
                 a.titles = ";".join(t for _p, t, _s in old["images"])
             if a.subtitles is None:
@@ -1639,7 +1753,7 @@ def inject_card(a):
                     own = conf_scores(f.read())
                 a.own_scores = ";".join(own.get(i, "") for i in range(len(dirs)))
             stand_ins = [type("C", (), {"label": lambda self: "", "path": d})() for d in dirs]
-            conf = conf_from_args(a, stand_ins, media)
+            conf = conf_from_args(a, stand_ins, media, old_text)
             # PAD-1325: --editions reads every image's EDITION; without either flag the card keeps
             # what it says, and --no-editions gives it its menu back
             with open(conf_p, encoding="utf-8") as f:
@@ -1662,6 +1776,7 @@ def inject_card(a):
             os.replace(conf_p + ".new", conf_p)
             if media:
                 _put_media(pad, media, a.media_dir)
+            _put_test_entry(pad, media, entry)
             _link_top(m)
             say("the menu rewritten on %s (%d images)" % (a.card, len(dirs)))
     finally:
@@ -1713,6 +1828,13 @@ def verify_card(a):
                 print("back_hold=%d" % conf["back_hold"])
             if conf.get("menu_rows") == "on":
                 print("menu_rows=on")
+            if conf["test_entry"]:
+                with open(conf_p, encoding="utf-8") as f:
+                    tests = conf_test_files(f.read())
+                gone = [n for n in tests if not os.path.isfile(os.path.join(pad, TEST_ENTRY_SUBDIR, n))]
+                print("test entry: %d tests%s" % (len(tests), ", MISSING " + " ".join(gone) if gone else " OK"))
+                if gone:
+                    bad.append("test entry")
             with open(conf_p, encoding="utf-8") as f:
                 for i, g in sorted(conf_hiscores(f.read()).items()):
                     print("hiscores=%d|%s" % (i, g))
@@ -2093,6 +2215,7 @@ def inspect_card(a):
         ("theme", conf.get("theme")), ("colors", conf.get("colors") or {}),
         # no colour correction on this card (the Spike 3 menu has no settings tile)
         ("settings", "off"), ("edition", conf_edition(text)),
+        ("test_entry", bool(conf["test_entry"])),
         ("media_files", media_files), ("media", media_man),
         ("trees", collections.OrderedDict([
             ("recorded", bool(recs)), ("written", build.get("updated") or build.get("built")),
@@ -2116,6 +2239,8 @@ def print_inspect(rep):
                  " own-store=%s" % im["own_scores"] if im["own_scores"] else ""))
     print("timeout=%s default=%s volume=%s back_hold=%s"
           % (rep["timeout"], rep["default"], rep["volume"], rep["back_hold"]))
+    if rep["test_entry"]:
+        print("test entry: on")
     for w in rep["warnings"]:
         print("warning: " + w)
 
@@ -2380,6 +2505,7 @@ def update_card(a):
         recs = {b.get("dir"): b for b in build.get("images") or [] if isinstance(b, dict)}
         a.layout = build.get("layout") or "copy"
         u = plan_update(a, card, r, cards, old_dirs, recs, now["at"])
+        had_tests = _own_bytes(r, PAD + "/" + TEST_ENTRY_SUBDIR)
     # one cut short after the system was carried but before that was on record: carried once more
     u["system"] = other_system(card, cards[0]) or bool(build.get("updating") and not now["system"])
     u["carries_on"] = now["settle"] or bool(build.get("updating"))
@@ -2395,9 +2521,12 @@ def update_card(a):
         raise Refused("the update writes %s and the card's games partition has %s free"
                       % (_gb(u["size"]), _gb(u["room"])))
     check_selector_dir(a.selector_dir)
-    media = mkc.plan_media(a.media_dir, len(cards)) if a.media_dir else None
+    entry = mkc.test_entry_wanted(a, parse_conf(old_text))
+    media = plan_menu_media(a.media_dir, len(cards), entry)
+    if media and entry:
+        check_test_files_room(media["test_bytes"], u["room"] - u["size"] + had_tests)
     a.default = a.default or 0
-    conf = conf_from_args(a, cards, media)
+    conf = conf_from_args(a, cards, media, old_text)
     edition = conf_edition(old_text)
     if getattr(a, "editions", False):
         edition = edition_contract(card_programs(cards, a.keyfile))
@@ -2474,6 +2603,7 @@ def update_card(a):
             os.replace(conf_p + ".new", conf_p)
             if media:
                 _put_media(pad, media, a.media_dir)
+            _put_test_entry(pad, media, entry)
             _link_top(m)
             _step("menu")
             store = FileStore() if a.layout == "store" else None
@@ -2715,7 +2845,16 @@ def cmd_media(a):
     argv += ["--volume", str(volume)]
     if a.size:
         argv += ["--size", a.size]
-    argv += ["--visual-only"]
+    # PAD-2380: the TEST CARD entry's own files, fitted to the screen named. A pictures-only run
+    # leaves tests out, so with tests the menu's sounds are "none" by name (above) instead
+    if a.visual_only or not a.test:
+        argv += ["--visual-only"]
+    for spec in a.test:
+        argv += ["--test", spec]
+    for spec in a.test_overlay:
+        argv += ["--test-overlay", spec]
+    if a.screen:
+        argv += ["--screen", a.screen]
     if a.work:
         argv += ["--work", a.work]
     return selectmedia.main(argv)
@@ -2754,6 +2893,11 @@ def _add_conf_flags(s):
                    help="';'-separated high-score group per image, in index order (images.conf hiscores=; "
                         "PAD-2088): images in one group share a high-score table, settings and audits stay "
                         "one set for the cabinet; '' for every image = one table for all (the default)")
+    s.add_argument("--test-entry", dest="test_entry", action="store_true",
+                   help="PAD-2380: a TEST CARD entry at the end of the menu: the test screens open from it, "
+                        "with no test card to flash. Its files go to /games/pad/%s" % TEST_ENTRY_SUBDIR)
+    s.add_argument("--no-test-entry", dest="no_test_entry", action="store_true",
+                   help="take the TEST CARD entry and its files off (neither flag keeps what the card has)")
     s.add_argument("--no-editions", action="store_true",
                    help="take edition= off a card of editions: its menu comes back")
     s.add_argument("--own-scores", metavar="NAMES",
@@ -2775,6 +2919,7 @@ def main(argv=None):
                        help="PAD-2148: store keeps a file that more than one tree has once (auto = copy)")
         if name == "plan":
             s.add_argument("--media-dir")
+            s.add_argument("--test-entry", dest="test_entry", action="store_true")
         else:
             s.add_argument("--out", required=True, help="the card image to write (.raw)")
             _add_conf_flags(s)
@@ -2826,6 +2971,10 @@ def main(argv=None):
     s.add_argument("--volume", type=int)
     s.add_argument("--size")
     s.add_argument("--visual-only", action="store_true")
+    s.add_argument("--test", action="append", default=[], metavar="[KIND:]PATH[|LABEL]",
+                   help="PAD-2380: a test item of the TEST CARD entry (selectmedia.py prepare --test)")
+    s.add_argument("--test-overlay", action="append", default=[], metavar="K=PATH")
+    s.add_argument("--screen", metavar="WxH", help="the screen the test pictures are fitted to")
     s.add_argument("--work")
     s = sub.add_parser("inspect", help="PAD-2148: what a Spike 3 multi-boot card carries (no root)")
     s.add_argument("--card", required=True)

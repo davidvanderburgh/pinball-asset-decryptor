@@ -380,7 +380,7 @@ def test_each_language_has_its_own_words(tmp_path, fakes):
 
 def test_lines_in_one_scene_share_the_smaller_size(tmp_path, fakes, monkeypatch):
     from pinball_decryptor.plugins.stern import text_layout
-    monkeypatch.setattr(X, "_place", lambda r, words, line, fitter: (X.FITS if r["original"] == "THIRD" else X.SHRINK, words,
+    monkeypatch.setattr(X, "_place", lambda r, words, line, fitter, game=None: (X.FITS if r["original"] == "THIRD" else X.SHRINK, words,
                                                                        {"FIRST": 95, "SECOND": 90}.get(r["original"], 100)))
     folder = TT._manifest(tmp_path, [_scene(s) for s in ("FIRST", "SECOND", "THIRD")])
     path = _scene("FIRST")["path"]
@@ -477,9 +477,8 @@ def test_without_a_transcript_it_says_what_to_do(tmp_path, fakes):
         assert _idle(w, "audio")["need"] == "words"
 
 
-@pytest.mark.parametrize("mfr,era", [("stern", "spike1"), ("jjp", None)])
-def test_it_is_offered_where_it_works(tmp_path, mfr, era):
-    with web_app(tmp_path, mfr=mfr, era=era) as w:
+def test_it_is_not_offered_without_the_tabs(tmp_path):
+    with web_app(tmp_path, mfr="williams") as w:
         assert not T.offered(w.window.service("text").mfr)
 
 

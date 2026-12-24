@@ -29,6 +29,9 @@ class AmericanPinballManufacturer(Manufacturer):
         replace_audio=True,
         transcribe=True,  # PAD-2360: the words as each sound's comment
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
+        # Multi-boot (PAD-2374): one gamecode .pkg carries several versions of a game
+        # and a boot menu (tools/ap_emu/mkapmulti.py)
+        multiboot=True,
         # PAD-2119: the Video Modes tab; its Make the machine's files puts the mode in the game-code package
         # (core/video_mode/deliver.py).
         video_modes=True,
@@ -44,6 +47,7 @@ class AmericanPinballManufacturer(Manufacturer):
         # Python (plugins/ap/ap_text.py); Write zips the files back as they
         # are, so a line may grow
         replace_text=True,
+        translate=True,
         # PAD-2127: "Check card…" and "Best quality…" on the Video tab read
         # the clips straight out of the .pkg (extract_videos).
         video_quality_report=True,

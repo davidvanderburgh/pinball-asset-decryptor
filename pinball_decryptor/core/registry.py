@@ -381,7 +381,7 @@ class Capabilities:
     replace_text: bool = False
     # PAD-2336 The game in your language: the Text and Audio tabs offer Translate (core/translate.py). A maker says so
     # once its texts and callouts have been through it on a real game; what it knows of its own games' translations
-    # and text boxes comes from ``stock_translations`` and ``text_fitter`` below.
+    # and text boxes comes from ``stock_translations``, ``text_fitter`` and ``game_words`` below.
     translate: bool = False
     # Flash-image path: surfaces a "Flash image to SD card" action (a button on
     # the Write tab that opens a small dialog) for putting a pre-built image
@@ -1454,6 +1454,11 @@ class Manufacturer(ABC):
         ``check(path, original, words, stand_ins)`` -> ``{"words", "state", "size"}``, as
         :class:`..plugins.stern.text_fit.Fitter`.  None (the default) when the boxes are not known (PAD-2336)."""
         return None
+
+    def game_words(self, assets_dir):
+        """What Translate has to know of this project's text lines: see :class:`.translate.GameWords` (PAD-2402)."""
+        from .translate import GameWords
+        return GameWords()
 
     def set_text_size(self, assets_dir, path, original, percent) -> None:
         """Draw the line *original* of scene *path* at *percent* of its size (PAD-2336)."""

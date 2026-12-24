@@ -194,6 +194,7 @@ _SPIKE3_CAPS = Capabilities(
     replace_image=True,
     scenes=True,
     replace_text=True,
+    translate=True,
     # PAD-1090: the Emulate tab runs a Spike 3 card on the Spike 3 rig
     # (tools/spike3_emu/s3launch.sh), with the virtual playfield beside it
     emulate=True,
@@ -285,6 +286,7 @@ _SAM_CAPS = Capabilities(
     # PAD-2159: the DMD's text lines are strings in the code update
     # (sam_text.py), edited in place
     replace_text=True,
+    translate=True,
 )
 
 # Spike 1: audio, display text and DMD pictures extract + write.  The master
@@ -308,6 +310,7 @@ _SPIKE1_CAPS = Capabilities(
     # space the ELF already carries (spike1_text.py), so the file keeps its
     # size.
     replace_text=True,
+    translate=True,
     # PAD-870: every DMD picture, font glyph and animation frame in
     # image.bin's picture table (S.A.M.'s formats, spike1_images.py):
     # Extract writes them as PNGs, Replace Images + Write re-encode edits in
@@ -678,10 +681,15 @@ class SternManufacturer(Manufacturer):
     def flash_keep_data(self):
         return self._era != "spike3"  # parity: Spike 3 card is encrypted, no Spike 2 /data to keep
 
-    #: PAD-1467 "Keep my network settings": make_flash_pipeline takes ``network_from=`` (a Spike 2 card only)
+    #: PAD-1467 "Keep my network settings": make_flash_pipeline takes ``network_from=``
     @property
     def flash_keep_network(self):
-        return self._era != "spike3"  # parity: Spike 3 card has no Spike 2 network files to keep
+        return self._era in ("spike2", "spike3")  # parity: Spike 1 and SAM cards have no network options to keep
+
+    #: which of the project's network options a card of this era takes (core/network_keep.py)
+    @property
+    def flash_network_platform(self):
+        return "stern-spike3" if self._era == "spike3" else "stern-spike2"  # parity: dispatch, each era has its own options
     # "Revert all changes" fallback: re-derive originals with no .orig snapshot
     # straight from the source card.
     revert_phases = ("Read source", "Restore")
@@ -879,16 +887,13 @@ class SternManufacturer(Manufacturer):
 
     def stock_translations(self, assets_dir, lang):
         """PAD-2336: the lines the game itself holds in *lang* (stock_lines.py)."""
-        # parity: PAD-2402 only the Spike 2 game program's line table is read so far
-        if self._era != "spike2":
-            return {}
         from . import stock_lines
-        return stock_lines.stock_lines(assets_dir, lang)
+        return stock_lines.stock_lines(assets_dir, lang, self._era)
 
     def text_fitter(self, assets_dir):
         """PAD-2336: measures lines in the scenes' own boxes and fonts (text_fit.py)."""
-        # parity: PAD-2402 Spike 3's scenes can use the same measuring
-        if self._era != "spike2":
+        # parity: SAM and Spike 1 draw on a dot display from the game program, without scenes to measure a line in
+        if self._era not in ("spike2", "spike3"):
             return None
         from . import text_fit
         return text_fit.Fitter(assets_dir)
@@ -1688,7 +1693,9 @@ class SternManufacturer(Manufacturer):
         re-encodes can take.  Only when this computer is known to copy whole
         files (:meth:`_copies_whole_known`), and never on a port
         (card_size.size_fixed), which builds each card at its own size."""
-        # parity: gap, not ported yet: build pre-flight card check on Spike 1 and Spike 3
+        if self._era == "spike3":  # parity: dispatch, its card is encrypted and never grows
+            return self._spike3_preflight(original_path, assets_dir)
+        # parity: gap, not ported yet: build pre-flight card check on Spike 1
         if self._era != "spike2":
             return None
         why = _spike2_spk.not_a_card_words(original_path)     # PAD-1644
@@ -1740,6 +1747,37 @@ class SternManufacturer(Manufacturer):
         except Exception:  # noqa: BLE001 - the build's own pre-flight decides
             return None
         return None
+
+    def _spike3_preflight(self, original_path, assets_dir):
+        """PAD-2380: the assigned videos, at the fewest bytes each can take, against the room
+        on a Spike 3 card's games partition. ``None`` when they fit, and when it can't be
+        told (no key for this card: the build says that itself). The build measures every
+        file it writes before it copies the card (spike3_write._check_room)."""
+        if not assets_dir:
+            return None
+        try:
+            from . import spike3_card, spike3_room
+            from .ext4 import Ext4Reader
+            from .pipeline import engine
+            clips, maybe, uncounted = self._video_floor(assets_dir, engine)
+            if not clips and not maybe:
+                return None
+            vol = spike3_card.open_games(original_path)
+            try:
+                reader = Ext4Reader(vol, 0, vol.size)
+                sure = [(rel, n) for _f, rel, n in clips]
+                # with every unsettled clip at its full size it fits: no probe
+                if not spike3_room.check(
+                        reader, sure + [(rel, n) for _f, rel, _s, _y, n in maybe]):
+                    return None
+                settled = self._settle_floor(maybe)
+                return spike3_room.check(
+                    reader, sure + [(rel, n) for _f, rel, n in settled],
+                    at_least=bool(uncounted or len(maybe) > len(settled))) or None
+            finally:
+                vol.close()
+        except Exception:  # noqa: BLE001 - the build's own check decides
+            return None
 
     @staticmethod
     def _copies_whole_known(prereqs):
@@ -1945,7 +1983,8 @@ class SternManufacturer(Manufacturer):
         return SternFlashImagePipeline(
             image_path, device_path, log_cb, phase_cb, progress_cb, done_cb,
             menu_only=menu_only, verify=verify, keep_data=keep_data,
-            network_from=network_from if self._era == "spike2" else None)  # parity: only a Spike 2 card has network files to carry over
+            network_from=network_from if self.flash_keep_network else None,
+            spike3=self._era == "spike3")  # parity: dispatch, a Spike 3 card gets its network options after the flash
 
     def make_revert_pipeline(self, source, assets_dir, rels,
                              log_cb, phase_cb, progress_cb, done_cb,

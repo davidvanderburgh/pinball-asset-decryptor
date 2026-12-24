@@ -53,7 +53,7 @@ def lines(rows, shown=None, fitter=None, locked=lambda r: False):
     return list(out.values())
 
 
-def _place(row, words, line, fitter):
+def _place(row, words, line, fitter, game=None):
     """``(state, words, percent)`` of *words* on one *row*."""
     if R.fill_in_message(row, words):
         return CODES, words, 100
@@ -61,10 +61,13 @@ def _place(row, words, line, fitter):
            else {"words": words, "state": FITS if len(words) <= len(row["original"]) * 1.1 + 1 else MAYBE, "size": 100})
     if R.row_len(row, got["words"]) > R.row_budget(row):
         return SLOT, got["words"], 100
-    return got["state"], got["words"], got["size"]
+    held = game.held(row, got["words"]) if game else got["words"]
+    if held is None:
+        return CODES, words, 100
+    return got["state"], held, got["size"]
 
 
-def land(line, wordings, lang, fitter=None):
+def land(line, wordings, lang, fitter=None, game=None):
     """How the first of *wordings* that suits lands: ``{"to", "state", "size", "places": [(row, words, percent,
     state)]}``, state and size being the worst of its places.  *to* is as the game's letters spell it."""
     best = None
@@ -72,7 +75,7 @@ def land(line, wordings, lang, fitter=None):
         words = plain(w, lang)
         places = []
         for r in line.rows:
-            state, said, size = _place(r, words, line, fitter)
+            state, said, size = _place(r, words, line, fitter, game)
             places.append((r, said, size, state))
         state = max((p[3] for p in places), key=_ORDER.index)
         size = min(p[2] for p in places)

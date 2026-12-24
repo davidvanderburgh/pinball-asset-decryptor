@@ -981,7 +981,7 @@ def test_suggest_title_splits_the_card_name():
     assert suggest_title("card.img") == ("card", "")
 
 
-def test_capability_is_spike2_jjp_bof_dp_and_spooky_only(manufacturers_by_key):
+def test_capability_is_the_makers_with_a_builder_only(manufacturers_by_key):
     """Multi-boot is Stern's Spike 2 era, Jersey Jack (item 118: the same
     tab with a JJP backend behind it) and Barrels of Fun (PAD-342: a BOF
     backend) - and nobody else."""
@@ -1001,8 +1001,10 @@ def test_capability_is_spike2_jjp_bof_dp_and_spooky_only(manufacturers_by_key):
     assert manufacturers_by_key["bof"].capabilities.multiboot is True
     assert manufacturers_by_key["dp"].capabilities.multiboot is True      # PAD-853
     assert manufacturers_by_key["spooky"].capabilities.multiboot is True  # PAD-980
+    assert manufacturers_by_key["ap"].capabilities.multiboot is True      # PAD-2374
+    assert manufacturers_by_key["pb"].capabilities.multiboot is True      # PAD-2374
     for key, mfr in manufacturers_by_key.items():
-        if key not in ("stern", "jjp", "bof", "dp", "spooky"):
+        if key not in ("stern", "jjp", "bof", "dp", "spooky", "ap", "pb"):
             assert getattr(mfr.capabilities, "multiboot", False) is False, key
 
 

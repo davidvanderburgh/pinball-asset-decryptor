@@ -32,6 +32,8 @@ from __future__ import annotations
 import os
 import re
 
+from ...core.translate import GameWords
+
 #: the longest line the Text tab takes for a Godot row
 BUDGET = 256
 
@@ -315,3 +317,29 @@ def overlay(assets_dir, proj, items, log=None):
         for orig in done:
             log('  text "%s" -> "%s" (%s)' % (orig, mine[rel][orig], rel))
     return sorted(by_rel.items())
+
+
+class ScriptWords(GameWords):
+    """What Translate has to know of a Godot game's lines (PAD-2402): the words its scripts also compare, or find
+    something by, are left alone, or the script would no longer know them again."""
+
+    def __init__(self, project):
+        from .spike3_godot_project import find_projects
+        self.used = set()
+        for rel, path in (x for proj, _card, _engine in find_projects(project) for x in _walk(proj)):
+            if not rel.lower().endswith(".gd"):
+                continue
+            try:
+                with open(path, encoding="utf-8", newline="") as f:
+                    src = f.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            shown = {a for a, _b, _t in _script_spans(src)}
+            for line in re.finditer(r"[^\n]*", src):
+                if re.match(r"\s*(?:#|print|push_)", line.group()):
+                    continue
+                self.used.update(_display(m.group(1)) for m in _LIT_RE.finditer(line.group())
+                                 if line.start() + m.start(1) not in shown)
+
+    def leaves(self, row):
+        return row.get("original") in self.used

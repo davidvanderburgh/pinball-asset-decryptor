@@ -30,6 +30,7 @@ import struct
 import zlib
 
 from ...core import py27_text
+from ...core.translate import GameWords
 
 _COOKIE = b"MEI\x0c\x0b\x0a\x0b\x0e"
 _COOKIE_LEN = 8 + 16 + 64          # magic, 4 ints, the Python library's name
@@ -310,3 +311,10 @@ def apply_text_edits(project, log_cb=None):
     mine = {k: dict(v) for k, v in edits.items() if k in progs}
     rels = set(mine) | text_files.pending(project, progs)
     return text_files.rebuild(project, rels, mine, _edit, log_cb=log_cb)
+
+
+class ProgramWords(GameWords):
+    """What Translate has to know of these lines (PAD-2402)."""
+
+    def held(self, row, words):
+        return fit(row["original"], words, b"s")[0]

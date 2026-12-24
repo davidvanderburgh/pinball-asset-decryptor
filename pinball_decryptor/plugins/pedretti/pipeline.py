@@ -17,9 +17,13 @@ hashes in (``assetcheck``).  Fonts and the font sheets stay as they are.
 
 import io
 import os
+import shutil
 import tarfile
+import zlib
 
+from ...core import pad_temp
 from ...core.checksums import generate_checksums, md5_file, read_checksums
+from ...core.image_videos import extract_tar_videos
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.tar_utils import format_size, safe_member, truncation_hint
 from . import assetcheck, pspack
@@ -53,6 +57,60 @@ def asset_kind(rel):
     if low.endswith(".png") and top in PICTURE_DIRS:
         return "picture"
     return None
+
+
+def updates_beside(path, skip=()):
+    """The other Funhouse 2.0 updates in *path*'s folder, but for *skip*."""
+    here = os.path.dirname(os.path.abspath(path))
+    skip = {os.path.normcase(os.path.abspath(p)) for p in (path, *skip)}
+    try:
+        names = os.listdir(here)
+    except OSError:
+        return []
+    paths = [os.path.join(here, fn) for fn in names
+             if fn.lower().startswith(NAME_PREFIX)]
+    return [p for p in paths
+            if os.path.normcase(p) not in skip and is_code_update(p)]
+
+
+def extract_videos(code_path, out_dir, log=None, progress=None, cancel=None):
+    """Only the clips of the update at *code_path*, at the paths Extract
+    gives them (PAD-2362) -> how many.  The sound packs aren't decoded."""
+    try:
+        with tarfile.open(code_path, "r|gz") as tar:
+            return extract_tar_videos(tar, out_dir, log=log,
+                                      progress=progress, cancel=cancel)
+    except (tarfile.TarError, EOFError, zlib.error) as e:
+        raise ValueError(truncation_hint(code_path, e,
+                                         "Download the update again."))
+
+
+def extract_stock_videos(code_path, out_dir, built=None, log=None,
+                         progress=None, cancel=None):
+    """:func:`extract_videos`, plus the clips the updates beside it add.
+    Write carries a kit patch's own files into its build (``_plan_assets``),
+    and 1.1 brings a clip 1.0 doesn't have.  A clip *code_path* does have is
+    never taken from a neighbour: that one may be a build of the user's."""
+    n = extract_videos(code_path, out_dir, log, progress, cancel)
+    for path in updates_beside(code_path, (built,) if built else ()):
+        tmp = pad_temp.mkdtemp(prefix="pad_fh2_")
+        try:
+            extract_videos(path, tmp, None, progress, cancel)
+            for base, _dirs, files in os.walk(tmp):
+                for name in files:
+                    src = os.path.join(base, name)
+                    dst = os.path.join(out_dir, os.path.relpath(src, tmp))
+                    if not os.path.exists(dst):
+                        os.makedirs(os.path.dirname(dst), exist_ok=True)
+                        shutil.move(src, dst)
+                        n += 1
+        except ValueError:
+            if log:
+                log(f"{os.path.basename(path)} could not be read, so it is "
+                    f"left out.", "warning")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return n
 
 
 def _pack_stem(member_name):
@@ -288,23 +346,8 @@ class WritePipeline(BasePipeline):
     def _newer_patches(self):
         """Other kit updates beside the original that carry a game program,
         newest program first."""
-        here = os.path.dirname(os.path.abspath(self.original_code))
-        skip = {os.path.normcase(os.path.abspath(p)) for p in
-                (self.original_code, self.output_code,
-                 self.output_code + ".part")}
-        found = []
-        try:
-            names = os.listdir(here)
-        except OSError:
-            return []
-        for fn in names:
-            path = os.path.join(here, fn)
-            if (not fn.lower().startswith(NAME_PREFIX)
-                    or os.path.normcase(path) in skip
-                    or not is_code_update(path)):
-                continue
-            found.append(path)
-        return found
+        return updates_beside(self.original_code,
+                              (self.output_code, self.output_code + ".part"))
 
     def _plan_assets(self, files):
         plan = _Assets()

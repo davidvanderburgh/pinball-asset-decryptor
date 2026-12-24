@@ -109,9 +109,9 @@ MULTIBOOT_WORDS = ("this is a multi-boot card; modes go on a card of the one gam
 #: start menu; the engine's `_comp_for_build` says why another is left out), and the expression
 #: light shows (:func:`cabs_wanted`, PAD-1379: on a title whose port names its cabinet's lights), and the
 #: image sets (PAD-2144: mode64.so swaps the scene files the game opens, IMAGE SET picks the set).
-# parity: gap, not ported yet: picture settings on a Spike 3 game
+# parity: picture settings are switched off on every card (picture_settings.OFFERED is False)
 FAMILY_LEFT_OUT = {
-    "picture settings": "they cannot be added to a Spike 3 game yet",
+    "picture settings": "they are switched off in this version, on every game",
 }
 
 
@@ -874,7 +874,8 @@ def _history_cfg(work, setting):
 def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, ""), coop_setting=0, coop_ok=True,
          hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None,
          comp_setting=0, video_setting=0, history_setting=0, shared_cfg="", boot_cfg="", practice=None,
-         online_setting=0, scene_sets=None, image_setting=0, battle_rows=None, cap_setting=0):
+         online_setting=0, scene_sets=None, image_setting=0, battle_rows=None, cap_setting=0,
+         look_settings=None):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
     Write leaves modes out: the rest of the project is still written). Raises
@@ -925,6 +926,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     recs, recs_prof = records_wanted(project, real_card=real_card)       # PAD-1327
     att_prof = attract_wanted(project, real_card=real_card)              # PAD-1328
     cabs, cabs_prof = cabs_wanted(project, real_card=real_card)          # PAD-1379
+    from . import accessibility as AC
     acc_opts, acc_prof = access_wanted(project, real_card=real_card) or (None, None)   # PAD-1607
     if acc_opts is not None and acc_opts["spoken"] and real_card and not spk_setting:
         # never on without the operator's say, as on Spike 2: no SPOKEN SCORES row (spike3_menu said why), no scores
@@ -1161,6 +1163,10 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                         log("Captions: left out of this build: the game's operator menu has no room for CAPTIONS "
                             "beside MUSIC MODE.", "warning")
                         cap_rows, acc_opts = {}, _access_left(acc_opts, captions=False)
+                    had = look_settings or {}                  # PAD-2410: one with no row keeps the project's choice
+                    look_settings = spike3_menu.look_live(live.get)
+                    if cap_rows:
+                        spike3_menu.looks_left([AC.CAPTION_LOOK[k]["key"] for k in had if k not in look_settings], log)
             adds = dict(adds)
             for cp, news in mus.news.items():
                 adds[cp] = list(adds.get(cp) or ()) + list(news)
@@ -1213,7 +1219,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 f.write(SMo.cfg_text(0, 0, [], not (modes or code), speak=speak))
     access = ({"cvd": acc_opts["cvd"], "cvd_setting": cvd_setting if acc_opts["cvd"] else 0,
                "spoken": bool(acc_opts["spoken"]), "spoken_setting": spk_setting if acc_opts["spoken"] else 0,
-               "captions": cap_rows, "captions_setting": cap_setting if cap_rows else 0}      # PAD-2399
+               "captions": cap_rows, "captions_setting": cap_setting if cap_rows else 0,      # PAD-2399
+               "caption_look": AC.caption_look(project) if cap_rows else None,                  # PAD-2410
+               "look_settings": look_settings if cap_rows else None}
               if acc_opts is not None else None)
 
     def read_card(rel):

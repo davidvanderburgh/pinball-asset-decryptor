@@ -56,7 +56,7 @@ def _run(monkeypatch, clips, sources, table, clip_table):
     """find_sources with fingerprints from *table* (path -> array, or
     (path, fps) -> array for the frame-by-frame pass)."""
     def fake_fp(path, width=0, height=0, max_seconds=None, cancel=None,
-                sample_fps=sm.SAMPLE_FPS):
+                sample_fps=sm.SAMPLE_FPS, shape=0.0):
         fp = table.get((path, sample_fps), table.get(path))
         if fp is None:
             return None
@@ -110,6 +110,17 @@ def test_letterbox_matches_the_conversion_fit():
     assert sm._letterbox(1920, 1080) == (W, H)
     w, h = sm._letterbox(1440, 1080)                    # 4:3 is pillarboxed
     assert h == H and w < W
+
+
+def test_the_frame_of_a_slot_that_is_not_16_by_9():
+    # PAD-2362: Funhouse 2.0's 1280x390.  A 16:9 source gets the wide side
+    # bars the conversion gives it.
+    assert sm.slot_shape(1360, 768) == sm.slot_shape(0, 0) == 0.0
+    wide = sm.slot_shape(1280, 390)
+    assert sm._slot_frame(1280, 390, wide) == (1280, 390)
+    assert sm._slot_frame(1920, 1080, wide) == (3542, 1080)
+    # a source wider still has them above and below
+    assert sm._slot_frame(2000, 400, wide) == (2000, 610)
 
 
 # --------------------------------------------------------------------------

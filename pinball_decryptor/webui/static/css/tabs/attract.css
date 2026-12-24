@@ -3,7 +3,7 @@
 .at-page { gap: 16px; }
 .at-page > .card { flex: 0 0 auto; }
 
-.at-seq { display: flex; flex-direction: column; gap: 4px; }
+.at-seq, .at-set { display: flex; flex-direction: column; gap: 4px; }
 .at-row { display: flex; align-items: center; gap: 8px 10px; min-height: 36px; padding: 4px 10px; border-radius: 8px;
   min-width: 0; }
 .at-row .sp { flex: 1 1 auto; }
@@ -23,8 +23,8 @@
 .at-item { background: var(--panel-2); border: 1px solid var(--accent-line); }
 .at-item .at-ic { background: var(--accent-soft); color: var(--accent); }
 .at-item.bad { border-color: var(--bad, #c0392b); }
-.at-item.dragging { opacity: 0.5; }
-.at-grip { cursor: grab; color: var(--ink-3); display: inline-flex; }
+.at-set { gap: 8px; }
+.at-grip { color: var(--ink-3); display: inline-flex; }
 .at-text { flex: 1 1 260px; min-width: 160px; resize: vertical; font: inherit; color: var(--ink); background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
 

@@ -77,6 +77,7 @@ def wanted(project, honour_off=True):
         jobs.append(E._SpokenScoresMenu(log))
     if AC.load_captions(project):                       # PAD-2337: CAPTIONS (Play options)
         jobs.append(E._CaptionsMenu(log))
+        jobs += E._caption_look_jobs(project, log)      # PAD-2410: how they look
     from . import scene_variants as SV
     sets = SV.load(project)                             # PAD-1390: IMAGE SET, when the project has image sets
     if sets:
@@ -129,7 +130,7 @@ def wanted(project, honour_off=True):
 
 #: the engine's order of the rows (engine.py's ``_menu_list``), before the owner's own order
 ENGINE_ORDER = ("music_mode",) + MS.MUSIC_GAINS + (
-                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "difficulty", "handicap", "themes", "image_set", "saved_progress", "video_modes", "battle_idle", "battle_menu", "battle_rounds", "battle_combo", "battle_power", "battle_allies", "battle_tourney", "battle_simple", "battle_helper", "colour_blind", "spoken_scores", "captions",
+                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "difficulty", "handicap", "themes", "image_set", "saved_progress", "video_modes", "battle_idle", "battle_menu", "battle_rounds", "battle_combo", "battle_power", "battle_allies", "battle_tourney", "battle_simple", "battle_helper", "colour_blind", "spoken_scores", "captions", *MS.CAPTION_LOOKS,
                 "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "quiet_hours", "mode_select", "practice_save", "practice_idle", "coop_awards", "coop_pick_time",
                 "prolonged_comp", "menu_countdown", "custom_menus")
 
@@ -312,7 +313,7 @@ DEFAULT_FOLDERS = (
     ("Co-op & Teams", ("alt_avail", "alt_pick", "coop_play"), (("Co-op Options", ("alt_style", "online_coop")),
                                                                 ("Characters & Awards", ("coop_pick_time",
                                                                                          "coop_awards")))),
-    ("Accessibility", ("colour_blind", "spoken_scores", "captions"), ()),
+    ("Accessibility", ("colour_blind", "spoken_scores", "captions", *MS.CAPTION_LOOKS), ()),
     ("Boot Menu", ("boot_show", "boot_timer"), (("Flipper", ("boot_flip",)),)),
     ("Extras", ("video_modes", "game_history", "quiet_hours", "mode_select", "practice_save", "practice_idle"),
      (("Split Flipper Battle", ("battle_menu", "battle_rounds", "battle_combo", "battle_power", "battle_allies", "battle_tourney", "battle_simple", "battle_helper", "battle_idle")),)),
@@ -337,7 +338,7 @@ EXAMPLE_LAYOUT = {
         {"id": "x_alt", "name": "Alternative Modes", "keys": ["online_coop"], "under": "machine", "in": "x_cc"},
         {"id": "x_altx", "name": "Alt. Mode Extras", "keys": ["coop_pick_time", "coop_awards"], "under": "machine",
          "in": "x_alt"},
-        {"id": "x_access", "name": "Accessibility", "keys": ["colour_blind", "spoken_scores", "captions"], "under": "machine",
+        {"id": "x_access", "name": "Accessibility", "keys": ["colour_blind", "spoken_scores", "captions", *MS.CAPTION_LOOKS], "under": "machine",
          "in": "x_cc"},
         {"id": "x_boot", "name": "Boot Menu", "keys": ["boot_show", "boot_timer", "boot_flip"], "under": "machine",
          "in": "x_cc"},

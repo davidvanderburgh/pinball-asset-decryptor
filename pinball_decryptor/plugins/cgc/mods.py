@@ -143,6 +143,31 @@ def compile_command(cc, out, sources, include_dirs, libs):
     return " ".join(q(a) for a in args) + " 2>&1"
 
 
+#: What Try it hands the emulator (PAD-2382): a folder of sources with this
+#: script in it.  tools/cgc_emu/buildmods.sh runs it once the game is unpacked,
+#: in a copy of the folder, with the game's own libraries at ``sysroot``.
+TRY_SCRIPT = "build.cmd"
+TRY_ROM = "rom.txt"
+
+
+def write_try(folder, target, sources, include_dirs, rom=""):
+    """Make *folder*, holding *sources* (relative paths), something the
+    emulator can build *target* from: the compat source, the same compile
+    command a Write runs and the ROM the library is for."""
+    compat = "pad_libc_compat.c"
+    libs = ["sysroot/lib/%s%s" % ("" if n.startswith("ld-") else
+                                  "arm-linux-gnueabihf/", n)
+            for n in LINK_LIBS]
+    cmd = compile_command(CROSS_CC, target, [*sources, compat],
+                          include_dirs, libs)
+    for name, text in ((compat, COMPAT_SOURCE), (TRY_SCRIPT, cmd + "\n"),
+                       (TRY_ROM, rom + "\n")):
+        with open(os.path.join(folder, name), "w", encoding="utf-8",
+                  newline="\n") as f:
+            f.write(text)
+    return folder
+
+
 # ---------------------------------------------------------------------------
 # ELF reading (32-bit little-endian in full; anything else far enough to name)
 # ---------------------------------------------------------------------------

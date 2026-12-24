@@ -123,7 +123,8 @@ def test_a_card_that_cannot_be_read_never_fails_the_build(project, monkeypatch):
 def test_the_captions_row_is_off_by_default(project, monkeypatch):
     monkeypatch.setattr(S3M, "access_wanted", lambda p, real_card=True: (
         {"cvd": "", "spoken": False, "captions": True}, None))
-    (row,) = spike3_menu.access_rows(project)
+    row, *looks = spike3_menu.access_rows(project)
+    assert [r[0] for r in looks] == list(MS.CAPTION_LOOKS) and all(r[3]["yields"] for r in looks)      # PAD-2410
     assert row[:2] == (MS.CAPTIONS, 2)
     assert row[3] == {"default": 1, "help_text": AC.CAPTIONS_MENU_HELP, "onoff": True}
     assert MS.CAPTIONS in [r[0] for r in spike3_menu.rows_wanted(project)]
@@ -172,3 +173,36 @@ def test_a_card_of_captions_alone_carries_the_words_and_the_letters(plan):
 def test_no_row_on_a_real_card_means_no_captions(plan):
     assert plan(real_card=True, cap_setting=0) is None
     assert plan(real_card=False) is not None                          # Try it has no menu row: always on there
+
+
+# ---- how they look (PAD-2410) --------------------------------------------------------------------------------------
+def test_the_look_rows_start_on_the_projects_choice(project, monkeypatch):
+    monkeypatch.setattr(S3M, "access_wanted", lambda p, real_card=True: (
+        {"cvd": "", "spoken": False, "captions": True}, None))
+    AC.save_caption_look(project, {"size": 3, "place": 1})
+    got = {r[0]: r[3]["default"] for r in spike3_menu.access_rows(project)}
+    assert (got["caption_size"], got["caption_place"], got["caption_color"], got["caption_back"]) == (4, 2, 1, 2)
+
+
+def test_the_card_carries_the_look_and_its_rows(plan, project):
+    AC.save_caption_look(project, {"size": 3})
+    mplan = plan(real_card=True, cap_setting=0x70b000, look_settings={"size": 0x70c000})
+    files = {name: path for name, path, _mode in mplan.files()}
+    looks = [ln.split("\t") for ln in open(files[AC.CFG_NAME], encoding="utf-8").read().splitlines()
+             if ln.startswith("caplook")]
+    by = {f[1]: (int(f[2]), int(f[3], 0)) for f in looks}
+    assert by["size"] == (3, 0x70c000)
+    assert all(at == 0 for k, (_v, at) in by.items() if k != "size")   # no row: the project's choice
+
+
+def test_look_rows_with_no_room_are_said_once():
+    said = []
+    spike3_menu.looks_left({"caption_back": "x", "caption_color": "x", MS.CAPTIONS: "x"}, lambda t, lvl="": said.append(t))
+    assert len(said) == 1 and "CAPTION COLOR, CAPTION BACKGROUND" in said[0]
+    spike3_menu.looks_left({}, lambda t, lvl="": said.append(t))
+    assert len(said) == 1
+
+
+def test_captions_are_offered_on_both_spike_platforms():
+    offered = {era: CAP.offered(types.SimpleNamespace(key="stern", current_era=era)) for era in ("spike2", "spike3", "spike1")}
+    assert offered == {"spike2": True, "spike3": True, "spike1": False}

@@ -16,7 +16,13 @@ balls by flipping switches through sw.py's IO:
 The game drives its coils with PWM, so a coil counts as fired when its bit
 shows up after at least QUIET seconds without it.
 Runs until killed; logs one line per ball move to stdout.
+
+It also keeps <rig>/seen.json for the switch window: {"lamps": "<hex>",
+"fires": {"<coil>": <count>}}.  The game dims its lamps the same way, so a
+lamp is lit when any packet of the last LAMP_S had its bit; bytes 0-18 are the
+lamp banks (the service monitor's own lamp test shows them bank for bank).
 """
+import json
 import os
 import sys
 import time
@@ -35,6 +41,8 @@ def coil(n):
 TROUGH_COIL = coil(11)         # gameTroughReleaseProc fires coil 11
 SHOOTER_COIL = coil(10)        # gameShootBallProc: the auto-plunger, coil 10
 QUIET = 0.15                   # a coil is "fired" after this long unseen
+COILS = 24
+LAMP_BANKS, LAMP_S = 19, 0.05
 LANE_DELAY = 0.4               # trough eject -> ball resting in the lane
 
 
@@ -97,10 +105,42 @@ class Balls:
                 self.say("ball in play")
 
 
+class Seen:
+    """seen.json: the lamps lit lately and how often each coil fired."""
+
+    def __init__(self, io, path):
+        self.io, self.path = io, path
+        self.lit = bytearray(LAMP_BANKS)
+        self.fires, self.last, self.wrote, self.due = {}, {}, None, 0.0
+
+    def step(self, now):
+        out = self.io.m[sw.OFF_OUT:sw.OFF_OUT + 22]
+        for n in range(LAMP_BANKS):
+            self.lit[n] |= out[n]
+        for n in range(COILS):
+            if out[19 + n // 8] >> n % 8 & 1:
+                if now - self.last.get(n, -1e9) > QUIET:
+                    self.fires[str(n)] = self.fires.get(str(n), 0) + 1
+                self.last[n] = now
+        if now < self.due:
+            return
+        self.due = now + LAMP_S
+        text = json.dumps({"lamps": bytes(self.lit).hex(), "fires": self.fires})
+        self.lit = bytearray(LAMP_BANKS)
+        if text != self.wrote:
+            self.wrote = text
+            with open(self.path + ".tmp", "w") as f:
+                f.write(text)
+            os.replace(self.path + ".tmp", self.path)
+
+
 def main():
-    balls = Balls(sw.IO())
+    io = sw.IO()
+    balls = Balls(io)
+    seen = Seen(io, os.path.join(os.environ["CGCPF_RIG"], "seen.json"))
     while True:
         balls.step(time.monotonic())
+        seen.step(time.monotonic())
         time.sleep(0.001)
 
 

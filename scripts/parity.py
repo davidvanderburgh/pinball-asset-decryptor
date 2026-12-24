@@ -395,11 +395,9 @@ CANT = [
     ("Inactivity pauses timers", {"Spike 3"}, "Spike 3 games have a setting of their own for this"),
     ("Music ID", {"JJP", "PB", "BoF"},
      "these games already name each song in its file name"),
-    ("Music ID", {"DP"},
-     "The Big Lebowski, Bride of Pinbot 2.0 and Alice's Adventures in Wonderland play short loops "
-     "and original music, and the online song database knew none of it"),
     ("Music ID", {"Pedretti"},
-     "Funhouse 2.0 plays its own original music, and the online song database knew none of it"),
+     "the online song database knew none of Funhouse 2.0's music, and Tales of the Arabian Nights "
+     "has no sound long enough to look up"),
     ("Longer replacement sounds", {"SAM"}, "a SAM game file has a fixed size"),
     ("Keep the unpacked game between builds", {"Spike 1", "Spike 2", "Spike 3", "CGC"}, _PATCHED),
     ("Keep decoded sounds for the next extract",

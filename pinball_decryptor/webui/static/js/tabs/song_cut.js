@@ -2,8 +2,9 @@
 // the song and saves the part; this draws it, on the Voice studio's waveform. It is open while the audio tab's "song_cut"
 // key (v) is set, so Python opens and closes it.
 
-import { html, useEffect, useState, Button, Modal, Note, Spinner, call, cx } from "../core/ui.js";
-import { madeLong, parseTime, showTime, startAt } from "../core/songtime.js";
+import { html, useEffect, useState, Button, Modal, Note, Spinner, call } from "../core/ui.js";
+import { TimeBox } from "../core/kept.js";
+import { madeLong, showTime, startAt } from "../core/songtime.js";
 import { SHORTEST, Take } from "./voice.js";
 
 const T = {
@@ -13,22 +14,6 @@ const T = {
   pick: "Opens another song in this window.",
   use: "Saves the part and makes it the sound's replacement. Your own file is not changed.",
 };
-
-// a time to type in; what is typed counts on Enter or on leaving the box
-function TimeBox({ id, label, value, title, onSet }) {
-  const [text, setText] = useState(null);         // null: not being typed in
-  const bad = text !== null && parseTime(text) === null;
-  const done = () => {
-    const t = text === null ? null : parseTime(text);
-    if (t !== null && text !== showTime(value)) onSet(t);
-    setText(null);
-  };
-  return html`<label class="lbl nw" for=${id}>${label}</label>
-    <span class=${cx("field sm cut-time", bad && "bad")}><input id=${id} type="text" inputmode="decimal" spellcheck="false" autocomplete="off"
-      aria-label=${label} aria-description=${title} aria-invalid=${bad ? "true" : undefined} value=${text === null ? showTime(value) : text}
-      onInput=${(e) => setText(e.target.value)} onBlur=${done}
-      onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); done(); } }} /></span>`;
-}
 
 export function SongCutModal({ v }) {
   const [parts, setParts] = useState({});

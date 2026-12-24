@@ -202,6 +202,11 @@ class QueueMixin:
         return self._queue_did(self._builds().queue.move(row_id, -1 if int(step) < 0 else 1))
 
     @rpc
+    def queue_place(self, row_id, by_id, after=False):
+        """Dropped beside another waiting build."""
+        return self._queue_did(self._builds().queue.place(row_id, by_id, bool(after)))
+
+    @rpc
     def queue_again(self, row_id, agree=False):
         """Back to waiting; *agree*: and yes to what it asked."""
         return self._queue_did(self._builds().queue.again(row_id, bool(agree)))

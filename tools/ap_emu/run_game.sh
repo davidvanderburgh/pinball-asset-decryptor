@@ -52,7 +52,7 @@ LAUNCHER=$(cat "$BUILD/launcher")
 # Which Python: the bytecode says (2.7's magic is 03f3; Galactic Tank
 # Force's 2026 build is 3.14, 2b0e, and ships its sources too).
 GPY=$AP_PY/bin/python2
-if [ "$(find "$BUILD" -maxdepth 3 -name '*.pyc' -print -quit | xargs head -c 2 | od -An -tx1 | tr -d ' ')" != 03f3 ]; then
+if [ "$(find "$BUILD" -maxdepth 3 -name '*.pyc' -print -quit | xargs -d '\n' head -c 2 | od -An -tx1 | tr -d ' ')" != 03f3 ]; then
     GPY=$AP_PY3/bin/python3
 fi
 [ -x "$GPY" ] || { echo "run_game.sh: no $GPY (setup.sh)" >&2; exit 2; }
@@ -246,7 +246,8 @@ fi
 # big title loads its assets for a minute or more before that.
 for i in $(seq 1 3000); do
     grep -q '^[0-9:]* run_loop' "$AP_RIG/rig.log" && break
-    [ "$i" -gt 50 ] && ! ap_game_alive && break
+    # gone = its start script ended too: a busy PC can take longer than this to get to the game
+    [ "$i" -gt 50 ] && ! ap_game_alive && ! pgrep -f "^bash $AP_RIG/ns.sh" >/dev/null && break
     sleep 0.1
 done
 if ap_game_alive && grep -q '^[0-9:]* run_loop' "$AP_RIG/rig.log"; then

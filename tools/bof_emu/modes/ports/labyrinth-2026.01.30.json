@@ -2298,9 +2298,7 @@
   "POST_ELLO_LANE",
   "POST_OUTLANE"
  ],
- "keys_not_here": [
-  "video_mode"
- ],
+ "keys_not_here": [],
  "place_never": {
   "sw_monitor": "it is part of how the game runs, not a mode played for points",
   "trough": "it is part of how the game runs, not a mode played for points",

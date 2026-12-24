@@ -36,6 +36,7 @@ import zipfile
 import zlib
 
 from ...core import default_settings as DS
+from ...core.version_pairing import Layout
 
 DB_REL = "database/database_default.db"
 PROGRAM_REL = "start"
@@ -85,6 +86,20 @@ def find_version(root):
             if best is None or _version_key(n) > _version_key(best):
                 best = n
     return best
+
+
+class VersionLayout(Layout):
+    """PAD-2364: Lebowski's update keeps the game in a folder named after its version (an extract of the machine's
+    own disk has none)."""
+
+    def root(self, project):
+        return find_version(project) or ""
+
+    def move(self, rel, old, new):
+        if old or not new:
+            return super().move(rel, old, new)
+        top, _s, rest = rel.partition("/")
+        return "%s/%s/%s" % (top, new, rest) if top in self.made_dirs else "%s/%s" % (new, rel)
 
 
 def _zip_version(names):

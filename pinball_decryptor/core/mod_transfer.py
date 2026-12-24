@@ -2158,7 +2158,7 @@ def _loose_sound_settings(saved, sm):
 
 
 def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
-                  log_cb=None):
+                  log_cb=None, layout=None, edited=None):
     """Compute a reconciliation plan moving *source_dir*'s mods onto
     *target_dir*.  Read-only.  Returns a dict::
 
@@ -2182,7 +2182,15 @@ def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
     The two folders may be different MODELS of one title (Pro -> Premium/LE)
     as well as different versions; :func:`_model_remap` is what makes their
     on-card identities comparable.
+
+    *layout* (``Manufacturer.version_layout``, None on Stern Spike 2 and 3) is how a maker's extract names its
+    files: with one, the two folders pair by name and stock checksum instead (:mod:`core.version_pairing`), and
+    the plan has an ``edited`` part. *edited*: the changed files a compare of two extracts found.
     """
+    if layout is not None:
+        from . import version_pairing
+        return version_pairing.plan(source_dir, target_dir, layout, saved=saved, src_text_rows=src_text_rows,
+                                    edited=edited, log_cb=log_cb)
     if saved is None:
         saved = staged_changes.load(source_dir)
     to_target = _model_remap(source_dir, target_dir, log_cb=log_cb)
@@ -2517,7 +2525,9 @@ def plan_detail_lines(plan, cap=_DETAIL_CAP):
     out").  These lines go in the log, which survives the dialog.
     """
     out = []
-    from . import project_carry
+    from . import project_carry, version_pairing
+    if plan.get("pairing") == version_pairing.MARK:
+        return version_pairing.detail_lines(plan, cap)
     sec = plan.get("sections") or {}
     if sec.get("carried"):
         out.append(("info", "Transfer: carried as they are: %s."
@@ -2672,7 +2682,7 @@ def prior_transfer_size(target_dir, origin):
 
 
 def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
-                   src_saved=None, origin=None):
+                   src_saved=None, origin=None, layout=None):
     """Merge *plan*'s transferable edits into *target_dir*'s sidecar + text
     manifest.  Existing target edits are preserved unless a transferred entry
     targets the same slot/string.  ``include_flagged`` also applies the audio
@@ -2806,6 +2816,14 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     n_superseded += _apply_sound_modes(tgt, plan, record, prior,
                                        include_flagged)
 
+    # PAD-2364: the files changed in the old folder itself, and where every other file of it went
+    from . import version_pairing
+    pairing, media, n_edited = None, None, 0
+    if layout is not None:
+        pairing = version_pairing.Pairing(source_dir, target_dir, layout)
+        n_edited, back = version_pairing.apply_edited(target_dir, plan, record, prior)
+        n_superseded += back
+
     # PAD-1908: each audio profile's loudness and EQ go with the sound they belong to, as profile 1's do
     sm_plan = plan.get(_SOUND_MODES_KEY) or {}
     for e in list(sm_plan.get("matched") or ()) + list(sm_plan.get("remapped") or ()):
@@ -2865,8 +2883,11 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     # themes, the per-slot settings ...), the target's own winning, and the project folder's own files
     from . import project_carry
     carry_lines = []
-    sections = project_carry.apply_sections(src_saved, tgt, target_dir, carried)
-    n_marks = project_carry.carry_marks(source_dir, target_dir, carried)
+    if pairing is not None:
+        media = pairing.media({**{e["src_rel"]: [e["rel"]] for k in ("image", "video", _VARIANT_KEY)
+                                  for e in plan[k]["matched"]}, **carried})
+    sections = project_carry.apply_sections(src_saved, tgt, target_dir, carried, media)
+    n_marks = project_carry.carry_marks(source_dir, target_dir, carried, media)
     if n_marks:
         carry_lines.append(("info", "Carried %d mark(s) (Checked, Needs work)." % n_marks))
     n_voices = project_carry.carry_voices(source_dir, target_dir, carried)
@@ -2875,8 +2896,9 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     own_old = {r["rel"] for r in _own_records(src_saved)}      # PAD-2209: made again above, not carried
     moved = project_carry.carry_files(
         source_dir, target_dir,
-        [f for f in project_carry.plan_files(source_dir, target_dir) if f[0] not in own_old],
-        log=lambda t, level="info": carry_lines.append((level, t)))
+        [f for f in project_carry.plan_files(source_dir, target_dir, pairing) if f[0] not in own_old],
+        log=lambda t, level="info": carry_lines.append((level, t)),
+        to_target=pairing.to_target if pairing is not None else None)
     if moved:
         for k in list(tgt):
             if k != "transfers":
@@ -2907,7 +2929,8 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     # the previous transfer filled that this one no longer claims.
     n_text = 0
     # keyed by the original and, for one mode's own text (PAD-470), the mode
-    new_by_original = {_text_record_key(e["original"], e.get("part") or ""):
+    # (PAD-2364: with a layout, by the original and its file)
+    new_by_original = {_text_record_key(e["original"], e.get("path") or e.get("part") or ""):
                        e["new"] for e in plan["text"]["matched"]}
     stale_text = {o: v for o, v in (prior.get("text") or {}).items()
                   if o not in new_by_original}
@@ -2915,7 +2938,7 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
         rows = text_manifest.load(target_dir)
         touched = False
         for r in rows:
-            k = _text_record_key(r["original"], _text_part(r))
+            k = _text_record_key(r["original"], r["path"] if layout is not None else _text_part(r))
             if k in new_by_original:
                 r["replacement"] = new_by_original[k]
                 record["text"][k] = r["replacement"]
@@ -2946,7 +2969,7 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
             "group_tags": n_tags, "defaults": n_defaults,
             "attract_items": n_attract, _OWN_KEY: n_own,
             "sections": sections["sections"], "slot_sections": sections["slots"],
-            "slots_lost": sections["lost"], "files": len(moved), "carry_lines": carry_lines,
+            "edited": n_edited, "slots_lost": sections["lost"], "files": len(moved), "carry_lines": carry_lines,
             "superseded": n_superseded}
 
 
@@ -2991,6 +3014,8 @@ def carried_words(res):
         parts.append("%d clip(s) of a mode's own carried" % res[_OWN_KEY])
     if res.get("sections"):
         parts.append("%s carried" % project_carry.section_words(res["sections"]))
+    if res.get("edited"):
+        parts.append("%s edited file(s) carried" % format(res["edited"], ","))
     if res.get("files"):
         parts.append("%s of the project's own files" % format(res["files"], ","))
     return "".join("; " + p for p in parts)

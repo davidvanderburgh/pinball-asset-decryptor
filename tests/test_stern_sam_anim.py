@@ -487,6 +487,23 @@ def test_a_frame_too_detailed_to_fit_is_simplified_or_kept(art):
             assert np.array_equal(got[n], frames[n]), n
 
 
+def test_a_picture_gives_way_when_the_frame_after_it_no_longer_fits(art, monkeypatch):
+    """Metallica 1.70, PAD-2364: a full red frame 195 fitted its own place, the delta on it (frame 196) sits in
+    another run and had outgrown its own, and the whole Write failed."""
+    data, _ = art
+    t = A.read_table(data)
+    frames = A.decode_all(data, t)
+    apart = A.runs
+    monkeypatch.setattr(A, "runs", lambda *a: [[n] for g in apart(*a) for n in g])      # every frame its own place
+    edit = np.full_like(frames[3], 15)
+    plan, _img, got = _apply(data, t, frames, {3: edit})
+    assert plan.how[3] != "exact"
+    assert np.array_equal(got[3], plan.frames[3])
+    for n in range(len(t.records)):
+        if n != 3:
+            assert np.array_equal(got[n], frames[n]), n
+
+
 def test_a_record_something_else_points_at_stays_put(art):
     data, _ = art
     t = A.read_table(data)

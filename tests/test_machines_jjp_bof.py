@@ -369,7 +369,7 @@ def test_jjp_and_bof_machines_on_the_picker(tmp_path, monkeypatch, print_cache):
             assert (r["mfr"], r["maker"], r["title"], r["build"], r["newer"],
                     r["noun"], r["transfer"]) == \
                 ("jjp", "JJP", "Sonic the Hedgehog", "0.926", "0.951",
-                 "install ISO", False)
+                 "install ISO", True)    # PAD-2364: mods move on JJP too
             assert r["lineage"] == "Modified card"    # not JJP's own 0.926
             assert os.path.normcase(r["project"]) == os.path.normcase(str(proj))
             r = rows[wmh]

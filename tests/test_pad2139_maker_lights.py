@@ -201,7 +201,7 @@ def test_the_unity_player_paints_every_light_as_the_others(tmp_path):
 # ---- the wiring --------------------------------------------------------------------------------------------------
 def test_the_lights_tab_is_offered_on_each_makers_games():
     src = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "window.py"))
-    assert '"Expression Lights": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes")' in src
+    assert '"Expression Lights": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes")' in src
 
 
 def test_each_makers_build_carries_the_shows():

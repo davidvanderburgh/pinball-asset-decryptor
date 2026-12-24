@@ -174,7 +174,8 @@ def _adapt(M, key):
         return []                                   # no video modes started by a mode here yet
 
     def label_for_extract(folder, meta=None):
-        return ""
+        from . import mode_extras                   # PAD-2358: the project's sounds say which game it is
+        return mode_extras.label_for_project(key, folder)
 
     for name, fn in (("tools_dir", tools_dir_), ("modes_root", modes_root), ("mk", mk), ("titles", titles),
                      ("labels_of", labels_of), ("version_of", version_of), ("label_for_card", label_for_card),

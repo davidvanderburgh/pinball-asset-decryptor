@@ -24,6 +24,7 @@ class DutchPinballManufacturer(Manufacturer):
         # The Big Lebowski's updates are ZIPs of files, with no partitions
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=True,
+        mod_transfer=True,
         # PAD-2119: the Video Modes tab; its Make the machine's files writes the folder the Multi-boot tab's
         # Video mode row puts in the multi-boot update (core/video_mode/deliver.py).
         video_modes=True,
@@ -68,6 +69,28 @@ class DutchPinballManufacturer(Manufacturer):
     # PAD-2159: AAIW has no text rows (see replace_text)
     text_empty_hint = ("Extract the game again to read its text. Alice in "
                        "Wonderland has no text to edit here.")
+
+    def patch_only(self, path, assets_dir=""):
+        import zipfile
+        from .formats import delta_info
+        if not path.lower().endswith(".zip"):
+            return ""
+        try:
+            _version, bases = delta_info(path)
+            with zipfile.ZipFile(path) as zf:
+                # every Lebowski release carries the marker: 1.00 to 1.10 hold the whole game all the same (over 800
+                # files), 1.15 only 171
+                if len(zf.infolist()) >= 400:
+                    return ""
+        except Exception:                               # noqa: BLE001 - no readable zip: Extract says so
+            return ""
+        if bases is None:
+            return ""
+        return "version " + " or ".join(bases) if bases else "an older version"
+
+    def version_layout(self, assets_dir):
+        from .settings import VersionLayout
+        return VersionLayout(self.key, made_dirs=("_DECODED VIDEOS",))
 
     def game_words(self, assets_dir):
         from .tbl_text import ProgramWords
@@ -194,6 +217,15 @@ class DutchPinballManufacturer(Manufacturer):
         # The Big Lebowski's single-frame .cdmd stills are pictures too.
         from ...core.image import IMAGE_EXTS
         return IMAGE_EXTS + (".cdmd",)
+
+    def sound_modes_offer(self, assets_dir, rels):
+        # PAD-2358: music modes and the sound options, kept with the title's modes (plugins/mode_extras.py)
+        from .. import mode_extras
+        return mode_extras.sounds_offer("dp", assets_dir, rels)
+
+    def video_variants_offer(self, assets_dir, rels):
+        from .. import mode_extras
+        return mode_extras.clips_offer("dp", assets_dir, rels)
 
     def video_slot_exts(self, assets_dir):
         # Add The Big Lebowski's native .cdmd colour-DMD clips to the standard

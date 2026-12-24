@@ -247,7 +247,7 @@ CORE_ROWS = [
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
-    ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first
+    ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first, PAD-2392 most others
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2 first
@@ -344,7 +344,6 @@ PORTS = {
     "Partition Explorer": [("PAD-2386", ["CGC"])],
     "Save card as image": [("PAD-2386", ["CGC"])],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
-    "Watch a Blocks mode run": [("PAD-2392", ["Spike 3", "JJP", "PB", "Spooky", "BoF"])],
     "Captions": [("PAD-2399", ["Spike 3"])],
     "Translate": [("PAD-2402", _OTHERS + ["CGC", "Pedretti", "Spike 3", "Spike 1", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],

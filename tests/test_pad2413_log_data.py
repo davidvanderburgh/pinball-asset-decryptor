@@ -101,7 +101,7 @@ def test_the_line_the_interpreters_read():
     assert line(data(SUM, "n")) == "logn 'n o 0 v 0 n 2"
     got = line(data(MORE, "y" * 60))
     assert got == "if cmp 4 v 0 n 3 1 log '%s%%20=%%20yes 1 log '%s%%20=%%20no" % ("y" * 54, "y" * 54)
-    assert PB.WORDS[-1] == "logn"
+    assert PB.WORDS[PB.WORDS.index("endn") + 1] == "logn"      # its number stays: later words go after it
 
 
 def test_every_interpreter_knows_the_word():

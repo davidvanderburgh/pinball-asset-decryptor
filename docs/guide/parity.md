@@ -75,7 +75,7 @@ The last row is how much of what could apply each platform has.
 | Callouts by voice | PAD-2360 | PAD-2360 | · | ✓ | · | PAD-2360 | PAD-2360 | PAD-2360 | PAD-2360 | · | PAD-2360 | ✓ | ✓ | ✓ | ✓ | · | · |
 | Translate | PAD-2402 | PAD-2402 | · | PAD-2402 | · | PAD-2402 | PAD-2402 | PAD-2402 | PAD-2402 | · | PAD-2402 | PAD-2402 | ✓ | PAD-2402 | PAD-2402 | · | · |
 | See it in the game | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
-| Watch a Blocks mode run |  | PAD-2392 | · |  | · |  | PAD-2392 |  | PAD-2392 | · | PAD-2392 | PAD-2392 | ✓ |  | · | · | · |
+| Watch a Blocks mode run |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Split Flipper Battle | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Quiet hours |  |  | · |  | · |  |  |  |  | · |  | PAD-2415 | ✓ |  | · | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 54% | 55% | 29% | 41% | 15% | 57% | 69% | 32% | 61% | 15% | 65% | 89% | 100% | 47% | 75% | 15% | 36% |
+| **Share of what applies** | 54% | 56% | 29% | 41% | 15% | 57% | 70% | 32% | 62% | 15% | 67% | 90% | 100% | 47% | 75% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 

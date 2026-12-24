@@ -13,7 +13,7 @@
  *                                   would hide the rig's Xvfb, whose only
  *                                   socket in PAD-Runtime is abstract)
  *
- * plus three behaviour fixes:
+ * plus these behaviour fixes:
  *
  *   - a pty refuses the modem-line ioctls (DTR/RTS), which a USB CDC port
  *     accepts; those report success.
@@ -30,6 +30,10 @@
  *     FULLSCREEN and gain RESIZABLE, and it opens near the top left.  The
  *     cabinet's borderless 1920x1080 slab could not be moved (PAD-313).  A
  *     hidden run keeps the window exactly as the machine makes it.
+ *   - pinprog's tick thread sleeps to an absolute time and counts on from it,
+ *     so after a Pause it ran every tick it had missed in one go (15,000 for
+ *     a minute).  The game then took its FAST board for lost and crashed
+ *     (PAD-2392).  When it wakes far behind, its count starts again from now.
  *
  * Nothing needs a glibc newer than 2.34 (build.sh proves it); the game needs
  * 2.39.
@@ -37,6 +41,7 @@
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <stdarg.h>
@@ -253,4 +258,18 @@ void SDL_RenderPresent(SDL_Renderer *renderer) {
         frames = 0;
     }
     if (real_SDL_RenderPresent) real_SDL_RenderPresent(renderer);
+}
+
+/* pinprog's 4 ms tick: periodic_interrupt_thread adds 4 ms to a time of its own
+ * and sleeps until then.  A game that was paused is behind by the whole pause. */
+#define BEHIND_NS 250000000LL
+int clock_nanosleep(clockid_t clock, int flags, const struct timespec *until, struct timespec *left) {
+    REAL(clock_nanosleep);
+    if (flags == TIMER_ABSTIME && until && strcmp(program_invocation_short_name, "pinprog") == 0) {
+        struct timespec now;
+        if (clock_gettime(clock, &now) == 0 &&
+            (now.tv_sec - until->tv_sec) * 1000000000LL + (now.tv_nsec - until->tv_nsec) > BEHIND_NS)
+            *(struct timespec *)until = now;            /* the caller's own count (on its stack) */
+    }
+    return real_clock_nanosleep(clock, flags, until, left);
 }

@@ -43,7 +43,7 @@ class PedrettiManufacturer(Manufacturer):
         # parity: the updates are archives of game files, with no partitions
         # inside, so there is no Partition Explorer (PAD-2426)
         extract=True, write=True, modpack=True, apply_delta=False,
-        iso=False, replace_audio=True,
+        iso=False, replace_audio=True, settings_editor=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # PAD-2159: the Text tab, for TOTAN Remake only.  Its words are C
         # strings in its aarch64 program update/pp, edited in place

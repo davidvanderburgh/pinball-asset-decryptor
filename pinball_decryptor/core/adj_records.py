@@ -217,8 +217,10 @@ class Program:
                     "<7I", d, at)
             secs.append((typ, off, size, link))
         self.objects, self.functions, self.relocs = {}, {}, {}
+        # a stripped program only has the names it shares with libraries
+        table = 2 if any(sec[0] == 2 for sec in secs) else 11
         for typ, off, size, link in secs:
-            if typ == 2:
+            if typ == table:
                 self._symbols(off, size, secs[link][1])
             elif typ == 4 and wide:
                 for at, info, add in struct.iter_unpack(

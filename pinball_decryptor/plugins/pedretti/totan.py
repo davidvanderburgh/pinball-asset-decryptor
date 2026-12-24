@@ -34,6 +34,7 @@ import os
 import shutil
 import zipfile
 
+from ...core import default_settings as DS
 from ...core import pad_temp
 from ...core.checksums import generate_checksums, md5_file, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
@@ -159,6 +160,7 @@ class TotanWritePipeline(BasePipeline):
         self.original_zip = original_zip
         self.assets_dir = assets_dir
         self.output_zip = output_zip
+        self.default_settings = None    # the Default Settings tab, PAD-2424
 
     def _path(self, rel):
         return os.path.join(self.assets_dir, *rel.split("/"))
@@ -186,6 +188,20 @@ class TotanWritePipeline(BasePipeline):
                 fn.endswith(".mode") for fn in os.listdir(folder)):
             return M.mk(), folder, M.load_port(label)
         return None
+
+    def _put_settings(self, new, work):
+        """The Default Settings tab's picks, into the game program that goes
+        in the update.  The project's own copy stays as it is."""
+        from . import settings
+        with open(new.get(_PP) or self._path(_PP), "rb") as f:
+            data = f.read()
+        n, baked = settings.put(_PP, data, self)
+        if n:
+            path = os.path.join(work, "pp_settings")
+            with open(path, "wb") as f:
+                f.write(baked)
+            new[_PP] = path
+        return n
 
     def _put_modes(self, modes, new, work):
         """The modes into the update's own copy of the game program."""
@@ -237,11 +253,12 @@ class TotanWritePipeline(BasePipeline):
                 for r in rels[:25]:
                     self._log(f"    {r}", "info")
         modes = self._modes()
-        if not (sounds or pictures or loose or modes):
+        settings = not DS.is_empty(self.default_settings)
+        if not (sounds or pictures or loose or modes or settings):
             raise PipelineError("Scan",
                 "Nothing has been changed, so there is nothing to put in an "
-                "update. Swap a sound or a picture, edit a line of text, or "
-                "make a custom mode first.")
+                "update. Swap a sound or a picture, edit a line of text, "
+                "change a default setting, or make a custom mode first.")
 
         self._set_phase(2)
         work = pad_temp.mkdtemp(prefix="pad_totan_")
@@ -250,6 +267,11 @@ class TotanWritePipeline(BasePipeline):
             for rel in loose:
                 new.setdefault(rel, self._path(rel))
             n_modes = self._put_modes(modes, new, work) if modes else 0
+            n_set = self._put_settings(new, work) if settings else 0
+            if not new:
+                raise PipelineError("Scan",
+                    "No default setting was changed, so there is nothing to "
+                    "put in an update. The log has the details.")
             self._log(f"Building {os.path.basename(self.output_zip)}...",
                       "info")
             os.makedirs(os.path.dirname(self.output_zip) or ".",
@@ -276,6 +298,7 @@ class TotanWritePipeline(BasePipeline):
             f"Changed sounds: {len(sounds)}\n"
             f"Changed pictures: {len(pictures)}\n"
             f"Changed lines of text: {n_text}\n"
+            f"Default settings: {n_set}\n"
             f"Custom modes: {n_modes}\n\n"
             f"Unzip it and copy its \"update\" folder to an empty USB drive. "
             f"Then install it from the machine's menu: 2026 REMAKE MENU, "

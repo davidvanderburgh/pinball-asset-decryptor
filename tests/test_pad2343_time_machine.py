@@ -318,19 +318,21 @@ def test_a_file_written_during_its_copy_is_read_again(proj, monkeypatch):
     assert a["files"]["modes/m.json"][0] == md5(b"second one") and tm.has_piece(proj, a["files"]["modes/m.json"])
 
 
-def test_a_moved_project_folder_goes_back_too(proj, tmp_path):
-    own = os.path.join(proj, "Cut songs", "part.wav")
+@pytest.mark.parametrize("folder,kind,rel", [("Cut songs", "audio", "audio/idx0001.wav"),
+                                             ("Cut clips", "video", "video/clip.mp4")])
+def test_a_moved_project_folder_goes_back_too(proj, tmp_path, folder, kind, rel):
+    own = os.path.join(proj, folder, "part" + rel[-4:])
     put(own, b"part")
     put(os.path.join(proj, "modes", "m.json"), json.dumps({"song": own.replace("\\", "/")}))
-    save_picks(proj, audio={"audio/idx0001.wav": own})
+    save_picks(proj, **{kind: {rel: own}})
     a = tm.take(proj)
-    save_picks(proj, audio={})
+    save_picks(proj, **{kind: {}})
     new = str(tmp_path / "moved")
     shutil.move(proj, new)
     tm.go_back(new, tm.point(new, a["id"]))
-    here = os.path.join(new, "Cut songs", "part.wav")
+    here = os.path.join(new, folder, "part" + rel[-4:])
     with open(os.path.join(new, ".staged_changes.json"), encoding="utf-8") as f:
-        assert json.load(f)["audio"] == {"audio/idx0001.wav": here}
+        assert json.load(f)[kind] == {rel: here}
     with open(os.path.join(new, "modes", "m.json"), encoding="utf-8") as f:
         assert os.path.normpath(json.load(f)["song"]) == here
 

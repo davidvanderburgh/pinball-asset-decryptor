@@ -231,8 +231,8 @@ def load(assets_dir):
 
 
 #: the project folders the app keeps files it made for the user in (checksums.PIXEL_EDITS_DIR, VOICE_STUDIO_DIR,
-#: SPLIT_SONGS_DIR, CUT_SONGS_DIR, RESTORED_FILES_DIR)
-_OWN_FILE = re.compile(r"[\\/]((?:Pixel edits|Voice studio|Split songs|Cut songs|Restored files)[\\/].+)$")
+#: SPLIT_SONGS_DIR, CUT_SONGS_DIR, CUT_CLIPS_DIR, RESTORED_FILES_DIR)
+_OWN_FILE = re.compile(r"[\\/]((?:Pixel edits|Voice studio|Split songs|Cut songs|Cut clips|Restored files)[\\/].+)$")
 
 
 def _own_files(data, assets_dir):

@@ -452,16 +452,18 @@ def test_the_space_preflight_counts_each_random_clip_at_its_bound(tmp_path):
 def test_the_write_tab_lists_each_slot_with_random_clips(tmp_path):
     from pinball_decryptor.webui import write_scan
     project = _project(tmp_path, {"video/Delta.mov": ["a.mp4", "b.mp4"]}, [])
+    from pinball_decryptor.core.registry import Manufacturer
 
-    class Stern:
-        key = "stern"
+    class Offers:
+        def video_variants_offer(self, *a):
+            return True
 
-    class Jjp:
-        key = "jjp"
-    assert write_scan.variant_rows(Stern(), project) == [
+    class Without:
+        video_variants_offer = Manufacturer.video_variants_offer
+    assert write_scan.variant_rows(Offers(), project) == [
         ("video/Delta.mov  —  one of 3 clips at random", "mov", "Pending (random clips)",
          "pending")]
-    assert write_scan.variant_rows(Jjp(), project) == []
+    assert write_scan.variant_rows(Without(), project) == []
 
 
 # ---- the engine ----------------------------------------------------------------------------

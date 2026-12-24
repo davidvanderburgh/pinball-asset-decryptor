@@ -132,6 +132,32 @@ class WritePipeline(BasePipeline):
             return {}
         return files
 
+    def _title_modes(self, nothing_else):
+        """PAD-2359: (the module, the title, its mode files as the update holds them) of the custom modes that go in
+        with this build, or None.  Modes with problems stay out; with nothing else to write that stops the build."""
+        import shutil
+        import tempfile
+        from .. import proc_modes
+        from ...core import staged_modes
+        mod = proc_modes.maker("ap")
+        label = mod.label_for_card(self.original_pkg)
+        if not label or not staged_modes.anything(mod, label):
+            return None
+        scratch = tempfile.mkdtemp(prefix="pad_ap_modes_")
+        try:
+            files = [(rel, src if isinstance(src, bytes) else open(src, "rb").read(), mode) for rel, src, mode in
+                     mod.mk().pad_files(staged_modes.pack_folder(mod, label, scratch), mod.load_port(label))]
+        except Exception as e:                          # noqa: BLE001 - the rest still goes
+            said = "Your custom modes are not in this build. Open the Modes tab and fix this first: %s" % e
+            if nothing_else:
+                raise PipelineError("Scan", said) from None
+            self._modes_left_out = said
+            self._log(said, "warning")
+            return None
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        return mod, label, files, staged_modes.carries(mod, label)
+
     def _run(self):
         self._set_phase(0)
         self._log("Detecting game...", "info")
@@ -186,6 +212,9 @@ class WritePipeline(BasePipeline):
             raise PipelineError("Scan", str(e)) from None
         self._check_cancel()
         baked = self._baked_defaults()
+        self._modes_left_out = ""
+        modes = self._title_modes(not changed and not baked and remote is None)
+        put = {}
 
         self._set_phase(2)
         self._log(f"Building {os.path.basename(self.output_pkg)}...", "info")
@@ -198,13 +227,22 @@ class WritePipeline(BasePipeline):
             self._log(f"  ZIP staged: {format_size(os.path.getsize(temp_zip))}",
                       "info")
             self._check_cancel()
+            if modes:
+                mod, label, files, _said = modes
+                put = mod.mk().add_modes(temp_zip, temp_zip + ".modes", files, mod.load_port(label),
+                                         lambda m: self._log("  " + m, "info"),
+                                         lambda d, t: self._progress(d, t, "Adding the custom modes..."),
+                                         lambda: self._cancelled, self.original_pkg)
+                os.replace(temp_zip + ".modes", temp_zip)
+                self._check_cancel()
             self._log("Encrypting with AES-256-CBC...", "info")
             encrypt_aes_pkg(
                 temp_zip, self.output_pkg,
                 progress_cb=lambda d, t: self._progress(d, t, "Encrypting..."))
         finally:
-            if os.path.exists(temp_zip):
-                os.remove(temp_zip)
+            for p in (temp_zip, temp_zip + ".modes"):
+                if os.path.exists(p):
+                    os.remove(p)
 
         if remote is not None:
             added = []
@@ -219,7 +257,7 @@ class WritePipeline(BasePipeline):
                         added.append(rel)
             ap_remote.write_send_record(self.output_pkg, self.assets_dir, game_key,
                                         list(changed) + added, remote,
-                                        self.original_pkg, self._log)
+                                        self.original_pkg, self._log, put=put)
 
         self._set_phase(3)
         self._log(f"  Output size: {format_size(os.path.getsize(self.output_pkg))}",
@@ -228,7 +266,9 @@ class WritePipeline(BasePipeline):
         self._done(True,
             f"{game_name} package built successfully.\n\n"
             f"Output: {self.output_pkg}\n"
-            f"Modified files: {len(changed)}\n\n"
-            f"Copy to a FAT32 USB drive named like "
+            f"Modified files: {len(changed)}\n"
+            + (f"Also in it: {modes[3]}\n" if modes else "")
+            + (f"\n{self._modes_left_out}\n" if self._modes_left_out else "") +
+            f"\nCopy to a FAT32 USB drive named like "
             f"'<game>-gamecode_YY.MM.DD.pkg' and run the in-game "
             f"code update from the coin-door menu.")

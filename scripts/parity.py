@@ -194,6 +194,15 @@ def _longer_sounds(mfr):
     return bool(c.replace_audio and (mfr.audio_grows() or not mfr.audio_forces_length_match()))
 
 
+def _write_list(mfr):
+    """The Write tab's rows for staged default settings, random clips and custom modes (PAD-2359): each maker lists
+    the ones it has."""
+    from pinball_decryptor.core import staged_modes
+    if mfr.key == "stern":                      # parity: dispatch, the older eras have none of the three to list
+        return mfr.current_era in ("spike2", "spike3") or bool(staged_modes.capability(mfr))
+    return bool(staged_modes.capability(mfr) or mfr.capabilities.settings_editor)
+
+
 def _random_clips(mfr):
     """Random clips (PAD-1009, PAD-2135): a maker whose plugin offers them (Stern's need a mode runtime)."""
     from pinball_decryptor.core.registry import Manufacturer
@@ -267,7 +276,7 @@ CORE_ROWS = [
     ("Godot projects", lambda m: any(c[0] == "godot" for c in m.capabilities.extract_categories or ())),
     # building and moving a project
     ("Build queue", _cap("write")),
-    ("Write list shows settings, clips and modes", lambda m: _on(m, "spike2", "spike3")),
+    ("Write list shows settings, clips and modes", _write_list),
     ("Copy an update to a USB stick", _usb_stick),   # PAD-2365
     ("Keep the unpacked game between builds", lambda m: _on(m, jjp=True)),      # PAD-2328
     ("Keep decoded sounds for the next extract", lambda m: _on(m, "spike2")),   # PAD-2326
@@ -321,7 +330,6 @@ PORTS = {
     "Attract": [("PAD-2358", _PROC)],
     "Random clips": [("PAD-2358", _PROC)],
     "Expression Lights": [("PAD-2358", _PROC)],
-    "Write list shows settings, clips and modes": [("PAD-2359", _OTHERS + ["CGC", "Spike 1"])],
     "Auto-transcribe": [("PAD-2425", ["Pedretti"])],
     "Callouts by voice": [("PAD-2425", ["Pedretti"])],
     "Music ID": [("PAD-2361", ["CGC", "AP", "DP", "Pedretti", "JJP", "PB", "BoF"])],

@@ -6535,8 +6535,7 @@ def _jjp_random_clips(pipe, project, card):
     n = MC.sync(project, CM.title_dir(label, seed=bool(want)), log=lambda m, lv="info": pipe.log(m, lv),
                 can=lambda rel: MC_SYSTEM if rel.startswith("system/") else "")
     if n:
-        pipe.log("Random clips go to the machine with this game's custom modes. On the Modes tab, build the "
-                 "install disc or USB stick for %s after this card." % CM.display_name(label), "info")
+        pipe.log("Random clips go in with this build (%s)." % CM.display_name(label), "info")
     return n
 
 
@@ -6555,8 +6554,7 @@ def _jjp_sounds(pipe, project, card):
     n = MS.sync(project, CM.title_dir(label, seed=want), log=lambda m, lv="info": pipe.log(m, lv),
                 can=lambda rel: "it is one of the machine's own files" if rel.startswith("system/") else "")
     if n:
-        pipe.log("Music modes and sounds go to the machine with this game's custom modes. On the Modes tab, build "
-                 "the install disc or USB stick for %s after this card." % CM.display_name(label), "info")
+        pipe.log("Music modes and sounds go in with this build (%s)." % CM.display_name(label), "info")
     return n
 
 
@@ -6583,6 +6581,124 @@ class StandaloneModPipeline(ModPipeline):
         # PAD-1587: every file this build writes into the root (its Send record), and the project's remote access
         self._send_paths = set()
         self._remote_config = None
+        #: PAD-2359: the Default Settings tab's changes (the app fills it in; None again = not in this build)
+        self.default_settings = None
+        #: the title whose mode folder this build carries, what of it, and why it was left out
+        self._title_label = ""
+        self._title_words = ""
+        self._title_left_out = ""
+
+    # ---- PAD-2359: the title's modes, random clips, sounds and default settings, in the same build
+    def _title_gather(self):
+        """Bring the title's mode folder up to date with the project, as the Modes tab does before a build. Sets
+        ``_title_label`` when it has something to put on the machine."""
+        from ...core import default_settings as DS
+        from ...core import staged_modes
+        from .. import mode_access
+        from . import custom_modes as CM
+        from . import settings as JS
+        self._random_clips()
+        label = CM.label_for_card(self.image_path)
+        want = self.default_settings
+        if not label:
+            if not DS.is_empty(want or DS.EMPTY):
+                self.default_settings = None
+                self._title_left_out = ("Your default settings are not in this build: the app does not know this "
+                                        "version of the game.")
+                self.log(self._title_left_out, "warning")
+            return
+        try:
+            if not JS.write_seed(label, want, log=self.log):
+                if not DS.is_empty(want or DS.EMPTY):
+                    self._title_left_out = ("Your default settings are not in this build. Start the game once on the "
+                                            "Emulate tab, so the app can read its settings, then build again.")
+                self.default_settings = None
+        except Exception as e:                              # noqa: BLE001 - the rest still goes
+            self.default_settings = None
+            self._title_left_out = "Your default settings are not in this build: %s" % e
+            self.log(self._title_left_out, "warning")
+        if not staged_modes.anything(CM, label):
+            return
+        try:
+            mode_access.sync(CM.title_dir(label, seed=False), log=self.log)
+        except Exception as e:                              # noqa: BLE001 - the rest still goes
+            self.log("The spoken scores' words could not be made (%s)." % e, "warning")
+        self._title_label = label
+        self._title_words = staged_modes.carries(CM, label)
+
+    def _title_refuse(self, why):
+        """The title's content cannot go in: the build stops when it was all there was to write, else goes on and
+        says so at the end."""
+        words, self._title_label, self._title_words = self._title_words, "", ""
+        self.default_settings = None
+        said = "Not in this build: %s. %s" % (words, why)
+        if not self.changed_files and self._remote_config is None:
+            raise PipelineError("Extract", said)
+        self._title_left_out = said
+        self.log(said, "warning")
+
+    def _title_stage(self):
+        """The title's mode folder into the unpacked game partition, by the Modes tab's own stager."""
+        import shlex
+        import shutil
+        from .executor import DockerExecutor
+        if not self._title_label:
+            return
+        if not self._raw_img_path:
+            return self._title_refuse("They need the game's install ISO as the card.")
+        if isinstance(self.executor, DockerExecutor):
+            # parity: the Mac's small tools container has no compiler for the mode runtime; its Modes tab does
+            return self._title_refuse("On a Mac, build the install ISO on the Modes tab to put them on the machine.")
+        from ...core import staged_modes
+        from ...webui import multiboot_core, multiboot_root
+        from . import custom_modes as CM
+        label = self._title_label
+        self.log("Adding %s..." % self._title_words, "info")
+        x = self.executor.to_exec_path
+        repo = multiboot_root.root_repo_dir(multiboot_core.rig_repo_dir())
+        scratch = tempfile.mkdtemp(prefix="pad_jjp_title_")
+        lines = []
+
+        def tool(args, timeout):
+            cmd = "cd %s && python3 -u tools/jjp_emu/mkjjpmodes.py %s 2>&1" % (
+                shlex.quote(x(repo)), " ".join(shlex.quote(a) for a in args))
+            for line in self.executor.stream(cmd, timeout=timeout):
+                line = line.rstrip()
+                if line:
+                    lines.append(line)
+                    if not line.startswith("staged-file: "):
+                        self.log("  " + line, "info")
+                self._check_cancel()
+
+        try:
+            if CM.code_stale(label):
+                tool(["code", "--modes", x(CM.title_dir(label, seed=False))], 900)
+            folder = staged_modes.pack_folder(CM, label, scratch)
+            title, _v, version = label.rpartition("-v")
+            tool(["stage", "--raw", self._raw_img_path, "--modes", x(folder),
+                  "--port", x(os.path.join(CM.ports_dir(), label + ".json")),
+                  "--source", os.path.basename(self.image_path), "--title", title or label,
+                  "--game-version", version], 1800)
+        except CommandError as e:
+            said = [ln for ln in lines if ln.startswith(("problem: ", "refused: "))]
+            why = said[0].split(": ", 1)[1] if said else (lines[-1] if lines else str(e))
+            return self._title_refuse("Open the Modes tab and fix this first: %s" % why if said and
+                                      said[0].startswith("problem: ") else "The app could not add them: %s" % why)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        for line in lines:
+            if line.startswith("staged-file: "):
+                self._note_sent(line.split(": ", 1)[1].strip())
+        self.log("Added %s." % self._title_words, "success")
+
+    def _title_summary(self):
+        """The finish message's lines about the title's content, or ""."""
+        out = ""
+        if self._title_words:
+            out += "\n\nAlso in this build: %s." % self._title_words
+        if self._title_left_out:
+            out += "\n\n" + self._title_left_out
+        return out
 
     def run(self):
         """Execute the standalone mod pipeline."""
@@ -6638,14 +6754,17 @@ class StandaloneModPipeline(ModPipeline):
                 self._remote_config = remote_access.config_for(self)
             except remote_access.RemoteAccessError as e:
                 raise PipelineError("Scan", str(e)) from None
-            if not self.changed_files and self._remote_config is None:
+            self._title_gather()                        # PAD-2359
+            if not self.changed_files and self._remote_config is None and not self._title_label:
                 self.on_done(True,
                     "No changes detected in the assets folder.\n"
-                    "Modify files in the output folder and try again.")
+                    "Modify files in the output folder and try again." + self._title_summary())
                 return
 
             self.on_phase(1)  # Extract
             self._timed("Extract", self._phase_extract)
+            self._check_cancel()
+            self._title_stage()                         # PAD-2359
             self._check_cancel()
 
             self.on_phase(2)  # Mount
@@ -6662,7 +6781,6 @@ class StandaloneModPipeline(ModPipeline):
             except remote_access.RemoteAccessError as e:
                 raise PipelineError("Encrypt", str(e)) from None
             self._check_cancel()
-            self._random_clips()                         # PAD-2135
 
             if self._is_iso():
                 self.on_phase(4)  # Convert
@@ -6689,7 +6807,7 @@ class StandaloneModPipeline(ModPipeline):
                 self.log(f"Modified ISO ready at: {win_path}", "success")
                 self.on_done(True,
                     f"Asset modification complete!\n"
-                    f"Modified ISO at:\n{win_path}")
+                    f"Modified ISO at:\n{win_path}" + self._title_summary())
                 self.log("", "info")
                 self.log("=== Next Steps ===", "info")
                 if sys.platform == "win32":
@@ -6764,7 +6882,7 @@ class StandaloneModPipeline(ModPipeline):
                 self.log(f"Modified image ready at: {win_path}", "success")
                 self.on_done(True,
                     f"Asset modification complete!\n"
-                    f"Modified image at:\n{win_path}")
+                    f"Modified image at:\n{win_path}" + self._title_summary())
 
         except PipelineError as e:
             self.log(str(e), "error")
@@ -10421,6 +10539,25 @@ class DirectSSDModPipeline(StandaloneModPipeline):
         self._partition_map = []
         self._ab_partitions = None
 
+    def _ssd_left_out(self):
+        """PAD-2359: a drive does not say which version of the game it holds, and the modes, random clips, sounds and
+        default settings each need the exact one. What the project staged of them, in words, or ""."""
+        from ...core import default_settings as DS
+        from .. import mode_sounds
+        from ..stern import clip_variants
+        words = []
+        if not DS.is_empty(self.default_settings or DS.EMPTY):
+            words.append("default settings")
+        self.default_settings = None
+        for said, wanted in (("random clips", clip_variants.load), ("music and sound options", mode_sounds.any_wanted)):
+            try:
+                if wanted(self.assets_folder):
+                    words.append(said)
+            except Exception:                               # noqa: BLE001 - only a note
+                continue
+        return ("Write to SSD puts replaced files on the drive, and nothing else. Your %s and any custom modes are "
+                "not on it. Build an install ISO to put them on the machine." % ", ".join(words)) if words else ""
+
     def run(self):
         """Execute the direct SSD mod pipeline."""
         from .executor import DockerExecutor
@@ -10449,10 +10586,15 @@ class DirectSSDModPipeline(StandaloneModPipeline):
             except Exception:                           # noqa: BLE001 - only a note
                 pass
 
+            left_out = self._ssd_left_out()             # PAD-2359
+            if left_out:
+                self.log(left_out, "warning")
             if not self.changed_files:
-                self.on_done(True,
+                self.on_done(True, left_out or
                     "No changes detected in the assets folder.\n"
-                    "Modify files in the output folder and try again.")
+                    "Modify files in the output folder and try again.\n\n"
+                    "Write to SSD puts replaced files on the drive, and nothing else. Custom modes go on the "
+                    "machine with an install ISO.")
                 return
 
             self.on_phase(1)  # Mount
@@ -10461,7 +10603,6 @@ class DirectSSDModPipeline(StandaloneModPipeline):
             self._check_cancel()
 
             self.on_phase(2)  # Encrypt
-            self._random_clips()                             # PAD-2135
             if isinstance(self.executor, DockerExecutor):
                 # macOS: use debugfs to write to raw image / raw device
                 self._phase_encrypt_standalone()
@@ -10527,7 +10668,7 @@ class DirectSSDModPipeline(StandaloneModPipeline):
                 "The SSD has been updated directly. You can now:\n"
                 "1. Safely eject the drive\n"
                 "2. Install it back in the pinball machine\n"
-                "3. Power on — no USB flashing needed!")
+                "3. Power on — no USB flashing needed!" + (left_out and "\n\n" + left_out))
 
         except PipelineError as e:
             self.log(str(e), "error")

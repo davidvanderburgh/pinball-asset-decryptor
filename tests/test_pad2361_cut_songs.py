@@ -161,3 +161,35 @@ def test_a_song_found_at_its_own_length_is_not_asked_twice(run):
 
 def test_a_failed_second_try_does_not_stop_the_run(run):
     assert run([], ValueError("AcoustID request failed")) == ("", 1)
+
+
+def test_a_recognized_song_does_not_take_the_other_tracks_out_of_music(tmp_path):
+    """Music ID names one of Pulp Fiction's tracks: the ones it could not name
+    stay Music by their length, in the Type column and in the Type filter."""
+    from pinball_decryptor.core import audio_categories as AC
+    named, other = "data/pfmusic/pfmusic_sound_001.wav", "data/pfmusic/pfmusic_sound_000.wav"
+    (tmp_path / "music_titles.csv").write_text(
+        "relative_path,title,artist,score\n%s,Jungle Boogie,Kool & the Gang,0.81\n"
+        "%s,,,0.000\n" % (named, other), encoding="utf-8")
+    (tmp_path / "callouts.csv").write_text(
+        "folder,file,classification\ndata/pfmusic,pfmusic_sound_001.wav,music\n",
+        encoding="utf-8")
+    rels = [named, other]
+    cats = AC.classify(str(tmp_path), rels)
+    songs = AC.partial_songs(str(tmp_path), rels)
+    assert cats == {named: AC.MUSIC, other: AC.OTHER} and songs == {named}
+    by_length = AC.needs_length_fallback(cats, songs)
+    assert AC.effective_category(cats[other], 46.0, by_length) == AC.MUSIC
+    assert AC.effective_category(cats[other], 3.0, by_length) == AC.OTHER
+
+
+def test_a_sound_music_id_renamed_still_settles_what_is_music(tmp_path):
+    """A Stern sound renamed to its title: long effects stay out of Music."""
+    from pinball_decryptor.core import audio_categories as AC
+    rel = "audio/idx0100 - Kiss - Detroit Rock City.wav"
+    (tmp_path / "music_titles.csv").write_text(
+        "relative_path,title,artist,score\n%s,Detroit Rock City,Kiss,0.95\n" % rel,
+        encoding="utf-8")
+    cats = AC.classify(str(tmp_path), [rel])
+    assert cats == {rel: AC.MUSIC}
+    assert not AC.needs_length_fallback(cats, AC.partial_songs(str(tmp_path), [rel]))

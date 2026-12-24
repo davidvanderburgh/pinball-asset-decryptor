@@ -60,8 +60,8 @@ def needs_length_fallback(categories, songs=()):
     that still reads "Sound FX" — a tester photographed exactly that, a 1:01
     "Cheering" SFX sitting in a Music-filtered list (2026-08-11).
 
-    *songs* (:func:`mixer_songs`) don't count: the DJ Mixer lists only some
-    of a title's music, so its songs alone must not hide the rest.  Nor do
+    *songs* (:func:`partial_songs`) don't count: the DJ Mixer and Music ID
+    know only some of a title's music, so they alone must not hide the rest.  Nor do
     tunes known by a Sound Test name ("SE GZ MX ..."), for the same reason."""
     return not any(c == MUSIC for rel, c in (categories or {}).items()
                    if rel not in songs and not re.search(
@@ -166,6 +166,22 @@ def mixer_songs(assets_dir, rel_paths):
         if m and m.group("stem").lower().startswith("idx") and \
                 int(m.group("stem")[3:]) in idx:
             out.add(rel)
+    return out
+
+
+def partial_songs(assets_dir, rel_paths):
+    """The paths in *rel_paths* known as music by a list that holds only some
+    of a title's songs: the DJ Mixer's (:func:`mixer_songs`), and the ones
+    Music ID recognized on a game that keeps its file names (PAD-2361).  A
+    decoded sound Music ID renamed carries the title as its label and is not
+    one of these."""
+    out = mixer_songs(assets_dir, rel_paths)
+    titled = _load_music_titles(assets_dir)
+    for rel in rel_paths:
+        if rel in titled:
+            stem = os.path.splitext(rel.rpartition("/")[2])[0]
+            if not _DECODE_RE.match(_DUR_PREFIX_RE.sub("", stem)):
+                out.add(rel)
     return out
 
 

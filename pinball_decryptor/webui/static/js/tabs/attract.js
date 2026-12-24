@@ -3,10 +3,12 @@
 // move one, the menu on a game screen to add after or before it. The modes' challenge champions and the attract
 // flipper sounds (kept by the Audio tab) are set here too. Python half: webui/tabs/attract.py.
 
-import { html, Roll, useState, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, tip, call, cx,
+import { html, Roll, useState, useEffect, useRef, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, tip, call, cx,
          openMenu, Modal, Seg, mediaUrl } from "../core/ui.js";
 import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
+import { useStill, beside, advance, STILL_WORDS } from "../core/playline.js";
+import { still } from "../core/motion.js";
 import { FilePlay, FileEq } from "./audio.js";
 
 export const css = true;
@@ -245,9 +247,9 @@ function addMenu(e, g, running) {
   ], { align: "right" });
 }
 
-function GameRow({ g, running }) {
+function GameRow({ g, running, lit }) {
   const span = g.n > 1 ? `screens ${g.first + 1}–${g.last + 1}` : `screen ${g.first + 1}`;
-  return html`<div class=${cx("at-row at-game", g.hidden && "off")}>
+  return html`<div class=${cx("at-row at-game", g.hidden && "off", lit && "lit")}>
     <span class="at-ic"><${Icon} name="sd" /></span>
     <span class="at-name">${g.name}${g.n > 1 ? html` <span class="muted">×${g.n}</span>` : null}</span>
     <span class="muted small">${span}</span>
@@ -262,8 +264,8 @@ function GameRow({ g, running }) {
   </div>`;
 }
 
-function ItemRow({ it, running, onDragStart, onDrop, dragging }) {
-  return html`<div class=${cx("at-row at-item", it.missing && "bad", dragging && "dragging")} draggable=${!running}
+function ItemRow({ it, running, onDragStart, onDrop, dragging, lit }) {
+  return html`<div class=${cx("at-row at-item", it.missing && "bad", dragging && "dragging", lit && "lit")} draggable=${!running}
       onDragStart=${(e) => { e.dataTransfer.effectAllowed = "move"; onDragStart(); }}
       onDragOver=${(e) => e.preventDefault()} onDrop=${(e) => { e.preventDefault(); onDrop(); }}>
     <span class="at-grip" ...${tip(T.drag)}><${Icon} name="grip" /></span>
@@ -284,7 +286,142 @@ function ItemRow({ it, running, onDragStart, onDrop, dragging }) {
   </div>`;
 }
 
-function Sequence({ s }) {
+// PAD-2350: what is up in the preview, in words
+const lasts = (sec) => `${Math.round(sec * 10) / 10} s`;
+const sourceOf = (st) => (st.kind === "film" ? "clip:" + st.film : st.kind === "own" ? (st.file ? "file:" + st.file : "")
+  : st.back ? "clip:" + st.back : "");
+
+// The attract mode played through: each screen for its own time, the game's moving background or film behind it.
+function Preview({ s, onAt }) {
+  const [plan, setPlan] = useState(undefined);        // undefined: being made; null: nothing to play
+  const [at, setAt] = useState({ r: 0, n: 0 });
+  const [on, setOn] = useState(false);
+  const [wait, setWait] = useState(false);            // Play pressed, the first pictures still being drawn
+  const [, bump] = useState(0);
+  const calm = useStill();
+  const got = useRef({});                             // "pic:<key>" / "clip:<name>" / "file:<path>" -> url, "" = none
+  const live = useRef({}), bar = useRef(null), stage = useRef(null);
+  const items = (s.seq || []).filter((x) => x.t === "item" || x.hidden);
+  const mark = JSON.stringify([s.project, s.pages, items]);
+
+  useEffect(() => {
+    let here = true;
+    setOn(false);
+    setWait(false);
+    setPlan(undefined);
+    call("attract.play_plan").then((p) => {
+      if (!here) return;
+      got.current = {};
+      setAt({ r: 0, n: 0 });
+      setPlan(p && p.rounds && p.rounds.length ? p : null);
+    });
+    return () => { here = false; };
+  }, [mark]);
+
+  const rounds = plan ? plan.rounds : null;
+  const step = rounds ? rounds[at.r][at.n] : null;
+
+  // one picture or clip made ready: asked for once
+  const need = (id) => {
+    const have = got.current;
+    if (!id || id in have) return Promise.resolve();
+    if (id.startsWith("file:")) { have[id] = mediaUrl(id.slice(5)); return Promise.resolve(); }
+    have[id] = null;
+    const pic = id.startsWith("pic:");
+    return call(pic ? "attract.play_picture" : "attract.play_clip", id.slice(id.indexOf(":") + 1)).then(async (path) => {
+      const url = path ? mediaUrl(path) : "";
+      if (url && pic) { const im = new Image(); im.src = url; try { await im.decode(); } catch (_e) { /* shown by its name */ } }
+      have[id] = url;
+      bump((v) => v + 1);
+    });
+  };
+  const needsOf = (st) => [sourceOf(st), st.kind === "slide" || (st.kind === "own" && !st.file) ? "pic:" + st.key : ""];
+  const ahead = (from, count) => {
+    const all = [];
+    for (let k = 0, p = from; k < count; k += 1, p = beside(rounds, p, 1)) all.push(...needsOf(rounds[p.r][p.n]).map(need));
+    return Promise.all(all);
+  };
+  useEffect(() => { if (rounds) ahead(at, on ? 5 : 2); }, [rounds, at.r, at.n, on]);
+
+  // the clock
+  live.current = { rounds, at };
+  useEffect(() => {
+    if (!on || !rounds) return undefined;
+    let due = performance.now() + step.seconds * 1000, id = 0, pos = at;
+    const tick = () => {
+      const now = performance.now();
+      if (still() || document.hidden) { setOn(false); return; }
+      const next = advance(rounds, pos, due, now);
+      due = next.due;
+      if (next.at !== pos) { pos = next.at; setAt(pos); }
+      if (bar.current) {
+        const sec = rounds[pos.r][pos.n].seconds;
+        bar.current.style.transform = `scaleX(${Math.min(1, Math.max(0, 1 - (due - now) / 1000 / sec))})`;
+      }
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [on, rounds]);
+  useEffect(() => { if (calm) { setOn(false); setWait(false); } }, [calm]);
+
+  // the row of what is up, lit and brought into view while the preview itself is in view
+  useEffect(() => { onAt(step && (on || wait || at.r || at.n) ? step : null); }, [step, on, wait]);
+  useEffect(() => {
+    if (!on || !stage.current) return;
+    const seen = stage.current.getBoundingClientRect(), row = document.querySelector(".at-seq .lit");
+    const side = row && row.getBoundingClientRect().left > seen.right - 4;
+    if (side && seen.top >= 0 && seen.bottom <= innerHeight) row.scrollIntoView({ block: "nearest" });
+  }, [step, on]);
+
+  // the films: this step's plays, the next one's waits at its first frame
+  const next = rounds ? beside(rounds, at, 1) : null;
+  const now_ = step ? sourceOf(step) : "";
+  const films = step ? [...new Set([now_, sourceOf(rounds[next.r][next.n])])].filter((x) => x && got.current[x]) : [];
+  const was = useRef("");
+  useEffect(() => {
+    if (!stage.current) return;
+    for (const v of stage.current.querySelectorAll("video")) {
+      const mine = v.dataset.id === now_;
+      if (mine && was.current !== now_ && v.currentTime) v.currentTime = 0;
+      if (mine && on) { const p = v.play(); if (p) p.catch(() => {}); } else v.pause();
+    }
+    was.current = now_;
+  });
+
+  const go = (d) => { setOn(false); setWait(false); setAt(beside(rounds, at, d)); };
+  const press = () => {
+    if (on || wait) { setOn(false); setWait(false); return; }
+    setWait(true);
+    ahead(at, 3).then(() => setWait((w) => { if (w && !still()) setOn(true); return false; }));
+  };
+  if (plan === null) return null;
+  const pic = step && step.kind !== "film" && !(step.kind === "own" && step.file) ? got.current["pic:" + step.key] : "";
+  const bare = step && (step.kind === "slide" || !step.file) && (step.kind === "film" ? got.current[now_] === "" : pic === "");
+  return html`<div class="at-play">
+    <div class="at-stage" ref=${stage} data-key=${step ? step.key : ""} data-round=${at.r} data-playing=${on ? "1" : ""}>
+      ${films.map((id) => html`<video key=${id} data-id=${id} class=${id === now_ ? "" : "next"} src=${got.current[id]}
+        muted playsinline preload="auto" loop=${!!step && step.kind === "slide"} />`)}
+      ${pic ? html`<img src=${pic} alt="" draggable=${false} />` : null}
+      ${!step ? html`<span class="at-stage-word muted">Drawing the game's screens…</span>`
+        : bare ? html`<span class="at-stage-word">${step.name}</span>` : null}
+    </div>
+    ${calm ? null : html`<div class="at-time"><i ref=${bar}></i></div>`}
+    <div class="row at-play-row">
+      <${Button} size="sm" kind="ghost" icon="left" title="The screen before" disabled=${!step} onClick=${() => go(-1)} />
+      <${Button} size="sm" kind="primary" icon=${on || wait ? "stop" : "play"} disabled=${!step || calm} onClick=${press}
+        title="Plays the attract mode: every screen in order, for as long as the machine shows it.">${on || wait ? "Stop" : "Play"}<//>
+      <${Button} size="sm" kind="ghost" icon="right" title="The next screen" disabled=${!step} onClick=${() => go(1)} />
+      ${step ? html`<span class="at-name">${step.name}</span><span class="sp"></span>
+        <span class="muted small at-lasts">${lasts(step.seconds)}</span>` : null}
+    </div>
+    ${calm ? html`<span class="muted small">${STILL_WORDS}</span>` : null}
+    ${plan && plan.guess ? html`<span class="muted small">Nobody has timed this game yet, so some times and the order
+      are a guess.</span>` : null}
+  </div>`;
+}
+
+function Sequence({ s, up }) {
   const [drag, setDrag] = useState(null);           // the sequence index of the item being dragged
   const seq = s.seq || [];
   const drop = (to) => {
@@ -295,8 +432,10 @@ function Sequence({ s }) {
   return html`<div class="at-seq" onDragEnd=${() => setDrag(null)}>
     ${seq.map((row, n) => row.t === "game"
       ? html`<div onDragOver=${(e) => e.preventDefault()} onDrop=${(e) => { e.preventDefault(); drop(n); }}>
-          <${GameRow} g=${row} running=${s.running} /></div>`
+          <${GameRow} g=${row} running=${s.running}
+            lit=${!!up && up.kind !== "own" && up.entry >= row.first && up.entry <= row.last} /></div>`
       : html`<${ItemRow} it=${row} running=${s.running} dragging=${drag === n}
+          lit=${!!up && up.kind === "own" && up.item === row.i}
           onDragStart=${() => setDrag(n)} onDrop=${() => drop(n)} />`)}
   </div>`;
 }
@@ -400,6 +539,7 @@ function MakerPage({ s }) {
 
 export default function AttractTab() {
   const s = useNs("attract");
+  const [up, setUp] = useState(null);                 // PAD-2350: the step the preview shows
   if (s.mk) return html`<${MakerPage} s=${s} />`;
   const head = html`<${PageHead} title="Attract" sub=${s.intro}>
     ${s.count ? html`<${Chip} kind="acc"><${Roll}>${s.count} of ${s.max} items<//><//>` : null}
@@ -433,7 +573,10 @@ export default function AttractTab() {
       <${FlipperCode} s=${s} />
     <//>
     <${Card} title="Attract, in order" sub="The game's own screens, and yours between them">
-      <${Sequence} s=${s} />
+      <div class="at-both">
+        <${Preview} s=${s} onAt=${setUp} />
+        <${Sequence} s=${s} up=${up} />
+      </div>
     <//>
     ${s.champions_shown ? html`<${Card} title="Champions">
       <${Check} checked=${s.champions} disabled=${s.running} title=${s.champions_tip}

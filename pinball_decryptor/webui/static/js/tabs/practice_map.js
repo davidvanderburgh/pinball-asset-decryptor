@@ -14,6 +14,7 @@ import { html, useState, useEffect, useRef, Button, Card, Icon, Seg, Modal, call
 import { PAGE_COLOURS, FolderIcon, MapName, jumpTo, nameWidth, useFit } from "./svcmenu.js";
 import { goTo } from "../core/goto.js";
 import { StartMenuTips, closeTips } from "./startmenu_tips.js";
+import { useStill, STILL_WORDS } from "../core/playline.js";
 
 // Simon (2026-12-17: "add a small shortcut to each layout item applicable to get to the service menu tab and flash the
 // border on the item"): the service menu setting an operator switches a box with - [key, its name] - and the button
@@ -216,6 +217,7 @@ const fullName = (tree, path) => path.map((_, j) => atPath(tree, path.slice(0, j
 // Simon (2026-12-14): "The preview doesn't really look like it does on the table" and "We can't edit names etc.. like we
 // can in the service menu" - the screen is the game's own start menu drawn by PAD (its fonts, its city behind, the
 // countdown in its corners), and the entry's name and help line are changed by clicking them on it
+const PLAY_SECONDS = 2;                                // PAD-2350: Play's seconds between two presses
 function useShot(words) {
   const [url, setUrl] = useState(null);
   const key = JSON.stringify(words);
@@ -317,7 +319,29 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
         cur.coop_style && cur.coop_style !== "ask" ? `at ${cur.coop_style}` : "the style asked at ball 1"}.`
       : "Starts a normal game. Start always starts a game.");
   };
-  useEffect(() => { if (!made && onShow && cur && cur.kind !== "back") onShow(cur, folder); }, [curKey]);
+  // PAD-2350: Play works the right flipper by itself, the countdown running as on the machine (a press starts it over)
+  const calm = useStill();
+  const [playing, setPlaying] = useState(false);
+  const [beat, setBeat] = useState(0);                 // the presses so far
+  const [gone, setGone] = useState(0);                 // seconds since the last press
+  const press = useRef(null);
+  press.current = () => step(1);
+  const full = Number(m.countdown) || 10;
+  useEffect(() => {
+    setGone(0);
+    if (!playing) return undefined;
+    let k = 0;
+    const t = setInterval(() => {
+      if (document.hidden) { setPlaying(false); return; }
+      k += 1;
+      if (k < PLAY_SECONDS) { setGone(k); return; }
+      press.current();
+      setBeat((b) => b + 1);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [playing, beat]);
+  const stops = (e) => { if (playing && !(e.target.closest && e.target.closest(".pm-play"))) setPlaying(false); };
+  useEffect(() => { if (!made && !playing && onShow && cur && cur.kind !== "back") onShow(cur, folder); }, [curKey, playing]);
   const key = (e) => {
     if (made) return;
     if (e.target.closest && e.target.closest("input, textarea")) return;
@@ -362,7 +386,7 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
     next();
     return () => clearTimeout(t);
   }, [curKey, phr.join("|"), secs.join(","), gapMs]);
-  const count = String(m.countdown || 10);
+  const count = String(playing ? Math.max(0, full - gone) : full);
   const cycled = phr.length > 1 ? (pi % 2 ? " " : phr[(pi / 2) % phr.length]) : null;
   const topShown = cycled !== null ? cycled : top;
   // Simon (2026-12-18: "We should see the sub menu appear below the main folder"): inside a folder the large line keeps
@@ -399,6 +423,7 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
   const [grid, setGrid] = useState(true);                // Simon (2026-12-19): Grid and Align switched on the move button
   const [align, setAlign] = useState(true);
   const mv = useMoveParts(() => setMoveRev((r) => r + 1));
+  useEffect(() => { if (calm || demo || moving) setPlaying(false); }, [calm, demo, moving]);
   useEffect(() => { if (moving) mv.load(); }, [moving]);   // (read again when the lines are about to be moved)
   const lopt = m.options || {};                          // Simon (2026-12-19): the List's look - as dark behind,
   const scrCols = (m.screen || {}).colors || {};
@@ -414,6 +439,12 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
     for (const p of phr) call("attractmenu.screen_picture", inside ? { entry: bigLine, sub: p, hint, count, title }
       : { entry: p, sub: second, hint, count, title }).then(() => {}, () => {});
   }, [phr.join("|"), second, hint, count, title, inList, inside, bigLine]);
+  useEffect(() => {                                     // PAD-2350: the next second's picture made ahead while it plays
+    if (!playing) return;
+    const c = String(Math.max(0, full - gone - 1));
+    call("attractmenu.screen_picture", inList ? { dim: true, dim_pct: dimPct, count: c, title, rev: moveRev }
+      : { entry: bigLine, sub: smallLine, hint: hintShown, count: c, title, help: helpLine, rev: moveRev }).then(() => {}, () => {});
+  }, [playing, curKey, gone]);
   useEffect(() => {                                     // the owner's own screen again, a few seconds after the picture is up
     if (!demo) return undefined;
     const t = setTimeout(() => setDemo(null), shotReady ? DEMO_MS : DEMO_WAIT_MS);
@@ -537,7 +568,8 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
     </div></div>`;
   }
   const demoAt = demo && !inList && shotReady ? zoneAt(demo.k === "alt_open" ? { part: "Line under the name", top: 49.5, h: 11.5 } : { part: "Button hint", top: 65, h: 13 }) : null;
-  return html`<div class=${cx("pm-screen-wrap", demo && "pm-demo")} ref=${wrap}>
+  return html`<div class=${cx("pm-screen-wrap", demo && "pm-demo")} ref=${wrap}
+      onPointerDownCapture=${stops} onKeyDownCapture=${stops}>
     <div class=${cx("pm-screen", shot && "pm-real")} tabindex="0" onKeyDown=${key} title="Click here to use the keyboard. Left and Right: the flipper buttons. Up: Action. Enter: Start. Down: hold the flippers.">
       ${shot ? html`<img class="pm-s-shot" src=${shot} alt="" draggable=${false} />` : null}
       ${demoAt ? html`<div key=${"demo" + demo.n} class="pm-zone goto-flash pm-demo-line" style=${demoAt}></div>` : null}
@@ -568,6 +600,9 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
       <${Button} size="sm" cls="pm-padbtn" iconRight="right" onClick=${() => step(1)} title=${inList ? "Right flipper: the row below." : "Right flipper: the next one."}>Right flipper<//>
     </div>
     <div class="pm-pad pm-pad-mid">
+      <${Button} size="sm" cls="pm-padbtn pm-play" icon=${playing ? "stop" : "play"} disabled=${calm || !!demo || moving || list.length < 2}
+        onClick=${() => { setSaid(""); setPlaying(!playing); }}
+        title=${calm ? STILL_WORDS : "Presses the right flipper every 2 seconds, with the countdown running, until you stop it."}>${playing ? "Stop" : "Play"}<//>
       <div class=${cx("pm-movebtn", moving && "on")} role="button" tabindex="0"
         title=${moving ? "Stops moving the lines. They stay where you put them." : "Drag the lines on the screen above to move them. The machine shows them where you put them."}
         onClick=${() => setMoving((v) => !v)} onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setMoving((v) => !v); } }}>

@@ -195,6 +195,8 @@ NATIVE = [
 #: its cells turn into "on" by themselves and the entry here can go.
 PORTS = {
     "Replace Text": [("PAD-2159", ["SAM", "JJP", "Spooky", "BoF", "DP"])],
+    "Partition Explorer": [("PAD-2386", ["CGC"])],
+    "Save card as image": [("PAD-2386", ["CGC"])],
 }
 
 

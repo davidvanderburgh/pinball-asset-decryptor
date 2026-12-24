@@ -329,7 +329,6 @@ PORTS = {
     "Attract": [("PAD-2358", _PROC)],
     "Random clips": [("PAD-2358", _PROC)],
     "Expression Lights": [("PAD-2358", _PROC)],
-    "Transfer to a new version": [("PAD-2364", _OTHERS + ["CGC", "Pedretti", "Spike 1", "SAM"])],
     "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],
     "Service Menu": [("PAD-2370", ["Spooky", "PB"] + _PROC)],
     "Play Options": [("PAD-2370", _OTHERS)],

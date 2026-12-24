@@ -42,7 +42,7 @@ The **?** in the top bar opens the tips for the tab you are on.
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out.
   Each row can open the project, extract, write, or change and rename the
-  machine; Stern rows can also transfer mods.
+  machine, or transfer its mods to a newer build.
 - **Update to 1.17** shows on a Stern Spike 2 row when newer code is out:
   pick the new card image you downloaded from Stern, and the app carries
   the machine's whole project onto it: replacements, text, modes, add-ons
@@ -50,6 +50,12 @@ The **?** in the top bar opens the tips for the tab you are on.
   themes and changes to the game's own modes. The project's own files
   (random clips, music mode files, pictures) go into the new project too,
   and it says what can't be carried before it builds anything.
+- **On the other makers** (Jersey Jack, Spooky, Pinball Brothers, Barrels of
+  Fun, American Pinball, Dutch Pinball, Chicago Gaming and Pedretti) the
+  same button takes the maker's new install ISO, update file or card image.
+  Your sounds, pictures, clips, text, settings and modes move onto it and it
+  is built. A small patch that holds only the changed files goes on with
+  **Apply Delta** instead.
 - **When the update doesn't fit** the new card at its own size, the card is
   built for the smallest SD card size that holds it, and the result says
   which size the machine needs. On a multi-boot card every image of that
@@ -931,6 +937,12 @@ firmware, the other model, or several) and a folder to build into, then
 press **Port + build**: each card is extracted, your mods are transferred
 onto it and it is built, in one click. The log names everything skipped.
 
+It works for every maker with a Mod Pack tab. A file with a name of its own
+keeps your replacement even when the maker changed the original, and the
+log says so. A sound or picture that only has a number goes by its content,
+so it never lands on a different sound. Modes move when the app knows the
+new version; otherwise they stay in the old project and the log says so.
+
 **What's new in this version?** extracts the card (once: Port + build
 reuses that extract) and lists the videos, sounds, pictures and on-screen
 text the new version adds, changes and drops against your project's
@@ -939,7 +951,7 @@ which of your replaced slots the new version changed or dropped, and
 whether your modes can run on its game program. The full list is saved
 beside the builds as `<card> - what's new.txt`.
 
-### Transfer Mods to New Version (Stern Spike 2)
+### Transfer Mods to New Version
 
 New game code re-lays-out the card, so a pack can't simply be applied.
 This panel (**Advanced**, folded under Port + build) moves your mods from

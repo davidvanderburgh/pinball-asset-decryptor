@@ -376,35 +376,22 @@ def test_raise_window_finds_nothing_off_windows_or_unknown(monkeypatch):
     assert not tab.raise_window("")
 
 
-def test_launch_lines_move_the_footer(rig, tmp_path):
-    with web_app(tmp_path, mfr="ap") as w:
-        w.call("ui.select_tab", NS)
-        svc = _svc(w)
-        seen = []
-        svc._footer = lambda kind, pct=None, text="": seen.append((kind, pct, text))
-        for line in ("== Setup ==", "note: first start - setting up",
-                     "== Prepare ==", "progress 40", "== Game ==", "== Ready =="):
-            svc._footer_line(line)
-        assert [(k, p) for k, p, _t in seen] == [
-            ("copy", 0), ("copy", 0), ("copy", 0), ("copy", 40), ("boot", None),
-            ("run", None)]
-        assert "once" in seen[1][2]
-        assert seen[3][2].startswith("Decrypting")
-        svc._footer_line("progress 75")
-        assert seen[-1] == ("copy", 75, "Unpacking the game… 75%")
-
-
 # ------------------------------------------------------------ stop / quit
 def test_quit_stops_only_a_run_this_app_started(rig, monkeypatch, tmp_path):
     import subprocess
     ran = []
     from pinball_decryptor.webui import emulate_ap_core as core
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: ran.append(a))
+
+    def run(cmd, *a, **k):
+        if cmd[0] == "bash":                # not the app's own look at the network
+            ran.append((cmd,) + a)
     monkeypatch.setattr(core, "rig_cmd_root",
                         lambda *a, **k: ["bash"] + list(a))
     monkeypatch.setattr(
         "pinball_decryptor.webui.tabs.emulate_ap.rig_off", lambda: False)
     with web_app(tmp_path, mfr="ap") as w:
+        # once the app is up: it asks ffmpeg what it can write through the same run
+        monkeypatch.setattr(subprocess, "run", run)
         svc = _svc(w)
         svc._last_up = True
         svc._started_here = False

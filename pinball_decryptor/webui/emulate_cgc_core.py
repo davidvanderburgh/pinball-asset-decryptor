@@ -48,11 +48,7 @@ TITLE_NOTES = {
         "Custom modes don't run on Pulp Fiction, so it has no Try it."),
 }
 
-#: watch.sh's step headers -> the footer ladder (copy = first chip).
-FOOTER_STEPS = (("== Unpack ==", "copy", 0, "Unpacking the game…"),
-                ("== Game ==", "techalerts", None,
-                 "Starting the game (under a minute)…"),
-                ("== Ready ==", "run", None, "Game running"))
+#: the footer's row while no start is on show (those have their own steps)
 PHASES = ("Unpack", "Game", "Ready")
 
 #: watch.sh's exit code for "this rig does not know the game in this image"

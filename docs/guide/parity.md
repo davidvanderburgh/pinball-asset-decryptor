@@ -70,7 +70,7 @@ The last row is how much of what could apply each platform has.
 | Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Go back to an earlier state | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ |
 | Emulator starts without a boot after an edit |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Emulator boot shown as steps | PAD-2414 | PAD-2414 | · |  | · | PAD-2414 | PAD-2414 |  | PAD-2414 | · | PAD-2414 | PAD-2414 | ✓ | PAD-2414 | · | · | · |
+| Emulator boot shown as steps | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Callouts by voice | PAD-2360 | PAD-2360 | · | ✓ | · | PAD-2360 | PAD-2360 | PAD-2360 | PAD-2360 | · | PAD-2360 | ✓ | ✓ | ✓ | ✓ | · | · |
 | Translate | PAD-2402 | PAD-2402 | · | PAD-2402 | · | PAD-2402 | PAD-2402 | PAD-2402 | PAD-2402 | · | PAD-2402 | PAD-2402 | ✓ | PAD-2402 | PAD-2402 | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 55% | 57% | 29% | 41% | 15% | 59% | 72% | 32% | 63% | 15% | 68% | 92% | 100% | 47% | 75% | 15% | 36% |
+| **Share of what applies** | 56% | 58% | 29% | 42% | 15% | 60% | 74% | 32% | 65% | 15% | 69% | 93% | 100% | 49% | 75% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 

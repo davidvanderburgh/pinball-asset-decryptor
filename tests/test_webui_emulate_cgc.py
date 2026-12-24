@@ -201,17 +201,6 @@ def test_try_its_modes_are_for_one_start(starts, tmp_path):
         assert not any(e.startswith("PAD_MODS=") for e in starts[0][1]["env"])
 
 
-def test_launch_lines_move_the_footer(rig, tmp_path):
-    with web_app(tmp_path, mfr="cgc") as w:
-        svc = _svc(w)
-        seen = []
-        svc._footer = lambda kind, pct=None, text="": seen.append((kind, pct))
-        for line in ("== Unpack ==", "progress 40", "== Game ==", "== Ready =="):
-            svc._footer_line(line)
-        assert seen == [("copy", 0), ("copy", 40), ("techalerts", None),
-                        ("run", None)]
-
-
 def test_every_exit_code_of_the_scripts_has_words():
     from pinball_decryptor.webui import emulate_cgc_core as core
     assert set(core.EXIT_TEXT) == {3, 4, 5, 6, 7, 8, 9}

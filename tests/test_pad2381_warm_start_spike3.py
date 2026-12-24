@@ -4,6 +4,9 @@ import io
 import os
 import random
 import struct
+import sys
+import time
+import types
 
 import pytest
 
@@ -360,3 +363,81 @@ def test_every_load_carries_them_before_the_old_disk_goes():
     assert 0 < load.index("s3rec.py\" carry") < load.index('|| rm -rf "$SD/aside"')
     run = _read("s3run.sh")                 # and a load that failed boots with the recorder PAD-2353 adds
     assert run.index('if [ -z "$RESTORE" ]; then\nexport REC_SRC=') < run.index("<<'INNER' &")
+
+
+def test_a_start_with_no_edited_game_file_still_has_a_games_layer_to_mount():
+    """s3slot.sh drops games.up as each run ends, and only an edit makes it again before the load: without it the
+    overlay on /games would not mount, and the start booted every time."""
+    assert "games.up" in _read("s3slot.sh").split('SCRATCH="', 1)[1].split('"', 1)[0].split()
+    load = _read("s3restore.sh")
+    skip = [ln for ln in load.splitlines() if '"$l" = games' in ln and "continue" in ln]
+    assert len(skip) == 1 and 'mkdir -p "$SD/games.up"; continue' in skip[0]
+
+
+@pytest.fixture
+def rig(tmp_path, monkeypatch):
+    """A slot in attract, its save step ready to run (the save itself faked)."""
+    monkeypatch.setitem(sys.modules, "fcntl", types.SimpleNamespace(flock=lambda *a: None, LOCK_EX=2))
+    monkeypatch.setattr(os, "nice", lambda n: 0, raising=False)
+    warm = _tool("s3warm")
+    monkeypatch.setattr(warm, "_alive", lambda pid: True)
+    monkeypatch.setattr(warm, "FREE_BYTES", 0)
+    monkeypatch.setattr(warm.stern, "picture_index", lambda *a: {})
+    said = []
+    monkeypatch.setattr(warm, "say", said.append)
+    r = warm.Rig("8", str(tmp_path / "tree"), str(tmp_path / "title" / "game"), "b")
+    r.sd, r.saves = str(tmp_path / "slot"), str(tmp_path / "saves")
+    r.record = os.path.join(r.saves, warm.SLOT, "record.json")
+    for name in ("facts", "settings"):
+        monkeypatch.setattr(r, name, lambda: {})
+    monkeypatch.setattr(r, "edited", lambda: [])
+    monkeypatch.setattr(r, "attract", lambda pid: True)
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    (slot / "switches.json").write_text('{"START BUTTON": [1, 10], "SERVICE SELECT": [0, 16]}')
+    (slot / "nodesw").write_bytes(bytes(64))
+    (slot / "spi.in").write_bytes(b"\xff" * 4)
+    (slot / "s3held").write_text("")
+    r.press = {"node": lambda: (slot / "nodesw").write_bytes(bytes(9) + b"\x04" + bytes(54)),
+               "cpu": lambda: (slot / "spi.in").write_bytes(b"\xff\xfe\xff\xff"),
+               "up": lambda: (slot / "nodesw").write_bytes(bytes(64))}
+    r.during, r.waiting, r.runs, r.said = [], [], [], said
+
+    def save(cmd, **kw):
+        r.runs.append(cmd)
+        os.makedirs(os.path.dirname(r.record))
+        for f in r.during:
+            f()
+        return types.SimpleNamespace(returncode=0)
+
+    nap = time.sleep
+
+    def sleep(s):
+        if s > 1:                       # the wait between attract and the save
+            for f in r.waiting:
+                f()
+                nap(0.3)
+        else:
+            nap(s)
+    monkeypatch.setattr(warm, "subprocess", types.SimpleNamespace(run=save, PIPE=-1, STDOUT=-2))
+    monkeypatch.setattr(warm, "time", types.SimpleNamespace(sleep=sleep, time=time.time))
+    return r
+
+
+def test_a_boot_left_alone_in_attract_is_saved(rig):
+    assert rig.keep(1) == 0
+    assert os.path.exists(rig.record) and rig.said[-1].startswith("Saved this boot")
+
+
+@pytest.mark.parametrize("board", ["node", "cpu"])
+def test_a_boot_is_not_saved_once_a_game_was_started(rig, board):
+    rig.waiting = [rig.press[board], rig.press["up"]]
+    assert rig.keep(1) == 1
+    assert not rig.runs and "a game was started before" in rig.said[-1]
+
+
+def test_a_game_started_during_the_save_drops_that_save(rig):
+    rig.during = [rig.press["node"]]
+    assert rig.keep(1) == 1
+    assert rig.runs and not os.path.exists(os.path.dirname(rig.record))
+    assert "while this boot was being saved" in rig.said[-1]

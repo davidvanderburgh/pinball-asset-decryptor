@@ -49,7 +49,8 @@ fi
 rm -rf "${SD:?}/aside"; mkdir -p "$SD/aside"
 for l in root games data connectivity; do
     rm -rf "${SD:?}/$l.wk"; mkdir -p "$SD/$l.wk"
-    [ "$l" = games ] && [ "${PAD_S3_WARM:-0}" = 1 ] && continue
+    # a run with no edited game file has no games layer yet, and the overlay needs one
+    if [ "$l" = games ] && [ "${PAD_S3_WARM:-0}" = 1 ]; then mkdir -p "$SD/games.up"; continue; fi
     [ -d "$SD/$l.up" ] && mv "$SD/$l.up" "$SD/aside/$l.up"
     if [ -d "$DDIR/up/$l" ]; then cp -a "$DDIR/up/$l" "$SD/$l.up"; else mkdir -p "$SD/$l.up"; fi
 done

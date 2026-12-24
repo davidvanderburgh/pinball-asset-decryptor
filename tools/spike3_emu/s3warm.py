@@ -31,6 +31,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 RIG = os.path.dirname(os.path.abspath(__file__))
@@ -86,6 +87,46 @@ def _load(path):
 
 def _alive(pid):
     return os.path.isdir("/proc/%d" % pid)
+
+
+class Presses:
+    """Whether Start or the service Select button was pressed since this was
+    made. On a busy PC the save can come long after attract, and a boot kept
+    with a game in play would open every later start in that game."""
+
+    NAMES = ("START BUTTON", "SERVICE SELECT")
+
+    def __init__(self, sd):
+        self.sd = sd
+        try:
+            with open(os.path.join(sd, "switches.json"), encoding="utf-8") as f:
+                table = json.load(f)
+            self.at = [tuple(table[n]) for n in self.NAMES if n in table]
+        except (OSError, ValueError):
+            self.at = []
+        self.pressed = self.closed()
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def closed(self):
+        """A CPU board switch is a low bit of spi.in, a node's a set bit of nodesw."""
+        for node, bit in self.at:
+            try:
+                with open(os.path.join(self.sd, "nodesw" if node else "spi.in"), "rb") as f:
+                    f.seek(8 * node + bit // 8 if node else (bit - 8) // 8)
+                    b = f.read(1)
+            except OSError:
+                continue
+            if b and bool(b[0] >> (bit % 8) & 1) == bool(node):
+                return True
+        return False
+
+    def _watch(self):
+        while not self.pressed:
+            time.sleep(0.02)
+            self.pressed = self.pressed or self.closed()
+
+    def seen(self):
+        return self.pressed or self.closed()
 
 
 class Rig:
@@ -249,6 +290,7 @@ class Rig:
         before = self.files(rels)
         if not self.attract(pid):
             return 1
+        presses = Presses(self.sd)
         time.sleep(1.5)
         settings = self.settings()
         if fresh is None or settings is None:
@@ -263,11 +305,18 @@ class Rig:
                 return 1
             if not _alive(pid) or os.path.exists(os.path.join(self.sd, "load.result")):
                 return 1
+            if presses.seen():
+                say("a game was started before this boot could be saved: the next start boots again.")
+                return 1
             got = subprocess.run(["bash", os.path.join(RIG, "s3state.sh"), "save", self.slot, SLOT],
                                  env=dict(os.environ, PAD_S3_SAVE_SKIP_BANK="1"),
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             if got.returncode:
                 say("this boot could not be saved: the next start boots again.")
+                return 1
+            if presses.seen():
+                shutil.rmtree(os.path.dirname(self.record), ignore_errors=True)
+                say("a game was started while this boot was being saved: the next start boots again.")
                 return 1
             try:
                 with open(os.path.join(self.sd, "s3held")) as f:

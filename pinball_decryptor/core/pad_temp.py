@@ -182,6 +182,7 @@ NAMES = (
     _n("pad-songcut-", APP, "Audio tab: the song open in Use part of a song"),
     _n("pad-fonts-", APP, "Text fonts scratch"),
     _n("pad-attract-look-", APP, "Attract slide look previews"),
+    _n("pad-attract-play-", APP, "Attract play-through pictures"),
     _n("pad-scenes-", APP, "Scenes tab scratch"),
     _n("pad-card-", APP, "card file association"),
     _n("pad_pex_", APP, "Partition Explorer preview"),

@@ -124,7 +124,8 @@ class _Project:
         self.staged = staged_changes.load(folder) or {}
         self.origin = asset_origin.origins(folder)
         self.baseline = {k.replace("\\", "/"): v for k, v in (RM._hook(read_baseline_any, folder) or {}).items()}
-        self.assets = [a for a in assets if a["replaced"] and not a["unused"]]
+        at = RM._hook(mfr.game_paths, folder) or {}
+        self.assets = [dict(a, at=at.get(a["rel"], a["rel"])) for a in assets if a["replaced"] and not a["unused"]]
         self.clips = [a for a in assets if a["kind"] == RM.CLIPS]
         against = self.origin.get("against") or ""
         self.ref = against if os.path.isdir(against) else ""
@@ -411,8 +412,8 @@ def _said(folder):
 def _kind(a):
     """The kind of the asset *a* as the reel shows it.  Only Stern's sounds are typed as callouts by their names; the
     other makers' are by length alone, so a sound in a folder of voices (``assets/sound/voice/...``,
-    ``dialog_04_010 .../``) is a callout here, however long."""
-    if a["kind"] in (RM.SOUNDS, RM.MUSIC) and _VOICES.search(a["rel"].rpartition("/")[0]):
+    ``dialog_04_010 .../``) is a callout here, however long.  The folder is the game's own (``at``)."""
+    if a["kind"] in (RM.SOUNDS, RM.MUSIC) and _VOICES.search(a.get("at", a["rel"]).rpartition("/")[0]):
         return RM.CALLOUTS
     return a["kind"]
 
@@ -434,7 +435,7 @@ def _choose_callouts(pro):
         if not 0.4 <= seconds <= 8 or not _usable(x, sure=not own):
             continue
         parts = split_decode_name(rel.rsplit("/", 1)[-1])
-        words = said.get(rel.lower()) or (re.sub(r"[\s_]+", " ", parts[1]) if parts else _nice_name(rel))
+        words = said.get(rel.lower()) or (re.sub(r"[\s_]+", " ", parts[1]) if parts else _nice_name(a["at"]))
         if words and not own:
             words = "In place of: " + words         # these are the words of the callout it replaced
         out.append(Callout(rel, path, words, seconds))

@@ -1218,6 +1218,13 @@ class Manufacturer(ABC):
         plugin cannot say.  Called off the UI thread."""
         return None
 
+    def game_paths(self, assets_dir):
+        """Where the game itself keeps the sounds whose slots are copies in one
+        flat folder (PAD-2407): ``{rel: the game's own path}``.  The share
+        reel reads voices off its folders.  Empty (the default) when the
+        slots already lie in the game's folders.  Called off the UI thread."""
+        return {}
+
     def stock_clips(self, assets_dir, card, rels, out_dir, cancel=None):
         """The game's own versions of the project's clips *rels*, copied off
         the official card image *card* into *out_dir* (PAD-2342, the share

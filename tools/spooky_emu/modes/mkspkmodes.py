@@ -395,7 +395,7 @@ _PR_WHY = (
                            "place or at the same time"),
     (("game_type", "game_over", "start_at", "start_hold"), "a mode starts during a game, from a switch or a score"),
     (("inside",), "one mode runs at a time, so a mode cannot run inside another"),
-    (("multiball", "multiball_until", "multiball_on", "add_ball", "hold_ball"),
+    (("multiball", "multiball_until", "multiball_on", "auto_launch", "add_ball", "hold_ball"),
      "the game's own program runs its balls, so a mode cannot add, hold or serve one"),
     (("penalty",), "a mode can only add points"),
     (("music", "music_files", "sound_files", "sound_channel", "sound_like", "music_like", "game_sounds",

@@ -154,8 +154,8 @@ unsigned jm_saved_stamp(void);         /* changes when the operator clears saved
 /* -- API 14 (PAD-2040) ------------------------------------------------------- */
 long jm_now(void);                      /* a clock in ms that runs all game, running or not (timers in always()) */
 int jm_can_start(void);                 /* 1: a start now would start it (a game is on, it is not running, nothing in its way) */
-int jm_flippers(int on);                /* 0: the flippers go dead while it runs (as a tilt makes them); 1: back.  Its end
-                                           puts them back.  0 = this game cannot (no jjpe_flippers_active) */
+int jm_flippers(int on);                /* 0: the flippers go dead while it runs at once; 1: back.        Its end
+                                           puts them back.  0 = this game cannot (the log says FLIPPERS LIVE) */
 int jm_buttons(int take);               /* 1: while it runs, the flipper buttons and the Action button are its own: each press
                                            comes to button(), and the game sees no Action (no launch) - a menu.  The flippers
                                            still flip.  0: the game's again; its end gives them back.  0 = no buttons to read */

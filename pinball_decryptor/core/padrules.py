@@ -30,7 +30,7 @@ NOT_HERE = (
     # parity: the core runs one mode at a time, so a mode inside another has nothing to run in
     "inside",
     # parity: the game's own balls (its trough, its multiball) are its program's; the core only asks for a ball save
-    "multiball", "multiball_until", "multiball_on", "add_ball", "hold_ball",
+    "multiball", "multiball_until", "multiball_on", "auto_launch", "add_ball", "hold_ball",
     # parity: points taken away need a score the game lets go down; neither host has one
     "penalty",
     # parity: the hosts play the game's own sounds by number: no sound files, music, channels or mixing of ours

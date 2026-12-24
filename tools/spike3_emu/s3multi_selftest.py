@@ -57,6 +57,7 @@ def games_tree(d, seed, version, common):
              seed + "/common.bin": common, "spk/index/" + seed: version.encode(), "conagent/run": b"#!/bin/sh\n",
              seed + "/empty": b""}
     files.update((seed + "/scenes/%d" % i, rng.randbytes(rng.randrange(60000))) for i in range(40))
+    files[seed + "/scenes/1"] = common[:9000]    # hard linked below, the same bytes in every release
     for p, b in files.items():
         with open(os.path.join(d, p), "wb") as f:
             f.write(b)
@@ -140,6 +141,7 @@ COMMON = random.Random("common").randbytes(3 * MB)
 class Bench:
     def __init__(self, work, make=True):
         self.work = work
+        self.outside = open("/proc/self/ns/mnt", "rb")    # before the tool makes its mounts its own
         self.key = os.path.join(work, "key.bin")
         self.keyfile = os.path.join(work, "padkeys.json")
         self.sel = os.path.join(work, "sel")
@@ -324,6 +326,22 @@ class Bench:
         rc, out = self.verify(card)
         assert rc == 0 and "contents 1 img1" in out and "img0: not on record" in out, out
 
+    def test_beside(self):
+        """A rig that starts while a card is open (`unshare -m`) does not hold the card."""
+        card = self.build("m-beside.raw", [self.a1, self.b])
+        with self.mounted(card, True):
+            rig = subprocess.Popen(["nsenter", "--mount=/proc/%d/fd/%d" % (os.getpid(), self.outside.fileno()),
+                                    "unshare", "-m", "sleep", "60"])
+            time.sleep(1)
+        try:
+            assert rig.poll() is None
+            assert not [n for _dm, n in mk._dm_names() if "_%d_" % os.getpid() in n]
+            self.ok(*self.update_args(card, [self.a2, self.b]))
+        finally:
+            rig.kill()
+            rig.wait()
+        self.holds(card, [self.a2, self.b])
+
     def test_extract(self):
         card = self.build("m-extract.raw", [self.a1, self.b], "--layout", "store")
         out = os.path.join(self.work, "back")
@@ -398,6 +416,8 @@ class Bench:
         size = next(ln.split()[1] for ln in dry.splitlines() if ln.startswith("update-size"))
         real = self.ok(*self.update_args(card, new), *(["--expect-bytes", size] if how == "stop" else []))
         assert "update-size" in real
+        left = [n for _dm, n in mk._dm_names()]
+        assert not [n for n in left if "_%d_" % pid in n], left
         self.holds(card, new)
         os.unlink(card)
 
@@ -426,7 +446,7 @@ def main():
         t = time.time()
         Bench(work)
         print("cards made in %.0f s" % (time.time() - t), flush=True)
-        names = [n for n in ("killed", "build", "compact", "check_catches", "update", "extract", "old_leftovers")
+        names = [n for n in ("killed", "build", "compact", "check_catches", "update", "beside", "extract", "old_leftovers")
                  if not a.only or n in a.only.split(",")]
         # each in a process of its own, side by side
         with concurrent.futures.ThreadPoolExecutor(4) as pool:

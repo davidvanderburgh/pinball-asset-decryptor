@@ -667,26 +667,60 @@ def _runs_us(pid):
         return False
 
 
-def release_leftovers(image):
+_own_mounts = False
+
+
+def own_mounts():
+    """This run's mounts made its own: a rig that starts beside it (`unshare -m`) copies every mount it can
+    see, and held the card open for as long as it ran; and a run that is killed leaves none behind."""
+    global _own_mounts
+    if _own_mounts:
+        return
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    clone_newns, ms_rec, ms_private = 0x20000, 0x4000, 0x40000
+    if libc.unshare(clone_newns) == 0:           # else (a container that forbids it): as before
+        libc.mount(b"none", b"/", None, ms_rec | ms_private, None)
+    _own_mounts = True
+
+
+def _dm_names(folder="/sys/block"):
+    """``[(dm-N, name)]`` of the mappings listed in *folder*, but for one that goes away as it is read."""
+    out = []
+    with contextlib.suppress(OSError):
+        for dm in sorted(os.listdir(folder)):
+            with contextlib.suppress(OSError):
+                with open(os.path.join("/sys/block", dm, "dm", "name"), encoding="utf-8") as f:
+                    out.append((dm, f.read().strip()))
+    return out
+
+
+def _loops_of(image):
+    """The loop devices over the file *image*, by the file itself: the path the kernel shows for one a killed
+    run left lacks the mount it was under."""
+    st = os.stat(image)
+    want = [str(st.st_ino), "%d:%d" % (os.major(st.st_dev), os.minor(st.st_dev))]
+    rows = subprocess.run(["losetup", "-l", "-n", "-O", "NAME,BACK-INO,BACK-MAJ:MIN"],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode()
+    return sorted(os.path.basename(r.split()[0]) for r in rows.splitlines() if r.split()[1:] == want)
+
+
+def release_leftovers(image, others=True):
     """A run killed outright leaves *image* mounted in the kernel; mounting it a second time beside that
     would ruin its filesystem. Whatever of ours still holds it is unmounted and let go; refused when
-    something does not let go (another Linux on this PC is working on the card)."""
+    something does not let go (another Linux on this PC is working on the card). Not *others*: a card that is
+    only read, which other runs may be reading too: theirs is left alone."""
     from pinball_decryptor.core import dmcrypt
     image = os.path.realpath(image)
-    for loop in sorted(os.listdir("/sys/block")) if os.path.isdir("/sys/block") else []:
-        back = os.path.join("/sys/block", loop, "loop", "backing_file")
-        try:
-            with open(back, encoding="utf-8", errors="replace") as f:
-                held = f.read().rstrip("\n")
-        except OSError:
-            continue
-        if held.replace(" (deleted)", "") != image:
-            continue
-        for dm in os.listdir(os.path.join("/sys/block", loop, "holders")):
-            with open(os.path.join("/sys/block", dm, "dm", "name"), encoding="utf-8") as f:
-                name = f.read().strip()
+    for loop in _loops_of(image) if os.path.exists(image) else []:
+        live = not others                        # its own run may be about to use it
+        for dm, name in _dm_names(os.path.join("/sys/block", loop, "holders")):
             mine = re.match(r"pad1263_r[ow]_(\d+)_", name)
             if not mine:
+                live = True
+                continue
+            if not others and (int(mine.group(1)) == os.getpid() or _runs_us(mine.group(1))):
+                live = True
                 continue
             if int(mine.group(1)) != os.getpid() and _runs_us(mine.group(1)):
                 raise Refused("%s is open in another run: wait for that to end" % image)
@@ -695,11 +729,15 @@ def release_leftovers(image):
                 at = [ln.split()[1] for ln in f if ln.split()[0] in (node, "/dev/" + dm)]
             for m in at:
                 subprocess.run(["umount", m], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            dmcrypt.close_crypt(name)
+            dmcrypt.close_crypt(name, wait=30 if others else 0)      # a killed run's last writes are still going out
             if os.path.exists(os.path.join("/sys/block", dm)):
+                if not others:
+                    continue
                 raise Refused("%s is open in another run: wait for that to end" % image)
             say("let go of %s, which a run that was cut short still held" % os.path.basename(image))
-        subprocess.run(["losetup", "-d", "/dev/" + loop], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            live = False
+        if not live or others:
+            subprocess.run(["losetup", "-d", "/dev/" + loop], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 @contextlib.contextmanager
@@ -708,8 +746,8 @@ def games_mounted(card, image, writable, mnt):
     and mounted at *mnt*; everything undone on the way out."""
     from pinball_decryptor.core import dmcrypt
     _need_root()
-    if writable:
-        release_leftovers(image)
+    own_mounts()
+    release_leftovers(image, others=writable)
     subprocess.run(["modprobe", "dm_crypt"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not os.path.exists("/dev/mapper/control"):
         raise Refused("this Linux has no device-mapper (/dev/mapper/control): the card cannot be opened")
@@ -1884,12 +1922,13 @@ def tree_diff(old, new):
     return remove, write, sum(new[p][1] for p in write if new[p][0] == "f")
 
 
-def apply_diff(src, dst, old, new, record=None, moved=None):
+def apply_diff(src, dst, old, new, record=None, moved=None, shared=False):
     """Tree *dst* (manifest *old*) made the copy of *src* (manifest *new*), writing only what
     :func:`tree_diff` names. Owners, modes and times are the source's, as `cp -a` gives them.
     A file of the same size is compared first: the same bytes are not written again.
     *record* is what :func:`hash_tree` gave for *dst* (or as much of it as is known); it is made
-    *src*'s. `game` goes first and comes back last, so the boot menu's hook never starts a tree
+    *src*'s. *shared*: a compact card, whose hard links are left as they are (on any other card a file
+    that has them gets one of its own). `game` goes first and comes back last, so the boot menu's hook never starts a tree
     that is half way. ``(bytes written, files found the same)``."""
     remove, write, _n = tree_diff(old, new)
     record = {} if record is None else record
@@ -1916,7 +1955,7 @@ def apply_diff(src, dst, old, new, record=None, moved=None):
         o = old.get(p)
         qs = os.lstat(q) if o and o[0] == "f" and p not in gone else None
         if qs and qs.st_size == st.st_size and (
-                qs.st_nlink == 1 or (qs.st_uid, qs.st_gid, stat.S_IMODE(qs.st_mode))
+                qs.st_nlink == 1 or shared and (qs.st_uid, qs.st_gid, stat.S_IMODE(qs.st_mode))
                 == (st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode))):
             h = _hash_file(s_, moved)
             if h == (known.get(p) or _hash_file(q)):
@@ -2438,7 +2477,8 @@ def update_card(a):
                     else:
                         PROGRESS.step("syncing image %d's games" % i)
                         record = dict(now["trees"].get(x["base"]) or {})
-                        wrote, same = apply_diff(ms, dst, dir_manifest(dst), want, record, _moved)
+                        wrote, same = apply_diff(ms, dst, dir_manifest(dst), want, record, _moved,
+                                                 shared=bool(store))
                         say("image %d: %s synced from %s: %d entries changed, %s written (%d files had "
                             "the same bytes)" % (i, c.iid, x["base"], x["files"], _gb(wrote), same))
                 got = dir_manifest(dst)

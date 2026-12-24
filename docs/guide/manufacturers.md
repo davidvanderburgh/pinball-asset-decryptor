@@ -13,7 +13,8 @@ and [Multi-boot cards](multi-boot.md).
 - **Reads:** `.pkg` (AES-256-CBC encrypted ZIP)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
-  Settings, Compare, Emulate, Modes, Video Modes, Network, Visual Pinball
+  Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network,
+  Visual Pinball
 - **Inside the tabs:** Auto-transcribe, Music ID
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
@@ -330,8 +331,8 @@ DRIVE in the machine's menu.
 - **Reads:** `.upd`, `.iso` (Clonezilla)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
-  Default Settings, Compare, Emulate, Modes, Attract, Video Modes, Network,
-  Expression Lights, Visual Pinball
+  Default Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video
+  Modes, Network, Expression Lights, Visual Pinball
 - **Inside the tabs:** Apply Delta, Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on

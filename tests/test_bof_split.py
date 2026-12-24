@@ -23,6 +23,7 @@ import sys
 import time
 
 import pytest
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EMU = os.path.join(ROOT, "tools", "spike2_emu")
@@ -341,6 +342,8 @@ def test_a_start_opens_the_split_and_tells_it_how_the_run_goes(tab_split, tmp_pa
 
         def terminate(self):
             pass
+    # only this tab's Popen: the app starts programs of its own while it opens (ffmpeg, the Mac theme check)
+    monkeypatch.setattr(emulate_bof, "subprocess", types.SimpleNamespace(**{**vars(subprocess), "Popen": Proc}))
     from pinball_decryptor.webui import theme
     # on macOS the window asks `defaults read -g AppleInterfaceStyle` for its theme through that same Popen
     monkeypatch.setattr(theme, "detect_system_theme", lambda: "light")

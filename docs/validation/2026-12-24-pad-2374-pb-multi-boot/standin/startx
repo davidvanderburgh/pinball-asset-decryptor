@@ -1,0 +1,7 @@
+#!/bin/sh
+# startx, as far as the machine needs it: a cookie in ~/.Xauthority, then the X server under the name X (S11vidprog
+# stops it by that name), with the machine's one 1920x1080 screen
+mkdir -p -m 1777 /tmp/.X11-unix
+rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
+xauth -f "$HOME/.Xauthority" add :0 . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" 2>/dev/null
+exec bash -c 'exec -a X Xvfb :0 -nolisten tcp -screen 0 1920x1080x24 -auth "$HOME/.Xauthority"' >/dev/null 2>&1

@@ -1,0 +1,25 @@
+== the stick goes in
+      unpacked by the machine's own S12zupdate.sh; the other version is 1.4.5
+== first power-up, nobody presses
+ok    the countdown starts the first game
+ok    its game is counted in its settings
+ok    the other version has none counted
+== power off and on, right flipper and START
+ok    START starts the picked version
+ok    its game is counted in its own settings
+ok    the first game's settings are as they were
+ok    a file only the first game's folder had is there for both
+== its display program dies; the machine's loop starts it again
+ok    the same version comes back, with no menu
+== power off and on, nobody presses
+ok    the last pick starts by itself
+ok    its count is still there
+== the menu program is killed
+ok    a dead menu ends on the first game
+== Pinball Brothers' own later update over it
+ok    it went into the first game's folder
+ok    the menu is still there
+ok    both versions' settings are still there
+== the menu comes off: a stick with a pinball.conf
+ok    the first game starts with no menu
+15 ok, 0 failed

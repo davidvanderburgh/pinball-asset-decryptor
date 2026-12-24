@@ -1,0 +1,4 @@
+#!/bin/bash
+# stand-in for the menu's button reader (apsw.py needs the P-ROC board): lines written to $AP_RIG/btn are the buttons
+echo ready
+while :; do while read -r l; do echo "sw $l"; done < $AP_RIG/btn; done

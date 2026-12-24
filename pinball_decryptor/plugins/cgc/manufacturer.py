@@ -65,6 +65,7 @@ class CGCManufacturer(Manufacturer):
         # ARM program, also in place (pin_text), and so are Pulp Fiction's
         # (its service and test screens; its in-play words are pictures).
         replace_text=True,
+        translate=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Leveling lands exactly for every sound the games play: the loose
         # WAVs, the .bnk banks and Cactus Canyon's new_audio/ (usb.so, PCM).
@@ -288,6 +289,10 @@ class CGCManufacturer(Manufacturer):
     # PAD-2159: the ROM lines are edited in place, never longer (wpc_text)
     text_can_grow = False
     text_empty_hint = "Extract the game again to read its text."
+
+    def game_words(self, assets_dir):
+        from .rom_words import RomWords
+        return RomWords()
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import wpc_text

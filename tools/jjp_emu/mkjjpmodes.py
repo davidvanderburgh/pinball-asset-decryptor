@@ -382,6 +382,8 @@ KEYS = collections.OrderedDict([
     # PAD-1353: balls and coils
     ("multiball", "multiball"), ("multiball_on", "multiball_on"),
     # PAD-2010: one ball left ends a multiball mode (one_ball), or it plays on to the ball's end (last_ball)
+    # PAD-2437: every ball of the multiball is launched from the shooter lane by itself
+    ("auto_launch", ("yes", "no")),
     ("multiball_until", ("one_ball", "last_ball")), ("add_ball", "add_ball"), ("ball_save", "ball_save"),
     # PAD-1971: a clean choreography: the game's own sounds while it runs, its ball held from its start, and
     # where an earned start begins (the next ball on one of these switches)
@@ -1532,6 +1534,8 @@ def check_modes(mode_dir, port=None):
         problems.extend(played_problems(fn, m, mode_dir))
         if m.get("multiball_until") and not m.get("multiball"):
             problems.append("%s: multiball_until without a multiball line (it is ignored)" % fn)
+        if m.get("auto_launch") and not m.get("multiball"):
+            problems.append("%s: auto_launch without a multiball line (it is ignored)" % fn)
         if m.get("multiball_on") and not m.get("multiball"):
             problems.append("%s: multiball_on without a multiball line (it is ignored)" % fn)
         if (m.get("multiball_on") or "").strip() == "code" and not code:

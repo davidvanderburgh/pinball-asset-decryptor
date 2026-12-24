@@ -5767,8 +5767,10 @@ def export_modes(project, zip_path, slugs=None, about=None, media_budget=None):
     as ``"from"``. ``media_budget`` (PAD-432, bytes): every settings and source file goes in,
     and the pictures, clips and sounds (:data:`MEDIA_EXTS`) smallest first while they fit in it;
     the ones that do not are named in the manifest's ``"left_out"`` (``modes/<slug>/<file>``).
+    That one goes on a card, so its files carry one fixed date: the same modes make the same card (PAD-2343).
     Returns the slugs written."""
     import zipfile
+    one_date = (2026, 1, 1, 0, 0, 0) if media_budget is not None else None
     from . import code_modes as CM
     from . import video_mode_build as VMB
     have = [s for s, _ in list_modes(project)[0]] + CM.code_slugs(project)
@@ -5814,10 +5816,22 @@ def export_modes(project, zip_path, slugs=None, about=None, media_budget=None):
             head["from"] = dict(about)
         if left:
             head["left_out"] = left
-        z.writestr(SHARE_MANIFEST, json.dumps(head, indent=1))
+
+        def put(arc, data):
+            if one_date:
+                info = zipfile.ZipInfo(arc, one_date)
+                info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+                arc = info
+            z.writestr(arc, data)
+        put(SHARE_MANIFEST, json.dumps(head, indent=1))
         skip = set(left)
         for arc, path, _size, _media in files:
-            if arc not in skip:
+            if arc in skip:
+                continue
+            if one_date:
+                with open(path, "rb") as f:
+                    put(arc, f.read())
+            else:
                 z.write(path, arc)
         # PAD-1794: a mode carries its maker's public id, so a machine that shares crashes with makers can tell
         # them; one made here gets this PC's when its maker turned that on (a mode loaded from someone keeps theirs)
@@ -5826,7 +5840,7 @@ def export_modes(project, zip_path, slugs=None, about=None, media_budget=None):
         if own:
             for slug in want:
                 if not _MC.read_maker_id(mode_folder(project, slug)):
-                    z.writestr("%s/%s/%s" % (MODES_DIRNAME, slug, _MC.MAKER_FILE), own + "\n")
+                    put("%s/%s/%s" % (MODES_DIRNAME, slug, _MC.MAKER_FILE), own + "\n")
     return want
 
 

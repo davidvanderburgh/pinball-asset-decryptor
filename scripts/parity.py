@@ -250,7 +250,7 @@ CORE_ROWS = [
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first, PAD-2392 most others
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
-    ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2 first
+    ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
@@ -349,7 +349,6 @@ PORTS = {
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],
     "Emulator boot shown as steps": [("PAD-2414", _OTHERS + ["Spike 3", "Spike 1"])],
-    "Quiet hours": [("PAD-2415", ["Spike 3"])],
 }
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead

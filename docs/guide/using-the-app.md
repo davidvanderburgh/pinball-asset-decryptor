@@ -598,9 +598,9 @@ countdown running. The tab's **?** explains each control.
 - **Split Flipper** has a folder of its own, with the normal battle and the
   tournament as separate entries.
 
-### Quiet hours (Stern Spike 2)
+### Quiet hours (Stern Spike 2 and Spike 3)
 
-- **Turn the machine down at night.** On the Service menu tab, pick a start time, an end time and a night volume on the Quiet Hours tile. Tick it, then Write.
+- **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
 ## Play statistics tab

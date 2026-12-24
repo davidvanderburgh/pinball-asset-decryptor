@@ -4,7 +4,7 @@
 
 Godzilla LE 1.17 with co-op play and Practice Mode ticked and no layout saved, through the app's Try it (Write's own
 code) on rig slot N (hidden, muted). In attract the menu is opened, closed with BACK at its top and opened again inside a
-second, three times: PAD's menu must show every time. Then one Action on CO-OP PLAY must begin co-op's game. Run it from
+second (sooner each time until the log says so): PAD's menu must show every time. Then one Action on CO-OP PLAY must begin co-op's game. Run it from
 a tree of main for the before. A tree whose port says `value challenge_menu_frame_entry 1` stands in for the builds where
 PAD's entry shares STANDARD's index (Avengers 1.12, Foo Fighters 1.05).
 

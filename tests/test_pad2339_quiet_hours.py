@@ -59,6 +59,23 @@ def test_the_machine_counts_the_hours_as_the_app_does(tmp_path):
     assert got == "".join("%d" % Q.inside(m, a, b) for a, b in pairs for m in range(1440))
 
 
+@pytest.mark.skipif(not (shutil.which("gcc") and os.name == "posix"), reason="needs a C compiler (WSL or Linux)")
+def test_only_a_caller_that_names_the_setting_gets_the_zero(tmp_path):
+    """The operator menu and a settings backup read every setting by a variable: they get the stored value."""
+    src = open(RUNTIME, encoding="utf-8").read()
+    fn = src[src.index("static int quiet_asked("):]
+    fn = fn[:fn.index("\n}") + 3]
+    nop, bl, menu = 0xe1a01001, 0xeb000010, 0xe1a00004                    # mov r1, r1 / bl / mov r0, r4
+    cases = [([nop, 0xe3a00055, nop, bl], 85), ([0xe300014d, bl], 333), ([0xe3a00f40, bl], 256),
+             ([nop, menu, bl], -1), ([0xe3a00055, bl, nop, bl], -1), ([0x03a00055, menu, bl], -1)]
+    main = "".join("{ unsigned c[] = {%s}; printf(\"%%d\\n\", quiet_asked(c + 20)); }\n"
+                   % ", ".join(hex(w) for w in [nop] * (20 - len(c)) + c) for c, _want in cases)
+    (tmp_path / "a.c").write_text("#include <stdio.h>\n%s\nint main(void) {\n%s return 0; }\n" % (fn, main))
+    subprocess.run(["gcc", "-o", str(tmp_path / "a"), str(tmp_path / "a.c")], check=True)
+    got = subprocess.run([str(tmp_path / "a")], check=True, capture_output=True, text=True).stdout
+    assert [int(x) for x in got.split()] == [want for _c, want in cases]
+
+
 def _program(*at, flags=5):
     """A small 32-bit program with the clock function's words at each file offset of *at*."""
     data = bytearray(0x400)

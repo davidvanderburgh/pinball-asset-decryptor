@@ -26414,9 +26414,10 @@ static unsigned (*adj_game)(unsigned);       /* the game's own getter (the wrap'
 static int adj_hand_on, adj_coop_on;
 static unsigned hand_adj_answer(unsigned id, unsigned own);   /* PAD-1033, below */
 static unsigned coop_adj_answer(unsigned id, unsigned own);   /* PAD-1031, below */
-static int quiet_adj_off(unsigned id, unsigned v);                       /* PAD-2339, below */
-static unsigned adj_chain(unsigned id)
+static int quiet_adj_off(unsigned id, unsigned v, unsigned long from);   /* PAD-2339, below */
+__attribute__((noinline)) static unsigned adj_chain(unsigned id)
 {
+    unsigned long from = (unsigned long)__builtin_return_address(0);
     unsigned v;
     id &= 0xffffu;                       /* PAD-1326: a u16 (`tst w0, #0xffff`); a 64-bit caller's upper bits are not it */
     v = adj_game(id);
@@ -26434,7 +26435,7 @@ static unsigned adj_chain(unsigned id)
             v = 0;
         }
     }
-    return quiet_adj_off(id, v) ? 0 : v;                        /* PAD-2339: the knocker and shaker inside the quiet hours */
+    return quiet_adj_off(id, v, from) ? 0 : v;                        /* PAD-2339: the knocker and shaker inside the quiet hours */
 }
 
 /* the getter wrapped (once): 1 when it is */
@@ -41488,7 +41489,8 @@ static void hist_arm(void)
  *   clock <address>                     the game's "local time now" (out, 0): 0 when the clock was never set
  *   off <adjustment id> [value]         a setting answered 0 inside the hours (the knocker, the shakers); up to 6. With
  *                                       a value, only where the operator's own is that (Q24 OPTION 2 is a knocker on
- *                                       that driver, 1 is another accessory, which stays)
+ *                                       that driver, 1 is another accessory, which stays). Only the code that fires
+ *                                       them gets the 0 (quiet_asked): the operator menu shows what is stored
  *   only                                the card carries nothing else of ours
  *
  * Nothing stored is changed, so a power cut inside the hours leaves the operator's settings as they were. Whether it
@@ -41502,7 +41504,7 @@ static void quiet_tick(void) { }
 static void quiet_arm(void) { }
 static int quiet_wanted(void) { return 0; }
 static int quiet_cfg_only(void) { return 0; }
-static int quiet_adj_off(unsigned id, unsigned v) { (void)id; (void)v; return 0; }
+static int quiet_adj_off(unsigned id, unsigned v, unsigned long from) { (void)id; (void)v; (void)from; return 0; }
 #else
 #define QUIET_CARDS 2
 #define QUIET_SLOTS 8
@@ -41557,12 +41559,32 @@ static int quiet_look(int *minute)
     return on && m >= 0 && quiet_inside(m, quiet.start, quiet.end);
 }
 
-static int quiet_adj_off(unsigned id, unsigned v)
+/* the setting a call that returns to `from` asks for by number: the last `mov r0, #n` or `movw r0, #n` before its `bl`,
+ * else -1. The code that fires the knocker or the shaker asks that way on every Spike 2 title; the operator menu and a
+ * settings backup go through all the settings with a variable, and must show and save what the operator picked. */
+static int quiet_asked(const unsigned *from)
+{
+    int j;
+    for (j = 2; j < 14; j++) {
+        unsigned w = from[-j];
+        if (w >> 28 != 14) continue;
+        if ((w & 0x0f000000u) == 0x0b000000u) return -1;                 /* another call: r0 is its answer */
+        if ((w & 0x0ff0f000u) == 0x03000000u) return (int)((w >> 4 & 0xf000u) | (w & 0xfffu));
+        if ((w & 0x0ffff000u) == 0x03a00000u) {
+            unsigned im = w & 0xffu, ro = w >> 7 & 30u;
+            return (int)(ro ? im >> ro | im << (32 - ro) : im);
+        }
+    }
+    return -1;
+}
+
+static int quiet_adj_off(unsigned id, unsigned v, unsigned long from)
 {
     int k;
     if (!quiet.now) return 0;
     for (k = 0; k < quiet.n_off; k++)
         if (quiet.off[k] == id && (quiet.off_when[k] < 0 || (unsigned)quiet.off_when[k] == (v & 0xffffu))) {
+            if (from & 3 || from < 0x1000 || quiet_asked((const unsigned *)from) != (int)id) return 0;
             if (quiet.told_off < 12) {
                 quiet.told_off++;
                 say("quiet hours: the game read setting %u (%u) - answered 0 (off)", id, v & 0xffffu);

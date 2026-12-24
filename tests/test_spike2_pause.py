@@ -107,8 +107,11 @@ def test_every_clock_the_game_reads_is_the_paused_one():
     assert "pause_clock(clk) && (p = pause_total_ms()) != 0" in cg
     assert "ts_sub_ms(t, p);" in cg
     gt = _func(c, "shim_gettimeofday")
-    assert 'dlsym(RTLD_NEXT, "gettimeofday")' in gt
-    assert "pause_total_ms()" in gt
+    assert "real_gettimeofday_us(tv, tz)" in gt         # PAD-2339: the clock it moves is still the paused one
+    inner = c[c.rindex("static int real_gettimeofday_us("):]
+    inner = inner[:inner.index("\n}\n")]
+    assert 'dlsym(RTLD_NEXT, "gettimeofday")' in inner
+    assert "pause_total_ms()" in inner
     assert "shim_gettimeofday(&tv, 0);" in _func(c, "shim_time")
 
 

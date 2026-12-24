@@ -24,6 +24,9 @@ TOTAN_PROGRAM = "update/pp"
 FH2_PROGRAM = "update/pinball/pinterface"
 TOTAN_TABLES = [("adj_table_ap", "Standard"), ("adj_table_an", "Game"),
                 ("adj_z5_table", "Remake")]
+# game_adj_pre_nvram_callback() makes this row's default, lowest and highest
+# all 0 at every start, before the saved settings are read
+TOTAN_LOCKED = {"ALLOW CHASE BALL"}
 WHERE = ("These are the defaults in the game program. A fresh machine, or one "
          "after a factory reset, starts with them. A machine that has saved "
          "its own settings keeps them until then.")
@@ -74,7 +77,8 @@ def read(path):
             rows, slots = fh2_settings.read(data)
             title = GAME_DISPLAY
         else:
-            rows, slots = AR.rows(AR.Program(data), TOTAN_TABLES), []
+            rows, slots = AR.rows(AR.Program(data), TOTAN_TABLES,
+                                  TOTAN_LOCKED), []
             title = TOTAN_DISPLAY
         if not rows:
             raise PedrettiSettingsError("This game's settings couldn't be "
@@ -98,7 +102,7 @@ def bake_program(rel, data, wanted, log=None):
     names = (wanted or {}).get("high_scores") or {}
     if rel == FH2_PROGRAM:
         return fh2_settings.bake(data, values, names, log)
-    return AR.bake(data, TOTAN_TABLES, values, log)
+    return AR.bake(data, TOTAN_TABLES, values, log, locked=TOTAN_LOCKED)
 
 
 def bake(source, values, names, log=None):

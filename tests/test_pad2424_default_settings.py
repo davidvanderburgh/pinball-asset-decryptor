@@ -177,6 +177,23 @@ def test_records_read_and_bake(wide):
     assert any("no such setting" in t for t in said)
 
 
+def test_totan_leaves_out_the_row_the_game_locks(monkeypatch):
+    """The running game holds ALLOW CHASE BALL at 0 whatever its record says
+    (0.992, booted with blank memory), so the tab doesn't offer it."""
+    assert "ALLOW CHASE BALL" in ped_settings.TOTAN_LOCKED
+    data = records_program(True)
+    monkeypatch.setattr(ped_settings, "TOTAN_TABLES", TABLES)
+    monkeypatch.setattr(ped_settings, "TOTAN_LOCKED", {"LAMP TIMER"})
+    assert "lamp_timer" not in by_name(AR.rows(
+        AR.Program(data), TABLES, ped_settings.TOTAN_LOCKED))
+    n, new = ped_settings.bake_program(
+        ped_settings.TOTAN_PROGRAM, data,
+        {"settings": {"lamp_timer": 2, "free_play": 1}})
+    assert n == 1
+    now = by_name(AR.rows(AR.Program(new), TABLES))
+    assert now["lamp_timer"]["default"] == 4 and now["free_play"]["default"]
+
+
 def test_records_refuse_a_program_without_the_tables():
     with pytest.raises(AR.AdjError):
         AR.rows(AR.Program(Elf().build()), TABLES)

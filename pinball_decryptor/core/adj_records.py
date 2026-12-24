@@ -340,10 +340,11 @@ def _overrides(prog):
     return out
 
 
-def rows(prog, tables):
+def rows(prog, tables, locked=()):
     """The settings in *prog*'s *tables* (``[(symbol, group)]``), as the
     Default Settings tab shows them.  ``_at`` is the default's place in the
-    file."""
+    file.  *locked* names rows this game holds at one value whatever its
+    record says; they are left out."""
     size, caps_at, fn_at, name_at = (568, 24, 32, 40) if prog.wide \
         else (552, 20, 24, 28)
     swap = _overrides(prog)
@@ -364,7 +365,7 @@ def rows(prog, tables):
             row = _row(prog, at, group, caps_at, fn_at, name_at,
                        names.get(number, "") if number >= 2 * FIRST_ID
                        else "")
-            if row:
+            if row and row["label"].upper() not in locked:
                 out.append(row)
     return unique_names(out)
 
@@ -397,9 +398,9 @@ def _row(prog, at, group, caps_at, fn_at, name_at, menu_name):
     return row if shape(row, values, labels, digits) else None
 
 
-def bake(data, tables, values, log=None, names=None):
+def bake(data, tables, values, log=None, names=None, locked=()):
     """``(n, bytes)``: the program with *values* as its defaults."""
-    changes = wanted(rows(Program(data, names), tables), values, log)
+    changes = wanted(rows(Program(data, names), tables, locked), values, log)
     out = bytearray(data)
     for row, value in changes:
         struct.pack_into("<i", out, row["_at"], encode(row, value))

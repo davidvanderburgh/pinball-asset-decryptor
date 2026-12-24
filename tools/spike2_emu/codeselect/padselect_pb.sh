@@ -131,7 +131,8 @@ make_build() {  # make_build <version> <the rest of its line in builds.txt>
     done || return 1
     # its own settings: the ones it has, or a copy of the first game's
     from=$STOCK/nvram; [ -d "$W/nvram" ] && from=$W/nvram
-    if [ -d "$from" ]; then cp -RpL "$from" "$part/nvram" 2>>"$LOG" || return 1; fi
+    if [ -d "$from" ]; then cp -RpL "$from" "$part/nvram" 2>>"$LOG" || return 1
+    else mkdir "$part/nvram" || return 1; fi        # the game saves nothing without the folder
     echo "$stamp" > "$part/.pad_build" || return 1
     sync
     rm -rf "${W:?}.old"

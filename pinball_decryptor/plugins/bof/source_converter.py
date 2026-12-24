@@ -37,6 +37,7 @@ import re
 import struct
 
 from ...core.extract_feed import NO_FEED
+from ...core.version_pairing import Layout
 
 
 # Folder name for the player/editor-friendly decoded copies.  Picked
@@ -64,6 +65,18 @@ def _parse_imported_name(filename):
     if not m:
         return None, None
     return m.group("base"), m.group("hash")[:6]
+
+
+class EditableLayout(Layout):
+    """PAD-2364: a changed editable copy is what the user edited; the imported file behind it is made from it."""
+
+    def rebuilt(self, rel, changed):
+        base, hash6 = _parse_imported_name(rel.rpartition("/")[2])
+        if base is None:
+            return False
+        want = "%s-%s." % (os.path.splitext(base)[0], hash6)
+        dirs = {EDITABLE_DIR_NAME, *LEGACY_DIR_NAMES}
+        return any(dirs & set(r.split("/")[:-1]) and r.rpartition("/")[2].startswith(want) for r in changed)
 
 
 # ---------------------------------------------------------------------------

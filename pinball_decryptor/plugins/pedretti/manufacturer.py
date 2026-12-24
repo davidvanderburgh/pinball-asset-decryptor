@@ -77,6 +77,13 @@ class PedrettiManufacturer(Manufacturer):
     # sound and picture files.
     prerequisites = ()
 
+    def version_layout(self, assets_dir):
+        """Totan's sounds and pictures have their name behind a number."""
+        import os
+        from ...core.version_pairing import Layout
+        packed = os.path.isfile(os.path.join(assets_dir, "sounds", "manifest.json"))
+        return Layout(self.key, counted=r"(sounds|pictures)/" if packed else "")
+
     def detect(self, path):
         if is_code_update(path):
             return Game(key=GAME_KEY, display=GAME_DISPLAY,

@@ -993,6 +993,13 @@ class Manufacturer(ABC):
         raise NotImplementedError(
             f"{self.display} does not implement a Write pipeline.")
 
+    def version_layout(self, assets_dir):
+        """How this maker's extract names its files, for moving a project's edits to a newer version of the game
+        (:class:`core.version_pairing.Layout`). None: the version is paired by what is inside the card
+        (:mod:`core.mod_transfer`, Stern Spike 2 and 3)."""
+        from .version_pairing import Layout
+        return Layout(self.key, bool(self.text_rows_linked))
+
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         """Write ``text/strings.tsv`` for a project extracted before this
         maker's Extract wrote one (the Text tab calls it on a worker thread

@@ -296,6 +296,10 @@ class BOFManufacturer(Manufacturer):
     text_empty_hint = ("Extract again with Godot project ticked: the "
                        "game's text is read from its scenes and scripts.")
 
+    def version_layout(self, assets_dir):
+        from .source_converter import EditableLayout
+        return EditableLayout(self.key)
+
     def game_words(self, assets_dir):
         from ..stern.godot_text import ScriptWords
         return ScriptWords(assets_dir)

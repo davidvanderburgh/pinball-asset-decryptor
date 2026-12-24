@@ -399,6 +399,11 @@ class JJPManufacturer(Manufacturer):
                      install_hint="apt-get install ffmpeg (in WSL)"),
     )
 
+    def version_layout(self, assets_dir):
+        """Its settings are read from a boot of the game, not from a project folder: they go over by name."""
+        from ...core.version_pairing import Layout
+        return Layout()
+
     def open_partition_image(self, path):
         from ...core.clonezilla_image import BackupImage
         return BackupImage(path, read_only=(

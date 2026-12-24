@@ -69,6 +69,10 @@ class DutchPinballManufacturer(Manufacturer):
     text_empty_hint = ("Extract the game again to read its text. Alice in "
                        "Wonderland has no text to edit here.")
 
+    def version_layout(self, assets_dir):
+        from .settings import VersionLayout
+        return VersionLayout(self.key, made_dirs=("_DECODED VIDEOS",))
+
     def game_words(self, assets_dir):
         from .tbl_text import ProgramWords
         return ProgramWords()

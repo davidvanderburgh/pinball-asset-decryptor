@@ -95,6 +95,14 @@ class CGCManufacturer(Manufacturer):
             "extract any file or folder.",
     )
 
+    def version_layout(self, assets_dir):
+        """The bank sounds and DMD pictures are only numbered; Cactus Canyon's own sounds and pictures have
+        their name behind the number."""
+        from ...core.version_pairing import Layout
+        return Layout(self.key, numbered=r"data/.*_sound_\d+\.wav$|dcs_audio/|dmd/",
+                      counted=r"(new_audio|display_art)/",
+                      made_dirs=("new_audio", "display_art", "videos", "dcs_audio", "dmd"))
+
     def open_partition_image(self, path):
         from ...core.partition_image import PartitionImage
         return PartitionImage(path, images_inside=EMMC_PATHS)

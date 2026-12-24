@@ -628,6 +628,13 @@ class SternManufacturer(Manufacturer):
         find=True,
     )
 
+    def version_layout(self, assets_dir):
+        # parity: dispatch, Spike 2 and 3 pair by what is inside the card (core.mod_transfer)
+        if self._era not in ("sam", "spike1"):
+            return None
+        from .spike1_adjustments import CardLayout
+        return CardLayout(numbered=r"(audio|images|animations)/")
+
     def open_partition_image(self, path):
         from .explorer import CardImage
         return CardImage(path, logical=True)

@@ -949,6 +949,11 @@ it again restores the whole setup.
   files are changed.
 - **Change history…** (folder button) opens the project's `.history.log`:
   every pick, edit, build and revert with its date and time.
+- **File locations…** (folder button) lists every file you added to the
+  project and the folder it is in: replacements, random clips, music modes,
+  custom modes and the rest. Double-click one to show it in your file browser.
+  The same window opens for one row from its right-click menu on Replace Video,
+  Replace Audio and Replace Images.
 - **Relink moved files…** (folder button) fixes a project moved to another
   PC or drive. Point it at the folder that holds your files now; nothing
   is copied or written until you press Relink.

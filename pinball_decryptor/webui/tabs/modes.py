@@ -2213,6 +2213,32 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if net is not None:
             net.refresh_subs()
 
+    def mode_folders(self):
+        """The open game's mode folders that sit beside the app's settings, not in the project
+        (PAD-2430: the File locations window). Stern Spike 2's are in the project."""
+        from ...plugins import padrules_modes as _RM, proc_modes as _PM
+        if self._jjp_on():
+            from ...plugins.jjp import custom_modes as SM
+            label = SM.label_for_card(self._jjp_card())
+        elif self._spk_on():
+            from ...plugins.spooky import custom_modes as SM
+            label = SM.label_for_card(self._spk_card())
+        elif self._pb_on():
+            from ...plugins.pb import custom_modes as SM
+            label = SM.label_for_card(self._pb_card())
+        elif self._bof_on():
+            from ...plugins.bof import custom_modes as SM
+            label = SM.label_for_card(self._bof_card())
+        else:
+            proc = self._proc_on()
+            if not proc:
+                return []
+            key = {"apm": "ap", "dpm": "dp"}.get(proc, proc)
+            SM = (_RM if key in _RM.MAKERS else _PM).maker(key)
+            label = SM.label_for_card(getattr(self, "_%s_card" % proc)())
+        folder = SM.title_dir(label, seed=False) if label else ""
+        return [folder] if folder and os.path.isdir(folder) else []
+
     def _title_feed(self):
         """PAD-2101: ``(score_feed module, title label)`` when the selected card is a Jersey Jack or Spooky game's,
         whose feed is kept in its mode folder; else None (Stern's is kept in the project)."""

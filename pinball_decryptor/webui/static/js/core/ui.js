@@ -826,6 +826,18 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
 
 // ------------------------------------------------------------------ menus
 let menuHost = null;
+// *text* on the clipboard
+export function copyText(text) {
+  if (!text) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+  else {
+    const t = document.createElement("textarea");
+    t.value = text; document.body.appendChild(t); t.select();
+    try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+    t.remove();
+  }
+}
+
 export function openMenu(anchor, items, { align = "left" } = {}) {
   shutMenu(false);
   dropLeavingMenus();

@@ -244,6 +244,7 @@ _SHOT_TIP_PLAIN = ("Sounds the machine plays when a shot is hit while one of the
 _SHOT_MAX = 32
 
 from .. import compat, see_in_game
+from ..shellx_common import open_dialog, reveal_menu_label, reveal_picked
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import WAITING, LiveExtractMixin
 from ..song_cut import SongCutMixin
@@ -2037,11 +2038,14 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if md:
             row["md"] = sorted(md)
             row["md_tip"] = self._modes_words(rel)
+            row["md_paths"] = [f for _m, f in sorted((self._modes.get(rel) or {}).items())]   # PAD-2430
         tn = self._turns.get(rel)
         mtn = self._mode_turns.get(rel) or {}
         if tn or mtn:
             row["tn"] = (len(tn) + 1 if tn else 0) + sum(len(v) + 1 for v in mtn.values())
             row["tn_tip"] = self._turns_words(rel)
+            row["tn_paths"] = list(self._turns.get(rel) or []) + [
+                f for _m, fs in sorted((self._mode_turns.get(rel) or {}).items()) for f in fs]
             if rel in self._random or self._mode_random.get(rel):
                 row["tr"] = True
         if rel in self._comments:
@@ -4789,6 +4793,11 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                           "action": "open_rep", "icon": "file"})
         items.append({"label": self._reveal_label(), "action": "reveal",
                       "icon": "folder"})
+        if has_assignment:                          # PAD-2430: the picked files, not the game's own
+            items.append({"label": reveal_menu_label("replacement"), "action": "show_rep",
+                          "icon": "folder"})
+        if has_assignment or self._modes.get(rel) or self._turns.get(rel):
+            items.append({"label": "File locations…", "action": "locations", "icon": "folder"})
         if self.window.tab_visible("Partition Explorer"):
             items.append({"label": "Find in Partition Explorer",
                           "action": "find_pex", "icon": "search"})
@@ -4860,6 +4869,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             slot = self._by_rel.get(rel)
             if slot is not None:
                 self._reveal(slot.abs_path)
+        elif action == "show_rep":
+            return reveal_picked(self.ctx, self._assign.get(rel))
+        elif action == "locations":
+            open_dialog(self.ctx, "project_files", slot=rel)
         elif action in ("open_orig", "open_rep"):
             path = self._open_target(rel, action[5:])
             if path is None:
@@ -5312,6 +5325,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                                 "action": "mode_level:%d" % m, "icon": "wave"})
                 sub.append({"label": "Take off mode %d's sound (%s)" % (m, os.path.basename(f)),
                             "action": "mode_off:%d" % m, "icon": "x"})
+                sub.append({"label": reveal_menu_label(os.path.basename(f)),
+                            "action": "mode_show:%d" % m, "icon": "folder"})
         if not why:
             sub.append({"sep": True})
             if self._modes_max() < self._modes_cap():
@@ -5377,6 +5392,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         f = md.get(m)
         if not f:
             return False
+        if kind == "mode_show":                     # PAD-2430
+            return reveal_picked(self.ctx, md.get(m))
         if kind == "mode_play":
             # the loudness box and the EQ (PAD-1774) are this file's own while it is in the pane
             return self._mode_pane_load(rel, m)
@@ -5561,6 +5578,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                                 "action": "turn_level:%d" % k, "icon": "wave"})
                 sub.append({"label": "Take off sound %d (%s)" % (k, os.path.basename(f)),
                             "action": "turn_off:%d" % k, "icon": "x"})
+                sub.append({"label": reveal_menu_label(os.path.basename(f)),
+                            "action": "turn_show:%d" % k, "icon": "folder"})
         # PAD-638: a slot with music mode files: each mode's file can have files in turn of its own
         md = self._modes.get(rel) or {}
         if md and not why:
@@ -5590,7 +5609,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                                 k, self._db_words(self._mode_level(rel, self._mturn(m, k)))),
                              "action": "mturn_level:%d:%d" % (m, k), "icon": "wave"},
                             {"label": "Take off sound %d (%s)" % (k, os.path.basename(f)),
-                             "action": "mturn_off:%d:%d" % (m, k), "icon": "x"}]
+                             "action": "mturn_off:%d:%d" % (m, k), "icon": "x"},
+                            {"label": reveal_menu_label(os.path.basename(f)),
+                             "action": "mturn_show:%d:%d" % (m, k), "icon": "folder"}]
         return {"label": ("Play at random" if tn and rel in self._random else "Play in turn")
                 + (" (%d sounds)" % (len(tn) + 1) if tn else ""),
                 "icon": "shuffle", "submenu": sub}
@@ -5606,6 +5627,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             return False
         m, k = nums[0], (nums[1] if len(nums) > 1 else 0)
         files = (self._mode_turns.get(rel) or {}).get(m) or []
+        if kind == "mturn_show":                    # PAD-2430
+            return 2 <= k < len(files) + 2 and reveal_picked(self.ctx, files[k - 2])
         if kind == "mturn_add":
             if len(files) + 1 >= _TURNS_MAX:
                 return False
@@ -5715,6 +5738,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             if why:
                 compat.messagebox.showinfo("Play in turn", why)
             return bool(why)
+        if kind == "turn_show":                     # PAD-2430
+            return 2 <= k < len(tn) + 2 and reveal_picked(self.ctx, tn[k - 2])
         if kind == "turn_add":
             if self._turns_why(rel) or len(tn) + 1 >= _TURNS_MAX:
                 return False

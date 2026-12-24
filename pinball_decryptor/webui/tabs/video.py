@@ -48,6 +48,7 @@ import time
 from dataclasses import replace
 
 from .. import compat
+from ..shellx_common import reveal_menu_label, reveal_picked
 from ...core import build_encoder
 from ...core.video import find_ffmpeg
 from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
@@ -1622,7 +1623,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         var = self._variants.get(rel) or []
         return {"rel": rel, "name": os.path.basename(rel), "w": waiting,
                 # PAD-446: the slot's random clips, and the words for them
-                "var": len(var), "var_tip": self._variants_words(rel),
+                "var": len(var), "var_tip": self._variants_words(rel), "var_paths": list(var),
                 "dir": (d + "/") if d else "",
                 "len": self._length_cell(rel, length), "res": res,
                 "fmt": fmt, "fmt_bad": fmt.endswith("⚠"), "aud": aud,
@@ -3290,6 +3291,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         return {
             "multi": False, "rel": rel,
             "has_pick": bool(self._assign.get(rel)),
+            "show_rep": reveal_menu_label("replacement") if self._assign.get(rel) else "",
             "open_rep": bool(self._open_target(rel, "rep")),
             "cut": self._cc_offered(),                       # PAD-2344
             "can_clear": bool(self._targets([rel])),
@@ -3354,8 +3356,18 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
                    % self._m_label(self._m_copy[rel]["mode"]))
         return {"why": why or "", "n": len(files),
                 "max": int(offer.get("max") or 0),
-                "files": [{"i": i, "name": os.path.basename(f)}
+                "files": [{"i": i, "name": os.path.basename(f),
+                           "show": reveal_menu_label(os.path.basename(f))}   # PAD-2430
                           for i, f in enumerate(files)]}
+
+    # -- where the picked files are (PAD-2430) ------------------------------
+    @rpc
+    def reveal_pick(self, rel, i=None):
+        """Show the row's replacement in the file browser, or its random clip *i*."""
+        files = self._variants.get(rel) or []
+        if i is None:
+            return reveal_picked(self.ctx, self._assign.get(rel))
+        return 0 <= int(i) < len(files) and reveal_picked(self.ctx, files[int(i)])
 
     def _variants_words(self, rel):
         """What the row and the preview say of a slot's random clips, or

@@ -91,9 +91,12 @@ JJP = ["  sda3: restoring 9.1 GB", "  sda3: 40%", "== jail ==", "== dongle ==", 
 def test_jjp_is_ready_when_its_lamps_move_not_when_the_script_ends():
     b = JjpBoot()
     assert lit(b, JJP) == ["start", "restore", "machine", "game"]
-    b.status({"game_procs": "2", "led_writes": "0"})
-    assert b.under_way
-    b.status({"game_procs": "2", "led_writes": "9"})
+    # a measured Guns N' Roses boot: lamps set once at power-up, then nothing
+    # until its light show starts with its first picture
+    for lamps in (0, 0, 20, 34, 34, 34, 34, 1550):
+        b.status({"game_procs": "3", "led_writes": str(lamps)})
+        assert b.under_way, lamps
+    b.status({"game_procs": "3", "led_writes": "32727"})
     assert b.done
     assert "Restore image" not in labels(JjpBoot()) and lit(JjpBoot(), JJP[2:]) == ["start", "machine", "game"]
 
@@ -109,9 +112,10 @@ def test_jjp_at_the_boot_menu_waits_for_a_pick():
 def test_jjp_restart_ignores_the_old_games_lamps():
     b = JjpBoot(restart=True)
     assert b.key == "game"
-    b.status({"game_procs": "1", "led_writes": "500"})
-    assert b.under_way
-    b.status({"game_procs": "1", "led_writes": "3"})
+    for lamps in (500, 0, 34, 34, 900):
+        b.status({"game_procs": "1", "led_writes": str(lamps)})
+        assert b.under_way, lamps
+    b.status({"game_procs": "1", "led_writes": "9000"})
     assert b.done
 
 

@@ -31,8 +31,8 @@ class JjpBoot(LineBoot):
 
     def __init__(self, serial=0, restart=False):
         super().__init__(serial)
-        self._was = None                # what the lamp counter said at first
-        self._restart = restart
+        self._lamps = 0                 # the lamp counter's last reading
+        self._rises = 0                 # readings in a row it went up
         if restart:
             self.go("game")
 
@@ -46,10 +46,13 @@ class JjpBoot(LineBoot):
             return
         if self.ended(self.up(info)):
             return
+        # A game writes its lamps once at power-up, long before its first
+        # picture (Guns N' Roses: 34 writes, then 14 seconds of nothing).
+        # They keep changing only once its light show runs.
         lamps = _num(info, "led_writes")
-        if self._restart and self._was is None:
-            self._was = lamps           # may still be the old game's count
-        if lamps and lamps != self._was:
-            self.ready()                # the game drives its lamps: it is up
+        self._rises = self._rises + 1 if 0 < self._lamps < lamps else 0
+        self._lamps = lamps
+        if self._rises >= 2:
+            self.ready()
         else:
             self.go("game", "Booting the game…")

@@ -10,7 +10,7 @@
 // preview_dialog.py, disk_dialog.py, disclaimer.py).
 
 import { html, useEffect, useRef, useState, Modal, Button, Field, Select, Icon, Note, Table,
-         Progress, Spinner, Check, cx, tip, menuOpen } from "./core/ui.js";
+         Progress, Spinner, Check, Seg, cx, tip, copyText, openMenu, menuOpen } from "./core/ui.js";
 import { useNs, useEvent } from "./core/store.js";
 import { call } from "./core/rpc.js";
 import { registerDialog, openDialog } from "./core/dialogs.js";
@@ -981,6 +981,63 @@ function ManagerDialog({ close }) {
   <//>`;
 }
 registerDialog("project_manager", ManagerDialog);
+
+// ------------------------------------------------- File locations (PAD-2430)
+// Where every file of the user's is stored, a row per use. A row menu opens it
+// on one game file (slot); when it is open already, that call narrows it.
+const FILE_KINDS = [{ value: "", label: "All" }, { value: "video", label: "Video" },
+  { value: "audio", label: "Audio" }, { value: "image", label: "Images" }];
+
+function FileLocationsDialog({ close, slot }) {
+  const dup = useSingleton("project_files", close);
+  const sx = useNs("shellx");
+  const [find, setFind] = useState("");
+  const [kind, setKind] = useState("");
+  const [sel, setSel] = useState(null);
+  const [widths, setWidths] = useState(null);
+  const fl = sx.files;
+  useEffect(() => {
+    call("shellx.files_open", slot || null).then((r) => { if (!r) close(); });
+    return dup ? undefined : () => { call("shellx.files_close"); };
+  }, []);
+  if (dup || !fl) return null;
+  const all = fl.rows || [];
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = all.filter((r) => (!fl.slot || r.slot === fl.slot) && (!kind || r.kind === kind)
+    && words.every((w) => `${r.path} ${r.use} ${r.slot}`.toLowerCase().includes(w)));
+  const gone = rows.filter((r) => r.missing).length;
+  const show = (r) => call("shellx.files_reveal", r.path);
+  const cur = rows.find((r) => r.id === sel);
+  const menu = (r, i, e) => { setSel(r.id); openMenu({ x: e.clientX, y: e.clientY }, [
+    { label: fl.reveal, onClick: () => show(r) },
+    { label: "Copy path", onClick: () => copyText(r.path) },
+  ]); };
+  const cols = [
+    { key: "file", label: "File", width: "minmax(0,1.3fr)", render: (r) => html`<span class="sx-file"><span class="ellip sx-cell" ...${tip(r.path)}>${r.file}</span>${r.missing
+      ? html`<span class="chip err sm" ...${tip("This file is not where the project expects it.")}>missing</span>` : null}</span>` },
+    { key: "use", label: "Used for", width: "minmax(0,1.1fr)", render: (r) => html`<span class="ellip sx-cell" ...${tip(r.use)}>${r.use}</span>` },
+    { key: "slot", label: "Replaces", width: "minmax(0,1.2fr)", render: (r) => html`<span class="mono small ellip sx-cell sx-tail" ...${tip(r.slot)}><bdi dir="ltr">${r.slot}</bdi></span>` },
+    { key: "folder", label: "Folder", width: "minmax(0,2fr)", render: (r) => html`<span class="mono small ellip sx-cell sx-tail" ...${tip(r.folder)}><bdi dir="ltr">${r.folder}</bdi></span>` },
+  ];
+  return html`<${FloatWin} title="File locations" icon="folder" onClose=${close} cls="sx-files"
+    footer=${html`<${Button} kind="primary" disabled=${!cur} onClick=${() => show(cur)}>${fl.reveal}<//>
+      <${Button} disabled=${!cur} onClick=${() => copyText(cur.path)}>Copy path<//>
+      <span class="grow"></span><${Button} onClick=${close}>Close<//>`}>
+    <div class="row">
+      <${Field} value=${find} onChange=${setFind} placeholder="Search files and folders" cls="grow" />
+      <${Seg} value=${kind} options=${FILE_KINDS} onChange=${setKind} />
+    </div>
+    ${fl.slot ? html`<div class="row"><span class="small ellip grow">Only the files for <span class="mono">${fl.slot}</span></span>
+      <${Button} size="sm" onClick=${() => call("shellx.files_all")}>Show every file<//></div>` : null}
+    <${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.id} selected=${sel} cls="card sx-fill"
+      onSelect=${(r) => setSel(r.id)} onActivate=${show} onContext=${menu}
+      resizable widths=${widths} onResize=${setWidths}
+      empty=${html`<div class="empty small">${fl.busy ? "Reading the project…" : all.length ? "No files match." : "You have not added any files to this project yet."}</div>`} />
+    ${cur ? html`<div class="mono small sx-fullpath">${cur.path}</div>` : null}
+    <div class="small muted">${fl.busy ? "" : `${rows.length} of ${all.length} files`}${gone ? `, ${gone} missing` : ""}</div>
+  <//>`;
+}
+registerDialog("project_files", FileLocationsDialog);
 
 // --------------------------------------------- Relink moved files
 // projects_ui.open_relink: floating and non-modal like the manager; Return

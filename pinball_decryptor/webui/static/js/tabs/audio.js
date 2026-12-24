@@ -1266,9 +1266,9 @@ export default function AudioTab() {
       render: (r) => r.g ? html`<span class="muted">${r.rep}</span>`
         : html`<span class="aud-repcell"><button type="button" class=${cx("aud-rep", r.t === "picked" && "picked", r.t === "ondisk" && "ondisk", (r.t === "stray" || r.t === "missing") && "stray", !r.t && "choose")}
             ...${r.mt ? tip(r.mt) : {}} onDblClick=${noDbl} onClick=${once(() => { selectOne(r.k); choose(r.k); })}>${r.rep}</button>${r.md
-          ? html`<span class="aud-modes" aria-label=${`Sounds for music modes ${r.md.join(", ")}`} ...${tip({ head: "Music modes", lines: [r.md_tip] })}><${Icon} name="music" />${r.md.join(" ")}</span>`
+          ? html`<span class="aud-modes" aria-label=${`Sounds for music modes ${r.md.join(", ")}`} ...${tip({ head: "Music modes", lines: [r.md_tip, ...(r.md_paths || [])] })}><${Icon} name="music" />${r.md.join(" ")}</span>`
           : null}${r.tn
-          ? html`<span class="aud-modes" aria-label=${r.tr ? `Plays ${r.tn} sounds at random` : `Plays ${r.tn} sounds in turn`} ...${tip({ head: r.tr ? "Play at random" : "Play in turn", lines: [r.tn_tip] })}><${Icon} name="shuffle" />${r.tn}</span>`
+          ? html`<span class="aud-modes" aria-label=${r.tr ? `Plays ${r.tn} sounds at random` : `Plays ${r.tn} sounds in turn`} ...${tip({ head: r.tr ? "Play at random" : "Play in turn", lines: [r.tn_tip, ...(r.tn_paths || [])] })}><${Icon} name="shuffle" />${r.tn}</span>`
           : null}${r.sp
           ? html`<span class="aud-modes" aria-label=${r.sp} ...${tip({ head: "Song in parts", lines: r.sp_tip })}><${Icon} name="link" />${r.spn}</span>`
           : null}${r.cut

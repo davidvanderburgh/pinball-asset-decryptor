@@ -1,7 +1,7 @@
 // The frame around every tab: top bar, rail, status bar, log drawer,
 // the manufacturer picker, banners, toasts and the dialog host.
 
-import { html, useEffect, useLayoutEffect, useRef, useState, Icon, Button, Chip, Check, Select, openMenu, cx, fmtClock, tip, Empty, Spinner, Progress, mediaUrl }
+import { html, copyText, useEffect, useLayoutEffect, useRef, useState, Icon, Button, Chip, Check, Select, openMenu, cx, fmtClock, tip, Empty, Spinner, Progress, mediaUrl }
   from "./core/ui.js";
 import { Component } from "./vendor/preact-htm.js";
 import { useNs, useLog, useConnected, useEvent, state } from "./core/store.js";
@@ -299,6 +299,9 @@ export function projectMenuItems(shell) {
     { sep: true },
     { label: "Properties…", disabled: running || !have, onClick: () => call("ui.call_back", "on_project_properties") },
     { label: "Change history…", disabled: running || !have, onClick: () => call("shellx.change_history") },
+    // PAD-2430: random clips, music modes, everything, each with its folder
+    { label: "File locations…", disabled: running || !have, onClick: () => openDialog("project_files"),
+      title: { head: "File locations", lines: ["Shows where every file you added to this project is stored: replacements, random clips, music modes and the rest."] } },
     { label: "Relink moved files…", disabled: running || !have, onClick: () => call("ui.call_back", "on_relink_project") },
     { label: "Compare projects…", disabled: running || !have, onClick: () => openDialog("project_compare"),
       title: { head: "Compare projects", lines: ["Shows how this project differs from another project of the same game.", "Comparing changes nothing. You can then bring the changes you want from the other project into this one."] } },
@@ -922,16 +925,6 @@ function selectionIn(el) {
   if (!sel || sel.isCollapsed || !el) return "";
   const node = sel.anchorNode;
   return node && el.contains(node) ? sel.toString() : "";
-}
-function copyText(text) {
-  if (!text) return;
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
-  else {
-    const t = document.createElement("textarea");
-    t.value = text; document.body.appendChild(t); t.select();
-    try { document.execCommand("copy"); } catch (e) { /* ignore */ }
-    t.remove();
-  }
 }
 
 // The pane's rules are Tk's (main_window.py LOG_PANE_MAX_LINES / _TRIM_TO

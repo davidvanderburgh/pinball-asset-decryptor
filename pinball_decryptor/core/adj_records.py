@@ -385,7 +385,7 @@ def _row(prog, at, group, caps_at, fn_at, name_at, menu_name):
         labels = [prog.words(prog.u16(caps + 2 * k))
                   for k in range(hi - lo + 1)]
         labels = None if None in labels else \
-            [" ".join(s.split()) for s in labels]
+            [" ".join(s.split()).replace("%%", "%") for s in labels]
     elif fn in CHOICES and (lo, hi) == (0, len(CHOICES[fn]) - 1):
         labels = CHOICES[fn]
     digits = "MILLIONS" if fn in MILLIONS else \

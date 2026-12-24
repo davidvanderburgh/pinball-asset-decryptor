@@ -103,7 +103,7 @@ def records_program(wide):
     e = Elf(wide)
     e.add(b"\0" * 16)
     words = [e.text(s) for s in ("NULL", "OFF", "ON", "EASY", "HARD",
-                                 "HARDEST")]
+                                 "HARDEST 90%%")]
     head = e.add(struct.pack("<H", len(words)) + bytes(6 + e.word))
     e.point(head + 8, e.pointers(words))
     e.symbol(AR.COMMON, e.pointers([head]), e.word)
@@ -157,8 +157,8 @@ def test_records_read_and_bake(wide):
                          "replay_start_millions", "mine_difficulty",
                          "lamp_timer"}
     assert rows["free_play"]["kind"] == "toggle"
-    assert rows["mine_difficulty"]["labels"] == ["Easy", "Hard", "Hardest"] \
-        or rows["mine_difficulty"]["labels"] == ["EASY", "HARD", "HARDEST"]
+    assert rows["mine_difficulty"]["labels"] == [
+        "EASY", "HARD", "HARDEST 90%"]      # the program writes % as %%
     # the replacing record counts, and its digits are read as a number
     score = rows["replay_start_millions"]
     assert (score["default"], score["min"], score["max"]) == (15, 5, 95)

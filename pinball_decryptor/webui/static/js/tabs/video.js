@@ -1054,7 +1054,7 @@ const LOOK_TIP = "A theme's video look is a color filter the machine puts over e
 function ThemeLooks() {
   const t = useNs("themes");
   useEffect(() => { call("themes.refresh").catch(() => {}); }, []);
-  if (!t.stern || !t.on) return null;
+  if (!t.stern || !t.on || t.spike3) return null;
   const looks = (t.enabled && t.themes || []).filter((x) => x.video_on);
   const words = looks.length
     ? "Video looks: " + looks.map((x) => `theme ${x.n} (${x.name})${x.video_name ? " " + x.video_name : ""}`).join(", ")

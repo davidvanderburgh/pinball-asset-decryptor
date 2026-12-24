@@ -394,7 +394,7 @@ The **Convert** column says it before you build:
   plays either.
 - **A re-encode** is made at the bitrate of the clip it replaces, and the
   log says which property forced it.
-- **Best quality** (Stern Spike 2) gives each re-encoded clip the bits its
+- **Best quality** gives each re-encoded clip the bits its
   picture needs instead. Build for a bigger SD card if they don't fit.
 - **Use graphics card** converts replacement clips on an NVIDIA graphics card,
   which takes about half to two thirds of the time. Clips the card can't match
@@ -403,8 +403,9 @@ The **Convert** column says it before you build:
 - **Best quality…** on the toolbar finds your original files for a card
   built elsewhere, by how they look, not by name.
 - **Sharpen with AI**, under the preview, is there when your clip is smaller than its slot. It redraws the clip with sharper edges when it is made bigger. See [Sharpen with AI](#sharpen-with-ai-small-clips-and-pictures).
-- **Check card…** lists the clips on any built card whose bitrate is low
-  enough to look blocky. It opens the card read-only.
+- **Check card…** (**Check image…** for games that come as an update file)
+  lists the clips on any built card or update whose bitrate is low enough to
+  look blocky. It opens the file read-only.
 - **More > Export compare report (CSV)…** writes one row per replacement, random clip and mode copy beside the game's own clip: lengths, the length after Write, resolution, fps and a note when Write cuts, pads or scales.
 - **Peek at a clip:** move the pointer across a row to see a small picture of the clip, first frame at the left and last at the right. It shows the Original, and your Replacement where the row has one.
 - **Full screen:** the button at the right of a player's bar, or a double-click on the picture, fills the window with it. Esc comes back; the bar and pointer hide while it plays.
@@ -822,7 +823,8 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 - **What it shows:** the title you type, your clips beside the originals, up to five new callouts, your music, and a last page that counts what you replaced.
 - **Only your work:** a clip or sound you did not replace is never shown as yours, and the game's own music is never used. With no new music, you hear your clips' own sound.
-- **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there. A clip with no known original plays alone.
+- **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there.
+- **Originals of other games:** extract the official version into a folder next to your project and the reel finds it. A clip with no known original plays alone.
 - The video is an .mp4 that plays in any browser. Making it changes nothing in the project.
 
 ## Compare two projects

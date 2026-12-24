@@ -36,11 +36,7 @@ if [ -n "$WP" ] && kill -0 "$WP" 2>/dev/null; then
 fi
 rm -f "$PIDF"
 # A build still being unpacked is worth nothing; a finished one stays cached.
-live=$(cat "$BOF_ROOT"/rig*/binary 2>/dev/null)
-for d in "$BOF_CACHE"/*.partial; do
-    [ -e "$d" ] || continue
-    case "$live" in *"${d%.partial}"*) continue ;; esac
-    rm -rf "$d"
-done
+# Only those whose run is gone: a Write may be keeping one right now.
+BOF_ROOT="$BOF_ROOT" python3 "$BOF_TOOLS/bofstore.py" sweep 2>/dev/null
 bash "$BOF_TOOLS/killgame.sh" >/dev/null 2>&1
 echo "cancelled=$did"

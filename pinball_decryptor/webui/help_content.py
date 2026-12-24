@@ -3543,8 +3543,9 @@ HELP_CONTENT = {
          "- **Cache…** beside Browse lists every cached card with its size and last "
          "boot, and deletes any of them. The same cards are in **Manage disk space** "
          "(⚙ settings menu).\n"
-         "- Extracting a Spike 2 card keeps its decoded sounds too, so the next extract "
-         "of that card is much faster. They count toward the cache's size limit.\n"
+         "- Extracting a Spike 2 card or a SAM game file keeps its decoded sounds too, "
+         "so the next extract of it is much faster. They count toward the cache's size "
+         "limit.\n"
          "- Deleting is always safe: the card re-copies on its next boot. When disk "
          "space runs low the cache drops the longest-unbooted cards by itself."),
         ("Country, Power and Topper", [
@@ -5640,7 +5641,8 @@ GENERAL_CONTENT = [
      "used.\n\n"
      "A project from a custom Stern Spike 2 card has no original clips in it. Pick the "
      "game's official card image in **Original clips from** and they are read from "
-     "there. A clip with no known original plays alone."),
+     "there. For other games, extract the official version into a folder next to "
+     "your project and the reel finds it. A clip with no known original plays alone."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
      "project differ from another project of the same game, side by side.\n\n"

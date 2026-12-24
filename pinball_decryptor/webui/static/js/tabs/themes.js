@@ -17,6 +17,10 @@ const INTRO = "Each theme is a version of the game's look: its own pictures, a c
   + "own music. Theme 1 is the project as it is. The operator picks a theme in the service menu (Themes), and it "
   + "shows from the next power up.";
 
+// a Spike 3 card takes a theme's pictures and scenes only, and picks it with the Image Set row (PAD-2377 the rest)
+const INTRO_S3 = "Each theme is a version of the game's look, with its own pictures and scenes. Theme 1 is the project "
+  + "as it is. The operator picks a theme in the service menu (Image Set), and it shows from the next power up.";
+
 const TIPS = {
   pictures: "Pictures this theme shows instead of theme 1's. Choose them on the Images tab with this theme picked.",
   clips: "Videos this theme plays instead of theme 1's. Choose them on the Video tab with this theme picked. Each one "
@@ -47,15 +51,26 @@ const TIPS = {
     + "Mode to the theme's. Move or rename it on the Service menu tab.",
   rowOff: "Without the Themes row, the operator can't pick a theme on the machine, and the themes' video looks and "
     + "music are left off the card. Image Set alone picks only the pictures.",
+  rowOnS3: "The Image Set row is on the card. The operator picks a theme with it. Move or rename it on the Service menu "
+    + "tab.",
+  rowOffS3: "Without the Image Set row, the operator can't pick a theme on the machine, and the themes are left off the "
+    + "card.",
+  saveS3: "Saves this theme to a file: its pictures, their color profiles and its scene edits. Load it into this "
+    + "project or another one.",
 };
 
 // Simon (2026-12-16): "We need a new service item in there for THEMES" - whether it is on the card, and a way to it
-function RowLine({ rows }) {
-  const on = !!rows.themes;
-  return html`<div class=${`themes-row ${on ? "on" : "off"}`} title=${on ? TIPS.rowOn : TIPS.rowOff}>
+function RowLine({ rows, s3 }) {
+  const on = !!(s3 ? rows.image_set : rows.themes);
+  const tip = s3 ? (on ? TIPS.rowOnS3 : TIPS.rowOffS3) : (on ? TIPS.rowOn : TIPS.rowOff);
+  const words = s3
+    ? (on ? "Service menu: the Image Set row picks the theme on the machine."
+      : "Service menu: the Image Set row is not on the card, so the operator can't pick a theme.")
+    : (on ? "Service menu: the Themes row picks the theme on the machine."
+      : "Service menu: the Themes row is not on the card, so the operator can't pick a theme.");
+  return html`<div class=${`themes-row ${on ? "on" : "off"}`} title=${tip}>
     <${Icon} name=${on ? "check" : "warn"} />
-    <span>${on ? "Service menu: the Themes row picks the theme on the machine."
-      : "Service menu: the Themes row is not on the card, so the operator can't pick a theme."}</span>
+    <span>${words}</span>
     <span class="sp"></span>
     ${on ? null : html`<${Button} size="xs" kind="primary" onClick=${() => call("themes.tick_row", true)}>Put it on the card<//>`}
     <${Button} size="xs" onClick=${() => goTo({ tab: "svcmenu" })}>Service menu tab<//>
@@ -163,6 +178,8 @@ function LoadDialog({ first, names, onClose }) {
 function count(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
 function ThemeCard({ t, last, s, editing, openLook }) {
+  const s3 = !!s.spike3;
+  const save = s3 ? TIPS.saveS3 : TIPS.save;
   const music = s.music || [];
   const options = [{ value: "0", label: "As the Music Mode row" }]
     .concat(music.map((name, i) => ({ value: String(i + 1), label: `${i + 1}: ${name}` })));
@@ -178,8 +195,8 @@ function ThemeCard({ t, last, s, editing, openLook }) {
       <span class="sp"></span>
       <${FilesState} t=${t} />
       <${Button} size="sm" kind=${t.saved ? "" : "primary"} icon="download"
-        title=${t.saved ? `${TIPS.save} Saved: nothing has changed since it was saved to ${t.saved_to}. Click to save it again.`
-          : `${TIPS.save} ${t.saved_to ? "It has changed since it was saved." : "It has not been saved yet."}`}
+        title=${t.saved ? `${save} Saved: nothing has changed since it was saved to ${t.saved_to}. Click to save it again.`
+          : `${save} ${t.saved_to ? "It has changed since it was saved." : "It has not been saved yet."}`}
         onClick=${() => call("themes.save_theme", t.n)}>Save…<//>
       ${one ? html`<span class="themes-acts themes-acts-off">
         <span title="You cannot re-order the main theme"><${Button} size="sm" kind="ghost" icon="up" disabled /></span>
@@ -198,11 +215,11 @@ function ThemeCard({ t, last, s, editing, openLook }) {
         <span class="themes-v">${one ? "The project's own" : t.pictures ? count(t.pictures, "picture changed", "pictures changed") : "Same as theme 1"}</span>
         <${Button} size="xs" onClick=${async () => { await call("themes.pictures", t.n); goTo({ tab: "images" }); }}>Edit pictures<//>
       </div>
-      <div class="themes-cell" title=${TIPS.clips}>
+      ${s3 ? null : html`<div class="themes-cell" title=${TIPS.clips}>
         <span class="themes-k"><${Icon} name="video" /> Videos</span>
         <span class="themes-v">${one ? "The project's own" : t.clips ? count(t.clips, "video changed", "videos changed") : "Same as theme 1"}</span>
         <${Button} size="xs" onClick=${async () => { await call("themes.pictures", t.n); goTo({ tab: "video" }); }}>Edit videos<//>
-      </div>
+      </div>`}
       <div class="themes-cell" title=${TIPS.scenes}>
         <span class="themes-k"><${Icon} name="scenes" /> Scenes</span>
         <span class="themes-v">${one ? "The project's own" : t.scenes ? count(t.scenes, "scene of its own", "scenes of its own") : "Same as theme 1"}</span>
@@ -212,18 +229,18 @@ function ThemeCard({ t, last, s, editing, openLook }) {
         <span class="themes-k"><${Icon} name="brush" /> Picture colors</span>
         <span class="themes-v">${one ? "The project's own" : t.colours ? count(t.colours, "picture", "pictures") : "Same as theme 1"}</span>
       </div>
-      <div class="themes-cell" title=${TIPS.video}>
+      ${s3 ? null : html`<div class="themes-cell" title=${TIPS.video}>
         <span class="themes-k"><${Icon} name="film" /> Video look</span>
         <span class="themes-v"><${Check} checked=${!!t.video_on} label=${lookWords}
           onChange=${(v) => { call("themes.set_video", t.n, v); if (v) openLook(t.n); }} /></span>
         <${Button} size="xs" kind=${editing ? "primary" : ""} title=${TIPS.videoEdit} disabled=${!t.video_on}
           onClick=${() => openLook(t.n)}>Edit look<//>
-      </div>
-      <div class="themes-cell" title=${music.length ? TIPS.music : TIPS.noMusic}>
+      </div>`}
+      ${s3 ? null : html`<div class="themes-cell" title=${music.length ? TIPS.music : TIPS.noMusic}>
         <span class="themes-k"><${Icon} name="music" /> Music</span>
         <span class="themes-v"><${Select} sm value=${String(t.music || 0)} options=${options} disabled=${!music.length}
           onChange=${(v) => call("themes.set_music", t.n, Number(v))} /></span>
-      </div>
+      </div>`}
     </div>
   </section>`;
 }
@@ -245,20 +262,22 @@ export default function ThemesTab() {
   const look = { n: t ? t.n : 0, name: t ? t.name : "", on: !!(t && t.video_on) };
   let body;
   if (!s.on) {
-    body = html`<${Empty} title="No project folder yet" icon="folder">Extract a Stern Spike 2 card on the Extract tab (or open a project) and its themes show here.<//>`;
+    body = html`<${Empty} title="No project folder yet" icon="folder">Extract a Stern Spike 2 or Spike 3 card on the Extract tab (or open a project) and its themes show here.<//>`;
   } else if (!s.enabled) {
     body = html`<${Empty} title="Themes are off for this project" icon="star"
         action=${html`<${Button} kind="primary" onClick=${() => call("themes.set_enabled", true)}>Switch themes on<//>`}>
-      Themes let the operator pick another look for the game in the service menu: its own pictures, a color look for
-      the videos, and its own music.<//>`;
+      ${s.spike3 ? "Themes let the operator pick another look for the game in the service menu, with its own pictures and scenes."
+        : "Themes let the operator pick another look for the game in the service menu: its own pictures, a color look for the videos, and its own music."}<//>`;
   } else {
     const full = themes.length >= (s.most || 8);
     body = html`<div class="themes-body">
       <div class="themes-count">
         <b>${count(themes.length, "theme", "themes")}</b>
-        <span class="muted small">At most ${s.most || 8}. The service menu row (Themes) lists them by number.</span>
+        <span class="muted small">At most ${s.most || 8}. ${s.spike3 ? "The service menu row (Image Set) lists them by number."
+          : "The service menu row (Themes) lists them by number."}</span>
       </div>
-      <${RowLine} rows=${s.rows || {}} />
+      <${RowLine} rows=${s.rows || {}} s3=${!!s.spike3} />
+      ${s.spike3 ? html`<${Note}>On a Spike 3 game a theme changes pictures and scenes only. A theme's own videos, video look and music are not put on the card yet.<//>` : null}
       ${s.why ? html`<${Note} kind="err">${s.why}<//>` : null}
       ${themes.map((th, i) => html`<${ThemeCard} key=${`${th.n}:${th.name}`} t=${th} s=${s}
         last=${i === themes.length - 1} editing=${open && s.edit === th.n} openLook=${openLook} />`)}
@@ -273,19 +292,19 @@ export default function ThemesTab() {
         <span class="themes-include"><span class="small muted">Save with its:</span>
           <span title=${TIPS.inPictures}><${Check} checked=${(s.include || {}).pictures !== false} label="Pictures"
             onChange=${(v) => call("themes.set_include", "pictures", v)} /></span>
-          <span title=${TIPS.inVideos}><${Check} checked=${!!(s.include || {}).videos} label="Videos"
+          ${s.spike3 ? null : html`<span title=${TIPS.inVideos}><${Check} checked=${!!(s.include || {}).videos} label="Videos"
             onChange=${(v) => call("themes.set_include", "videos", v)} /></span>
           <span title=${TIPS.inMusic}><${Check} checked=${!!(s.include || {}).music} label="Music"
-            onChange=${(v) => call("themes.set_include", "music", v)} /></span></span>
+            onChange=${(v) => call("themes.set_include", "music", v)} /></span>`}</span>
       </div>
       ${loading ? html`<${LoadDialog} first=${loading} names=${themes.map((x) => x.name)}
         onClose=${() => setLoading(null)} />` : null}
     </div>`;
   }
   return html`<div class="cpd-shell"><div class="page themes-page">
-    <${PageHead} title="Themes" sub=${INTRO} />
+    <${PageHead} title="Themes" sub=${s.spike3 ? INTRO_S3 : INTRO} />
     ${body}
-  </div>${s.on && s.enabled
+  </div>${s.on && s.enabled && !s.spike3
     ? html`<${ColorBar} host="themes" open=${open} setOpen=${setOpen} theme=${look} />`
     : null}</div>`;
 }

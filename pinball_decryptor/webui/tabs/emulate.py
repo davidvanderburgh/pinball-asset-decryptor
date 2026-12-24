@@ -42,7 +42,7 @@ from ...core import config, rigdata, runtime, sound_store, staging_work, timesyn
 from .. import compat
 from .. import emulate_rig as rig
 from ...core import boot_steps
-from ...plugins.stern.boot_steps import Spike2Boot
+from ...plugins.stern.boot_steps import Spike2Boot, Spike3Boot
 from ..boot_show import BootShowMixin
 from ..emulate_log import EmulateLogMixin
 from ..emulate_modestart import EmulateModeStartMixin
@@ -698,7 +698,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         # the Stern ladder, then what the last poll said (Tk showed idle
         # here and let the next poll repaint; this is that repaint, early)
         try:
-            self._boot_phases()
+            self._show_phases()
         except Exception:                                # noqa: BLE001
             pass
         self._paint_footer()
@@ -3894,6 +3894,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._s3_foot = ("boot", 40, "Starting the Spike 3 emulator")
         self._run_label(False, True)
         self._set("state", self._s3_label)
+        self._boot_begin(Spike3Boot)
+        boot = self._boot
 
         def run():
             try:
@@ -3910,6 +3912,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                     self._log("[emulate] setting up Spike 3 emulation on this "
                               "PC (once, a few minutes): %s" % what)
                     self._post(self._set, "state", "Setting up Spike 3 emulation…")
+                    self._post(lambda: (boot.before(boot_steps.SETUP), self._boot_paint())
+                               if self._boot is boot else None)
                     sp = self._popen(rig.spike3_setup_cmd(), stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT)
                     for raw in sp.stdout:
@@ -3927,6 +3931,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                     msg = ("Spike 3 emulation is not set up on this PC: %s." % what
                            if what else "Spike 3 emulation could not be checked on this PC.")
                     self._post(lambda: (self._refuse_start(msg),
+                                        self._s3_boot_over(boot, msg),
                                         self._set("state", "Not running"),
                                         self._paint_run_btn()))
                     return
@@ -3940,7 +3945,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                         self._starting = False
                         self._s3_slot = self._s3_label = None
                         rigslot.release_claimed()
-                        self._post(lambda: (self._set("state", "Not running"),
+                        self._post(lambda: (self._boot_clear(),     # the reason is said already
+                                            self._set("state", "Not running"),
                                             self._paint_run_btn()))
                         return
                     mode_so, mode_files = got
@@ -3951,7 +3957,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                         self._starting = False
                         self._s3_slot = self._s3_label = None
                         rigslot.release_claimed()
-                        self._post(lambda: (self._set("state", "Not running"),
+                        self._post(lambda: (self._boot_clear(),     # the reason is said already
+                                            self._set("state", "Not running"),
                                             self._paint_run_btn()))
                         return
                     kv = dict(e.split("=", 1) for e in more if "=" in e)
@@ -3995,9 +4002,10 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                                       "Sharing (VNC password: pinball)")
                         except Exception:                    # noqa: BLE001
                             pass
+                    self._post(self._s3_boot_line, boot, line, foot)
                     if foot:
                         self._s3_foot = foot
-                        self._post(self._footer, *foot)
+                        self._post(self._paint_footer)
                         self._s3_label = (foot[2] if foot[0] != "run"
                                           else "Running (Spike 3, rig %s)" % slot)
                         self._post(self._set, "state", self._s3_label)
@@ -4009,6 +4017,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             except Exception as exc:                     # noqa: BLE001
                 log.exception("spike3 start")
                 self._log("[emulate] failed to start: %s" % exc)
+                boot.why = boot.why or "The game did not start: %s" % exc
             finally:
                 self._proc = None
                 self._starting = False
@@ -4018,10 +4027,29 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                 if not self._stopping:
                     self._s3_slot = None
                     rigslot.release_claimed()
-                    self._post(lambda: (self._set("state", "Not running"),
+                    self._post(lambda: (self._s3_boot_over(boot),
+                                        self._set("state", "Not running"),
                                         self._paint_run_btn()))
 
         self._thread(run)
+
+    def _s3_boot_line(self, boot, line, foot):
+        """A line of the Spike 3 run *boot* is about, to its steps."""
+        if boot is not self._boot or not boot.under_way:
+            return
+        copied = foot is not None and foot[0] == "copy"
+        if boot.line(line, *((foot[2], foot[1]) if copied else ())):
+            self._boot_paint()
+        self._boot_state()
+
+    def _s3_boot_over(self, boot, why=""):
+        """That run has ended: before Ready it failed, and the card says why."""
+        if boot is not self._boot:
+            return
+        if boot.under_way:
+            self._boot_fail(why or boot.why or "The game did not start. The log says why.")
+        elif not boot.failed:
+            self._boot_clear()
 
     @staticmethod
     def _s3_progress(line, slot):
@@ -4030,7 +4058,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             return "Not running - " + line[len("s3launch: failed - "):]
         if line.startswith("s3launch: decrypting"):
             return "Preparing the Spike 3 card (first time only)…"
-        if line.startswith("[s3run] exec "):
+        if line.startswith(("[s3run] exec ", "[s3run] the game is back from the save state")):
             return "Running (Spike 3, rig %s)" % slot
         return None
 
@@ -4863,7 +4891,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             # a Spike 3 run paints its own steps (s3prog.py); the Spike 2
             # status poll sees no Spike 2 game and would paint "idle"
             foot = getattr(self, "_s3_foot", None)
-            if foot:
+            self._boot_phases()
+            if not self._boot_footer() and foot:
                 self._footer(*foot)
             return
         info = info if info is not None else self._last_info

@@ -71,7 +71,7 @@ ROM = {"Capcom", "DE", "Sega", "SAM", "Whitestar", "WPC"}
 ROM_WHY = "a ROM machine"
 
 #: features a ROM machine can still have: they work on its ROM images here
-ROM_ROWS = {"Extract", "Replace Audio", "Replace Images", "Replace Text", "Write",
+ROM_ROWS = {"Extract", "Replace Audio", "Replace Images", "Replace Text", "Write", "Copy an update to a USB stick",
             "Mod Pack", "Compare", "Emulate", "Visual Pinball",
             "PinMAME capture", "Auto-transcribe", "Music ID", "Default Settings"}
 
@@ -97,6 +97,11 @@ def _score_feed(mfr):
         return importlib.util.find_spec("pinball_decryptor.plugins.%s.score_feed" % mfr.key) is not None
     except ModuleNotFoundError:                 # a maker inside another plugin (capcom)
         return False
+
+
+def _usb_stick(mfr):
+    """Write makes the install stick itself (JJP), or copies the built update onto one (PAD-2365)."""
+    return mfr.flash_target_kind == "usb_stick" or _core("usb_update")(mfr)
 
 
 def _mode_boards(mfr):
@@ -140,6 +145,11 @@ def _while_extracting(mfr):
     maker's pipeline takes the feed, so it is there wherever there is a Replace tab."""
     c = mfr.capabilities
     return bool(c.extract and (c.replace_audio or c.replace_video or c.replace_image or c.replace_text))
+
+
+def _time_machine(mfr):
+    """Going back to an earlier state of the project (PAD-2343, core/time_machine.py): every maker with a project."""
+    return bool(mfr.capabilities.extract)
 
 
 def _warm_start(mfr):
@@ -230,16 +240,17 @@ CORE_ROWS = [
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
     ("Pick while extracting", _while_extracting),
-    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
-    ("Emulator boot shown as steps", _boot_steps),       # PAD-2348 Stern Spike 2 first
+    ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
+    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2, PAD-2381 Spike 3
+    ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
-    ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first
+    ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first, PAD-2392 most others
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
-    ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2 first
+    ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
@@ -257,7 +268,7 @@ CORE_ROWS = [
     # building and moving a project
     ("Build queue", _cap("write")),
     ("Write list shows settings, clips and modes", lambda m: _on(m, "spike2", "spike3")),
-    ("Copy an update to a USB stick", lambda m: m.flash_target_kind == "usb_stick"),
+    ("Copy an update to a USB stick", _usb_stick),   # PAD-2365
     ("Keep the unpacked game between builds", lambda m: _on(m, jjp=True)),      # PAD-2328
     ("Keep decoded sounds for the next extract", lambda m: _on(m, "spike2")),   # PAD-2326
     ("Project on the card", _plugin("plugins.stern.project_on_card")),
@@ -289,8 +300,6 @@ NATIVE = [
     ("Insider Connected notice", {"Spike 2", "Spike 3"},
      "only Stern Spike 2 and Spike 3 games have Insider Connected"),
     ("Godot projects", {"BoF", "Spooky", "Spike 3"}, "the other makers' games are not made with Godot"),
-    ("Copy an update to a USB stick", {"AP", "BoF", "DP", "JJP", "PB", "Spooky", "Pedretti"},
-     "Stern and Chicago Gaming machines get a new card instead"),
     ("Split Flipper Battle", {"Spike 2", "Spike 3"}, "it is a mode of Stern's own mode runtime"),
     ("Bluetooth", {"Spike 2", "Spike 3"},
      "it is another developer's plugin, which only knows Stern's Spike 2 and Spike 3 games"),
@@ -306,7 +315,6 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Default Settings": [("PAD-2356", ["BoF"])],
     "Practice mode": [("PAD-2357", _PROC)],
     "Accessibility": [("PAD-2357", _PROC)],
     "Music modes": [("PAD-2358", _PROC)],
@@ -314,12 +322,11 @@ PORTS = {
     "Random clips": [("PAD-2358", _PROC)],
     "Expression Lights": [("PAD-2358", _PROC)],
     "Write list shows settings, clips and modes": [("PAD-2359", _OTHERS + ["CGC", "Spike 1"])],
-    "Auto-transcribe": [("PAD-2360", _OTHERS + ["Pedretti"])],
-    "Callouts by voice": [("PAD-2360", _OTHERS + ["Pedretti"])],
+    "Auto-transcribe": [("PAD-2425", ["Pedretti"])],
+    "Callouts by voice": [("PAD-2425", ["Pedretti"])],
     "Music ID": [("PAD-2361", ["CGC", "AP", "DP", "Pedretti", "JJP", "PB", "BoF"])],
     "Modes in a mod pack": [("PAD-2363", _OTHERS + ["CGC", "Spike 1"])],
     "Transfer to a new version": [("PAD-2364", _OTHERS + ["CGC", "Pedretti", "Spike 1", "SAM"])],
-    "Copy an update to a USB stick": [("PAD-2365", ["AP", "BoF", "DP", "PB", "Spooky", "Pedretti"])],
     "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],
     "Service Menu": [("PAD-2370", ["Spooky", "PB"] + _PROC)],
     "Play Options": [("PAD-2370", _OTHERS)],
@@ -329,24 +336,17 @@ PORTS = {
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Theme video look and music": [("PAD-2377", ["Spike 3"])],
-    "Emulator starts without a boot after an edit": [("PAD-2381", ["Spike 3"])],
-    "Emulate": [("PAD-2382", ["CGC"])],
-    "See it in the game": [("PAD-2382", ["CGC"])],
     "Remote access": [("PAD-2383", ["CGC"])],
     "Network": [("PAD-2383", ["CGC"])],
     "Score feed": [("PAD-2383", ["CGC"])],
     "Phone page": [("PAD-2383", ["CGC"])],
-    "Partition Explorer": [("PAD-2385", ["Spike 1"]), ("PAD-2386", ["CGC"])],
-    "Direct card access": [("PAD-2385", ["Spike 1"])],
-    "Save card as image": [("PAD-2385", ["Spike 1"]), ("PAD-2386", ["CGC"])],
+    "Partition Explorer": [("PAD-2386", ["CGC"])],
+    "Save card as image": [("PAD-2386", ["CGC"])],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
-    "Watch a Blocks mode run": [("PAD-2392", ["Spike 3", "JJP", "PB", "Spooky", "BoF"])],
     "Captions": [("PAD-2399", ["Spike 3"])],
     "Translate": [("PAD-2402", _OTHERS + ["CGC", "Pedretti", "Spike 3", "Spike 1", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],
-    "Emulator boot shown as steps": [("PAD-2414", _OTHERS + ["Spike 3", "Spike 1"])],
-    "Quiet hours": [("PAD-2415", ["Spike 3"])],
 }
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
@@ -376,12 +376,22 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Partition Explorer", {"AP"},
+     "an American Pinball update is a set of loose files, with no disk image to look inside"),
+    ("Partition Explorer", {"Pedretti"},
+     "a Funhouse 2.0 update is a plain zip, with no disk image to look inside"),
+    ("Save card as image", {"JJP", "DP"},
+     "the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy"),
     ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
      "these have no Replace tabs to open while an Extract runs"),
     ("Scenes", {"JJP", "PB", "Pedretti", "DP"},
      "Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, "
      "and Dutch Pinball's screens are Python code and encoded clips, so there is no "
      "layout file to edit (PAD-2160)"),
+    ("Copy an update to a USB stick", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
+     "these take new code as ROM chips, not from a USB stick"),
+    ("Copy an update to a USB stick", {"Spike 1", "Spike 2", "Spike 3", "CGC"},
+     "Write makes a whole card or drive for a Stern Spike or Chicago Gaming machine, not an update file"),
     ("Scenes", {"CGC"}, _CGC_SCREEN),
     ("Scenes", {"Spike 1"}, _DOT_MATRIX),
     ("Replace Text", {"JJP"}, "a Jersey Jack game's words are inside its sealed program, which can't be read or changed"),
@@ -401,6 +411,9 @@ CANT = [
     ("See it in the game", {"Spike 1"},
      "a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it "
      "is, without the project's edits"),
+    ("See it in the game", {"CGC"},
+     "a Chicago Gaming game's modes can only play the game's own sounds, so they can't play a file "
+     "of your own"),
 ]
 
 

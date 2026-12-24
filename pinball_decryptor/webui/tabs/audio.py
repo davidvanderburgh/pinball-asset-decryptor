@@ -792,7 +792,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                  adv_cap=(mfr.key == "stern" or staged), adv_full=self._adv_full,
                  adv_profile=self._adv_norm,
                  sel=[],
-                 pex=bool(getattr(caps, "partition_explorer", False)),
+                 pex=mfr.finds_partition_files(),
                  profile_busy=False)
         self._audio_profile_btn._state = "normal"
         self._clear_preview()
@@ -915,6 +915,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             self._keep_whole = []
             self._cut_rels = []
             self._modes = {}
+
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._dup_groups, self._dup_scan_dir = None, ""
 
     def refresh_after_revert(self):
         self._changed = set()
@@ -4789,7 +4793,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                           "action": "open_rep", "icon": "file"})
         items.append({"label": self._reveal_label(), "action": "reveal",
                       "icon": "folder"})
-        if self.window.tab_visible("Partition Explorer"):
+        if self.mfr.finds_partition_files():
             items.append({"label": "Find in Partition Explorer",
                           "action": "find_pex", "icon": "search"})
         return items

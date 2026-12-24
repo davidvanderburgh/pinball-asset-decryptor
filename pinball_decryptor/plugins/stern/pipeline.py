@@ -1402,8 +1402,9 @@ class SternFlashImagePipeline(BasePipeline):
 # numpy (for the Write's resample/level fit).
 
 class Spike1ExtractPipeline(BasePipeline):
-    """Decode every sound in a Spike 1 card image (.iso) to a per-sound WAV,
-    and every DMD picture, font glyph and animation frame to a PNG."""
+    """Decode every sound on a Spike 1 card to a per-sound WAV, and every DMD
+    picture, font glyph and animation frame to a PNG.  *input_path* is a card
+    image (.iso) or the card in a reader."""
 
     PHASES = ("Detect", "Locate partitions", "Decode pictures",
               "Decode audio", "Checksums")
@@ -1425,6 +1426,11 @@ class Spike1ExtractPipeline(BasePipeline):
         self._set_phase(0)  # Detect
         self._log("Detecting Stern Spike 1 card...", "info")
         key = detect_spike1_game(self.input_path)
+        if key is None and is_device_path(self.input_path):
+            raise PipelineError(
+                "Detect",
+                "This drive doesn't hold a Stern Spike 1 card. Check that "
+                "the right drive is picked.")
         if key is None:
             raise PipelineError("Detect", _not_a_card(
                 self.input_path,
@@ -1599,15 +1605,12 @@ class Spike1RevertPipeline(BasePipeline):
         if not self.rels:
             self._done(True, "Nothing to restore from the source card.")
             return
-        if self.is_device:
-            raise PipelineError(
-                "Read source",
-                "Spike 1 Direct-SD isn't wired up yet — revert from the "
-                "original .iso instead.")
         if detect_spike1_game(self.source) is None:
             raise PipelineError(
                 "Read source",
-                "The Original image isn't a Spike 1 card, so the "
+                ("The card in the reader" if self.is_device
+                 else "The Original image") +
+                " isn't a Spike 1 card, so the "
                 "pre-snapshot edits can't be restored from it. Re-extract "
                 "to reset those files.")
         try:

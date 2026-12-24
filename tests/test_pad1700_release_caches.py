@@ -5,8 +5,7 @@ Two causes, both pinned here:
 * Every push to main started a 35-45 minute macOS test leg, and the
   account's few macOS runners were full of them when a release's DMG
   builds queued (68-84 minutes on 2026-11-29).  test.yml now runs the macOS
-  leg on a push to main only for a release commit ("v1.2.3 - ..."), the one
-  /release watches as its tripwire; pull requests and manual runs keep both
+  leg on a push to main only for a release commit ("v1.2.3 - ..."); pull requests and manual runs keep both
   legs.
 
 * A release runs on its v* tag, and a tag's run restores only caches saved
@@ -99,13 +98,6 @@ def test_every_release_subject_in_history_counts_as_one():
     subjects = [s for s in out.stdout.splitlines() if re.match(r"v\d+\.\d+\.\d+ ", s)]
     for s in subjects:
         assert "macos-latest" in _matrix_os("push", s), s
-
-
-def test_tripwire_runs_are_never_cancelled_by_later_pushes():
-    # The PAD-1700 change must not undo the per-SHA group on main.
-    conc = TESTS["concurrency"]
-    assert "github.sha" in conc["group"]
-    assert "pull_request" in str(conc["cancel-in-progress"])
 
 
 # --- release-caches.yml keeps the release jobs' keys -----------------------

@@ -693,7 +693,7 @@ class Board:
                 sw = {str(k): 1 for k, v in sorted(self.state.items()) if v}
             return json.dumps({
                 "up": True, "switches": sw, "balls": self.balls_state(),
-                "lights": {}, "paused": self.paused,
+                "lights": {}, "paused": self.is_paused(),
                 "connected": self.connected,
                 "title": self.title["name"], "key": self.title_key,
                 "leds_lit": len(self.lit()),
@@ -728,7 +728,7 @@ class Board:
             self.trough_changed()
         elif p[0] == "pause":
             self.set_pause(len(p) > 1 and p[1] == "1")
-            return json.dumps({"paused": self.paused})
+            return json.dumps({"paused": self.is_paused()})
         elif p[0] == "replay":
             # PAD-1806: a machine's game played again - every switch comes
             # from its record (rsw / rstate); the board makes none itself
@@ -783,6 +783,16 @@ class Board:
                 time.sleep(0.06)
             self.set_switch(n, 0, "rip", True)
         threading.Thread(target=spin, daemon=True).start()
+
+    def is_paused(self):
+        """Does the game stand still: the Modes tab's Pause and Step stop and start it too (PAD-2392)."""
+        try:
+            with open(os.path.join(self.rig, "game.pid")) as f:
+                pid = int(f.read().strip())
+            with open("/proc/%d/stat" % pid) as f:
+                return f.read().rsplit(")", 1)[1].split()[0] == "T"
+        except (OSError, ValueError, IndexError):
+            return self.paused
 
     def set_pause(self, on):
         """Freeze the game itself: its pid is the rig's game.pid."""

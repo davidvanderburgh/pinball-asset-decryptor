@@ -68,6 +68,7 @@ _ART_MAGICS = (_CGC_MAGIC, b"NADP")
 _ART_SYMBOLS = ("cc_art", "game_art")
 _CC_ART_FALLBACK_VADDR = 0xFC694
 _CC_ART_STRIDE = 60
+_CC_ART_MIN_RUN = 200     # entries a scanned-for index must have
 _PIXBASE_MEMBER = "newimg.bin"
 
 
@@ -357,6 +358,40 @@ def _find_symbol(data: bytes, secs, name: str):
     return None
 
 
+def _scan_cc_art(data: bytes) -> Optional[int]:
+    """File offset of the image index in a program with no symbols, or None.
+
+    The index is one long run of 60-byte entries, each a NUL-padded name and
+    a sensible width and height.  Nothing else in the program comes near its
+    length (2044 entries in Cactus Canyon 1.1.7, the next run is 48), so
+    anything less clear cut is not taken."""
+    def entry(b):
+        if b + _CC_ART_STRIDE > len(data):
+            return False
+        w, h = struct.unpack_from("<2I", data, b + 0x20)
+        if not (0 < w <= 4096 and 0 < h <= 4096):
+            return False
+        raw = data[b:b + 32]
+        name = raw.rstrip(b"\x00")
+        return (0 < len(name) < 32 and b"\x00" not in name
+                and all(32 < c < 127 for c in name))
+
+    runs, seen = [], set()
+    for b in range(0, len(data) - _CC_ART_STRIDE, 4):
+        if b in seen or not entry(b):
+            continue
+        n = 0
+        while entry(b + n * _CC_ART_STRIDE):
+            seen.add(b + n * _CC_ART_STRIDE)
+            n += 1
+        runs.append((n, b))
+    runs.sort(reverse=True)
+    if not runs or runs[0][0] < _CC_ART_MIN_RUN \
+            or (len(runs) > 1 and runs[1][0] * 4 > runs[0][0]):
+        return None
+    return runs[0][1]
+
+
 def read_cc_art(pin_path: str) -> List[dict]:
     """Read the image index (``cc_art``/``game_art``) out of the game ELF."""
     with open(pin_path, "rb") as f:
@@ -372,9 +407,12 @@ def read_cc_art(pin_path: str) -> List[dict]:
     if sym is not None:
         vaddr, size = sym
         count = size // _CC_ART_STRIDE
+        base = _vaddr_to_offset(secs, vaddr)
     else:
         vaddr, count = _CC_ART_FALLBACK_VADDR, 0  # discover count by scanning
-    base = _vaddr_to_offset(secs, vaddr)
+        base = _scan_cc_art(data)
+        if base is None:
+            base = _vaddr_to_offset(secs, vaddr)
     if base is None:
         raise ArtError(f"cc_art vaddr 0x{vaddr:x} not mapped in pin")
     ents = []

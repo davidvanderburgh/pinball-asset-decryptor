@@ -401,7 +401,8 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
   // button hint takes turns with how to go back (pad_mode_runtime.c falt_open_now, frame_remind_now)
   const swaps = (f) => !!f && f.kind === "folder" && !!f.alt && styleAt([f]) !== "list" && opts.remind !== false;
   const altSmall = !inList && opens && swaps(cur) ? wordHere("alt_open")[0] || "PRESS ACTION" : "";
-  const altHint = inside && swaps(openF) ? GO_BACK_WORDS[opts.hold || "both"] || "" : "";
+  // PAD-2420: how to go back shows in every open Step folder, swapping its text or not
+  const altHint = inside && !inList && opts.remind !== false ? GO_BACK_WORDS[opts.hold || "both"] || "" : "";
   const [turnNow, setTurn] = useState(false);
   const turn = made ? true : turnNow;
   useEffect(() => {
@@ -695,10 +696,10 @@ export function StyleBar({ m }) {
           title="On this game, this hold time works inside the start menu but not in attract.">⚠ Partly</span>` : ""}</div>
       <${HoldNotMapped} ah=${m.attract_hold} ms=${opts.hold_ms} />
       ${/* Simon (2026-12-19: "We don't tell people in the mid sized text that they can back out with both flippers") */""}
-      <label class="pm-gbox pm-gtick" title=${"Lets folders swap their text, 3 seconds each.\nOnly folders with ⇄ SWAP TEXT switched on use it.\nOff: no folder swaps its text."}>
+      <label class="pm-gbox pm-gtick" title=${"Shows extra help in turn with the usual words, 3 seconds each. On by default.\nInside any Step folder: how to go back.\nOn a closed folder with ⇄ SWAP TEXT switched on: PRESS ACTION."}>
         <input type="checkbox" checked=${opts.remind !== false}
           onChange=${(e) => set("remind", e.currentTarget.checked)} />
-        <span>Swap text in folders</span></label>
+        <span>Show how to go back</span></label>
       ${/* Simon (2026-12-19: "Make the progress bar work by default but allow user to turn it off") */""}
       <label class="pm-gbox pm-gtick" title=${opts.hold === "none" ? "There is no hold to go back."
           : "A bar fills while the player holds to go back, then flashes green for a quarter of a second once it has gone back. Its colors are in List colors."}>
@@ -903,7 +904,7 @@ function hintsInUse(m) {
       else if (n.kind !== "hold" || (n.times || []).length) seen.add(isList ? "help_entry" : "hint_play");
       if (n.kind !== "folder") continue;
       const own = n.style || o.style || "step";
-      if (n.alt && own !== "list" && o.remind !== false) { if (!isList) seen.add("alt_open"); seen.add("goback"); }
+      if (own !== "list" && o.remind !== false) { if (n.alt && !isList) seen.add("alt_open"); if (o.hold !== "none") seen.add("goback"); }
       level(n.items, own);
     }
   })(m.tree, o.top_style || o.style || "step");
@@ -1169,8 +1170,8 @@ function SwapChip({ n, m, onPick }) {
   return html`<button type="button" class=${cx("pm-swap", n.alt && !list && "on", n.alt && !list && !all && "held")} disabled=${list}
     title=${list ? "Swapping text works in Step folders only."
       : !n.alt ? "Swapping text is off for this folder.\nClick to switch it on."
-      : `Swapping text is on for this folder.\nBefore it opens, its text swaps with PRESS ACTION.\nInside it, the button hint swaps with how to go back.${
-        all ? "" : "\nIt won't show: Swap text in folders is off in the Buttons box."}`}
+      : `Swapping text is on for this folder.\nBefore it opens, its text swaps with PRESS ACTION.${
+        all ? "" : "\nIt won't show: Show how to go back is off in the Buttons box."}`}
     onMouseDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); onPick(!n.alt); }}>⇄ SWAP TEXT</button>`;
 }
 function StyleChip({ value, top, m, onPick }) {
@@ -2040,7 +2041,7 @@ export function PracticeMap({ m }) {
           <li><b>Add</b><span>Drag a folder or an entry from the panel on the right. Pick the game on a new entry's box.</span></li>
           <li><b>Move</b><span>Drag any box. Drop it on the edge of a box to go above or below it. Drop it on the middle of a folder to go inside.</span></li>
           <li><b>Change</b><span>Click a name to rename it. Click ⇄ SWAP TEXT on a folder to show the player extra help. It is off by default.${
-            (m.options || {}).remind === false ? " Turn on Swap text in folders, in the Buttons box, first." : ""}</span></li>
+            (m.options || {}).remind === false ? " Turn on Show how to go back, in the Buttons box, first." : ""}</span></li>
           <li><b>Check</b><span>Click a box, then See it on the machine ↓.</span></li>
         </ol>
         <div class="pm-how-warn" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>

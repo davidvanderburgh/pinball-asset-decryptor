@@ -12157,7 +12157,7 @@ class MultibootPanel:
                 self._write("the size check failed (exit %d) - the sentence "
                             "beside the status line is left blank." % rc)
             self._draw_ahead()
-        # an in-place update exists on the Stern card only (item 118)
+        # an in-place update exists where the backend has one: Stern's Spike 2 and Spike 3 cards
         if not self._backend.update:
             card = None
         stale = bool(card and self._loaded_form is not None
@@ -13079,7 +13079,11 @@ class MultibootPanel:
 
         def done(rc, failed, texts):
             if rc != 0:
-                if self.run_cancelled():
+                if self.run_cancelled() and self._backend.key == "s3":
+                    self._ok("The update was canceled at %s. %s may be half updated: don't put it in the "
+                             "machine yet. Press %s again and it carries on from what was already written."
+                             % (failed or "the start", name, WRITE_BUTTON))
+                elif self.run_cancelled():
                     self._ok("The update was canceled at %s. %s may be half "
                              "updated - press %s again: it carries on from "
                              "what was already written, and the images that "
@@ -13292,6 +13296,16 @@ class MultibootPanel:
             # list can only change in a fresh card.  Said here, in the
             # dialog, rather than by a refusal after the press.
             name = os.path.basename(self._loaded_card)
+            if self._backend.key == "jjp":
+                why = ("The image list changed (%s). An install ISO holds its games packed, so they can't be "
+                       "changed inside it. Point '%s' at a new path and %s writes a fresh ISO there."
+                       % ("; ".join(rebuild), self._backend.out_label.rstrip(":"), WRITE_BUTTON))
+            else:
+                why = ("The image list changed (%s), and %s was "
+                       "written before cards could be updated in "
+                       "place. Point 'Card image' at a new path and "
+                       "%s writes a fresh card there (every image "
+                       "copied)." % ("; ".join(rebuild), name, WRITE_BUTTON))
             return {
                 "action": "build",
                 "can_write": False,
@@ -13299,11 +13313,7 @@ class MultibootPanel:
                 "have_card": have_card,
                 "out": field,
                 "write_label": "Build a fresh card",
-                "write_detail": ("The image list changed (%s), and %s was "
-                                 "written before cards could be updated in "
-                                 "place. Point 'Card image' at a new path and "
-                                 "%s writes a fresh card there (every image "
-                                 "copied)." % ("; ".join(rebuild), name, WRITE_BUTTON)),
+                "write_detail": why,
             }
         if editing and not rebuild:
             name = os.path.basename(self._loaded_card)
@@ -13326,6 +13336,10 @@ class MultibootPanel:
                           "unpacked, its menu rewritten and packed again "
                           "(a minute or two, not a fresh build)."
                           % "; ".join(menu))
+            elif menu and self._backend.key == "jjp":
+                detail = ("Changes the menu: %s. The games stay as they are. The menu is part of the first game's packed files, so "
+                          "those are unpacked, changed and packed again, and the ISO is written new: several "
+                          "minutes." % "; ".join(menu))
             elif menu:
                 detail = ("%s - the images are untouched, so only the menu "
                           "is rewritten (and any changed sound re-rendered): "

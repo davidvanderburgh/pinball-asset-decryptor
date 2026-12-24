@@ -206,11 +206,13 @@ def test_launch_on_a_slot_does_not_load_the_saved_boot_too(tmp_path, monkeypatch
         assert "PAD_WARM=0" in w.run(lambda: svc._launch_env([]))
 
 
-def test_only_spike_2_offers_it():
+def test_spike_2_and_spike_3_offer_it():
     class M:
         key, current_era = "stern", "spike2"
     assert S.offered(M)
-    M.current_era = "spike3"
+    M.current_era = "spike3"                    # PAD-2381
+    assert S.offered(M)
+    M.current_era = "spike1"
     assert not S.offered(M)
 
 

@@ -887,6 +887,7 @@ class WritePipeline(_BasePipeline):
             self.log("  This game keeps its factory settings inside the game "
                      "program, so the Default Settings tab's changes are "
                      "not in this update.", "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return {}
         from . import settings
         try:
@@ -895,6 +896,7 @@ class WritePipeline(_BasePipeline):
         except Exception as e:                          # noqa: BLE001
             self.log("  Couldn't write the default settings (%s); the "
                      "update keeps the game's own." % e, "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return {}
         return files
 

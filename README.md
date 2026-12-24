@@ -61,7 +61,7 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 | Manufacturer | Games | What you can do |
 |---|---|---|
 | American Pinball | 6 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Emulate, Modes, Network, Visual Pinball |
-| Barrels of Fun | 4 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for Labyrinth. Bon Jovi can only be extracted. |
+| Barrels of Fun | 4 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for Labyrinth. Bon Jovi can only be extracted. |
 | Capcom | 6 | Extract, PinMAME capture. Extract saves every sound as a WAV. PinMAME capture records the DMD animations with sound. |
 | Chicago Gaming Company | 5 | Extract, Write, Mod Pack, Replace Audio/Images/Text, Flash, Auto-transcribe, Modes |
 | Data East (classic DMD) | 16 | PinMAME capture. Records the DMD animations with sound. |

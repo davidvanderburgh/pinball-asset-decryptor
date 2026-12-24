@@ -204,6 +204,9 @@ class BOFManufacturer(Manufacturer):
         replace_text=True,
         # PAD-2160: the Scenes tab lays out the Godot project's scenes
         godot_scenes=True,
+        # Default Settings tab (PAD-2356): the factory settings and high-score
+        # names in the game's own scripts (plugins/bof/settings.py)
+        settings_editor=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,

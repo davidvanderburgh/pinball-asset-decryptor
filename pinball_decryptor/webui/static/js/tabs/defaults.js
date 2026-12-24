@@ -172,7 +172,7 @@ function HighScores({ s, onEdit }) {
         maxLength=${Math.max(0, cap)} disabled=${cap <= 0} title=${it[field + "_tip"]} delay=${200}
         onCommit=${commit} /></label>`;
   };
-  return html`<div class="dflt-grid dflt-hs" role="table" aria-label="High Scores">
+  return html`<div class=${cx("dflt-grid dflt-hs", (s.hs || []).some((it) => it.initials_max > 8) && "long")} role="table" aria-label="High Scores">
     <div class="dflt-tr dflt-th" role="row">
       <span role="columnheader">Slot</span>
       <span role="columnheader">Initials</span>
@@ -194,7 +194,7 @@ function HighScores({ s, onEdit }) {
       return html`<div key=${"s" + i} class=${cx("dflt-tr", ch && "chg")} role="row">
         <span class="dflt-lbl">${it.display}</span>
         ${text(it, "initials", cur.initials, "dflt-in",
-               `calc(${Math.max(3, Math.min(5, it.initials_max + 1))}ch + 40px)`)}
+               `calc(${Math.max(3, Math.min(it.initials_max > 8 ? 11 : 5, it.initials_max + 1))}ch + 40px)`)}
         ${text(it, "name", cur.name, "dflt-in dflt-name")}
         ${score(it.score, it.display, it.score_text)}
       </div>`;

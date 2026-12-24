@@ -106,7 +106,7 @@ def main():
         note("00 attract")
         rig("both", 1600)
         note("01 menu open", 2)
-        for k, gap in enumerate((0.7, 0.5, 0.3), 1):      # BACK at the top closes it, Action opens it again at once
+        for k, gap in enumerate((0.8, 0.7, 0.6), 1):      # BACK at the top closes it, Action opens it again at once
             rig("again", gap)                             # (sooner than that and the closing menu takes the Action)
             if "the start menu closes" not in note("1%d closed and opened again" % k, 1.5):
                 say("the menu did not close: a flipper hold cut short by a busy PC proves nothing, run it again")

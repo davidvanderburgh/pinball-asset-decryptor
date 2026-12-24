@@ -199,8 +199,8 @@ def main():
                 say("GAME MODE SELECT not reached")
                 return 1
             rig("press", ACTION, 150)                     # the game mode select again, and on to STANDARD, a folder
-            time.sleep(1)
-            if not press_until(LEFT, r"shows STANDARD, a folder"):
+            # it opens at the top, on STANDARD (v2.35.0); before that on the entry taken, COMPETITION
+            if not wait(r"shows STANDARD, a folder", 2.5) and not press_until(LEFT, r"shows STANDARD, a folder"):
                 return 1
             note("12 STANDARD in the game mode select", 0.3)
             say(rig("mem", mem, "roster").strip())

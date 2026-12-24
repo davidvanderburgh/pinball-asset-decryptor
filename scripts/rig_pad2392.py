@@ -35,13 +35,34 @@ GAMES = {
     "beetlejuice": ("spooky", "beetlejuice-2026.09.15.11", r"Spooky\v2026.09.15.11.beetlejuice"),
     "halloween": ("spooky", "halloween_78-1.18.1", r"Spooky\code_H78.pkg"),
     "looney": ("spooky", "legends_of_tera-2025.10.08", r"Spooky\2025.10.08.looney"),
+    "wonka": ("jjp", "Wonka-v03.03", r"C:\tmp\pad2392_iso\Wonka-v03.03.iso"),     # needs its own purple USB key
     "rick": ("spooky", "rick_and_morty-2022.09.02", r"Spooky\rm-gamecode-20220902.pkg"),
 }
+HELPER = {"rick": "proc/blkwatch.sh"}       # a game of the maker's older kind has a helper of its own
 MAKER = {   # state/rpc prefix, plugin's mode module, emulator core, modes folder env, page state
     "bof": ("bof", "bof.custom_modes", "emulate_bof_core", "PAD_BOF_MODES_DIR"),
     "pb": ("pb", "pb.custom_modes", "emulate_pb_core", "PAD_PB_MODES_DIR"),
     "spooky": ("spk", "spooky.custom_modes", "emulate_spooky_core", "PAD_SPOOKY_MODES_DIR"),
+    "jjp": ("jjp", "jjp.custom_modes", "emulate_jjp_core", "PAD_JJP_MODES_DIR"),
 }
+# The JJP rig's own driver plays the ball (it stays, so the ball does too) and presses the shot.
+JJP_STEPS = """autodrain 0
+wait installed: 400
+wait game state 2 -> 4 300
+sleep 30
+press dswitch_coin_1
+press dswitch_coin_1
+sleep 1
+press dswitch_start
+wait game state \\d+ -> 5 90
+sleep 3
+plunge
+sleep 4
+press SHOT
+sleep 3
+press SHOT
+sleep 900
+"""
 T0 = time.time()
 
 
@@ -53,8 +74,15 @@ def arg(name, default=""):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 
 
+LOCK = "spike2_emu/riglock.sh"
+
+
+def linux(path):
+    return "/mnt/" + path[0].lower() + path[2:].replace("\\", "/")
+
+
 def riglock(*args):
-    d = "/mnt/" + REPO[0].lower() + REPO[2:].replace("\\", "/") + "/tools/spike2_emu/riglock.sh"
+    d = linux(REPO) + "/tools/" + LOCK
     return subprocess.run(["wsl", "-d", "PAD-Runtime", "-u", "root", "--", "bash", d] + list(args),
                           capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
 
@@ -77,6 +105,9 @@ def main():
     game, out = sys.argv[1], os.path.abspath(sys.argv[2])
     maker, label, stock = GAMES[game]
     ns, plugin, core, env_name = MAKER[maker]
+    if maker == "jjp":
+        global LOCK
+        LOCK = "jjp_emu/jjplock.sh"
     stock = os.path.join(IMAGES, stock)
     os.makedirs(out, exist_ok=True)
     slot = arg("--slot")
@@ -91,7 +122,8 @@ def main():
 
     def keep():
         while not done.wait(60):
-            riglock("use", slot, "PAD-2392", "watch a Blocks mode")
+            if maker != "jjp":              # a JJP rig is held for as long as its game runs
+                riglock("use", slot, "PAD-2392", "watch a Blocks mode")
     threading.Thread(target=keep, daemon=True).start()
 
     scratch = rig_scratch.make("pad2392rig-")
@@ -103,14 +135,24 @@ def main():
     C = importlib.import_module("pinball_decryptor.webui." + core)
     port = json.load(open(glob.glob(os.path.join(REPO, "tools", "*", "**", "ports", label + ".json"), recursive=True)[0],
                           encoding="utf-8"))
-    ids = port.get("switch_ids") or {}
+    ids = port.get("switch_ids") or {k: -1 for k in port["switches"]}
     coin, start = pick(ids, r"coin_?1", r"coin_?2", r"coin(_drop|left)?")[1], pick(ids, r"start(_?button)?")[1]
     launch = pick(ids, r"launch(_?ball)?(_?button)?")[1]
     shot, shot_sw = pick(ids, arg("--shot", "-"), r"left_?inlane", r"left_?orbit(_made)?", r"left_ramp.*", r"pit_wall.*")
+    if maker == "jjp":
+        shot = arg("--shot", "switch_target_tv")
     if shot is None:                                   # no plain switch named: a shot of the port's own list
         shot, shot_sw = arg("--shot"), int(arg("--shot-switch", "-1"))
     say("coin", coin, "start", start, "launch", launch, "shot", shot, shot_sw)
-    PP.write_mode(M.title_dir(label, seed=False), arg("--shot") or shot)
+    if maker == "jjp":                      # saved as its editor does: the C++ its blocks make goes beside it
+        folder = M.title_dir(label)
+        for f in glob.glob(os.path.join(folder, "*.mode")):
+            os.remove(f)
+        PP.write_mode(folder, shot, PP.MODE + "code = watch_proof\n")
+        M.save_blocks(label, "watch_proof.mode", json.load(open(os.path.join(folder, "watch_proof.blocks.json"))))
+        say("check:", M.check(label)[1] or "no problems")
+    else:
+        PP.write_mode(M.title_dir(label, seed=False), arg("--shot") or shot)
 
     settings, launcher = os.path.join(scratch, "settings.json"), os.path.join(scratch, "launch.py")
     with open(launcher, "w", encoding="utf-8") as f:
@@ -144,7 +186,7 @@ def main():
             time.sleep(0.05)
         return None
 
-    bad = []
+    bad, feeder = [], []
 
     def check(what, ok, seen=""):
         print("%s  app: %s  %s" % ("PASS" if ok else "FAIL", what, seen), flush=True)
@@ -157,6 +199,16 @@ def main():
 
     def play():
         """A coin, Start, a ball in play, and the shot until the mode runs."""
+        if maker == "jjp":
+            steps = os.path.join(out, "steps.txt")
+            with open(steps, "w", encoding="utf-8", newline="\n") as f:
+                f.write(JJP_STEPS.replace("SHOT", shot))
+            with open(os.path.join(out, "drive.log"), "w") as f:
+                feeder.append(subprocess.Popen(
+                    ["wsl", "-d", "PAD-Runtime", "-u", "root", "--", "env", "PAD_SLOT=" + slot, "PAD_LABEL=PAD-2392",
+                     "python3", linux(REPO) + "/tools/jjp_emu/jjpdrive.py", linux(steps)],
+                    stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags))
+            return bool(until(lambda w: w.get("on"), 420))
         end = time.time() + 240
         n = 0
         while time.time() < end:
@@ -186,9 +238,23 @@ def main():
         api = webui_shot.api
         api(url, "ui.pick_manufacturer", maker)
         api(url, "ui.set", "extract", "input", stock)
+        if maker == "jjp":
+            api(url, "ui.select_tab", "modes")
+            time.sleep(2)
+            api(url, "modes.jjp_set_iso", stock)
         api(url, "ui.select_tab", "modes")
         time.sleep(3)
         api(url, "modes.%s_open" % ns, "watch_proof.mode")
+        if maker == "jjp":
+            try:
+                api(url, "modes.jjp_build_code")
+            except Exception as e:                              # noqa: BLE001
+                say("build:", e)
+            t = time.time()
+            while M.code_stale(label) and time.time() - t < 300:
+                time.sleep(1)
+            time.sleep(2)
+            say("built" if not M.code_stale(label) else "NOT BUILT")
         api(url, "modes.%s_try" % ns)
         up = time.time() + 1500
         last = None
@@ -245,13 +311,15 @@ def main():
         proc.terminate()
         proc.wait(20)
         time.sleep(3)
-        for what, ok, seen in PP.drive(runtime(C.rig_cmd_root("blkwatch.sh", run_id, **kind)), "watch_proof", 10, 60):
+        for what, ok, seen in PP.drive(runtime(C.rig_cmd_root(HELPER.get(game, "blkwatch.sh"), run_id, **kind)), "watch_proof", 10, 60):
             if not ok:
                 bad.append(what)
         say("ALL GOOD" if not bad else "FAILED: %s" % bad)
         return 1 if bad else 0
     finally:
         done.set()
+        for f in feeder:
+            f.kill()
         if proc.poll() is None:
             proc.terminate()
         if "--keep" not in sys.argv:

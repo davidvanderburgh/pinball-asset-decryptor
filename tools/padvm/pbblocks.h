@@ -42,6 +42,8 @@
 #define PB_MITEMS 12
 #define PB_LEFFS 8
 
+#include "../jjp_emu/blk_rt.h"                                      /* PAD-2392 */
+
 static void pm_start(int i, const char *why);
 static void pm_end(int i, int result, const char *why);
 static int pm_eligible(int i);
@@ -56,7 +58,7 @@ static const char *const PB_W[] = {
     "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
     "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-    "startn", "endn", "logn", NULL};
+    "startn", "endn", "logn", "at", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -70,6 +72,7 @@ enum {
     PBW_PLACE, PBW_PASS,                                          /* PAD-2038: last, so the others keep their numbers */
     PBW_STARTN, PBW_ENDN,                                         /* PAD-2240: start / end another of your modes */
     PBW_LOGN,                                                     /* PAD-2413: a log line of a number */
+    PBW_AT,                                                       /* PAD-2392: Try it: this block runs now */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -149,6 +152,9 @@ typedef struct pb_prog {
     struct { int hold, def, secs, n; uint32_t rgb; char title[36], item[PB_MITEMS][32]; } menu[PB_MENUS];
     int nmenu;
     long long picked[PB_MENUS];
+    blk_rt watch;                                                       /* PAD-2392: Try it's build only */
+    int nwatch;
+    char wkey[48];
 } pb_t;
 
 static struct {
@@ -213,7 +219,7 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
 {
     if (strcmp(k, "bvars") && strcmp(k, "btimers") && strcmp(k, "bfile") && strcmp(k, "bstock") && strcmp(k, "bs")
         && strcmp(k, "bxy") && strcmp(k, "bgi") && strcmp(k, "bfx") && strcmp(k, "bmenu") && strcmp(k, "bbuttons")
-        && strcmp(k, "bsave") && strcmp(k, "bstart")) return 0;
+        && strcmp(k, "bsave") && strcmp(k, "bstart") && strcmp(k, "bwatch")) return 0;
     if (role != 1) return 1;                                     /* vidprog draws what pinprog shares: no program */
     if (!m->b) {
         m->b = calloc(1, sizeof(pb_t));
@@ -236,6 +242,8 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
             snprintf(b->skey[i], sizeof b->skey[i], "%s", key);
             b->nsaved++;
         } else say("modes: %s: bsave %s: want <variable> <key>", m->title, v);
+    } else if (!strcmp(k, "bwatch")) {                             /* PAD-2392: <blocks> <key> */
+        if (sscanf(v, "%d %47[A-Za-z0-9_-]", &b->nwatch, b->wkey) != 2) b->nwatch = 0;
     } else if (!strcmp(k, "btimers")) {
         b->ntimers = atoi(v) < 0 ? 0 : atoi(v) > PB_TIMERS ? PB_TIMERS : atoi(v);
     } else if (!strcmp(k, "bfile")) {
@@ -371,6 +379,8 @@ static void pb_loaded(pm_mode_t *m)
     snprintf(b->title0, sizeof b->title0, "%s", m->title);
     snprintf(b->music0, sizeof b->music0, "%s", m->music);
     b->panel0 = m->panel;
+    if (b->nwatch && blk_rt_open(&b->watch, b->wkey, b->nwatch, b->nvars, b->ntimers) && !now_frozen)
+        now_frozen = b->watch.f + 14;
     say("modes: %s: blocks, %d script%s, %d variable%s, %d timer%s, %d file%s of its own", m->title, b->ns,
         b->ns == 1 ? "" : "s", b->nvars, b->nvars == 1 ? "" : "s", b->ntimers, b->ntimers == 1 ? "" : "s",
         b->nfiles, b->nfiles == 1 ? "" : "s");
@@ -943,6 +953,17 @@ static int pb_cond(pb_x *x)
     return 0;
 }
 
+/* PAD-2392: what the watched mode's variables, timers and clock are now */
+static void pb_watch_say(pm_mode_t *m, pb_t *b, double now)
+{
+    if (!b->watch.f) return;
+    for (int k = 0; k < b->nvars; k++) b->watch.vars[k] = b->var[k];
+    for (int k = 0; k < b->ntimers; k++)
+        b->watch.timers[k] = !b->t_end[k] ? -1 : b->t_end[k] > now ? (int)((b->t_end[k] - now) * 1000.0) : 0;
+    blk_rt_say(&b->watch, m->on, m->on && m->clock ? (m->t_end > now ? (long)(m->t_end - now + 0.999) : 0) : -1, PB.up,
+               (long long)(now * 1000.0));
+}
+
 static void pb_stmt(pb_x *x, int ex)
 {
     int i = x->i;
@@ -952,6 +973,14 @@ static void pb_stmt(pb_x *x, int ex)
     long long w = pb_tok(x);
     char t[128];
     switch (w) {
+    case PBW_AT: {                                                /* PAD-2392 */
+        int id = (int)pb_tok(x);
+        if (ex && !x->bad && blk_rt_at(&b->watch, id)) {
+            pb_watch_say(m, b, now);
+            blk_rt_hold(&b->watch, id);
+        }
+        return;
+    }
     case PBW_STARTM: {
         int up = pb_up();
         if (ex && !m->on && !b->ending && PB.live && up >= 1 && up <= 4 && pm_eligible(i) && pm_may(m, up))
@@ -1490,6 +1519,7 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
             pb_paint(h->l, h->mode, h->rgb);
         }
         pb_fx_tick(m, b, now);
+        pb_watch_say(m, b, now);
     }
     pb_menu_tick(now);
 }

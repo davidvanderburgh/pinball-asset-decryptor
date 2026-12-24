@@ -52,7 +52,7 @@ def _names(rows):
 # Compare: two card images where the plugin compares them (Stern Spike 2),
 # else two project folders for anyone that extracts (PAD-442).
 @pytest.mark.parametrize("mfr,era,visible,compare", [
-    ("stern", "", True, True), ("stern", "spike1", False, True),
+    ("stern", "", True, True), ("stern", "spike1", True, True),
     ("stern", "whitestar", False, False), ("jjp", "", False, True),
     ("spooky", "", False, True), ("williams", "", False, True)])
 def test_tabs_follow_the_capabilities(tmp_path, mfr, era, visible, compare):
@@ -62,7 +62,7 @@ def test_tabs_follow_the_capabilities(tmp_path, mfr, era, visible, compare):
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
         assert tabs["partitions"]["visible"] is visible
         assert tabs["compare"]["visible"] is compare
-        assert w.state("compare")["images_ok"] is visible
+        assert w.state("compare")["images_ok"] is (visible and era != "spike1")
         # nothing open, nothing enabled, the report empty
         p = w.state("partitions")
         assert p["rows"] == [] and p["parts"] == [] and not p["can_part"]

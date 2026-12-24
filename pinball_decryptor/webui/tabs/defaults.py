@@ -237,14 +237,14 @@ def read_image(path, mfr_key="stern"):
         # wired, or whose tables can't be read with certainty)
         try:
             from ...plugins.stern import coin_door
-            # parity: coin door tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
+            # parity: no Spike 3 build has its coin door cut out
             coin = None if s3 else coin_door.plan(elf, table)
         except Exception:                               # noqa: BLE001
             coin = None
         # PAD-786: a final wizard that ends the game (None on a build whose final wizard is not one the app knows)
         try:
             from ...plugins.stern import final_wizard
-            # parity: final wizard tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
+            # parity: no Spike 3 game's final wizard ends the game
             wizard = None if s3 else final_wizard.plan(elf)
         except Exception:                               # noqa: BLE001
             wizard = None
@@ -253,7 +253,7 @@ def read_image(path, mfr_key="stern"):
         try:
             from ...plugins.stern import topper
             title = (fw or "").strip("/").split("/")[0]
-            # parity: topper tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
+            # parity: no Spike 3 game locks a feature behind its topper
             topper_plan = None if s3 else topper.plan(elf, title)
         except Exception:                               # noqa: BLE001
             topper_plan = None

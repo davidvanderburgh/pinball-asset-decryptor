@@ -1533,7 +1533,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         """The theme picked on the theme picker (1 = the project as it is; a Stern project with themes only)."""
         svc = self.window.service("imgsets")
         try:
-            # parity: themes are Stern Spike 2 scene variants
+            # parity: only Stern cards have themes (Spike 2 and Spike 3)
             return int(svc.current()) if svc is not None and self._mfr_key() == "stern" else 1
         except Exception:                               # noqa: BLE001
             return 1

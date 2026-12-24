@@ -345,6 +345,30 @@ class BOFManufacturer(Manufacturer):
         """Restrict the Replace-Audio scan to the editable folder(s)."""
         return self._editable_roots(assets_dir)
 
+    def game_paths(self, assets_dir):
+        """The editable sounds are one flat folder of ``<name>-<hash6>.wav``;
+        hash6 begins the md5 of the sound's ``res://`` path, and every sound
+        has its ``.import`` sidecar at that path (PAD-2407)."""
+        import hashlib
+        from .inverse_converter import parse_source_name
+        out = {}
+        for root in self._editable_roots(assets_dir) or []:
+            pck, paths = os.path.dirname(root), {}
+            for folder, dirs, files in os.walk(pck):
+                dirs[:] = [d for d in dirs if not d.startswith(".") and d != os.path.basename(root)]
+                for name in files:
+                    if name.lower().endswith((".wav.import", ".ogg.import", ".mp3.import")):
+                        path = os.path.relpath(os.path.join(folder, name[:-len(".import")]), pck).replace(os.sep, "/")
+                        md5 = hashlib.md5(("res://" + path).encode("utf-8")).hexdigest()
+                        paths[os.path.splitext(name[:-len(".import")])[0], md5[:6]] = path
+            for folder, _dirs, files in os.walk(root):
+                for name in files:
+                    stem, hash6, _ext = parse_source_name(name)
+                    if (stem, hash6) in paths:
+                        rel = os.path.relpath(os.path.join(folder, name), assets_dir).replace(os.sep, "/")
+                        out[rel] = paths[stem, hash6]
+        return out
+
     def image_slot_dirs(self, assets_dir):
         """The Images tab lists the editable folder's pictures only: the
         textures' copies Write re-imports (PAD-2158).  A project without

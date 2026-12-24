@@ -381,12 +381,17 @@ def test_quit_stops_only_a_run_this_app_started(rig, monkeypatch, tmp_path):
     import subprocess
     ran = []
     from pinball_decryptor.webui import emulate_ap_core as core
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: ran.append(a))
+
+    def run(cmd, *a, **k):
+        if cmd[0] == "bash":                # not the app's own look at the network
+            ran.append((cmd,) + a)
     monkeypatch.setattr(core, "rig_cmd_root",
                         lambda *a, **k: ["bash"] + list(a))
     monkeypatch.setattr(
         "pinball_decryptor.webui.tabs.emulate_ap.rig_off", lambda: False)
     with web_app(tmp_path, mfr="ap") as w:
+        # once the app is up: it asks ffmpeg what it can write through the same run
+        monkeypatch.setattr(subprocess, "run", run)
         svc = _svc(w)
         svc._last_up = True
         svc._started_here = False

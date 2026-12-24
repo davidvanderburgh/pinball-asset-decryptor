@@ -9,6 +9,7 @@
 
 import { html, useEffect, useRef, useState, PageHead, Card, Button, PathField, Note, Table,
   Modal, InfoBadge, openMenu, cx, call } from "../core/ui.js";
+import { BootCard } from "../core/bootsteps.js";
 import { render } from "../vendor/preact-htm.js";
 import { raw } from "../core/rpc.js";
 import { useNs, loadAll, connect } from "../core/store.js";
@@ -416,6 +417,7 @@ export default function EmulateSpike1() {
         <${SaveStates} s=${s} />
       </div>
       <div class="stack emu-col">
+        <${BootCard} boot=${s.boot} />
         <${Card} title="Status" extra=${html`<${StateChip} tone=${s.tone}
           label=${(rows[0] || {}).value && (rows[0] || {}).value !== "—" ? rows[0].value : ""} />`}>
           <div class="kv emu-kv">

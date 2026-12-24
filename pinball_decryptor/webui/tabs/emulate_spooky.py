@@ -40,6 +40,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   share_distro)
 from .base import TabService, rpc
 from ..emulate_replay import SpookyMachineReplayMixin
+from ...plugins.spooky.boot_steps import PinheckBoot, SpookyBoot
 
 INTRO = ("Run a Spooky Pinball game on this PC. Supported: %s. The "
          "emulator stands in for the machine's controller board and gives the "
@@ -544,6 +545,7 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
         self._starting = True
         self._cancelling = False
         self._started_here = True
+        self._boot_begin(SpookyBoot)
         self._set_go("Cancel", True)
 
         # PAD-1417: a Try it from the Modes tab, for this start only
@@ -576,17 +578,15 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
                              "PAD_TITLE=%s" % spk.title_of(path)]
                         + overlay
                         + rigslot.board_env() + rigslot.quiet_env()),
-                    timeout=1800, on_line=self._footer_line)
+                    timeout=1800)
                 if self._cancelling:
                     self._started_here = False
                     self._log("Spooky: start canceled.")
-                elif rc not in (0, None):
-                    self._log("Spooky: start failed (exit %d). %s"
-                              % (rc, spk.EXIT_TEXT.get(rc, "")))
-                else:
+                    self._post(self._boot_clear)
+                elif self._start_over(rc, spk.EXIT_TEXT.get(rc, "")):
                     self._open_switches()
             except Exception as exc:                       # noqa: BLE001
-                self._log("Spooky: start failed: %s" % exc)
+                self._start_broke(exc)
             finally:
                 self._release()
 
@@ -619,8 +619,8 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
         try:
             self._ph_proc = subprocess.Popen(
                 spk.pinheck_cmd(py, path, audio_ctl_file(), prg),
-                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, creationflags=_rig.CREATE_FLAGS)
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, creationflags=_rig.CREATE_FLAGS)
         except Exception as exc:                           # noqa: BLE001
             self._ph_proc = None
             self._log("Spooky: could not start %s: %s" % (spk.title_of(path), exc))
@@ -628,6 +628,9 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
         self._ph_title = spk.title_of(path)
         self._ph_t0 = time.time()
         self._started_here = True
+        self._boot_begin(PinheckBoot)
+        threading.Thread(target=self._read_pinheck, args=(self._ph_proc,), daemon=True,
+                         name="pad-spooky-pinheck-out").start()
         if prg:
             self._log("Spooky: with your custom modes (Modes tab, Try it): %s" % prg)
         self._log("Spooky: %s runs in its own window - the display, the "
@@ -641,9 +644,28 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
     def _pinheck_up(self):
         return self._ph_proc is not None and self._ph_proc.poll() is None
 
+    def _read_pinheck(self, proc):
+        """Read what the window prints until it closes: its first lines are
+        the start's steps, and a pipe nobody empties would stop the game."""
+        last = ""
+        for raw in iter(proc.stdout.readline, b""):
+            last = raw.decode("utf-8", "replace").strip() or last
+            self._post(self._pinheck_line, proc, last)
+        self._post(self._pinheck_ended, proc, last)
+
+    def _pinheck_line(self, proc, line):
+        if proc is self._ph_proc:
+            self._boot_line(line)
+
+    def _pinheck_ended(self, proc, last):
+        if proc is self._ph_proc and self._boot_under_way():
+            self._log("Spooky: %s closed while starting. %s" % (self._ph_title, last))
+            self._boot_fail("The game closed before it came up. The log says why.")
+
     def _pinheck_info(self):
         secs = int(time.time() - self._ph_t0)
-        return {"wsl": "1", "running": "1", "attract": "1", "pinheck": "1",
+        return {"wsl": "1", "running": "1", "pinheck": "1",
+                "attract": "0" if self._boot_under_way() else "1",
                 "title_name": self._ph_title, "uptime_s": str(secs),
                 "window": "its own", "switches": "64 + cabinet",
                 "version": ""}
@@ -668,24 +690,13 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
             threading.Thread(target=work, daemon=True,
                              name="pad-spooky-pinheck-close").start()
 
-    def _footer_line(self, line):
-        for head, kind, pct, text in spk.FOOTER_STEPS:
-            if line.startswith(head):
-                self._footer(kind, pct, text)
-                return
-        if line.startswith("progress "):
-            try:
-                pct = int(line.split()[1])
-            except (IndexError, ValueError):
-                return
-            self._footer("copy", pct, "Unpacking the game… %d%%" % pct)
-
     def _stop_async(self):
         if self._refuse_off():
             return
         if self._pinheck_up():
             self._started_here = False
             self._close_pinheck()
+            self._boot_clear()
             self._log("Spooky: %s stopped (its settings and high scores are "
                       "kept)." % self._ph_title)
             self._poll_now()
@@ -694,6 +705,7 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
         self._go_busy = True
         self._started_here = False
         self._set_go("Stopping…", False)
+        self._boot_clear()
         self._close_switches()
 
         def work():

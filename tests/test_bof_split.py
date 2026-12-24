@@ -360,7 +360,7 @@ def test_a_start_opens_the_split_and_tells_it_how_the_run_goes(tab_split, tmp_pa
         status = cmd[cmd.index("--status") + 1]
         svc._footer = lambda *a, **k: None
         for line in ("== Decrypt ==", "progress 50", "== Boards =="):
-            svc._footer_line(line)
+            svc._split_line(line)
         lines = open(status, encoding="utf-8").read().splitlines()
         assert lines[0] == "boot 0 Getting ready"
         assert padsplit.read_status(status)[:2] == ("boot", 65)

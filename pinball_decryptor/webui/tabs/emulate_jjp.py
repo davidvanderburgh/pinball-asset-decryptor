@@ -25,6 +25,7 @@ from pinball_decryptor.webui import rig as _rig
 from ...core import rigslot, timesync
 from ...core import wsl_up as _wsl_up
 from ...plugins.jjp import remote_key
+from ...plugins.jjp.boot_steps import JjpBoot
 from .. import emulate_jjp_core as jjp
 from .. import compat
 from ..emulate_jjp_common import RigTabMixin, rig_off
@@ -567,6 +568,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._busy = True
         self._go_busy = True
         self._set_go("Restarting…", False)
+        self._boot_begin(lambda serial: JjpBoot(serial, restart=True))
         self._log("JJP: restarting the game: it boots again; the game window "
                   "and the switch matrix stay open.")
 
@@ -591,8 +593,10 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                     again = True
                 elif out.returncode != 0:
                     self._log("JJP: restart failed (exit %d)." % out.returncode)
+                    self._post(self._boot_clear)    # the old game may still be up
             except Exception as exc:                       # noqa: BLE001
                 self._log("JJP: restart failed: %s" % exc)
+                self._post(self._boot_clear)
             finally:
                 self._release()
                 if again:
@@ -685,6 +689,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._wrong_key = False       # a new attempt clears the last verdict
         self._key_verdict = WRONG_KEY
         self._set_go("Starting…", False)
+        self._boot_begin(JjpBoot)
 
         def work():
             up = False
@@ -702,6 +707,8 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                 if not self._attach_dongle():
                     # The key never became visible: stop here with the
                     # guidance instead of a redundant minute of restore + wait.
+                    self._post(self._boot_fail, "The security key could not be "
+                               "reached. The log says why.")
                     return
                 self._log("JJP: starting the rig (this takes a minute on a "
                           "first run — the image has to be restored). Each step "
@@ -717,14 +724,14 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                         + self._modes_env(modes) + self._model_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
-                up = rc in (0, None) and not saw_wrong_key
+                up = rc == 0 and not saw_wrong_key
                 if up:
                     played = iso or self.iso_path()
                     self._learn_key(jjp.title_of(played)[1], played)
                 if saw_wrong_key or rc == 7:
                     self._mark_wrong_key()
-                elif rc not in (0, None):
-                    self._log("JJP: start failed (exit %d)." % rc)
+                elif not self._start_over(rc, jjp.EXIT_TEXT.get(rc, "")):
+                    pass                    # said, and marked on its step
                 elif jjp.rdp_client_running() is False:
                     self._log("JJP: WSLg's window layer is not running (no "
                               "msrdc.exe on this desktop), so the game's "
@@ -732,7 +739,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                               "go. Press 'Fix stuck state' (it restarts WSL) "
                               "and Start again.")
             except Exception as exc:                       # noqa: BLE001
-                self._log("JJP: start failed: %s" % exc)
+                self._start_broke(exc)
             finally:
                 if not up:
                     self._release_remote()
@@ -789,6 +796,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._key_verdict = (label, hint)
         self._post(lambda: self.set(state_label=label, state_hint=hint,
                                     tone="warn"))
+        self._post(self._boot_fail, "%s. %s" % (label, hint) if hint else label)
 
     def _stop_async(self):
         if self._refuse_off():
@@ -796,6 +804,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._busy = True
         self._go_busy = True
         self._started_here = False
+        self._boot_clear()
         self._set_go("Stopping…", False)
 
         def work():
@@ -1338,7 +1347,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         label, hint = jjp.state_text(info)
         if self._wrong_key and not self._last_up:
             label, hint = self._key_verdict
-        tone = "ok" if self._last_up else (
+        elif self._boot_under_way():        # the game is up long before its picture
+            label = self._boot.words
+        tone = "ok" if self._last_up and not self._boot_under_way() else (
             "warn" if label in _WARN_STATES else "")
         values = {}
 

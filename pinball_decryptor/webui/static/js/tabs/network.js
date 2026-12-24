@@ -652,6 +652,8 @@ function GameHistory({ n, off }) {
       <${Button} disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>
       <${Button} onClick=${() => call("network.timeline_open_zip")}
         title="Shows a game from a logs zip as a timeline. The zip can come from any computer.">Open a logs zip…<//>
+      <${Button} onClick=${() => call("network.timeline_open_emulator")}
+        title="Shows a game the emulator recorded on this computer as a timeline, and plays it back.">Open an emulator game<//>
       <${Button} disabled=${off} onClick=${() => call("network.history_recording", h.recording === false)}
         title=${h.recording === false ? "The machine starts recording its games again."
           : "The machine stops recording its games. It still keeps its crash records."}>

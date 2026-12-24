@@ -161,6 +161,7 @@ def test_the_window_asks_merges_and_takes_it_back(make, monkeypatch):
         _running = _flush_tabs = lambda self: None
         _active_folder = lambda self: say.get("open", a)
         _cmp_reload = lambda self, folder, lines: None
+        _tm_keep = lambda self, folder: True
 
         def _start_job(self, _title, _line, work, done):
             done(work(lambda *a: None, lambda: False), None)

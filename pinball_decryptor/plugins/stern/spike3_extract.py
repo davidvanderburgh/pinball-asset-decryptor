@@ -110,6 +110,7 @@ def decode_sound_containers(pipe, items, rel_of, extract_to, game_of=None):
     *game_of(dir of rel)* gives the bytes of the ``game`` program in that
     folder, or ``None``: an ``image.bin``'s sounds are then named from its
     Sound Test menu (PAD-1244, :mod:`.spike3_requests`)."""
+    # parity: nothing is kept for the next extract, see _CardSounds.write_all
     base = os.path.join(pipe.output_dir, "sound")
     sounds, seconds = 0, 0.0
     # image.bin first, then the banks in number order
@@ -707,6 +708,10 @@ class _CardSounds:
             self._landed(self._save(rel, *self.todo.pop(rel),
                                     self.reader.read_range))
 
+    # parity: Spike 3 holds plain 16-bit samples, so there is nothing to decode and
+    # nothing for core.sound_store to save (PAD-2390).  On a made-up 1.3 GB of sounds:
+    # written straight off 1.4 s; copied out of a kept pack 1.2 s, after 0.9 s of
+    # reading them all to know they are the same, and a second copy on this PC.
     def write_all(self):
         def landed(saved):
             self._landed(saved)

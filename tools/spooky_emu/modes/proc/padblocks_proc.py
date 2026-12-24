@@ -17,7 +17,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
          "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
          "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-         "startn", "endn")                    # PAD-2240
+         "startn", "endn",                    # PAD-2240
+         "logn")                              # PAD-2413
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
@@ -286,6 +287,9 @@ def _stmt(x):
         return ("words", t, has, v, x.int())
     if w == "log":
         return ("log", x.text())
+    if w == "logn":                           # PAD-2413: a number, by its name
+        t = x.text()
+        return ("logn", t, _val(x))
     if w in ("startn", "endn"):               # PAD-2240: another of your modes, by its file's name
         return (w, x.text())
     if w == "ctr":
@@ -708,6 +712,8 @@ class Player(object):
                 h.coil(m, n, s[2])
         elif w == "log":
             h.log("%s says: %s" % (m["name"], s[1]))
+        elif w == "logn":
+            h.log("%s says: %s = %d" % (m["name"], s[1], self.val(m, s[2])))
 
     # ------------------------------------------------------------ lamps
     def take(self, m, lamp, owner, rgb=None, blink=0, run=None):

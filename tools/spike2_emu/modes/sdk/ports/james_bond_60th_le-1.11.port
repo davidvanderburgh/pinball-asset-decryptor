@@ -624,6 +624,11 @@ site  extra_ball_award   0x00150218 0xe92d4070 0xe1a06000
 
 # ---- PAD-641: the game's end-of-game high scores (it runs until a new high score's initials are in) ----
 site  game_scores            0x001ca984 0xe92d4ff0 0xe24dd0bc
+# PAD-2394: its high score table and the lookup of one entry (portchallenge.scores_lines), for the names in Play
+# statistics. Not `site challenge_scores`: that would turn on a mode's own champions, never run on this build
+site  challenge_score_entry  0x001c9eb8 0xe1a03000 0xe3040580
+data  challenge_scores_table 0x005ac024
+data  challenge_scores_count 0x004f70a8
 
 
 

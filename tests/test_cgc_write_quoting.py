@@ -15,6 +15,7 @@ splits off into a stray token).  No real .img or WSL needed.
 """
 
 import shlex
+import shutil
 
 import pytest
 
@@ -99,7 +100,7 @@ def _drive_write_with(rec, tmp_path, monkeypatch):
                         lambda a, b, **k: ({"snd/audio_001.wav": str(changed_host)}, []))
     monkeypatch.setattr(cgc_pipeline, "_verify_executor_tools", lambda ex: None)
     monkeypatch.setattr(cgc_pipeline, "_copy_with_progress",
-                        lambda *a, **k: None)
+                        lambda src, dst, *a, **k: shutil.copyfile(src, dst))
     monkeypatch.setattr(cgc_pipeline, "find_data_partition",
                         lambda img: {"start_bytes": 3645 * 1024 ** 2,
                                      "size_bytes": 3702 * 1024 ** 2,

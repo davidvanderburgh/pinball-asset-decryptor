@@ -37,10 +37,7 @@ POLL_MS = 2000
 POLL_IDLE_MS = 10000
 POLL_FIRST_MS = 700
 
-#: watch.sh's step headers -> the footer ladder (copy = first chip).
-FOOTER_STEPS = (("== Prepare ==", "copy", 0, "Preparing the game…"),
-                ("== Game ==", "boot", None, "Starting the game…"),
-                ("== Ready ==", "run", None, "Game running"))
+#: the footer's row while no start is on show (those have their own steps)
 PHASES = ("Prepare", "Game", "Ready")
 
 #: watch.sh's exit codes that mean something a user can act on.

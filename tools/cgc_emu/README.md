@@ -15,6 +15,7 @@ own is hidden (the screen is a file; `shot.sh` makes a picture) and muted.
 | Attack From Mars 1.0 | `AttackFromMars100Installer.img` | attract, coins, serve, launch, poppers, tilt, player 2 (PAD-1695) |
 | Monster Bash 1.03 | `MonsterBash103Installer.img` | attract, coins, serve, launch, poppers, Dracula, drain, ball 2 (PAD-1174, below) |
 | Cactus Canyon 1.13 | `CactusCanyon_cc113_9-2-25_card.img` | attract, coins, serve, plunge, poppers, drain, full games (PAD-1170, Z5 engine below) |
+| Cactus Canyon 1.1.7 (Lyman Sheats) | `Lyman_Sheats_1.1.7.img` | attract, coins, serve, plunge, tilt, a full game to the match, changed songs heard (PAD-2432, below) |
 
 ## The app's scripts (PAD-2382)
 
@@ -40,6 +41,11 @@ original Williams ROM, PinMAME's WPC core underneath - with CGC's colour
 LCD, menus and DCS-replacement sound on top), the ROM, `cgc.so` (CGC's
 art), `*data/` (sounds).  The program keeps its symbols.
 
+Cactus Canyon 1.1.7 is built differently: a buildroot system with glibc
+2.38, one ext4 partition on the installer with the payload at
+`/opt/pinstall/emmc.img`, the game in `/opt/pin`, no Williams ROM, and a
+program with no symbols.
+
 | the machine | the rig |
 |---|---|
 | the BeagleBone | `qemu-arm-static -L <build>/sysroot` (the card's own libraries) |
@@ -64,7 +70,8 @@ title).  PAD-Runtime's disk is small: check `df -h /var/tmp` first.
 * **Names.**  `cgcroms.py` reads the switch, flipper and coil names out of
   the Williams ROM's own test-menu tables (English page; entry 0 of each
   table is its "invalid number" text - MM's coil 1 is AUTO PLUNGER, coil 2
-  TROUGH EJECT).  `sw.py list` prints them.
+  TROUGH EJECT).  `sw.py list` prints them.  With no ROM on the card (Cactus
+  Canyon 1.1.7) the same tables are read out of the game program.
 * **Balls** - counting, not physics.  `cgctitles.py` builds `$CGC_BALLS`
   from those names: the trough (TROUGH BALL 1-4, closed = a ball), the
   TROUGH EJECT coil (kicks position 1 at once, the rest roll down after
@@ -151,6 +158,23 @@ The shim finds `z5_main` and takes a second hook map (cgcshim.c, "Z5"):
   up").
 * No USB saloon kit (the Bart toy mech): pin says SALOON MECH NOT FOUND at
   ball start and plays on without it.
+
+### Cactus Canyon 1.1.7 (PAD-2432)
+
+* **Names.**  The program is stripped, so `prepare.sh` runs `cgcsyms.py` on
+  the build cache's copy, which adds a symbol table from a list of known
+  builds.  A build it does not list is refused; add its addresses to
+  `BUILDS` there.
+* **Display.**  It flips pages (`drmModePageFlip`) and waits for the flip
+  event, which the shim answers a frame later.
+* **ARM code.**  Its LDRD/STRD/LDM/STM on unaligned addresses are fixed up
+  as the Thumb ones are (`fixup_arm`).
+* **Threads.**  `libgcc_s.so.1` is needed when a thread ends; `prepare.sh`
+  copies it.
+* **Volume.**  Fresh settings are close to silent, and the volume buttons
+  only work with the coin door open: `sw.py off 22`, tap `D7`, `sw.py on 22`.
+* The warning SALOON MECH NOT FOUND stays on screen: the rig has no USB
+  saloon.  The game plays normally under it.
 
 ## Using it
 

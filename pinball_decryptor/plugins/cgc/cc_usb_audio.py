@@ -609,6 +609,31 @@ def _game_over_pattern() -> "re.Pattern[bytes]":
 
 _GAME_OVER_RE = _game_over_pattern()
 
+# The same routine in 1.1.7's pin, which is built as ARM code, up to and
+# including its `bl sys_music` (file offset 0xe4d94).  None is a `bl` and
+# "b" a `b` whose offset moves with the build.  8 is already in r1 there, so
+# the word at _GAME_OVER_ARM_IMM is `mov r0, r1` in stock and
+# `mov r0, #GAME_OVER_CMD` once changed.
+_GAME_OVER_ARM = (
+    0xE3A00099, 0xE92D4010, None, 0xE3500000, 0x1A000003, 0xE8BD4010,
+    0xE3A00000, "b", None, 0xE3A000BD, None, 0xE3A01008, 0xE3500001,
+    0xE3A00000, 0x1AFFFFF8, "music", None)
+_GAME_OVER_ARM_IMM = 4 * _GAME_OVER_ARM.index("music")
+_GAME_OVER_ARM_STOCK = struct.pack("<I", 0xE1A00001)
+_GAME_OVER_ARM_OWN = struct.pack("<I", 0xE3A00000 | GAME_OVER_CMD)
+
+
+def _game_over_arm_pattern() -> "re.Pattern[bytes]":
+    slots = {None: rb"[\x00-\xff]{3}\xeb", "b": rb"[\x00-\xff]{3}\xea",
+             "music": b"(?:" + re.escape(_GAME_OVER_ARM_STOCK) + b"|"
+                      + re.escape(_GAME_OVER_ARM_OWN) + b")"}
+    return re.compile(b"".join(
+        slots[w] if w in slots else re.escape(struct.pack("<I", w))
+        for w in _GAME_OVER_ARM), re.DOTALL)
+
+
+_GAME_OVER_ARM_RE = _game_over_arm_pattern()
+
 
 def _record_name(dec: bytes, i: int) -> str:
     o = _BASE + i * _REC
@@ -673,15 +698,28 @@ def _append_record(dec: bytes, name: str, pcm: bytes, like: int) -> bytes:
 def game_over_patch_state(pin: bytes) -> str:
     """``"stock"`` (ends on music 8), ``"patched"`` (ends on
     :data:`GAME_OVER_CMD`) or ``""`` (not a pin this knows)."""
-    k = _find_game_over_proc(pin)
-    if k < 0:
+    at, stock, own = _game_over_site(pin)
+    if at < 0:
         return ""
-    imm = pin[k + _GAME_OVER_IMM]
-    return {GOLD_MINE_CMD: "stock", GAME_OVER_CMD: "patched"}.get(imm, "")
+    now = pin[at:at + len(stock)]
+    return {stock: "stock", own: "patched"}.get(bytes(now), "")
+
+
+def _game_over_site(pin: bytes):
+    """``(offset, stock bytes, own bytes)`` of the music command the
+    end-of-game routine plays; the offset is -1 when the routine is not in
+    *pin* exactly once."""
+    k = _find_game_over_proc(pin)
+    if k >= 0:
+        return (k + _GAME_OVER_IMM, bytes([GOLD_MINE_CMD]),
+                bytes([GAME_OVER_CMD]))
+    hits = [m.start() for m in _GAME_OVER_ARM_RE.finditer(pin)]
+    at = hits[0] + _GAME_OVER_ARM_IMM if len(hits) == 1 else -1
+    return at, _GAME_OVER_ARM_STOCK, _GAME_OVER_ARM_OWN
 
 
 def _find_game_over_proc(pin: bytes) -> int:
-    """Offset of game_over_music_proc in *pin*, or -1 unless it is there
+    """Offset of the Thumb game_over_music_proc in *pin*, or -1 unless it is there
     exactly once.  The four `bl` calls in it are matched as any `bl`: their
     offsets move whenever anything before or after them is rebuilt, so
     another build of the same game still matches (PAD-2100).  The
@@ -701,8 +739,8 @@ def set_game_over_music(pin_path: str, own: bool) -> bool:
                             "can be changed")
     if (state == "patched") == own:
         return False
-    k = _find_game_over_proc(bytes(pin))
-    pin[k + _GAME_OVER_IMM] = GAME_OVER_CMD if own else GOLD_MINE_CMD
+    at, stock_code, own_code = _game_over_site(bytes(pin))
+    pin[at:at + len(stock_code)] = own_code if own else stock_code
     with open(pin_path, "wb") as f:
         f.write(pin)
     return True

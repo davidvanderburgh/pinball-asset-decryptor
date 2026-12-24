@@ -33,6 +33,7 @@ def sources(name):
              os.path.join(HERE, "..", "jjp_emu", "lightshow.h"), os.path.join(HERE, "..", "jjp_emu", "jjp_feed.c"),
              os.path.join(HERE, "..", "jjp_emu", "mode_board.h"),   # PAD-2293
              os.path.join(HERE, "..", "jjp_emu", "padclips.h"),
+             os.path.join(HERE, "..", "jjp_emu", "blk_rt.h"),       # PAD-2392
              os.path.join(HERE, "..", "jjp_emu", "padsaved.h")] if name == "pbio" else []   # PAD-2133
     if name in ("fast", "pbio"):
         extra.append(os.path.join(HERE, "padvm_health.h"))

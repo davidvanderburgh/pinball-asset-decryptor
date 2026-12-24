@@ -136,6 +136,10 @@ HELP_CONTENT = {
                 {"icon": "list", "tone": "info", "title": "Length-prefix names",
                  "text": "Where available: `01m22s235 - idx0001.wav`, so the same "
                          "sounds sort together across firmware versions."}]},
+            "Some games find each sound by its file name, so the app leaves the name "
+            "alone there and puts the words in the sound's comment on the **Audio** tab: "
+            "Jersey Jack, Spooky, Barrels of Fun, Pinball Brothers, "
+            "Dutch Pinball and American Pinball.",
             "Results also go to callouts.csv and music_titles.csv. Better call-out "
             "names: pick a higher **Voice recognition quality** under these options "
             "(slower; bigger model).",
@@ -2108,8 +2112,8 @@ HELP_CONTENT = {
             "switched off.",
         ]),
         ("Quiet hours", [
-            "**Quiet Hours** turns the machine down at night. Pick a start time, an end time and a volume on its tile, "
-            "put it in the menu, then Write. On the machine, set **QUIET HOURS** to On in the operator menu (it is Off "
+            "**Quiet Hours** turns the machine down at night. Pick a start time, an end time and a volume beside "
+            "it, put it in the menu, then Write. On the machine, set **QUIET HOURS** to On in the operator menu (it is Off "
             "by default).\n\n"
             "Between the two times the machine plays no louder than your volume, and the knocker and shaker stay off. "
             "At the end time everything is as it was. The hours may pass midnight, and they work when the machine is "
@@ -2669,6 +2673,9 @@ HELP_CONTENT = {
             "an old modded card to reuse, or dump a folder to compare two cards.",
             {"note": "Browsing never changes the card. Only **Replace with…** writes "
                      "to it, and only after you confirm."},
+            {"note": "It also opens game files and disk images from Jersey Jack, "
+                     "Pinball Brothers, Spooky, Dutch Pinball and Barrels of Fun. "
+                     "Files inside backups and signed updates are read-only."},
         ]),
         ("Open and browse",
          "Pick the card in **Card Image** and press **Open**.\n\n"
@@ -3644,7 +3651,8 @@ HELP_CONTENT = {
          "- **Faster starts after an edit.** With \"Apply my replaced assets\" "
          "ticked, the emulator saves the game once it has booted. If you then "
          "change only videos, or replace sounds, the next start skips the boot. "
-         "Anything else you change boots the game as usual. The log says which "
+         "On Spike 3, pictures of the same size skip it too. Anything else you "
+         "change boots the game as usual. The log says which "
          "one happened. If nothing changed, Restart game does a full boot."),
         ("Sound and video",
          "- **Volume** and **Mute** set the emulator's own sound, live, and are "
@@ -5206,6 +5214,12 @@ def _play_options_intro():
             "are what keep a card's scores on the machine."]
 
 
+WATCH_TIP = (
+    "While the game runs, a mode made of blocks lights each block as it runs and shows its variables "
+    "and timers in the **Now** column. **Pause** freezes the game, **Step** runs to the mode's next "
+    "block, and **Resume** carries on.")
+
+
 def _jjp_modes_games():
     """The JJP titles that can run custom modes, read off their port reports now."""
     from ..plugins.jjp import custom_modes as CM
@@ -5272,6 +5286,7 @@ JJP_MODES_HELP = [
         "Press Try it again: a running game is stopped and started again with the change. The "
         "Emulate tab's own Start button runs the stock game, without your modes. The purple "
         "key is needed, as for any JJP game in the emulator.",
+        WATCH_TIP,
     ]),
     ("Putting it on the machine", [
         "**Write to USB stick** is the everyday way: it writes a hotfix folder to a "
@@ -5336,6 +5351,7 @@ PB_MODES_HELP = [
     ("Trying and building", [
         "**Try it** starts the stock update in the Emulate PB tab with your modes in it. Start a game there and "
         "make a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes a small update with your modes. On Alien, ABBA and Queen, copy it to the top folder "
         "of a USB stick and power the machine up with the stick in. On Predator, put it on the update stick "
         "beside the stock update it follows. The modes play only in the game program of the stock update you "
@@ -5442,6 +5458,7 @@ BOF_MODES_HELP = [
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes a folder with the mode runtime and your modes. On Labyrinth, pick that folder as "
         "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start. "
         "Dune's and Winchester's machines can't take them yet, so on those games try them in the emulator.",
@@ -5509,6 +5526,7 @@ SPOOKY_MODES_HELP = [
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate tab with your modes in it, from the stock "
         "update, without building anything. Start a game there and make a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes the stock update again with your modes in it, under the same name "
         "(the machine reads an update by its name). Install it as you would a stock update. "
         "Scooby-Doo restarts once by itself on its first start after the update, to take up the "
@@ -5721,8 +5739,8 @@ GENERAL_CONTENT = [
      "there. For other games, extract the official version into a folder next to "
      "your project and the reel finds it. A clip with no known original plays alone."),
     ("Compare two projects",
-     "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
-     "project differ from another project of the same game, side by side.\n\n"
+     "**Project ▾ > Compare projects…** shows how the open project differs from another project of the same game, "
+     "side by side: pictures, scenes, themes, text, videos, sounds, music modes, options and modes.\n\n"
      "1. Pick the **Project To Compare (B)**. The open project is **(A)**.\n"
      "2. Pick a **Reference For (A)** if you have one: an untouched extraction of "
      "the original game, in the same version as the project. PAD can then say who "
@@ -5737,9 +5755,18 @@ GENERAL_CONTENT = [
      "draws, and its lines' colors and words. If (B) has themes that show the scene in "
      "their own way, PAD asks which of your themes each one goes into. The letters of a font are a row of their own under "
      "Pictures.\n\n"
+     "**Save pack…** saves the ticked rows in one file, to merge into another project later or on another PC. "
+     "**Open pack…** uses that file in place of Project B. Compare, tick and merge as usual. A pack holds only the "
+     "files its rows need, and no folder names from your PC.\n\n"
      "**Themes** lists what each theme of (B) shows in its own way: scenes, fonts, video look, videos and music mode. "
      "It is compared with your theme of the same name, or with theme 1 if you have none. Tick what you want and PAD asks "
      "which theme it goes into, or makes a new one.\n\n"
+     "**Videos** and **Audio** play both files side by side. A merge copies them into (A), in the folder "
+     "**Merged files**, and picks them on its tabs.\n\n"
+     "**Service menu** lists the layout and every option. An option, a layout or a mode takes the place of the one (A) "
+     "has. The two are not mixed. Server addresses and passwords are never compared or copied.\n\n"
+     "If the two projects are not the same game version, PAD pairs their sounds and videos first. What has no sure "
+     "partner is counted, not listed.\n\n"
      "If (A) already has changes of its own, PAD makes a backup of them first. "
      "**Undo merge** takes the merge back until you close PAD, and (B) is never changed. To go the other way, open project (B) and compare "
      "again."),

@@ -241,16 +241,16 @@ CORE_ROWS = [
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
-    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
-    ("Emulator boot shown as steps", _boot_steps),       # PAD-2348 Stern Spike 2 first
+    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2, PAD-2381 Spike 3
+    ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
-    ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first
+    ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first, PAD-2392 most others
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
-    ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2 first
+    ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
@@ -322,8 +322,8 @@ PORTS = {
     "Random clips": [("PAD-2358", _PROC)],
     "Expression Lights": [("PAD-2358", _PROC)],
     "Write list shows settings, clips and modes": [("PAD-2359", _OTHERS + ["CGC", "Spike 1"])],
-    "Auto-transcribe": [("PAD-2360", _OTHERS + ["Pedretti"])],
-    "Callouts by voice": [("PAD-2360", _OTHERS + ["Pedretti"])],
+    "Auto-transcribe": [("PAD-2425", ["Pedretti"])],
+    "Callouts by voice": [("PAD-2425", ["Pedretti"])],
     "Music ID": [("PAD-2361", ["CGC", "AP", "DP", "Pedretti", "JJP", "PB", "BoF"])],
     "Modes in a mod pack": [("PAD-2363", _OTHERS + ["CGC", "Spike 1"])],
     "Transfer to a new version": [("PAD-2364", _OTHERS + ["CGC", "Pedretti", "Spike 1", "SAM"])],
@@ -336,22 +336,16 @@ PORTS = {
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Theme video look and music": [("PAD-2377", ["Spike 3"])],
-    "Emulator starts without a boot after an edit": [("PAD-2381", ["Spike 3"])],
-    "See it in the game": [("PAD-2382", ["CGC"])],
     "Remote access": [("PAD-2383", ["CGC"])],
     "Network": [("PAD-2383", ["CGC"])],
     "Score feed": [("PAD-2383", ["CGC"])],
     "Phone page": [("PAD-2383", ["CGC"])],
-    "Partition Explorer": [("PAD-2385", ["Spike 1"]), ("PAD-2386", ["CGC"])],
-    "Direct card access": [("PAD-2385", ["Spike 1"])],
-    "Save card as image": [("PAD-2385", ["Spike 1"]), ("PAD-2386", ["CGC"])],
+    "Partition Explorer": [("PAD-2386", ["CGC"])],
+    "Save card as image": [("PAD-2386", ["CGC"])],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
-    "Watch a Blocks mode run": [("PAD-2392", ["Spike 3", "JJP", "PB", "Spooky", "BoF"])],
     "Translate": [("PAD-2402", _OTHERS + ["CGC", "Pedretti", "Spike 3", "Spike 1", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],
-    "Emulator boot shown as steps": [("PAD-2414", _OTHERS + ["Spike 3", "Spike 1"])],
-    "Quiet hours": [("PAD-2415", ["Spike 3"])],
 }
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
@@ -382,6 +376,12 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Partition Explorer", {"AP"},
+     "an American Pinball update is a set of loose files, with no disk image to look inside"),
+    ("Partition Explorer", {"Pedretti"},
+     "a Funhouse 2.0 update is a plain zip, with no disk image to look inside"),
+    ("Save card as image", {"JJP", "DP"},
+     "the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy"),
     ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
      "these have no Replace tabs to open while an Extract runs"),
     ("Scenes", {"JJP", "PB", "Pedretti", "DP"},

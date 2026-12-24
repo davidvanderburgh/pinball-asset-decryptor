@@ -154,6 +154,7 @@ if [ "$(uname -s)" = Darwin ] && ! under_home "$APP"; then
     # over the top, never rm -rf first: a live box has this folder mounted
     cp -R "$T/spooky_emu" "$T/proc_emu" "$T/ap_emu" "$STAGE/tools"/ \
         && cp -R "$T/spike2_emu/pfweb.py" "$T/spike2_emu/pfpage" "$STAGE/tools/spike2_emu"/ \
+        && cp "$T/blkwatch_core.py" "$STAGE/tools"/ \
         && cp "$T/spike2_emu/docker/boxctl.py" "$STAGE/tools/spike2_emu/docker"/ \
         && cp "$APP/pinball_decryptor/plugins/spooky/games.py" \
               "$STAGE/pinball_decryptor/plugins/spooky"/ || {

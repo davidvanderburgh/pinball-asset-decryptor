@@ -322,7 +322,7 @@ class VoicesMixin:
 
     def _vg_words(self, rels):
         """``[(words, sure)]`` of what each of *rels* says: its callouts.csv words where its name still has them, else
-        its name."""
+        its name.  Where no file is renamed (PAD-2360) the name is a code, so its callouts.csv words count alone."""
         from ..core import name_memory, voice_groups
         from ..core.transcribe import CALLOUTS_CSV, CalloutsFile
         labels = [(name_memory.split_decode_name(os.path.basename(r)) or ("", os.path.splitext(os.path.basename(r))[0], ""))[1]
@@ -336,10 +336,13 @@ class VoicesMixin:
                 texts = {find(row): " ".join(got.get(row, "text").split()) for row in got.rows}
             except (OSError, ValueError, csv.Error):
                 texts = {}
+        renames = getattr(self.mfr, "transcribe_renames", False)
         out = []
         for rel, label, (words, sure) in zip(rels, labels, voice_groups.spoken_words(labels)):
             text = texts.get(rel, "")
-            if label and voice_groups.code_words(label) is None and self._words_make(rel, text, label):
+            if text and not renames:
+                words, sure = text, True
+            elif label and voice_groups.code_words(label) is None and self._words_make(rel, text, label):
                 words = text
             out.append((words, sure and bool(re.search(r"\w", words))))
         return out

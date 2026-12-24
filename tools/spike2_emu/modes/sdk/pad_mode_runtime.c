@@ -19805,6 +19805,27 @@ static int phrase_has(const char *key)
     return 0;
 }
 static int frame_released;                      /* the entry's top was backed out of: the start menu has the flippers */
+/* DoomWalrus666 (2026-12-24: "When entering the home team menu I have to press the action button twice to select my
+ * user. When I go to Game Mode select it's already cycling through the sub menu of Standard"): the game draws its start
+ * menu on under its Home Team and Insider screens, and PAD's folders took the Action meant for them. The game's
+ * overlay says whose the buttons are (sty_overlay_read, read at the menu's frame): 1 = its own screen has them - PAD's
+ * menu stays as it is, its List and help line off the screen, until the plain menu or the game-mode select is up */
+static int frame_overlay;
+static int frame_overlay_read(void);            /* below, by the co-op step's */
+/* PAD-2420 (DoomWalrus666: "Game Mode select ... should always start at the top level"): the Home Team screen's
+ * game-mode select is up - PAD's menu, each time from its top level. The game takes the entry under it on Action and goes
+ * back to the roster; closed without one, the entry picked before stands */
+static int frame_modes, frame_modes_took;
+static int frame_modes_read(void);              /* below, by frame_overlay_read */
+static unsigned long frame_go_ms;               /* pm_ms() | 1 of the press that begins the menu's game, 0 none: its pick
+                                                 * holds through a login between (frame_go_holds) */
+#define FRAME_GO_MS 180000ul
+/* whether the menu's pick still goes in, `since_frame` ms after its last frame (tests lift it verbatim): `within` ms
+ * without a press on the live menu, FRAME_GO_MS after one (`since_go`, ~0: none) */
+static int frame_go_holds(unsigned long since_frame, unsigned long since_go, unsigned long within)
+{
+    return since_frame < within || since_go < FRAME_GO_MS;
+}
 /* Simon (2026-12-14: "Every folder must be individually settable to have a list or a step system ... sometimes it is
  * just better if you only have a couple of options to be able to navigate without going to a list"): modeselect.cfg
  * `fstyle <folder path>|step|back|list` - that folder's own style; a folder with none (and the top) follows `style` */
@@ -19833,8 +19854,8 @@ static void fstyle_line(const char *p)          /* fstyle <path>|<style> */
 }
 /* Simon (2026-12-23: "Add a button on any folder (that can have the step function) to take the global switch for alt
  * text ... by default step folders do NOT accept the alt text"): modeselect.cfg `falt <folder path>` - that folder's
- * text swaps: closed, the line under its name takes turns with PRESS ACTION; open, the hint line takes turns with how to
- * go back (frame_remind_now). `remind off` switches both off for every folder */
+ * text swaps: closed, the line under its name takes turns with PRESS ACTION. Every open folder's hint line takes turns with how to
+ * go back (frame_remind_now, PAD-2420). `remind off` switches both off for every folder */
 #define FALTS 64
 #define FALT_MS 3000ul
 static char falts[FALTS][64];
@@ -20436,6 +20457,38 @@ static void frame_ver_action(void)
     frame_resay = 1;
 }
 
+/* the menu's frame: the Home Team game-mode select opens (`up` 1: PAD's top level, the entry before remembered) or
+ * closes (no entry taken: that one again) */
+static void frame_modes_step(int up)
+{
+    static char was_path[FRAME_PATH_MAX];
+    static int was_sub;
+    static typeof(fver) was_ver;
+    if (up == frame_modes) return;
+    frame_modes = up;
+    if (up) {
+        str_copy(was_path, sizeof was_path, frame_path, sizeof frame_path);
+        was_sub = frame_sub;
+        was_ver = fver;
+        frame_modes_took = 0;
+        frame_path[0] = 0;
+        frame_sub = 0;
+        say("challenge menu: the Home Team game-mode select opened - from the top level");
+    } else if (!frame_modes_took) {
+        str_copy(frame_path, sizeof frame_path, was_path, sizeof was_path);
+        frame_sub = was_sub;
+        fver = was_ver;
+        say("challenge menu: the Home Team game-mode select closed with nothing taken - as it was before");
+    } else say("challenge menu: the Home Team game-mode select closed - the entry taken stands");
+    frame_released = 0;
+    frame_resay = 1;
+    flist_back = 0;                                           /* no press or hold goes from one screen to the other */
+    flist_both_ms = 0;
+    fone_ms = 0;
+    fact_held = 0;
+    flist_snap_ms = 0;
+}
+
 static void challenge_menu_frame(pm_reg *r)
 {
     unsigned char *sp = FULL_SP(r);
@@ -20516,6 +20569,14 @@ static void challenge_menu_frame(pm_reg *r)
         if (fbar_att) fback_ms = pm_ms() | 1ul;            /* (the attract bar's own: off with it) */
     }
     frame_ms = pm_ms() | 1ul;
+    frame_overlay = frame_overlay_read();
+    if (frame_overlay) {                                     /* its flippers and holds are not PAD's either */
+        r[breg] &= ~(lbit | rbit);
+        flist_back = 0;
+        flist_both_ms = 0;
+        fone_ms = 0;
+        fact_held = 0;
+    }
     /* PAD-1715: the folders - only where Start on one can be held back (the game's start wrapped; a `moved` menu has
      * none): elsewhere each mode is a step of its own as before */
     folders = !moved && frame_act_id() != 0u;          /* Simon (2026-12-13): co-op's Action, else modeselect.cfg's */
@@ -20526,7 +20587,9 @@ static void challenge_menu_frame(pm_reg *r)
         /* Simon (2026-12-17, emulator): taken over, the cursor never arrives from a game entry beside ours, so a menu
          * closed on its BACK step opened on it again - a new menu starts on its first entry */
         if (msel_takeover) frame_sub = 0;
+        frame_modes = 0;
     }
+    frame_modes_step(frame_modes_read());
     mt = challenge_frame_level(n, own, folders, "", top, frame_comp_top);
     m = frame_path[0] ? challenge_frame_level(n, own, folders, frame_path, items, frame_comp_in) : mt;
     if (frame_path[0] && !m) {                               /* the folder's modes gone: the top */
@@ -20652,6 +20715,7 @@ static void challenge_menu_frame(pm_reg *r)
         int listing = frame_lists() && (frame_path[0] || msel_takeover) && !leaving && flist_font();   /* Simon
                                                               * (2026-12-13): the List; (2026-12-17) the top too */
         int back_row;
+        if (frame_overlay) listing = 0;                      /* 2026-12-24: no List over the Home Team screen */
         if (frame_sub < 0 || frame_sub >= m + (frame_backs() ? 1 : 0)) frame_sub = 0;
         back_row = frame_backs() && frame_sub == m;          /* the BACK step / row, last of every level */
         item = back_row ? 0 : items[frame_sub];
@@ -20712,6 +20776,8 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && msel_takeover && frame_path[0])  /* Simon (2026-12-18): inside a folder, the item under */
             pm_message_set((unsigned)msg, fver.base ? frame_ver_line(name)   /* the folder's name */
                            : item < 0 && !back_row && falt_open_now(name) ? falt_open_now(name) : name);
+        if (msel_takeover && frame_overlay) shelp_show(0);   /* 2026-12-24: nor its help */
+        else
         if (msel_takeover)                                   /* Simon (2026-12-18): the picked item's help, smaller,
                                                               * on a line of its own above the button hint */
             shelp_show(leaving || listing || back_row ? 0
@@ -20867,8 +20933,8 @@ static void challenge_menu_frame(pm_reg *r)
 static const char *frame_remind_now(void)
 {
     if (!fremind || !msel_takeover || !frame_path[0] || flist_up || fhold_side == FHOLD_NONE || frame_released
-        || !falt_is(frame_path))                             /* Simon (2026-12-23): the folder's own switch */
-        return 0;
+        || frame_overlay)                                    /* PAD-2420 (DoomWalrus666: no words said both flippers go */
+        return 0;                                            /* back): every open folder's, not only a swapping one's */
     if (!(frame_on && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul)) return 0;
     if ((pm_ms() / FREMIND_MS) % 2ul == 0ul) return 0;
     return fhold_side == FHOLD_LEFT ? "HOLD LEFT FLIPPER TO GO BACK"
@@ -27323,6 +27389,17 @@ static void sty_overlay_read(void)
     }
 }
 
+/* 1 = the game's Home Team or Insider screen has the buttons (its roster, a login, PRESS ACTION TO START GAME), 0 the
+ * plain menu or its game-mode select - PAD's menu's (or the port names no overlay). Read at the menu's frame */
+static int frame_overlay_read(void)
+{
+    if (!pm_port_value("comp_menu_overlay_state", 0) || !pm_port_value("comp_menu_overlay_sub", 0)) return 0;
+    sty_overlay_read();
+    return smn.ov == STY_OV_LOGIN || smn.ov == STY_OV_START;
+}
+
+static int frame_modes_read(void) { return smn.ov == STY_OV_MODES; }   /* PAD-2420: after frame_overlay_read */
+
 /* PAD-1449 round 3 (DoomWalrus666: "There should not be a single entry for each type, as that is too many. There
  * should be: Standard, Challenge, Co-op, Teams ... And when choosing one, the dialog opens to select Regular,
  * characters, or enhanced. Once a version is selected, the game starts"): on the index menus the three TEAM PLAY
@@ -27806,6 +27883,15 @@ static int challenge_frame_edge(unsigned id, int press)
             say("challenge menu: both flippers down in attract - the bar fills while they are held");
         }
     }
+    if (press && id && id == ci.start_sw)                    /* the Start that begins the menu's game, or another's */
+        frame_go_ms = frame_ms && pm_ms() - (frame_ms & ~1ul) <= 500ul ? pm_ms() | 1ul : 0ul;
+    if (press && frame_overlay && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul) {   /* the Home Team screen's */
+        if (id && id == frame_act_id()) {
+            if (ci.start_sw) frame_go_ms = pm_ms() | 1ul;     /* (PRESS ACTION TO START GAME begins it too) */
+            say("challenge menu: Action is the Home Team screen's - PAD's menu leaves it alone");
+        }
+        return 0;
+    }
     if (id && (id == flist_l || id == flist_r)) {          /* Simon (2026-12-14): every style backs out on both */
         unsigned long now = pm_ms();
         int me = id == flist_r;
@@ -27839,6 +27925,21 @@ static int challenge_frame_edge(unsigned id, int press)
                     say("challenge menu: both flippers down on MODE CHALLENGE - held %lu ms is BACK", fhold_need);
                 return 1;
             }
+        }
+    }
+    if (press && frame_modes && id && id == frame_act_id() && frame_on && frame_ms
+        && pm_ms() - (frame_ms & ~1ul) <= 500ul) {            /* PAD-2420: on an entry in the Home Team select */
+        int kind = challenge_frame_hint_kind();
+        if (kind == 6 && !fver.open) {                        /* its versions first */
+            frame_eat_id = id;
+            frame_ver_action();
+            return 1;
+        }
+        if (kind == 0 || kind == 4 || kind == 5 || kind == 6) {
+            if (kind == 6) frame_ver_action();                /* the version shown */
+            frame_modes_took = 1;
+            say("challenge menu: Action in the Home Team game-mode select - the game takes the entry shown");
+            return 0;                                         /* the game's too: it goes back to the roster */
         }
     }
     if (fhold_side == FHOLD_ACTION && id && id == frame_act_id()) {   /* Simon (2026-12-19): Action is the hold */
@@ -28002,8 +28103,36 @@ static int sty_hint_find(void)
     return -1;
 }
 
+/* PAD-2420: the Home Team game-mode select has a hint line of its own ("USE FLIPPERS AND ACTION BUTTON TO SELECT GAME
+ * MODE"): in an open folder it takes turns with how to go back, as the start menu's does. `words` 0: the game's */
+#define FSELECT_HINT_ID 0xC00B0u
+static void frame_select_hint(const char *words)
+{
+    static int idx = -2, on;
+    if (idx == -2) {
+        unsigned n, i;
+        const char ***slot, *w;
+        idx = -1;
+        if (!(can & PM_CAN_MESSAGES) || !data("message_count") || !data("message_table")) return;
+        n = *(unsigned *)(unsigned long)data("message_count");
+        for (i = 0; i < n && i < 20000u && idx < 0; i++) {
+            slot = message_slot(i);
+            if (*slot && (w = (*slot)[0]) && sf_has(w, "flippers and action") && sf_has(w, "to select game mode"))
+                idx = (int)i;
+        }
+    }
+    if (idx < 0) return;
+    if (words) {
+        if (message_borrow(FSELECT_HINT_ID, (unsigned)idx, words)) on = 1;
+    } else if (on) {
+        pm_message_restore(FSELECT_HINT_ID);
+        on = 0;
+    }
+}
+
 static void sty_menu_hint(int chooser)
 {
+    frame_select_hint(frame_remind_now());
     if (sty_hint_idx == -2) sty_hint_idx = sty_hint_find();
     if (sty_hint_idx < 0) return;
     if (!chooser && !smn.open && !smn.taken && frame_remind_now()) {   /* Simon (2026-12-19): how to go back */
@@ -28157,9 +28286,12 @@ static void frame_coop_begin(void)
 {
     unsigned kinds[TEAM_KIND_LAST], kind = fcoop.kind, style = fcoop.style;
     unsigned long at = fcoop.ms;
+    unsigned long go = frame_go_ms;
     fcoop.ms = 0;
     fcoop_timed = 0;
-    if (!at || pm_ms() - (at & ~1ul) >= FRAME_COOP_START_MS) return;   /* the menu showed it as the game began */
+    frame_go_ms = 0;
+    if (!at || !frame_go_holds(pm_ms() - (at & ~1ul), go ? pm_ms() - (go & ~1ul) : ~0ul, FRAME_COOP_START_MS))
+        return;                                               /* the menu showed it as the game began */
     if (fcoop.minutes) {                          /* Simon (2026-12-20): a timed one - its clock at the first ball */
         fcoop_timed = fcoop.minutes;
         say("co-op entry: timed, %d minute(s) - the clock and ball save begin with the first ball", fcoop.minutes);
@@ -28182,6 +28314,9 @@ static void frame_coop_begin(void)
         tm.kind = 0;
         tm.seen_ms = pm_ms();
         smn.go_style = sty_grid_style(own, style);
+        smn.go_kind = own;                        /* DoomWalrus666 (2026-12-24: "it gives me the choice AGAIN"): whose
+                                                   * style it is - without it ball 1 found none taken and asked */
+        smn.go_team = 0;
         smn.go_ms = pm_ms() | 1ul;
         say("co-op entry: the game begins as the game's %s %s", own == STY_STANDARD ? "STANDARD" : "challenge",
             STY_NAMES[smn.go_style - 1]);
@@ -32041,6 +32176,8 @@ static unsigned coop_lobby_due(unsigned armed, unsigned size, unsigned done, int
 static unsigned coop_start_game_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3, unsigned s0)
 {
     unsigned ret;
+    if (!frame_go_holds(~0ul, frame_go_ms ? pm_ms() - (frame_go_ms & ~1ul) : ~0ul, 0ul))   /* 2026-12-24: begun on the
+                                                               * menu, a login between - its pick is this game's */
     challenge_frame_stale();                                  /* PAD-1715: no pick left behind */
     if (sty_menu_held()) return 0;                            /* PAD-1449 round 4: the menu's Action is the step's */
     sty_menu_begin();                                         /* PAD-1449 round 4: the menu's pick, no wait */
@@ -41541,52 +41678,67 @@ static void hist_arm(void)
                                     : "no GAME HISTORY row");
 }
 
-/* ---- PAD-2339: quiet hours ----
+/* ---- PAD-2339: quiet hours (PAD-2415: on Spike 3 too) ----
  *
  * Between a start and an end time the machine plays no louder than a level the owner chose, with the knocker and the
- * shaker off. quiet.cfg (/usr/local/padmode on a card, /dump in the rig; quiet_hours.py cfg_text):
+ * shaker off. quiet.cfg (beside the runtime on a card, /dump in the rig; quiet_hours.py cfg_text, cfg_text_wide):
  *   row <the QUIET HOURS row's value>   an address, or MSET_BASE + 4k on the shared rows; 0 Off (its default), 1 On
  *   start <min>, end <min>              minutes after midnight; start > end goes past midnight, equal is never
- *   percent <0-100>                     the level as the game's own mixer percent
+ *   percent <0-100>                     Spike 2: the level as the game's own mixer percent
+ *   level <0-63>                        Spike 3: the level as the machine's volume bar has it
  *   clock <address>                     the game's "local time now" (out, 0): 0 when the clock was never set
+ *   amp <address>, levels <address>     Spike 3: the game's set(channel, float dB), and the dB it keeps for each channel
  *   off <adjustment id> [value]         a setting answered 0 inside the hours (the knocker, the shakers); up to 6. With
  *                                       a value, only where the operator's own is that (Q24 OPTION 2 is a knocker on
  *                                       that driver, 1 is another accessory, which stays). Only the code that fires
- *                                       them gets the 0 (quiet_asked): the operator menu shows what is stored
+ *                                       them gets the 0: the operator menu shows what is stored
+ *   reader <adjustment id> <address>    where that code goes on after reading the setting. The KNOCKER settings page
+ *                                       reads its setting by number too, so the call alone does not tell them apart; a
+ *                                       setting with no reader is told by its call (quiet_asked, Spike 2)
  *   only                                the card carries nothing else of ours
+ * Addresses are the program file's; a Spike 3 program's are moved by its load address.
  *
  * Nothing stored is changed, so a power cut inside the hours leaves the operator's settings as they were. Whether it
  * is quiet is worked out from the clock each time, so a machine switched on inside the hours is quiet too.
- * The volume: the game sets the codec's "PCM" on ctl backbox and ctl cabinet through alsa-lib's simple mixer, on every
- * title by name, so those calls are exported here and pass on to alsa-lib's. The game's own last value is kept per card;
- * inside the hours the lower of it and ours goes out, and each edge sets both cards again. "Headphone" is not touched. */
+ * The volume on Spike 2: the game sets the codec's "PCM" on ctl backbox and ctl cabinet through alsa-lib's simple mixer,
+ * on every title by name, so those calls are exported here and pass on to alsa-lib's. On Spike 3 the game sets its
+ * amplifier itself, so its own set is wrapped: channel 0 is the master (once, at boot), 1 and 2 the backbox, 3 the
+ * cabinet. Either way the game's own last value is kept; inside the hours the lower of it and ours goes out, and each
+ * edge sets them again. The headphones have a level of their own and are not touched. */
+#define QUIET_OFFS    6
+#define QUIET_READERS 16
 #if PM_A64
-/* parity: a Spike 3 program's volume and clock calls are not mapped yet */
-static void quiet_tick(void) { }
-static void quiet_arm(void) { }
-static int quiet_wanted(void) { return 0; }
-static int quiet_cfg_only(void) { return 0; }
-static int quiet_adj_off(unsigned id, unsigned v, unsigned long from) { (void)id; (void)v; (void)from; return 0; }
+#define QUIET_CHANNELS 4                         /* the amplifier's: 0 is left alone */
+static const char *const QUIET_CFGS[] = { "/games/pad/padmode/quiet.cfg", "/dump/quiet.cfg" };
 #else
 #define QUIET_CARDS 2
 #define QUIET_SLOTS 8
-#define QUIET_OFFS  6
 static const char *const QUIET_CFGS[] = { "/usr/local/padmode/quiet.cfg", "/dump/quiet.cfg" };
 static const char *const QUIET_CTL[QUIET_CARDS] = { "backbox", "cabinet" };
+#endif
 static struct {
     pm_addr row;
     int (*clock)(void *out, int raw);
-    int start, end, percent, only, n_off;
-    unsigned short off[QUIET_OFFS];
+    int start, end, only, n_off, n_reader;
+    int level;                                   /* percent on Spike 2, the volume bar's 0-63 on Spike 3 */
+    unsigned short off[QUIET_OFFS], reader_id[QUIET_READERS];
     short off_when[QUIET_OFFS];                  /* -1: whatever the operator's value is */
+    unsigned long reader[QUIET_READERS];
     volatile int now;                            /* 1: inside the hours, row On, clock set */
     int again;                                   /* the edge's volume once more a second later */
     int told_clock, told_off;
     unsigned long looked;
+#if PM_A64
+    unsigned long amp, levels;
+    unsigned long (*set_db)(unsigned, float);    /* the game's own (the wrap's trampoline) */
+    volatile float own[QUIET_CHANNELS];          /* the dB the game last asked for */
+    volatile int known[QUIET_CHANNELS];
+#else
     volatile long own[QUIET_CARDS];              /* the game's own last raw value, -1: none yet */
     void *mixer[QUIET_SLOTS], *id[QUIET_SLOTS], *elem[QUIET_SLOTS];
     signed char mixer_card[QUIET_SLOTS], elem_card[QUIET_SLOTS];
     unsigned n_mixer, n_id, n_elem;
+#endif
 } quiet;
 
 static int quiet_wanted(void) { return quiet.row != 0; }
@@ -41621,6 +41773,7 @@ static int quiet_look(int *minute)
     return on && m >= 0 && quiet_inside(m, quiet.start, quiet.end);
 }
 
+#if !PM_A64
 /* the setting a call that returns to `from` asks for by number: the last `mov r0, #n` or `movw r0, #n` before its `bl`,
  * else -1. The code that fires the knocker or the shaker asks that way on every Spike 2 title; the operator menu and a
  * settings backup go through all the settings with a variable, and must show and save what the operator picked. */
@@ -41640,13 +41793,31 @@ static int quiet_asked(const unsigned *from)
     return -1;
 }
 
+#endif
+
+/* the call that returns to `from` read setting `id` to fire something */
+static int quiet_fires(unsigned id, unsigned long from)
+{
+    int k, listed = 0;
+    for (k = 0; k < quiet.n_reader; k++)
+        if (quiet.reader_id[k] == id) {
+            if (quiet.reader[k] == from) return 1;
+            listed = 1;
+        }
+#if PM_A64
+    return 0;
+#else
+    return !listed && !(from & 3) && from >= 0x1000 && quiet_asked((const unsigned *)from) == (int)id;
+#endif
+}
+
 static int quiet_adj_off(unsigned id, unsigned v, unsigned long from)
 {
     int k;
     if (!quiet.now) return 0;
     for (k = 0; k < quiet.n_off; k++)
         if (quiet.off[k] == id && (quiet.off_when[k] < 0 || (unsigned)quiet.off_when[k] == (v & 0xffffu))) {
-            if (from & 3 || from < 0x1000 || quiet_asked((const unsigned *)from) != (int)id) return 0;
+            if (!quiet_fires(id, from)) return 0;
             if (quiet.told_off < 12) {
                 quiet.told_off++;
                 say("quiet hours: the game read setting %u (%u) - answered 0 (off)", id, v & 0xffffu);
@@ -41656,6 +41827,51 @@ static int quiet_adj_off(unsigned id, unsigned v, unsigned long from)
     return 0;
 }
 
+#if PM_A64
+#define QUIET_LEVEL "%d of 63"
+/* what goes out for the game's own `db`: no louder than the night level, turned into dB as the game turns its volume
+ * bar's (tests lift it verbatim) */
+static float quiet_db(float db, int level)
+{
+    float cap = level > 0 ? -50.0f + 0.8125f * (float)level : -103.5f;
+    return db < cap ? db : cap;
+}
+
+static unsigned long quiet_set_db(unsigned ch, float db)
+{
+    ch &= 0xffu;
+    if (ch && ch < QUIET_CHANNELS) {
+        quiet.own[ch] = db;
+        quiet.known[ch] = 1;
+        /* the clock itself, not the last tick's answer: the first volume of a boot comes before the ticks */
+        if (quiet.now || quiet_look(0)) db = quiet_db(db, quiet.level);
+    }
+    return quiet.set_db(ch, db);
+}
+
+static void quiet_apply(void)
+{
+    unsigned c;
+    for (c = 1; c < QUIET_CHANNELS; c++)
+        if (quiet.known[c]) quiet.set_db(c, quiet.now ? quiet_db(quiet.own[c], quiet.level) : quiet.own[c]);
+}
+
+/* the game's own set wrapped, starting from what it has set already: 1 when it is */
+static int quiet_volume_arm(void)
+{
+    unsigned c;
+    if (!quiet.amp || !maps_has(quiet.amp, 8, MAP_R | MAP_X)
+        || !maps_has(quiet.levels, QUIET_CHANNELS * sizeof(float), MAP_R))
+        return 0;
+    for (c = 1; c < QUIET_CHANNELS; c++) {
+        quiet.own[c] = ((const volatile float *)quiet.levels)[c];
+        quiet.known[c] = quiet.own[c] < 0.0f;    /* 0: not set yet, and its own set comes by here */
+    }
+    quiet.set_db = (unsigned long (*)(unsigned, float))hook_wrap(quiet.amp, (void *)quiet_set_db);
+    return quiet.set_db != 0;
+}
+#else
+#define QUIET_LEVEL "%d%%"
 static void *quiet_next(const char *name) { return dlsym((void *)-1L /* RTLD_NEXT */, name); }
 
 static long quiet_cap(void *elem, long own)
@@ -41664,7 +41880,7 @@ static long quiet_cap(void *elem, long own)
     long lo = 0, hi = 0, cap;
     if (!range) range = (int (*)(void *, long *, long *))quiet_next("snd_mixer_selem_get_playback_volume_range");
     if (!range || range(elem, &lo, &hi) < 0 || hi <= 0) return own;
-    cap = quiet.percent * hi / 100;              /* as the game turns its percent into the codec's value */
+    cap = quiet.level * hi / 100;              /* as the game turns its percent into the codec's value */
     if (cap < lo) cap = lo;
     return own < cap ? own : cap;
 }
@@ -41784,6 +42000,9 @@ static void quiet_apply(void)
     }
 }
 
+static int quiet_volume_arm(void) { return 1; }  /* the exports above: they are there from the start */
+#endif
+
 static void quiet_tick(void)
 {
     unsigned long now;
@@ -41797,8 +42016,9 @@ static void quiet_tick(void)
         quiet.now = is;
         quiet.told_off = 0;
         if (is)
-            say("quiet hours: on at %02d:%02d (%02d:%02d to %02d:%02d) - volume at %d%% or lower, knocker and shaker off",
-                m / 60, m % 60, quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.percent);
+            say("quiet hours: on at %02d:%02d (%02d:%02d to %02d:%02d) - volume at " QUIET_LEVEL " or lower, knocker and "
+                "shaker off",
+                m / 60, m % 60, quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.level);
         else if (m >= 0)
             say("quiet hours: over at %02d:%02d - the machine's own volume, knocker and shaker", m / 60, m % 60);
         else
@@ -41813,11 +42033,13 @@ static void quiet_tick(void)
 
 static void quiet_arm(void)
 {
-    char raw[512];
+    char raw[1024];
     long n = -1, i, start = 0;
     unsigned k;
+#if !PM_A64
     quiet.own[0] = quiet.own[1] = -1;
-    quiet.start = quiet.end = quiet.percent = -1;
+#endif
+    quiet.start = quiet.end = quiet.level = -1;
     for (k = 0; k < sizeof QUIET_CFGS / sizeof QUIET_CFGS[0] && n < 0; k++)
         n = pm_read_file(QUIET_CFGS[k], raw, sizeof raw - 1);
     if (n <= 0) return;
@@ -41836,8 +42058,19 @@ static void quiet_arm(void)
             if (str_starts(l, "row ") || str_starts(l, "row\t")) row = v ? setting_addr((pm_addr)v) : 0;
             else if (str_starts(l, "start ")) quiet.start = (int)v;
             else if (str_starts(l, "end ")) quiet.end = (int)v;
-            else if (str_starts(l, "percent ")) quiet.percent = (int)v;
-            else if (str_starts(l, "clock ")) quiet.clock = (int (*)(void *, int))v;
+#if PM_A64
+            else if (str_starts(l, "level ")) quiet.level = (int)v;
+            else if (str_starts(l, "amp ")) quiet.amp = v + game_base;
+            else if (str_starts(l, "levels ")) quiet.levels = v + game_base;
+#else
+            else if (str_starts(l, "percent ")) quiet.level = (int)v;
+#endif
+            else if (str_starts(l, "clock ")) quiet.clock = v ? (int (*)(void *, int))(v + game_base) : 0;
+            else if (str_starts(l, "reader ") && quiet.n_reader < QUIET_READERS) {
+                quiet.reader_id[quiet.n_reader] = (unsigned short)v;
+                v = (unsigned long)number(&p, &ok);
+                if (ok) quiet.reader[quiet.n_reader++] = v + game_base;
+            }
             else if (str_starts(l, "off ") && quiet.n_off < QUIET_OFFS) {
                 quiet.off[quiet.n_off] = (unsigned short)v;
                 v = (unsigned long)number(&p, &ok);
@@ -41848,21 +42081,25 @@ static void quiet_arm(void)
         say("quiet hours: no QUIET HOURS row - never quiet");
         return;
     }
-    if (quiet.start < 0 || quiet.start > 1439 || quiet.end < 0 || quiet.end > 1439 || quiet.percent < 0
-        || quiet.percent > 100 || !quiet.clock || !maps_has((unsigned long)quiet.clock, 8, MAP_R)) {
+    if (quiet.start < 0 || quiet.start > 1439 || quiet.end < 0 || quiet.end > 1439 || quiet.level < 0
+        || quiet.level > (PM_A64 ? 63 : 100) || !quiet.clock || !maps_has((unsigned long)quiet.clock, 8, MAP_R)) {
         say("quiet hours: quiet.cfg has no usable times, level or clock - never quiet");
+        return;
+    }
+    quiet.row = row;                             /* before the wraps: the game may call them at once */
+    if (!quiet_volume_arm()) {
+        quiet.row = 0;
+        say("quiet hours: the game's own volume call is not where quiet.cfg says - never quiet");
         return;
     }
     if (quiet.n_off && !adj_wrap_arm()) {
         quiet.n_off = 0;
         say("quiet hours: the knocker and shaker stay on - the game's settings cannot be answered for on this title");
     }
-    quiet.row = row;
-    say("quiet hours: armed - %02d:%02d to %02d:%02d, volume at %d%% or lower, %d setting(s) off, when the service menu's "
-        "QUIET HOURS is On", quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.percent,
+    say("quiet hours: armed - %02d:%02d to %02d:%02d, volume at " QUIET_LEVEL " or lower, %d setting(s) off, when the "
+        "service menu's QUIET HOURS is On", quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.level,
         quiet.n_off);
 }
-#endif
 
 /* ---- PAD-1668: VIDEO MODES - the operator's say over the card's video modes ------------------------------------------
  * A card that carries a video mode (video_mode_build.py) gets VIDEO MODES in the game's own service menu

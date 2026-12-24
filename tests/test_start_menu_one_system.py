@@ -128,7 +128,7 @@ def test_a_folder_swaps_its_text_only_when_the_owner_switched_it_on(project):
 def test_the_machine_swaps_only_a_folder_the_card_names():
     src = _read(os.path.join(SDK, "pad_mode_runtime.c"))
     remind = src[src.index("static const char *frame_remind_now(void)\n{"):]
-    assert "|| !falt_is(frame_path)" in remind[:remind.index("\n}")]
+    assert "falt_is(" not in remind[:remind.index("\n}")]      # PAD-2420: how to go back shows in every open folder
     closed = src[src.index("static const char *falt_open_now("):]
     closed = closed[:closed.index("\n}")]
     assert "if (!fremind || !falts_n || !name) return 0;" in closed and "if (!falt_is(path)) return 0;" in closed

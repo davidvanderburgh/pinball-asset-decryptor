@@ -186,6 +186,35 @@ def _history_row():
     return (MS.GAME_HISTORY, GH.MENU_VALUES, GH.MENU_NAMES, {"default": GH.MENU_DEFAULT, "help_text": GH.MENU_HELP})
 
 
+def quiet_rows(project, raw=None):
+    """PAD-2415: QUIET HOURS when the Service menu tab ticks it; with the game program *raw*, only where the game's
+    clock, volume and knocker can be found in it (:func:`quiet_refusal` says why not)."""
+    from . import quiet_hours as QH, service_menu as SvM
+    if SvM.QUIET_KEY not in SvM.on_keys(project) or raw is not None and quiet_refusal(raw):
+        return []
+    return [(MS.QUIET_HOURS, QH.MENU_VALUES, (), {"default": QH.MENU_DEFAULT, "help_text": QH.MENU_HELP,
+                                                  "onoff": True})]          # stored 0 / 1, as the runtime reads it
+
+
+def quiet_refusal(raw):
+    """Why quiet hours cannot run on the game program *raw*, "" when they can."""
+    from . import quiet_hours as QH
+    try:
+        QH.facts_wide(raw)
+    except ValueError as e:
+        return str(e)
+    return ""
+
+
+def quiet_no_port(project):
+    """Why nothing on *project*'s card would act on the QUIET HOURS row, "" when the runtime goes on it: the plan needs
+    the build's port, and without one the row would sit in the menu doing nothing."""
+    from .clip_variants import project_title
+    if project_title(project, probe=True) is None:
+        return "the app does not know this game version well enough to run it yet"
+    return ""
+
+
 def video_row_asked(project):
     """PAD-2141: whether the project has a video mode, so VIDEO MODES goes in the operator menu (as on Spike 2: the
     runtime reads the row through videomodes.cfg once the mode is on the card)."""
@@ -269,6 +298,7 @@ def more_rows(project, raw=None):
     return (coop_more_rows(project) + comp_rows(project)
             + ([_video_row()] if video_row_asked(project) else [])
             + ([_history_row()] if history_row_asked(project) else [])
+            + quiet_rows(project, raw)
             + practice_rows(project, raw)
             + battle_rows(project)
             + boot_rows(project))
@@ -441,6 +471,8 @@ _LEFT = {
                      "always play as made (Normal)."),
     MS.GAME_HISTORY: ("Game history: GAME HISTORY could not be added to the operator menu (%s). The machine records "
                       "its games; Machine care turns that off."),
+    MS.QUIET_HOURS: ("Quiet hours: QUIET HOURS could not be added to the operator menu (%s), so this card has no quiet "
+                     "hours."),                                                     # PAD-2415
     MS.MODE_SELECT: ("Practice mode: PRACTICE MODE could not be added to the operator menu (%s), so the card has no "
                      "practice mode."),
     MS.PRACTICE_SAVE: ("Practice mode: PRACTICE BALL SAVE could not be added to the operator menu (%s), so practice "
@@ -467,6 +499,8 @@ _DOES = {
     MS.VIDEO_MODES: "Normal by default. 0 turns the video modes off.",
     MS.GAME_HISTORY: "On by default. Off: the machine records no more games. Clear: it deletes the games it holds and "
                      "stops recording.",
+    MS.QUIET_HOURS: "Off by default. On: the machine turns itself down between the two times you picked, with the "
+                    "knocker and shaker off.",
     MS.MODE_SELECT: "On by default. On: the start menu can begin any of the game's modes, and a practice game sends "
                     "nothing to Insider Connected. Off: the start menu has no Practice entry.",
     MS.PRACTICE_SAVE: "Off by default. It adds seconds to the ball save of each practice ball.",
@@ -564,6 +598,13 @@ def plan(project, reader, work, log=None, image_names=()):
             keys = {w[0] for w in practice_rows(project)}
             left(why, [k for k in (w[0] for w in wanted) if k in keys])
             wanted = [w for w in wanted if w[0] not in keys]
+            if not wanted:
+                return None
+    if MS.QUIET_HOURS in [w[0] for w in wanted]:        # PAD-2415: only where the clock, volume and knocker are found
+        why = quiet_refusal(raw) or quiet_no_port(project)
+        if why:
+            left(why, [MS.QUIET_HOURS])
+            wanted = [w for w in wanted if w[0] != MS.QUIET_HOURS]
             if not wanted:
                 return None
     try:

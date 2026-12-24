@@ -10,6 +10,7 @@
 // game (pinHeck, PAD-320) runs in a window of its own, so it has no button.
 
 import { html, PageHead, Card, Button, PathField, Chip, Note, call } from "../core/ui.js";
+import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
 import { CacheModal } from "./emulate_ap.js";
@@ -52,6 +53,7 @@ export default function EmulateSpooky() {
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate_spooky" s=${s} />
+        <${BootCard} boot=${s.boot} />
         <${Card} title="Status" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`}>
           ${s.state_hint ? html`<div class=${"emu-hint " + (s.tone === "warn" ? "warn" : "")}>${s.state_hint}</div>` : null}
           <div class="kv emu-kv">

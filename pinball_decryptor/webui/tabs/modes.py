@@ -672,6 +672,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         return "apm" if self._apm_on() else "dpm" if self._dpm_on() else "s1m" if self._s1m_on() else "cgm" if self._cgm_on() else ""
 
     def on_manufacturer(self, mfr):
+        self._to_manufacturer()
+        self._watch_show()                      # PAD-2392: a run of the other maker is not this page's
+
+    def _to_manufacturer(self):
         if self._bof_on():                      # PAD-2156
             self.set(jjp={"on": False}, spk={"on": False}, pb={"on": False}, apm={"on": False}, dpm={"on": False},
                      s1m={"on": False}, cgm={"on": False})
@@ -755,6 +759,11 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         # PR #68 review: the window now tells every tab of a project change, and this tab's own trace on the same
         # folder (_hook_vars) already reads it - only without that trace does the window's word count
         if self._project_hooked is None:
+            self._on_project_changed()
+
+    def reread_project(self, folder):
+        """The same project, changed on the disk."""
+        if self._project_hooked is not None:
             self._on_project_changed()
 
     def on_close(self):

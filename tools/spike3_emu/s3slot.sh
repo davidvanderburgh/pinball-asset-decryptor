@@ -34,7 +34,7 @@ APP=${PAD_S3_APP_SLOTS:-5}
 LOCKS=$BASE/.lock
 
 # the scratch of a slot: rebuilt by every run, never read after one
-SCRATCH="games.up games.wk root.wk data.wk connectivity.wk root frames padgl.ring padvid.shm s3vid.feed audio spi.in games.patched"
+SCRATCH="games.up games.wk root.wk data.wk connectivity.wk root frames padgl.ring padvid.shm s3vid.feed audio spi.in games.patched aside s3held"
 
 s3slot_lockfile() { mkdir -p "$LOCKS" 2>/dev/null; echo "$LOCKS/slot$1"; }
 

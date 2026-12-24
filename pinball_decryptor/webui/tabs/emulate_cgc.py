@@ -31,6 +31,7 @@ from .. import compat
 from ...core import rigslot, runtime, timesync
 from .. import emulate_cgc_core as cgc
 from .. import runtime_prompt as _runtime_ui
+from ...plugins.cgc.boot_steps import CgcBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
@@ -583,6 +584,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
         self._starting = True
         self._cancelling = False
         self._started_here = True
+        self._boot_begin(CgcBoot)
         self._set_go("Cancel", True)
 
         env = ["PAD_VISIBLE=1", "PAD_AUDIO=1",
@@ -604,37 +606,23 @@ class EmulateCGCTab(RigTabMixin, TabService):
                     rc = self._run_streaming(
                         cgc.rig_cmd_root("watch.sh", _rig.wsl_path(path),
                                          kind=kind, env=env),
-                        timeout=3600, on_line=self._footer_line)
+                        timeout=3600)
                     # 4: not this rig's game - the other one may know it
                     if rc != cgc.NOT_THIS_RIG or self._cancelling:
                         break
                 if self._cancelling:
                     self._started_here = False
                     self._log("CGC: start canceled.")
-                elif rc not in (0, None):
-                    self._log("CGC: start failed (exit %d). %s"
-                              % (rc, cgc.exit_text(rc)))
-                else:
+                    self._post(self._boot_clear)
+                elif self._start_over(rc, cgc.exit_text(rc)):
                     self._open_switches()
             except Exception as exc:                       # noqa: BLE001
-                self._log("CGC: start failed: %s" % exc)
+                self._start_broke(exc)
             finally:
                 self._release()
 
         threading.Thread(target=work, daemon=True,
                          name="pad-cgc-start").start()
-
-    def _footer_line(self, line):
-        for head, kind, pct, text in cgc.FOOTER_STEPS:
-            if line.startswith(head):
-                self._footer(kind, pct, text)
-                return
-        if line.startswith("progress "):
-            try:
-                pct = int(line.split()[1])
-            except (IndexError, ValueError):
-                return
-            self._footer("copy", pct, "Unpacking the game… %d%%" % pct)
 
     def _stop_async(self):
         if self._refuse_off():
@@ -643,6 +631,7 @@ class EmulateCGCTab(RigTabMixin, TabService):
         self._go_busy = True
         self._started_here = False
         self._set_go("Stopping…", False)
+        self._boot_clear()
         self._close_switches()
         kind = self._kind
 

@@ -1,0 +1,8 @@
+12:05:55 +1s a run was left in rig 1: stopping it first
+12:06:00 +6s rig 1 (/home/david/padslots/1/root): foo_fighters_pro-v063 off /mnt/wsl/cards/pad2434/foo_fighters_pro-1_06_0_spike2.raw, x1 once in attract
+12:06:00 +6s run started (watch.sh 30; /home/david/padslots/1/rigjob.foo_fighters_pro-v063/watch.log)
+12:06:38 +44s attract at 44s (state=attract)
+12:08:38 +164s no attract clip by 164s; going on
+12:08:45 +171s switches: select=25 plus=26 minus=27 back=28 lf=61 rf=60 action= start=36
+12:09:21 +207s his menu said:       1 spikebt: foo_fighters_pro-1.06: menu hooks armed - simulated pairing, native music preview
+12:09:33 +219s rig stopped: 0 process(es) left (must be 0)

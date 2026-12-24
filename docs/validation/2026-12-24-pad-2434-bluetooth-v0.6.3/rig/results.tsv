@@ -1,0 +1,9 @@
+king_kong_le-v063	3	pass	99	VERDICT king_kong_le-v063 pass 98s ARMED attract=27s shots=8
+king_kong_pro-v063	3	pass	117	VERDICT king_kong_pro-v063 pass 114s ARMED attract=58s shots=8
+foo_fighters_pro-v063	1	pass	222	VERDICT foo_fighters_pro-v063 pass 219s ARMED attract=44s shots=8
+godzilla_le-v063	3	fail	16	VERDICT godzilla_le-v063 fail 14s the run ended by itself at 4s: [watch] cannot be opened from inside WSL, which is where the emulator
+foo_fighters_le-v063	2	pass	327	VERDICT foo_fighters_le-v063 pass 325s ARMED attract=39s shots=33
+foo_fighters_le-v062	1	fail	223	VERDICT foo_fighters_le-v062 fail 218s DECLINED no compatible interfaces discovered; stock game unchanged
+foo_fighters_le-v062	2	pass	199	VERDICT foo_fighters_le-v062 pass 198s DECLINED (expected) no compatible interfaces discovered; stock game unchanged
+godzilla_le-v063	1	pass	225	VERDICT godzilla_le-v063 pass 224s ARMED attract=57s shots=8
+king_kong_le-v063	1	pass	63	VERDICT king_kong_le-v063 pass 61s ARMED attract=26s shots=8

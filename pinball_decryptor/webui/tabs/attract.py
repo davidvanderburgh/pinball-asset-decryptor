@@ -452,13 +452,36 @@ class AttractTab(TabService):
                 self._play = (folder, pages, PV.Preview(folder, prof, pages,
                                                         pad_temp.mkdtemp(prefix="pad-attract-play-")))
                 if old is not None:
-                    shutil.rmtree(old[2].folder, ignore_errors=True)
+                    shutil.rmtree(old[2].folder if old[1] is not None else old[2].out, ignore_errors=True)
+            return self._play[2]
+
+    def _mk_preview(self):
+        """PAD-2371: the same for a JJP, Spooky or Pinball Brothers card: its owner's items, or None."""
+        from ...core import pad_temp
+        from ...plugins.jjp import maker_attract as MA, maker_attract_play as MP
+        try:
+            CM, label = self._mk()
+            if CM is None or not label or MA.why_not(CM, label):
+                return None
+            folder, got = CM.title_dir(label), MA.read(CM, label)
+        except Exception:                               # noqa: BLE001 - the page says what is wrong with the folder
+            return None
+        with self._play_lock:
+            if self._play is None or self._play[0] != folder:
+                old = self._play
+                self._play = (folder, None, MP.Preview(folder, pad_temp.mkdtemp(prefix="pad-attract-play-")))
+                if old is not None:
+                    shutil.rmtree(old[2].folder if old[1] is not None else old[2].out, ignore_errors=True)
+            self._play[2].take(got)
             return self._play[2]
 
     @rpc(loop=False)
     def play_plan(self):
         """What Play shows, round by round (core/attract_play.rounds), or None when there is nothing to play."""
         from ...plugins.stern import attract_items as AI
+        if self.get("mk") is not None:
+            pv = self._mk_preview()
+            return {"rounds": pv.rounds(), "guess": False} if pv is not None else None
         pv = self._preview()
         if pv is None:
             return None
@@ -468,6 +491,9 @@ class AttractTab(TabService):
     def play_picture(self, key):
         """The picture of a step as a file ("" when the app cannot draw it): a game's screen, or an item's card."""
         from ...plugins.stern import attract_items as AI
+        if self.get("mk") is not None:
+            pv = self._mk_preview()
+            return pv.picture(str(key)) if pv is not None and str(key)[1:].isdigit() else ""
         pv, key = self._preview(), str(key)
         if pv is None or not key[1:].isdigit():
             return ""
@@ -479,7 +505,7 @@ class AttractTab(TabService):
     @rpc(loop=False)
     def play_clip(self, name):
         """The game's clip *name* as a file the page can play, or ""."""
-        pv = self._preview()
+        pv = self._mk_preview() if self.get("mk") is not None else self._preview()
         return pv.clip(str(name)) if pv is not None else ""
 
     # -- the buttons -----------------------------------------------------------------------------------------------

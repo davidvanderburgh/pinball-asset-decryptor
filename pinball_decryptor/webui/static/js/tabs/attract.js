@@ -308,8 +308,8 @@ function Preview({ s, onAt }) {
   const calm = useStill();
   const got = useRef({});                             // "pic:<key>" / "clip:<name>" / "file:<path>" -> url, "" = none
   const live = useRef({}), bar = useRef(null), stage = useRef(null);
-  const items = (s.seq || []).filter((x) => x.t === "item" || x.hidden);
-  const mark = JSON.stringify([s.project, s.pages, items]);
+  const items = s.mk ? s.mk.items : (s.seq || []).filter((x) => x.t === "item" || x.hidden);
+  const mark = JSON.stringify(s.mk ? [s.mk.maker, s.mk.label, s.mk.every, items] : [s.project, s.pages, items]);
 
   useEffect(() => {
     let here = true;
@@ -420,7 +420,7 @@ function Preview({ s, onAt }) {
         title="Plays the attract mode: every screen in order, for as long as the machine shows it.">${on || wait ? "Stop" : "Play"}<//>
       <${Button} size="sm" kind="ghost" icon="right" title="The next screen" disabled=${!step} onClick=${() => go(1)} />
       ${step ? html`<span class="at-name">${step.name}</span><span class="sp"></span>
-        <span class="muted small at-lasts">${lasts(step.seconds)}</span>` : null}
+        <span class="muted small at-lasts">${lasts(step.real || step.seconds)}</span>` : null}
     </div>
     ${calm ? html`<span class="muted small">${STILL_WORDS}</span>` : null}
     ${plan && plan.guess ? html`<span class="muted small">Nobody has timed this game yet, so some times and the order
@@ -478,8 +478,8 @@ const MK = {
   folder: "Open the game's mode folder, where your photos and clips are kept with its modes.",
 };
 
-function MkRow({ it, n, last, L, more }) {
-  return html`<div class=${cx("at-row at-item", (it.missing || it.problem) && "bad")} ...${more}>
+function MkRow({ it, n, last, L, more, lit }) {
+  return html`<div class=${cx("at-row at-item", (it.missing || it.problem) && "bad", lit && "lit")} ...${more}>
     <${Grip} words=${T.dragSet} />
     <span class="muted small">${n + 1}.</span>
     <span class="at-ic"><${Icon} name=${KIND_ICON[it.kind === "picture" ? "photo" : it.kind] || "image"} /></span>
@@ -499,6 +499,7 @@ function MkRow({ it, n, last, L, more }) {
 }
 
 function MakerPage({ s }) {
+  const [up, setUp] = useState(null);                 // PAD-2371: the step the preview shows
   const m = s.mk;
   const L = m.limits || {};
   const items = m.items || [];
@@ -519,7 +520,11 @@ function MakerPage({ s }) {
     <${Card} title=${`${m.title}: your attract items`}
       sub="Shown full screen in this order. A flipper press or a game start takes them off.">
       ${items.length
-        ? html`<div class="at-seq" ...${ro.list}>${items.map((it, n) => html`<${MkRow} key=${ids[n]} more=${ro.row(ids[n])} it=${it} n=${n} last=${n === items.length - 1} L=${L} />`)}</div>`
+        ? html`<div class="at-both">
+          <${Preview} s=${s} onAt=${setUp} />
+          <div class="at-seq" ...${ro.list}>${items.map((it, n) => html`<${MkRow} key=${ids[n]} more=${ro.row(ids[n])} it=${it} n=${n} last=${n === items.length - 1} L=${L}
+            lit=${!!up && up.item === it.i} />`)}</div>
+        </div>`
         : html`<span class="muted small">No items yet. Add photos, clips or a text card.</span>`}
       <div class="row">
         <${Button} kind="primary" icon="plus" disabled=${full} title=${MK.add}

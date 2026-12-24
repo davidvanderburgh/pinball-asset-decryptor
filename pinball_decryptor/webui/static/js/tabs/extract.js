@@ -33,8 +33,11 @@ const VCS_TIP = "Gets the project folder ready for a team to keep in source cont
   + "Git: .gitignore + git init also makes the Git repository, with videos, sounds and pictures "
   + "in Git LFS when it is installed. Nothing is committed for you. "
   + "A new pick applies at once to a project already extracted.";
-const READ_CARD_TIP = "Copy the whole card into a .raw image file — a backup you can flash back later, "
-  + "open on the Partitions tab, or compare against another image. Nothing on the card changes.";
+const readCardText = (ext) => `Copies the whole card into one ${ext || ".raw"} file: a backup you can flash back later, open in the Partition Explorer, or check against another card on the Compare tab. Nothing on the card changes.`;
+
+function SaveCardButton({ s }) {
+  return html`<${Button} onClick=${() => call("extract.open_read_card")} title=${readCardText(s.image_ext)}>Save card as image…<//>`;
+}
 
 export const article = (noun) => (/^\.?[aeiou]/i.test(noun || "") ? "an" : "a");
 // "a card image", "an .iso file", "a ROM zip", "a file"
@@ -130,7 +133,7 @@ export function SourceBody({ s, hist }) {
           </div>
           <div class="row x-drvbtns">
             <${Button} icon="refresh" onClick=${() => call("extract.refresh_drives")}>Refresh<//>
-            ${s.read_card ? html`<${Button} onClick=${() => call("extract.open_read_card")} title=${READ_CARD_TIP}>Save card as image…<//>` : null}
+            ${s.read_card ? html`<${SaveCardButton} s=${s} />` : null}
           </div>
         </div>
         ${s.drives_state === "detecting" ? html`<div class="row small muted"><${Spinner} />Detecting drives…</div>` : null}
@@ -142,10 +145,15 @@ export function SourceBody({ s, hist }) {
   }
   const det = s.detected;
   const badge = s.badge;
+  const box = html`<${PathCombo} id="x-input" k="input" value=${s.input} history=${hist.extract_input}
+        onBrowse=${() => call("extract.browse_input")} />`;
+  // A maker with a card row (s.direct) has the button there.
   return html`<div class="stack x-sec">
       <label class="lbl" for="x-input">${s.input_label}</label>
-      <${PathCombo} id="x-input" k="input" value=${s.input} history=${hist.extract_input}
-        onBrowse=${() => call("extract.browse_input")} />
+      ${s.read_card && !s.direct ? html`<div class="row x-drvrow">
+          <div class="stack x-drvsel">${box}</div>
+          <div class="row x-drvbtns"><${SaveCardButton} s=${s} /></div>
+        </div>` : box}
       ${det ? html`<div class="row wrap x-chips">
           ${det.caption ? html`<${Chip} kind="ok" dot>${det.caption}<//>` : null}
           ${det.size != null ? html`<${Chip}><${Roll}>${fmtBytes(det.size)}<//><//>` : null}
@@ -638,8 +646,8 @@ function ReadCard({ s }) {
   const cancel = () => call("extract.rc_cancel");
   return html`<${Modal} title=${"Save " + noun + " to an image file"} icon="sd" wide onClose=${cancel}
       footer=${html`<${Button} kind="danger" onClick=${cancel}>Cancel<//><${Button} kind="primary" onClick=${() => call("extract.rc_start")}>Start<//>`}>
-    <div class="h2">Save the ${noun} to a .raw image file</div>
-    <div class="small dim">Copies the whole card, sector for sector, into one file — a backup you can flash back later, open on the Partitions tab, or compare against another image. The card itself is only read from; nothing on it changes.</div>
+    <div class="h2">Save the ${noun} to one ${s.image_ext || ".raw"} file</div>
+    <div class="small dim">${readCardText(s.image_ext)}</div>
     <div class="x-rcgrid">
       <label class="lbl" for="x-rc-drive">Read from:</label>
       <div class="row"><${Select} id="x-rc-drive" cls="grow" value=${rc.drive} options=${opts} disabled=${rc.detecting || !(rc.drives || []).length}

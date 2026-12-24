@@ -1,0 +1,2 @@
+      1 spikebt: discovery compatible (scan): 113720 us; startup identification 172 ms
+      1 spikebt: king_kong_le-1.03: menu hooks armed - simulated pairing, native music preview

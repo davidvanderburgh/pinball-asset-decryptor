@@ -45,9 +45,14 @@ def _lines(version, kind):
 def test_every_line_of_the_proven_port_is_carried():
     old, new = _port("0.96"), _port("1.00")
     for kind in ("site", "data", "value"):
-        assert set(old[kind]) == set(new[kind]), kind
+        # PAD-2371: 1.00 has the start menu's countdown and its frame at the loop's head (0.96 has no whole program to find
+        # them in: it keeps the frame after the cursor moved)
+        extra = {k for k in new[kind] if k.startswith("start_menu_") or k.endswith("_menu_frame_buttons_reg")}
+        gone = {k for k in old[kind] if k.endswith("_menu_frame_moved")}
+        assert set(old[kind]) - gone == set(new[kind]) - extra, kind
     for k, v in old["value"].items():
-        assert new["value"][k] == CHANGED.get(k, v), k
+        if not k.endswith("_menu_frame_moved"):
+            assert new["value"][k] == CHANGED.get(k, v), k
     moved = [k for k in old["site"] if new["site"][k][0] == old["site"][k][0]]
     assert moved == [], moved                        # every site at 1.00's own address
 

@@ -323,8 +323,8 @@ value coop_ball_msg          1256
 # own menu function 0x4cb3f0; the frame point `ldr w24, [x0, w21, sxtw #2]`: the index under the cursor once the press has moved it (w21), the list sp+0xd8 (room for 12: 0x108 is the next object), the count at sp+136 and the loop's copy of the last index at sp+140.
 # Prolonged Competition (comp.cfg) appends Competition's index again and letters its name message while the cursor
 # is on it; the game itself plays the pick as Competition (Standard's index once it is on).
-site comp_menu_frame     0x004e2e18 0xb874dafa 0x6b1a037f
-value comp_menu_frame_moved      1
+site comp_menu_frame 0x004e2dc0 0xf9401fe0 0x94119633
+value comp_menu_frame_buttons_reg 22   # the loop's head: the cursor has not moved yet
 value comp_menu_frame_list_at    208
 value comp_menu_frame_count_at   140
 value comp_menu_frame_count_last 1   # 0.87: sp+140 is the last index (count - 1); no count is kept
@@ -588,8 +588,8 @@ value challenge_menu_slot      -1   # a plain challenge: nothing of the game's t
 # The start menu lists game-mode indices (Prolonged Competition's frame point, PAD-1327). One MODE CHALLENGE
 # entry, Standard's index again, lettered CHALLENGE and the mode's name: its flippers step through the modes'
 # own, the game plays a plain game and the ball's start makes it the mode's one-ball challenge game
-site challenge_menu_frame 0x004e2e18 0xb874dafa 0x6b1a037f
-value challenge_menu_frame_moved       1
+site challenge_menu_frame 0x004e2dc0 0xf9401fe0 0x94119633
+value challenge_menu_frame_buttons_reg 22   # the loop's head: the cursor has not moved yet
 value challenge_menu_frame_list_at     208
 value challenge_menu_frame_count_at    140
 value challenge_menu_frame_count_last 1
@@ -655,3 +655,9 @@ rule 48  0x0316eb68 Team Rocket Multiball 3
 rule 49  0x03164a40 Battle Wizard
 rule 50  0x0316f378 Team Rocket Wizard
 rule 51  0x03167430 Pokemon Master
+
+# The start menu's countdown (PAD-2371, tools/spike3_emu/s3menu.py)
+site  start_menu_open          0x004e2170 0xd10743ff 0xf9400085
+site  start_menu_count         0x0064ae00 0xd2800121 0x52800020
+site  start_menu_count_press   0x0064b470 0xd2800120 0xf9005a60
+value start_menu_secs_at       440

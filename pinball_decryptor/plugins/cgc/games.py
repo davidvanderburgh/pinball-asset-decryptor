@@ -51,9 +51,8 @@ buildroot image instead: its installer image has one ext4 partition holding
 ``/opt/pinstall/emmc.img``, and the game is at ``/opt/pin`` inside that.
 
 Each ``filename_hints`` entry is matched case-insensitively against the
-.img basename.  Detection is filename-based because reading P3 to peek
-at the version string takes 20+ seconds per probe -- not acceptable for
-the picker's auto-detect path.
+.img basename.  A file whose name matches none is settled by the game
+folder inside it (``formats.detect_game``).
 """
 
 # Subtree(s) extracted from emmc.img P2 into the user's output folder.

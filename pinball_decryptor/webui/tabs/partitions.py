@@ -264,7 +264,8 @@ class PartitionsTab(TabService):
     @rpc
     def open_image(self, path=None):
         """Open the image at the current path (or *path*) and fill the
-        partition list, selecting the first browsable partition."""
+        partition list, selecting the main partition, or the first one it
+        can browse."""
         return self._open_file(path)
 
     def _open_file(self, path=None, quiet=False):
@@ -333,8 +334,10 @@ class PartitionsTab(TabService):
         self.set(parts=[{"value": lbl, "label": lbl,
                          "browsable": bool(p.browsable)}
                         for lbl, p in self._part_labels.items()])
-        first = next((lbl for lbl, p in self._part_labels.items()
-                      if p.browsable), None)
+        # the maker's main partition (the game's), else the first one
+        can = [(lbl, p) for lbl, p in self._part_labels.items() if p.browsable]
+        first = next((lbl for lbl, p in can if p.main),
+                     can[0][0] if can else None)
         self.log("Opened %s — %d partition%s."
                  % (path, len(parts), "" if len(parts) == 1 else "s"), "info")
         if first:

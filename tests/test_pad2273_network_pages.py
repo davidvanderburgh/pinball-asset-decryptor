@@ -38,7 +38,8 @@ def godzilla(tmp_path):
 @pytest.mark.parametrize("mfr,pages", [
     ("stern", ["feed", "wifi", "remote", "screen", "phone", "league", "care"]),
     ("jjp", ["remote", "phone", "league", "care"]), ("spooky", ["remote", "phone", "league", "care"]), ("bof", ["remote", "phone", "league", "care"]),
-    ("pb", ["remote", "phone", "league", "care"]), ("ap", ["remote", "phone", "league", "care"]), ("dp", ["remote", "phone", "league", "care"]), ("williams", [])])
+    ("pb", ["remote", "phone", "league", "care"]), ("ap", ["remote", "phone", "league", "care"]), ("dp", ["remote", "phone", "league", "care"]),
+    ("cgc", ["remote", "phone", "league", "care"]), ("williams", [])])
 def test_each_maker_lists_the_pages_it_has(tmp_path, mfr, pages):
     with web_app(tmp_path, mfr=mfr) as w:
         w.call("network.open_sub", "")

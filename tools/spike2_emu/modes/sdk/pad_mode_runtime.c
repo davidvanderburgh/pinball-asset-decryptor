@@ -19872,8 +19872,8 @@ static void fstyle_line(const char *p)          /* fstyle <path>|<style> */
 }
 /* Simon (2026-12-23: "Add a button on any folder (that can have the step function) to take the global switch for alt
  * text ... by default step folders do NOT accept the alt text"): modeselect.cfg `falt <folder path>` - that folder's
- * text swaps: closed, the line under its name takes turns with PRESS ACTION. Every open folder's hint line takes turns with how to
- * go back (frame_remind_now, PAD-2420). `remind off` switches both off for every folder */
+ * text swaps: closed, the line under its name takes turns with PRESS ACTION; open, its hint line takes turns with how
+ * to go back (frame_remind_now). `remind off` switches both off for every folder */
 #define FALTS 64
 #define FALT_MS 3000ul
 static char falts[FALTS][64];
@@ -20220,6 +20220,22 @@ static int own_menu_hidden(unsigned v)
         if (own_menu_index(own_hide[k]) == v) return 1;
     return 0;
 }
+/* PR #111 review: the game's own list as this menu opened with it, before we arranged it. Where our entry's index is
+ * Standard's too (Avengers, Foo Fighters) and ours stands first, the game's fresh list has "our" index in our place: the
+ * whole list back as the game made it says it is a new menu. 0 entries: no list to tell by */
+static unsigned own_menu_raw[OWN_MENU_MAX], own_menu_raw_n;
+static int own_menu_placed;                      /* our entry went on the menu we arranged: only then can it be missed */
+static unsigned long comp_frame_sp;              /* Prolonged Competition's (below): the menu it appended to */
+static unsigned comp_frame_at;
+static int own_menu_raw_back(const unsigned *list, unsigned cnt)
+{
+    unsigned j;
+    if (!own_menu_raw_n || cnt < own_menu_raw_n) return 0;
+    if (comp_frame_sp == own_menu_sp && comp_frame_at == own_menu_raw_n - 1) return 0;   /* the last one is its entry */
+    for (j = 0; j < own_menu_raw_n; j++)
+        if (list[j] != own_menu_raw[j]) return 0;
+    return 1;
+}
 static void own_menu_arrange(unsigned long sp, unsigned *list, unsigned *count, unsigned clast, long last_at)
 {
     unsigned cnt = *count + clast, n0, i, j, m = 0, gone, out[OWN_MENU_MAX], used[OWN_MENU_MAX];
@@ -20228,7 +20244,11 @@ static void own_menu_arrange(unsigned long sp, unsigned *list, unsigned *count, 
     own_menu_sp = sp;
     coop = team_frame_sp == sp && team_frame_n && team_frame_at <= cnt;   /* co-op's went on this menu already */
     n0 = coop ? team_frame_at : cnt;
+    own_menu_raw_n = 0;
+    own_menu_placed = 0;
     if (!n0 || n0 > OWN_MENU_MAX) return;
+    own_menu_raw_n = comp_frame_sp == sp && comp_frame_at && comp_frame_at < n0 ? comp_frame_at : n0;   /* (the game's) */
+    for (j = 0; j < own_menu_raw_n; j++) own_menu_raw[j] = list[j];
     for (j = 0; j < n0; j++) used[j] = msel_takeover || own_menu_hidden(list[j]);   /* Simon (2026-12-17): all */
     for (i = 0; i < own_order_n; i++)                 /* the owner's order */
         for (j = 0; j < n0; j++)
@@ -20566,6 +20586,16 @@ static void challenge_menu_frame(pm_reg *r)
         }
         own[y] = x;
     }
+    /* Simon (2026-12-24, emulator): a menu closed and opened again inside a second (BACK at the top, then Action) is on
+     * the same stack too, and the second's wait above took it for the one already arranged: the game's own menu showed,
+     * without ours. The game makes its list as each menu opens, so a list without our entry in its place is a new menu,
+     * and so is the game's own list back as it was (PR #111 review: own_menu_raw_back) */
+    if (n && own_menu_placed && own_menu_sp == (unsigned long)sp
+        && (ours_at >= *count + clast || list[ours_at] != entry || own_menu_raw_back(list, *count + clast))) {
+        own_menu_sp = 0;
+        frame_sp = 0;
+        say("start menu: opened again at once - a new menu, arranged again");
+    }
     /* Simon (2026-12-15): the game's own, arranged. Simon (2026-12-17): taken over, they all come off - unless the
      * operator's rows left none of ours to offer (the game's own menu then, as the game has it) */
     if (n || !msel_takeover) own_menu_arrange((unsigned long)sp, list, count, clast, last_at);
@@ -20644,6 +20674,8 @@ static void challenge_menu_frame(pm_reg *r)
             frame_own(list, ours_at);
             say("challenge menu: MODE CHALLENGE moved up to entry %u, as the owner placed it", ours_at + 1);
         }
+        own_menu_placed = 1;
+        if (own_menu_raw_back(list, cnt)) own_menu_raw_n = 0;   /* arranged, it still starts as the game's: no telling */
         if (n != said_n)
             say("challenge menu: MODE CHALLENGE appended (entry %u of %u, the game-mode index %u) - its flippers step "
                 "through %d mode(s)%s", ours_at + 1, cnt, entry, n, mt < n ? " (some in folders)" : "");
@@ -20691,7 +20723,7 @@ static void challenge_menu_frame(pm_reg *r)
                 int *secs = (int *)(sp + secs_at);                            /* BACK at its top runs its countdown out */
                 say("challenge menu: BACK at the top of the start menu PAD draws - its countdown (%d s) run out, the start "
                     "menu closes", *secs);
-                *secs = -1;
+                *secs = -1;                                  /* (the word after it is the second's fraction, a float) */
                 r[breg] &= ~(lbit | rbit);
                 both = 0;
             }
@@ -20951,8 +20983,10 @@ static void challenge_menu_frame(pm_reg *r)
 static const char *frame_remind_now(void)
 {
     if (!fremind || !msel_takeover || !frame_path[0] || flist_up || fhold_side == FHOLD_NONE || frame_released
-        || frame_overlay)                                    /* PAD-2420 (DoomWalrus666: no words said both flippers go */
-        return 0;                                            /* back): every open folder's, not only a swapping one's */
+        || frame_overlay
+        || !falt_is(frame_path))                             /* Simon (2026-12-23): the folder's own switch. (2026-12-24, */
+        return 0;                                            /* PAD-2420 had it in every folder: "the whole point of the
+                                                              * swap text", "being able to choose") */
     if (!(frame_on && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul)) return 0;
     if ((pm_ms() / FREMIND_MS) % 2ul == 0ul) return 0;
     return fhold_side == FHOLD_LEFT ? "HOLD LEFT FLIPPER TO GO BACK"
@@ -27593,16 +27627,23 @@ static unsigned smc_count_of(int row, unsigned v, unsigned card)
     return v < SMC_COUNT_MIN ? SMC_COUNT_MIN : v > SMC_COUNT_MAX ? SMC_COUNT_MAX : v;
 }
 
-#if !PM_A64
-/* the countdown into the game's two `mov rN, #9` (the seconds less one: it leaves below 0) */
+/* the game's own `mov rN, #9` holding *secs* less one instead (it leaves below 0): the 8 bits of a Spike 2 program's
+ * `mov`, the 16 at bit 5 of a Spike 3 one's `movz` (PAD-2371; tests lift it verbatim) */
+static unsigned smc_word_of(unsigned w, unsigned secs, int a64)
+{
+    if (a64) return (w & ~(0xffffu << 5)) | (((secs - 1u) & 0xffffu) << 5);
+    return (w & ~0xffu) | ((secs - 1u) & 0xffu);
+}
+
+/* the countdown into the game's two `mov rN, #9` */
 static void smc_put_word(struct site *x, unsigned secs)
 {
     unsigned *p, want;
     if (!x || !x->ok) return;
     p = (unsigned *)(unsigned long)x->addr;
-    want = (x->w0 & ~0xffu) | ((secs - 1u) & 0xffu);
+    want = smc_word_of(x->w0, secs, PM_A64);
     if (*p == want) return;
-    mprotect((void *)(unsigned long)(x->addr & ~0xfffu), 0x2000, 7);
+    mprotect((void *)((unsigned long)x->addr & ~0xffful), 0x2000, 7);
     *p = want;
     __builtin___clear_cache((char *)p, (char *)(p + 1));
 }
@@ -27623,7 +27664,6 @@ static void on_smc_open(pm_reg *r)
     (void)r;
     smc_countdown_put();
 }
-#endif
 
 static int smc_cfg_only(void) { return smc.read && smc.only; }
 
@@ -27633,7 +27673,6 @@ static void smc_arm(void)
     if (smc_menus_card_off) say("start menu: the custom start menus are switched off for this card");
     else if (smc_menus_row) say("start menu: CUSTOM START MENUS is %s now", custom_menus_off() ? "Off" : "On");
     if (!smc.count && !smc.count_row) return;
-#if !PM_A64
     if (fn("start_menu_open") && site("start_menu_count") && site("start_menu_count")->ok
         && site("start_menu_count_press") && site("start_menu_count_press")->ok) {
         smc_countdown_put();
@@ -27643,9 +27682,6 @@ static void smc_arm(void)
     } else {
         say("start menu: the port does not name the menu's countdown - it stays the game's own");
     }
-#else
-    (void)smc_count_of;                       /* Spike 3: no port names its countdown yet */
-#endif
 }
 
 /* Simon (2026-12-15, review): co-op's style step is open, or a style was taken - co-op letters the entry's line */
@@ -44968,7 +45004,9 @@ static int msel_wanted(void)
     if (n <= 0) return 0;
     raw[n] = 0;
     for (i = 0; i + 5 <= n; i++)
-        if ((!i || raw[i - 1] == '\n') && (str_starts(raw + i, "mode ") || str_starts(raw + i, "mode\t"))) return 1;
+        if ((!i || raw[i - 1] == '\n') && (str_starts(raw + i, "mode ") || str_starts(raw + i, "mode\t")
+                || str_starts(raw + i, "takeover") || str_starts(raw + i, "coopgame "))) return 1;   /* PAD-2371: so does
+                                     * the owner's own start menu with no mode on it (Fallout, whose modes PAD cannot start) */
     return 0;
 }
 #define MSEL_MSG_ID 0xC0093u             /* our borrow of the BALL line (STY_HINT_ID + 1) */

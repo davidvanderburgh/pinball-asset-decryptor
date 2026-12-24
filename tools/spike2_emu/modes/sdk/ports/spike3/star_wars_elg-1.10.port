@@ -530,3 +530,9 @@ site  player_advance      0x001b4a70 0xaa0003e1 0xb4000080
 
 # ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
 site wifi_qr_store  0x003b70e0 0xd0001703 0xf9468463
+
+# The start menu's countdown (PAD-2371, tools/spike3_emu/s3menu.py)
+site  start_menu_open          0x00158bd4 0xd108c3ff 0x9105a3f8
+site  start_menu_count         0x00275720 0xd2800121 0x52800020
+site  start_menu_count_press   0x00275d90 0xd2800120 0xf9005a60
+value start_menu_secs_at       536

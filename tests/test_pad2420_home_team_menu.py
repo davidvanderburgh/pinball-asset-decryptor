@@ -64,10 +64,11 @@ int main(void) {
     assert got == "[]0 0,[CO-OP PLAY]1,[STANDARD]2,[TEAM PLAY]3"
 
 
-def test_every_open_folder_says_how_to_go_back():
+def test_a_folder_with_swap_text_on_says_how_to_go_back():
+    # Simon (2026-12-24: "the whole point of the swap text", "being able to choose"): only where its owner switched it on
     src = _src()
     remind = _fn(src, "static const char *frame_remind_now(void)")
-    assert "falt_is(" not in remind and "!fremind" in remind and "frame_overlay" in remind
+    assert "!falt_is(frame_path)" in remind and "!fremind" in remind and "frame_overlay" in remind
     assert "frame_select_hint(frame_remind_now());" in _fn(src, "static void sty_menu_hint(int chooser)")   # its hint too
     ids = re.findall(r"#define \w+ (0xC00[0-9A-Fa-f]{2})u", src)
     assert len(ids) == len(set(ids))                                                    # a borrow id of its own

@@ -336,26 +336,18 @@ PORTS = {
     "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],
     "Service Menu": [("PAD-2370", ["Spooky", "PB"] + _PROC)],
     "Play Options": [("PAD-2370", _OTHERS)],
-    "Start Menu": [("PAD-2371", ["Spike 3"]), ("PAD-2372", ["JJP", "Spooky", "PB"])],
+    "Start Menu": [("PAD-2372", ["JJP", "Spooky", "PB"])],
     "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Theme video look and music": [("PAD-2377", ["Spike 3"])],
-    "Remote access": [("PAD-2383", ["CGC"])],
-    "Network": [("PAD-2383", ["CGC"])],
-    "Score feed": [("PAD-2383", ["CGC"])],
-    "Phone page": [("PAD-2383", ["CGC"])],
-    "Partition Explorer": [("PAD-2386", ["CGC"])],
-    "Save card as image": [("PAD-2386", ["CGC"])],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],
 }
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
-NOT_YET = [
-    ("Start Menu", {"Spike 3"}),        # the page opens, Write leaves PAD's menu out (engine.py, PAD-2371)
-]
+NOT_YET = []
 
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [
@@ -383,6 +375,8 @@ CANT = [
      "a Funhouse 2.0 update is a plain zip, with no disk image to look inside"),
     ("Save card as image", {"JJP", "DP"},
      "the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy"),
+    ("Save card as image", {"AP", "Pedretti"},
+     "the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy"),
     ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
      "these have no Replace tabs to open while an Extract runs"),
     ("Scenes", {"JJP", "PB", "Pedretti", "DP"},

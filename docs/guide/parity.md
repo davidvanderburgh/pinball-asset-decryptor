@@ -51,7 +51,7 @@ The last row is how much of what could apply each platform has.
 | Direct card access |  |  | · |  | · | ✓ | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Flash |  |  | · | ✓ | · |  | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Save card as image | · |  | · | ✓ | · | · | · | · |  | · |  | ✓ | ✓ | ✓ | · | · | · |
-| Auto-transcribe | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | PAD-2425 | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| Auto-transcribe | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | Music ID | ✓ | · |  | ✓ |  | · | · | · | · |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Remote access | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Bluetooth | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
@@ -72,10 +72,10 @@ The last row is how much of what could apply each platform has.
 | Emulator starts without a boot after an edit |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Emulator boot shown as steps | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
-| Callouts by voice | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | PAD-2425 | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
+| Callouts by voice | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Translate | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | See it in the game | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
-| Watch a Blocks mode run |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Watch a Blocks mode run | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Split Flipper Battle | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Quiet hours |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
@@ -89,7 +89,7 @@ The last row is how much of what could apply each platform has.
 | Video quality report | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Video source search | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Random clips | PAD-2358 | PAD-2358 | · | · | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
-| Theme video look and music |  |  | · | · | · |  |  |  |  | · |  | PAD-2377 | ✓ | · | · | · | · |
+| Theme video look and music |  |  | · | · | · |  |  |  |  | · |  | ✓ | ✓ | · | · | · | · |
 | Godot projects | · | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Build queue | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Write list shows settings, clips and modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
@@ -97,7 +97,7 @@ The last row is how much of what could apply each platform has.
 | Keep the unpacked game between builds |  | PAD-2409 | · | · | · |  | ✓ |  |  | · |  | · | · | · | · | · | · |
 | Keep decoded sounds for the next extract | · | · | · | · | · | · | · | · | · | · | · | PAD-2390 | ✓ | · | PAD-2390 | · | · |
 | Project on the card |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Modes in a mod pack | PAD-2363 | PAD-2363 | · | PAD-2363 | · | PAD-2363 | PAD-2363 |  | PAD-2363 | · | PAD-2363 | ✓ | ✓ | PAD-2363 | · | · | · |
+| Modes in a mod pack | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Transfer to a new version | PAD-2364 | PAD-2364 | · | PAD-2364 | · | PAD-2364 | PAD-2364 | PAD-2364 | PAD-2364 | · | PAD-2364 | ✓ | ✓ | PAD-2364 | PAD-2364 | · | · |
 | Fast multi-boot build and update |  |  | · |  | · |  | PAD-2408 |  |  | · |  | PAD-2408 | ✓ |  | · | · | · |
 | My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 67% | 66% | 31% | 58% | 17% | 69% | 80% | 41% | 72% | 17% | 74% | 97% | 100% | 51% | 82% | 17% | 38% |
+| **Share of what applies** | 69% | 67% | 31% | 60% | 17% | 71% | 81% | 45% | 73% | 17% | 75% | 98% | 100% | 54% | 82% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 
@@ -126,6 +126,7 @@ Why a cell is · (can't apply there):
 - **Bluetooth**: it is another developer's plugin, which only knows Stern's Spike 2 and Spike 3 games.
 - **Plugins**: they are made by another developer for Stern's Spike 2 and Spike 3 games.
 - **Wi-Fi options**: they fix Spike 2's own system and its USB Wi-Fi drivers; no other machine has been measured.
+- **Watch a Blocks mode run** (CGC, Pedretti, Spike 1): their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427).
 - **Partition Explorer** (AP): an American Pinball update is a set of loose files, with no disk image to look inside.
 - **Partition Explorer** (Pedretti): a Funhouse 2.0 update is a plain zip, with no disk image to look inside.
 - **Save card as image** (DP, JJP): the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy.

@@ -775,7 +775,7 @@ def variants_wanted(project, real_card=True):
     with surface_find / surface_set_video, and no string_new: it builds the name itself). Quiet: the engine's
     Write (``_variants_for_build``) has already said why they are left out."""
     from . import clip_variants as CV
-    slots = CV.load(project)
+    slots = CV.load(project) or {rel: [] for rel in CV.theme_clips(project)}    # PAD-2377: the themes' own clips
     if not slots or not CV.enabled() or MW.spike3_host_refusal():
         return {}, None
     if real_card:
@@ -896,7 +896,7 @@ def _quiet_cfg(work, setting, project, program, only):
 def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, ""), coop_setting=0, coop_ok=True,
          hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None,
          comp_setting=0, video_setting=0, history_setting=0, shared_cfg="", boot_cfg="", practice=None,
-         online_setting=0, scene_sets=None, image_setting=0, battle_rows=None, cap_setting=0,
+         online_setting=0, scene_sets=None, image_setting=0, theme_setting=0, battle_rows=None, cap_setting=0,
          look_settings=None, quiet_setting=0, start_rows=None):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
@@ -923,7 +923,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     COLOR BLIND and SPOKEN SCORES rows' live values (spike3_menu placed them; 0: no row).
     PAD-2144: and the image sets (*scene_sets*, the engine's :func:`.engine.spike3_scene_sets`: each theme's scene
     files; ``scenes.cfg`` and the files beside the runtime, :func:`.scene_variants.stage`), *image_setting* the
-    IMAGE SET row's live value. On a card image with no IMAGE SET row they stay off it (nothing could pick a theme)."""
+    IMAGE SET row's live value. PAD-2377: *theme_setting* the THEMES row's: with it a theme's video look, music mode and own
+    clips go on too. On a card image with neither row they stay off it (nothing could pick a theme)."""
     log = log or (lambda *a, **k: None)
     from . import spike3_music as S3MU
     music, music_prof = S3MU.wanted(project, real_card=real_card)
@@ -958,9 +959,12 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         cap_rows = caption_rows(project, reader, log)
         if not cap_rows or (real_card and not cap_setting):                # and no CAPTIONS row, no captions
             cap_rows, acc_opts = {}, _access_left(acc_opts, captions=False)
-    scn = scene_sets if scene_sets and scene_sets.get("scenes") else None      # PAD-2144
-    if scn is not None and real_card and not image_setting:
-        scn = None                                  # no IMAGE SET row: spike3_menu has said why
+    # PAD-2144; PAD-2377: a theme may hold only a video look, music or clips
+    scn = scene_sets if scene_sets and any(scene_sets.get(k) for k in ("scenes", "video", "music", "clips")) else None
+    if scn is not None and real_card and not image_setting and not theme_setting:
+        scn = None                                  # neither row: spike3_menu has said why
+        log("Themes: neither THEMES nor IMAGE SET is in the operator menu, so the themes are left out of this card.",
+            "warning")
     from . import screen_time as ST
     stime_maybe = ST.enabled() and bool(_changed_videos(project))
     from . import engine as E, start_menu as SMn
@@ -1144,7 +1148,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 from . import menu_settings as MS, spike3_menu
                 _g, _placed, _r = spike3_menu.grow(game_raw, [(MS.MUSIC_MODE, music.count, music.menu_names())]
                                                    + [r for r in spike3_menu.rows_wanted(project, game_raw)
-                                                      if r[0] != MS.IMAGE_SET or scn is not None]
+                                                      if r[0] not in (MS.IMAGE_SET, MS.THEMES) or scn is not None]
                                                    + S3MU.gain_rows(project, music))     # PAD-1909
                 live = {st.key: st.live for st in _placed}
                 if coop_prof is not None and coop_setting:
@@ -1183,11 +1187,12 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                         practice = {}
                 if start_rows:                                 # PAD-2371: the same grow's
                     start_rows = {k: live[k] for k in start_rows if live.get(k)}
-                if scn is not None and image_setting:           # PAD-2144: the same grow's IMAGE SET
+                if scn is not None and (image_setting or theme_setting):    # PAD-2144, PAD-2377: the same grow's
                     image_setting = live.get(MS.IMAGE_SET, 0)
-                    if not image_setting:
-                        log("Image sets: left out of this build: the game's operator menu has no room for IMAGE SET "
-                            "beside MUSIC MODE.", "warning")
+                    theme_setting = live.get(MS.THEMES, 0)
+                    if not image_setting and not theme_setting:
+                        log("Themes: left out of this build: the game's operator menu has no room for THEMES or IMAGE "
+                            "SET beside MUSIC MODE.", "warning")
                         scn = None
                 if online_setting:
                     online_setting = live.get(MS.ONLINE_COOP, 0)     # PAD-2142: none, online co-op with no switch
@@ -1225,7 +1230,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         scenes_staged = SV.stage(
             project, scn, game_raw,
             lambda rel: (lambda n: bytes(reader.read_file_bytes(n)) if n is not None else None)(MW.lookup(reader, rel)),
-            os.path.join(scratch, "scenes"), live=image_setting, only=not (modes or code), log=log, arch="a64")
+            os.path.join(scratch, "scenes"), live=image_setting, theme=theme_setting,
+            only=not (modes or code), log=log, arch="a64")
     if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice

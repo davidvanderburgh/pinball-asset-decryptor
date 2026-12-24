@@ -19,6 +19,7 @@ const T = {
   importTip: "Apply a mod pack zip from another user onto this project's extracted assets.",
   // PAD-1408: what Export puts in the pack
   filesTip: "The files you replaced, your settings, high scores, music modes, random clips and attract items.",
+  titleModesTip: "Your modes for this game, with their sounds, clips, pictures and light shows. Whoever imports the pack gets them on their Modes tab.",
   modesTip: "Your modes with their sounds, clips and pictures, their saved progress and the compiled code you played, so another owner's card runs exactly your game. The card's own files never go in: the owner's card supplies them.",
   // PAD-2080
   ownMediaTip: "Leaves out the videos, sounds and pictures you cut from a movie, show or album, so the pack holds none of them. When you export, PAD asks for the folder with those films and songs. Whoever imports the pack picks their own copies, and PAD cuts the same clips from them. Your own artwork and sounds stay in the pack. Off by default.",
@@ -87,7 +88,7 @@ function PackCard({ s }) {
           <span class="small muted">${T.exportTip}</span>
           <div class="row wrap mp-include">
             <${Check} ns="modpack" k="pack_files" checked=${s.pack_files} title=${T.filesTip} label="Changed files and settings" />
-            ${s.modes_cap ? html`<${Check} ns="modpack" k="pack_modes" checked=${s.pack_modes} title=${T.modesTip} label="Modes (with their compiled code)" />` : null}
+            ${s.modes_cap ? html`<${Check} ns="modpack" k="pack_modes" checked=${s.pack_modes} title=${s.title_modes ? T.titleModesTip : T.modesTip} label=${s.title_modes ? "Modes" : "Modes (with their compiled code)"} />` : null}
             <${Check} ns="modpack" k="pack_own_media" checked=${s.pack_own_media} title=${T.ownMediaTip} label="Leave out clips from movies and music" />
           </div>
         </div>

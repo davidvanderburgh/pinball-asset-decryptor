@@ -83,6 +83,9 @@ def test_award_name_match_reads_the_mangled_length():
     assert match("_ZN14RedemptionTask5awardEv") is None       # and tickets
     assert match("_Z18sound_force_speechP11SoundEffect") is None
     assert match("_ZN4Mode5startEv") is None
+    assert match("_ZN10CompoundMB11award_locksEi") == "CompoundMB::award_locks"   # PAD-2437: a lock too
+    assert match("_ZN7Baptism10award_lockEv") == "Baptism::award_lock"
+    assert match("_ZN7Baptism15award_lock_showEv") is None
     assert match("_Z28family_select_award_func_oldv") is None
     c = _src()
     assert "while (*n >= '0' && *n <= '9') len = len * 10 + (*n++ - '0');" in c
@@ -113,7 +116,7 @@ def test_the_port_report_lists_the_award_functions_from_the_file():
 def test_the_gate_shuts_and_opens_on_the_proc_thread_never_under_a_running_award():
     c = _src()
     sync = _body(c, "static void award_sync(void)")
-    assert "holder(0) != NULL" in sync
+    assert "h0 = holder(0)" in sync and ": h0 != NULL" in sync   # PAD-2437: a lock award has its own rule
     assert "backtrace(fr, 64)" in sync and "/* next tick */" in sync
     assert "b[0] = 0x48; b[1] = 0xb8;" in sync and "b[10] = 0xff; b[11] = 0xe0;" in sync   # movabs rax; jmp rax
     assert "memcpy(b, awards[i].orig, 12)" in sync           # the game's own bytes go back
@@ -121,7 +124,7 @@ def test_the_gate_shuts_and_opens_on_the_proc_thread_never_under_a_running_award
     assert "if (hold_wanted) award_sync();" in tick
     assert tick.index("if (hold_wanted) award_sync();") < tick.index("pthread_mutex_unlock(&mu);")
     held = _body(c, "static long award_held(int i)")
-    assert "HELD OFF the game's award %s: \\\"%s\\\" is running (%u refused; asked by %s)" in held
+    assert "HELD OFF the game's award %s: \\\"%s\\\" is running%s (%u refused; asked by %s)" in held
     assert "return 0;" in held
 
 

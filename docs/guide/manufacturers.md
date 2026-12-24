@@ -305,6 +305,10 @@ Sonic's support was worked out.
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
   Compare, Modes
+- **Inside the tabs:** Auto-transcribe
+
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name.
 
 ### Funhouse 2.0
 

@@ -868,6 +868,14 @@ class SternManufacturer(Manufacturer):
         from . import video_sizes
         return video_sizes.DECODER_MAX, None, False
 
+    def video_frame_cost(self):
+        """Spike 2: the memory blocks a frame takes (video_sizes.frame_units)."""
+        # parity: the sum is the i.MX6 decoder library's own; other boards decode with other libraries
+        if self._era != "spike2":
+            return None
+        from . import video_sizes
+        return video_sizes.frame_units
+
     def video_players(self, assets_dir):
         """Spike 2: the scenes' video players (plugins/stern/video_sizes.py);
         Spike 3 keeps every clip at its slot's size."""

@@ -8,6 +8,7 @@ import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Page
          WAITING_TIP }
   from "../core/ui.js";
 import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
+import { rowMin } from "../core/colfit.js";
 import { skelRows } from "../core/skeleton.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { useNs } from "../core/store.js";
@@ -36,6 +37,10 @@ const showClips = (rel, files) => (files.length ? [{ sep: true }, ...files.map((
   { label: f.show, onClick: () => call("video.reveal_pick", rel, f.i) }))] : []);
 
 const T = {
+  // PAD-2440 (DoomWalrus666: "best size for every clip")
+  bestSize: "Puts every replacement clip on at the biggest size that needs no more video memory than the original. For most clips that is the original's size. PAD shows what changes and asks first.",
+  // PAD-2440 (DoomWalrus666: "seen full frame as they are intended")
+  fullFrame: "Shows the whole picture of every in-game clip. The game normally zooms in on many of them and cuts off the edges. Applies to the game's own clips too. Score panels still cover part of the screen. Off by default.",
   part: "Keeps only a stretch of a clip, and crops its picture to the slot's shape. Your own file is not changed.",
   notesHide: "Hides the notes about this clip (its size, its sound, where it plays) so the players get more room. Warnings stay in sight. PAD remembers your choice.",
   notesShow: "Shows the notes about this clip again: its size, its sound and where it plays.",
@@ -53,7 +58,7 @@ const T = {
   noconv: "Use my files as-is — never re-encode (all slots)",
   unused: "Ticked, the list shows every clip. Untick it to leave out the clips the game never plays (Played in: Not played): nothing in the card's game program asks for them, so they are most likely cut content or leftovers the machine never shows.\n\nThe count beside the buttons says how many are shown. Picking \"Not played by the game\" in the mode list shows them all the same.",
   seq: "When a clip finishes, select and play the next row in the list, following whatever sort, search, Show and mode filter are showing.\n\nIt plays on the same side: under Replacement, a row with no replacement plays its original.\n\nStops at the end of the list, on ■, on a click on another row, or when you go to another tab.",
-  noconvTip: "Applies to every replacement you have picked, not just the selected one — tick or untick it any time and the Convert column re-answers for the whole list. Nothing has to be picked again.\n\nOn: replacements are copied in byte-for-byte, so each one has to already be the clip's container, codec, resolution and frame rate. Lossless and fast, but the file has to be game-ready — a clip the machine can't decode plays its sound over a black picture, and the Convert column says \"✗ wrong format\" when it can see that coming.\n\nOff: anything that isn't already a match is converted to suit the slot, at full size — and a clip that is already this slot's video in the wrong container is repackaged rather than re-encoded, so it loses nothing either.\n\nFor a single clip, right-click its row and use \"This clip's conversion\" — that setting wins over this box, either way, so one hand-encoded clip can go on untouched in a project that converts everything else.",
+  noconvTip: "Applies to every replacement you have picked, not just the selected one — tick or untick it any time and the Convert column re-answers for the whole list. Nothing has to be picked again.\n\nOn: replacements are copied in byte-for-byte, so each one has to already be the clip's container, codec, resolution and frame rate. Lossless and fast, but the file has to be game-ready — a clip the machine can't decode plays its sound over a black picture, and the Convert column says \"✗ wrong format\" when it can see that coming.\n\nOff: anything that isn't already a match is converted to suit the slot, at full size — and a clip that is already this slot's video in the wrong container is repackaged rather than re-encoded, so it loses nothing either.\n\nOn a Stern Spike 2 machine, a clip that goes on untouched is stretched to fill its place if its shape is different. A converted clip keeps its proportions, with black bars.\n\nFor a single clip, right-click its row and use \"This clip's conversion\" — that setting wins over this box, either way, so one hand-encoded clip can go on untouched in a project that converts everything else.",
   trim: "Trim / pad to the original clip length",
   specIntro: "A replacement matching this goes onto the card untouched, at full quality. Anything else has to be converted first — untick \"Use my files as-is\" and the app will do it.",
   specCmd: "To encode your own, start from this and tune whatever you like around it (bitrate, preset, and the key-frame interval unless Key frames is listed above) — the flags below are the parts that have to match:",
@@ -1058,7 +1063,7 @@ const LOOK_TIP = "A theme's video look is a color filter the machine puts over e
 function ThemeLooks() {
   const t = useNs("themes");
   useEffect(() => { call("themes.refresh").catch(() => {}); }, []);
-  if (!t.stern || !t.on || t.spike3) return null;
+  if (!t.stern || !t.on) return null;
   const looks = (t.enabled && t.themes || []).filter((x) => x.video_on);
   const words = looks.length
     ? "Video looks: " + looks.map((x) => `theme ${x.n} (${x.name})${x.video_name ? " " + x.video_name : ""}`).join(", ")
@@ -1337,33 +1342,12 @@ export default function VideoTab() {
   const modesCol = !!(md.ready && (md.list || []).length);
   // PAD-1232: Vs stock, once a clip has a replacement to compare
   const fitCol = allRows.some((r) => r.fit);
-  const minWidth = 30 + ["rel", "len", "res", "fmt", "aud", "org", "rep"].concat(showMarks(s) ? ["mark"] : [], fitCol ? ["fit"] : [], modesCol ? ["modes"] : []).reduce((a, k) =>
-    a + (tuned[k] ? Math.max(36, tuned[k]) : FLEX.includes(k) ? COL_MIN[k] : fit[k]), 0) + fit.conv
-    + (colorCol ? fit.col + 10 : 0) + (modesCol ? 8 : 7) * 10 + 20;
-  const dragFrom = useRef(null);
-  const onGripDown = (e) => {
-    const t = e.target;
-    if (!t || !t.classList || !t.classList.contains("col-grip")) return;
-    const hdr = t.closest(".th");
-    if (!hdr) return;
-    const m = {};
-    [...hdr.children].forEach((c, n) => { if (columns[n]) m[columns[n].key] = Math.round(c.getBoundingClientRect().width); });
-    dragFrom.current = m;
-  };
+  // a dragged column's width, never under its minimum
   const onResize = (out) => {
-    // save only the column the drag changed (Tk _save_tree_columns); the
-    // table measures on-screen pixels, the page lays out in zoom-free ones
-    const before = dragFrom.current || {};
-    dragFrom.current = null;
-    const z = zoomOf();
-    const changed = {};
-    for (const k in out) {
-      if (k === "play" || k === "_fill" || before[k] == null || Math.abs(out[k] - before[k]) < 1) continue;
-      changed[k] = Math.max(COL_MIN[k] || 36, Math.round(out[k] / z));
-    }
-    if (!Object.keys(changed).length) return;
-    setTuned((t) => ({ ...t, ...changed }));
-    call("video.save_widths", changed);
+    const w = {};
+    for (const k in out) w[k] = Math.max(COL_MIN[k] || 36, out[k]);
+    setTuned((t) => ({ ...t, ...w }));
+    call("video.save_widths", w);
   };
 
   const columns = [
@@ -1417,7 +1401,7 @@ export default function VideoTab() {
           ? html`<input type="checkbox" class="vid-keep" disabled aria-label="Imported size: not available for this clip"
               ...${tip({ head: "Imported size", lines: [{ text: "Not available: " + (r.k_why || "this slot can't change size") + ".", tone: "warn" }] })} />`
           : html`<input type="checkbox" class="vid-keep" checked=${!!r.k} aria-label="Imported size: keep your clip's own size"
-              ...${tip(r.k_risk ? { head: KEEP_TIP, lines: [{ text: r.k_risk, tone: "warn" }] } : KEEP_TIP)}
+              ...${tip(r.kb ? { head: KEEP_TIP, lines: ["This clip goes on at its best size."] } : r.k_risk ? { head: KEEP_TIP, lines: [{ text: r.k_risk, tone: "warn" }] } : KEEP_TIP)}
               onClick=${(e) => { e.stopPropagation(); e.preventDefault(); if (e.detail > 1) return; call("video.set_keep", r.rel, !r.k); }} />`) },
     fitCol && { key: "fit", label: "Vs stock", width: width("fit"), num: true, sort: "fit", title: FIT_TIP,
       render: (r) => (r.fit
@@ -1540,6 +1524,7 @@ export default function VideoTab() {
         title=${T.compare}>Compare<//>
       <${Button} drop icon="folder" onClick=${() => call("video.replace_from_folder")} disabled=${running} title=${T.folder}>Replace from folder…<//>
       ${s.best_supported ? html`<${Button} kind="ghost" icon="star" onClick=${() => call("video.best_open")} title=${(s.words || {}).best_btn_tip || T.best}>${(s.words || {}).best_tick === false ? "Find source files…" : "Best quality…"}<//>` : null}
+      ${s.best_size ? html`<${Button} kind="ghost" icon="video" cls="vid-bestsize" disabled=${running} onClick=${() => call("video.best_sizes")} title=${T.bestSize}>Best size for every clip<//>` : null}
       <${Button} kind="ghost" icon="more" label="More"
         title=${"More: Export CSV, Export compare report, " + (s.color_offered ? "Save clips with their color profiles…, " : "") + "Clear replacements…, Save / load settings" + (s.var_share ? ", Save / load random clips" : "") + (s.quality_report ? ", " + ((s.words || {}).check_menu || "Check card…") : "")}
         onClick=${(e) => openMenu(e.currentTarget, [
@@ -1594,16 +1579,18 @@ export default function VideoTab() {
             onChange=${(v) => call("video.set_trim", v)} />
           ${s.best_supported && (s.words || {}).best_tick !== false ? html`<${Check} checked=${s.best_quality} label="Best quality" title=${s.best_tip} cls="small"
             onChange=${(v) => call("video.set_best_quality", v)} />` : null}
+          ${s.full_frame ? html`<${Check} checked=${s.full_frame.on} label="Full frame" title=${T.fullFrame} cls="small" disabled=${running}
+            onChange=${(v) => call("video.set_full_frame", v)} />` : null}
           <${Check} checked=${s.gpu && s.gpu_ok !== false} label="Use graphics card" title=${s.gpu_tip} cls="small" disabled=${s.gpu_ok === false}
             onChange=${(v) => call("video.set_gpu", v)} />
         </span>
       </div>
       <${SetStrip} what="clips" />
-      <div class="vid-tblwrap" ref=${scrubRef} onMouseDownCapture=${onGripDown}>
+      <div class="vid-tblwrap" ref=${scrubRef}>
         <${Table} cls="vid-tbl" columns=${columns} rows=${rows} rowKey=${(r) => r.rel} rowHeight=${ROW_H}
           selected=${selected} onSelect=${onSelect} onActivate=${(r) => choose(r.rel)} onContext=${onContext}
           sort=${s.sort} onSort=${(k) => call("video.sort", k)}
-          resizable widths=${tuned} onResize=${onResize} style=${`--vid-minw:${Math.round(minWidth)}px`}
+          resizable keepOthers widths=${tuned} onResize=${onResize} style=${`--vid-minw:${rowMin(columns, tuned)}px`}
           rowClass=${(r) => cx(r.w && "row-waiting", r.rep_cls === "stray" && "vid-foreign")}
           onFileDrop=${(r) => dropOn(r.rel)} landing=${landing} waiting=${isWaiting}
           empty=${emptyNode} />

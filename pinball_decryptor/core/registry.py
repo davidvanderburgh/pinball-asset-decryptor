@@ -1359,6 +1359,13 @@ class Manufacturer(ABC):
                           "goes on at the slot's size"), False
         return self.VIDEO_SIZE_LIMIT, None, False
 
+    def video_frame_cost(self):
+        """A function ``(w, h) -> memory``: what one decoded frame of a clip
+        takes of the machine's video memory, for the Video tab's "Best size
+        for every clip" (core/video_sizes.best_size).  None (the default):
+        not known, and the button is not offered."""
+        return None
+
     def video_players(self, assets_dir):
         """``{clip name: (box w, box h, biggest zoom)}`` of the players the
         project's scenes play clips in (the Video tab's Current column), or

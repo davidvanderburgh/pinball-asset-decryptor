@@ -254,6 +254,7 @@ def test_the_port_reports_video_section_names_what_a_play_needs():
         def __init__(self, names):
             self.syms = {n: (0x1000, 8) for n in names}
     full = ["_Z28jjpe_is_left_flipper_pressedv", "_Z29jjpe_is_right_flipper_pressedv", "_Z20jjpe_flippers_activeb",
+            "_ZN7Flipper13realtime_workEv", "_ZN7Flipper11get_flipperEi", "_ZN7Flipper17get_flipper_countEv",
             "_Z29ball_search_pause_ball_searchv", "_ZN4HookI9HookTilt_iE4listE", "_ZN3VUK4kickEi",
             "_ZN15MultiballDevice4kickEi", "dswitch_start", "_Z28jjpe_is_start_button_pressedv"]
     v = jjpport.video(E(full), set(jjpport.VIDEO_ALLEGRO))
@@ -264,7 +265,8 @@ def test_the_port_reports_video_section_names_what_a_play_needs():
     assert not v["can_play"]
     assert "flippers_off" in v["missing"] and "hold" in v["missing"] and "al_clone_bitmap" in v["missing"]
     # every symbol the report checks is one the runtime asks the game for
-    rt = open(os.path.join(EMU, "jjp_vmode.c"), encoding="utf-8").read()
+    rt = (open(os.path.join(EMU, "jjp_vmode.c"), encoding="utf-8").read()
+          + open(os.path.join(EMU, "jjpmodes.c"), encoding="utf-8").read())
     for names in jjpport.VIDEO_PIECES.values():
         for n in names:
             assert '"%s"' % n in rt, n
@@ -316,7 +318,7 @@ def test_a_play_started_with_the_ball_rolling_waits_for_a_holder_with_the_flippe
     mods = open(os.path.join(EMU, "jjpmodes.c"), encoding="utf-8").read()
     begin = rt[rt.index("static void vm_begin(pm_t *m)"):rt.index("static void vm_go(vmode_t *v)\n{")]
     go = rt[rt.index("static void vm_go(vmode_t *v)\n{"):rt.index("static void vm_ball_came(int si)")]
-    assert "vm_flippers_active(0)" not in begin and "vm_flippers_active(0)" in go
+    assert "fl_set(FL_VIDEO, 1" not in begin and "fl_set(FL_VIDEO, 1" in go
     assert "vmp.waiting = 1;" in begin and begin.index("vmp.waiting = 1;") < begin.index("vm_go(v);")
     # a holder counts only when its switch just saw the ball, a named one too
     pick = rt[rt.index("static void *vm_pick_holder"):rt.index("static long vm_go_seed")]

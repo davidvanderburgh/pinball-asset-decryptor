@@ -27,7 +27,7 @@ Store namespace ``video``:
   gpu_ok     whether this PC has a card that can: None until it was tested
   gpu_tip    its tooltip
   widths     {column key: px} the columns the user dragged (settings.json
-             column_widths["video_web"]); the rest fit their content
+             column_widths["video_cols"]); the rest fit their content
   compare    {open, max, tiles: [{id, rel, side, sides, pane, look}]}: the
              Compare view's players (PAD-440), each with its colour steps
   report_busy  the compare report CSV is being made (PAD-812)
@@ -338,6 +338,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._clear_preview()
         self._m_reset()
         self._u_reset()
+        from ...core import video_sizes
         try:
             note = (mfr.video_length_note() or "").strip()
         except Exception:                                   # noqa: BLE001
@@ -351,6 +352,8 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
                       + (("\n\n" + note) if note else "")),
             quality_report=bool(getattr(caps, "video_quality_report", False)),
             best_supported=bool(getattr(caps, "video_source_search", False)),
+            best_size=video_sizes.frame_cost(mfr) is not None,         # PAD-2440
+            full_frame=None,
             # parity: Video extras (scenes, modes, themes) read the Stern game program
             stern=getattr(mfr, "key", "") == "stern",
             # PAD-2127: a Stern card is a "card"; any other maker's an image.
@@ -373,6 +376,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._default_assets_from_extract()
         self._update_project()
         self._maybe_rescan()
+        self._full_frame_async()            # PAD-2440: a Scenes tab revert drops it
         if self._m_seen_changed():          # PAD-827: an Emulate run saw clips since
             self._refresh_list()
         self.publish_look()
@@ -964,9 +968,9 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
                     rel: v for rel, v in
                     (staged.get("video_length_slots") or {}).items()
                     if rel in self._by_rel and _length_ok(v)}
-                from ...core.video_sizes import KEEP_KEY
+                from ...core.video_sizes import KEEP_KEY, saved_keep
                 self._keep = {
-                    rel: bool(v) for rel, v in
+                    rel: saved_keep(v) for rel, v in
                     (staged.get(KEEP_KEY) or {}).items()
                     if rel in self._by_rel}
                 self._sharp = {rel for rel in staged.get("video_sharpen") or ()
@@ -1058,6 +1062,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._sh_kick()                     # PAD-2290
         self._probe_metadata_async(scan_id)
         self._screens_async(scan_id, scan_dir)
+        self._full_frame_async()
         self._targets_read()                # the Colors bar's Copy count, asked before this tab had opened
 
     def _load_staged(self, assets_dir):
@@ -1501,7 +1506,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             return True
         from ...core import video_sizes
         stock = self._stock_dims(slot)
-        return not (video_sizes.bigger(mine, stock) and not self._keep.get(rel))
+        return not (video_sizes.bigger(mine, stock) and not video_sizes.keeps_own(self._keep.get(rel)))
 
     def _conv_key(self, rel, path):
         """MainWindow._video_conv_key, plus whether the slot's own clip has
@@ -1707,6 +1712,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         return orig, mine, cur, wri
 
     def _size_row(self, slot, rep):
+        from ...core import video_sizes
         orig, mine, cur, wri = self._sizes_of(slot, rep)
         f = self._size_facts(slot)
 
@@ -1722,7 +1728,9 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             out["rd"] = True
         # Imported size: its tick, greyed with the reason where the slot can't change size
         out["kr"] = bool(rep)
-        out["k"] = self._keep_for(slot.rel_path, f) if not f.why and f.limit else None
+        keep = self._keep_for(slot.rel_path, f)
+        out["k"] = video_sizes.keeps_own(keep) if not f.why and f.limit else None
+        out["kb"] = keep == video_sizes.KEEP_BEST        # PAD-2440: its best size
         if f.why:
             out["k_why"] = f.why
         elif not f.tested:
@@ -1753,6 +1761,96 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._refresh_list()
         if rel == self._current:
             self._update_note(rel)
+        return True
+
+    @rpc
+    @undoable("the best size for %s", "the best size for %d clips")
+    def best_sizes(self):
+        """PAD-2440 (DoomWalrus666: "best size for every clip"): every assigned clip goes on at the biggest size that
+        needs no more of the machine's video memory than its slot's own clip (core/video_sizes.best_size)."""
+        from ...core import video_sizes
+        if self._is_running():
+            return False
+        picks, smaller, bigger, same = [], 0, 0, 0
+        for rel, path in sorted(self._assign.items()):
+            slot = self._by_rel.get(rel)
+            f = self._size_facts(slot) if slot is not None and path else None
+            if f is None or f.why or not f.limit or f.cost is None:
+                continue
+            picks.append(rel)
+            stock, mine = self._stock_dims(slot), self._dims_of(path)
+            if not (stock and mine):
+                continue
+            now = video_sizes.verdict(stock, mine, f, self._keep_for(rel, f))[0]
+            new = video_sizes.verdict(stock, mine, f, video_sizes.KEEP_BEST)[0]
+            if tuple(new) == tuple(now):
+                same += 1
+            elif new[0] * new[1] < now[0] * now[1]:
+                smaller += 1
+            else:
+                bigger += 1
+        title = "Best size for every clip"
+        if not picks:
+            compat.messagebox.showinfo(title, "Pick a replacement clip first.")
+            return False
+        if same == len(picks):
+            compat.messagebox.showinfo(title, "Every replacement clip already goes on at its best size.")
+            return False
+        lines = [("Gets smaller: %d", smaller), ("Gets bigger: %d", bigger), ("Stays the same: %d", same),
+                 ("Size not read yet: %d", len(picks) - smaller - bigger - same)]
+        if not compat.messagebox.askyesno(
+                title, "The best size is the biggest one that needs no more video memory than the original clip. "
+                       "For most clips that is the original's size.\n\n"
+                       + "\n".join(t % n for t, n in lines if n)
+                       + "\n\nUse the best size for all replacement clips?"):
+            return False
+        for rel in picks:
+            self._keep[rel] = video_sizes.KEEP_BEST
+        self.log("Replace Video: best size set for %d clip%s (%d smaller, %d bigger than before)."
+                 % (len(picks), "" if len(picks) == 1 else "s", smaller, bigger), "info")
+        self._save_staged()
+        self._probe_conv_async()
+        self._refresh_list()
+        if self._current:
+            self._update_note(self._current)
+        return True
+
+    # ---- PAD-2440 (DoomWalrus666: "seen full frame as they are intended"): the game's own zoom, off ----
+    def _full_frame_async(self):
+        """Publish the Full frame tick (``None`` hides it): worked out on a worker, the scene file is a big read."""
+        folder = self._assets_path()
+        # parity: the crops are labels of the Spike 2 scene's own video player
+        if self._mfr_key() != "stern" or not folder:
+            self.set(full_frame=None)
+            return
+        self._ff_run = run = getattr(self, "_ff_run", 0) + 1
+
+        def _work():
+            from ...plugins.stern import full_frame
+            try:
+                got = full_frame.state(folder)
+            except Exception:                               # noqa: BLE001 - no tick
+                got = None
+            self.ctx.loop.post(lambda: self._ff_run == run and self.set(full_frame=got))
+
+        threading.Thread(target=_work, name="video-full-frame", daemon=True).start()
+
+    @rpc
+    def set_full_frame(self, value):
+        """Show the clips of the card's in-game player whole, or as the game crops them (plugins/stern/full_frame)."""
+        from ...plugins.stern import full_frame
+        folder = self._assets_path()
+        if self._is_running() or not folder:
+            return False
+        full_frame.set_on(folder, bool(value))
+        self._ff_run = getattr(self, "_ff_run", 0) + 1
+        self.set(full_frame=full_frame.state(folder))
+        self.log("Replace Video: " + ("the game shows its in-game clips at full frame." if value
+                                      else "the game zooms its in-game clips as it always has."), "info")
+        self._probe_conv_async()
+        self._refresh_list()
+        if self._current:
+            self._update_note(self._current)
         return True
 
     # Simon (2026-11-21): Origin - the official card's clip, or custom (core/asset_origin.py)
@@ -2512,9 +2610,9 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         data["video_asis_slots"] = {rel: bool(v)
                                     for rel, v in self._asis.items()}
         data["video_length_slots"] = dict(self._length)
-        from ...core.video_sizes import KEEP_KEY
+        from ...core.video_sizes import KEEP_KEY, saved_keep
         if self._keep:
-            data[KEEP_KEY] = {rel: bool(v) for rel, v in self._keep.items()}
+            data[KEEP_KEY] = {rel: saved_keep(v) for rel, v in self._keep.items()}
         else:
             data.pop(KEEP_KEY, None)
         self._sh_write(data, "video_sharpen", picks, self._theme_clips)
@@ -4584,9 +4682,15 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
     # the user drags are kept in settings.json and stop fitting to their
     # content; the page fits the others, as _autosize_tree_columns did)
     # ==================================================================
-    _WIDTHS_KEY = "video_web"
+    _WIDTHS_KEY = "video_cols"
+    #: Where earlier builds saved them.  Dropped on the next save; until then
+    #: it counts unless it holds every one of _ZOOMED_WIDTHS (away from 100 %
+    #: app zoom each drag saved every column, wider or narrower each time:
+    #: PAD-2442).
+    _OLD_WIDTHS_KEY = "video_web"
+    _ZOOMED_WIDTHS = {"rel", "len", "res", "fmt", "aud", "org", "rep"}
     _WIDTH_COLS = ("rel", "len", "res", "imp", "cur", "wri", "keep", "fmt", "aud", "org", "mark", "rep", "fit",
-                   "col", "conv")
+                   "col", "conv", "modes", "seen")
 
     def _all_widths(self):
         s = getattr(self.app, "_settings", None) if self.app else None
@@ -4595,13 +4699,20 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             widths = dict(self.window.cb.get("initial_column_widths") or {})
         return widths
 
+    def _kept_widths(self, allw):
+        got = allw.get(self._WIDTHS_KEY)
+        if isinstance(got, dict):
+            return dict(got)
+        old = allw.get(self._OLD_WIDTHS_KEY)
+        if not isinstance(old, dict) or self._ZOOMED_WIDTHS <= set(old):
+            return {}
+        return dict(old)
+
     def _saved_widths(self):
         try:
-            got = self._all_widths().get(self._WIDTHS_KEY) or {}
+            got = self._kept_widths(self._all_widths())
         except Exception:                                   # noqa: BLE001
             got = {}
-        if not isinstance(got, dict):
-            return {}
         return {k: int(v) for k, v in got.items()
                 if k in self._WIDTH_COLS and isinstance(v, (int, float))
                 and not isinstance(v, bool) and v > 0}
@@ -4620,6 +4731,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         tuned.update(changed)
         allw = dict(self._all_widths())
         allw[self._WIDTHS_KEY] = tuned
+        allw.pop(self._OLD_WIDTHS_KEY, None)
         self.set(widths=tuned)
         cb = self.window.cb.get("on_column_widths_change")
         if cb is not None:

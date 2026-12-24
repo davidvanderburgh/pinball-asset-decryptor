@@ -180,12 +180,20 @@ fi
 # game the way the machine does: the folder goes beside the launcher as pad/, and the launcher gets the loader its
 # game-code package carries (tools/proc_modes/procloader.py), in the rig's copy only (the hard link is broken first).
 # PADMODES_PORT=1 has the runtime write the title's port report to $AP_RIG/padmodes_port.json.
+# PAD-2427: a watched Try it (watch.id beside the modes) has its Blocks modes keep their files in $AP_RIG/blk, where
+# blkwatch.sh reads them. Made anew at every start.
 MODES_ENV=""
+rm -rf "$AP_RIG/blk"
 if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     LDIR=$(dirname "$G/$LAUNCHER")
     rm -rf "$LDIR/pad"; cp -r "$PADMODES_DIR" "$LDIR/pad"; chown -R "$AP_USER": "$LDIR/pad"
     python3 "$AP_TOOLS/../proc_modes/procloader.py" "$G/$LAUNCHER" && chown "$AP_USER": "$G/$LAUNCHER"
     MODES_ENV="PAD_MODES_LOG=$AP_RIG/padmodes.log"
+    if [ -f "$PADMODES_DIR/watch.id" ]; then
+        mkdir -p "$AP_RIG/blk"; chmod 777 "$AP_RIG/blk"
+        cp "$PADMODES_DIR/watch.id" "$AP_RIG/blk/watch.id"
+        MODES_ENV="$MODES_ENV PAD_BLK_DIR=$AP_RIG/blk"
+    fi
     echo "run_game.sh: custom modes in $LDIR/pad (from $PADMODES_DIR)"
 fi
 [ "${PADMODES_PORT:-0}" = 1 ] && MODES_ENV="$MODES_ENV PADMODES_PORT=$AP_RIG/padmodes_port.json"

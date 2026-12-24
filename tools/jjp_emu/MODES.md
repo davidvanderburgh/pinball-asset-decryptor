@@ -154,10 +154,11 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `title_at`, `value_at`, `timer_at` | where the panel puts them | the title's, the total's and the timer's own boxes, `x y w h` in percent of the PANEL (so they move with it). Set, the text is fitted into its box: as tall as the box, narrower when it would overflow its width, centred in it; in the game's font when one is set (scaled to the box), else the built-in font. Unset, the text sits where it always did (the game's font at its own size) |
 | `game_modes` | hold | `hold` (PAD-1348): while this mode runs, a start of the game's that goes through its class's start or restart (on Wonka 03.03: the multiballs, proven with the Gobstopper multiball) is refused and the game carries on as if it was not asked. Some game modes start another way (Wonka's Oompa hurry-up, Wonka Wash Frenzy) and are not held: this mode pauses for them, as `pause` does, and resumes after. Or the older choices for when a game mode or multiball runs: `pause` (timer held, shots not scored, panel hidden, lamps handed back), `end`, or `ignore` (none of these refuse the game's starts) |
 | `hold_multiballs` | yes | with `hold`: `no` lets the game's multiballs start (and pause this mode) |
-| `allow_game_modes` | none | with `hold`: the game's mode globals or classes (e.g. `mtv_mode`, `OompaHurryUp`) that may still start |
+| `allow_game_modes` | none | with `hold`: the game's mode globals or classes (e.g. `mtv_mode`, `OompaHurryUp`) that may still start. With `hold` no ball is locked for a multiball the mode refuses either (PAD-2437): see "Locks while a mode holds the game off" |
 | `multiball` | none | `<balls> [ball save s]` (PAD-1353): 2-6 balls in play, ball save 0-120 s (10 when absent). When the mode starts the game serves balls until that many are in play, and serves back any that drain inside the ball save. One ball (or none) for 2 s, once the ball save and 3 s more have passed, ends the mode (`one ball left`), unless `multiball_until = last_ball`. With `seconds = 0` the mode has no clock: only that, or the ball's end, ends it |
 | `multiball_until` | `one_ball` | with `multiball` (PAD-2010): `last_ball` lets the mode play on with one ball. It ends when that ball drains (the ball's end), when its code calls `jm_end()`, or when its clock runs out if it has one. A later `jm_multiball` still serves balls back up to its count. A multiball that never got a second ball is logged as a fault but plays on. `one_ball`: one ball left ends it, as `multiball` says |
-| `multiball_on` | the start | with `multiball`: switch(es) whose first hit while the mode runs serves the balls, instead of the start. The mode's `seconds` is the time to hit it; once the balls come the clock stops and one ball left ends it. `code` (PAD-1971): none come until the mode's code calls `jm_multiball`. While the mode's multiball runs, a ball left in the shooter lane for 3 s is launched by the runtime (PAD-2070: after a lock the game serves the next ball to the lane and waits for a plunge), and every trough and autoplunger kick the game asks for is logged (`"<mode>" multiball: ...`) |
+| `multiball_on` | the start | with `multiball`: switch(es) whose first hit while the mode runs serves the balls, instead of the start. The mode's `seconds` is the time to hit it; once the balls come the clock stops and one ball left ends it. `code` (PAD-1971): none come until the mode's code calls `jm_multiball`. While the mode's multiball runs, a ball left in the shooter lane is launched by the runtime (see `auto_launch`; PAD-2070: after a lock the game serves the next ball to the lane and waits for a plunge), and every trough and autoplunger kick the game asks for is logged (`"<mode>" multiball: ...`) |
+| `auto_launch` | yes | with `multiball` (PAD-2437): from the mode's start to its end nobody has to plunge. A ball that has sat in the shooter lane for half a second is launched: a served ball, one the ball save returned, the last one left, one that rolled back in. A launch that fails is tried again every 2.5 s, then every 10 s after four tries. While `hold_ball` holds the ball, the launch waits until it lets go. `no`: the balls wait for the plunge |
 | `hud` | no | `yes` (PAD-1987): the game's own score bar (crest, player, score, balls, credits) stays on show over the mode's picture, video and stage. The panel and text drawn over everything stay over it. Its code can change it with `jm_hud` |
 | `hold_ball` | no | `yes` (PAD-1971, needs code): from the start no ball moves: the ball where it is stays (the scoop, the trough, the shooter lane: every eject the game asks for is kept), the launch button does nothing and the ball search waits. The code lets go with `jm_hold_ball(0)` and the kept ejects are made then. Let go at the ball's end, the mode's end or pause, or after 60 s anyway. A ball rolling on the playfield is not stopped: pair it with `start_at` |
 | `add_ball` | none | `<switches> [times]`: each hit while the mode runs asks the game for one more ball, up to `times` (1-6, 1 when absent) a run, with the multiball's ball save (2 s, the game's own, when shorter). Works in a mode without a `multiball` line too |
@@ -307,6 +308,26 @@ The stage covers the game's own weapon picture, so the player cannot see the wea
 screen while the mode runs. The weapon lamps on the playfield stay the game's unless the mode
 lights them itself. To show the weapon on the stage, put `jm_weapon_mult()` in a text line,
 such as "WEAPON 2.5x".
+
+## Locks while a mode holds the game off (PAD-2437)
+
+While a mode with `game_modes = hold` and `hold_multiballs = yes` runs, a ball shot into one of the
+game's locks goes back into play in a second or two. The game's lock count and its lit locks stay as
+they were, and a ball that was locked before the mode stays locked.
+
+- Each multiball's `award_lock()` / `award_locks(int)` answers 0, "no lock", through the same gate as
+  the award functions. The game then kicks the ball out itself.
+- The number of balls each lock (`MultiballDevice`) is told to keep is noted when the mode starts. A
+  lock told to keep more while it runs is told the noted number again.
+- A multiball named in `allow_game_modes` (its class or its global) locks balls as usual.
+
+## Flippers off (PAD-2437)
+
+`jjpe_flippers_active(bool)` is a question the engine asks, not a switch: calling it turns nothing off.
+The switch is a byte in each `Flipper` (+0x3d on Godfather 02.03): 1 the flipper works, 0 both coils stay
+off while the buttons are still read. The runtime reads where the byte is from `Flipper::realtime_work`.
+A finished challenge or practice, `jm_flippers(0)` and a video mode each keep it at 0, and it goes back
+when the last of them lets go, or after 5 s with no ball in play. A game without it logs `FLIPPERS LIVE`.
 
 ## Operator settings: CUSTOM CODE (PAD-2019)
 
@@ -566,7 +587,7 @@ A practice game is never sent to the score feed or Insider Connected. The log sa
 
 Where it runs:
 
-- JJP: every title. If a game has no `jjpe_flippers_active`, the flippers stay live and the ball plays
+- JJP: every title. If a game has no flipper on/off byte the runtime can find, the flippers stay live and the ball plays
   until it drains; the log says `FLIPPERS LIVE`. The pick starts when the ball first hits a playfield
   switch, not at ball start, because a game like Guns N' Roses serves the ball some 15 s later. If no
   switch is heard in 30 s, it starts anyway. The game's own ball save ends when the practice ends.
@@ -1025,7 +1046,12 @@ with it, and `score_table = 5` gives it its own high score table. Any title can 
 Ring on Godfather 02.03 does.
 
 * **The game ends with the challenge.** When the challenge ends, won or lost, the flipper buttons
-  go off (as a tilt does) and the game's own modes are held off while the balls drain. At the ball's
+  go off at once and the game's own modes are held off while the balls drain. No ball comes back
+  into play (PAD-2437): the ball save ends with the balls it still owed, the mode serves none, the
+  ball search waits 20 s, and a ball in the shooter lane stays there until it is the last one. That
+  one is launched, with the flippers dead, so the game can end. The engine ends a ball only on a
+  valid playfield (enough switches hit since the launch), so a challenge over before that makes it
+  valid (`valid_playfield_force_valid_playfield`): the ball would never end otherwise. At the ball's
   end (its `HookBallEndFinish_` list, run straight before `game_flow_advance_player` decides what
   comes next) the runtime drops any extra balls and the player's balls left; the next player plays
   their challenge in turn, and after the last one the game ends and goes back to attract
@@ -1348,7 +1374,7 @@ play, so the ball leaving the device it was held in never starts it again). Then
   class's vtable slot (as the hold gate changes a slot; no game code is patched): while a play holds that device,
   every kick the game asks for is kept, and the last is made when the play ends, so the ball leaves as the game meant
   it to, only later. A `BallHolder` is held through its own `hold()` / `release()`.
-* **The flippers go dead** (`jjpe_flippers_active(false)`, what a tilt does) and come back when it is won or lost; the
+* **The flippers go dead** (each flipper's own on/off byte, see "Flippers off") and come back when it is won or lost; the
   ball search is paused every 2 s; the mode's clock is held; the game's music hands over to the video mode's beds.
 * **The buttons**: the flipper buttons as the game reads them (`jjpe_is_left/right_flipper_pressed`, levels even with
   the flippers off), and the cabinet's third button - `dswitch_action_button`, or on the titles with only a plunger

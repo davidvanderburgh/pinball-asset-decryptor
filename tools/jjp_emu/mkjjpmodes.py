@@ -382,6 +382,8 @@ KEYS = collections.OrderedDict([
     # PAD-1353: balls and coils
     ("multiball", "multiball"), ("multiball_on", "multiball_on"),
     # PAD-2010: one ball left ends a multiball mode (one_ball), or it plays on to the ball's end (last_ball)
+    # PAD-2437: every ball of the multiball is launched from the shooter lane by itself
+    ("auto_launch", ("yes", "no")),
     ("multiball_until", ("one_ball", "last_ball")), ("add_ball", "add_ball"), ("ball_save", "ball_save"),
     # PAD-1971: a clean choreography: the game's own sounds while it runs, its ball held from its start, and
     # where an earned start begins (the next ball on one of these switches)
@@ -1419,7 +1421,7 @@ def check_modes(mode_dir, port=None):
     problems, modes = [], []
     if not os.path.isdir(mode_dir):
         raise Refused("%s is not a folder" % mode_dir)
-    title, screen, attract = {}, [], []
+    title, screen, attract, stock_rows = {}, [], [], 0
     tpath = os.path.join(mode_dir, "title.cfg")
     if os.path.isfile(tpath):
         with open(tpath, encoding="utf-8", errors="replace") as f:
@@ -1432,6 +1434,7 @@ def check_modes(mode_dir, port=None):
                 if p:
                     problems.append("title.cfg:%d: %s %s" % (n, k, p))
                 if k == "stock_setting":                # PAD-2019: a line a stock row, checked above
+                    stock_rows += 1
                     continue
                 if k == "attract_item":                 # PAD-2136: a line an item, in order
                     attract.append((n, v))
@@ -1453,7 +1456,8 @@ def check_modes(mode_dir, port=None):
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
     alone = (SEED_FILE, CLIPS_CFG, SOUNDS_CFG, FEED_CFG, LIGHTS_FILE)       # PAD-2359: each goes without a mode too
-    if not files and not stocks and not attract and not access_on(mode_dir) \
+    # ... and so do attract items, the access options and the stock game's own rows (PAD-2438)
+    if not files and not stocks and not attract and not stock_rows and not access_on(mode_dir) \
             and not any(os.path.isfile(os.path.join(mode_dir, n)) for n in alone):
         problems.append("no .mode or .stock files in %s" % mode_dir)
     if len(files) > MAX_MODES:
@@ -1532,6 +1536,8 @@ def check_modes(mode_dir, port=None):
         problems.extend(played_problems(fn, m, mode_dir))
         if m.get("multiball_until") and not m.get("multiball"):
             problems.append("%s: multiball_until without a multiball line (it is ignored)" % fn)
+        if m.get("auto_launch") and not m.get("multiball"):
+            problems.append("%s: auto_launch without a multiball line (it is ignored)" % fn)
         if m.get("multiball_on") and not m.get("multiball"):
             problems.append("%s: multiball_on without a multiball line (it is ignored)" % fn)
         if (m.get("multiball_on") or "").strip() == "code" and not code:
@@ -1970,7 +1976,8 @@ def stage(a):
             os.unlink(so)
     for rel in list(staged) + [PADMODES_DIR + "/build.json"]:
         print("staged-file: " + rel)
-    print("%d mode(s) staged" % len(modes))
+    if modes:
+        print("%d mode(s) staged" % len(modes))
     return 0
 
 

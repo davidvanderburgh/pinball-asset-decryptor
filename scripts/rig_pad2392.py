@@ -61,7 +61,7 @@ def riglock(*args):
 
 def runtime(cmd):
     """The app runs its rigs in PAD-Runtime (it says so to every wsl.exe it starts); a script has to ask for it."""
-    return [cmd[0], "-d", "PAD-Runtime"] + cmd[1:] if "-d" not in cmd[:3] else cmd
+    return [cmd[0], "-d", os.environ.get("PAD_PROOF_DISTRO", "PAD-Runtime")] + cmd[1:] if "-d" not in cmd[:3] else cmd
 
 
 def pick(ids, *names):

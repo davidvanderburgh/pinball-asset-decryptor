@@ -33,6 +33,8 @@ tools/spike3_emu/proofs/**/*.env text eol=lf
 tools/spike3_emu/proofs/**/*.cfg text eol=lf
 # JJP mode files and port reports go onto a Linux machine as they are (PAD-1350)
 tools/jjp_emu/modes/** text eol=lf
+# the same file as the Spike 2 kit's mode_board.h, byte for byte (tests/test_pad2293_mode_boards.py)
+tools/jjp_emu/mode_board.h text eol=lf
 
 # PR #38: the card start script runs under the card's /bin/sh (a CR after
 # #!/bin/sh stops it), and the ARM payloads are pinned by SHA-256.

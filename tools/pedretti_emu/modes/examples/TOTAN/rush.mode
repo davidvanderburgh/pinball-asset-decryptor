@@ -1,0 +1,12 @@
+name = Rush
+title = SHOT RUSH
+start = left_inlane right_inlane
+start_count = 2
+shots = ramp_made_left ramp_made_rgt left_loop
+points = 250000
+seconds = 25
+complete = 4
+complete_points = 2000000
+sound_start = sound_139
+lamps = ramp_arrow_left ramp_arrow_rgt
+lamp_blink = 4

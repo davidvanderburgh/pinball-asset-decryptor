@@ -367,10 +367,21 @@ class BofModesMixin:
         threading.Thread(target=self._bof_build_worker, args=(label, out), daemon=True,
                          name="bof-modes-build").start()
 
+    def _bof_access_words(self, label, log):
+        """The spoken scores' words of a title that says scores (PAD-2357) -> how many the folder has. With none the
+        build goes on: the game then has no Spoken Scores row."""
+        from ..plugins import mode_access as MA
+        try:
+            return MA.sync(BM.title_dir(label), log=log)
+        except Exception as e:                              # noqa: BLE001 - the modes still go on the card
+            log("The spoken scores' words could not be made (%s)." % e)
+            return 0
+
     def _bof_build_worker(self, label, out):
         lines = self._bof_build["lines"]
         ok, msg = False, ""
         try:
+            self._bof_access_words(label, lambda m, *_a, **_k: lines.append(m))
             BM.build(label, out, log=lines.append)
             ok, msg = True, "Wrote %s with %d mode(s)." % (out, self._bof_build.get("modes") or 0)
         except Exception as e:                              # noqa: BLE001 - the card says why
@@ -408,6 +419,7 @@ class BofModesMixin:
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
         watch = BW.Watched()                       # PAD-2392: its blocks light up as they run
+        self._bof_access_words(label, self.log)
         pad = BM.stage_try(label, self._bof_try_base(), watch=watch)
         watch.mark(pad)
         emu = self.window.service("emulate_bof")

@@ -335,9 +335,9 @@ PORTS3 = SDK / "ports" / "spike3"
 # game: (port, frame site, its two words, list_at, count_reg | None, count_at | None, last_at | None, cursor, cap,
 #        Competition index / name message, Standard index / name message)
 FRAMES = {
-    "fallout_le": ("fallout_le-0.82.port", 0x485A08, (0xB874DB57, 0x94116C39), 440, 22, None, None, 20, 12, 2, 1921, 1, 1916),
-    "pokemon_le": ("pokemon_le-0.82.port", 0x4CC050, (0xB875D818, 0x6B18039F), 216, None, 136, 140, 21, 12, 6, 1914, 1, 1912),
-    "star_wars_2025_le": ("star_wars_2025_le-0.96.port", 0x27E788, (0xB874DB16, 0x940562F9), 448, 23, None, None, 20, 10,
+    "fallout_le": ("fallout_le-0.82.port", 0x4859C0, (0xF9406BE0, 0x9414D13B), 440, 22, None, None, 20, 12, 2, 1921, 1, 1916),
+    "pokemon_le": ("pokemon_le-0.82.port", 0x4CC010, (0xF9401BE0, 0x94103193), 216, None, 136, 140, 21, 12, 6, 1914, 1, 1912),
+    "star_wars_2025_le": ("star_wars_2025_le-0.96.port", 0x27E740, (0xF9406FE0, 0x940FA43B), 448, 23, None, None, 20, 10,
                           2, 1914, 1, 1912),
     "star_wars_2025_pro": ("star_wars_2025_pro-0.84.port", 0x1D1F1C, (0xB876D815, 0x94031DE4), 360, None, 156, None, 22, 4,
                            2, 1910, 1, 1908),
@@ -348,6 +348,8 @@ FRAMES = {
 
 #: measured, but their start menu did not open on the rig (fresh settings; the player game-mode settings forced on
 #: did not open it either): the lines are in the port as comments until it is reached
+#: PAD-2371: the register with the buttons, where the hook sits at the loop's head
+HEADS = {"fallout_le": 24, "pokemon_le": 22, "star_wars_2025_le": 26}
 NOT_YET = ()   # every Spike 3 title with a port: emulator-proven (2026-11-16)
 
 
@@ -372,7 +374,12 @@ def test_the_index_menu_lines(game, tmp_path):
     assert PCo.port_ready(port)
     assert tuple(port["site"]["comp_menu_frame"][:3]) == (site,) + words
     v = port["value"]
-    assert v["comp_menu_frame_moved"] == 1 and v["comp_menu_frame_list_at"] == la and v["comp_menu_frame_cap"] == cap
+    # PAD-2371: at the loop's head, before the press moves the cursor (the older builds without a whole program: after)
+    if game in HEADS:
+        assert "comp_menu_frame_moved" not in v and v["comp_menu_frame_buttons_reg"] == HEADS[game]
+    else:
+        assert v["comp_menu_frame_moved"] == 1
+    assert v["comp_menu_frame_list_at"] == la and v["comp_menu_frame_cap"] == cap
     assert v.get("comp_menu_frame_count_reg") == creg and v.get("comp_menu_frame_count_at") == cat
     assert v.get("comp_menu_frame_last_at") == last and v["comp_menu_frame_cursor_reg"] == cur
     assert (v["comp_menu_index"], v["comp_menu_index_msg"], v["comp_menu_end_index"], v["comp_menu_end_msg"]) == (ci, cm, si, sm)
@@ -382,7 +389,10 @@ def test_the_index_menu_lines(game, tmp_path):
         from pinball_decryptor.plugins.stern import spike3_requests as S3R
         prog = S3R.Program(open(path, "rb").read())
         w0 = struct.unpack_from("<I", prog.raw, prog.off(site))[0]
-        assert (w0 & 0xFFE0FC00) == 0xB860D800 and (w0 >> 16) & 31 == cur     # ldr wt, [xn, w<cursor>, sxtw #2]
+        if game in HEADS:
+            assert w0 & 0xFFC003FF == 0xF94003E0                              # ldr x0, [sp, #n]: the loop's head
+        else:
+            assert (w0 & 0xFFE0FC00) == 0xB860D800 and (w0 >> 16) & 31 == cur     # ldr wt, [xn, w<cursor>, sxtw #2]
         assert struct.unpack_from("<II", prog.raw, prog.off(site)) == words
         _flag, comp, std = PCo.card_lines(path)
         assert (cm, sm) == (comp + 1, std + 1)        # ALL RANDOMNESS REMOVED / NORMAL PLAY follow their captions

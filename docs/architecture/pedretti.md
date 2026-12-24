@@ -162,3 +162,44 @@ by the network update check.
 
 No emulator runs a Pi 5 TOTAN, so the rebuilt files were proven by decoding
 them again and comparing bytes, not by playing them on the machine.
+
+## Custom modes (PAD-2384)
+
+`pp` 0.992 is the same engine as Cactus Canyon's `pin`, so the rules host is
+the same source, `plugins/cgc/padrules_z5.c` (its `__aarch64__` halves), around
+the shared core `tools/padvm/padrules.h`. `pp` exports its names, so the
+library finds them with `dlsym`. Only 0.992 is accepted: the port holds a
+checksum of the program's code, which the Text tab's edits do not touch.
+
+**Getting it onto the machine.** The USB update copies `pp`, `andata/dtt.so`,
+`andata/i2c.so` and `andata/usb.so`, and nothing else in the `update` folder
+but its own updater scripts. So everything goes inside `pp`
+(`tools/pedretti_emu/modes/mkpedmodes.py`):
+
+    [stock pp, with a stub in the unused room after its code]
+    [pad_rules.so] [the modes, as data] [48-byte tail: where each one is]
+
+The stub (`totan_stub.c`) is the program's first init function. It copies the
+library into memory, loads it and goes on with the program's own start. If any
+part is missing or broken, the stock game runs. Write does this on its own
+copy, so the project's `update/pp` never holds modes.
+
+The library and the stub are built once by `build_totan.py` into `prebuilt/`.
+`sources.json` there holds the checksums of what they were built from, and a
+test fails when a source moves on without them.
+
+**What differs from Cactus Canyon:**
+
+- The ball number is at `sys` + 0x170. The getters are used instead.
+- Lamps are colour LEDs, 304 bytes each at `g_z5_led`: a mode at +4, six layers
+  of 40 bytes from +8, and a colour slot at +0xf8. A mode's lamp switches its
+  LEDs to the bottom layer and writes the colour slot, and gives the game's
+  setting back when it lets go.
+- Light-beam switches read 1 while the beam is clear.
+- `sys_sound_req` obeys the game's sound priorities, so a mode's sound is not
+  heard while a more important one plays.
+
+**Proving it without a machine.** `scripts/totan_boot_pad2384.sh` runs `pp`
+under `qemu-aarch64` with a stand-in for its FAST boards and display
+(`scripts/totan_shim_pad2384.c`) and plays a list of switch hits. The log shows
+the score, lamps, coils, sounds and the library's own lines.

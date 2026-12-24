@@ -1335,13 +1335,14 @@ static int z5_get_sys(int bank, int bit)
     return c >= 0 && z5_entry_get(c);
 }
 /* lamps 11..88 by WPC number: linear 1..64.  A lamp entry is 32 bytes at
- * g_z5io+0x4980; +0x2e is the bit driven to the lamp board
- * (z5_io_map_output_table) - z5_lamp_get's +0x2c stays 0 through attract */
+ * g_z5io+0x4980; +0x31 is what goes to the lamp board: the game's own bit
+ * (+0x2e, which z5_io_map_output_table reads) or an override of it (PAD-2384).
+ * z5_lamp_get's +0x2c stays 0 through attract */
 static int z5_lamp(int n)
 {
     if (!z5_ready()) return 0;
     int c = z5_lpmap[(n / 10 - 1) * 8 + (n % 10 - 1) + 1];
-    return c >= 0 && c < 0x50 && z5io[0x4980 + c * 0x20 + 0x2e];
+    return c >= 0 && c < 0x50 && z5io[0x4980 + c * 0x20 + 0x31];
 }
 /* solenoids 1..32 by WPC number: a coil, or a flasher (WPC 17..28) */
 static int z5_sol(int n)

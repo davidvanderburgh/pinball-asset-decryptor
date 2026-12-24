@@ -191,13 +191,13 @@ def test_reset_modes_takes_the_folders_too(tmp_path):
 
 # ---------------------------------------------------------------- the other makers
 def _maker(name):
-    if name in ("s1m", "cgm"):                      # PAD-2162: Spike 1 and Chicago Gaming copy Spooky's module
+    if name in ("s1m", "cgm", "pgm"):               # PAD-2162: Spike 1 and Chicago Gaming copy Spooky's module
         from pinball_decryptor.plugins import padrules_modes
         return padrules_modes.maker(name)
     return importlib.import_module("pinball_decryptor.plugins.%s.custom_modes" % name)
 
 
-@pytest.mark.parametrize("maker", ["jjp", "spooky", "pb", "bof", "s1m", "cgm"])
+@pytest.mark.parametrize("maker", ["jjp", "spooky", "pb", "bof", "s1m", "cgm", "pgm"])
 def test_other_makers_duplicate_and_delete(tmp_path, monkeypatch, maker):
     M = _maker(maker)
     folder = tmp_path / "title"
@@ -214,7 +214,7 @@ def test_other_makers_duplicate_and_delete(tmp_path, monkeypatch, maker):
 
 def test_every_modes_tab_has_the_folder_rpc():
     from pinball_decryptor.webui.tabs.modes import ModesTab
-    for name in ["list_group"] + [ns + "_group" for ns in ("jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm")]:
+    for name in ["list_group"] + [ns + "_group" for ns in ("jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm", "pgm")]:
         assert getattr(getattr(ModesTab, name), "__pad_rpc__", False), name
 
 

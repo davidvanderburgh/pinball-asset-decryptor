@@ -30,6 +30,10 @@ MAKERS = {
     "cgm": {"name": "Chicago Gaming", "folder": "cgm_modes", "env": "PAD_CGM_MODES_DIR",
             "tools": ("cgc_emu", "modes"), "module": "mkcgcmodes.py", "library": r"D:\Pinball\images\CGC",
             "cap": "cgc_modes", "cards": (".img",)},
+    # so is a Pedretti one (PAD-2384): its update is written on the Write tab, with the modes inside the game program
+    "pgm": {"name": "Pedretti Gaming", "folder": "pgm_modes", "env": "PAD_PGM_MODES_DIR",
+            "tools": ("pedretti_emu", "modes"), "module": "mkpedmodes.py", "library": r"D:\Pinball\images\Pedretti",
+            "cap": "pedretti_modes", "cards": (".zip",)},
 }
 
 _MODS = {}

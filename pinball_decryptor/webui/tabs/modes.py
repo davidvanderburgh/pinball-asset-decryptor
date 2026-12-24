@@ -52,7 +52,7 @@ from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
 from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
 from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun game
-from ..modes_proc import ApModesMixin, CgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
+from ..modes_proc import ApModesMixin, CgModesMixin, PgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
 from .base import TabService, rpc
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
@@ -264,7 +264,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, TitleReadMixin, TryItMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -667,8 +667,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     def _proc_on(self):
         """PAD-2155: the namespace of the American Pinball / Dutch Pinball editor this card's
-        maker has (``apm`` / ``dpm``; PAD-2162: ``s1m`` for Spike 1, ``cgm`` for Chicago Gaming), else ""."""
-        return "apm" if self._apm_on() else "dpm" if self._dpm_on() else "s1m" if self._s1m_on() else "cgm" if self._cgm_on() else ""
+        maker has (``apm`` / ``dpm``; PAD-2162: ``s1m`` for Spike 1, ``cgm`` for Chicago Gaming, ``pgm`` for Pedretti), else ""."""
+        return "apm" if self._apm_on() else "dpm" if self._dpm_on() else "s1m" if self._s1m_on() else "cgm" if self._cgm_on() else "pgm" if self._pgm_on() else ""
 
     def on_manufacturer(self, mfr):
         self._to_manufacturer()
@@ -677,13 +677,13 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
     def _to_manufacturer(self):
         if self._bof_on():                      # PAD-2156
             self.set(jjp={"on": False}, spk={"on": False}, pb={"on": False}, apm={"on": False}, dpm={"on": False},
-                     s1m={"on": False}, cgm={"on": False})
+                     s1m={"on": False}, cgm={"on": False}, pgm={"on": False})
             if self._load_now():
                 self.bof_refresh()
             return
         self.set(bof={"on": False})
         proc = self._proc_on()                  # PAD-2155
-        for ns in ("apm", "dpm", "s1m", "cgm"):
+        for ns in ("apm", "dpm", "s1m", "cgm", "pgm"):
             if ns != proc:
                 self.set(**{ns: {"on": False}})
         if proc:
@@ -2192,7 +2192,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if self._title_feed():                               # PAD-2101: a JJP or Spooky game's is kept with its modes
             self._publish_feed_title()
             return
-        from ...plugins.stern import score_feed as _SF
+        _SF = self._project_feed()
         prof = _SF.project_title(project) if project else None
         shown = bool(project) and prof is not None and not _SF.title_refusal(prof)
         on, url = _SF.own(project) if project else (False, "")      # PAD-1479: online co-op shows on its own box
@@ -2204,12 +2204,24 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             else:
                 note = _SF.NOTE
         live = bool(project) and _SF.live_on(project)                   # PAD-1575: also during the game
-        self.set(feed_shown=shown or on, feed_modes=False, feed_tip=self.FEED_TIP, feed_on=on, feed_url=url, feed_note=note, feed_note_kind=kind,
+        self.set(feed_shown=shown or on, feed_modes=False, feed_tip=getattr(_SF, "TIP", self.FEED_TIP), feed_on=on, feed_url=url, feed_note=note, feed_note_kind=kind,
                  feed_placeholder=_SF.PLACEHOLDER, feed_contract=_SF.contract(url),   # the Network tab shows it
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
                  feed_live_note=_SF.LIVE_NOTE if on and live and kind != "err" else "",
                  feed_overlay_tip=_SF.OVERLAY_TIP)
         self._feed_published()
+
+    def _project_feed(self):
+        """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383) or Stern's."""
+        try:
+            cgc = self._cgm_on()
+        except AttributeError:                              # no window (the tests' bare tab)
+            cgc = False
+        if cgc:
+            from ...plugins.cgc import score_feed
+        else:
+            from ...plugins.stern import score_feed
+        return score_feed
 
     def _feed_published(self):
         """PAD-2273: the Score feed page and its dot in the left menu are the Network tab's to set."""
@@ -2317,7 +2329,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh"), ("_pb_label", "pb_refresh"),
                               ("_bof_label", "bof_refresh"), ("_apm_label", "apm_refresh"),
                               ("_dpm_label", "dpm_refresh"), ("_s1m_label", "s1m_refresh"),
-                              ("_cgm_label", "cgm_refresh")):
+                              ("_cgm_label", "cgm_refresh"), ("_pgm_label", "pgm_refresh")):
             if label and getattr(self, mine, None) == label:   # the Modes tab's build / stick read it too
                 try:
                     getattr(self, refresh)()
@@ -5289,7 +5301,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
     def forget_project(self):
         """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
         self.forget_reset("", ("modes",))
-        for ns in ("jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm"):
+        for ns in ("jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm", "pgm"):
             setattr(self, "_%s_file" % ns, "")
         self._unread = True
 

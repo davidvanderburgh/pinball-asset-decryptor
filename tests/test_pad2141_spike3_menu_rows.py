@@ -289,17 +289,18 @@ def test_modeselect_cfg_for_spike3(monkeypatch, tmp_path):
     monkeypatch.setattr(MSel, "reset_of", lambda raw: None)
     monkeypatch.setattr(MSel, "save_adj_of", lambda raw: 92)
     said = []
-    path = spike3_modes._practice_cfg(str(tmp_path), {MS.MODE_SELECT: 0x100, MS.PRACTICE_SAVE: 0x200,
-                                                      MS.PRACTICE_IDLE: 0x300},
-                                      _POKEMON, b"", False, lambda m, l="info": said.append(m))
+    path, start = spike3_modes._start_menu_files(
+        str(tmp_path), str(tmp_path / "w"), {MS.MODE_SELECT: 0x100, MS.PRACTICE_SAVE: 0x200, MS.PRACTICE_IDLE: 0x300},
+        {}, _POKEMON, b"\x7fELF", False, False, lambda m, l="info": said.append(m))
+    assert start == ""
     text = open(path, encoding="utf-8").read()
     assert text.startswith("row\t0x00000100\n") and "\nleft 23\nright 24\naction 77\n" in text
     assert "\nsave_row 0x00000200\nsave_adj 92\nidle_row 0x00000300\n" in text
     assert "\nmode\trule 10\tTeam Rocket Multiball 1\n" in text and "\nonly\n" not in text
-    assert any("can be picked under PRACTICE" in m for m in said)
+    assert any("are under PRACTICE on the start menu" in m for m in said)
     other = os.path.join(os.path.dirname(_POKEMON), "fallout_le-0.82.port")
-    assert spike3_modes._practice_cfg(str(tmp_path / "f"), {MS.MODE_SELECT: 1}, other, b"", True,
-                                      lambda *a: None) == ""
+    assert spike3_modes._start_menu_files(str(tmp_path), str(tmp_path / "f"), {MS.MODE_SELECT: 1}, {}, other, b"",
+                                          True, False, lambda *a: None) == ("", "")
 
 
 def test_the_spike3_write_carries_practice():
@@ -308,7 +309,7 @@ def test_the_spike3_write_carries_practice():
     w = inspect.getsource(spike3_write.write_card)
     assert "menu.live(MS.MODE_SELECT)" in w and "practice=practice" in w
     src = inspect.getsource(spike3_modes.plan)
-    assert "result.modeselect_file = _practice_cfg(" in src and "rows_wanted(project, game_raw)" in src
+    assert "result.startmenu_file = _start_menu_files(" in src and "rows_wanted(project, game_raw)" in src
 
 
 def test_the_runtime_runs_practice_on_64_bit():

@@ -24,8 +24,8 @@ class AttractMenuTab(TabService):
     def __init__(self, window):
         super().__init__(window)
         self._read_cards = set()                            # the renamed cards read (or being read) for their game
-        self.set(project="", practice={}, startmenu={}, game_text={},
-                 none_why="Open or extract a Stern Spike 2 card project first (Extract tab): the menu is the project's.")
+        self.set(project="", practice={}, startmenu={}, game_text={}, left_out=[],
+                 none_why="Open or extract a Stern Spike 2 or Spike 3 card project first (Extract tab): the menu is the project's.")
 
     # ---- Simon (2026-12-23: "pop a box up ... Add a check box for each to never show this again but add the facility to
     # turn it back on somewhere"): the two welcome tips (startmenu_tips.js), kept app-wide
@@ -58,10 +58,12 @@ class AttractMenuTab(TabService):
         po = self._po()
         project = self._project()
         if po is None or not project:
-            self.set(project="", practice={}, startmenu={}, game_text={})
+            self.set(project="", practice={}, startmenu={}, game_text={}, left_out=[])
             return
         self._read_card(project)
         links = self._links(project)
+        from ...plugins.stern import start_menu as SM
+        self.set(left_out=SM.left_out(project, every=True))          # PAD-2371: what a Spike 3 build leaves out
         self.set(project=project, practice=po._practice(project, links.get("challenges")),
                  startmenu=po._start_menu(project), game_text=self._game_text(project), links=links)
 

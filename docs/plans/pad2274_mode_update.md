@@ -61,6 +61,6 @@ not build this project from the original used here.
 | Platform | Measured | Decision |
 |---|---|---|
 | Spike 3 | AC/DC, one sound: 40 s whole from a compact card, 18 s of it waiting for the copy. 246 s from an uncompacted 62 GB image on a spinning drive, 216 s of it copying. Since PAD-2333 an uncompacted card is copied by its used blocks too (9.6 of 62 GB): 56 and 65 s from a spinning drive onto the SSD, and 19 s against 18 s for the compact card with everything on the SSD. Reading and writing the same busy spinning drive: 110 to 200 s, 442 s before | Not ported: at most 18 s to save on a compact card |
-| Chicago Gaming | Only the card copy (16 GB, Pulp Fiction): 64 s on the fast drive, 426 s from a busy spinning drive. No whole build was timed | Not ported: the copy is the most an update could save, and this Write keeps no build record to update from |
+| Chicago Gaming | Only the card copy (16 GB, Pulp Fiction): 64 s on the fast drive, 426 s from a busy spinning drive. No whole build was timed | Ported later, see [pad2332_cgc_update.md](pad2332_cgc_update.md) |
 | Spike 1 | Not measured | Not ported: a plain copy of a small card, and no modes |
 | JJP, Spooky, BoF, American, Pinball Brothers, Dutch | Not measured | Nothing to update: the Write makes a packed or encrypted file |

@@ -19,6 +19,7 @@ cards the game shows full screen in its attract every so often, kept in the titl
 """
 
 import os
+import shutil
 import threading
 
 from .. import compat
@@ -90,6 +91,8 @@ class AttractTab(TabService):
         self._look = None               # PAD-1843: the item whose look is open: ("round" | "set", index)
         self._screen = None             # the game's screen size the items are made at
         self._seq = 0
+        self._play = None               # PAD-2350: (what it was made for, attract_preview.Preview)
+        self._play_lock = threading.Lock()
         self.set(mk=None)               # PAD-2136: the JJP / Spooky / Pinball Brothers page
 
     # -- PAD-2136: a JJP, Spooky or Pinball Brothers card -----------------------------------------------------------
@@ -332,8 +335,9 @@ class AttractTab(TabService):
                     pages = AI.project_pages(folder, prof)
                     why = AI.project_refusal(folder, prof) if pages else ""
                     if not pages:
-                        why = ("The card this project was extracted from is not on this PC, so the app cannot read "
-                               "which screens the game shows. Point the project at its card on the Extract tab.")
+                        why = ("The card this project was extracted from is not on this PC, and the project has no "
+                               "built card, so the app cannot read which screens the game shows. Point the project "
+                               "at its card on the Extract tab.")
             except Exception as e:                      # noqa: BLE001 - said on the page
                 why = "The game's attract screens could not be read: %s" % e
             self.ctx.loop.post(lambda: self._read_done(rid, prof, pages, why))
@@ -418,6 +422,50 @@ class AttractTab(TabService):
             self.log("Attract: %s." % what, "info")
         self._paint()
         return True
+
+    # -- PAD-2350: the preview that plays through ------------------------------------------------------------------
+    def _preview(self):
+        """The drawn attract mode of the project as last read, or None."""
+        folder, prof, pages = self._project, self._prof, self._pages
+        if not folder or prof is None or not pages:
+            return None
+        from ...core import pad_temp
+        from ...plugins.stern import attract_preview as PV
+        with self._play_lock:
+            if self._play is None or self._play[0] != folder or self._play[1] is not pages:
+                old = self._play
+                self._play = (folder, pages, PV.Preview(folder, prof, pages,
+                                                        pad_temp.mkdtemp(prefix="pad-attract-play-")))
+                if old is not None:
+                    shutil.rmtree(old[2].folder, ignore_errors=True)
+            return self._play[2]
+
+    @rpc(loop=False)
+    def play_plan(self):
+        """What Play shows, round by round (core/attract_play.rounds), or None when there is nothing to play."""
+        from ...plugins.stern import attract_items as AI
+        pv = self._preview()
+        if pv is None:
+            return None
+        return {"rounds": pv.rounds(AI.load(pv.project)), "guess": pv.guess}
+
+    @rpc(loop=False)
+    def play_picture(self, key):
+        """The picture of a step as a file ("" when the app cannot draw it): a game's screen, or an item's card."""
+        from ...plugins.stern import attract_items as AI
+        pv, key = self._preview(), str(key)
+        if pv is None or not key[1:].isdigit():
+            return ""
+        if key[0] == "g":
+            return pv.slide(key)
+        items = AI.load(pv.project).items
+        return pv.card(items[int(key[1:])]) if int(key[1:]) < len(items) else ""
+
+    @rpc(loop=False)
+    def play_clip(self, name):
+        """The game's clip *name* as a file the page can play, or ""."""
+        pv = self._preview()
+        return pv.clip(str(name)) if pv is not None else ""
 
     # -- the buttons -----------------------------------------------------------------------------------------------
     @rpc

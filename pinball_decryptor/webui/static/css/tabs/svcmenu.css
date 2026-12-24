@@ -196,6 +196,12 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-val { margin-left: auto; flex: none; max-width: 118px; font: inherit; font-size: 12px; padding: 1px 2px; background: var(--panel, #1e2126); color: inherit; border: 1px solid var(--line-2, #555); border-radius: 4px; }
 .mm-val:disabled { opacity: .45; }
 .mm-val.mm-most { margin-left: 4px; max-width: 96px; }  /* PAD-2068: the row's top value, beside its start */
+.mm-tile:has(.mm-quiet) { flex-wrap: wrap; align-content: flex-start; height: auto; padding-top: 4px; padding-bottom: 6px; row-gap: 0; }   /* PAD-2339: Quiet Hours' times and volume, a line under its name */
+.mm-quiet { flex: 1 0 100%; order: 9; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; }
+.mm-quiet .mm-val { margin-left: 0; }
+.mm-quiet-vol { white-space: nowrap; }
+.mm-quiet-vol .mm-val { width: 48px; }
+.mm-quiet-same { flex-basis: 100%; color: #e8862a; }
 .mm-goto { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-left: 4px; padding: 0; background: transparent; border: 1px solid transparent; border-radius: 4px; color: #e8862a; cursor: pointer; }
 .mm-goto:hover:not(.off) { border-color: #e8862a; background: rgba(232, 134, 42, .15); }
 .mm-goto.off { color: inherit; opacity: .3; cursor: default; }

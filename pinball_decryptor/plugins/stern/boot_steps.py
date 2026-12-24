@@ -151,6 +151,10 @@ class Spike3Boot(Boot):
         elif text.startswith("[s3run] multi-boot card: the menu runs first"):
             self._menu = True
             self.plan(FULL, [MENU, BOOT, NODES])
+        elif text.startswith("[s3run] Starting from the saved boot"):
+            self.plan(FROM_SAVED, [SAVED])          # PAD-2381, s3warm.py
+        elif text.startswith("[s3run] Booting: ") and self.kind == FROM_SAVED:
+            self.plan(FULL, [BOOT, NODES])          # that boot would not load
         elif text.startswith("[s3run] the game is back from the save state"):
             self.ready()
         elif text.startswith("[s3run] the load failed, so this run is over"):

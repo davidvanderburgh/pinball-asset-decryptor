@@ -97,6 +97,7 @@ NAMES = (
     _n("pad_multiboot_testcard", STERN, "Multi-boot TEST CARD entry staging", exact=True),
     # Simon (2026-12-22): one project's pictures and scenes on their way into another
     _n("pad_merge_", STERN, "merging two projects"),
+    _n("pad_diffpack_", STERN, "a pack of differences being saved or opened"),
     _n("pad_reel_", SHARED, "share reel staging"),
     _n("pad-names-", SHARED, "a recorded game's name tables"),
     _n("pad_fh2_", SHARED, "Funhouse 2.0 videos taken from an update beside the game"),

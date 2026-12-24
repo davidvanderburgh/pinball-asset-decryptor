@@ -761,6 +761,11 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if self._project_hooked is None:
             self._on_project_changed()
 
+    def reread_project(self, folder):
+        """The same project, changed on the disk."""
+        if self._project_hooked is not None:
+            self._on_project_changed()
+
     def on_close(self):
         self._ticker_on = False
         self._watch_stop()
@@ -2217,6 +2222,32 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if net is not None:
             net.refresh_subs()
 
+    def mode_folders(self):
+        """The open game's mode folders that sit beside the app's settings, not in the project
+        (PAD-2430: the File locations window). Stern Spike 2's are in the project."""
+        from ...plugins import padrules_modes as _RM, proc_modes as _PM
+        if self._jjp_on():
+            from ...plugins.jjp import custom_modes as SM
+            label = SM.label_for_card(self._jjp_card())
+        elif self._spk_on():
+            from ...plugins.spooky import custom_modes as SM
+            label = SM.label_for_card(self._spk_card())
+        elif self._pb_on():
+            from ...plugins.pb import custom_modes as SM
+            label = SM.label_for_card(self._pb_card())
+        elif self._bof_on():
+            from ...plugins.bof import custom_modes as SM
+            label = SM.label_for_card(self._bof_card())
+        else:
+            proc = self._proc_on()
+            if not proc:
+                return []
+            key = {"apm": "ap", "dpm": "dp"}.get(proc, proc)
+            SM = (_RM if key in _RM.MAKERS else _PM).maker(key)
+            label = SM.label_for_card(getattr(self, "_%s_card" % proc)())
+        folder = SM.title_dir(label, seed=False) if label else ""
+        return [folder] if folder and os.path.isdir(folder) else []
+
     def _title_feed(self):
         """PAD-2101: ``(score_feed module, title label)`` when the selected card is a Jersey Jack or Spooky game's,
         whose feed is kept in its mode folder; else None (Stern's is kept in the project)."""
@@ -2608,7 +2639,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         why = _AC.title_refusal(prof, "captions") if project else ""
         shown = bool(project) and (on or not why)
         words = len(_CAP.callouts(project)) if shown else 0
-        no = shown and (why or _CAP.refusal(project))
+        # parity: PAD-2399 ships on Spike 3 too, whose Write reads the sounds' keys off the card, not the project
+        keys = prof is None or not _AC.is_spike3(prof)
+        no = shown and (why or _CAP.refusal(project, keys=keys))
         note = no or ("%s callout%s words." % ("{:,}".format(words), " has" if words == 1 else "s have")
                       if words else "")
         self.set(cap_shown=shown, cap_on=on, cap_note=note, cap_note_kind="err" if no and on else "",

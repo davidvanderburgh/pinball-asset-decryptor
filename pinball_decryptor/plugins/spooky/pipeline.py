@@ -1162,6 +1162,7 @@ class WritePipeline(_BasePipeline):
                 # go in through main.x86_64
                 dirs[:] = [d for d in dirs if d not in skip
                            and d != "godot_project"]
+                files = [f for f in files if f not in skip]
             for fname in files:
                 if fname.startswith("."):
                     continue

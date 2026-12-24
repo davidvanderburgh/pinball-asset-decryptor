@@ -241,7 +241,7 @@ CORE_ROWS = [
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
-    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
+    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2, PAD-2381 Spike 3
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
@@ -322,8 +322,8 @@ PORTS = {
     "Random clips": [("PAD-2358", _PROC)],
     "Expression Lights": [("PAD-2358", _PROC)],
     "Write list shows settings, clips and modes": [("PAD-2359", _OTHERS + ["CGC", "Spike 1"])],
-    "Auto-transcribe": [("PAD-2360", _OTHERS + ["Pedretti"])],
-    "Callouts by voice": [("PAD-2360", _OTHERS + ["Pedretti"])],
+    "Auto-transcribe": [("PAD-2425", ["Pedretti"])],
+    "Callouts by voice": [("PAD-2425", ["Pedretti"])],
     "Music ID": [("PAD-2361", ["CGC", "AP", "DP", "Pedretti", "JJP", "PB", "BoF"])],
     "Modes in a mod pack": [("PAD-2363", _OTHERS + ["CGC", "Spike 1"])],
     "Transfer to a new version": [("PAD-2364", _OTHERS + ["CGC", "Pedretti", "Spike 1", "SAM"])],
@@ -336,7 +336,6 @@ PORTS = {
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Theme video look and music": [("PAD-2377", ["Spike 3"])],
-    "Emulator starts without a boot after an edit": [("PAD-2381", ["Spike 3"])],
     "Remote access": [("PAD-2383", ["CGC"])],
     "Network": [("PAD-2383", ["CGC"])],
     "Score feed": [("PAD-2383", ["CGC"])],
@@ -344,7 +343,6 @@ PORTS = {
     "Partition Explorer": [("PAD-2386", ["CGC"])],
     "Save card as image": [("PAD-2386", ["CGC"])],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
-    "Captions": [("PAD-2399", ["Spike 3"])],
     "Translate": [("PAD-2402", _OTHERS + ["CGC", "Pedretti", "Spike 3", "Spike 1", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],
@@ -357,7 +355,6 @@ NOT_YET = [
 
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [
-    ("Modes", ["PB"], "PAD-2366", "the newer mode rules, such as a rising award or a cooldown"),
     ("Modes", ["Spooky", "PB", "BoF", "AP", "DP"], "PAD-2367", "placing things on the screen, and rules for multiballs"),
     ("Modes", _OTHERS, "PAD-2369", "some of the blocks of the Blocks editor"),
     ("Modes", ["AP"], "PAD-2375", "Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge"),

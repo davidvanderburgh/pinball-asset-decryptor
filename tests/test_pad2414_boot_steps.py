@@ -172,6 +172,21 @@ def test_spike3_guided_setup_boot_menu_and_save_state():
     assert "Node boards" not in labels(b)
 
 
+def test_spike3_from_the_saved_boot():
+    """PAD-2381: a start that skips the boot is one step, and a full boot again when it would not load."""
+    opening = ["s3launch: starting slot 4", "[s3run] Starting from the saved boot: nothing changed since then.",
+               "[s3run] progress boot 50 Loading the saved boot"]
+    b = Spike3Boot()
+    assert lit(b, opening + ["[s3run] progress run 100 Running - the game is in attract"])[-2:] == ["saved", "ready"]
+    assert labels(b) == ["Start", "Saved boot", "Ready"] and b.kind == "From the saved boot"
+    b = Spike3Boot()
+    assert lit(b, opening + ["[s3run] Booting: the saved boot would not load.",
+                             "[s3run] progress boot 60 Starting the game",
+                             "[s3run] progress nodes 80 Node boards 3 of 9",
+                             "[s3run] progress run 100 Running"])[-4:] == ["saved", "boot", "nodes", "ready"]
+    assert b.kind == "Full boot"
+
+
 def test_spike3_says_why_it_ended():
     b = Spike3Boot()
     b.line("s3launch: failed - no key for this card")

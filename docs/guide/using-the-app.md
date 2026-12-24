@@ -492,6 +492,22 @@ machine, and each tab's **?** explains its own controls.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
 - **Fan out on Scenes:** spreads the scene's layers apart so you can see what is under what. Click a layer to pick it, and the scene folds flat again.
 
+### Auto-name call-outs (Extract)
+
+**Auto-name call-outs** listens to every sound on your computer and writes what is
+said in `callouts.csv`, in the project folder. Nothing is sent out. The first time,
+it downloads the speech model.
+
+- **Chicago Gaming, Stern and Williams** number their sounds, so each one can also be
+  renamed to what it says.
+- **American Pinball, Barrels of Fun, Dutch Pinball, Jersey Jack, Pinball Brothers and
+  Spooky** find each sound by its file name, so the name stays. The words go in the
+  sound's comment on **Replace Audio**, where you can search for them.
+- A comment you wrote yourself is kept. Long clips, such as songs with lyrics, get
+  their words in the CSV and no comment.
+- For a project you already extracted, press **Auto-name now**. Run again, it
+  listens only to the sounds that have no words yet.
+
 ### Translate (Replace Text and Replace Audio)
 
 **Translate…** puts the game in German, French, Spanish or Italian. On
@@ -834,11 +850,14 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 **Project ▾ > Compare projects…** lists how the open project (A) differs from another project (B) of the same game.
 
-- **Compare:** pictures, scenes and themes side by side, with search, filters and a web page report. Comparing changes nothing in either project.
-- **Scenes and themes:** these need a Stern scene list. On other projects only pictures are compared.
+- **Compare:** pictures, scenes, themes, text, videos, sounds, music modes, service menu, options and modes side by side, with search, filters and a web page report. Comparing changes nothing in either project.
+- **Scenes, themes, service menu and modes:** these need a Stern Spike 2 project. On other projects pictures, text, videos and sounds are compared.
+- **Options, layouts and modes:** one that is merged takes the place of the one in (A). The two are not mixed. Server addresses and passwords are never compared or copied.
+- **Videos and sounds:** a merge copies them into the folder **Merged files** in (A) and picks them on its tabs.
 - **Reference:** add an untouched extract of the original game to see who made each change.
 - **Merge into (A):** brings the ticked rows in as ordinary edits and lists what it could not match.
 - **Undo merge:** takes the merge back until you close PAD.
+- **Save pack…** keeps the ticked rows in one file (.padpack). **Open pack…** uses it in place of project (B), so it can be merged later or on another PC. A pack holds the changed files, but no folder names from your PC.
 
 ## Mod Pack tab
 
@@ -976,6 +995,11 @@ it again restores the whole setup.
   minutes after a change, and before a Write, an Extract, a Reset, a Revert
   all or an import. The copies take at most 5 GB of the project folder. You
   can change that, or turn it off, at the top of the Change history list.
+- **File locations…** (folder button) lists every file you added to the
+  project and the folder it is in: replacements, random clips, music modes,
+  custom modes and the rest. Double-click one to show it in your file browser.
+  The same window opens for one row from its right-click menu on Replace Video,
+  Replace Audio and Replace Images.
 - **Relink moved files…** (folder button) fixes a project moved to another
   PC or drive. Point it at the folder that holds your files now; nothing
   is copied or written until you press Relink.

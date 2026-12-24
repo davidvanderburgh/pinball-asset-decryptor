@@ -59,6 +59,7 @@ class SpookyManufacturer(Manufacturer):
         # PAD-2160: the Scenes tab lays out Looney Tunes' Godot scenes
         godot_scenes=True,
         replace_audio=True,
+        transcribe=True,  # PAD-2360: the words as each sound's comment
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Spooky games ship their video as loose files inside the archive,
         # and Write re-packs the folder as it finds it, so those round-trip
@@ -123,6 +124,11 @@ class SpookyManufacturer(Manufacturer):
     # Host-side gpg + ffmpeg are used directly via subprocess; the WSL
     # tools are only needed for Clonezilla .iso/.zip extraction.
     prerequisites = (
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
         Prerequisite(name="gpg", where="host",
                      probe="gpg --version",
                      reason="UM/H78 .pkg decrypt + Beetlejuice signing",

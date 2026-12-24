@@ -38,6 +38,8 @@ PATH = 256                              # S3VID_PATH: clip[c] after the channels
 PKTS_WIDE = 1024                        # PAD-1884: S3VID_PKTS_WIDE, pkt_wide after clip[]
 PKT_WIDE = 16 + CH * CHAN_SZ + CH * PATH
 PKT_EOF = 0x80000000
+PKT_KEY = 1
+LEAD_MAX = 900                          # packets decoded to come in mid-clip: about 3 s of work
 # ---- ../spike2_emu/padvid.h ----
 PADVID_MAGIC, PADVID_VERSION = 0x56444150, 3
 P_SLOTS, P_HDR = 16, 8192               # s3build.sh's -DPADVID_SLOTS
@@ -247,6 +249,7 @@ class Decoder:
         self.bound = threading.Event()
         self.last_slot = P_SLOTS - 1           # round robin from slot 0 (PAD-1213)
         self.q = queue.Queue(maxsize=48)
+        self.skip = 0                          # frames the game had before this run (lead_in)
         self.stop = False
         self.p = subprocess.Popen(decoder_cmd(codec, w, h), stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=log, bufsize=0)
@@ -319,6 +322,9 @@ class Decoder:
                     buf += part
                 if len(buf) < self.fb:
                     break
+                if self.skip:
+                    self.skip -= 1
+                    continue
                 if s.fget(c, SLOTMAP_HOST):
                     # any slot whose frame the game has released (PAD-1213)
                     k = None
@@ -436,50 +442,52 @@ def new_session(path):
     return 0
 
 
+def _boxes(f, start, end):
+    pos = start
+    while pos + 8 <= end:
+        f.seek(pos)
+        hdr = f.read(16)
+        if len(hdr) < 8:
+            return
+        size, kind = struct.unpack(">I4s", hdr[:8])
+        head = 8
+        if size == 1 and len(hdr) >= 16:
+            size, head = struct.unpack(">Q", hdr[8:16])[0], 16
+        elif size == 0:
+            size = end - pos
+        if size < head:
+            return
+        yield kind, pos + head, min(pos + size, end)
+        pos += size
+
+
+def _child(f, start, end, kind):
+    return next(((s, e) for k, s, e in _boxes(f, start, end) if k == kind), None)
+
+
 def qt_length(path):
     """(frames, fps) of a QuickTime / MP4 file's first video track, off its
     moov box (stsz sample count over mdhd duration / timescale), or (0, 0.0).
     The clips are the card's `.asset` files (`ftyp qt`); reading the header
     is a few small reads, once per clip start."""
-    def boxes(f, start, end):
-        pos = start
-        while pos + 8 <= end:
-            f.seek(pos)
-            hdr = f.read(16)
-            if len(hdr) < 8:
-                return
-            size, kind = struct.unpack(">I4s", hdr[:8])
-            head = 8
-            if size == 1 and len(hdr) >= 16:
-                size, head = struct.unpack(">Q", hdr[8:16])[0], 16
-            elif size == 0:
-                size = end - pos
-            if size < head:
-                return
-            yield kind, pos + head, min(pos + size, end)
-            pos += size
-
-    def child(f, start, end, kind):
-        return next(((s, e) for k, s, e in boxes(f, start, end) if k == kind), None)
-
     try:
         with open(path, "rb") as f:
             f.seek(0, 2)
-            moov = child(f, 0, f.tell(), b"moov")
-            for k, s, e in boxes(f, *moov) if moov else ():
+            moov = _child(f, 0, f.tell(), b"moov")
+            for k, s, e in _boxes(f, *moov) if moov else ():
                 if k != b"trak":
                     continue
-                mdia = child(f, s, e, b"mdia")
-                hdlr = mdia and child(f, *mdia, b"hdlr")
+                mdia = _child(f, s, e, b"mdia")
+                hdlr = mdia and _child(f, *mdia, b"hdlr")
                 if not hdlr:
                     continue
                 f.seek(hdlr[0] + 8)
                 if f.read(4) != b"vide":
                     continue
-                mdhd = child(f, *mdia, b"mdhd")
-                minf = child(f, *mdia, b"minf")
-                stbl = minf and child(f, *minf, b"stbl")
-                stsz = stbl and child(f, *stbl, b"stsz")
+                mdhd = _child(f, *mdia, b"mdhd")
+                minf = _child(f, *mdia, b"minf")
+                stbl = minf and _child(f, *minf, b"stbl")
+                stsz = stbl and _child(f, *stbl, b"stsz")
                 if not (mdhd and stsz):
                     continue
                 f.seek(mdhd[0])
@@ -498,6 +506,74 @@ def qt_length(path):
     return 0, 0.0
 
 
+def qt_samples(path):
+    """(where the first one starts, [size], [index of each key frame]) of the
+    packets of an MP4 file's first video track, or None. For a clip whose
+    packets lie one after another, as the cards' do."""
+    def table(f, box, width, head):
+        f.seek(box[0])
+        data = f.read(box[1] - box[0])
+        n = struct.unpack_from(">I", data, head - 4)[0]
+        return data, list(struct.unpack_from(">%d%s" % (n, width), data, head))
+
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            moov = _child(f, 0, f.tell(), b"moov")
+            for k, s, e in _boxes(f, *moov) if moov else ():
+                at = (s, e)
+                for kind in (b"mdia", b"minf", b"stbl"):
+                    at = at and _child(f, at[0], at[1], kind)
+                if k != b"trak" or not at or not _child(f, *_child(f, *_child(f, s, e, b"mdia"), b"minf"), b"vmhd"):
+                    continue
+                box = {kind: (a, z) for kind, a, z in _boxes(f, *at)}
+                data, sizes = table(f, box[b"stsz"], "I", 12) if struct.unpack(
+                    ">I", _peek(f, box[b"stsz"][0] + 4, 4))[0] == 0 else (b"", [])
+                wide = b"co64" in box
+                first = struct.unpack(">Q" if wide else ">I", _peek(
+                    f, box[b"co64" if wide else b"stco"][0] + 8, 8 if wide else 4))[0]
+                keys = [n - 1 for n in table(f, box[b"stss"], "I", 8)[1]] if b"stss" in box else [0]
+                return (first, sizes, keys) if sizes else None
+    except (OSError, struct.error, KeyError, TypeError):
+        pass
+    return None
+
+
+def _peek(f, at, n):
+    f.seek(at)
+    return f.read(n)
+
+
+def lead_in(path, packet):
+    """The packets of the clip *path* from the last key frame up to *packet*,
+    which is one of its own: [bytes], or [] when it cannot be told. A stream
+    that is opened again in the middle (a save state loaded) decodes to grey
+    until the clip's next key frame, and most clips have only the first."""
+    got = qt_samples(path) if path and packet else None
+    if not got:
+        return []
+    at, sizes, keys = got
+    try:
+        with open(path, "rb") as f:
+            for n, size in enumerate(sizes):
+                if size == len(packet) and _peek(f, at, size) == packet:
+                    break
+                at += size
+            else:
+                return []
+            start = max((k for k in keys if k <= n), default=n)
+            if n - start > LEAD_MAX:
+                return []
+            at -= sum(sizes[start:n])
+            out = []
+            for size in sizes[start:n]:
+                out.append(_peek(f, at, size))
+                at += size
+            return out
+    except OSError:
+        return []
+
+
 class ClipLog:
     """padvid.log in Spike 2's words, for clipwatch.py (PAD-1183):
         [padvid 12.34] ch1 serving 1920x1080 121 frames <file> (30.00 fps)
@@ -509,6 +585,7 @@ class ClipLog:
     def __init__(self, path, tree=None):
         self.path = path
         self.tree = tree
+        self.edits = os.path.join(os.path.dirname(path), "games.up")
         self.lengths = {}
         self.t0 = time.time()
         try:
@@ -520,11 +597,15 @@ class ClipLog:
 
     def length(self, path):
         if path not in self.lengths:
-            got = (0, 0.0)
-            if self.tree and path.startswith("/games/"):
-                got = qt_length(os.path.join(self.tree, path.lstrip("/")))
-            self.lengths[path] = got
+            self.lengths[path] = qt_length(self.file(path)) if self.file(path) else (0, 0.0)
         return self.lengths[path]
+
+    def file(self, path):
+        """The clip the game knows as *path*: the changed one, else the card's."""
+        if not self.tree or not path.startswith("/games/"):
+            return None
+        edit = os.path.join(self.edits, path[len("/games/"):])
+        return edit if os.path.isfile(edit) else os.path.join(self.tree, path.lstrip("/"))
 
     def serving(self, c, w, h, path, frames, fps):
         if self.f is None or not path:
@@ -560,6 +641,7 @@ def main():
     # not yet seen - "first frame N ms after open" is what the game's own
     # ~70 ms wait is measured against
     asked = [None] * CH
+    opened = [False] * CH                   # no packet since the open yet
     alive = 0
     while True:
         busy = False
@@ -590,6 +672,7 @@ def main():
                         c, codec, w, h, MAX_W, MAX_H))
                 s.fset(c, FLUSH_ACK, s.fget(c, FLUSH_GEN))
                 s.fset(c, OPEN_ACK, s.fget(c, OPEN_GEN))
+                opened[c] = True
                 busy = True
             if s.fget(c, FLUSH_GEN) != s.fget(c, FLUSH_ACK):
                 d = dec[c]
@@ -621,6 +704,13 @@ def main():
                     with open(os.path.join(os.environ["PAD_S3_VID_DUMP"], "ch%d.raw" % c), "ab") as rf:
                         rf.write(struct.pack("<IIII", k, pos, size, flags) + raw)
                 item = None if flags & PKT_EOF else annexb(raw, d.nl)
+                if opened[c]:
+                    opened[c] = False
+                    lead = [] if flags & (PKT_EOF | PKT_KEY) else lead_in(clips.file(s.clip(c)[0]), raw)
+                    if lead:
+                        d.skip = len(lead)
+                        d.put(b"".join(annexb(p, d.nl) for p in lead))
+                        say("ch%d: opened mid-clip, %d packets in" % (c, len(lead)))
                 if not d.put(item):
                     break
                 s.fset(c, PKT_R, k + 1)

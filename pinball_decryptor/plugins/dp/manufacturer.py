@@ -29,6 +29,7 @@ class DutchPinballManufacturer(Manufacturer):
         video_modes=True,
         decode_dmd=True, chain_deltas=True, direct_ssd=True,
         replace_audio=True,
+        transcribe=True,  # PAD-2360: the words as each sound's comment
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # AAIW ships loose .mp4 / .mov (ProRes 4444 with alpha) that the
         # Direct-SSD write repacks in place.  TBL's videos are .cdmd with no
@@ -110,6 +111,11 @@ class DutchPinballManufacturer(Manufacturer):
     # ~15x faster, no WSL).  WSL2 is only the fallback when 7-Zip is absent.
     # No partclone/zstd/debugfs binaries: those are handled in pure Python.
     prerequisites = (
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
         Prerequisite(name="WSL2", where="wsl",
                      probe="echo ok",
                      reason="Alice in Wonderland .img extraction (fallback; "

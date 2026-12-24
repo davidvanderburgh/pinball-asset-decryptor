@@ -280,7 +280,7 @@ class ServiceMenuTab(TabService):
             elif key == SM.FLIP_KEY and spike3:         # PAD-2141: Spike 3's way back is BACK held on the coin door
                 row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
                                 "menu.")
-            # parity: PAD-2339 ships on Spike 2 first; Spike 3's volume and clock calls are not mapped yet
+            # parity: PAD-2415 Spike 3's volume and clock calls are not mapped yet
             elif key == SM.QUIET_KEY and spike3:
                 row.update(note="Spike 2 cards only.")
             elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.QUIET_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with

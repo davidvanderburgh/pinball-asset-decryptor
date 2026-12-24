@@ -46,6 +46,10 @@ time via SDL/OpenGL ES, so there are no video files to mod -- only audio:
       data/pfspeechBEEPD.bnk    Wwise speech (clean/beeped)
       data/pfsnddiag.bnk        Wwise diagnostic sounds
 
+CGC's Cactus Canyon 1.1.7 by Lyman Sheats (July 2026, PAD-2432) is a small
+buildroot image instead: its installer image has one ext4 partition holding
+``/opt/pinstall/emmc.img``, and the game is at ``/opt/pin`` inside that.
+
 Each ``filename_hints`` entry is matched case-insensitively against the
 .img basename.  Detection is filename-based because reading P3 to peek
 at the version string takes 20+ seconds per probe -- not acceptable for
@@ -55,6 +59,9 @@ the picker's auto-detect path.
 # Subtree(s) extracted from emmc.img P2 into the user's output folder.
 # Tuned to "just the modifiable game assets" -- skipping /etc, /lib,
 # /usr, etc. keeps the output folder ~600 MB instead of 3 GB.
+# ``asset_subtree`` is where the game sits on most cards; a title that some
+# builds keep elsewhere lists every place in ``asset_subtrees`` (see
+# :func:`asset_subtrees`), and the one a card has is read off the card.
 GAME_DB = {
     "mm_remake": {
         "display": "Medieval Madness Remake",
@@ -97,12 +104,23 @@ GAME_DB = {
     # ROM (rom/cc_g11.*), custom packed display art (art/wmsimg.bin,
     # newimg.bin, gels.bin), encrypted blobs (cgc.so, usb.so), fonts and
     # logos.  See docs/CC_REVISITED_RE.md.
+    # Lyman Sheats' own code for the same machine comes as
+    # "Lyman_Sheats_1.1.7.img" from CGC, so his name means this title too.
+    # That build has neither rom/ nor art/ and keeps the game in /opt/pin.
     "cactus_canyon": {
         "display": "Cactus Canyon",
         "filename_hints": ["cactuscanyon", "cactus_canyon", "cc113",
-                           "cc_113", "ccrevisited", "cactus"],
+                           "cc_113", "ccrevisited", "cactus",
+                           "lymansheats", "lyman_sheats"],
         "platform": "CGC pin binary (SDL/OpenGL ES) on BeagleBone Black",
         "asset_subtree": "/home/debian/pin",
+        "asset_subtrees": ["/home/debian/pin", "/opt/pin"],
         "data_dir": "ccdata",
     },
 }
+
+
+def asset_subtrees(info):
+    """Every folder a build of the title *info* may keep its game in."""
+    subs = info.get("asset_subtrees") or [info.get("asset_subtree")]
+    return [s for s in subs if s]

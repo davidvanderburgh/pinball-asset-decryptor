@@ -162,3 +162,24 @@ def test_the_machines_words_are_the_editors(tmp_path):
 
 def test_the_shared_proof_lines():
     assert len(LC.blocks("v")) == len(LC.expect("v"))
+
+
+def test_pinball_brothers_reader_writes_the_lines(tmp_path):
+    """The runtime's own source (padvm_pbio.c), its start script run on a variable at 1."""
+    if not sys.platform.startswith("linux") or not shutil.which("gcc"):
+        pytest.skip("needs gcc on Linux")
+    c = PB._Cfg.__new__(PB._Cfg)
+    c.J, c.var, c.port, c.nm = PB.jb(), {"shots": 0}, {}, None
+    line = "start %d " % len(LC.blocks("shots")) + " ".join(c.stmt(b) for b in LC.blocks("shots"))
+    (tmp_path / "t.c").write_text(
+        '#include "padvm_pbio.c"\nint main(void)\n{\n    role = 1;\n    snprintf(PM.m[0].title, sizeof PM.m[0].title, "T");\n'
+        '    pb_cfg(&PM.m[0], "bvars", "0");\n    pb_cfg(&PM.m[0], "bs", %s);\n    PM.m[0].on = 1;\n'
+        "    PM.m[0].b->var[0] = 1;\n    pb_run(0, 0);\n    return 0;\n}\n" % json.dumps(line), encoding="utf-8")
+    exe = str(tmp_path / "t")
+    got = subprocess.run(["gcc", "-std=gnu11", "-O1", "-w", "-I", os.path.join(ROOT, "tools", "padvm"),
+                          "-I", os.path.join(ROOT, "pinball_decryptor", "core", "video_mode", "engine"), "-o", exe, str(tmp_path / "t.c"),
+                          "-Wl,--unresolved-symbols=ignore-all", "-lpthread", "-ldl", "-lm"], capture_output=True, text=True, timeout=120)
+    assert got.returncode == 0, got.stderr[-2000:]
+    ran = subprocess.run([exe], capture_output=True, text=True, timeout=30)
+    assert ran.returncode == 0, ran.stderr
+    assert [s.split("modes: T ", 1)[-1] for s in ran.stderr.splitlines()] == list(LC.expect("shots"))

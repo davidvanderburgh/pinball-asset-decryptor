@@ -192,15 +192,22 @@ def _awards(tmp_path, names):
     calls = " ".join('cb("%s", 0x%x, %d);' % (n, i * 64 + (1 << 20), sz) for i, (n, sz) in enumerate(names))
     prog = HEAD + r"""
 #define MAX_AWARDS 48
-static struct { char name[96]; unsigned char *f; size_t sz; unsigned char orig[12]; int lock; char cls[64]; } awards[MAX_AWARDS];
+static struct { char name[96]; unsigned char *f; size_t sz; unsigned char orig[12]; int lock; char cls[64], objs[200]; } awards[MAX_AWARDS];
 static int nawards;
 #define memcpy(a, b, n) ((void)(b))
+/* the game's globals: sicily_mb is a multiball, coma a Mode */
+typedef struct { uintptr_t vt; int mb; } hvt_t;
+static hvt_t kinds[2] = { { 1, 1 }, { 2, 0 } };
+static uintptr_t sicily = 1, coma = 2;
+static void *sym(const char *n) { return !strcmp(n, "sicily_mb") ? &sicily : !strcmp(n, "coma") ? &coma : NULL; }
+static hvt_t *hvt_of(uintptr_t v) { return v == 1 || v == 2 ? &kinds[v - 1] : NULL; }
+static const char *class_name(uintptr_t v) { (void)v; return "SicilyMB"; }
 """ + _between(c, "static int aw_mystery, aw_dispatch;", "\n/* the globals of a lock award's class") + r"""
 static void walk(void (*cb)(const char *, uintptr_t, size_t)) { """ + calls + r""" }
 int main(void) {
     walk(cb_awards);
     if (!aw_mystery) { aw_dispatch = 1; walk(cb_awards); }
-    for (int i = 0; i < nawards; i++) printf("%s\n", awards[i].name);
+    for (int i = 0; i < nawards; i++) printf("%s%s%s\n", awards[i].name, awards[i].lock == 2 ? awards[i].objs : "", awards[i].lock == 2 ? awards[i].cls : "");
     return 0; }
 """
     return [x for x in _run(tmp_path, prog) if x]
@@ -224,6 +231,14 @@ def test_the_mystery_is_an_award(tmp_path):
         e.funcs = set(e.syms)
         assert jjpport.award_functions(e) == want
         assert _awards(tmp_path, names) == want
+
+
+def test_a_refused_multiball_stays_lit(tmp_path):
+    names = GF + [("_Z26sicily_mb_qualifying_resetv", 167), ("_Z21coma_qualifying_resetv", 104),
+                  ("_Z24nothing_qualifying_resetv", 50)]
+    # it goes with its multiball, so a mode that lets sicily_mb run lets the reset run too
+    assert _awards(tmp_path, names)[-1] == "sicily_mb_qualifying_reset sicily_mb SicilyMB"
+    assert len(_awards(tmp_path, names)) == 5
 
 
 # ---- the holes --------------------------------------------------------------

@@ -1994,7 +1994,10 @@ all 8 put back, the game played on), Elton John 02.03 5, Pirates 01.01 5, Dialed
 02.02 2, The Hobbit 04.02 6, Toy Story 02.04 1 and Wonka 03.03 1 (each has
 `ModeManager::award`). The runtime can shut up to 48. The mystery award is one of
 them too (PAD-2445): `mystery_shot_collect`, or `*mystery_shot_dispatch` on a title
-with no collect of its own (Guns N' Roses). Refused, it stays lit.
+with no collect of its own (Guns N' Roses). Refused, it stays lit. A multiball the
+player has lit stays lit too: Godfather calls `sicily_mb_qualifying_reset` straight
+after the start, started or not, so `<multiball>_qualifying_reset` is shut with it
+(found on the running game only; the file report does not list it).
 
 | Image | Mode classes | Multiball classes | Slots (start, restart; multiball start, restart) | Library loads (2026-11-16 build) |
 |---|---|---|---|---|

@@ -2159,7 +2159,7 @@ static void install_hold(void)
 #define MAX_AWARDS 48
 static struct {
     char name[96]; unsigned char *f; size_t sz; unsigned char orig[12]; unsigned refused; long last_log;
-    int lock, on; char cls[64], objs[200];      /* PAD-2437: a multiball's lock award: its class, " its globals " */
+    int lock, on; char cls[64], objs[200];      /* PAD-2437: 1 = a multiball's lock award (2 = its lit state's reset): its class, " its globals " */
 } awards[MAX_AWARDS];
 static int nawards;
 static long award_held(int i)
@@ -2171,7 +2171,7 @@ static long award_held(int i)
         awards[i].last_log = t;
         char who[256]; ov_who(who, sizeof who);
         lg("HELD OFF the game's award %s: \"%s\" is running%s (%u refused; asked by %s)", awards[i].name,
-           m ? m->name : "a mode of ours", awards[i].lock ? ", no ball is locked: it goes back into play" : "", awards[i].refused, who);
+           m ? m->name : "a mode of ours", awards[i].lock == 2 ? ", the multiball stays lit" : awards[i].lock ? ", no ball is locked: it goes back into play" : "", awards[i].refused, who);
     }
     return 0;
 }
@@ -2190,7 +2190,9 @@ static void cb_awards(const char *name, uintptr_t a, size_t sz)
      * out itself with no counter moved.  Let through, it locks the ball for a multiball that is held off,
      * and the ball stays in the lock.
      * PAD-2445: and the mystery award.  Collected under our mode it pays, puts its reveal up under ours, and
-     * the hole keeps the ball until the reveal is over.  Refused, it stays lit for after the mode. */
+     * the hole keeps the ball until the reveal is over.  Refused, it stays lit for after the mode.
+     * And <multiball>_qualifying_reset (Godfather's sicily_mb): the game calls it straight after the start
+     * without looking whether it started, so a refused start would cost the player the lit multiball. */
     if (nawards >= MAX_AWARDS || strncmp(name, "_Z", 2) || sz < 16) return;
     int member = name[2] == 'N';
     if (member && aw_dispatch) return;
@@ -2198,7 +2200,16 @@ static void cb_awards(const char *name, uintptr_t a, size_t sz)
     if (*n < '1' || *n > '9') return;
     while (*n >= '0' && *n <= '9') len = len * 10 + (*n++ - '0');
     if ((int)strlen(n) < len) return;
-    if (member) {
+    if (!member && !aw_dispatch && len > 17 && len < 80 && !strncmp(n + len - 17, "_qualifying_reset", 17)) {
+        char obj[80]; snprintf(obj, sizeof obj, "%.*s", len - 17, n);
+        uintptr_t *o = (uintptr_t *)sym(obj);
+        hvt_t *h = o && !((uintptr_t)o & 7) ? hvt_of(*o) : NULL;
+        if (!h || !h->mb) return;                       /* Guns N' Roses' coma_qualifying_reset is a Mode's own count */
+        snprintf(awards[nawards].name, sizeof awards[0].name, "%.*s", len, n);
+        awards[nawards].lock = 2;
+        snprintf(awards[nawards].cls, sizeof awards[0].cls, "%s", class_name(h->vt));
+        snprintf(awards[nawards].objs, sizeof awards[0].objs, " %s ", obj);
+    } else if (member) {
         const char *fn = n + len;
         int lock = !strncmp(fn, "11award_locksE", 14) ? 2 : !strncmp(fn, "10award_lockE", 13) ? 1 : 0;
         if (!lock && (strncmp(fn, "5awardE", 7) || len < 11 || strncmp(fn - 11, "ModeManager", 11))) return;   /* not ExtraBall's */
@@ -2221,7 +2232,7 @@ static void cb_award_objs(const char *name, uintptr_t a, size_t sz)
 {
     if (sz < 16 || !strncmp(name, "_Z", 2) || (a & 7)) return;
     for (int i = 0; i < nawards; i++) {
-        if (!awards[i].lock) continue;
+        if (awards[i].lock != 1) continue;
         char vn[80]; snprintf(vn, sizeof vn, "_ZTV%d%s", (int)strlen(awards[i].cls), awards[i].cls);
         static uintptr_t vt[MAX_AWARDS];
         if (!vt[i]) { uintptr_t v = (uintptr_t)sym(vn); vt[i] = v ? v + 16 : 1; }

@@ -221,7 +221,7 @@ class NetLookMixin:
         loop = self.ctx.loop
 
         def work():
-            from ..core import machine_survey, remote_send
+            from ..core import machine_survey, pad_ssh_key, remote_send
             from .machine_card_view import _art_dir, view
             shown, note = None, ""
             try:
@@ -231,6 +231,7 @@ class NetLookMixin:
                 finally:
                     m.close()
                 shown = view(facts, address)
+                pad_ssh_key.set_build(address, facts.get("build"))      # PAD-2443: what it runs, kept
             except remote_send.Unreachable as e:
                 note = "%s Is it switched on and finished starting up?" % e
             except Exception as e:                      # noqa: BLE001 - said on the page, never raised

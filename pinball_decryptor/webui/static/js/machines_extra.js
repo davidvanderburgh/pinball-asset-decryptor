@@ -149,6 +149,7 @@ function BootView({ address, sv, on }) {
         <div class="kv small md-kv">${v.menu.settings.map(([k, w]) => html`<span class="k">${k}</span><span>${w}</span>`)}</div></div>` : null}
       <div class="md-box"><div class="md-box-h">Machine</div><div class="kv small md-kv">
         <span class="k">Game</span><span ...${tip(v.game_dir ? "Its game folder: " + v.game_dir + ". Stern ships one code for the LE and the Premium, so the card can't say which of the two the machine is." : "")}>${v.game}</span>
+        ${v.build ? html`<span class="k">Game code</span><span>${v.build}</span>` : null}
         <span class="k">Platform</span><span>${v.platform}</span>
         <span class="k">Card</span><span>${v.kind_words}</span>
         ${v.host ? html`<span class="k">Name</span><span class="mono">${v.host}</span>` : null}

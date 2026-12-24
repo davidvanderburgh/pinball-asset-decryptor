@@ -86,6 +86,7 @@ def parse_card(name):
     rest = m.group("rest").lower()
     if rest.endswith(".iso"):
         platform = "spike1"
+    # parity: dispatch, the file's name says which board it is for
     elif m.group("plat") == "spike3" or "sdcard-secure" in rest:
         platform = "spike3"
     elif rest.endswith(".raw"):
@@ -93,6 +94,7 @@ def parse_card(name):
     else:
         return None
     version = tuple(int(p) for p in re.split(r"[_.]", m.group("ver")))
+    # parity: dispatch, a Spike 1 release's name has no Release in it
     release = (rest == ".iso" if platform == "spike1"
                else rest.startswith(".release."))
     return Build(base, m.group("game").lower(), version, platform, release)
@@ -151,8 +153,8 @@ def offers(cards_html, code_text):
     def put(kind, game, platform, version, url, name):
         if not allowed(url):
             return
-        slot = out.setdefault(
-            machine_info.watch_key(game, platform == "spike3"), {})
+        # parity: Stern numbers its two boards' releases apart
+        slot = out.setdefault(machine_info.watch_key(game, platform == "spike3"), {})
         version = _three(version)
         if kind not in slot or version > slot[kind]["version"]:
             slot[kind] = {"version": version, "url": url, "name": name,

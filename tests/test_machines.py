@@ -300,10 +300,12 @@ def test_picker_calls_add_and_transfer(tmp_path, monkeypatch):
             _until(w, lambda: False, timeout=1.0)
             assert len([t for t in w.state("shell")["toasts"]
                         if "1.17 out" in t["text"]]) == 1
-            # switched off: the line says so and nothing more is read
+            # switched off: nothing is read by itself, and Check now still reads it (PAD-2443)
             assert w.call("shellx.machines_set_watch", False)
-            assert _until(w, lambda: "off" in w.state("shellx")["machines"]["watch_text"])
-            assert not w.call("shellx.machines_check_now")
+            assert _until(w, lambda: w.state("shellx")["machines"]["watch"] is False)
+            assert "once a day" not in w.state("shellx")["machines"]["watch_text"]
+            assert w.call("shellx.machines_check_now")
+            assert _until(w, lambda: not w.state("shellx")["machines"]["checking"])
             # Transfer Mods: Stern, the project open, Mod Pack, field 1 = it
             assert w.call("shellx.machines_transfer", mid)
             assert _until(w, lambda: w.state("shell").get("tab") == "modpack")

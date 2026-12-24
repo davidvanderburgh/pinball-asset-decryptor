@@ -52,6 +52,7 @@ def watch_key(key, spike3=False):
     """The key a release's newest build is kept under: its own, with
     ``_spike3`` on the end for the Spike 3 board."""
     key = (key or "").lower()
+    # parity: Stern numbers its two boards' releases apart
     if spike3 and key and not key.endswith("_spike3"):
         key += "_spike3"
     return key

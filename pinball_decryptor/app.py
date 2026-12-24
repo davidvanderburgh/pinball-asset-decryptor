@@ -5349,12 +5349,13 @@ class App:
         threading.Thread(target=self._run_port_chain, args=(project, jobs),
                          daemon=True).start()
 
-    def _start_machine_update(self, mid, project, card, on_built=None, on_multi=None):
+    def _start_machine_update(self, mid, project, card, on_built=None, on_multi=None, raw=None):
         """PAD-1585: "Update to 1.0.1" on My machines - the machine's project
         carried onto Stern's newer build by the app, never by Stern's updater
-        (which a card the app built refuses).  The owner points at the new
-        stock card image (the app downloads none); it must be the same game
-        and a newer build.  Then the one-click port's chain for that one
+        (which a card the app built refuses).  *raw* is the new stock card
+        image, downloaded from Stern on My machines (PAD-2443); without it
+        the owner points at one.  It must be the same game and a newer
+        build.  Then the one-click port's chain for that one
         image (extract, transfer, stage, build), stopping after the transfer
         is planned to say what can NOT be carried
         (core/game_update.carry_report) before anything is built.  The new
@@ -5371,7 +5372,7 @@ class App:
         if self.window._running:
             messagebox.showinfo("Update", "Finish or cancel the current operation first.")
             return False
-        raw = filedialog.askopenfilename(
+        raw = raw or filedialog.askopenfilename(
             title="The new card image from Stern, for this machine",
             initialdir=os.path.dirname(card) if card else None,
             filetypes=[("Card images", "*.raw *.img *.bin"), ("All files", "*.*")])
@@ -7278,6 +7279,7 @@ class App:
         # PAD-1397: a Send's own end - nothing of a build's completion applies
         if getattr(self, "_send_active", False):
             self._send_active = False
+            self._sends_ended = getattr(self, "_sends_ended", 0) + 1     # PAD-2443: My machines reads builds again
             self.window.set_running(False, mode="write")
             if getattr(self, "_send_kind", "") == "grow":
                 # a test card grown on the machine (core/testcard_grow.py): its own words

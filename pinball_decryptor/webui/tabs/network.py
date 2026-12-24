@@ -81,6 +81,9 @@ SUBS = (('feed', 'Score feed', 'upload'), ('wifi', 'Wi-Fi', 'online'), ('remote'
         ('league', 'League night', 'trophy'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
 BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp', 'cgc')
+#: PAD-2443: what a Send of Stern's own card image does to a machine with changes on it
+STOCK_REPLACES = ("This is Stern's own card: pictures, sounds and other changes PAD put on the machine are replaced. To "
+                  'keep them, use Update to on the machine\'s project in My machines instead.')
 
 
 def _maker(mfr):
@@ -1127,6 +1130,17 @@ class NetworkTab(BoardsCard, TabService):
                                         filetypes=[('SD card images', '*.raw *.img'), ('All files', '*.*')])
         if not path:
             return False
+        return self._send_picked(path, address, fn)
+
+    def send_card(self, path, address):
+        """PAD-2443: send the card image at *path*, downloaded from Stern on My machines, to the machine at
+        *address*: the same questions as a picked one, and that Stern's files take the place of changed ones."""
+        fn = self.window.cb.get('on_send_image')
+        if fn is None or self.get('running'):
+            return False
+        return self._send_picked(path, address, fn, stock=True)
+
+    def _send_picked(self, path, address, fn, stock=False):
         game = self.get('machine_game')
         which = ('%s (at %s)' % (game, address)) if game else ('the machine at %s' % address)
         # Simon (2026-11-27): "whatever they write it must be possible to change it to anything else" - a Send that
@@ -1144,6 +1158,8 @@ class NetworkTab(BoardsCard, TabService):
                 compat.messagebox.showerror('Send to machine', str(e))
                 return False
             if ask:
+                if stock:
+                    ask += '\n\n' + STOCK_REPLACES
                 if not compat.messagebox.askyesno('Send to machine', ask, icon='warning'):
                     return False
                 fn(path, address, replace_menu_card=True)
@@ -1153,8 +1169,8 @@ class NetworkTab(BoardsCard, TabService):
                 "Make %s run %s?\n\nA game being played on it ends: its screen shows PAD updating it until "
                 "it is done. Only the files that differ are copied. The machine's own "
                 'settings, audits and high scores stay as they are. If the image is another version or card, '
-                'the machine restarts when it is done; leave it switched on until then.'
-                % (which, os.path.basename(path)), icon='warning'):
+                'the machine restarts when it is done; leave it switched on until then.%s'
+                % (which, os.path.basename(path), '\n\n' + STOCK_REPLACES if stock else ''), icon='warning'):
             return False
         fn(path, address)
         return True

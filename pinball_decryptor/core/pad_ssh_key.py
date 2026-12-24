@@ -124,7 +124,9 @@ def _entry(rec):
             "name": str(rec.get("name") or "").strip(),
             # PAD-1627: True once the machine has said where it is by itself (core/machine_announce.py): it is
             # found by asking, so no sweep of the network is ever made for it
-            "announces": bool(rec.get("announces"))}
+            "announces": bool(rec.get("announces")),
+            # PAD-2443: the build it last said it runs (core/machine_build.py), a Stern machine's only
+            "build": str(rec.get("build") or "")}
 
 
 def _load_machines():
@@ -186,7 +188,8 @@ def remember_address(address):
         _save_machines(address, ms)
 
 
-def remember_machine(address, host_key=None, game="", make_current=True, replaces="", announces=None):
+def remember_machine(address, host_key=None, game="", make_current=True, replaces="", announces=None,
+                     build=""):
     """A machine found (a scan, or a connection that let this computer in), with its identity and game.  The same
     identity at a new address is the same machine, moved.  PAD-1627: *replaces* is the address of the remembered
     machine this one IS although its identity is new (a card written again has a new one): its place, and the
@@ -200,7 +203,10 @@ def remember_machine(address, host_key=None, game="", make_current=True, replace
         rec = _entry({"address": address, "host_key": host_key or (old or {}).get("host_key"),
                       "game": game or (old or {}).get("game") or "",
                       "name": (old or {}).get("name") or "",
-                      "announces": (old or {}).get("announces") if announces is None else announces})
+                      "announces": (old or {}).get("announces") if announces is None else announces,
+                      # another game on it: the build it had says nothing any more
+                      "build": build or ("" if old and game and game != old["game"]
+                                         else (old or {}).get("build") or "")})
         if old is not None:
             if current == old["address"]:
                 current = address
@@ -219,6 +225,18 @@ def name_machine(address, name):
         if hit is None:
             return False
         hit["name"] = (name or "").strip()
+        _save_machines(current, ms)
+        return True
+
+
+def set_build(address, build):
+    """PAD-2443: the build the known machine at *address* said it runs.  True when that is news."""
+    with _lock:
+        current, ms = _load_machines()
+        hit = next((m for m in ms if m["address"] == address), None)
+        if hit is None or not build or hit["build"] == build:
+            return False
+        hit["build"] = build
         _save_machines(current, ms)
         return True
 

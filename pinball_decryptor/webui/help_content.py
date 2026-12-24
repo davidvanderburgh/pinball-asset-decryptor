@@ -5640,18 +5640,19 @@ CGC_MODES_HELP = [
         "some coils. The game's own modes go on as they were.",
     ]),
     ("Which games", [
-        "Medieval Madness, Attack From Mars and Monster Bash. Cactus Canyon and Pulp Fiction can't take "
-        "modes. The game is the one in the selected project.",
+        "Medieval Madness, Attack From Mars, Monster Bash and Cactus Canyon 1.1.3. Pulp Fiction and other "
+        "versions of Cactus Canyon can't take modes. The game is the one in the selected project.",
     ]),
     ("Making a mode", [
         "Your modes are on the left. **New mode** starts one with the form. Switches and coils are picked from "
         "the game's own list.",
-        "Lamps are picked by number, from Lamp 11 to Lamp 88, because the game names none. Sounds are the "
-        "game's own, picked by number too, because no names exist for them.",
+        "Lamps are picked by number, from Lamp 11 to Lamp 88, because the game names none. Cactus Canyon does "
+        "name its lamps, so there you pick them by name. Sounds are the game's own, picked by number.",
         "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
         "what it scores. **Seconds** is how long it runs (0: until the ball ends).",
-        "Ball save, start-on-ball events and a panel on the display are not on these games. The form leaves "
-        "them out, and **Check** says so if a mode asks for one.",
+        "Ball save and a panel on the display are not on these games. A mode that starts by itself with the "
+        "ball works on Cactus Canyon only. The form leaves out what the game can't do, and **Check** says so if a "
+        "mode asks for it.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
     ("Trying them", [
@@ -5663,6 +5664,34 @@ CGC_MODES_HELP = [
         "**Put in the project** adds your modes to the project folder. The Write tab does the same when it "
         "writes the card, so you can go straight there.",
         "To take the modes out, delete them and write the card again.",
+    ]),
+]
+
+
+#: PAD-2384: the Modes tab on Tales of the Arabian Nights (webui/modes_proc.py)
+PEDRETTI_MODES_HELP = [
+    ("What it's for", [
+        "Make modes of your own for Tales of the Arabian Nights. A mode runs inside the game program. The game's "
+        "own switches start it, and its shots add points to the game's own score. It can light lamps and fire "
+        "some coils. The game's own modes go on as they were.",
+    ]),
+    ("Which games", [
+        "Tales of the Arabian Nights Remake, version 0.992. Other versions can't take modes, and neither can "
+        "Funhouse 2.0.",
+    ]),
+    ("Making a mode", [
+        "Your modes are on the left. **New mode** starts one with the form. Switches, lamps and coils are picked "
+        "by name. Sounds are the game's own, picked by number.",
+        "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
+        "what it scores. **Seconds** is how long it runs (0: until the ball ends).",
+        "A mode's sound doesn't play while the game plays a more important one.",
+        "Ball save and a panel on the display are not on this game. The form leaves them out, and **Check** says "
+        "so if a mode asks for one.",
+        "**Check** runs after every change and lists anything the game would not take.",
+    ]),
+    ("Putting them on the machine", [
+        "The Write tab puts your modes into the update it builds. Install that update from a USB drive.",
+        "To take the modes out, delete them and write the update again, or install the official update.",
     ]),
 ]
 
@@ -5688,6 +5717,8 @@ def sections_for(tab_name, mfr=None):
         return _render_sections(S1_MODES_HELP)           # PAD-2162
     if tab_name == "Modes" and getattr(caps, "cgc_modes", False) and not getattr(caps, "modes", False):
         return _render_sections(CGC_MODES_HELP)          # PAD-2162
+    if tab_name == "Modes" and getattr(caps, "pedretti_modes", False) and not getattr(caps, "modes", False):
+        return _render_sections(PEDRETTI_MODES_HELP)     # PAD-2384
     out = list(HELP_CONTENT.get(tab_name) or [])
     try:
         from ..core import preview

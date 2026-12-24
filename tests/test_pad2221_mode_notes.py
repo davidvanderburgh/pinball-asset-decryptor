@@ -107,13 +107,13 @@ def test_stern_code_mode_duplicate_carries_the_notes(tmp_path):
 # ---------------------------------------------------------------- side by side makers
 def _maker(name):
     import importlib
-    if name in ("s1m", "cgm"):                      # PAD-2162: Spike 1 and Chicago Gaming copy Spooky's module
+    if name in ("s1m", "cgm", "pgm"):               # PAD-2162: Spike 1 and Chicago Gaming copy Spooky's module
         from pinball_decryptor.plugins import padrules_modes
         return padrules_modes.maker(name)
     return importlib.import_module("pinball_decryptor.plugins.%s.custom_modes" % name)
 
 
-@pytest.mark.parametrize("maker", ["jjp", "spooky", "pb", "bof", "s1m", "cgm"])
+@pytest.mark.parametrize("maker", ["jjp", "spooky", "pb", "bof", "s1m", "cgm", "pgm"])
 def test_duplicate_copies_and_delete_removes_a_side_by_side_modes_notes(tmp_path, monkeypatch, maker):
     M = _maker(maker)
     folder = tmp_path / "title"
@@ -146,8 +146,9 @@ def test_every_side_by_side_tab_has_a_notes_save_and_pb_duplicate_is_reachable()
     from pinball_decryptor.webui import modes_bof, modes_jjp, modes_pb, modes_spooky, modes_proc
     mixins = [modes_jjp.JjpModesMixin, modes_spooky.SpookyModesMixin, modes_pb.PbModesMixin,
               modes_bof.BofModesMixin, modes_proc.ApModesMixin, modes_proc.DpModesMixin,
-              modes_proc.S1ModesMixin, modes_proc.CgModesMixin]
-    for mx, ns in zip(mixins, ["jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm"]):
+              modes_proc.S1ModesMixin, modes_proc.CgModesMixin, modes_proc.PgModesMixin]
+    assert len(mixins) == 9
+    for mx, ns in zip(mixins, ["jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm", "pgm"]):
         assert getattr(getattr(mx, ns + "_notes_save"), "__pad_rpc__", False), ns
     # PAD-2036 had parted pb_duplicate from its @rpc: the Duplicate button reached nothing
     assert getattr(modes_pb.PbModesMixin.pb_duplicate, "__pad_rpc__", False)

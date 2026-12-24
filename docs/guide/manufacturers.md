@@ -294,7 +294,7 @@ Sonic's support was worked out.
 - **Games:** 2 (Funhouse 2.0, "Rudy's Nightmare", the FAST and PinSound kit for a Williams Funhouse; Tales of the Arabian Nights Remake)
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Compare
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Compare, Modes
 
 ### Funhouse 2.0
 
@@ -333,6 +333,10 @@ Write makes a full update zip with your changes in it. Unzip it, copy its
 `update` folder to an empty USB drive and plug the drive into the USB cable
 inside the coin door. Then pick 2026 REMAKE MENU, NETWORK, UPDATE FROM USB
 DRIVE in the machine's menu.
+
+On the Modes tab you can make your own modes for version 0.992. Write puts
+them inside the game program in the update. To take them out, delete them and
+write the update again, or install the official update.
 
 ## Pinball Brothers
 

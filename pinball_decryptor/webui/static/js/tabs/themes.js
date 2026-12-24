@@ -180,8 +180,8 @@ function ThemeCard({ t, last, s, editing, openLook }) {
       <span class="sp"></span>
       <${FilesState} t=${t} />
       <${Button} size="sm" kind=${t.saved ? "" : "primary"} icon="download"
-        title=${t.saved ? `${save} Saved: nothing has changed since it was saved to ${t.saved_to}. Click to save it again.`
-          : `${save} ${t.saved_to ? "It has changed since it was saved." : "It has not been saved yet."}`}
+        title=${t.saved ? `${TIPS.save} Saved: nothing has changed since it was saved to ${t.saved_to}. Click to save it again.`
+          : `${TIPS.save} ${t.saved_to ? "It has changed since it was saved." : "It has not been saved yet."}`}
         onClick=${() => call("themes.save_theme", t.n)}>Save…<//>
       ${one ? html`<span class="themes-acts themes-acts-off">
         <span title="You cannot re-order the main theme"><${Button} size="sm" kind="ghost" icon="up" disabled /></span>

@@ -128,3 +128,20 @@ def test_the_marks_hold_on_a_program_with_a_whole_screen_profile():
     for text in (SPRITE, CLIP):
         assert text.index("samplerExternalOES") < text.rindex("gl_FragColor")
     assert shader_profile.is_a64(_elf64(SPRITE))
+
+
+def test_themes_tab_names_nothing_that_is_gone():
+    """Every plain name the Themes tab puts in its page (``${name}``) is made somewhere in the file. A leftover one
+    stops the whole page from drawing, on every game."""
+    import pathlib
+    import re
+    js = (pathlib.Path(__file__).resolve().parents[1] / "pinball_decryptor/webui/static/js/tabs/themes.js").read_text(
+        encoding="utf-8")
+    used = set(re.findall(r"\$\{\s*([A-Za-z_]\w*)\s*(?:[}.(?]|&&|\|\|)", js))
+    made = set(re.findall(r"\b(?:const|let|function)\s+([A-Za-z_]\w*)", js))
+    for names in re.findall(r"import\s*\{([^}]*)\}", js) + re.findall(r"\(\{([^}]*)\}\)", js) \
+            + re.findall(r"(?:const|let)\s*[\[{]([^\]}]*)[\]}]\s*=", js) + re.findall(r"\(([\w\s,]*)\)\s*=>", js) \
+            + re.findall(r"function\s+\w+\(([\w\s,]*)\)", js):
+        made |= {n.split(" as ")[-1].split(":")[-1].split("=")[0].strip() for n in names.split(",")}
+    made |= set(re.findall(r"\b(\w+)\s*=>", js))
+    assert used - made - {"String", "async"} == set()

@@ -342,7 +342,6 @@ PORTS = {
     "Partition Explorer": [("PAD-2386", ["CGC"])],
     "Save card as image": [("PAD-2386", ["CGC"])],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
-    "Captions": [("PAD-2399", ["Spike 3"])],
     "Translate": [("PAD-2402", _OTHERS + ["CGC", "Pedretti", "Spike 3", "Spike 1", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],
@@ -355,7 +354,6 @@ NOT_YET = [
 
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [
-    ("Modes", ["PB"], "PAD-2366", "the newer mode rules, such as a rising award or a cooldown"),
     ("Modes", ["Spooky", "PB", "BoF", "AP", "DP"], "PAD-2367", "placing things on the screen, and rules for multiballs"),
     ("Modes", _OTHERS, "PAD-2369", "some of the blocks of the Blocks editor"),
     ("Modes", ["AP"], "PAD-2375", "Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge"),

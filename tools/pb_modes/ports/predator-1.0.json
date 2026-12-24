@@ -2390,7 +2390,11 @@
  "start_events": [
   "ball_start",
   "first_ball",
-  "valid_playfield"
+  "valid_playfield",
+  "last_ball",
+  "ball_saved",
+  "extra_ball",
+  "multiball_end"
  ],
  "game_modes": [
   "camp_attack_mb",

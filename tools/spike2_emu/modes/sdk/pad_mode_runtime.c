@@ -20495,6 +20495,14 @@ static void challenge_menu_frame(pm_reg *r)
         }
         own[y] = x;
     }
+    /* Simon (2026-12-24, emulator): a menu closed and opened again inside a second (BACK at the top, then Action) is on
+     * the same stack too, and the second's wait above took it for the one already arranged: the game's own menu showed,
+     * without ours. The game makes its list as each menu opens, so a list without our entry in its place is a new menu */
+    if (n && own_menu_sp == (unsigned long)sp && (ours_at >= *count + clast || list[ours_at] != entry)) {
+        own_menu_sp = 0;
+        frame_sp = 0;
+        say("start menu: opened again at once - a new menu, arranged again");
+    }
     /* Simon (2026-12-15): the game's own, arranged. Simon (2026-12-17): taken over, they all come off - unless the
      * operator's rows left none of ours to offer (the game's own menu then, as the game has it) */
     if (n || !msel_takeover) own_menu_arrange((unsigned long)sp, list, count, clast, last_at);

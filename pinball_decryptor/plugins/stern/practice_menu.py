@@ -1816,6 +1816,15 @@ def coop_today(project, opts=None, every=False):
             node["help"] = hl
         return node
 
+    def lone(folder):
+        """2026-12-24 (a player: Action had to be pressed twice): a folder of one game asks nothing - it opened on its own
+        name again, and Start on it began a plain game. It is the game itself, under the folder's name."""
+        if every or len(folder["items"]) != 1 or folder["items"][0]["kind"] != "coop":
+            return folder
+        node = dict(folder["items"][0], name=folder["name"])
+        node.update({k: folder[k] for k in ("help", "phrases", "phrase_secs") if folder.get(k)})
+        return node
+
     out = []
     if not chooser:                                     # no characters: one entry a game, no style step
         if styles("coop"):
@@ -1825,7 +1834,7 @@ def coop_today(project, opts=None, every=False):
             out.append(_n(named("teams", "TEAM PLAY"), "folder",
                           [worded(_coop_entry(named(g, "TEAM PLAY " + w), g, "ask", [COOP_SHAPE_WORDS[g]]),
                                   "coop/%d" % COOP_ENTRY_KIND[g], g) for g, w in shapes]))
-        return _captioned(out)
+        return _captioned([lone(f) for f in out])
     if styles("coop"):
         out.append(worded(_n(named("coop", "CO-OP PLAY"), "folder",
                              [worded(_coop_entry("CO-OP " + st.upper(), "coop", st, [COOP_STYLE_WORDS[st]]),
@@ -1836,10 +1845,10 @@ def coop_today(project, opts=None, every=False):
             folder = _n("TEAMS " + w, "folder", [worded(_coop_entry(w + " " + st.upper(), g, st, [COOP_STYLE_WORDS[st]]),
                                                         "style/%s/%s" % (w, st.upper())) for st in styles("teams")])
             folder["phrases"], folder["phrase_secs"] = [COOP_SHAPE_WORDS[g]], [2, 2]
-            teams.append(worded(folder, "shape/" + w))
+            teams.append(lone(worded(folder, "shape/" + w)))
         out.append(worded(_n(named("teams", "TEAM PLAY"), "folder", teams), "coop/%d" % COOP_ENTRY_KIND["teams"],
                           "teams"))
-    return _captioned(out)
+    return _captioned([lone(f) for f in out])
 
 
 def own_folders(project, opts=None):
@@ -2052,6 +2061,8 @@ def styles_off(project):
 def _captioned(folders):
     """Co-op's folders lettered as co-op's own entries are: CO-OP or TEAMS big over the name."""
     for f in folders:
+        if f["kind"] != "folder":                       # (an entry: its name is the big line)
+            continue
         f["caption"] = "CO-OP" if f["name"] == "CO-OP PLAY" else "TEAMS"
     return folders
 

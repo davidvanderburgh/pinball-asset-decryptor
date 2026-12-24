@@ -115,3 +115,27 @@ def test_an_entry_in_a_list_blanks_the_hint_and_never_copies_nothing():
     src = open(SRC, encoding="utf-8").read()
     fn = src.split("static const char *challenge_frame_hint_text(int kind)\n{")[1].split("\n}\n")[0]
     assert 'kind == 4 ? " "' in fn
+
+
+def test_co_op_with_nothing_to_ask_is_one_press(coop, monkeypatch):
+    """2026-12-24 (a player: Action had to be pressed twice; emulator, LE 1.17): with no characters CO-OP PLAY was a
+    folder of one entry of the same name - Action opened CO-OP PLAY on CO-OP PLAY, and Start on it began a plain game."""
+    monkeypatch.setattr(CP, "load_characters", lambda p: {"pick": False, "list": []})
+    first, teams = P.coop_today(coop, {"coop_hints": {"coop": "TEAM UP"}})
+    assert (first["kind"], first["name"], first["game"], first["coop_style"]) == ("coop", "CO-OP PLAY", "coop", "ask")
+    assert first["help"] == "TEAM UP" and not first["items"]
+    assert teams["kind"] == "folder" and len(teams["items"]) == 3            # three games: still asked
+    assert "coopgame |CO-OP PLAY|1|0" in P.arrange("", P.clean([first])).splitlines()
+    monkeypatch.setattr(CP, "load_characters", lambda p: {"pick": True, "list": ["x"]})
+    monkeypatch.setattr(CP, "load_grid", lambda p: CP.grid_bit("coop", "characters"))
+    (one,) = P.coop_today(coop)
+    assert (one["kind"], one["name"], one["coop_style"]) == ("coop", "CO-OP PLAY", "characters")
+
+
+def test_a_start_menu_opened_again_at_once_is_a_new_one():
+    """2026-12-24 (emulator): closed on BACK and opened again inside a second, the menu was taken for the one already
+    arranged and the game's own showed. The game's fresh list, without our entry in its place, tells them apart - and
+    has to be asked before the entries are arranged."""
+    src = open(SRC, encoding="utf-8").read()
+    new = src.index("own_menu_sp == (unsigned long)sp && (ours_at >= *count + clast || list[ours_at] != entry)")
+    assert new < src.index("own_menu_arrange((unsigned long)sp, list, count, clast, last_at);")

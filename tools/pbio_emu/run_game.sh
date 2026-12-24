@@ -167,11 +167,17 @@ echo "$SCREEN" > "$PBIO_RIG/window"
 # folder the app built (plugins/pb/video_modes.py), copied into the rig: /mnt/log/vm in the machine's root.
 VM_PIN=""
 VM_VID=""
+rm -rf "$PBIO_RIG/blk"
 if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     rm -rf "$PBIO_RIG/vm"; cp -r "$PADVM_DIR" "$PBIO_RIG/vm"; chmod -R a+rwX "$PBIO_RIG/vm"
     cp -f "${PADVM_SO:-$PBIO_TOOLS/../padvm/padvm_pbio.so}" "$PBIO_RIG/padvm_pbio.so"
     VM_PIN="LD_PRELOAD=/mnt/log/padvm_pbio.so PADVM_DIR=/mnt/log/vm "
     VM_VID="/mnt/log/padvm_pbio.so:"
+    # PAD-2392: a watched Blocks mode (the Modes tab's Try it) says in here which block runs
+    if [ -f "$PBIO_RIG/vm/watch.id" ]; then
+        mkdir -p "$PBIO_RIG/blk"; chmod 777 "$PBIO_RIG/blk"; cp -f "$PBIO_RIG/vm/watch.id" "$PBIO_RIG/blk/watch.id"
+        VM_PIN="${VM_PIN}PAD_BLK_DIR=/mnt/log/blk "
+    fi
     echo "run_game.sh: video mode folder $PBIO_RIG/vm (from $PADVM_DIR)"
 fi
 R=$PBIO_RIG/root

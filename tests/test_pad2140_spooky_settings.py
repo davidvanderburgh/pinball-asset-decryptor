@@ -109,7 +109,7 @@ def test_alice_cooper_is_told_its_own_usb_name():
     # Halloween's and Ultraman's games take only their own name
     assert USB_NAMING_BY_FORMAT["h78_pkg"] == "code_H78.pkg"
     assert USB_NAMING_BY_FORMAT["um_pkg"] == "code_UM.pkg"
-    assert USB_NAMING[".pkg"].startswith("rm-gamecode")
+    assert USB_NAMING_BY_FORMAT["rm_pkg"].startswith("rm-gamecode")
 
 
 # ------------------------------------------------ Halloween / Ultraman names

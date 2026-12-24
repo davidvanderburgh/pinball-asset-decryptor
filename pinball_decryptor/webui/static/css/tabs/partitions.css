@@ -49,7 +49,10 @@ span.pex-tw { cursor: default; }
    Copy path) while an extract ran: the pill never takes a click, the rows
    under it do. */
 .pex-busy { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 3; pointer-events: none; display: inline-flex; align-items: center; gap: 12px; max-width: calc(100% - 32px); padding: 10px 18px; border-radius: 999px; background: var(--panel-3); border: 1px solid var(--line-2); box-shadow: var(--shadow); font-family: var(--cond); font-size: 18px; font-weight: 600; color: var(--ink); white-space: nowrap; }
-.pex-busy > span:last-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pex-busy > .spin + span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pex-busy .btn { pointer-events: auto; }
+.pex-ro { grid-column: 2; }
+.pex-unpack { margin-top: 12px; }
 .pex-busy .spin { width: 20px; height: 20px; flex: 0 0 20px; border-width: 3px; }
 
 .pex-prev { min-height: 0; }
@@ -73,5 +76,6 @@ html.bp-1100 .pex-tree { height: 440px; }
 html.bp-1100 .pex-prev { height: 340px; }
 /* was @media (max-width: 1020px) */
 html.bp-1020 .pex-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+html.bp-1020 .pex-ro { grid-column: 1; }
 /* was @media (max-height: 760px) */
 html.bph-760 .pex .pagehead p { display: none; }

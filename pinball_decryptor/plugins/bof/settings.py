@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import os
 import re
-import struct
 
 from ...core import default_settings as DS
 from . import gd_text as T
@@ -51,6 +50,18 @@ WHERE = ("A fresh machine starts with these settings and high scores. A "
 FUN_WHERE = ("These come from the game inside its update. Extract the .fun "
              "file, then pick its project folder on the Write tab to see and "
              "change them.")
+# Bon Jovi's updates are signed disk images: its settings can be read, but
+# Write can't build an update from them (pipeline.ModifyPipeline refuses).
+NO_BUILD_WHERE = ("These are the settings and high scores a fresh Bon Jovi "
+                  "starts with. You can look, but changes can't be put on "
+                  "the machine yet, because the app can't build Bon Jovi "
+                  "updates.")
+NO_BUILD_FUN_WHERE = ("Extract the .fun file, then pick its project folder "
+                      "on the Write tab to see Bon Jovi's settings and high "
+                      "scores. Changes can't be put on the machine yet, "
+                      "because the app can't build Bon Jovi updates.")
+ENCRYPTED = ("This build keeps its settings encrypted, so the app can't read "
+             "or change them.")
 INITIALS_TIP = ("The name shown for this score on a fresh machine (%s in "
                 "the stock game). Up to %d letters.")
 
@@ -79,32 +90,14 @@ def find_binary(path):
     return best[1] if best else None
 
 
-def _decrypt_entry(raw, key):
-    """A Godot ``FileAccessEncrypted`` body (md5, u64 length, iv, data)."""
-    from .pck_directory import _aes_cfb
-    length = struct.unpack_from("<Q", raw, 16)[0]
-    iv = raw[24:40]
-    body = _aes_cfb(key, iv, raw[40:], encrypt=False)
-    return body[:length]
-
-
-def _encrypt_entry(plain, key, like):
-    """Encrypt *plain* the way the PCK holds *like* (same iv)."""
-    import hashlib
-    from .pck_directory import _aes_cfb
-    iv = like[24:40]
-    pad = (16 - len(plain) % 16) % 16
-    body = _aes_cfb(key, iv, plain + b"\0" * pad, encrypt=True)
-    return (hashlib.md5(plain).digest() + struct.pack("<Q", len(plain))
-            + iv + body)
-
-
 def read_scripts(binary, start=0, length=None):
-    """``{script: (plain bytes, entry, raw bytes)}`` for SCRIPTS found, keyed
+    """``{script: (bytes, entry)}`` for SCRIPTS found, keyed
     by their ``.gdc`` path (without ``res://``, as Godot 4.4+ packs store
     them) also when the game ships the ``.gd`` source (``entry["praw"]`` has
     the path as packed).  *start* / *length*: the game binary sits there
-    inside *binary* (an update's plain tar)."""
+    inside *binary* (an update's plain tar).  An encrypted script is refused:
+    Labyrinth, Dune, Winchester and Bon Jovi (the builds read in PAD-2356)
+    all keep theirs in the clear, so there is no real one to prove it on."""
     from . import pck_directory
     d = pck_directory.read(binary, start, length)
     if d is None:
@@ -116,17 +109,15 @@ def read_scripts(binary, start=0, length=None):
             path = e["praw"].rstrip(b"\0").decode("utf-8", "replace")
             path = path[6:] if path.startswith("res://") else path
             path = SOURCES.get(path, path)
+            if path.endswith("cooper/" + STEM.split("/", 1)[1]):
+                path = STEM             # Bon Jovi: res://BICS_cooper/...
             if path not in SCRIPTS or path in out and path.endswith(".gdc") \
                     and out[path][0][:4] == b"GDSC":
                 continue
             f.seek(start + d.pck_off + d.base + e["ofs"])
-            raw = f.read(e["size"])
-            plain = raw
             if e["flags"] & 1:
-                if not d.key:
-                    continue
-                plain = _decrypt_entry(raw, d.key)
-            out[path] = (plain, e, raw)
+                raise BofSettingsError(ENCRYPTED)
+            out[path] = (f.read(e["size"]), e)
     return out, d
 
 
@@ -258,7 +249,9 @@ def read(path):
     """:class:`~core.default_settings.Defaults` of a Barrels of Fun game:
     its game binary, or the project folder holding it."""
     if path and path.lower().endswith(".fun"):
-        return DS.Defaults([], [], where=FUN_WHERE)
+        from .pipeline import detect_game
+        return DS.Defaults([], [], where=NO_BUILD_FUN_WHERE
+                           if _no_build(detect_game(path)) else FUN_WHERE)
     binary = find_binary(path)
     if not binary:
         raise BofSettingsError("No Barrels of Fun game binary (.x86_64) "
@@ -269,8 +262,17 @@ def read(path):
                                "read.")
     rows = [{k: v for k, v in r.items() if not k.startswith("_")}
             for r in rows_from(scripts)]
-    return DS.Defaults(rows, slots_from(scripts), where=WHERE,
-                       title=os.path.splitext(os.path.basename(binary))[0])
+    title = os.path.splitext(os.path.basename(binary))[0]
+    return DS.Defaults(rows, slots_from(scripts), title=title,
+                       where=NO_BUILD_WHERE if _no_build(title.lower())
+                       else WHERE)
+
+
+def _no_build(game):
+    """Whether Write can't build an update for this title (its ``.fun`` is a
+    signed disk image); *game* is its key, also its binary's name."""
+    from .games import GAME_DB
+    return GAME_DB.get(game, {}).get("container") == "ddi"
 
 
 def prefer_project(src, project):
@@ -349,17 +351,16 @@ def bake_scripts(scripts, values, names, log=None):
 
 
 def bake(source, values, names, log=None):
-    """``(n, {pck path: bytes as packed})`` for the game binary *source*
-    (or the project folder holding it): each changed script, encrypted again
-    when the PCK holds it encrypted."""
+    """``(n, {path in the pack: new bytes})`` for the game binary *source*
+    (or the project folder holding it), for each changed script."""
     binary = find_binary(source)
     if not binary:
         raise BofSettingsError("No game binary to read the settings from.")
-    scripts, d = read_scripts(binary)
-    n, plain = bake_scripts(scripts, values, names, log)
+    scripts, _d = read_scripts(binary)
+    n, changed = bake_scripts(scripts, values, names, log)
     files = {}
-    for path, data in plain.items():
-        _p, e, raw = scripts[path]
-        files[path] = _encrypt_entry(data, d.key, raw) if e["flags"] & 1 \
-            else data
+    for path, data in changed.items():
+        packed = scripts[path][1]["praw"].rstrip(b"\0").decode("utf-8",
+                                                               "replace")
+        files[packed[6:] if packed.startswith("res://") else packed] = data
     return n, files

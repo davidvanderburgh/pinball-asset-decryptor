@@ -198,6 +198,7 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-val.mm-most { margin-left: 4px; max-width: 96px; }  /* PAD-2068: the row's top value, beside its start */
 .mm-tile:has(.mm-quiet) { flex-wrap: wrap; align-content: flex-start; height: auto; padding-top: 4px; padding-bottom: 6px; row-gap: 0; }   /* PAD-2339: Quiet Hours' times and volume, a line under its name */
 .mm-quiet { flex: 1 0 100%; order: 9; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; }
+.sm-our .mm-quiet { flex: none; }
 .mm-quiet .mm-val { margin-left: 0; }
 .mm-quiet-vol { white-space: nowrap; }
 .mm-quiet-vol .mm-val { width: 48px; }

@@ -24101,18 +24101,22 @@ static void who_arm(void)
  * id = the game's switch id, a = its bit | the descriptor's polarity word << 8), sent at each game's start after a
  * 'G' text naming the game and its version. The
  * recorder sees the bus by board and bit and the replay sets switches by the game's id; with these the Emulate tab
- * replays a game from the flight record alone (flight_record.trace_lines). */
+ * replays a game from the flight record alone (flight_record.trace_lines).
+ * Spike 3 sends the name alone (PAD-2394): there a switch's board and bit are learned as it moves (edge64_rec), so a
+ * map sent now would have holes, and a replay rebuilt from it would leave switches out. */
 static void rec_swmap(void)
 {
-#if !PM_A64
     static void (*rec_text)(unsigned, const char *);
+#if !PM_A64
     unsigned id, n, count = N_SWITCH_IDS, base, rec, desc, st, pol, bit, sent = 0;
+#endif
     char g[96];
     rec_mark(0, 0, 0, -1);                    /* looks the recorder up, marks nothing */
     if (!rec_event) return;
     if (!rec_text) rec_text = (void (*)(unsigned, const char *))dlsym((void *)0, "pad_rec_text");
     pm_snprintf(g, sizeof g, "%s %s", port.game, port.version);
     if (rec_text) rec_text('G', g);           /* the game and its version, for the replay's card */
+#if !PM_A64
     if (!edge.records || edge.board_at < 0 || edge.bit_at < 0
         || edge.board_at >= edge.size || edge.bit_at + 2 > edge.size) return;
     if (edge.count) {
@@ -41674,52 +41678,67 @@ static void hist_arm(void)
                                     : "no GAME HISTORY row");
 }
 
-/* ---- PAD-2339: quiet hours ----
+/* ---- PAD-2339: quiet hours (PAD-2415: on Spike 3 too) ----
  *
  * Between a start and an end time the machine plays no louder than a level the owner chose, with the knocker and the
- * shaker off. quiet.cfg (/usr/local/padmode on a card, /dump in the rig; quiet_hours.py cfg_text):
+ * shaker off. quiet.cfg (beside the runtime on a card, /dump in the rig; quiet_hours.py cfg_text, cfg_text_wide):
  *   row <the QUIET HOURS row's value>   an address, or MSET_BASE + 4k on the shared rows; 0 Off (its default), 1 On
  *   start <min>, end <min>              minutes after midnight; start > end goes past midnight, equal is never
- *   percent <0-100>                     the level as the game's own mixer percent
+ *   percent <0-100>                     Spike 2: the level as the game's own mixer percent
+ *   level <0-63>                        Spike 3: the level as the machine's volume bar has it
  *   clock <address>                     the game's "local time now" (out, 0): 0 when the clock was never set
+ *   amp <address>, levels <address>     Spike 3: the game's set(channel, float dB), and the dB it keeps for each channel
  *   off <adjustment id> [value]         a setting answered 0 inside the hours (the knocker, the shakers); up to 6. With
  *                                       a value, only where the operator's own is that (Q24 OPTION 2 is a knocker on
  *                                       that driver, 1 is another accessory, which stays). Only the code that fires
- *                                       them gets the 0 (quiet_asked): the operator menu shows what is stored
+ *                                       them gets the 0: the operator menu shows what is stored
+ *   reader <adjustment id> <address>    where that code goes on after reading the setting. The KNOCKER settings page
+ *                                       reads its setting by number too, so the call alone does not tell them apart; a
+ *                                       setting with no reader is told by its call (quiet_asked, Spike 2)
  *   only                                the card carries nothing else of ours
+ * Addresses are the program file's; a Spike 3 program's are moved by its load address.
  *
  * Nothing stored is changed, so a power cut inside the hours leaves the operator's settings as they were. Whether it
  * is quiet is worked out from the clock each time, so a machine switched on inside the hours is quiet too.
- * The volume: the game sets the codec's "PCM" on ctl backbox and ctl cabinet through alsa-lib's simple mixer, on every
- * title by name, so those calls are exported here and pass on to alsa-lib's. The game's own last value is kept per card;
- * inside the hours the lower of it and ours goes out, and each edge sets both cards again. "Headphone" is not touched. */
+ * The volume on Spike 2: the game sets the codec's "PCM" on ctl backbox and ctl cabinet through alsa-lib's simple mixer,
+ * on every title by name, so those calls are exported here and pass on to alsa-lib's. On Spike 3 the game sets its
+ * amplifier itself, so its own set is wrapped: channel 0 is the master (once, at boot), 1 and 2 the backbox, 3 the
+ * cabinet. Either way the game's own last value is kept; inside the hours the lower of it and ours goes out, and each
+ * edge sets them again. The headphones have a level of their own and are not touched. */
+#define QUIET_OFFS    6
+#define QUIET_READERS 16
 #if PM_A64
-/* parity: a Spike 3 program's volume and clock calls are not mapped yet */
-static void quiet_tick(void) { }
-static void quiet_arm(void) { }
-static int quiet_wanted(void) { return 0; }
-static int quiet_cfg_only(void) { return 0; }
-static int quiet_adj_off(unsigned id, unsigned v, unsigned long from) { (void)id; (void)v; (void)from; return 0; }
+#define QUIET_CHANNELS 4                         /* the amplifier's: 0 is left alone */
+static const char *const QUIET_CFGS[] = { "/games/pad/padmode/quiet.cfg", "/dump/quiet.cfg" };
 #else
 #define QUIET_CARDS 2
 #define QUIET_SLOTS 8
-#define QUIET_OFFS  6
 static const char *const QUIET_CFGS[] = { "/usr/local/padmode/quiet.cfg", "/dump/quiet.cfg" };
 static const char *const QUIET_CTL[QUIET_CARDS] = { "backbox", "cabinet" };
+#endif
 static struct {
     pm_addr row;
     int (*clock)(void *out, int raw);
-    int start, end, percent, only, n_off;
-    unsigned short off[QUIET_OFFS];
+    int start, end, only, n_off, n_reader;
+    int level;                                   /* percent on Spike 2, the volume bar's 0-63 on Spike 3 */
+    unsigned short off[QUIET_OFFS], reader_id[QUIET_READERS];
     short off_when[QUIET_OFFS];                  /* -1: whatever the operator's value is */
+    unsigned long reader[QUIET_READERS];
     volatile int now;                            /* 1: inside the hours, row On, clock set */
     int again;                                   /* the edge's volume once more a second later */
     int told_clock, told_off;
     unsigned long looked;
+#if PM_A64
+    unsigned long amp, levels;
+    unsigned long (*set_db)(unsigned, float);    /* the game's own (the wrap's trampoline) */
+    volatile float own[QUIET_CHANNELS];          /* the dB the game last asked for */
+    volatile int known[QUIET_CHANNELS];
+#else
     volatile long own[QUIET_CARDS];              /* the game's own last raw value, -1: none yet */
     void *mixer[QUIET_SLOTS], *id[QUIET_SLOTS], *elem[QUIET_SLOTS];
     signed char mixer_card[QUIET_SLOTS], elem_card[QUIET_SLOTS];
     unsigned n_mixer, n_id, n_elem;
+#endif
 } quiet;
 
 static int quiet_wanted(void) { return quiet.row != 0; }
@@ -41754,6 +41773,7 @@ static int quiet_look(int *minute)
     return on && m >= 0 && quiet_inside(m, quiet.start, quiet.end);
 }
 
+#if !PM_A64
 /* the setting a call that returns to `from` asks for by number: the last `mov r0, #n` or `movw r0, #n` before its `bl`,
  * else -1. The code that fires the knocker or the shaker asks that way on every Spike 2 title; the operator menu and a
  * settings backup go through all the settings with a variable, and must show and save what the operator picked. */
@@ -41773,13 +41793,31 @@ static int quiet_asked(const unsigned *from)
     return -1;
 }
 
+#endif
+
+/* the call that returns to `from` read setting `id` to fire something */
+static int quiet_fires(unsigned id, unsigned long from)
+{
+    int k, listed = 0;
+    for (k = 0; k < quiet.n_reader; k++)
+        if (quiet.reader_id[k] == id) {
+            if (quiet.reader[k] == from) return 1;
+            listed = 1;
+        }
+#if PM_A64
+    return 0;
+#else
+    return !listed && !(from & 3) && from >= 0x1000 && quiet_asked((const unsigned *)from) == (int)id;
+#endif
+}
+
 static int quiet_adj_off(unsigned id, unsigned v, unsigned long from)
 {
     int k;
     if (!quiet.now) return 0;
     for (k = 0; k < quiet.n_off; k++)
         if (quiet.off[k] == id && (quiet.off_when[k] < 0 || (unsigned)quiet.off_when[k] == (v & 0xffffu))) {
-            if (from & 3 || from < 0x1000 || quiet_asked((const unsigned *)from) != (int)id) return 0;
+            if (!quiet_fires(id, from)) return 0;
             if (quiet.told_off < 12) {
                 quiet.told_off++;
                 say("quiet hours: the game read setting %u (%u) - answered 0 (off)", id, v & 0xffffu);
@@ -41789,6 +41827,51 @@ static int quiet_adj_off(unsigned id, unsigned v, unsigned long from)
     return 0;
 }
 
+#if PM_A64
+#define QUIET_LEVEL "%d of 63"
+/* what goes out for the game's own `db`: no louder than the night level, turned into dB as the game turns its volume
+ * bar's (tests lift it verbatim) */
+static float quiet_db(float db, int level)
+{
+    float cap = level > 0 ? -50.0f + 0.8125f * (float)level : -103.5f;
+    return db < cap ? db : cap;
+}
+
+static unsigned long quiet_set_db(unsigned ch, float db)
+{
+    ch &= 0xffu;
+    if (ch && ch < QUIET_CHANNELS) {
+        quiet.own[ch] = db;
+        quiet.known[ch] = 1;
+        /* the clock itself, not the last tick's answer: the first volume of a boot comes before the ticks */
+        if (quiet.now || quiet_look(0)) db = quiet_db(db, quiet.level);
+    }
+    return quiet.set_db(ch, db);
+}
+
+static void quiet_apply(void)
+{
+    unsigned c;
+    for (c = 1; c < QUIET_CHANNELS; c++)
+        if (quiet.known[c]) quiet.set_db(c, quiet.now ? quiet_db(quiet.own[c], quiet.level) : quiet.own[c]);
+}
+
+/* the game's own set wrapped, starting from what it has set already: 1 when it is */
+static int quiet_volume_arm(void)
+{
+    unsigned c;
+    if (!quiet.amp || !maps_has(quiet.amp, 8, MAP_R | MAP_X)
+        || !maps_has(quiet.levels, QUIET_CHANNELS * sizeof(float), MAP_R))
+        return 0;
+    for (c = 1; c < QUIET_CHANNELS; c++) {
+        quiet.own[c] = ((const volatile float *)quiet.levels)[c];
+        quiet.known[c] = quiet.own[c] < 0.0f;    /* 0: not set yet, and its own set comes by here */
+    }
+    quiet.set_db = (unsigned long (*)(unsigned, float))hook_wrap(quiet.amp, (void *)quiet_set_db);
+    return quiet.set_db != 0;
+}
+#else
+#define QUIET_LEVEL "%d%%"
 static void *quiet_next(const char *name) { return dlsym((void *)-1L /* RTLD_NEXT */, name); }
 
 static long quiet_cap(void *elem, long own)
@@ -41797,7 +41880,7 @@ static long quiet_cap(void *elem, long own)
     long lo = 0, hi = 0, cap;
     if (!range) range = (int (*)(void *, long *, long *))quiet_next("snd_mixer_selem_get_playback_volume_range");
     if (!range || range(elem, &lo, &hi) < 0 || hi <= 0) return own;
-    cap = quiet.percent * hi / 100;              /* as the game turns its percent into the codec's value */
+    cap = quiet.level * hi / 100;              /* as the game turns its percent into the codec's value */
     if (cap < lo) cap = lo;
     return own < cap ? own : cap;
 }
@@ -41917,6 +42000,9 @@ static void quiet_apply(void)
     }
 }
 
+static int quiet_volume_arm(void) { return 1; }  /* the exports above: they are there from the start */
+#endif
+
 static void quiet_tick(void)
 {
     unsigned long now;
@@ -41930,8 +42016,9 @@ static void quiet_tick(void)
         quiet.now = is;
         quiet.told_off = 0;
         if (is)
-            say("quiet hours: on at %02d:%02d (%02d:%02d to %02d:%02d) - volume at %d%% or lower, knocker and shaker off",
-                m / 60, m % 60, quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.percent);
+            say("quiet hours: on at %02d:%02d (%02d:%02d to %02d:%02d) - volume at " QUIET_LEVEL " or lower, knocker and "
+                "shaker off",
+                m / 60, m % 60, quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.level);
         else if (m >= 0)
             say("quiet hours: over at %02d:%02d - the machine's own volume, knocker and shaker", m / 60, m % 60);
         else
@@ -41946,11 +42033,13 @@ static void quiet_tick(void)
 
 static void quiet_arm(void)
 {
-    char raw[512];
+    char raw[1024];
     long n = -1, i, start = 0;
     unsigned k;
+#if !PM_A64
     quiet.own[0] = quiet.own[1] = -1;
-    quiet.start = quiet.end = quiet.percent = -1;
+#endif
+    quiet.start = quiet.end = quiet.level = -1;
     for (k = 0; k < sizeof QUIET_CFGS / sizeof QUIET_CFGS[0] && n < 0; k++)
         n = pm_read_file(QUIET_CFGS[k], raw, sizeof raw - 1);
     if (n <= 0) return;
@@ -41969,8 +42058,19 @@ static void quiet_arm(void)
             if (str_starts(l, "row ") || str_starts(l, "row\t")) row = v ? setting_addr((pm_addr)v) : 0;
             else if (str_starts(l, "start ")) quiet.start = (int)v;
             else if (str_starts(l, "end ")) quiet.end = (int)v;
-            else if (str_starts(l, "percent ")) quiet.percent = (int)v;
-            else if (str_starts(l, "clock ")) quiet.clock = (int (*)(void *, int))v;
+#if PM_A64
+            else if (str_starts(l, "level ")) quiet.level = (int)v;
+            else if (str_starts(l, "amp ")) quiet.amp = v + game_base;
+            else if (str_starts(l, "levels ")) quiet.levels = v + game_base;
+#else
+            else if (str_starts(l, "percent ")) quiet.level = (int)v;
+#endif
+            else if (str_starts(l, "clock ")) quiet.clock = v ? (int (*)(void *, int))(v + game_base) : 0;
+            else if (str_starts(l, "reader ") && quiet.n_reader < QUIET_READERS) {
+                quiet.reader_id[quiet.n_reader] = (unsigned short)v;
+                v = (unsigned long)number(&p, &ok);
+                if (ok) quiet.reader[quiet.n_reader++] = v + game_base;
+            }
             else if (str_starts(l, "off ") && quiet.n_off < QUIET_OFFS) {
                 quiet.off[quiet.n_off] = (unsigned short)v;
                 v = (unsigned long)number(&p, &ok);
@@ -41981,21 +42081,25 @@ static void quiet_arm(void)
         say("quiet hours: no QUIET HOURS row - never quiet");
         return;
     }
-    if (quiet.start < 0 || quiet.start > 1439 || quiet.end < 0 || quiet.end > 1439 || quiet.percent < 0
-        || quiet.percent > 100 || !quiet.clock || !maps_has((unsigned long)quiet.clock, 8, MAP_R)) {
+    if (quiet.start < 0 || quiet.start > 1439 || quiet.end < 0 || quiet.end > 1439 || quiet.level < 0
+        || quiet.level > (PM_A64 ? 63 : 100) || !quiet.clock || !maps_has((unsigned long)quiet.clock, 8, MAP_R)) {
         say("quiet hours: quiet.cfg has no usable times, level or clock - never quiet");
+        return;
+    }
+    quiet.row = row;                             /* before the wraps: the game may call them at once */
+    if (!quiet_volume_arm()) {
+        quiet.row = 0;
+        say("quiet hours: the game's own volume call is not where quiet.cfg says - never quiet");
         return;
     }
     if (quiet.n_off && !adj_wrap_arm()) {
         quiet.n_off = 0;
         say("quiet hours: the knocker and shaker stay on - the game's settings cannot be answered for on this title");
     }
-    quiet.row = row;
-    say("quiet hours: armed - %02d:%02d to %02d:%02d, volume at %d%% or lower, %d setting(s) off, when the service menu's "
-        "QUIET HOURS is On", quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.percent,
+    say("quiet hours: armed - %02d:%02d to %02d:%02d, volume at " QUIET_LEVEL " or lower, %d setting(s) off, when the "
+        "service menu's QUIET HOURS is On", quiet.start / 60, quiet.start % 60, quiet.end / 60, quiet.end % 60, quiet.level,
         quiet.n_off);
 }
-#endif
 
 /* ---- PAD-1668: VIDEO MODES - the operator's say over the card's video modes ------------------------------------------
  * A card that carries a video mode (video_mode_build.py) gets VIDEO MODES in the game's own service menu

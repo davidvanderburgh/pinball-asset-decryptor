@@ -149,6 +149,9 @@ KEYS = collections.OrderedDict([
     ("inside", "inside"), ("in_place_of", "in_place"),
     # PAD-1675: a video mode (its game made on the Video modes tab, built beside the .mode by the app)
     ("video_mode", "video_mode"),
+    # PAD-2367: where the panel and its text stand, how a multiball ends, where an earned start waits for a ball
+    ("panel_at", "box"), ("title_at", "box"), ("value_at", "box"), ("timer_at", "box"),
+    ("multiball_until", ("one_ball", "last_ball")), ("start_at", "switches"),
 ])
 #: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
 #: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
@@ -238,6 +241,12 @@ TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "o
                                       ("musicmode", "musicmode")])
 #: title.cfg keys given on several lines, a line each (PAD-2136)
 TITLE_REPEATABLE = ("attract_item",)
+#: PAD-2367: the engines whose runtime runs each of these keys. Spike 1 and Chicago Gaming (padrules) run none: _PR_WHY
+PLACE_KEYS = ("panel_at", "title_at", "value_at", "timer_at")
+LAYOUT_ENGINES = (
+    (PLACE_KEYS, ("proc", "freewpc", "unity", "godot", "pinheck")),
+    (("multiball_until", "start_at"), ("proc", "freewpc", "unity", "godot", "pinheck")),
+)
 #: engines whose runtime shows attract items (PAD-2136): pinHeck's dot-matrix display is run by a chip of
 #: its own and its game has no files; only JJP has challenge score tables for attract_champions to keep out
 ATTRACT_ENGINES = ("proc", "freewpc", "unity", "godot")
@@ -368,6 +377,9 @@ def keys_not_here(port):
         out.update(ATTRACT_KEYS)                 # PAD-2136
     if port is not None:
         out.add("attract_champions")             # PAD-2136: JJP's challenge score tables only
+    for keys, engines in LAYOUT_ENGINES:         # parity: Spike 1 and Chicago Gaming modes: _PR_WHY has each reason
+        if port is not None and engine(port) not in engines:
+            out.update(keys)                     # PAD-2367
     if port is not None and not (engine(port) in IN_PLACE_ENGINES and _place_ok(port)) \
             and not (engine(port) == "freewpc" and port.get("place_calls")):    # PAD-2038: PB's found mode starts
         out.add("in_place_of")
@@ -393,7 +405,8 @@ _PR_WHY = (
     (("start_after", "in_place_of", "start_all", "start_all_count", "game_modes", "hold_multiballs",
       "allow_game_modes"), "a mode there cannot see the game's own modes, so it cannot start after one, in its "
                            "place or at the same time"),
-    (("game_type", "game_over", "start_at", "start_hold"), "a mode starts during a game, from a switch or a score"),
+    (("game_type", "game_over", "start_hold"), "a mode starts during a game, from a switch or a score"),
+    (("start_at",), "a mode starts at once when it is earned, as its runtime keeps no start waiting for a ball"),
     (("inside",), "one mode runs at a time, so a mode cannot run inside another"),
     (("multiball", "multiball_until", "multiball_on", "auto_launch", "add_ball", "hold_ball"),
      "the game's own program runs its balls, so a mode cannot add, hold or serve one"),
@@ -493,6 +506,9 @@ def _not_here(k, port, v=""):
     if k == "start_after":
         return ("start_after is not on %s: the game has no modes of its own a mode could watch; "
                 "start_on, start_score or start_combo can start it" % t)
+    if k in PLACE_KEYS:                           # PAD-2367: pinHeck's Domino's and Rob Zombie
+        return ("%s is not on %s: its display writes the panel as two centred lines of its own, so a mode can only "
+                "pick panel = top, middle or bottom" % (k, t))
     if k in ("sound_channel", "music", "picture", "picture_at", "video", "video_at", "video_loop"):
         return ("%s is not on %s: a mode there plays the game's own sounds from its card and draws "
                 "the game's own DMD text, with no files of its own" % (k, t))

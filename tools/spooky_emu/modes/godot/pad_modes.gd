@@ -471,6 +471,11 @@ func _lamps_coils_balls(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 	m["mb_balls"] = clampi(to_int(mb[0]), 0, 6) if mb.size() > 0 else 0
 	m["mb_save"] = clampi(to_int(mb[1]), 0, 120) if mb.size() > 1 else 10
 	m["mb_on"] = switches(fn, "multiball_on", cfg.get("multiball_on", ""))
+	m["mb_last"] = str(cfg.get("multiball_until", "")).strip_edges().to_lower() == "last_ball"      # PAD-2367
+	m["mb_told"] = false
+	m["start_at"] = switches(fn, "start_at", cfg.get("start_at", ""))
+	m["pending"] = ""      # an earned start waiting for a ball on start_at, and whose it is
+	m["pending_side"] = 0
 	var ab := _words(cfg.get("add_ball", ""))
 	m["add_times"] = 1
 	if ab.size() > 1 and ab[-1].is_valid_int():
@@ -781,6 +786,7 @@ func _on_game_started() -> void:
 		m["score_fired"] = {}
 		m["runs_game"] = 0
 		m["ended_at"] = 0.0
+		m["pending"] = ""      # PAD-2367
 		for a in m["start_also"]:
 			a["got"] = 0
 	sv_check("a game start")      # PAD-2133: before the saved values are read
@@ -866,6 +872,7 @@ func _on_switch(sw) -> void:
 	if not valid_seen and _is_playfield(_Switches.items[sw].name):
 		valid_seen = true
 		_event("valid_playfield")
+	_ball_at(sw)      # PAD-2367: a start waiting for a ball here
 	var ran := {}      # PAD-2039: which modes ran before the switch
 	if blocks != null:
 		for m in all:
@@ -938,7 +945,7 @@ func _also_hit(m: Dictionary, sw) -> bool:
 
 # A start rule fired for m: one more toward its start_count.
 func _fire(m: Dictionary, why: String, is_switch := false, count := true) -> void:
-	if m["running"] or not playing():
+	if m["running"] or m["pending"] != "" or not playing():
 		return
 	var no := _blocked(m)
 	if no != "":
@@ -957,7 +964,38 @@ func _fire(m: Dictionary, why: String, is_switch := false, count := true) -> voi
 	if is_switch and waiting > 0:
 		plog("%s: start shots made - waiting for %d start_also line(s)" % [m["name"], waiting])
 		return
-	_start(m)
+	_earned(m, why)
+
+
+# PAD-2367: m's start is earned: it starts now, or with start_at when a ball next hits one of its switches.
+func _earned(m: Dictionary, why: String) -> void:
+	if m["start_at"].is_empty():
+		_start(m)
+		return
+	if m["pending"] != "":
+		return
+	m["pending"] = why
+	m["pending_side"] = co_side(_Game.current_player_index)
+	m["hits"] = 0
+	for a in m["start_also"]:
+		a["got"] = 0
+	plog("%s: start (%s) waits for a ball on %s" % [m["name"], why, names(m["start_at"])])
+
+
+# PAD-2367: a switch hit: the starts waiting for a ball there. One is only for the player (or team) who earned it.
+func _ball_at(sw) -> void:
+	for m in all:
+		if m["pending"] == "" or m["running"] or not (sw in m["start_at"]):
+			continue
+		var why: String = m["pending"]
+		var side := co_side(_Game.current_player_index)
+		m["pending"] = ""
+		if m["pending_side"] != side:
+			var who := "side" if co_game != 0 else "player"
+			plog("%s: start (%s) dropped: %s %d earned it, %s %d is up" % [m["name"], why, who, m["pending_side"], who, side])
+			continue
+		plog("%s: a ball on %s - it starts here" % [m["name"], _Switches.items[sw].name])
+		_start(m)
 
 
 # start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
@@ -1224,6 +1262,10 @@ func _balls_tick(m: Dictionary, now: float) -> void:
 			m["mb_seen"] = true
 			m["mb_at"] = now
 			plog("%s: the balls are in play" % m["name"])
+		elif now - m["mb_at"] > 20.0 and m["mb_last"]:      # PAD-2367
+			if not m["mb_told"]:
+				m["mb_told"] = true
+				plog("%s: FAULT - no second ball was served; it plays on with one ball (multiball_until = last_ball)" % m["name"])
 		elif now - m["mb_at"] > 20.0:
 			_stop(m, "the multiball's balls never came")
 		return
@@ -1232,6 +1274,10 @@ func _balls_tick(m: Dictionary, now: float) -> void:
 	if _balls_in_play() <= 1:
 		if m["one_since"] == 0.0:
 			m["one_since"] = now
+		elif now - m["one_since"] >= 2.0 and m["mb_last"]:      # PAD-2367
+			if not m["mb_told"]:
+				m["mb_told"] = true
+				plog("%s: one ball left: it plays on to the last ball (multiball_until = last_ball)" % m["name"])
 		elif now - m["one_since"] >= 2.0:
 			_stop(m, "one ball left")
 	else:
@@ -1246,6 +1292,8 @@ func _start(m: Dictionary) -> void:
 	m["combo_at"] = 0
 	m["ran_ball"] = true
 	m["ran_game"] = true
+	m["pending"] = ""      # PAD-2367
+	m["mb_told"] = false
 	m["runs_game"] += 1
 	for a in m["start_also"]:
 		a["got"] = 0
@@ -2448,6 +2496,11 @@ func _panel_box(cfg: Dictionary) -> Array:
 	var w := view.x * 0.56
 	var h := view.y * 0.27
 	box.position = Vector2(view.x * 0.22, view.y * PLACES.get(cfg.get("panel", "middle"), 0.36))
+	if str(cfg.get("panel_at", "")).strip_edges() != "":      # PAD-2367: the panel's own box, percent of the screen
+		var at := _box(cfg["panel_at"])
+		box.position = Vector2(view.x * at[0], view.y * at[1]) / 100.0
+		w = view.x * at[2] / 100.0
+		h = view.y * at[3] / 100.0
 	box.size = Vector2(w, h)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = colour(cfg.get("panel_color", "000000b0"))
@@ -2457,6 +2510,17 @@ func _panel_box(cfg: Dictionary) -> Array:
 	_style(labels["title"], cfg.get("font_title", ""), cfg.get("title_color", "ffffff"), w, h, 0.0, 0.45)
 	_style(labels["value"], cfg.get("font_value", ""), cfg.get("value_color", "ffdc00"), w, h, 0.42, 0.36)
 	_style(labels["timer"], cfg.get("font_timer", ""), cfg.get("timer_color", "ffffff"), w, h, 0.76, 0.24)
+	var own := {"title": cfg.get("title_at", ""), "value": cfg.get("value_at", ""), "timer": cfg.get("timer_at", "")}
+	for k in labels:      # PAD-2367: a text's own box, percent of the panel
+		labels[k].set_meta("high", 0.0)
+		if str(own[k]).strip_edges() != "":
+			var b := _box(own[k])
+			labels[k].add_theme_font_size_override("font_size", 10)      # a label is never lower than its font: fit, then size
+			labels[k].set_meta("box", Rect2(w * b[0] / 100.0, h * b[1] / 100.0, w * b[2] / 100.0, h * b[3] / 100.0))
+			labels[k].position = labels[k].get_meta("box").position
+			labels[k].size = labels[k].get_meta("box").size
+			labels[k].set_meta("max", maxi(10, int(h * b[3] / 100.0)))
+			labels[k].set_meta("high", h * b[3] / 100.0)
 	return [view, w, h]
 
 
@@ -2479,6 +2543,8 @@ func _draw_lines(cfg: Dictionary, view: Vector2, w: float, h: float, lines = nul
 	lines_label.visible = true
 	var lh := view.y * 0.22
 	var below: bool = cfg.get("panel", "middle") != "bottom"
+	if str(cfg.get("panel_at", "")).strip_edges() != "":      # PAD-2367: over a placed panel that leaves no room under it
+		below = box.position.y + h + view.y * 0.01 + lh <= view.y or box.position.y < lh
 	lines_label.position = Vector2(box.position.x, box.position.y + h + view.y * 0.01 if below else box.position.y - lh - view.y * 0.01)
 	lines_label.size = Vector2(w, lh)
 	var f := font(cfg.get("font_value", ""))
@@ -2508,9 +2574,17 @@ func _fit(l: Label) -> void:
 	# shrink the text to the row's width (Label has no auto-size in Godot 4.1)
 	var f: Font = l.get_theme_font("font")
 	var size: int = l.get_meta("max")
-	while size > 10 and f.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > l.size.x:
+	var high: float = l.get_meta("high", 0.0)      # PAD-2367: a placed text also keeps to its box's height
+	var wide: float = l.get_meta("box").size.x if high > 0.0 else l.size.x
+	while size > 10:
+		var s := f.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
+		if s.x <= wide and (high <= 0.0 or s.y <= high):
+			break
 		size -= 2
 	l.add_theme_font_size_override("font_size", size)
+	if high > 0.0:
+		l.position = l.get_meta("box").position
+		l.size = l.get_meta("box").size
 
 
 func _timer(m: Dictionary) -> void:
@@ -2520,6 +2594,8 @@ func _timer(m: Dictionary) -> void:
 		return
 	l.set_meta("secs", secs)
 	l.text = "" if secs < 0 else str(secs)
+	if l.get_meta("high", 0.0) > 0.0:      # PAD-2367
+		_fit(l)
 
 
 # ------------------------------------------------------------------ PAD-2039: what a mode made of blocks asks of the game
@@ -2555,7 +2631,7 @@ func b_can_start(m: Dictionary) -> bool:
 
 func b_start(m: Dictionary, why: String) -> void:
 	plog("%s: started by %s" % [m["name"], why])
-	_start(m)
+	_earned(m, why)
 
 
 func b_stop(m: Dictionary, why: String) -> void:
@@ -2984,7 +3060,7 @@ func place_hold(name) -> bool:
 			plog("%s: the game's %s started as it always does - ours not started (%s)" % [m["name"], key, no])
 			return false
 		plog("%s: the game's %s held off - ours starts in its place" % [m["name"], key])
-		_start(m)
+		_earned(m, "in the place of %s" % key)
 		return true
 	if blocks == null:
 		return false

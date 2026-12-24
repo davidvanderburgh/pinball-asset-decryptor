@@ -2788,6 +2788,9 @@ def lamps_coils_balls(game, fn, m, cfg):
     m["mb_balls"] = max(0, min(6, to_int(mb[0], 0))) if mb else 0
     m["mb_save"] = max(0, min(120, to_int(mb[1], 10))) if len(mb) > 1 else 10
     m["mb_on"] = switches(game, fn, "multiball_on", cfg.get("multiball_on", ""))
+    m["mb_last"] = (cfg.get("multiball_until") or "one_ball").strip().lower() == "last_ball"       # PAD-2367
+    m["start_at"] = switches(game, fn, "start_at", cfg.get("start_at", ""))
+    m.update(pending=None, pending_side=None, mb_told=False)
     ab = cfg.get("add_ball", "").replace(",", " ").split()
     times = 1
     if ab and ab[-1].isdigit() and len(ab) > 1:
@@ -2830,6 +2833,16 @@ def box(v):
     if len(w) != 4 or min(w) < 0 or w[2] <= 0 or w[3] <= 0:
         return (0, 0, 100, 100)
     return tuple(w)
+
+
+def _who(side):
+    """PAD-2367: a log line's name for pad_side_key()'s value."""
+    return "side %d" % side[1] if isinstance(side, tuple) else "player %d" % (side + 1)
+
+
+def place(cfg, key):
+    """PAD-2367: a box key's x y w h in percent, or None when the mode does not place it."""
+    return box(cfg.get(key)) if (cfg.get(key) or "").strip() else None
 
 
 def _norm(name):
@@ -2948,7 +2961,7 @@ def _runtime_class(base):
                 m["blocks"].any_switch() for m in self.blocks.modes) or IDLE["on"]      # PAD-2164: every switch
             names = list(_switch_names(game).values()) if want_all else []
             for m in modes:
-                for n in (m["start"] + m["shots"] + m.get("combo", []) + m.get("mb_on", []) + m.get("add_ball", [])
+                for n in (m["start"] + m["shots"] + m.get("combo", []) + m.get("mb_on", []) + m.get("add_ball", []) + m.get("start_at", [])
                           + (m["hold_on"] if isinstance(m.get("hold_on"), list) else []) + names
                           + (m["blocks"].switch_names() if m.get("blocks") is not None else [])):
                     if n not in seen:
@@ -3031,6 +3044,7 @@ def _runtime_class(base):
                 self.pad_stop(m, "")
                 m["hits"] = 0
                 m.update(combo_at=0, ran_game=False, score_fired=set(), runs_game=0, ended_at=0.0, side_st={})
+                m["pending"] = None                                    # PAD-2367: an earned start is this game's
                 for a in m.get("start_also", ()):
                     a["got"] = 0
             saved_check("a game start")                                # PAD-2133: before the saved values are read
@@ -3371,6 +3385,7 @@ def _runtime_class(base):
                         self.valid_seen = True
                         self.pad_event("valid_playfield")
                     ran = dict((m["file"], m["running"]) for m in self.pad_modes)
+                    self.pad_ball_at(sw.name)                          # PAD-2367: a start waiting for a ball here
                     for m in self.pad_modes:
                         if m["running"]:
                             self.pad_running_switch(m, sw.name)
@@ -3435,7 +3450,7 @@ def _runtime_class(base):
                     log("%s: the game's %s started as it always does - ours not started (%s)" % (m["name"], type(mode).__name__, no))
                     return False
                 log("%s: the game's %s held off - ours starts in its place" % (m["name"], type(mode).__name__))
-                self.pad_start(m)
+                self.pad_earned(m, "in the place of %s" % type(mode).__name__)
                 return True
             return False
 
@@ -3455,7 +3470,7 @@ def _runtime_class(base):
 
         def pad_fire(self, m, why, switch=False, count=True):
             """A start rule fired for m: one more toward its start_count."""
-            if m["running"] or not self.pad_playing():
+            if m["running"] or m.get("pending") or not self.pad_playing():
                 return
             no = self.pad_blocked(m)
             if no:
@@ -3470,6 +3485,32 @@ def _runtime_class(base):
                 if switch and waiting:
                     log("%s: start shots made - waiting for %d start_also line(s)" % (m["name"], len(waiting)))
                     return
+                self.pad_earned(m, why)
+
+        def pad_earned(self, m, why):
+            """PAD-2367: m's start is earned: it starts now, or with start_at when a ball next hits one of its switches."""
+            if not m.get("start_at"):
+                self.pad_start(m)
+                return
+            if m.get("pending"):
+                return
+            m["pending"], m["pending_side"] = why, self.pad_side_key()
+            m["hits"] = 0
+            for a in m.get("start_also", ()):
+                a["got"] = 0
+            log("%s: start (%s) waits for a ball on %s" % (m["name"], why, " ".join(m["start_at"])))
+
+        def pad_ball_at(self, name):
+            """PAD-2367: switch *name* hit: the starts waiting for a ball there. One is only for who earned it."""
+            for m in self.pad_modes:
+                if not m.get("pending") or m["running"] or name not in m.get("start_at", ()):
+                    continue
+                why, side, up = m["pending"], m["pending_side"], self.pad_side_key()
+                m["pending"] = None
+                if side != up:
+                    log("%s: start (%s) dropped: %s earned it, %s is up" % (m["name"], why, _who(side), _who(up)))
+                    continue
+                log("%s: a ball on %s - it starts here" % (m["name"], name))
                 self.pad_start(m)
 
         def pad_event(self, ev):
@@ -3539,6 +3580,7 @@ def _runtime_class(base):
 
         def pad_start(self, m):
             m["hits"], m["running"], m["made"], m["total"] = 0, True, 0, 0
+            m["pending"], m["mb_told"] = None, False                   # PAD-2367
             m["combo_at"], m["ran_ball"], m["ran_game"] = 0, True, True
             m["runs_game"] = m.get("runs_game", 0) + 1
             for a in m.get("start_also", ()):
@@ -3998,6 +4040,11 @@ def _runtime_class(base):
                 if _balls_in_play(self.game) > 1:
                     m["mb_seen"], m["mb_at"] = True, now
                     log("%s: the balls are in play" % m["name"])
+                elif now - m["mb_at"] > 20 and m.get("mb_last"):       # PAD-2367
+                    if not m.get("mb_told"):
+                        m["mb_told"] = True
+                        log("%s: FAULT - no second ball was served; it plays on with one ball (multiball_until = last_ball)"
+                            % m["name"])
                 elif now - m["mb_at"] > 20:
                     self.pad_stop(m, "the multiball's balls never came")
                 return
@@ -4006,6 +4053,10 @@ def _runtime_class(base):
             if _balls_in_play(self.game) <= 1:
                 if not m["one_since"]:
                     m["one_since"] = now
+                elif now - m["one_since"] >= 2 and m.get("mb_last"):   # PAD-2367
+                    if not m.get("mb_told"):
+                        m["mb_told"] = True
+                        log("%s: one ball left: it plays on to the last ball (multiball_until = last_ball)" % m["name"])
                 elif now - m["one_since"] >= 2:
                     self.pad_stop(m, "one ball left")
             else:
@@ -5108,11 +5159,14 @@ def _font(game, name):
     return fonts[hd[0]] if hd else None
 
 
-def _fit(font, text, width, size):
-    """The biggest size up to *size* at which *text* fits *width* in *font*."""
+def _fit(font, text, width, size, height=0):
+    """The biggest size up to *size* at which *text* fits *width* (and *height*, when given) in *font*."""
     from procgame.dmd.sdl2_displaymanager import sdl2_DisplayManager
     dm = sdl2_DisplayManager.inst()
-    while size > 10 and dm.font_get_size(text, font.name, size)[0] > width:
+    while size > 10:
+        tw, th = dm.font_get_size(text, font.name, size)[:2]
+        if tw <= width and (not height or th <= height):
+            break
         size -= 2
     return size, dm.font_get_size(text, font.name, size)
 
@@ -5141,9 +5195,15 @@ def panel_layer(game, m, secs, scr=None):
     extra = [r for r in blocks_rows(m, secs, scr) if r[0].startswith("line")]
     if not on and not extra:
         return None
-    w, h0 = int(W * 0.56), int(H * 0.27) if on else 0
+    at = place(cfg, "panel_at")                   # PAD-2367: the panel's own box, in place of the panel word's
+    x0, y0, w, h0 = ([int(a * b / 100.0) for a, b in zip(at, (W, H, W, H))] if at else
+                     [int(W * 0.22), int(H * PLACES.get(cfg.get("panel", "middle"), 0.36)), int(W * 0.56), int(H * 0.27)])
+    w, h0 = max(8, w), max(8, h0) if on else 0
     lh = int(H * 0.075)
     h = h0 + lh * len(extra)
+    top = 0                                       # the panel's first row: under a blocks mode's lines when it stands low
+    if at and extra and y0 + h > H and y0 >= h - h0:
+        top = h - h0
     frame = dmd.Frame(w, h)
     frame.fill_rect(0, 0, w, h, colour(cfg.get("panel_color"), (0, 0, 0, 176)))
     rows = []
@@ -5151,23 +5211,29 @@ def panel_layer(game, m, secs, scr=None):
         rows = [("title", m["title"], 0.0, 0.45, "ffffff"),
                 ("value", commas(m["total"] if scr is None or scr[1] is None else scr[1]), 0.42, 0.36, "ffdc00"),
                 ("timer", "" if secs < 0 else str(secs), 0.76, 0.24, "ffffff")]
-    for k, text, y0, frac, col in rows:
+    for k, text, ry, frac, col in rows:
         if not text:
             continue
         f = _font(game, cfg.get("font_" + k, ""))
         if f is None:
             continue
-        size, (tw, th) = _fit(f, text, int(w * 0.92), int(h0 * frac * 0.78))
         c = colour(cfg.get(k + "_color"), colour(col))
-        f.draw(frame, text, int((w - tw) / 2), int(h0 * y0 + (h0 * frac - th) / 2), c[:3], None, font_size=size)
+        own = place(cfg, k + "_at")               # PAD-2367: this text's own box, in percent of the panel
+        if own:
+            bx, by, bw, bh = w * own[0] / 100.0, h0 * own[1] / 100.0, w * own[2] / 100.0, h0 * own[3] / 100.0
+            size, (tw, th) = _fit(f, text, int(bw), max(10, int(bh)), max(1, int(bh)))
+            f.draw(frame, text, int(bx + (bw - tw) / 2), int(top + by + (bh - th) / 2), c[:3], None, font_size=size)
+            continue
+        size, (tw, th) = _fit(f, text, int(w * 0.92), int(h0 * frac * 0.78))
+        f.draw(frame, text, int((w - tw) / 2), int(top + h0 * ry + (h0 * frac - th) / 2), c[:3], None, font_size=size)
     for i, (k, text, col) in enumerate(extra):
         f = _font(game, cfg.get("font_value", ""))
         if f is None or not text:
             continue
         size, (tw, th) = _fit(f, text, int(w * 0.92), int(lh * 0.78))
-        f.draw(frame, text, int((w - tw) / 2), int(h0 + lh * i + (lh - th) / 2), colour(col)[:3], None, font_size=size)
+        f.draw(frame, text, int((w - tw) / 2), int((0 if top else h0) + lh * i + (lh - th) / 2), colour(col)[:3], None, font_size=size)
     layer = dmd.FrameLayer(opaque=False, frame=frame)
-    layer.set_target_position(int(W * 0.22), int(H * PLACES.get(cfg.get("panel", "middle"), 0.36)))
+    layer.set_target_position(x0, y0 - top)
     return layer
 
 
@@ -5292,6 +5358,32 @@ UNITY_DEPTH = -300               # in front of the game's own quick_layer texts 
 UNITY_ROWS = (("title", 10, 0), ("value", 8, 34), ("timer", 7, 62))
 UNITY_PLACES = {"top": 92, "middle": 160, "bottom": 262}
 UNITY_REFRESH = 1.0
+#: PAD-2367: the player's font, per text size unit in screen units: a line's height, and a capital's or digit's width
+UNITY_LINE, UNITY_CHAR = 2.8, 1.75
+#: the three texts in percent of a placed panel, when the mode gives them no box of their own
+PANEL_ROWS = {"title": (4, 0, 92, 40), "value": (4, 40, 92, 34), "timer": (4, 74, 92, 26)}
+
+
+def unity_places(cfg):
+    """PAD-2367: {panel, title, value, timer: x y w h in the player's units} when a mode places any of them, else None."""
+    if not any(place(cfg, k) for k in ("panel_at", "title_at", "value_at", "timer_at")):
+        return None
+    at = place(cfg, "panel_at")
+    if at:
+        x, y, w, h = [int(a * b / 100.0) for a, b in zip(at, (UNITY_W, UNITY_H, UNITY_W, UNITY_H))]
+    else:
+        x, w, h = int(UNITY_W * 0.22), int(UNITY_W * 0.56), 90
+        y = UNITY_PLACES.get(cfg.get("panel", "middle"), UNITY_PLACES["middle"])
+    out = {"panel": (x, y, w, h)}
+    for k in PANEL_ROWS:
+        b = place(cfg, k + "_at") or PANEL_ROWS[k]
+        out[k] = (x + int(w * b[0] / 100.0), y + int(h * b[1] / 100.0), max(1, int(w * b[2] / 100.0)), max(1, int(h * b[3] / 100.0)))
+    return out
+
+
+def unity_fit(text, w, h):
+    """The text size (whole units, 3 at least) that fills a box *h* high without passing its width."""
+    return max(3, int(min(h / UNITY_LINE, w / (UNITY_CHAR * max(1, len(text))))))
 
 
 def unity_client(game):
@@ -5317,21 +5409,31 @@ def unity_panel(tcp, m, secs, scr=None):
     mode's text lines (PAD-2039)."""
     cfg = m["cfg"]
     y0 = UNITY_PLACES.get(cfg.get("panel", "middle"), UNITY_PLACES["middle"])
+    own = unity_places(cfg)                              # PAD-2367
     got = blocks_rows(m, secs, scr)
     rows = dict((k, (t, c)) for k, t, c in got)
-    places = [r for r in UNITY_ROWS if r[0] in rows]
+    places = [r + (UNITY_W // 2,) for r in UNITY_ROWS if r[0] in rows]
     lines = [k for k, _t, _c in got if k.startswith("line")]
-    below = (UNITY_ROWS[-1][2] + 24) if places else 0
-    places += [(k, 6, below + 20 * i) for i, k in enumerate(lines)]
+    below, mid = (UNITY_ROWS[-1][2] + 24) if places else 0, UNITY_W // 2
+    if own:                                              # each text sized to its box, centred in it
+        x, y0, w, h = own["panel"]
+        below, mid = h + 6 if places else 0, x + w // 2
+        if y0 + below + 20 * len(lines) > UNITY_H:       # no room under it: over it
+            below = -6 - 20 * len(lines)
+        for i, r in enumerate(places):
+            bx, by, bw, bh = own[r[0]]
+            size = unity_fit(rows[r[0]][0], bw, bh)
+            places[i] = (r[0], size, by + (bh - int(size * UNITY_LINE)) // 2 - y0, bx + bw // 2)
+    places += [(k, 6, below + 20 * i, mid) for i, k in enumerate(lines)]
     unity_clear(tcp)
-    for k, size, dy in places:
+    for k, size, dy, mx in places:
         text, col = rows[k]
         if not text:
             continue
         text = text.replace("'", "").replace("\\", "")       # the message is a quoted dict
         r, g, b = [c / 255.0 for c in colour(cfg.get(k + "_color"), colour(col))[:3]]
         y = y0 + dy
-        tcp.append_text("pad_" + k + "_b", UNITY_W // 2 + 3, y + 3, UNITY_DEPTH + 1, text, size,
+        tcp.append_text("pad_" + k + "_b", mx + 3, y + 3, UNITY_DEPTH + 1, text, size,
                         0, 0, 0, justify="center", layer=UNITY_LAYER)
-        tcp.append_text("pad_" + k, UNITY_W // 2, y, UNITY_DEPTH, text, size, r, g, b,
+        tcp.append_text("pad_" + k, mx, y, UNITY_DEPTH, text, size, r, g, b,
                         justify="center", layer=UNITY_LAYER)

@@ -1238,7 +1238,7 @@ class Host(object):
 
     def start(self, m, why):
         self.log("%s: started by %s" % (m["name"], why))
-        self.rt.pad_start(m)
+        self.rt.pad_earned(m, why)
 
     def stop(self, m, why):
         self.rt.pad_stop(m, why)

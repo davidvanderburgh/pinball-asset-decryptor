@@ -772,13 +772,18 @@ def _fonts():
 TITLE_FONT, TEXT_FONT = "19px_clarendon_yellow", "10px_cambriabold_white"
 
 
+_loaded = {}        # font name -> the font we loaded
+
+
 def _font(rt, name):
     """The game's loaded font of that name, else one loaded for us."""
     a = _assets()
     f = getattr(a, "font_" + name, None) if a is not None else None
     if f is None:
+        f = _loaded.get(name)
+    if f is None:
         import dp
-        f = dp.Font(rt, name)
+        f = _loaded[name] = dp.Font(rt, name)
         f.load()
     return f
 
@@ -833,6 +838,49 @@ def _pick_font(want, names, default):
     return names[0] if names else None
 
 
+def _font_for(rt, name, names, text, w, h):
+    """PAD-2367: the game's fonts have fixed sizes, so a placed text gets the tallest one of *name*'s family (its
+    letters and colour) whose letters fit a box *w* by *h*; the smallest when none does."""
+    family = name.split("px_", 1)[-1]
+    face = family.rsplit("_", 1)[0]
+    got = [n for n in names if n.split("px_", 1)[-1] == family] or [name]
+    if len(got) < 2:                              # one size of that colour: the same letters in another
+        got += [n for n in names if n not in got and n.split("px_", 1)[-1].rsplit("_", 1)[0] == face]
+    got.sort(key=lambda n: (_font_ink(n)[1] - _font_ink(n)[0], n != name))
+    best = got[0]
+    for n in got:
+        a, b = _font_ink(n)
+        if b - a <= h and _font(rt, n).size(text)[0] <= w and (_font_ink(best) != (a, b) or n == name):
+            best = n
+    return best
+
+
+def dp_placed(rt, m, secs, names, big, small, w, h):
+    """PAD-2367: the texts of a mode that places its panel: each in its own box, in percent of the panel. A mode that
+    places only the panel keeps the two lines, in the panel's box."""
+    import dp
+    pm, cfg = _pm(), m["cfg"]
+    at = pm.place(cfg, "panel_at") or (0, 0, 100, 100)
+    px, py, pw, ph = [a * b / 100.0 for a, b in zip(at, (w, h, w, h))]
+    total, left = pm.commas(m["total"]), str(secs) if secs >= 0 else ""
+    texts = [("title", str(m["title"]).upper(), big, (0, 0, 100, 60)), ("value", total, small, (0, 60, 65, 40)),
+             ("timer", left, small, (65, 60, 35, 40))]
+    if not any(pm.place(cfg, k + "_at") for k, _t, _f, _b in texts):
+        texts = [texts[0], ("value", total + (("   " + left) if left else ""), small, (0, 60, 100, 40))]
+    layers = []
+    for k, text, font, default in texts:
+        if not text:
+            continue
+        b = pm.place(cfg, k + "_at") or default
+        bx, by, bw, bh = px + pw * b[0] / 100.0, py + ph * b[1] / 100.0, pw * b[2] / 100.0, ph * b[3] / 100.0
+        name = _font_for(rt, font, names, text, bw, bh)
+        ink = _font_ink(name)
+        t = dp.TextLayer(int(bx + bw / 2), int(by + (bh - (ink[1] - ink[0])) / 2) - ink[0], _font(rt, name), justify="center")
+        t.set_text(text)
+        layers.append(t)
+    return dp.GroupedLayer(w, h, layers)
+
+
 def _display_size(main):
     try:    # dp's DisplayController draws on a surface of dp.Display.instance.size
         w, h = sys.modules["dp"].Display.instance.size
@@ -867,15 +915,20 @@ def dp_panel(rt):
             log("%s: the game has no DMD fonts: no panel" % m["name"])
             return None
         w, h = _display_size(_state["main"])
+        placed = any(_pm().place(m["cfg"], k) for k in ("panel_at", "title_at", "value_at", "timer_at"))    # PAD-2367
         y, y2 = _line_tops([big, small], h)
         top = dp.TextLayer(w // 2, y, _font(rt, big), justify="center")
         low = dp.TextLayer(w // 2, y2, _font(rt, small), justify="center")
         p = rt.dp_panel = {"file": m["file"], "key": None, "top": top, "low": low,
+                           "placed": (names, big, small, w, h) if placed else None,
                            "layer": dp.GroupedLayer(w, h, [top, low])}
         log("%s: panel on the game's display (%dx%d): fonts %s / %s" % (m["name"], w, h, big, small))
     key = (m["title"], m["total"], secs)
     if key != p["key"]:
         p["key"] = key
+        if p["placed"]:
+            p["layer"] = dp_placed(rt, m, secs, *p["placed"])
+            return p["layer"]
         p["top"].set_text(str(m["title"]).upper())
         p["low"].set_text(_pm().commas(m["total"]) + (("   %d" % secs) if secs >= 0 else ""))
     return p["layer"]

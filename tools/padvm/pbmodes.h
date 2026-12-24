@@ -57,11 +57,13 @@ typedef struct {
     int snd_ch;                                                   /* 0 fanfare, 1 fx, 2 speech, 3 music */
     char music[PM_PATH], picture[PM_PATH], video[PM_PATH];
     int pic_at[4], vid_at[4], video_loop;                         /* x y w h, percent of the screen */
+    int panel_at[4], txt_at[3][4];                                /* PAD-2367: the panel (% of the screen), its texts (% of the panel); w 0 unset */
     char font[3][PM_PATH];                                        /* title, value, timer: "" the panel's */
     int lamps[PM_LAMPS], nlamps, lamp_mode, has_rgb;
     uint32_t rgb;                                                 /* the game's 0x00RRGGBB, 0-15 each */
     int coil[3];                                                  /* start, shot, complete: -1 none */
     int mb_balls, mb_save, mb_on[PM_SW], nmb_on;
+    int mb_last, start_at[PM_SW], nstart_at;                      /* PAD-2367: multiball_until = last_ball; start_at */
     int ab_times, ab[PM_SW], nab;
     int ball_save;
     int hc_off;                                                   /* PAD-2130: use_handicap = no */
@@ -81,6 +83,9 @@ typedef struct {
     double combo_at[4];
     /* while it runs */
     int on, hits, clock, mb_phase, ab_used;                       /* mb_phase: 0 none, 1 waiting for multiball_on, 2 served */
+    int mb_seen, mb_told;                                         /* PAD-2367: a second ball was in play; said how it goes on */
+    int pend;                                                     /* PAD-2367: the side whose start waits for start_at, 0 none */
+    char pend_why[80];
     long total;
     unsigned order;
     double t_end, mb_at, one_since, save_end, hold_end, save_t0;
@@ -572,6 +577,12 @@ static void pm_init(void)
         else if (!strcmp(k, "picture")) pm_file(m->picture, v);
         else if (!strcmp(k, "video")) pm_file(m->video, v);
         else if (!strcmp(k, "picture_at")) pm_box(m->pic_at, v);
+        else if (!strcmp(k, "panel_at")) pm_box(m->panel_at, v);     /* PAD-2367 */
+        else if (!strcmp(k, "title_at")) pm_box(m->txt_at[0], v);
+        else if (!strcmp(k, "value_at")) pm_box(m->txt_at[1], v);
+        else if (!strcmp(k, "timer_at")) pm_box(m->txt_at[2], v);
+        else if (!strcmp(k, "multiball_last")) m->mb_last = atoi(v);
+        else if (!strcmp(k, "start_at")) m->nstart_at = pm_list(v, m->start_at, PM_SW);
         else if (!strcmp(k, "video_at")) pm_box(m->vid_at, v);
         else if (!strcmp(k, "video_loop")) m->video_loop = atoi(v);
         else if (!strcmp(k, "font_title")) pm_file(m->font[0], v);
@@ -1856,6 +1867,7 @@ static void pa_tick(int in_game)
 
 /* ------------------------------------------------------------------------------------------ PAD-2132: practice */
 static void pm_start(int i, const char *why);
+static void pm_earned(int i, int up, const char *why);
 
 static void pr_build(void)
 {
@@ -2103,6 +2115,7 @@ static void pm_start(int i, const char *why)
     double now = now_s();
     pl_levels(m, up);                                             /* PAD-2130 */
     m->on = 1; m->hits = 0; m->total = 0; m->ab_used = 0; m->mb_phase = 0;
+    m->mb_seen = m->mb_told = m->pend = 0;                        /* PAD-2367 */
     m->order = ++PM.order;
     m->run_up = up; m->run_t0 = now;                              /* PAD-2293 */
     m->t_end = now + m->seconds;
@@ -2341,9 +2354,45 @@ static int pm_may(pm_mode_t *m, int up)
 
 /* a start rule of mode i fired: counted toward start_count. by_switch: a start shot, which waits for the start_also
  * lines (PAD-2366); count 0: only start_also moved, so it starts when the start shots are already made */
+/* PAD-2367: mode i's start is earned: it starts now, or with start_at when a ball next hits one of its switches */
+static void pm_earned(int i, int up, const char *why)
+{
+    pm_mode_t *m = &PM.m[i];
+    int s = co_side(up);
+    if (!m->nstart_at) { pm_start(i, why); return; }
+    if (m->pend) return;
+    m->pend = s;
+    snprintf(m->pend_why, sizeof m->pend_why, "%s", why);
+    if (s >= 1 && s <= 4) {
+        m->count[s - 1] = 0;
+        for (int k = 0; k < m->r.nalso; k++) m->r.got[k][s - 1] = 0;
+    }
+    say("modes: %s: start (%s) waits for a ball on its start_at switch", m->title, why);
+}
+
+/* PAD-2367: a ball on switch sw: the starts that wait for it there, each only for who earned it */
+static void pm_ball_at(int sw, int up)
+{
+    for (int i = 0; i < PM.n; i++) {
+        pm_mode_t *m = &PM.m[i];
+        if (!m->pend || m->on || !pm_has(m->start_at, m->nstart_at, sw)) continue;
+        int s = co_side(up), side = m->pend;
+        if (s != side) {
+            const char *who = CO.game ? "team" : "player";
+            m->pend = 0;
+            say("modes: %s: start (%s) dropped: %s %d earned it, %s %d is up", m->title, m->pend_why, who, side, who, s);
+            continue;
+        }
+        if (!pm_eligible(i)) continue;                             /* something else runs: it goes on waiting */
+        say("modes: %s: a ball on switch %d - it starts here", m->title, sw);
+        pm_start(i, m->pend_why);
+    }
+}
+
 static void pm_fire_as(int i, int up, const char *why, int by_switch, int count)
 {
     pm_mode_t *m = &PM.m[i];
+    if (m->pend) return;                                          /* PAD-2367: earned, it waits for start_at */
     if (!pm_eligible(i)) return;
     const char *no = pm_blocked(m, up);
     if (no) {
@@ -2364,7 +2413,7 @@ static void pm_fire_as(int i, int up, const char *why, int by_switch, int count)
         return;
     }
     m->count[s] = 0;
-    pm_start(i, why);
+    pm_earned(i, up, why);
 }
 
 static void pm_fire(int i, int up, const char *why)
@@ -2390,6 +2439,7 @@ static int pm_also(int i, int sw, int up)
 static void pm_switch(int sw, int up)
 {
     int could[PM_MAX], ran[PM_MAX];
+    pm_ball_at(sw, up);                                           /* PAD-2367 */
     for (int i = 0; i < PM.n; i++) { could[i] = pm_eligible(i); ran[i] = PM.m[i].on; }
     for (int i = 0; i < PM.n; i++) if (ran[i] && PM.m[i].on) pm_running_switch(i, sw);
     char why[48];
@@ -2492,6 +2542,7 @@ static void pm_tick(void)
             memset(m->count, 0, sizeof m->count); memset(m->done_game, 0, sizeof m->done_game);
             memset(m->done_ball, 0, sizeof m->done_ball); memset(m->score_seen, 0, sizeof m->score_seen);
             memset(m->combo_pos, 0, sizeof m->combo_pos);
+            m->pend = 0;
             pmr_new_game(&m->r);                                  /* PAD-2366 */
         }
     if (pm_running()) {
@@ -2556,9 +2607,17 @@ static void pm_tick(void)
         for (int k = 0; k < m->nlamps; k++) {                      /* the game's own lamp code and shows paint over */
             pm_lamp_paint(m, k, now, 0);                           /* our lamps: ours again, mode and colour */
         }
+        if (m->mb_phase == 2 && PM.live_balls && *PM.live_balls > 1) m->mb_seen = 1;
         if (m->mb_phase == 2 && PM.live_balls && now >= m->mb_at + m->mb_save + 3) {
             if (*PM.live_balls > 1) m->one_since = 0;
             else if (!m->one_since) m->one_since = now;
+            else if (m->mb_last) {                                 /* PAD-2367: only the ball's end or the clock ends it */
+                if (now - m->one_since >= 2 && !m->mb_told) {
+                    m->mb_told = 1;
+                    say(m->mb_seen ? "modes: %s: one ball left: it plays on to the last ball (multiball_until = last_ball)"
+                        : "modes: %s: FAULT - no second ball was served; it plays on with one ball (multiball_until = last_ball)", m->title);
+                }
+            }
             else if (now - m->one_since >= 2) { pm_end(i, 2, "one ball left"); continue; }
         }
         if (m->clock && m->r.nat) pm_sounds_at(m, m->t_end - now);  /* PAD-2366 */
@@ -2615,7 +2674,7 @@ static int pm_place_take(int g)
         if (pm_eligible(i) && pm_may(m, up)) {
             snprintf(why, sizeof why, "in the place of the game's %s %lx", PM.gm[g].kind == 't' ? "mode" : "multiball",
                      (unsigned long)PM.gm[g].ops);
-            pm_start(i, why);
+            pm_earned(i, up, why);
             take = 1;
         }
     }
@@ -2827,14 +2886,14 @@ static void pm_fonts(int H)
 /* a mode's own font (font_title, font_value, font_timer): one of the game's, opened once a size */
 static void *pm_mode_font(const char *name, int px, void *dflt)
 {
-    static struct { char name[PM_PATH]; int px; void *f; } cache[24];
+    static struct { char name[PM_PATH]; int px; void *f; } cache[96];
     static int n;
     if (!name[0]) return dflt;
     for (int i = 0; i < n; i++) if (cache[i].px == px && !strcmp(cache[i].name, name)) return cache[i].f ? cache[i].f : dflt;
     char path[300];
     void *f = pm_font_at(path, sizeof path, name) ? pt.OpenFont(path, px > 8 ? px : 8) : NULL;
     say("modes: font %s at %d px: %s", name, px, f ? path : "not found, the panel's own");
-    if (n < 24) { snprintf(cache[n].name, sizeof cache[n].name, "%s", name); cache[n].px = px; cache[n++].f = f; }
+    if (n < 96) { snprintf(cache[n].name, sizeof cache[n].name, "%s", name); cache[n].px = px; cache[n++].f = f; }
     return f ? f : dflt;
 }
 
@@ -3011,8 +3070,27 @@ static void *pm_line_font(int px)
     if (px < 8) px = 8;
     for (int i = 0; i < n; i++) if (cache[i].px == px) return cache[i].f;
     void *f = pt_path[0] ? pt.OpenFont(pt_path, px) : NULL;
-    if (n < 12) { cache[n].px = px; cache[n++].f = f; }
+    if (n < 96) { cache[n].px = px; cache[n++].f = f; }
     return f;
+}
+
+/* PAD-2367: one of the panel's texts in a box of its own: as high as the box, narrowed to its width, centred */
+static void pm_line_in(SDL_Renderer *r, const char *font, const char *s, pm_color_t c, const rect_t *b)
+{
+    int px = b->h * 5 / 6;                                        /* a line is about 6/5 of its font's size */
+    if (!*s || b->w <= 0 || b->h <= 0) return;
+    void *f = pm_mode_font(font, px < 8 ? 8 : px, pm_line_font(px));
+    pm_surface_t *su = f ? pt.Render(f, s, c) : NULL;
+    if (!su) return;
+    SDL_Texture *t = pt.FromSurface(r, su);
+    int w = su->w, h = su->h;
+    pt.FreeSurface(su);
+    if (!t) return;
+    if (h > b->h) { w = (int)((long)w * b->h / h); h = b->h; }
+    if (w > b->w) w = b->w;
+    rect_t d = {b->x + (b->w - w) / 2, b->y + (b->h - h) / 2, w, h};
+    sdl.RenderCopy(r, t, NULL, &d);
+    sdl.DestroyTexture(t);
 }
 
 static void pm_block_lines(SDL_Renderer *r, int W, int H)
@@ -3264,16 +3342,32 @@ static void pm_draw(SDL_Renderer *r)
         int bh = H * 30 / 100, bw = W * 60 / 100;
         int by = PM.sh->panel == 2 ? H / 20 : PM.sh->panel == 1 ? H - bh - H / 20 : (H - bh) / 2;
         rect_t box = {(W - bw) / 2, by, bw, bh};
+        const pm_mode_t *pl = mi >= 0 ? &PM.m[mi] : NULL;          /* PAD-2367: panel_at, title_at, value_at, timer_at */
+        int moved = pl && pl->panel_at[2] > 0 && pl->panel_at[3] > 0;
+        if (moved) {
+            rect_t at = {W * pl->panel_at[0] / 100, H * pl->panel_at[1] / 100, W * pl->panel_at[2] / 100, H * pl->panel_at[3] / 100};
+            box = at;
+        }
         pm_color_t bc = pm_col(PM.sh->col[3], 0x000000c0u);
         pt.SetDrawBlend(r, SDL_BLENDMODE_BLEND);
         pt.SetDrawColor(r, bc.r, bc.g, bc.b, bc.a);
         pt.FillRect(r, &box);
         int y = by + bh / 12, h = 0;
-        pm_line(r, f[0], title, pm_col(PM.sh->col[0], 0xffd040ffu), W / 2, y, &h);
-        y += h;
-        pm_line(r, f[1], value, pm_col(PM.sh->col[1], 0xffffffffu), W / 2, y, &h);
-        y += h;
-        pm_line(r, f[2], timer, pm_col(PM.sh->col[2], 0x80e0ffffu), W / 2, y, &h);
+        static const int own[3][4] = {{2, 6, 96, 29}, {2, 34, 96, 41}, {2, 75, 96, 21}};    /* in a moved panel */
+        static const uint32_t dflt[3] = {0xffd040ffu, 0xffffffffu, 0x80e0ffffu};
+        const char *txt[3] = {title, value, timer};
+        for (int k = 0; k < 3; k++) {
+            const int *a = pl && pl->txt_at[k][2] > 0 && pl->txt_at[k][3] > 0 ? pl->txt_at[k] : moved ? own[k] : NULL;
+            pm_color_t c = pm_col(PM.sh->col[k], dflt[k]);
+            if (a) {
+                rect_t b = {box.x + box.w * a[0] / 100, box.y + box.h * a[1] / 100, box.w * a[2] / 100, box.h * a[3] / 100};
+                pm_line_in(r, pl->font[k], txt[k], c, &b);
+                y += sz[k] * 6 / 5;                                /* the texts under it stay where they were */
+            } else {
+                pm_line(r, f[k], txt[k], c, W / 2, y, &h);
+                y += h;
+            }
+        }
     }
     if (lines) pm_block_lines(r, W, H);
     pt.SetDrawColor(r, c0, c1, c2, c3);

@@ -45,6 +45,7 @@
 #include "../jjp_emu/blk_rt.h"                                      /* PAD-2392 */
 
 static void pm_start(int i, const char *why);
+static void pm_earned(int i, int up, const char *why);
 static void pm_end(int i, int result, const char *why);
 static int pm_eligible(int i);
 static int pm_may(pm_mode_t *m, int up);
@@ -984,7 +985,7 @@ static void pb_stmt(pb_x *x, int ex)
     case PBW_STARTM: {
         int up = pb_up();
         if (ex && !m->on && !b->ending && PB.live && up >= 1 && up <= 4 && pm_eligible(i) && pm_may(m, up))
-            pm_start(i, "its blocks");
+            pm_earned(i, up, "its blocks");
         return;
     }
     case PBW_ENDM: if (ex && m->on) pm_end(i, 1, "its blocks"); return;
@@ -1006,7 +1007,7 @@ static void pb_stmt(pb_x *x, int ex)
             return;
         }
         say("modes: %s starts the mode %s", m->title, o->title);
-        pm_start(j, "another mode");
+        pm_earned(j, up, "another mode");
         return;
     }
     case PBW_PASS: if (ex) PB.pass = 1; return;                   /* PAD-2038: let the game's mode run */
@@ -1346,7 +1347,7 @@ static void pb_switch(int sw, int up, const int *ran)
         }
         if (b->lit && !m->on && sw == b->lit_sw && PB.live && up >= 1 && up <= 4 && pm_eligible(i) && pm_may(m, up)) {
             say("modes: %s: its lit switch %d: start", m->title, sw);
-            pm_start(i, "its lit switch");
+            pm_earned(i, up, "its lit switch");
         }
     }
 }

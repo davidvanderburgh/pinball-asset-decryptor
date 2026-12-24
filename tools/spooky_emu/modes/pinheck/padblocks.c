@@ -914,7 +914,7 @@ static void b_start(int i, const char *why)
     lb_s("started by ");
     lb_s(why);
     lb_end();
-    start(i, GAME_millis);
+    earned(i, GAME_millis);                         /* PAD-2367: with start_at it waits for a ball there */
 }
 
 /* a lamp's brightness in the game's lamp table (0..lamp_max): its brightest channel */

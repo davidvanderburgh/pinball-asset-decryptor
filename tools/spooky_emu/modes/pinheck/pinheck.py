@@ -57,6 +57,8 @@ EVENTS = {"ball_start": 1, "first_ball": 2, "last_ball": 4, "valid_playfield": 8
 KEYS_NOT_HERE = ["font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
                  "panel_color", "start_after", "sound_channel", "music", "picture", "picture_at", "video",
                  "video_at", "video_loop"]
+#: PAD-2367: Domino's and Rob Zombie's display board centres its two lines by itself
+PLACE_KEYS = ["panel_at", "title_at", "value_at", "timer_at"]
 
 
 class Refused(Exception):
@@ -252,8 +254,10 @@ def pack_mode(m, port):
     body += struct.pack("<BB", min(cs, 255), int(mb[0]) if mb else 0)
     body += struct.pack("<BBBB", b["mb_save"], min(times, 6), b["ball_save"], hold_mode)
     body += bytes(c for c, _t in coils) + bytes(min(t, 255) for _c, t in coils)
-    body += struct.pack("<BBH", hold[0], hold[1], min(hold[2], 5000)) + b"\0\0"
-    body += spike2_rules(m, port, fn)
+    body += struct.pack("<BBH", hold[0], hold[1], min(hold[2], 5000))
+    place = places(m)                                   # PAD-2367
+    body += bytes(place[:2])
+    body += spike2_rules(m, port, fn, place)
     assert len(body) == MODE_SIZE, len(body)
     return body
 
@@ -265,7 +269,28 @@ def _rule_lines(m, key):
 PATTERNS = {"": 0, "solid": 1, "blink": 2, "pulse": 3, "chase": 4}
 
 
-def spike2_rules(m, port, fn):
+def places(m):
+    """PAD-2367: panel_at / title_at / value_at / timer_at in the display's 32 x 8 character cells (Jetsons): the
+    title, the total and the timer as line << 5 | middle column, and struct pad_mode's PLACED_ bits."""
+    def box(k):
+        w = [_int(x, -1) for x in _words(m.get(k))]
+        return w if len(w) == 4 and min(w) >= 0 and w[2] and w[3] else None
+
+    def cell(x, y):
+        return min(7, max(0, int(y * 8 / 100.0))) << 5 | min(31, max(0, int(x * 32 / 100.0)))
+    panel, texts = box("panel_at"), [box(k) for k in ("title_at", "value_at", "timer_at")]
+    if not panel and not any(texts):
+        return (0, 0, 0, 0)
+    # the panel's own place: two lines the width of the display
+    px, py, pw, ph = panel or (0, {"top": 0, "bottom": 75}.get((m.get("panel") or "").strip(), 37.5), 100, 25)
+    top = min(6, max(0, int(round((py + ph / 2.0) * 8 / 100.0 - 1))))
+    own = [(px + pw / 2.0, (top + n + 0.5) * 12.5) for n in (0, 1)]
+    at = [(px + pw * (t[0] + t[2] / 2.0) / 100.0, py + ph * (t[1] + t[3] / 2.0) / 100.0) if t else None for t in texts]
+    out = [cell(*(at[n] or own[n])) for n in (0, 1)]
+    return (out[0], out[1], cell(*at[2]) if at[2] else 0, 1 | (2 if at[2] else 0))
+
+
+def spike2_rules(m, port, fn, place=(0, 0, 0, 0)):
     """PAD-1508: the 224 bytes after the PAD-1469 ones (struct pad_mode in padheck.c)."""
     sp = []
     for ln in _rule_lines(m, "shot_points")[:8]:
@@ -287,14 +312,15 @@ def spike2_rules(m, port, fn):
         at.append(struct.pack("<H", min(_int(secs), 0xFFFF)) + snd.encode("ascii").ljust(4, b"\0") + b"\0\0")
     pat = (m.get("lamp_pattern") or "").strip().lower()
     rules = (1 if (m.get("points_ladder") or "").strip() == "rising" else 0) | \
-        (2 if (m.get("start_needs") or "").split()[-1:] == ["ball"] else 0)
+        (2 if (m.get("start_needs") or "").split()[-1:] == ["ball"] else 0) | \
+        (4 if (m.get("multiball_until") or "").strip() == "last_ball" else 0)      # PAD-2367
     out = _bits(_words(m.get("end_shots")), port, "end_shots", fn)
     out += struct.pack("<BBBB", rules, min(_int(m.get("sound_shot_every")), 255), min(_int(m.get("start_max")), 255),
                        min(_int(m.get("cooldown")), 255))
     out += struct.pack("<BBBB", PATTERNS.get(pat, 0), m.get("_needs", 0), len(sp), len(also))
-    out += struct.pack("<BB", len(at), m.get("_inside", 0)) + b"\0\0"
+    out += struct.pack("<BB", len(at), m.get("_inside", 0)) + bytes(place[2:])
     out += b"".join(sp).ljust(8 * 12, b"\0") + b"".join(also).ljust(3 * 12, b"\0") + b"".join(at).ljust(8 * 8, b"\0")
-    return out + b"\0" * 8
+    return out + _bits(_words(m.get("start_at")), port, "start_at", fn)      # PAD-2367
 
 
 def title_head(port):
@@ -801,5 +827,5 @@ def make_port(stem, card, game, version, defaults=None):
         start_events=list(EVENTS), balls=t.get("balls"),
         sounds=card_sounds(card), voice_lines=0, game_modes=[], fonts=[],
         dmd=list(t["dmd"]), defaults=defaults or {},
-        keys_not_here=list(KEYS_NOT_HERE),
+        keys_not_here=KEYS_NOT_HERE + (PLACE_KEYS if t.get("text_abi") == "amh" else []),
     )

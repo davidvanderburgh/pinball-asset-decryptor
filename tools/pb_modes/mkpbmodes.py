@@ -1550,7 +1550,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
             v = (m.get(k) or "").strip()
             if v:
                 out.append("%s %s" % (k, media_name(v)))
-        for k in ("picture_at", "video_at"):
+        for k in ("picture_at", "video_at", "panel_at", "title_at", "value_at", "timer_at"):    # PAD-2367: the last four
             w = [_whole(x, -1) for x in (m.get(k) or "").split()]
             if len(w) == 4 and all(0 <= x <= 100 for x in w):
                 out.append("%s %s" % (k, " ".join(str(x) for x in w)))
@@ -1572,6 +1572,11 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
             on = _ids(m.get("multiball_on"), port["switch_ids"], True)
             if on:
                 out.append("multiball_on %s" % " ".join(on))
+            if (m.get("multiball_until") or "").strip() == "last_ball":     # PAD-2367
+                out.append("multiball_last 1")
+        at = _ids(m.get("start_at"), port["switch_ids"], True)
+        if at:
+            out.append("start_at %s" % " ".join(at))
         ab = (m.get("add_ball") or "").split()
         if ab:
             times = _whole(ab[-1], 0) if re.match(r"^\d+$", ab[-1]) else 1

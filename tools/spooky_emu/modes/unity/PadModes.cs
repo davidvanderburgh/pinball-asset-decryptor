@@ -160,11 +160,14 @@ public class CMode : IBMode {
     public HashSet<string> InPlace = new HashSet<string>();   // in_place_of (PAD-2042): the game's modes it starts in place of
     public float EndsAt, ComboTime;
     public HashSet<int> ScoreFired = new HashSet<int>();
+    public bool MbLast, MbTold;                  // PAD-2367: multiball_until = last_ball, and said so this run
+    public string Pending;                       // PAD-2367: an earned start waiting for a ball on start_at, and whose
+    public int PendingSide;
     // lamps, coils, balls (PAD-1424)
     public List<string> Lamps = new List<string>();
     public Color32 LampColor = new Color32(255, 255, 255, 255);
     public int LampBlink = 4, MbBalls, MbSave = 10, AddTimes = 1, BallSave, Added;
-    public List<int> MbOn = new List<int>(), AddBall = new List<int>(), HoldOn = new List<int>();
+    public List<int> MbOn = new List<int>(), StartAt = new List<int>(), AddBall = new List<int>(), HoldOn = new List<int>();
     public string HoldWhen = "shots", HoldCoil;
     public int HoldMs = 1000, HoldPower = 8;
     public bool HoldsOk, MbServed, MbSeen, Held;
@@ -372,7 +375,7 @@ public class PadRuntime {
         public bool Playing() { return r.Playing(); }
         public bool InGame() { return r.Playing(); }
         public bool CanStart(IBMode m) { return r.Playing() && r.Blocked((CMode)m) == null; }
-        public void Start(IBMode m, string why) { Loader.Log(m.BName + ": started by " + why); r.StartMode((CMode)m); }
+        public void Start(IBMode m, string why) { Loader.Log(m.BName + ": started by " + why); r.Earned((CMode)m, why); }
         public void Stop(IBMode m, string why) { r.Stop((CMode)m, why); }
         public long Award(long points) { return r.Score(points); }
         public int Balls() { return Glue.BallsInPlay(); }
@@ -505,6 +508,8 @@ public class PadRuntime {
         m.MbBalls = mb.Length > 0 ? Math.Max(0, Math.Min(6, Int(mb[0]))) : 0;
         m.MbSave = mb.Length > 1 ? Math.Max(0, Math.Min(120, Int(mb[1]))) : 10;
         m.MbOn = SwitchList(m, "multiball_on");
+        m.MbLast = m.Get("multiball_until", "").Trim().ToLowerInvariant() == "last_ball";       // PAD-2367
+        m.StartAt = SwitchList(m, "start_at");
         var ab = Words(m.Get("add_ball", "")).ToList();
         int t;
         if (ab.Count > 1 && int.TryParse(ab[ab.Count - 1], out t)) { m.AddTimes = Math.Max(1, Math.Min(6, t)); ab.RemoveAt(ab.Count - 1); }
@@ -607,7 +612,7 @@ public class PadRuntime {
         foreach (var m in All) {
             Stop(m, null);
             m.Hits = 0; m.ComboAt = 0; m.RanThisGame = false; m.ScoreFired.Clear();
-            m.RunsGame = 0; m.EndedAt = 0f;
+            m.RunsGame = 0; m.EndedAt = 0f; m.Pending = null;
             foreach (var a in m.StartAlso) a.Got = 0;
             m.Sides.Clear();
         }
@@ -683,7 +688,7 @@ public class PadRuntime {
                 return false;
             }
             Loader.Log(m.Name + ": the game's " + names[0] + " held off - ours starts in its place");
-            StartMode(m);
+            Earned(m, "in the place of " + names[0]);
             return true;
         }
         return Blocks != null && Blocks.Place(names, go);
@@ -756,7 +761,7 @@ public class PadRuntime {
 
     // A start rule fired for m: one more toward its start_count.
     void Fire(CMode m, string why, bool isSwitch = false, bool count = true) {
-        if (m.Running || !Playing()) return;
+        if (m.Running || m.Pending != null || !Playing()) return;
         string no = Blocked(m);
         if (no != null) { Loader.Log(m.Name + ": " + why + " - not counted (" + no + ")"); return; }
         int need = Need(m);                      // PAD-2130: the start count for the player up
@@ -767,7 +772,34 @@ public class PadRuntime {
         if (m.Hits < need) return;
         int waiting = m.StartAlso.Count(a => a.Got < a.Count);
         if (isSwitch && waiting > 0) { Loader.Log(m.Name + ": start shots made - waiting for " + waiting + " start_also line(s)"); return; }
-        StartMode(m);
+        Earned(m, why);
+    }
+
+    // PAD-2367: m's start is earned: it starts now, or with start_at when a ball next hits one of its switches.
+    internal void Earned(CMode m, string why) {
+        if (m.StartAt.Count == 0) { StartMode(m); return; }
+        if (m.Pending != null) return;
+        m.Pending = why;
+        m.PendingSide = Coop.Side(Glue.Player());
+        m.Hits = 0;
+        foreach (var a in m.StartAlso) a.Got = 0;
+        Loader.Log(m.Name + ": start (" + why + ") waits for a ball on " + Names(m.StartAt));
+    }
+
+    // PAD-2367: a switch hit: the starts waiting for a ball there. One is only for the player (or team) who earned it.
+    void BallAt(int sw) {
+        foreach (var m in All) {
+            if (m.Pending == null || m.Running || !m.StartAt.Contains(sw)) continue;
+            string why = m.Pending, who = Coop.Game != 0 ? "side " : "player ";
+            int side = Coop.Side(Glue.Player());
+            m.Pending = null;
+            if (m.PendingSide != side) {
+                Loader.Log(m.Name + ": start (" + why + ") dropped: " + who + m.PendingSide + " earned it, " + who + side + " is up");
+                continue;
+            }
+            Loader.Log(m.Name + ": a ball on " + Names(new List<int> { sw }) + " - it starts here");
+            StartMode(m);
+        }
     }
 
     // start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
@@ -896,6 +928,7 @@ public class PadRuntime {
         try { PadSounds.Shot(sw); } catch (Exception e) { Loader.Log("sounds: " + e); }        // PAD-2134: sounds on shots
         try { IdlePause.Saw(sw); } catch (Exception e) { Loader.Log("idle_pause: " + e); }    // PAD-2164: play
         if (PadVideo.Any()) return;          // PAD-1675: the ball is held; the buttons are the video mode's
+        BallAt(sw);                              // PAD-2367: a start waiting for a ball here
         float now = PadTime.Now;
         if (!validSeen && IsPlayfield(sw)) { validSeen = true; GameEvent("valid_playfield"); }
         var ran = HasBlocks ? new HashSet<IBMode>(All.Where(x => x.Running).Cast<IBMode>()) : null;
@@ -920,6 +953,7 @@ public class PadRuntime {
         m.ComboAt = 0;
         m.RanThisBall = m.RanThisGame = true;
         m.RunsGame++;
+        m.Pending = null; m.MbTold = false;      // PAD-2367
         foreach (var a in m.StartAlso) a.Got = 0;
         foreach (var a in m.SoundAt) a.Done = false;
         m.Running = true;
@@ -1174,13 +1208,19 @@ public class PadRuntime {
         if (!m.MbServed) return;
         if (!m.MbSeen) {
             if (Glue.BallsInPlay() > 1) { m.MbSeen = true; m.MbAt = now; Loader.Log(m.Name + ": the balls are in play"); }
-            else if (now - m.MbAt > 20f) Stop(m, "the multiball's balls never came");
+            else if (now - m.MbAt > 20f && m.MbLast) {       // PAD-2367
+                if (!m.MbTold) Loader.Log(m.Name + ": FAULT - no second ball was served; it plays on with one ball (multiball_until = last_ball)");
+                m.MbTold = true;
+            } else if (now - m.MbAt > 20f) Stop(m, "the multiball's balls never came");
             return;
         }
         if (now - m.MbAt < m.MbSave + 3) return;
         if (Glue.BallsInPlay() <= 1) {
             if (m.OneSince == 0f) m.OneSince = now;
-            else if (now - m.OneSince >= 2f) Stop(m, "one ball left");
+            else if (now - m.OneSince >= 2f && m.MbLast) {   // PAD-2367
+                if (!m.MbTold) Loader.Log(m.Name + ": one ball left: it plays on to the last ball (multiball_until = last_ball)");
+                m.MbTold = true;
+            } else if (now - m.OneSince >= 2f) Stop(m, "one ball left");
         } else m.OneSince = 0f;
     }
 
@@ -2226,7 +2266,7 @@ public static class Files {
         }
     }
 
-    static int[] Box(string v) {
+    internal static int[] Box(string v) {
         var w = (v ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(x => { int n; return int.TryParse(x, out n) ? n : -1; }).ToArray();
         return w.Length == 4 && w.Min() >= 0 && w[2] > 0 && w[3] > 0 ? w : new[] { 0, 0, 100, 100 };
     }
@@ -2296,21 +2336,47 @@ public class Panel {
         return t;
     }
 
+    // PAD-2367: a text's own box (x y w h, percent of the panel), or its row of the panel when it has none
+    static void Row(TMPro.TextMeshProUGUI t, string at, float y0, float y1) {
+        var rt = t.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.04f, y0);
+        rt.anchorMax = new Vector2(0.96f, y1);
+        t.fontSizeMax = 200;
+        if (at.Trim().Length == 0) return;
+        var b = Files.Box(at);
+        rt.anchorMin = new Vector2(b[0] / 100f, 1f - (b[1] + b[3]) / 100f);
+        rt.anchorMax = new Vector2((b[0] + b[2]) / 100f, 1f - b[1] / 100f);
+        t.fontSizeMax = 600;                                   // autosized to the box: its height is what bounds it
+    }
+
     public void Show(bool on) { if (root.activeSelf != on) root.SetActive(on); }
 
     public void Set(CMode m) {
         Show(true);
         string p = m.Get("panel", "middle");
-        if (p != place) {
-            place = p;
+        string pa = m.Get("panel_at", ""), key = p + "|" + pa + "|" + m.Get("title_at", "") + "|" + m.Get("value_at", "") + "|" + m.Get("timer_at", "");
+        if (key != place) {
+            place = key;
             var rt = box.GetComponent<RectTransform>();
             float y0 = p == "top" ? 0.70f : p == "bottom" ? 0.03f : 0.36f;
             rt.anchorMin = new Vector2(0.22f, y0);
             rt.anchorMax = new Vector2(0.78f, y0 + 0.27f);
+            bool over = p == "bottom";
+            float high = 0.86f;                                // the lines' room, in panel heights
+            if (pa.Trim().Length > 0) {                        // PAD-2367: the panel's own box, percent of the screen
+                var b = Files.Box(pa);
+                rt.anchorMin = new Vector2(b[0] / 100f, 1f - (b[1] + b[3]) / 100f);
+                rt.anchorMax = new Vector2((b[0] + b[2]) / 100f, 1f - b[1] / 100f);
+                high = 0.23f / (b[3] / 100f);
+                over = b[1] + b[3] + 24 > 100 && b[1] >= 24;
+            }
+            Row(title, m.Get("title_at", ""), 0.55f, 1.0f);
+            Row(value, m.Get("value_at", ""), 0.22f, 0.58f);
+            Row(timer, m.Get("timer_at", ""), 0.0f, 0.24f);
             rt.offsetMin = rt.offsetMax = Vector2.zero;
             var lr = lines.GetComponent<RectTransform>();      // under the panel; over it at the bottom
-            lr.anchorMin = new Vector2(0.04f, p == "bottom" ? 1.04f : -0.9f);
-            lr.anchorMax = new Vector2(0.96f, p == "bottom" ? 1.9f : -0.04f);
+            lr.anchorMin = new Vector2(0.04f, over ? 1.04f : -0.04f - high);
+            lr.anchorMax = new Vector2(0.96f, over ? 1.04f + high : -0.04f);
         }
         back.color = Colour(m.Get("panel_color", "000000b0"));
         Style(title, m.Get("font_title", ""), m.Get("title_color", "ffffff"));

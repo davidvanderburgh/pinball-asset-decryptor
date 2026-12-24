@@ -373,7 +373,7 @@ def title_h(port):
     """cgr_title.h: the title's program and, on a WPC remake, where its ROM keeps the scores and its optos."""
     if is_z5(port):
         return ("/* %s - %s (PAD-2384) */\n#define CGR_PROGRAM \"%s\"\n#define CGR_SLUG \"%s\"\n"
-                % (GEN_MARK, port["title"], port["program"], port["game"]))
+                "#define CGR_MAKER \"Chicago Gaming\"\n" % (GEN_MARK, port["title"], port["program"], port["game"]))
     r = port["ram"]
     optos = ", ".join(str(n) for n in port.get("optos") or ()) or "0"
     return ("/* %s - %s (PAD-2162) */\n"

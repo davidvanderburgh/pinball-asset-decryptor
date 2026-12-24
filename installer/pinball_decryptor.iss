@@ -249,6 +249,12 @@ Source: "{#ProjectDir}\tools\cgc_emu\*"; DestDir: "{app}\tools\cgc_emu"; \
 Source: "{#ProjectDir}\tools\cgcpf_emu\*"; DestDir: "{app}\tools\cgcpf_emu"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.img"
+; Tales of the Arabian Nights' custom modes (PAD-2384): the port, the examples
+; and the BUILT library Write puts into the game program (modes\prebuilt\*.so
+; and *.bin), so neither may ever join the excludes.
+Source: "{#ProjectDir}\tools\pedretti_emu\*"; DestDir: "{app}\tools\pedretti_emu"; \
+    Flags: recursesubdirs ignoreversion; \
+    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log"
 ; The video-mode player (tools/padvm, PAD-1677): runs the custom video modes
 ; of Spike 1, AP, BoF, DP, PB and Spooky games.  It carries BUILT files - padvm_fast.so,
 ; padvm_pbio.so, padvm_py.so - so .so must never join the excludes.

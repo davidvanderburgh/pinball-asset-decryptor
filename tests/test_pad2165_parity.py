@@ -79,7 +79,7 @@ class ParityMatrixTest(unittest.TestCase):
 
 _S23 = "Spike 3,Spike 2"
 _TWELVE = "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 3,Spike 2,Spike 1,SAM"
-_FORMS = "AP,BoF,CGC,DP,JJP,PB,Spooky,Spike 3,Spike 2,Spike 1"
+_FORMS = "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 3,Spike 2,Spike 1"
 
 #: PAD-2355: which platforms have each feature, checked against the app by hand
 EXPECTED = {

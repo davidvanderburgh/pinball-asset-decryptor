@@ -36,7 +36,7 @@ The last row is how much of what could apply each platform has.
 | Key Server | · | · | · | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | · |
 | Multi-boot | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Test Card | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
-| Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Attract | PAD-2358 | PAD-2358 | · |  | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Video Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Play Options | PAD-2370 | PAD-2370 | · |  | · | PAD-2370 | PAD-2370 |  | PAD-2370 | · | PAD-2370 | ✓ | ✓ |  | · | · | · |
@@ -102,8 +102,8 @@ The last row is how much of what could apply each platform has.
 | Fast multi-boot build and update |  |  | · |  | · |  | PAD-2408 |  |  | · |  | PAD-2408 | ✓ |  | · | · | · |
 | My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Captions |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Co-op play | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
-| Handicap | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Co-op play | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Handicap | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Competition | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Saved progress | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Change the game's own modes | ✓ | PAD-2368 | · |  | · | ✓ | ✓ |  | PAD-2368 | · | PAD-2368 | ✓ | ✓ |  | · | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 61% | 62% | 29% | 44% | 15% | 64% | 78% | 34% | 70% | 15% | 73% | 95% | 100% | 50% | 79% | 15% | 36% |
+| **Share of what applies** | 61% | 62% | 29% | 44% | 15% | 64% | 78% | 38% | 70% | 15% | 73% | 95% | 100% | 50% | 79% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 

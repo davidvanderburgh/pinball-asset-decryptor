@@ -163,41 +163,43 @@ by the network update check.
 No emulator runs a Pi 5 TOTAN, so the rebuilt files were proven by decoding
 them again and comparing bytes, not by playing them on the machine.
 
-## Custom modes: the map and how to prove it (PAD-2384)
+## Custom modes (PAD-2384)
 
-Not in the app yet. `pp` is the same engine as Cactus Canyon's `pin`, so the
-rules host (`plugins/cgc/padrules_z5.c`) and the shared core fit it. What
-follows was read from `pp` 0.992 (sha256 11fcf06f…), which has its symbols.
+`pp` 0.992 is the same engine as Cactus Canyon's `pin`, so the rules host is
+the same source, `plugins/cgc/padrules_z5.c` (its `__aarch64__` halves), around
+the shared core `tools/padvm/padrules.h`. `pp` exports its names, so the
+library finds them with `dlsym`. Only 0.992 is accepted: the port holds a
+checksum of the program's code, which the Text tab's edits do not touch.
 
-- **The same, found by name:** `NVP_get_scores` 0x167dec, `z5_nvram_read`
-  0x168158, `sys` 0x777540, `sys_get_players` 0x18242c, `sys_get_player_up`
-  0x182490, `sys_get_ball` 0x18255c, `z5_sw_get` 0x15ce2c (0 to 0x50),
-  `z5_sol_fire` 0x15be88, `z5_sol_hold` 0x15bfec, `z5_sol_off` 0x15bf54,
-  `sys_sound_req` 0x198458, `z5_gameloop` 0x1523b8,
-  `game_gameloop_post_sleep` 0xaa5dc. Names are in `hook_switch_names`
-  0x329b50, `hook_lamp_names` 0x32a3b0 and `hook_coil_names` 0x328b00.
-- **Different offsets:** the ball is at `sys` + 0x170, not + 0x120. Use the
-  getters.
-- **Different lamps:** there is no `z5_lamp_override` and no
-  `*_wms_to_cgc_map`. Lamps are colour LEDs: `sys_lamp_on(lamp, matrix)`
-  0x1884e0, `g_lamp_matrix` 0x76fc58, `an_lamp_to_led_map` 0x251f78,
-  `z5_led_isr` 0x14f650. A mode's lamps have to be put on after the game
-  writes its LEDs. That path is not read yet.
-- **Loading the library:** the service starts `/home/pi/pp.sh`, and an update
-  only writes inside `/home/pi/pp`, so it cannot change that script. The idea
-  to test is adding the library to `pp`'s own needed-library list. Read
-  `update/game-updater-v2/game-update.sh` first (its checksum, file list and
-  what it does when a start fails).
+**Getting it onto the machine.** The USB update copies `pp`, `andata/dtt.so`,
+`andata/i2c.so` and `andata/usb.so`, and nothing else in the `update` folder
+but its own updater scripts. So everything goes inside `pp`
+(`tools/pedretti_emu/modes/mkpedmodes.py`):
 
-It starts without a Raspberry Pi: `scripts/totan_boot_pad2384.sh` runs `pp`
-under `qemu-aarch64` from a public SD image, past "load end" and
-`sys_setup()` into its main loop, without its FAST boards. Left to do, in
-order:
+    [stock pp, with a stub in the unused room after its code]
+    [pad_rules.so] [the modes, as data] [48-byte tail: where each one is]
 
-1. **A picture.** Frames are blank. The first suspect is the display stand-in
-   (`scripts/totan_shim_pad2384.c`), which keeps its own buffer number.
-2. **Switches.** Stand in for the FAST boards on `/dev/ttyAMA2` to `4`, or
-   set the switch entries in memory.
-3. **A game.** Start one, then read score, players and ball by the getters.
-4. **Lamps.** Prove the LED path, then run the same host with a TOTAN port:
-   score, lamps and shots, the checks Cactus Canyon passed.
+The stub (`totan_stub.c`) is the program's first init function. It copies the
+library into memory, loads it and goes on with the program's own start. If any
+part is missing or broken, the stock game runs. Write does this on its own
+copy, so the project's `update/pp` never holds modes.
+
+The library and the stub are built once by `build_totan.py` into `prebuilt/`.
+`sources.json` there holds the checksums of what they were built from, and a
+test fails when a source moves on without them.
+
+**What differs from Cactus Canyon:**
+
+- The ball number is at `sys` + 0x170. The getters are used instead.
+- Lamps are colour LEDs, 304 bytes each at `g_z5_led`: a mode at +4, six layers
+  of 40 bytes from +8, and a colour slot at +0xf8. A mode's lamp switches its
+  LEDs to the bottom layer and writes the colour slot, and gives the game's
+  setting back when it lets go.
+- Light-beam switches read 1 while the beam is clear.
+- `sys_sound_req` obeys the game's sound priorities, so a mode's sound is not
+  heard while a more important one plays.
+
+**Proving it without a machine.** `scripts/totan_boot_pad2384.sh` runs `pp`
+under `qemu-aarch64` with a stand-in for its FAST boards and display
+(`scripts/totan_shim_pad2384.c`) and plays a list of switch hits. The log shows
+the score, lamps, coils, sounds and the library's own lines.

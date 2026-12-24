@@ -181,6 +181,8 @@ class Capabilities:
     # Cactus Canyon) - the same mode files and rules core, hosted in the remake's game program
     # (plugins/cgc/padrules_cgc.c, padrules_z5.c) and put in by the Write tab.  See plugins/padrules_modes.py and webui/modes_proc.py.
     cgc_modes: bool = False
+    #: PAD-2384: custom modes for a Pedretti game (Tales of the Arabian Nights), put into its update by Write
+    pedretti_modes: bool = False
     # PAD-2119: the Video Modes tab on a maker with no mode maker of its own, where the video mode engine still
     # delivers: Barrels of Fun, Dutch Pinball and American Pinball (the tab's "Make the machine's files", from the
     # game's own update or package: core/video_mode/deliver.py), Chicago Gaming (its Write builds the project's video

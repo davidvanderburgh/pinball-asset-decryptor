@@ -1707,6 +1707,12 @@ says why it is not there.
   `start_on` works, `ball_save` and `panel` do not. The library's line goes
   into `service.sh`. While a video mode plays, a custom mode waits and then
   goes on with the time it had left.
+- **Tales of the Arabian Nights** (Pedretti Gaming, version 0.992 only). The
+  same engine as Cactus Canyon's, on a 64-bit Raspberry Pi, with the same keys.
+  Port: `tools/pedretti_emu/modes/ports/TOTAN.json`. Its lamps are colour LEDs,
+  so `lamp_color` works. Write puts the modes inside the update's game program
+  (`mkpedmodes.py embed`). Funhouse 2.0 runs a different program and is left
+  out.
 
 ## How a mode behaves
 

@@ -19355,6 +19355,82 @@ static const char *frame_first_in(int n, const int *own, int folders, const char
     return its[0] >= 0 ? own_challenge[own[its[0]]].name : cmp[own[-1 - its[0]]];
 }
 
+/* Simon (2026-12-24: "the user selects coop and presses start. The game should just start with the DEFAULT which has been
+ * set in the service menu. This bypasses the sub menu altogether"): what Start plays on a folder that is not open.
+ * modeselect.cfg `fstart <folder path>|<entry's path>` is the owner's choice (`fstart <folder path>|` a normal game);
+ * with none, a folder that begins with a co-op, team, STANDARD or challenge game plays that game at the version the
+ * service menu has as its default now, and any other folder a normal game */
+#define FSTARTS_N 64
+static struct { char folder[FRAME_PATH_MAX]; char entry[FRAME_PATH_MAX + 40]; } fstarts[FSTARTS_N];
+static int fstarts_n;
+static void fstart_line(const char *p)
+{
+    unsigned l = 0;
+    while (p[l] && p[l] != '|') l++;
+    if (p[l] != '|' || !l || l >= sizeof fstarts[0].folder || fstarts_n >= FSTARTS_N) return;
+    str_copy(fstarts[fstarts_n].folder, sizeof fstarts[0].folder, p, l);
+    str_copy(fstarts[fstarts_n].entry, sizeof fstarts[0].entry, p + l + 1, sizeof fstarts[0].entry);
+    fstarts_n++;
+}
+static unsigned frame_default_style(unsigned kind);     /* below, with the version rules */
+static int frame_entry_playable(int k)
+{
+    return own_challenge[k].stock != FRAME_HOLD_STOCK;
+}
+/* the own_challenge index Start plays on the closed folder `path`, -1 a normal game */
+static int frame_folder_plays(int n, const int *own, const char *path)
+{
+    char c[40], full[FRAME_PATH_MAX + 40];
+    int i, k, first = -1, pass;
+    unsigned kind, want;
+    for (k = 0; k < fstarts_n; k++)
+        if (str_eq(fstarts[k].folder, path)) break;
+    if (k < fstarts_n) {
+        if (!fstarts[k].entry[0]) return -1;
+        for (i = 0; i < n; i++) {
+            pm_snprintf(full, sizeof full, "%s/%s", own_challenge[own[i]].folder, own_challenge[own[i]].name);
+            if (frame_entry_playable(own[i]) && str_eq(full, fstarts[k].entry)) return own[i];
+        }                                                   /* (switched off on this machine: as with no choice) */
+    }
+    for (i = 0; i < n && first < 0; i++)
+        if (frame_path_under(own_challenge[own[i]].folder, path, c, sizeof c)) first = i;
+    if (first < 0 || !FRAME_IS_COOP(own_challenge[own[first]].stock)) return -1;
+    kind = (unsigned)(FRAME_COOP_STOCK - own_challenge[own[first]].stock) / 4u;
+    want = frame_default_style(kind);
+    for (pass = 0; pass < 2; pass++)                        /* one without a timer first */
+        for (i = first; i < n; i++) {
+            int s = own_challenge[own[i]].stock;
+            unsigned st;
+            if (!FRAME_IS_COOP(s) || (unsigned)(FRAME_COOP_STOCK - s) / 4u != kind || (!pass && own_minutes[own[i]])
+                || !frame_path_under(own_challenge[own[i]].folder, path, c, sizeof c)) continue;
+            st = (unsigned)(FRAME_COOP_STOCK - s) % 4u;
+            if (!st || st == want) return own[i];
+        }
+    return own[first];
+}
+/* the only entry of folder `path` when it is a co-op, team or game entry: nothing to choose in it, so the folder is that
+ * entry (STYLE SELECTION at Default only leaves CO-OP PLAY one version). -1: it opens */
+static int frame_folder_lone(int n, const int *own, const char *path)
+{
+    char c[40];
+    int i, at = -1;
+    for (i = 0; i < n; i++) {
+        if (!frame_path_under(own_challenge[own[i]].folder, path, c, sizeof c)) continue;
+        if (at >= 0) return -1;
+        at = own[i];
+    }
+    return at >= 0 && FRAME_IS_COOP(own_challenge[at].stock) ? at : -1;
+}
+/* the open level's folder step `name`: its path */
+static const char *frame_path_of(const char *name)
+{
+    static char p[FRAME_PATH_MAX + 40];
+    if (frame_path[0]) pm_snprintf(p, sizeof p, "%s/%s", frame_path, name);
+    else str_copy(p, sizeof p, name, sizeof p);
+    return p;
+}
+static int frame_twin(int k);                               /* below, with the version rules */
+
 static unsigned frame_act_id(void);         /* the Action button folders open with, 0 none */
 static int frame_folder = -1;               /* PAD-1715: the open folder (its first mode's position), -1 none */
 static int frame_shows_folder = -1;         /* the folder the entry shows as a step now, -1 a mode */
@@ -19447,9 +19523,11 @@ static int flist_n_helps;
 #define PW_HELP_BACK 8
 #define PW_HINT_PLAY 9                          /* Simon (2026-12-15): on an entry that plays - none: the game's own */
 #define PW_ALT_OPEN 10                          /* Simon (2026-12-23): a closed folder's swapping text */
-#define PW_N 11
+#define PW_HINT_PICKED 11                       /* Simon (2026-12-24): a folder whose entry Action chose */
+#define PW_N 12
 static const char *const pw_keys[PW_N] = { "group", "back", "hint_open", "hint_back", "hint_hold", "help_entry",
-                                           "help_folder", "help_hold", "help_back", "hint_play", "alt_open" };
+                                           "help_folder", "help_hold", "help_back", "hint_play", "alt_open",
+                                           "hint_picked" };
 static char pw_words[PW_N][64];
 static const char *pw_word(int k, const char *pad)
 {
@@ -19935,6 +20013,15 @@ static int fact_held;                               /* Action down on the menu, 
 static void flist_color_line(const char *p);        /* the List's drawing, below */
 static unsigned long fhold_need = 1000ul;
 static int fact_entry_none;
+/* Simon (2026-12-24, with Nathan Hestley: "the action button should be the primary selector not the start button as the
+ * start button should be reserved for starting games and adding players"): modeselect.cfg `action_entry pick` - Action
+ * on an entry inside a folder chooses it: the menu goes back to its top level with that folder showing the entry, and
+ * Start begins it. Opening the folder again, or a flipper, forgets it */
+static int fact_pick;
+static int fpick = -1;                              /* the entry chosen (own_challenge's index), -1 none */
+static int fpick_want;                              /* Action chose the entry shown: the frame works it */
+static int fpick_seek = -1;                         /* the folder opened again: the cursor goes to this entry */
+static int fpick_shown;                             /* the folder shown now has its chosen entry under it */
 static unsigned long fone_ms;                       /* the one hold flipper down since (0: up) */
 static unsigned flist_l, flist_r;              /* modeselect.cfg's left / right flippers */
 static char flist_snap_path[FRAME_PATH_MAX];    /* where the list was before the last flipper step (a both-press undoes it) */
@@ -20293,6 +20380,34 @@ static long frame_challenge_flag(unsigned n)
     pm_snprintf(key, sizeof key, "challenge_flag_%u", n);
     return n < 8u ? pm_port_value(key, 0) : 0;
 }
+/* Simon (2026-12-24: "there are choices in the service menu that affect things like - which is the "default""): the
+ * version a game of the card's `coopgame` kind plays with none chosen - co-op's own rule (sty_menu_go): DEFAULT STYLE for
+ * co-op and the team games, NORMAL for STANDARD and a challenge unless STYLE SELECTION is at Default only */
+static int sty_default_for(unsigned kind, unsigned dflt);
+static unsigned coop_card_style(void);
+static unsigned frame_default_style(unsigned kind)
+{
+    unsigned k = kind == FRAME_GAME_KIND ? 7u : FRAME_GAME_IS(kind) ? 8u : kind;   /* STY_STANDARD, STY_CHALLENGE */
+    if (kind == FRAME_COMP_KIND || !sty_wanted()) return 1u;
+    return (unsigned)sty_grid_style(k, (unsigned)sty_default_for(k, coop_card_style()));
+}
+/* STANDARD NORMAL (or a challenge's) beside the version STYLE SELECTION at Default only plays in its place: one step */
+static int frame_twin(int k)
+{
+    int j, stock = own_challenge[k].stock, other;
+    unsigned kind, st;
+    if (!FRAME_IS_COOP(stock)) return 0;
+    kind = (unsigned)(FRAME_COOP_STOCK - stock) / 4u;
+    if (!FRAME_GAME_IS(kind) || (unsigned)(FRAME_COOP_STOCK - stock) % 4u != 1u) return 0;
+    st = frame_default_style(kind);
+    if (st <= 1u) return 0;
+    other = stock + 1 - (int)st;
+    for (j = 0; j < N_OWN_CHALLENGE; j++)
+        if (own_challenge[j].fn && own_challenge[j].stock == other && !own_unused[j]
+            && str_eq(own_challenge[j].folder, own_challenge[k].folder)) return 1;
+    return 0;
+}
+
 static int frame_coop_offered(int stock)
 {
     unsigned kinds[8], n, i, kind = (unsigned)(FRAME_COOP_STOCK - stock) / 4u, style = (unsigned)(FRAME_COOP_STOCK - stock) % 4u;
@@ -20576,6 +20691,7 @@ static void challenge_menu_frame(pm_reg *r)
             && (!FRAME_IS_COOP(own_challenge[k].stock) || frame_coop_offered(own_challenge[k].stock))
             && !own_unused[k]                                   /* Simon (2026-12-20): left in Not used */
             && !frame_base_unused(k)
+            && !frame_twin(k)                                   /* Simon (2026-12-24): its version switched off */
             && !(!moved && frame_act_id() && frame_is_version(k)))   /* PAD-2078 round 20: behind its entry's Action */
             own[n++] = k;
     for (k = 1; k < n; k++) {                                   /* ... and in the file's order (own_rank) */
@@ -20632,6 +20748,8 @@ static void challenge_menu_frame(pm_reg *r)
         frame_path[0] = 0;
         frame_released = 0;
         frame_ver_reset("a new start menu");                 /* PAD-2078 round 20 */
+        fpick = fpick_seek = -1;                             /* Simon (2026-12-24) */
+        fpick_want = 0;
         /* Simon (2026-12-17, emulator): taken over, the cursor never arrives from a game entry beside ours, so a menu
          * closed on its BACK step opened on it again - a new menu starts on its first entry */
         if (msel_takeover) frame_sub = 0;
@@ -20646,6 +20764,14 @@ static void challenge_menu_frame(pm_reg *r)
     }
     if (!frame_path[0])
         for (k = 0; k < mt; k++) items[k] = top[k];
+    if (fpick_seek >= 0) {                                   /* Simon (2026-12-24): opened again - at the entry chosen */
+        char c[40];
+        for (k = 0; k < m && frame_path[0]; k++)
+            if (items[k] >= 0 ? own[items[k]] == fpick_seek
+                : frame_path_under(own_challenge[fpick_seek].folder, frame_path, c, sizeof c) == 1
+                  && str_eq(c, frame_comp_in[own[-1 - items[k]]])) frame_sub = k;
+        fpick_seek = -1;
+    }
     frame_folder = frame_path[0] ? 0 : -1;
     if ((unsigned long)sp != frame_sp || ours_at >= cnt || list[ours_at] != entry) {   /* a new menu: append ours */
         frame_sp = (unsigned long)sp;
@@ -20698,6 +20824,27 @@ static void challenge_menu_frame(pm_reg *r)
              * hands the flippers to the start menu. The steps go round at either end */
             int both = flist_back;
             flist_back = 0;
+            if (fpick_want) {                                /* Simon (2026-12-24): Action chose the entry shown */
+                int it = frame_path[0] && frame_sub >= 0 && frame_sub < m ? items[frame_sub] : n, p = -1;
+                fpick_want = 0;
+                if (it < n)
+                    p = it >= 0 ? own[it] : frame_folder_lone(n, own, frame_path_of(frame_comp_in[own[-1 - it]]));
+                if (p >= 0 && frame_entry_playable(p)) {
+                    char c[40];
+                    frame_path[0] = 0;
+                    frame_folder = -1;
+                    m = mt;
+                    for (k = 0; k < mt; k++) items[k] = top[k];
+                    frame_sub = 0;
+                    if (frame_path_under(own_challenge[p].folder, "", c, sizeof c) == 1)
+                        for (k = 0; k < mt; k++)
+                            if (top[k] < 0 && str_eq(c, frame_comp_top[own[-1 - top[k]]])) frame_sub = k;
+                    fpick = p;
+                    frame_resay = 1;
+                    say("challenge menu: %s/%s chosen with Action - Start begins it", own_challenge[p].folder,
+                        own_challenge[p].name);
+                }
+            }
             if (frame_released) both = 0, eat = 0;           /* the start menu's flippers: the press moves the cursor */
             else {
                 if (lp || rp) {                              /* a both-press's first flipper: its step undone */
@@ -20764,7 +20911,7 @@ static void challenge_menu_frame(pm_reg *r)
     if (on) {
         int listing = frame_lists() && (frame_path[0] || msel_takeover) && !leaving && flist_font();   /* Simon
                                                               * (2026-12-13): the List; (2026-12-17) the top too */
-        int back_row;
+        int back_row, play, lone = 0;
         if (frame_overlay) listing = 0;                      /* 2026-12-24: no List over the Home Team screen */
         if (frame_sub < 0 || frame_sub >= m + (frame_backs() ? 1 : 0)) frame_sub = 0;
         back_row = frame_backs() && frame_sub == m;          /* the BACK step / row, last of every level */
@@ -20772,17 +20919,35 @@ static void challenge_menu_frame(pm_reg *r)
         name = back_row ? pw_word(PW_BACK, "BACK") : item >= 0 ? own_challenge[own[item]].name
              : frame_path[0] ? frame_comp_in[own[-1 - item]] : frame_comp_top[own[-1 - item]];
         frame_ver_entry(folders && !leaving && !back_row && item >= 0 && !own_challenge[own[item]].stock ? own[item] : -1);
-        frame_shows_folder = !back_row && item < 0 ? -1 - item : -1;   /* PAD-1715: Action on it opens it */
+        /* Simon (2026-12-24): what Start plays here - the entry shown; on a folder the entry chosen in it, else its own */
+        play = back_row ? -1 : item >= 0 ? (frame_entry_playable(own[item]) ? own[item] : -1) : -1;
+        fpick_shown = 0;
+        if (!back_row && item < 0) {
+            char c[40];
+            int there = 0;
+            lone = frame_folder_lone(n, own, frame_path_of(name)) >= 0;
+            for (k = 0; k < n; k++)
+                if (own[k] == fpick && frame_path_under(own_challenge[fpick].folder, frame_path_of(name), c, sizeof c))
+                    there = 1;
+            if (there) {
+                play = fpick;
+                fpick_shown = 1;
+            } else play = frame_folder_plays(n, own, frame_path_of(name));
+        }
+        if (fpick >= 0 && !fpick_shown) {
+            say("challenge menu: the flippers moved on - %s is no longer chosen", own_challenge[fpick].name);
+            fpick = -1;
+        }
+        frame_shows_folder = !back_row && item < 0 && !lone ? -1 - item : -1;   /* PAD-1715: Action on it opens it */
         frame_folder_name = !back_row && item < 0 ? name : "";
         frame_shows_hold = !back_row && item >= 0 && own_challenge[own[item]].stock == FRAME_HOLD_STOCK;
-        frame_shows_coop = !back_row && item >= 0 && FRAME_IS_COOP(own_challenge[own[item]].stock)
-                         ? own_challenge[own[item]].stock : 0;
+        frame_shows_coop = play >= 0 && FRAME_IS_COOP(own_challenge[play].stock) ? own_challenge[play].stock : 0;
         frame_help_now = listing || back_row ? 0 : item >= 0 ? flist_help_of(own_challenge[own[item]].folder, name)
                        : flist_help_of(frame_path, name);    /* Simon (2026-12-15): its help on the hint line */
         if (frame_shows_coop) {                              /* Simon (2026-12-15): Start on it begins it */
             fcoop.kind = (unsigned)(FRAME_COOP_STOCK - frame_shows_coop) / 4u;
             fcoop.style = (unsigned)(FRAME_COOP_STOCK - frame_shows_coop) % 4u;
-            fcoop.minutes = own_minutes[own[item]];
+            fcoop.minutes = own_minutes[play];
             fcoop.ms = pm_ms() | 1ul;
         } else fcoop.ms = 0;
         frame_shows_back = back_row;
@@ -20810,6 +20975,8 @@ static void challenge_menu_frame(pm_reg *r)
                 if (fver.open || fver.taken || !hp[frame_sub] || !hp[frame_sub][0])
                     hp[frame_sub] = sty_hint_words(fver.open, fver.taken);
             }
+            if (fpick_shown) nm[frame_sub] = own_challenge[fpick].name;   /* Simon (2026-12-24): the entry chosen */
+            if (lone) kd[frame_sub] = 0;
             nm[m] = pw_word(PW_BACK, "BACK");
             kd[m] = 3;
             ct[m] = 0;
@@ -20825,7 +20992,7 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && flist_up) pm_message_set((unsigned)msg, " ");   /* under the list: blank */
         else if (msg > 0 && msel_takeover && frame_path[0])  /* Simon (2026-12-18): inside a folder, the item under */
             pm_message_set((unsigned)msg, fver.base ? frame_ver_line(name)   /* the folder's name */
-                           : item < 0 && !back_row && falt_open_now(name) ? falt_open_now(name) : name);
+                           : item < 0 && !back_row && !lone && falt_open_now(name) ? falt_open_now(name) : name);
         if (msel_takeover && frame_overlay) shelp_show(0);   /* 2026-12-24: nor its help */
         else
         if (msel_takeover)                                   /* Simon (2026-12-18): the picked item's help, smaller,
@@ -20837,7 +21004,9 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && flist_up) ;
         else if (msg > 0 && msel_takeover && frame_path[0]) ;   /* (set above) */
         else if (msg > 0 && msel_takeover && item < 0 && !back_row)   /* 2026-12-18: a folder, its first option under */
-            pm_message_set((unsigned)msg, falt_open_now(name) ? falt_open_now(name)   /* (2026-12-23: its turns) */
+            pm_message_set((unsigned)msg, fpick_shown ? own_challenge[fpick].name
+                           : !lone && falt_open_now(name) ? falt_open_now(name)   /* (2026-12-23: its turns) */
+                           : play >= 0 ? own_challenge[play].name     /* Simon (2026-12-24): what Start plays */
                            : frame_first_in(n, own, folders, name));
         else if (msg > 0 && msel_takeover) {                 /* 2026-12-18: nothing under an entry (its help is its own */
             pm_message_set((unsigned)msg, fver.base ? frame_ver_line(0) : " ");   /* line, shelp_show) */
@@ -20860,8 +21029,10 @@ static void challenge_menu_frame(pm_reg *r)
             frame_caption(cmsg, item < 0 ? FRAME_FOLDER_STOCK(own_challenge[own[-1 - item]].stock) : own_challenge[own[item]].stock, leaving, 0);
         frame_folder_word = 0;
         if (!frame_on || frame_sub != prev_sub || frame_folder != prev_folder || frame_resay || !str_eq(prev_path, frame_path))
-            say("challenge menu: MODE CHALLENGE shows %s%s (%d of %d%s%s%s)", name,
-                back_row ? " - Action goes up a level" : item < 0 ? ", a folder - Action opens it"
+            say("challenge menu: MODE CHALLENGE shows %s%s%s%s (%d of %d%s%s%s)", name,
+                item < 0 && play >= 0 ? ", Start plays " : "", item < 0 && play >= 0 ? own_challenge[play].name : "",
+                back_row ? " - Action goes up a level" : lone ? ", its only entry"
+                : item < 0 ? ", a folder - Action opens it"
                 : frame_shows_hold ? ", a placeholder - Start begins a normal game"
                 : frame_shows_coop ? ", a co-op entry - Start begins it" : "",
                 frame_sub + 1, m, frame_path[0] ? " in " : "", frame_path, listing ? ", as a list" : "");
@@ -20869,7 +21040,8 @@ static void challenge_menu_frame(pm_reg *r)
         str_copy(prev_path, sizeof prev_path, frame_path, sizeof frame_path);
         /* Simon (2026-12-13): "Start always starts a normal game" - on a folder, a placeholder or BACK no mode is
          * picked, so Start begins the game's plain game (the pick below) */
-        own_pending = back_row || item < 0 || frame_shows_hold || frame_shows_coop ? -1 : frame_ver_pick(own[item]);
+        /* Simon (2026-12-24): a folder plays what it says it plays, too */
+        own_pending = play < 0 || frame_shows_coop ? -1 : item >= 0 ? frame_ver_pick(play) : play;
         frame_pick = own_pending >= 0;
         /* the menu applied the entry LIVE as the cursor came (the game-play mode's index, then its flags), and the
          * game's start applies that index's flags again: left on King of the Monsters, the game starts its battle with
@@ -20889,6 +21061,8 @@ static void challenge_menu_frame(pm_reg *r)
             frame_pick = 0;
             if (frame_path[0]) say("challenge menu: the cursor left MODE CHALLENGE - its folder %s shut", frame_path);
             frame_released = 0;                              /* Simon (2026-12-14): its own flippers again next time */
+            fpick = -1;                                      /* Simon (2026-12-24) */
+            fpick_shown = 0;
             frame_game_unpick(cursor < cnt ? list[cursor] : 0u);   /* Simon (2026-12-16): our challenge's flag off */
             if (cursor < cnt && list[cursor] == entry) {     /* onto the game's own entry: its pick again */
                 if (gpm) *gpm = entry;
@@ -20998,6 +21172,7 @@ static const char *frame_remind_now(void)
 static const char *challenge_frame_hint_words(void)
 {
     if (flist_up) return " ";                                /* Simon (2026-12-13): the list has its own */
+    if (fpick_shown) return pw_word_at(PW_HINT_PICKED, "START TO PLAY / ACTION TO CHANGE");   /* (2026-12-24) */
     return pw_word_at(PW_HINT_OPEN, "USE FLIPPERS TO CHANGE / ACTION TO OPEN");
 }
 
@@ -21019,7 +21194,7 @@ static const char *challenge_frame_hint_hold_words(void)
 static const char *challenge_frame_hint_play_words(void)
 {
     if (flist_up) return " ";
-    return pw_word_at(PW_HINT_PLAY, " ");
+    return pw_word_at(PW_HINT_PLAY, fact_pick && frame_path[0] ? "USE FLIPPERS TO CHANGE / ACTION TO SELECT" : " ");
 }
 
 /* the words the hint line has for kind *kind* (challenge_frame_hint_kind), 0 the game's own */
@@ -21028,7 +21203,7 @@ static const char *challenge_frame_hint_text(int kind)
     static const char *cut_of;                               /* Simon (2026-12-15): the help shown, cut to the line */
     static char cut[2][FRAME_HELP_HINT + 1];
     static int w;
-    if (kind && kind != 4 && kind != 6 && frame_help_now && frame_help_now[0] && !flist_up) {
+    if (kind && kind != 4 && kind != 6 && !(kind == 1 && fpick_shown) && frame_help_now && frame_help_now[0] && !flist_up) {
         if (frame_help_now != cut_of) {                      /* a new pointer each time the help changes */
             w ^= 1;
             str_copy(cut[w], sizeof cut[w], frame_help_now, FRAME_HELP_HINT);
@@ -21058,7 +21233,7 @@ static int challenge_frame_hint_kind(void)
     if (frame_ver_live()) return 6;                           /* PAD-2078 round 20: an entry with versions */
     return frame_shows_folder >= 0 ? 1 : frame_shows_hold ? 2 : frame_shows_back ? 3 : flist_up ? 4   /* 4: an
                                                              * entry under the List - the game's hint blank too */
-         : pw_owner(PW_HINT_PLAY) || (frame_help_now && frame_help_now[0]) ? 5 : 0;   /* Simon (2026-12-15): 5 an entry
+         : pw_owner(PW_HINT_PLAY) || (fact_pick && frame_path[0]) || (frame_help_now && frame_help_now[0]) ? 5 : 0;   /* Simon (2026-12-15): 5 an entry
                                                              * with the owner's hint, or with a help line of its own */
 }
 
@@ -21091,6 +21266,8 @@ static void challenge_frame_stale(void)
     own_pending = -1;
     frame_pick = 0;
     frame_on = 0;
+    fpick = fpick_seek = -1;
+    fpick_want = fpick_shown = 0;
     frame_ver_reset("the menu is gone");
     frame_folder = -1;
     frame_path[0] = 0;
@@ -28032,6 +28209,10 @@ static int challenge_frame_edge(unsigned id, int press)
         && (challenge_frame_hint_kind() == 4 || challenge_frame_hint_kind() == 5
             || (!challenge_frame_hint_kind() && frame_moving >= 0))) {
         frame_eat_id = id;                                    /* Simon (2026-12-14): Action on an entry does nothing */
+        if (fact_pick && frame_path[0]) {                     /* (2026-12-24) ... in a folder it chooses it */
+            fpick_want = 1;
+            return 1;
+        }
         say("challenge menu: Action on an entry of MODE CHALLENGE - kept from the game (only Start plays)");
         return 1;
     }
@@ -28054,6 +28235,9 @@ static int challenge_frame_edge(unsigned id, int press)
         if (at && at + 1 < sizeof frame_path) frame_path[at++] = '/';
         str_copy(frame_path + at, sizeof frame_path - at, frame_folder_name, 40);
     }
+    fpick_seek = fpick;                                       /* Simon (2026-12-24): opened again to change it */
+    fpick = -1;
+    fpick_shown = 0;
     frame_folder = 0;
     frame_shows_folder = -1;
     frame_sub = 0;
@@ -28358,6 +28542,9 @@ static void frame_coop_begin(void)
     }
     if (FRAME_GAME_IS(kind)) {                    /* Simon (2026-12-16): the game's STANDARD or a challenge of its own */
         unsigned own = kind == FRAME_GAME_KIND ? STY_STANDARD : STY_CHALLENGE;
+        /* Simon (2026-12-24): as co-op's own menu - no version is the default one, and STYLE SELECTION at Default only
+         * plays DEFAULT STYLE's on STANDARD too (sty_menu_go) */
+        if (sty_wanted()) style = (unsigned)sty_grid_style(own, style ? style : frame_default_style(kind));
         if (style <= 1u || !sty_wanted()) {
             say("co-op entry: Start on the practice menu's %s - the game's own game", own == STY_STANDARD ? "STANDARD"
                 : "challenge");
@@ -28376,8 +28563,14 @@ static void frame_coop_begin(void)
             STY_NAMES[smn.go_style - 1]);
         return;
     }
+    if (!style && sty_wanted()) {                             /* Simon (2026-12-24: "What should NEVER happen is that
+                                                               * this appears"): no version is the service menu's default -
+                                                               * the CHOOSE HOW TO PLAY card is not asked for */
+        style = frame_default_style(kind);
+        say("co-op entry: no version chosen - the default, %s", STY_NAMES[style - 1]);
+    }
     say("co-op entry: Start on the practice menu's %s (%s)", team_kind_name(kind), style ? STY_NAMES[style - 1]
-        : "style asked at ball 1");
+        : "the card's own style");
     if (!team_menu_kinds(kinds) || !sty_grid_count(kind)) {
         say("co-op entry: %s is switched off on this machine - a plain game", team_kind_name(kind));
         return;
@@ -28393,7 +28586,7 @@ static void frame_coop_begin(void)
         smn.go_style = sty_grid_style(kind, style);           /* a style the grid allows */
         smn.go_ms = pm_ms() | 1ul;
     } else {
-        smn.go_ms = 0;                                        /* none: the chooser asks at ball 1 */
+        smn.go_ms = 0;                                        /* none: a card with no version to pick */
         smn.team = smn.go_team;
     }
     say("co-op entry: the game begins as %s%s%s", team_kind_name(kind), style ? " " : "", style ? STY_NAMES[smn.go_style - 1] : "");
@@ -28446,6 +28639,11 @@ static void sty_begin(unsigned kind)
 {
     sty.preset = sty_menu_preset(kind);
     if (coop_regular_only()) sty.preset = 1;                  /* Simon: ALTERNATIVE MODES On - NORMAL, no chooser */
+    if (msel_takeover && !sty.preset) {                       /* Simon (2026-12-24): PAD's start menu never leaves the
+                                                               * version to a card at ball 1 */
+        sty.preset = sty_default_for(kind, coop_card_style());
+        say("styles: no version chosen on PAD's start menu - the default, %s", STY_NAMES[sty.preset - 1]);
+    }
     if (sty_default_normal(sty.preset, smn.frame_ms != 0)) {   /* PAD-1449 round 5 */
         sty.preset = sty_default_for(kind, coop_card_style());   /* PAD-1558: the card's default, else NORMAL */
         say("styles: no version chosen on the start menu (its Action was the game's: the Home Team screen) - %s%s",
@@ -45406,6 +45604,10 @@ static void msel_arm(void)
                 if (!ok || fhold_need < 300ul || fhold_need > 5000ul) fhold_need = 1000ul;
             } else if (str_eq(p, "action_entry none")) {
                 fact_entry_none = 1;
+            } else if (str_eq(p, "action_entry pick")) {      /* Simon (2026-12-24) */
+                fact_entry_none = fact_pick = 1;
+            } else if (str_starts(p, "fstart ")) {            /* ... what Start plays on a folder */
+                fstart_line(p + 7);
             } else if (str_starts(p, "list_width ")) {        /* Simon (2026-12-14): the List's width and length */
                 long v;
                 p += 11;
@@ -46475,10 +46677,12 @@ static const char *flist_help(int kind)
     static const char *const hold[5] = { "", "   HOLD LEFT FLIPPER: BACK", "   HOLD RIGHT FLIPPER: BACK",
                                          "   HOLD BOTH FLIPPERS: BACK", "   HOLD ACTION: BACK" };   /* Simon (2026-12-14):
                                                                      * the modder's hold (Action's: 2026-12-19) */
+    if (kind == 1 && fpick_shown) return pw_word_at(PW_HINT_PICKED, "START TO PLAY / ACTION TO CHANGE");   /* (2026-12-24) */
     pm_snprintf(w, sizeof w, "%s%s", kind == 1 ? pw_word_at(PW_HELP_FOLDER, "FLIPPERS: UP / DOWN   ACTION: OPEN   START: PLAY")
                 : kind == 2 ? pw_word_at(PW_HELP_HOLD, "FLIPPERS: UP / DOWN   NOT SET UP YET")
                 : kind == 3 ? pw_word_at(PW_HELP_BACK, "FLIPPERS: UP / DOWN   ACTION: BACK")
-                : pw_word_at(PW_HELP_ENTRY, "FLIPPERS: UP / DOWN   START: PLAY"),     /* Simon (2026-12-15): the folder's own */
+                : pw_word_at(PW_HELP_ENTRY, fact_pick && frame_path[0] ? "FLIPPERS: UP / DOWN   ACTION: SELECT   START: PLAY"
+                                            : "FLIPPERS: UP / DOWN   START: PLAY"),     /* Simon (2026-12-15): the folder's own */
                 pw_owner(PW_HELP_ENTRY + (kind == 1 ? 1 : kind == 2 ? 2 : kind == 3 ? 3 : 0)) ? "" : hold[fhold_side >= 0 && fhold_side <= 4 ? fhold_side : 0]);
     return w;
 }

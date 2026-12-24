@@ -1181,6 +1181,8 @@ def describe(op):
     if k == "add_text":
         return 'added text "%s"' % op["text"]
     if k == "look":
+        if op.get("full_frame"):                # PAD-2440: the Video tab's Full frame tick
+            return "clips shown at full frame"
         if set(op) <= {"op", "node", "kf"} and _look_hides(op):
             return "hidden: the saved scene does not have it"
         return "placed as in the saved scene"

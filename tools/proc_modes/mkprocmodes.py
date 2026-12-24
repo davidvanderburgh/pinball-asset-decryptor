@@ -121,12 +121,13 @@ def check(mode_dir, port, blocks=True):
 check_modes = check
 
 
-def stage(mode_dir, pad_dir, port, stock=None):
-    """The pad/ folder on disk: the rig's Try it overlay (run_game.sh's PADMODES_DIR) -> its path."""
+def stage(mode_dir, pad_dir, port, stock=None, watch=None):
+    """The pad/ folder on disk: the rig's Try it overlay (run_game.sh's PADMODES_DIR) -> its path.
+    *watch* (core/block_watch.Watched): its Blocks modes are built to be watched as they run (PAD-2427)."""
     _, problems = check(mode_dir, port)
     if problems:
         raise Refused("the modes have problems:\n  " + "\n  ".join(problems))
-    return ms().stage(mode_dir, pad_dir, port)
+    return ms().stage(mode_dir, pad_dir, port, **({"watch": watch} if watch else {}))
 
 
 def pad_files(mode_dir, port):

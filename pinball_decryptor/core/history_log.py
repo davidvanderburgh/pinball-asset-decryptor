@@ -26,6 +26,9 @@ import time
 
 FILE_NAME = ".history.log"
 
+#: called with the folder after each :func:`record` (any thread; the time machine's, PAD-2343)
+WATCHERS = []
+
 
 def path_for(assets_dir):
     """Where *assets_dir*'s history file lives (the file may not exist yet)."""
@@ -50,6 +53,8 @@ def record(assets_dir, events):
                 f.write("%s  %s\n" % (stamp, ev))
     except OSError:
         pass
+    for fn in list(WATCHERS):
+        fn(assets_dir)
 
 
 def diff_assignments(kind, old, new):

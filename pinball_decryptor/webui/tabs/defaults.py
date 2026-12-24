@@ -387,6 +387,11 @@ class DefaultsTab(TabService):
                     pass
         self._stage_job = self._log_job = None
 
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self.on_close()
+        self._image_path = self._logged = None
+
     def _sync_image(self):
         """The card image mirrors the Extract tab (batch 21): resync on every
         visit and (re)load whenever it changed."""

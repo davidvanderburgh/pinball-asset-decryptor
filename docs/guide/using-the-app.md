@@ -490,6 +490,7 @@ machine, and each tab's **?** explains its own controls.
 - **Search by content (Images and Video):** tick it, then type what a picture or clip shows, like *explosion* or a character's name. PAD looks at every picture and clip once, on your computer, and keeps what it learned in the project folder.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
+- **Fan out on Scenes:** spreads the scene's layers apart so you can see what is under what. Click a layer to pick it, and the scene folds flat again.
 
 ### Translate (Replace Text and Replace Audio)
 
@@ -947,8 +948,15 @@ it again restores the whole setup.
   apart in the taskbar.
 - **ⓘ** beside the project folder shows its file counts, sizes and how many
   files are changed.
-- **Change history…** (folder button) opens the project's `.history.log`:
-  every pick, edit, build and revert with its date and time.
+- **Change history…** (folder button) lists the earlier states of the
+  project, with every pick, edit, build and revert between them. **Go back to
+  this point** puts the whole project back the way it was then (sounds,
+  videos, images, text, fonts, scenes, colors, modes and settings). How it is
+  now is kept too, so you can return to it.
+- **When PAD keeps a state:** when you open or close the project, a few
+  minutes after a change, and before a Write, an Extract, a Reset, a Revert
+  all or an import. The copies take at most 5 GB of the project folder. You
+  can change that, or turn it off, at the top of the Change history list.
 - **Relink moved files…** (folder button) fixes a project moved to another
   PC or drive. Point it at the folder that holds your files now; nothing
   is copied or written until you press Relink.

@@ -11,7 +11,7 @@
 #   CGCPF_RIG     $CGCPF_ROOT/rig<slot>         this run: the overlay (upper,
 #                 work, root), io/ (the game sees it at /pfrig/io: io.bin,
 #                 fb.bin, shim.log), tmp/ (its /tmp: z4.log), logs, pids
-#   CGCPF_NV      $CGCPF_ROOT/nv<slot>/<build>  the FRAM (settings, audits,
+#   CGCPF_NV      $CGCPF_ROOT/nv<slot>/<title>  the FRAM (settings, audits,
 #                 high scores), kept between runs (CGCPF_FRESH=1 starts over)
 #   CGCPF_SHIM    pfshim.so (build.sh)
 CGCPF_TOOLS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -62,11 +62,12 @@ cgcpf_find_game() {
     done
     return 1
 }
-# Every other process of this slot (pfball.py, the namespace shell), found
-# by this rig's marker in their environment.
-cgcpf_slot_pids() {
+# Every other process of this slot (pfball.py, the namespace shell, the sound,
+# the picture window; or only those matching <pattern>), found by this rig's
+# marker in their environment.
+cgcpf_slot_pids() {     # [<pattern>]
     local p
-    for p in $(pgrep -f 'pfball\.py|cgcpf_emu/ns\.sh|rig[0-9]+/ns\.sh'); do
+    for p in $(pgrep -f "${1:-pfball\.py|cgcview\.py|pbioaudio\.py|cgc_emu/sound\.sh|cgcpf_emu/ns\.sh|rig[0-9]+/ns\.sh}"); do
         tr '\0' '\n' 2>/dev/null < "/proc/$p/environ" | grep -qx "CGCPF_MARK=$CGCPF_RIG" && echo "$p"
     done
 }

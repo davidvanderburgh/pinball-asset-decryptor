@@ -293,6 +293,10 @@ class AttractTab(TabService):
         var = getattr(self.window, "write_assets_var", None)
         return ((var.get() if var is not None else "") or "").strip()
 
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._project = self._rec = None
+
     def on_project(self, folder):
         if self.shown() and not self._mk_publish():      # PAD-1546: else on_show reads it
             self._read()

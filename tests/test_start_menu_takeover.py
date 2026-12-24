@@ -44,6 +44,9 @@ static char own_order[OWN_MENU_MAX][16], own_hide[OWN_MENU_MAX][16];
 static unsigned own_order_n, own_hide_n;
 static unsigned long own_menu_sp, team_frame_sp;
 static unsigned team_frame_at, team_frame_n;
+static unsigned own_menu_raw[OWN_MENU_MAX], own_menu_raw_n, comp_frame_at;
+static int own_menu_placed;
+static unsigned long comp_frame_sp;
 static int msel_takeover;
 static long pm_port_value(const char *k, long d)
 {
@@ -408,7 +411,7 @@ def test_the_lists_look_and_the_way_back_are_settings_on_the_card():
         assert bit in src
     pm = open(os.path.join(os.path.dirname(__file__), "..", "pinball_decryptor", "webui", "static", "js", "tabs",
                            "practice_map.js"), encoding="utf-8").read()
-    assert "List look" in pm and "Show how to go back" in pm and "pm-l-timer" in pm
+    assert "List look" in pm and "Swap text in folders" in pm and "pm-l-timer" in pm
 
 
 def test_the_hold_bar_is_on_by_default_moves_and_has_its_own_colours():

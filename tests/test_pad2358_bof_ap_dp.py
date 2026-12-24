@@ -109,6 +109,47 @@ def test_a_sound_the_game_keeps_nowhere_is_left_out(manufacturers_by_key):
     assert o["slots"][odd] and not o["slots"][list(names)[0]]
 
 
+SONG = "assets/sounds/music/rooms/a_song_01.wav"         # as the games' music: in no list of the title's port
+
+
+def _with_song(tmp_path):
+    """(the project's root, its files) of a Barrels of Fun extract with a song of the game's in it."""
+    root = tmp_path / "extract"
+    song = "pck/_EDITABLE ASSETS/a_song_01-%s.wav" % hashlib.md5(("res://" + SONG).encode()).hexdigest()[:6]
+    names = list(_sounds("bof")) + [song]
+    for rel in names:
+        _wav(root / rel)
+    side = root / "pck" / (SONG + ".import")
+    side.parent.mkdir(parents=True)
+    side.write_text("")
+    return str(root), names, song
+
+
+def test_a_song_the_port_does_not_list_is_found_in_the_project(manufacturers_by_key, tmp_path):
+    root, names, song = _with_song(tmp_path)
+    assert SONG not in ME.module("bof").load_port(LABEL["bof"])["sound_paths"].values()
+    assert ME.game_path("bof", LABEL["bof"])(song) == ""
+    assert ME.game_path("bof", LABEL["bof"], root)(song) == SONG
+    assert not manufacturers_by_key["bof"].sound_modes_offer(root, names)["slots"][song]
+    staged_changes.save(root, {"sound_modes": {"count": 2, "names": ["Stock", "Mine"],
+                                               "slots": {song: {"2": _wav(tmp_path / "mine.wav")}}}})
+    ME.sync("bof", LABEL["bof"], root)
+    cfg = open(MS.cfg_path(ME.module("bof").title_dir(LABEL["bof"])), encoding="utf-8").read()
+    assert SONG in cfg
+
+
+def test_the_lights_page_names_a_song_as_the_game_plays_it(tmp_path):
+    from pinball_decryptor.webui.tabs import lights as L
+    root, _names, song = _with_song(tmp_path)
+    slot = types.SimpleNamespace(rel_path=song, abs_path=os.path.join(root, song), duration=90.0, info=object())
+    audio = types.SimpleNamespace(_scan_dir=root, _slots=[slot], _assign={})
+    page = types.SimpleNamespace(_maker_port=ME.module("bof").load_port(LABEL["bof"]), _maker_label=LABEL["bof"],
+                                 _project_folder=lambda: root,
+                                 window=types.SimpleNamespace(service=lambda name: audio))
+    got = L.LightsTab._maker_songs(page, "bof")
+    assert [(s["key"], s["name"]) for s in got] == [("a_song_01", "a_song_01")]
+
+
 # ------------------------------------------------------------------------------------------------------- the Write
 @every_project
 def test_a_write_names_each_sound_as_the_game_does(project, tmp_path):
@@ -214,3 +255,33 @@ def test_light_shows_are_where_the_strips_are():
     assert [(r["row"], len(r["lamps"])) for r in lab] == [("SPEAKER_LEFT", 28), ("SPEAKER_RIGHT", 28)]
     for key in ("ap", "dp"):
         assert ML.rows(ME.module(key).load_port(LABEL[key])["lamps"]) == []
+
+
+def test_the_lights_page_has_no_row_for_lights_the_game_lacks(tmp_path):
+    """Barrels of Fun's strips are on the backbox: a new show there gets no cabinet steps, and the page says so."""
+    from pinball_decryptor.webui.tabs import lights as L
+
+    class Page(L.LightsTab):
+        def __init__(self):
+            self.got = {}
+
+        def set(self, **kw):
+            self.got.update(kw)
+
+        def get(self, k, d=None):
+            return self.got.get(k, d)
+
+        _paint = _songs_now = lambda self, *a: None
+        _save = lambda self, what="": True
+        _song_keys = lambda self: {}
+        _maker = lambda self: "bof"
+        _maker_title = lambda self: (LABEL["bof"], str(tmp_path))
+
+    p = Page()
+    p._maker_read("bof")
+    assert p.got["intro"] == L.BACKBOX_INTRO and {x["lane"] for x in p.got["lights"]} == {1}
+    assert p.new_show("rainbow") == 0
+    assert p._shows[0]["blades"] == [] and p._shows[0]["speakers"]
+    p._maker_lights = [dict(x, lane=i % 2) for i, x in enumerate(p.got["lights"])]
+    p.new_show("rainbow")
+    assert p._shows[1]["blades"] and p._shows[1]["speakers"]

@@ -208,6 +208,8 @@ def port_songs(maker, port):
     audio of the game's). JJP: its ``se_BG_`` sounds; Spooky: its ``music``; PB: sounds whose name says music."""
     port = port or {}
     names = []
+    if maker == "bof":          # PAD-2358: its port names no music, and a sound there goes by another name than its file
+        return names
     if maker == "spooky":
         names = [n for n in port.get("music") or () if isinstance(n, str)]
     else:

@@ -57,10 +57,16 @@ def label_for_project(key, project):
     return guess_label(key, rels)
 
 
-def game_path(key, label):
-    """rel -> where the game keeps that file (the end of its path on the machine), or ``""`` when it can't be told."""
+def game_path(key, label, project=""):
+    """rel -> where the game keeps that file (the end of its path on the machine), or ``""`` when it can't be told.
+    A Barrels of Fun sound's is read off the extracted *project* (its music is in no list of the title's port), then
+    off the port."""
     by_hash = {}
     if key == "bof":
+        if project:
+            from .bof.manufacturer import BOFManufacturer
+            for rel, p in BOFManufacturer().game_paths(project).items():
+                by_hash[_bof_name(rel)] = p
         paths = (module(key).load_port(label) or {}).get("sound_paths") or {}
         for p in paths.values():
             by_hash[os.path.splitext(os.path.basename(p))[0],
@@ -84,7 +90,7 @@ def sounds_offer(key, project, rels):
     label = guess_label(key, rels)
     why = "" if label else MS.NO_TITLE
     port = module(key).load_port(label) if label else None
-    return MS.offer(rels, why, slot_why=_where_why(game_path(key, label)) if label else None, port=port,
+    return MS.offer(rels, why, slot_why=_where_why(game_path(key, label, project)) if label else None, port=port,
                     project=project, picks=PICKS)
 
 
@@ -118,7 +124,7 @@ def sync(key, label, project, log=None, cancel=None):
                 "its sounds and clips play as they are.", "warning")
         return 0
     folder = CM.title_dir(label, seed=clips or sounds)
-    at, n = game_path(key, label), 0
+    at, n = game_path(key, label, project), 0
     try:
         why = clips_refusal(key, label)
         n += MC.sync(project, folder, log=log, cancel=cancel, can=lambda rel: why, at=at)

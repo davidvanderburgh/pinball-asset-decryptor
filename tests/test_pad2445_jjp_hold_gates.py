@@ -133,6 +133,21 @@ def test_an_allowed_start_goes_all_the_way_with_one_question(tmp_path):
     assert out.count("passed start 1") == 2 and "done" in out
 
 
+def test_what_an_allowed_start_starts_itself_goes_too(tmp_path):
+    """Guns N' Roses' song starts its Rock Meter from its own setup: a mode that allows the song gets a whole song."""
+    out = _fg(tmp_path, r"""
+    static int inner; inner = 0;
+    int nest(void *self) { base_runs++; if (self == &sicily) inner = f_call(&turf); return 1; }
+    count_start_p = nest;
+    H = &M; fg_sync(); letgo = &sicily;
+    CHECK(f_jump(&sicily) == 1 && inner == 1 && base_runs == 2 && asked == 1);
+    CHECK(f_call(&turf) == 0 && base_runs == 2);             /* on its own it is still refused */
+    letgo = NULL; inner = 0;
+    CHECK(f_jump(&sicily) == 0 && inner == 0 && base_runs == 2);
+    H = NULL; fg_sync(); CHECK(same());""")
+    assert "done" in out
+
+
 def test_bytes_decrypted_between_two_holds_are_kept(tmp_path):
     out = _fg(tmp_path, r"""
     H = &M; fg_sync(); H = NULL; fg_sync(); CHECK(same());

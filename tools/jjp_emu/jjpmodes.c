@@ -1866,7 +1866,8 @@ static int refuse(void *self, hvt_t *h, const char *what)
  * led to become "movabs rax, gate; jmp rax", as with the award gate below.  The
  * gate asks refuse() once.  A start that may go on runs with the game's own
  * bytes back in place, and what that start calls for the same object (a class's
- * own start jumps to the base's) goes through too.
+ * own start jumps to the base's) goes through too, and so does what it starts
+ * itself (fg_inside).
  * The bytes are read each time a function is shut, not once at install: under
  * the Sentinel envelope a function is decrypted in place by its first call. */
 #define MAX_FG 96
@@ -1876,7 +1877,7 @@ static struct {
     hvt_t any;                           /* for an object whose class the walk did not find */
 } fgs[MAX_FG];
 static int nfg, fg_over, fg_none;
-static struct { void *self; pthread_t th; int g; long at; } fgl[16];     /* the starts on their way: let through */
+static struct { void *self; pthread_t th; int g; long at; uintptr_t sp; } fgl[16];     /* the starts on their way: let through */
 
 static void fg_add(uintptr_t f, int mb, int re)
 {
@@ -1951,6 +1952,16 @@ static int fg_letting(void *self)
         if (fgl[k].self == self && pthread_equal(fgl[k].th, pthread_self())) return 1;
     return 0;
 }
+/* Called from inside a start that was let through: Guns N' Roses' song starts its Rock Meter from its own setup, and a
+ * song without it is half a song.  By the stack, not the thread alone: the game's procs may share a thread. */
+#define FG_INSIDE 65536
+static int fg_inside(void)
+{
+    uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
+    for (int k = 0; k < 16; k++)
+        if (fgl[k].self && fgl[k].sp > sp && fgl[k].sp - sp < FG_INSIDE && pthread_equal(fgl[k].th, pthread_self())) return 1;
+    return 0;
+}
 static int fg_want(int i) { return !fgs[i].bad && holder(fgs[i].mb) != NULL; }
 
 /* the game's own start or restart, let through: every gate of ours calls it here */
@@ -1959,7 +1970,8 @@ static int fg_call(uintptr_t f, void *self)
     int g = -1, k;
     for (int i = 0; i < nfg && g < 0; i++) if (fgs[i].f == (unsigned char *)f) g = i;
     for (k = 0; k < 16 && fgl[k].self; k++) {}
-    if (k < 16) { fgl[k].th = pthread_self(); fgl[k].g = g; fgl[k].at = now_ms(); fgl[k].self = self; }
+    if (k < 16) { fgl[k].th = pthread_self(); fgl[k].g = g; fgl[k].at = now_ms();
+                  fgl[k].sp = is_ours(self) ? 0 : (uintptr_t)__builtin_frame_address(0); fgl[k].self = self; }
     if (g >= 0) fg_open(g);
     if (g >= 0 && fgs[g].on) {                                    /* it cannot be opened: calling it would only come back here */
         lg("hold: %s could not be opened; not started", fgs[g].name);
@@ -1977,7 +1989,7 @@ static long fg_enter(int i, void *self)                           /* a shut star
 {
     uintptr_t f = (uintptr_t)fgs[i].f;
     const char *what = fgs[i].re ? "restart" : "start";
-    if (is_ours(self) || fg_letting(self)) return fg_call(f, self);
+    if (is_ours(self) || fg_letting(self) || fg_inside()) return fg_call(f, self);
     hvt_t *h = hvt_of(*(uintptr_t *)self);
     if (!h) {
         h = &fgs[i].any; h->vt = *(uintptr_t *)self; h->mb = fgs[i].mb;
@@ -2060,7 +2072,7 @@ static int gate_start(void *self)
         lg("WARN start gate called for an unknown class %s; starting it as a Mode", class_name(*(uintptr_t *)self));
         return mode_start_fn ? fg_call(mode_start_fn, self) : 0;
     }
-    if (refuse(self, h, "start")) return 0;
+    if (!fg_inside() && refuse(self, h, "start")) return 0;
     int r = fg_call(h->orig, self);
     passed(self, h, "start", r);
     return r;
@@ -2070,7 +2082,7 @@ static int gate_restart(void *self)
 {
     hvt_t *h = hvt_of(*(uintptr_t *)self);
     if (!h || !h->orig_re) { lg("WARN restart gate: unknown class %s; not restarted", class_name(*(uintptr_t *)self)); return 0; }
-    if (refuse(self, h, "restart")) return 0;
+    if (!fg_inside() && refuse(self, h, "restart")) return 0;
     int r = fg_call(h->orig_re, self);
     passed(self, h, "restart", r);
     return r;

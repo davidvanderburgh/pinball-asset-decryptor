@@ -28,6 +28,7 @@ class PBManufacturer(Manufacturer):
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=True, iso=True,
         replace_audio=True,
+        transcribe=True,  # PAD-2360: the words as each sound's comment
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # PB re-archives the tar member-by-member with no extension filter, so
         # a loose video clip round-trips like audio does.  The tab self-empties
@@ -74,6 +75,11 @@ class PBManufacturer(Manufacturer):
     # PB .upd extraction is pure stdlib (gzip+tar).  The optional .iso
     # path needs WSL + e2fsprogs/debugfs for Alien/Queen Clonezilla.
     prerequisites = (
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
         Prerequisite(name="debugfs", where="wsl",
                      probe="command -v debugfs",
                      reason="Alien/Queen Clonezilla .iso extraction",

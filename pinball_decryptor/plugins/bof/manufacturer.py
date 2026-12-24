@@ -187,6 +187,11 @@ def build_prerequisites(platform=None):
             probe="command -v xvfb-run",
             reason="Headless X server — GDRE Tools needs it on Linux/WSL.",
             install_hint="apt-get install xvfb (in WSL)"),
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
     )
 
 
@@ -240,6 +245,7 @@ class BOFManufacturer(Manufacturer):
         # there back into the PCK.  audio_slot_dirs() restricts the scan to
         # that folder so the dot-prefixed import cache never shows up.
         replace_audio=True,
+        transcribe=True,  # PAD-2360: the words as each sound's comment
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Replace-Video tab.  BOF ships its mode videos as plain standalone
         # Ogg Theora entries in the PCK (Dune: 297 clips, 1280x720) — not as

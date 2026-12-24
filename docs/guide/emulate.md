@@ -27,6 +27,8 @@ Pick a card image and press **Start emulator**. The real game runs in its
 own window at 60 fps, with sound, video, lamps and keyboard. It boots the
 way the machine does: splash, boot checks, then attract.
 
+- **The start is shown as steps.** A lamp lights for each one, marked Full
+  boot or From the saved boot. A step that stops the start turns red.
 - **The card is never written to.** Its game partition is mounted read
   only. A stock card and your own build both work.
 - **No time limit.** It runs until you press Stop, which then checks that

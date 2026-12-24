@@ -85,8 +85,8 @@ The last row is how much of what could apply each platform has.
 | Longer replacement sounds | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Before and after wipe | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Animated pictures |  |  | · | · | · | · | · | · | · | · |  | ✓ | ✓ | · | · | · | · |
-| Video quality report | ✓ | ✓ | · | · | · | ✓ | ✓ | PAD-2362 | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
-| Video source search | ✓ | ✓ | · | · | · | ✓ | ✓ | PAD-2362 | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Video quality report | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| Video source search | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Random clips | PAD-2358 | PAD-2358 | · | · | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Theme video look and music |  |  | · | · | · |  |  |  |  | · |  | PAD-2377 | ✓ | · | · | · | · |
 | Godot projects | · | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
@@ -110,7 +110,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 52% | 52% | 23% | 37% | 15% | 56% | 69% | 28% | 59% | 15% | 64% | 88% | 100% | 42% | 77% | 15% | 31% |
+| **Share of what applies** | 52% | 52% | 23% | 37% | 15% | 56% | 69% | 30% | 59% | 15% | 64% | 88% | 100% | 42% | 77% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 

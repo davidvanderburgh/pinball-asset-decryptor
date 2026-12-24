@@ -10,6 +10,10 @@ a project that holds nothing but them - writes that copy, and removes it.  The o
 on the card's system partition: remote access, the Wi-Fi start-up and adapter driver, and remote buttons.  The
 score feed is part of PAD's mode runtime and needs a build of the project itself, so it is not one of them, and
 the dialog says so.
+
+PAD-2380: a Spike 3 card.  Its image is 62 GB, so no copy is made: :func:`flash_job` tries the options on the image's
+system files in a scratch folder (nothing is changed), the image is flashed and checked, and then the same options go
+onto the card (``network_apply.after_flash``), under the flash's one administrator prompt.
 """
 import json
 import os
@@ -22,8 +26,12 @@ LABEL = 'Keep my network settings on this card'
 NOTE = ('This image is written with %s from this project put on it first (a copy is made, written and removed; '
         'the image file itself is not changed). A score feed is not carried: it needs a build of the project.')
 
+SPIKE3 = 'stern-spike3'
+#: the options a platform's cards have no place for: the Wi-Fi start-up is Spike 2's alone (core/wifi_card.py)
+NOT_ON = {SPIKE3: ('wifi',)}
 
-def options(project):
+
+def options(project, platform='stern-spike2'):
     """``{'ssh': {...}, 'wifi': {...}, 'buttons': {...}}``: the project's network options that are ON, as saved."""
     if not project or not os.path.isdir(project):
         return {}
@@ -32,12 +40,13 @@ def options(project):
                'buttons': card_extras.load_buttons(project)}
     except card_extras.ExtrasError:
         return {}
-    return {key: rec for key, rec in got.items() if rec and rec.get('enabled')}
+    left_out = NOT_ON.get(platform, ())
+    return {key: rec for key, rec in got.items() if rec and rec.get('enabled') and key not in left_out}
 
 
-def names(project):
+def names(project, platform='stern-spike2'):
     """What would be kept, in words: ``['remote access', 'Wi-Fi start-up (5 GHz driver too)', ...]``."""
-    on = options(project)
+    on = options(project, platform)
     out = []
     for key, name in CARRIED:
         if key in on:
@@ -45,8 +54,8 @@ def names(project):
     return out
 
 
-def said(project):
-    got = names(project)
+def said(project, platform='stern-spike2'):
+    got = names(project, platform)
     return got[0] if len(got) == 1 else ', '.join(got[:-1]) + ' and ' + got[-1] if got else ''
 
 
@@ -60,6 +69,27 @@ def stage_project(project, folder):
     with open(os.path.join(folder, '.staged_changes.json'), 'w', encoding='utf-8') as f:
         json.dump({'extras': extras}, f)
     return names(project)
+
+
+def flash_job(project, image, cancel=None, progress=None):
+    """PAD-2380: what the flash of the Spike 3 *image* puts on the card afterwards: ``{'ssh', 'buttons', 'key_file',
+    'key_image_id'}``, or None when the project has nothing on or the image has it all already.  Everything is tried
+    on a scratch copy of the image's system files first, so what cannot go on is refused (``ExtrasError``) before
+    the card is touched.  It holds public keys and the path of the user's key file, no secret."""
+    from . import network_apply, ssh_spike3
+    on = options(project, SPIKE3)
+    if not on:
+        return None
+    keys = ssh_spike3.key_for(image)
+    ssh = on.get('ssh')
+    if ssh:
+        ssh = {'enabled': True,
+               'public_keys': card_extras.validate_keys(card_extras.with_pad_key(ssh['public_keys']))}
+    buttons = {'enabled': True} if 'buttons' in on else None
+    if network_apply.to_card(image, ssh=ssh, buttons=buttons, key_source=keys, check_only=True, cancel=cancel,
+                             progress=progress) == 'already':
+        return None
+    return {'ssh': ssh, 'buttons': buttons, 'key_file': keys.path, 'key_image_id': keys._image_id}
 
 
 def staged_path(image):

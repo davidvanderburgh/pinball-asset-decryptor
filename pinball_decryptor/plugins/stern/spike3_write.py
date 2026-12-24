@@ -1411,7 +1411,7 @@ class Spike3WritePipeline(BasePipeline):
     def _run(self):
         from . import spike3, engine
         from .spike3_keys import Spike3KeyError
-        from ...core import bluetooth_card, offline_insider, ssh_card
+        from ...core import bluetooth_card, offline_insider, remote_buttons, ssh_card
         from ...core.card_extras import ExtrasError
         self._set_phase(0)  # Detect
         try:
@@ -1438,6 +1438,14 @@ class Spike3WritePipeline(BasePipeline):
                 ssh_card.validate_output(self.original_path, self.output_path)
         except ExtrasError as e:
             raise PipelineError('Offline Insider', str(e)) from e
+        try:
+            # PAD-2380: the project's remote-buttons choice (core/remote_buttons.py), which a Spike 3 build dropped
+            btn_config = remote_buttons.validate_request(self.original_path, self.assets_dir,
+                                                         key_source=self.key_source)
+            if btn_config is not None:
+                ssh_card.validate_output(self.original_path, self.output_path)
+        except ExtrasError as e:
+            raise PipelineError('Remote buttons', str(e)) from e
         # parity: dispatch, this pipeline only writes Spike 3 cards
         if not spike3.is_spike3_card(self.original_path):
             raise PipelineError("Detect", "The original is not a Stern Spike 3 "
@@ -1453,7 +1461,7 @@ class Spike3WritePipeline(BasePipeline):
                                 phase=self._set_phase,
                                 key_source=self.key_source,
                                 **({'allow_empty': True} if config is not None or bt_config is not None
-                                   or ins_config is not None or recovering
+                                   or ins_config is not None or btn_config is not None or recovering
                                    or _defaults_staged(self.assets_dir) else {}))
         except _Cancelled:
             _discard(self.output_path)
@@ -1473,8 +1481,8 @@ class Spike3WritePipeline(BasePipeline):
             if n:
                 bits.append("%d %s%s" % (n, word, "" if n == 1 else "s"))
         marker = ssh_card.pending_marker(self.output_path)
-        note = bt_note = ins_note = ''
-        if config is not None or bt_config is not None or ins_config is not None:
+        note = bt_note = ins_note = btn_note = ''
+        if any(c is not None for c in (config, bt_config, ins_config, btn_config)):
             step = 'Remote access'
             try:
                 marker.write_text('Incomplete SSH preparation; do not flash.\n')
@@ -1494,6 +1502,12 @@ class Spike3WritePipeline(BasePipeline):
                         self.original_path, self.output_path, ins_config,
                         log=self._log, cancel=lambda: self._cancelled, key_source=self.key_source)
                     self._check_cancel()
+                if btn_config is not None:
+                    step = 'Remote buttons'
+                    btn_note = remote_buttons.apply_to_build(
+                        self.original_path, self.output_path, btn_config,
+                        log=self._log, cancel=lambda: self._cancelled, key_source=self.key_source)
+                    self._check_cancel()
                 ssh_card.note_build(self.output_path, self.assets_dir)
                 marker.unlink(missing_ok=True)
             except Exception as e:
@@ -1510,7 +1524,7 @@ class Spike3WritePipeline(BasePipeline):
             marker.unlink(missing_ok=True)
         guard_note = '' if self._cancelled else self._guard_updater(marker)
         named = ' and '.join(n for n, said in (('remote access (SSH)', note), ('Bluetooth headphones', bt_note),
-                                               ('Offline Insider', ins_note)) if said)
+                                               ('Offline Insider', ins_note), ('remote buttons', btn_note)) if said)
         # PAD-2112: a Write for the Defaults tab's changes alone; the app puts them in once this is done
         dflt_note = ('The settings staged on the Defaults tab go in next.'
                      if not bits and _defaults_staged(self.assets_dir) else '')
@@ -1518,7 +1532,7 @@ class Spike3WritePipeline(BasePipeline):
         project_note = '' if self._cancelled else self._put_project()
         if project_note:
             project_note = 'The card carries %s.' % project_note
-        notes = '\n'.join(n for n in (note, bt_note, ins_note, guard_note, project_note, dflt_note) if n)
+        notes = '\n'.join(n for n in (note, bt_note, ins_note, btn_note, guard_note, project_note, dflt_note) if n)
         self._done(True, "Wrote %s to %s%s" % (", ".join(bits) or named or 'the card',
                        self.output_path, ('\n' + notes) if notes else ''))
 

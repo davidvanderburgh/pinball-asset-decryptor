@@ -79,10 +79,30 @@ def can_self_elevate():
     return _which("pkexec") is not None
 
 
+class NetworkNotKept(FlashError):
+    """PAD-2380: the image is on the card, but the project's network settings did not go on after it."""
+
+
+def _put_network(device, network, log, progress, cancel):
+    """The network settings onto the card just flashed, or :class:`NetworkNotKept`.  The flash left the card in
+    the reader (``eject=False``) for this; it is ejected here, and stays in when the settings did not go on."""
+    from . import network_apply
+    from .rawdevice import _eject_device
+    if log is not None:
+        log("The image is on the card. Putting your network settings on it...", "info")
+    try:
+        network_apply.after_flash(device, network, log=log, progress=progress, cancel=cancel)
+    except Exception as e:                      # noqa: BLE001 - the image is written: say what is not
+        text = str(e) or repr(e)
+        raise NetworkNotKept("it was canceled before they were written." if text.startswith("Canceled")
+                             else text) from e
+    _eject_device(device, log)
+
+
 def flash_image_with_privileges(image_path, device_path, *, log=None,
                                 progress=None, cancel=None, verify=True,
                                 on_verify_start=None, menu_only=False,
-                                keep_data=False, on_card=None):
+                                keep_data=False, on_card=None, network=None):
     """Flash *image_path* onto *device_path*, elevating only the write.
 
     Drop-in for :func:`core.rawdevice.flash_image_to_device` with the same
@@ -97,6 +117,10 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
 
     *on_card* is given the picture of the card (:mod:`core.card_map`,
     PAD-2347) as it fills, just before each *progress*.
+
+    *network* (``network_keep.flash_job``, PAD-2380) goes onto the card once
+    the image is written and checked, under the same prompt;
+    :class:`NetworkNotKept` when only that part failed.
     """
     # Elevation is only needed to write a *raw physical device*.  If we're
     # already Administrator/root, or the target is a plain file (backing-file
@@ -110,11 +134,16 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
     write = flash_menu_to_device if menu_only else flash_image_to_device
     # only ever handed to the whole-image write, and only when asked for
     keep = {"keep_data": True} if keep_data and not menu_only else {}
+    if network and not menu_only:
+        keep["eject"] = False                   # PAD-2380: the settings still go on it
     if is_admin() or not is_device_path(device_path):
-        return write(
+        written = write(
             image_path, device_path, log=log, progress=progress,
             cancel=cancel, verify=verify, on_verify_start=on_verify_start,
             **keep, **card_kw(on_card))
+        if network and not menu_only:
+            _put_network(device_path, network, log, progress, cancel)
+        return written
 
     if log is not None:
         log("This flash needs administrator access — approve the prompt to "
@@ -126,7 +155,8 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
             json.dump({"image": image_path, "device": device_path,
                        "verify": bool(verify),
                        "menu_only": bool(menu_only),
-                       "keep_data": bool(keep)}, f)
+                       "keep_data": bool(keep),
+                       "network": network if not menu_only else None}, f)
 
         run = _spawn_elevated_helper(ipc)
         if run is None:
@@ -316,6 +346,8 @@ def _relay_until_done(run, ipc, *, log, progress, cancel, on_verify_start,
             result.get("error")
             or ("Read canceled before completion." if reading
                 else "Flash canceled before completion."))
+    if result.get("network_not_kept"):
+        raise NetworkNotKept(result["network_not_kept"])
     if not result.get("ok"):
         raise FlashError(
             result.get("error")
@@ -692,11 +724,17 @@ def run_helper_main(argv):
                 extent=job.get("extent") or None, on_card=_on_card)
         else:
             write = flash_menu_to_device if menu_only else flash_image_to_device
+            if job.get("network") and not menu_only:
+                keep["eject"] = False           # PAD-2380: the settings still go on it
             written = write(
                 image, device, log=_log, progress=_progress, cancel=_cancel,
                 verify=verify, on_verify_start=_on_verify_start,
                 on_card=_on_card, **keep)
+            if job.get("network") and not menu_only:
+                _put_network(device, job["network"], _log, _progress, _cancel)
         _write_json_atomic(result_path, {"ok": True, "written": written})
+    except NetworkNotKept as e:
+        _write_json_atomic(result_path, {"ok": False, "network_not_kept": str(e)})
     except FlashCancelled as e:
         _write_json_atomic(result_path,
                            {"ok": False, "cancelled": True, "error": str(e)})

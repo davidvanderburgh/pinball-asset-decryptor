@@ -143,6 +143,9 @@ class FlashDialog:
     NET_NOTE = ("This image is written with %s from this project put on it first: a copy is made, written and "
                 "removed, and the image file itself is not changed. A score feed is not carried: it needs a "
                 "build of the project.")
+    #: PAD-2380: a Spike 3 card gets them after the image, with no copy made
+    NET_NOTE_S3 = ("Puts %s from this project on the card once the image is written. The image file itself is not "
+                   "changed. The machine forgets its Wi-Fi network: join it again from the machine's own menu.")
     #: PAD-1642: what the tick does NOT keep.  The Wi-Fi network a Spike 2 machine joined is one of the game's own
     #: settings (/data/nv/<game>/NVM, core/share_build.py), so a whole card written without the card's settings
     #: comes up with none: remote access on, and nothing to reach it over.  Dustin's Iron Maiden vanished that way.
@@ -255,7 +258,8 @@ class FlashDialog:
         # buttons), on unless the user turned it off - who set them up wants them on the card they write
         from ..core import network_keep as _nk
         self.net_project = network_project or ""
-        self.net_said = (_nk.said(self.net_project)
+        self.net_platform = getattr(manufacturer, "flash_network_platform", "stern-spike2")
+        self.net_said = (_nk.said(self.net_project, self.net_platform)
                          if getattr(manufacturer, "flash_keep_network", False) else "")
         self.net_offered = bool(self.net_said)
         self.net_keep = bool(self.net_offered and (not isinstance(initial_choices, dict)
@@ -371,6 +375,13 @@ class FlashDialog:
         nothing else."""
         return bool(self.net_offered and self.net_keep and self.write and not self.building
                     and not self.menu and not self.to_disk())
+
+    def _net_note(self):
+        """What the ticked "Keep my network settings" does, for this platform's card."""
+        if self.net_platform == "stern-spike3":  # parity: dispatch, options go on after the image (PAD-2380)
+            return self.NET_NOTE_S3 % self.net_said
+        return (self.NET_NOTE % self.net_said
+                + ("" if self.keeping_data() or not self.keep_offered else " " + self.NET_WIFI_NOTE))
 
     def skipping_verify(self):
         """True when the write about to start will not be read back."""
@@ -624,9 +635,7 @@ class FlashDialog:
             "net_label": self.NET_LABEL,
             "net_keep": bool(self.net_keep and not self.menu),
             "net_enabled": bool(writing and not self.menu),
-            "net_note": (((self.NET_NOTE % self.net_said)
-                          + ("" if self.keeping_data() or not self.keep_offered else " " + self.NET_WIFI_NOTE))
-                         if self.keeping_network() else ""),
+            "net_note": self._net_note() if self.keeping_network() else "",
             "verify_offered": bool(self.verify_offered
                                    and not self.to_disk()),
             "skip_verify": bool(self.skip_verify),

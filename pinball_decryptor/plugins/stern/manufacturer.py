@@ -658,10 +658,15 @@ class SternManufacturer(Manufacturer):
     def flash_keep_data(self):
         return self._era != "spike3"  # parity: Spike 3 card is encrypted, no Spike 2 /data to keep
 
-    #: PAD-1467 "Keep my network settings": make_flash_pipeline takes ``network_from=`` (a Spike 2 card only)
+    #: PAD-1467 "Keep my network settings": make_flash_pipeline takes ``network_from=``
     @property
     def flash_keep_network(self):
-        return self._era != "spike3"  # parity: Spike 3 card has no Spike 2 network files to keep
+        return self._era in ("spike2", "spike3")  # parity: Spike 1 and SAM cards have no network options to keep
+
+    #: which of the project's network options a card of this era takes (core/network_keep.py)
+    @property
+    def flash_network_platform(self):
+        return "stern-spike3" if self._era == "spike3" else "stern-spike2"  # parity: dispatch, each era has its own options
     # "Revert all changes" fallback: re-derive originals with no .orig snapshot
     # straight from the source card.
     revert_phases = ("Read source", "Restore")
@@ -1945,7 +1950,8 @@ class SternManufacturer(Manufacturer):
         return SternFlashImagePipeline(
             image_path, device_path, log_cb, phase_cb, progress_cb, done_cb,
             menu_only=menu_only, verify=verify, keep_data=keep_data,
-            network_from=network_from if self._era == "spike2" else None)  # parity: only a Spike 2 card has network files to carry over
+            network_from=network_from if self.flash_keep_network else None,
+            spike3=self._era == "spike3")  # parity: dispatch, a Spike 3 card gets its network options after the flash
 
     def make_revert_pipeline(self, source, assets_dir, rels,
                              log_cb, phase_cb, progress_cb, done_cb,

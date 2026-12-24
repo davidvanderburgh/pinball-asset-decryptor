@@ -2669,8 +2669,7 @@ class WriteTab(QueueMixin, TabService):
         self._flash = FlashDialog(
             self.ctx.loop, mfr, on_flash,
             network_project=(self.window.write_assets_var.get().strip()
-                             # parity: gap, not ported yet: network project in the flash dialog for Spike 3
-                             if getattr(mfr, "_era", "") == "spike2" else ""),
+                             if getattr(mfr, "flash_keep_network", False) else ""),
             original_size=orig_size, original_path=orig,
             initial_image=initial,
             on_build_flash=self.window.cb.get("on_build_flash"),

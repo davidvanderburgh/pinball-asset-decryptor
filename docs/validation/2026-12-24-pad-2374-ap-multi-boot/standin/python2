@@ -1,0 +1,9 @@
+#!/bin/bash
+# stand-in for the machine's python2.  A launcher runs in the rig's Python 2.7 under tools/ap_emu/py/aprun.py (the
+# game's own FakePinPROC board and window display); anything else (pkgprocess) runs as it is.
+P=/var/tmp/pad_ap/py27
+case "$1" in
+    launcher.py) echo "$(date +%T) python2 launcher.py in $(pwd)" >> $AP_RIG/starts
+        exec $P/bin/python2 -u $PAD_TOOLS/ap_emu/py/aprun.py "$@" ;;
+    *) PYTHONPATH=$STANDIN exec $P/bin/python2 "$@" ;;
+esac

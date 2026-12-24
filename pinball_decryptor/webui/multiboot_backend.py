@@ -155,6 +155,13 @@ class MultibootBackend:
     #: the preview's line.  Every update-file backend does; a CARD built that
     #: way too (Spike 3, PAD-1263), whose words stay a card's.
     own_tool: bool = False
+    #: A TEST CARD ENTRY in the menu (the builder's --test-entry): the test screens beside the games
+    test_entry: bool = False
+    #: ...what its pictures are fitted to, when not the media tool's own screen ("1920x1080")
+    test_screen: str = ""
+    #: ...and whether its menu plays the videos as hardware clips, and sounds
+    test_clips: bool = False
+    test_sounds: bool = False
 
     # ---- pure helpers -----------------------------------------------------
     def device(self, img):
@@ -164,6 +171,8 @@ class MultibootBackend:
         each build's)."""
         if self.key == "dp":
             return "stock" if img == 0 else "build%d" % img
+        if self.key in ("ap", "pb"):
+            return "stock" if img == 0 else "version%d" % img   # a version's folder (diffmulti.py)
         if self.key == "spooky":
             return "b%d" % img           # mkspkmulti.py: b0 the primary, carried whole
         if self.key == "bof":
@@ -192,6 +201,27 @@ class MultibootBackend:
                 rest = re.sub(r"[_\s]+", " ", m.group(2) or "").strip()
                 return "THE BIG LEBOWSKI", rest or ("Version %s" % m.group(1))
             return "THE BIG LEBOWSKI", re.sub(r"[_\s]+", " ", stem).strip()
+        if self.key == "ap":
+            # lov-gamecode_24.02.20.pkg; a mod PAD wrote may say more after the version
+            stem = re.sub(r"\.pkg$", "", b, flags=re.I)
+            m = re.match(r"^(.*?)-gamecode[\s_-]*(.*)$", stem, flags=re.I)
+            if m:
+                name = AP_GAME_NAMES.get(m.group(1).lower(), re.sub(r"[_\s]+", " ", m.group(1)))
+                return name.upper(), _version_words(m.group(2))
+            return re.sub(r"[_\s]+", " ", stem).strip(), ""
+        if self.key == "pb":
+            # pbap145.upd is ABBA 1.4.5, pbap412.upd Alien 4.1.2 (ABBA is at 1.x, Alien
+            # past it), pbq0210G.upd Queen 2.10G
+            stem = re.sub(r"\.upd$", "", b, flags=re.I)
+            m = re.match(r"^pbap(\d+)(.*)$", stem, flags=re.I)
+            if m:
+                return ("ABBA" if m.group(1)[0] == "1" else "ALIEN",
+                        _version_words(".".join(m.group(1)) + " " + m.group(2)))
+            m = re.match(r"^pbq0*(\d+?)(\d\d)([a-z]?)(?![a-z0-9])(.*)$", stem, flags=re.I)
+            if m:
+                return "QUEEN", _version_words("%s.%s%s %s" % (m.group(1), m.group(2),
+                                                              m.group(3).upper(), m.group(4)))
+            return re.sub(r"[_\s]+", " ", stem).strip(), ""
         if self.key == "spooky":
             # A Spooky update is named for its date or version (v2025.12.01.09.scooby,
             # tcm-1_00.pkg, code_H78.pkg), the same for a mod PAD wrote: the extension
@@ -244,6 +274,14 @@ class MultibootBackend:
             # Spooky (PAD-980): the machines' update menus list a title's own names
             # (Texas Chainsaw's tcm-N_NN.pkg), so the multi-boot keeps the primary's
             return os.path.basename(primary or "") or "lab.fun"
+        if self.key == "ap":
+            # the machine's updater takes <title>-gamecode<anything>.pkg, with no spaces
+            m = re.match(r"^([A-Za-z0-9]+)-gamecode", os.path.basename(primary or ""), flags=re.I)
+            return "%s-gamecode%s" % (m.group(1).lower() if m else "game", self.out_suffix)
+        if self.key == "pb":
+            # ...and a Pinball Brothers machine takes pb<anything>.upd
+            m = re.match(r"^pb[a-z]+", os.path.basename(primary or ""), flags=re.I)
+            return (m.group(0).lower() if m else "pb") + self.out_suffix
         if self.key == "dp":
             # the machine's update menu reads the version off the NAME, and it
             # must be one the machine has not got: '9.' and four digits from
@@ -267,6 +305,7 @@ _JJP = "tools/jjp_emu"
 
 STERN = MultibootBackend(
     key="stern", label="Stern Spike 2",
+    test_entry=True, test_clips=True, test_sounds=True,
     tool_dir=_SPIKE2, tool=_SPIKE2 + "/mkmulticard.py",
     media_tool=(_SPIKE2 + "/selectmedia.py", "prepare"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_SPIKE2 + "/ensureselect.sh",
@@ -523,6 +562,13 @@ SPOOKY_EXT_NAMES = {".scooby": "Scooby-Doo", ".beetlejuice": "Beetlejuice",
                     ".looney": "Looney Tunes", ".ed": "Evil Dead"}
 
 
+def _version_words(text):
+    """"24.02.20" -> "Version 24.02.20"; "1.4.5 -my_mod" -> "Version 1.4.5 my mod"."""
+    s = re.sub(r"[_\s]+", " ", text or "").strip(" -.")
+    s = re.sub(r"\s+-\s*", " ", s)
+    return "Version " + s if s[:1].isdigit() else s
+
+
 def spooky_game_name(name):
     n = (name or "").lower()
     for ext, game in SPOOKY_EXT_NAMES.items():
@@ -540,6 +586,102 @@ def spooky_game_name(name):
         return "Ultraman"
     return re.sub(r"\.[^.]*$", "", name or "")
 
+
+#: AMERICAN PINBALL (PAD-2374): the machine's updater replaces the game's folder with
+#: what the update holds, so ONE <title>-gamecode_<something>.pkg carries the first game
+#: whole, the menu, and of every other version the files that differ; a few lines at the
+#: top of the game's launcher ask the menu first (tools/ap_emu/mkapmulti.py, MULTIBOOT.md).
+#: Every version keeps settings and scores of its own.  Nothing needs root.
+_AP = "tools/ap_emu"
+AP = MultibootBackend(
+    key="ap", label="American Pinball",
+    tool_dir=_AP, tool=_AP + "/mkapmulti.py",
+    media_tool=(_AP + "/mkapmulti.py", "media"),
+    selector_src=_SPIKE2 + "/codeselect", ensure_tool=_AP + "/ensureapselect.sh",
+    card_flag="--pkg",
+    image_exts=(".pkg",),
+    image_types=(("American Pinball updates", "*.pkg"), ("All files", "*.*")),
+    image_noun="update (.pkg)",
+    image_pick_title="Pick an American Pinball update (.pkg) for the menu",
+    out_ext=".pkg", out_suffix="_multi.pkg", out_noun="update",
+    out_label="Multi-boot update (.pkg):",
+    empty_path_text=("No update yet. Add the updates below and the path fills itself in, "
+                     "or type where the multi-boot update should be written."),
+    medium="USB stick", medium_needed="USB stick needed:", medium_holds="stick holds",
+    flash_frame="Put it on a USB stick",
+    flash_tick="Copy the update onto a USB stick",
+    flash_detail=("Copy the finished update onto a USB stick as the only update there, and "
+                  "run the machine's own code update. The menu shows from the next "
+                  "power-up. Installing any normal update later takes it away again."),
+    build_flash_text="Build update…",
+    overhead_label="The menu, its pictures and the launcher",
+    sizes=(("8G", "8 GB"), ("16G", "16 GB"), ("32G", "32 GB"), ("64G", "64 GB")),
+    fits_re=re.compile(r"fits USB\s+(\d+G)\s+stick size\s+\d+:\s+(YES|NO)\s*\(spare\s+(-?\d+)\)"),
+    total_re=re.compile(r"^zip-size\s+(\d+)"),
+    status_checks=(("card", "Update"), ("images", "Images"),
+                   ("built", "Built"), ("ready", "Ready for the stick")),
+    max_cards=7, groups=False, compact=False, machine_volume=False,
+    volume_default=50, volume_max=100, attract_clip=False,
+    update=False, bypass=False, extract=False, read_card=False,
+    selector_default="/var/tmp/apselect",
+    selector_suffix="/apselect", selector_binary="dpselect",
+    preview_native=True, conf_font="/var/tmp/apselect/font.ttf",
+    root_steps=frozenset(),
+    sound=True, scores_column=False, emulate=False, flash=False,
+    tab_sub=("Several versions of one American Pinball game on one machine, in one "
+             "update, with a boot menu the machine shows on power-up."),
+    add_choices=frozenset({"_add_image"}),
+    update_file=True)
+
+#: PINBALL BROTHERS (PAD-2374): Alien, ABBA and Queen start the folder /etc/pinball.conf
+#: names, and an update is unpacked over the disk's root, so ONE pb<something>.upd carries
+#: the first game whole, the menu in a folder of its own, and of every other version the
+#: files that differ (tools/pbio_emu/mkpbmulti.py, MULTIBOOT.md).  Every version keeps
+#: settings and scores of its own.  Nothing needs root.
+_PB = "tools/pbio_emu"
+PB = MultibootBackend(
+    key="pb", label="Pinball Brothers",
+    tool_dir=_PB, tool=_PB + "/mkpbmulti.py",
+    media_tool=(_PB + "/mkpbmulti.py", "media"),
+    selector_src=_SPIKE2 + "/codeselect", ensure_tool=_PB + "/ensurepbselect.sh",
+    card_flag="--upd",
+    image_exts=(".upd",),
+    image_types=(("Pinball Brothers updates", "*.upd"), ("All files", "*.*")),
+    image_noun="update (.upd)",
+    image_pick_title="Pick a Pinball Brothers update (.upd) for the menu",
+    out_ext=".upd", out_suffix="_multi.upd", out_noun="update",
+    out_label="Multi-boot update (.upd):",
+    empty_path_text=("No update yet. Add the updates below, a whole one first, and the path "
+                     "fills itself in, or type where the multi-boot update should be written."),
+    medium="USB stick", medium_needed="USB stick needed:", medium_holds="stick holds",
+    flash_frame="Put it on a USB stick",
+    flash_tick="Copy the update onto a USB stick",
+    flash_detail=("Copy the finished update onto a USB stick as the only .upd file there, "
+                  "plug it into the machine and switch it on. The menu shows from then "
+                  "on, and it stays when you install a normal update later."),
+    build_flash_text="Build update…",
+    overhead_label="The menu, its pictures and the launcher",
+    sizes=(("8G", "8 GB"), ("16G", "16 GB"), ("32G", "32 GB"), ("64G", "64 GB")),
+    fits_re=re.compile(r"fits USB\s+(\d+G)\s+stick size\s+\d+:\s+(YES|NO)\s*\(spare\s+(-?\d+)\)"),
+    total_re=re.compile(r"^zip-size\s+(\d+)"),
+    status_checks=(("card", "Update"), ("images", "Images"),
+                   ("built", "Built"), ("ready", "Ready for the stick")),
+    max_cards=7, groups=False, compact=False, machine_volume=False,
+    volume_default=50, volume_max=100, attract_clip=False,
+    update=False, bypass=False, extract=False, read_card=False,
+    selector_default="/var/tmp/pbselect",
+    selector_suffix="/pbselect", selector_binary="dpselect",
+    preview_native=True, conf_font="/var/tmp/pbselect/font.ttf",
+    root_steps=frozenset(),
+    sound=True, scores_column=False, emulate=False, flash=False,
+    tab_sub=("Several versions of one Pinball Brothers game on one machine, in one "
+             "update, with a boot menu the machine shows on power-up."),
+    add_choices=frozenset({"_add_image"}),
+    update_file=True)
+
+#: an American Pinball update's name is <this>-gamecode_<version>.pkg -> the game
+AP_GAME_NAMES = {"lov": "Legends of Valhalla", "hotwheels": "Hot Wheels", "okto": "Oktoberfest",
+                 "tank": "Galactic Tank Force", "bbq": "Barry-O's BBQ", "houdini": "Houdini"}
 
 #: STERN SPIKE 3 (PAD-1263): a Spike 3 machine runs /games/game off its
 #: encrypted games partition, so a multi-boot card is image 0's card with every
@@ -601,10 +743,13 @@ S3 = MultibootBackend(
     add_choices=frozenset({"_add_image"}),
     # PAD-1325: a card of editions (each Written with EDITION in its menu) boots by the setting
     editions=True,
+    # PAD-2380: the test card's screens in this menu too, at the machine's own screen size; no hardware
+    # clips and no sound, as on a Spike 3 test card
+    test_entry=True, test_screen="1920x1080",
     own_tool=True)
 
 BACKENDS = {STERN.key: STERN, JJP.key: JJP, BOF.key: BOF, DP.key: DP, SPOOKY.key: SPOOKY,
-            S3.key: S3}
+            S3.key: S3, AP.key: AP, PB.key: PB}
 
 
 def backend_for(what):

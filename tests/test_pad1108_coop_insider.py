@@ -116,7 +116,8 @@ def _body(src, head):
 
 def test_the_runtime_reads_both_lines():
     s = _body(_src(), "static void coop_line(const char *s)")
-    assert 'str_starts(s, "users ")' in s and 'str_starts(s, "achievements ")' in s
+    assert 'str_starts(s, "users ")' in s
+    assert 'str_starts(raw + i, "award ")' in _body(_src(), "static void insider_award_arm(void)")   # PAD-2422
 
 
 def test_the_entries_go_back_before_every_game_player_change_and_follow_the_turn():
@@ -141,9 +142,9 @@ def test_an_entry_is_20_bytes_from_table_plus_4():
 
 def test_the_award_is_refused_only_while_the_gate_holds():
     src = _src()
-    v = _body(src, "static int on_coop_award(pm_reg *r)\n{")
+    v = _body(src, "static int on_insider_award(pm_reg *r)\n{")
     assert "insider_holding_now()" in v and "return 0;" in v and "return 1;" in v        # PAD-1443: per game
-    assert "hook_veto(cu_award, on_coop_award)" in _body(src, "static void coop_users_arm(void)")
+    assert "hook_veto(at, on_insider_award)" in _body(src, "static void insider_award_arm(void)")
 
 
 def _elves():

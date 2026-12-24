@@ -229,8 +229,6 @@ class TestCardTab(TabService):
             return False
         lst = tc.shared()
         address = self._address()
-        if tc.is_spike3_source(lst.source):  # parity: PAD-2380 Send to machine of a Spike 3 test card
-            raise RpcError("Send to machine is for a Spike 2 test card: write a Spike 3 one to an SD card")
         if not lst.network.get("ssh"):
             raise RpcError("Tick Remote access first: the test card you send must let this computer in again")
         if not address:

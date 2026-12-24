@@ -168,7 +168,8 @@ CMD ["bash"]
 #: Docker Desktop shares by default, and the JJP pipeline already answers
 #: this the same way (``_stage_project_file`` copies partclone_to_raw.py
 #: into the cache rather than mounting the bundle).
-_RIGS = ("jjp_emu", "spike2_emu", "bof_emu", "dp_emu", "spooky_emu")
+_RIGS = ("jjp_emu", "spike2_emu", "bof_emu", "dp_emu", "spooky_emu", "ap_emu",
+         "pbio_emu")
 
 #: ...and the package's leaf modules a rig imports from a bare python3 (see
 #: plugins/__init__.py): mkbofmulti.py reads both programs' Godot pack
@@ -220,6 +221,9 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/plugins/stern/spike3.py",
                   "pinball_decryptor/plugins/stern/spike3_keys.py",
                   "pinball_decryptor/plugins/stern/valpatch.py",
+                  # mkapmulti.py opens American Pinball's updates with the
+                  # plugin's key (PAD-2374)
+                  "pinball_decryptor/plugins/ap/games.py",
                   # Spooky's mkspkmulti.py reads and packs the updates with the
                   # plugin's own detection and GPG layers (PAD-980)
                   "pinball_decryptor/plugins/spooky/formats.py",

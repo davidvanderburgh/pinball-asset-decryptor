@@ -20959,8 +20959,10 @@ static void challenge_menu_frame(pm_reg *r)
 static const char *frame_remind_now(void)
 {
     if (!fremind || !msel_takeover || !frame_path[0] || flist_up || fhold_side == FHOLD_NONE || frame_released
-        || frame_overlay)                                    /* PAD-2420 (DoomWalrus666: no words said both flippers go */
-        return 0;                                            /* back): every open folder's, not only a swapping one's */
+        || frame_overlay
+        || !falt_is(frame_path))                             /* Simon (2026-12-23): the folder's own switch. (2026-12-24, */
+        return 0;                                            /* PAD-2420 had it in every folder: "the whole point of the
+                                                              * swap text", "being able to choose") */
     if (!(frame_on && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul)) return 0;
     if ((pm_ms() / FREMIND_MS) % 2ul == 0ul) return 0;
     return fhold_side == FHOLD_LEFT ? "HOLD LEFT FLIPPER TO GO BACK"

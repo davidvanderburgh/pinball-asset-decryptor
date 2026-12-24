@@ -192,6 +192,11 @@ class RigTabMixin(BootShowMixin, OverGameMixin):
         if self._boot_under_way() and self._boot.line(line):
             self._boot_paint()
 
+    def _boot_paint(self):
+        if self._boot_under_way():       # no status is read while it starts
+            self.set(state_label=self._boot.words, state_hint="", tone="")
+        super()._boot_paint()
+
     def _start_over(self, rc, why=""):
         """The start script ended with *rc* (None: it never ran), from its
         worker.  True when that is a good end; anything else is logged and

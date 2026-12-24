@@ -220,7 +220,7 @@ from .theme import THEMES
 # ISO.  Every builder below takes its backend from the form (``platform``),
 # the panel from the manufacturer the app switched to, and the default is
 # Stern - so every argv the Stern tests pin is unchanged.
-from pinball_decryptor.webui.multiboot_backend import BACKENDS, BOF, DP, JJP, S3, SPOOKY, backend_for
+from pinball_decryptor.webui.multiboot_backend import AP, BACKENDS, BOF, DP, JJP, PB, S3, SPOOKY, backend_for
 
 
 def own_tool(be):
@@ -1938,7 +1938,7 @@ def default_output_path(primary, platform="stern", project=""):
     folder = os.path.normpath(project) if project else ""
     pname = os.path.basename(folder.rstrip("/\\")) if folder else ""
     if pname:
-        name = be.output_name(primary) if be.key in ("bof", "spooky", "dp") \
+        name = be.output_name(primary) if be.key in ("bof", "spooky", "dp", "ap", "pb") \
             else be.output_name(pname + ".raw")
         return os.path.join(os.path.abspath(folder), "multi", name)
     d = os.path.dirname(os.path.abspath(primary))
@@ -6617,6 +6617,10 @@ def parse_plan(text, platform="stern"):
         if m:
             info["free"] = int(m.group(1))
             continue
+        m = _MACHINE_FREE_RE.match(line.strip())
+        if m:
+            info["machine_free"] = int(m.group(1))
+            continue
         m = _SIZE_SHARED_RE.match(line.strip())
         if m:
             info["shared"] = int(m.group(1))
@@ -6697,6 +6701,8 @@ _SIZE_OVER_RE = re.compile(r"^image-size overhead (\d+)")
 #: ...and the room the games partitions keep for in-place updates (item 93):
 #: a WORD where the index goes, so the row above cannot read it as an image.
 _SIZE_FREE_RE = re.compile(r"^image-size free (\d+)")
+#: what the machine's own drive needs free to take the update (diffmulti.py)
+_MACHINE_FREE_RE = re.compile(r"^machine-free (\d+) ")
 #: ...and what the compact layout stores once (item 95): bytes the images
 #: share by content, which are NOT on the card - the saving, in a word row.
 _SIZE_SHARED_RE = re.compile(r"^image-size shared (\d+)")
@@ -6945,6 +6951,8 @@ def card_size_view(info, platform="stern"):
         view["detail"] = "a %s update, %s spare on a %s %s." % (
             _gbytes(total), _gbytes(view["spare"] or 0), view["need"],
             "stick")
+        if info.get("machine_free"):
+            view["detail"] += " The machine's drive needs %s free." % _gbytes(info["machine_free"])
     else:
         view["head"] = view["need"]
         view["detail"] = "%s of code, %s spare on a %s card." % (
@@ -8012,6 +8020,45 @@ class MultibootPanel:
         "costs its own update zip's files. The gray band at the end is the menu "
         "and the launcher. A FAT32 stick holds at most 4 GB in one file, and the "
         "machine's USB update wants 2.5 times the unpacked size free on its drive.")
+    #: ...and on an American Pinball machine (PAD-2374).
+    ABOUT_TIP_AP = ("Builds one American Pinball update (.pkg) that puts several "
+                    "versions of a game on the machine, with a menu at power-up. The "
+                    "flippers choose, START boots, and a countdown boots the "
+                    "remembered choice. Every version keeps its own settings and "
+                    "scores. All of them must be the same game, such as two versions "
+                    "of Hot Wheels, or American's version and your own mod. Install it with "
+                    "the machine's own code update. Installing a normal update later "
+                    "takes the menu away. The updates you pick are not changed.")
+    ADD_ROW_TEXT_AP = "Add another version…"
+    LIST_TIP_AP = ("Each row is one version in the menu. ✎ edits it, − takes it out, "
+                   "and ▲ / ▼ move it. The first row goes into the update whole, and "
+                   "the machine starts it if anything goes wrong. Of every other row, "
+                   "only the files that differ from the first go in.")
+    SIZE_TIP_AP = (
+        "How big the update comes out. The first version goes in whole. Every other "
+        "version adds only the files that differ. The gray band at the end is the menu. "
+        "The machine unpacks the update before it replaces the game, so its drive needs "
+        "more room than the update's own size.")
+    #: ...and on a Pinball Brothers machine (PAD-2374).
+    ABOUT_TIP_PB = ("Builds one Pinball Brothers update (.upd) that puts several "
+                    "versions of Alien, ABBA or Queen on the machine, with a menu at "
+                    "power-up. The flippers choose, START boots, and a countdown boots "
+                    "the remembered choice. Every version keeps its own settings and "
+                    "scores. All of them must be the same game. Predator can't have a "
+                    "menu, because it runs on other hardware. To install it, plug the "
+                    "stick in and switch the machine on. The menu stays when you "
+                    "install a normal update later. The updates you pick are not changed.")
+    ADD_ROW_TEXT_PB = "Add another version…"
+    LIST_TIP_PB = ("Each row is one version in the menu. ✎ edits it, − takes it out, "
+                   "and ▲ / ▼ move it. The first row goes into the update whole, and "
+                   "the machine starts it if anything goes wrong. Of every other row, "
+                   "only the files that differ from the first go in. Some Pinball "
+                   "Brothers updates hold only part of the game. Put a whole one first, "
+                   "and the part-only ones are laid over it.")
+    SIZE_TIP_PB = (
+        "How big the update comes out. The first version goes in whole. Every other "
+        "version adds only the files that differ. The gray band at the end is the menu. "
+        "A FAT32 stick holds at most 4 GB in one file.")
     #: ...and on a Stern Spike 3 machine (PAD-1263).
     ABOUT_TIP_S3 = ("Builds ONE Spike 3 SD card that holds several card images - "
                     "two versions of a game, the stock code and your own build - "
@@ -8843,7 +8890,8 @@ class MultibootPanel:
         """The badge's words for the platform the tab is on."""
         return {"jjp": self.ABOUT_TIP_JJP, "bof": self.ABOUT_TIP_BOF,
                 "dp": self.ABOUT_TIP_DP, "spooky": self.ABOUT_TIP_SPK,
-                "s3": self.ABOUT_TIP_S3}.get(
+                "s3": self.ABOUT_TIP_S3, "ap": self.ABOUT_TIP_AP,
+                "pb": self.ABOUT_TIP_PB}.get(
             self._backend.key, self.ABOUT_TIP)
 
     def _apply_platform_words(self):
@@ -8861,13 +8909,15 @@ class MultibootPanel:
         if sel is not None:
             cur = sel.get().strip()
             defaults = (DEFAULT_SELECTOR_DIR, JJP.selector_default, BOF.selector_default,
-                        DP.selector_default, SPOOKY.selector_default, S3.selector_default)
+                        DP.selector_default, SPOOKY.selector_default, S3.selector_default,
+                        AP.selector_default, PB.selector_default)
             # parity: dispatch, each maker has its own default selector folder
             if be.key != "stern" and (not cur or cur in defaults):
                 sel.set(be.selector_default)
             elif be.key == "stern" and cur in (JJP.selector_default, BOF.selector_default,
                                                DP.selector_default, SPOOKY.selector_default,
-                                               S3.selector_default):
+                                               S3.selector_default, AP.selector_default,
+                                               PB.selector_default):
                 sel.set(os.environ.get("PAD_MULTIBOOT_SELECTOR") or DEFAULT_SELECTOR_DIR)
         about = getattr(getattr(self, "_about_badge", None), "icon_tip", None)
         if about is not None:
@@ -8878,7 +8928,7 @@ class MultibootPanel:
         # over the class's, so a Stern panel keeps the texts its tests pin.
         cls = type(self)
         suffix = {"jjp": "_JJP", "bof": "_BOF", "dp": "_DP", "spooky": "_SPK",
-                  "s3": "_S3"}.get(be.key, "")
+                  "s3": "_S3", "ap": "_AP", "pb": "_PB"}.get(be.key, "")
         self.ADD_ROW_TEXT = getattr(cls, "ADD_ROW_TEXT" + suffix)
         self.LIST_TIP = getattr(cls, "LIST_TIP" + suffix)
         self.SIZE_TIP = getattr(cls, "SIZE_TIP" + suffix)
@@ -10171,10 +10221,11 @@ class MultibootPanel:
             # card, and its own music while it is highlighted (mkbofmulti.py
             # media pulls both out of the .fun); the menu-wide confirm sound
             row.art, row.anim, row.music, row.confirm = "auto", "auto", "auto", ""
-        elif be.key in ("dp", "spooky", "s3"):
+        elif be.key in ("dp", "spooky", "s3", "ap", "pb"):
             # PAD-853: a Big Lebowski update has no still or clip the tools can
             # take, so a card is its words until a picture is given; the
-            # menu-wide confirm sound.  A Spooky update the same (PAD-980)
+            # menu-wide confirm sound.  A Spooky update the same (PAD-980),
+            # and American Pinball's and Pinball Brothers' (PAD-2374)
             row.art, row.anim, row.music, row.confirm = "none", "none", "none", ""
         self._rows.append(row)
         self._refresh_tree(select=len(self._rows) - 1)
@@ -13370,6 +13421,11 @@ class MultibootPanel:
                       "the machine, every other build's files go into the zip "
                       "beside the menu, and the zip is read back (a minute or "
                       "two)." % field)
+        elif can and self._backend.key in ("ap", "pb"):
+            # PAD-2374: the first version whole, the others' own files
+            detail = ("Writes a new update at %s. The first version goes in whole, "
+                      "every other version adds only the files that differ, and the "
+                      "finished update is read back to check it (minutes)." % field)
         elif can and self._backend.key == "spooky":
             # PAD-980: what a Spooky build does, in its own words
             detail = ("Writes a new update into %s, under the stock update's "

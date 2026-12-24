@@ -216,6 +216,12 @@ class MultibootTab(TabService):
             self.window.append_log("[multi-boot] the Emulate Spooky tab runs one build "
                                    "and has no boot-menu step yet")
             return
+        if getattr(self._multiboot_panel, "platform", "stern") in ("ap", "pb"):
+            # PAD-2374: proven on the rig by docs/validation/2026-12-24-pad-2374-*;
+            # the Emulate tab runs one version
+            self.window.append_log("[multi-boot] the Emulate tab runs one version "
+                                   "and has no boot-menu step yet")
+            return
         if getattr(self._multiboot_panel, "platform", "stern") == "dp":
             # PAD-853: the whole multi-boot is proven on the rig by
             # tools/dp_emu/machine_sim.sh; the Emulate DP tab runs one build

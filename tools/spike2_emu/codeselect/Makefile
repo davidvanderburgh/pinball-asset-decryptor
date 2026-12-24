@@ -332,6 +332,11 @@ else ifeq ($(PLATFORM),dp)
 PROCSW = $(BUILD)/dpprocsw
 all: $(BIN) $(PROCSW)
 
+# a Pinball Brothers machine's button reader (PAD-2374): the same dpselect, its own I/O board, one static program
+$(BUILD)/pbiosw: pbiosw.c | $(BUILD)
+> $(CC) -std=gnu17 -O2 -Wall -Wextra -static pbiosw.c -o $@ || { rm -f $@; exit 1; }
+> @echo "built $@"
+
 $(BUILD)/libpinproc.so.2.0: | $(BUILD)
 > printf 'void PRCreate(void){} void PRDelete(void){} void PRSwitchGetStates(void){} void PRGetLastErrorText(void){}\n' > $(BUILD)/pinproc_stub.c
 > $(CC) -shared -fPIC -Wl,-soname,libpinproc.so.2.0 -o $@ $(BUILD)/pinproc_stub.c

@@ -332,7 +332,6 @@ PORTS = {
     "Play Options": [("PAD-2370", _OTHERS)],
     "Start Menu": [("PAD-2371", ["Spike 3"]), ("PAD-2372", ["JJP", "Spooky", "PB"])],
     "Remote buttons": [("PAD-2373", _OTHERS)],
-    "Multi-boot": [("PAD-2374", ["AP", "PB"])],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Theme video look and music": [("PAD-2377", ["Spike 3"])],

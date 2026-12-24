@@ -145,7 +145,7 @@ func _led_on(n: int, c: Array) -> void:
 	if host == "gdtoons":
 		_Leds.enable(n, LED_PRI, _Hw.OPCODE_SET_LED, c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2]), 0, false)
 	else:
-		var k = c if ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2])      # PAD-2138: BoF's lamps, ours only
+		var k = c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2])      # hooked: remapped on its way out
 		_Leds.enable(n, LED_PRI, Color8(int(k[0]), int(k[1]), int(k[2])), false)
 
 
@@ -1753,13 +1753,18 @@ func cp_game_start() -> void:
 			else "Off: a standard game"))
 
 
-# PAD-2131: a competition game's ball: Godot's random seeded from the ball number alone
+# PAD-2131: a competition game's ball: Godot's random and our own draws seeded from the ball number alone. The Barrels of
+# Fun games make draws of their own from generators we have no hand on, so there only ours are even (PAD-2357)
 func cp_ball(ball: int) -> void:
 	if not cp_game:
 		return
 	var s := CP_SEED + maxi(0, ball)
 	seed(s)
-	plog("competition: ball %d - the game's random draws reseeded (seed %d)" % [ball, s])
+	pad_rng.seed = s
+	if host == "gdtoons":
+		plog("competition: ball %d - the game's random draws reseeded (seed %d)" % [ball, s])
+	else:
+		plog("competition: ball %d - our modes' random draws reseeded (seed %d); the game's own are not evened" % [ball, s])
 
 
 # PAD-2164: inactivity pauses timers
@@ -3997,7 +4002,7 @@ func _clip_pick(path: String) -> String:
 		if s["last"] < 0 or t - s["last_ms"] > 1500:
 			if s["left"].is_empty():
 				s["left"] = range(n)
-			var k: int = s["left"].pop_at(randi() % s["left"].size())
+			var k: int = s["left"].pop_at(pad_rng.randi() % s["left"].size())
 			plog("random clips: %s plays %s (%d of %d)" % [s["tail"].substr(1),
 				"the game's own" if k == 0 else s["files"][k - 1].get_file(), k + 1, n])
 			s["last"] = k
@@ -4237,9 +4242,9 @@ func _snd_turn(tag: String, n: int, at_random: bool) -> int:
 	if not at_random or n < 2:
 		k = (last + 1) % n
 	elif last < 0:
-		k = randi() % n
+		k = pad_rng.randi() % n
 	else:
-		k = randi() % (n - 1)
+		k = pad_rng.randi() % (n - 1)
 		if k >= last:
 			k += 1
 	snd_bags[tag] = k
@@ -4256,7 +4261,7 @@ func _snd_song(songs: Array) -> int:
 		if not i in recent:
 			cand.append(i)
 			tot += int(songs[i][1])
-	var r := randi() % maxi(1, tot)
+	var r := pad_rng.randi() % maxi(1, tot)
 	for i in cand:
 		r -= int(songs[i][1])
 		if r < 0:
@@ -4534,6 +4539,27 @@ var ac_holding := false
 var ac_hold_said := false
 var ac_scores := [0, 0, 0, 0]
 var ac_player: AudioStreamPlayer = null
+var pad_rng := RandomNumberGenerator.new()      # our own draws (a new one starts random); a competition ball seeds it
+
+
+# Barrels of Fun's Leds: board_dict[board] is the list of [led, Color] its next command sends. The command goes out with
+# our colours; the game keeps the colour it asked for as the lamp's (current_color)
+const AC_BOF_LEDS := """
+func generate_command(_board: String) -> PackedByteArray:
+	if _pad_rt == null or _pad_rt.ac_cvd == 0:
+		return super(_board)
+	var theirs = board_dict[_board]
+	var ours = theirs.duplicate()
+	for i in range(ours.size()):
+		var c: Color = theirs[i][1]
+		var o = _pad_rt.ac_rgb(theirs[i][0], c.r8, c.g8, c.b8)
+		ours[i] = [theirs[i][0], Color8(o[0], o[1], o[2], c.a8)]
+	board_dict[_board] = ours
+	var out = super(_board)
+	for e in theirs:
+		items[e[0]].current_color = e[1]
+	return out
+"""
 
 
 func ac_any() -> bool:
@@ -4639,6 +4665,9 @@ func ac_load(title: Dictionary) -> void:
 				n += 1
 		plog("spoken scores: %s on the settings page; %d of %d words in %s" % ["On" if ac_sp == 1 else "Off", n,
 			AC_WORDS.size(), dir.path_join("speak")])
+		if n < AC_WORDS.size():      # PAD-2357: a row that could say only some numbers is no use
+			ac_sp_on = false
+			plog("spoken scores: off, no row - it needs every word")
 
 
 func ac_settings_text() -> String:
@@ -4690,12 +4719,10 @@ func ac_rgb(num, r, g, b, top: int = 255) -> Array:
 	return [o >> 16 & 255, o >> 8 & 255, o & 255]
 
 
-# Looney Tunes: the game's Leds script swapped for a subclass that remaps its five colour writes; its state kept
+# The game's Leds script swapped for a subclass that remaps its colour writes; its state kept. Looney Tunes writes each
+# colour with a call of its own; Barrels of Fun's Leds gathers them and builds one command a board (PAD-2357)
 func ac_hook_leds() -> void:
 	if not ac_cvd_on or ac_hooked:
-		return
-	if host != "gdtoons":
-		plog("colour-blind inserts: Barrels of Fun's own lamp colours are left as they are; ours are remapped")
 		return
 	var base = _Leds.get_script()
 	if base == null or str(base.resource_path) == "":
@@ -4706,13 +4733,17 @@ func ac_hook_leds() -> void:
 		have[m["name"]] = true
 	var src: String = "extends \"%s\"\n\nvar _pad_rt = null\n" % str(base.resource_path)
 	var done := []
-	for f in [["_set_color", "", 255], ["_blink", ", _speed", 255], ["_pulse", "", 255], ["_set_color_12bit", "", 15],
-			["_set_color_full_color", "", 255]]:
-		if not have.has(f[0]):
-			continue
-		src += "\nfunc %s(_num, _r, _g, _b%s):\n\tvar c = _pad_rt.ac_rgb(_num, _r, _g, _b, %d) if _pad_rt != null else [_r, _g, _b]\n\treturn super(_num, c[0], c[1], c[2]%s)\n" % [
-			f[0], f[1], f[2], f[1]]
-		done.append(f[0])
+	if host == "gdtoons":
+		for f in [["_set_color", "", 255], ["_blink", ", _speed", 255], ["_pulse", "", 255], ["_set_color_12bit", "", 15],
+				["_set_color_full_color", "", 255]]:
+			if not have.has(f[0]):
+				continue
+			src += "\nfunc %s(_num, _r, _g, _b%s):\n\tvar c = _pad_rt.ac_rgb(_num, _r, _g, _b, %d) if _pad_rt != null else [_r, _g, _b]\n\treturn super(_num, c[0], c[1], c[2]%s)\n" % [
+				f[0], f[1], f[2], f[1]]
+			done.append(f[0])
+	elif have.has("generate_command") and "board_dict" in _Leds and "items" in _Leds:
+		src += AC_BOF_LEDS
+		done.append("generate_command")
 	if done.is_empty():
 		plog("colour-blind inserts: the game's Leds has none of its colour writes; only ours are remapped")
 		return

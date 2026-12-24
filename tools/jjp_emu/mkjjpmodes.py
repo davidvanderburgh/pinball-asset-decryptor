@@ -1452,7 +1452,9 @@ def check_modes(mode_dir, port=None):
     problems += attract_file_problems(mode_dir, attract)
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
-    if not files and not stocks and not attract and not os.path.isfile(os.path.join(mode_dir, "pad_defaults.seed")):
+    alone = (SEED_FILE, CLIPS_CFG, SOUNDS_CFG, FEED_CFG, LIGHTS_FILE)       # PAD-2359: each goes without a mode too
+    if not files and not stocks and not attract and not access_on(mode_dir) \
+            and not any(os.path.isfile(os.path.join(mode_dir, n)) for n in alone):
         problems.append("no .mode or .stock files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d, the rest are ignored" % (len(files), MAX_MODES))

@@ -229,3 +229,13 @@ def test_bof_rows_follow_what_the_machine_can_take(manufacturers_by_key, monkeyp
 def test_a_maker_without_modes_has_no_rows(tmp_path):
     none = SimpleNamespace(key="x", capabilities=SimpleNamespace())
     assert staged_modes.pending(none, "a", str(tmp_path)) == [] and staged_modes.fingerprint(none) == ()
+
+
+@pytest.mark.parametrize("only", ["clips.cfg", "sounds.cfg", "scorefeed.cfg", "lights.show", "pad_defaults.seed"])
+def test_the_jjp_build_takes_a_folder_with_only_one_thing_in_it(tmp_path, only):
+    """A project with only a random clip was refused: "no .mode or .stock files"."""
+    from pinball_decryptor.plugins.jjp import custom_modes
+    check = custom_modes.mk().check_modes
+    assert any("no .mode or .stock files" in p for p in check(str(tmp_path), None)[1])
+    (tmp_path / only).write_text("", encoding="utf-8")
+    assert not any("no .mode or .stock files" in p for p in check(str(tmp_path), None)[1])

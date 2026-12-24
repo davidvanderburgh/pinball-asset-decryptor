@@ -4,7 +4,7 @@ r"""PAD-2348: the Emulate tab while the game boots, on a real hidden, muted rig.
         [--runs cold,warm,restart] [--reduced] [--truth truth.sh] [--no-gif]
 
 Serves <app tree> on scratch settings and presses its own Start button.  "cold" is a full boot (the project's clip is
-changed and the saved boot thrown away), "warm" a Stop and a Start with a changed clip, "restart" the Restart game
+changed and the saved boot moved aside), "warm" a Stop and a Start with a changed clip, "restart" the Restart game
 button.  For each run it writes <prefix>_emulate-<run>.png at the middle of the boot, one GIF of the boot panel at real
 speed, and <run>.txt: every change the page showed and, with --truth, every change of the rig, on one clock.
 """
@@ -38,6 +38,7 @@ def main():
     ap.add_argument("--runs", default="cold,warm")
     ap.add_argument("--reduced", action="store_true")
     ap.add_argument("--truth", default="")
+    ap.add_argument("--truth-s", default="420", help="how long the rig itself is watched")
     ap.add_argument("--no-gif", action="store_true")
     ap.add_argument("--no-edits", action="store_true", help="Apply my replacements off")
     ap.add_argument("--hold", type=float, default=7, help="seconds to film after the boot is over")
@@ -83,8 +84,8 @@ def main():
         raw = clip + ".orig"
         if not os.path.exists(raw):
             shutil.copy(clip, raw)
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", raw, "-vf", "hue=h=%d" % (n * 40),
-                        "-c:v", "prores_ks", "-an", clip + ".mov"], check=True)
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", raw, "-t", "2", "-vf", "hue=h=%d,scale=680:-2" % (n * 40),
+                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-an", clip + ".mov"], check=True)
         os.replace(clip + ".mov", clip)
 
     from playwright.sync_api import sync_playwright
@@ -111,9 +112,12 @@ def main():
             for n, run in enumerate(a.runs.split(",")):
                 touch(int(time.time()) % 8 + 1)
                 if run == "cold":
-                    # this rig slot's own saved boots only: every slot keeps its own
-                    subprocess.run(["wsl.exe", "-d", "PAD-Runtime", "-u", "root", "--", "bash", "-c",
-                                    "rm -rf /home/*/padslots/%d/root/saves/godzilla*/.boot*" % int(a.rig)], capture_output=True)
+                    # this rig slot's saved boot of the test card, moved aside.  By stdin: wsl.exe expands a
+                    # command line's $names itself, to nothing
+                    subprocess.run(["wsl.exe", "-d", "PAD-Runtime", "-u", "root", "--", "bash"], check=True, input=(
+                        "cd /mnt/wsl/paddata/spike2/padslots/%d/root/saves/godzilla_le 2>/dev/null || exit 0\n"
+                        "[ -e .boot ] || exit 0\n"
+                        "d=aside-%d; mkdir $d && mv .boot .boot.* $d/\n" % (int(a.rig), time.time())).encode())
                 if run != "restart" and not button("start", 60):
                     api("emulate.toggle")
                     button("start")
@@ -121,7 +125,7 @@ def main():
                 del frames[:]
                 t0 = time.time()
                 if a.truth:
-                    truth = subprocess.Popen(["wsl.exe", "-d", "PAD-Runtime", "-u", "root", "--", "bash", a.truth, "75", a.rig],
+                    truth = subprocess.Popen(["wsl.exe", "-d", "PAD-Runtime", "-u", "root", "--", "bash", a.truth, a.truth_s, a.rig],
                                              stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
 
                     def read(pipe=truth.stdout, start=t0):
@@ -140,6 +144,8 @@ def main():
                     now = (b.get("key"), tuple(x["key"] for x in b.get("steps") or ()), b.get("words"), b.get("failed"),
                            bool(s.get("boot_pic")), (s.get("vals") or {}).get("state"), (s.get("run_btn") or {}).get("label"))
                     if now != last:
+                        if last and last[0] == "edits" and now[0] != "edits":
+                            del frames[:-20]                        # minutes of encoding: film the boot itself
                         lines.append((time.time() - t0, "PAGE  %s" % (now,)))
                         last = now
                     label = (s.get("vals") or {}).get("state")
@@ -186,19 +192,26 @@ def _session_log(cfg):
         return []
 
 
-def save_gif(frames, box, path, width=560):
+def save_gif(frames, box, path, width=500):
     """The page's own frames with their own times: the GIF runs as long as the boot did."""
     from PIL import Image
     pics, times = [], []
+    # a strip of the lamp's own shades under each frame, cut off again: a few lit dots alone win no palette entry
+    lamp = Image.new("RGB", (width, 48))
+    for x in range(width):
+        lamp.paste(tuple(int(v * (0.25 + 0.75 * (x // 50) / 9)) for v in (232, 163, 61)), (x, 0, x + 1, 48))
     for when, data in frames:
-        if times and when - times[-1] < 0.06:
+        if times and when - times[-1] < 0.08:
             continue
         im = Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB")
         k = im.width / 1400
         im = im.crop([int(v * k) for v in (box["x"] - 6, box["y"] - 6, box["x"] + box["width"] + 6,
                                            box["y"] + box["height"] + 6)])
         im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
-        pics.append(im.quantize(128, dither=Image.Dither.NONE))
+        wide = Image.new("RGB", (width, im.height + lamp.height))
+        wide.paste(im, (0, 0))
+        wide.paste(lamp, (0, im.height))
+        pics.append(wide.quantize(96, dither=Image.Dither.NONE).crop((0, 0, width, im.height)))
         times.append(when)
     ms = [max(20, round((b - a) * 100) * 10) for a, b in zip(times, times[1:])] + [1500]
     pics[0].save(path, save_all=True, append_images=pics[1:], duration=ms, loop=0, optimize=True)

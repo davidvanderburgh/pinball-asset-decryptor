@@ -18,8 +18,8 @@ SAVED_LINE = "[watch] Starting from the saved boot: 2 edits changed."
 FULL_LINE = "[watch] Booting: this card has no saved boot yet."
 
 
-def up(state, pct=None, words="", game="7.100", **kw):
-    d = {"running": "1", "procs": "1", "state": state, "game_id": game}
+def up(state, pct=None, words="", **kw):
+    d = {"running": "1", "procs": "1", "state": state}
     if pct is not None:
         d.update(boot_pct=str(pct), boot_words=words)
     return dict(d, **kw)
@@ -81,16 +81,33 @@ def test_nothing_goes_back():
 
 
 def test_restart_reads_only_the_new_game():
-    b = Spike2Boot(1, old_game="7.100")
-    seen = play(b, [up("attract"), FULL_LINE, up("attract"), OFF, up("booting", 55, game="9.300"), up("attract", game="9.300")])
+    now = [0.0]
+
+    def at(secs, ev):
+        now[0] = secs
+        return ev
+
+    b = Spike2Boot(1, restart=True, clock=lambda: now[0])
+    seen = play(b, (at(*e) for e in [
+        (1, up("attract", game_age="60.0")), (5, FULL_LINE), (6, up("attract", game_age="65.0")),
+        (8, up("attract")),             # gone while it was asked about
+        (9, OFF), (12, up("booting", 55, game_age="1.5")), (40, up("attract", game_age="29.5"))]))
     assert seen == ["start", "boot", "ready"]
-    # a saved boot brings its process number back: the start time differs
-    b = Spike2Boot(2, old_game="7.100")
-    assert play(b, [SAVED_LINE, up("attract"), up("attract", game="7.900")]) == ["start", "saved", "ready"]
+
+
+def test_a_restart_is_not_ready_on_the_closing_game():
+    """Seen on the rig: another process of the old game answered as it closed,
+    and the panel said Game running two seconds before it went."""
+    now = [8.45]
+    b = Spike2Boot(1, restart=True, clock=lambda: now[0])
+    b._t0 = 0.0
+    assert play(b, [up("attract", game_age="58.2")]) == ["start"]
+    assert not b.new_game(up("attract", game_age="58.2"))
+    assert play(b, [SAVED_LINE, up("attract", game_age="2.0")]) == ["start", "saved", "ready"]
 
 
 def test_a_restart_the_run_refused_leaves_the_game_ready():
-    b = Spike2Boot(1, old_game="7.100")
+    b = Spike2Boot(1, restart=True)
     b.line("[watch] Restart game: the game did not stop; it is left running")
     assert b.done
 

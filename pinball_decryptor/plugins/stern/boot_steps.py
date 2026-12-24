@@ -13,6 +13,7 @@ therefore only read for the end.
 """
 
 import re
+import time
 
 from ...core.boot_steps import Boot, Step
 
@@ -40,12 +41,12 @@ def offered(mfr):
 
 
 class Spike2Boot(Boot):
-    """*old_game* is the game a Restart game is about to end: what the status
-    says about it is not about this start."""
+    """*restart*: a Restart game is about to end the game that is up, and what
+    the status says about that one is not about this start."""
 
-    def __init__(self, serial=0, old_game=""):
+    def __init__(self, serial=0, restart=False, clock=time.monotonic):
         super().__init__(serial)
-        self.old_game = old_game or ""
+        self.restart, self._clock, self._t0 = restart, clock, clock()
 
     def line(self, text):
         """One line the run printed.  True when it changed what is shown."""
@@ -55,13 +56,20 @@ class Spike2Boot(Boot):
         elif _FULL_RE.match(text):
             self.plan(FULL, [BOOT, NODES, ALERTS])
         elif _KEPT_RE.match(text):
-            self.old_game = ""
+            self.restart = False
             self.ready()
         return self.page() != was
 
     def new_game(self, info):
         """Is *info* about the game of this start?"""
-        return info.get("running") == "1" and not (self.old_game and info.get("game_id") == self.old_game)
+        if info.get("running") != "1":
+            return False
+        if not self.restart:
+            return True
+        try:                            # older than the restart: the old one
+            return float(info["game_age"]) < self._clock() - self._t0
+        except (KeyError, ValueError):  # gone while it was asked about
+            return False
 
     def status(self, info, stuck=""):
         """``status.sh``'s answer; *stuck* is the tab's own word when the rig

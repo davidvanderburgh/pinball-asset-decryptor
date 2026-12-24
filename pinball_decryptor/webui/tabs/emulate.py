@@ -4271,8 +4271,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._rebooting = True
         self._cancel_prepare = False
         self._paint_run_btn()
-        old = (self._last_info or {}).get("game_id", "")
-        self._boot_begin(lambda n: Spike2Boot(n, old_game=old))
+        self._boot_begin(lambda n: Spike2Boot(n, restart=True))
         ran, wanted = self._run_ovr, self._overrides_wanted()
         if ran is not None and ran[0] != self._card():
             ran = None      # another card is picked now: this run's stays as is
@@ -4825,7 +4824,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
     def _boot_kept(self):
         """A Restart game that did not happen: the old game is still there."""
         if self._boot is not None:
-            self._boot.old_game = ""
+            self._boot.restart = False
             self._boot.ready()
             self._boot_paint()
 

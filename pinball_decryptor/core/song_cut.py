@@ -81,11 +81,25 @@ def _faded(data, channels, fade_in, fade_out):
     return bytes(out)
 
 
-def _part_name(source):
+def part_name(source, blank="Song"):
     base = os.path.splitext(os.path.basename(source))[0]
     base = re.sub(r" \(part\)( \d+)?$", "", base)               # a part of a part
-    base = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", base)[:120].strip(" .") or "Song"
+    base = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", base)[:120].strip(" .") or blank
     return base + " (part)"
+
+
+def claim(folder, source, ext, blank="Song"):
+    """A new, empty file in *folder* for a part of *source*: its path.  No file that is there already is touched."""
+    os.makedirs(folder, exist_ok=True)
+    base = part_name(source, blank)
+    n = 1
+    while True:
+        path = os.path.join(folder, "%s%s%s" % (base, "" if n == 1 else " %d" % n, ext))
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return path
+        except FileExistsError:
+            n += 1
 
 
 def save(song, start, end, project, source):
@@ -101,17 +115,7 @@ def save(song, start, end, project, source):
         data = w.readframes(b - a)
     fade = min(int(_FADE * rate), (b - a) // 2)
     data = _faded(data, channels, fade if a > 0 else 0, fade if b < total else 0)
-    folder = os.path.join(project, CUT_SONGS_DIR)
-    os.makedirs(folder, exist_ok=True)
-    base = _part_name(source)
-    n = 1
-    while True:
-        path = os.path.join(folder, "%s%s.wav" % (base, "" if n == 1 else " %d" % n))
-        try:
-            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
-        except FileExistsError:
-            n += 1
+    path = claim(os.path.join(project, CUT_SONGS_DIR), source, ".wav")
     try:
         with wave.open(path + ".part", "wb") as w:
             w.setnchannels(channels)
@@ -127,7 +131,7 @@ def save(song, start, end, project, source):
                 pass
         raise
     try:
-        _remember(project, path, source, start, end)
+        remember(project, path, source, start, end)
     except OSError:                                             # the cut is saved; only going back to it is lost
         pass
     return path
@@ -148,7 +152,8 @@ def _stamp(path):
     return [st.st_size, st.st_mtime_ns]
 
 
-def _remember(project, path, source, start, end):
+def remember(project, path, source, start, end, **more):
+    """Note in the index beside *path* what it was cut from; *more* goes in as it is."""
     folder = os.path.dirname(path)
     source = os.path.abspath(source)
     stamp = _stamp(source)
@@ -159,17 +164,17 @@ def _remember(project, path, source, start, end):
     if not inside.startswith(os.pardir):                        # it moves along with the project
         source = inside.replace(os.sep, "/")
     cuts = {k: v for k, v in _index(folder).items() if os.path.isfile(os.path.join(folder, k))}
-    cuts[os.path.basename(path)] = {"source": source, "stamp": stamp, "start": start, "end": end}
+    cuts[os.path.basename(path)] = {"source": source, "stamp": stamp, "start": start, "end": end, **more}
     tmp = os.path.join(folder, INDEX + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"cuts": cuts}, f, indent=1, ensure_ascii=False)
     os.replace(tmp, os.path.join(folder, INDEX))
 
 
-def find(project, path):
-    """``{"source", "start", "end"}`` when *path* is a cut of *project* and its song is still there as it was, or
-    None."""
-    folder = os.path.join(project, CUT_SONGS_DIR)
+def recall(project, folder, path):
+    """What :func:`remember` noted of *path*, a cut in *project*'s folder *folder*, or None when its source is not there
+    as it was."""
+    folder = os.path.join(project, folder)
     here = os.path.normcase(os.path.abspath(path))
     if os.path.dirname(here) != os.path.normcase(os.path.abspath(folder)):
         return None
@@ -178,6 +183,16 @@ def find(project, path):
         source = os.path.normpath(os.path.join(project, got["source"]))
         if _stamp(source) != got["stamp"]:
             return None
-        return {"source": source, "start": float(got["start"]), "end": float(got["end"])}
+        return {**got, "source": source}
     except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def find(project, path):
+    """``{"source", "start", "end"}`` when *path* is a cut of *project* and its song is still there as it was, or
+    None."""
+    got = recall(project, CUT_SONGS_DIR, path)
+    try:
+        return {"source": got["source"], "start": float(got["start"]), "end": float(got["end"])}
+    except (KeyError, TypeError, ValueError):
         return None

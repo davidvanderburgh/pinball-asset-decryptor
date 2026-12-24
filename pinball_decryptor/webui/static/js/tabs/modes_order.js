@@ -2,7 +2,7 @@
 // which dragging a mode, Alt+Up / Alt+Down or Move up / Move down makes. Shared by the Stern list (modes.js) and the
 // other makers' (modes_jjp.js). webui/modes_order.py keeps the choice per list; the modes themselves are not touched.
 
-import { html, useState, Button, cx, call, openMenu } from "../core/ui.js";
+import { html, Button, call, openMenu } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { arrange } from "./modes_groups.js";   // PAD-2264
 
@@ -31,52 +31,27 @@ export function useModeOrder(scope, given, idOf, selId, groups) {
   const { folders, loose } = arrange(rows, groups, idOf);
   const lists = [...folders.map((f) => f.rows), loose].map((l) => l.map(idOf));
   const peersOf = (id) => lists.find((l) => l.includes(id)) || [];
-  const [drag, setDrag] = useState(null);           // the id being dragged
-  const [over, setOver] = useState(null);           // {id, after}: where it would land
   const save = (how, order) => call("modes.order_set", scope, how, order);
   const put = (id, by, after) => {
     const place = (l) => { const o = l.filter((x) => x !== id); o.splice(o.indexOf(by) + (after ? 1 : 0), 0, id); return o; };
     const peers = peersOf(by);
-    if (place(peers).join("\n") !== peers.join("\n")) save("mine", place(ids));
+    if (place(peers).join("\n") !== peers.join("\n")) return save("mine", place(ids));
+    return true;
   };
   const peers = peersOf(selId), at = peers.indexOf(selId);
   const canMove = (d) => at >= 0 && at + d >= 0 && at + d < peers.length;
   const move = (d) => { if (canMove(d)) put(selId, peers[at + d], d > 0); };
-  const end = () => { setDrag(null); setOver(null); };
-  // Dropped on a mode of another folder, it goes in that folder (modes_groups.js); it takes the exact place only in
-  // My order, so filing a mode away never ends a sort by name.
-  const lands = (id) => drag != null && drag !== id && (sort === "mine" || peersOf(id).includes(drag));
-  // what a mode's row takes. dir: what its folders put on it (their menu and drag), which run as well
-  const rowProps = (id, dir = {}) => ({
-    ...dir,
-    draggable: dir.draggable || ids.length > 1 ? "true" : undefined,
-    onDragStart: (e) => {
-      e.dataTransfer.effectAllowed = "move";
-      e.dataTransfer.setData("text/x-pad-mode", id);
-      setDrag(id);
-      if (dir.onDragStart) dir.onDragStart(e);
+  // Dropped in another folder it goes in that folder (modes_groups.js). It takes an exact place there only in My order, so
+  // filing a mode away never ends a sort by name.
+  const zoneOf = (id) => { const f = folders.find((x) => x.rows.some((r) => idOf(r) === id)); return f ? f.name : ""; };
+  const drop = {
+    canDrag: () => folders.length > 0 || ids.length > 1,
+    how: (id, zone) => (sort === "mine" || zoneOf(id) === zone ? "place" : "into"),
+    onDrop: async (id, to, file) => {
+      const got = await Promise.all([zoneOf(id) !== to.zone ? file(id, to.zone) : true, to.by !== null ? put(id, to.by, to.after) : true]);
+      return got.every((g) => g !== false && !(g && g.ok === false));
     },
-    onDragOver: (e) => {
-      if (!lands(id)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      const r = e.currentTarget.getBoundingClientRect();
-      const after = e.clientY > r.top + r.height / 2;
-      if (!over || over.id !== id || over.after !== after) setOver({ id, after });
-    },
-    onDragLeave: (e) => { if (over && !e.currentTarget.contains(e.relatedTarget)) setOver(null); },
-    onDrop: (e) => {
-      if (lands(id)) {
-        e.preventDefault();
-        const r = e.currentTarget.getBoundingClientRect();
-        put(drag, id, e.clientY > r.top + r.height / 2);
-      }
-      end();
-    },
-    onDragEnd: (e) => { end(); if (dir.onDragEnd) dir.onDragEnd(e); },
-  });
-  const dragCls = (id) => cx(drag === id && "mode-dragging",
-    over && over.id === id && drag !== id && (over.after ? "mode-drop-after" : "mode-drop-before"));
+  };
   const menu = (e) => openMenu(e.currentTarget, [
     { label: "Name A to Z", checked: sort === "name", onClick: () => save("name", kept.order || []) },
     { label: "Name Z to A", checked: sort === "name_desc", onClick: () => save("name_desc", kept.order || []) },
@@ -90,5 +65,5 @@ export function useModeOrder(scope, given, idOf, selId, groups) {
   ]);
   const button = html`<${Button} kind="ghost" size="sm" icon="sort" cls="mode-sort-btn" disabled=${!scope || given.length < 2} onClick=${menu}
     label="Sort the modes" title="Sorts your modes by name, or in your own order. You can also drag a mode to move it. This only changes the list, not the game." />`;
-  return { rows, move, rowProps, dragCls, button };
+  return { rows, move, drop, button };
 }

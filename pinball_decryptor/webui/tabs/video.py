@@ -57,6 +57,7 @@ from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
 from .. import look_switches, see_in_game
 from ..live_extract import WAITING, LiveExtractMixin
 from .. import video_helpers as vh
+from ..clip_cut import ClipCutMixin
 from ..clip_hover import ClipHoverMixin
 from ..colour_save import ColourSaveMixin
 from ..sharpen_ui import SharpenMixin
@@ -148,7 +149,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, UndoMixin,
+class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, UndoMixin,
                ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -308,6 +309,7 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
         advertise video_quality_report."""
         self._trace_assets()
         self._hover_stop()
+        self.clipcut_close()
         self._scan_id += 1
         self._slots = []
         self._by_rel = {}
@@ -2571,7 +2573,10 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
                                     vh.PICK_FILETYPES)
         if not path:
             return False
-        path = os.path.normpath(path)
+        return self._assign_path(rel, os.path.normpath(path))
+
+    def _assign_path(self, rel, path):
+        """*path* is *rel*'s replacement from here on, whoever picked it: the as-is gate, the pick, its log line."""
         if self._asis_for(rel):
             why = vh.noconv_conflict(self._by_rel.get(rel), rel, path,
                                      self._stock_path(rel))
@@ -3286,6 +3291,7 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
             "multi": False, "rel": rel,
             "has_pick": bool(self._assign.get(rel)),
             "open_rep": bool(self._open_target(rel, "rep")),
+            "cut": self._cc_offered(),                       # PAD-2344
             "can_clear": bool(self._targets([rel])),
             "sharp": self._sh_menu([rel]),
             # parity: Video extras (scenes, modes, themes) read the Stern game program
@@ -3848,7 +3854,8 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
 
     def _pick_state(self, rel):
         return {"can_clear": bool(rel and self._targets([rel])),
-                "has_pick": bool(rel and self._assign.get(rel))}
+                "has_pick": bool(rel and self._assign.get(rel)),
+                "cut": self._cc_offered()}
 
     def _stock_coloured(self, rel):
         """A game's own clip with its color profile attached (Advanced,

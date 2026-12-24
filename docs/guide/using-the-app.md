@@ -677,7 +677,8 @@ card image with every change since the extract, from every session.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
 - **Building again** onto this app's own untouched build updates it in
-  place, so only what changed is written.
+  place, so only what changed is written. This works on Stern Spike 2 and
+  Chicago Gaming cards; other games are always built from the original.
 - **Picks made in another folder?** The warning names both folders and says
   which field to change (**Project Folder** on the Extract tab).
 - **Building onto another card** than the project came from asks first,

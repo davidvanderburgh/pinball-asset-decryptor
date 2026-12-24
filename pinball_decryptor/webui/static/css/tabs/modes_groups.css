@@ -1,7 +1,11 @@
 /* PAD-2264: folders in the Modes list (modes_groups.js) */
 .mg-group, .mg-loose { display: flex; flex-direction: column; border-radius: 6px; }
 .mg-group { margin-bottom: 2px; }
-.mg-group.over, .mg-loose.over { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.mg-group.over, .mg-loose.over { position: relative; isolation: isolate; }
+/* behind the rows, and as long as they are with room made for one more (core/reorder.js) */
+.mg-group.over::before, .mg-loose.over::before { content: ""; position: absolute; z-index: -1; left: 0; right: 0; border-radius: 6px;
+  top: calc(-1 * var(--ro-up, 0px)); bottom: calc(-1 * var(--ro-down, 0px)); transition: top var(--dur) var(--ease-out), bottom var(--dur) var(--ease-out);
+  background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .mg-head { display: flex; align-items: center; gap: 2px; border-radius: 6px; padding-right: 4px; }
 .mg-head:hover { background: var(--panel-2); }
 .mg-fold { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 6px 4px 6px 6px; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; border-radius: 6px; }

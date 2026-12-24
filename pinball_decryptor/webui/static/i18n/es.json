@@ -14657,5 +14657,8 @@
 "Without the official card image, a clip whose original is not on this PC plays alone.": "Sin la imagen de tarjeta oficial, un clip cuyo original no está en este PC se muestra solo.",
 "ffmpeg could not write the video:": "ffmpeg no pudo escribir el vídeo:",
 "ffmpeg is needed to make a video, and it was not found on this PC.": "Hace falta ffmpeg para crear un vídeo y no se encontró en este PC.",
-"{} of its {} clips are shown without the original, which was not found.": "{} de sus {} clips se muestran sin el original, que no se encontró."
+"{} of its {} clips are shown without the original, which was not found.": "{} de sus {} clips se muestran sin el original, que no se encontró.",
+"Drag to move it between the game's screens, or use the arrows.": "Arrástralo para colocarlo entre las pantallas del juego o usa las flechas.",
+"Drag to change the order, or use the arrows.": "Arrastra para cambiar el orden o usa las flechas.",
+"Drag to build it earlier or later, or use the arrows.": "Arrastra para crearlo antes o después, o usa las flechas."
 }

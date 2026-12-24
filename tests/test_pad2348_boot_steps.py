@@ -183,7 +183,7 @@ def test_a_run_that_dies_on_the_way_keeps_its_step(tab):
 
 
 @pytest.mark.parametrize("key,era,shown", [("stern", "spike2", True), ("stern", "spike3", True), ("stern", "spike1", True),
-                                           ("stern", "whitestar", False), ("jjp", "", True), ("cgc", "", False)])
+                                           ("stern", "whitestar", False), ("jjp", "", True), ("cgc", "", True)])
 def test_offered(key, era, shown):
     class M:
         pass

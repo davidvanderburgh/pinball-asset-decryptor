@@ -315,7 +315,6 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Default Settings": [("PAD-2356", ["BoF"])],
     "Practice mode": [("PAD-2357", _PROC)],
     "Accessibility": [("PAD-2357", _PROC)],
     "Music modes": [("PAD-2358", _PROC)],
@@ -338,7 +337,6 @@ PORTS = {
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
     "Theme video look and music": [("PAD-2377", ["Spike 3"])],
     "Emulator starts without a boot after an edit": [("PAD-2381", ["Spike 3"])],
-    "Emulate": [("PAD-2382", ["CGC"])],
     "See it in the game": [("PAD-2382", ["CGC"])],
     "Remote access": [("PAD-2383", ["CGC"])],
     "Network": [("PAD-2383", ["CGC"])],

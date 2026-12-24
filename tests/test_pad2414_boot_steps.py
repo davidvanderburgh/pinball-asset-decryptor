@@ -15,6 +15,7 @@ import pytest
 from pinball_decryptor.core.boot_steps import LineBoot
 from pinball_decryptor.plugins.ap.boot_steps import ApBoot
 from pinball_decryptor.plugins.bof.boot_steps import BofBoot
+from pinball_decryptor.plugins.cgc.boot_steps import CgcBoot
 from pinball_decryptor.plugins.dp.boot_steps import DpBoot
 from pinball_decryptor.plugins.jjp.boot_steps import JjpBoot
 from pinball_decryptor.plugins.pb.boot_steps import PbBoot
@@ -61,6 +62,9 @@ STARTS = [
      ["start", "setup", "unpack", "start", "game", "ready"],
      ["== Unpack ==", "== Board ==", "== Game ==", "== Ready =="],
      ["start", "game", "ready"]),
+    (CgcBoot, ["== Unpack ==", "progress 5", "progress 80", "== Game ==", "== Ready =="],
+     ["start", "unpack", "game", "ready"],
+     ["== Unpack ==", "== Game ==", "== Ready =="], ["start", "game", "ready"]),
     (PinheckBoot, ["== Unpack ==", "== Game ==", "== Ready =="], ["start", "unpack", "game", "ready"],
      ["== Game ==", "== Ready =="], ["start", "game", "ready"]),
 ]
@@ -178,7 +182,8 @@ def test_spike3_says_why_it_ended():
 
 
 # ------------------------------------------------------------ in the tab
-TABS = [("dp", DpBoot), ("ap", ApBoot), ("bof", BofBoot), ("pb", PbBoot), ("spooky", SpookyBoot), ("jjp", JjpBoot)]
+TABS = [("dp", DpBoot), ("ap", ApBoot), ("bof", BofBoot), ("pb", PbBoot), ("spooky", SpookyBoot), ("jjp", JjpBoot),
+        ("cgc", CgcBoot)]
 
 
 @pytest.mark.parametrize("mfr,make", TABS, ids=[t[0] for t in TABS])

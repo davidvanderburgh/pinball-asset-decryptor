@@ -151,11 +151,12 @@ def test_videos_that_cannot_fit_as_they_are_refuse_in_the_engines_words(
 
 
 def test_use_my_files_as_is_counts_each_file_at_its_own_size(hook):
-    # copied through as they are: nothing to probe
+    # copied through as they are, once each is known not to be too big for
+    # its slot (PAD-2421)
     proj = _project(hook.tmp, {V1: ("a.mp4", 150_000), V2: ("b.mp4", 150_000)},
                     video_no_conversion=True)
     assert _ask(hook, proj)[0].startswith("This build needs at least 297 KB ")
-    assert hook.probe.seen == []            # nothing to probe
+    assert set(hook.probe.seen) == {"a.mp4", "b.mp4", "0.mp4", "1.mp4"}
     # ... one clip's own "as-is" answer, the other converted: only the first
     proj = _project(hook.tmp, {V1: ("a.mkv", 250_000), V2: ("b.mkv", 250_000)},
                     video_asis_slots={"video/0.mp4": True})
@@ -170,6 +171,24 @@ def test_use_my_files_as_is_counts_each_file_at_its_own_size(hook):
     why = _ask(hook, proj)[0]
     assert why.startswith("This build needs at least 249 KB ")
     assert "0.mp4 (+" in why and "1.mp4" not in why
+
+
+def test_an_as_is_clip_too_big_for_its_slot_does_not_refuse(
+        hook, monkeypatch):
+    # PAD-2421: it is converted to the slot's size, so its own bytes don't
+    # count; with Imported size ticked it goes on whole and they do
+    def _detect(path):
+        mine = os.path.basename(str(path)) in ("a.mp4", "b.mp4")
+        w, h = (1920, 1080) if mine else (1360, 768)
+        return SimpleNamespace(width=w, height=h)
+    monkeypatch.setattr(video, "detect_video_info", _detect)
+    videos = {V1: ("a.mp4", 150_000), V2: ("b.mp4", 150_000)}
+    proj = _project(hook.tmp, videos, video_no_conversion=True)
+    assert _ask(hook, proj)[0] is None
+    proj = _project(hook.tmp, videos, video_no_conversion=True,
+                    video_keep_size_slots={"video/0.mp4": True,
+                                           "video/1.mp4": True})
+    assert _ask(hook, proj)[0].startswith("This build needs at least 297 KB ")
 
 
 def test_a_converted_copy_already_made_counts_the_smaller_of_the_two(hook):

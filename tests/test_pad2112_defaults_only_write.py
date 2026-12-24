@@ -11,7 +11,7 @@ from pinball_decryptor.plugins.stern import spike3_write as S3
 from pinball_decryptor.webui import write_scan
 from pinball_decryptor.webui.tabs import defaults as D
 
-STERN = SimpleNamespace(key="stern")
+STERN = SimpleNamespace(key="stern", capabilities=SimpleNamespace(settings_editor=True))
 
 
 def test_the_keys_match_the_defaults_tab():
@@ -40,7 +40,8 @@ def test_the_write_tab_lists_them(tmp_path):
     rows = write_scan.defaults_rows(STERN, project)
     assert [r[0] for r in rows] == ["Defaults: default settings (1)", "Defaults: topper treated as installed"]
     assert {r[2] for r in rows} == {write_scan.PENDING_DEFAULTS}
-    assert write_scan.defaults_rows(SimpleNamespace(key="jjp"), project) == []
+    without = SimpleNamespace(key="x", capabilities=SimpleNamespace(settings_editor=False))
+    assert write_scan.defaults_rows(without, project) == []
     assert write_scan.defaults_rows(None, project) == []
 
 

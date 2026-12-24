@@ -6684,6 +6684,13 @@ class App:
                     assets_dir, slots_by_rel, assignments) or {})
             except Exception:
                 sizes = {}
+            # PAD-2421: "as-is" never puts on a clip too big for the machine
+            from .core import video_sizes
+            big = video_sizes.oversized_asis(
+                self._current_mfr, assets_dir, slots_by_rel, assignments,
+                asis, no_conversion)
+            if big:
+                asis = {**(asis or {}), **{rel: False for rel in big}}
         return dict(slots_by_rel=slots_by_rel, assignments=assignments,
                     trim_to_length=trim, no_conversion=no_conversion,
                     assets_dir=assets_dir, pin_byte_size=pin_size,

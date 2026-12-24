@@ -179,8 +179,8 @@ def test_cgc_page_and_names():
     assert got["pulp_fiction"] == (1, 0, 4)
     assert got["mm_remake"] == (3, 0, 0)
     assert got["afm_remake"] == (1, 0, 0)
-    assert got["cactus_canyon"] == (1, 1, 7)   # listed under its programmer, Lyman Sheats (PAD-2432)
-    assert len(got) == 4
+    assert got["cactus_canyon"] == (1, 1, 7)
+    assert len(got) == 4                       # Lyman Sheats is Cactus Canyon's newer code
     for name, v in (("PulpFiction102Installer.img", (1, 0, 2)),
                     ("Pulp Fiction v1.0.4.img", (1, 0, 4)),
                     ("CactusCanyon_cc113_9-2-25_card.img", (1, 1, 3)),

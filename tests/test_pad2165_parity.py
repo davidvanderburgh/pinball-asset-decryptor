@@ -99,7 +99,7 @@ EXPECTED = {
     "Theme video look and music": "Spike 2",
     "Godot projects": "BoF,Spooky,Spike 3",
     "Build queue": _TWELVE,
-    "Write list shows settings, clips and modes": _S23,
+    "Write list shows settings, clips and modes": _FORMS,
     "Copy an update to a USB stick": "AP,BoF,DP,JJP,Pedretti,PB,Spooky",
     "Keep the unpacked game between builds": "JJP",
     "Keep decoded sounds for the next extract": "Spike 2",
@@ -122,7 +122,7 @@ EXPECTED = {
 
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
-SURVEY = {2357, 2358, 2359, 2363, 2364, 2367, 2368, 2369, 2370, 2371, 2372, 2373,
+SURVEY = {2357, 2358, 2363, 2364, 2367, 2368, 2369, 2370, 2371, 2372, 2373,
           2375, 2376, 2377, 2378, 2379, 2384, 2386}
 
 

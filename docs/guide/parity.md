@@ -92,7 +92,7 @@ The last row is how much of what could apply each platform has.
 | Theme video look and music |  |  | · | · | · |  |  |  |  | · |  | PAD-2377 | ✓ | · | · | · | · |
 | Godot projects | · | ✓ | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Build queue | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
-| Write list shows settings, clips and modes | PAD-2359 | PAD-2359 | · | PAD-2359 | · | PAD-2359 | PAD-2359 |  | PAD-2359 | · | PAD-2359 | ✓ | ✓ | PAD-2359 | · | · | · |
+| Write list shows settings, clips and modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Copy an update to a USB stick | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | · | · | · |  | · | · |
 | Keep the unpacked game between builds |  | PAD-2409 | · | · | · |  | ✓ |  |  | · |  | · | · | · | · | · | · |
 | Keep decoded sounds for the next extract | · | · | · | · | · | · | · | · | · | · | · | PAD-2390 | ✓ | · | PAD-2390 | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 62% | 63% | 29% | 45% | 15% | 65% | 78% | 34% | 70% | 15% | 73% | 95% | 100% | 50% | 79% | 15% | 36% |
+| **Share of what applies** | 63% | 64% | 29% | 46% | 15% | 66% | 80% | 34% | 72% | 15% | 74% | 95% | 100% | 51% | 79% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 

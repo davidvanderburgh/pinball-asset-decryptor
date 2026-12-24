@@ -213,6 +213,22 @@ def label_for_card(path):
     return _BY_PROG[key]
 
 
+def label_for_extract(project, _meta=None):
+    """The port of the game program an extracted project holds, or "": what tells a restore image's game apart."""
+    from .settings import find_program
+    path = find_program(project) if project and os.path.isdir(project) else None
+    if not path:
+        return ""
+    size = os.path.getsize(path)
+    cands = [lb for lb in labels() if int((load_port(lb) or {}).get("prog_size") or 0) == size]
+    key = (path, size, os.path.getmtime(path))
+    if cands and key not in _BY_PROG:
+        with open(path, "rb") as f:
+            fnv = "%016x" % mk().fnv64(f.read())
+        _BY_PROG[key] = next((lb for lb in cands if load_port(lb).get("prog_fnv") == fnv), "")
+    return _BY_PROG.get(key, "")
+
+
 # ============================================================================ a title's folder
 def title_dir(label, seed=True):
     d = os.path.join(modes_root(), label)
@@ -474,16 +490,39 @@ def install_note(label):
             "started by these modes are in this update too.")
 
 
-def stage(label, out_dir, watch=None):
+def stage(label, out_dir, watch=None, folder=None):
     """padmodes.cfg in *out_dir*, from the title's checked modes, with the media and video modes they name -> its
-    path."""
+    path. *folder*: a folder to take them from instead of the title's own (core/staged_modes.py pack_folder)."""
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
     problems = refresh_video(label)                  # PAD-2037: built as they are now
     if problems:
         raise mk().Refused("\n".join(problems))
-    p, _modes = mk().build_cfg(title_dir(label), load_port(label), out_dir, watch)
+    p, _modes = mk().build_cfg(folder or title_dir(label), load_port(label), out_dir, watch)
     return p
+
+
+def retarget(cfg, stock, prog):
+    """Make a staged padmodes.cfg one for *prog*: the *stock* game program with text or settings of the person's
+    written into it. The runtime runs only in the program its cfg names, and finds its places by address, so the code
+    itself has to be the stock program's."""
+    if prog == stock:
+        return
+    m = mk()
+    if len(prog) != len(stock) or m.section(prog, b".text") != m.section(stock, b".text"):
+        raise m.Refused("the game program in the project has other code than the maker's, and custom modes only run "
+                        "with the maker's own")
+    tid = m.text_id(prog)
+    out = []
+    with open(cfg, encoding="utf-8", newline="") as f:
+        for ln in f.read().split("\n"):
+            if ln.startswith("prog "):
+                ln = "prog %d %016x" % (len(prog), m.fnv64(prog))
+            elif ln.startswith("text ") and tid:
+                ln = "text %d %016x" % tid
+            out.append(ln)
+    with open(cfg, "w", encoding="utf-8", newline="") as f:
+        f.write("\n".join(out))
 
 
 def stage_try(label, base, watch=None):

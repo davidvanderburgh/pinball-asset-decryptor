@@ -510,6 +510,10 @@ PHOTO_CACHE_MAX = 32
 #: How long the preview waits after the last keystroke before it re-renders.
 #: Every change inside the window is one render, not N.
 PREVIEW_DEBOUNCE_MS = 350
+#: How many cards to either side of the highlight are drawn before a flipper
+#: asks for them (PAD-2351).  The machine's menu changes in one frame, so a
+#: press here has to find its picture already drawn.
+PREVIEW_AHEAD_REACH = 3
 
 #: How long the card-image PROBE waits before asking about the text that was
 #: just typed.  The same 350 ms, and deliberately its OWN constant: these are
@@ -590,6 +594,9 @@ def write_preview_ctl(gain, muted, path=None):
 #: frame keeps its own 'frame N' label: they are read back differently
 #: (see :meth:`MultibootPanel._render_frames`).
 ANIM_LABEL = "animation"
+#: a card drawn before anyone asked for it: background work, so the Log only
+#: hears of it when it fails
+AHEAD_LABEL = "frame ahead"
 
 #: The two halves of the preview's media, as the runs that render them are
 #: labelled in the Log and as the strip names them: the pictures (art +
@@ -8654,6 +8661,14 @@ class MultibootPanel:
             value=os.environ.get("PAD_MULTIBOOT_AUTO", "1") != "0")
         self._pv_debounce_job = None
         self._pv_pending = 0            # renders coalesced by the debounce
+        #: DRAWING AHEAD (:meth:`_draw_ahead`): the (fingerprint, highlight)
+        #: on the worker now, the ones that would not draw, the retry while
+        #: the size check wants the worker, and what a press asked for that
+        #: had to wait for the frame in hand.
+        self._pv_ahead = None
+        self._pv_ahead_bad = set()
+        self._pv_ahead_job = None
+        self._pv_after_ahead = None
         #: THE SELECTION'S OWN LATER TURN.  Filling the table selects a row,
         #: and the per-selection work (the editor's highlight, the music, a
         #: cached frame or the 'not drawn yet' caption, a render) runs on
@@ -8777,7 +8792,7 @@ class MultibootPanel:
         if event is not None and str(event.widget) != str(self._parent):
             return
         self._stopped = True
-        for attr in ("_drain_job", "_play_job", "_pv_debounce_job",
+        for attr in ("_drain_job", "_play_job", "_pv_debounce_job", "_pv_ahead_job",
                      "_probe_job", "_probe_slow_job", "_measure_job",
                      "_sound_job", "_plan_job", "_select_job", "_black_job",
                      "_size_anim_job"):
@@ -12174,6 +12189,7 @@ class MultibootPanel:
                 # answer, kept by _update_step, not a failure.)
                 self._write("the size check failed (exit %d) - the sentence "
                             "beside the status line is left blank." % rc)
+            self._draw_ahead()
         # an in-place update exists on the Stern card only (item 118)
         if not self._backend.update:
             card = None
@@ -14006,6 +14022,7 @@ class MultibootPanel:
                                 % (why or "exit %d, see the Log" % rc))
                 self._write("[preview] the menu's sounds could not be "
                             "rendered (exit %d) - see the lines above" % rc)
+            self._draw_ahead()
         if not self._run_commands(audio_prepare_commands(form, media),
                                   on_step=step, on_done=done, preview=True):
             return False
@@ -14266,6 +14283,11 @@ class MultibootPanel:
                                  roll_state=self._roll_state_path(),
                                  **self._pk())
 
+        if self._pv_ahead is not None:
+            # a card drawn ahead has the worker: this press rolls after it
+            self._pv_after_ahead = self._roll_loading
+            return True
+
         def done(rc, failed, texts):
             img = rolled_image(texts.get(cmds[0][0], "")) if rc == 0 else None
             if img is not None:
@@ -14282,6 +14304,7 @@ class MultibootPanel:
                 # row and each time the result was the same").
                 self._drop_photo(path)
                 self._blackout(path)        # the new roll, and a fresh beat
+            self._draw_ahead()
 
         return bool(self._run_commands(cmds, on_done=done, preview=True,
                                        quiet=[c[0] for c in cmds]))
@@ -14565,7 +14588,21 @@ class MultibootPanel:
             if not self._on_screen(key):
                 self.load_frame(path, key[1], key[2],
                                 self._pv_totals.get(key[:2]))
+            self._draw_ahead(key)
             return
+        label = "%s frame %d is being drawn…" % (self._image_label(key[1]),
+                                                 key[2])
+        if self._pv_ahead is not None and key[0] == self._pv_fp:
+            # Drawing ahead has the worker, for this same form: its finish
+            # draws the card the highlight is on before any other.
+            self._pv_say(label)
+            return
+        if key[0] == self._pv_fp and self._pv_bin and not self._pv_idle:
+            # A PRESS IS NOT TYPING: nothing but the highlight moved, so
+            # there is nothing more to wait for.
+            if self.schedule_preview(now=True):
+                self._pv_say(label)
+                return
         # ...and it only says 'drawing it' when one really is coming: the
         # first render after a restore is held (see _pv_idle), so an ask
         # that is about to be swallowed must not be reported as a promise.
@@ -14850,8 +14887,9 @@ class MultibootPanel:
             # render was the only thing that asked for the audio half
             # (David: "when I changed the confirm sound, it is not
             # regenerating the preview").  Ask for it here, on its own.
-            if self._pv_visual is not None and self._sounds_missing():
-                self._prepare_sounds()
+            if not (self._pv_visual is not None and self._sounds_missing()
+                    and self._prepare_sounds()):
+                self._draw_ahead(key)
             return False
         return self._render_frames(form, hl, [n])
 
@@ -14880,6 +14918,95 @@ class MultibootPanel:
         form = self.form() if form is None else form
         return media_specs_changed(self._loaded_form, form)
 
+    def _draw_ahead(self, key=None):
+        """Draw one card nobody has asked for yet, the nearest to the
+        highlight first, and go on from its finish until the ones within
+        reach are there.  True when a run started.
+
+        THE MACHINE CUTS (PAD-2351, 60 frames a second off the emulator): a
+        flipper press puts the next card up in one frame, with nothing in
+        between.  Here a first visit had to wait for a snapshot of its own,
+        so the picture came a second after the press, or never while the
+        presses kept coming.  With the frames drawn already a press is only
+        a picture changing.
+
+        IT GIVES WAY TO EVERYTHING.  An edit changes the fingerprint and
+        stops it; a queued redraw, the size check and a run that writes all
+        go first; and a card that will not draw is left for the press that
+        wants it, which says why."""
+        job, self._pv_ahead_job = self._pv_ahead_job, None
+        if job is not None:
+            try:
+                self._timer().after_cancel(job)
+            except (tk.TclError, ValueError):           # pragma: no cover
+                pass
+        if (self._stopped or self._busy or self._pv_busy or self._pv_idle
+                or self._pv_debounce_job is not None
+                or not self._auto_preview.get()
+                or not self._pv_bin or self._pv_visual is None):
+            return False
+        form = self.form()
+        key = key or self._current_key(form)
+        if key is None or key[0] != self._pv_fp or key not in self._pv_cache:
+            return False
+        fp, now = key[0], key[1]
+        n = len(form.images)
+        near = [(now + step * way) % n
+                for step in range(1, PREVIEW_AHEAD_REACH + 1)
+                for way in (1, -1)]
+        hl = next((i for i in near if (fp, i, 0) not in self._pv_cache
+                   and (fp, i) not in self._pv_ahead_bad), None)
+        if hl is None:
+            return False
+        if self._plan_job is not None and near.index(hl) > 1:
+            # The size check is waiting for the worker, and reading new
+            # images can take it a while: the two cards one press away are
+            # drawn before it, the others after.
+            try:
+                self._pv_ahead_job = self._timer().after(
+                    self.PLAN_RETRY_MS, self._draw_ahead)
+            except tk.TclError:                         # pragma: no cover
+                pass
+            return False
+        pv = preview_dir_for(form.out)
+        ppm = frame_path(pv, fp, hl, 0)
+        argv = snapshot_commands(
+            self._pv_bin, os.path.join(pv, "images.conf"), self.media_dir(),
+            ppm, preview_highlight(form, hl), 0, rootfs_for(form.selector_dir),
+            loading=loading_path(pv, fp, hl), **self._pk())[0][1]
+
+        def step(_label, rc, text):
+            if rc != 0 or not os.path.isfile(ppm):
+                self._pv_ahead_bad.add((fp, hl))
+                return
+            self._pv_totals[(fp, hl)] = parse_anim_frames(text, hl) or 1
+            self._pv_cache[(fp, hl, 0)] = ppm
+            self._drop_photo(ppm)
+            self._keep_rect(fp, hl, text)
+            self._ahead_drawn(ppm)
+            if self._current_key() == (fp, hl, 0):
+                self.load_frame(ppm, hl, 0, self._pv_totals[(fp, hl)])
+
+        def done(_rc, _failed, _texts):
+            waiting, self._pv_after_ahead = self._pv_after_ahead, None
+            if waiting is not None and waiting():
+                return
+            at = self._current_key()
+            if at is not None and at[0] == fp and at not in self._pv_cache:
+                self.schedule_preview(now=True)
+            else:
+                self._draw_ahead(at)
+
+        if not self._run_commands([(AHEAD_LABEL, argv)], on_step=step,
+                                  on_done=done, preview=True):
+            return False
+        self._pv_ahead = (fp, hl)
+        self._pv_after_ahead = None
+        return True
+
+    def _ahead_drawn(self, path):
+        """A frame drawn ahead is on disk (the page fetches it early)."""
+
     def render_preview(self):
         """'Redraw the preview now' (the preview's right-click menu): the
         frame the preview points at, whether or not it is cached.
@@ -14896,6 +15023,12 @@ class MultibootPanel:
         hl = self._highlight(form)
         if hl is None:
             return False
+        # A picture edited on disk is why somebody asks for this, so the
+        # cards beside it are drawn again too.
+        fp = preview_fingerprint(form)
+        for key in [k for k in self._pv_cache if k[0] == fp and k[1] != hl]:
+            self._pv_cache.pop(key)
+        self._pv_ahead_bad.clear()
         return self._render_frames(form, hl, [0])
 
     def _render_frames(self, form, hl, frames):
@@ -15069,6 +15202,7 @@ class MultibootPanel:
                 # confirm sounds are a run of their own, said as such.
                 if not self._prepare_sounds():
                     self._media_say("audio", self._audio_state())
+                    self._draw_ahead()
                 return
             # ANY failed step forgets the prepared media, a frame render
             # included: a snapshot that failed on broken media would
@@ -15601,7 +15735,9 @@ class MultibootPanel:
                     # a picked file the container reads through a clone
                     # (PAD-1630, multiboot_docker.settle_reads)
                     argv = _mac.remap_argv(argv)
-                self._append("$ " + argv[-1])
+                ahead = label == AHEAD_LABEL
+                if not ahead:
+                    self._append("$ " + argv[-1])
                 try:
                     if root_line is not None:
                         proc = _root.start(root_line, preview=preview)
@@ -15617,7 +15753,7 @@ class MultibootPanel:
                     break
                 self._proc, self._proc_preview = proc, preview
                 lines = []
-                echo = label not in quiet
+                echo = label not in quiet and not ahead
                 try:
                     for raw in proc.stdout:
                         line = raw.decode("utf-8", "replace").rstrip()
@@ -15652,7 +15788,8 @@ class MultibootPanel:
                 if not echo and rc != 0:
                     for line in lines:                  # it failed: say why
                         self._append(line)
-                self._append("%s: exit %d" % (label, rc))
+                if rc != 0 or not ahead:
+                    self._append("%s: exit %d" % (label, rc))
                 if rc != 0:
                     self._say_once(sudo_password_note(texts[label]))
                     self._say_once(container_note(texts[label]))
@@ -15670,6 +15807,7 @@ class MultibootPanel:
             def finish():
                 if preview:
                     self._pv_busy = False
+                    self._pv_ahead = None
                     cancelled = self._pv_cancel
                     self._pv_cancel = False
                     pending = self._pending_run

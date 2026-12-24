@@ -1,8 +1,9 @@
 // PAD-2264: folders in the Modes list, for a project with many modes. One module for every maker: the Stern Modes tab
 // and the JJP-style makers' Modes tab draw their own rows, and take the folders' headings, menus, drag and dialog from
 // here. A folder only sorts the list (core/mode_groups.py): the modes keep their order on the card, so nothing here
-// may reorder or rename a mode.
+// may reorder or rename a mode. Dragging a mode, in a folder or out of one, is core/reorder.js (PAD-2352).
 import { html, useEffect, useRef, useState, Button, Check, Field, Icon, Modal, Note, cx, Twist, openMenu, tip } from "../core/ui.js";
+import { useReorder } from "../core/reorder.js";
 import { EnterKey } from "./modes_new.js";
 
 const CSS = "/static/css/tabs/modes_groups.css";
@@ -37,11 +38,10 @@ function readFolds(place) {
 
 // place: whose list this is (a project or a game), for the folds kept in this browser; rows: the person's modes;
 // keyOf(row): the name core/mode_groups.py knows it by; open: the open mode's key; act(op, args) -> {ok, error}
-export function useFolders({ place, groups, rows, keyOf, open, act }) {
+// drop: where a dragged mode may land and what that saves (modes_order.js); box: the ref of the element around the list
+export function useFolders({ place, groups, rows, keyOf, open, act, drop, box }) {
   const [folds, setFolds] = useState(() => readFolds(place));
   const [dialog, setDialog] = useState(null);       // {old, name, modes}
-  const [drag, setDrag] = useState("");             // the key of the mode being dragged
-  const [over, setOver] = useState(null);           // the folder's name it is over; "" is out of every folder
   const { folders, loose } = arrange(rows, groups, keyOf);
   const inOf = (key) => folders.find((f) => f.rows.some((r) => keyOf(r) === key));
   const isFolded = (name) => folds.some((n) => same(n, name));
@@ -88,29 +88,21 @@ export function useFolders({ place, groups, rows, keyOf, open, act }) {
       mine ? { label: "Take out of its folder", icon: "x", onClick: () => move(key, "") } : null,
     ]);
   };
-  // what a mode's row takes: its right-click menu and, once there is a folder to drop it on, the drag
-  const rowProps = (key) => ({
-    onContextMenu: (e) => rowMenu(e, key),
-    ...(folders.length ? {
-      draggable: true,
-      onDragStart: (e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", key); setDrag(key); },
-      onDragEnd: () => { setDrag(""); setOver(null); },
-    } : {}),
+  const ro = useReorder({
+    box,
+    order: [...folders.flatMap((f) => ["f:" + f.name, ...(isFolded(f.name) ? [] : f.rows.map(keyOf))]), "loose", ...loose.map(keyOf)],
+    canDrag: drop.canDrag,
+    how: drop.how,
+    onDrop: (key, to) => drop.onDrop(key, to, move),
   });
-  const dropProps = (name) => (drag ? {
-    onDragOver: (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (over !== name) setOver(name); },
-    onDrop: (e) => {
-      e.preventDefault();
-      const f = inOf(drag);
-      if ((f ? f.name : "") !== name) move(drag, name);
-      setDrag(""); setOver(null);
-    },
-  } : {});
+  const { drag, over } = ro;                        // the mode being dragged; the other folder it would go in, "" is none
+  // what a mode's row takes: its right-click menu and the drag
+  const rowProps = (key) => ({ onContextMenu: (e) => rowMenu(e, key), ...ro.row(key) });
 
   const head = (f) => {
     const closed = isFolded(f.name), n = f.rows.length;
     const holds = closed && f.rows.some((r) => keyOf(r) === open);
-    return html`<div class=${cx("mg-head", holds && "holds")} role="presentation" onContextMenu=${(e) => folderMenu(point(e), f)}>
+    return html`<div class=${cx("mg-head", holds && "holds")} role="presentation" ...${ro.part("f:" + f.name)} onContextMenu=${(e) => folderMenu(point(e), f)}>
       <button type="button" class="mg-fold" aria-expanded=${!closed} onClick=${() => fold(f.name, !closed)}
         ...${tip(closed ? "Shows this folder's modes." : "Folds this folder's modes away.")}>
         <${Twist} open=${!closed} /><${Icon} name="folder" /><span class="mg-name ellip notr">${f.name}</span><span class="mg-n">${n}</span></button>
@@ -119,17 +111,18 @@ export function useFolders({ place, groups, rows, keyOf, open, act }) {
   };
   // the person's part of the list; draw(row) draws one mode
   const list = (draw) => (!folders.length ? loose.map(draw) : html`
-    ${folders.map((f) => html`<div class=${cx("mg-group", drag && over === f.name && "over")} role="group" aria-label=${f.name} key=${"f:" + f.name} ...${dropProps(f.name)}>
+    ${folders.map((f) => html`<div class=${cx("mg-group", over === f.name && "over")} role="group" aria-label=${f.name} key=${"f:" + f.name} ...${ro.zone(f.name)}>
       ${head(f)}
       ${isFolded(f.name) ? null : html`<div class="mg-in">${f.rows.length ? f.rows.map(draw)
-        : html`<div class="small muted mg-empty">No modes in it yet. Drag one here.</div>`}</div>`}
+        : html`<div class="small muted mg-empty" ...${ro.part("e:" + f.name)}>No modes in it yet. Drag one here.</div>`}</div>`}
     </div>`)}
-    <div class=${cx("mg-loose", drag && over === "" && "over")} role="presentation" key="loose" ...${dropProps("")}>
+    <div class=${cx("mg-loose", over === "" && "over")} role="presentation" key="loose" ...${ro.zone("")}>
       ${loose.map(draw)}
-      ${drag && inOf(drag) ? html`<div class="small muted mg-out">Drop here to take it out of its folder</div>` : null}
+      ${drag && inOf(drag) ? html`<div class="small muted mg-out" ...${ro.part("out")}>Drop here to take it out of its folder</div>` : null}
     </div>`);
   return {
     list, rowProps, make,
+    boxProps: ro.list,               // for the element around the list
     // the rows on show, in the order they are drawn, for the arrow keys
     shown: [...folders.flatMap((f) => (isFolded(f.name) ? [] : f.rows)), ...loose],
     dialog: dialog ? html`<${FolderDialog} key=${dialog.old || "new"} start=${dialog} rows=${rows} keyOf=${keyOf} inOf=${inOf}

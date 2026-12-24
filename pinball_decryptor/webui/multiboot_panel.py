@@ -713,6 +713,20 @@ def _png_of(path):
     return png, size[0], size[1]
 
 
+def band_keys(bands):
+    """A name for each band of the size bar that stays with it when an image
+    is added or taken away, so the page can slide it: ``[(label, bytes,
+    kind), ...]`` -> ``[key, ...]``.  An image's place on the card is in its
+    label ("Image 2 - x.raw") and changes, so its file names it, with a
+    number when the same file is there twice."""
+    keys, seen = [], {}
+    for label, _nbytes, kind in bands or ():
+        name = label.split(" - ", 1)[-1] if kind == "image" else ""
+        n = seen[kind, name] = seen.get((kind, name), 0) + 1
+        keys.append("%s:%s:%d" % (kind, name, n))
+    return keys
+
+
 def _picture_file(path):
     """A picture the owner chose, if it can be read as one (Tk's
     ``CardPreview._photo_for`` test); the page shows the file itself."""
@@ -736,6 +750,7 @@ class WebMultibootPanel(_Base):
         self._flush_job = None
         self._web_frame = None          # {"ppm", "src", "w", "h"}
         self._web_black = None          # {"src": png or None} during a beat
+        self._web_pngs = {}             # a frame's file -> its PNG for the page
         self._web_alarm = None
         self._card_pick = None
         self._files = _FileDialogs(svc.window)
@@ -958,8 +973,9 @@ class WebMultibootPanel(_Base):
         else:
             scale = float(view.get("scale") or 1)
             bands = []
-            for label, nbytes, kind in view.get("bands") or ():
-                band = {"label": label, "kind": kind,
+            raw = view.get("bands") or ()
+            for key, (label, nbytes, kind) in zip(band_keys(raw), raw):
+                band = {"key": key, "label": label, "kind": kind,
                         "pct": 100.0 * nbytes / scale,
                         "gb": mt._gbytes(nbytes)}
                 if kind == "free" and view.get("saved"):
@@ -1025,6 +1041,7 @@ class WebMultibootPanel(_Base):
             "sketch": None,
             "placeholder": "",
             "working": self._web_working(),
+            "near": self._web_near(hl) if frame else [],
         }
         if frame is None:
             if self._rows:
@@ -1034,6 +1051,19 @@ class WebMultibootPanel(_Base):
                                      "selector itself.\nAdd two images and "
                                      "it appears; every change redraws it.")
         out["preview"] = pv
+
+    def _web_near(self, hl):
+        """The other cards' pictures that are drawn already, nearest first:
+        the page fetches them now, so a flipper press changes the picture
+        at once, as the machine's does (PAD-2351)."""
+        n, out = len(self._rows), []
+        for step in range(1, mt.PREVIEW_AHEAD_REACH + 1):
+            for i in ((hl + step) % max(n, 1), (hl - step) % max(n, 1)):
+                png = self._web_pngs.get(
+                    self._pv_cache.get((self._pv_fp, i, 0)))
+                if png and i != hl and png not in out:
+                    out.append(png)
+        return out
 
     def _web_working(self):
         """What the page's preview says while the picture is being made, or
@@ -1519,9 +1549,24 @@ class WebMultibootPanel(_Base):
         if ok:
             png, w, h, ppm = self._pv_photo
             self._web_frame = {"src": png, "w": w, "h": h, "ppm": ppm}
+            self._keep_png(path, png)
             self._web_black = None
             self._dirty("preview")
         return ok
+
+    def _ahead_drawn(self, path):
+        try:
+            png = _png_of(path)[0]
+        except Exception:                               # noqa: BLE001
+            return              # the press that wants it says what is wrong
+        self._keep_png(path, png)
+        self._dirty("preview")
+
+    def _keep_png(self, path, png):
+        drawn = set(self._pv_cache.values())
+        self._web_pngs = {p: v for p, v in self._web_pngs.items()
+                          if p in drawn}
+        self._web_pngs[path] = png
 
     def _play_start(self):
         if self._stopped:

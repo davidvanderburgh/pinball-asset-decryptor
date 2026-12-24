@@ -811,6 +811,11 @@ HELP_CONTENT = {
          "- Only clips the game plays by name (modes, battles, awards, bonuses). A clip "
          "a scene plays on its own says **Why not this clip?** instead.\n"
          "- Needs an image build, not a direct SD write."),
+        ("Full frame (Spike 2)",
+         "Some games, Godzilla among them, zoom in on many in-game clips and cut off the edges. "
+         "Tick **Full frame** to show the whole picture of every in-game clip, the game's own too. "
+         "Score panels still cover part of the screen. Off by default, and the tick appears only when "
+         "the game on the card zooms its clips."),
         ("Clip length",
          "Right-click > **This clip's length**: follow the **Trim / pad** box (default), "
          "match the stock clip, loop your file to it, speed your file to it, keep your "

@@ -73,6 +73,16 @@ def test_card_bundle_is_the_projects_modes_and_names_its_card(tmp_path):
     assert MW.card_bundle(empty, str(tmp_path / "none.zip")) == ""
 
 
+def test_the_same_modes_make_the_same_card_file_whenever_they_were_written(tmp_path):
+    """PAD-2343: files brought back by going back to an earlier day are dated now; the card is that day's card."""
+    project = _pro115(tmp_path)
+    one = open(MW.card_bundle(project, str(tmp_path / "a.zip")), "rb").read()
+    for root, _dirs, names in os.walk(MP.modes_dir(project)):
+        for n in names:
+            os.utime(os.path.join(root, n), (1.6e9, 1.6e9))
+    assert open(MW.card_bundle(project, str(tmp_path / "b.zip")), "rb").read() == one
+
+
 def test_the_install_command_carries_the_bundle_only_when_there_is_one(tmp_path):
     class Ex:
         def to_exec_path(self, p):

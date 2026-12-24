@@ -76,7 +76,7 @@ def test_timesync_already_off_says_nothing(_fresh):
 
 def test_every_emulate_tab_quiets_the_clock_before_its_run():
     tabs = REPO / "pinball_decryptor" / "webui" / "tabs"
-    for f in ["emulate.py", "emulate_ap.py", "emulate_bof.py", "emulate_dp.py",
+    for f in ["emulate.py", "emulate_ap.py", "emulate_bof.py", "emulate_cgc.py", "emulate_dp.py",
               "emulate_jjp.py", "emulate_pb.py", "emulate_spike1.py",
               "emulate_spooky.py"]:
         text = (tabs / f).read_text(encoding="utf-8")

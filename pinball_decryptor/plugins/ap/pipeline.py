@@ -128,6 +128,7 @@ class WritePipeline(BasePipeline):
         except Exception as e:                          # noqa: BLE001
             self._log("  Couldn't write the default settings (%s); the "
                       "package keeps the game's own." % e, "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return {}
         return files
 

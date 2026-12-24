@@ -15,15 +15,55 @@ Only Pulp Fiction is taken: the WPC remakes and Cactus Canyon run CGC's
 PinMAME-based program (another rig); anything without /home/ubuntu/pin/pin
 exits 4.
 
-Prints the build folder.  Needs debugfs (e2fsprogs).
+The build is named after the image and keyed by its size and date
+(PulpFiction102-1a2b3c4d), so a card written again under the same name is
+carved again, and the same card starts at once the next time.  A build is
+3.4 GB, so older builds of the same file name are dropped once the new one is
+ready, except one a rig is running.
+
+Prints `progress <pct>` lines while it carves and `build=<folder>` last.
+Exit: 0 ok, 3 not enough disk space, 4 not Pulp Fiction, 5 could not read it.
+Needs debugfs (e2fsprogs).
 """
+import glob
+import hashlib
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
 
 BS_CHUNK = 1 << 20
+
+
+def refuse(code, why):
+    sys.stderr.write("prepare.py: %s\n" % why)
+    sys.exit(code)
+
+
+def build_name(img):
+    """The build's folder name: the image's name, and a key of its size and date."""
+    st = os.stat(img)
+    name = re.sub(r"(Installer)?\.img$", "", os.path.basename(img), flags=re.I)
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", name) or "card"
+    return "%s-%s" % (name, hashlib.md5(b"%d-%d" % (st.st_size, int(st.st_mtime))).hexdigest()[:8])
+
+
+def prune(cache, keep):
+    """Drop the other builds of *keep*'s file name (one with no key is from before builds had one)."""
+    base = keep.rsplit("-", 1)[0]
+    running = set()
+    for f in glob.glob(os.path.join(os.path.dirname(cache.rstrip("/")), "rig*", "build")):
+        with open(f, encoding="utf-8") as fh:
+            build = fh.read().strip()
+        if os.path.exists(os.path.join(os.path.dirname(f), "game.pid")):
+            running.add(os.path.basename(build))
+    for n in sorted(os.listdir(cache)):
+        old = n == base or re.fullmatch(re.escape(base) + r"-[0-9a-f]{8}", n)
+        if old and n != keep and n not in running:
+            shutil.rmtree(os.path.join(cache, n), ignore_errors=True)
+            print("removed the older build %s" % n, flush=True)
 
 
 def debugfs(img, offset, cmd):
@@ -75,7 +115,7 @@ class Nested:
         self.base = fs_offset
         self.ext, self.bs = extents(img, fs_offset, path)
         if not self.ext:
-            raise SystemExit("prepare.py: no extents for %s" % path)
+            refuse(5, "no extents for %s" % path)
 
     def read(self, off, n):
         out = bytearray()
@@ -122,23 +162,31 @@ def main(argv):
     cache = argv[1] if len(argv) > 1 else subprocess.run(
         ["bash", "-c", '. "%s/cgcpfpath.sh"; echo "$CGCPF_CACHE"' % here],
         capture_output=True, text=True).stdout.strip()
-    name = re.sub(r"(Installer)?\.img$", "", os.path.basename(img), flags=re.I)
+    if not os.path.isfile(img):
+        refuse(2, "no such image: %s" % img)
+    name = build_name(img)
     out_dir = os.path.join(cache, name)
     out = os.path.join(out_dir, "rootfs.img")
     if os.path.exists(os.path.join(out_dir, ".ready")):
-        print(out_dir)
+        os.utime(os.path.join(out_dir, ".ready"))
+        print("build=" + out_dir)
         return
+    os.makedirs(cache, exist_ok=True)
     emmc, where = find_emmc(img)
     parts = [p for p in partitions(emmc.read) if p[1] == 0x83]
     if not parts:
-        raise SystemExit("prepare.py: no Linux partition in the eMMC image (%s)" % where)
+        refuse(4, "no Linux partition in the card image (%s)" % where)
     os.makedirs(out_dir, exist_ok=True)
     # the rootfs: the Linux partition with the game in it (p2 on Pulp Fiction)
     for num, _, off, size in parts:
         sys.stderr.write("prepare.py: carving partition %d (%d MB) from %s\n"
                          % (num, size >> 20, where))
+        # what the card's own size says it can take, and a little over
+        need, free = size + (256 << 20), shutil.disk_usage(cache).free
+        if free < need:
+            refuse(3, "need about %d MB free in %s, have %d MB" % (need >> 20, cache, free >> 20))
         with open(out + ".tmp", "wb") as o:
-            done = 0
+            done, said = 0, -1
             while done < size:
                 n = min(BS_CHUNK, size - done)
                 chunk = emmc.read(off + done, n)
@@ -147,21 +195,24 @@ def main(argv):
                 else:
                     o.write(chunk)
                 done += n
+                if done * 100 // size > said:
+                    said = done * 100 // size
+                    print("progress %d" % said, flush=True)
             o.truncate(size)
         if "Inode:" in debugfs(out + ".tmp", 0, "stat /home/ubuntu/pin/pin"):
             os.replace(out + ".tmp", out)
             break
         os.remove(out + ".tmp")
     else:
-        os.rmdir(out_dir) if not os.listdir(out_dir) else None
-        sys.stderr.write("prepare.py: no /home/ubuntu/pin/pin: not Pulp Fiction "
-                         "(the WPC remakes and Cactus Canyon are another rig)\n")
-        sys.exit(4)
+        shutil.rmtree(out_dir, ignore_errors=True)
+        refuse(4, "no /home/ubuntu/pin/pin: not Pulp Fiction "
+                  "(the WPC remakes and Cactus Canyon are another rig)")
     with open(os.path.join(out_dir, ".pad_source"), "w") as f:
         f.write(img + "\n")
     with open(os.path.join(out_dir, ".ready"), "w") as f:
         f.write("")
-    print(out_dir)
+    prune(cache, name)
+    print("build=" + out_dir)
 
 
 if __name__ == "__main__":

@@ -2492,6 +2492,11 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                  refresh_disabled=bool(running and not self._scanning))
         self._sync_usb()
 
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._scan_fp = None
+        self._disk_epoch += 1
+
     def on_running(self, running, mode):
         self._run_mode = mode if running else None
         if running:

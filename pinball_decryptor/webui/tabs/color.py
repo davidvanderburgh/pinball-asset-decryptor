@@ -2202,6 +2202,11 @@ class ColorTab(TabService):
         self._load()
         self._publish_sample()
 
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._project, self._unread = None, True
+        self._undo, self._redo, self._last_move = {}, {}, {}
+
     def on_project(self, folder):
         self._file = None
         if self._theme_bar is not None:

@@ -86,7 +86,7 @@ def test_a_multiball_says_what_the_game_asked_of_its_ball_devices():
     vm = _src("jjp_vmode.c")
     gate = _fn(vm, "static long vm_kick_gate(void *self, int n)")
     # counted only when the kick goes to the game's device, not when a hold keeps it
-    assert gate.index("hb_keep(self, n)) return 1;") < gate.index("vm_kick_count(self)")
+    assert gate.index("hb_keep(self, n)) { dw_kept(self); return 1; }") < gate.index("vm_kick_count(self)")
     assert "vm_kick_count(self)" in _fn(vm, "static void vm_kick_now(void *self, int n)")
     check = _fn(vm, "static void mb_check(pm_t *m)")
     assert "MULTIBALL after 3 s" in check and "kicks the game asked for since" in check

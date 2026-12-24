@@ -4,7 +4,7 @@
 
 A made-up Spike 2 project of test-picture clips: three 1360x768 slots in a player that zooms to 1.32x and one 176x128
 slot in a player that zooms to 1.6x, each with a replacement; one has Imported size ticked, so it goes on oversized.
-Shots: <prefix>_video-tab.png, and after only, after_best-size-summary.png (the button's question).
+Shots: <prefix>_video-tab.png, <prefix>_as-is-tip.png, and after only, after_best-size-summary.png (the button's question).
 """
 import json
 import os
@@ -103,6 +103,9 @@ def main():
                 rows = webui_shot.state(url)["video"]["rows"]
                 print([(r["name"], r.get("ri"), r.get("rc"), r.get("rw"), r.get("k")) for r in rows])
             page.screenshot(path=os.path.join(out, prefix + "_video-tab.png"))
+            page.get_by_text("Use my files as-is — never").first.hover()
+            time.sleep(1.5)
+            page.screenshot(path=os.path.join(out, prefix + "_as-is-tip.png"))
             browser.close()
     finally:
         proc.terminate()

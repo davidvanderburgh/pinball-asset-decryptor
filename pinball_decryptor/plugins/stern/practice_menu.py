@@ -1817,7 +1817,7 @@ def coop_today(project, opts=None, every=False):
         return node
 
     def lone(folder):
-        """2026-12-24 (a player: Action had to be pressed twice): a folder of one game asks nothing - it opened on its own
+        """2026-12-24 (emulator: Action had to be pressed twice): a folder of one game asks nothing - it opened on its own
         name again, and Start on it began a plain game. It is the game itself, under the folder's name."""
         if every or len(folder["items"]) != 1 or folder["items"][0]["kind"] != "coop":
             return folder

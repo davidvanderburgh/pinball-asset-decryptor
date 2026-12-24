@@ -132,7 +132,7 @@ ZONES = [
                  "tools/pbio_emu/",
                  "pinball_decryptor/webui/emulate_pb_core.py",
                  "pinball_decryptor/webui/tabs/emulate_pb.py"],
-     ["test_pb_*.py", "test_pbio_*.py", "test_webui_emulate_pb.py",
+     ["test_pb_*.py", "test_pbio_*.py", "test_mkpbmulti.py", "test_webui_emulate_pb.py",
       "test_plugins.py", "test_rig_leaf_imports.py"]),
     ("cgc",     ["tools/cgc_emu/"],
      ["test_cgc_*.py", "test_rigboard.py"]),

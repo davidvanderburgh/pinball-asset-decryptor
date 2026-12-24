@@ -186,9 +186,8 @@ class DiffMulti:
                   % (i, s, n, len(d.changed), p.base, gb(d.size)))
         print("image-size overhead %d the menu, its pictures and the launcher" % menu)
         print("zip-size %d estimated multi-boot update" % total)
-        need = pkgs[0].size + sum(d.size for d in diffs) + total
-        print("machine-free %d the machine unpacks the update beside itself before it replaces the game: about %s free "
-              "on its drive" % (need, gb(need)))
+        need, why = self.machine_free(pkgs, diffs, total)
+        print("machine-free %d about %s free on the machine's drive: %s" % (need, gb(need), why))
         ok32 = total <= FAT32_MAX
         print("fat32: %s (one file on a FAT32 stick holds at most %s)" % ("fits" if ok32 else "TOO BIG", gb(FAT32_MAX)))
         best = None
@@ -200,6 +199,11 @@ class DiffMulti:
         print("stick: %s" % (best or "none of %s is big enough" % ", ".join(USB_SIZES)))
         print("install: %s" % self.install_words(getattr(a, "out", None) or "the update"))
         return 0
+
+    def machine_free(self, pkgs, diffs, total):
+        """(bytes the machine's drive needs free, what for)"""
+        return (pkgs[0].size + sum(d.size for d in diffs) + total,
+                "it unpacks the update beside itself before it replaces the game")
 
     def packed(self, pkg, d):
         """About how many bytes *d*'s files take in the update"""

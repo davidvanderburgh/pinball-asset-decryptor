@@ -20,6 +20,7 @@ PORT = SDK / "ports" / "munsters_pro-1.28.port"
 HARNESS = r"""
 #include <stdio.h>
 #include <stdint.h>
+static void insider_taint(const char *why, int began) { (void)why; (void)began; }   /* PAD-2422: test_pad2422 has it */
 struct pm_mode;
 struct pm_stock_rule;
 struct pm_stock_handler;

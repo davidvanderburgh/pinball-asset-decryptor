@@ -80,22 +80,33 @@ def fnv64(b):
     return h
 
 
-def text_id(data):
-    """(size, fnv) of the program's code, strings and tables (its .text, .rodata and .data, in that order), or None.
-    The emulator gives the program another loader path (patchelf), which changes the file but none of these, so the
-    runtime also knows its program by them."""
+def _sections(data):
+    """{name: bytes} of an ELF64 program's sections ({} when it is not one)."""
     import struct
     if data[:4] != b"\x7fELF" or data[4] != 2:
-        return None
+        return {}
     shoff, = struct.unpack_from("<Q", data, 0x28)
     shentsize, shnum, shstrndx = struct.unpack_from("<HHH", data, 0x3A)
     if not shoff or shstrndx >= shnum:
-        return None
+        return {}
     sh = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * shentsize) for i in range(shnum)]
     strs = sh[shstrndx][4]
     got = {}
     for name, _t, _f, _a, off, size, *_ in sh:
         got.setdefault(data[strs + name:data.index(b"\0", strs + name)], data[off:off + size])
+    return got
+
+
+def section(data, name):
+    """One section's bytes, or None."""
+    return _sections(data).get(name)
+
+
+def text_id(data):
+    """(size, fnv) of the program's code, strings and tables (its .text, .rodata and .data, in that order), or None.
+    The emulator gives the program another loader path (patchelf), which changes the file but none of these, so the
+    runtime also knows its program by them."""
+    got = _sections(data)
     if any(n not in got for n in TEXT_ID_SECTIONS):
         return None
     body = b"".join(got[n] for n in TEXT_ID_SECTIONS)

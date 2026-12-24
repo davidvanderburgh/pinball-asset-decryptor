@@ -796,7 +796,7 @@ class WritePipeline(_BasePipeline):
                 f"SD card.")
             return
         naming = USB_NAMING_BY_FORMAT.get(format_type) or USB_NAMING.get(
-            ext, os.path.basename(self.output_path))
+            ext, meta.get("source") or os.path.basename(self.output_path))
         self.log(f"1. Copy to USB drive root")
         self.log(f"2. Naming convention: {naming}")
         self.log("3. Insert USB into machine and follow update prompts")

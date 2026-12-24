@@ -8,12 +8,14 @@ stop_pid() {        # <pid>: TERM, wait up to 3 s, then KILL
     local p=$1
     [ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 0
     kill -TERM "$p" 2>/dev/null
+    kill -CONT "$p" 2>/dev/null         # paused: it takes the TERM once it goes on
     for _ in $(seq 1 30); do kill -0 "$p" 2>/dev/null || return 0; sleep 0.1; done
     kill -KILL "$p" 2>/dev/null
 }
 
 stop_pid "$(cgc_game_pid)"
-for p in $(cgc_slot_pids); do stop_pid "$p"; done
+P=$(cgc_slot_pids); [ -n "$P" ] && kill -TERM $P 2>/dev/null       # together: sound.sh waits for its relay
+for p in $P; do stop_pid "$p"; done
 # run_game.sh's namespace shell exec'd into runuser; a runuser whose game
 # is gone may linger - checked by command line, so a reused pid is left alone.
 ns=$(cat "$CGC_RIG/ns.pid" 2>/dev/null)

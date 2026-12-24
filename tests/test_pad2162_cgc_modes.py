@@ -201,13 +201,86 @@ def test_the_write_says_why_a_refusal_wrote_nothing(extract, modes_home, monkeyp
 
 
 # ---------------------------------------------------------------------------- the tab
-def test_the_tab_has_a_build_into_the_project_and_no_try_it():
+def test_the_tab_has_a_build_into_the_project():
     from pinball_decryptor.webui import modes_proc
 
     for name in ("_cgm_card", "cgm_build", "cgm_try", "cgm_refresh"):
         assert hasattr(modes_proc.CgModesMixin, name), name
-    with pytest.raises(ValueError):
-        modes_proc.CgModesMixin.cgm_try(object())
+
+
+# ---------------------------------------------------------------------------- Try it (PAD-2382)
+class _Emu:
+    def __init__(self, image):
+        self.image, self.started = image, []
+
+    def file_path(self):
+        return self.image
+
+    def launch_file(self, path, mods_dir=None):
+        self.started.append((path, mods_dir))
+        return True
+
+
+def _tab(emu, monkeypatch, tmp_path):
+    from pinball_decryptor.webui import modes_proc
+
+    monkeypatch.setenv("PAD_CGM_TRY_DIR", str(tmp_path / "try it"))
+    shown = []
+    tab = types.SimpleNamespace(
+        _cgm_need=lambda: "MB", _cgm_try_base=lambda: modes_proc.CgModesMixin._cgm_try_base(None),
+        window=types.SimpleNamespace(service=lambda n: emu if n == "emulate_cgc" else None, select_tab=shown.append))
+    return (lambda: modes_proc.CgModesMixin.cgm_try(tab)), shown
+
+
+def _image(monkeypatch, tmp_path, title):
+    from pinball_decryptor.webui import emulate_cgc_core as cgc
+
+    monkeypatch.setattr(cgc, "title_of", lambda _p: title)
+    p = tmp_path / "card.img"
+    p.write_bytes(b"x")
+    return str(p)
+
+
+def test_try_it_hands_the_emulator_the_same_sources_a_write_compiles(modes_home, monkeypatch, tmp_path):
+    image = _image(monkeypatch, tmp_path, "Monster Bash (CGC)")
+    emu = _Emu(image)
+    go, shown = _tab(emu, monkeypatch, tmp_path)
+    base = str(tmp_path / "try it")
+    assert go() is True
+    assert emu.started == [(image, base)] and shown == ["emulate_cgc"]
+    have = set(os.listdir(base))
+    assert {"pad_rules.c", "include", "pad_libc_compat.c", "build.cmd", "rom.txt"} <= have
+    with open(os.path.join(base, "build.cmd"), encoding="utf-8") as f:
+        cmd = f.read()
+    # the card's own libraries, by relative path: the rig's folder has no fixed place
+    assert "sysroot/lib/arm-linux-gnueabihf/libc.so.6" in cmd and "sysroot/lib/ld-linux-armhf.so.3" in cmd
+    assert "-o pad_rules.so" in cmd and str(tmp_path) not in cmd
+    with open(os.path.join(base, "rom.txt"), encoding="utf-8") as f:
+        assert f.read().strip() == "mb_106b.bin"
+
+
+def test_try_it_takes_an_image_with_an_unknown_name(modes_home, monkeypatch, tmp_path):
+    emu = _Emu(_image(monkeypatch, tmp_path, ""))       # the rig looks for the ROM inside
+    assert _tab(emu, monkeypatch, tmp_path)[0]() is True
+
+
+def test_try_it_says_what_is_missing(modes_home, monkeypatch, tmp_path):
+    with pytest.raises(ValueError, match="on the Emulate tab first"):
+        _tab(_Emu(""), monkeypatch, tmp_path)[0]()
+    emu = _Emu(_image(monkeypatch, tmp_path, "Medieval Madness (CGC)"))
+    with pytest.raises(ValueError, match="has Medieval Madness picked"):
+        _tab(emu, monkeypatch, tmp_path)[0]()
+    assert emu.started == []
+
+
+def test_the_rig_compiles_before_the_game_starts_and_checks_the_rom():
+    rig = os.path.join(ROOT, "tools", "cgc_emu")
+    with open(os.path.join(rig, "watch.sh"), encoding="utf-8") as f:
+        watch = f.read()
+    assert watch.index("buildmods.sh\" \"$PAD_MODS") < watch.index("== Game ==")
+    with open(os.path.join(rig, "buildmods.sh"), encoding="utf-8") as f:
+        build = f.read()
+    assert build.index("exit 9") < build.index("build.cmd) ||")
 
 
 def test_the_help_says_what_it_does():

@@ -98,7 +98,8 @@ def test_every_api_call_the_header_declares_is_exported_by_the_runtime():
     # jjpmodes.c #includes jjp_vmode.c (PAD-1674): the video-mode calls are exported from there
     runtime += open(os.path.join(ROOT, "tools", "jjp_emu", "jjp_vmode.c"), encoding="utf-8").read()
     defined = set(re.findall(r"^JMAPI [\w\s\*]*?\b(jm_[a-z_]+)\(", runtime, re.M))
-    assert declared and declared == defined
+    # PAD-2392: only Try it's own build of a Blocks mode calls these, and it declares them itself
+    assert declared and declared == defined - {"jm_blk_open", "jm_blk_at", "jm_blk_say", "jm_blk_hold"}
     assert '#include "modes/sdk/jjp_mode.h"' in runtime
     for hook in ("code_started(m);", "code_tick(m);", "code_over(m,", "CODE_CALL(m, scored", "CODE_CALL(&pms[i], idle",
                  "taken = m->cm->shot(wsw[si].name) == JM_TAKEN", "code_names(m, path);"):

@@ -14,6 +14,7 @@ PAD-1467 adds the **Wi-Fi start-up** choice (``extras.wifi``, core/wifi_card.py)
 talks to the adapter the current way, so the machine joins the network at the first attempt."""
 
 import os
+import subprocess
 import threading
 import time
 
@@ -1966,6 +1967,24 @@ class NetworkTab(BoardsCard, TabService):
         return self._tl_load(lambda: T.from_zip(path))
 
     @rpc
+    def timeline_open_emulator(self):
+        """Open the games the emulator recorded on this computer, every rig's (PAD-2353), the newest first shown."""
+        from ...core import game_timeline as T
+        return self._tl_load(lambda: T.from_rigs(self._rig_games()))
+
+    @staticmethod
+    def _rig_games():
+        """The zip tools/spike2_emu/rec_games.sh makes of what the rigs recorded, b"" when there is no emulator."""
+        from .. import emulate_core as E
+        if not E.rig_available():
+            return b''
+        try:
+            return subprocess.run(E.rig_cmd('rec_games.sh'), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, timeout=90, creationflags=E._CREATE_FLAGS).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return b''
+
+    @rpc
     def timeline_pick(self, key):
         from ...core import game_timeline as T
         b = getattr(self, '_tl_bundle', None)
@@ -1975,9 +1994,7 @@ class NetworkTab(BoardsCard, TabService):
 
         def run():
             try:
-                title = next((s.title for s in b.sessions() if s.title), '')
-                names = T.names_for(title)
-                tl, why = T.build(b, key, names), ''
+                tl, why = T.build(b, key, T.names_of(b, key)), ''
             except T.TimelineError as e:
                 tl, why = None, str(e)
             except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
@@ -2023,7 +2040,7 @@ class NetworkTab(BoardsCard, TabService):
         if not path:
             fd, path = tempfile.mkstemp(prefix='pad-game-', suffix='.zip')
             with os.fdopen(fd, 'wb') as f:
-                f.write(T.history_zip(b))
+                f.write(T.history_zip(T.part_of(b, tl['key'])[0]))
         self.timeline_close()
         self.window.select_tab('emulate')
         emu.mreplay_pick(path, started=tl.get('started'))

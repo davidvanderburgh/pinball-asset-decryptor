@@ -84,6 +84,8 @@ def test_stern_eras(tmp_path, era, visible, transfer):
     with web_app(tmp_path, mfr="stern", era=era) as w:
         assert _visible(w) is visible
         assert w.state("modpack")["transfer_cap"] is transfer
+        # PAD-2355: a mod pack holds modes on Spike 2 and Spike 3 only, so only they show the Modes tick
+        assert w.state("modpack")["modes_cap"] is (era == "spike2")
 
 
 # ------------------------------------------------------------------ exports

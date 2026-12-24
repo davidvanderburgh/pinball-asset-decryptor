@@ -89,7 +89,8 @@ pyinstaller \
     `# tests/test_installer.py holds both scripts to (PAD-2259).` \
     --add-data "$ROOT_DIR/tools/proc_modes:tools/proc_modes" \
     --add-data "$ROOT_DIR/tools/pb_modes:tools/pb_modes" \
-    --add-data "$ROOT_DIR/tools/cgc_emu/modes:tools/cgc_emu/modes" \
+    --add-data "$ROOT_DIR/tools/cgc_emu:tools/cgc_emu" \
+    --add-data "$ROOT_DIR/tools/cgcpf_emu:tools/cgcpf_emu" \
     --add-data "$ROOT_DIR/tools/padvm:tools/padvm" \
     --add-data "$ROOT_DIR/tools/pinheck_emu:tools/pinheck_emu" \
     --add-data "$ROOT_DIR/tools/spike1_emu:tools/spike1_emu" \
@@ -98,6 +99,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/tools/ap_emu:tools/ap_emu" \
     --add-data "$ROOT_DIR/tools/proc_emu:tools/proc_emu" \
     --add-data "$ROOT_DIR/tools/rigboard.sh:tools" \
+    --add-data "$ROOT_DIR/tools/blkwatch_core.py:tools" \
     --add-data "$ROOT_DIR/tools/see_over_game.sh:tools" \
     `# The JJP rig, for the same reason: the JJP Multi-boot tab and installing` \
     `# an ISO onto a game SSD both run tools/jjp_emu/mkjjpmulti.py with python3` \
@@ -464,6 +466,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.block_watch" \
     --hidden-import "pinball_decryptor.plugins.stern.kept_sounds" \
+    --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --collect-all "unicorn" \
     --collect-all "capstone" \
     --collect-all "numpy" \

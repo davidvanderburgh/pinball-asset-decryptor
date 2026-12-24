@@ -15,12 +15,14 @@ is edited in place in its program on the Text tab (``pp_text``, PAD-2159).
 import os
 
 from ...core.registry import Capabilities, Game, InputSpec, Manufacturer
+from ...core.usb_update import UsbUpdate
 from .formats import (GAME_DISPLAY, GAME_KEY, TOTAN_DISPLAY, TOTAN_KEY,
-                      is_code_update, is_totan_update, totan_name_for,
+                      is_code_update, is_totan_update, totan_name_for, totan_root,
                       update_name_for)
 from .pipeline import (ASSETS, CLIP_DIRS as FH2_CLIP_DIRS,
                        PICTURE_DIRS as FH2_PICTURE_DIRS, SOUNDS_DIR,
                        ExtractPipeline, WritePipeline)
+from . import pipeline as _fh2
 from .totan import (PICTURES_DIR, SOUNDS_DIR as TOTAN_SOUNDS_DIR,
                     TotanExtractPipeline, TotanWritePipeline)
 
@@ -52,7 +54,10 @@ class PedrettiManufacturer(Manufacturer):
         # PAD-2163: Funhouse 2.0's MP4 clips.  TOTAN Remake has none: its
         # update holds no video file, its display is drawn from dtt.so
         # pictures.
-        replace_video=True)
+        replace_video=True,
+        # PAD-2362: the Video tab's "Check image..." and its source search
+        # read Funhouse 2.0's clips through extract_videos().
+        video_quality_report=True, video_source_search=True)
     input_spec = InputSpec(
         label="Pedretti Gaming update files",
         extensions=(".code", ".zip"),
@@ -88,6 +93,28 @@ class PedrettiManufacturer(Manufacturer):
                else WritePipeline)
         return cls(original_path, assets_dir, output_path,
                    log_cb, phase_cb, progress_cb, done_cb)
+
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """The update's clips only (PAD-2362); TOTAN Remake has none."""
+        if is_totan_update(image_path):
+            return 0
+        self._need_fh2(image_path)
+        return _fh2.extract_videos(image_path, out_dir, log, progress, cancel)
+
+    def extract_stock_videos(self, image_path, out_dir, built=None, log=None,
+                             progress=None, cancel=None):
+        if is_totan_update(image_path):
+            return 0
+        self._need_fh2(image_path)
+        return _fh2.extract_stock_videos(image_path, out_dir, built, log,
+                                         progress, cancel)
+
+    @staticmethod
+    def _need_fh2(path):
+        if not is_code_update(path):
+            raise ValueError(f"{os.path.basename(path)} is not a Funhouse "
+                             f"2.0 update file.")
 
     def write_name_for(self, original_path, name):
         if is_totan_update(original_path):
@@ -152,6 +179,19 @@ class PedrettiManufacturer(Manufacturer):
                 "from Pedretti's support site. Its sounds come out as WAV "
                 "files and its display pictures as PNG files, and you can "
                 "swap any of them.")
+
+    def usb_update(self, output_path, original_path):
+        root = totan_root(output_path)
+        if root is not None:
+            return UsbUpdate(
+                output_path, "update", folder="update", unpack=root + "update/",
+                steps=("Plug the stick into the USB cable inside the coin door.",
+                       "In the menu, pick 2026 REMAKE MENU, then NETWORK, then UPDATE FROM USB DRIVE."))
+        return UsbUpdate(
+            output_path, update_name_for(os.path.basename(output_path)),
+            takes=r"pinball-fh2-[a-z0-9_-]+\.code", like="pinball-fh2-1010_1.code",
+            steps=("Use the kit's own USB stick. Put it back in the PinSound board and turn the machine on.",
+                   "When the update is done, leave the stick in and turn the machine off and on again."))
 
     def write_install_help(self):
         return ("Funhouse 2.0:\n"

@@ -289,9 +289,7 @@ _SAM_CAPS = Capabilities(
 
 # Spike 1: audio, display text and DMD pictures extract + write.  The master
 # directory is plaintext and every sound is raw PCM, so no emulator/codec
-# prerequisites.  Partition Explorer stays off: the
-# game data lives on a *logical* partition, which the explorer doesn't
-# enumerate yet.
+# prerequisites.
 _SPIKE1_CAPS = Capabilities(
     extract=True,
     write=True,
@@ -299,7 +297,7 @@ _SPIKE1_CAPS = Capabilities(
     # project's video mode (plugins/stern/spike1_video_modes.py, PAD-1677).
     video_modes=True,
     # PAD-2162: custom modes, compiled into that same grown program (tools/padvm/s1)
-    spike1_modes=True,  # parity: PAD-2162 (the Spike 1 era's own rules host; Spike 2 and 3 have their own mode makers)
+    spike1_modes=True,  # parity: the Spike 1 era's own rules host; Spike 2 and 3 have their own mode makers
     modpack=True,
     replace_audio=True,
     audio_level_offset=True,
@@ -333,10 +331,14 @@ _SPIKE1_CAPS = Capabilities(
     # into the card.  The tab shows the full "all settings" list (Spike 1 has
     # no curated-units / menu-visibility layer yet).
     settings_editor=True,
-    # read_card_image stays off: the Save-card-as-image button lives inside
-    # the Direct-SD drive row, which only renders with direct_ssd — declaring
-    # it here would advertise a control the era can't reach.  Both come on
-    # together when Spike 1 Direct-SD is wired up.
+    # PAD-2385: the game data sits on a *logical* partition; the explorer
+    # lists those too (CardImage(logical=True)).
+    partition_explorer=True,
+    # PAD-2385: the card in a reader: name its game, extract it, save it as an
+    # image.  It is only read (see direct_ssd_write); Flash puts a build on it.
+    direct_ssd=True,
+    identify_card=True,
+    read_card_image=True,
     transcribe=True,
     music_id=True,
     audio_duration_names=True,
@@ -635,6 +637,9 @@ class SternManufacturer(Manufacturer):
         # parity: dispatch, each era has its own extractor for a card in the reader
         if getattr(self, "_era", "") == "spike3":
             return tuple(Spike3ExtractPipeline.PHASES)
+        # parity: dispatch, each era has its own extractor for a card in the reader
+        if getattr(self, "_era", "") == "spike1":
+            return tuple(Spike1ExtractPipeline.PHASES)
         return self._SPIKE2_DIRECT_PHASES
     direct_ssd_write_phases = ("Scan", "Re-encode audio", "Write to SD card")
     flash_phases = ("Check card", "Write image", "Verify card", "Flush")
@@ -859,7 +864,7 @@ class SternManufacturer(Manufacturer):
 
     def stock_translations(self, assets_dir, lang):
         """PAD-2336: the lines the game itself holds in *lang* (stock_lines.py)."""
-        # parity: PAD-2336 (only the Spike 2 game program's line table is read so far)
+        # parity: PAD-2402 only the Spike 2 game program's line table is read so far
         if self._era != "spike2":
             return {}
         from . import stock_lines
@@ -867,7 +872,7 @@ class SternManufacturer(Manufacturer):
 
     def text_fitter(self, assets_dir):
         """PAD-2336: measures lines in the scenes' own boxes and fonts (text_fit.py)."""
-        # parity: PAD-2336 (Translate is on Spike 2 first; Spike 3's scenes can use the same measuring)
+        # parity: PAD-2402 Spike 3's scenes can use the same measuring
         if self._era != "spike2":
             return None
         from . import text_fit
@@ -1229,8 +1234,8 @@ class SternManufacturer(Manufacturer):
         Reads the card's own game folder (:func:`multiimage.card_images`), a
         handful of directory reads with nothing copied: the answer to "i have
         several SD Cards on my desk and like to simply check, what game it
-        belongs to" (PAD-191).  A Spike 1 card has no such folder, so it is
-        named by its era alone rather than guessed at.
+        belongs to" (PAD-191).  A Spike 1 card's game folder is on a logical
+        partition, so it has a reader of its own (:func:`.spike1.card_name`).
         """
         from .multiimage import card_images, pretty
         # parity: dispatch, each era has its own card folder reader
@@ -1238,15 +1243,15 @@ class SternManufacturer(Manufacturer):
             # PAD-1998: its game folders are on the encrypted games volume
             from . import spike3_card
             return spike3_card.identify(path)
+        # before the Spike 2 reader, which finds a Spike 1 card's folder too
+        if detect_spike1_game(path) is not None:
+            from . import spike1
+            return spike1.card_name(path) or "Stern Spike 1 card"
         try:
             images = card_images(path)
         except Exception:
             images = []
         if not images:
-            # Not a Spike 2 games card — say which era it IS if we can, so a
-            # Spike 1 card in the reader isn't reported as unreadable.
-            if detect_spike1_game(path) is not None:
-                return "Stern Spike 1 card"
             return ""
         name = pretty(images[0])
         if len(images) > 1:
@@ -1256,8 +1261,8 @@ class SternManufacturer(Manufacturer):
     def image_info(self, path, assets_dir=None, partial=None):
         # Only the Spike 2 card probe — a Whitestar MAME zip or Spike 1 card
         # gets just the generic File/Detection sections (the Spike 2 probe
-        # reads the card through the primary-partition explorer, which a
-        # Spike 1 card's logical layout would only confuse).  Route on the
+        # knows a Spike 2 card's layout only, and a Spike 1 card keeps its
+        # game on a logical partition: PAD-2385).  Route on the
         # file, not the era pill, so the Info tab matches whatever image is
         # actually selected.
         if _rom_file(path):
@@ -1635,10 +1640,10 @@ class SternManufacturer(Manufacturer):
     # patch only what changed since (engine.write_image).  The Build button
     # asks these two before its overwrite prompt.
     def supports_build_update(self):
-        return self._era == "spike2"  # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build (PAD-2274)
+        return self._era == "spike2"  # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build
 
     def build_update_reason(self, original_path, assets_dir, output_path):
-        # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build (PAD-2274)
+        # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build
         if self._era != "spike2":
             return super().build_update_reason(original_path, assets_dir,
                                                output_path)
@@ -1856,12 +1861,15 @@ class SternManufacturer(Manufacturer):
         return out
 
     def card_era(self, path):
-        """PAD-1998: ``"spike3"`` or ``"spike2"`` for the SD card in the reader at
-        *path* (the eras that read a card in place), else "".  Picking a drive
+        """PAD-1998: ``"spike3"``, ``"spike2"`` or ``"spike1"`` for the SD card in the
+        reader at *path* (the eras that read a card in place), else "".  Picking a drive
         switches the app to it, as picking an image file does."""
         # parity: dispatch, each era has its own card reader
         if _spike3.is_spike3_card(path):
             return "spike3"
+        # before the Spike 2 reader, which finds a Spike 1 card's folder too
+        if detect_spike1_game(path) is not None:
+            return "spike1"
         try:
             from .multiimage import card_images
             if card_images(path):
@@ -1873,8 +1881,10 @@ class SternManufacturer(Manufacturer):
     @property
     def direct_ssd_write(self):
         """Whether the Write tab offers writing in place onto the SD card in the
-        reader.  Not on Spike 3 (PAD-1998): its Write builds an image to flash."""
-        return self._era != "spike3"  # parity: Spike 3 card is encrypted, so no writing in place
+        reader.  Not on Spike 3 (PAD-1998) or Spike 1 (PAD-2385): their Write
+        builds an image to flash."""
+        # parity: Spike 3 card is encrypted, and a Spike 1 Write rebuilds whole files and may grow them, so no writing in place
+        return self._era not in ("spike3", "spike1")
 
     def make_direct_ssd_extract_pipeline(
             self, device_path, output_dir,
@@ -1888,6 +1898,12 @@ class SternManufacturer(Manufacturer):
                 device_path, output_dir, log_cb, phase_cb, progress_cb,
                 done_cb, extract_categories=extract_categories,
                 duration_names=duration_names)
+        # parity: dispatch, each era has its own extractor for a card in the reader
+        if self._era == "spike1":
+            return Spike1ExtractPipeline(
+                device_path, output_dir, log_cb, phase_cb, progress_cb,
+                done_cb, extract_categories=extract_categories,
+                duration_names=duration_names)
         return SternDirectSsdExtractPipeline(
             device_path, output_dir, log_cb, phase_cb, progress_cb, done_cb,
             partition_override=partition_override,
@@ -1898,10 +1914,12 @@ class SternManufacturer(Manufacturer):
             self, device_path, assets_dir,
             log_cb, phase_cb, progress_cb, done_cb,
             partition_override=None):
-        # parity: Spike 3 card is encrypted, so no writing in place
-        if self._era == "spike3":
-            raise ValueError("A Spike 3 card is not written in place: build an "
-                             "image, then put it on the card with Build / flash.")
+        # parity: Spike 3 card is encrypted, and a Spike 1 Write rebuilds whole files and may grow them, so no writing in place
+        if self._era in ("spike3", "spike1"):
+            raise ValueError("A %s card is not written in place: build an "
+                             "image, then put it on the card with Build / flash."
+                             % {"spike3": "Spike 3",
+                                "spike1": "Spike 1"}[self._era])
         return SternDirectSsdWritePipeline(
             device_path, assets_dir, log_cb, phase_cb, progress_cb, done_cb,
             partition_override=partition_override)

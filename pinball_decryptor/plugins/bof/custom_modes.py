@@ -313,16 +313,16 @@ def sound_file(index, name, port=None):
 
 
 # ============================================================================ build and Try it
-def stage(label, out_dir):
+def stage(label, out_dir, watch=None):
     """The pad folder (the runtime and the checked modes, with the files they name) in *out_dir* -> its path."""
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
-    return mk().stage(title_dir(label), out_dir, load_port(label))
+    return mk().stage(title_dir(label), out_dir, load_port(label), watch)
 
 
-def stage_try(label, base):
+def stage_try(label, base, watch=None):
     """The Try it folder: what the emulator's run_game.sh takes as BOF_PAD_OVERLAY."""
-    return stage(label, os.path.join(base, label, "pad"))
+    return stage(label, os.path.join(base, label, "pad"), watch)
 
 
 def default_out(label, folder):

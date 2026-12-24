@@ -160,6 +160,21 @@ def test_pause_is_served_for_the_renderer(rig, monkeypatch):
     assert sent[-1] == (4242, signal.SIGCONT)
 
 
+def test_a_run_with_a_speed_block_is_paused_by_its_clock(rig, monkeypatch):
+    """PAD-2392: the Pause holds the game's clock and never stops the process (its watchdog would end it when let go),
+    and Resume puts back the speed the run was at."""
+    k, _ids, slot = rig
+    monkeypatch.setattr(os, "kill", lambda pid, sig: pytest.fail("the game was signalled"))
+    monkeypatch.setattr(s3keys, "game_pids", lambda s: [4242])
+    (slot / "speed").write_bytes(struct.pack("<4I", s3keys.s3speed.MAGIC, 2000, 2000, 0))
+    asked = lambda: struct.unpack_from("<I", (slot / "speed").read_bytes(), 4)[0]                       # noqa: E731
+    for gen, want, speed in ((1, 1, s3keys.s3speed.HOLD), (2, 1, s3keys.s3speed.HOLD), (3, 0, 2000)):
+        struct.pack_into("<II", k.mm, padsw.OFF_STOP_WANT, want, gen)
+        assert k.pause_serve() == ("stop" if want else "cont", 1)
+        assert asked() == speed
+        assert struct.unpack_from("<II", k.mm, padsw.OFF_STOP_N) == (1, gen)
+
+
 def test_the_renderer_asks_the_keeper_on_a_window_run():
     src = open(os.path.join(S3, "s3run.sh"), encoding="utf-8").read()
     assert re.search(r"RENV=\(PAD_GL_WINDOW=1[^)]*PAD_PAUSE_KEEPER=1\)", src)

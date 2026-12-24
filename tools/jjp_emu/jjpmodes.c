@@ -74,6 +74,7 @@
 #include <sys/stat.h>
 
 #define SDK_VERSION "3"
+#include "blk_rt.h"                  /* PAD-2392: a watched mode says which block runs */
 #include "modes/sdk/jjp_mode.h"     /* PAD-1384: a mode's own C++ (code = <name>) */
 
 /* ---- log ------------------------------------------------------------------ */
@@ -94,10 +95,16 @@ static void lg(const char *fmt, ...)
     pthread_mutex_unlock(&log_mu);
 }
 
+/* PAD-2392: Try it's watched modes: how long the app has held the whole game still in all, which no clock of ours counts */
+static volatile uint32_t *blk_said[32];
+static volatile int nblk_said;
+
 static long now_ms(void)
 {
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+    uint32_t still = 0;                          /* read after the clock: a hold is added before the game goes on */
+    for (int i = 0; i < nblk_said; i++) if (blk_said[i][14] > still) still = blk_said[i][14];
+    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L - (long)still;
 }
 
 static void *sym(const char *name) { return name && *name ? dlsym(RTLD_DEFAULT, name) : NULL; }
@@ -331,6 +338,7 @@ typedef struct {
     long p_at;                            /* ms clock it was created */
     /* its own C++ (PAD-1384): code = <name> -> <name>.so in the mode folder */
     char code[64];
+    blk_rt blk; int blk_no;       /* PAD-2392: what a watched build says, and whether it was asked for */
     const struct jm_mode *cm;
     int ncl; struct code_lamp *cl;        /* lamps its code lit (MAX_CODE_LAMPS, made at first use) */
     struct strip *st;                     /* its lamp strips (API 7; MAX_STRIPS, made at first use) */
@@ -8675,6 +8683,7 @@ static void code14_install(void)
        b14_flip ? "switchable" : "NOT switchable", hb.act_si >= 0 ? wsw[hb.act_si].name : "none on this game");
 }
 
+static void blk_out_of_play(pm_t *m, long t);     /* PAD-2392 */
 static void code14_lamps_idle(pm_t *m, long t)    /* render thread, under mu */
 {
     if (!our_lb) return;
@@ -8702,7 +8711,7 @@ static void code14_frame(int ig)
         if (ig && m->game_due14 && m->cm->ball) { lg("\"%s\" code: ball(game) - a new game", m->name); CODE_CALL(m, ball, "game"); }
         if (ig) m->game_due14 = 0;            /* not at each ball: between balls the state leaves play too */
         if (ig) m->last_balls = b;
-        if (!ig) continue;
+        if (!ig) { if (m->blk.f && m->blk.f[5]) blk_out_of_play(m, t); continue; }
         if (m->cm->always && t - m->always_at >= 100) { m->always_at = t; CODE_CALL(m, always); }
         if (!running(m) && m->ncl) code14_lamps_idle(m, t);
     }
@@ -8755,6 +8764,47 @@ static void code14_over(pm_t *m)
 }
 
 JMAPI long jm_now(void) { return now_ms(); }
+
+/* PAD-2392: called only by Try it's build of a Blocks mode (plugins/jjp/block_modes.py _watch_helpers); with no
+ * PAD_BLK_DIR there is no file and each of them does nothing. */
+JMAPI void jm_blk_open(const char *key, int blocks, int vars, int timers)
+{
+    pm_t *m = jm("jm_blk_open");
+    if (!m || m->blk.f || m->blk_no) return;
+    m->blk_no = 1;                               /* once, whatever comes of it */
+    if (nblk_said >= (int)(sizeof blk_said / sizeof *blk_said) || !blk_rt_open(&m->blk, key, blocks, vars, timers)) return;
+    blk_said[nblk_said] = m->blk.f;
+    __sync_synchronize();
+    nblk_said++;
+    lg("%s: watched: %d block(s), as blk_%s", m->file, blocks, key);
+}
+/* block id runs now -> -1 when the file is not open yet; id -1 asks whether to stop here */
+JMAPI int jm_blk_at(int id)
+{
+    pm_t *m = jm("jm_blk_at");
+    if (!m) return 0;
+    if (!m->blk.f) return m->blk_no ? 0 : -1;
+    return id < 0 ? m->blk.f[12] == 1 : (blk_rt_at(&m->blk, id), 0);
+}
+JMAPI void jm_blk_say(const long long *vars, const long long *timers)
+{
+    pm_t *m = jm("jm_blk_say");
+    if (!m || !m->blk.f) return;
+    int on = running(m);
+    for (int i = 0; i < m->blk.nv; i++) m->blk.vars[i] = vars[i];
+    for (int i = 0; i < m->blk.nt; i++) m->blk.timers[i] = (int32_t)timers[i];
+    blk_rt_say(&m->blk, on, on ? jm_seconds_left() : -1, jm_player(), now_ms());
+}
+JMAPI void jm_blk_hold(int id)
+{
+    pm_t *m = jm("jm_blk_hold");
+    if (m && m->blk.f) blk_rt_hold(&m->blk, id);
+}
+static void blk_out_of_play(pm_t *m, long t)     /* no game: always() is not called, so nothing says it is over */
+{
+    for (int i = 0; i < m->blk.nt; i++) m->blk.timers[i] = -1;
+    blk_rt_say(&m->blk, 0, -1, 0, t);
+}
 JMAPI int jm_can_start(void)
 {
     pm_t *m = jm("jm_can_start");

@@ -136,7 +136,8 @@ def test_scattered_ranges_land_in_place_and_the_file_is_never_cut_short(helper, 
     path.write_bytes(old)
     new = bytearray(old)
     ranges = []
-    for off in (3 << 20, 17, 1 << 20, (2 << 20) + 5):
+    # none overlaps another: they go over two lanes at once, in no set order
+    for off in (3 << 20, (1 << 20) + 400017, 1 << 20, (2 << 20) + 5):
         piece = os.urandom(300000)
         new[off:off + len(piece)] = piece
         ranges.append((off, piece))

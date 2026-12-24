@@ -152,6 +152,7 @@ class _Tree:
     def __init__(self, reader, mount):
         self.reader, self.mount = reader, mount
         self.entries = {}
+        self._digests = {}                  # PAD-2330: {id(node): (node, sha1, pieces)} of the files read so far
         #: PAD-1543: each regular file's inode number in the image, so files that are one file under several
         #: names (a multi-boot card's shared store) can be told
         self.inos = {}
@@ -182,8 +183,29 @@ class _Tree:
     def chunks(self, node):
         return self.reader.read_file_chunks(node)
 
+    def digests(self, node):
+        """PAD-2330: ``(sha1, the sha1s of its 64 KB pieces as bytes)`` of a file, worked out in one read and kept."""
+        got = self._digests.get(id(node))
+        if got is None:
+            from .send_pieces import digests
+            got = self._digests[id(node)] = (node,) + digests(self.chunks(node))
+        return got[1:]
+
+    def digested(self, path):
+        """:meth:`digests` of the file at *path* when it has been read, else None."""
+        e = self.entries.get(path)
+        got = self._digests.get(id(e[1])) if e is not None and e[0] == "file" else None
+        return got[1:] if got else None
+
     def sha1(self, node):
-        return _sha1_chunks(self.chunks(node))
+        if self.mount == ROOT:                          # nothing asks for a system file's pieces
+            return _sha1_chunks(self.chunks(node))
+        return self.digests(node)[0]
+
+    def pieces(self, node):
+        """The file as ``[(sha1 hex, length)]``, one per 64 KB piece."""
+        from .send_pieces import PIECE, hexes
+        return [(h, min(PIECE, node["size"] - i * PIECE)) for i, h in enumerate(hexes(self.digests(node)[1]))]
 
     def link(self, node):
         return self.reader.read_symlink(node)
@@ -758,6 +780,11 @@ class Machine:
         """PAD-1874: ``{path: names}`` of the regular files among *paths*: how many names each has.  One the machine
         can't say is left out, and so is never removed before its new copy goes on (:func:`can_remove_first`)."""
         return {}
+
+    def check_lane(self):
+        """PAD-2330: a second connection to this machine that files can be read over (``file_sha1s``, then
+        ``close``) while this one sends, or None."""
+        return None
 
     def boot_info(self):
         """``{"boot": boot id, "btime": when it booted, "now": its clock, "mounts": what / and /games are}``."""
@@ -2336,9 +2363,11 @@ class SshMachine(Machine):
         """One sha1sum for many files (a command per file costs more than the hashing on the card)."""
         out = {}
         paths = list(paths)
+        # PAD-2330: beside a Send, after it (a card without nice reads them all the same)
+        tool = "n=; nice true 2>/dev/null && n=nice; $n sha1sum " if getattr(self, "background", False) else "sha1sum "
         for i in range(0, len(paths), 200):
             chunk = paths[i:i + 200]
-            _rc, text = self.sh("sha1sum " + " ".join(_q(p) for p in chunk) + " 2>/dev/null; true", check=False,
+            _rc, text = self.sh(tool + " ".join(_q(p) for p in chunk) + " 2>/dev/null; true", check=False,
                                 timeout=7200)
             for line in text.splitlines():
                 esc = line.startswith("\\")     # a name with a backslash or newline comes back escaped
@@ -2411,6 +2440,16 @@ class SshMachine(Machine):
             if not probe.strip():
                 return None
         return now, out
+
+    def check_lane(self):
+        lane = _connect_lane(self.host, self.port, self.identity)
+        lane.background = True
+        lane._n = 1000000                               # its script files aren't named as this connection's are
+
+        def gone(why=None):
+            raise SendError("The second connection to the machine dropped.")
+        lane.reconnect = gone                           # it holds no game: what is left is read over this one
+        return lane
 
     def boot_info(self):
         _rc, text = self.sh(BOOT_SCRIPT, check=False)
@@ -2801,7 +2840,12 @@ class HashCache:
 
     Only files of / and /games are recorded: a multi-boot card's other images, which a Send mounts itself, may
     have been written whole as a partition.  Anything wrong with the record (a card without ``stat``, a record
-    that doesn't read) just leaves it off: the compare hashes everything, as it always did."""
+    that doesn't read) just leaves it off: the compare hashes everything, as it always did.
+
+    PAD-2330: beside it, what this computer sent the machine last (*sent*, ``machine_sends.MachineRecord``).  A game
+    file this record can't vouch for, but which is as that Send left it by its size, times and inode, is *expected*
+    to hold what was sent: the Send acts on that at once, and reads the file on the machine before it ends
+    (:meth:`unread`, :class:`_Unread`, :meth:`confirm`)."""
 
     def __init__(self, machine, log=None, keep_root=False):
         self.machine = machine
@@ -2810,6 +2854,7 @@ class HashCache:
         self.on = self.dirty = False
         self.hits = self.hit_bytes = 0
         self.info = None
+        self.sent, self.expected = None, {}
         try:
             info = machine.boot_info()
             if info is None:
@@ -2818,6 +2863,10 @@ class HashCache:
         except (SendError, OSError, ValueError):
             return
         self.info, self.on = info, True
+        from . import machine_sends
+        identity = getattr(machine, "identity", None)
+        if identity and not machine_sends.full_compare():
+            self.sent = machine_sends.MachineRecord(identity, info["mounts"])
         if not isinstance(data, dict) or data.get("v") != 1:
             self.dirty = data is not None
             return
@@ -2844,7 +2893,10 @@ class HashCache:
                 self.files[path] = e
         self.dirty = not same_boot              # taken over by this boot: said so on the next save
         if powered and log:
-            if self.files:
+            if self.sent is not None and self.sent.files:
+                log("The machine has been switched off since the last Send. This computer remembers what it sent, so "
+                    "it needn't read the game files first.", "info")
+            elif self.files:
                 log("The machine has been switched off since its record of the files it hashed before: its game "
                     "partition's files are compared again, its %s files (%d) only where they changed."
                     % ("system and shared-store" if self.keep_root else "shared-store", len(self.files)), "info")
@@ -2860,8 +2912,9 @@ class HashCache:
 
     def _lasting(self, path):
         """PAD-1754: a record of *path* that holds across a power cycle (see the class)."""
+        # PAD-2330: nor is a game partition mounted elsewhere (a multi-boot card running its other image) a system one
         return is_store_blob(path) or (self.keep_root and _mount_of(path) == ROOT
-                                       and not path.startswith(TEMP_MOUNT + "/"))
+                                       and not path.startswith(tuple(m + "/" for m in (TEMP_MOUNT,) + MULTI_MOUNTS)))
 
     def _ids(self, paths):
         try:
@@ -2869,9 +2922,10 @@ class HashCache:
         except (SendError, OSError, ValueError):
             return None
 
-    def hashes(self, paths, hasher):
+    def hashes(self, paths, hasher, expect=False):
         """*hasher(paths)* (``machine.file_sha1s`` or ``machine.state``), asking the machine only about the files
-        not in the record unchanged."""
+        not in the record unchanged.  *expect* (PAD-2330): nor about those that are as the last Send left them; the
+        caller sees to it that they are read before the Send ends."""
         paths = list(paths)
         want = [p for p in paths if self._recordable(p)] if self.on else []
         got = self._ids(want) if want else None
@@ -2885,6 +2939,11 @@ class HashCache:
                 out[p] = ("file", e[4])
                 self.hits += 1
                 self.hit_bytes += key[0]
+                continue
+            was = self.sent.get(p, key) if expect and self.sent is not None and _mount_of(p) == GAMES else None
+            if was is not None:
+                out[p] = ("file", was[0])
+                self.expected[p] = (key, was[0])
             else:
                 rest.append(p)
         if rest:
@@ -2893,6 +2952,59 @@ class HashCache:
             for p in rest:
                 self._note(p, ids.get(p), res.get(p), now)
         return out
+
+    def unread(self, but=()):
+        """PAD-2330: ``{path: size}`` of the files taken to be as last sent and not read yet, *but* those written
+        anew (checked as they are written)."""
+        return {p: key[0] for p, (key, _d) in self.expected.items() if p not in but}
+
+    def confirm(self, paths, got):
+        """PAD-2330: *got* (``file_sha1s``) of the expected *paths*, read now.  Returns those that aren't what was
+        sent: changed with the card out of the machine."""
+        wrong = []
+        for p in paths:
+            key, digest = self.expected.pop(p)
+            real = got.get(p)
+            if real is not None and real[0] == "file":
+                self.files[p] = list(key) + [real[1]]
+                self.dirty = True
+            if real != ("file", digest):
+                self.sent.drop(p)
+                wrong.append(p)
+        return wrong
+
+    def known(self, paths):
+        """PAD-2330: ``{path: (size, [sha1 per 64 KB piece])}`` of the files that are as the last Send left them."""
+        from .send_pieces import hexes
+        paths = [p for p in paths if self.sent is not None and p in self.sent.files]
+        got = self._ids(paths) if paths else None
+        out = {}
+        for p, key in (got[1] if got else {}).items():
+            was = self.sent.get(p, key)
+            if was is not None:
+                out[p] = (key[0], hexes(was[1]))
+        return out
+
+    def remember_sent(self, tree, paths=None):
+        """PAD-2330: what the machine's game files are now, for this computer's next Send to it: *paths*, or every
+        file of the image's game *tree*, that was read on this computer.  Called once they are checked."""
+        if self.sent is None:
+            return
+        if paths is None:
+            paths = tree.entries
+            for p in [p for p in self.sent.files if p not in tree.entries]:
+                self.sent.drop(p)
+        digests = {p: d for p, d in ((p, tree.digested(p)) for p in paths if _mount_of(p) == GAMES) if d}
+        got = self._ids(list(digests)) if digests else None
+        if got is None:
+            return
+        now, ids = got
+        for p, (digest, pieces) in digests.items():
+            if p in ids and ids[p][3] < now:
+                self.sent.note(p, ids[p], digest, pieces)
+            else:
+                self.sent.drop(p)
+        self.sent.save()
 
     def _note(self, path, key, got, now):
         if key is not None and got is not None and got[0] == "file" and key[3] < now:
@@ -2935,6 +3047,153 @@ class HashCache:
         if log and self.hits:
             log("%d file(s) (%s) the machine had hashed on an earlier Send and that haven't changed since weren't "
                 "read again." % (self.hits, _human(self.hit_bytes)), "info")
+        if log and self.expected:
+            log("%d file(s) (%s) haven't been touched since this computer's last Send. The Send starts without "
+                "reading them, and checks them before it ends."
+                % (len(self.expected), _human(sum(k[0] for k, _d in self.expected.values()))), "info")
+
+
+class _Unread:
+    """PAD-2330: the files a Send took to be as last sent (*sizes*: ``{path: size}``), read on the machine to make
+    sure.  :meth:`start` reads them over a second connection while the Send goes on over its own (it neither writes
+    those files nor copies from them); :meth:`finish` waits for that and reads what it didn't get to over the
+    Send's.  Only :meth:`finish` and :meth:`stop` are for the Send's thread; nothing here touches the records."""
+
+    WHAT = "Checking the files that didn't change"
+
+    def __init__(self, machine, sizes, cancel=None):
+        self.machine, self.sizes, self.cancel = machine, dict(sizes), cancel or (lambda: False)
+        self.got, self._lane, self._stopped, self._thread = {}, None, False, None
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run, name="pad-send-check", daemon=True)
+        self._thread.start()
+        return self
+
+    def _batches(self):
+        batch, size = [], 0
+        for p in sorted(p for p in self.sizes if p not in self.got):
+            batch.append(p)
+            size += self.sizes[p]
+            if len(batch) >= COMPARE_BATCH_FILES or size >= COMPARE_BATCH_BYTES:
+                yield batch
+                batch, size = [], 0
+        if batch:
+            yield batch
+
+    def _run(self):
+        try:
+            self._lane = lane = self.machine.check_lane()
+            for batch in self._batches() if lane is not None else ():
+                if self._stopped:
+                    break
+                self.got.update(lane.file_sha1s(batch))
+        except Exception:                               # noqa: BLE001 - what is left is read over the Send's own
+            pass
+        finally:
+            if self._lane is not None:
+                with contextlib.suppress(Exception):
+                    self._lane.close()
+
+    def finish(self, progress=None):
+        """``{path: ("file", sha1)}`` of every file that could be read."""
+        total, said = sum(self.sizes.values()) or 1, None
+
+        def tell():
+            nonlocal said
+            done = sum(self.sizes[p] for p in list(self.got) if p in self.sizes)
+            if progress is not None and done != said:
+                said = done
+                progress(done, total, self.WHAT)
+        try:
+            while self._thread is not None and self._thread.is_alive():
+                tell()
+                self._check()
+                self._thread.join(0.2)
+            for batch in list(self._batches()):
+                tell()
+                self._check()
+                self.got.update(self.machine.file_sha1s(batch))
+        finally:
+            self.stop()
+        tell()
+        return self.got
+
+    def _check(self):
+        if self.cancel():
+            raise SendError("Send canceled.")
+
+    def stop(self):
+        """Give the second connection up (the Send ended, or was stopped)."""
+        self._stopped = True
+        if self._thread is not None and self._thread.is_alive():
+            if self._lane is not None:
+                with contextlib.suppress(Exception):
+                    self._lane.close()                  # a read under way ends there
+            self._thread.join(5)
+
+
+def _put_op(tree, path):
+    """The op that makes the machine's *path* the image's file."""
+    node = tree.entries[path][1]
+    return Op("put", path, node=node, size=node["size"], sha1=tree.sha1(node), mode=stat.S_IMODE(node["mode"]),
+              uid=node["uid"], gid=node["gid"], stock=None, from_ledger=True)
+
+
+def _put_right(machine, tree, ops, cancel, progress, log):
+    """PAD-2330: game files that turned out not to be what was last sent (*ops*), made the image's by the parts that
+    differ.  The game is stopped.  Returns the bytes sent."""
+    log("%d file(s) on the machine aren't what this computer last sent there (%s): the card was changed outside the "
+        "machine. They are updated too." % (len(ops), ", ".join(op.path for op in ops[:3])), "info")
+    has = {op.path for op in ops}
+    programs, running = game_programs(machine, tree, ops, has)
+    sizes = machine_sizes(machine, sorted(programs))
+    total, sent, done = sum(op.size for op in ops) or 1, 0, 0
+    for op in ops:
+        if cancel():
+            raise SendError("Send canceled.")
+        sent += games_put(machine, tree, GAMES, op, programs, running, sizes.get(op.path, 0), cancel,
+                          progress=lambda n, base=done: progress(base + n, total, "Updating"))
+        done += op.size
+        progress(done, total, "Updating")
+    return sent
+
+
+def _quick_changes(ops, state, machine, ledger, in_ledger):
+    """What of a quick Send's *ops* the machine still *needed*, its files being in *state*, and the *odd* ones out:
+    what is there is neither the original card's nor an earlier Send's.  -> ``(needed, odd)``"""
+    needed, odd = [], []
+    for op in ops:
+        if op.kind == "patch":
+            have = machine.read_ranges(op.path, [(off, len(b)) for off, b, _s in op.ranges])
+            rest = []
+            for (off, b, s), h in zip(op.ranges, have):
+                if h == b:
+                    continue
+                if h == s or op.path in in_ledger or (ledger or {}).get("pending"):
+                    rest.append((off, b, s))
+                else:
+                    odd.append("%s at 0x%x" % (op.path, off))
+            if rest:
+                op.ranges = rest
+                needed.append(op)
+            continue
+        cur = op.cur = state.get(op.path)
+        want = {"put": ("file", op.sha1), "link": ("link", op.target), "mkdir": ("dir",), "delete": None}[op.kind]
+        if cur == want:
+            continue
+        if op.kind == "mkdir" and cur is None:
+            needed.append(op)
+            continue
+        if cur == op.stock or op.path in in_ledger or op.from_ledger:
+            if (op.kind == "put" and cur not in (None,) and cur[0] != "file") or \
+                    (op.kind == "link" and cur not in (None,) and cur[0] == "dir"):
+                odd.append(op.path)
+                continue
+            needed.append(op)
+        else:
+            odd.append(op.path)
+    return needed, odd
 
 
 def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
@@ -2973,39 +3232,21 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                         % (plan.card_id["name"], len(wrong), ", ".join(sorted(wrong)[:3])))
     check()
     cache = HashCache(machine, log, keep_root=plan.platform == "stern-spike2")
-    state = cache.hashes([op.path for op in ops if op.kind != "patch"], machine.state)
+    state = cache.hashes([op.path for op in ops if op.kind != "patch"], machine.state, expect=True)
     cache.said(log)
-    needed, odd = [], []
-    for op in ops:
-        if op.kind == "patch":
-            have = machine.read_ranges(op.path, [(off, len(b)) for off, b, _s in op.ranges])
-            rest = []
-            for (off, b, s), h in zip(op.ranges, have):
-                if h == b:
-                    continue
-                if h == s or op.path in in_ledger or (ledger or {}).get("pending"):
-                    rest.append((off, b, s))
-                else:
-                    odd.append("%s at 0x%x" % (op.path, off))
-            if rest:
-                op.ranges = rest
-                needed.append(op)
-            continue
-        cur = op.cur = state.get(op.path)
-        want = {"put": ("file", op.sha1), "link": ("link", op.target), "mkdir": ("dir",), "delete": None}[op.kind]
-        if cur == want:
-            continue
-        if op.kind == "mkdir" and cur is None:
-            needed.append(op)
-            continue
-        if cur == op.stock or op.path in in_ledger or op.from_ledger:
-            if (op.kind == "put" and cur not in (None,) and cur[0] != "file") or \
-                    (op.kind == "link" and cur not in (None,) and cur[0] == "dir"):
-                odd.append(op.path)
-                continue
-            needed.append(op)
-        else:
-            odd.append(op.path)
+
+    def remember():
+        # PAD-2330: for this computer's next Send to it
+        cache.remember_sent(built, [op.path for op in ops if op.kind == "put"])
+    needed, odd = _quick_changes(ops, state, machine, ledger, in_ledger)
+    # PAD-2330: a file taken to be as last sent is read before the build is refused over it, or the machine said to
+    # have it all
+    doubt = {p: n for p, n in cache.unread().items() if p in odd or not needed}
+    if doubt:
+        got = _Unread(machine, doubt, cancel).finish(progress)
+        if cache.confirm(doubt, got):
+            state.update({p: got.get(p) for p in doubt})
+            needed, odd = _quick_changes(ops, state, machine, ledger, in_ledger)
     if odd:
         raise NotThisCard("On the machine, %s %s neither the original's nor what an earlier Send put there, so "
                         "the machine isn't running this card as built. Write the card instead."
@@ -3013,6 +3254,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                            "is" if len(odd) == 1 else "are"))
     cache.save()
     if not needed:
+        remember()
         log("The machine already has every change in this build; nothing to send.", "success")
         if machine.game_held():
             machine.resume_game(screen_text("NOTHING TO", "UPDATE", "RESTARTING GAME"))
@@ -3078,6 +3320,8 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
     if restart or tight or one_by_one:
         machine.pause_game()
     progress = _also_on_screen(machine, progress)
+    unread = cache.unread({op.path for op in needed})
+    reader = _Unread(machine, unread, cancel).start() if unread else None
     try:
         removable, leftovers = set(), []
         if one_by_one:
@@ -3097,13 +3341,14 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             if free < need:
                 raise SendError(root_short_words(need, free, parts))
             removable = {op.path for op in one_by_one if op.path in existing and can_remove_first(op, held, links)}
-        here, programs, running, here_sizes = [], set(), set(), {}
+        here, programs, running, here_sizes, known = [], set(), set(), {}, {}
         if tight:
             machine.stop_game()
             # PAD-2323: a program that still runs changes in a copy beside it, which needs its room
             here = [op for op in puts if op.mount == GAMES and (getattr(op, "cur", None) or ("",))[0] == "file"]
             programs, running = game_programs(machine, plan.trees[GAMES][0], here, {op.path for op in here})
             here_sizes = machine_sizes(machine, sorted(programs))
+            known = cache.known([op.path for op in here])
             if running:
                 need = SPARE + programs_room(here, here_sizes, running) + sum(
                     op.size for op in puts if op.mount == GAMES and op not in here)
@@ -3131,7 +3376,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             # them (it reads only those, as the 1 MiB delta did), the rest sent
             data = [op for op in here if op.path not in programs]
             job = pieces_prepare(machine, plan.trees[GAMES][0], GAMES, data, {op.path for op in data}, progress,
-                                 log)
+                                 log, known)
             if job is not None and job.ops:
                 if not changed:
                     machine.screen_changing()
@@ -3149,7 +3394,8 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                     changed = True
                 log("Updating %s (only the parts that differ)..." % op.path, "info")
                 games_put(machine, plan.trees[GAMES][0], GAMES, op, programs, running, here_sizes.get(op.path, 0),
-                          cancel, progress=lambda done, base=sent: progress(base + done, total, "Updating"))
+                          cancel, progress=lambda done, base=sent: progress(base + done, total, "Updating"),
+                          known=known.get(op.path))
                 sent += op.size
                 progress(sent, total, "Updating")
                 continue
@@ -3200,6 +3446,22 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             back = machine.read_ranges(op.path, [(off, len(b)) for off, b, _s in op.ranges])
             if back != [b for _off, b, _s in op.ranges]:
                 raise SendError("The changes inside %s didn't read back as sent; Send again." % op.path)
+        if reader is not None:
+            wrong = set(cache.confirm(unread, reader.finish(progress)))
+            if wrong:
+                if not tight:
+                    machine.stop_game()             # in place: the machine restarts at the end, as with no room
+                    tight = True
+                if not changed:
+                    machine.screen_changing()
+                    changed = True
+                if GAMES not in rw:
+                    machine.remount(GAMES, True)
+                    rw.append(GAMES)
+                again = [op for op in ops if op.path in wrong]
+                _put_right(machine, built, again, cancel, progress, log)
+                needed += again
+                puts += again
         machine.sync()
         machine.write_ledger(dict(rec, pending=False))
         line = ""
@@ -3217,6 +3479,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         # PAD-1444: what went on was checked on the machine: the next compare needn't read it again
         cache.remember({op.path: op.sha1 for op in puts})
         cache.save(rebooting=reboot_after)
+        remember()
         if restart:
             line = machine.resume_game()
             if "RESTARTED" in line:
@@ -3234,6 +3497,8 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             machine.screen_stopped(changed)
         raise
     finally:
+        if reader is not None:
+            reader.stop()
         for mount in rw:
             ok = False
             with contextlib.suppress(Exception):
@@ -3371,23 +3636,28 @@ def _blocks(tree, node, bs=None):
         yield at, buf
 
 
-def delta_put(machine, tree, op, cancel=None, at=None, progress=None):
+def delta_put(machine, tree, op, cancel=None, at=None, progress=None, known=None):
     """Make the machine's existing copy of ``op.path`` (or the copy of it at *at*) the build's file by writing
     only the blocks that differ, in place.  Only with the game stopped (it would read a half-changed file), and
     never on the system partition itself (:func:`delta_replace`).  Returns the bytes written.  *progress(done)*
-    (PAD-1433) is told how far through the file it is after each batch written, so a big file moves the bar."""
+    (PAD-1433) is told how far through the file it is after each batch written, so a big file moves the bar.
+    *known* (PAD-2330): the machine's file as the last Send left it, ``(size, [sha1 per 64 KB piece])``: it isn't
+    read first; should it not check out after, it is, and put right."""
+    from .send_pieces import PIECE
     path = at or op.path
-    size, theirs = machine.block_hashes(path)
-    sent, batch = 0, []
-    for off, block in _blocks(tree, op.node):
-        i = off // DELTA_BLOCK
+    bs = PIECE if known is not None else DELTA_BLOCK
+    size, theirs = known if known is not None else machine.block_hashes(path)
+    sent, batch, batch_b = 0, [], 0
+    for off, block in _blocks(tree, op.node, bs):
+        i = off // bs
         if i < len(theirs) and theirs[i] == hashlib.sha1(block).hexdigest():
             continue
         batch.append((off, block))
         sent += len(block)
-        if len(batch) >= DELTA_BATCH:
+        batch_b += len(block)
+        if batch_b >= DELTA_BATCH * DELTA_BLOCK:
             machine.write_ranges(path, batch)
-            batch = []
+            batch, batch_b = [], 0
             if progress is not None:
                 progress(min(off + len(block), op.size))
         if cancel is not None and cancel():
@@ -3399,12 +3669,14 @@ def delta_put(machine, tree, op, cancel=None, at=None, progress=None):
     machine.set_attrs(path, op.mode, op.uid, op.gid)
     machine.set_mtime(path, op.node["mtime"])
     if machine.state([path]).get(path) != ("file", op.sha1):
+        if known is not None:
+            return sent + delta_put(machine, tree, op, cancel, at, progress)
         raise SendError("%s didn't check out on the machine after its changes were written; send again (the game "
                         "stays stopped until it does)." % op.path)
     return sent
 
 
-def delta_replace(machine, tree, op, cancel=None, progress=None):
+def delta_replace(machine, tree, op, cancel=None, progress=None, known=None):
     """:func:`delta_put` for a system-partition file: the remote access session runs on those (busybox is the
     shell and every tool a Send uses; the server and libc too), and a program changed under its running copy
     breaks, as a file cut off half-written would on the next boot.  So the machine copies the file beside
@@ -3414,7 +3686,7 @@ def delta_replace(machine, tree, op, cancel=None, progress=None):
     tmp = posixpath.join(posixpath.dirname(op.path), "." + posixpath.basename(op.path) + TMP_TAG)
     machine.copy(op.path, tmp)
     try:
-        sent = delta_put(machine, tree, op, cancel, at=tmp, progress=progress)
+        sent = delta_put(machine, tree, op, cancel, at=tmp, progress=progress, known=known)
         machine.commit([(tmp, op.path)], [], [])
     except BaseException:
         with contextlib.suppress(Exception):
@@ -3450,15 +3722,15 @@ def programs_room(puts, existing, running):
     return sum(_on_disk(max(op.size, existing.get(op.path, 0))) for op in puts if op.path in running)
 
 
-def games_put(machine, tree, mount, op, programs, running, old=0, cancel=None, progress=None):
+def games_put(machine, tree, mount, op, programs, running, old=0, cancel=None, progress=None, known=None):
     """A file the machine has on game partition *mount*, made the build's by the parts that differ: in place, or for one of
     the *programs* (:func:`game_programs`) in a copy renamed over it.  One that isn't *running* still goes in place
     when there is no room for the copy (*old*: its bytes on the machine).  Returns the bytes written."""
     if op.path in programs and (op.path in running
                                 or machine.free(mount) >= _on_disk(max(op.size, old)) + SPARE):
-        return delta_replace(machine, tree, op, cancel, progress=progress)
+        return delta_replace(machine, tree, op, cancel, progress=progress, known=known)
     try:
-        return delta_put(machine, tree, op, cancel, progress=progress)
+        return delta_put(machine, tree, op, cancel, progress=progress, known=known)
     except OSError as e:
         if "text file busy" not in str(e).lower():
             raise
@@ -3476,21 +3748,26 @@ class PieceJob:
         self.uploads = uploads
         self.paths = {op.path for op in ops}
         self.net = 0
+        #: PAD-2330: True when some of the machine's files are taken to be as last sent, not read
+        self.known = False
 
 
-def pieces_prepare(machine, tree, mount, ops, has, progress=None, log=None):
+def pieces_prepare(machine, tree, mount, ops, has, progress=None, log=None, known=None):
     """The :class:`PieceJob` for *ops* (puts on one game mount; *has*: the paths of those the machine has a copy
     of, changed in place), or None when the machine can't do pieces (the 1 MiB delta then, as before).  Reads only
-    the machine's copies of the files it changes in place, as the delta did."""
+    the machine's copies of the files it changes in place, as the delta did, and none of those *known* (PAD-2330:
+    ``{path: (size, [sha1 per piece])}``, as the last Send left them)."""
     from . import send_pieces as SP
     ops = [op for op in ops if not any(c in op.path for c in "\t\n")]
     if not ops or not machine.pieces_ready():
         return None
     progress = progress or (lambda *a, **k: None)
     what = "Comparing the pieces of the changed files"
-    old = [op for op in ops if op.path in has]
+    index = {op.path: known[op.path] for op in ops if op.path in has and op.path in (known or {})}
+    from_record = bool(index)
+    old = [op for op in ops if op.path in has and op.path not in index]
     total_b = (sum(op.size for op in old) + sum(op.size for op in ops)) or 1
-    done_b, index, batch, batch_b = 0, {}, [], 0
+    done_b, batch, batch_b = 0, [], 0
     progress(0, total_b, what)
     for i, op in enumerate(old):
         batch.append(op.path)
@@ -3502,7 +3779,7 @@ def pieces_prepare(machine, tree, mount, ops, has, progress=None, log=None):
             progress(min(done_b, total_b), total_b, what)
     files = []
     for op in ops:
-        files.append((op.path, SP.local_pieces(tree, op.node)))
+        files.append((op.path, tree.pieces(op.node)))
         done_b += op.size
         progress(min(done_b, total_b), total_b, what)
     # a copy the machine couldn't read is new to it: built like a new file, from pieces and sends
@@ -3511,6 +3788,7 @@ def pieces_prepare(machine, tree, mount, ops, has, progress=None, log=None):
     uploads = [op for op in ops if op.path not in in_place and not plan.copied_to(op.path)]
     job = PieceJob(mount, [op for op in ops if op not in uploads], plan, uploads)
     job.in_place = in_place
+    job.known = from_record
     if log is not None:
         whole = sum(op.size for op in ops)
         log("Of the %s of changed game files, the machine has %s already (%s in place, %s elsewhere on its card, "
@@ -3580,8 +3858,11 @@ def pieces_run(machine, tree, job, cancel, progress, base, total, temps, free=No
         machine.set_attrs(path, op.mode, op.uid, op.gid)
         machine.set_mtime(path, op.node["mtime"])
         if machine.state([path]).get(path) != ("file", op.sha1):
-            raise SendError("%s didn't check out on the machine after its changes were written; send again (the game "
-                            "stays stopped until it does)." % op.path)
+            if not job.known:
+                raise SendError("%s didn't check out on the machine after its changes were written; send again (the "
+                                "game stays stopped until it does)." % op.path)
+            # PAD-2330: a piece wasn't what was last sent there: the file is read now, and put right
+            job.net += delta_put(machine, tree, op, cancel, at=path)
         if path != op.path:
             machine.commit([(path, op.path)], [], [])
             temps.remove(path)
@@ -4175,13 +4456,15 @@ def sync(target, machine, log=None, progress=None, cancel=None):
     log("Comparing everything on the machine with %s (the image isn't a build of the card the machine runs, so "
         "this reads every file it may need to change%s)." % (
             os.path.basename(target.path),
-            "; those it hashed on an earlier Send and that haven't changed since aren't read again" if cache.files
+            "; those as this computer last sent them aren't read first" if cache.sent is not None and cache.sent.files
+            else "; those it hashed on an earlier Send and that haven't changed since aren't read again" if cache.files
             else ": a few minutes"), "info")
     mounted, rw, all_ops, temps, walks = [], [], {}, [], {}
     shared = {}                             # PAD-1543: {mount: store_links()} of the mounts holding a shared store
     reboot = False
     changed = False
     delta_bytes = 0
+    reader = None                           # PAD-2330: reads the files taken to be as last sent, beside the Send
     # PAD-1427 (David: "I'm concerned about letting the game run while we are doing updates and I want to make sure
     # we have a clean isolated update path"): the game is held, the machine's screen saying so, BEFORE the
     # comparison reads the card - nothing of a Send runs beside a game being played
@@ -4206,7 +4489,8 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                 got = machine.file_ids(names) if names else (0, {})
                 ids = None if got is None else {p: v[2] for p, v in got[1].items()}
             ops = sync_ops(tree, mine, mount, protected, skip,
-                           lambda paths: cache.hashes(paths, machine.file_sha1s), log, progress,
+                           lambda paths, expect=mount == GAMES and not followers: cache.hashes(
+                               paths, machine.file_sha1s, expect), log, progress,
                            followers if ids is not None else (), named)
             if followers:
                 differ = {op.path for op in ops if op.kind == "put" and op.path in followers}
@@ -4226,9 +4510,18 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             log("%d file(s) (%s) of the multi-boot card weren't read: its record says what is in each (a shared "
                 "store's by its name), the image has the same, and none has changed since the card was made."
                 % (by_name[0], _human(by_name[1])), "info")
+        unread = cache.unread({op.path for op in all_ops.get(GAMES, ()) if op.kind == "put"})
+        if unread and not all_ops and not raws:
+            # PAD-2330: nothing to send, as far as this computer remembers: made sure of before it is said
+            wrong = cache.confirm(unread, _Unread(machine, unread, cancel).finish(progress))
+            unread = {}
+            if wrong:
+                all_ops[GAMES] = [_put_op(trees[GAMES], p) for p in wrong]
         cache.save()                            # kept even if the Send stops part way
         n = sum(len(v) for v in all_ops.values())
         if not n and not raws:
+            if GAMES in trees:
+                cache.remember_sent(trees[GAMES])
             log("The machine already has everything on this image; nothing to send. Its game starts again.",
                 "success")
             if machine.game_held():
@@ -4236,8 +4529,13 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             return "The machine already has this image."
         # PAD-1435: changed game files are built from 64 KB pieces the machine has anywhere among the files it
         # rewrites (only those are read, as the 1 MiB delta read them), the rest sent
-        jobs, programs, running = {}, set(), set()
+        jobs, programs, running, known = {}, set(), set(), {}
+        if unread:
+            reader = _Unread(machine, unread, cancel).start()
         for mount, ops in all_ops.items():
+            if mount == GAMES:
+                # PAD-2330: what the last Send left in the files this one changes (or copies, from a shared store)
+                known = cache.known({op.path for op in ops if op.kind == "put"} | set(shared.get(mount, ())))
             if mount == ROOT or mount in shared:
                 # PAD-1543: nothing of a shared store is changed in place (below), so no pieces job there
                 continue
@@ -4249,7 +4547,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             running |= mine_running
             job = pieces_prepare(machine, trees[mount], mount,
                                  [op for op in mine_puts if op.path not in mine_programs],
-                                 has - mine_programs, progress, log)
+                                 has - mine_programs, progress, log, known)
             if job is not None:
                 jobs[mount] = job
         puts = [op for ops in all_ops.values() for op in ops if op.kind == "put"]
@@ -4331,9 +4629,11 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                                                    removable=op.path in removable, old=have[1], progress=step,
                                                    log=log)
                     elif mount in shared:
-                        delta_bytes += delta_replace(machine, tree, op, cancel, progress=step)
+                        delta_bytes += delta_replace(machine, tree, op, cancel, progress=step,
+                                                     known=known.get(op.path))
                     else:
-                        delta_bytes += games_put(machine, tree, mount, op, programs, running, have[1], cancel, step)
+                        delta_bytes += games_put(machine, tree, mount, op, programs, running, have[1], cancel, step,
+                                                 known.get(op.path))
                     sent += op.size
                     progress(sent, total, "Updating")
                     continue
@@ -4348,7 +4648,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                         % (op.path, _human(op.size), old), "info")
                     machine.copy(old, tmp)
                     temps.append(tmp)
-                    delta_bytes += delta_put(machine, tree, op, cancel, at=tmp,
+                    delta_bytes += delta_put(machine, tree, op, cancel, at=tmp, known=known.get(old),
                                              progress=lambda done, base=sent: progress(base + done, total,
                                                                                        "Updating"))
                     machine.commit([(tmp, op.path)], [], [])
@@ -4389,6 +4689,18 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                 machine.hardlink(hard)
             if dels and mount == ROOT:
                 machine.commit([], [], dels)
+        if reader is not None:
+            wrong = cache.confirm(unread, reader.finish(progress))
+            if wrong:
+                if not reboot:
+                    machine.stop_game()
+                    reboot = True
+                if GAMES not in rw:
+                    machine.remount(GAMES, True)
+                    rw.append(GAMES)
+                again = [_put_op(trees[GAMES], p) for p in wrong]
+                delta_bytes += _put_right(machine, trees[GAMES], again, cancel, progress, log)
+                all_ops.setdefault(GAMES, []).extend(again)
         for num, want in raws.items():
             check()
             log("Writing the boot partition (%s)..." % _human(target.raw[num][1]), "info")
@@ -4399,6 +4711,8 @@ def sync(target, machine, log=None, progress=None, cancel=None):
         # PAD-1444: every file it put there was checked on the machine: the next compare needn't read it again
         cache.remember({op.path: op.sha1 for ops in all_ops.values() for op in ops if op.kind == "put"})
         cache.save(rebooting=reboot)
+        if GAMES in trees:
+            cache.remember_sent(trees[GAMES])
     except BaseException:
         if temps:
             with contextlib.suppress(Exception):
@@ -4407,6 +4721,8 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             machine.screen_stopped(changed)
         raise
     finally:
+        if reader is not None:
+            reader.stop()
         for mount in rw:
             with contextlib.suppress(Exception):
                 machine.remount(mount, False)

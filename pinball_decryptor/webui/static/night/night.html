@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="%LANG%">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#15171a">
+<meta name="mobile-web-app-capable" content="yes">
+<title>PAD</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/night/night.css">
+</head>
+<body>
+<header><h1 id="title">PAD</h1><p id="round" hidden></p></header>
+<p id="winner" role="status" hidden></p>
+<p id="note" role="status" hidden></p>
+<main id="main" hidden>
+  <section id="standings">
+    <h2 id="standings-title"></h2>
+    <table>
+      <thead><tr><th></th><th class="name" id="h-player"></th><th id="h-points"></th><th id="h-wins"></th>
+        <th id="h-games"></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+  <section id="matches">
+    <h2 id="matches-title"></h2>
+    <div id="cards"></div>
+    <p id="sits" hidden></p>
+  </section>
+</main>
+<script type="application/json" id="words">%WORDS%</script>
+<script src="/night/night.js"></script>
+</body>
+</html>

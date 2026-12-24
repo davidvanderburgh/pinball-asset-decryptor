@@ -1850,6 +1850,8 @@ HELP_CONTENT = {
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
+            "feed, and the standings show on a TV or a phone.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
             "Tick what you want on the first three, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
@@ -2033,6 +2035,10 @@ HELP_CONTENT = {
     ],
     # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)
     "Start Menu": [
+        ("Play", [
+            "**Play** on the preview presses the right flipper every 2 seconds while the countdown runs. **Stop** "
+            "ends it.",
+        ]),
         ("What it's for", [
             "The menu the player opens by pressing both flipper buttons in attract, where they pick the kind of game "
             "to play. Lay out everything on it here: the game's own entries, co-op's games and your own folders, and "
@@ -2085,6 +2091,16 @@ HELP_CONTENT = {
             "settings than that, they share two rows: **More Settings** picks one, and the row under it becomes that "
             "setting. The card keeps each setting's value in a file of its own, so it stays set after the machine is "
             "switched off.",
+        ]),
+        ("Quiet hours", [
+            "**Quiet Hours** turns the machine down at night. Pick a start time, an end time and a volume on its tile, "
+            "put it in the menu, then Write. On the machine, set **QUIET HOURS** to On in the operator menu (it is Off "
+            "by default).\n\n"
+            "Between the two times the machine plays no louder than your volume, and the knocker and shaker stay off. "
+            "At the end time everything is as it was. The hours may pass midnight, and they work when the machine is "
+            "switched on in the middle of them. Headphones are not turned down.\n\n"
+            "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
+            "normal volume.",
         ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
@@ -2192,6 +2208,9 @@ HELP_CONTENT = {
         ]),
     ],
     "Attract": [
+        ("Play",
+         "**Play** shows the attract mode screen by screen and lights the row on show. The arrows step one "
+         "screen back or on. The preview has no sound."),
         ("What it's for",
          "Stern Spike 2. Put your own photos, clips and text cards between the screens the game shows in "
          "attract mode, each for as long as you like. The page lists the game's own attract screens in "
@@ -2328,6 +2347,8 @@ HELP_CONTENT = {
          "A rebuild onto this app's own untouched build **updates it in place**: only "
          "what changed since is written, and anything taken back gets its stock content "
          "back. Minutes, not hours, on a big mod.\n\n"
+         "- This works on Stern Spike 2 and Chicago Gaming cards. Other games are "
+         "always built from the original.\n"
          "- Its record is the **.pad-build.json** beside it. Answer **No**, or delete "
          "it, to build from the original.\n"
          "- A build with modes (Stern Spike 2) is updated too, also when you add, change "
@@ -3537,6 +3558,9 @@ HELP_CONTENT = {
          "The game window and the virtual playfield come out over this app by "
          "themselves. It can take a few seconds: Windows will not put a window in "
          "front of the one you just clicked, so the rig keeps asking.\n\n"
+         "While it starts, **Starting the game** lights a lamp for each step and says "
+         "whether it is a full boot or the saved one. A step that stops the start turns "
+         "red. The panel goes once the game runs.\n\n"
          "| Status line | Means |\n"
          "|---|---|\n"
          "| Passing Tech Alerts… | The boot's operator readout; the emulator steps past it |\n"

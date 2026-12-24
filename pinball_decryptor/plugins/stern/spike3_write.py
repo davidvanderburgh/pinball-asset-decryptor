@@ -901,7 +901,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
         if _set is None:
             # the card is copied with the OS's own copy, on a thread of its own
             _write_record(output_path, original_path, complete=False)
-            copier = _Copier(original_path, output_path)
+            copier = _Copier(original_path, output_path, key_source)
 
         phase(3)  # Write card
         if _set is None:
@@ -1298,11 +1298,16 @@ class _Copier:
     the source's allocated ranges are read (a compact library card is read
     in seconds) and only blocks with data are written; the build reads the
     same bytes either way.  The destination is full length from the start,
-    so progress is the copy's own count, not the file's size."""
+    so progress is the copy's own count, not the file's size.
 
-    def __init__(self, src, dst):
+    PAD-2333: a dump straight off an SD card has no holes, so all 62 GB of it
+    was still read.  The blocks the card's own filesystems call free are left
+    out now (spike3_card.copy_ranges) and read as zeros in the built card."""
+
+    def __init__(self, src, dst, key_source=None):
         import threading
         self.src, self.dst = src, dst
+        self.key_source = key_source
         self.error = None
         self.total = os.path.getsize(src)
         self.done = 0
@@ -1317,8 +1322,12 @@ class _Copier:
     def _run(self):
         from pinball_decryptor.core import sparse_card
         try:
+            try:
+                wanted = spike3_card.copy_ranges(self.src, self.key_source)
+            except Exception:               # noqa: BLE001 - only a shortcut: copy all of it
+                wanted = None
             sparse_card.sparse_copy(self.src, self.dst,
-                                    progress=self._progress)
+                                    progress=self._progress, wanted=wanted)
         except BaseException as e:          # noqa: BLE001 - raised by wait()
             self.error = e
 

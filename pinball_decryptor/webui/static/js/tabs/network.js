@@ -10,6 +10,8 @@ import { MachCloud } from "../core/machine_cloud.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
 import { MachineCheck } from "./machine_check.js";
 import { GameTimeline } from "./game_timeline.js";
+import { LeaguePage } from "./league.js";
+import { Said, ScanCode, LetIn, ScoresHere } from "./home_page.js";
 
 export const css = true;
 
@@ -51,10 +53,6 @@ function LiveContract({ c }) {
         <td class="muted">${f.type}</td><td>${f.what}</td></tr>`)}</tbody></table>
     <p class="small">${c.answer}</p>
   </div>`;
-}
-
-function Said({ text, kind }) {
-  return text ? html`<span class=${cx("small", kind === "err" ? "err-ink" : kind === "ok" ? "ok-ink" : "muted")}>${text}</span>` : null;
 }
 
 // PAD-1467: how a panel's settings reach a card, said on the panel (David: "explicitly show on each panel if a
@@ -725,9 +723,7 @@ function PhonePage({ n, s }) {
       <${Check} checked=${!!p.on} wrap label="Turn on the phone page" onChange=${(v) => call("network.phone_set", v)}
         title="Lets a phone on your home network open the page. Off by default. It stays on until you turn it off." />
       ${p.on && p.code ? html`<div class="net-phone">
-        <svg class="net-qr" viewBox=${`0 0 ${p.code.size} ${p.code.size}`} role="img" aria-label="The code to scan"
-          shape-rendering="crispEdges"><rect width=${p.code.size} height=${p.code.size} fill="#fff" />
-          <path d=${p.code.path} fill="#000" /></svg>
+        <${ScanCode} code=${p.code} />
         <div class="net-phone-side">
           <b>Point your phone's camera at the code</b>
           <span class="mono small net-phone-link">${p.link}</span>
@@ -744,9 +740,7 @@ function PhonePage({ n, s }) {
         </div>
       </div>` : null}
       ${p.on ? html`<${Said} text=${p.why} kind="err" />` : null}
-      ${p.on && p.firewall ? html`<${Said} text=${p.firewall} kind="err" />
-        ${p.can_open ? html`<div class="row"><${Button} kind="primary" busy=${p.opening} disabled=${p.opening}
-          onClick=${() => call("network.phone_firewall")}>Let phones in…<//></div>` : null}` : null}
+      ${p.on ? html`<${LetIn} p=${p} />` : null}
       <span class="small muted">Anyone with the code can see the page and press the buttons while they are on your
         network, so share it like a key.</span>
     <//>
@@ -754,24 +748,12 @@ function PhonePage({ n, s }) {
 }
 
 function PhoneNeeds({ n, s, p }) {
-  const here = p.scores_to || "", parts = p.parts || {};
-  const ours = /^http:\/\/[0-9.]+:8765\/scores$/.test(s.feed_url || "");
-  const set = !!here && s.feed_on && s.feed_live && s.feed_url === here;
-  const can = !!(s.feed_shown && (n.project || s.feed_modes));
-  const goes = s.feed_modes ? "It goes on the machine the next time you send this game's modes."
-    : "It goes on the card the next time you write it.";
+  const parts = p.parts || {};
   return html`<${Card} cls="net-opt" title="What the page shows">
     <div class="lbl">Scores</div>
     <p class="net-does">The machine sends its scores to this computer during a game, and the page shows them.</p>
-    ${set ? html`<${Said} text="The score feed is set to send to this computer." kind="ok" />
-        <span class="small muted">${goes}</span>`
-      : !s.feed_shown ? html`<${Said} text="This game has no score feed yet, so the page shows no scores." kind="" />`
-      : !can ? html`<${Said} text="Open this game's project first. The setting is saved with it." kind="" />`
-      : html`${s.feed_on && ours && here && s.feed_url !== here ? html`<${Said} kind="err"
-            text="This computer's address has changed since the score feed was set, so no scores arrive." />` : null}
-        <div class="row"><${Button} disabled=${!here || n.running} onClick=${() => call("network.phone_scores")}
-          title="Turns on the score feed, during the game too, with this computer's address.">Send scores here<//>
-          <span class="small muted">${here ? goes : "Turn on the phone page first."}</span></div>`}
+    <${ScoresHere} n=${n} s=${s} p=${p} off="Turn on the phone page first."
+      missing="This game has no score feed yet, so the page shows no scores." />
     ${parts.screen || parts.buttons ? html`<div class="lbl">${parts.screen ? "Screen and buttons" : "Buttons"}</div>
       ${n.address ? null : html`<p class="net-does">Find your machine on the Remote access page first.</p>`}
       <p class="net-does">${parts.screen
@@ -788,6 +770,7 @@ const SUB_DOES = {
   remote: "Lets this computer reach the machine over your network, and sends it your changes.",
   screen: "Shows what is on the machine's own screen right now.",
   phone: "The scores, the machine's screen and its buttons on a phone in your home.",
+  league: "Draws the matches, takes the scores from your machines and shows the standings on a TV.",
   care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
 };
 const SETTINGS = ["feed", "wifi"];          // saved and put on with the card; the rest is done over the network
@@ -809,6 +792,7 @@ const SUB_HEAD = {
     : "Reach the machine from this computer and send it your changes. Set it up once, on the card."],
   screen: ["Machine screen", () => "The machine's screen on this computer, over your network. It needs remote access on the machine's card."],
   phone: ["Phone page", () => "A page for your phone with your machine on it. It works on your home network only."],
+  league: ["League night", () => "Players, rounds and standings, with the scores sent by the machines on your home network."],
   care: ["Machine care", () => "Look after the machine from this computer, over your network. It needs remote access on the machine."],
 };
 
@@ -855,6 +839,7 @@ export default function NetworkTab() {
         : sub === "screen" ? html`<${MachineScreen} n=${n} />
             ${n.buttons_offered ? html`<${RemoteButtonsOption} n=${n} />` : null}`
         : sub === "phone" ? html`<${PhonePage} n=${n} s=${s} />`
+        : sub === "league" ? html`<${LeaguePage} n=${n} s=${s} />`
         : html`${byInstall(n) ? null : html`<${HealthCard} n=${n} />`}<${MachineCare} n=${n} />`}
     </div>`}
     ${n.health_open && !n.health_inline ? html`<${MachineHealth} n=${n} />` : null}

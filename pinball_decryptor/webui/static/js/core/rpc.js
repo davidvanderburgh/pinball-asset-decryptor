@@ -26,7 +26,18 @@ export async function raw(m, a = [], k = null) {
   return post("/api", k ? { m, a, k } : { m, a });
 }
 
+// PAD-2411: what is sent a moment after the last change (an editor's save, a typed field) waits here. Any call sends
+// it first, so opening another mode, Try it or a build never runs ahead of a change just made, and none is lost.
+const unsent = new Set();
+export function holdUnsent(send) { unsent.add(send); }
+export function dropUnsent(send) { unsent.delete(send); }
+
 export async function call(m, ...a) {
+  while (unsent.size) {                   // again when sending one makes another: a script read is then a program to save
+    const due = [...unsent];
+    unsent.clear();                       // before they run: each one is a call itself
+    await Promise.all(due.map((send) => send()));
+  }
   try {
     const j = await post("/api", { m, a });
     if (!j.ok) {
@@ -66,14 +77,17 @@ const pending = new Map();
 export function setField(ns, key, value, { delay = 250, flush = false } = {}) {
   const k = ns + "." + key;
   const prev = pending.get(k);
-  if (prev) clearTimeout(prev);
-  if (flush || delay <= 0) {
-    pending.delete(k);
+  if (prev) { clearTimeout(prev.timer); dropUnsent(prev.send); }
+  pending.delete(k);
+  if (flush || delay <= 0) return call("ui.set", ns, key, value);
+  const send = () => {
+    clearTimeout(mine.timer);
+    dropUnsent(send);
+    if (pending.get(k) === mine) pending.delete(k);
     return call("ui.set", ns, key, value);
-  }
-  pending.set(k, setTimeout(() => {
-    pending.delete(k);
-    call("ui.set", ns, key, value);
-  }, delay));
+  };
+  const mine = { send, timer: setTimeout(send, delay) };
+  pending.set(k, mine);
+  holdUnsent(send);                       // PAD-2411: typed for the mode that is open now, not the one opened next
   return Promise.resolve(true);
 }

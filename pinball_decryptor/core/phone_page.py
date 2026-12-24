@@ -1,7 +1,7 @@
 """The phone page (PAD-2292): the machine's scores, screen and coin-door buttons on a phone, on the home network.
 
 A small web server of its own, never the app's: the app's own serves every file and action the app has, to this
-computer only. This one answers other devices, so it has eight routes and nothing else:
+computer only. This one answers other devices, so it has these routes and nothing else:
 
     GET  /p, /p/phone.js, /p/phone.css     the page (static/phone); holds nothing about the machine
     GET  /p/state                          scores and what the page can show          (key)
@@ -9,13 +9,19 @@ computer only. This one answers other devices, so it has eight routes and nothin
     POST /p/screen/open, /p/screen/close   a phone starts or stops watching          (key)
     GET  /p/screen?view=..&after=N         the next picture of the screen            (key)
     POST /scores                           where a machine's score feed posts        (no key: it can't send one)
+    GET  /night, /night/night.js, /night/night.css, /night/state
+                                           League night's standings (static/night)   (no key: typed in on a TV)
+
+Each page answers only while it is turned on in the app: with the phone page off, no key opens anything under /p. The
+league page shows names, scores and machines, and has no way to change or press anything.
 
 Who gets an answer: devices on a network this computer is on itself, asking by its address (a page elsewhere that
 points a name at this computer is refused). The key is in the link's ``#`` part, which a browser never sends, and
 comes back in a header, so it is in no address, log or history of a router.
 
 What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``watch()``,
-``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``."""
+``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``league_on()``,
+``league_state()``, ``league_text()``, ``score_posted(address, doc)``."""
 
 import hmac
 import html
@@ -49,6 +55,7 @@ FRAME_WAIT = 4.0
 #: a game not heard from for this long is not shown as being played any more (the machine was switched off)
 GAME_SILENT = 20 * 60.0
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "webui", "static", "phone")
+NIGHT = os.path.join(os.path.dirname(STATIC), "night")
 
 #: everything static/phone/phone.js says, translated here into the app's language and sent along with the page
 PAGE_TEXT = (
@@ -61,6 +68,13 @@ PAGE_TEXT = (
     "Can't reach the app. The page comes back when the app is open and this phone is on the same network.",
     "Open this page by scanning the code on the app's Phone page.",
     "The button could not be pressed.", "The screen could not be shown.", "Pressed.",
+)
+#: everything static/night/night.js says
+NIGHT_TEXT = (
+    "Round {} of {}", "Standings", "Player", "Points", "Wins", "Games", "This round", "Last round", "Playing now", "Up now",
+    "Waiting for players", "Done", "Ball {}", "Sitting out: {}", "Winner: {}", "Winners: {}", "Final standings",
+    "The night has not started yet.",
+    "Can't reach the app. The page comes back when the app is open and this screen is on the same network.",
 )
 TOO_MANY = "%d phones are watching the screen already. Hide it on one of them first." % MOST_VIEWERS
 
@@ -292,6 +306,7 @@ class PhoneServer(ThreadingHTTPServer):
         self.viewers = Viewers(hub.watch, hub.unwatch)
         self._room = threading.BoundedSemaphore(MOST_CONNECTIONS)
         self._phones, self._phones_lock = {}, threading.Lock()
+        self._screens = {}                                  # who has the league page open
         self._ticked = 0.0
         self._thread = None
         try:
@@ -334,6 +349,19 @@ class PhoneServer(ThreadingHTTPServer):
             self._phones = {a: at for a, at in self._phones.items() if now - at <= PHONE_SEEN}
             return len(self._phones)
 
+    def screen_seen(self, address):
+        # this computer looking at its own page says nothing about who gets in from outside
+        if not ipaddress.IPv4Address(address).is_loopback and address not in self.home.networks():
+            with self._phones_lock:
+                self._screens[address] = time.monotonic()
+
+    def screens(self):
+        """How many TVs and phones have the league page open now."""
+        with self._phones_lock:
+            now = time.monotonic()
+            self._screens = {a: at for a, at in self._screens.items() if now - at <= PHONE_SEEN}
+            return len(self._screens)
+
     def forget_phones(self):
         """The key changed: nobody who had the old one counts, or goes on watching."""
         self.viewers.clear()
@@ -368,15 +396,15 @@ class PhoneServer(ThreadingHTTPServer):
         pass
 
 
-def _file(name):
-    with open(os.path.join(STATIC, name), "rb") as f:
+def _file(name, folder=STATIC):
+    with open(os.path.join(folder, name), "rb") as f:
         return f.read()
 
 
-def page(text):
-    """``phone.html`` with *text* (``dict(lang, words)``) in it, as data the page's script reads."""
+def page(text, name="phone.html", folder=STATIC):
+    """*name* with *text* (``dict(lang, words)``) in it, as data the page's script reads."""
     words = json.dumps(text["words"], ensure_ascii=False).replace("<", "\\u003c")
-    return (_file("phone.html").decode("utf-8").replace("%LANG%", html.escape(text["lang"], quote=True))
+    return (_file(name, folder).decode("utf-8").replace("%LANG%", html.escape(text["lang"], quote=True))
             .replace("%WORDS%", words).encode("utf-8"))
 
 
@@ -452,8 +480,13 @@ class _Handler(BaseHTTPRequestHandler):
             return self._answer(403)
         url = urlsplit(self.path)
         hub = self.server.hub
-        if url.path == "/":
-            return self._answer(302, extra=[("Location", "/p")])
+        phone, league = hub.phone_on(), hub.league_on()
+        if url.path == "/" and (phone or league):
+            return self._answer(302, extra=[("Location", "/p" if phone else "/night")])
+        if url.path.startswith("/night"):
+            return self._night(url.path) if league else self._answer(404)
+        if not phone:
+            return self._answer(404)
         if url.path == "/p":
             return self._answer(200, page(hub.page_text()), "text/html; charset=utf-8")
         if url.path == "/p/phone.js":
@@ -470,6 +503,19 @@ class _Handler(BaseHTTPRequestHandler):
         return self._frame(parse_qs(url.query))
 
     do_HEAD = do_GET
+
+    def _night(self, path):
+        hub = self.server.hub
+        if path == "/night":
+            return self._answer(200, page(hub.league_text(), "night.html", NIGHT), "text/html; charset=utf-8")
+        if path == "/night/night.js":
+            return self._answer(200, _file("night.js", NIGHT), "text/javascript; charset=utf-8")
+        if path == "/night/night.css":
+            return self._answer(200, _file("night.css", NIGHT), "text/css; charset=utf-8")
+        if path == "/night/state":
+            self.server.screen_seen(self.client_address[0])
+            return self._json(hub.league_state())
+        return self._answer(404)
 
     def _frame(self, query):
         viewers, view = self.server.viewers, (query.get("view") or [""])[0]
@@ -494,8 +540,11 @@ class _Handler(BaseHTTPRequestHandler):
             doc = self._body()
             if doc is None:
                 return None
-            return self._answer(204 if self.server.board.take(self.client_address[0], doc) else 400)
-        if path not in ("/p/press", "/p/screen/open", "/p/screen/close"):
+            if not self.server.board.take(self.client_address[0], doc):
+                return self._answer(400)
+            self.server.hub.score_posted(self.client_address[0], doc)
+            return self._answer(204)
+        if path not in ("/p/press", "/p/screen/open", "/p/screen/close") or not self.server.hub.phone_on():
             return self._answer(404)
         if not self._keyed():
             return self._answer(403)

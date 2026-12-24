@@ -1007,7 +1007,9 @@ class WebWindow:
     def set_back_enabled(self, enabled):
         self.ctx.store.set("shell", back_enabled=bool(enabled))
 
-    def set_emulate_progress(self, kind, pct=None, text="", tab=None):
+    def set_emulate_progress(self, kind, pct=None, text="", tab=None, index=None):
+        """*index* (PAD-2348): a start that shows its own steps says which one is
+        lit and how far the bar is, instead of the kind's fixed place."""
         if self._running:
             return
         key = self.current_tab_key()
@@ -1018,12 +1020,15 @@ class WebWindow:
         if tab is not None and key != tab:
             return
         if kind in _EMULATE_KINDS:
-            index, value = _EMULATE_KINDS[kind]
-            if kind == "copy":
+            place, value = _EMULATE_KINDS[kind]
+            if index is not None:
+                value = int(pct or 0)
+            elif kind == "copy":
                 value = int((pct or 0) * 0.4)
             elif pct is not None:
                 # PAD-744: how far through the boot, from status.sh's boot_pct
                 value = max(value, min(99, int(pct)))
+            index = place if index is None else index
             self._phase_index["emulate"] = index
             self._set_footer(mode="emulate",
                              phases=list(self._phases["emulate"]),

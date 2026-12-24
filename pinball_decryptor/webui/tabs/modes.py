@@ -672,6 +672,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         return "apm" if self._apm_on() else "dpm" if self._dpm_on() else "s1m" if self._s1m_on() else "cgm" if self._cgm_on() else ""
 
     def on_manufacturer(self, mfr):
+        self._to_manufacturer()
+        self._watch_show()                      # PAD-2392: a run of the other maker is not this page's
+
+    def _to_manufacturer(self):
         if self._bof_on():                      # PAD-2156
             self.set(jjp={"on": False}, spk={"on": False}, pb={"on": False}, apm={"on": False}, dpm={"on": False},
                      s1m={"on": False}, cgm={"on": False})

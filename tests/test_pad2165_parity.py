@@ -119,9 +119,10 @@ EXPECTED = {
     "Replay speed and jump": _S23,
 }
 
-#: tickets of the 2026-12 parity survey: each is on a cell (PORTS) or under the table (PARTLY)
+#: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
+#: A ticket that ships comes off this list and out of PORTS.
 SURVEY = {2357, 2358, 2359, 2360, 2361, 2363, 2364, 2366, 2367, 2368, 2369, 2370, 2371, 2372, 2373, 2374,
-          2375, 2376, 2377, 2378, 2379, 2380, 2381, 2382, 2383, 2384, 2385, 2386}
+          2375, 2376, 2377, 2378, 2379, 2380, 2381, 2383, 2384, 2386}
 
 
 class SurveyTest(unittest.TestCase):

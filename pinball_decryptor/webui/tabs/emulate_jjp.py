@@ -640,11 +640,13 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
 
     @staticmethod
     def _modes_env(modes):
-        """The rig's environment for *modes* ``(runtime, folder)``: Linux paths."""
+        """The rig's environment for *modes* ``(runtime, folder)``, and the folder of the watched builds when there
+        are any (PAD-2392): Linux paths."""
         if not modes:
             return []
-        so, folder = modes
-        return ["JJP_MODS_SO=" + _rig.wsl_path(so), "JJP_MODS_DIR=" + _rig.wsl_path(folder)]
+        so, folder, *watch = modes
+        return (["JJP_MODS_SO=" + _rig.wsl_path(so), "JJP_MODS_DIR=" + _rig.wsl_path(folder)]
+                + ["JJP_MODS_WATCH=" + _rig.wsl_path(d) for d in watch])
 
     def _model_env(self):
         """PAD-1985: ``JJP_MODEL`` for the rig when a model is picked."""

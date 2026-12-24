@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "spike2_emu"))
 
 import pfweb  # noqa: E402  (the rig windows' shared web host)
 
+from tools.pinheck_emu import blockwatch  # noqa: E402
 from tools.pinheck_emu.audio import RATE  # noqa: E402
 from tools.pinheck_emu.board import CAB  # noqa: E402
 from tools.pinheck_emu.machine import Machine  # noqa: E402
@@ -50,12 +51,18 @@ class App:
         self.gain, self.muted = 1.0, mute
         self._frame_lock = threading.Lock()
         self._png = b""
+        self.blocks = self.block_server = None
         self._boot()
 
     # ---- the game ------------------------------------------------------------
     def _boot(self):
         self.machine = Machine(self.path, mute=True, prg=self.prg,
                                on_unpack=lambda: say("== Unpack =="))
+        conf = blockwatch.wanted(self.prg)          # PAD-2392: a Try it whose blocks the Modes tab watches
+        if conf:
+            self.blocks = blockwatch.Blocks(self.machine, conf)
+            if self.block_server is None:
+                self.block_server = blockwatch.Server(conf, self.prg, lambda: self.blocks)
         self.machine.start()
         self._apply_volume()
 

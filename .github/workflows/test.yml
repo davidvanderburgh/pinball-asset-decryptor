@@ -36,24 +36,26 @@ on:
 permissions:
   contents: read
 
-# Only PRs cancel, and only PRs share a group: a new push to a branch
-# cancels that branch's older run.  A push to main keys its group on the
-# SHA instead, so main's runs neither cancel nor QUEUE BEHIND one another --
-# a shared non-cancelling group serializes the runs in it and lets a third
-# one evict the pending second, which would delay and then silently drop
-# exactly the run /release watches as its post-tag yank tripwire.  A
-# tripwire that reports "cancelled" because a later merge landed is a
-# tripwire that tells us nothing.
-concurrency:
-  group: tests-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   test:
     # The macOS leg runs as two half-suite jobs, "macos-latest (1/2)" and
     # "(2/2)"; Linux runs the whole suite in one job (PAD-2197).
     name: ${{ matrix.os == 'macos-latest' && format('{0} ({1}/2)', matrix.os, matrix.shard) || matrix.os }}
     runs-on: ${{ matrix.os }}
+    # A newer push replaces the older one's jobs (PAD-2433).  Every merge to
+    # main used to run its whole suite to the end, and a release's installer
+    # jobs queued behind them.  Nothing waits on a Tests run (David,
+    # 2026-09-29), so only the newest push matters.
+    #
+    # Per JOB, not per run: a merge starts no macOS jobs, so it replaces only
+    # the Linux job and a release commit's macOS halves run on until the next
+    # release commit replaces them.  A pull request has a group of its own.
+    # A manual run, and a re-run of an old push, is alone in its group:
+    # neither cancels anything nor is cancelled.  The newest push always
+    # finishes, as nothing comes after it to cancel it.
+    concurrency:
+      group: tests-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.run_attempt == 1 && 'main' || github.run_id }}-${{ matrix.os }}-${{ matrix.shard }}
+      cancel-in-progress: true
     # A wedged or looping test should fail the job, not hang for the
     # 6-hour default and hold up a release.  Healthy runs take about 10
     # minutes on Linux and 11-15 on macOS, whose slower runners passed the
@@ -69,18 +71,20 @@ jobs:
     # passed the 90-minute cap at 98% on most releases, nothing stuck.  It now
     # runs as two jobs side by side, each half the suite in about 45 minutes,
     # instead of raising the cap a fifth time (PAD-2197).
-    timeout-minutes: 90
+    #
+    # The 90 minutes are on the test steps below; this is them plus the setup.
+    # A step out of time FAILS its job, a job out of time is "cancelled",
+    # which must only ever mean "replaced by a newer push" (PAD-2433).
+    timeout-minutes: 105
     strategy:
       fail-fast: false
       # PAD-1700: the macOS leg runs on pull requests, manual runs and a
-      # RELEASE commit ("v1.2.3 - ...", the push /release watches as its
-      # tripwire), not on every push to main.  Every merge used to start a
+      # RELEASE commit ("v1.2.3 - ..."), not on every push to main.  Every merge used to start a
       # 35-45 minute macOS leg, the account runs at most 5 macOS jobs at
       # once, and the release's own Mac DMG builds queued behind them for
       # 68-84 minutes (2026-11-29: 14 merges + 14 releases, 11 test legs
       # queued ahead of three releases' DMGs).  A merge's code is tested on
-      # macOS by the release commit that follows it - the tripwire run, the
-      # only one anything reads - and on Linux at once, as before.
+      # macOS by the release commit that follows it, and on Linux at once.
       # GitHub expressions have no regex: "v<digit>" is the release prefix.
       matrix:
         os: ${{ fromJSON((github.event_name != 'push'
@@ -116,8 +120,8 @@ jobs:
           python -m pip install --upgrade pip
           # pytest-xdist: the suite runs one worker per core (-n auto).
           # pytest-rerunfailures: a test that fails is run again (twice), so
-          # a flake that passes on a retry never turns the run red and
-          # never yanks a release (David, 2026-09-23).  The retried tests
+          # a flake that passes on a retry never turns the run red
+          # (David, 2026-09-23).  The retried tests
           # are listed by the "Flaky tests" step below: delete them.
           # pyyaml: the P-ROC and American Pinball rigs read their machine
           # yaml (tools/proc_emu, tools/ap_emu), and their tests with them.
@@ -167,13 +171,19 @@ jobs:
           path: /tmp/pad-xgcc-tests/debs
           key: xgcc-debs-${{ hashFiles('tools/spike3_emu/xgcc.pins') }}
 
-      - name: Run tests (Linux)
+      # The CI janitor (pad-triage, cijanitor.py) takes a cancelled job whose
+      # step is called "Run tests..." for a hung suite and opens a ticket.  A
+      # job cancelled here was replaced by a newer push, so these steps have
+      # another name; a real hang runs out of the step's own time and is read
+      # as a failure (PAD-2433).
+      - name: Test suite (Linux)
+        timeout-minutes: 90
         if: runner.os == 'Linux'
         shell: bash
         run: python -m pytest tests -n auto --dist loadgroup -v --timeout 900 --reruns 2 --reruns-delay 1 -r fER | tee pytest.log
 
       - name: Save the Spike 3 compiler kit's packages (Linux)
-        if: always() && runner.os == 'Linux' && steps.xgcc-debs.outputs.cache-hit != 'true'
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.xgcc-debs.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
@@ -192,7 +202,8 @@ jobs:
       # that a signal cannot break on macOS never timed out, and the leg ran to
       # the job's own limit with no word of where it hung.  The thread way
       # prints every thread's stack, ends the worker and the test is retried.
-      - name: Run tests (macOS)
+      - name: Test suite (macOS)
+        timeout-minutes: 90
         if: runner.os == 'macOS'
         shell: bash
         env:
@@ -206,7 +217,7 @@ jobs:
       # was retried and still FAILED is not one: it is a real break, red on
       # every run, and calling it flaky hid seven of them for 30 runs (PAD-340).
       - name: Flaky tests
-        if: always()
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           [ -f pytest.log ] || exit 0

@@ -12,6 +12,7 @@ UPDATE CODE), and the stock PRG on the card takes the modes out again the same w
 """
 import importlib.util
 import os
+import re
 import struct
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -444,6 +445,19 @@ def _coil_number(port, name):
         return -1
 
 
+def watch_places(stem):
+    """PAD-2392: where a build's runtime has what tools/pinheck_emu/blockwatch.py watches a run by."""
+    with open(os.path.join(PREBUILT, "padheck_%s.map" % stem), encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    out = {}
+    for key, name in (("at", "pad_blk_at"), ("layout", "pad_blk_layout")):
+        m = re.search(r"^\s+(0x[0-9a-f]+)\s+%s\s*$" % name, text, re.M)
+        if not m:
+            raise Refused("the runtime of %s cannot be watched" % stem)
+        out[key] = int(m.group(1), 16)
+    return out
+
+
 def blk_numbers(text, port):
     """A mode's .blk text with the game's numbers for the names it uses (bswn, blampn, bcoiln: padblocks.c reads
     them in the order of bsw, blamp, bcoil; -1 a name that is not the game's)."""
@@ -470,7 +484,8 @@ def pack_blocks(modes, port):
         m = modes[i] if i < len(modes) else {}
         if m.get("_blk"):
             offs.append(head + len(texts))
-            texts += blk_numbers(m["_blk"], port).encode("ascii", "replace") + b"\0"
+            blk = "".join(x for x in m["_blk"].splitlines(True) if not x.startswith("bwatch "))     # PAD-2392
+            texts += blk_numbers(blk, port).encode("ascii", "replace") + b"\0"
         else:
             offs.append(0)
         files += (m.get("file") or "").encode("ascii", "replace")[:BLK_FILE - 1].ljust(BLK_FILE, b"\0")

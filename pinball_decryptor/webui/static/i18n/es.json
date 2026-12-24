@@ -14614,5 +14614,13 @@
 "Without the official card image, a clip whose original is not on this PC plays alone.": "Sin la imagen de tarjeta oficial, un clip cuyo original no está en este PC se muestra solo.",
 "ffmpeg could not write the video:": "ffmpeg no pudo escribir el vídeo:",
 "ffmpeg is needed to make a video, and it was not found on this PC.": "Hace falta ffmpeg para crear un vídeo y no se encontró en este PC.",
-"{} of its {} clips are shown without the original, which was not found.": "{} de sus {} clips se muestran sin el original, que no se encontró."
+"{} of its {} clips are shown without the original, which was not found.": "{} de sus {} clips se muestran sin el original, que no se encontró.",
+"The scene's layers, spread apart. The arrow keys step through them, Enter picks one, Escape folds them flat.": "Las capas de la escena, separadas. Las flechas las recorren, Intro elige una y Escape las vuelve a aplanar.",
+"Click a layer to pick it": "Haz clic en una capa para elegirla",
+"This scene has only one layer.": "Esta escena tiene una sola capa.",
+"Puts the layers back into one flat picture.": "Vuelve a juntar las capas en una sola imagen plana.",
+"Spreads the scene's layers apart so you can see what is under what. Click one to pick it.": "Separa las capas de la escena para que veas qué hay debajo de qué. Haz clic en una para elegirla.",
+"Fold flat": "Aplanar",
+"Fan out": "Desplegar capas",
+"The layers could not be drawn.": "No se pudieron dibujar las capas."
 }

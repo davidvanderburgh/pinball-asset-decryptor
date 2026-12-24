@@ -484,6 +484,7 @@ machine, and each tab's **?** explains its own controls.
 - **Search by content (Images and Video):** tick it, then type what a picture or clip shows, like *explosion* or a character's name. PAD looks at every picture and clip once, on your computer, and keeps what it learned in the project folder.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
+- **Fan out on Scenes:** spreads the scene's layers apart so you can see what is under what. Click a layer to pick it, and the scene folds flat again.
 
 ### Translate (Replace Text and Replace Audio)
 

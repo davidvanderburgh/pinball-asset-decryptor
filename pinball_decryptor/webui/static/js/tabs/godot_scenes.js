@@ -4,6 +4,8 @@
 import { html, useState, useEffect, useRef, Button, Field, Select, Check, Note, Empty, call, mediaUrl, tip, cx }
   from "../core/ui.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
+import { SNAP_PX, SnapButton, handleAt, stageBox, stageDrag, stageDrop, useSnap, useSnapEase } from "../core/snap.js";
+import { FanStage, FanButton } from "../core/fan.js";
 
 const CSS_HREF = "/static/css/tabs/godot_scenes.css";
 if (typeof document !== "undefined" && !document.querySelector(`link[href="${CSS_HREF}"]`)) {
@@ -51,7 +53,7 @@ function SceneList({ g }) {
   </div>`;
 }
 
-const GODOT_API = { select: "scenes.g_select", move: "scenes.g_move", box: "scenes.g_box" };
+const GODOT_API = { select: "scenes.g_select", move: "scenes.g_move", box: "scenes.g_box", fan: "scenes.g_fan" };
 
 // PAD-2298: which view the stage was left in.  Python draws the original only while the wipe is on
 export function useStageWipe(rpc) {
@@ -60,13 +62,26 @@ export function useStageWipe(rpc) {
   return [on, set];
 }
 
-// the line over the stage: the file shown, and Edit | Wipe
-export function StageHead({ path, wipe, onWipe }) {
-  return html`<div class="gsc-head"><div class="muted small gsc-path">${path}</div>
+// the line over the stage: the file shown, Snap, Fan out, and Edit | Wipe
+export function StageHead({ g, api = GODOT_API, path, wipe, onWipe }) {
+  const many = (g.nodes || []).filter((n) => n.shown && n.box).length > 1;
+  return html`<div class="gsc-head"><div class="muted small gsc-path">${path}</div><span class="gsc-gap"></span>
+    ${wipe || !g.img ? null : html`<${SnapButton} />
+      <${FanButton} fan=${g.fan} busy=${g.fan_busy} few=${!many} onToggle=${(on) => call(api.fan, on)} />`}
     <${WipeSwitch} on=${wipe} onChange=${onWipe} plain="Edit"
       plainTip="Shows the scene as you have it. Click a part of it to change it."
       wipeTip="Lays your version over the original scene. Drag the line to compare them." /></div>`;
 }
+
+// an item's box as it is, not the rounded one the panel shows: what a drag starts from and snaps onto
+const boxNow = (n) => n.exact || n.box;
+// the items a drag of nodes[at] snaps onto: all shown but itself and what sits inside it, which moves with it
+export function snapOthers(nodes, at) {
+  let end = at + 1;
+  while (end < nodes.length && nodes[end].depth > nodes[at].depth) end++;
+  return nodes.filter((n, i) => (i < at || i >= end) && n.shown && n.box).map(boxNow).map(([x, y, w, h]) => ({ x, y, w, h }));
+}
+const GO = 3;            // a click that slips by less than this many screen pixels never snaps
 
 // the picture, with a box over each item; the picked one can be dragged and resized.  The American Pinball page
 // (ap_screens.js) uses it too, with its own calls in *api*
@@ -75,7 +90,8 @@ export function Stage({ g, api = GODOT_API, wiping = false }) {
   const over = wiping && !!g.orig_img;
   const wrap = useRef(null);
   const [fit, setFit] = useState(1);
-  const [drag, setDrag] = useState(null);        // {mode, sx, sy, box}
+  const [drag, setDrag] = useState(null);        // {mode, sx, sy, box, others}, then stageDrag's
+  const sn = useSnap();
   const [ox, oy] = g.origin || [0, 0];
   const [iw, ih] = g.size || [1, 1];
   useEffect(() => {
@@ -107,36 +123,32 @@ export function Stage({ g, api = GODOT_API, wiping = false }) {
     e.stopPropagation();
     e.preventDefault();
     const [sx, sy] = at(e);
-    setDrag({ mode, sx, sy, box: sel.box.slice(), cur: sel.box.slice() });
+    const b = boxNow(sel).slice();
+    const at0 = [mode.includes("r") ? b[0] + b[2] : b[0], mode.includes("b") ? b[1] + b[3] : b[1]];
+    setDrag({ mode, sx, sy, box: b, raw: at0, at: at0, snapped: [false, false], guides: [],
+      others: snapOthers(nodes, nodes.indexOf(sel)) });
   };
   useEffect(() => {
     if (!drag) return undefined;
     const move = (e) => {
       const [x, y] = at(e);
-      const dx = x - drag.sx, dy = y - drag.sy;
-      let [bx, by, bw, bh] = drag.box;
-      const m = drag.mode;
-      if (m === "move") { bx += dx; by += dy; }
-      if (m.includes("l")) { bx += dx; bw -= dx; }
-      if (m.includes("r")) bw += dx;
-      if (m.includes("t")) { by += dy; bh -= dy; }
-      if (m.includes("b")) bh += dy;
-      setDrag({ ...drag, cur: [bx, by, Math.max(1, bw), Math.max(1, bh)] });
+      const go = drag.go || Math.hypot(x - drag.sx, y - drag.sy) * fit >= GO;
+      const [W, H] = g.screen || [iw, ih];
+      const snap = go && !e.altKey && (sn.grid || sn.objects)
+        ? { ...sn, W, H, tol: SNAP_PX / fit, others: sn.objects ? drag.others : null } : null;
+      setDrag({ ...drag, go, ...stageDrag(drag, x, y, snap) });
     };
     const up = () => {
-      const [bx, by, bw, bh] = drag.cur.map((v) => Math.round(v));
-      const [x0, y0, w0, h0] = drag.box;
+      const to = stageDrop(drag);
       setDrag(null);
-      if (drag.mode === "move") {
-        if (Math.round(bx - x0) || Math.round(by - y0)) call(api.move, sel.path, Math.round(bx - x0), Math.round(by - y0));
-      } else if (bx !== Math.round(x0) || by !== Math.round(y0) || bw !== Math.round(w0) || bh !== Math.round(h0)) {
-        call(api.box, sel.path, bx, by, bw, bh);
-      }
+      if (!sel) return;
+      if (to.box) call(api.box, sel.path, ...to.box);
+      else if (to.dx || to.dy) call(api.move, sel.path, to.dx, to.dy);
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up, { once: true });
-    return () => window.removeEventListener("mousemove", move);
-  }, [drag && drag.sx, drag && drag.sy, drag && drag.mode, drag && drag.cur]);
+    return () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
+  }, [drag]);
   const key = (e) => {
     if (!sel || !sel.movable) return;
     const step = e.shiftKey ? 10 : 1;
@@ -145,7 +157,13 @@ export function Stage({ g, api = GODOT_API, wiping = false }) {
     e.preventDefault();
     call(api.move, sel.path, d[0], d[1]);
   };
-  const box = drag ? drag.cur : sel && sel.box;
+  // the box slides onto a line; the drag itself keeps the exact place, which is what a drop sends
+  const ease = (i) => ({ at: drag.at[i], pull: drag.at[i] - drag.raw[i], hit: drag.snapped[i], line: Math.round(drag.at[i] * 1e4) });
+  const eased = useSnapEase(drag ? { x: ease(0), y: ease(1) } : null);
+  const box = drag ? stageBox(drag, eased.x, eased.y) : sel && sel.box;
+  const canSnap = (sn.grid || sn.objects) && !over;
+  const step = canSnap && sn.grid ? sn.size * Math.max(1, Math.ceil(6 / (sn.size * fit))) : 0;
+  const spot = canSnap && sn.handle !== "auto" && sel && sel.movable && box ? handleAt(sn.handle) : null;
   const css = (b) => `left:${(b[0] - ox) * fit}px;top:${(b[1] - oy) * fit}px;width:${b[2] * fit}px;height:${b[3] * fit}px`;
   return html`<div class="gsc-stage" ref=${wrap} tabindex=${over ? "-1" : "0"} onKeyDown=${over ? null : key}>
     <div class="gsc-canvas" style=${`width:${iw * fit}px;height:${ih * fit}px;${wipe.style}`} onMouseDown=${over ? null : pick}>
@@ -154,11 +172,22 @@ export function Stage({ g, api = GODOT_API, wiping = false }) {
         ? html`<div class="gsc-screen" style=${css([0, 0, g.screen[0], g.screen[1]])} ...${tip("The edge of the screen.")}></div>` : null}
       ${over ? html`<img class="wipe-before" src=${mediaUrl(g.orig_img)} draggable="false" />
         <${WipeCover} wipe=${wipe} right="Yours" />` : null}
+      ${step || (drag && drag.guides.length) || spot ? html`<svg class="gsc-snap" viewBox=${`${ox} ${oy} ${iw} ${ih}`} preserveAspectRatio="none">
+        ${step ? html`<defs><pattern id="gsc-grid" width=${step} height=${step} patternUnits="userSpaceOnUse">
+            <path d=${`M ${step} 0 L 0 0 0 ${step}`} class="tree-grid-line" /></pattern></defs>
+          <rect x=${ox} y=${oy} width=${iw} height=${ih} fill="url(#gsc-grid)" class="tree-grid" />` : null}
+        ${((drag && drag.guides) || []).map((q, i) => (q.x != null
+          ? html`<line key=${i} x1=${q.x} y1=${oy} x2=${q.x} y2=${oy + ih} class="tree-guide" />`
+          : html`<line key=${i} x1=${ox} y1=${q.y} x2=${ox + iw} y2=${q.y} class="tree-guide" />`))}
+        ${spot ? html`<circle cx=${box[0] + box[2] * spot[0]} cy=${box[1] + box[3] * spot[1]} r=${5 / fit} class="tree-snap-at" />` : null}
+      </svg>` : null}
       ${box && !over ? html`<div class=${cx("gsc-sel", sel && sel.movable && "can")} style=${css(box)}
           onMouseDown=${start("move")}>
         ${sel && sel.resizable ? ["tl", "tr", "bl", "br"].map((h) => html`<span key=${h} class=${"gsc-h " + h}
           onMouseDown=${start(h)}></span>`) : null}
       </div>` : null}
+      <${FanStage} fan=${g.fan} scene=${`${g.project || 0}|${g.rel || g.page}`} sel=${g.sel ? [g.sel] : []} off=${over}
+        onPick=${(id) => call(api.select, id)} onFold=${() => call(api.fan, false)} />
     </div>
   </div>`;
 }
@@ -242,7 +271,7 @@ export function GodotScenesPage({ g, empty, mfr }) {
     <div class="gsc-body">
       <${SceneList} g=${g} />
       <div class="gsc-mid">
-        <${StageHead} path=${g.rel} wipe=${wipe} onWipe=${setWipe} />
+        <${StageHead} g=${g} path=${g.rel} wipe=${wipe} onWipe=${setWipe} />
         <${Stage} g=${g} wiping=${wipe} />
         <div class="muted small">Scripts move some items when the game runs, so a few may sit elsewhere on the machine.</div>
       </div>

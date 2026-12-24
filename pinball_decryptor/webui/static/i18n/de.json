@@ -14614,5 +14614,13 @@
 "Without the official card image, a clip whose original is not on this PC plays alone.": "Ohne das offizielle Kartenabbild läuft ein Clip, dessen Original nicht auf diesem PC ist, allein.",
 "ffmpeg could not write the video:": "ffmpeg konnte das Video nicht schreiben:",
 "ffmpeg is needed to make a video, and it was not found on this PC.": "Zum Erstellen eines Videos wird ffmpeg benötigt, das auf diesem PC nicht gefunden wurde.",
-"{} of its {} clips are shown without the original, which was not found.": "{} der {} Clips werden ohne das Original gezeigt, das nicht gefunden wurde."
+"{} of its {} clips are shown without the original, which was not found.": "{} der {} Clips werden ohne das Original gezeigt, das nicht gefunden wurde.",
+"The scene's layers, spread apart. The arrow keys step through them, Enter picks one, Escape folds them flat.": "Die Ebenen der Szene, auseinandergezogen. Mit den Pfeiltasten gehst du sie durch, Enter wählt eine aus, Escape klappt sie wieder flach.",
+"Click a layer to pick it": "Klicke auf eine Ebene, um sie auszuwählen",
+"This scene has only one layer.": "Diese Szene hat nur eine Ebene.",
+"Puts the layers back into one flat picture.": "Fügt die Ebenen wieder zu einem flachen Bild zusammen.",
+"Spreads the scene's layers apart so you can see what is under what. Click one to pick it.": "Zieht die Ebenen der Szene auseinander, damit du siehst, was worunter liegt. Klicke auf eine, um sie auszuwählen.",
+"Fold flat": "Flach klappen",
+"Fan out": "Auffächern",
+"The layers could not be drawn.": "Die Ebenen konnten nicht gezeichnet werden."
 }

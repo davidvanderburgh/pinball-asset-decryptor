@@ -342,6 +342,32 @@ input[type=range] { accent-color: var(--accent); }
 .wipe-switch { display: inline-flex; flex: 0 0 auto; }
 .wipe-switch .seg button { padding: 3px 10px; font-size: 12.5px; }
 
+/* PAD-2354: a scene's layers spread apart in depth (js/core/fan.js).  Until its pictures are painted it sits unseen over the
+   flat picture; "on" swaps the two in one frame, "go" lets it move */
+.fan { position: absolute; inset: 0; z-index: 3; opacity: .001; pointer-events: none; }
+.fan.on { opacity: 1; pointer-events: auto; }
+.scenes-canvas:has(> .fan.on) { overflow: visible; background: transparent !important; border-color: transparent; }
+.scenes-canvas:has(> .fan.on) > :not(.fan), .gsc-canvas:has(> .fan.on) > :not(.fan) { visibility: hidden; }
+.fan-place, .fan-eye, .fan-tilt { position: absolute; inset: 0; }
+.fan-tilt { transform-style: preserve-3d; }
+.fan-layer { position: absolute; will-change: transform; }
+.fan .fan-layer img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; display: block; }
+.fan.go .fan-place, .fan.go .fan-tilt, .fan.go .fan-layer { transition: transform calc(var(--dur-slow) * 2) var(--ease-out); }
+.fan-layer::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 calc(1px / var(--k, 1)) rgba(255,255,255,.16);
+  opacity: 0; transition: opacity var(--dur) var(--ease-out); }
+.fan-place[style*="--k"] .fan-layer::after { opacity: 1; }
+.fan-layer.back::after { box-shadow: inset 0 0 0 calc(1px / var(--k, 1)) rgba(255,255,255,.3); }
+.fan-layer.sel::after { box-shadow: inset 0 0 0 calc(2px / var(--k, 1)) var(--accent); }
+.fan-layer.hover::after { box-shadow: inset 0 0 0 calc(2px / var(--k, 1)) #fff, 0 0 0 calc(1px / var(--k, 1)) rgba(0,0,0,.7); }
+.fan-pad { position: absolute; outline: none; border-radius: 6px; touch-action: none; }
+.fan-pad.hit { cursor: pointer; }
+.fan-pad:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-line); }
+.fan-tag, .fan-hint { font-family: var(--cond); font-size: 12px; font-weight: 600; letter-spacing: .03em; line-height: 1.2;
+  padding: 4px 9px; border-radius: 999px; background: rgba(0,0,0,.75); color: #fff; pointer-events: none; white-space: nowrap; }
+.fan-tag { position: absolute; z-index: 1; transform: translateY(calc(-100% - 4px)); max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.fan-hint { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); font-weight: 400; color: rgba(255,255,255,.8); }
+.fan-btn.on { color: var(--accent); }
+
 .pill { font-family: var(--mono); font-size: 11.5px; padding: 1px 7px; border-radius: 4px; background: var(--panel-2); color: var(--ink-2); border: 1px solid var(--line); }
 .swatch { width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--line-2); display: inline-block; }
 .vsep { width: 1px; align-self: stretch; background: var(--line); }

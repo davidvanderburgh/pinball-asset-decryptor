@@ -15428,7 +15428,8 @@ class _QuietHoursMenu(_MusicModeMenu):
 
     def wanted(self):
         from . import quiet_hours as _QH
-        return self.KEY, self.count, self.names, {"default": _QH.MENU_DEFAULT, "help_text": _QH.MENU_HELP}
+        return self.KEY, self.count, (), {"default": _QH.MENU_DEFAULT, "help_text": _QH.MENU_HELP,
+                                          "onoff": True}         # stored 0 / 1, shown Off / On
 
     def done(self):
         self.ok = True

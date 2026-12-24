@@ -122,7 +122,7 @@ BOOT_SHOW = "boot_show"
 BOOT_TIMER = "boot_timer"
 #: PAD-1790: GAME HISTORY (:mod:`.game_history`): the machine's own game history, Off / On / Clear (stored 0, 1, 2)
 GAME_HISTORY = "game_history"
-#: PAD-2339: QUIET HOURS (:mod:`.quiet_hours`): quieter between two times, Off / On (1, 2)
+#: PAD-2339: QUIET HOURS (:mod:`.quiet_hours`): quieter between two times, Off / On (stored 0, 1)
 QUIET_HOURS = "quiet_hours"
 #: PAD-2004: MODE SELECT (:mod:`.mode_select`): the game's own modes on the start menu, Off / On (stored 0, 1)
 MODE_SELECT = "mode_select"

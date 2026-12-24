@@ -111,7 +111,9 @@ def test_a_ticked_row_is_wanted(project):
     assert not [w for w in SM.wanted(project) if w[0] == QH.KEY]
     SM.save(project, {"on": [QH.KEY]})
     got = [w for w in SM.wanted(project) if w[0] == QH.KEY]
-    assert got == [(QH.KEY, 2, ["Off", "On"], {"default": 1, "help_text": QH.MENU_HELP})]
+    assert got == [(QH.KEY, 2, (), {"default": 1, "help_text": QH.MENU_HELP, "onoff": True})]
+    # an onoff row is stored 0 Off / 1 On: the runtime must call 1 On
+    assert "quiet.row == 1;" in open(RUNTIME, encoding="utf-8").read()
 
 
 def test_the_write_puts_the_projects_times_on_the_card(project, tmp_path):

@@ -41482,7 +41482,7 @@ static void hist_arm(void)
  *
  * Between a start and an end time the machine plays no louder than a level the owner chose, with the knocker and the
  * shaker off. quiet.cfg (/usr/local/padmode on a card, /dump in the rig; quiet_hours.py cfg_text):
- *   row <the QUIET HOURS row's value>   an address, or MSET_BASE + 4k on the shared rows; 1 Off (its default), 2 On
+ *   row <the QUIET HOURS row's value>   an address, or MSET_BASE + 4k on the shared rows; 0 Off (its default), 1 On
  *   start <min>, end <min>              minutes after midnight; start > end goes past midnight, equal is never
  *   percent <0-100>                     the level as the game's own mixer percent
  *   clock <address>                     the game's "local time now" (out, 0): 0 when the clock was never set
@@ -41547,7 +41547,7 @@ static int quiet_minute(void)
 /* is it quiet now: the row and the clock read again */
 static int quiet_look(int *minute)
 {
-    int m = -1, on = *(volatile const unsigned *)(unsigned long)quiet.row == 2;
+    int m = -1, on = *(volatile const unsigned *)(unsigned long)quiet.row == 1;
     if (on) m = quiet_minute();
     if (minute) *minute = m;
     if (on && m < 0 && !quiet.told_clock) {

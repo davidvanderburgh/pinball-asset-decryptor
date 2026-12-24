@@ -38,15 +38,15 @@ The **?** in the top bar opens the tips for the tab you are on.
   manufacturer.
 - **My machines** (top bar) opens its own page: one row per Stern, JJP or
   BoF machine, with its card or file, its projects and the build it runs.
-  Add a machine by the card image it runs (a machine remote access found on
+  Each row can open the project, extract, write, or change and rename the
+  machine, or transfer its mods to a newer build.
+- **Adding a machine:** add one by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
   with or without that box.
-  Each row can open the project, extract, write, or change and rename the
-  machine, or transfer its mods to a newer build.
 - **Get 1.17** shows on a Stern machine when newer code is out, also on one
   that was only found on your network. It downloads the card image, or the
-  update for a USB stick, from Stern into a folder you pick. Then choose
+  update for a USB stick, from Stern into a folder you pick, and you then choose
   **Send to machine**, **Build / flash SD card**, or **Update to** when the
   machine has a project. A stopped download carries on where it was.
 - **Update to 1.17** shows on a Stern Spike 2 row when newer code is out:

@@ -24,12 +24,17 @@ def _same_version(a, b):
     return True if a == b else None if n >= 3 and a[:n] == b[:n] else False
 
 
-def _port_version(home):
-    port = home.mod.load_port(home.label) or {}
+def port_version(mod, label):
+    """The game version the modes of *label* are for, or "" when neither its report nor its name says one."""
+    port = (mod.load_port(label) or {}) if label else {}
     if port.get("version"):
         return str(port["version"])
-    tail = re.search(r"[-_]v?(\d+(?:[._]\d+)+)$", home.label, re.I)
-    return tail.group(1) if tail else ""
+    tail = re.search(r"[-_]v?(\d+(?:[._]\d+)+[A-Z]?)$", label or "", re.I)
+    return tail.group(1).replace("_", ".") if tail else ""
+
+
+def _port_version(home):
+    return port_version(home.mod, home.label)
 
 
 def plan(mfr, src, dst, dst_file="", dst_version=""):
@@ -43,6 +48,13 @@ def plan(mfr, src, dst, dst_file="", dst_version=""):
         line = title_modes.unknown_title(mfr) if staged_modes.capability(mfr) else ""
         out["lines"] = [("warning", line)] if line else []
         return out
+    return plan_homes(old, lambda: title_modes.title_of(mfr, dst, dst_file), dst_version)
+
+
+def plan_homes(old, find_new, dst_version=""):
+    """:func:`plan` with the old version's :class:`.title_modes.Home` at hand; *find_new* answers the new one's, asked
+    only when there are modes to move."""
+    out = {"state": "none", "old": None, "new": None, "names": [], "lines": []}
     files = title_modes.files_of(old)
     if not files:
         return out
@@ -51,7 +63,7 @@ def plan(mfr, src, dst, dst_file="", dst_version=""):
     out["names"] = [n for f, n in staged_modes.staged(old.mod, old.label) if f in here]
     n = out["names"]
     what = title_modes.words(out) + (" (%s%s)" % (", ".join(n[:4]), ", ..." if len(n) > 4 else "") if n else "")
-    new = title_modes.title_of(mfr, dst, dst_file)
+    new = find_new()
     known = new is not None and new.game == old.game
     right = _same_version(_port_version(new), dst_version) if known else None
     if known and new.label == old.label:

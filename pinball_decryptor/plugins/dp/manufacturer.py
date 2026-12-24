@@ -69,6 +69,24 @@ class DutchPinballManufacturer(Manufacturer):
     text_empty_hint = ("Extract the game again to read its text. Alice in "
                        "Wonderland has no text to edit here.")
 
+    def patch_only(self, path, assets_dir=""):
+        import zipfile
+        from .formats import delta_info
+        if not path.lower().endswith(".zip"):
+            return ""
+        try:
+            _version, bases = delta_info(path)
+            with zipfile.ZipFile(path) as zf:
+                # every Lebowski release carries the marker: 1.00 to 1.10 hold the whole game all the same (over 800
+                # files), 1.15 only 171
+                if len(zf.infolist()) >= 400:
+                    return ""
+        except Exception:                               # noqa: BLE001 - no readable zip: Extract says so
+            return ""
+        if bases is None:
+            return ""
+        return "version " + " or ".join(bases) if bases else "an older version"
+
     def version_layout(self, assets_dir):
         from .settings import VersionLayout
         return VersionLayout(self.key, made_dirs=("_DECODED VIDEOS",))

@@ -3920,6 +3920,11 @@ class App:
         mfr = self._current_mfr
 
         def _run():
+            from .core import title_modes, version_modes
+            try:
+                home = title_modes.title_of(mfr, assets_dir)    # the modes' version, before the files change
+            except Exception:                                   # noqa: BLE001
+                home = None
             try:
                 overwritten, added, _total = mfr.apply_delta(
                     assets_dir, delta_path,
@@ -3930,6 +3935,15 @@ class App:
                 summary = (f"Delta applied:\n\n"
                            f"  {added} new file(s)\n"
                            f"  {overwritten} overwritten")
+                if home is not None:
+                    moved = version_modes.carry(version_modes.plan_homes(
+                        home, lambda: title_modes.title_of(mfr, assets_dir)))
+                    if moved["state"] != "same":
+                        for level, line in moved["lines"]:
+                            self.msg_queue.put(LogMsg(line, level))
+                    if moved["moved"]:
+                        summary += ("\n\nYour modes were copied to the new "
+                                    "version: %s." % ", ".join(moved["moved"]))
                 self.root.after(0, lambda: messagebox.showinfo(
                     "Delta Applied", summary))
             except Exception as e:

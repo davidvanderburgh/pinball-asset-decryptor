@@ -9,7 +9,7 @@ from .formats import (detect_game, detect_iso_game, is_iso_file, is_upd_file,
                       update_name_for)
 from .games import GAME_DB
 from .pipeline import (ExtractPipeline, IsoExtractPipeline, WritePipeline,
-                       apply_delta)
+                       apply_delta, is_patch)
 
 
 _GAMES = tuple(sorted(
@@ -158,6 +158,9 @@ class PBManufacturer(Manufacturer):
         if not (original_path or "").lower().endswith(".iso"):
             return name
         return update_name_for(name, detect_iso_game(original_path))
+
+    def patch_only(self, path, assets_dir=""):
+        return "an older version" if is_patch(path) else ""
 
     def apply_delta(self, assets_dir, delta_path,
                     log_cb=None, progress_cb=None):

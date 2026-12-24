@@ -1000,6 +1000,12 @@ class Manufacturer(ABC):
         from .version_pairing import Layout
         return Layout(self.key, bool(self.text_rows_linked))
 
+    def patch_only(self, path, assets_dir=""):
+        """What the update file *path* goes on top of ("version 1.10 or 1.11"), when it holds only the files that
+        changed since then and not the whole game; "" for a full one. No new project is made from a patch
+        (:func:`core.version_file.refuse`): :meth:`apply_delta` puts it on one."""
+        return ""
+
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         """Write ``text/strings.tsv`` for a project extracted before this
         maker's Extract wrote one (the Text tab calls it on a worker thread

@@ -40,7 +40,7 @@ The last row is how much of what could apply each platform has.
 | Attract | PAD-2358 | PAD-2358 | · |  | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Video Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Play Options | PAD-2370 | PAD-2370 | · |  | · | PAD-2370 | PAD-2370 |  | PAD-2370 | · | PAD-2370 | ✓ | ✓ |  | · | · | · |
-| Start Menu |  |  | · |  | · |  | PAD-2372 |  | PAD-2372 | · | PAD-2372 | PAD-2371 | ✓ |  | · | · | · |
+| Start Menu |  |  | · |  | · |  | PAD-2372 |  | PAD-2372 | · | PAD-2372 | ✓ | ✓ |  | · | · | · |
 | Network | ✓ | ✓ | · | PAD-2383 | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Plugins | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Service Menu | PAD-2370 | PAD-2370 | · |  | · | PAD-2370 | ✓ |  | PAD-2370 | · | PAD-2370 | ✓ | ✓ |  | · | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 66% | 66% | 29% | 46% | 15% | 69% | 80% | 39% | 72% | 15% | 74% | 95% | 100% | 51% | 79% | 15% | 36% |
+| **Share of what applies** | 66% | 66% | 29% | 46% | 15% | 69% | 80% | 39% | 72% | 15% | 74% | 97% | 100% | 51% | 79% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 

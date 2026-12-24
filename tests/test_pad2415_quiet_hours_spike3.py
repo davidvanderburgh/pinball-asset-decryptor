@@ -238,8 +238,9 @@ def test_quiet_hours_alone_is_enough_to_write():
 def test_the_plan_names_a_title_for_quiet_hours_alone(monkeypatch):
     from pinball_decryptor.plugins.stern import spike3_modes as S
     assert S._menu_prof("x", 0) is None
-    src = inspect.getsource(S._menu_prof)
-    assert "not quiet_setting" in src
+    from pinball_decryptor.plugins.stern import clip_variants
+    monkeypatch.setattr(clip_variants, "project_title", lambda p, probe=False: "title")
+    assert S._menu_prof("x", 0) is None and S._menu_prof("x", 0, quiet_setting=1) == "title"
 
 
 def test_the_tab_offers_it_on_spike_3():

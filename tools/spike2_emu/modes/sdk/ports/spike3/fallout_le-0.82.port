@@ -427,8 +427,8 @@ value coop_ball_msg          1256
 # own menu function 0x484b40; the frame point `ldr w23, [x26, w20, sxtw #2]`: the index under the cursor once the press has moved it (w20), the list x26 = sp+0x1b8 (room for 12: 0x1e8 is the next object), the count in w22.
 # Prolonged Competition (comp.cfg) appends Competition's index again and letters its name message while the cursor
 # is on it; the game itself plays the pick as Competition (Standard's index once it is on).
-site comp_menu_frame     0x00485a08 0xb874db57 0x94116c39
-value comp_menu_frame_moved      1
+site comp_menu_frame 0x004859c0 0xf9406be0 0x9414d13b
+value comp_menu_frame_buttons_reg 24   # the loop's head: the cursor has not moved yet
 value comp_menu_frame_list_at    440
 value comp_menu_frame_count_reg  22
 value comp_menu_frame_cap        12
@@ -675,8 +675,8 @@ value challenge_menu_slot      -1   # a plain challenge: nothing of the game's t
 # The start menu lists game-mode indices (Prolonged Competition's frame point, PAD-1327). One MODE CHALLENGE
 # entry, Standard's index again, lettered CHALLENGE and the mode's name: its flippers step through the modes'
 # own, the game plays a plain game and the ball's start makes it the mode's one-ball challenge game
-site challenge_menu_frame 0x00485a08 0xb874db57 0x94116c39
-value challenge_menu_frame_moved       1
+site challenge_menu_frame 0x004859c0 0xf9406be0 0x9414d13b
+value challenge_menu_frame_buttons_reg 24   # the loop's head: the cursor has not moved yet
 value challenge_menu_frame_list_at     440
 value challenge_menu_frame_count_reg   22
 value challenge_menu_frame_cap         12
@@ -810,3 +810,9 @@ gshot 0x4000000000000         Shot 0x4000000000000
 
 # ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
 site wifi_qr_store  0x007a8910 0xd0008ba3 0xf9474463
+
+# The start menu's countdown (PAD-2371, tools/spike3_emu/s3menu.py)
+site  start_menu_open          0x00484b8c 0xd10d43ff 0xf9400085
+site  start_menu_count         0x006c2130 0xd2800121 0x52800020
+site  start_menu_count_press   0x006c27a0 0xd2800120 0xf9005a60
+value start_menu_secs_at       824

@@ -272,6 +272,12 @@ strings, as Spike 2's). `message_slot` steps it by pointer size and makes a 64-b
 | Star Wars 2025 LE 0.96 | 0x27e788 `ldr w22, [x24, w20, sxtw #2]` | sp+0x1c0 (x24) | w23 | w20 | 10 | 2 (1914) | 1 (1912) |
 | Star Wars 2025 Pro 0.84 | 0x1d1f1c `ldr w21, [x0, w22, sxtw #2]` | sp+0x168 | sp+156 | w22 | 4 | 2 (1910) | 1 (1908) |
 
+PAD-2371 moved these points, on every build but Star Wars 2025 Pro 0.84 and Transformers 0.96, to the head of the menu's
+loop, before the flipper tests (`comp_menu_frame_buttons_reg`: the register holding the buttons pressed). PAD draws a menu
+laid out by the owner, so it has to see the press before the game moves its own cursor. The addresses above are the
+earlier ones; the ports hold the current ones, and `tools/spike3_emu/s3menu.py` finds them and the menu's countdown
+(`start_menu_open`, `start_menu_count`, `start_menu_count_press`, `start_menu_secs_at`) on a new build.
+
 Walking Dead Remastered LE 0.92 has Star Wars ELG's shape instead: entries {kind, caption, name} 16 bytes at sp+0x128
 (room for 8), the count in w22 until 0x1ef564, the kind under the cursor in w0 at 0x1ef5f0 (its kind 2 sets flag 17).
 Star Wars 2025 Pro's bus ids are one lower than LE's from 57 on (read off the calls into its dispatch): game_start 0x4c,

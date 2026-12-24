@@ -43,7 +43,8 @@ def test_the_code_lines_are_le_0_98s():
     for kind in ("site", "data", "value"):
         assert set(new[kind]) == set(le[kind]), kind
     assert new["value"] == le["value"]
-    assert set(old["site"]) == set(new["site"])
+    # PAD-2371: 0.98 has the start menu's countdown too (0.84 has no whole program to find it in)
+    assert set(old["site"]) == {k for k in new["site"] if not k.startswith("start_menu_")}
     assert [k for k in old["site"] if new["site"][k][0] == old["site"][k][0]] == []   # every site at 0.98's own address
     assert [k for k in le["site"] if new["site"][k][0] == le["site"][k][0]] == []     # and not the LE program's
     assert _lines(PRO, "event") == _lines(LE, "event")

@@ -57,17 +57,32 @@ def main():
             print(len(st.get("rows") or []), {k: v for k, v in (st.get("modes") or {}).items() if k != "list"})
             page.get_by_placeholder("Search").first.fill(SEARCH)
             time.sleep(2)
-            names = [r["name"] for r in webui_shot.state(url)["video"]["rows"]]
+            names = [r["name"] for r in webui_shot.state(url)["video"]["rows"] if SEARCH in r["name"].lower()]
             print(len(names), names[:12])
             hide = page.get_by_text("Hide log")
             if hide.count():
                 hide.first.click()
             page.get_by_text(names[0]).first.click(timeout=5000)
             time.sleep(2)
+            if prefix == "after":
+                for n in (0, 1):
+                    page.locator("input[aria-label^='Full frame: show']").nth(n).click(timeout=8000)
+                    time.sleep(1.5)
+                rows = webui_shot.state(url)["video"]["rows"]
+                print([(r["name"], r["ff"], r.get("rw")) for r in rows if r.get("ff")])
             page.screenshot(path=os.path.join(out, prefix + "_clip-full-frame.png"))
             page.get_by_role("button", name="More").last.click()
             time.sleep(1)
             page.screenshot(path=os.path.join(out, prefix + "_zoom-list-menu.png"))
+            if prefix == "after":
+                page.keyboard.press("Escape")
+                rels = [r["rel"] for r in webui_shot.state(url)["video"]["rows"] if SEARCH in r["name"].lower()]
+                page.get_by_text(names[2]).first.click()
+                page.get_by_text(names[5]).first.click(modifiers=["Shift"])
+                page.get_by_text(names[4]).first.click(button="right")
+                time.sleep(1)
+                page.screenshot(path=os.path.join(out, prefix + "_clip-full-frame-menu.png"))
+                print(webui_shot.api(url, "video.row_menu", rels[2:6]))
             browser.close()
     finally:
         proc.terminate()

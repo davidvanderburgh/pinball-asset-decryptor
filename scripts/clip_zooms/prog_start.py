@@ -56,14 +56,13 @@ class Memory:
 
 def still(elf):
     """The program's memory as its file has it (no start-up code run)."""
-    from pinball_decryptor.plugins.stern import progreloc
     parts = []
-    for off, va, fsz, msz, flg in _loads(elf, progreloc):
+    for off, va, fsz, msz, flg in _loads(elf):
         parts.append((va, bytes(elf[off:off + fsz]) + bytes(max(0, msz - fsz)), bool(flg & 2)))
     return Memory(parts)
 
 
-def _loads(elf, _progreloc=None):
+def _loads(elf):
     phoff, = struct.unpack_from("<I", elf, 0x1C)
     phent, phnum = struct.unpack_from("<HH", elf, 0x2A)
     for i in range(phnum):
@@ -155,16 +154,11 @@ def run(elf, makers=()):
         sizes[a] = n
         top[0] = (a + n + 31) & ~15
         return a
-    empty_rep = alloc(16)
     for k, (slot, name, typ, value) in enumerate(imports(elf, mem)):
         if typ == 22:
             mu.mem_write(slot, struct.pack("<I", STOP + 0x100 + 4 * k))
         elif typ == 21 or typ == 2:
-            data = "GLOB" if value == 0 else ""
-            if value or not data:
-                mu.mem_write(slot, struct.pack("<I", value))
-            else:
-                mu.mem_write(slot, struct.pack("<I", STOP + 0x100 + 4 * k))
+            mu.mem_write(slot, struct.pack("<I", value or STOP + 0x100 + 4 * k))
     regs = (A.UC_ARM_REG_R0, A.UC_ARM_REG_R1, A.UC_ARM_REG_R2, A.UC_ARM_REG_R3)
     seen = {}
 

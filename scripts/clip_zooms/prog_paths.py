@@ -26,7 +26,7 @@ SP = ("s", "sp")
 AT, ALL = 64, 20000
 _MOVT = 108                               # capstone's ARM_INS_MOVT
 #: how deep calls are followed for the value they return, and how long such a function may be
-DEEP, LEAF = 3, 90
+DEEP = 3
 
 
 def plus(a, b, sign=1):
@@ -383,8 +383,6 @@ class Paths:
             if spots and a in spots:
                 ends[a] = 0xFFFF
             if m in (C.ARM_INS_BL, C.ARM_INS_BLX):
-                if ops[0].type != C.ARM_OP_IMM and any(t < 0 or True for t in targets) and self._virtual:
-                    ends[a] = 0xF
                 if ops[0].type == C.ARM_OP_IMM and ops[0].imm & U in targets:
                     ends[a] = 0xF
             elif m in (C.ARM_INS_B, C.ARM_INS_BX):
@@ -560,7 +558,6 @@ class Paths:
         return need, blind, does
 
     #: whether calls through a pointer can be a target too
-    _virtual = False
 
     @staticmethod
     def _learn(st, cc):

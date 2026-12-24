@@ -25,6 +25,7 @@ HEADER = ("Clip", "Card path", "Part of the game", "View", "Zoom", "Picture show
           "Your replacement", "Note")
 UNKNOWN = "Not known"
 NO_USE = "No use found in the game's program"
+NOT_READ = "The app couldn't work out this zoom"
 OWN_PLAYER = "On its own screen, always the same size"
 
 _cache = {}
@@ -125,7 +126,7 @@ def rows(assets_dir, game, version, clips, ticked=(), whole=False, path=None):
         if of not in shared:
             z = fixed.get(name)
             zoom = "%.2f" % z[2] if z else UNKNOWN
-            out.append((name, card, "", "", zoom, "", "", "", "", "", "", "No", zoom, mine, OWN_PLAYER if z else ""))
+            out.append((name, card, "", "", zoom, "", "", "", "", "", "", "No", zoom, mine, OWN_PLAYER if z else NOT_READ))
             continue
         full = whole or name in ticked
         yes = "Yes" if full else "No"
@@ -143,5 +144,6 @@ def rows(assets_dir, game, version, clips, ticked=(), whole=False, path=None):
             sides = tuple(_pct(x) for x in got[1:]) if got else ("",) * 5
             out.append((name, card, part, crop or "", zoom) + sides
                        + ({1: "Yes", 0: "No"}.get(loops, ""), yes, "1.00" if full else zoom, mine,
-                          "This mode's own copy of %s" % of if copy else other))
+                          "This mode's own copy of %s" % of if copy else
+                          other if got else ". ".join(filter(None, (NOT_READ, other)))))
     return out

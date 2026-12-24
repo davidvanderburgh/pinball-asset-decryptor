@@ -39,16 +39,16 @@ def test_the_nearest_version_of_the_same_game(tmp_path):
 def test_the_rows(tmp_path, project):  # noqa: F811
     path = str(tmp_path / "z.xz")
     ZL.save({"g 1.0.0": {"battle_intro": [["Battles", "SquareCrop", 1], ["Main play", "Normal", 0]]}}, path)
-    clips = [("battle_intro", "/c/a", "mine.mp4"), ("battle_loop", "/c/b", ""), ("tv_in_the_corner", "/c/t", ""),
+    clips = [("battle_intro", "/c/a", "mine.mp4"), ("city_attack", "/c/b", ""), ("tv_in_the_corner", "/c/t", ""),
              ("battle_intro_m1", "/c/m", "", "battle_intro", "Mode one")]
-    got = ZL.rows(project, "g", "1.1.0", clips, ticked=["battle_loop"], path=path)
+    got = ZL.rows(project, "g", "1.1.0", clips, ticked=["city_attack"], path=path)
     assert got[0] == ZL.HEADER and all(len(r) == len(ZL.HEADER) for r in got)
     rows = [dict(zip(ZL.HEADER, r)) for r in got[1:]]
     a, b = [r for r in rows if r["Clip"] == "battle_intro"]
     assert (a["Part of the game"], a["Loops"], a["Your replacement"]) == ("Battles", "Yes", "mine.mp4")
     assert float(a["Zoom"]) > 1 and a["Zoom with your settings"] == a["Zoom"]
     assert b["Zoom"] == "1.00" and b["Picture shown %"] == "100.0" and "1.0.0" in b["Note"]
-    (loop,) = [r for r in rows if r["Clip"] == "battle_loop"]
+    (loop,) = [r for r in rows if r["Clip"] == "city_attack"]
     assert loop["Zoom"] == ZL.UNKNOWN and loop["Note"] == ZL.NO_USE           # never guessed
     assert loop["Full frame"] == "Yes" and loop["Zoom with your settings"] == "1.00"
     (corner,) = [r for r in rows if r["Clip"] == "tv_in_the_corner"]

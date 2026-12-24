@@ -634,6 +634,7 @@ class SternManufacturer(Manufacturer):
     _SPIKE1_EXTRACT_PHASES = Spike1ExtractPipeline.PHASES
     _SPIKE2_WRITE_PHASES = ("Detect", "Stage", "Re-encode", "Patch image")
     _SPIKE1_WRITE_PHASES = Spike1WritePipeline.PHASES
+    transcribe_renames = True
     transcribe_phases = ("Load model", "Transcribe", "Rename", "Write CSV")
     music_id_phases = ("Scan", "Identify", "Write CSV")
     # PAD-2126: Write finds a renamed sound by the idx number kept in its

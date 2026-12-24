@@ -136,6 +136,10 @@ HELP_CONTENT = {
                 {"icon": "list", "tone": "info", "title": "Length-prefix names",
                  "text": "Where available: `01m22s235 - idx0001.wav`, so the same "
                          "sounds sort together across firmware versions."}]},
+            "Some games find each sound by its file name, so the app leaves the name "
+            "alone there and puts the words in the sound's comment on the **Audio** tab: "
+            "Jersey Jack, Spooky, Barrels of Fun, Pinball Brothers, "
+            "Dutch Pinball and American Pinball.",
             "Results also go to callouts.csv and music_titles.csv. Better call-out "
             "names: pick a higher **Voice recognition quality** under these options "
             "(slower; bigger model).",
@@ -5734,8 +5738,8 @@ GENERAL_CONTENT = [
      "there. For other games, extract the official version into a folder next to "
      "your project and the reel finds it. A clip with no known original plays alone."),
     ("Compare two projects",
-     "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
-     "project differ from another project of the same game, side by side.\n\n"
+     "**Project ▾ > Compare projects…** shows how the open project differs from another project of the same game, "
+     "side by side: pictures, scenes, themes, text, videos, sounds, music modes, options and modes.\n\n"
      "1. Pick the **Project To Compare (B)**. The open project is **(A)**.\n"
      "2. Pick a **Reference For (A)** if you have one: an untouched extraction of "
      "the original game, in the same version as the project. PAD can then say who "
@@ -5750,9 +5754,18 @@ GENERAL_CONTENT = [
      "draws, and its lines' colors and words. If (B) has themes that show the scene in "
      "their own way, PAD asks which of your themes each one goes into. The letters of a font are a row of their own under "
      "Pictures.\n\n"
+     "**Save pack…** saves the ticked rows in one file, to merge into another project later or on another PC. "
+     "**Open pack…** uses that file in place of Project B. Compare, tick and merge as usual. A pack holds only the "
+     "files its rows need, and no folder names from your PC.\n\n"
      "**Themes** lists what each theme of (B) shows in its own way: scenes, fonts, video look, videos and music mode. "
      "It is compared with your theme of the same name, or with theme 1 if you have none. Tick what you want and PAD asks "
      "which theme it goes into, or makes a new one.\n\n"
+     "**Videos** and **Audio** play both files side by side. A merge copies them into (A), in the folder "
+     "**Merged files**, and picks them on its tabs.\n\n"
+     "**Service menu** lists the layout and every option. An option, a layout or a mode takes the place of the one (A) "
+     "has. The two are not mixed. Server addresses and passwords are never compared or copied.\n\n"
+     "If the two projects are not the same game version, PAD pairs their sounds and videos first. What has no sure "
+     "partner is counted, not listed.\n\n"
      "If (A) already has changes of its own, PAD makes a backup of them first. "
      "**Undo merge** takes the merge back until you close PAD, and (B) is never changed. To go the other way, open project (B) and compare "
      "again."),

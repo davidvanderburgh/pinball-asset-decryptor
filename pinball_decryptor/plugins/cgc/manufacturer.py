@@ -113,6 +113,7 @@ class CGCManufacturer(Manufacturer):
     write_phases = ("Detect", "Stage partitions", "Patch", "Write image")
     flash_phases = ("Check card", "Write image", "Verify card", "Flush")
     flash_skip_verify = True
+    transcribe_renames = True
     transcribe_phases = ("Load model", "Transcribe", "Rename", "Write CSV")
     # Flash-dialog wording.  CGC installs from a microSD card or a USB drive
     # (depends on the cabinet), so the noun covers both; the picker still

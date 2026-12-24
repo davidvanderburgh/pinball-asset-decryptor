@@ -763,7 +763,9 @@ html.bp-900 .cg-hero, html.bp-700 .cg-hero, html.bp-700 .cg-form { grid-template
 .sxc-say { padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
 .sxc-pair figure { margin: 0; min-width: 0; }
 .sxc-shot { height: 240px; display: flex; align-items: center; justify-content: center; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.sxc-shot img { max-width: 100%; max-height: 100%; }
+.sxc-shot img, .sxc-shot video { max-width: 100%; max-height: 100%; }
+.sxc-snd { height: auto; padding: 14px 10px; }
+.sxc-snd audio { width: 100%; }
 .sxc-pair figcaption { margin-top: 6px; }
 .sxc-list { margin: 0; padding-left: 18px; }
 .sxc-list li { margin-bottom: 6px; }

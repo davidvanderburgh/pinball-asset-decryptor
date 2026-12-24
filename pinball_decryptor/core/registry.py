@@ -190,8 +190,8 @@ class Capabilities:
     video_modes: bool = False
     # Auto-transcribe path: run faster-whisper across the extracted
     # audio files and emit a ``callouts.csv`` mapping each WAV to its
-    # spoken text (non-speech samples are skipped via VAD).  Used by
-    # CGC where samples are numbered by index with no embedded names.
+    # spoken text (non-speech samples are skipped via VAD).  The words
+    # become each sound's comment, or its name with ``transcribe_renames``.
     transcribe: bool = False
     # Music-ID path: identify the extracted music WAVs online via AcoustID +
     # MusicBrainz (acoustic fingerprint -> title/artist) and name each by song.
@@ -540,7 +540,12 @@ class Manufacturer(ABC):
     combined_phases: Tuple[str, ...] = ()
     # Phase labels for the auto-transcribe path (Whisper-based) —
     # used when ``capabilities.transcribe`` is True.
-    transcribe_phases: Tuple[str, ...] = ()
+    transcribe_phases: Tuple[str, ...] = ("Load model", "Transcribe",
+                                          "Write CSV")
+    # PAD-2360: whether Auto-name call-outs may rename a sound file to its
+    # words.  Only where Write finds a renamed sound again; for every other
+    # maker the words go on the sound as its comment.
+    transcribe_renames: bool = False
     # Phase labels for the music-ID path (``capabilities.music_id``).
     music_id_phases: Tuple[str, ...] = ("Scan", "Identify", "Write CSV")
     # PAD-2126: whether Auto-name music may rename a song file it titles.
@@ -1014,13 +1019,23 @@ class Manufacturer(ABC):
         """Build the auto-transcribe pipeline (faster-whisper).
 
         Only meaningful when ``capabilities.transcribe`` is True.
-        Walks ``assets_dir`` for .wav files, runs Whisper with VAD
+        Walks ``assets_dir`` for sounds, runs Whisper with VAD
         filtering to skip non-speech, and emits ``callouts.csv`` at
         the root of the assets dir.  ``model_size`` is the whisper
         model (the ⚙ menu's voice-recognition quality pick).
+        ``rename_after`` names each sound by its words: in its file name
+        where :attr:`transcribe_renames` allows, else as its comment.
         """
-        raise NotImplementedError(
-            f"{self.display} does not implement a Transcribe pipeline.")
+        from .transcribe import TranscribePipeline
+        if self.transcribe_renames:
+            return TranscribePipeline(
+                assets_dir, log_cb, phase_cb, progress_cb, done_cb,
+                rename_after=rename_after, model_size=model_size)
+        return TranscribePipeline(
+            assets_dir, log_cb, phase_cb, progress_cb, done_cb,
+            comment_after=True, model_size=model_size,
+            sound_dirs=self.audio_slot_dirs(assets_dir),
+            sound_exts=self.audio_slot_exts(assets_dir))
 
     def make_music_id_pipeline(self, assets_dir,
                                log_cb, phase_cb, progress_cb, done_cb,

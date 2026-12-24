@@ -230,6 +230,7 @@ class JJPManufacturer(Manufacturer):
         # full_dump knobs.
         asset_filters=True,
         replace_audio=True,
+        transcribe=True,  # PAD-2360: the words as each sound's comment
         # PAD-2140: the Default Settings tab - read from a boot of the game on
         # the Emulate tab, carried to the machine by PAD's modes runtime
         # (plugins/jjp/settings.py).
@@ -347,6 +348,11 @@ class JJPManufacturer(Manufacturer):
     # macOS).  Six WSL-side tools cover the standalone Decrypt + Mod
     # flows.
     prerequisites = (
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
         # Not "is WSL there" but "can WSL hand out a loop device" — every
         # JJP flow loop-mounts the ext4 image it pulls out of the .iso, and
         # a WSL 1 distro answers as root while owning zero loop devices.

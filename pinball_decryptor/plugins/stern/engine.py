@@ -3702,7 +3702,10 @@ def _card_own_sounds(assets_dir, audio_edits):
     out = {}
     for idx, wav in (audio_edits or {}).items():
         path = _asset_path(assets_dir, wav)
-        rel = os.path.relpath(path, assets_dir).replace("\\", "/")
+        try:
+            rel = os.path.relpath(path, assets_dir).replace("\\", "/")
+        except ValueError:                               # a copy cut to its room, in the temp folder of another drive
+            continue
         if rel not in own:
             continue
         try:

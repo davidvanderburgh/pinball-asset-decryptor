@@ -14,12 +14,15 @@ and [Multi-boot cards](multi-boot.md).
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
   Settings, Compare, Emulate, Modes, Video Modes, Network, Visual Pinball
+- **Inside the tabs:** Auto-transcribe
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020
   to 2024. Write re-zips the changed tree and encrypts it the same way.
 - **Emulate AP** plays a title from its `.pkg` on this PC (Legends of
   Valhalla first), with a virtual playfield of lights and switches.
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
 - **Planned:** extracting from the Clonezilla `.iso`.
 - Format notes: [docs/AP_PKG_RE.md](../../docs/AP_PKG_RE.md).
 
@@ -31,6 +34,7 @@ and [Multi-boot cards](multi-boot.md).
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Video
   Modes, Network, Visual Pinball
+- **Inside the tabs:** Auto-transcribe
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
@@ -40,6 +44,8 @@ and [Multi-boot cards](multi-boot.md).
 - **Default Settings** changes what a fresh machine starts with, such as
   free play, balls per game and the high-score names, for Labyrinth, Dune
   and Winchester. Bon Jovi's can be read but not changed.
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
 - **Multi-boot** (Labyrinth): the stock `.fun` and other builds become one
   update with a boot menu. See [Multi-boot cards](multi-boot.md).
 - **Bon Jovi is extract-only for now.** Its `.fun` is a vendor-signed disk
@@ -189,7 +195,7 @@ per scene.
   Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
   Default Settings, Compare, Emulate, Multi-boot, Modes, Video Modes,
   Network, Visual Pinball
-- **Inside the tabs:** Apply Delta, Direct SSD
+- **Inside the tabs:** Apply Delta, Direct SSD, Auto-transcribe
 
 - **Unencrypted.** Both games ship plain files.
 - **The Big Lebowski:** give Extract a full image plus the deltas you need
@@ -199,6 +205,8 @@ per scene.
   with an optional dot-matrix look, and re-encodes back into `.cdmd`.
 - **Alice:** the game disk is rebuilt from the Clonezilla image, with no
   WSL needed. An option converts its ProRes `.mov` videos to H.264 MP4.
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
 - **Network (The Big Lebowski):** with Remote access on, the update you
   build lets this PC log in to the machine, Send it later updates and
   look after its settings and logs. Alice can't take it: it has no update
@@ -214,7 +222,7 @@ per scene.
   Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
   Settings, Compare, Emulate, Key Server, Multi-boot, Modes, Attract, Video
   Modes, Network, Service Menu, Expression Lights, Visual Pinball
-- **Inside the tabs:** Direct SSD, Flash
+- **Inside the tabs:** Direct SSD, Flash, Auto-transcribe
 
 - **No dongle needed** to extract or write, on every title including the
   Sonic-era engine. The app recognises each title's scheme from the image.
@@ -244,6 +252,8 @@ per scene.
   compressed to fit (fewer colors for a PNG, lower quality for a JPEG).
 - **`.ogv` and `.avi`** clips can't be padded, so one that isn't the
   slot's exact size is refused, naming the size to hit.
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
 - **Checksums** the game checks on load are re-made for you.
 
 ### Getting it onto the machine
@@ -322,7 +332,10 @@ DRIVE in the machine's menu.
   Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
   Default Settings, Compare, Emulate, Modes, Attract, Video Modes, Network,
   Expression Lights, Visual Pinball
-- **Inside the tabs:** Apply Delta
+- **Inside the tabs:** Apply Delta, Auto-transcribe
+
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
 
 **Emulate PB** plays Predator, Alien, ABBA and Queen from their update
 files on this PC, with a virtual playfield. Alien and Queen can also start
@@ -347,10 +360,12 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
   Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
   Video Modes, Network, Expression Lights, Visual Pinball
-- **Inside the tabs:** Music ID
+- **Inside the tabs:** Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
   any container (Halloween alone has 242 `.webm`).
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
 - **Emulate Spooky** boots a title from its package to attract, with a
   virtual playfield, Volume and Mute: Beetlejuice, Scooby-Doo, Texas
   Chainsaw Massacre, Evil Dead, Looney Tunes, Halloween, Ultraman, Rick and

@@ -1,6 +1,7 @@
 """The Write tab's change list names the themes' changes (Simon, 2026-11-20: "theme changes in the Write tab's change
 list"): a picture chosen for a theme, and a theme's own color profile, are each a pending row, and the scan's
 fingerprint follows them so the list refreshes."""
+import json
 import types
 
 import pytest
@@ -127,3 +128,57 @@ def test_the_finished_write_names_the_themes():
     assert summary((0, 0, 2, 0), {"names": ["M1"], "themes": ["LIGHT"]}).endswith(
         "and 1 theme(s) (LIGHT)")
     assert summary((0, 0, 0, 0), {}) == "no changes"
+
+
+def _spike3(monkeypatch):
+    from pinball_decryptor.webui.tabs import lights
+    monkeypatch.setattr(lights, "project_from_spike3", lambda project: bool(project))
+
+
+def test_a_spike3_project_lists_pictures_only(tmp_path, monkeypatch):
+    """PAD-2355: a Spike 3 card takes a theme's pictures, and its Image Set row alone decides (PAD-2377 the rest)."""
+    p = _themed(tmp_path)
+    SV.set_picture(p, 2, TREL, _png(tmp_path / "LIGHT-CARD.png", (200, 200, 200, 255)))
+    SV.set_video_on(p, 3, True)
+    assert len(W.theme_rows(_Stern(), p)) == 2
+    _spike3(monkeypatch)
+    rows = W.theme_rows(_Stern(), p)
+    assert [r[2] for r in rows] == [W.PENDING_THEMES] and TREL in rows[0][0]
+    _tick_image_set(p, False)
+    assert [r[2] for r in W.theme_rows(_Stern(), p)] == [W.PENDING_IMAGE_SET_OFF]
+    assert "Image Set" in W.PENDING_IMAGE_SET_OFF
+
+
+def test_a_moved_card_is_known_by_its_name(tmp_path):
+    from pinball_decryptor.webui.tabs.lights import project_from_spike3
+    for n, (name, want) in enumerate((("star_wars_elg-1_10_0_spike3.Release.64G.sdcard-secure.raw", True),
+                                      ("godzilla_le-1_20_0.Release.8G.sdcard.raw", False))):
+        d = tmp_path / str(n)
+        d.mkdir()
+        gone = str(tmp_path / "gone" / name)
+        (d / ".extract_source.json").write_text(json.dumps({"input_path": gone}), encoding="utf-8")
+        assert project_from_spike3(str(d)) is want
+    assert project_from_spike3("") is False
+
+
+def test_the_themes_tab_on_a_spike3_project(tmp_path, monkeypatch):
+    """The tab says it is Spike 3, ticks the Image Set row and opens no video look."""
+    from pinball_decryptor.webui.tabs.themes import ThemesService
+    p = _themed(tmp_path)
+    ticked = []
+    svc = types.SimpleNamespace(set_row=lambda key, on: ticked.append((key, on)) or True)
+    tab = ThemesService.__new__(ThemesService)
+    state = {}
+    tab.window = types.SimpleNamespace(service=lambda ns: svc if ns == "svcmenu" else None)
+    tab.set = state.update
+    tab.get = lambda k, d=None: state.get(k, d)
+    tab._project = lambda: p
+    tab.publish()
+    tab._tick_row(True)
+    assert state["spike3"] is False and ticked == [("themes", True)]
+    _spike3(monkeypatch)
+    state["edit"] = 2
+    tab.publish()
+    tab._tick_row(True)
+    assert state["spike3"] is True and state["edit"] == 0 and state["rows"]["image_set"] is True
+    assert ticked[-1] == ("image_set", True)

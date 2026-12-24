@@ -25,8 +25,10 @@ ships it, or any zip holding one (``pinmame_classic.sam.identify``).
 """
 
 import importlib
+import io
 import os
 import re
+import threading
 import wave
 import zipfile
 
@@ -125,38 +127,72 @@ def _bank(data):
 
 
 def _write_pcm(path, pcm, rate):
-    tmp = path + ".part"
-    with wave.open(_lp(tmp), "wb") as w:
+    """Write the WAV; returns its bytes."""
+    tmp, whole = path + ".part", io.BytesIO()
+    with wave.open(whole, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(rate)
         w.writeframes(pcm.tobytes())
+    with open(_lp(tmp), "wb") as f:
+        f.write(whole.getbuffer())
     os.replace(_lp(tmp), _lp(path))
+    return whole.getvalue()
 
 
 def _write_wav(path, data, sample):
-    _write_pcm(path, sam_sound.decode(data, sample), sample.rate)
+    return _write_pcm(path, sam_sound.decode(data, sample), sample.rate)
 
 
-def _write_songs(data, bank, found, output_dir, log, check, feed=NO_FEED):
-    """Stitch every song stored in pieces into ``music/``; *found* are
-    the songs (:func:`.sam_sound.songs`)."""
-    if not found:
-        return
-    song_dir = os.path.join(output_dir, SONG_DIR)
-    os.makedirs(song_dir, exist_ok=True)
-    for n, song in enumerate(found, 1):
-        if check():
-            raise SamAudioCancelled("cancelled")
-        _write_pcm(os.path.join(song_dir, song_name(n, song)),
-                   _song_pcm(data, bank, song),
-                   bank.samples[song.pieces[0]].rate)
-        feed.landed(SONG_DIR + "/" + song_name(n, song), final=True)
-    log("Music: %d song(s) stored as short pieces, %.1f minutes - each "
-        "stitched whole into %s/ (an edited song is split back into its "
-        "pieces on Write)" % (len(found),
-                              sum(s.seconds(bank) for s in found) / 60.0,
-                              SONG_DIR))
+def _keep_first(keep, need, jobs, output_dir, log, progress, check, feed):
+    """Copy the sounds an earlier extract of this game file decoded (PAD-2390).
+    *jobs*: ``{rel: (kept name, ...)}``.  Returns the rels copied; any trouble
+    with the kept ones leaves the rest to be decoded."""
+    from .kept_sounds import COPIERS
+    copied, broke, lock = set(), [], threading.Lock()
+    try:
+        keep.open(need)
+        todo = {rel: job[0] for rel, job in jobs.items() if keep.has(job[0])}
+        total = len(todo)
+
+        def copier():
+            try:
+                while not check():
+                    with lock:
+                        if not todo:
+                            return
+                        rel = feed.next_wanted(todo) or next(iter(todo))
+                        name = todo.pop(rel)
+                    if not keep.restore(name, _lp(_out(output_dir, rel))):
+                        continue             # damaged: decoded with the rest
+                    feed.landed(rel, final=True)
+                    with lock:
+                        copied.add(rel)
+                        n = len(copied)
+                        if progress and (n % 50 == 0 or n == total):
+                            progress(n, total, "Copying kept sound %d/%d"
+                                     % (n, total))
+            except Exception as e:                          # noqa: BLE001
+                broke.append(e)
+        crew = [threading.Thread(target=copier, daemon=True)
+                for _ in range(min(COPIERS, total))]
+        for t in crew:
+            t.start()
+        for t in crew:
+            t.join()
+        if broke:
+            raise broke[0]
+    except Exception as e:                                  # noqa: BLE001
+        log("The sounds kept from an earlier extract could not be read (%s); "
+            "decoding them." % e, "warning")
+    if copied:
+        log("Copied %d sounds kept from an earlier extract of this game file."
+            % len(copied))
+    return copied
+
+
+def _out(output_dir, rel):
+    return os.path.join(output_dir, *rel.split("/"))
 
 
 def extract_all(path, output_dir, log=None, progress=None, cancel=None,
@@ -164,7 +200,11 @@ def extract_all(path, output_dir, log=None, progress=None, cancel=None,
     """Decode every sample to ``output_dir/audio``, and every song stored
     in pieces whole to ``output_dir/music``.  Returns ``{"samples",
     "sounds", "seconds", "engine", "songs"}``.  *feed*
-    (:mod:`core.extract_feed`) has them all listed before any is written."""
+    (:mod:`core.extract_feed`) has them all listed before any is written.
+    What it decodes is kept, and the next extract of the same game file copies
+    it instead (:class:`.kept_sounds.SamSounds`)."""
+    from ...core import sound_store
+    from .kept_sounds import SamSounds
     log = log or (lambda *a, **k: None)
     feed = feed or NO_FEED
     check = cancel or (lambda: False)
@@ -173,25 +213,56 @@ def extract_all(path, output_dir, log=None, progress=None, cancel=None,
     log("Sound table: %d entries, %d samples (%.1f minutes), script "
         "engine %s" % (bank.entries, len(bank.samples), bank.seconds / 60.0,
                        bank.engine))
-    audio_dir = os.path.join(output_dir, "audio")
-    os.makedirs(audio_dir, exist_ok=True)
     n = len(bank.samples)
     found = sam_sound.songs(data, bank)
-    jobs = [("audio/" + wav_name(i, s, duration_names), s)
-            for i, s in enumerate(bank.samples)]
+    os.makedirs(os.path.join(output_dir, "audio"), exist_ok=True)
+    if found:
+        os.makedirs(os.path.join(output_dir, SONG_DIR), exist_ok=True)
+    #: {rel: (kept name, seconds, what writes it to a path and returns its bytes)}, the songs last
+    jobs = {"audio/" + wav_name(i, s, duration_names):
+            ("s%d" % i, s.seconds, lambda to, s=s: _write_wav(to, data, s))
+            for i, s in enumerate(bank.samples)}
+    for k, song in enumerate(found, 1):
+        jobs[SONG_DIR + "/" + song_name(k, song)] = (
+            "song%d" % k, song.seconds(bank),
+            lambda to, song=song: _write_pcm(
+                to, _song_pcm(data, bank, song),
+                bank.samples[song.pieces[0]].rate))
     feed.begin()
-    feed.expect("audio", [(rel, s.seconds, 0) for rel, s in jobs] + [
-        (SONG_DIR + "/" + song_name(k, song), song.seconds(bank), 0)
-        for k, song in enumerate(found, 1)])
-    for i, (rel, s) in enumerate(feed.in_order(jobs, lambda job: job[0])):
-        if check():
-            raise SamAudioCancelled("cancelled")
-        _write_wav(os.path.join(output_dir, *rel.split("/")), data, s)
-        feed.landed(rel, final=True)
-        if progress and (i % 16 == 0 or i == n - 1):
-            progress(i + 1, n, "Decoding audio (%d/%d)" % (i + 1, n))
-    log("Decoded %d WAVs" % n)
-    _write_songs(data, bank, found, output_dir, log, check, feed)
+    feed.expect("audio", [(rel, job[1], 0) for rel, job in jobs.items()])
+    keep, through = SamSounds(data) if sound_store.enabled() else None, False
+    try:
+        copied = set()
+        if keep:
+            need = sum(44 + 2 * s.count for s in bank.samples) + sum(
+                44 + 2 * bank.samples[p].count for song in found
+                for p in song.pieces)
+            copied = _keep_first(keep, need, jobs, output_dir, log, progress,
+                                 check, feed)
+        left, total = [rel for rel in jobs if rel not in copied], len(jobs)
+        for i, rel in enumerate(feed.in_order(left, lambda rel: rel),
+                                len(copied) + 1):
+            if check():
+                raise SamAudioCancelled("cancelled")
+            name, _secs, write = jobs[rel]
+            wav = write(_out(output_dir, rel))
+            if keep:
+                keep.add(name, wav)
+            feed.landed(rel, final=True)
+            if progress and (i % 16 == 1 or i == total):
+                progress(i, total, "Decoding audio (%d/%d)" % (i, total))
+        if left:
+            log("Decoded %d WAVs" % len(left))
+        through = True
+    finally:
+        if keep:
+            keep.close(through)
+    if found:
+        log("Music: %d song(s) stored as short pieces, %.1f minutes - each "
+            "stitched whole into %s/ (an edited song is split back into its "
+            "pieces on Write)" % (len(found),
+                                  sum(s.seconds(bank) for s in found) / 60.0,
+                                  SONG_DIR))
     return {"samples": n, "sounds": bank.entries, "seconds": bank.seconds,
             "engine": bank.engine, "songs": len(found)}
 

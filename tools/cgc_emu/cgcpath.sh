@@ -42,11 +42,16 @@ cgc_game_alive() {
     local p; p=$(cgc_game_pid)
     [ -n "$p" ] && kill -0 "$p" 2>/dev/null
 }
-# Every process of this slot (the game under qemu-arm), found by this rig's
-# marker in its environment - never by name: other rigs run qemu-arm too.
-cgc_slot_pids() {
+# Every process of this slot (the game under qemu-arm, its sound, its picture
+# window; or only those matching <pattern>), found by this rig's marker in
+# its environment - never by name: other rigs run qemu-arm too.
+cgc_slot_pids() {       # [<pattern>]
     local p
-    for p in $(pgrep -f 'qemu-arm'); do
+    for p in $(pgrep -f "${1:-qemu-arm|cgcview\.py|pbioaudio\.py|cgc_emu/sound\.sh}"); do
         tr '\0' '\n' 2>/dev/null < "/proc/$p/environ" | grep -qx "CGC_MARK=$CGC_RIG" && echo "$p"
     done
+}
+cgc_find_game() {
+    local p; p=$(cgc_slot_pids qemu-arm | head -1)
+    [ -n "$p" ] && echo "$p"
 }

@@ -30,6 +30,7 @@ quarter at most (:func:`limit_bytes`).
 """
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -241,6 +242,13 @@ class Writer:
 
     def add(self, name, path):
         """Keep the file at *path* as *name*.  True when it was."""
+        return self._add(name, lambda: open(path, "rb"))
+
+    def add_bytes(self, name, data):
+        """Keep *data*, a whole file's bytes, as *name*.  True when it was."""
+        return self._add(name, lambda: io.BytesIO(data))
+
+    def _add(self, name, source):
         with self._lock:
             if self._dead:
                 return False
@@ -248,7 +256,7 @@ class Writer:
                 if self._f is None:
                     self._start()
                 offset, h, n = self._f.tell(), hashlib.sha256(), 0
-                with open(path, "rb") as src:
+                with source() as src:
                     for block in iter(lambda: src.read(_CHUNK), b""):
                         h.update(block)
                         self._f.write(block)

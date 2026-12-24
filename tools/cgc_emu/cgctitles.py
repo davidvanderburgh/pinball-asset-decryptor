@@ -69,10 +69,11 @@ TITLES = {
                     ["DRAC. POSITION %d" % n for n in range(1, 6)])],
         "mechs": [("UP/DN BANK MOTOR", "UP/DN BANK UP", "UP/DN BANK DOWN"),
                   ("FRANK. MOTOR", "FRANK. TABLE DOWN", "FRANK. TABLE UP")],
-        # The ROM ignores Start until ~1740 frames (~29 s of game time) after
-        # power-up, whatever the board says; its lamps run long before.
-        # run_game.sh waits this out before it calls the game ready.
-        "ready_frames": 1800,
+        # The ROM ignores Start until ~800 frames (~13 s of game time) after its
+        # lamps first light, whatever the board says: 795 to 803 measured, warm
+        # and on fresh settings (whose boot is longer).  run_game.sh waits this
+        # out before it calls the game ready.
+        "ready_frames": 860,
     },
     "cc": {
         "title": "Cactus Canyon (CGC)",

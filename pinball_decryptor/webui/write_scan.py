@@ -551,15 +551,19 @@ PENDING_SCORE_COLOURS = "Pending (score colors)"
 PENDING_THEMES = "Pending (Themes)"
 #: ... and the Write leaves them off the card (engine: neither THEMES nor IMAGE SET is ticked on the Service menu tab)
 PENDING_THEMES_OFF = "Pending (Themes — left off: tick Themes on the Service menu tab)"
+#: ... the same on a Spike 3 project, whose menu has the Image Set row only
+PENDING_IMAGE_SET_OFF = "Pending (Themes — left off: tick Image Set on the Service menu tab)"
 
 
-def _image_set_off(assets_path):
+def _image_set_off(assets_path, spike3=False):
     """``(pictures off, look and music off)``: Simon (2026-12-16) - THEMES carries the whole theme, IMAGE SET the
     pictures only; with neither ticked on the Service menu tab the Write leaves the themes out (PAD-1393), and without
-    THEMES their video looks and music."""
+    THEMES their video looks and music. A Spike 3 card has no THEMES row: IMAGE SET alone decides."""
     try:
         from ..plugins.stern import service_menu
         off = service_menu.off_keys(assets_path)
+        if spike3:                              # parity: PAD-2377 the THEMES row comes with a theme's look and music
+            return "image_set" in off, True
         return ("themes" in off and "image_set" in off), ("themes" in off)
     except Exception:                                   # noqa: BLE001
         return False, False
@@ -569,7 +573,7 @@ def theme_rows(mfr, assets_path):
     """Themes (PAD-1462): each picture a theme changes - a file chosen for it on the Images tab, or a color profile
     of its own - as a row, so the Write tab lists what the Write will build into the theme's scenes. Simon: the
     Write already wrote them, but its list did not say ("theme changes in the Write tab's change list")."""
-    # parity: themes are Stern Spike 2 scene variants
+    # parity: only Stern cards have themes (Spike 2, and pictures on Spike 3)
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -584,8 +588,11 @@ def theme_rows(mfr, assets_path):
     colour_by = sets.get("colour") or {}
     # the Write leaves the themes off a card whose IMAGE SET row is unticked: the rows say so, as a too-long text with
     # grow off does
-    pics_off, extras_off = _image_set_off(assets_path)
-    status = PENDING_THEMES_OFF if pics_off else PENDING_THEMES
+    from .tabs.lights import project_from_spike3
+    # parity: PAD-2377 a Spike 3 card has the Image Set row only
+    spike3 = project_from_spike3(assets_path)
+    pics_off, extras_off = _image_set_off(assets_path, spike3)
+    status = (PENDING_IMAGE_SET_OFF if spike3 else PENDING_THEMES_OFF) if pics_off else PENDING_THEMES
     scenes_by = {}
     for card, per in (sets.get("scenes") or {}).items():
         for n in per:
@@ -608,6 +615,8 @@ def theme_rows(mfr, assets_path):
             own = "its own scene edits" if SV.has_edits(src) else "a scene file of its own"
             out.append(("%s: scene %s  —  %s" % (who, SV.scene_id(card)[:8], own),
                         "image", status, "pending"))
+    if spike3:                                  # parity: PAD-2377 a Spike 3 card takes a theme's pictures and scenes only
+        return out
     # Simon (2026-12-16): a theme's video look and music, from the Themes tab
     music = sets.get("music") or {}
     looks = sets.get("video") or set()
@@ -641,7 +650,7 @@ PENDING_DEFAULTS = "Pending (Defaults)"
 def defaults_rows(mfr, assets_path):
     """PAD-2112: what the Defaults tab staged for the next Write, a row each. The reporter staged the topper and six
     settings, and the change scan said "0 total change(s)"."""
-    # parity: gap, not ported yet: staged Defaults rows in the change scan for other makers
+    # parity: PAD-2359 the Write list does not show other makers' default settings yet
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     from ..core import staged_changes
@@ -694,7 +703,7 @@ def score_colour_rows(mfr, assets_path):
 
 def variant_rows(mfr, assets_path):
     """PAD-446: each Video slot given random clips, as one pending row."""
-    # parity: PAD-2135: random clips on JJP, Spooky and Pinball Brothers
+    # parity: PAD-2359 the Write list does not show other makers' random clips yet
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -811,7 +820,7 @@ def own_clip_rows(mfr, assets_path, *, direct):
     """PAD-444: each mode the Video tab gave a clip of its own, and each one put back on its
     shared clip, as a row; a Direct-SD write says it leaves them out (a mode's own clip is a
     file the card never had)."""
-    # parity: a mode's own clip exists only with Stern modes
+    # parity: only Stern's Video tab gives a game mode its own clip
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:

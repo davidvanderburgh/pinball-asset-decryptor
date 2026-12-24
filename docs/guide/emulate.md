@@ -178,6 +178,15 @@ every insert lit live and every switch clickable.
 - **It runs on a free rig, muted.** You can pause, change the speed, jump or stop while it plays.
 - **At the end it compares the two games.** It checks the mode logs and the score at each ball end and at game over, and names an extra ball end if there was one.
 
+### Watch a recorded game
+
+The emulator keeps a recording of the games you play on it, on Stern Spike 2 and Spike 3.
+
+- **Open an emulator game** lists them. Pick one and it opens as a timeline: every switch, coil, mode, ball and score, in order.
+- **Press Play and the game runs again at its own speed,** or up to 8 times faster. Each switch and coil has a light that comes on when it did, and the score counts up as it was made.
+- **Drag the playhead to any moment.** The lights and the score show how the game stood right then.
+- **With reduced motion on, nothing plays.** Dragging the playhead still works.
+
 ### Save states
 
 **Save state** on the playfield window checkpoints the whole running game;

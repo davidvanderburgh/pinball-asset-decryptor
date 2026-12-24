@@ -268,3 +268,16 @@ def test_a_clip_with_hidden_data_is_the_same_clip_once_merged(pair, tmp_path):
         copies = os.listdir(os.path.join(a, PP.FILES_DIR))
         assert copies == ["mine.mp4"] and not hidden_data.found(os.path.join(a, PP.FILES_DIR, "mine.mp4"))
         _set(a, video={})
+
+
+def test_a_merged_in_file_is_found_again_after_the_project_moves(tmp_path):
+    """A pick in "Merged files" follows the project folder, as the app's other own folders do."""
+    from pinball_decryptor.core import staged_changes
+    from pinball_decryptor.core.checksums import MERGED_FILES_DIR
+    new = tmp_path / "moved"
+    (new / MERGED_FILES_DIR).mkdir(parents=True)
+    (new / MERGED_FILES_DIR / "clip.mp4").write_bytes(b"x")
+    old = tmp_path / "gone" / MERGED_FILES_DIR / "clip.mp4"
+    staged_changes.save(str(new), {"video": {"video/a.mp4": str(old)}})
+    got = staged_changes.load(str(new))["video"]["video/a.mp4"]
+    assert os.path.normcase(got) == os.path.normcase(str(new / MERGED_FILES_DIR / "clip.mp4"))

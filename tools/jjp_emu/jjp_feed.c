@@ -22,9 +22,10 @@
  *                                          are posted to with the feed off or without an address too
  *
  * When a game ends.  The game's own hook lists say it: HookGameStart_ starts one, HookAttractModeStart_ after it
- * is its end (after the initials are entered: the scores stay on the game's score panel till the next start).  The
- * service menu (HookDiagStart_) mid-game, or a new game started with no attract between (Start held: a reset), is
- * never reported.  A title with no attract list falls back to the game's state: back to the attract state with no
+ * is its end (after the initials are entered: the scores stay on the game's score panel till the next start).  A new
+ * game started with no attract between ends it too when its last ball was over (PAD-2412: Start pressed on the end
+ * screens; the last player's ball ended with no balls left and no ball started since).  Started mid-game (Start held:
+ * a reset), or left for the service menu (HookDiagStart_), it is never reported.  A title with no attract list falls back to the game's state: back to the attract state with no
  * ball in play.  The scores are read on the game's thread at each of its hooks and kept, so a game that zeroes
  * them at attract still reports what was played.
  *
@@ -70,6 +71,7 @@ static struct {
     long score_ms;
     unsigned games, seq;
     int attract_hooked;
+    int last_over;                  /* PAD-2412: the last player's last ball ended, and no ball has started since */
     int attract_state;
     /* PAD-2137: online co-op (PAD-1479's scorefeed.cfg lines) and this game's online counts (feed_mu) */
     char campaign[FEED_WORD_MAX], team[FEED_WORD_MAX], machine[FEED_WORD_MAX], key[FEED_KEY_MAX];
@@ -91,6 +93,7 @@ static int (*feed_player_up)(void);
 static int (*feed_num_players)(void);
 static int (*feed_state_get)(void);
 static int (*feed_ball_flag)(void);
+static int (*feed_balls_left)(void);    /* the player up's balls after this one: 0 on the last */
 /* what the start menu made the game: jjpmodes.c's game types (PAD-1512); the harness leaves it out */
 static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap);
 
@@ -579,10 +582,12 @@ static int feed_hk_game_start(void *a)
 {
     (void)a;
     pthread_mutex_lock(&feed_mu);
+    if (feed.in_game && feed.last_over) feed_game_end("a new game started after its last ball");
     if (feed.in_game)
         lg("score feed: game %u started over before its end (Start held, or a new game with no attract between) - "
            "not reported", feed.games);
     feed.in_game = 1;
+    feed.last_over = 0;
     feed.games++;
     feed.players = 1; feed.player = 1;
     memset(feed.ball, 0, sizeof feed.ball);
@@ -601,6 +606,7 @@ static int feed_hk_ball_start(void *a)
     pthread_mutex_lock(&feed_mu);
     if (feed.in_game) {
         int was = feed.player;
+        feed.last_over = 0;
         feed_read();
         int p = feed_player_up ? feed_player_up() : 1;
         if (p < 1 || p > FEED_PLAYERS) p = 1;
@@ -617,7 +623,12 @@ static int feed_hk_ball_end(void *a)
 {
     (void)a;
     pthread_mutex_lock(&feed_mu);
-    if (feed.in_game) { feed_read(); feed_live("ball_end"); }
+    if (feed.in_game) {
+        feed_read();
+        /* the list runs before the game moves on to the next player, so the player up is the one whose ball ended */
+        feed.last_over = feed_balls_left && feed.player >= 1 && feed.player >= feed.players && feed_balls_left() == 0;
+        feed_live("ball_end");
+    }
     pthread_mutex_unlock(&feed_mu);
     return 0;
 }
@@ -689,6 +700,7 @@ static void feed_install(const char *dir)
     feed_num_players = (int (*)(void))sym("_Z25game_flow_get_num_playersv");
     feed_state_get = (int (*)(void))sym("_Z14jjpe_state_getv");
     feed_ball_flag = (int (*)(void))sym("_Z26game_flow_get_ball_in_playv");
+    feed_balls_left = (int (*)(void))sym("_Z34game_flow_get_balls_left_player_upv");
     if (!feed_score_get) { lg("score feed: off - this game has no score_get_player_score"); return; }
     if (!hook_add("HookGameStart_", (void *)feed_hk_game_start, "pad feed game start")) {
         lg("score feed: off - this game has no HookGameStart_ list to see a game start by");

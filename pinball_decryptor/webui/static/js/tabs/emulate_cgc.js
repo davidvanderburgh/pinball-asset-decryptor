@@ -1,0 +1,67 @@
+// Emulate (Chicago Gaming): run a Chicago Gaming game on this PC from its
+// installer or card image (two rigs behind one page).  Python half:
+// webui/tabs/emulate_cgc.py.  Laid out as the Pinball Brothers tab is.  The
+// rig opens the picture window; the virtual playfield is AP's window
+// (tools/cgc_emu/cgcpf.py -> tools/ap_emu/appf.py).
+
+import { html, PageHead, Card, Button, PathField, Chip, Note, call } from "../core/ui.js";
+import { useNs } from "../core/store.js";
+import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
+import { CacheModal } from "./emulate_ap.js";
+
+export const css = true;
+
+export default function EmulateCGC() {
+  const s = useNs("emulate_cgc");
+  const shell = useNs("shell");
+  const up = !!s.up;
+  const cells = s.cells || [];
+  const supported = s.supported || [];
+  const hist = (shell.path_history || {}).cgc_emulate_file || [];
+  // while a start is in flight the button is Cancel
+  const stopish = up || !!s.starting;
+  const goKind = s.go_busy ? "" : stopish ? "danger" : "primary";
+  const footer = html`
+    <${Button} kind=${goKind} size="big" icon=${stopish ? "stop" : "play"} busy=${s.go_busy}
+      disabled=${!s.go_enabled} onClick=${() => call("emulate_cgc.toggle")}>${s.go_label || "Start"}<//>
+    ${up ? html`<${Button} icon="external" title=${s.switches_tip}
+      onClick=${() => call("emulate_cgc.switches")}>Playfield window<//>` : null}
+    <span class="emu-sp"></span>
+    <${VolumeControl} ns="emulate_cgc" s=${s} title=${s.volume_tip} />`;
+  return html`<div class="page emu-page">
+    <${PageHead} title="Emulate" sub=${introLines(s.intro)} />
+    ${s.setup_msg ? html`<div class="stack emu-notices"><${Note} kind="warn"
+      action=${s.setup_btn ? html`<${Button} kind="primary" size="sm" disabled=${!s.setup_enabled}
+        busy=${!s.setup_enabled} onClick=${() => call("emulate_cgc.setup")}>${s.setup_label}<//>` : null}>${s.setup_msg}<//></div>` : null}
+    <div class="cols c75 emu-cols">
+      <div class="stack emu-col">
+        <${Card} title="Game" cls="emu-src"
+          extra=${s.game ? html`<${Chip} kind="ok" dot>${s.game}<//>` : null} footer=${footer}>
+          <label class="small">Installer or card image (.img)</label>
+          <${PathField} ns="emulate_cgc" k="file" value=${s.file} title=${s.file_tip} history=${hist}
+            placeholder="MedievalMadness300Installer.img" onBrowse=${() => call("emulate_cgc.browse")}
+            extra=${html`<${Button} kind="ghost" disabled=${!s.rig_ok} onClick=${() => call("emulate_cgc.open_cache")}
+              title="Shows the games the emulator keeps unpacked in the app's Linux. Deleting one frees the space now, and it is unpacked again on its next Start.">Cache…<//>`} />
+          <span class="small muted">${s.file_tip}</span>
+        <//>
+        ${s.title_note ? html`<${Note} kind="info">${s.title_note}<//>` : null}
+        ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
+      </div>
+      <div class="stack emu-col">
+        <${SeeInGame} ns="emulate_cgc" s=${s} />
+        <${Card} title="Status" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`}>
+          ${s.state_hint ? html`<div class=${"emu-hint " + (s.tone === "warn" ? "warn" : "")}>${s.state_hint}</div>` : null}
+          <div class="kv emu-kv">
+            ${cells.map((c) => html`<span class="k">${c.label}</span><span class="mono v">${c.value}</span>`)}
+          </div>
+        <//>
+        <${Card} title="Supported games" cls="cgc-supported">
+          <div class="cgc-games">
+            ${supported.map((g) => html`<${Chip} kind="ok" dot>${g}<//>`)}
+          </div>
+        <//>
+      </div>
+    </div>
+    ${s.cache ? html`<${CacheModal} c=${s.cache} ns="emulate_cgc" title="Cache — Chicago Gaming emulator" />` : null}
+  </div>`;
+}

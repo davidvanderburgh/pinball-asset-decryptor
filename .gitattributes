@@ -78,3 +78,4 @@ tools/padvm/*.c text eol=lf
 tools/padvm/*.h text eol=lf
 tools/padvm/*.py text eol=lf
 tools/padvm/s1/*.c text eol=lf
+tools/jjp_emu/mode_board.h text eol=lf

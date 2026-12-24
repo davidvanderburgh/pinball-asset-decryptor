@@ -126,6 +126,11 @@ class Capabilities:
     # FAST machines: the tab runs them on a second rig (tools/pbio_emu) and
     # says which games it runs.  See webui/tabs/emulate_pb.py.
     emulate_pb: bool = False
+    # Emulate tab for Chicago Gaming (PAD-2382).  Its own flag for the same
+    # reason: two more rigs, both ARM programs under qemu-arm (tools/cgc_emu:
+    # Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon;
+    # tools/cgcpf_emu: Pulp Fiction).  See webui/tabs/emulate_cgc.py.
+    emulate_cgc: bool = False
     # Multi-boot tab (item 90): build ONE SD card that carries several
     # complete game images and a boot-time menu (the code selector in
     # tools/spike2_emu/codeselect) - stock code and a custom build on the
@@ -420,13 +425,12 @@ class Capabilities:
     # Spike 2, whose audio is index-numbered (idxNNNN.wav) and must be matched by
     # sound content, not index.  Off elsewhere (the section is hidden).
     mod_transfer: bool = False
-    # Partition-explorer path: surfaces a read-only "Partition Explorer" tab that
-    # opens a raw card image (.raw/.img), lists its MBR partitions, browses the
-    # ext4 filesystem(s), previews small text files, and extracts files/folders
-    # to disk.  For pulling radium/script files out of an old modded card, or
-    # dumping folders to diff a modded card vs stock without a mount+map cycle
-    # (a tester).  Set True only for plugins whose medium is a partitioned card
-    # image the app can read (Stern Spike 2 via plugins.stern.explorer).
+    # Partition-explorer path: surfaces the "Partition Explorer" tab, which
+    # lists the partitions of a disk image, a backup or an update file, browses
+    # the filesystems in them, previews files and extracts files or folders.
+    # Set True for a maker whose files hold partitions the app can read; the
+    # maker's ``partition_images`` and ``open_partition_image`` say which files
+    # and how (PAD-2426).
     partition_explorer: bool = False
     # Settings-editor path: surfaces a "Settings" tab that opens a card image,
     # decodes the game firmware's compiled operator-adjustment DEFAULTS, and
@@ -471,6 +475,22 @@ class InputSpec:
     extensions: Sequence[str] = field(default_factory=tuple)  # (".upd", ".iso")
 
 
+@dataclass(frozen=True)
+class PartitionImages:
+    """What the Partition Explorer tab opens for a maker, and its words."""
+    extensions: Sequence[str] = (".img", ".raw", ".bin")
+    noun: str = "disk image"                # "Select a disk image"
+    label: str = "Disk image"               # the file dialog's filter
+    field: str = "Disk Image"               # the box at the top of the tab
+    hint: str = "A disk image: .img, .raw or .bin"
+    sub: str = ("Browse a disk image: see its partitions and files, preview "
+                "pictures and text, and extract any file or folder.")
+    # "Find in Partition Explorer" on the Replace tabs: core.card_paths can
+    # name the file on the image that an extracted sound, clip or picture
+    # came from.  It knows Stern's card layouts only.
+    find: bool = False
+
+
 # ---------------------------------------------------------------------------
 # Manufacturer base class
 # ---------------------------------------------------------------------------
@@ -488,6 +508,20 @@ class Manufacturer(ABC):
     games: Sequence[Game] = ()
     capabilities: Capabilities = Capabilities()
     input_spec: InputSpec = InputSpec(label="Files", extensions=("*",))
+    # The Partition Explorer tab (``capabilities.partition_explorer``).
+    partition_images: PartitionImages = PartitionImages()
+
+    def open_partition_image(self, path):
+        """*path* opened for the Partition Explorer: a
+        :class:`.partition_image.PartitionImage`, to be closed by the caller.
+        Raises when it is no file this maker's tab can read."""
+        from .partition_image import PartitionImage
+        return PartitionImage(path)
+
+    def finds_partition_files(self):
+        """Whether the Replace tabs offer "Find in Partition Explorer"."""
+        return bool(getattr(self.capabilities, "partition_explorer", False)
+                    and self.partition_images.find)
 
     # Phase labels rendered in the GUI's phase indicator.  Each pipeline
     # produced by this manufacturer should call ``phase_cb(i)`` for
@@ -914,6 +948,15 @@ class Manufacturer(ABC):
             lambda *cbs: self.make_extract_pipeline(image_path, out_dir, *cbs),
             log=log, progress=progress, cancel=cancel)
 
+    def extract_stock_videos(self, image_path, out_dir, built=None, log=None,
+                             progress=None, cancel=None):
+        """:meth:`extract_videos` of the stock image a source search compares
+        the *built* image with (PAD-2362).  A plugin whose Write also carries
+        the maker's own files from somewhere other than *image_path* adds
+        those clips here, so they aren't taken for the user's."""
+        return self.extract_videos(image_path, out_dir, log=log,
+                                   progress=progress, cancel=cancel)
+
     def extract_report_file(self, image_path, ref, out_dir):
         """Copy the file *ref* names off *image_path* into *out_dir* and
         return the written path.
@@ -1218,6 +1261,13 @@ class Manufacturer(ABC):
         plugin cannot say.  Called off the UI thread."""
         return None
 
+    def game_paths(self, assets_dir):
+        """Where the game itself keeps the sounds whose slots are copies in one
+        flat folder (PAD-2407): ``{rel: the game's own path}``.  The share
+        reel reads voices off its folders.  Empty (the default) when the
+        slots already lie in the game's folders.  Called off the UI thread."""
+        return {}
+
     def stock_clips(self, assets_dir, card, rels, out_dir, cancel=None):
         """The game's own versions of the project's clips *rels*, copied off
         the official card image *card* into *out_dir* (PAD-2342, the share
@@ -1443,6 +1493,17 @@ class Manufacturer(ABC):
 
     def write_install_help(self) -> Optional[str]:
         """Optional 'How to install' text shown beneath the Write button."""
+        return None
+
+    def usb_update(self, output_path, original_path):
+        """How the update built at *output_path* goes onto a USB stick for
+        the machine: a :class:`~..core.usb_update.UsbUpdate` (PAD-2365).
+
+        *original_path* is the update the project came from ("" when there is
+        none).  A maker whose machines update from a stick overrides this,
+        which is what puts "Copy to USB stick" on its Write tab; an update
+        that can't go on one comes back with ``why`` set.
+        """
         return None
 
     # NOTE: the Write tab used to lead with per-manufacturer wording hooks

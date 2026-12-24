@@ -455,6 +455,8 @@ class CompareMixin:
         if not compat.messagebox.askyesno(TITLE, "\n\n".join(text)):
             return False
         self._flush_tabs()                              # what the tabs hold and have not saved yet
+        if not self._tm_keep(folder):
+            return False
 
         def work(progress, cancel):
             from ..plugins.stern import scene_share

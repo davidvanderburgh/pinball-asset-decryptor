@@ -371,6 +371,11 @@ Pick a clip for any video slot. A clip that isn't a drop-in is converted
 to the slot's format when you build; transparency is kept where the
 original has it.
 
+- **Use part of a clip...** (right-click a video, or **Use part...** above the replacement) keeps only a stretch of a clip and crops its picture to the slot.
+  - Drag the ends under the picture, or type where the part starts and how long it is.
+  - Drag the box on the picture to choose what stays. It has the slot's shape, so there are no black bars. **Whole picture** crops nothing.
+  - **In the slot** shows the result, and **Play the part** plays it.
+  - The part is saved in the project's `Cut clips` folder. Your own file is not changed.
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
 ### What the build does with your clip
@@ -389,7 +394,7 @@ The **Convert** column says it before you build:
   plays either.
 - **A re-encode** is made at the bitrate of the clip it replaces, and the
   log says which property forced it.
-- **Best quality** (Stern Spike 2) gives each re-encoded clip the bits its
+- **Best quality** gives each re-encoded clip the bits its
   picture needs instead. Build for a bigger SD card if they don't fit.
 - **Use graphics card** converts replacement clips on an NVIDIA graphics card,
   which takes about half to two thirds of the time. Clips the card can't match
@@ -398,8 +403,9 @@ The **Convert** column says it before you build:
 - **Best quality…** on the toolbar finds your original files for a card
   built elsewhere, by how they look, not by name.
 - **Sharpen with AI**, under the preview, is there when your clip is smaller than its slot. It redraws the clip with sharper edges when it is made bigger. See [Sharpen with AI](#sharpen-with-ai-small-clips-and-pictures).
-- **Check card…** lists the clips on any built card whose bitrate is low
-  enough to look blocky. It opens the card read-only.
+- **Check card…** (**Check image…** for games that come as an update file)
+  lists the clips on any built card or update whose bitrate is low enough to
+  look blocky. It opens the file read-only.
 - **More > Export compare report (CSV)…** writes one row per replacement, random clip and mode copy beside the game's own clip: lengths, the length after Write, resolution, fps and a note when Write cuts, pads or scales.
 - **Peek at a clip:** move the pointer across a row to see a small picture of the clip, first frame at the left and last at the right. It shows the Original, and your Replacement where the row has one.
 - **Full screen:** the button at the right of a player's bar, or a double-click on the picture, fills the window with it. Esc comes back; the bar and pointer hide while it plays.
@@ -484,6 +490,7 @@ machine, and each tab's **?** explains its own controls.
 - **Search by content (Images and Video):** tick it, then type what a picture or clip shows, like *explosion* or a character's name. PAD looks at every picture and clip once, on your computer, and keeps what it learned in the project folder.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
+- **Fan out on Scenes:** spreads the scene's layers apart so you can see what is under what. Click a layer to pick it, and the scene folds flat again.
 
 ### Translate (Replace Text and Replace Audio)
 
@@ -705,6 +712,7 @@ another, so you can leave them running overnight.
   location and options you have on the Write tab. **Add another project…**
   lists your other projects. If the file it makes is already there, the app
   asks once, when you add it.
+- **Order:** drag a project, or use its arrows, to build it earlier or later.
 - **Start building** works down the list. Changes you make to a project are
   picked up when its turn comes. Your open project is back when it ends.
 - A build that fails doesn't stop the rest. Neither does one that needs an
@@ -816,7 +824,8 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 - **What it shows:** the title you type, your clips beside the originals, up to five new callouts, your music, and a last page that counts what you replaced.
 - **Only your work:** a clip or sound you did not replace is never shown as yours, and the game's own music is never used. With no new music, you hear your clips' own sound.
-- **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there. A clip with no known original plays alone.
+- **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there.
+- **Originals of other games:** extract the official version into a folder next to your project and the reel finds it. A clip with no known original plays alone.
 - The video is an .mp4 that plays in any browser. Making it changes nothing in the project.
 
 ## Compare two projects
@@ -918,15 +927,32 @@ and other file as Added, Modified, Moved or Deleted.
 
 ## Partition Explorer
 
-Browses a card image's ext4 filesystem directly, with no mounting and no
-WSL.
+Shows the partitions and files inside a card image, a disk image or a game
+file, with no mounting and no WSL.
 
 ![The Partition Explorer tab browsing the 6.4 GB game partition of a Godzilla LE card image](../../docs/screenshots/partition-explorer.png)
 
 - **Preview** shows text, images and fonts.
 - **Changed** marks the files the app replaced on that image.
-- **Replace with…** (right-click) swaps any file on the card for one of
+- **Replace with…** (right-click) swaps a file in the image for one of
   your own, at any size. It writes into the image at once, with no undo.
+  It is hidden where files can't be replaced, and the tab says why.
+
+What each maker's tab opens:
+
+| Maker | Files | Replace files |
+| --- | --- | --- |
+| Stern Spike 1, 2 and 3 | card images | yes |
+| Jersey Jack | game ISOs, disk images | no |
+| Pinball Brothers | game ISOs, disk images | in disk images |
+| Spooky | game ISOs and ZIPs, disk images | in disk images |
+| Dutch Pinball | the Alice in Wonderland image, disk images | in disk images without a backup inside |
+| Barrels of Fun | the Bon Jovi update, disk images | in disk images |
+
+A game ISO or ZIP holds a compressed backup of the machine's drive. PAD
+unpacks a partition to a temporary folder before showing it. A big one waits
+for you to press **Unpack**, takes minutes and needs as much free space as the
+button says. The folder is deleted when you open another file or close PAD.
 
 ## Projects, history and the log
 
@@ -942,8 +968,15 @@ it again restores the whole setup.
   apart in the taskbar.
 - **ⓘ** beside the project folder shows its file counts, sizes and how many
   files are changed.
-- **Change history…** (folder button) opens the project's `.history.log`:
-  every pick, edit, build and revert with its date and time.
+- **Change history…** (folder button) lists the earlier states of the
+  project, with every pick, edit, build and revert between them. **Go back to
+  this point** puts the whole project back the way it was then (sounds,
+  videos, images, text, fonts, scenes, colors, modes and settings). How it is
+  now is kept too, so you can return to it.
+- **When PAD keeps a state:** when you open or close the project, a few
+  minutes after a change, and before a Write, an Extract, a Reset, a Revert
+  all or an import. The copies take at most 5 GB of the project folder. You
+  can change that, or turn it off, at the top of the Change history list.
 - **Relink moved files…** (folder button) fixes a project moved to another
   PC or drive. Point it at the folder that holds your files now; nothing
   is copied or written until you press Relink.

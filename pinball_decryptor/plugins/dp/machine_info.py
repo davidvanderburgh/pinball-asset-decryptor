@@ -67,6 +67,12 @@ def _zip_game(path, version):
     return "bop2" if any(n.startswith(mark) for n in names) else "tbl"
 
 
+def update_name(path, version):
+    """The name the machine's USB Update lists: each game's own menu code
+    looks for its own prefix (read from BOP2 1.21's and TBL 1.15's start)."""
+    return "%s-v%s.zip" % (_zip_game(path, version).upper(), version)
+
+
 def identify(path):
     from .formats import delta_info, detect_game
     key = detect_game(path)

@@ -100,7 +100,7 @@ const STMTS = {
   show: "Runs a light show over the playfield's inserts for a few seconds: a ready-made one, or one you made on the Light shows tab.",
   game_show: "Plays one of the game's own playfield light shows, the way the game plays it.",
   fade: "Fades the whole screen to a color over the time you set, or back to clear. Edge glow colors only the edges of the screen.",
-  log: "Writes a line of your own in the log, so you can see a script ran when you try the mode.",
+  log: "Writes a line in the log when you try the mode. Text: a line of your own, so you can see a script ran. Data: what a variable, another value or a condition is right then.",
   clip: "Plays one of the mode's own video clips: full screen, or behind the HUD once or over and over.",
   sound: "Plays one of the mode's own sounds.",
   music: "Switches to one of the mode's own music tracks while it runs. The game's music comes back when the mode ends.",

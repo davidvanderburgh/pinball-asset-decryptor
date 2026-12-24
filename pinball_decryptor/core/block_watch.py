@@ -5,13 +5,16 @@ puts on each row (``data-bk-path``). A build that can be watched numbers them; :
 the translator that writes the number into the mode and for the page that lights the row, so the two cannot disagree.
 
 :class:`Watch` is one run being watched. It is fed what the running modes say (:meth:`Watch.feed`, one dict a report)
-and answers what the page shows (:meth:`Watch.state`). How the report gets here is the platform's own: Stern Spike 2's
-is ``tools/spike2_emu/modes/blkwatch.py``.
+and answers what the page shows (:meth:`Watch.state`). How the report gets here is the platform's own: the helpers
+beside the games share ``tools/blkwatch_core.py``.
 
 A report: ``{"mode": slug, "hits": {id: count}, "vars": [...], "timers": [ms or -1], "on": bool, "secs": n or None,
 "player": n, "held": id or None}``, each key only when it changed, ``{"paused": bool}`` for the whole game, and
-``{"gone": slug}`` for a mode that stopped saying anything (the game went down or booted again).
+``{"gone": slug}`` for a mode that stopped saying anything (the game went down or booted again). ``{"live": true}`` comes first where the helper was started before the game was up.
 """
+import os
+import random
+import re
 
 #: how many of the last blocks that ran the page is told of in one go: a burst longer than this shows its end
 RECENT = 24
@@ -43,8 +46,43 @@ def block_ids(program):
 
 def offered(mfr):
     """Can this maker's emulator show a Blocks mode's running block?"""
-    # parity: PAD-2338 has Spike 2; the others follow with their own reports
-    return (getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") == "spike2")
+    # parity: Spike 1's Blocks editor is shared, but its emulator has no watch helper; older Sterns have no modes
+    if getattr(mfr, "key", "") == "stern":
+        return getattr(mfr, "_era", "") in ("spike2", "spike3")
+    # parity: AP, DP, CGC and Pedretti have the Blocks editor too, but no watch helper beside their emulators
+    return getattr(mfr, "key", "") in ("jjp", "pb", "spooky", "bof")
+
+
+RUN_ID = "watch.id"         # in the folder Try it hands the emulator: which run its helper belongs to
+
+
+class Watched:
+    """PAD-2392: what a maker's Try it build is watched by, filled in as the build is made: the modes as
+    :class:`Watch` takes them, by a name that is safe as a file's and in the helper's commands."""
+
+    def __init__(self):
+        self.modes = {}
+        self.files = {}             # that name -> the mode's file
+        self.slots = {}             # pinHeck: the mode's place in the build -> that name
+        self.left_out = []          # the modes that play without it: no room for the watched blocks
+        self.normalize = dict       # the maker's own reading of a program, so an edit is told from a rewrite
+        self.run = "%016x" % random.getrandbits(64)
+
+    def add(self, file, names):
+        slug = re.sub(r"[^A-Za-z0-9_-]", "_", os.path.splitext(os.path.basename(file))[0])[:40] or "mode"
+        key, n = slug, 1
+        while key in self.modes:
+            n += 1
+            key = "%s_%d" % (slug, n)
+        self.normalize = names.pop("normalize", self.normalize)
+        self.modes[key] = names
+        self.files[key] = os.path.basename(file)
+        return key
+
+    def mark(self, folder):
+        """The run's number into *folder*, which the emulator copies beside its game."""
+        with open(os.path.join(folder, RUN_ID), "w", encoding="ascii", newline="\n") as f:
+            f.write(self.run + "\n")
 
 
 class Watch:

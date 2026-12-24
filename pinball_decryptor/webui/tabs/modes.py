@@ -488,7 +488,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self.set(cvd_on=False, cvd_preset="red_green", cvd_note="", cvd_note_kind="", cvd_shown=False,   # PAD-1589
                  cvd_tip=self.CVD_TIP, cvd_presets=self._cvd_presets(),
                  spk_on=False, spk_note="", spk_note_kind="", spk_shown=False, spk_tip=self.SPK_TIP,
-                 cap_on=False, cap_note="", cap_note_kind="", cap_shown=False, cap_words=False, cap_tip=self.CAP_TIP)
+                 cap_on=False, cap_note="", cap_note_kind="", cap_shown=False, cap_words=False, cap_tip=self.CAP_TIP,
+                 cap_look={}, cap_looks=self._cap_looks(), cap_look_own=False)   # PAD-2410
         from ...plugins.stern import mode_project as _MPk
         self.set(keeps_ic_head=_MPk.KEEPS_IC_HEAD, keeps_ic_note=_MPk.KEEPS_IC_NOTE)   # PAD-1204: their own group
         self.set(feed_on=False, feed_url="", feed_note="", feed_note_kind="", feed_shown=False, feed_modes=False,   # PAD-1204, PAD-2101
@@ -671,6 +672,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         return "apm" if self._apm_on() else "dpm" if self._dpm_on() else "s1m" if self._s1m_on() else "cgm" if self._cgm_on() else ""
 
     def on_manufacturer(self, mfr):
+        self._to_manufacturer()
+        self._watch_show()                      # PAD-2392: a run of the other maker is not this page's
+
+    def _to_manufacturer(self):
         if self._bof_on():                      # PAD-2156
             self.set(jjp={"on": False}, spk={"on": False}, pb={"on": False}, apm={"on": False}, dpm={"on": False},
                      s1m={"on": False}, cgm={"on": False})
@@ -2557,8 +2562,15 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     CAP_TIP = (                                         # PAD-2337
         "Shows each callout's words on the game's screen while it plays, for players who can't hear them. Adds a "
-        "CAPTIONS row to the operator menu, Off by default. The words are the ones Transcribe found. Write puts them "
-        "on the card.")
+        "CAPTIONS row to the operator menu, Off by default, and rows for their size, place, color and background. "
+        "The words are the ones Transcribe found. Write puts them on the card.")
+
+    @staticmethod
+    def _cap_looks():
+        """PAD-2410: the choices for how the captions look, with what the card's picture of them needs."""
+        from ...plugins.stern import accessibility as _AC
+        return [{"key": k, "name": v["name"], "choices": [{"name": n, "data": d} for n, d in v["choices"]]}
+                for k, v in _AC.CAPTION_LOOK.items()]
 
     @staticmethod
     def _cvd_presets():
@@ -2606,6 +2618,13 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                       if words else "")
         self.set(cap_shown=shown, cap_on=on, cap_note=note, cap_note_kind="err" if no and on else "",
                  cap_words=bool(words) and not why)
+        self._publish_caption_look(project)
+
+    def _publish_caption_look(self, project):
+        """PAD-2410: the choices picked for how the captions look (on its own: a pick there changes nothing else)."""
+        from ...plugins.stern import accessibility as _AC
+        look = _AC.caption_look(project)
+        self.set(cap_look=look, cap_look_own=any(n != _AC.CAPTION_LOOK[k]["default"] for k, n in look.items()))
 
     @rpc
     def set_colour_blind(self, on, preset=None):
@@ -2656,6 +2675,42 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         history_log.record(project, [hist] if hist else [])
         self._say("captions: %s" % ("the card gets them at the next Write" if on else "not on the card"))
         self._publish_access(project)
+        return True
+
+    @rpc
+    def set_caption_look(self, key, value):
+        """Choice *value* (from 0) for one part of how the captions look: size, place, color or back (PAD-2410)."""
+        from ...plugins.stern import accessibility as _AC
+        spec = _AC.CAPTION_LOOK.get(key)
+        if spec is None or not 0 <= int(value) < len(spec["choices"]):
+            return False
+        return self._keep_caption_look({key: int(value)})
+
+    @rpc
+    def reset_caption_look(self):
+        """The captions back to how they look out of the box (PAD-2410)."""
+        from ...plugins.stern import accessibility as _AC
+        return self._keep_caption_look({k: v["default"] for k, v in _AC.CAPTION_LOOK.items()})
+
+    def _keep_caption_look(self, look):
+        from ...core import history_log
+        from ...plugins.stern import accessibility as _AC
+        project = self.project()
+        if not project:
+            return False
+        was = _AC.save_caption_look(project, look)
+        now = _AC.caption_look(project)
+        hist, said = [], []
+        for k, v in _AC.CAPTION_LOOK.items():
+            line = history_log.diff_scalar("play options  caption %s" % v["name"].lower(),
+                                           v["choices"][was[k]][0].lower(), v["choices"][now[k]][0].lower())
+            if line:
+                hist.append(line)
+                said.append("%s %s" % (v["name"].lower(), v["choices"][now[k]][0].lower()))
+        history_log.record(project, hist)
+        if said:
+            self._say("captions: %s at the next Write" % ", ".join(said))
+        self._publish_caption_look(project)
         return True
 
     @rpc
@@ -5204,6 +5259,13 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._dirty = False
         self._slug, self._spec, self._code_slug = None, None, None
         self.set(notes={})
+
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self.forget_reset("", ("modes",))
+        for ns in ("jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm"):
+            setattr(self, "_%s_file" % ns, "")
+        self._unread = True
 
     def refresh_after_revert(self):
         """PAD-569 Reset…: the modes folder may be gone; list what is there now."""

@@ -170,12 +170,17 @@ fi
 # as Looney Tunes' does (Godot reads [autoload] from override.cfg too, after the game's own).
 # BOF_PADMODES_PORT=1 has the runtime write the title's port report to $BOF_RIG/padmodes_port.json.
 MODES_ARGS=()
+rm -rf "$BOF_RIG/blk"
 if [ -n "${BOF_PAD_OVERLAY:-}" ] && [ -f "$BOF_PAD_OVERLAY/pad_modes.gd" ]; then
     rm -rf "$BOF_RIG/pad"; cp -r "$BOF_PAD_OVERLAY" "$BOF_RIG/pad"
     rm -f "$BOF_RIG/pad/pad_modes.log" "$BOF_RIG/padmodes_port.json"
     chown -R "$BOF_USER" "$BOF_RIG/pad"
     printf '%s\n' '[autoload]' '' "PadModes=\"*$BOF_RIG/pad/pad_modes.gd\"" >> "$OVR"
     MODES_ARGS=("PAD_MODES_LOG=$BOF_RIG/pad/pad_modes.log")
+    if [ -f "$BOF_RIG/pad/watch.id" ]; then     # PAD-2392: the Modes tab watches these blocks run (blkwatch.sh)
+        mkdir -p "$BOF_RIG/blk"; cp -f "$BOF_RIG/pad/watch.id" "$BOF_RIG/blk/"; chown -R "$BOF_USER" "$BOF_RIG/blk"
+        MODES_ARGS+=("PAD_BLK_DIR=$BOF_RIG/blk")
+    fi
     [ "${BOF_PADMODES_PORT:-0}" = 1 ] && MODES_ARGS+=("PADMODES_PORT=$BOF_RIG/padmodes_port.json")
     echo "run_game.sh: custom modes $BOF_RIG/pad (from $BOF_PAD_OVERLAY), override.cfg loads pad_modes.gd"
 fi

@@ -3,9 +3,10 @@
 // every check live in Python (webui/write_dialogs.py); these only draw it
 // and send the edits back.
 
-import { html, useRef, useEffect, useLayoutEffect, Modal, Button, Chip, Empty, Field, Note, Select, Check, Radio, Spinner, call, cx }
+import { html, useRef, useEffect, useLayoutEffect, Modal, Button, Chip, Empty, Field, Note, Select, Check, Radio, Spinner, Progress, Icon, tip, call, cx }
   from "../core/ui.js";
 import { SkelKv } from "../core/skeleton.js";
+import { useReorder } from "../core/reorder.js";
 import { useNs } from "../core/store.js";
 
 // The Build / flash dialog over ANY tab.  Tk opened it over whatever tab was
@@ -69,11 +70,13 @@ function driveOptions(drives, text) {
 // ------------------------------------------------------------ Build queue (webui/write_queue.py)
 const QMark = ({ r }) => html`<${Chip} kind=${r.warned ? "warn" : r.kind} sm>${r.warned ? "Built, see note" : r.label}<//>`;
 
-function QueueRow({ r, first, last }) {
+function QueueRow({ r, first, last, more }) {
   const iconBtn = (icon, title, method, args, off) => html`<${Button} kind="ghost" size="sm" icon=${icon} title=${title}
     disabled=${off} onClick=${() => call(method, ...args)} />`;
   const waiting = r.state === "waiting", building = r.state === "building";
-  return html`<div class=${cx("wq-row", building && "on")}>
+  return html`<div class=${cx("wq-row", building && "on")} ...${more}>
+    ${waiting ? html`<span class="wq-grip ro-grip" ...${tip("Drag to build it earlier or later, or use the arrows.")}><${Icon} name="grip" /></span>`
+      : html`<span class="wq-grip"></span>`}
     <div class="wq-main">
       <div class="row wq-top"><b>${r.name}</b><span class="dim small">${r.maker}</span>
         ${building ? html`<${Spinner} />` : null}<${QMark} r=${r} />
@@ -96,6 +99,9 @@ export function QueueDialog({ q }) {
   const close = useCloser(() => call("write.queue_close"));
   const rows = q.rows || [];
   const wait = rows.filter((r) => r.state === "waiting");
+  const ro = useReorder({ handle: ".wq-grip", canDrag: (id) => wait.length > 1 && wait.some((r) => r.id === id),
+    order: rows.map((r) => (r.state === "waiting" ? r.id : r.id + " " + r.state)),
+    onDrop: (id, to) => call("write.queue_place", id, to.by, to.after) });
   const status = q.held ? "Starts when the running job ends."
     : q.stopping ? "Stops after this build."
       : q.active ? `Build ${q.at} of ${q.of}. The computer stays awake until the last one ends.` : "";
@@ -111,8 +117,8 @@ export function QueueDialog({ q }) {
       the end. If a build asks something, the queue leaves it for you and goes on to the next one.</p>
     ${q.notices_off ? html`<${Note} kind="warn" icon="warn" action=${html`<${Button} size="sm"
       onClick=${() => call("write.queue_notice_settings")}>Open Windows settings<//>`}>Windows notifications are off, so you won't see a notice when a build ends. The taskbar button flashes instead.<//>` : null}
-    <div class="wq-list">${rows.length
-      ? rows.map((r) => html`<${QueueRow} key=${r.id} r=${r} first=${r === wait[0]} last=${r === wait[wait.length - 1]} />`)
+    <div class="wq-list" ...${ro.list}>${rows.length
+      ? rows.map((r) => html`<${QueueRow} key=${r.id} r=${r} more=${r.state === "waiting" ? ro.row(r.id) : ro.part(r.id)} first=${r === wait[0]} last=${r === wait[wait.length - 1]} />`)
       : html`<${Empty} icon="list">Nothing in the queue yet. Add this project or some of your others.<//>`}</div>
     <div class="row wq-add">
       ${q.here ? html`<${Button} icon="plus" onClick=${() => call("write.queue_add")}
@@ -126,6 +132,46 @@ export function QueueDialog({ q }) {
           ${p.queued ? html`<span class="dim small">In the queue</span>`
             : html`<${Button} size="sm" onClick=${() => call("write.queue_add", p.folder)}>Add<//>`}</div>`)
       : html`<span class="dim small">No other projects yet.</span>`}</div>` : null}
+  <//></div>`;
+}
+
+// ------------------------------------------------------------ Copy to USB stick (webui/write_usb.py)
+export function UsbDialog({ d }) {
+  const busy = d.phase === "copy" || d.phase === "check";
+  const done = d.phase === "done";
+  const close = useCloser(busy ? undefined : () => call("write.usb_close"));
+  useEffect(() => {
+    const t = setInterval(() => call("write.usb_refresh"), 2000);
+    return () => clearInterval(t);
+  }, []);
+  const footer = busy
+    ? html`<span class="grow"></span><${Button} icon="stop" onClick=${() => call("write.usb_cancel")}>Cancel<//>`
+    : html`<span class="grow"></span>
+      ${done || d.phase === "failed" ? html`<${Button} onClick=${() => call("write.usb_again")}>${done ? "Copy to another stick" : "Try again"}<//>` : null}
+      <${Button} kind=${done ? "primary" : undefined} onClick=${() => call("write.usb_close")}>Close<//>
+      ${d.phase === "pick" ? html`<${Button} kind="primary" disabled=${!d.can} onClick=${() => call("write.usb_copy")}>Copy to stick<//>` : null}`;
+  return html`<div onMouseDownCapture=${keepOnBackdrop}><${Modal} title="Copy to USB stick" icon="usb" wide onClose=${close}
+    cls="wu" footer=${footer}>
+    <div class="kv wu-kv">
+      <span class="k">Update</span>
+      <div><div class="mono small wu-path">${d.file}</div><div class="small muted">${d.built}</div></div>
+      <span class="k">Stick</span>
+      <${Select} value=${d.stick} options=${d.sticks} disabled=${d.phase !== "pick"} onChange=${(v) => call("write.usb_pick", v)} />
+      ${d.place ? html`<span class="k">On the stick</span>
+        <div><div class="mono wu-path"><b>${d.place}</b></div>
+          <div class="small muted">${d.unpacks ? "The machine reads this folder, so the update is unpacked into it."
+            : d.in_folder ? "The machine looks for the update in this folder, with this name."
+              : "The machine looks for this name. It goes on the stick itself, not in a folder."}</div></div>` : null}
+    </div>
+    ${d.phase === "pick" ? html`${d.message ? html`<${Note} kind="info">${d.message}<//>` : null}
+      ${d.notes.map((n) => html`<${Note} key=${n.text} kind=${n.kind} icon="warn">${n.text}<//>`)}
+      <p class="small muted wu-line">Your other files stay on the stick. It is never formatted.</p>` : null}
+    ${busy ? html`<div class="wu-run"><div class="row small"><span class="grow">${d.phase === "copy" ? "Copying…" : "Checking the copy…"}</span>
+      <span class="muted">${Math.floor(d.pct)}%</span></div><${Progress} pct=${d.pct} /></div>` : null}
+    ${d.phase === "failed" ? html`<${Note} kind="err" icon="warn">${d.message}<//>` : null}
+    ${done ? html`<${Note} kind="ok" icon="check">${d.message}<//>` : null}
+    ${done && d.steps.length ? html`<div><b>At the machine</b>
+      <ol class="wu-steps">${d.steps.map((t) => html`<li key=${t}>${t}</li>`)}</ol></div>` : null}
   <//></div>`;
 }
 

@@ -17,10 +17,13 @@ import threading
 import time
 
 from ..core import mode_groups as MG   # PAD-2264
+from ..core import block_watch as BW   # PAD-2392
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.pb import custom_modes as PM
+from . import emulate_pb_core as pbc
 from . import modes_maker_views as MV
+from .modes_blockwatch import rig_helper
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
@@ -131,6 +134,7 @@ class PbModesMixin:
             st["points_round"] = 0
             st["game_name"] = port.get("title") or ""
         self.set(pb=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     def _pb_blocks_state(self, port):
         """PAD-2035: the open blocks mode: its program, what the editor offers on this game, what is wrong with it."""
@@ -263,6 +267,7 @@ class PbModesMixin:
         st = dict(self.get("pb") or {})
         st.update(parts)
         self.set(pb=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     # ------------------------------------------------------------------ rpcs
     @rpc
@@ -497,9 +502,14 @@ class PbModesMixin:
         _modes, problems = PM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        vm = PM.stage_try(label, self._pb_try_base())
+        watch = BW.Watched()                    # PAD-2392: the blocks modes say which block runs
+        vm = PM.stage_try(label, self._pb_try_base(), watch=watch)
+        watch.mark(vm)
         emu = self.window.service("emulate_pb")
         if emu is None or not hasattr(emu, "launch_file"):
             raise ValueError("the Emulate PB tab is not in this app")
         self.window.select_tab("emulate_pb")
-        return bool(emu.launch_file(stock, vm_dir=vm))
+        if not emu.launch_file(stock, vm_dir=vm):
+            return False
+        self._watch_begin("pb", label, watch, rig_helper(pbc, watch.run, kind=pbc.kind_of(stock)))
+        return True

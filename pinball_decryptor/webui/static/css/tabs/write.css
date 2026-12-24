@@ -113,8 +113,17 @@ html.bp-640 .wr-frow > .lbl { grid-column: 1 / 3; }
 .wq-proj { padding: 7px 0; align-items: center; }
 .wq-row + .wq-row, .wq-proj + .wq-proj { border-top: 1px solid var(--line); }
 .wq-row.on { background: var(--accent-soft); }
+.wq-grip { flex: 0 0 16px; align-self: center; color: var(--ink-3); display: inline-flex; }
 .wq-main { flex: 1; min-width: 0; }
 .wq-top { gap: 8px; flex-wrap: wrap; }
 .wq-path { overflow-wrap: anywhere; }
 .wq-note { white-space: pre-line; max-height: 150px; overflow: auto; margin-top: 4px; user-select: text; }
 .wq-acts { gap: 2px; flex: none; }
+
+/* the Copy to USB stick window */
+.modal.wu .bd { display: flex; flex-direction: column; gap: 12px; }
+.wu-kv { align-items: start; }
+.wu-path { overflow-wrap: anywhere; }
+.wu-line { margin: 0; }
+.wu-run { display: flex; flex-direction: column; gap: 6px; }
+.wu-steps { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }

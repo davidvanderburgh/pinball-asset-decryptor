@@ -292,3 +292,15 @@ def test_bake_patches_a_shipped_user_file(tmp_path):
     d = DS.read("ap", str(proj))
     assert {r["name"]: r for r in d.rows}[
         "Standard/Tilt Warnings"]["default"] == 4
+
+
+def test_a_choice_shows_as_itself_not_its_position():
+    from pinball_decryptor.webui.tabs import defaults as D
+    row = {"kind": "enum", "min": 0, "max": 2, "default": 0,
+           "labels": ["1", "1.5", "2"]}
+    assert D.fmt_value(row, 0) == "1" and D.all_value_text(row, 1) == "1.5"
+    assert [o["label"] for o in D.DefaultsTab._editor(row)["options"]] \
+        == ["1", "1.5", "2"]
+    # Stern's own menu counts its choices
+    assert D.fmt_value(dict(row, labels={0: "English", 1: "German"}), 1) \
+        == "1 - German"

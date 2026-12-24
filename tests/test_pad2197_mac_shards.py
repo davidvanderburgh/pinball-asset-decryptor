@@ -45,7 +45,7 @@ def test_a_merge_still_runs_one_linux_job_only():
 
 def test_only_the_macos_step_is_split():
     steps = {s.get("name"): s for s in _tests_job()["steps"]}
-    mac, linux = steps["Run tests (macOS)"], steps["Run tests (Linux)"]
+    mac, linux = steps["Test suite (macOS)"], steps["Test suite (Linux)"]
     assert mac["env"]["PAD_TEST_SHARD"] == "${{ matrix.shard }}/2"
     assert "PAD_TEST_SHARD" not in (linux.get("env") or {})
     assert "PAD_TEST_SHARD" not in linux["run"]

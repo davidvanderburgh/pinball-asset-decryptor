@@ -51,6 +51,9 @@ export function MachineReplay({ s, ns = "emulate" }) {
           onClick=${() => go("mreplay_start")}>Start replay<//>
         <${Button} size="sm" disabled=${!live} onClick=${() => go("mreplay_stop")}
           title="Stops feeding the switches. The game is stopped and the rig is free again.">Stop<//>
+        ${spooky ? null : html`<${Button} size="sm"
+          onClick=${() => call("ui.select_tab", "network").then(() => call("network.timeline_open_emulator"))}
+          title="Shows a game the emulator recorded on this computer as a timeline, and plays it back.">Open an emulator game<//>`}
       </div>
       ${run ? html`<div class="stack">
         <span class="small">${run.line}${run.slot ? ` (rig ${run.slot})` : ""}</span>

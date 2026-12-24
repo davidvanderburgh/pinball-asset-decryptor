@@ -501,10 +501,14 @@ class Night:
         return out
 
     def live(self, match, next_up):
-        """The game being played on the match's machine, when it is this match's as far as can be told, else None."""
+        """The game being played on the match's machine, when it is this match's as far as can be told, else None.
+        During ball 1 a game with fewer players than the match still fits: they may be pressing Start, and some machines
+        (Pinball Brothers, Spooky's Unity games) only count a player when that player's first ball starts."""
         g = self._live.get(match["machine"])
-        if (g is None or match["id"] not in next_up or self._clock() - g["at"] > GAME_SILENT
-                or g["players"] != len(match["players"])):
+        if g is None or match["id"] not in next_up or self._clock() - g["at"] > GAME_SILENT:
+            return None
+        missing = len(match["players"]) - g["players"]
+        if missing < 0 or (missing and g["ball"] > 1):
             return None
         return g
 

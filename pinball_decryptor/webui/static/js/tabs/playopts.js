@@ -88,9 +88,45 @@ function Overview({ p, s, setLevels }) {
           ${s.cap_words ? html`<span class="grow"></span><${Button} size="sm" icon="list" onClick=${() => setLevels("words")}
             title="Lists every callout with its words. Play one and correct what it says.">Check the words<//>` : null}
         </div>
+        ${s.cap_on && s.cap_note_kind !== "err" ? html`<${CaptionLook} s=${s} />` : null}
       <//>` : null}
     </div>` : null}
     ${!subs.length && (s.hand_shown || s.diff_shown) ? html`<div class="po-grid"><${HandicapCards} s=${s} setLevels=${setLevels} /></div>` : null}`;
+}
+
+/* PAD-2410: how the captions look: each choice, and a picture of the game's screen (1360 x 768) with one on it, drawn
+   from the numbers the machine draws with (pad_mode_runtime.c cap_draw) */
+const CAP_SAMPLE = "Captions look like this";
+
+function CaptionLook({ s }) {
+  const looks = s.cap_looks || [], look = s.cap_look || {};
+  const pick = (key) => ((looks.find((l) => l.key === key) || { choices: [] }).choices[look[key]] || {}).data;
+  const [px, line] = pick("size") || [44, 52];
+  const alpha = pick("back") || 0;
+  const u = (n) => `calc(${n} * 100cqw / 1360)`;
+  const e = px / 15;
+  const ring = [-1, 0, 1].flatMap((x) => [-1, 0, 1].filter((y) => x || y).map((y) => `${u(x * e)} ${u(y * e)} 0 #000`)).join(",");
+  return html`<div class="cap-look">
+    ${looks.map((l) => html`<div class="cap-look-row" key=${l.key} role="radiogroup" aria-label=${"Caption " + l.name.toLowerCase()}>
+      <span class="lbl">${l.name}</span>
+      <div class="row po-presets">
+        ${l.choices.map((c, n) => html`<label key=${n} class="chk">
+          <input type="radio" name=${"po-cap-" + l.key} data-look=${l.key} data-value=${n} checked=${look[l.key] === n}
+            onChange=${() => call("modes.set_caption_look", l.key, n)} />
+          ${l.key === "color" ? html`<i class="cap-look-dot" style=${{ background: `rgb(${c.data.join(",")})` }}></i>` : null}
+          <span>${c.name}</span></label>`)}
+      </div>
+    </div>`)}
+    <div class="cap-look-pic" role="img" aria-label="How the captions look on the game's screen">
+      <div class=${cx("cap-look-words", pick("place") === "top" && "top")}
+        style=${{ fontSize: u(px), lineHeight: u(line), padding: `${u(10)} ${u(24)}`, background: `rgba(0,0,0,${alpha})`,
+                 color: `rgb(${(pick("color") || [255, 255, 255]).join(",")})`, textShadow: alpha ? "none" : ring }}>${CAP_SAMPLE}</div>
+    </div>
+    <div class="row"><span class="small muted">The operator menu gets a row for each, starting on what you pick here.</span>
+      <span class="grow"></span>
+      ${s.cap_look_own ? html`<${Button} size="sm" onClick=${() => call("modes.reset_caption_look")}
+        title="Puts size, place, color and background back to how captions look out of the box.">Reset<//>` : null}</div>
+  </div>`;
 }
 
 /* PAD-2061: the game difficulty for every player, then each player's handicap on top of it */

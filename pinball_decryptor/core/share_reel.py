@@ -40,6 +40,8 @@ ORIGINAL, BEFORE, NEW = "Original", "Before", "Retheme"
 
 _LOOK_W, _LOOK_H, _LOOK_FPS, _LOOK_SECONDS = 32, 18, 2, 30
 _DARK, _WHITE, _SAME = 20.0, 215.0, 4.0     # mean luma of a dark and of a washed-out frame; mean difference of two clips that look the same
+#: a folder whose sounds are spoken
+_VOICES = re.compile(r"voice|callout|speech|dialog|(?:^|/)vox?(?:/|$)", re.IGNORECASE)
 _NOISE = 0.25                               # how alike samples two apart are: real sounds 0.4 up, white noise under 0.1
 _BG, _PANEL, _INK, _MUTED, _ACCENT = (13, 14, 20), (24, 26, 36), (245, 245, 248), (160, 164, 178), (255, 138, 38)
 
@@ -122,7 +124,9 @@ class _Project:
         self.staged = staged_changes.load(folder) or {}
         self.origin = asset_origin.origins(folder)
         self.baseline = {k.replace("\\", "/"): v for k, v in (RM._hook(read_baseline_any, folder) or {}).items()}
-        self.assets = [a for a in assets if a["replaced"] and not a["unused"]]
+        at = RM._hook(mfr.game_paths, folder) or {}
+        self.assets = [dict(a, at=at.get(a["rel"], a["rel"])) for a in assets if a["replaced"] and not a["unused"]]
+        self.clips = [a for a in assets if a["kind"] == RM.CLIPS]
         against = self.origin.get("against") or ""
         self.ref = against if os.path.isdir(against) else ""
         self.ref_baseline = {k.replace("\\", "/"): v for k, v in (
@@ -405,10 +409,19 @@ def _said(folder):
         return {}
 
 
+def _kind(a):
+    """The kind of the asset *a* as the reel shows it.  Only Stern's sounds are typed as callouts by their names; the
+    other makers' are by length alone, so a sound in a folder of voices (``assets/sound/voice/...``,
+    ``dialog_04_010 .../``) is a callout here, however long.  The folder is the game's own (``at``)."""
+    if a["kind"] in (RM.SOUNDS, RM.MUSIC) and _VOICES.search(a.get("at", a["rel"]).rpartition("/")[0]):
+        return RM.CALLOUTS
+    return a["kind"]
+
+
 def _choose_callouts(pro):
     from .name_memory import split_decode_name
     said, out = _said(pro.folder), []
-    for a in _spread([a for a in pro.assets if a["kind"] == RM.CALLOUTS]):
+    for a in _spread([a for a in pro.assets if _kind(a) == RM.CALLOUTS]):
         if len(out) >= CALLOUTS:
             break
         pro.check()
@@ -422,7 +435,7 @@ def _choose_callouts(pro):
         if not 0.4 <= seconds <= 8 or not _usable(x, sure=not own):
             continue
         parts = split_decode_name(rel.rsplit("/", 1)[-1])
-        words = said.get(rel.lower()) or (re.sub(r"[\s_]+", " ", parts[1]) if parts else _nice_name(rel))
+        words = said.get(rel.lower()) or (re.sub(r"[\s_]+", " ", parts[1]) if parts else _nice_name(a["at"]))
         if words and not own:
             words = "In place of: " + words         # these are the words of the callout it replaced
         out.append(Callout(rel, path, words, seconds))
@@ -434,13 +447,19 @@ def _choose_songs(pro):
     from .audio import detect_audio_info
     modes = (staged_changes.sound_modes_of(pro.staged) or {}).get("slots") or {}
     lanes = {}
-    for a in _spread([a for a in pro.assets if a["rel"].startswith("audio/") or a["rel"] in modes]):
+    # a sound beside a clip of the same name is that clip's own soundtrack, not a song
+    def stem(a):                                        # Dutch Pinball: clip.cdmd, clip.wav and clip.family.wav
+        return re.sub(r"\.family$", "", os.path.splitext(a["rel"])[0].lower())
+
+    clips = set(map(stem, pro.clips))
+    for a in _spread([a for a in pro.assets if a["kind"] in (RM.MUSIC, RM.SOUNDS, RM.CALLOUTS)
+                      and stem(a) not in clips]):
         rel = a["rel"]
-        if a["kind"] == RM.MUSIC:
+        if _kind(a) == RM.MUSIC:
             p = pro.new_file("audio", rel)
             if p:
                 lanes.setdefault("", []).append((rel, p, bool(pro.picked("audio", rel))))
-        if a["kind"] in (RM.MUSIC, RM.SOUNDS):
+        if _kind(a) in (RM.MUSIC, RM.SOUNDS):
             for key, p in sorted((modes.get(rel) or {}).items()):
                 if os.path.isfile(p):
                     lanes.setdefault(re.match(r"\D*\d*", key).group(0), []).append((rel, p, True))
@@ -485,7 +504,7 @@ _COUNT_WORDS = {RM.CLIPS: ("clip", "clips"), RM.CALLOUTS: ("callout", "callouts"
 
 
 def _counts(assets):
-    n = Counter(a["kind"] for a in assets)
+    n = Counter(map(_kind, assets))
     return ["%s %s" % (format(n[k], ","), _COUNT_WORDS[k][n[k] != 1])
             for k in (RM.CLIPS, RM.MUSIC, RM.CALLOUTS, RM.SOUNDS, RM.PICTURES, RM.TEXT) if n[k]]
 
@@ -514,6 +533,8 @@ def plan(project, mfr, title="", card="", assets=None, cancel=None, progress=Non
             raise Cancelled() from None
     pro = _Project(project, mfr, assets, check)
     pro.check_quiet = quiet
+    if not pro.clips:
+        raise ReelError("This project has no clips that can be replaced, so there is no video to make.")
     if not any(a["kind"] == RM.CLIPS for a in pro.assets):
         raise ReelError("No clip of this project is replaced yet, so there is nothing to show.")
     scratch = pad_temp.mkdtemp(prefix="pad_reel_")

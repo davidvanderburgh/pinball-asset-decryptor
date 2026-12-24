@@ -980,6 +980,21 @@ def project_is_spike3(project):
         return False
 
 
+def project_from_spike3(project):
+    """PAD-2355: :func:`project_is_spike3`, and for a card that is not on this PC any more, Stern's own file name for
+    it (``..._spike3.Release...``)."""
+    from ...plugins.stern import mode_project as MP
+    try:
+        got = MP.project_card(project) if project else None
+        card = getattr(got, "image", "") if got is not None else ""
+        if card and not os.path.isfile(card):
+            return "spike3" in os.path.basename(card.replace("\\", "/")).lower()
+    except Exception:                                   # noqa: BLE001 - unknown: Spike 2
+        return False
+    # parity: dispatch, a Spike 3 program has its own 64-bit reader
+    return project_is_spike3(project)
+
+
 def project_added(project):
     """PAD-1448: ``(addable, added, why)``: whether the card *project* was made from can take cabinet lights the owner
     adds (its port says where its light tables are: cab_shows.addable), the project's choice (cab_shows.norm_added),

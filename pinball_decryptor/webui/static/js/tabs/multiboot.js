@@ -5,11 +5,13 @@
 // headless (webui/multiboot_panel.py); every button calls the same panel
 // method its Tk widget did.  Status: docs/plans/web_ui_tabs/multiboot.md.
 
-import { html, Roll, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check, Table, Modal, Note, openMenu,
+import { html, Roll, useEffect, useLayoutEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check, Table, Modal, Note, openMenu,
          menuOpen, InfoBadge, tip, Icon, mediaUrl, call, setField, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { Booting } from "../core/booting.js";
 import { MenuWifi } from "../core/menu_wifi.js";
+import { still } from "../core/motion.js";
+import { bandSig, GONE_MS, slideBands } from "../core/bandslide.js";
 
 export const css = true;
 
@@ -246,10 +248,23 @@ function Screen({ pv, tipText, busy, openFull, full }) {
     if (pv.working) booted.current = true;
     else if (booted.current && f) { booted.current = false; setReveal((n) => n + 1); }
   }, [pv.working, f && f.src]);
+  // The machine's menu cuts from one game to the next in a single frame (PAD-2351), so nothing slides or fades here.
+  // What a press needs is the picture at once: the other cards' are fetched and decoded before they are asked for.
+  const held = useRef(new Map());
+  const near = (pv.near || []).join("|");
+  useEffect(() => {
+    const keep = new Map();
+    for (const src of pv.near || []) {
+      let im = held.current.get(src);
+      if (!im) { im = new Image(); im.src = mediaUrl(src); if (im.decode) im.decode().catch(() => {}); }
+      keep.set(src, im);
+    }
+    held.current = keep;
+  }, [near]);
   let inner;
   if (f) {
     inner = html`<div class=${cx("mb-frame", reveal && "crt-on")} key=${"crt" + reveal}>
-      <img src=${mediaUrl(f.src)} alt="The boot menu, as the selector drew it" draggable="false" />
+      <img src=${mediaUrl(f.src)} alt="The boot menu, as the selector drew it" draggable="false" decoding="sync" />
       ${(pv.clips || []).map((c) => html`<img class="mb-clip" key=${c.i} alt="" draggable="false"
         src=${mediaUrl(c.src) + "&v=" + c.v}
         style=${`left:${(100 * c.x) / f.w}%;top:${(100 * c.y) / f.h}%;width:${(100 * c.w) / f.w}%;height:${(100 * c.h) / f.h}%`} />`)}
@@ -461,18 +476,44 @@ function CustomModesRow({ s }) {
   </div>`;
 }
 
+// The bar's bands.  The last ones stay up, dimmed, while the card is measured again, so the new ones have something to
+// slide from.
+function useBands(z) {
+  const mem = useRef({ sig: "", list: [] });
+  const [, again] = useState(0);
+  const m = mem.current;
+  if (z.known) {
+    const next = z.bands || [], sig = bandSig(next);
+    if (sig !== m.sig) { m.list = still() ? next : slideBands(m.list, next); m.sig = sig; }
+  } else if (!z.measuring) { m.list = []; m.sig = ""; }
+  const box = useRef(null);
+  useLayoutEffect(() => {
+    if (!m.list.some((b) => b.fresh)) return;
+    void (box.current && box.current.offsetWidth);     // the new bands are laid out at no width first
+    m.list = m.list.map((b) => (b.fresh ? { ...b, fresh: false } : b));
+    again((n) => n + 1);
+  }, [m.sig]);
+  useEffect(() => {
+    if (!m.list.some((b) => b.gone)) return undefined;
+    const t = setTimeout(() => { m.list = m.list.filter((b) => !b.gone); again((n) => n + 1); }, GONE_MS);
+    return () => clearTimeout(t);
+  }, [m.sig]);
+  return [m.list, box];
+}
+
 function SizeStrip({ s, w }) {
   const z = s.size || {};
   const again = () => call("multiboot.remeasure");
+  const [bands, box] = useBands(z);
   return html`<div class="row wrap mb-size">
     <div class="row mb-size-head" onClick=${again} ...${tip(z.tip)}>
       <span class="lbl nw">${noColon(w.medium_needed)}</span>
       <b class=${cx("nw", z.over && "err-ink")}><${Roll}>${z.head}<//></b>
     </div>
-    <div class=${cx("mb-bar", z.measuring && !z.frac && "thinking")} onClick=${again} role="img"
+    <div ref=${box} class=${cx("mb-bar", z.measuring && !z.frac && "thinking", !z.known && "old")} onClick=${again} role="img"
       aria-label=${z.known ? z.detail : "Not measured"} ...${tip(z.tip)}>
-      ${z.known ? (z.bands || []).map((b, i) => html`<i key=${i} class=${"b-" + b.kind} style=${`width:${b.pct}%`}>
-        ${b.saved_pct ? html`<em style=${`width:${b.saved_pct}%`}></em>` : null}</i>`) : null}
+      ${bands.map((b) => html`<i key=${b.key} class=${"b-" + b.kind} style=${`width:${b.fresh ? 0 : b.pct}%`}>
+        ${b.saved_pct ? html`<em style=${`width:${b.saved_pct}%`}></em>` : null}</i>`)}
       ${z.known && z.cap_pct != null ? html`<i class="b-over" style=${`left:${z.cap_pct}%`}></i>` : null}
       ${z.measuring && z.frac ? html`<i class="b-prog" style=${`width:${z.frac * 100}%`}></i>` : null}
     </div>

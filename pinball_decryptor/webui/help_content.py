@@ -1011,6 +1011,8 @@ HELP_CONTENT = {
             "- After a click in **Layers** or **Contents**, Up and Down pick the row "
             "above or below (Shift+Up/Down in Layers takes a range).\n"
             "- Drag to move, drag a corner to resize, arrows to nudge (Shift: 10 px).\n"
+            "- **Fan out**, by the preview, spreads the layers apart so you can see what is "
+            "under what. Click a layer to pick it and the scene folds flat again.\n"
             "- **Snap** under the preview: **Snap to grid** (pick the **Grid size**) and "
             "**Snap to other parts** pull what you drag onto the grid, or onto the edges and "
             "middles of the other pictures, lines of text and the screen, a pink line showing "

@@ -298,7 +298,7 @@ class BOFManufacturer(Manufacturer):
                        "game's text is read from its scenes and scripts.")
 
     def version_layout(self, assets_dir):
-        from .source_converter import EditableLayout
+        from .version_layout import EditableLayout
         return EditableLayout(self.key)
 
     def game_words(self, assets_dir):

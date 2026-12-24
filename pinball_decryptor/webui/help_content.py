@@ -2628,8 +2628,6 @@ HELP_CONTENT = {
          "come along, ready for the next Build.\n"
          "- Music modes come along too: the pack holds their files, and Import puts "
          "them in the project's **Music mode files** folder.\n"
-         "- Your own modes come along on every maker that has a Modes tab. If you already "
-         "have a different mode of the same name, PAD asks which one to keep.\n"
          "- Files swapped on the Partitions tab (like SternLogo.png) can't be applied: "
          "Import puts them in the project's **card_files** folder for one right-click "
          "**Replace** there."),
@@ -5195,6 +5193,12 @@ PREVIEW_HELP = {
 }
 
 # PAD-1658: the Video modes tab rides the mode maker's switch
+PREVIEW_HELP["modes"]["Mod Pack"] = [
+    ("Modes",
+     "Your own modes come along on every maker that has a Modes tab. If you already "
+     "have a different mode of the same name, PAD asks which one to keep."),
+]
+
 PREVIEW_HELP["modes"]["Video Modes"] = [
     ("What it's for", [
         "A video mode is a short game on the machine's screen, played with the left and right flipper buttons and "

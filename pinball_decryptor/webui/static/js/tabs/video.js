@@ -8,6 +8,7 @@ import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Page
          WAITING_TIP }
   from "../core/ui.js";
 import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
+import { rowMin } from "../core/colfit.js";
 import { skelRows } from "../core/skeleton.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { useNs } from "../core/store.js";
@@ -1339,33 +1340,12 @@ export default function VideoTab() {
   const modesCol = !!(md.ready && (md.list || []).length);
   // PAD-1232: Vs stock, once a clip has a replacement to compare
   const fitCol = allRows.some((r) => r.fit);
-  const minWidth = 30 + ["rel", "len", "res", "fmt", "aud", "org", "rep"].concat(showMarks(s) ? ["mark"] : [], fitCol ? ["fit"] : [], modesCol ? ["modes"] : []).reduce((a, k) =>
-    a + (tuned[k] ? Math.max(36, tuned[k]) : FLEX.includes(k) ? COL_MIN[k] : fit[k]), 0) + fit.conv
-    + (colorCol ? fit.col + 10 : 0) + (modesCol ? 8 : 7) * 10 + 20;
-  const dragFrom = useRef(null);
-  const onGripDown = (e) => {
-    const t = e.target;
-    if (!t || !t.classList || !t.classList.contains("col-grip")) return;
-    const hdr = t.closest(".th");
-    if (!hdr) return;
-    const m = {};
-    [...hdr.children].forEach((c, n) => { if (columns[n]) m[columns[n].key] = Math.round(c.getBoundingClientRect().width); });
-    dragFrom.current = m;
-  };
+  // a dragged column's width, never under its minimum
   const onResize = (out) => {
-    // save only the column the drag changed (Tk _save_tree_columns); the
-    // table measures on-screen pixels, the page lays out in zoom-free ones
-    const before = dragFrom.current || {};
-    dragFrom.current = null;
-    const z = zoomOf();
-    const changed = {};
-    for (const k in out) {
-      if (k === "play" || k === "_fill" || before[k] == null || Math.abs(out[k] - before[k]) < 1) continue;
-      changed[k] = Math.max(COL_MIN[k] || 36, Math.round(out[k] / z));
-    }
-    if (!Object.keys(changed).length) return;
-    setTuned((t) => ({ ...t, ...changed }));
-    call("video.save_widths", changed);
+    const w = {};
+    for (const k in out) w[k] = Math.max(COL_MIN[k] || 36, out[k]);
+    setTuned((t) => ({ ...t, ...w }));
+    call("video.save_widths", w);
   };
 
   const columns = [
@@ -1602,11 +1582,11 @@ export default function VideoTab() {
         </span>
       </div>
       <${SetStrip} what="clips" />
-      <div class="vid-tblwrap" ref=${scrubRef} onMouseDownCapture=${onGripDown}>
+      <div class="vid-tblwrap" ref=${scrubRef}>
         <${Table} cls="vid-tbl" columns=${columns} rows=${rows} rowKey=${(r) => r.rel} rowHeight=${ROW_H}
           selected=${selected} onSelect=${onSelect} onActivate=${(r) => choose(r.rel)} onContext=${onContext}
           sort=${s.sort} onSort=${(k) => call("video.sort", k)}
-          resizable widths=${tuned} onResize=${onResize} style=${`--vid-minw:${Math.round(minWidth)}px`}
+          resizable keepOthers widths=${tuned} onResize=${onResize} style=${`--vid-minw:${rowMin(columns, tuned)}px`}
           rowClass=${(r) => cx(r.w && "row-waiting", r.rep_cls === "stray" && "vid-foreign")}
           onFileDrop=${(r) => dropOn(r.rel)} landing=${landing} waiting=${isWaiting}
           empty=${emptyNode} />

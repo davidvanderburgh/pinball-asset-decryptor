@@ -20,6 +20,7 @@
 .aud-tblwrap:focus-within .tbl .tr.sel { background: var(--sel); }
 .aud-tbl { flex: 1 1 auto; min-height: 160px; font-size: 13px; }
 .aud-tbl .tr { gap: 10px; padding: 0 12px 0 8px; }
+.aud-tbl .scroller > * { min-width: var(--aud-minw, 0); }   /* wider than the window: every row runs the whole way */
 /* headers: the core Table's (sort button + a .col-grip on the column's right
    edge); numeric ones sit right over their right-aligned values, Loop / Full
    centred over their boxes as the Tk headings were; the play column has no

@@ -16,6 +16,7 @@
    open) so the preview's headings and keep-size row still show */
 .img-tbl { --img-tbl-min: clamp(150px, calc(100cqh - 300px), 220px); flex: 1 1 var(--img-tbl-min); min-height: var(--img-tbl-min); }
 .img-tbl .tr { gap: 10px; }
+.img-tbl .scroller > * { min-width: var(--img-minw, 0); }   /* wider than the window: every row runs the whole way */
 .img-tbl .tr.img-grow { background: var(--panel-2); }
 .img-tbl .tr.img-grow.sel { background: var(--sel); }
 .img-thcell { display: flex; align-items: center; justify-content: center; overflow: visible !important; }

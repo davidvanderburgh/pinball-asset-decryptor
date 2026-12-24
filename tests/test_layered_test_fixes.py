@@ -83,6 +83,7 @@ def test_the_clip_is_placed_on_a_stage_sized_canvas(tmp_path, monkeypatch):
         def poll(self):
             return 0
 
+    monkeypatch.setattr("pinball_decryptor.core.audio.find_ffmpeg", lambda: "ffmpeg")   # it asks ffmpeg itself
     monkeypatch.setattr(subprocess, "Popen", P)
     out = LT.place_clip("in.mp4", str(tmp_path / "out.mp4"), (1.06468, 1.06467, -43.0, -98.0), (1360, 768), fps=30)
     vf = seen["cmd"][seen["cmd"].index("-filter_complex") + 1]

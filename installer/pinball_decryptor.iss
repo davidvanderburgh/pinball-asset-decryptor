@@ -241,7 +241,8 @@ Source: "{#ProjectDir}\tools\proc_modes\*"; DestDir: "{app}\tools\proc_modes"; \
 ; pbio_emu (the sound relay), jjp_emu and spike2_emu, all listed above.
 ; cgc_emu\modes is the Modes tab's (PAD-2162): the port maker and checker
 ; (mkcgcmodes.py), every game's port (ports/*.json) and the example modes.  The
-; rules host the Write tab and Try it compile is plugins\cgc\padrules_cgc.c.
+; rules host the Write tab and Try it compile is plugins\cgc\padrules_cgc.c
+; (padrules_z5.c on Cactus Canyon).
 Source: "{#ProjectDir}\tools\cgc_emu\*"; DestDir: "{app}\tools\cgc_emu"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.img"

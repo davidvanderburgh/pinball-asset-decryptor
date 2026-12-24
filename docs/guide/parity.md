@@ -151,7 +151,6 @@ Ticked, with more on the way:
 - **Modes** (AP): still missing Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge (PAD-2375).
 - **Modes** (Spike 3): still missing AC/DC Remastered (PAD-2378).
 - **Practice mode** (Spike 3): it is not on every title yet (PAD-2379).
-- **Modes** (CGC): still missing Cactus Canyon and Tales of the Arabian Nights (PAD-2384).
 - **Play Statistics** (Spike 3, Spike 2): still missing numbers for each player (PAD-2394).
 - **Share reel** (AP, BoF, DP, JJP, Pedretti, PB, Spooky, Spike 3): still missing a check on real games of these makers (PAD-2407).
 - **League night** (AP, BoF, DP, JJP, PB, Spooky, Spike 3): still missing a check on real games of these makers (PAD-2412).

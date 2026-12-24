@@ -162,3 +162,42 @@ by the network update check.
 
 No emulator runs a Pi 5 TOTAN, so the rebuilt files were proven by decoding
 them again and comparing bytes, not by playing them on the machine.
+
+## Custom modes: the map and how to prove it (PAD-2384)
+
+Not in the app yet. `pp` is the same engine as Cactus Canyon's `pin`, so the
+rules host (`plugins/cgc/padrules_z5.c`) and the shared core fit it. What
+follows was read from `pp` 0.992 (sha256 11fcf06f…), which has its symbols.
+
+- **The same, found by name:** `NVP_get_scores` 0x167dec, `z5_nvram_read`
+  0x168158, `sys` 0x777540, `sys_get_players` 0x18242c, `sys_get_player_up`
+  0x182490, `sys_get_ball` 0x18255c, `z5_sw_get` 0x15ce2c (0 to 0x50),
+  `z5_sol_fire` 0x15be88, `z5_sol_hold` 0x15bfec, `z5_sol_off` 0x15bf54,
+  `sys_sound_req` 0x198458, `z5_gameloop` 0x1523b8,
+  `game_gameloop_post_sleep` 0xaa5dc. Names are in `hook_switch_names`
+  0x329b50, `hook_lamp_names` 0x32a3b0 and `hook_coil_names` 0x328b00.
+- **Different offsets:** the ball is at `sys` + 0x170, not + 0x120. Use the
+  getters.
+- **Different lamps:** there is no `z5_lamp_override` and no
+  `*_wms_to_cgc_map`. Lamps are colour LEDs: `sys_lamp_on(lamp, matrix)`
+  0x1884e0, `g_lamp_matrix` 0x76fc58, `an_lamp_to_led_map` 0x251f78,
+  `z5_led_isr` 0x14f650. A mode's lamps have to be put on after the game
+  writes its LEDs. That path is not read yet.
+- **Loading the library:** the service starts `/home/pi/pp.sh`, and an update
+  only writes inside `/home/pi/pp`, so it cannot change that script. The idea
+  to test is adding the library to `pp`'s own needed-library list. Read
+  `update/game-updater-v2/game-update.sh` first (its checksum, file list and
+  what it does when a start fails).
+
+It starts without a Raspberry Pi: `scripts/totan_boot_pad2384.sh` runs `pp`
+under `qemu-aarch64` from a public SD image, past "load end" and
+`sys_setup()` into its main loop, without its FAST boards. Left to do, in
+order:
+
+1. **A picture.** Frames are blank. The first suspect is the display stand-in
+   (`scripts/totan_shim_pad2384.c`), which keeps its own buffer number.
+2. **Switches.** Stand in for the FAST boards on `/dev/ttyAMA2` to `4`, or
+   set the switch entries in memory.
+3. **A game.** Start one, then read score, players and ball by the getters.
+4. **Lamps.** Prove the LED path, then run the same host with a TOTAN port:
+   score, lamps and shots, the checks Cactus Canyon passed.

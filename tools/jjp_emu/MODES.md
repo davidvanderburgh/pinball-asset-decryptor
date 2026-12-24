@@ -1677,7 +1677,8 @@ Chicago Gaming remakes of Medieval Madness, Attack From Mars and Monster Bash.
 One rules core, `tools/padvm/padrules.h`, runs them. Each platform hosts it in
 the game's own program: on Spike 1 inside the grown game program
 (`tools/padvm/s1/padrules_s1.h`), and on Chicago Gaming in a library the Write
-tab compiles into the card (`plugins/cgc/padrules_cgc.c`).
+tab compiles into the card (`plugins/cgc/padrules_cgc.c`, and
+`plugins/cgc/padrules_z5.c` on Cactus Canyon).
 
 The keys are the Phase 2 set: `start`, `start_count`, `start_on`, `shots`,
 `points`, `seconds`, `complete`, `complete_points`, `lamps`, `lamp_blink`,
@@ -1696,10 +1697,16 @@ says why it is not there.
   (`sound_016c`). Attack From Mars runs the older remake program, which has
   no sound call a mode can use, so its modes play no sounds. Build puts the modes into the project, and the Write tab
   compiles them into `pad_mods/pad_rules.so` and adds its line to
-  `launch.sh`. There is no Try it, and `ball_save`, `start_on` and `panel` are
-  not available: the ROM keeps its ball save, ball starts and display to
-  itself. Cactus Canyon and Pulp Fiction run a different program and are
-  left out.
+  `launch.sh`. Try it plays them in the Emulate tab. `ball_save`, `start_on`
+  and `panel` are not available: the ROM keeps its ball save, ball starts and
+  display to itself. Pulp Fiction runs a different program and is left out.
+- **Cactus Canyon** (Chicago Gaming, version 1.1.3 only). Its game program is
+  not a ROM in an emulator, so its port is read from the program's own tables
+  (`"host": "z5"`). Switches keep their WPC matrix numbers, lamps have the
+  game's names, and sounds are the game's own numbers (`sound_259`).
+  `start_on` works, `ball_save` and `panel` do not. The library's line goes
+  into `service.sh`. While a video mode plays, a custom mode waits and then
+  goes on with the time it had left.
 
 ## How a mode behaves
 

@@ -12732,7 +12732,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "records": ([r["name"] for r in rec_list] if getattr(mode_plan, "records_file", "") else []),
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
                 # Simon (2026-12-09): the service menu's own settings (settings.cfg: sub-pages, MORE SETTINGS)
-                "service_menu": bool(getattr(mode_plan, "settings_file", "")),
+                # PAD-2339: and the quiet hours' and the start menu countdown's rows, which keep Insider Connected too
+                "service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "startmenu_file")),
                 # (Simon, 2026-12-16: and the themes with a video look or music of their own)
                 "themes": ([scenes_sets["names"][n - 1] for n in sorted(
                     {n for per in (scenes_sets.get("scenes") or {}).values() for n in per}

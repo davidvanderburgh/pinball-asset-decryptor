@@ -185,3 +185,12 @@ def test_it_is_offered_on_spike_2_and_travels_with_the_project():
     assert not Q.offered(SimpleNamespace(key="stern", _era="spike3")) and not Q.offered(SimpleNamespace(key="jjp"))
     assert Q.STAGED_KEY in project_bundle.SETTINGS_CARRY and Q.STAGED_KEY in project_carry.NAMES
     assert json.dumps(Q.clean(None))
+
+
+def test_a_card_with_only_quiet_hours_is_not_said_to_leave_insider_connected(monkeypatch):
+    from pinball_decryptor.plugins.stern import engine as E, mode_write as MW
+    told = {}
+    monkeypatch.setattr(MW, "install_p2", lambda *a, **k: told.update(k))
+    E._install_modes("card.raw", {"names": [], "payload": {}, "p2_epoch": 0, "service_menu": True, "files": [], "sidx": ""},
+                     set(), set(), lambda *a, **k: None)
+    assert told["who"] == "Service menu settings" and told["modes"] is False

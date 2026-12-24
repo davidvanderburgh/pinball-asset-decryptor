@@ -47,7 +47,8 @@ def test_the_write_says_only_when_the_card_has_no_modes():
     src = inspect.getsource(E)
     assert 'if settings_cfg and not (mode_list or code_list):' in src
     assert r'_sf.write("only\n")' in src
-    assert '"service_menu": bool(getattr(mode_plan, "settings_file", "")),' in src
+    # PAD-2339: quiet hours or the start menu countdown alone is no card of modes in the log either
+    assert '"service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "startmenu_file")),' in src
 
 
 def test_the_runtime_arms_the_rows_and_nothing_else_on_such_a_card():

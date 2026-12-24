@@ -36,6 +36,8 @@ const showClips = (rel, files) => (files.length ? [{ sep: true }, ...files.map((
   { label: f.show, onClick: () => call("video.reveal_pick", rel, f.i) }))] : []);
 
 const T = {
+  // PAD-2440 (DoomWalrus666: "best size for every clip")
+  bestSize: "Puts every replacement clip on at the biggest size that needs no more video memory than the original. For most clips that is the original's size. PAD shows what changes and asks first.",
   part: "Keeps only a stretch of a clip, and crops its picture to the slot's shape. Your own file is not changed.",
   notesHide: "Hides the notes about this clip (its size, its sound, where it plays) so the players get more room. Warnings stay in sight. PAD remembers your choice.",
   notesShow: "Shows the notes about this clip again: its size, its sound and where it plays.",
@@ -1417,7 +1419,7 @@ export default function VideoTab() {
           ? html`<input type="checkbox" class="vid-keep" disabled aria-label="Imported size: not available for this clip"
               ...${tip({ head: "Imported size", lines: [{ text: "Not available: " + (r.k_why || "this slot can't change size") + ".", tone: "warn" }] })} />`
           : html`<input type="checkbox" class="vid-keep" checked=${!!r.k} aria-label="Imported size: keep your clip's own size"
-              ...${tip(r.k_risk ? { head: KEEP_TIP, lines: [{ text: r.k_risk, tone: "warn" }] } : KEEP_TIP)}
+              ...${tip(r.kb ? { head: KEEP_TIP, lines: ["This clip goes on at its best size."] } : r.k_risk ? { head: KEEP_TIP, lines: [{ text: r.k_risk, tone: "warn" }] } : KEEP_TIP)}
               onClick=${(e) => { e.stopPropagation(); e.preventDefault(); if (e.detail > 1) return; call("video.set_keep", r.rel, !r.k); }} />`) },
     fitCol && { key: "fit", label: "Vs stock", width: width("fit"), num: true, sort: "fit", title: FIT_TIP,
       render: (r) => (r.fit
@@ -1540,6 +1542,7 @@ export default function VideoTab() {
         title=${T.compare}>Compare<//>
       <${Button} drop icon="folder" onClick=${() => call("video.replace_from_folder")} disabled=${running} title=${T.folder}>Replace from folder…<//>
       ${s.best_supported ? html`<${Button} kind="ghost" icon="star" onClick=${() => call("video.best_open")} title=${(s.words || {}).best_btn_tip || T.best}>${(s.words || {}).best_tick === false ? "Find source files…" : "Best quality…"}<//>` : null}
+      ${s.best_size ? html`<${Button} kind="ghost" icon="video" cls="vid-bestsize" disabled=${running} onClick=${() => call("video.best_sizes")} title=${T.bestSize}>Best size for every clip<//>` : null}
       <${Button} kind="ghost" icon="more" label="More"
         title=${"More: Export CSV, Export compare report, " + (s.color_offered ? "Save clips with their color profiles…, " : "") + "Clear replacements…, Save / load settings" + (s.var_share ? ", Save / load random clips" : "") + (s.quality_report ? ", " + ((s.words || {}).check_menu || "Check card…") : "")}
         onClick=${(e) => openMenu(e.currentTarget, [

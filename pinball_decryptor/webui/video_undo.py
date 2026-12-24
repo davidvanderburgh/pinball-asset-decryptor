@@ -27,7 +27,7 @@ from .rpc import rpc
 UNDO_STEPS = 100
 
 #: the picks' per-slot parts, and the boxes over the list
-SLOT_PARTS = ("assign", "asis", "length", "color", "stock_on", "sharp", "variants", "missing")
+SLOT_PARTS = ("assign", "asis", "length", "color", "stock_on", "sharp", "variants", "missing", "keep")
 BOXES = ("trim", "no_conversion", "best_quality", "color_stock")
 
 #: a slot a part had no entry for
@@ -76,6 +76,7 @@ class UndoMixin:
             "assign": dict(self._assign),
             "asis": dict(self._asis),
             "length": dict(self._length),
+            "keep": dict(self._keep),              # PAD-2440: Imported size, or its best size
             "color": dict(self._color),
             "stock_on": dict.fromkeys(self._stock_on, True),
             "sharp": dict.fromkeys(self._sharp, True),     # PAD-2290
@@ -161,7 +162,7 @@ class UndoMixin:
                 self._assign[rel] = path
         if made:
             self._m_publish()
-        for part in ("asis", "length", "color", "variants", "missing"):
+        for part in ("asis", "length", "color", "variants", "missing", "keep"):
             have = getattr(self, "_" + part)
             for rel, pair in (slots.get(part) or {}).items():
                 value = pair[side]

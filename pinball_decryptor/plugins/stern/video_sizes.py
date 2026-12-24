@@ -37,6 +37,22 @@ RISK = ("A clip bigger than its slot can freeze or show a black screen on a real
         "the machine's video memory.")
 
 
+#: the driver rounds every block up to this many bytes
+BLOCK = 256 * 1024
+
+
+def frame_units(w, h):
+    """How many 256 KB blocks of video memory one decoded frame of *w* x *h* takes (PAD-2440).
+
+    Read from the card's own decoder library (libmfw_vpu.so, Godzilla 1.17): a frame is its brightness plus two
+    colour planes of a quarter each, sides rounded up to 16, and it asks for that plus the alignment, less one (4096
+    here, the most it could be; 8 gives every stock size the same count).  1360x768 takes 6 blocks and fills them to
+    99.6%; so nearly every clip's best size is its slot's own.  Over 30 stock cards 162 of 21,501 clips can grow by
+    more than 3% inside their blocks: 160 of 176x128 on Elvira 3, one on Munsters and one on Star Wars."""
+    aw, ah = (int(w) + 15) // 16 * 16, (int(h) + 15) // 16 * 16
+    return -(-(aw * ah * 3 // 2 + 4095) // BLOCK)
+
+
 def player_zooms(assets_dir):
     """``{clip name: (box w, box h, biggest zoom)}`` over every scene of the project with the Scenes tab's edits on;
     a clip in several players takes the biggest it is shown at.  Kept until the project's scenes or edits change."""

@@ -186,7 +186,6 @@ CAPTION_DATA = ("sound_channels",)
 NO_TITLE = "The app cannot tell which game this project is for."
 NO_LAMPS = "The app does not know where %s keeps its insert lights yet, so it cannot recolor them."
 NO_CAPTIONS = "The app cannot follow which callout %s is playing yet, so it cannot show the words."
-NO_CAPTIONS_SPIKE3 = "Captions are not on Spike 3 games like %s yet."
 NO_SOUND = "The app cannot add sounds of its own to %s yet, so it cannot say the scores."
 #: PAD-1607: a title whose inserts each have one fixed color (its port names no RGB insert: Star Wars ELG, James Bond
 #: 60th LE, Jurassic Park): the runtime leaves those alone, so the colors would change nothing
@@ -256,8 +255,6 @@ def title_refusal(prof, what):
     64-bit port as a Spike 2 one by its own, and its spoken words need a carrier (:func:`carrier_calls`)."""
     if prof is None:
         return NO_TITLE
-    if what == "captions" and is_spike3(prof):  # parity: PAD-2399 captions are not drawn on Spike 3 yet
-        return NO_CAPTIONS_SPIKE3 % prof.label
     from . import mode_project as MP
     try:
         port = MP.read_port(MP.port_path(prof))

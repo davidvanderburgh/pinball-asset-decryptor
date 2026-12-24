@@ -796,18 +796,18 @@ another folder.
 ## Spike 2's rules (PAD-1508)
 
 What Spike 2 modes could do that these could not, now the same words on every runtime: JJP
-(`jjpmodes.c`), Spooky's four (Unity, Godot, P-ROC, pinHeck; `docs/plans/spooky_modes.md`) and Barrels of
-Fun's, which is Spooky's Godot runtime in BoF's games (`docs/plans/bof_custom_modes.md`, PAD-2156).
-The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`. Pinball Brothers does not run these yet:
-`shot_points`, `points_ladder`, `end_shots`, `penalty`, `start_max`, `cooldown`, `start_also`, `start_needs`,
-`sound_at`, `sound_shot_every` and `lamp_pattern` (PAD-2366).
+(`jjpmodes.c`), Spooky's four (Unity, Godot, P-ROC, pinHeck; `docs/plans/spooky_modes.md`), Barrels of
+Fun's, which is Spooky's Godot runtime in BoF's games (`docs/plans/bof_custom_modes.md`, PAD-2156), and
+Pinball Brothers' (`tools/padvm/pbrules.h`; `docs/plans/pb_custom_modes.md`, PAD-2366).
+The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`. Pinball Brothers does
+not run `penalty`: a mode there can only add points.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `shot_points` | none | `<switches> <points>`, a line each (up to 8): a hit of one of these switches pays these points instead of `points`, and scores even when it is not in `shots`. The first line holding the switch wins |
 | `points_ladder` | fixed | `rising`: the Nth scoring shot pays N x its value (Spike 2's rising award) |
 | `end_shots` | none | switches whose hit ends the mode (scoring first if it is a scoring shot) |
-| `penalty` | none | `<switches> <points>`, a line each: a hit takes the points away, never below 0. Only where the game's own score call takes points away: Spooky's P-ROC titles. JJP's engine exports only `score_add_to_player_up` and Spooky's Unity, Godot and pinHeck award calls only add, so the check refuses it there by name |
+| `penalty` | none | `<switches> <points>`, a line each: a hit takes the points away, never below 0. Only where the game's own score call takes points away: Spooky's P-ROC titles. JJP's engine exports only `score_add_to_player_up` and Spooky's Unity, Godot and pinHeck and Pinball Brothers' award calls only add, so the check refuses it there by name |
 | `start_max` | 0 (no limit) | starts at most this many times a game |
 | `cooldown` | 0 | seconds after its end before it can start again; a new game clears it |
 | `start_also` | none | `<switches> [hits]`, a line each (up to 3), on top of `start`: these too must be hit (`hits` times, 1 when absent), in any order, before the start shots start it. Counted like the start count (`start_count_reset`) |
@@ -841,6 +841,8 @@ a second); the untimed combo started C across a 7 s gap; A ran a second time and
 refused a third; and when the test switch started Candy Lane the gate held it off (`HELD OFF the
 game's mode cl_mode`) and RULES D started in its place. A's lamps chased 0, 1, 2. Wonka is not on
 free play: a rig game needs coins before Start, once the game is in attract.
+**Pinball Brothers, Predator 1.0.1** (hidden, muted, 2026-12-24; `tools/pb_modes/proof_pb2366.sh`): every
+rule but `penalty`, and `start_on` with `last_ball`, `ball_saved`, `extra_ball` and `multiball_end`.
 
 ## A wizard mode and a game type (PAD-1512)
 

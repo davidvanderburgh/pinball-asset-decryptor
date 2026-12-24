@@ -492,6 +492,11 @@ then work much as they do on Spike 2.
   Build / flash puts it on the card.
 - **Default Settings** sets the settings and high scores a fresh card boots
   with. The menu-widening, coin-door and topper patches are Spike 2 only.
+- **Captions** (Play Options) shows each callout's words on the screen while
+  it plays, using your transcripts. The operator menu gets a CAPTIONS row,
+  Off by default, and rows for the size, place, color and background you pick.
+  Star Wars 2025 (LE 0.96, Pro 0.84) and Walking Dead LE 0.92
+  have no room for the row, so captions need a newer build of those games.
 - **Emulate** runs the card on this PC: see
   [Emulate](emulate.md#stern-spike-3). **Multi-boot** puts several games on
   one card: see [Multi-boot cards](multi-boot.md#stern-spike-3).

@@ -631,6 +631,8 @@ class _CardSounds:
                 card_path, fh, dest, folder == spike3_write.GAME_SOUNDS)
             cont = {"path": card_path, "node": node, "folder": folder,
                     "records": img.records, "left": len(img.records)}
+            if stem is None and folder == spike3_write.GAME_SOUNDS:
+                self._keys(img.records)
             self.conts.append(cont)
             from .spike3_requests import named_file
             named = 0
@@ -644,6 +646,17 @@ class _CardSounds:
                 pipe._log("Named %d sounds with the names the game gives them."
                           % named, "success")
         self.total = len(self.todo)
+
+    def _keys(self, records):
+        """PAD-2399: ``sound_keys.tsv``, what the game finds each of its own sounds by, as a Spike 2 extract leaves it
+        (the captions and the Emulate tab's Sound and video log read it). A previous extract's goes first."""
+        from . import clip_sounds, spike3_write
+        out = self.pipe.output_dir
+        try:
+            os.remove(os.path.join(out, clip_sounds.KEYS_TSV))
+        except OSError:
+            pass
+        clip_sounds.write_keys(out, spike3_write.record_keys(records))
 
     def _names(self, card_path, image, audio_dir, main):
         """PAD-1244: an ``image.bin``'s sounds as a Spike 2 extract leaves them - named from

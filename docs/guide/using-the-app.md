@@ -596,6 +596,11 @@ countdown running. The tab's **?** explains each control.
 - **Split Flipper** has a folder of its own, with the normal battle and the
   tournament as separate entries.
 
+### Quiet hours (Stern Spike 2)
+
+- **Turn the machine down at night.** On the Service menu tab, pick a start time, an end time and a night volume on the Quiet Hours tile. Tick it, then Write.
+- **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
+
 ## Play statistics tab
 
 Shows what the games recorded on a Stern Spike 2 or Spike 3 machine add up to,
@@ -682,7 +687,8 @@ card image with every change since the extract, from every session.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
 - **Building again** onto this app's own untouched build updates it in
-  place, so only what changed is written.
+  place, so only what changed is written. This works on Stern Spike 2 and
+  Chicago Gaming cards; other games are always built from the original.
 - **Picks made in another folder?** The warning names both folders and says
   which field to change (**Project Folder** on the Extract tab).
 - **Building onto another card** than the project came from asks first,

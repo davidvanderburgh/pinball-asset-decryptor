@@ -580,6 +580,58 @@ def test_diff_detects_edit_on_transcribe_renamed_wav(tmp_path):
         assert w.readframes(w.getnframes()) == new_pcm
 
 
+def _pcm_of(bnk, out, index):
+    jps_bnk.extract_bnk(str(bnk), str(out))
+    with wave.open(str(out / f"pf_sound_{index:03d}.wav"), "rb") as w:
+        return w.readframes(w.getnframes())
+
+
+def test_a_sound_put_back_to_stock_leaves_the_bank_too(tmp_path, monkeypatch):
+    """PAD-2332: the bank kept the replacement of the last build, because no
+    sound of it read as edited any more."""
+    from pinball_decryptor.core.checksums import md5_file
+    from pinball_decryptor.plugins.cgc import pipeline as P
+
+    assets, bnk, sub = _make_bank_assets(tmp_path)
+    baseline = {"data/pf.bnk": md5_file(str(bnk))}
+    for i in range(2):
+        baseline[f"data/pf/pf_sound_{i:03d}.wav"] = md5_file(
+            str(sub / f"pf_sound_{i:03d}.wav"))
+    stock = (sub / "pf_sound_000.wav").read_bytes()
+    loud = _sine_pcm(100, 1320)
+    _write_wav(sub / "pf_sound_000.wav", loud)
+    changed, _m = P._diff_assets(str(assets), baseline)
+    assert set(changed) == {"data/pf.bnk"}
+    assert _pcm_of(bnk, tmp_path / "a", 0) == loud
+
+    # the same edit again: the bank is ready, and still ships
+    built = bnk.read_bytes()
+    with monkeypatch.context() as m:
+        m.setattr(jps_bnk, "repack_bnk", None)
+        changed, _m = P._diff_assets(str(assets), baseline)
+    assert set(changed) == {"data/pf.bnk"} and bnk.read_bytes() == built
+
+    (sub / "pf_sound_000.wav").write_bytes(stock)
+    P._diff_assets(str(assets), baseline)
+    assert _pcm_of(bnk, tmp_path / "b", 0) == _sine_pcm(100, 440)
+
+
+def test_a_bank_the_user_replaced_is_left_alone(tmp_path):
+    from pinball_decryptor.core.checksums import md5_file
+    from pinball_decryptor.plugins.cgc import pipeline as P
+
+    assets, bnk, sub = _make_bank_assets(tmp_path)
+    baseline = {"data/pf.bnk": md5_file(str(bnk))}
+    for i in range(2):
+        baseline[f"data/pf/pf_sound_{i:03d}.wav"] = md5_file(
+            str(sub / f"pf_sound_{i:03d}.wav"))
+    theirs = _build_synthetic_bnk(
+        "pf.txt", [_sine_pcm(100, 990), _sine_pcm(200, 880)])
+    bnk.write_bytes(theirs)
+    changed, _m = P._diff_assets(str(assets), baseline)
+    assert set(changed) == {"data/pf.bnk"} and bnk.read_bytes() == theirs
+
+
 def test_diff_aborts_loudly_on_unmatchable_edited_wav(tmp_path):
     """An edited WAV the repacker can't map to a slot (rename that broke
     the naming convention) must abort the build, not ship an unmodified

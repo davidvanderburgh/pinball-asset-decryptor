@@ -47,6 +47,9 @@ class PollHarness:
         return self.visible
     _poll = EmulateTab._poll
 
+    def _boot_poll_ms(self):            # PAD-2348: no start under way here
+        return None
+
     def __init__(self):
         self._stopped = False
         self._poll_job = None

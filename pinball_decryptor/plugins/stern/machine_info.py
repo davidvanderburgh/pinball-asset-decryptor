@@ -1,4 +1,4 @@
-"""What a Stern Spike 2 card's release is, in words, and which release is
+"""What a Stern card's release is, in words, and which release is
 newest on Stern's public game-code page (PAD-783, My machines).
 
 Both read the same key.  A card's update index is
@@ -8,18 +8,20 @@ every download on Stern's game-code page is named for that same key:
 titles).  So "is there newer code for this machine?" is the largest version
 of the card's key on the page; no title table can drift from it.
 
-The page carries Spike 3 builds as ``..._spike3.spk.zip``; those are another
-board and never count as an update for a Spike 2 card (Star Wars Home Edition
-has both).
+The page carries Spike 3 builds as ``..._spike3.spk.zip``.  Those are for
+another board, so they answer under their own key (:func:`watch_key`): Star
+Wars Home Edition has a build for each board, and neither is an update for the
+other.
 """
 
 import re
 
 #: Stern's public game-code page: the one the watcher reads and the link a
-#: row shows.  Nothing on it is ever downloaded by the app.
+#: row shows.  Its files come down only when asked for (:mod:`.stern_downloads`).
 GAME_CODE_PAGE = "https://www.sternpinball.com/support/game-code/"
 
-_SIDX = re.compile(r"^([a-z0-9_]+)-(\d+)_(\d+)_(\d+)(?:\.sidx)?$")
+_SIDX = re.compile(r"^([a-z0-9_]+)-(\d+)_(\d+)_(\d+)"
+                   r"(?:_spike[23])?(?:\.sidx)?$")
 # a download name anywhere on the page, JSON-escaped or not: the key is
 # preceded by a "/" (or "\/"), which [a-z0-9_] never spans
 _DOWNLOAD = re.compile(
@@ -44,6 +46,21 @@ def parse_sidx(sidx):
     if not m:
         return None
     return m.group(1), tuple(int(m.group(i)) for i in (2, 3, 4))
+
+
+def watch_key(key, spike3=False):
+    """The key a release's newest build is kept under: its own, with
+    ``_spike3`` on the end for the Spike 3 board."""
+    key = (key or "").lower()
+    if spike3 and key and not key.endswith("_spike3"):
+        key += "_spike3"
+    return key
+
+
+def is_spike3_sidx(sidx):
+    """True when the index's own name says Spike 3
+    (``fallout_le-0_83_0_spike3.sidx``)."""
+    return "_spike3" in (sidx or "").lower()
 
 
 def short_version(v):
@@ -105,15 +122,12 @@ def known_release_keys():
 
 
 def parse_game_code_page(text):
-    """``{key: (a, b, c)}``: the newest Spike 2 build of every release the
-    page offers (names compared in lower case: the page spells a few with
-    capitals, ``Ghostbusters_le-1_17_0.spk``).  Spike 3 downloads are
-    skipped."""
+    """``{key: (a, b, c)}``: the newest build of every release the page
+    offers, each under its :func:`watch_key` (names compared in lower case:
+    the page spells a few with capitals, ``Ghostbusters_le-1_17_0.spk``)."""
     newest = {}
     for m in _DOWNLOAD.finditer((text or "").lower()):
-        if m.group(5) and m.group(5) != "_spike2":
-            continue
-        key = m.group(1)
+        key = watch_key(m.group(1), m.group(5) == "_spike3")
         v = tuple(int(m.group(i)) for i in (2, 3, 4))
         if v > newest.get(key, ()):
             newest[key] = v

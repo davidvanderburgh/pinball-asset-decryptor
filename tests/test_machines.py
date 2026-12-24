@@ -73,10 +73,10 @@ def test_every_stock_release_has_a_title():
         assert got["title"] and "_" not in got["title"], k
 
 
-def test_page_parse_newest_spike2_only():
+def test_page_parse_newest_of_each_board():
     got = mi.parse_game_code_page(STUB_PAGE)
     assert got["godzilla_le"] == (1, 17, 0)               # newest, not first
-    assert got["star_wars_elg"] == (1, 10, 0)             # the Spike 3 build skipped
+    assert got["star_wars_elg"] == (1, 10, 0)             # the Spike 3 build is its own
     assert got["ghostbusters_le"] == (1, 17, 0)           # capitals on the page
     assert got["beatles"] == (1, 29, 0)                   # .spk with no .zip
     assert got["rush_pro"] == (1, 19, 0)

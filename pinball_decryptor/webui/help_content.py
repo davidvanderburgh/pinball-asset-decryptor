@@ -1011,6 +1011,8 @@ HELP_CONTENT = {
             "- After a click in **Layers** or **Contents**, Up and Down pick the row "
             "above or below (Shift+Up/Down in Layers takes a range).\n"
             "- Drag to move, drag a corner to resize, arrows to nudge (Shift: 10 px).\n"
+            "- **Fan out**, by the preview, spreads the layers apart so you can see what is "
+            "under what. Click a layer to pick it and the scene folds flat again.\n"
             "- **Snap** under the preview: **Snap to grid** (pick the **Grid size**) and "
             "**Snap to other parts** pull what you drag onto the grid, or onto the edges and "
             "middles of the other pictures, lines of text and the screen, a pink line showing "
@@ -2371,6 +2373,7 @@ HELP_CONTENT = {
         ("Several builds in a row",
          "**Build queue…** builds several projects one after another, so you can leave "
          "them running.\n\n"
+         "- Drag a project, or use its arrows, to build it earlier or later.\n"
          "- A build that fails, or needs an answer from you, doesn't stop the rest.\n"
          "- The computer stays awake until the last one ends, and a desktop notice "
          "tells you about each one."),
@@ -3351,6 +3354,58 @@ HELP_CONTENT = {
          "- The game keeps its settings, audits and high scores between runs, as a "
          "machine does."),
     ],
+    "Emulate CGC": [
+        ("What it runs",
+         "Runs the real Chicago Gaming game on this PC, in its own window. The emulator "
+         "stands in for the machine's boards, with the balls in the trough.\n\n"
+         "| Game | Runs here |\n"
+         "|---|---|\n"
+         "| Medieval Madness | Yes |\n"
+         "| Attack From Mars | Yes |\n"
+         "| Monster Bash | Yes |\n"
+         "| Cactus Canyon | Yes |\n"
+         "| Pulp Fiction | Yes, with its service monitor as the picture |"),
+        ("Getting started", [
+            "Pick the game's installer or card image (`.img`): one from Chicago Gaming, "
+            "or one you built with this app. The file is only read.",
+            {"flow": [
+                {"icon": "file", "title": "Pick", "text": "the game's `.img`"},
+                {"icon": "play", "title": "Start",
+                 "text": "the first time unpacks it, then it loads in under a minute"}]},
+            "- The unpacked game is kept, so the same file starts quickly again. Pulp "
+            "Fiction takes about 4 GB, the others under 1 GB. **Cache…** beside Browse… "
+            "shows and deletes them.\n"
+            "- A card you built plays with your changes in it.\n"
+            "- While a game is starting, **Start** is **Cancel**.",
+        ]),
+        ("Playing", [
+            "The virtual playfield opens beside the game. These games ship no playfield "
+            "picture, so the switches and lamps are lists. Lamps have numbers, "
+            "because the games don't name them.",
+            {"flow": [
+                {"icon": "play", "title": "Start", "text": "add coins, then Start serves a ball"},
+                {"icon": "up", "title": "Plunge", "text": "F fires it into play"},
+                {"icon": "grip", "title": "Hit", "text": "press the switches it would hit"},
+                {"icon": "down", "title": "Drain", "text": "D sends it back to the trough"}]},
+            "- There is no ball physics. Hold a switch with the mouse; hold the right "
+            "button on one to rip it (a spinner spinning).\n"
+            "- Closed the playfield? **Playfield window** brings it back.\n\n"
+            "### Keys (playfield or game window focused)\n"
+            "| Key | Does |\n"
+            "|---|---|\n"
+            "| Arrow keys | flippers |\n"
+            "| 1 | Start |\n"
+            "| 5 | coin |\n"
+            "| F / D | plunge / drain |\n"
+            "| Pause or F9 | freeze the game |",
+        ]),
+        ("Good to know",
+         "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
+         "in its service menu.\n"
+         "- **Stop** ends the game and closes the playfield; so does closing the "
+         "game's window.\n"
+         "- The game keeps its settings and high scores between runs, as a machine does."),
+    ],
     "Emulate": [
         ("What it does", [
             "Runs the real Stern Spike 2 game on this PC, in its own window, at 60 fps "
@@ -3542,8 +3597,9 @@ HELP_CONTENT = {
          "- **Cache…** beside Browse lists every cached card with its size and last "
          "boot, and deletes any of them. The same cards are in **Manage disk space** "
          "(⚙ settings menu).\n"
-         "- Extracting a Spike 2 card keeps its decoded sounds too, so the next extract "
-         "of that card is much faster. They count toward the cache's size limit.\n"
+         "- Extracting a Spike 2 card or a SAM game file keeps its decoded sounds too, "
+         "so the next extract of it is much faster. They count toward the cache's size "
+         "limit.\n"
          "- Deleting is always safe: the card re-copies on its next boot. When disk "
          "space runs low the cache drops the longest-unbooted cards by itself."),
         ("Country, Power and Topper", [
@@ -5523,9 +5579,14 @@ CGC_MODES_HELP = [
         "them out, and **Check** says so if a mode asks for one.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    ("Trying them", [
+        "**Try it** starts the game in the Emulate tab with your modes in it, without writing a card. Pick "
+        "the game's image (.img) on the Emulate tab first. Then start a game there and make a mode's start "
+        "shots.",
+    ]),
     ("Putting them on the card", [
         "**Put in the project** adds your modes to the project folder. The Write tab does the same when it "
-        "writes the card, so you can go straight there. There is no Try it for these games.",
+        "writes the card, so you can go straight there.",
         "To take the modes out, delete them and write the card again.",
     ]),
 ]
@@ -5639,7 +5700,8 @@ GENERAL_CONTENT = [
      "used.\n\n"
      "A project from a custom Stern Spike 2 card has no original clips in it. Pick the "
      "game's official card image in **Original clips from** and they are read from "
-     "there. A clip with no known original plays alone."),
+     "there. For other games, extract the official version into a folder next to "
+     "your project and the reel finds it. A clip with no known original plays alone."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
      "project differ from another project of the same game, side by side.\n\n"

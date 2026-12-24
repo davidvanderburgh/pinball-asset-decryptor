@@ -2,6 +2,7 @@
 standings page (core/phone_page.py) and the Network tab's page (webui/league_host.py)."""
 
 import collections
+import importlib
 import json
 import os
 import random
@@ -258,6 +259,27 @@ def test_the_game_being_played(two):
     assert [p["up"] for p in view["players"]] == [False, True] and not two.has_scores()
 
 
+def _live_state(night, match, players, player, ball, event="ball_start"):
+    night.take(A, _report("Godzilla LE 1.17", [0] * players, event=event, player=player, ball=ball))
+    view = next(x for x in night.view()["matches"] if x["id"] == match["id"])
+    return view["state"], [p["up"] for p in view["players"]]
+
+
+def test_players_still_being_counted_in_ball_1(two):
+    """PAD-2412: Pinball Brothers and Spooky's Unity games know of a player when that player's first ball starts, and
+    anywhere players press Start one after the other."""
+    m = two.current(two.machines[0]["id"])
+    size = len(m["players"])
+    assert size == 2
+    assert _live_state(two, m, 1, 1, 0, "game_start") == ("playing", [True, False])
+    assert _live_state(two, m, 1, 1, 1) == ("playing", [True, False])
+    assert _live_state(two, m, 2, 2, 1) == ("playing", [False, True])
+    assert _live_state(two, m, 2, 1, 2) == ("playing", [True, False])
+    assert _live_state(two, m, 3, 3, 1)[0] == "up"              # more players than the match: another game
+    assert _live_state(two, m, 1, 1, 1, "game_start")[0] == "playing"
+    assert _live_state(two, m, 1, 1, 2)[0] == "up"              # ball 2 and still one player: another game
+
+
 def test_a_live_report_that_comes_after_the_final_scores(two):
     """Seen on two emulated machines: the last ball's tilt is sent after the result, under the next game's number, and
     the next match showed the old game's scores."""
@@ -428,6 +450,52 @@ def test_the_proc_games_own_sender_fills_a_match(served, tmp_path, monkeypatch):
     rt.evt_game_ending()
     _wait(lambda: "filled" in hub.filled)
     assert [m["scores"] for m in hub.night.matches() if m["scores"]] == [[120000, 90000]]
+
+
+def test_pinball_brothers_own_sender_shows_its_first_ball_and_fills_a_match(two, tmp_path):
+    """The real feed of the Pinball Brothers games (tools/padvm/pb_feed.h), every post of a two-player game in turn."""
+    from tests import test_pad2120_pb_score_feed as P
+    if not sys.platform.startswith("linux") or not shutil.which("gcc"):
+        pytest.skip("the harness builds with gcc on Linux")
+    exe, sink = str(tmp_path / "pb_feed_harness"), P._Sink()
+    subprocess.run(["gcc", "-O1", "-o", exe, P.HARNESS, "-lpthread"], check=True)
+    try:
+        rc, log = P._run(exe, tmp_path, "feed %s\ntitle Queen 2.1G\nport q 1\nlive\n" % sink.url, P.TWO_PLAYERS)
+        posts = sink.json()
+    finally:
+        sink.close()
+    assert rc == 0, log
+    machine = two.machines[0]
+    machine.update(name="Queen")
+    m = two.current(machine["id"])
+    seen = []
+    for doc in posts:
+        what, _got = two.take(A, doc)
+        view = next(x for x in two.view()["matches"] if x["id"] == m["id"])
+        seen.append((doc.get("event"), doc.get("players"), what, view["state"]))
+    assert ("ball_start", 1, "live", "playing") in seen          # player 2 is not counted yet
+    assert all(state == "playing" for event, _n, _w, state in seen if event), seen
+    assert seen[-1] == (None, 2, "filled", "done") and m["scores"] == [40000, 31000]
+
+
+@pytest.mark.parametrize("maker, name", [("ap", "Houdini"), ("bof", "Labyrinth"), ("dp", "Big Lebowski"),
+                                         ("jjp", "Godfather"), ("pb", "Queen"), ("spooky", "Beetlejuice"),
+                                         ("stern", "Godzilla")])
+def test_every_makers_report_finds_its_machine_and_match(two, maker, name):
+    """What each maker's Score feed says it sends, taken for a machine typed in by its short name."""
+    from pinball_decryptor.plugins import proc_modes
+    game = {"ap": "Houdini: Master of Mystery 21.10.25", "dp": "The Big Lebowski 1.4.3"}.get(maker)
+    feed = proc_modes.score_feed(maker) if game else importlib.import_module(
+        "pinball_decryptor.plugins.%s.score_feed" % maker)
+    doc = dict(feed.SAMPLE, game_type="standard", challenge=None)
+    if game:
+        doc["game"] = game
+    machine = two.machines[0]
+    machine.update(name=name)
+    m = two.current(machine["id"])
+    live = dict(feed.LIVE_SAMPLE, game=doc["game"], event="ball_start", players=1, player=1, ball=1, scores=[0])
+    assert two.take(A, live) == ("live", None) and two.live(m, two.next_up())["player"] == 1
+    assert two.take(A, doc) == ("filled", m) and m["scores"] == doc["scores"]
 
 
 def test_what_the_page_says_is_sent_along():

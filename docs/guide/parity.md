@@ -77,9 +77,9 @@ The last row is how much of what could apply each platform has.
 | Watch a Blocks mode run |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
-| Quiet hours |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
+| Quiet hours |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Share reel | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 49% | 49% | 23% | 30% | 15% | 53% | 63% | 25% | 58% | 15% | 61% | 86% | 100% | 36% | 83% | 15% | 31% |
+| **Share of what applies** | 49% | 49% | 23% | 30% | 15% | 53% | 63% | 25% | 58% | 15% | 61% | 88% | 100% | 36% | 83% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 

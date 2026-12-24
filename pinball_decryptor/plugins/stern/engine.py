@@ -11575,7 +11575,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f) and _SvM_f.HISTORY_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
         # PAD-2339: QUIET HOURS, when ticked and the game's clock can be read
-        # parity: PAD-2339 ships on Spike 2 first; Spike 3's volume and clock calls are not mapped yet
+        # parity: dispatch, Spike 3's quiet hours row is written by spike3_write
         quiet_menu = (_quiet_hours_job(reader, cancel, log)
                       if not _is_spike3(disk_f) and _SvM_f.QUIET_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked

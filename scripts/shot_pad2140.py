@@ -62,7 +62,7 @@ def main():
     pkg = os.path.abspath(sys.argv[3])
     mode = sys.argv[4] if len(sys.argv) > 4 else "after"
     mfr = sys.argv[5] if len(sys.argv) > 5 else "ap"
-    rows = ROWS[mfr]
+    rows = ROWS.get(mfr, ())
     mfr = mfr.split("-")[0]              # spooky-names / -h78: Spooky
     scratch = tempfile.mkdtemp(prefix="pad2140-")
     project = os.path.join(scratch, "Game Extract")

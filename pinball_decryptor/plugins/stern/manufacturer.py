@@ -286,6 +286,9 @@ _SAM_CAPS = Capabilities(
     # PAD-2159: the DMD's text lines are strings in the code update
     # (sam_text.py), edited in place
     replace_text=True,
+    # PAD-2424: the operator settings' defaults, a table in the code update
+    # (sam_adjustments.py); the app writes them into the built file
+    settings_editor=True,
     translate=True,
 )
 

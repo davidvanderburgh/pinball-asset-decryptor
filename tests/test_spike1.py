@@ -95,7 +95,11 @@ def test_stern_spike1_era_surface(manufacturers_by_key):
         caps = stern.capabilities
         assert caps.extract and caps.write and caps.replace_audio
         assert caps.replace_text            # PAD-869
-        assert not caps.direct_ssd and not caps.emulate
+        assert not caps.emulate
+        # PAD-2385: a card in a reader is read (never written), and the
+        # explorer opens the card
+        assert caps.direct_ssd and caps.identify_card and caps.read_card_image
+        assert caps.partition_explorer and not stern.direct_ssd_write
         assert stern.write_output_ext() == ".iso"
         from pinball_decryptor.plugins.stern.pipeline import (
             Spike1ExtractPipeline, Spike1WritePipeline)

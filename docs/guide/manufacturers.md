@@ -480,9 +480,10 @@ then work much as they do on Spike 2.
 - **Games:** 6 (WWE WrestleMania, KISS, Whoa Nellie!, Game of Thrones, Spider-Man VE, Ghostbusters)
 - **Reads:** Stern's update `.iso` (a raw MBR SD-card image), or a card dump (`.img`/`.bin`/`.raw`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
-  Map, Write, Mod Pack, Default Settings, Compare, Emulate, Modes, Video
-  Modes, Visual Pinball
-- **Inside the tabs:** Flash, Auto-transcribe, Music ID
+  Map, Write, Mod Pack, Partition Explorer, Default Settings, Compare,
+  Emulate, Modes, Video Modes, Visual Pinball
+- **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
+  Auto-transcribe, Music ID
 
 - **Fast extract.** Every sound is plain 16-bit PCM, so a whole card
   decodes in seconds, one WAV per sound. An unlisted title still extracts.
@@ -505,6 +506,11 @@ then work much as they do on Spike 2.
   Ghostbusters LE).
 - **Auto-transcribe, Music ID, per-clip loudness, Flash and Save card as
   image** work as on Spike 2.
+- **A card in a reader** is named, extracted and saved as an image without
+  copying it first. Write never changes that card: it builds an image, and
+  Flash puts the image on a card.
+- **Partition Explorer** opens a card image and swaps any file on it, of
+  any size that fits the card, and updates the card's validation record.
 
 ### Emulate (Windows via WSL2)
 

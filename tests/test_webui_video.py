@@ -566,7 +566,7 @@ def test_column_widths_persist(tmp_path):
         assert w.call("video.save_widths", {"fmt": 150}) is True
         assert w.call("video.save_widths", {"len": 2}) is False
         saved = w.app._settings["column_widths"]
-        assert saved["video_web"] == {"rel": 300, "fmt": 150}
+        assert saved["video_cols"] == {"rel": 300, "fmt": 150}
         assert saved["video"] == tk_widths
         assert w.state("video")["widths"] == {"rel": 300, "fmt": 150}
     # a restart restores them
@@ -574,6 +574,14 @@ def test_column_widths_persist(tmp_path):
             "column_widths": {"video_web": {"rel": 300, "rep": 0,
                                             "aud": "x"}}}) as w:
         assert w.state("video")["widths"] == {"rel": 300}
+        # an earlier build's key: moved over on the next drag
+        assert w.call("video.save_widths", {"seen": 120}) is True
+        assert w.app._settings["column_widths"] == {"video_cols": {"rel": 300, "seen": 120}}
+    # PAD-2442: a set the zoom fault saved (every column) is not used
+    grown = dict.fromkeys(("rel", "len", "res", "fmt", "aud", "org", "rep"), 400)
+    with web_app(tmp_path / "grown", mfr="stern",
+                 settings={"column_widths": {"video_web": grown}}) as w:
+        assert w.state("video")["widths"] == {}
 
 
 # -------------------------------------------------------- Check card…

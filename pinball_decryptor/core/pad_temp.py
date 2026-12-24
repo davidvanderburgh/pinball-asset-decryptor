@@ -98,6 +98,7 @@ NAMES = (
     # Simon (2026-12-22): one project's pictures and scenes on their way into another
     _n("pad_merge_", STERN, "merging two projects"),
     _n("pad_diffpack_", STERN, "a pack of differences being saved or opened"),
+    _n("pad_groups_", SHARED, "mode groups being carried to another project"),
     _n("pad_reel_", SHARED, "share reel staging"),
     _n("pad-names-", SHARED, "a recorded game's name tables"),
     _n("pad_fh2_", SHARED, "Funhouse 2.0 videos taken from an update beside the game"),
@@ -125,6 +126,7 @@ NAMES = (
     _n("cc_anim_", "Chicago Gaming Company", "Cactus Canyon video render"),
     _n("pad_cgc_libs_", "Chicago Gaming Company", "game library staging"),
     _n("pad_cgc_edit_", "Chicago Gaming Company", "card edit staging"),
+    _n("pad_cgc_defaults_", "Chicago Gaming Company", "default settings staging"),
     _n("pad_cgc_ra_", "Chicago Gaming Company", "network and score feed staging"),
     _n("pad_cc_usb_", "Chicago Gaming Company", "USB stick staging"),
     _n("pad_pf_bnk_", "Chicago Gaming Company", "Pulp Fiction sound bank staging"),

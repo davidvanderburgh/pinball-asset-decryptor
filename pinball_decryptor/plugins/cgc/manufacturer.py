@@ -5,8 +5,8 @@ import sys
 
 from ...core.ext4_grow import with_bundled_debugfs
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
-from .formats import detect_game
+                              PartitionImages, Prerequisite)
+from .formats import EMMC_PATHS, detect_game
 from .games import GAME_DB
 from ...core.transcribe import TranscribePipeline
 from .pipeline import ExtractPipeline, FlashImagePipeline, WritePipeline
@@ -25,6 +25,7 @@ class CGCManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
+        mod_transfer=True,
         transcribe=True,
         # PAD-2361: Auto-name music.  Pulp Fiction plays shortened cuts of
         # real songs (Jungle Boogie, You Never Can Tell) as pfmusic_sound_nnn.
@@ -35,6 +36,8 @@ class CGCManufacturer(Manufacturer):
         # PAD-2382: the Emulate tab (tools/cgc_emu, tools/cgcpf_emu)
         emulate_cgc=True,
         # PAD-2162: custom modes, hosted in the remake's game program and put in by Write
+        # PAD-2424: the Default Settings tab, plugins/cgc/settings.py
+        settings_editor=True,
         cgc_modes=True,  # parity: the remakes' own rules hosts (the WPC emumm program and Cactus Canyon's pin; Pulp Fiction left out)
         # WPC remakes (MM/AFM/MB) ship the original Williams ROM --
         # surfaces a "Decode DMD scenes (experimental)" checkbox that
@@ -79,7 +82,34 @@ class CGCManufacturer(Manufacturer):
         # separate imaging tool (Etcher / Rufus / Win32DiskImager).  Same
         # generic core.rawdevice path Stern uses, with a size guard.
         flash_image=True,
+        # PAD-2386: Cactus Canyon is only sold on a card, so the app can save
+        # one; and the game sits in an image inside the image (emmc.img),
+        # which the Partition Explorer opens as partitions of its own.
+        read_card_image=True,
+        partition_explorer=True,
     )
+    card_image_ext = ".img"         # what detect_game and Extract take
+    partition_images = PartitionImages(
+        extensions=(".img", ".raw"),
+        noun="card image", label="CGC installer and card images",
+        field="Card Image", hint="An installer image or a saved card (.img)",
+        sub="Browse a Chicago Gaming installer image or a saved Cactus Canyon "
+            "card: see the game's files, preview pictures and text, and "
+            "extract any file or folder.",
+    )
+
+    def version_layout(self, assets_dir):
+        """The bank sounds and DMD pictures are only numbered; Cactus Canyon's own sounds and pictures have
+        their name behind the number."""
+        from ...core.version_pairing import Layout
+        return Layout(self.key, numbered=r"data/.*_sound_\d+\.wav$|dcs_audio/|dmd/",
+                      counted=r"(new_audio|display_art)/",
+                      made_dirs=("new_audio", "display_art", "videos", "dcs_audio", "dmd"))
+
+    def open_partition_image(self, path):
+        from ...core.partition_image import PartitionImage
+        return PartitionImage(path, images_inside=EMMC_PATHS)
+
     def image_slot_dirs(self, assets_dir):
         """The game partition's own folders plus display_art/; never the
         folders Extract decodes for viewing (dmd/, dcs/, videos/...) or the
@@ -333,10 +363,9 @@ class CGCManufacturer(Manufacturer):
         return ("Extract a Chicago Gaming Company installer `.img` "
                 "(Medieval Madness Remake, Attack From Mars Remake, "
                 "Monster Bash Remake, Pulp Fiction, Cactus Canyon). "
-                "Cactus Canyon ships only on a physical microSD master "
-                "card — image the whole card to a .img (e.g. with dd / "
-                "Win32DiskImager) and name it so it contains "
-                "\"CactusCanyon\"; its original DCS sound ROMs are decoded "
+                "Cactus Canyon is only sold on a microSD card: press Save "
+                "card as image… to copy yours into a file, then extract "
+                "that. Its original DCS sound ROMs are decoded "
                 "to WAV under dcs_audio/ via DCSExplorer (downloaded on first use). "
                 "Requires WSL2 "
                 "(Windows) / Docker (macOS) with e2fsprogs (debugfs). "

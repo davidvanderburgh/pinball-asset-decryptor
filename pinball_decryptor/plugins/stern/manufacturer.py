@@ -260,6 +260,7 @@ _SPIKE3_CAPS = Capabilities(
 
 # Capture-only capabilities for the Whitestar era (no write/replace/Direct-SD
 # — you can't repack a MAME ROM; extraction is a libpinmame attract capture).
+# parity: Whitestar has no Write, so no Default Settings tab (PAD-2424)
 _WHITESTAR_CAPS = Capabilities(extract=False, capture=True)
 # SAM has the same libpinmame capture of the DMD animations...
 _CAPTURE_ERAS = ("whitestar", "sam")
@@ -276,6 +277,7 @@ _SAM_CAPS = Capabilities(
     capture=True,
     write=True,
     modpack=True,
+    mod_transfer=True,
     replace_audio=True,
     replace_image=True,
     dmd_shades=True,
@@ -286,6 +288,9 @@ _SAM_CAPS = Capabilities(
     # PAD-2159: the DMD's text lines are strings in the code update
     # (sam_text.py), edited in place
     replace_text=True,
+    # PAD-2424: the operator settings' defaults, a table in the code update
+    # (sam_adjustments.py); the app writes them into the built file
+    settings_editor=True,
     translate=True,
 )
 
@@ -301,6 +306,7 @@ _SPIKE1_CAPS = Capabilities(
     # PAD-2162: custom modes, compiled into that same grown program (tools/padvm/s1)
     spike1_modes=True,  # parity: the Spike 1 era's own rules host; Spike 2 and 3 have their own mode makers
     modpack=True,
+    mod_transfer=True,
     replace_audio=True,
     audio_level_offset=True,
     # PAD-869: every word on the DMD is a string in the game program (the
@@ -628,6 +634,13 @@ class SternManufacturer(Manufacturer):
         find=True,
     )
 
+    def version_layout(self, assets_dir):
+        # parity: dispatch, Spike 2 and 3 pair by what is inside the card (core.mod_transfer)
+        if self._era not in ("sam", "spike1"):
+            return None
+        from .spike1_adjustments import CardLayout
+        return CardLayout(numbered=r"(audio|images|animations)/")
+
     def open_partition_image(self, path):
         from .explorer import CardImage
         return CardImage(path, logical=True)
@@ -863,6 +876,14 @@ class SternManufacturer(Manufacturer):
             return ((4096, 2160) if codec == "hevc" else (1920, 1088)), None, False
         from . import video_sizes
         return video_sizes.DECODER_MAX, None, False
+
+    def video_frame_cost(self):
+        """Spike 2: the memory blocks a frame takes (video_sizes.frame_units)."""
+        # parity: the sum is the i.MX6 decoder library's own; other boards decode with other libraries
+        if self._era != "spike2":
+            return None
+        from . import video_sizes
+        return video_sizes.frame_units
 
     def video_players(self, assets_dir):
         """Spike 2: the scenes' video players (plugins/stern/video_sizes.py);

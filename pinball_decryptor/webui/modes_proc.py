@@ -95,8 +95,9 @@ def _rewrite(src, key):
             src = src.replace(a, b)
     src = re.sub(r'"Where the update with your modes goes[^)]*\)"', '"Where the card with your modes goes"', src) \
         if key == "s1m" else src
-    # parity: only Spooky's own rigs serve the watch helper (PAD-2392); these makers' rigs have none
-    src = src.replace("WATCHES = True", "WATCHES = False")
+    # parity: the padrules makers' (Spike 1, CGC, Pedretti) modes are forms, so there are no blocks to watch (PAD-2427)
+    src = src.replace("WATCHES = True", "WATCHES = %r" % (key in _PM.MAKERS))
+    src = src.replace('"proc/blkwatch.sh"', '"blkwatch.sh"')        # AP's and DP's helper is at their rig's top
     src = src.replace("emulate_spooky", emu)
     src = src.replace("PAD_SPOOKY_TRY_DIR", "PAD_%s_TRY_DIR" % key.upper())
     src = src.replace("spooky_modes", "%s_modes" % key).replace("spooky-modes-build", "%s-modes-build" % key)

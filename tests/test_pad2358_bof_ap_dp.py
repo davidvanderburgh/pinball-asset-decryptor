@@ -218,7 +218,7 @@ def test_the_attract_tab_keeps_items_with_the_title(key, manufacturers_by_key, t
     got = MA.read(CM, label)
     assert [it["text"] for it in got["items"]] == ["HELLO THERE"] and got["every"] == 30
     # attract items alone are something to write, and are not in the way of what is not staged
-    assert staged_modes.anything(CM, label) and staged_modes.carries(CM, label) == "attract items"
+    assert staged_modes.anything(CM, label) and staged_modes.carries(CM, label) == "attract mode items (1 text card)"
     pack = staged_modes.pack_folder(CM, label, str(tmp_path / "s"))
     assert "title.cfg" in os.listdir(pack) and not any(n.endswith(".mode") for n in os.listdir(pack))
     _modes, problems = CM.mk().check(pack, CM.load_port(label))

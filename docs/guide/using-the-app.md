@@ -42,7 +42,7 @@ The **?** in the top bar opens the tips for the tab you are on.
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out.
   Each row can open the project, extract, write, or change and rename the
-  machine; Stern rows can also transfer mods.
+  machine, or transfer its mods to a newer build.
 - **Update to 1.17** shows on a Stern Spike 2 row when newer code is out:
   pick the new card image you downloaded from Stern, and the app carries
   the machine's whole project onto it: replacements, text, modes, add-ons
@@ -50,6 +50,12 @@ The **?** in the top bar opens the tips for the tab you are on.
   themes and changes to the game's own modes. The project's own files
   (random clips, music mode files, pictures) go into the new project too,
   and it says what can't be carried before it builds anything.
+- **On the other makers** (Jersey Jack, Spooky, Pinball Brothers, Barrels of
+  Fun, American Pinball, Dutch Pinball, Chicago Gaming and Pedretti) the
+  same button takes the maker's new install ISO, update file or card image.
+  Your sounds, pictures, clips, text, settings and modes move onto it and it
+  is built. A small patch that holds only the changed files goes on with
+  **Apply Delta** instead.
 - **When the update doesn't fit** the new card at its own size, the card is
   built for the smallest SD card size that holds it, and the result says
   which size the machine needs. On a multi-boot card every image of that
@@ -112,8 +118,12 @@ project: the Replace, Write and Mod Pack tabs all work out of it.
 - **Which game is this card?** In **From SD card** mode (Stern Spike 2)
   the line under the dropdown names the game on the card, read in place.
   Plug cards in one by one to sort a stack.
-- **Save card as image…** copies the whole card into a `.raw` file, sector
-  for sector. Take this backup before you mod a stock card.
+- **Save card as image…** copies the whole card into one file. The card's
+  unused space is left blank. Take this backup before you mod a stock card.
+  - **Stern:** the button is in **From SD card** mode and saves a `.raw` file.
+  - **Chicago Gaming:** it is beside the file box on the **Select card** tab
+    and saves an `.img` file you can extract. Cactus Canyon is only sold on
+    a card, so start there.
   - It checks the free space first and won't save onto the card it reads.
   - The file only gets its name once the whole card is read, so a
     cancelled read can't pass for a backup.
@@ -389,6 +399,15 @@ The **Convert** column says it before you build:
 | Re-encode | The picture is converted: the only one that costs quality |
 
 - **A clip bigger than its slot** (Stern Spike 2) is converted to the slot's size, even with **Use my files as-is** ticked. Ticking its **Imported size** keeps your size.
+- **A clip of another shape** (Stern Spike 2) is stretched to fill its place if it
+  goes on untouched. A converted clip keeps its proportions, with black bars.
+- **Best size for every clip** (Stern Spike 2) puts every replacement clip on
+  at the biggest size that needs no more video memory than the original. For
+  most clips that is the original's size.
+- **Full frame** (Stern Spike 2) shows the whole picture of every in-game clip,
+  for games such as Godzilla that zoom in on clips and cut off the edges.
+  It applies to the game's own clips too. Off by default, and the tick
+  appears when the game on the card zooms its clips.
 - **Encode your own?** Right-click > **What this slot needs…** gives the
   container, codec, size and frame rate, plus a ready ffmpeg command.
 - **MP4 or QuickTime** makes no difference on Stern Spike 2: the machine
@@ -501,8 +520,8 @@ it downloads the speech model.
 
 - **Chicago Gaming, Stern and Williams** number their sounds, so each one can also be
   renamed to what it says.
-- **American Pinball, Barrels of Fun, Dutch Pinball, Jersey Jack, Pinball Brothers and
-  Spooky** find each sound by its file name, so the name stays. The words go in the
+- **American Pinball, Barrels of Fun, Dutch Pinball, Jersey Jack, Pedretti, Pinball
+  Brothers and Spooky** find each sound by its file name, so the name stays. The words go in the
   sound's comment on **Replace Audio**, where you can search for them.
 - A comment you wrote yourself is kept. Long clips, such as songs with lyrics, get
   their words in the CSV and no comment.
@@ -639,8 +658,8 @@ countdown running. The tab's **?** explains each control.
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
   tournament as separate entries.
-- **Going back.** An open folder shows HOLD BOTH FLIPPERS TO GO BACK, on the
-  machine and in the preview.
+- **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
+  **⇄ SWAP TEXT** on for it, which is off by default.
 
 ### Quiet hours (Stern Spike 2 and Spike 3)
 
@@ -895,6 +914,8 @@ A mod pack is a small zip of only your changed files, to share.
   it skips and why (**Details**), and refuses a pack that fits nothing.
 - **A pack also carries** your staged Default Settings, high-score
   defaults, image and scene names, music modes and random clips.
+- **Your modes come along** on every maker that has a Modes tab. If you
+  already have a different mode of the same name, the app asks which to keep.
 - **Files swapped on the Partitions tab** can't be applied by an import.
   Import puts them in the project's `card_files/` folder, ready for one
   right-click **Replace** there.
@@ -917,6 +938,12 @@ firmware, the other model, or several) and a folder to build into, then
 press **Port + build**: each card is extracted, your mods are transferred
 onto it and it is built, in one click. The log names everything skipped.
 
+It works for every maker with a Mod Pack tab. A file with a name of its own
+keeps your replacement even when the maker changed the original, and the
+log says so. A sound or picture that only has a number goes by its content,
+so it never lands on a different sound. Modes move when the app knows the
+new version; otherwise they stay in the old project and the log says so.
+
 **What's new in this version?** extracts the card (once: Port + build
 reuses that extract) and lists the videos, sounds, pictures and on-screen
 text the new version adds, changes and drops against your project's
@@ -925,7 +952,7 @@ which of your replaced slots the new version changed or dropped, and
 whether your modes can run on its game program. The full list is saved
 beside the builds as `<card> - what's new.txt`.
 
-### Transfer Mods to New Version (Stern Spike 2)
+### Transfer Mods to New Version
 
 New game code re-lays-out the card, so a pack can't simply be applied.
 This panel (**Advanced**, folded under Port + build) moves your mods from
@@ -992,6 +1019,11 @@ What each maker's tab opens:
 | Spooky | game ISOs and ZIPs, disk images | in disk images |
 | Dutch Pinball | the Alice in Wonderland image, disk images | in disk images without a backup inside |
 | Barrels of Fun | the Bon Jovi update, disk images | in disk images |
+| Chicago Gaming | installer images, saved Cactus Canyon cards | on the card's own partitions, not in the game's |
+
+A Chicago Gaming image holds the game in a second image, `emmc.img`. The tab
+lists its partitions as `emmc.img p1` and `p2` and opens on the game's files.
+Change those on the Replace tabs and use **Write**.
 
 A game ISO or ZIP holds a compressed backup of the machine's drive. PAD
 unpacks a partition to a temporary folder before showing it. A big one waits

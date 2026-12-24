@@ -99,14 +99,16 @@ def check_new_card(machine_card, new_card, reader=None):
 
 
 #: the plan's categories as the report counts them
-_CATS = (("audio", "sound"), ("video", "video"), ("image", "picture"), ("text", "text edit"))
+_CATS = (("audio", "sound"), ("video", "video"), ("image", "picture"), ("text", "text edit"),
+         ("edited", "edited file"))
 
 
 def _n(n, word):
     return "%d %s%s" % (n, word, "" if n == 1 else "s")
 
 
-def carry_report(plan, detail_lines, modes_line="", modes_blocked=False, new_label="", modes_left=()):
+def carry_report(plan, detail_lines, modes_line="", modes_blocked=False, new_label="", modes_left=(),
+                 modes=0):
     """What the update carries and what it cannot, for the question asked before the build.
 
     *plan* is :func:`core.mod_transfer.plan_transfer`'s; *detail_lines* its
@@ -122,14 +124,16 @@ def carry_report(plan, detail_lines, modes_line="", modes_blocked=False, new_lab
     own = len((plan.get("own_clips") or {}).get("matched") or ())
     if own:     # PAD-2209: made again from the new build's clip
         carried.append("%d clip%s of a mode's own" % (own, "" if own == 1 else "s"))
+    if modes:   # PAD-2364: the custom modes that go along (every maker but Stern Spike 2 / 3)
+        carried.append(_n(modes, "custom mode"))
     left = [text for level, text in detail_lines if level in ("error", "warning")] + list(modes_left)
     text_drop = len((plan.get("text") or {}).get("dropped") or ())
     # (the transfer's own line starts "Transfer: N text edit(s)": PAD-2209 had it twice)
     if text_drop and not any("text edit" in t.lower() for t in left):
         left.append("%s cannot be carried: the new build has no matching line." % _n(text_drop, "text edit"))
-    modes = modes_line if modes_blocked else ""
-    return {"carried": carried, "left_out": left, "modes": modes,
-            "clean": not left and not modes, "new_label": new_label}
+    stuck = modes_line if modes_blocked else ""
+    return {"carried": carried, "left_out": left, "modes": stuck,
+            "clean": not left and not stuck, "new_label": new_label}
 
 
 def question(report, cap=12, build=True):
@@ -145,7 +149,8 @@ def question(report, cap=12, build=True):
         return "Update to %s" % new, "\n".join(lines)
     lines += ["", "These can NOT be carried:"]
     left = report["left_out"]
-    lines += ["  - " + t for t in left[:cap]]
+    for t in left[:cap]:        # an indented line names a file of the line above it
+        lines.append("      " + t.strip() if t.startswith(" ") else "  - " + t.replace("Transfer: ", "", 1))
     if len(left) > cap:
         lines.append("  - and %d more (all of them are in the log)" % (len(left) - cap))
     if report["modes"]:
@@ -338,4 +343,5 @@ def workspace_for(project, new_label):
     """Where an update's extract of the new build goes: beside *project*, named for it and the new build, so two
     projects in one folder never share one."""
     parent = os.path.dirname(os.path.abspath(project))
+    new_label = "".join("-" if c in '<>:"/\\|?*' else c for c in new_label)
     return os.path.join(parent, "%s (%s)" % (os.path.basename(os.path.normpath(project)), new_label))

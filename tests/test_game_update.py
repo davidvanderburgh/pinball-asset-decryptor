@@ -98,7 +98,7 @@ def test_the_gate_runs_after_the_plan_and_before_apply_and_a_no_skips_the_build(
 
     monkeypatch.setattr(mod_port, "run_ports", run_ports)
     q = []
-    app = SimpleNamespace(msg_queue=SimpleNamespace(put=q.append), _cancel_requested=False,
+    app = SimpleNamespace(_version_layout=lambda project: None, msg_queue=SimpleNamespace(put=q.append), _cancel_requested=False,
                           _report_news=lambda *a, **kw: None, _CARD_SIZE_ENV="PAD_STERN_CARD_SIZE",
                           _apply_card_size_env=lambda *a: None, _card_size_setting=lambda: "",
                           _port_sub_runner=lambda: (lambda *a, **k: None, None, None,
@@ -235,7 +235,7 @@ def test_the_gates_follow_up_runs_after_the_transfer_is_applied(monkeypatch):
         got["detail"] = transfer("ws")
         return [(jobs[0], "ok", got["detail"])]
     monkeypatch.setattr(mod_port, "run_ports", run_ports)
-    app = SimpleNamespace(msg_queue=SimpleNamespace(put=lambda m: None), _cancel_requested=False,
+    app = SimpleNamespace(_version_layout=lambda project: None, msg_queue=SimpleNamespace(put=lambda m: None), _cancel_requested=False,
                           _report_news=lambda *a, **kw: None, _CARD_SIZE_ENV="PAD_STERN_CARD_SIZE",
                           _apply_card_size_env=lambda *a: None, _card_size_setting=lambda: "",
                           _port_sub_runner=lambda: (lambda *a, **k: None, None, None,

@@ -64,6 +64,7 @@ SDK = [
     ("balls", "_Z26mb_request_balls_into_playii", False),
     ("balls", "_Z22mb_add_balls_into_playii", False),
     ("balls", "_Z17mb_kill_ballsaverv", False),
+    ("balls", "_Z37valid_playfield_force_valid_playfieldv", False),
     ("balls", "_Z23mb_ballsaver_is_runningv", False),
     ("balls", "_Z21mb_get_ballsaver_timev", False),
     ("coils", "_ZN4Coil10coil_pulseEj", False),
@@ -324,16 +325,19 @@ MAX_AWARDS = 48
 def award_name(mangled):
     """PAD-1991, jjpmodes.c cb_awards' rule: a free function named *_award_func, or a
     *ModeManager's award() (not ExtraBall's or a RedemptionTask's: those pay, they start
-    no mode). -> the name the runtime logs, or None."""
+    no mode), or (PAD-2437) a multiball's award_lock() / award_locks(). -> the name the runtime logs, or None."""
     m = re.match(r"_Z(N?)([1-9]\d*)", mangled)
     if not m:
         return None
     n = int(m.group(2))
     rest = mangled[m.end():]
-    if len(rest) < n or n < 11:
+    if len(rest) < n:
         return None
     name = rest[:n]
     if m.group(1):
+        for f in ("award_locks", "award_lock"):
+            if rest[n:].startswith("%d%sE" % (len(f), f)):
+                return "%s::%s" % (name, f)
         return name + "::award" if name.endswith("ModeManager") and rest[n:].startswith("5awardE") else None
     return name if name.endswith("_award_func") else None
 
@@ -742,7 +746,8 @@ def v_own(v):
 #: PAD-1674: what a video mode's play uses of the game (jjp_vmode.c), by its exported name
 VIDEO_PIECES = collections.OrderedDict([
     ("buttons", ["_Z28jjpe_is_left_flipper_pressedv", "_Z29jjpe_is_right_flipper_pressedv"]),
-    ("flippers_off", ["_Z20jjpe_flippers_activeb"]),
+    ("flippers_off", ["_Z20jjpe_flippers_activeb", "_ZN7Flipper13realtime_workEv", "_ZN7Flipper11get_flipperEi",
+                      "_ZN7Flipper17get_flipper_countEv"]),
     ("ball_search_pause", ["_Z29ball_search_pause_ball_searchv"]),
 ])
 #: and of its Allegro (the libraries in the image's root), for the pictures and the drawing

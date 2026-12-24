@@ -26,6 +26,7 @@ class AmericanPinballManufacturer(Manufacturer):
         # parity: an update .pkg is an encrypted ZIP of game files, with no
         # partitions inside, so there is no Partition Explorer (PAD-2426)
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
+        mod_transfer=True,
         replace_audio=True,
         transcribe=True,  # PAD-2360: the words as each sound's comment
         # PAD-2361: Auto-name music.  Legends of Valhalla plays released

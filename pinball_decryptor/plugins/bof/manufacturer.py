@@ -204,6 +204,7 @@ class BOFManufacturer(Manufacturer):
         # inside.  The older games' .fun is one encrypted file
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
+        mod_transfer=True,
         # PAD-2125: the game's Godot screens as a Godot editor project (off
         # by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),
@@ -295,6 +296,10 @@ class BOFManufacturer(Manufacturer):
     # Godot project, which Extract writes only when its box is ticked
     text_empty_hint = ("Extract again with Godot project ticked: the "
                        "game's text is read from its scenes and scripts.")
+
+    def version_layout(self, assets_dir):
+        from .version_layout import EditableLayout
+        return EditableLayout(self.key)
 
     def game_words(self, assets_dir):
         from ..stern.godot_text import ScriptWords

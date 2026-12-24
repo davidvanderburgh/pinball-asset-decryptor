@@ -46,11 +46,11 @@ def block_ids(program):
 
 def offered(mfr):
     """Can this maker's emulator show a Blocks mode's running block?"""
-    # parity: Spike 1's Blocks editor is shared, but its emulator has no watch helper; older Sterns have no modes
+    # parity: Spike 1's modes are forms its rules engine plays, so no blocks to watch; older Sterns have no modes
     if getattr(mfr, "key", "") == "stern":
         return getattr(mfr, "_era", "") in ("spike2", "spike3")
-    # parity: AP, DP, CGC and Pedretti have the Blocks editor too, but no watch helper beside their emulators
-    return getattr(mfr, "key", "") in ("jjp", "pb", "spooky", "bof")
+    # parity: CGC's and Pedretti's modes are forms their rules engine plays, so there are no blocks to watch
+    return getattr(mfr, "key", "") in ("jjp", "pb", "spooky", "bof", "ap", "dp")
 
 
 RUN_ID = "watch.id"         # in the folder Try it hands the emulator: which run its helper belongs to

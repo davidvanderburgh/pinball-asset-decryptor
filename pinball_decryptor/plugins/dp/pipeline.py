@@ -434,7 +434,7 @@ class TblWritePipeline(BasePipeline):
             return said + "\n\n"
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
-        return ("This folder holds %s:\n%s\n"
+        return ("For a Multi-boot card: %s, in this folder:\n%s\n"
                 "The update cannot carry them. Pick that folder as Custom modes on the Multi-boot tab and write "
                 "the card.\n\n" % (staged_modes.carries(mod, label), out))
 

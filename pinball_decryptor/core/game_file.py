@@ -12,6 +12,9 @@ loads, side by side:
                       saved-progress layout (PAD-1402) and own sounds come with it
 ``modes_root/<f>``    the loose files of the project's ``modes`` folder (the counts-as rows,
                       the rules sheet...)
+``title_modes/<f>``   the modes of every other maker's title (PAD-2363, :mod:`.title_modes`):
+                      they are kept in the app's folder of the title, and go into the same
+                      title's folder on the owner's PC
 ``code/<key>.so``     the maker's compiled code modes (the object a Write puts on the card
                       as ``mode.so``), kept under :func:`.mode_write.code_object_key` so the
                       owner's Write of the same sources on the same PAD uses the very object
@@ -48,6 +51,7 @@ FORMAT = 1
 PACK_MEMBER = "mod_pack.zip"
 MODES_MEMBER = "modes.zip"
 MODES_ROOT = "modes_root/"
+TITLE_ROOT = "title_modes/"
 CODE_DIR = "code/"
 #: where a project keeps what it loaded from a shared game: ``game.json`` (which game, the
 #: modes it brought) and ``code/<key>.so`` (the maker's objects, for the next Write)
@@ -278,12 +282,15 @@ def _code_objects(project, log):
     return []
 
 
-def export_game(project, zip_path, name="", log_cb=None, progress_cb=None, files=True):
+def export_game(project, zip_path, name="", log_cb=None, progress_cb=None, files=True, mfr=None, source=""):
     """Write the whole game of ``project`` to ``zip_path`` (see the module's words).
     Returns the manifest written. Raises :class:`GameFileError` when there is nothing to
     share or the project has no extract baseline (without it no stock file can be told from
     the maker's own, so none could be kept out). ``files`` False (Export's "Changed files and
-    settings" box unticked) leaves the Mod Pack part out: the modes alone."""
+    settings" box unticked) leaves the Mod Pack part out: the modes alone. ``mfr`` and
+    ``source`` (the card picked now) find the title's modes of a maker that keeps them
+    outside the project."""
+    from . import title_modes, staged_modes
     log = _say(log_cb)
     stock = stock_index(project)
     if not os.path.isfile(os.path.join(project, modpack.CHECKSUMS_FILE)):
@@ -325,7 +332,24 @@ def export_game(project, zip_path, name="", log_cb=None, progress_cb=None, files
         # the modes, their loose files and compiled code (Stern projects)
         from . import mode_groups
         modes_root = os.path.join(project, "modes")
-        if os.path.isdir(modes_root):
+        titled = bool(mfr is not None and staged_modes.capability(mfr))
+        if titled:                                          # PAD-2363
+            home = title_modes.title_of(mfr, project, source)
+            rec = title_modes.record_of(home) if home else None
+            if rec:
+                head[title_modes.RECORD_KEY] = rec
+                groups = title_modes.groups_of(home)
+                if groups:
+                    rec["groups"] = groups
+                head["modes"] = list(rec["names"])
+                if not head.get("made_for"):
+                    head["made_for"] = {"label": rec["title"], "version": ""}
+                for f in rec["files"]:
+                    parts.append((TITLE_ROOT + f["path"],
+                                  os.path.join(home.folder, *f["path"].split("/"))))
+            elif home is None and title_modes.unknown_title(mfr):
+                log("Shared game: " + title_modes.unknown_title(mfr), "warning")
+        elif os.path.isdir(modes_root):
             MP = _stern_modes()
             about = MP.card_about(project)
             if about:
@@ -358,7 +382,7 @@ def export_game(project, zip_path, name="", log_cb=None, progress_cb=None, files
             raise GameFileError("This project has nothing to share yet: no changed file of the "
                                 "card and no modes.")
         for member, path in parts:          # a loose mode file can be a stock one too
-            if member.startswith(MODES_ROOT):
+            if member.startswith((MODES_ROOT, TITLE_ROOT)):
                 md5 = _file_md5(path)
                 if md5 in stock:
                     head["stock"].append({"part": "", "member": member, "card": stock[md5][0],
@@ -406,12 +430,73 @@ def _safe_leaf(name):
             and not name.startswith("."))
 
 
-def import_game(zip_path, project, log_cb=None, progress_cb=None):
+def _title_files(game, head, dest, project, owner_stock, refs, missing):
+    """The title's modes of an open pack as files in the folder ``dest``, the card's own ones
+    taken from the owner's card (PAD-2363)."""
+    from . import title_modes
+    names = set(game.namelist())
+    for f in (head[title_modes.RECORD_KEY].get("files") or ()):
+        rel = f.get("path") if isinstance(f, dict) else None
+        if not title_modes.may_travel(rel):
+            continue
+        member = TITLE_ROOT + rel
+        to = os.path.join(dest, *rel.split("/"))
+        os.makedirs(os.path.dirname(to), exist_ok=True)
+        if member in names:
+            with game.open(member) as src, open(to, "wb") as out:
+                shutil.copyfileobj(src, out, 1 << 20)
+            continue
+        ref = next((r for r in refs if r["member"] == member), None)
+        src = _owner_copy(project, ref["md5"], ref.get("card"), owner_stock) if ref else None
+        if src:
+            shutil.copyfile(src, to)
+        elif ref:
+            missing.append(ref)
+
+
+def _title_known(project, head, label):
+    """``{rel: md5}`` of what an earlier import of the same pack put in the title's folder."""
+    before = project_record(project)
+    had = before.get("title_modes") or {}
+    if not head.get("name") or before.get("name") != head["name"] or had.get("label") != label:
+        return {}
+    return dict(had.get("files") or {})
+
+
+def title_clashes(zip_path, project, mfr, source=""):
+    """The modes of the pack this PC has its own, different version of, as the person knows
+    them (``[]``: none, or the pack brings no such modes). Reads files, so on a worker."""
+    from . import title_modes
+    try:
+        with zipfile.ZipFile(zip_path) as game, \
+                tempfile.TemporaryDirectory(prefix="pad-game-") as tmp:
+            head = _read_head(game) or {}
+            rec = head.get(title_modes.RECORD_KEY)
+            if not isinstance(rec, dict):
+                return []
+            home = title_modes.home_for(mfr, project, rec, source)
+            refs = [r for r in head.get("stock") or () if isinstance(r, dict)
+                    and isinstance(r.get("md5"), str) and isinstance(r.get("member"), str)]
+            _title_files(game, head, tmp, project, stock_index(project), refs, [])
+            return title_modes.clash_words(home, title_modes.clashes(
+                home, rec, tmp, _title_known(project, head, home.label)))
+    except (OSError, zipfile.BadZipFile, title_modes.TitleModesError):
+        return []                                            # the import itself says why
+
+
+def import_game(zip_path, project, log_cb=None, progress_cb=None, mfr=None, source="",
+                replace_modes=False):
     """Load the shared game ``zip_path`` into ``project`` (the owner's extract of their own
     card). Returns ``{"head", "applied", "skipped", "modes", "report", "objects", "missing",
     "mode_files"}``. A mode a load of the same game brought before is replaced, so a newer
     version of a game loads over the last; any other mode of the same folder name is kept
-    beside it. Raises :class:`GameFileError` for a file that is not a shared game."""
+    beside it. Raises :class:`GameFileError` for a file that is not a shared game.
+
+    The modes of a title kept outside the project (PAD-2363) go into the title's folder of
+    ``mfr``; where the person has their own version of one, theirs stays unless
+    ``replace_modes`` (a copy goes in the project's Backups folder). What was done is in
+    ``title_modes`` as lines."""
+    from . import title_modes
     log = _say(log_cb)
     base = os.path.basename(zip_path)
     try:
@@ -434,7 +519,8 @@ def import_game(zip_path, project, log_cb=None, progress_cb=None):
                                 "extracted your card into." % len(refs))
         missing, kept = [], []
         out = {"head": head, "applied": [], "skipped": [], "modes": [], "report": None,
-               "objects": [], "missing": missing, "mode_files": []}
+               "objects": [], "missing": missing, "mode_files": [], "title_modes": []}
+        titled = {}
         # the Mod Pack part
         if PACK_MEMBER in names:
             pack = os.path.join(tmp, PACK_MEMBER)
@@ -495,6 +581,28 @@ def import_game(zip_path, project, log_cb=None, progress_cb=None):
                 f.write(data)
             _tidy(dest)  # Simon (2026-12-04): no hidden personal data
             out["mode_files"].append(leaf)
+        # the modes of a title kept in the app's own folder (PAD-2363)
+        rec = head.get(title_modes.RECORD_KEY)
+        if isinstance(rec, dict):
+            titled = dict(project_record(project).get("title_modes") or {})
+            try:
+                home = title_modes.home_for(mfr, project, rec, source)
+                src = os.path.join(tmp, "title_modes")
+                os.makedirs(src)
+                _title_files(game, head, src, project, owner_stock, refs, missing)
+                res = title_modes.put(home, rec, src, replace=replace_modes,
+                                      known=_title_known(project, head, home.label),
+                                      backup=os.path.join(backup, title_modes.DIR_NAME),
+                                      groups=rec.get("groups"))
+                titled = {"label": home.label, "files": res["known"]}
+                out["title_modes"] = title_modes.result_lines(rec, res)
+                for line in out["title_modes"]:
+                    log("Shared game: " + line, "info")
+            except title_modes.TitleModesError as e:
+                if PACK_MEMBER not in names:                 # nothing else in it either
+                    raise GameFileError(str(e))
+                out["title_modes"] = [str(e)]
+                log("Shared game: %s" % e, "warning")
         # the maker's compiled code modes
         code_dir = os.path.join(project, PROJECT_DIR, "code")
         for obj in head.get("objects") or ():
@@ -513,7 +621,8 @@ def import_game(zip_path, project, log_cb=None, progress_cb=None):
         # remember the game, so a newer version of it replaces its modes
         os.makedirs(os.path.join(project, PROJECT_DIR), exist_ok=True)
         with open(os.path.join(project, PROJECT_DIR, PROJECT_RECORD), "w", encoding="utf-8") as f:
-            json.dump({"name": head.get("name") or "", "made_for": head.get("made_for") or {},
+            json.dump({**({"title_modes": titled} if titled else {}),
+                       "name": head.get("name") or "", "made_for": head.get("made_for") or {},
                        "made": head.get("made") or "", "file": base,
                        "loaded": time.strftime("%Y-%m-%d %H:%M"),
                        "mode_slugs": sorted(set(kept) | {

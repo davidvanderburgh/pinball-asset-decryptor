@@ -937,7 +937,7 @@ class ProjectsMixin:
             return None
         data = staged_changes.load(target)
         if not rx.recorded_files(data) and not rx.carried_keys(data) \
-                and not _rest_preview(target) \
+                and not self._export_preview(target) \
                 and not off_loop(self.ctx, rx.changed_files, target):
             _mb().showinfo(
                 EXPORT_TITLE,
@@ -969,7 +969,7 @@ class ProjectsMixin:
                          "to": rx._rel(f["to"], dest) if dest else "",
                          "state": {"copy": "to copy", "rename": "to rename"}.get(
                              f["state"], "already there")})
-        rest = rx.rest_summary(dict(_rest_preview(target), records={
+        rest = rx.rest_summary(dict(self._export_preview(target), records={
             k: data[k] for k in rx.carried_keys(data)}))
         # PAD-2073: a backup of the whole project, put back in full on a fresh extract
         head = ("Copies this whole project into one folder, so Import can rebuild "
@@ -1007,6 +1007,24 @@ class ProjectsMixin:
                          "head": head, "status": status,
                          "can_export": bool(dest),
                          "repoint": repoint})
+
+    def _export_preview(self, target):
+        """:func:`_rest_preview`, with the modes kept outside the project (PAD-2363). Finding their
+        title may read the card, so that part is off the UI loop."""
+        from ..core import title_modes
+        out = _rest_preview(target)
+        mfr, card = self._modes_of()
+        if not title_modes.staged_modes.capability(mfr):
+            return out
+
+        def names():
+            home = title_modes.title_of(mfr, target, card)
+            files = title_modes.files_of(home) if home else []
+            return None if not files else [n for f, n in title_modes.staged_modes.staged(home.mod, home.label) if f in files]
+        got = off_loop(self.ctx, names)
+        if got is not None:
+            out["title_modes"] = {"names": got}
+        return out
 
     @rpc
     def export_set_dest(self, dest):
@@ -1053,6 +1071,7 @@ class ProjectsMixin:
             _mb().showerror(title, "Couldn't make the folder:\n%s" % e)
             return False
         game = getattr(self.app, "_detected_caption", None) or ""
+        mfr, card = self._modes_of()
         # the tabs that keep edits in memory write them out first
         self._flush_tabs()
 
@@ -1062,7 +1081,7 @@ class ProjectsMixin:
                             move_there=repoint)
             if not out["cancelled"]:
                 out["rest"] = rx.export_rest(target, dest, progress=progress,
-                                             cancel=cancel)
+                                             cancel=cancel, mfr=mfr, source=card)
                 out["cancelled"] = bool(out["rest"].pop("cancelled", False))
             return out
 
@@ -1252,6 +1271,16 @@ class ProjectsMixin:
                         svc.refresh()
                     except Exception:                   # noqa: BLE001
                         log.exception("modes refresh after import")
+        if isinstance(rec.get("title_modes"), dict):    # PAD-2363
+            mfr, card = self._modes_of()
+            notes.extend(part("The modes", lambda: rx.import_title_modes(
+                target, path, rec["title_modes"], mfr, card)) or [])
+            svc = self.window.service("modes")
+            if svc is not None and getattr(svc, "refresh", None):
+                try:
+                    svc.refresh()
+                except Exception:                       # noqa: BLE001
+                    log.exception("modes refresh after import")
         own_files([r for r in own if rx.in_mode_folder(r)])
         if own_done:
             bits.append("%d other file%s of the project" % (len(own_done), "" if len(own_done) == 1 else "s"))

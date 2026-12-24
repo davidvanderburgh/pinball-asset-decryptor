@@ -4,6 +4,7 @@
 #   sudo unshare --mount --pid --net --fork bash scripts/totan_boot_pad2384.sh <sd image> <empty out dir> [shim.so]
 # In the environment: PLAY=<the player's script>  PP=<a patched pp to run instead of the card's>
 #                     LIB=<a pad_rules.so to preload>  SECS=<how long at most, 48>
+#                     BLANK=1  starts with no saved settings, as a new machine does (PAD-2424)
 #                     AUDIO=disk  writes what the game plays to sound.pcm (48000 Hz, 16-bit, stereo)
 # The image is only read; everything written goes to a tmpfs that is gone at the end.  Needs qemu-user-static and
 # gcc-aarch64-linux-gnu, or the shim built elsewhere (python -m ziglang cc -target aarch64-linux-gnu -shared).
@@ -25,6 +26,7 @@ else aarch64-linux-gnu-gcc -shared -fPIC -O1 -o "$R/shim.so" "$HERE/totan_shim_p
 cp /usr/bin/qemu-aarch64-static "$R/usr/bin/"
 mkdir -m 777 "$R/shots" "$R/dev/dri"; for c in 0 1; do touch "$R/dev/dri/card$c"; chmod 666 "$R/dev/dri/card$c"; done
 chown 1000:1000 "$R/home/pi" "$R/home/pi/pp"; rm -f "$R/home/pi/crash.log"
+[ -z "$BLANK" ] || rm -f "$R"/home/pi/pp/{fram,sd_fram}.bin
 [ -z "$PLAY" ] || cp "$PLAY" "$R/play.txt" || exit 1
 [ -z "$PP" ] || install -m 755 "$PP" "$R/home/pi/pp/pp" || exit 1
 PRE=/shim.so; if [ -n "$LIB" ]; then install -m 755 "$LIB" "$R/pad_rules.so" || exit 1; PRE=/pad_rules.so:/shim.so; fi

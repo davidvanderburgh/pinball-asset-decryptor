@@ -43,6 +43,8 @@ class _ConvStub:
     setting — with no per-clip flag set, the answer is still the box.
     """
     _asis_for = VideoTab._asis_for
+    _goes_asis = VideoTab._goes_asis
+    _dims_of = lambda self, path: None    # size not measured (PAD-2421)
     _trim_for = VideoTab._trim_for
 
     def __init__(self):

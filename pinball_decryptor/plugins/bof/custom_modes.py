@@ -133,14 +133,21 @@ def game_of(path):
         return ""
 
 
+def label_for_name(name):
+    """PAD-2363: the newest port of the game a .fun's file name says, or ""."""
+    if not (name or "").lower().endswith(".fun"):
+        return ""
+    game = game_of(name)
+    cands = [lb for lb in labels() if (load_port(lb) or {}).get("game") == game] if game else []
+    return cands[-1] if cands else ""
+
+
 def label_for_card(path):
     """The port report the selected .fun is, or "": the newest port of its game (the file's name says the game)."""
     path = (path or "").strip()
     if not path or not path.lower().endswith(".fun") or not os.path.isfile(path):
         return ""
-    game = game_of(path)
-    cands = [lb for lb in labels() if (load_port(lb) or {}).get("game") == game] if game else []
-    return cands[-1] if cands else ""
+    return label_for_name(path)
 
 
 def label_for_extract(folder, meta=None):

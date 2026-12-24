@@ -122,9 +122,13 @@ def _adapt(M, key):
     def label_for_card(path):
         """The port whose stock update this is: by its name, else its game and version."""
         path = (path or "").strip()
-        if not path or not os.path.isfile(path):
+        return label_for_name(path) if path and os.path.isfile(path) else ""
+
+    def label_for_name(path):
+        """PAD-2363: the same from the file's name alone."""
+        base = os.path.basename(path or "")
+        if not base:
             return ""
-        base = os.path.basename(path)
         ports = [(t["label"], M.load_port(t["label"]) or {}) for t in titles()]
         for lb, p in ports:
             if base in (p.get("version_match") or ()) or base == p.get("update_name"):
@@ -175,6 +179,7 @@ def _adapt(M, key):
 
     for name, fn in (("tools_dir", tools_dir_), ("modes_root", modes_root), ("mk", mk), ("titles", titles),
                      ("labels_of", labels_of), ("version_of", version_of), ("label_for_card", label_for_card),
+                     ("label_for_name", label_for_name),
                      ("screen_keys_out", screen_keys_out), ("install_note", install_note),
                      ("loads_how", loads_how), ("refresh_video", refresh_video),
                      ("label_for_extract", label_for_extract), ("default_out", default_out)):

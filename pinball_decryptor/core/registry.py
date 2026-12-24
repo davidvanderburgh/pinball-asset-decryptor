@@ -397,17 +397,18 @@ class Capabilities:
     # label the button/dialog; raw device writes need Administrator/root.
     flash_image: bool = False
     # Read-card path: surfaces a "Save card as image…" action on the Extract
-    # tab's card row, dumping the whole physical card into a ``.raw`` file — the
+    # tab's card row, dumping the whole physical card into one image file — the
     # exact inverse of ``flash_image``.  For backing a stock card up before
     # modding it, and for diffing a card against itself after a change made on
     # the machine (batch 33: the app could write a card but not read one, so
     # that round trip needed an outside imaging tool).  Set True only for
     # plugins whose medium IS a small raw whole-card image the app can hand
-    # straight to its own Partitions / Compare tabs — Stern Spike 2 today.  Off
+    # straight to its own Partitions / Compare tabs — Stern's Spike cards and
+    # Chicago Gaming's.  Off
     # for JJP: its Direct medium is a multi-hundred-GB game SSD, and a sector
     # dump of one is neither practical nor useful to the rest of the flow.  The
-    # button lives on the Extract tab's card row, so a plugin also needs
-    # ``direct_ssd`` for it to surface.  The read itself is manufacturer-
+    # button sits on the card row of a plugin with ``direct_ssd``, else beside
+    # the input file box; ``card_image_ext`` names the saved file.  The read itself is manufacturer-
     # agnostic (see core.pipeline_base.ReadCardPipeline); raw device reads need
     # Administrator/root, elevated per-run exactly like the flash.
     read_card_image: bool = False
@@ -422,10 +423,11 @@ class Capabilities:
     # Mod-transfer path: surfaces a "Transfer Mods to New Version" section on the
     # (shared) Mod Pack tab that pulls a user's pending Replace edits from an OLD
     # extract folder onto the current new-version one, reconciling layout changes
-    # (see core.mod_transfer).  Set True only for plugins where a new firmware
-    # version ships a re-laid-out card and mods are worth carrying over — Stern
-    # Spike 2, whose audio is index-numbered (idxNNNN.wav) and must be matched by
-    # sound content, not index.  Off elsewhere (the section is hidden).
+    # (see core.mod_transfer), and "Update to <version>" on My machines.  Stern
+    # Spike 2 and 3 match sounds by content inside the card; every other maker
+    # goes by the extract's file names and stock checksums (PAD-2364,
+    # core.version_pairing, laid out by :meth:`Manufacturer.version_layout`).
+    # Off: the section is hidden.
     mod_transfer: bool = False
     # Partition-explorer path: surfaces the "Partition Explorer" tab, which
     # lists the partitions of a disk image, a backup or an update file, browses
@@ -582,6 +584,8 @@ class Manufacturer(ABC):
     # The default matches the shared ReadCardPipeline; a plugin only needs to
     # override this if it also overrides ``make_read_card_pipeline``.
     read_card_phases: Tuple[str, ...] = ReadCardPipeline.PHASES
+    # The file type a saved card gets: one this plugin's own Extract opens.
+    card_image_ext: str = ".raw"
 
     # Runtime tools this plugin needs.  Probed on a worker thread when
     # the user picks this manufacturer in the GUI; results render as
@@ -990,6 +994,19 @@ class Manufacturer(ABC):
         raise NotImplementedError(
             f"{self.display} does not implement a Write pipeline.")
 
+    def version_layout(self, assets_dir):
+        """How this maker's extract names its files, for moving a project's edits to a newer version of the game
+        (:class:`core.version_pairing.Layout`). None: the version is paired by what is inside the card
+        (:mod:`core.mod_transfer`, Stern Spike 2 and 3)."""
+        from .version_pairing import Layout
+        return Layout(self.key, bool(self.text_rows_linked))
+
+    def patch_only(self, path, assets_dir=""):
+        """What the update file *path* goes on top of ("version 1.10 or 1.11"), when it holds only the files that
+        changed since then and not the whole game; "" for a full one. No new project is made from a patch
+        (:func:`core.version_file.refuse`): :meth:`apply_delta` puts it on one, for the makers that have it."""
+        return ""
+
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         """Write ``text/strings.tsv`` for a project extracted before this
         maker's Extract wrote one (the Text tab calls it on a worker thread
@@ -1355,6 +1372,13 @@ class Manufacturer(ABC):
             return None, ("this clip's format has a fixed canvas: it always "
                           "goes on at the slot's size"), False
         return self.VIDEO_SIZE_LIMIT, None, False
+
+    def video_frame_cost(self):
+        """A function ``(w, h) -> memory``: what one decoded frame of a clip
+        takes of the machine's video memory, for the Video tab's "Best size
+        for every clip" (core/video_sizes.best_size).  None (the default):
+        not known, and the button is not offered."""
+        return None
 
     def video_players(self, assets_dir):
         """``{clip name: (box w, box h, biggest zoom)}`` of the players the

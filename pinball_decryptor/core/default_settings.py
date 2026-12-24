@@ -5,7 +5,8 @@ Stern's Default Settings tab patches compiled defaults in the game program
 somewhere of its own - a YAML template in the package (American Pinball), a
 table in the game program (Pinball Brothers), a SQLite file (Dutch
 Pinball), dict literals in the compiled GDScript inside the game's PCK
-(Barrels of Fun) - so each one has a small *settings module* with two functions:
+(Barrels of Fun), tables in the WPC ROM or the game program (Chicago Gaming,
+Pedretti) - so each one has a small *settings module* with two functions:
 
 ``read(path) -> Defaults``
     What the game file at *path* (the Extract tab's input) ships as its
@@ -50,6 +51,8 @@ MODULES = {
     "pb": "..plugins.pb.settings",
     "bof": "..plugins.bof.settings",
     "jjp": "..plugins.jjp.settings",
+    "cgc": "..plugins.cgc.settings",
+    "pedretti": "..plugins.pedretti.settings",
 }
 
 # What the Write passes on as "nothing to bake".

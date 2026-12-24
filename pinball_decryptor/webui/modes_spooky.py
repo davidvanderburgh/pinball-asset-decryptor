@@ -35,7 +35,7 @@ from .tabs.base import rpc
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
 SETTINGS_KEY = "spooky_modes"
 
-#: PAD-2392: Try it watches the blocks run (modes_proc.py's makers, made from this source, do not yet)
+#: PAD-2392: Try it watches the blocks run (modes_proc.py turns it off for the makers it copies this for whose modes have no blocks)
 WATCHES = True
 
 

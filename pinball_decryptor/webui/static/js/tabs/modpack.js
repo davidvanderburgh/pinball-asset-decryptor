@@ -19,6 +19,7 @@ const T = {
   importTip: "Apply a mod pack zip from another user onto this project's extracted assets.",
   // PAD-1408: what Export puts in the pack
   filesTip: "The files you replaced, your settings, high scores, music modes, random clips and attract items.",
+  titleModesTip: "Your modes for this game, with their sounds, clips, pictures and light shows. Whoever imports the pack gets them on their Modes tab.",
   modesTip: "Your modes with their sounds, clips and pictures, their saved progress and the compiled code you played, so another owner's card runs exactly your game. The card's own files never go in: the owner's card supplies them.",
   // PAD-2080
   ownMediaTip: "Leaves out the videos, sounds and pictures you cut from a movie, show or album, so the pack holds none of them. When you export, PAD asks for the folder with those films and songs. Whoever imports the pack picks their own copies, and PAD cuts the same clips from them. Your own artwork and sounds stay in the pack. Off by default.",
@@ -42,6 +43,31 @@ const T = {
   verTip: "The build this item really is, read from the card's own update index (it survives renamed files). A ~ marks a filename guess — an older extract, or a card whose index can't be read. Fields 2 and 4 should show the same new version. A card modded outside this app often reports no version at all, which is normal.",
 };
 
+// PAD-2364: the same move on the makers whose new version is an install ISO, an update file or a code file
+const SHARED = {
+  moveTitle: "Move Your Mods to a New Version",
+  routeA: "New game version: pick the maker's new file and build",
+  routeAsub: "The new version is extracted for you, once. PAD moves your sounds, pictures, clips, text, settings and modes onto it and builds it. What does not fit is listed in the log.",
+  routeB: "Advanced: do each step yourself, or move mods made outside this app",
+  newsTip: "Extracts the new version and lists the sounds, pictures, clips and text it adds, changes and drops. Also says whether PAD knows the new version for your modes. Your project does not change and nothing is built.",
+  imgsTip: "The file you downloaded from the maker, as it came. You do not need to extract it first.",
+  outTip: "Where the finished build goes. The new version's extract goes here too and is used again next time.",
+  portTip: "Moves this project's changes onto the new version and builds it. The new version is extracted into its own project, so this one stays as it is.\n\nA sound or picture the new version no longer has is skipped and named in the log.",
+  transferTip: "Copies your changes from field 1 into the project in field 2. Then build it on the Write tab.\n\nFor mods made outside this app, extract the modded file for field 1 and a stock copy of the same version for field 3.",
+  verTip: "The game version this file or folder holds. Fields 2 and 4 should show the same new version.",
+  imgsLabel: "New version's file:",
+  imgsHold: "the maker's new file, as you downloaded it",
+  outHold: "defaults to the new file's folder",
+  flow: ["1  Old extract (your mods)", "2  New stock extract", "Write tab", "Modded build"],
+};
+const STERN = {
+  imgsLabel: "New card image(s) (.raw):",
+  imgsHold: "the new stock card image, straight from the manufacturer",
+  outHold: "defaults to the new card's folder",
+  flow: ["1  Old extract (your mods)", "2  New stock extract", "Write tab", "Modded card"],
+};
+const move = (s) => s.shared_move ? { ...T, ...SHARED } : { ...T, ...STERN };
+
 const ROWS = [
   { k: "src", ver: "src_ver", n: "1", label: "Old extract (has your mods):" },
   { k: "dst", ver: "dst_ver", n: "2", label: "New extract (stock, new version):",
@@ -52,6 +78,18 @@ const ROWS = [
   { k: "newimg", ver: "img_ver", n: "4", label: "New version card image (.raw) to build onto:",
     tip: "The stock image the new extract came from — the base the build patches your transferred mods onto. Auto-filled from field 2's extract; it is needed as well as field 2, not instead of it.",
     browseTip: "Auto-filled from field 2 (the new extract records the image it came from). Both fields are required: the folder is where your mods land, this image is what the build patches them onto." },
+];
+
+const SHARED_ROWS = [
+  { k: "src", ver: "src_ver", n: "1", label: "Old extract (has your mods):" },
+  { k: "dst", ver: "dst_ver", n: "2", label: "New extract (stock, new version):",
+    tip: "A fresh extract of the new version, with no changes in it. Your mods are copied into this folder." },
+  { k: "oldstock", ver: "oldstock_ver", n: "3", label: "Stock extract to compare against (optional):",
+    tip: "Only needed for mods made outside this app. Your old extract is compared with this one, and what differs is moved.",
+    browseTip: "Pick a clean extract of the same version as your old one. Leave it empty when you made your mods in PAD." },
+  { k: "newimg", ver: "img_ver", n: "4", label: "New version's file to build onto:",
+    tip: "The maker's file that field 2 was extracted from. The build starts from it.",
+    browseTip: "Filled in from field 2, which records the file it came from." },
 ];
 
 // The little what-goes-in / what-comes-out diagrams (Tk _draw_flow): plain
@@ -87,7 +125,7 @@ function PackCard({ s }) {
           <span class="small muted">${T.exportTip}</span>
           <div class="row wrap mp-include">
             <${Check} ns="modpack" k="pack_files" checked=${s.pack_files} title=${T.filesTip} label="Changed files and settings" />
-            ${s.modes_cap ? html`<${Check} ns="modpack" k="pack_modes" checked=${s.pack_modes} title=${T.modesTip} label="Modes (with their compiled code)" />` : null}
+            ${s.modes_cap ? html`<${Check} ns="modpack" k="pack_modes" checked=${s.pack_modes} title=${s.title_modes ? T.titleModesTip : T.modesTip} label=${s.title_modes ? "Modes" : "Modes (with their compiled code)"} />` : null}
             <${Check} ns="modpack" k="pack_own_media" checked=${s.pack_own_media} title=${T.ownMediaTip} label="Leave out clips from movies and music" />
           </div>
         </div>
@@ -157,7 +195,7 @@ function TransferRow({ s, row }) {
     <div class="mp-fctl">
       <${Field} ns="modpack" k=${row.k} value=${s[row.k]} mono id=${"mp-" + row.k} cls="grow" title=${s[row.k] || ""} />
       <${Button} drop title=${row.browseTip} onClick=${() => call("modpack.browse", row.k)}>Browse…<//>
-      <span class="mp-ver">${ver ? html`<${Chip} kind="info" sm title=${ver + "\n\n" + T.verTip}>${ver}<//>` : null}</span>
+      <span class="mp-ver">${ver ? html`<${Chip} kind="info" sm title=${ver + "\n\n" + move(s).verTip}>${ver}<//>` : null}</span>
     </div>
   </div>`;
 }
@@ -207,30 +245,31 @@ function PortRow({ n, label, tipText, children, ver }) {
 }
 
 function PortRoute({ s }) {
+  const W = move(s);
   const busy = !!s.running;
   return html`<section class="mp-route">
-    <div class="mp-rhd">${T.routeA}</div>
-    <div class="small muted">${T.routeAsub}</div>
+    <div class="mp-rhd">${W.routeA}</div>
+    <div class="small muted">${W.routeAsub}</div>
     <div class="mp-form">
       <${PortRow} n="1" label="Your project (has your mods):" tipText=${T.project}
         ver=${s.proj_ver ? "version " + s.proj_ver : ""}>
         <span class="mp-proj"><${ProjectLink} folder=${s.project} /></span>
       <//>
-      <${PortRow} n="2" label="New card image(s) (.raw):" tipText=${T.imgsTip}
+      <${PortRow} n="2" label=${W.imgsLabel} tipText=${W.imgsTip}
         ver=${s.imgs_ver ? "version " + s.imgs_ver : ""}>
         <${Field} ns="modpack" k="port_imgs" value=${s.port_imgs} mono id="mp-port_imgs" cls="grow"
-          placeholder="the new stock card image, straight from the manufacturer" title=${s.port_imgs || ""} />
-        <${Button} drop title=${T.imgsTip} onClick=${() => call("modpack.browse", "port_imgs")}>Browse…<//>
+          placeholder=${W.imgsHold} title=${s.port_imgs || ""} />
+        <${Button} drop title=${W.imgsTip} onClick=${() => call("modpack.browse", "port_imgs")}>Browse…<//>
       <//>
-      <${PortRow} n="3" label="Build into folder:" tipText=${T.outTip}>
+      <${PortRow} n="3" label="Build into folder:" tipText=${W.outTip}>
         <${Field} ns="modpack" k="port_out" value=${s.port_out} mono id="mp-port_out" cls="grow"
-          placeholder="defaults to the new card's folder" title=${s.port_out || ""} />
-        <${Button} drop title=${T.outTip} onClick=${() => call("modpack.browse", "port_out")}>Browse…<//>
+          placeholder=${W.outHold} title=${s.port_out || ""} />
+        <${Button} drop title=${W.outTip} onClick=${() => call("modpack.browse", "port_out")}>Browse…<//>
       <//>
     </div>
     <div class="mp-arow">
-      <${Button} icon="search" title=${T.newsTip} disabled=${busy} onClick=${() => call("modpack.whats_new")}>What's new in this version?<//>
-      <${Button} kind="primary" icon="modpack" title=${T.portTip} disabled=${busy} onClick=${() => call("modpack.port")}>Port + build<//>
+      <${Button} icon="search" title=${W.newsTip} disabled=${busy} onClick=${() => call("modpack.whats_new")}>What's new in this version?<//>
+      <${Button} kind="primary" icon="modpack" title=${W.portTip} disabled=${busy} onClick=${() => call("modpack.port")}>Port + build<//>
     </div>
     ${(s.news || []).map((n) => html`<${NewsCard} key=${n.card} n=${n} />`)}
   </section>`;
@@ -238,18 +277,19 @@ function PortRoute({ s }) {
 
 function TransferCard({ s }) {
   const next = (s.next || "").replace(/^✓\s*/, "");
-  return html`<${Card} title=${T.moveTitle}>
+  const W = move(s);
+  return html`<${Card} title=${W.moveTitle}>
     <${PortRoute} s=${s} />
     <details class="mp-route mp-adv">
-      <summary class="mp-rhd">${T.routeB}</summary>
-      <${Flow} boxes=${["1  Old extract (your mods)", "2  New stock extract", "Write tab", "Modded card"]}
+      <summary class="mp-rhd">${W.routeB}</summary>
+      <${Flow} boxes=${W.flow}
         arrows=${["transfer", "", "build"]} />
       <div class="mp-form">
-        ${ROWS.map((row) => html`<${TransferRow} key=${row.k} s=${s} row=${row} />`)}
+        ${(s.shared_move ? SHARED_ROWS : ROWS).map((row) => html`<${TransferRow} key=${row.k} s=${s} row=${row} />`)}
       </div>
       <div class="mp-arow">
         <span class="mp-out">${s.output || ""}</span>
-        <${Button} kind="primary" title=${s.transfer_busy ? T.busyTip : T.transferTip} disabled=${!!s.transfer_busy}
+        <${Button} kind="primary" title=${s.transfer_busy ? T.busyTip : W.transferTip} disabled=${!!s.transfer_busy}
           onClick=${() => call("modpack.transfer")}>${s.transfer_busy ? "Transferring…" : "Transfer mods → new version…"}<//>
       </div>
       ${next ? html`<${Note} kind="ok">${next}<//>` : null}

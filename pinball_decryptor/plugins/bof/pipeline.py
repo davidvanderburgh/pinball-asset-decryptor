@@ -828,7 +828,7 @@ class DecryptPipeline(_BasePipeline):
         try:
             self.executor.run(
                 f"cp -r {tmp_extract_wsl!r}/. {out_wsl!r}/ 2>&1",
-                timeout=120,
+                timeout=TAR_EXTRACT_TIMEOUT,
             )
         except CommandError as e:
             raise PipelineError("Extract", f"Copy to output failed:\n{e.output}")
@@ -1313,7 +1313,7 @@ class ModifyPipeline(_BasePipeline):
             return "\n\n" + said
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
-        return ("\n\nThis folder holds %s:\n%s\n"
+        return ("\n\nFor a Multi-boot card: %s, in this folder:\n%s\n"
                 "The update cannot carry them. Pick that folder as Custom modes on the Multi-boot tab and write "
                 "the card." % (staged_modes.carries(CM, label), out))
 

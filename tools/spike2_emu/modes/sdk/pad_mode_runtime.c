@@ -19872,8 +19872,8 @@ static void fstyle_line(const char *p)          /* fstyle <path>|<style> */
 }
 /* Simon (2026-12-23: "Add a button on any folder (that can have the step function) to take the global switch for alt
  * text ... by default step folders do NOT accept the alt text"): modeselect.cfg `falt <folder path>` - that folder's
- * text swaps: closed, the line under its name takes turns with PRESS ACTION. Every open folder's hint line takes turns with how to
- * go back (frame_remind_now, PAD-2420). `remind off` switches both off for every folder */
+ * text swaps: closed, the line under its name takes turns with PRESS ACTION; open, its hint line takes turns with how
+ * to go back (frame_remind_now). `remind off` switches both off for every folder */
 #define FALTS 64
 #define FALT_MS 3000ul
 static char falts[FALTS][64];
@@ -20220,6 +20220,22 @@ static int own_menu_hidden(unsigned v)
         if (own_menu_index(own_hide[k]) == v) return 1;
     return 0;
 }
+/* PR #111 review: the game's own list as this menu opened with it, before we arranged it. Where our entry's index is
+ * Standard's too (Avengers, Foo Fighters) and ours stands first, the game's fresh list has "our" index in our place: the
+ * whole list back as the game made it says it is a new menu. 0 entries: no list to tell by */
+static unsigned own_menu_raw[OWN_MENU_MAX], own_menu_raw_n;
+static int own_menu_placed;                      /* our entry went on the menu we arranged: only then can it be missed */
+static unsigned long comp_frame_sp;              /* Prolonged Competition's (below): the menu it appended to */
+static unsigned comp_frame_at;
+static int own_menu_raw_back(const unsigned *list, unsigned cnt)
+{
+    unsigned j;
+    if (!own_menu_raw_n || cnt < own_menu_raw_n) return 0;
+    if (comp_frame_sp == own_menu_sp && comp_frame_at == own_menu_raw_n - 1) return 0;   /* the last one is its entry */
+    for (j = 0; j < own_menu_raw_n; j++)
+        if (list[j] != own_menu_raw[j]) return 0;
+    return 1;
+}
 static void own_menu_arrange(unsigned long sp, unsigned *list, unsigned *count, unsigned clast, long last_at)
 {
     unsigned cnt = *count + clast, n0, i, j, m = 0, gone, out[OWN_MENU_MAX], used[OWN_MENU_MAX];
@@ -20228,7 +20244,11 @@ static void own_menu_arrange(unsigned long sp, unsigned *list, unsigned *count, 
     own_menu_sp = sp;
     coop = team_frame_sp == sp && team_frame_n && team_frame_at <= cnt;   /* co-op's went on this menu already */
     n0 = coop ? team_frame_at : cnt;
+    own_menu_raw_n = 0;
+    own_menu_placed = 0;
     if (!n0 || n0 > OWN_MENU_MAX) return;
+    own_menu_raw_n = comp_frame_sp == sp && comp_frame_at && comp_frame_at < n0 ? comp_frame_at : n0;   /* (the game's) */
+    for (j = 0; j < own_menu_raw_n; j++) own_menu_raw[j] = list[j];
     for (j = 0; j < n0; j++) used[j] = msel_takeover || own_menu_hidden(list[j]);   /* Simon (2026-12-17): all */
     for (i = 0; i < own_order_n; i++)                 /* the owner's order */
         for (j = 0; j < n0; j++)
@@ -20566,6 +20586,16 @@ static void challenge_menu_frame(pm_reg *r)
         }
         own[y] = x;
     }
+    /* Simon (2026-12-24, emulator): a menu closed and opened again inside a second (BACK at the top, then Action) is on
+     * the same stack too, and the second's wait above took it for the one already arranged: the game's own menu showed,
+     * without ours. The game makes its list as each menu opens, so a list without our entry in its place is a new menu,
+     * and so is the game's own list back as it was (PR #111 review: own_menu_raw_back) */
+    if (n && own_menu_placed && own_menu_sp == (unsigned long)sp
+        && (ours_at >= *count + clast || list[ours_at] != entry || own_menu_raw_back(list, *count + clast))) {
+        own_menu_sp = 0;
+        frame_sp = 0;
+        say("start menu: opened again at once - a new menu, arranged again");
+    }
     /* Simon (2026-12-15): the game's own, arranged. Simon (2026-12-17): taken over, they all come off - unless the
      * operator's rows left none of ours to offer (the game's own menu then, as the game has it) */
     if (n || !msel_takeover) own_menu_arrange((unsigned long)sp, list, count, clast, last_at);
@@ -20644,6 +20674,8 @@ static void challenge_menu_frame(pm_reg *r)
             frame_own(list, ours_at);
             say("challenge menu: MODE CHALLENGE moved up to entry %u, as the owner placed it", ours_at + 1);
         }
+        own_menu_placed = 1;
+        if (own_menu_raw_back(list, cnt)) own_menu_raw_n = 0;   /* arranged, it still starts as the game's: no telling */
         if (n != said_n)
             say("challenge menu: MODE CHALLENGE appended (entry %u of %u, the game-mode index %u) - its flippers step "
                 "through %d mode(s)%s", ours_at + 1, cnt, entry, n, mt < n ? " (some in folders)" : "");
@@ -20951,8 +20983,10 @@ static void challenge_menu_frame(pm_reg *r)
 static const char *frame_remind_now(void)
 {
     if (!fremind || !msel_takeover || !frame_path[0] || flist_up || fhold_side == FHOLD_NONE || frame_released
-        || frame_overlay)                                    /* PAD-2420 (DoomWalrus666: no words said both flippers go */
-        return 0;                                            /* back): every open folder's, not only a swapping one's */
+        || frame_overlay
+        || !falt_is(frame_path))                             /* Simon (2026-12-23): the folder's own switch. (2026-12-24, */
+        return 0;                                            /* PAD-2420 had it in every folder: "the whole point of the
+                                                              * swap text", "being able to choose") */
     if (!(frame_on && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul)) return 0;
     if ((pm_ms() / FREMIND_MS) % 2ul == 0ul) return 0;
     return fhold_side == FHOLD_LEFT ? "HOLD LEFT FLIPPER TO GO BACK"
@@ -42496,7 +42530,8 @@ int pm_cfg_setting(const char *name, int fallback)
  *                                               changed in the service menu AFTER setting a theme override the theme
  *                                               setting"); with no MUSIC MODE row the theme's m plays
  *     vmark <TAB> <hex>                          a piece of one of the game's VIDEO shaders (hex of its text): a shader
- *                                               the game hands GL that holds it draws clips
+ *                                               the game hands GL that holds it draws clips (Spike 3: the line that
+ *                                               declares its video picture, samplerExternalOES)
  *     vlook <TAB> <set> <TAB> <hex>              the theme's video colour profile: GLSL (hex) defining
  *                                               vec4 padv_cp(vec4), run on every video shader's colour while the
  *                                               game started on that set (THEME VIDEO, below)
@@ -42983,6 +43018,13 @@ static void vth_arm(void)
         return;
     }
     if (!scnv_marks) { say("theme video: off - scenes.cfg names none of the game's video shaders"); return; }
+#if PM_A64
+    /* PAD-2377: Spike 3's program is position-independent, so its slot is found in its own tables, as the flip's is */
+    (void)v;
+    vth_real_source = (void (*)(unsigned, int, const char *const *, const int *))hl_slot(
+        "glShaderSource", "libGLESv2.so.2", (void *)vth_source);
+    if (!vth_real_source) { say("theme video: off - the game's glShaderSource cannot be hooked"); return; }
+#else
     if (!scnv_shader_got || !maps_has(scnv_shader_got, 4, MAP_R | MAP_GAME)) {
         say("theme video: off - scenes.cfg names no import slot of the game's program for glShaderSource");
         return;
@@ -42999,6 +43041,7 @@ static void vth_arm(void)
     }
     if (!vth_real_source) { say("theme video: off - no glShaderSource to call on"); return; }
     *(volatile unsigned *)(unsigned long)scnv_shader_got = (unsigned)(unsigned long)vth_source;
+#endif
     say("theme video: armed - theme %u's look on the game's video shaders (%u piece(s) to know them by)", scnv_vset,
         scnv_marks);
 }
@@ -43031,10 +43074,9 @@ static void scnv_arm(void)
     }
 #if PM_A64
     /* PAD-2144: Spike 3. Both fopen exports call on to libc's; the frame is the game's drmModePageFlip, its import slot
-     * found in the program's own tables (no "got" line: the program is position-independent). Pictures only: the
-     * Spike 3 Write stages no video look, music or clips for a theme */
+     * found in the program's own tables (no "got" line: the program is position-independent). PAD-2377: a theme's
+     * video look, music and clips too, so a theme with no scene file arms as well */
     (void)k; (void)v;
-    if (!scnv_n) { say("image sets: off - scenes.cfg names no scene file (Spike 3 swaps the pictures only)"); return; }
     if (!scnv_real_fopen64) scnv_real_fopen64 = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
     if (!scnv_real_fopen) scnv_real_fopen = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen");
     if (!scnv_real_fopen64 || !scnv_real_fopen) { say("image sets: off - no fopen after this object's own"); return; }
@@ -43056,6 +43098,7 @@ static void scnv_arm(void)
     if (scnv_tlive)
         say("themes: THEMES at 0x%08" PMA "; this start shows theme %u (pictures set %u)", scnv_tlive, scnv_tboot,
             scnv_boot);
+    vth_arm();
 #else
     /* eglSwapBuffers: the game program's import slot, re-pointed to note the setting once a frame. What is called on:
      * a slot already bound (to the library, or to the picture settings' hook, armed before this) is kept; a slot still

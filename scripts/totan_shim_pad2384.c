@@ -9,6 +9,7 @@
  *        <ms> plunge            the ball leaves the shooter lane      <ms> drain    a ball comes home
  *        <ms> shot <name>       the picture, as /shots/<name>.raw (1920 wide, RGB565)
  *        <ms> led <lamp>        write down the colour sent for that lamp (11..88) each time it changes, from now on
+ *        <ms> settings      every operator setting as the game holds it now, one PADSET <id> <value> line each (PAD-2424)
  *        <ms> quit
  * The state, the scores and the coils are written to stderr as PAD lines whenever they change. */
 #define _GNU_SOURCE
@@ -119,6 +120,10 @@ static void play(void)
         else if (!strcmp(cmd, "drain")) { if (home < 4) home++; trough(); }
         else if (!strcmp(cmd, "shot")) picture(name);
         else if (!strcmp(cmd, "led")) { watch[n] = 1; watched[n] = 1; }
+        else if (!strcmp(cmd, "settings")) {
+            int (*get)(int) = dlsym(RTLD_DEFAULT, "z5_adj_get"), i;
+            for (i = 0; i < 1024; i++) dprintf(2, "PADSET %d %d\n", i, get(i));
+        }
         else if (!strcmp(cmd, "quit")) { dprintf(2, "PAD %u quit\n", now); _exit(0); }
         dprintf(2, "PAD %u > %s %s\n", now, cmd, name);
         next = strchr(next, '\n'); if (next) next++;

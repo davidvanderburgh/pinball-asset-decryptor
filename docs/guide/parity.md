@@ -32,7 +32,7 @@ The last row is how much of what could apply each platform has.
 | Partition Explorer |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Default Settings | ✓ |  |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Compare | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
-| Emulate | ✓ | ✓ |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| Emulate | ✓ | ✓ |  | ✓ |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Key Server | · | · | · | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | · |
 | Multi-boot |  | ✓ | · |  | · | ✓ | ✓ |  |  | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Test Card | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
@@ -45,7 +45,7 @@ The last row is how much of what could apply each platform has.
 | Plugins |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Service Menu |  |  | · |  | · |  | ✓ |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Expression Lights |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Visual Pinball | ✓ | ✓ |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| Visual Pinball | ✓ | ✓ |  | ✓ |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | PinMAME capture | · | · | ✓ | · | ✓ | · | · | · | · | ✓ | · | · | · | · | ✓ | ✓ | ✓ |
 | Apply Delta | · | · | · | · | · | ✓ | · | · | ✓ | · | · | · | · | · | · | · | · |
 | Direct card access |  |  | · |  | · | ✓ | ✓ |  |  | · |  | ✓ | ✓ |  | · | · | · |
@@ -79,7 +79,7 @@ The last row is how much of what could apply each platform has.
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Quiet hours |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Share reel | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 49% | 49% | 23% | 30% | 15% | 53% | 63% | 25% | 58% | 15% | 61% | 86% | 100% | 36% | 83% | 15% | 31% |
+| **Share of what applies** | 49% | 49% | 23% | 33% | 15% | 53% | 63% | 25% | 58% | 15% | 61% | 86% | 100% | 36% | 83% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 

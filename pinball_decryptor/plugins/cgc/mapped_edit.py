@@ -33,6 +33,8 @@ import bisect
 import hashlib
 import os
 import struct
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from ...core import sparse_card
 from ..stern.ext4 import Ext4Error, Ext4Reader
@@ -314,6 +316,51 @@ def _has_backup(group):
     return False
 
 
+class _Writers:
+    """Writes to the file at *path* on a few threads, so that the card is read
+    on while a slow folder (WSL's disk, seen from Windows) takes its time.  In
+    no order: only for writes that are the same bytes wherever they overlap."""
+
+    def __init__(self, path, threads=4):
+        self._path = path
+        self._pool = ThreadPoolExecutor(threads)
+        self._room = threading.Semaphore(threads * 4)
+        self._own = threading.local()
+        self._files = []
+        self._error = None
+
+    def __enter__(self):
+        return self
+
+    def __call__(self, off, b):
+        if self._error:
+            raise self._error
+        self._room.acquire()
+        self._pool.submit(self._write, off, bytes(b))
+
+    def _write(self, off, b):
+        try:
+            if self._error is None:
+                f = getattr(self._own, "f", None)
+                if f is None:
+                    f = self._own.f = open(self._path, "r+b", buffering=0)
+                    self._files.append(f)
+                f.seek(off)
+                if f.write(b) != len(b):
+                    raise OSError("the temporary folder's drive is full")
+        except OSError as e:
+            self._error = e
+        finally:
+            self._room.release()
+
+    def __exit__(self, kind, _value, _tb):
+        self._pool.shutdown(wait=True)
+        for f in self._files:
+            f.close()
+        if kind is None and self._error:
+            raise self._error
+
+
 class Stage:
     """The sparse stand-in for the partition *src* (a :class:`MappedFile`),
     at *path*, with its bookkeeping in place."""
@@ -323,17 +370,16 @@ class Stage:
         self.path = path
         self._cancel = cancel or (lambda: None)
         with open(path, "w+b") as f:
-            if not sparse_card._set_sparse(f):
+            # WSL's own disk (a network path from here) leaves gaps by itself
+            if (not path.startswith("\\\\")
+                    and not sparse_card._set_sparse(f)):
                 raise Unsupported("the temporary folder's drive can't hold "
                                   "sparse files")
             # one byte at the end, not truncate(): on Windows that writes the
             # whole length out as zeros
             f.seek(src.size - 1)
             f.write(b"\0")
-
-            def sink(off, b):
-                f.seek(off)
-                f.write(b)
+        with _Writers(path) as sink:
             self.before = before = Bookkeeping(src, sink, cancel)
             bs = before.block_size
             spans = []

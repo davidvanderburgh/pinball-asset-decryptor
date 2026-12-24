@@ -36,7 +36,7 @@ from ...core.checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS,
                                TRACKING_SIDECARS, generate_checksums,
                                is_other_extract,
                                md5_file, read_checksums)
-from ...core import build_record, runtime
+from ...core import build_record, hashcache, runtime
 from ...core.extract_feed import NO_FEED
 from ...core.executor import CommandError, create_executor, run_code
 from ...core.card_map import card_kw
@@ -913,6 +913,8 @@ class WritePipeline(BasePipeline):
     _card_reader = None
     #: inode numbers of the files this build wrote; None when nobody is counting
     _written_inodes = None
+    _stage_exec = None
+    _exec_to_host = ExtractPipeline._exec_to_host
 
     def __init__(self, original_img, assets_dir, output_img,
                  log_cb, phase_cb, progress_cb, done_cb,
@@ -1123,7 +1125,7 @@ class WritePipeline(BasePipeline):
         for a card that has to be built the long way."""
         last = self._last_delta()
         stock = build_record.file_stamp(self.original_img)
-        work = pad_temp.mkdtemp(prefix="pad_cgc_edit_")
+        work, drop_work = self._edit_folder(changed)
         executor = self.executor
         try:
             if changed:
@@ -1140,7 +1142,52 @@ class WritePipeline(BasePipeline):
         finally:
             self.executor = executor
             self._card_reader = None
-            shutil.rmtree(work, ignore_errors=True)
+            drop_work()
+
+    def _edit_folder(self, changed):
+        """Where the partitions' stand-ins go: ``(host folder, drop it)``.
+
+        On Windows that is WSL's own disk, reached from here through its
+        network share.  The Linux tools do the editing, and their small
+        writes to a Windows drive are some twenty times slower: 24 to 40 s
+        for one 230 MB sound bank, on every build.  Without the room there,
+        or without the share, the app's temporary folder does."""
+        self._stage_exec = None
+        executor = self.executor
+        if sys.platform == "win32" and changed:
+            stage = f"/var/tmp/cgc_edit_{os.getpid()}_{os.urandom(4).hex()}"
+            need = 1024 + sum(os.path.getsize(p)
+                              for p in changed.values()) // (1024 * 1024)
+
+            def drop():
+                try:
+                    executor.run(f"rm -rf {stage}", timeout=120)
+                except (CommandError, OSError, subprocess.SubprocessError):
+                    pass
+            try:
+                # and what a build that was killed left behind a day ago
+                free = executor.run(
+                    "find /var/tmp -maxdepth 1 -name 'cgc_edit_*' "
+                    "-mmin +1440 -exec rm -rf {} + ; "
+                    f"mkdir {stage} && chmod 777 {stage} && "
+                    f"df -Pm {stage} | tail -1 | tr -s ' ' | cut -d' ' -f4",
+                    timeout=60)
+                host = self._exec_to_host(stage)
+                if int(free.split()[-1]) >= need and os.path.isdir(host):
+                    self._stage_exec = stage
+                    return host, drop
+            except (CommandError, OSError, ValueError, IndexError,
+                    subprocess.SubprocessError):
+                pass
+            drop()
+        work = pad_temp.mkdtemp(prefix="pad_cgc_edit_")
+        return work, lambda: shutil.rmtree(work, ignore_errors=True)
+
+    def _stage_path(self, tools, path):
+        """What the Linux tools call the stand-in at *path*."""
+        if self._stage_exec:
+            return f"{self._stage_exec}/{os.path.basename(path)}"
+        return tools.to_exec_path(path)
 
     def _plan_delta(self, f, size, work, info, game_key, changed, mod_plan):
         """Edit the game partition on a stage; returns the card's changes."""
@@ -1159,7 +1206,7 @@ class WritePipeline(BasePipeline):
             # would replay it at the first mount of /data, so retire it here
             # (the long way round does the same).
             self.executor = _HeldClock(tools, p3.before.clock)
-            self._replay_stale_journal(tools.to_exec_path(p3.path),
+            self._replay_stale_journal(self._stage_path(tools, p3.path),
                                        "installer data partition (P3)")
             emmc = self._map_emmc(p3)
             parts.append((p3.path, p3.changes(p3.scan())))
@@ -1175,7 +1222,7 @@ class WritePipeline(BasePipeline):
         game = ME.Stage(inner, os.path.join(work, "game.img"),
                         self._check_cancel)
         self.executor = _HeldClock(tools, game.before.clock)
-        game_exec = tools.to_exec_path(game.path)
+        game_exec = self._stage_path(tools, game.path)
         self._replay_stale_journal(game_exec, label)
         tidied = game.scan()
 
@@ -2517,7 +2564,9 @@ def _diff_assets(assets_dir, baseline, log=None):
     # under those subdirs are derived assets -- they never go to the
     # eMMC, so we also gather their rel-paths into ``jps_subdir_files``
     # for filtering further down.
-    jps_subdir_files = _repack_modified_jps_bnks(assets_dir, baseline, log=log)
+    hashes = _Hashes(assets_dir)
+    jps_subdir_files = _repack_modified_jps_bnks(assets_dir, baseline, log=log,
+                                                 md5_of=hashes)
     # CGC Cactus Canyon pre-step: re-encode any edited decoded assets
     # (dcs_audio/ streams, new_audio/ WAVs, display_art/ PNGs) back into their
     # source eMMC blobs (s*.rom / usb.so / cgc.so) in place, so the baseline
@@ -2546,7 +2595,7 @@ def _diff_assets(assets_dir, baseline, log=None):
         abs_path = os.path.join(assets_dir, rel)
         if os.path.isfile(abs_path):
             consumed_on_disk.add(rel_norm)
-            if md5_file(abs_path) != orig_md5:
+            if hashes(abs_path) != orig_md5:
                 changed[rel_norm] = abs_path
             continue
         # Original path is gone -- look for a renamed sibling.  But never
@@ -2566,7 +2615,7 @@ def _diff_assets(assets_dir, baseline, log=None):
         renamed_rel = os.path.relpath(
             renamed_abs, assets_dir).replace("\\", "/")
         consumed_on_disk.add(renamed_rel)
-        if md5_file(renamed_abs) != orig_md5:
+        if hashes(renamed_abs) != orig_md5:
             # Edited rename -- write the new bytes to the ORIGINAL
             # inner path so emumm finds them.
             changed[rel_norm] = renamed_abs
@@ -2653,6 +2702,7 @@ def _diff_assets(assets_dir, baseline, log=None):
             log(f"    {rel}", "info")
         if len(new_dirs) > 10:
             log(f"    ... and {len(new_dirs) - 10} more", "info")
+    hashes.save()
     return changed, missing
 
 
@@ -2689,7 +2739,52 @@ def _guard_stale_jps_extract(subdir_path, bnk_name, assets_dir, edited_wavs):
            if len(edited_wavs) > 6 else ""))
 
 
-def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None):
+class _Hashes:
+    """MD5 of a project's files, from the project's own size-and-time cache
+    (:mod:`core.hashcache`, filled by the extract) where nothing moved."""
+
+    def __init__(self, assets_dir):
+        self._dir = assets_dir
+        self._cache = hashcache.load(assets_dir)
+        self._had = dict(self._cache)
+
+    def __call__(self, path):
+        rel = os.path.relpath(path, self._dir).replace("\\", "/")
+        return hashcache.md5_for(path, rel, self._cache) or md5_file(path)
+
+    def save(self):
+        if self._cache != self._had:
+            hashcache.save(self._dir, self._cache)
+
+
+#: ``{bank: {"md5": .., "sounds": {sound: [md5, grow]}}}``: the banks a build
+#: put edited sounds into, and which.  While a bank still is that file, the
+#: same sounds need no second rebuild, and one whose sounds are all stock again
+#: needs them put back.  Any other changed bank is one the user replaced.
+BANKS_FILE = ".bank_builds.json"
+
+
+def _load_banks(assets_dir):
+    try:
+        with open(os.path.join(assets_dir, BANKS_FILE),
+                  encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_banks(assets_dir, banks):
+    try:
+        with open(os.path.join(assets_dir, BANKS_FILE), "w",
+                  encoding="utf-8") as f:
+            json.dump(banks, f, indent=1)
+    except OSError:
+        pass
+
+
+def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None,
+                              md5_of=md5_file):
     """Find every `<X>.bnk` with a sibling `<X>/` decoded subdir, and
     if any WAV inside has been edited, repack the `.bnk` in-place.
 
@@ -2723,6 +2818,7 @@ def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None):
         return not cut(os.path.relpath(wav_path, assets_dir))
 
     decoded_subdir_files = set()
+    banks = _load_banks(assets_dir)
     for dirpath, dirnames, filenames in os.walk(assets_dir):
         for d in dirnames:
             bnk_sibling = os.path.join(dirpath, d + ".bnk")
@@ -2753,9 +2849,20 @@ def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None):
                         rel.replace("/", "\\"))
                     # A new WAV (not in baseline) or a content change flags
                     # the bank for repack.  Only .wav edits affect the bnk.
-                    if base_md5 is None or md5_file(abs_p) != base_md5:
+                    if base_md5 is None or md5_of(abs_p) != base_md5:
                         edited_wavs.append(abs_p)
-            if baseline is not None and not edited_wavs:
+            bank_rel = os.path.relpath(
+                bnk_sibling, assets_dir).replace("\\", "/")
+            sounds = {
+                os.path.relpath(p, assets_dir).replace("\\", "/"):
+                    [md5_of(p), bool(grow(p))]
+                for p in edited_wavs}
+            built = banks.get(bank_rel)
+            ours = (isinstance(built, dict)
+                    and built.get("md5") == md5_of(bnk_sibling))
+            if ours and sounds == built.get("sounds"):
+                continue
+            if baseline is not None and not edited_wavs and not ours:
                 # Every WAV matches the extract -- the .bnk is already
                 # current, skip the decompress-and-rewrite entirely.
                 continue
@@ -2862,6 +2969,13 @@ def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None):
                         os.remove(tmp_path)
                     except OSError:
                         pass
+            if edited_wavs:
+                banks[bank_rel] = {"md5": md5_of(bnk_sibling),
+                                   "sounds": sounds}
+            else:
+                banks.pop(bank_rel, None)
+    if banks != _load_banks(assets_dir):
+        _save_banks(assets_dir, banks)
     return decoded_subdir_files
 
 

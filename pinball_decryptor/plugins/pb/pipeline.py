@@ -380,6 +380,7 @@ class WritePipeline(BasePipeline):
         except (ValueError, OSError) as e:
             self._log("  ! Couldn't write the default settings (%s); the "
                       "build keeps the game's own." % e, "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return changed
         out = dict(changed)
         for rel, data in files.items():

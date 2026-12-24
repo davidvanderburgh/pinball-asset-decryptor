@@ -613,10 +613,12 @@ countdown running. The tab's **?** explains each control.
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
   tournament as separate entries.
+- **Going back.** An open folder shows HOLD BOTH FLIPPERS TO GO BACK, on the
+  machine and in the preview.
 
-### Quiet hours (Stern Spike 2)
+### Quiet hours (Stern Spike 2 and Spike 3)
 
-- **Turn the machine down at night.** On the Service menu tab, pick a start time, an end time and a night volume on the Quiet Hours tile. Tick it, then Write.
+- **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
 ## Play statistics tab
@@ -940,15 +942,32 @@ and other file as Added, Modified, Moved or Deleted.
 
 ## Partition Explorer
 
-Browses a card image's ext4 filesystem directly, with no mounting and no
-WSL.
+Shows the partitions and files inside a card image, a disk image or a game
+file, with no mounting and no WSL.
 
 ![The Partition Explorer tab browsing the 6.4 GB game partition of a Godzilla LE card image](../../docs/screenshots/partition-explorer.png)
 
 - **Preview** shows text, images and fonts.
 - **Changed** marks the files the app replaced on that image.
-- **Replace with…** (right-click) swaps any file on the card for one of
+- **Replace with…** (right-click) swaps a file in the image for one of
   your own, at any size. It writes into the image at once, with no undo.
+  It is hidden where files can't be replaced, and the tab says why.
+
+What each maker's tab opens:
+
+| Maker | Files | Replace files |
+| --- | --- | --- |
+| Stern Spike 1, 2 and 3 | card images | yes |
+| Jersey Jack | game ISOs, disk images | no |
+| Pinball Brothers | game ISOs, disk images | in disk images |
+| Spooky | game ISOs and ZIPs, disk images | in disk images |
+| Dutch Pinball | the Alice in Wonderland image, disk images | in disk images without a backup inside |
+| Barrels of Fun | the Bon Jovi update, disk images | in disk images |
+
+A game ISO or ZIP holds a compressed backup of the machine's drive. PAD
+unpacks a partition to a temporary folder before showing it. A big one waits
+for you to press **Unpack**, takes minutes and needs as much free space as the
+button says. The folder is deleted when you open another file or close PAD.
 
 ## Projects, history and the log
 
@@ -964,8 +983,15 @@ it again restores the whole setup.
   apart in the taskbar.
 - **ⓘ** beside the project folder shows its file counts, sizes and how many
   files are changed.
-- **Change history…** (folder button) opens the project's `.history.log`:
-  every pick, edit, build and revert with its date and time.
+- **Change history…** (folder button) lists the earlier states of the
+  project, with every pick, edit, build and revert between them. **Go back to
+  this point** puts the whole project back the way it was then (sounds,
+  videos, images, text, fonts, scenes, colors, modes and settings). How it is
+  now is kept too, so you can return to it.
+- **When PAD keeps a state:** when you open or close the project, a few
+  minutes after a change, and before a Write, an Extract, a Reset, a Revert
+  all or an import. The copies take at most 5 GB of the project folder. You
+  can change that, or turn it off, at the top of the Change history list.
 - **Relink moved files…** (folder button) fixes a project moved to another
   PC or drive. Point it at the folder that holds your files now; nothing
   is copied or written until you press Relink.

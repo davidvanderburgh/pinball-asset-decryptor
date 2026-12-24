@@ -37,7 +37,7 @@ _EVENTS = [(kind, re.compile("^" + pat)) for kind, pat in (
      + r" )?(?P<how>at random|one after another)\.$"),
 )]
 _EXTRACTED = re.compile(r"^Extracted .*\bsound\(s\)")
-_VOID = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)  (?:revert  |reset  (.*) back as extracted)")
+_VOID = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)  (?:revert  |time machine  went back to |reset  (.*) back as extracted)")
 _PICKED = re.compile(r"  audio  .*?  replacement (?:picked|changed to): (.+?)(?:  \(was: (.*)\))?$")
 _WAS = re.compile(r"  audio  .*?  replacement cleared  \(was: (.*)\)$")
 #: how many files a folder the user points at is searched for

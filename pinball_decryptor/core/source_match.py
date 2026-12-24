@@ -207,7 +207,7 @@ class Match:
 #: stock clips, ``.write_cache/`` its conversions) and the usual system ones.
 #: Other hidden folders are: a real TMNT project keeps its sources in
 #: ``.assets/``.
-SKIP_DIRS = frozenset((".orig", ".write_cache", ".hydrate", ".git", ".svn",
+SKIP_DIRS = frozenset((".orig", ".timemachine", ".write_cache", ".hydrate", ".git", ".svn",
                        "$recycle.bin", "system volume information"))
 
 

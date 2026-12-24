@@ -1393,8 +1393,9 @@ def attract_lines(title, port):
     return out
 
 
-def cfg_text(modes, port, font=None, title=None):
-    """padmodes.cfg (pbmodes.h reads it) for checked *modes*; *title*: title.cfg's keys (PAD-2136's attract items)."""
+def cfg_text(modes, port, font=None, title=None, watch=None):
+    """padmodes.cfg (pbmodes.h reads it) for checked *modes*; *title*: title.cfg's keys (PAD-2136's attract items);
+    *watch*: Try it's core.block_watch.Watched, for blocks that say when they run (PAD-2392)."""
     a = port["addr"]
     out = ["# PAD custom modes (PAD-2032): %s %s, %d mode%s" % (port["title"], port["version"], len(modes),
                                                                  "" if len(modes) == 1 else "s"),
@@ -1526,11 +1527,16 @@ def cfg_text(modes, port, font=None, title=None):
                 out.append("%s %s" % (c, h if len(h) == 8 else h + "ff"))
         if m.get("_blocks"):
             prog = m["_blocks"]
-            out += pb().cfg_lines(prog, port, pb().files_used(prog), mode_slug(m))
+            key = None
+            if watch is not None and pb().watch_fits(prog, port):
+                key = watch.add(m["file"], pb().watch_names(prog))
+            elif watch is not None:
+                watch.left_out.append(m.get("name") or m["file"])
+            out += pb().cfg_lines(prog, port, pb().files_used(prog), mode_slug(m), key)
     return "\n".join(out) + "\n"
 
 
-def build_cfg(mode_dir, port, out_dir):
+def build_cfg(mode_dir, port, out_dir, watch=None):
     """Check *mode_dir* and write <out_dir>/padmodes.cfg; Refused with the problems when it is not right."""
     modes, problems = check(mode_dir, port)
     if problems:
@@ -1555,7 +1561,7 @@ def build_cfg(mode_dir, port, out_dir):
         shutil.copyfile(src, os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(cfg_text(modes, port, title=title))
+        f.write(cfg_text(modes, port, title=title, watch=watch))
         if os.path.isfile(shows):                   # PAD-2139: each show light's lamp number (pb_lights.h)
             f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
         f.write("".join(ln + "\n" for ln in sound_lines(mode_dir, port, modes, title)))   # PAD-2134

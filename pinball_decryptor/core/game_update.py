@@ -49,14 +49,6 @@ def read_build(card, reader=None):
     return game, version
 
 
-#: PAD-2122: said when Update is pressed on a machine whose card is a Spike 3 multi-boot card
-SPIKE3_MULTI_WORDS = (
-    "This machine's card is a Spike 3 multi-boot card. PAD can't update one in place yet.\n\n"
-    "To update it, carry each game's project onto Stern's new card image with \"Transfer Mods to New Version\" "
-    "on the Mod Pack tab and build it. Then build the multi-boot card again on the Multi-boot tab from the new "
-    "builds.")
-
-
 def spike3_multiboot(card):
     """True when *card* is a Stern Spike 3 card whose game is PAD's multi-boot menu (tools/spike3_emu/mks3multi.py:
     every image's games tree in /games/pad/imgN). False for any other card, and when it cannot be read (no key)."""
@@ -252,11 +244,16 @@ def _table(path):
 def release_fits_in_place(card, new_card, layout):
     """Can *card*'s first image become the release *new_card* is without building the card again?  Its system
     goes into the partitions the card has, so they must be the new release's sizes; a *layout* other than the
-    compact one ("store") also holds each image's games partition as the release laid it out."""
+    compact one ("store") also holds each image's games partition as the release laid it out. On a "spike3" card
+    every image is a folder of the one games partition, so that one may be of another size."""
     try:
         have, want = _table(card), _table(new_card)
     except (OSError, ValueError, struct.error):
         return False
+    if layout == "spike3":  # parity: dispatch, each era has its own card layout
+        # what tools/spike3_emu/mks3multi.py (other_system) asks: the same places, the same boot and system sizes
+        return ({n: at for n, (at, _c) in have.items()} == {n: at for n, (at, _c) in want.items()}
+                and {1, 2, 6} <= set(have) and all(have[n] == want[n] for n in (1, 2)))
     if any(n not in have or n not in want or have[n][1] != want[n][1] for n in (1, 2, 5, 6)):
         return False
     return layout == "store" or all(have.get(n) == want.get(n) for n in (1, 2, 3, 5, 6))

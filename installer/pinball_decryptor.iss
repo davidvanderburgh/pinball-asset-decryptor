@@ -234,12 +234,20 @@ Source: "{#ProjectDir}\tools\pb_modes\*"; DestDir: "{app}\tools\pb_modes"; \
 Source: "{#ProjectDir}\tools\proc_modes\*"; DestDir: "{app}\tools\proc_modes"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.pkg"
-; PAD-2162: the Chicago Gaming custom modes (the Modes tab): the port maker and
-; checker (mkcgcmodes.py), every game's port (ports/*.json) and the example modes.
-; The rules host the Write tab compiles is plugins\cgc\padrules_cgc.c.
-Source: "{#ProjectDir}\tools\cgc_emu\modes\*"; DestDir: "{app}\tools\cgc_emu\modes"; \
+; The Chicago Gaming rigs (PAD-2382): the Emulate tab.  cgc_emu runs the four
+; WPC remakes and cgcpf_emu Pulp Fiction; both share cgc_emu's board, windows
+; and sound.  Each carries one BUILT file (cgcshim.so, pfshim.so), so .so must
+; never join the excludes.  They borrow from ap_emu (the switch window), pb_emu,
+; pbio_emu (the sound relay), jjp_emu and spike2_emu, all listed above.
+; cgc_emu\modes is the Modes tab's (PAD-2162): the port maker and checker
+; (mkcgcmodes.py), every game's port (ports/*.json) and the example modes.  The
+; rules host the Write tab and Try it compile is plugins\cgc\padrules_cgc.c.
+Source: "{#ProjectDir}\tools\cgc_emu\*"; DestDir: "{app}\tools\cgc_emu"; \
     Flags: recursesubdirs ignoreversion; \
-    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png"
+    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.img"
+Source: "{#ProjectDir}\tools\cgcpf_emu\*"; DestDir: "{app}\tools\cgcpf_emu"; \
+    Flags: recursesubdirs ignoreversion; \
+    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.img"
 ; The video-mode player (tools/padvm, PAD-1677): runs the custom video modes
 ; of Spike 1, AP, BoF, DP, PB and Spooky games.  It carries BUILT files - padvm_fast.so,
 ; padvm_pbio.so, padvm_py.so - so .so must never join the excludes.
@@ -251,6 +259,7 @@ Source: "{#ProjectDir}\tools\padvm\select_panel.png"; DestDir: "{app}\tools\padv
 ; The rig board helper every rig above sources from its parent folder
 ; (PAD-296): each run posts itself where the triage dashboard can see it.
 Source: "{#ProjectDir}\tools\rigboard.sh"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "{#ProjectDir}\tools\blkwatch_core.py"; DestDir: "{app}\tools"; Flags: ignoreversion
 ; PAD-2289: coin, Start and the launch for "See it in the game" on those rigs
 Source: "{#ProjectDir}\tools\see_over_game.sh"; DestDir: "{app}\tools"; Flags: ignoreversion
 

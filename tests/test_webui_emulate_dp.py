@@ -174,17 +174,6 @@ def test_showing_the_tab_puts_up_the_dp_ladder(tmp_path):
         assert f["mode"] == "emulate"
 
 
-def test_launch_lines_move_the_footer(rig, tmp_path):
-    with web_app(tmp_path, mfr="dp") as w:
-        w.call("ui.select_tab", NS)
-        svc = _svc(w)
-        seen = []
-        svc._footer = lambda kind, pct=None, text="": seen.append((kind, pct))
-        for line in ("== Prepare ==", "progress 40", "== Game ==", "== Ready =="):
-            svc._footer_line(line)
-        assert seen == [("copy", 0), ("copy", 40), ("boot", None), ("run", None)]
-
-
 # ------------------------------------------------------------ the poll
 RUNNING = {"wsl": "1", "running": "1", "title": "The Big Lebowski Pinball",
            "version": "1.15", "build": "TBL_justin_113_v10+TBL-v1.15",

@@ -31,8 +31,9 @@ and [Multi-boot cards](multi-boot.md).
 - **Games:** 4 (Labyrinth, Dune, Winchester, Bon Jovi)
 - **Reads:** `.fun`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Compare,
-  Emulate, Multi-boot, Modes, Video Modes, Network, Visual Pinball
+  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
+  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Video
+  Modes, Network, Visual Pinball
 - **Inside the tabs:** Auto-transcribe
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
@@ -40,6 +41,9 @@ and [Multi-boot cards](multi-boot.md).
   GDRE Tools included. The app reads it natively.
 - **Emulate BoF** plays Dune, Winchester or Labyrinth on this PC, with the
   cabinet switches in their own window.
+- **Default Settings** changes what a fresh machine starts with, such as
+  free play, balls per game and the high-score names, for Labyrinth, Dune
+  and Winchester. Bon Jovi's can be read but not changed.
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
 - **Multi-boot** (Labyrinth): the stock `.fun` and other builds become one
@@ -100,7 +104,8 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Games:** 5 (Medieval Madness Remake, AFM Remake, MB Remake, Pulp Fiction, Cactus Canyon)
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
-  Profile, Retheme Map, Write, Mod Pack, Compare, Modes, Video Modes
+  Profile, Retheme Map, Write, Mod Pack, Compare, Emulate, Modes, Video
+  Modes, Visual Pinball
 - **Inside the tabs:** Flash, Auto-transcribe
 
 The installer `.img` nests three disk images inside each other, with no
@@ -187,8 +192,9 @@ per scene.
 - **Games:** 2 (The Big Lebowski, Alice's Adventures in Wonderland)
 - **Reads:** The Big Lebowski: `.zip` (full + delta updates); Alice: `.img` (Clonezilla auto-installer)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
-  Compare, Emulate, Multi-boot, Modes, Video Modes, Network, Visual Pinball
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
+  Default Settings, Compare, Emulate, Multi-boot, Modes, Video Modes,
+  Network, Visual Pinball
 - **Inside the tabs:** Apply Delta, Direct SSD, Auto-transcribe
 
 - **Unencrypted.** Both games ship plain files.
@@ -213,9 +219,9 @@ per scene.
 - **Games:** 12 (Wonka, GnR, Hobbit, Wizard of Oz, Avatar, Sonic the Hedgehog, etc.)
 - **Reads:** `.iso` Clonezilla image, or **directly from the game SSD**
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Retheme Map, Write, Mod Pack, Default Settings, Compare, Emulate,
-  Key Server, Multi-boot, Modes, Attract, Video Modes, Network, Service
-  Menu, Expression Lights, Visual Pinball
+  Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
+  Settings, Compare, Emulate, Key Server, Multi-boot, Modes, Attract, Video
+  Modes, Network, Service Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SSD, Flash, Auto-transcribe
 
 - **No dongle needed** to extract or write, on every title including the
@@ -323,9 +329,9 @@ DRIVE in the machine's menu.
 - **Games:** 4 (ABBA, Alien, Queen, Predator)
 - **Reads:** `.upd`, `.iso` (Clonezilla)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
-  Compare, Emulate, Modes, Attract, Video Modes, Network, Expression Lights,
-  Visual Pinball
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
+  Default Settings, Compare, Emulate, Modes, Attract, Video Modes, Network,
+  Expression Lights, Visual Pinball
 - **Inside the tabs:** Apply Delta, Auto-transcribe
 
 - **Auto-name call-outs** writes what each callout says in its comment on
@@ -351,9 +357,9 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **Games:** 14 (Beetlejuice, Evil Dead, R&M, Halloween, Looney Tunes, etc.)
 - **Reads:** `.pkg`, `.ed`, `.scooby`, `.beetlejuice`, `.looney`, `.iso`, `.zip`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
-  Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video Modes,
-  Network, Expression Lights, Visual Pinball
+  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
+  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
+  Video Modes, Network, Expression Lights, Visual Pinball
 - **Inside the tabs:** Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
@@ -495,9 +501,10 @@ then work much as they do on Spike 2.
 - **Games:** 6 (WWE WrestleMania, KISS, Whoa Nellie!, Game of Thrones, Spider-Man VE, Ghostbusters)
 - **Reads:** Stern's update `.iso` (a raw MBR SD-card image), or a card dump (`.img`/`.bin`/`.raw`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
-  Map, Write, Mod Pack, Default Settings, Compare, Emulate, Modes, Video
-  Modes, Visual Pinball
-- **Inside the tabs:** Flash, Auto-transcribe, Music ID
+  Map, Write, Mod Pack, Partition Explorer, Default Settings, Compare,
+  Emulate, Modes, Video Modes, Visual Pinball
+- **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
+  Auto-transcribe, Music ID
 
 - **Fast extract.** Every sound is plain 16-bit PCM, so a whole card
   decodes in seconds, one WAV per sound. An unlisted title still extracts.
@@ -520,6 +527,11 @@ then work much as they do on Spike 2.
   Ghostbusters LE).
 - **Auto-transcribe, Music ID, per-clip loudness, Flash and Save card as
   image** work as on Spike 2.
+- **A card in a reader** is named, extracted and saved as an image without
+  copying it first. Write never changes that card: it builds an image, and
+  Flash puts the image on a card.
+- **Partition Explorer** opens a card image and swaps any file on it, of
+  any size that fits the card, and updates the card's validation record.
 
 ### Emulate (Windows via WSL2)
 

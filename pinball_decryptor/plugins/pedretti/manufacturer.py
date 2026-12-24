@@ -15,8 +15,9 @@ is edited in place in its program on the Text tab (``pp_text``, PAD-2159).
 import os
 
 from ...core.registry import Capabilities, Game, InputSpec, Manufacturer
+from ...core.usb_update import UsbUpdate
 from .formats import (GAME_DISPLAY, GAME_KEY, TOTAN_DISPLAY, TOTAN_KEY,
-                      is_code_update, is_totan_update, totan_name_for,
+                      is_code_update, is_totan_update, totan_name_for, totan_root,
                       update_name_for)
 from .pipeline import (ASSETS, CLIP_DIRS as FH2_CLIP_DIRS,
                        PICTURE_DIRS as FH2_PICTURE_DIRS, SOUNDS_DIR,
@@ -39,6 +40,8 @@ class PedrettiManufacturer(Manufacturer):
              Game(key=TOTAN_KEY, display=TOTAN_DISPLAY,
                   manufacturer_key="pedretti"))
     capabilities = Capabilities(
+        # parity: the updates are archives of game files, with no partitions
+        # inside, so there is no Partition Explorer (PAD-2426)
         extract=True, write=True, modpack=True, apply_delta=False,
         iso=False, replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
@@ -178,6 +181,19 @@ class PedrettiManufacturer(Manufacturer):
                 "from Pedretti's support site. Its sounds come out as WAV "
                 "files and its display pictures as PNG files, and you can "
                 "swap any of them.")
+
+    def usb_update(self, output_path, original_path):
+        root = totan_root(output_path)
+        if root is not None:
+            return UsbUpdate(
+                output_path, "update", folder="update", unpack=root + "update/",
+                steps=("Plug the stick into the USB cable inside the coin door.",
+                       "In the menu, pick 2026 REMAKE MENU, then NETWORK, then UPDATE FROM USB DRIVE."))
+        return UsbUpdate(
+            output_path, update_name_for(os.path.basename(output_path)),
+            takes=r"pinball-fh2-[a-z0-9_-]+\.code", like="pinball-fh2-1010_1.code",
+            steps=("Use the kit's own USB stick. Put it back in the PinSound board and turn the machine on.",
+                   "When the update is done, leave the stick in and turn the machine off and on again."))
 
     def write_install_help(self):
         return ("Funhouse 2.0:\n"

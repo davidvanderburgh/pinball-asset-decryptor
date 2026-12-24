@@ -408,7 +408,7 @@ def test_the_lists_look_and_the_way_back_are_settings_on_the_card():
         assert bit in src
     pm = open(os.path.join(os.path.dirname(__file__), "..", "pinball_decryptor", "webui", "static", "js", "tabs",
                            "practice_map.js"), encoding="utf-8").read()
-    assert "List look" in pm and "Swap text in folders" in pm and "pm-l-timer" in pm
+    assert "List look" in pm and "Show how to go back" in pm and "pm-l-timer" in pm
 
 
 def test_the_hold_bar_is_on_by_default_moves_and_has_its_own_colours():

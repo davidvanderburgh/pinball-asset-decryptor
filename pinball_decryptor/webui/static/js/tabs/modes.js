@@ -238,14 +238,14 @@ function ReadingPanel({ r }) {
 
 // One row of the list: the person's modes (form, and code with a C pill) and the game's own
 // modes (kind "game", with a count of staged changes).
-function ListRow({ r, i, selIdx, isSel, more, cls }) {
+function ListRow({ r, i, selIdx, isSel, more }) {
   const where = r.blocks ? "modes/" + r.slug + " (made of blocks)"
     : r.kind === "code" ? "modes/" + r.slug + "/" + r.slug + ".c"
     : r.kind === "video" ? "modes/" + r.slug + "/video_mode.json"
     : r.kind === "game" ? "One of the game's own modes: its timers and awards" : "modes/" + r.slug;
   return html`<button type="button" role="option" key=${r.kind + r.slug}
       aria-selected=${isSel(r)} tabindex=${i === Math.max(0, selIdx) ? 0 : -1}
-      class=${cx("li", isSel(r) && "sel", r.kind === "game" && "game", r.bare && "bare", cls)}
+      class=${cx("li", isSel(r) && "sel", r.kind === "game" && "game", r.bare && "bare")}
       onClick=${() => call("modes.select", r.slug, r.kind)} ...${more || {}}
       ...${tip(where + (r.chip_tip ? "\n" + r.chip_tip : ""))}>
       <span class="ellip">${r.name}</span>
@@ -272,12 +272,12 @@ function ModeList({ s, reading, onNew, onAllNumbers, onSheet, onHandLevels, onRe
   const game = folded ? [] : allGame;
   const ord = useModeOrder(projectScope(s.project), s.rows || [], (r) => r.slug, sel.kind === "game" ? null : sel.slug, s.mode_groups);   // PAD-2263
   const own = ord.rows;
+  const listRef = useRef(null);
   const dir = useFolders({ place: s.project, groups: s.mode_groups, rows: own, keyOf: (r) => r.slug,   // PAD-2264
-    open: sel.kind === "game" ? "" : sel.slug, act: (op, args) => call("modes.list_group", op, args) });
+    drop: ord.drop, box: listRef, open: sel.kind === "game" ? "" : sel.slug, act: (op, args) => call("modes.list_group", op, args) });
   const rows = [...dir.shown, ...game];
   const isSel = (r) => sel.slug === r.slug && sel.kind === r.kind;
   const selIdx = rows.findIndex(isSel);
-  const listRef = useRef(null);
   useEffect(() => {
     const el = listRef.current && listRef.current.querySelector('[aria-selected="true"]');
     if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
@@ -299,9 +299,9 @@ function ModeList({ s, reading, onNew, onAllNumbers, onSheet, onHandLevels, onRe
       <${NewFolderButton} disabled=${!own.length} onClick=${() => dir.make()} />
       <${Button} kind="primary" size="sm" icon="plus" title="Make a new mode: from blocks, in C, with the form, or a video mode" onClick=${() => onNew("")}>New mode<//></div>
     <div class="bd modes-list-bd">
-      ${rows.length || allGame.length ? html`<div class="list" role="listbox" aria-label="Modes in this project" onKeyDown=${onKey} ref=${listRef}>
+      ${rows.length || allGame.length ? html`<div class="list" role="listbox" aria-label="Modes in this project" onKeyDown=${onKey} ...${dir.boxProps}>
         ${allGame.length ? html`<div class="modes-list-grp" role="presentation">Yours</div>` : null}
-        ${dir.list((r) => html`<${ListRow} key=${r.kind + r.slug} r=${r} i=${rows.indexOf(r)} selIdx=${selIdx} isSel=${isSel} cls=${ord.dragCls(r.slug)} more=${ord.rowProps(r.slug, dir.rowProps(r.slug))} />`)}
+        ${dir.list((r) => html`<${ListRow} key=${r.kind + r.slug} r=${r} i=${rows.indexOf(r)} selIdx=${selIdx} isSel=${isSel} more=${dir.rowProps(r.slug)} />`)}
         ${allGame.length && !own.length && s.project ? html`<div class="small muted modes-list-empty">No modes of your own yet.</div>` : null}
         ${allGame.length ? html`<button type="button" class="modes-list-grp" aria-expanded=${!folded}
             title=${folded ? "Show the game's own modes: their timers and awards" : "Fold the game's own modes away"}

@@ -241,3 +241,31 @@ a.vid-sound-go:hover { color: var(--accent); }
 .vid-notes-bar:hover { background: var(--line); color: var(--ink); }
 .vid-notes-bar .i { width: 14px; height: 14px; }
 .vid-notes { display: flex; flex-direction: column; gap: 10px; }
+
+/* PAD-2344: Use part of a clip */
+.cc-top { display: flex; gap: 18px; align-items: flex-start; }
+.cc-left { flex: 1 1 auto; min-width: 0; display: flex; justify-content: center; }
+.cc-pic { position: relative; background: #000; border-radius: 4px; }
+.cc-pic video, .cc-pic img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: fill; }
+.cc-clip { position: absolute; inset: 0; overflow: hidden; border-radius: 4px; }
+.cc-box { position: absolute; box-sizing: border-box; border: 2px solid #fff; box-shadow: 0 0 0 4000px rgba(6,8,11,.62); cursor: move; touch-action: none; outline: none; }
+.cc-box:focus-visible { border-color: var(--accent); }
+.cc-corner { position: absolute; width: 22px; height: 22px; touch-action: none; outline: none; }
+.cc-corner::after { content: ""; position: absolute; width: 12px; height: 12px; background: #fff; border-radius: 2px; }
+.cc-corner:hover::after, .cc-corner:focus-visible::after { background: var(--accent); }
+.cc-corner.nw { left: -2px; top: -2px; cursor: nwse-resize; } .cc-corner.nw::after { left: 0; top: 0; }
+.cc-corner.ne { right: -2px; top: -2px; cursor: nesw-resize; } .cc-corner.ne::after { right: 0; top: 0; }
+.cc-corner.sw { left: -2px; bottom: -2px; cursor: nesw-resize; } .cc-corner.sw::after { left: 0; bottom: 0; }
+.cc-corner.se { right: -2px; bottom: -2px; cursor: nwse-resize; } .cc-corner.se::after { right: 0; bottom: 0; }
+.cc-wait { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; gap: 8px; justify-content: center; align-items: center; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
+.cc-right { flex: 0 0 340px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.cc-label { font-weight: 600; }
+.cc-slot { background: #000; border-radius: 4px; max-width: 100%; }
+.cc-strip { flex: none; height: 66px; }
+.cc-cells { position: absolute; inset: 0; display: flex; overflow: hidden; border-radius: 5px; }
+.cc-cells i { flex: 1 1 0; background-repeat: no-repeat; }
+.cc-head { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px solid #fff; pointer-events: none; }
+.cc-busy { pointer-events: none; opacity: .6; }
+.cc-modal .ft .prog { flex: 1 1 auto; }
+@media (max-width: 900px) { .cc-top { flex-direction: column; align-items: stretch; } .cc-right { flex: none; } }
+.cc-name { gap: 16px; }

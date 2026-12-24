@@ -582,11 +582,11 @@ function ModeList({ j, onNew }) {
   const modes = ord.rows;
   const full = modes.length >= (j.max || 24);
   const dir = useFolders({ place: NS + ":" + j.label, groups: j.mode_groups, rows: modes, keyOf: (m) => m.file,   // PAD-2264
-    open: j.open, act: (op, args) => call(R("group"), op, args) });
+    drop: ord.drop, open: j.open, act: (op, args) => call(R("group"), op, args) });
   return html`<section class="card jjpm-list-card">
     <div class="hd"><span class="h2">Your modes</span><span class="muted small">${modes.length} of ${j.max}</span><span class="sp"></span>${ord.button}</div>
-    <div class="bd">
-      ${dir.list((m) => html`<div class=${cx("jjpm-mode", m.file === j.open && "on", ord.dragCls(m.file))} key=${m.file} onClick=${() => call(R("open"), m.file)} ...${ord.rowProps(m.file, dir.rowProps(m.file))}>
+    <div class="bd" ...${dir.boxProps}>
+      ${dir.list((m) => html`<div class=${cx("jjpm-mode", m.file === j.open && "on")} key=${m.file} onClick=${() => call(R("open"), m.file)} ...${dir.rowProps(m.file)}>
         <div class="grow"><div class="row nw" style="gap:6px"><span class="grow ellip">${m.name}</span>${KIND_PILL[m.kind]
           ? html`<span class=${cx("pill", KIND_PILL[m.kind][2])} title=${KIND_PILL[m.kind][1]}>${KIND_PILL[m.kind][0]}</span>` : null}</div>
           <div class="small muted mono">${m.starts || m.start || "nothing starts it yet"}</div></div></div>`)}

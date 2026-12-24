@@ -4092,6 +4092,8 @@ static void lamps_release(pm_t *m)
  * ball save are those calls - engine code, the same on every title. */
 static void (*mb_request)(int, int), (*mb_add)(int, int), (*mb_kill_saver)(void);
 static int (*saver_running)(void), (*saver_time)(void), (*balls_known)(void);
+static void (*pf_force_valid)(void);          /* PAD-2437: the playfield taken as valid (see drain_begin) */
+static int pf_forcing;                        /* ... by us: no mode's start */
 static int in_game(void);
 
 static int ball_api(void) { return mb_request && mb_add && balls_in_play; }
@@ -4112,6 +4114,7 @@ static void mbw_start(pm_t *m), mbw_tick(void);   /* PAD-2070: the multiball wat
 static void mbw_stop(const char *why);
 static void drain_tick(void);
 static long drain_at;                         /* PAD-2437: when the balls of an ended challenge or practice began to drain */
+static void award_sync(void);
 static int drain_no(const char *name, const char *what)
 {
     if (!ch_draining) return 0;
@@ -4119,11 +4122,16 @@ static int drain_no(const char *name, const char *what)
     return 1;
 }
 /* mu held, on the proc thread: the player's play is over.  Every ball goes to the drain and none comes back: no
- * ball save (mb_kill_ballsaver drops the balls it still owed too), no launch, no ball search for a while */
+ * ball save (mb_kill_ballsaver drops the balls it still owed too), no launch, no ball search for a while.  The engine
+ * ends a ball only once the playfield is valid (enough switches hit since its launch; until then a drained ball is
+ * served again, or with no saver nothing happens at all), so a challenge over before that is made valid here: does
+ * nothing when it already is */
 static void drain_begin(const char *who)
 {
     ch_draining = 1; drain_at = now_ms();
     snprintf(drain_pm.name, sizeof drain_pm.name, "%s", who);
+    award_sync();                                    /* the game's awards shut first: its hooks run in the next line */
+    if (pf_force_valid) { pf_forcing = 1; pf_force_valid(); pf_forcing = 0; }   /* may start the game's own ball save */
     if (mb_kill_saver) mb_kill_saver();
     mbw_stop("the balls drain");
 }
@@ -5389,7 +5397,7 @@ static int last_ball_done = -1;  /* the ball last_ball was raised for (player * 
 static int (*done_balls)(int);   /* score_get_balls_completed(player) */
 static void on_event(int e)
 {
-    if (!installed) return;
+    if (!installed || pf_forcing) return;
     if (!strcmp(EVENTS[e].word, "last_ball")) {
         int p = player_up ? player_up() : 0, key = p * 1000 + (done_balls && p > 0 ? done_balls(p) : 0);
         if (key == last_ball_done) return;      /* the game's hook and its count both said it */
@@ -10497,6 +10505,7 @@ static void *installer(void *arg)
     mb_add = (void (*)(int, int))sym("_Z22mb_add_balls_into_playii");
     mb_kill_saver = (void (*)(void))sym("_Z17mb_kill_ballsaverv");
     saver_running = (int_fn_t)sym("_Z23mb_ballsaver_is_runningv");
+    pf_force_valid = (void (*)(void))sym("_Z37valid_playfield_force_valid_playfieldv");
     saver_time = (int_fn_t)sym("_Z21mb_get_ballsaver_timev");
     balls_known = (int_fn_t)sym("_Z35ball_search_get_balls_accounted_forv");
     {

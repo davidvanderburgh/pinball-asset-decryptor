@@ -1038,7 +1038,9 @@ Ring on Godfather 02.03 does.
   go off at once and the game's own modes are held off while the balls drain. No ball comes back
   into play (PAD-2437): the ball save ends with the balls it still owed, the mode serves none, the
   ball search waits 20 s, and a ball in the shooter lane stays there until it is the last one. That
-  one is launched, with the flippers dead, so the game can end. At the ball's
+  one is launched, with the flippers dead, so the game can end. The engine ends a ball only on a
+  valid playfield (enough switches hit since the launch), so a challenge over before that makes it
+  valid (`valid_playfield_force_valid_playfield`): the ball would never end otherwise. At the ball's
   end (its `HookBallEndFinish_` list, run straight before `game_flow_advance_player` decides what
   comes next) the runtime drops any extra balls and the player's balls left; the next player plays
   their challenge in turn, and after the last one the game ends and goes back to attract

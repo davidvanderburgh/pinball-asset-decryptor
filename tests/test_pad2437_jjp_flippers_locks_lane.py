@@ -106,6 +106,9 @@ def test_every_end_turns_them_off_and_no_ball_comes_back():
         assert "drain_begin(" in b and "fl_set(%s, 1" % bit in b
     d = _body(c, "static void drain_begin(")
     assert "ch_draining = 1" in d and "mb_kill_saver()" in d and "mbw_stop(" in d
+    # the game ends a ball only on a valid playfield, and its hook may start a ball save: valid first, then no saver
+    assert d.index("pf_force_valid()") < d.index("mb_kill_saver()")
+    assert "_Z%dvalid_playfield_force_valid_playfieldv" % len("valid_playfield_force_valid_playfield") in c
     for head in ("static void serve_multiball(", "static void add_a_ball(", "static void ball_save_start("):
         assert _body(c, head).split("\n")[2].strip().startswith("if (drain_no("), head
     assert "if (ch_draining) return &drain_pm;" in _body(c, "static pm_t *holder(")

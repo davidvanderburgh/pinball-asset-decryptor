@@ -64,6 +64,7 @@ SDK = [
     ("balls", "_Z26mb_request_balls_into_playii", False),
     ("balls", "_Z22mb_add_balls_into_playii", False),
     ("balls", "_Z17mb_kill_ballsaverv", False),
+    ("balls", "_Z37valid_playfield_force_valid_playfieldv", False),
     ("balls", "_Z23mb_ballsaver_is_runningv", False),
     ("balls", "_Z21mb_get_ballsaver_timev", False),
     ("coils", "_ZN4Coil10coil_pulseEj", False),

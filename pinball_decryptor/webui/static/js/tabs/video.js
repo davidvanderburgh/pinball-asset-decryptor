@@ -36,6 +36,8 @@ const showClips = (rel, files) => (files.length ? [{ sep: true }, ...files.map((
   { label: f.show, onClick: () => call("video.reveal_pick", rel, f.i) }))] : []);
 
 const T = {
+  // PAD-2440 (DoomWalrus666: "best size for every clip")
+  bestSize: "Puts every replacement clip on at the biggest size that needs no more video memory than the original. For most clips that is the original's size. PAD shows what changes and asks first.",
   part: "Keeps only a stretch of a clip, and crops its picture to the slot's shape. Your own file is not changed.",
   notesHide: "Hides the notes about this clip (its size, its sound, where it plays) so the players get more room. Warnings stay in sight. PAD remembers your choice.",
   notesShow: "Shows the notes about this clip again: its size, its sound and where it plays.",
@@ -53,7 +55,7 @@ const T = {
   noconv: "Use my files as-is — never re-encode (all slots)",
   unused: "Ticked, the list shows every clip. Untick it to leave out the clips the game never plays (Played in: Not played): nothing in the card's game program asks for them, so they are most likely cut content or leftovers the machine never shows.\n\nThe count beside the buttons says how many are shown. Picking \"Not played by the game\" in the mode list shows them all the same.",
   seq: "When a clip finishes, select and play the next row in the list, following whatever sort, search, Show and mode filter are showing.\n\nIt plays on the same side: under Replacement, a row with no replacement plays its original.\n\nStops at the end of the list, on ■, on a click on another row, or when you go to another tab.",
-  noconvTip: "Applies to every replacement you have picked, not just the selected one — tick or untick it any time and the Convert column re-answers for the whole list. Nothing has to be picked again.\n\nOn: replacements are copied in byte-for-byte, so each one has to already be the clip's container, codec, resolution and frame rate. Lossless and fast, but the file has to be game-ready — a clip the machine can't decode plays its sound over a black picture, and the Convert column says \"✗ wrong format\" when it can see that coming.\n\nOff: anything that isn't already a match is converted to suit the slot, at full size — and a clip that is already this slot's video in the wrong container is repackaged rather than re-encoded, so it loses nothing either.\n\nFor a single clip, right-click its row and use \"This clip's conversion\" — that setting wins over this box, either way, so one hand-encoded clip can go on untouched in a project that converts everything else.",
+  noconvTip: "Applies to every replacement you have picked, not just the selected one — tick or untick it any time and the Convert column re-answers for the whole list. Nothing has to be picked again.\n\nOn: replacements are copied in byte-for-byte, so each one has to already be the clip's container, codec, resolution and frame rate. Lossless and fast, but the file has to be game-ready — a clip the machine can't decode plays its sound over a black picture, and the Convert column says \"✗ wrong format\" when it can see that coming.\n\nOff: anything that isn't already a match is converted to suit the slot, at full size — and a clip that is already this slot's video in the wrong container is repackaged rather than re-encoded, so it loses nothing either.\n\nOn a Stern Spike 2 machine, a clip that goes on untouched is stretched to fill its place if its shape is different. A converted clip keeps its proportions, with black bars.\n\nFor a single clip, right-click its row and use \"This clip's conversion\" — that setting wins over this box, either way, so one hand-encoded clip can go on untouched in a project that converts everything else.",
   trim: "Trim / pad to the original clip length",
   specIntro: "A replacement matching this goes onto the card untouched, at full quality. Anything else has to be converted first — untick \"Use my files as-is\" and the app will do it.",
   specCmd: "To encode your own, start from this and tune whatever you like around it (bitrate, preset, and the key-frame interval unless Key frames is listed above) — the flags below are the parts that have to match:",
@@ -1417,7 +1419,7 @@ export default function VideoTab() {
           ? html`<input type="checkbox" class="vid-keep" disabled aria-label="Imported size: not available for this clip"
               ...${tip({ head: "Imported size", lines: [{ text: "Not available: " + (r.k_why || "this slot can't change size") + ".", tone: "warn" }] })} />`
           : html`<input type="checkbox" class="vid-keep" checked=${!!r.k} aria-label="Imported size: keep your clip's own size"
-              ...${tip(r.k_risk ? { head: KEEP_TIP, lines: [{ text: r.k_risk, tone: "warn" }] } : KEEP_TIP)}
+              ...${tip(r.kb ? { head: KEEP_TIP, lines: ["This clip goes on at its best size."] } : r.k_risk ? { head: KEEP_TIP, lines: [{ text: r.k_risk, tone: "warn" }] } : KEEP_TIP)}
               onClick=${(e) => { e.stopPropagation(); e.preventDefault(); if (e.detail > 1) return; call("video.set_keep", r.rel, !r.k); }} />`) },
     fitCol && { key: "fit", label: "Vs stock", width: width("fit"), num: true, sort: "fit", title: FIT_TIP,
       render: (r) => (r.fit
@@ -1540,6 +1542,7 @@ export default function VideoTab() {
         title=${T.compare}>Compare<//>
       <${Button} drop icon="folder" onClick=${() => call("video.replace_from_folder")} disabled=${running} title=${T.folder}>Replace from folder…<//>
       ${s.best_supported ? html`<${Button} kind="ghost" icon="star" onClick=${() => call("video.best_open")} title=${(s.words || {}).best_btn_tip || T.best}>${(s.words || {}).best_tick === false ? "Find source files…" : "Best quality…"}<//>` : null}
+      ${s.best_size ? html`<${Button} kind="ghost" icon="video" cls="vid-bestsize" disabled=${running} onClick=${() => call("video.best_sizes")} title=${T.bestSize}>Best size for every clip<//>` : null}
       <${Button} kind="ghost" icon="more" label="More"
         title=${"More: Export CSV, Export compare report, " + (s.color_offered ? "Save clips with their color profiles…, " : "") + "Clear replacements…, Save / load settings" + (s.var_share ? ", Save / load random clips" : "") + (s.quality_report ? ", " + ((s.words || {}).check_menu || "Check card…") : "")}
         onClick=${(e) => openMenu(e.currentTarget, [

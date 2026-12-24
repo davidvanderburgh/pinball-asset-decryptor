@@ -369,8 +369,9 @@ def video_size_notes(assets_path, mfr, slots_by_rel, assignments):
                    "up": "the slot's size",
                    "shown": "reduced: the most the machine's video player shows it",
                    "limit": "reduced: the most this machine's video decoder plays",
-                   "own": "its own size, in the slot's shape"}[why]
-            if why in ("fixed", "off") and got[0] < mine[0]:
+                   "own": "its own size, in the slot's shape",
+                   "best": "the best size for this slot"}[why]
+            if why in ("fixed", "off", "best") and got[0] < mine[0]:
                 say = "reduced: " + say
             if not f.tested and why in ("shown", "limit", "own"):
                 say += "; NOT TESTED on this machine"

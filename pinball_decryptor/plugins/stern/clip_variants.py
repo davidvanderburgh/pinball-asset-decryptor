@@ -549,7 +549,7 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
             # PAD-2421: as-is never puts on a clip too big for the machine
             # parity: Spike 2 only (its clips are H.264); Spike 3's Pi 4 plays bigger clips
             copy = noconv and not (
-                (info.vcodec or "").lower() == "h264" and not (side.get(VZ.KEEP_KEY) or {}).get(rel)
+                (info.vcodec or "").lower() == "h264" and not VZ.keeps_own((side.get(VZ.KEEP_KEY) or {}).get(rel))
                 and VZ.bigger(VZ._probe(src), (info.width, info.height)))
             want = _sharpen(project, ticked, rel, src, target, copy, log)
             recipe = VS.StagedCache.recipe(target, src, pristine, trim=trim, length=seconds or 0,

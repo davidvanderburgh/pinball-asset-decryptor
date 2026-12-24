@@ -338,6 +338,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._clear_preview()
         self._m_reset()
         self._u_reset()
+        from ...core import video_sizes
         try:
             note = (mfr.video_length_note() or "").strip()
         except Exception:                                   # noqa: BLE001
@@ -351,6 +352,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
                       + (("\n\n" + note) if note else "")),
             quality_report=bool(getattr(caps, "video_quality_report", False)),
             best_supported=bool(getattr(caps, "video_source_search", False)),
+            best_size=video_sizes.frame_cost(mfr) is not None,         # PAD-2440
             # parity: Video extras (scenes, modes, themes) read the Stern game program
             stern=getattr(mfr, "key", "") == "stern",
             # PAD-2127: a Stern card is a "card"; any other maker's an image.
@@ -964,9 +966,9 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
                     rel: v for rel, v in
                     (staged.get("video_length_slots") or {}).items()
                     if rel in self._by_rel and _length_ok(v)}
-                from ...core.video_sizes import KEEP_KEY
+                from ...core.video_sizes import KEEP_KEY, saved_keep
                 self._keep = {
-                    rel: bool(v) for rel, v in
+                    rel: saved_keep(v) for rel, v in
                     (staged.get(KEEP_KEY) or {}).items()
                     if rel in self._by_rel}
                 self._sharp = {rel for rel in staged.get("video_sharpen") or ()
@@ -1501,7 +1503,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             return True
         from ...core import video_sizes
         stock = self._stock_dims(slot)
-        return not (video_sizes.bigger(mine, stock) and not self._keep.get(rel))
+        return not (video_sizes.bigger(mine, stock) and not video_sizes.keeps_own(self._keep.get(rel)))
 
     def _conv_key(self, rel, path):
         """MainWindow._video_conv_key, plus whether the slot's own clip has
@@ -1707,6 +1709,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         return orig, mine, cur, wri
 
     def _size_row(self, slot, rep):
+        from ...core import video_sizes
         orig, mine, cur, wri = self._sizes_of(slot, rep)
         f = self._size_facts(slot)
 
@@ -1722,7 +1725,9 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             out["rd"] = True
         # Imported size: its tick, greyed with the reason where the slot can't change size
         out["kr"] = bool(rep)
-        out["k"] = self._keep_for(slot.rel_path, f) if not f.why and f.limit else None
+        keep = self._keep_for(slot.rel_path, f)
+        out["k"] = video_sizes.keeps_own(keep) if not f.why and f.limit else None
+        out["kb"] = keep == video_sizes.KEEP_BEST        # PAD-2440: its best size
         if f.why:
             out["k_why"] = f.why
         elif not f.tested:
@@ -1753,6 +1758,58 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._refresh_list()
         if rel == self._current:
             self._update_note(rel)
+        return True
+
+    @rpc
+    @undoable("the best size for %s", "the best size for %d clips")
+    def best_sizes(self):
+        """PAD-2440 (DoomWalrus666: "best size for every clip"): every assigned clip goes on at the biggest size that
+        needs no more of the machine's video memory than its slot's own clip (core/video_sizes.best_size)."""
+        from ...core import video_sizes
+        if self._is_running():
+            return False
+        picks, smaller, bigger, same = [], 0, 0, 0
+        for rel, path in sorted(self._assign.items()):
+            slot = self._by_rel.get(rel)
+            f = self._size_facts(slot) if slot is not None and path else None
+            if f is None or f.why or not f.limit or f.cost is None:
+                continue
+            picks.append(rel)
+            stock, mine = self._stock_dims(slot), self._dims_of(path)
+            if not (stock and mine):
+                continue
+            now = video_sizes.verdict(stock, mine, f, self._keep_for(rel, f))[0]
+            new = video_sizes.verdict(stock, mine, f, video_sizes.KEEP_BEST)[0]
+            if tuple(new) == tuple(now):
+                same += 1
+            elif new[0] * new[1] < now[0] * now[1]:
+                smaller += 1
+            else:
+                bigger += 1
+        title = "Best size for every clip"
+        if not picks:
+            compat.messagebox.showinfo(title, "Pick a replacement clip first.")
+            return False
+        if same == len(picks):
+            compat.messagebox.showinfo(title, "Every replacement clip already goes on at its best size.")
+            return False
+        lines = [("Gets smaller: %d", smaller), ("Gets bigger: %d", bigger), ("Stays the same: %d", same),
+                 ("Size not read yet: %d", len(picks) - smaller - bigger - same)]
+        if not compat.messagebox.askyesno(
+                title, "The best size is the biggest one that needs no more video memory than the original clip. "
+                       "For most clips that is the original's size.\n\n"
+                       + "\n".join(t % n for t, n in lines if n)
+                       + "\n\nUse the best size for all replacement clips?"):
+            return False
+        for rel in picks:
+            self._keep[rel] = video_sizes.KEEP_BEST
+        self.log("Replace Video: best size set for %d clip%s (%d smaller, %d bigger than before)."
+                 % (len(picks), "" if len(picks) == 1 else "s", smaller, bigger), "info")
+        self._save_staged()
+        self._probe_conv_async()
+        self._refresh_list()
+        if self._current:
+            self._update_note(self._current)
         return True
 
     # Simon (2026-11-21): Origin - the official card's clip, or custom (core/asset_origin.py)
@@ -2512,9 +2569,9 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         data["video_asis_slots"] = {rel: bool(v)
                                     for rel, v in self._asis.items()}
         data["video_length_slots"] = dict(self._length)
-        from ...core.video_sizes import KEEP_KEY
+        from ...core.video_sizes import KEEP_KEY, saved_keep
         if self._keep:
-            data[KEEP_KEY] = {rel: bool(v) for rel, v in self._keep.items()}
+            data[KEEP_KEY] = {rel: saved_keep(v) for rel, v in self._keep.items()}
         else:
             data.pop(KEEP_KEY, None)
         self._sh_write(data, "video_sharpen", picks, self._theme_clips)

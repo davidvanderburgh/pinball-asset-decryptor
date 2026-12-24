@@ -291,9 +291,9 @@ _SAM_CAPS = Capabilities(
 
 # Spike 1: audio, display text and DMD pictures extract + write.  The master
 # directory is plaintext and every sound is raw PCM, so no emulator/codec
-# prerequisites.  Partition Explorer stays off: the
-# game data lives on a *logical* partition, which the explorer doesn't
-# enumerate yet.
+# prerequisites.  Partition Explorer stays off until PAD-2385: the
+# explorer lists a card's logical partitions now (PAD-749), but nobody has
+# proven the page on a Spike 1 card yet.
 _SPIKE1_CAPS = Capabilities(
     extract=True,
     write=True,
@@ -301,7 +301,7 @@ _SPIKE1_CAPS = Capabilities(
     # project's video mode (plugins/stern/spike1_video_modes.py, PAD-1677).
     video_modes=True,
     # PAD-2162: custom modes, compiled into that same grown program (tools/padvm/s1)
-    spike1_modes=True,  # parity: PAD-2162 (the Spike 1 era's own rules host; Spike 2 and 3 have their own mode makers)
+    spike1_modes=True,  # parity: the Spike 1 era's own rules host; Spike 2 and 3 have their own mode makers
     modpack=True,
     replace_audio=True,
     audio_level_offset=True,
@@ -1256,8 +1256,8 @@ class SternManufacturer(Manufacturer):
     def image_info(self, path, assets_dir=None, partial=None):
         # Only the Spike 2 card probe — a Whitestar MAME zip or Spike 1 card
         # gets just the generic File/Detection sections (the Spike 2 probe
-        # reads the card through the primary-partition explorer, which a
-        # Spike 1 card's logical layout would only confuse).  Route on the
+        # knows a Spike 2 card's layout only, and a Spike 1 card keeps its
+        # game on a logical partition: PAD-2385).  Route on the
         # file, not the era pill, so the Info tab matches whatever image is
         # actually selected.
         if _rom_file(path):
@@ -1635,10 +1635,10 @@ class SternManufacturer(Manufacturer):
     # patch only what changed since (engine.write_image).  The Build button
     # asks these two before its overwrite prompt.
     def supports_build_update(self):
-        return self._era == "spike2"  # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build (PAD-2274)
+        return self._era == "spike2"  # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build
 
     def build_update_reason(self, original_path, assets_dir, output_path):
-        # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build (PAD-2274)
+        # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build
         if self._era != "spike2":
             return super().build_update_reason(original_path, assets_dir,
                                                output_path)

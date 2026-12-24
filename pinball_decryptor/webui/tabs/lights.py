@@ -273,6 +273,10 @@ class LightsTab(TabService):
             got[k] = dict(s, slot=ML.song_slot(k), key=k, name=got.get(k, {}).get("name") or s["name"])
         return sorted(got.values(), key=lambda r: r["name"].lower())
 
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._project = None
+
     def on_project(self, folder):
         if self.shown():                # PAD-1546: else on_show reads it
             self._read()
@@ -978,6 +982,21 @@ def project_is_spike3(project):
         return bool(card) and os.path.isfile(card) and MP.card_arch(card) == "a64"
     except Exception:                                   # noqa: BLE001 - unknown: Spike 2's songs
         return False
+
+
+def project_from_spike3(project):
+    """PAD-2355: :func:`project_is_spike3`, and for a card that is not on this PC any more, Stern's own file name for
+    it (``..._spike3.Release...``)."""
+    from ...plugins.stern import mode_project as MP
+    try:
+        got = MP.project_card(project) if project else None
+        card = getattr(got, "image", "") if got is not None else ""
+        if card and not os.path.isfile(card):
+            return "spike3" in os.path.basename(card.replace("\\", "/")).lower()
+    except Exception:                                   # noqa: BLE001 - unknown: Spike 2
+        return False
+    # parity: dispatch, a Spike 3 program has its own 64-bit reader
+    return project_is_spike3(project)
 
 
 def project_added(project):

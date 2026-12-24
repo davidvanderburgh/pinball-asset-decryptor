@@ -77,6 +77,103 @@ class ParityMatrixTest(unittest.TestCase):
         self.assertTrue(all(set(g) == {"row", "platform", "ticket"} for g in j["gaps"]))
 
 
+_S23 = "Spike 3,Spike 2"
+_TWELVE = "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 3,Spike 2,Spike 1,SAM"
+_FORMS = "AP,BoF,CGC,DP,JJP,PB,Spooky,Spike 3,Spike 2,Spike 1"
+
+#: PAD-2355: which platforms have each feature, checked against the app by hand
+EXPECTED = {
+    "Music modes": "JJP,PB,Spooky," + _S23,
+    "Start Menu": "Spike 2",
+    "Themes": _S23,
+    "Voice studio": _TWELVE,
+    "Split a song": _TWELVE,
+    "Use part of a song": _TWELVE,
+    "Longer replacement sounds": _TWELVE.replace(",SAM", ""),
+    "Before and after wipe": _TWELVE,
+    "Animated pictures": _S23,
+    "Video quality report": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
+    "Video source search": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
+    "Random clips": "JJP,PB,Spooky," + _S23,
+    "Theme video look and music": "Spike 2",
+    "Godot projects": "BoF,Spooky,Spike 3",
+    "Build queue": _TWELVE,
+    "Write list shows settings, clips and modes": _S23,
+    "Copy an update to a USB stick": "AP,BoF,DP,JJP,Pedretti,PB,Spooky",
+    "Keep the unpacked game between builds": "JJP",
+    "Keep decoded sounds for the next extract": "Spike 2",
+    "Project on the card": _S23,
+    "Modes in a mod pack": _S23,
+    "Transfer to a new version": _S23,
+    "Fast multi-boot build and update": "Spike 2",
+    "My machines": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky," + _S23,
+    "Captions": "Spike 2",
+    "Co-op play": _FORMS,
+    "Handicap": _FORMS,
+    "Competition": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
+    "Saved progress": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
+    "Change the game's own modes": "AP,DP,JJP," + _S23,
+    "Emulate on a Mac": "Spooky," + _S23,
+    "Emulator save states": _S23 + ",Spike 1",
+    "Replay a machine's game": "JJP,Spooky," + _S23,
+    "Replay speed and jump": _S23,
+}
+
+#: tickets of the 2026-12 parity survey: each is on a cell (PORTS) or under the table (PARTLY)
+#: until it ships (2356 and 2382 have)
+SURVEY = {2357, 2358, 2359, 2360, 2361, 2363, 2364, 2366, 2367, 2368, 2369, 2370, 2371, 2372, 2373, 2374,
+          2375, 2376, 2377, 2378, 2379, 2380, 2381, 2383, 2384, 2385, 2386}
+
+
+class SurveyTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = parity.matrix()
+        cls.cells = {r["row"]: r["cells"] for r in cls.m["rows"]}
+
+    def test_the_features_are_on_where_the_app_has_them(self):
+        for row, want in EXPECTED.items():
+            on = {p for p, c in self.cells[row].items() if c == "on"}
+            self.assertEqual(on, set(want.split(",")), row)
+
+    def test_every_survey_ticket_is_named(self):
+        named = {t for entries in parity.PORTS.values() for t, _p in entries} | {t for _r, _p, t, _w in parity.PARTLY}
+        self.assertEqual(sorted(SURVEY - {int(t[4:]) for t in named}), [])
+
+    def test_lists_name_real_rows_and_platforms(self):
+        plats = set(parity.SHORT.values())
+        used = [(row, ps) for row, entries in parity.PORTS.items() for _t, ps in entries]
+        used += [(row, ps) for row, ps, _w in parity.CANT + parity.NATIVE]
+        used += [(row, ps) for row, ps, _t, _w in parity.PARTLY] + list(parity.NOT_YET)
+        for row, ps in used:
+            self.assertIn(row, self.cells)
+            self.assertEqual(set(ps) - plats, set(), row)
+
+    def test_every_port_shows_and_every_partly_cell_is_ticked(self):
+        """A ticket on a cell that is already on, or can't apply, is a stale entry."""
+        for row, entries in parity.PORTS.items():
+            for ticket, ps in entries:
+                for p in ps:
+                    self.assertEqual(self.cells[row][p], ticket, (row, p))
+        for row, ps, _t, _w in parity.PARTLY:
+            for p in ps:
+                self.assertEqual(self.cells[row][p], "on", (row, p))
+
+    def test_one_row_per_feature(self):
+        names = [r["row"].lower() for r in self.m["rows"]]
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_a_page_that_does_nothing_yet_gets_no_tick(self):
+        self.assertEqual(self.cells["Start Menu"]["Spike 3"], "PAD-2371")
+
+    def test_the_page_says_what_is_still_missing(self):
+        with open(parity.PAGE, encoding="utf-8") as fh:
+            text = fh.read()
+        for _row, _ps, ticket, what in parity.PARTLY:
+            self.assertIn(what, text)
+            self.assertIn(ticket, text)
+
+
 class GateMarkerTest(unittest.TestCase):
     def test_every_gate_says_why(self):
         bad = ["%s:%d %s" % (f, n, line[:60]) for f, n, line, _m in parity.unmarked()]

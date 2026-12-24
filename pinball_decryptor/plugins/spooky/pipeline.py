@@ -796,7 +796,7 @@ class WritePipeline(_BasePipeline):
                 f"SD card.")
             return
         naming = USB_NAMING_BY_FORMAT.get(format_type) or USB_NAMING.get(
-            ext, os.path.basename(self.output_path))
+            ext, meta.get("source") or os.path.basename(self.output_path))
         self.log(f"1. Copy to USB drive root")
         self.log(f"2. Naming convention: {naming}")
         self.log("3. Insert USB into machine and follow update prompts")
@@ -887,6 +887,7 @@ class WritePipeline(_BasePipeline):
             self.log("  This game keeps its factory settings inside the game "
                      "program, so the Default Settings tab's changes are "
                      "not in this update.", "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return {}
         from . import settings
         try:
@@ -895,6 +896,7 @@ class WritePipeline(_BasePipeline):
         except Exception as e:                          # noqa: BLE001
             self.log("  Couldn't write the default settings (%s); the "
                      "update keeps the game's own." % e, "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return {}
         return files
 

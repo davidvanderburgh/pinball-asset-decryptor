@@ -9,6 +9,7 @@ import sys
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                               Prerequisite)
+from ...core.usb_update import UsbUpdate
 from .executor import create_executor
 from .games import FUN_FILE_TO_GAME, GAME_DB
 from .pipeline import DecryptPipeline, ModifyPipeline, detect_game
@@ -205,6 +206,9 @@ class BOFManufacturer(Manufacturer):
         translate=True,
         # PAD-2160: the Scenes tab lays out the Godot project's scenes
         godot_scenes=True,
+        # Default Settings tab (PAD-2356): the factory settings and high-score
+        # names in the game's own scripts (plugins/bof/settings.py)
+        settings_editor=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,
@@ -347,6 +351,30 @@ class BOFManufacturer(Manufacturer):
         """Restrict the Replace-Audio scan to the editable folder(s)."""
         return self._editable_roots(assets_dir)
 
+    def game_paths(self, assets_dir):
+        """The editable sounds are one flat folder of ``<name>-<hash6>.wav``;
+        hash6 begins the md5 of the sound's ``res://`` path, and every sound
+        has its ``.import`` sidecar at that path (PAD-2407)."""
+        import hashlib
+        from .inverse_converter import parse_source_name
+        out = {}
+        for root in self._editable_roots(assets_dir) or []:
+            pck, paths = os.path.dirname(root), {}
+            for folder, dirs, files in os.walk(pck):
+                dirs[:] = [d for d in dirs if not d.startswith(".") and d != os.path.basename(root)]
+                for name in files:
+                    if name.lower().endswith((".wav.import", ".ogg.import", ".mp3.import")):
+                        path = os.path.relpath(os.path.join(folder, name[:-len(".import")]), pck).replace(os.sep, "/")
+                        md5 = hashlib.md5(("res://" + path).encode("utf-8")).hexdigest()
+                        paths[os.path.splitext(name[:-len(".import")])[0], md5[:6]] = path
+            for folder, _dirs, files in os.walk(root):
+                for name in files:
+                    stem, hash6, _ext = parse_source_name(name)
+                    if (stem, hash6) in paths:
+                        rel = os.path.relpath(os.path.join(folder, name), assets_dir).replace(os.sep, "/")
+                        out[rel] = paths[stem, hash6]
+        return out
+
     def image_slot_dirs(self, assets_dir):
         """The Images tab lists the editable folder's pictures only: the
         textures' copies Write re-imports (PAD-2158).  A project without
@@ -420,6 +448,18 @@ class BOFManufacturer(Manufacturer):
                 "but changes can't be built into an installable update yet, so "
                 "editing has no effect for now (see the Image Info window for "
                 "why, and how you can help).")
+
+    def usb_update(self, output_path, original_path):
+        key = detect_game(output_path) or detect_game(original_path or "")
+        if key == "bonjovi":
+            return UsbUpdate(output_path, why=BONJOVI_WHY)
+        if key is None:
+            return UsbUpdate(output_path, why="PAD can't tell which game this update is for. Pick the game's own "
+                                              ".fun file on the Extract tab, then try again.")
+        return UsbUpdate(
+            output_path, GAME_DB[key]["fun_file"],
+            steps=("Plug the stick into the machine and follow the update on its screen.",
+                   "Pull the stick out when the update is done."))
 
     def write_install_help(self):
         return ("1. Copy the output .fun file to a USB drive (FAT32).\n"

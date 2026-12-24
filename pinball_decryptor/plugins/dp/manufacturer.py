@@ -2,7 +2,8 @@
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                               Prerequisite)
-from .formats import detect_game
+from ...core.usb_update import UsbUpdate
+from .formats import delta_info, detect_game
 from .games import GAME_DB
 from .pipeline import (AaiwExtractPipeline, DpDirectSsdExtractPipeline,
                        DpDirectSsdWritePipeline, TblExtractPipeline,
@@ -245,6 +246,24 @@ class DutchPinballManufacturer(Manufacturer):
     def extract_input_help(self):
         return ("Extract a Big Lebowski update `.zip` (full or delta), or an "
                 "Alice's Adventures in Wonderland full-image `.img`.")
+
+    def usb_update(self, output_path, original_path):
+        if detect_game(output_path) != "tbl":
+            return UsbUpdate(output_path, why="This is not a Big Lebowski or Bride of Pinbot update. Alice's Adventures in Wonderland "
+                                              "does not update from a USB stick.")
+        # the machine lists TBL-v<digits.dots>.zip and unpacks its <version>/
+        # folder, so the name has to say the version that is inside
+        version = delta_info(output_path)[0]
+        name = _machine_info.update_name(output_path, version)
+        prefix = name.split("-")[0]
+        return UsbUpdate(
+            output_path, name, takes=prefix + r"-v[\d.]+\.zip",
+            like="BOP2-v1.21.zip" if prefix == "BOP2" else "TBL-v1.15.zip",
+            steps=("Plug the stick into the machine.",
+                   "In the service menu, pick Software, then USB Update, and install the new version.",
+                   "Then pick the new version in Version Select.",
+                   "The list leaves out versions the machine already has. To install %s again, delete the old "
+                   "one in Version Select first." % version))
 
 
 

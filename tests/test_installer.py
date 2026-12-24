@@ -1390,13 +1390,23 @@ def test_the_mac_and_linux_builds_stop_when_a_tab_does_not_load():
     assert '["--check-bundle"]' in entry
 
 
+def test_the_chicago_gaming_rigs_ship_with_their_built_shims():
+    """PAD-2382: only cgc_emu's modes folder shipped, so the installed app had
+    no rig to start.  The shims are built files, committed ready to run."""
+    text = ISS.read_text(encoding="utf-8", errors="replace")
+    for rig, shim in (("cgc_emu", "cgcshim.so"), ("cgcpf_emu", "pfshim.so")):
+        m = re.search(r'\\tools\\%s\\\*"; DestDir.*?Excludes: "([^"]*)"' % rig, text, re.S)
+        assert m and ".so" not in m.group(1) and "*.*" not in m.group(1), rig
+        assert (INSTALLER.parent / "tools" / rig / shim).is_file()
+
+
 def test_every_tools_folder_of_the_windows_install_ships_in_the_other_two():
     """PAD-2259: the Modes tabs of Spooky, Pinball Brothers, American Pinball,
     Dutch Pinball and others load their maker's builder from tools/, and seven of those
     folders shipped on Windows only."""
     folders = set(re.findall(r'^\s*Source:\s*"\{#ProjectDir\}\\tools\\([^"*]+)\\\*"',
                              ISS.read_text(encoding="utf-8", errors="replace"), re.M))
-    assert {"spooky_emu", "proc_modes", r"cgc_emu\modes"} <= folders
+    assert {"spooky_emu", "proc_modes", "cgc_emu", "cgcpf_emu"} <= folders
     for build in ("build_linux.sh", "build_macos.sh"):
         text = (INSTALLER / build).read_text(encoding="utf-8")
         carried = {m.group(1) for m in re.finditer(r'--add-data "\$ROOT_DIR/tools/([^":]+):tools/\1"', text)}

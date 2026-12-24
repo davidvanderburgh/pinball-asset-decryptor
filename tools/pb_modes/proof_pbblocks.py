@@ -26,6 +26,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "mode_views"))
 import bits_case as BC  # noqa: E402
+import log_case as LC  # noqa: E402
 import mkpbmodes as M  # noqa: E402
 import pbblocks as B  # noqa: E402
 from proof_pbmodes_keys import picks, media  # noqa: E402
@@ -100,7 +101,7 @@ def programs(port):
                 {"op": "sound", "sound": "hit.wav"}, {"op": "music", "bed": "tune.ogg"},
                 {"op": "clip", "clip": "clip.mp4", "where": "full"},
                 {"op": "timer_start", "timer": "warm", "ms": n(3000)},
-                {"op": "ball_save", "seconds": 5}, *every_cond, *BC.blocks()]},
+                {"op": "ball_save", "seconds": 5}, *every_cond, *BC.blocks(), *LC.blocks("bonus")]},
             {"hat": {"kind": "timer_done", "timer": "warm"}, "do": [
                 log("warm timer done"), {"op": "set_time", "seconds": n(40), "at_least": True},
                 {"op": "set_time", "seconds": n(35)}, {"op": "clip", "clip": "", "where": "full"},

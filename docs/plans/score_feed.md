@@ -135,7 +135,7 @@ no player logins; there are no mode/tilt live events).
   `HookDiagStart_`, `HookAttractModeStart_`. The game's end is its attract hook after a game start; a title without
   that list falls back to a thread that sees the state go back to the attract state with no ball in play. Scores are
   read at every score/ball hook and kept as the highest seen, so a game that zeroes them before attract still
-  reports. A game left for the service menu, or started over with no attract between, is not reported. Sending is
+  reports. A game left for the service menu, or started over before its last ball ended, is not reported. Sending is
   Stern's: a thread, non-blocking HTTP/1.0 POST to an IPv4 address; reports 3 tries 10 s apart (5 s timeout),
   live events one try within 1.5 s and a 5 s hold after a miss.
 * **Tests** - `tests/test_pad2101_jjp_score_feed.py`; the C part through `tests/jjp_feed_harness.c` (a fake game

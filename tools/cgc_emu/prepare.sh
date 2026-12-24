@@ -30,6 +30,15 @@ IMG=${1:-}
 [ -n "$IMG" ] && [ -f "$IMG" ] || { echo "usage: prepare.sh <card.img>" >&2; exit 2; }
 [ "$(id -u)" = 0 ] || { echo "prepare.sh: run as root (it mounts the image read-only)" >&2; exit 2; }
 
+# The card is mounted in a mount namespace of its own: a game that started
+# meanwhile used to copy these mounts into ITS namespace (run_game.sh's
+# unshare), and they stayed busy there after this script was done with them.
+# It also means a killed run leaves nothing mounted.
+if [ -z "${CGC_PREP_NS:-}" ]; then
+    export CGC_PREP_NS=1
+    exec unshare -m --propagation private bash "$0" "$@"
+fi
+
 name=$(basename "$IMG" .img | tr -c 'A-Za-z0-9_\n-' '_')
 key=$(stat -c '%s-%Y' "$IMG" | md5sum | cut -c1-8)
 DEST=$CGC_CACHE/$name-$key
@@ -40,19 +49,11 @@ if [ -f "$DEST/.complete" ]; then
 fi
 
 M=$(mktemp -d /tmp/cgcprep.XXXXXX)
-LOOPS=()
-# Innermost first: the eMMC's loop device holds a file on the outer mount,
-# so the outer one cannot unmount until that is gone.  Never rm -r here: a
-# mount that would not come off is the card itself.
+# Innermost first: the eMMC's loop device holds a file on the outer mount.
+# Never rm -r here: a mount that would not come off is the card itself.
 cleanup() {
     mountpoint -q "$M/game" && umount "$M/game"
-    for ((i=${#LOOPS[@]}-1; i>=0; i--)); do
-        case $(losetup -n -O BACK-FILE "${LOOPS[$i]}" 2>/dev/null) in
-            */emmc.img) losetup -d "${LOOPS[$i]}" 2>/dev/null ;;
-        esac
-    done
     mountpoint -q "$M/outer" && umount "$M/outer"
-    for ((i=${#LOOPS[@]}-1; i>=0; i--)); do losetup -d "${LOOPS[$i]}" 2>/dev/null; done
     rmdir "$M/game" "$M/outer" "$M" 2>/dev/null
 }
 trap cleanup EXIT
@@ -73,10 +74,12 @@ if mbr[510:512] == b"\x55\xaa":
 EOF
 }
 mount_part() {      # <file> <offset> <size> <dir>
-    local l
+    local l rc
     l=$(losetup -f --show -r -o "$2" --sizelimit "$3" "$1") || return 1
-    LOOPS+=("$l")
     mount -t ext4 -o ro,noload "$l" "$4" 2>/dev/null
+    rc=$?
+    losetup -d "$l" 2>/dev/null     # while mounted: the kernel frees it with the mount
+    return $rc
 }
 
 # The outer partition with /emmc.img (installer / card), or the game's own
@@ -94,7 +97,7 @@ while read -r off size; do
         GAME=$M/outer
     fi
     [ -n "$GAME" ] && break
-    cleanup; mkdir -p "$M/outer" "$M/game"; LOOPS=()
+    cleanup; mkdir -p "$M/outer" "$M/game"
 done < <(parts "$IMG")
 [ -n "$GAME" ] || { echo "prepare.sh: $IMG holds no Chicago Gaming game (no /emmc.img, no /home/debian)" >&2; exit 4; }
 

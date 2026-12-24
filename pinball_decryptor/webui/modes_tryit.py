@@ -322,11 +322,12 @@ class TryItMixin:
     def push_cmd(self, path, slot):
         return self._rig_cmd("modes/tryit.sh", "push", self._linux_path(path), str(int(slot)))
 
-    def compile_cmd(self, out, sources):
+    def compile_cmd(self, out, sources, arch="arm"):
         from ..plugins.stern import mode_write as MW
         interp = os.path.join(MR.sdk_dir(), "mode_file.c")
         kept = MW.kept_files_dir()      # PAD-2277: only the code modes edited since are compiled
-        return self._rig_cmd("modes/sdk/build_mode.sh", "-o", self._linux_path(out),
+        # parity: dispatch, Spike 3's code modes build with the 64-bit compiler
+        return self._rig_cmd("modes/sdk/build_mode.sh", *(["-a", "a64"] if arch == "a64" else []), "-o", self._linux_path(out),
                              *(["-k", self._linux_path(kept)] if kept else []),
                              *[self._linux_path(s) for s in sources],
                              self._linux_path(interp))
@@ -796,7 +797,7 @@ class TryItMixin:
         card's own folder. PAD-1296: the modes' own sounds, and PAD-1284: the scenes their
         screens and clips rewrite (and a clip's new file), go into the rig slot's /games for
         the run (s3run.sh games.patch)."""
-        from ..plugins.stern import mode_write as MW
+        from ..plugins.stern import code_modes as CM, mode_write as MW
         from ..plugins.stern import spike3_card, spike3_modes as S3M
         from ..plugins.stern.ext4 import Ext4Reader
         say = lambda m, *_a, **_k: self._say("Try it: " + m)
@@ -836,6 +837,16 @@ class TryItMixin:
             if name not in ("mode.so", _S3_PROGRAM):     # PAD-1324: the program goes in games.patch
                 shutil.copyfile(src, os.path.join(files, name))
         self._tryit_live = None            # no hot reload on the Spike 3 rig: Try it again
+        so = mplan.payload["so"]
+        # PAD-2392: this run's own build of the blocks modes says which block runs
+        stage = os.path.join(work, "watched")
+        os.makedirs(stage, exist_ok=True)
+        self._watch_s3 = self._watch_build(
+            project, [(s, CM.source_path(project, s)) for s, _c in (getattr(mplan.result, "code", None) or ())], stage, arch="a64")
+        if self._tryit_cancelled():
+            return self._tryit_cancelled_refuse()
+        if self._watch_s3:
+            so = os.path.join(stage, MT.OBJECT_NAME)
         note = ("%d mode(s) ready (%s). Start a game, then play the starting shots."
                 % (len(mplan.names), ", ".join(mplan.names)) if mplan.names else
                 # PAD-1379: no modes - the rest of what the card carries (light shows, attract items, ...)
@@ -851,7 +862,7 @@ class TryItMixin:
                      "Audio Content).")
         self._tryit_note(note)
         self._tryit_set("starting")
-        return ["PAD_S3_MODE_SO=%s" % mplan.payload["so"], "PAD_S3_MODE_FILES=%s" % files]
+        return ["PAD_S3_MODE_SO=%s" % so, "PAD_S3_MODE_FILES=%s" % files]
 
     @staticmethod
     def _tryit_sound_note(names):

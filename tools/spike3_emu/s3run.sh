@@ -727,6 +727,7 @@ for kv in ${RUNBINDS:-}; do
 done
 # /dump -> /connectivity/dump on the machine (S95game makes it)
 mkdir -p "$R/connectivity/dump/log"
+rm -f "$R"/connectivity/dump/blk_*      # PAD-2392: the last run's watched modes
 # NO GLOBAL sync() (PAD-1340): the game's nvram and PreLoadScene threads call
 # sync() after they write, qemu passes it to the host, and under WSL2 sync(2)
 # waits on the Windows drives' virtiofs (fuse_sync_fs) for ever: the slot's game

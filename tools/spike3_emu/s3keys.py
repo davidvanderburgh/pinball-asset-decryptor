@@ -42,9 +42,11 @@ THE SHIM'S OTHER JOBS ON SPIKE 2, done here for the same readers:
                spins (Spike 2's shim flips it per scan).
   stop_*       the PAUSE (Pause / F9, either window): padglhost asks, as on a
                Spike 2 app run (PAD_PAUSE_KEEPER=1, pausekeep.py), and this -
-               root, beside the game - SIGSTOPs / SIGCONTs the slot's game and
-               answers with the count and the generation served. A frozen game
-               is resumed if this exits.
+               root, beside the game - holds the game's clock (s3speed.py;
+               PAD-2392) and answers with the count and the generation served.
+               Stopping the process instead ends the game: the kernel runs its
+               watchdog on. That is left for a run with no speed block. A
+               paused game is resumed if this exits.
 """
 import mmap
 import os
@@ -57,6 +59,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.join(os.path.dirname(HERE), "spike2_emu"))
 import s3bridge  # noqa: E402
+import s3speed  # noqa: E402
 
 BASE = "/var/tmp/pad-s3/slot%s"
 
@@ -141,6 +144,7 @@ class Keys:
         self.mrg = None                      # the merged array as last published
         self.stop_seen = None                # stop_gen as last served
         self.frozen = []                     # pids this stopped
+        self.held = None                     # the speed the game had when this held its clock
 
     def attach(self):
         if self.mm is None:
@@ -324,22 +328,38 @@ class Keys:
             targets = game_pids(self.slot) if pids is None else pids
         else:
             targets = self.frozen or (game_pids(self.slot) if pids is None else pids)
-        n = 0
+        n = len(targets) if targets and self._hold(stop) else 0
         sig = getattr(signal, "SIGSTOP" if stop else "SIGCONT", None)
-        for pid in targets if sig is not None else ():
+        for pid in targets if sig is not None and not n else ():
             try:
                 os.kill(pid, sig)
                 n += 1
             except OSError:
                 pass
-        self.frozen = list(targets) if stop and n else []
+        self.frozen = list(targets) if stop and n and self.held is None else []
         struct.pack_into("<I", self.mm, OFF_STOP_N, n)
         struct.pack_into("<I", self.mm, OFF_STOP_ACK, gen)
         self.stop_seen = gen
         return ("stop" if stop else "cont", n)
 
+    def _hold(self, stop):
+        """PAD-2392: the Pause as a held clock. False: this run has no speed block, or this did not hold it."""
+        block = s3speed.Block(os.path.join(self.sd, "speed"))
+        if not block.ok() or (not stop and self.held is None):
+            return False
+        if stop:
+            if self.held is None:
+                self.held = block.asked()
+            block.hold()
+        else:
+            had, self.held = self.held, None
+            if had:                          # 0: a replay had it held already, and lets it go itself
+                block.request(had)
+        return True
+
     def thaw(self):
         """Never leave the game frozen behind this process."""
+        self._hold(False)
         for pid in self.frozen:
             try:
                 os.kill(pid, getattr(signal, "SIGCONT", signal.SIGTERM))

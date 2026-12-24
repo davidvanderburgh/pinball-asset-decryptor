@@ -123,10 +123,11 @@ class BlockWatchMixin:
         #: PAD-2392: another maker's run: its page state's key, its title, its Watched and the helper's command
         self._watch_other = None
         self._watch_live = False                # whether that run's game is up
+        self._watch_s3 = None                   # PAD-2392: the watched modes of a Spike 3 card's run
         self.set(watch=None)
 
     # ---- the build ----------------------------------------------------------------------
-    def _watch_build(self, project, codes, stage):
+    def _watch_build(self, project, codes, stage, arch="arm"):
         """The stage's mode object with probes in the blocks modes; ``{slug: ...}`` when it was made, else None and the
         stage is as it was: a mode that cannot be watched still plays."""
         from ..plugins.stern import block_watch as SBW
@@ -138,7 +139,7 @@ class BlockWatchMixin:
         if not modes:
             return None
         made = os.path.join(stage, "watched_" + MT.OBJECT_NAME)
-        ok, out = self._run(self.compile_cmd(made, sources), cancel=self._tryit_cancelled)
+        ok, out = self._run(self.compile_cmd(made, sources, **({"arch": arch} if arch != "arm" else {})), cancel=self._tryit_cancelled)
         if ok:
             try:
                 os.replace(made, os.path.join(stage, MT.OBJECT_NAME))
@@ -154,6 +155,9 @@ class BlockWatchMixin:
         """Each tick, and when a run ends: a helper while a run with watched modes is live, and none otherwise."""
         live = self._tryit_live if self._tryit["state"] == "live" else None
         modes = (live or {}).get("watch")
+        s3 = self._s3_slot() if self._watch_s3 and self._tryit["state"] == "live" else None
+        if s3 is not None:
+            modes = self._watch_s3
         if self._watch_other is not None and not modes:
             self._watch_show()
             return
@@ -166,9 +170,18 @@ class BlockWatchMixin:
             self._watch_modes = modes
             self._watch = BW.Watch(modes)
             self._watch_gen += 1
-            threading.Thread(target=self._watch_run, args=(self._watch_gen, self._rig_cmd("modes/tryit.sh", "watch")),
+            if s3 is None:
+                cmd = self._rig_cmd("modes/tryit.sh", "watch")
+            else:
+                from .emulate_rig import spike3_watch_cmd
+                cmd = spike3_watch_cmd(s3)
+            threading.Thread(target=self._watch_run, args=(self._watch_gen, cmd),
                              daemon=True, name="modes-watch").start()
         self._watch_show()                                      # another mode may be open by now
+
+    def _s3_slot(self):
+        """The rig a Spike 3 run is on, None when the run is not one."""
+        return getattr(self._emu(), "_s3_slot", None)
 
     def _watch_begin(self, page, label, watched, cmd):
         """PAD-2392: another maker's Try it was handed over: the helper waits for that run and stays with it. *page*:

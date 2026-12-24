@@ -23,7 +23,7 @@ SETTING = "compare_projects"
 #: why Scenes and Themes cannot be ticked
 NO_SCENES = "This project has no scenes that can be compared."
 #: and the service menu and modes, on a game without them
-NO_MENU = "Only Stern Spike 2 projects have these."
+NO_MENU = "PAD can only compare these on Stern Spike 2 projects."
 NEEDS_SCENES = {"scenes": NO_SCENES, "themes": NO_SCENES, "service": NO_MENU, "modes": NO_MENU}
 
 #: the window's fields -> what the folder picker is called
@@ -114,6 +114,7 @@ class CompareMixin:
         self._cmp, self._cmp_open = None, True
         # Pictures compare on every maker's project. Scenes and themes are read from the scene list a Spike extract
         # writes; the Godot scenes of BoF and Looney Tunes are another format.
+        # parity: scenes, themes, options and modes are read in the form a Spike 2 project keeps them
         scenes = bool(off_loop(self.ctx, lambda: scene_edit.trees_of(here)))
         self.set(compare={
             "here": here, "there": there, "stock_here": "", "stock_there": "",

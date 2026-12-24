@@ -127,3 +127,22 @@ def test_a_pack_names_no_file_of_this_pc(tmp_path):
                       "images/c.png": "@pack/../../c.png"}, "x": ["/etc/passwd" if os.name != "nt" else "D:\\x"]}
     got = PK._own_files(data, home)
     assert got == {"image": {"images/b.png": os.path.join(home, "Pack files", "0", "b.png")}, "x": []}
+
+
+@pytest.mark.parametrize("rel", [PK.MANIFEST, "images/scene_textures/scene_edits.json"])
+def test_a_pack_whose_lists_name_a_file_outside_it_is_refused(tmp_path, rel):
+    # PR #110 review: only the names of the files in the pack were checked, not those its lists give
+    path = tmp_path / ("x" + PK.EXT)
+    man = {"kind": PK.KIND, "version": 1, "only": {}}
+    bad = {"kind": PK.KIND, "version": 1, "only": {"video": ["video/../../../secret.mp4"]}}
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(PK.MANIFEST, json.dumps(bad if rel == PK.MANIFEST else man))
+        if rel != PK.MANIFEST:
+            z.writestr(rel, json.dumps({"/a/../../scene": {}}))
+    with pytest.raises(PK.PackError, match="outside itself"):
+        PK.unpack(str(path), str(tmp_path / "o"))
+
+
+def test_a_packs_settings_lose_a_key_that_leads_outside(tmp_path):
+    got = PK._own_files({"slots": {"audio/../../x.wav": {"gain": 1}, "audio/idx0001.wav": {"gain": 2}}}, str(tmp_path))
+    assert got == {"slots": {"audio/idx0001.wav": {"gain": 2}}}

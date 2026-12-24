@@ -391,6 +391,7 @@ def unpack(path, tmp, progress=None, cancel=None):
                     shutil.copyfileobj(src, f, 1 << 20)
     except (OSError, zipfile.BadZipFile, RuntimeError, EOFError) as e:
         raise PackError("This pack could not be opened:\n%s" % e)
+    _check_lists(home)
     side = os.path.join(home, SIDE_CAR)
     try:
         with open(side, encoding="utf-8") as f:
@@ -413,15 +414,39 @@ def _inside(home, arc):
     return os.path.join(home, *parts)
 
 
+def _leads_out(obj):
+    """Whether a name in *obj*, a key or a value, goes up out of its folder."""
+    if isinstance(obj, str):
+        return ".." in re.split(r"[\\/]", obj)
+    if isinstance(obj, dict):
+        return any(_leads_out(x) for kv in obj.items() for x in kv)
+    return isinstance(obj, list) and any(_leads_out(x) for x in obj)
+
+
+def _check_lists(home):
+    """Refuse an opened pack whose list of rows or scene records name a file outside it."""
+    scenes = os.path.join(home, "images", "scene_textures")
+    names = os.listdir(scenes) if os.path.isdir(scenes) else []
+    for path in [os.path.join(home, MANIFEST)] + [os.path.join(scenes, n) for n in names if n.endswith(".json")]:
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if _leads_out(data):
+            raise PackError("This pack is damaged: it names a file outside itself.")
+
+
 def _own_files(obj, home):
     """*obj* with the pack's own file names as they are here.  Any other path in it goes: a pack names no
     file of the PC it is opened on."""
     if isinstance(obj, str):
         if obj.startswith(TOKEN):
             return _inside(home, obj[len(TOKEN):])
-        return None if _is_path(obj) or ".." in re.split(r"[\\/]", obj) else obj
+        return None if _is_path(obj) or _leads_out(obj) else obj
     if isinstance(obj, dict):
-        out = {k: _own_files(v, home) if isinstance(v, (str, dict, list)) else v for k, v in obj.items()}
+        out = {k: _own_files(v, home) if isinstance(v, (str, dict, list)) else v
+               for k, v in obj.items() if not (_is_path(k) or _leads_out(k))}
         return {k: v for k, v in out.items() if v is not None or obj[k] is None}
     if isinstance(obj, list):
         return [x for x in (_own_files(v, home) if isinstance(v, (str, dict, list)) else v for v in obj) if x is not None]

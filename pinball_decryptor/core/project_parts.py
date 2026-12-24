@@ -66,8 +66,21 @@ def same_file(a, b, sound=False):
     if key not in _SEEN:
         if len(_SEEN) > 50000:
             _SEEN.clear()
-        _SEEN[key] = MT._same_sound(a, b) if sound else not MT._files_differ(a, b)
+        _SEEN[key] = MT._same_sound(a, b) if sound else not MT._files_differ(a, b) or _only_notes_differ(a, b)
     return _SEEN[key]
+
+
+def _only_notes_differ(a, b):
+    """Whether two pictures or clips differ in nothing but their hidden data, which a merge leaves out of the copy it
+    makes (:func:`.hidden_data.clean_copy`)."""
+    from . import hidden_data as HD
+    kind = HD.kind_of(a)
+    if not kind or kind != HD.kind_of(b):
+        return False
+    if kind == "picture":
+        return MT._pixels_identical(a, b)
+    was = HD.streams_hash(a)
+    return bool(was) and was == HD.streams_hash(b) and bool(HD.found(a) or HD.found(b))
 
 
 #: how alike two recordings are (correlation) to be the same one, and to be one that was only saved again
@@ -768,7 +781,8 @@ OPTIONS = {
     "score_colors": "Score colors", "mode_select": "Practice Mode", "practice_save": "Practice ball save",
     "practice_idle": "Practice auto quit", "battle": "Split Flipper Battle", "battle_idle": "Split Flipper Battle auto quit",
     "insider": "Insider Connected", "own_clips": "Added clips", "start_menu": "Start menu settings",
-    "practice_menu": "Start menu layout", "flipper_techniques": "Flipper Techniques"}
+    "practice_menu": "Start menu layout", "flipper_techniques": "Flipper Techniques",
+    "quiet_hours": "Quiet hours"}
 #: options that hold sound or clip numbers, which another game version gives to other ones
 _NUMBERED = ("audio_profiles", "own_clips")
 _NUMBER = re.compile(r"^(audio|video|images)/[^/]")
@@ -797,13 +811,18 @@ def _value(side, key):
     return None if v in ({}, [], "") else v
 
 
+def _hidden(rel):
+    """Whether a part of *rel* starts with a dot: the project's own records and ``.git``, or a way out of it."""
+    return any(p.startswith(".") for p in re.split(r"[\\/]", rel))
+
+
 def _own_path(folder, text):
     """The project file a setting's *text* names, in full or by its name in the project, or ``""``."""
     if not text or len(text) > 400 or "\n" in text:
         return ""
     if os.path.isabs(text):
         return text if os.path.isfile(text) else ""
-    if _NUMBER.match(text) or "/" not in text or ".." in text.split("/") or ":" in text:
+    if _NUMBER.match(text) or "/" not in text or _hidden(text) or ":" in text:
         return ""
     path = os.path.join(folder, *text.split("/"))
     return path if os.path.isfile(path) else ""
@@ -852,7 +871,9 @@ def _files_in(folder, key):
         for d, _s, fs in os.walk(os.path.join(folder, top)):
             for f in fs:
                 p = os.path.join(d, f)
-                out[os.path.relpath(p, folder).replace("\\", "/")] = p
+                rel = os.path.relpath(p, folder).replace("\\", "/")
+                if not _hidden(rel):
+                    out[rel] = p
     return out
 
 
@@ -1056,7 +1077,7 @@ class _Merging:
             os.makedirs(folder, exist_ok=True)
             stem, ext = os.path.splitext(os.path.basename(path))
             dst, n = os.path.join(folder, stem + ext), 2
-            while os.path.exists(dst) and not (same_file(path, dst) and os.path.getsize(path) == os.path.getsize(dst)):
+            while os.path.exists(dst) and not same_file(path, dst):
                 dst, n = os.path.join(folder, "%s (%d)%s" % (stem, n, ext)), n + 1
             if not os.path.exists(dst):
                 hidden_data.clean_copy(path, dst) if hidden_data.kind_of(path) and not self._from_card(path) else \

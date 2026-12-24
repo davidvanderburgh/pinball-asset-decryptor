@@ -225,3 +225,46 @@ def test_no_room_on_the_disk_stops_before_anything_is_written(pair, monkeypatch)
     with pytest.raises(PC.CompareError, match="free space"):
         _merge(a, b)
     assert _all(a) == was
+
+
+@pytest.mark.parametrize("rel", [".git/hooks/post-checkout", "art/.orig/x.png", "art/..\\..\\x.png"])
+def test_an_option_never_brings_a_hidden_file(pair, rel):
+    # PR #110 review: a pack from someone else could put a file into the project's .git or its own records
+    a, b = pair
+    if "\\" not in rel:
+        _file(b, rel, b"theirs")
+    _set(b, coop_play={"on": True, "art": rel})
+    before = set(_all(a))
+    _merge(a, b)
+    assert staged_changes.load(a)["coop_play"]["on"] is True
+    assert not any(n.startswith(".git/") or ".orig/x.png" in n for n in set(_all(a)) - before)
+
+
+def test_every_option_has_a_name():
+    missing = set(PP._options()) - set(PP.OPTIONS) - {PP.LAYOUT, PP.GAME_MODES}
+    assert not missing, "name these in project_parts.OPTIONS: %s" % sorted(missing)
+
+
+def test_a_clip_with_hidden_data_is_the_same_clip_once_merged(pair, tmp_path):
+    # PR #110 review: a merge leaves the date and owner out of the copy, and the row then stayed "still different"
+    import subprocess
+    from pinball_decryptor.core import audio, hidden_data
+    ffmpeg = audio.find_ffmpeg()
+    if not ffmpeg or not audio.find_ffprobe():
+        pytest.skip("needs ffmpeg")
+    a, b = pair
+
+    def film(name, color):
+        path = str(tmp_path / name)
+        subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "color=%s:s=64x64:d=0.5" % color, "-metadata",
+                        "artist=Pat Smith", "-metadata", "creation_time=2026-01-02T03:04:05Z", path], check=True)
+        return path
+    clip, other = film("mine.mp4", "red"), film("other.mp4", "blue")
+    assert hidden_data.found(clip) and not PP.same_file(clip, other)
+    _set(b, video={"video/one.mp4": clip})
+    for _again in (1, 2):
+        out = _merge(a, b)
+        assert out["left"] == {} and not out["cmp"].more["video"]["rows"]
+        copies = os.listdir(os.path.join(a, PP.FILES_DIR))
+        assert copies == ["mine.mp4"] and not hidden_data.found(os.path.join(a, PP.FILES_DIR, "mine.mp4"))
+        _set(a, video={})

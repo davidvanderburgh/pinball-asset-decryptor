@@ -338,8 +338,6 @@ PORTS = {
     "Network": [("PAD-2383", ["CGC"])],
     "Score feed": [("PAD-2383", ["CGC"])],
     "Phone page": [("PAD-2383", ["CGC"])],
-    "Partition Explorer": [("PAD-2386", ["CGC"])],
-    "Save card as image": [("PAD-2386", ["CGC"])],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],

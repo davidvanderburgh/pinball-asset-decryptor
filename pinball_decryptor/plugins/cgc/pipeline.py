@@ -148,7 +148,7 @@ def _stage_dir_for(run_id, game_key=None):
 class ExtractPipeline(BasePipeline):
     """Extract assets from a CGC installer `.img`.
 
-    Phase 0: Detect game from filename.
+    Phase 0: Detect the game.
     Phase 1: Extract installer P3 -> staging, dump emmc.img out of it.
     Phase 2: Extract emmc.img P2 -> staging, rdump asset subtree to output.
     Phase 3: Generate baseline checksums + done.
@@ -205,7 +205,7 @@ class ExtractPipeline(BasePipeline):
 
     def _run(self):
         self._set_phase(0)
-        self._log("Detecting game from filename...", "info")
+        self._log("Detecting the game...", "info")
         if not is_img_file(self.img_path):
             raise PipelineError("Detect",
                 f"Not a CGC installer .img: {os.path.basename(self.img_path)}\n"
@@ -214,12 +214,12 @@ class ExtractPipeline(BasePipeline):
         game_key = detect_game(self.img_path)
         if game_key is None:
             raise PipelineError("Detect",
-                f"Cannot identify CGC game from filename: "
-                f"{os.path.basename(self.img_path)}\n\n"
-                f"The filename must contain the game's name: Medieval "
-                f"Madness, Attack From Mars, Monster Bash, Pulp Fiction or "
-                f"Cactus Canyon. Rename the file to include it and try "
-                f"again.")
+                f"No Chicago Gaming game found in "
+                f"{os.path.basename(self.img_path)}.\n\n"
+                f"PAD reads Medieval Madness, Attack From Mars, Monster "
+                f"Bash, Pulp Fiction and Cactus Canyon. If this is one of "
+                f"them, the copy may be incomplete: download it or save the "
+                f"card again.")
         info = GAME_DB[game_key]
         self._log(f"Game detected: {info['display']}", "success")
         self._log(f"  Platform: {info['platform']}", "info")

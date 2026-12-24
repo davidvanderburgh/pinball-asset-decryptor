@@ -196,6 +196,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                           "challenge_balls_at_2", "challenge_balls_at_3", "challenge_end_ball",
                           "challenge_extra_ball", "ball_launch",                    # PAD-1330: its own challenges
                           "attract_sleep", "attract_show", "player_advance",       # PAD-1328: the attract table
+                          "start_menu_open", "start_menu_count", "start_menu_count_press",   # PAD-2371: its countdown
                           } | SOUND_SITES | LIGHT_SITES | SCENE_SITES | PLAY_SITES | SCREEN_GAME_SITES
     for t in sites.values():
         t = t[:t.index("#")] if "#" in t else t                 # a show's line ends in a note (PAD-1283)
@@ -220,7 +221,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
     values = {t[1]: t[2] for t in _lines("value") if not t[1].startswith(("sound_", "countdown_"))
               and t[1] not in LIGHT_VALUES and not t[1].startswith("show_secs_") and t[1] not in SCENE_VALUES
               and t[1] not in PLAY_VALUES and not t[1].startswith(("switch_", "challenge_", "attract_"))}   # PAD-1322 / 1327 / 1328
-    assert values == {"mode_mask_busy": "0x210", "ball_end_event": "0x34",
+    assert values == {"start_menu_secs_at": "536", "mode_mask_busy": "0x210", "ball_end_event": "0x34",
                       "ball_launch_flag": "12", "ball_launch_wait_flag": "13",   # PAD-1330: its own challenges
                       # PAD-1286: the game's mode books, each flag by its name (the same ids on both builds)
                       "place_flag_completed_0": "69", "place_flag_completed_1": "67", "place_flag_completed_2": "68",

@@ -330,7 +330,7 @@ PORTS = {
     "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],
     "Service Menu": [("PAD-2370", ["Spooky", "PB"] + _PROC)],
     "Play Options": [("PAD-2370", _OTHERS)],
-    "Start Menu": [("PAD-2371", ["Spike 3"]), ("PAD-2372", ["JJP", "Spooky", "PB"])],
+    "Start Menu": [("PAD-2372", ["JJP", "Spooky", "PB"])],
     "Remote buttons": [("PAD-2373", _OTHERS)],
     "Multi-boot": [("PAD-2374", ["AP", "PB"])],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
@@ -349,9 +349,7 @@ PORTS = {
 }
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
-NOT_YET = [
-    ("Start Menu", {"Spike 3"}),        # the page opens, Write leaves PAD's menu out (engine.py, PAD-2371)
-]
+NOT_YET = []
 
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [

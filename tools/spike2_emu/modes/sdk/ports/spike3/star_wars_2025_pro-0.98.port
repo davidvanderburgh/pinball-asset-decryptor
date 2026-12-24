@@ -330,8 +330,8 @@ value coop_ball_msg          1256
 # own menu function 0x1d1220; the frame point `ldr w21, [x0, w22, sxtw #2]`: the index under the cursor once the press has moved it (w22), the list sp+0x168 (room for 4: 0x178 is a string), the count at sp+156.
 # Prolonged Competition (comp.cfg) appends Competition's index again and letters its name message while the cursor
 # is on it; the game itself plays the pick as Competition (Standard's index once it is on).
-site comp_menu_frame     0x00282290 0xb874db16 0x940c7a8f
-value comp_menu_frame_moved      1
+site comp_menu_frame 0x00282248 0xf9406be0 0x940fe18d
+value comp_menu_frame_buttons_reg 26   # the loop's head: the cursor has not moved yet
 value comp_menu_frame_list_at    440
 value comp_menu_frame_cap        12
 value comp_menu_frame_cursor_reg 20
@@ -550,8 +550,8 @@ value challenge_menu_slot      -1   # a plain challenge: nothing of the game's t
 # The start menu lists game-mode indices (Prolonged Competition's frame point, PAD-1327). One MODE CHALLENGE
 # entry, Standard's index again, lettered CHALLENGE and the mode's name: its flippers step through the modes'
 # own, the game plays a plain game and the ball's start makes it the mode's one-ball challenge game
-site challenge_menu_frame 0x00282290 0xb874db16 0x940c7a8f
-value challenge_menu_frame_moved       1
+site challenge_menu_frame 0x00282248 0xf9406be0 0x940fe18d
+value challenge_menu_frame_buttons_reg 26   # the loop's head: the cursor has not moved yet
 value challenge_menu_frame_list_at     440
 value challenge_menu_frame_cap         12
 value challenge_menu_frame_cursor_reg  20
@@ -586,3 +586,9 @@ data plunger_device      0x009b9622
 
 # ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
 site wifi_qr_store  0x003c8740 0xd00027e3 0xf9476463
+
+# The start menu's countdown (PAD-2371, tools/spike3_emu/s3menu.py)
+site  start_menu_open          0x00281390 0xd10d43ff 0xf9400001
+site  start_menu_count         0x0048f0f0 0xd2800121 0x52800020
+site  start_menu_count_press   0x0048f760 0xd2800120 0xf9005a60
+value start_menu_secs_at       824

@@ -293,6 +293,42 @@ def practice_rows(project, raw=None):
     return rows
 
 
+def _port_text(project, raw):
+    """The text of the port of the card *project* came from, for its game program *raw*; "" when it has none."""
+    from . import mode_write as MW
+    from .clip_variants import project_title
+    prof = project_title(project, probe=True)
+    if prof is None:
+        return ""
+    try:
+        with open(MW.find_port(prof, raw), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except (MW.ModeWriteError, OSError):
+        return ""
+
+
+def start_rows(project, raw=None):
+    """PAD-2371: CUSTOM START MENUS and MENU COUNTDOWN, as the Service menu tab ticks them (the engine's
+    _StartMenuRowMenu rows). With the game program *raw*, only the ones its port can act on."""
+    from . import service_menu as SvM
+    from . import start_menu as SMn
+    keys = [k for k in SMn.ROW_KEYS if k in SvM.on_keys(project)]
+    if keys and raw is not None:
+        can = SMn.port_can(_port_text(project, raw))
+        keys = [k for k in keys if can["countdown" if k == SMn.COUNT_KEY else "menu"]]
+    if SMn.MENUS_KEY in keys and not SMn.load(project)["menus"]:
+        keys.remove(SMn.MENUS_KEY)                      # off for the whole card: the row would switch nothing
+    rows = []
+    for k in keys:
+        if k == SMn.MENUS_KEY:
+            rows.append((k, 2, (), {"onoff": True, "default": 2, "help_text": SMn.MENUS_HELP}))
+        else:
+            rows.append((k, SMn.COUNT_VALUES, (), {"from_zero": True, "low": SMn.COUNT_MIN,
+                                                   "default": SMn.count_row_default(project),
+                                                   "help_text": SMn.COUNT_HELP}))
+    return rows
+
+
 def more_rows(project, raw=None):
     """PAD-2141: the Spike-2 rows a Spike 3 card now carries too, in the engine's order."""
     return (coop_more_rows(project) + comp_rows(project)
@@ -300,6 +336,7 @@ def more_rows(project, raw=None):
             + ([_history_row()] if history_row_asked(project) else [])
             + quiet_rows(project, raw)
             + practice_rows(project, raw)
+            + start_rows(project, raw)
             + battle_rows(project)
             + boot_rows(project))
 
@@ -479,6 +516,10 @@ _LEFT = {
                        "balls get the game's own ball save only."),
     MS.PRACTICE_IDLE: ("Practice mode: PRACTICE AUTO QUIT could not be added to the operator menu (%s), so a practice "
                        "game never quits on its own."),
+    MS.CUSTOM_MENUS: ("Start menu: CUSTOM START MENUS could not be added to the operator menu (%s), so the operator "
+                      "cannot switch the start menu back to the game's own."),       # PAD-2371
+    MS.MENU_COUNTDOWN: ("Start menu: MENU COUNTDOWN could not be added to the operator menu (%s), so the operator "
+                        "cannot change the countdown there."),
     MS.BOOT_SHOW: ("Boot menu: BOOT MENU could not be added to the operator menu (%s), so this game cannot change the "
                    "boot menu. The Multi-boot tab's choice, or another game's row, decides."),
     MS.BOOT_TIMER: ("Boot menu timer: BOOT MENU TIMER could not be added to the operator menu (%s), so this game "
@@ -506,6 +547,8 @@ _DOES = {
     MS.PRACTICE_SAVE: "Off by default. It adds seconds to the ball save of each practice ball.",
     MS.PRACTICE_IDLE: ("when nobody presses a flipper for that many seconds, a practice game goes back to the "
                        "start menu. 15 seconds by default. 0 turns it off."),
+    MS.CUSTOM_MENUS: "On by default. Off: the game's own start menu, as Stern made it.",        # PAD-2371
+    MS.MENU_COUNTDOWN: "the seconds the start menu waits before it closes, 10 to 60.",
     MS.BOOT_SHOW: "on a multi-boot card, On shows the boot menu at power-up. Off starts the last game played. One "
                   "setting for the whole card.",
     MS.BOOT_TIMER: "the seconds the boot menu counts down before it starts the highlighted game. 0: it waits for "
@@ -607,6 +650,13 @@ def plan(project, reader, work, log=None, image_names=()):
             wanted = [w for w in wanted if w[0] != MS.QUIET_HOURS]
             if not wanted:
                 return None
+    asked = {w[0] for w in wanted} & {MS.CUSTOM_MENUS, MS.MENU_COUNTDOWN}
+    lost = asked - {w[0] for w in start_rows(project, raw)} if asked else ()    # PAD-2371: rows that would do nothing
+    if lost:
+        left("PAD can't change this game's start menu that way yet", sorted(lost))
+        wanted = [w for w in wanted if w[0] not in lost]
+        if not wanted:
+            return None
     try:
         out, settings, refused = grow(raw, wanted)
     except (MS.MenuSettingError, ValueError) as e:

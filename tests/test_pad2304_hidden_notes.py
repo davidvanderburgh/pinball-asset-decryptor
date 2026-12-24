@@ -36,8 +36,23 @@ for (let i = 0; i < 250; i++) many = flipHidden(many, "P", "m", "n" + i, true);
 for (let i = 0; i < 100; i++) long = flipHidden(long, "P", "m", i + "x".repeat(1000), true);
 out.many = [many.length, many[0][2], many[many.length - 1][2]];
 out.long = [JSON.stringify(long).length, long[long.length - 1][2].slice(0, 2)];
+// the reopened case: NOTES[k] is the checker's own notes with k scripts above the one the note is about
+const kept = flipHidden([], "P", "m", NOTES[0][0], true);
+out.moved = NOTES.map((n) => splitNotes(kept, "P", "m", n, n.map((text) => ({ text, kind: "note", paths: [] }))));
+out.movedBack = flipHidden(kept, "P", "m", NOTES[2][0], false);
 console.log(JSON.stringify(out));
 """
+
+
+def _rerun_notes(above):
+    """The checker's notes on two scripts that change the variable they run on, with *above* more scripts over them."""
+    def rerun(var):
+        return {"hat": {"kind": "var_changed", "var": var, "test": "any"},
+                "do": [{"op": "change", "var": var, "by": {"k": "num", "v": 1}}]}
+    start = {"hat": {"kind": "shot", "shot": "Left ramp", "when": "idle"}, "do": [{"op": "start_mode"}]}
+    more = {"hat": {"kind": "mode_start"}, "do": [{"op": "score", "points": {"k": "num", "v": 5}}]}
+    return BM.notes({"name": "M", "seconds": 30, "vars": [{"name": "level", "start": 0}, {"name": "other", "start": 0}],
+                     "scripts": [more] * above + [start, rerun("level"), rerun("other")]})
 
 
 @pytest.fixture(scope="module")
@@ -52,10 +67,20 @@ def page(tmp_path_factory):
     _stub_imports(src, tmp)
     (tmp / "tabs" / "modes_blocks.js").write_text(src, encoding="utf-8")
     shutil.copy(os.path.join(_TABS, "modes_palette_help.js"), str(tmp / "tabs" / "modes_palette_help.js"))
-    (tmp / "run.js").write_text(_RUN, encoding="utf-8")
+    (tmp / "run.js").write_text("const NOTES = %s;\n" % json.dumps([_rerun_notes(k) for k in range(3)]) + _RUN, encoding="utf-8")
     r = subprocess.run([node, "run.js"], cwd=str(tmp), capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr[-2000:]
     return json.loads(r.stdout)
+
+
+def test_a_hidden_note_stays_hidden_when_its_script_gets_another_number(page):
+    """Ben: "I have tried to hide this warning multiple times but it keeps expanding on its own after some time"."""
+    said = [_rerun_notes(k) for k in range(3)]
+    assert [n[0].split(" runs")[0] for n in said] == ["Script 2", "Script 3", "Script 4"]
+    for notes, (shown, away, marks) in zip(said, page["moved"]):
+        assert away == [notes[0]]                           # still said by its number now
+        assert shown == [notes[1]] and [m["text"] for m in marks] == shown      # another variable's is a note of its own
+    assert page["movedBack"] == []
 
 
 def test_what_was_kept_is_read_whatever_it_holds(page):

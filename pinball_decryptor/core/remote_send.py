@@ -4178,6 +4178,54 @@ def _check_games_room(machine, all_ops, walks, shared, running=()):
             raise NoGameRoom(words, need=need, free=free + freed)
 
 
+class _Overlaid(io.RawIOBase):
+    """*f* read with *writes* (``[(offset, bytes)]``) laid over it: the file itself is not changed."""
+
+    def __init__(self, f, writes):
+        self._f, self._writes, self._at = f, sorted(writes), 0
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self._at
+
+    def seek(self, off, whence=0):
+        self._at = self._f.seek(off, whence) if whence == 2 else off + (self._at if whence == 1 else 0)
+        return self._at
+
+    def read(self, n=-1):
+        self._f.seek(self._at)
+        data = self._f.read(n)
+        lo, hi = self._at, self._at + len(data)
+        self._at = hi
+        for off, b in self._writes:
+            a, z = max(lo, off), min(hi, off + len(b))
+            if a < z:
+                data = data[:a - lo] + b[a - off:z - off] + data[z - lo:]
+        return data
+
+
+def _check_switched_off(f, parts, log):
+    """PAD-2443: *f*, a Spike 2 card image nobody has built on (Stern's own), read with Stern's SD-card check
+    switched off (``valpatch``).  A machine that takes a Send keeps its remote access files, which that check
+    refuses: it would come up saying GAME VALIDATION ERROR - UPDATE SD CARD.  The image file stays as it is."""
+    from ..plugins.stern import engine, valpatch
+    try:
+        linux = sorted(((p["start_lba"] * 512, p["sectors"] * 512) for p in parts if p["ptype"] == 0x83),
+                       key=lambda p: -p[1])
+        reader, _fw, _img = engine._locate(f, linux)
+        writes, _status = valpatch.compute_writes(reader, log)
+    except Exception as e:                                  # noqa: BLE001 - a game without the check still goes
+        log("Couldn't switch off the game's SD-card check (%s). The machine may show GAME VALIDATION ERROR - "
+            "UPDATE SD CARD." % e, "warning")
+        return f
+    return _Overlaid(f, writes) if writes else f
+
+
 def open_target(image, log=None):
     """The :class:`Target` for any card image: a PAD build, or a card of Stern's or anyone's (a new code version,
     a custom code card, a multi-boot card).  Its quick :class:`Plan` rides along when it is a finished PAD build
@@ -4225,6 +4273,8 @@ def open_target(image, log=None):
             from ..plugins.stern import multiimage
             f = open(image, "rb")
             closers.append(f.close)
+            if plan is None:                                # a build of PAD's has it off already
+                f = _check_switched_off(f, parts, log)
             for p in parts:
                 num, ptype = p["index"], p["ptype"]
                 off, size = p["start_lba"] * 512, p["sectors"] * 512

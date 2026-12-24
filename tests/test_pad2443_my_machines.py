@@ -169,3 +169,24 @@ def test_no_folder_no_download(app, stern):  # noqa: F811
 
 def test_the_survey_asks_for_the_build():
     assert "@@sidx" in machine_survey.SURVEY_SCRIPT and "@@sidx" in machine_build.SCRIPT
+
+
+def test_a_send_of_sterns_own_card_reads_it_with_the_card_check_off(tmp_path, monkeypatch):
+    """The machine keeps its remote access files, which Stern's SD-card check would refuse; the image stays Stern's."""
+    from pinball_decryptor.core import remote_send as R
+    from pinball_decryptor.plugins.stern import engine, valpatch
+    image = tmp_path / "card.raw"
+    image.write_bytes(bytes(range(200)))
+    monkeypatch.setattr(engine, "_locate", lambda f, parts: ("reader", None, None))
+    monkeypatch.setattr(valpatch, "compute_writes", lambda reader, log: ([(50, b"ABCD"), (10, b"xy")], None))
+    with open(image, "rb") as f:
+        g = R._check_switched_off(f, [{"start_lba": 0, "sectors": 1, "ptype": 0x83}], lambda *a: None)
+        want = bytearray(range(200))
+        want[50:54], want[10:12] = b"ABCD", b"xy"
+        assert g.read() == bytes(want)
+        for off, n in ((0, 11), (11, 40), (52, 1), (53, 60), (199, 5)):
+            g.seek(off)
+            assert g.read(n) == bytes(want[off:off + n])
+        monkeypatch.setattr(valpatch, "compute_writes", lambda reader, log: ([], None))
+        assert R._check_switched_off(f, [], lambda *a: None) is f
+    assert image.read_bytes() == bytes(range(200))

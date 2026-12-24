@@ -78,3 +78,20 @@ not a cost (under qemu it looked like +44 s). With Wi-Fi at 1-3.9 MB/s, every GB
    BLOCKS_SCRIPT at 1 MiB on the same file, and the helper's copy speed. `C:/tmp/PAD-1435/mprobe.py` is the
    probe; add the helper to it. Model: 1.23 GB less over Wi-Fi at ~3.6 MB/s is ~340 s saved, against ~1 GB
    copied on the card (read plus write, ~150 s at SD speeds), and the hashing reads the same bytes as before.
+
+## The compare, skipped (PAD-2330, 2026-12-23)
+
+This computer now remembers what it last sent each machine (`core/machine_sends.py`), so files the machine still has as
+that Send left them (size, times, inode) aren't read first. After a power-off they are read beside the Send, and it
+doesn't end before that. Measured on a stand-in: King Kong LE 1.00 -> 1.01, both modded, 1.2 GB sent, card reads limited
+to 25 MB/s, no Wi-Fi limit.
+
+| | first game byte | whole Send |
+|---|---|---|
+| PAD restart, no record | 77.5 s | 159.2 s |
+| PAD restart, record | 21.4 s | 105.0 s |
+| power-off, no record | 202.4 s | 287.5 s |
+| power-off, record | 21.5 s | 137.9 s |
+
+A file patched on the card outside the machine, its times and inode kept, was noticed and put right. The v36 -> v38 case
+above was not rerun: its 380 s less the 166 s compare would be about 214 s. `PAD_SEND_FULL_COMPARE=1` turns this off.

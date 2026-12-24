@@ -98,8 +98,27 @@ def display_for_key(key, path):
 
 def spike1_display_for_key(key, path):
     """Spike 1 twin of :func:`display_for_key`."""
+    from ...core.rawdevice import is_device_path
+    if is_device_path(path):
+        from . import spike1
+        return spike1.card_name(path) or "Stern Spike 1 card"
     info = SPIKE1_GAME_DB.get(key)
-    return info["display"] if info else _title_for_path(path, "Spike 1")
+    return info["display"] if info else _title_from_filename(path, "Spike 1")
+
+
+def spike1_folder_title(folder):
+    """The title for a Spike 1 card's game folder: ``GOT_LE`` ->
+    ``Game of Thrones LE (Spike 1)``."""
+    probe = folder + "-"                # the hints are spelled as filenames
+    for key, info in SPIKE1_GAME_DB.items():
+        if _filename_hint(probe, key, SPIKE1_GAME_DB):
+            edition = folder.rpartition("_")[2].upper()
+            if edition in ("LE", "PRO"):
+                return info["display"].replace(
+                    " (Spike 1)",
+                    " %s (Spike 1)" % ("Pro" if edition == "PRO" else "LE"))
+            return info["display"]
+    return _title_from_filename(folder, "Spike 1")
 
 
 def _title_for_path(path, era="Spike 2"):

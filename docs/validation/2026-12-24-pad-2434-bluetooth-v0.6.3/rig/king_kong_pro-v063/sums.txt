@@ -1,0 +1,11 @@
+LICENSE: OK
+NOTICE.md: OK
+adapters/rtl8761bu-init.sh: OK
+btusb-init.sh: OK
+btusb.ko: OK
+menu-elf.txt: OK
+menu.so: OK
+radio-start.sh: OK
+rollback.sh: OK
+run-live.sh: OK
+spikebt: OK

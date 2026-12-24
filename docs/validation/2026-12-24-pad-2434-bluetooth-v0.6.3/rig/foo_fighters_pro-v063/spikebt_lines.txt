@@ -1,0 +1,2 @@
+      1 spikebt: discovery compatible (scan): 1607300 us; startup identification 2034 ms
+      1 spikebt: foo_fighters_pro-1.06: menu hooks armed - simulated pairing, native music preview

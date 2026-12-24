@@ -1,0 +1,2 @@
+      1 spikebt: discovery compatible (scan): 119016 us; startup identification 188 ms
+      1 spikebt: godzilla_le-1.17: menu hooks armed - simulated pairing, native music preview

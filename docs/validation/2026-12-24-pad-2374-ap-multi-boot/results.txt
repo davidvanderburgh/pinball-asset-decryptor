@@ -1,0 +1,20 @@
+== the update goes on
+      installed by the machine's own unpack helper; the other version is 26.08.22; told apart by ./legendLayers.pyc
+== first start, nobody presses
+ok    the countdown starts the first game
+      the first game's Games Started: 1
+== the machine's loop starts it again; right flipper and START
+ok    START starts the picked version
+ok    Linux and the machine's loop see the first game's folder
+      26.08.22's Games Started: 1 before, 2 after
+ok    its games are counted in its own settings
+ok    the first game's count is as it was
+== power off and on, nobody presses
+ok    the last pick starts by itself
+ok    its count is still there
+== the menu program is killed
+ok    a dead menu ends on the first game
+== American's own update over it
+ok    no menu, the update's own game
+ok    the settings of both are still on the machine
+10 ok, 0 failed

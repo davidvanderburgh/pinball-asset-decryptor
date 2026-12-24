@@ -111,8 +111,8 @@ def test_the_card_file():
     assert text == ("row\t0x00a1b2c4\nstart 1320\nend 480\npercent 69\nclock 0x455b30\noff 85\noff 98 2\n")
     assert [QH.percent(n) for n in (0, 63, 99)] == [0, 100, 100]
     longest = QH.cfg_text(0xffffffff, {"start": "23:59", "end": "23:58", "volume": 63}, 0xffffffff,
-                          [(9999, 2)] * QH.OFF_MAX) + "only\n"
-    assert len(longest) <= 511                                          # the runtime's buffer
+                          [(9999, 2)] * QH.OFF_MAX, [(9999, 0xffffffff)] * QH.READERS_MAX) + "only\n"
+    assert len(longest) <= 1023                                         # the runtime's buffer
 
 
 def test_the_row_is_off_by_default_and_in_every_list():
@@ -198,10 +198,11 @@ def test_the_tab_sets_the_times(project):
     assert Q.load(project)["start"] == "23:15"
 
 
-def test_it_is_offered_on_spike_2_and_travels_with_the_project():
+def test_it_is_offered_on_stern_spike_2_and_3_and_travels_with_the_project():
     from pinball_decryptor.core import project_bundle, project_carry
     assert Q.offered(SimpleNamespace(key="stern", _era="spike2"))
-    assert not Q.offered(SimpleNamespace(key="stern", _era="spike3")) and not Q.offered(SimpleNamespace(key="jjp"))
+    assert Q.offered(SimpleNamespace(key="stern", _era="spike3"))       # PAD-2415
+    assert not Q.offered(SimpleNamespace(key="stern", _era="whitestar")) and not Q.offered(SimpleNamespace(key="jjp"))
     assert Q.STAGED_KEY in project_bundle.SETTINGS_CARRY and Q.STAGED_KEY in project_carry.NAMES
     assert json.dumps(Q.clean(None))
 

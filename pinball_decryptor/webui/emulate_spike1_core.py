@@ -139,6 +139,17 @@ def _load_alpha():
         return None
 
 
+#: why ``start.sh`` ended, by its exit code
+EXIT_TEXT = {
+    1: "This PC's Linux system could not make the machine's devices.",
+    2: "The emulator could not be built on this PC. The log names what is missing.",
+    3: "The machine's boards could not be built. The log says why.",
+    4: "No game is extracted yet. Pick a Spike 1 card image.",
+    5: "The game could not be extracted from this card.",
+    6: "The node boards did not come up. Press Stop, then Start.",
+}
+
+
 def state_text(info):
     """(label, hint) for the State cell, from status.sh's key=value.
 

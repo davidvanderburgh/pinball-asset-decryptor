@@ -48,6 +48,7 @@ A node the directory does not declare times out, as an empty address does.
     s3bridge.py DIR [NETBRIDGE_ELF [GAME_ELF]]
         writes DIR/bridge.path (the pty) and DIR/bridge.log
 """
+import json
 import os
 import select
 import struct
@@ -338,6 +339,38 @@ class Bridge:
             if self.discovered >= set(self.nodes):
                 self.log.write("%9.3f # [discover] the game found every board (%s)\n" % (
                     time.time() - T0, " ".join(str(n) for n in sorted(self.discovered))))
+
+    def saved(self):
+        """What this side of the bus knows that a save state must bring back
+        (PAD-2381): the restored game found its boards and armed its coils
+        before it was saved, and says none of it again."""
+        return {"nodes": {str(nid): {"registered": bool(n.registered), "in_service": n.in_service, "rx": n.rx,
+                                     "reported": n.reported.hex()}
+                          for nid, n in self.nodes.items()},
+                "discovered": sorted(self.discovered), "rules": self.rules.saved() if self.rules else []}
+
+    def load(self, state):
+        """:meth:`saved`'s state in place of this run's. ``{}`` (a save from
+        before PAD-2381) is a game whose boards are all found and in service:
+        without that no switch is ever offered to it, and coins and Start do
+        nothing."""
+        nodes, now = state.get("nodes") or {}, time.time()
+        for nid, n in self.nodes.items():
+            was = nodes.get(str(nid)) or ({} if nodes else {"registered": True, "in_service": True})
+            n.registered = now if was.get("registered") else 0
+            n.in_service = bool(was.get("in_service"))
+            # scans 0: every board's switches are read once more (attention),
+            # so a switch that moved between the save and the load is not
+            # missed. Read twice, the same state changes nothing.
+            n.rx, n.scans = int(was.get("rx", 0)), 0
+            n.reported = bytes.fromhex(was.get("reported") or "00" * 8)
+            n.queue = []
+        self.discovered = set(state["discovered"]) if "discovered" in state else set(self.nodes)
+        self.offered.clear()
+        if self.rules:
+            self.rules.load(state.get("rules") or [])
+        self.log.write("# [state] a save state's boards: %d in service, %d coil rules\n" % (
+            sum(n.in_service for n in self.nodes.values()), len(state.get("rules") or [])))
 
     def attach_inputs(self, path):
         """The slot's node switch inputs, live: 8 bytes a node (64 nodes),
@@ -753,6 +786,7 @@ def main():
     except Exception as e:                                 # noqa: BLE001
         log.write("# [rule] no rule model (%s): ruled coils never fire\n" % e)
     ws_nodes, ws_said = ws2812_nodes(), set()
+    state_req, state_out, state_in = (os.path.join(d, "bridge." + n) for n in ("req", "state", "load"))
     while True:
         r, _, _ = select.select([master], [], [], 0.05 if (br.balls or br.steppers or br.rules) else 0.5)
         if br.balls:
@@ -764,6 +798,24 @@ def main():
         if br.rules:
             br.rules.tick()
         if not r:
+            # SAVE STATES (PAD-2381). s3save.sh asks with the game frozen, s3restore.sh before the restored one runs:
+            # the bus is silent both times, so everything the game sent has been handled by now.
+            try:
+                if os.path.exists(state_req):
+                    with open(state_out + ".new", "w") as f:
+                        json.dump(br.saved(), f)
+                    os.replace(state_out + ".new", state_out)
+                    os.unlink(state_req)
+                if os.path.exists(state_in):
+                    with open(state_in) as f:
+                        br.load(json.load(f))
+                    pend = b""
+                    os.unlink(state_in)
+            except Exception as e:                         # noqa: BLE001
+                log.write("# [state] not saved or loaded (%s)\n" % e)
+                for p in (state_req, state_in):
+                    if os.path.exists(p):
+                        os.unlink(p)
             continue
         try:
             data = os.read(master, 4096)

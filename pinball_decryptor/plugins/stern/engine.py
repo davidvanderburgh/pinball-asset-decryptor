@@ -2263,6 +2263,9 @@ def extract_radium_text(reader, output_dir, log=None, progress=None, cancel=None
             from . import stock_lines
             if prog_ctx.get("table"):
                 stock_lines.save(output_dir, stock_lines.read(fw_raw, *prog_ctx["table"], shown=prog_ctx.get("shown", ())))
+            elif fw_raw[4:5] == b"\x02":  # a 64-bit program (Spike 3) has no line table
+                from . import line_groups
+                line_groups.keep(fw_raw, output_dir, log)
         except Exception as e:                                  # noqa: BLE001
             log("Couldn't read the game's own translations (%s)." % e, "info")
         if prog_rows:
@@ -2471,7 +2474,7 @@ def program_text_needs_refresh(assets_dir, rows):
         with open(os.path.join(assets_dir, text_manifest.RELDIR,
                                _PROGRAM_MODES_FILE), encoding="utf-8") as f:
             got = json.load(f)
-        # parity: PAD-2162 mode maker for Spike 1
+        # parity: a Spike 1 program has no game modes to read
         if got.get("era") == "spike1":
             return False
         rev = int(got.get("rev") or 0)
@@ -3702,7 +3705,10 @@ def _card_own_sounds(assets_dir, audio_edits):
     out = {}
     for idx, wav in (audio_edits or {}).items():
         path = _asset_path(assets_dir, wav)
-        rel = os.path.relpath(path, assets_dir).replace("\\", "/")
+        try:
+            rel = os.path.relpath(path, assets_dir).replace("\\", "/")
+        except ValueError:                               # a copy cut to its room, in the temp folder of another drive
+            continue
         if rel not in own:
             continue
         try:
@@ -10108,7 +10114,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             # Simon (2026-12-20, the Pro 1.17 proof): Practice Mode, the start menu's rows or a start menu laid out
             # on the Start menu tab are a change of their own - a project with only those was written as the
             # stock card
-            # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
+            # parity: PAD-2371 the start menu PAD draws is Spike 2's, Spike 3 not yet
             and not (not _is_spike3(disk_f) and _start_menu_due(assets_dir))):
         # (PR #40 review: a row ticked on the Service menu tab is a change of its own, a placeholder when the
         # project has nothing behind it yet - the Write tab lists it, so the Write must not say there is nothing)
@@ -11526,7 +11532,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _cap_rows = _captions_rows(assets_dir, _cap_edits, params, (sound_mode_used, mode_own_used, mode_sound_used),
                                    log) if _acc_on and _acc_captions else {}
         cap_menu = _CaptionsMenu(log) if _cap_rows else None
+        look_menus = _caption_look_jobs(assets_dir, log) if _cap_rows else []        # PAD-2410: how they look
         cap_setting = 0
+        look_settings = {}
         # PAD-1390: IMAGE SET, which of the project's image sets the screens show (a row of its own, or shared)
         from . import scene_variants as _SvScn
         image_menu = (_ImageSetMenu(scenes_sets["names"], log)
@@ -11568,14 +11576,14 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         online_menu = (_OnlineCoopMenu(log) if not _is_spike3(disk_f) and feed_url
                        and _SvM_f.ONLINE_KEY in _SvM_f.on_keys(assets_dir) and _OC_m.wanted(assets_dir) else None)
         # Simon (2026-12-14): MENU COUNTDOWN, the start menu's countdown, when ticked
-        # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
+        # parity: PAD-2371 the start menu PAD draws is Spike 2's, Spike 3 not yet
         smenu_menus = _start_menu_jobs(assets_dir, log) if not _is_spike3(disk_f) else []
         # PAD-1790: GAME HISTORY, the machine's own game history, when ticked
         # parity: dispatch, Spike 3 game history row is written by spike3_write
         hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f) and _SvM_f.HISTORY_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
         # PAD-2339: QUIET HOURS, when ticked and the game's clock can be read
-        # parity: PAD-2339 ships on Spike 2 first; Spike 3's volume and clock calls are not mapped yet
+        # parity: dispatch, Spike 3's quiet hours row is written by spike3_write
         quiet_menu = (_quiet_hours_job(reader, cancel, log)
                       if not _is_spike3(disk_f) and _SvM_f.QUIET_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked
@@ -11600,7 +11608,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           theme_menu,
                                                                           online_menu, *extra_menus, *alt_menus,
                                                                           *gain_menus, *smenu_menus,
-                                                                          diff_menu, hand_menu, cvd_menu, spk_menu, cap_menu,
+                                                                          diff_menu, hand_menu, cvd_menu, spk_menu, cap_menu, *look_menus,
                                                                           saved_menu,
                                                                           video_menu, bidle_menu, *battle_menus,
                                                                           flip_menu, show_menu,
@@ -11627,7 +11635,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               diff_menu, hand_menu,
                                               theme_menu, image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
-                                              cvd_menu, spk_menu, cap_menu, flip_menu,
+                                              cvd_menu, spk_menu, cap_menu, *look_menus, flip_menu,
                                               show_menu, timer_menu, online_menu, hist_menu, quiet_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *smenu_menus, *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
@@ -11727,6 +11735,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 cap_setting = cap_menu.setting.live
             elif cap_menu is not None:
                 _cap_rows = {}
+            if _cap_rows:                                # PAD-2410: one with no row keeps the project's choice
+                look_settings = {m.look: m.setting.live for m in look_menus if m.ok}
+                _said = [m.caption for m in look_menus if not m.ok]
+                if _said:
+                    log("Captions: no room in this game's operator menu for %s, so the captions keep what the Play "
+                        "options tab has for %s." % (", ".join(_said), "it" if len(_said) == 1 else "them"), "info")
             # PAD-1382: settings sharing the MORE SETTINGS rows - the runtime's table of them, and MUSIC MODE's
             # cfg (written before the menu was planned) pointed at the value the menu gave it
             settings_cfg = _shared_settings_cfg(menu_job, grow_work, log)
@@ -11768,7 +11782,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         _f.write(bytes(_gbuf))
                     del _gbuf
 
-        # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
+        # parity: PAD-2371 the start menu PAD draws is Spike 2's, Spike 3 not yet
         if not _is_spike3(disk_f):
             # Simon (2026-12-14): the start menu's countdown, and its row's value word - beside the block above, not
             # in place of its condition (a build with no menu rows and no text edits has no grown text to read)
@@ -12220,6 +12234,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     handicap_setting=hand_setting, difficulty_setting=diff_setting,     # PAD-2061
                     access=({"cvd": acc_preset, "cvd_setting": cvd_setting, "spoken": _spoken_on,   # PAD-1589
                              "spoken_setting": spk_setting, "captions": _cap_rows,       # PAD-2337
+                             "caption_look": {m.look: m.value for m in look_menus}, "look_settings": look_settings,
                              "captions_setting": cap_setting} if _acc_on else None),
                     access_prof=acc_prof,
                     cabs=cabs_shows if _cabs_on else None, cabs_prof=cabs_prof,   # PAD-1040
@@ -14479,9 +14494,10 @@ def _access_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     return prof, preset, spoken, captions
 
 
-def _captions_rows(assets_dir, edits, params, used, log):
+def _captions_rows(assets_dir, edits, params, used, log, card_keys=False):
     """PAD-2337: ``{key: (ms, words)}`` of the callouts with words (:func:`.captions.collect`), or ``{}`` with a line
-    saying why. *used* are the modes' own lists: a recording one of them took over no longer speaks its words."""
+    saying why. *used* are the modes' own lists: a recording one of them took over no longer speaks its words.
+    *card_keys*: *params* are every sound of the card, so the project needs no keys of its own (Spike 3, PAD-2399)."""
     from . import captions as _CAP
     hosts = set()
     for group in used:
@@ -14490,7 +14506,7 @@ def _captions_rows(assets_dir, edits, params, used, log):
                 if isinstance(u, dict) and u.get(k) is not None:
                     hosts.add(int(u[k]))
     try:
-        why = _CAP.refusal(assets_dir)
+        why = _CAP.refusal(assets_dir, keys=not card_keys)
         rows, old = ({}, []) if why else _CAP.collect(assets_dir, edits, hosts, params)
     except Exception as e:                              # noqa: BLE001 - never fails a build
         why, rows, old = "the callouts' words could not be read (%s)" % e, {}, []
@@ -14712,6 +14728,37 @@ class _CaptionsMenu(_MusicModeMenu):
         self.why = str(why).rstrip(".") or "unknown"
         self.log("Captions: CAPTIONS could not be added to the operator menu (%s), so this card shows no captions."
                  % self.why, "warning")
+
+
+class _CaptionLookMenu(_MusicModeMenu):
+    """PAD-2410: one part of how the captions look (core.accessibility CAPTION_LOOK: size, place, color, background) in
+    the game's own service menu, starting on the project's choice. It gives way to every other setting when the menu is
+    full (``yields``): the captions then keep that choice, and the build says so once for all of them."""
+
+    def __init__(self, look, value, log):
+        from . import accessibility as _AC
+        self.look, self.spec, self.value = look, _AC.CAPTION_LOOK[look], int(value)
+        self.KEY, self.caption = self.spec["key"], self.spec["caption"]
+        super().__init__(len(self.spec["choices"]), (), log)
+
+    def wanted(self):
+        return self.KEY, len(self.spec["choices"]), (), {"default": self.value + 1, "help_text": self.spec["help"],
+                                                         "from_zero": True, "yields": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Captions: %s is in the operator menu (%s), %s by default."
+                 % (self.caption, self.setting.where, self.spec["choices"][self.value][0].lower()), "info")
+
+    def fail(self, why):
+        if not (self.why or self.ok):
+            self.why = str(why).rstrip(".") or "unknown"
+
+
+def _caption_look_jobs(project, log):
+    """PAD-2410: the rows for how the captions look, each starting on the project's choice."""
+    from . import accessibility as _AC
+    return [_CaptionLookMenu(k, n, log) for k, n in _AC.caption_look(project).items()]
 
 
 class _BootFlipMenu(_MusicModeMenu):
@@ -15023,8 +15070,8 @@ def _battle_row_jobs(project, log):
 
 
 class _CoopMenu(_MusicModeMenu):
-    """PAD-1017 round 2 (DoomWalrus666): CO-OP PLAY in the game's own service menu, on a spare setting; co-op (and, on
-    a card of nothing else, the Insider Connected gate) only while it says On. PAD-1042: 0 Off, 1 Co-op, 2 Team 2v2.
+    """PAD-1017 round 2 (DoomWalrus666): CO-OP PLAY in the game's own service menu, on a spare setting; co-op only
+    while it says On. PAD-1042: 0 Off, 1 Co-op, 2 Team 2v2.
     PAD-1073: 0 Off, 1 Classic, 2 Enhanced; the game is the start menu's pick. PAD-1443 took it away; Simon
     (2026-11-27, agreed with daveyvandy) put it back as Off / On, ticked on the Service menu tab: On is the card
     with no row (the start menu's games and its own style step), Off the stock game."""
@@ -15072,8 +15119,7 @@ class _CoopMenu(_MusicModeMenu):
             return
         self.log("Co-op play: CO-OP PLAY is in the operator menu (%s), On by default. On: the start menu (both "
                  "flipper buttons in attract) offers the co-op and team games, and those games stay off Insider "
-                 "Connected. Off: no co-op or team games, and the game reports to Insider Connected as usual (on a "
-                 "card without modes)." % self.setting.where, "info")
+                 "Connected. Off: no co-op or team games. Standard games go to Insider Connected either way." % self.setting.where, "info")
 
     def fail(self, why):
         if self.why or self.ok:
@@ -15150,7 +15196,7 @@ class _OnlineCoopMenu(_MusicModeMenu):
 class _ModeSelectMenu(_MusicModeMenu):
     """PAD-2004: MODE SELECT Off / On in the game's own service menu (:mod:`.mode_select`), ticked on the Service menu
     tab. On, the start menu's MODE CHALLENGE entry steps through the game's own modes and the picked one starts as the
-    ball does; scores stay off Insider Connected. On by default."""
+    ball does; that game's scores stay off Insider Connected. On by default."""
 
     KEY = "mode_select"
 
@@ -15429,7 +15475,8 @@ class _StartMenuRowMenu(_MusicModeMenu):
               # Simon (2026-12-17): "make it very clear that this will allow the operator to completely turn off all
               # custom code Start menus and restore standard Stern ones"
               "custom_menus": ("CUSTOM START MENUS", "Off turns every custom start menu off and brings back the "
-                                                     "game's own start menu as Stern made it; On by default")}
+                                                     "game's own start menu as Stern made it, with no co-op, team or "
+                                                     "practice games to pick. On by default")}
 
     def __init__(self, key, project, log):
         from . import start_menu as _SMn
@@ -16063,13 +16110,22 @@ class _MenuJobs:
         # PAD-1394: plan_many takes off the rows an earlier Write gave settings this one no longer wants
         try:
             from .adjustments import menu_label
-            gone = sorted({menu_label(t, i) for _c, i in _MSet.stale_rows(t, _MSet.menu_table(t), settings)})
+            stale = _MSet.stale_rows(t, _MSet.menu_table(t), settings)
+            gone = sorted({menu_label(t, i) for _c, i in stale})
+            # PAD-2410: a setting still wanted that now sits on another adjustment: its stored value stays behind
+            on = {s.id for s in settings}
+            moved = sorted({menu_label(t, i) for _c, i in stale if i not in on} & {s.caption for s in settings})
         except Exception:                                   # noqa: BLE001 - only the log line
-            gone = []
+            gone, moved = [], []
         if gone and getattr(self.jobs[0], "log", None):
             self.jobs[0].log("Operator menu: %s, which an earlier Write added and this card no longer "
                              "has there, %s taken off the menu." % (", ".join(gone),
                                                                     "is" if len(gone) == 1 else "are"), "info")
+        if moved and getattr(self.jobs[0], "log", None):
+            self.jobs[0].log("Operator menu: %s moved to a new place in the menu and %s at the default again. Set %s "
+                             "once more at the machine if you had changed %s." % (
+                                 (", ".join(moved), "starts", "it", "it") if len(moved) == 1 else
+                                 (", ".join(moved), "start", "them", "them")), "info")
         out, blob = list(writes.items()), b""
         if cat is not None:
             blob = _MSet.table_blob(cat, *settings)
@@ -18349,12 +18405,10 @@ def _install_modes(output_path, modes, landed, planned, log):
                _MW.sound_words(own["key"])), "info")
     if modes.get("attract"):                  # PAD-782
         log("Attract items: %d item(s) of your own between the game's attract screens on the card. %s"
-            % (len(modes["attract"]), "A card with attract items of your own keeps its scores off Insider "
-               "Connected: they stay on the machine."), "success")
+            % (len(modes["attract"]), "They change no score, so games still go to Insider Connected."), "success")
     if modes.get("coop"):                     # PAD-1017
         from . import coop_play as _CP
-        log("Co-op play on the card: %s. A card with co-op play keeps its scores off Insider Connected: they "
-            "stay on the machine." % _CP.HOW, "success")
+        log("Co-op play on the card: %s. %s" % (_CP.HOW, _CP.INSIDER_HOW), "success")
     if modes.get("idle"):                     # PAD-1022
         from . import idle_pause as _IP
         log("Inactivity pauses timers on the card: %s." % _IP.HOW, "success")

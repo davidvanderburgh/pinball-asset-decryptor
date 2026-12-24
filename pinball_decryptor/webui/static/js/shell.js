@@ -1,7 +1,7 @@
 // The frame around every tab: top bar, rail, status bar, log drawer,
 // the manufacturer picker, banners, toasts and the dialog host.
 
-import { html, useEffect, useLayoutEffect, useRef, useState, Icon, Button, Chip, Check, Select, openMenu, cx, fmtClock, tip, Empty, Spinner, Progress, mediaUrl }
+import { html, copyText, useEffect, useLayoutEffect, useRef, useState, Icon, Button, Chip, Check, Select, openMenu, cx, fmtClock, tip, Empty, Spinner, Progress, mediaUrl }
   from "./core/ui.js";
 import { Component } from "./vendor/preact-htm.js";
 import { useNs, useLog, useConnected, useEvent, state } from "./core/store.js";
@@ -299,9 +299,12 @@ export function projectMenuItems(shell) {
     { sep: true },
     { label: "Properties…", disabled: running || !have, onClick: () => call("ui.call_back", "on_project_properties") },
     { label: "Change history…", disabled: running || !have, onClick: () => call("shellx.change_history") },
+    // PAD-2430: random clips, music modes, everything, each with its folder
+    { label: "File locations…", disabled: running || !have, onClick: () => openDialog("project_files"),
+      title: { head: "File locations", lines: ["Shows where every file you added to this project is stored: replacements, random clips, music modes and the rest."] } },
     { label: "Relink moved files…", disabled: running || !have, onClick: () => call("ui.call_back", "on_relink_project") },
     { label: "Compare projects…", disabled: running || !have, onClick: () => openDialog("project_compare"),
-      title: { head: "Compare projects", lines: ["Shows how the pictures and scenes of this project differ from another project of the same game.", "Comparing changes nothing. You can then bring the changes you want from the other project into this one."] } },
+      title: { head: "Compare projects", lines: ["Shows how this project differs from another project of the same game.", "Comparing changes nothing. You can then bring the changes you want from the other project into this one."] } },
     // PAD-1015: every replacement file in one folder, and back onto a fresh extract
     // PAD-2073: a backup of the whole project, put back in full on a fresh extract
     { label: "Export replacements / backup modpack…", disabled: running || !have, onClick: () => openDialog("project_export_files"),
@@ -923,16 +926,6 @@ function selectionIn(el) {
   const node = sel.anchorNode;
   return node && el.contains(node) ? sel.toString() : "";
 }
-function copyText(text) {
-  if (!text) return;
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
-  else {
-    const t = document.createElement("textarea");
-    t.value = text; document.body.appendChild(t); t.select();
-    try { document.execCommand("copy"); } catch (e) { /* ignore */ }
-    t.remove();
-  }
-}
 
 // The pane's rules are Tk's (main_window.py LOG_PANE_MAX_LINES / _TRIM_TO
 // and the _log_follow notes): it keeps up to 4 000 lines and cuts back to
@@ -1195,7 +1188,7 @@ const MACH = {
   watch: { head: "Check for new game code", lines: ["Off by default. Ticked, PAD reads the public game-code page of each machine's maker once a day and shows here when its game has a newer build, with a link to that page.", "Nothing is ever downloaded: you click through to the maker yourself.", "Only the makers you have a machine of here.", "Pinball Brothers machines are never checked: their site turns PAD away."] },
   newer: (r) => ({ head: r.maker + " has " + r.title + " " + r.build_next + " out", lines: ["This machine's " + r.noun + " is " + r.build + ". Click to open " + r.page_words.replace(/pages$/, "page") + "; nothing is downloaded.",
     r.transfer ? "Once you have the new card image: Update to " + r.build_next + " carries this project's changes onto it and builds the update." : "Once you have the new " + r.noun + ": export this project's Mod Pack, extract the new one and import the pack into it."] }),
-  update: (r) => r.multi_s3 ? ({ head: "Update to " + r.newer, lines: ["This machine's card is a Spike 3 multi-boot card. PAD can't update one in place yet.", "Carry each game's project onto " + r.maker + "'s " + r.newer + " card image with Transfer Mods, build it, then build the multi-boot card again on the Multi-boot tab."] }) : ({ head: "Update to " + r.newer, lines: [r.multi ? "Updates every image of this game on the multi-boot card to " + r.maker + "'s " + r.newer + " card image, in place. The other games stay as they are. Each image keeps the changes in its PAD project, and " + r.maker + "'s own image is swapped for the new one. An image built elsewhere, that PAD has no project of, stays as it is. Pick the new image you downloaded from " + r.maker + ": PAD downloads nothing." : "Carries this machine's project onto " + r.maker + "'s " + r.newer + " card image and builds the update: pick the new image (download it from " + r.maker + " first; nothing is downloaded here).", "Before anything is built it says what can't be carried, and you choose.", "Then Send to machine or Build / flash SD card puts it on the machine, keeping its settings, audits and high scores."] }),
+  update: (r) => ({ head: "Update to " + r.newer, lines: [r.multi ? "Updates every image of this game on the multi-boot card to " + r.maker + "'s " + r.newer + " card image, in place. The other games stay as they are. Each image keeps the changes in its PAD project, and " + r.maker + "'s own image is swapped for the new one. An image built elsewhere, that PAD has no project of, stays as it is. Pick the new image you downloaded from " + r.maker + ": PAD downloads nothing." : "Carries this machine's project onto " + r.maker + "'s " + r.newer + " card image and builds the update: pick the new image (download it from " + r.maker + " first; nothing is downloaded here).", "Before anything is built it says what can't be carried, and you choose.", "Then Send to machine or Build / flash SD card puts it on the machine, keeping its settings, audits and high scores."] }),
   transfer: { head: "Transfer Mods", lines: ["Opens this machine's project and the Mod Pack tab's transfer, with this project as the one whose mods move.", "Pick the new code's card image there."] },
   modpack: { head: "Mod Pack", lines: ["Opens this machine's project on the Mod Pack tab: export its changes as a pack, to import into a project of newer code."] },
   noProject: (r) => "No project of this " + r.noun + " yet. Extract opens the Extract tab with it picked; the project you make from it joins this row.",

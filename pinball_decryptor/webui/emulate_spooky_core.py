@@ -78,16 +78,12 @@ FILE_PATTERNS = " ".join(sorted({"*." + p.rsplit(".", 1)[1]
                                  for _n, _k, pats in SUPPORTED
                                  for p in pats}))
 
-#: watch.sh's step headers -> the footer ladder (copy = first chip).
-FOOTER_STEPS = (("== Unpack ==", "copy", 0, "Unpacking the game…"),
-                ("== Board ==", "boot", None, "Starting the board…"),
-                ("== Game ==", "techalerts", None,
-                 "Starting the game (a minute or two)…"),
-                ("== Ready ==", "run", None, "Game running"))
+#: the footer's row while no start is on show (those have their own steps)
 PHASES = ("Unpack", "Board", "Game", "Ready")
 
 #: watch.sh's exit codes that mean something a user can act on.
 EXIT_TEXT = {
+    2: "The update file could not be read.",
     3: "Not enough free space in the app's Linux to unpack this update.",
     4: "This file is not an update of a Spooky game the emulator runs, or "
        "it is damaged.",

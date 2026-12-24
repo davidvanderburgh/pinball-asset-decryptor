@@ -27,7 +27,7 @@ from ..jjp import block_modes as BM
 from ..spooky import custom_modes as SM
 
 MAX_MODES = 24
-#: the keys a PB mode runs (Spike 2's rules but `inside` are refused by the checker, so never shown); PAD-2034 added
+#: the keys a PB mode runs (penalty is refused by the checker, a PB mode can only add points, so it is not shown); PAD-2034 added
 #: start_after, inside, the mode's own sounds, music, pictures and videos, its fonts, lamp colour and blink, balls and
 #: coil holds
 FORM_GROUPS = (
@@ -43,6 +43,8 @@ FORM_GROUPS = (
     ("Balls", ("multiball", "multiball_on", "add_ball", "ball_save")),
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),
     ("Online co-op", ("online",)),                                    # PAD-2137
+    ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "start_also", "start_max", "cooldown",
+                            "start_needs", "sound_at", "sound_shot_every", "lamp_pattern")),   # PAD-2366
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
               "panel_color", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
@@ -472,7 +474,7 @@ def install_note(label):
             "started by these modes are in this update too.")
 
 
-def stage(label, out_dir):
+def stage(label, out_dir, watch=None):
     """padmodes.cfg in *out_dir*, from the title's checked modes, with the media and video modes they name -> its
     path."""
     if os.path.isdir(out_dir):
@@ -480,14 +482,14 @@ def stage(label, out_dir):
     problems = refresh_video(label)                  # PAD-2037: built as they are now
     if problems:
         raise mk().Refused("\n".join(problems))
-    p, _modes = mk().build_cfg(title_dir(label), load_port(label), out_dir)
+    p, _modes = mk().build_cfg(title_dir(label), load_port(label), out_dir, watch)
     return p
 
 
-def stage_try(label, base):
+def stage_try(label, base, watch=None):
     """The Try it folder: what the emulator's run_game.sh takes as PADVM_DIR."""
     d = os.path.join(base, label, "vm")
-    stage(label, d)
+    stage(label, d, watch)
     return d
 
 

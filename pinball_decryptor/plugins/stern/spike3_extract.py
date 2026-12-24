@@ -110,6 +110,7 @@ def decode_sound_containers(pipe, items, rel_of, extract_to, game_of=None):
     *game_of(dir of rel)* gives the bytes of the ``game`` program in that
     folder, or ``None``: an ``image.bin``'s sounds are then named from its
     Sound Test menu (PAD-1244, :mod:`.spike3_requests`)."""
+    # parity: nothing is kept for the next extract, see _CardSounds.write_all
     base = os.path.join(pipe.output_dir, "sound")
     sounds, seconds = 0, 0.0
     # image.bin first, then the banks in number order
@@ -630,6 +631,8 @@ class _CardSounds:
                 card_path, fh, dest, folder == spike3_write.GAME_SOUNDS)
             cont = {"path": card_path, "node": node, "folder": folder,
                     "records": img.records, "left": len(img.records)}
+            if stem is None and folder == spike3_write.GAME_SOUNDS:
+                self._keys(img.records)
             self.conts.append(cont)
             from .spike3_requests import named_file
             named = 0
@@ -643,6 +646,17 @@ class _CardSounds:
                 pipe._log("Named %d sounds with the names the game gives them."
                           % named, "success")
         self.total = len(self.todo)
+
+    def _keys(self, records):
+        """PAD-2399: ``sound_keys.tsv``, what the game finds each of its own sounds by, as a Spike 2 extract leaves it
+        (the captions and the Emulate tab's Sound and video log read it). A previous extract's goes first."""
+        from . import clip_sounds, spike3_write
+        out = self.pipe.output_dir
+        try:
+            os.remove(os.path.join(out, clip_sounds.KEYS_TSV))
+        except OSError:
+            pass
+        clip_sounds.write_keys(out, spike3_write.record_keys(records))
 
     def _names(self, card_path, image, audio_dir, main):
         """PAD-1244: an ``image.bin``'s sounds as a Spike 2 extract leaves them - named from
@@ -707,6 +721,10 @@ class _CardSounds:
             self._landed(self._save(rel, *self.todo.pop(rel),
                                     self.reader.read_range))
 
+    # parity: Spike 3 holds plain 16-bit samples, so there is nothing to decode and
+    # nothing for core.sound_store to save (PAD-2390).  On a made-up 1.3 GB of sounds:
+    # written straight off 1.4 s; copied out of a kept pack 1.2 s, after 0.9 s of
+    # reading them all to know they are the same, and a second copy on this PC.
     def write_all(self):
         def landed(saved):
             self._landed(saved)

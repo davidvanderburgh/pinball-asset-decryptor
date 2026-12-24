@@ -1106,6 +1106,9 @@ def _ffmpeg_reason(ffmpeg, stderr):
         return f"this ffmpeg can't write Ogg Vorbis files ({ffmpeg})"
     lines = [ln.strip() for ln in text.splitlines()
              if ln.strip() and ln.strip() != "Conversion failed!"]
+    if lines and lines[-1].startswith("Press [q]"):
+        # it had only just started: a crash inside ffmpeg says nothing more
+        return "ffmpeg stopped without saying why"
     return lines[-1][:200] if lines else ""
 
 

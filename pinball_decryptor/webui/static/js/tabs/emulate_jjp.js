@@ -2,6 +2,7 @@
 // webui/tabs/emulate_jjp.py (the Tk panel was gui/jjp_emulate_tab.py).
 
 import { html, PageHead, Card, Button, PathField, Field, Seg, Chip, Note, Select, InfoBadge, call, tip } from "../core/ui.js";
+import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
 import { clock, LogSide } from "./mreplay_shared.js";
@@ -139,6 +140,7 @@ export default function EmulateJJP() {
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate_jjp" s=${s} />
+        <${BootCard} boot=${s.boot} />
         <${Card} title="Status" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`}>
           ${s.state_hint ? html`<div class=${"emu-hint " + (s.tone === "warn" ? "warn" : "")}>${s.state_hint}</div>` : null}
           <div class="kv emu-kv">

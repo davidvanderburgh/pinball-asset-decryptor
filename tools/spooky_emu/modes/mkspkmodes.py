@@ -166,7 +166,7 @@ LIBPADVM_PB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 #: PAD-1508: Spike 2's rules, and the engines whose runtime runs them so far
 SPIKE2_KEYS = ("shot_points", "points_ladder", "end_shots", "penalty", "start_max", "cooldown", "start_also",
                "start_needs", "sound_at", "sound_shot_every", "lamp_pattern")
-SPIKE2_ENGINES = ("proc", "unity", "godot", "pinheck", "padrules")
+SPIKE2_ENGINES = ("proc", "unity", "godot", "pinheck", "padrules", "freewpc")   # PAD-2366: freewpc
 #: penalty takes points away through the game's own score call: SkeletonGame's game.score does; the
 #: other engines' award calls are not known to (Unity's titles each have their own)
 PENALTY_ENGINES = ("proc",)
@@ -1009,8 +1009,19 @@ def clip_files(mode_dir):
     return out
 
 
-def pad_files(mode_dir, port):
-    """[(path in pad/, bytes or a file path, mode)] - the update's pad/ folder."""
+def _watched(watch, m, port):
+    """PAD-2392: the name mode *m* is watched by, noted in *watch* (Try it's, else None -> None)."""
+    if watch is None:
+        return None
+    if not spk().watch_fits(m["_blocks"], port):
+        watch.left_out.append(m.get("name") or m["file"])
+        return None
+    return watch.add(m["file"], spk().watch_names(m["_blocks"]))
+
+
+def pad_files(mode_dir, port, watch=None):
+    """[(path in pad/, bytes or a file path, mode)] - the update's pad/ folder. *watch*: Try it's
+    core.block_watch.Watched, for blocks that say when they run (PAD-2392)."""
     modes, problems = check_modes(mode_dir, port)
     if problems:
         raise Refused("the modes have problems:\n  " + "\n  ".join(problems))
@@ -1053,7 +1064,8 @@ def pad_files(mode_dir, port):
         out.append(("modes/" + m["file"], os.path.join(mode_dir, m["file"]), 0o644))
         if m.get("_blocks"):                           # PAD-2039: its program as the runtime reads it
             out.append(("modes/" + m["file"][:-5] + spk().BLK,
-                        spk().blk_text(m["_blocks"], port, spk().mode_slug(m["file"])).encode("utf-8"), 0o644))
+                        spk().blk_text(m["_blocks"], port, spk().mode_slug(m["file"]),
+                                       _watched(watch, m, port)).encode("utf-8"), 0o644))
             for n in spk().files_used(m["_blocks"]):
                 if n not in sent and os.path.isfile(os.path.join(mode_dir, n)):
                     sent.add(n)
@@ -1127,12 +1139,12 @@ def stock_prg(stock, port):
     return ph().stock_of(data)
 
 
-def build_prg(stock, mode_dir, port):
+def build_prg(stock, mode_dir, port, watch=None):
     """The modes PRG (bytes): the stock one with the runtime and these modes in its free flash."""
     modes, problems = check_modes(mode_dir, port)
     if problems:
         raise Refused("the modes have problems:\n  " + "\n  ".join(problems))
-    return build_prg_of(stock_prg(stock, port), modes, port, mode_dir)
+    return build_prg_of(stock_prg(stock, port), modes, port, mode_dir, watch)
 
 
 def _title_of(mode_dir):
@@ -1151,12 +1163,15 @@ def _sounds_cfg(mode_dir):
         return f.read()
 
 
-def build_prg_of(prg, modes, port, mode_dir=None):
+def build_prg_of(prg, modes, port, mode_dir=None, watch=None):
     """The modes PRG of *prg* (a stock or modes PRG); *mode_dir*: the folder's sounds.cfg and title.cfg's
     musicmode go in too (PAD-2134)."""
     for m in modes:                                     # PAD-2039: its program as padblocks.c reads it
         if m.get("_blocks"):
-            m["_blk"] = spk().blk_text(m["_blocks"], port, spk().mode_slug(m.get("file")))
+            key = _watched(watch, m, port)
+            m["_blk"] = spk().blk_text(m["_blocks"], port, spk().mode_slug(m.get("file")), key)
+            if key:
+                watch.slots[modes.index(m)] = key
     sounds = _sounds_cfg(mode_dir)
     title = None
     if sounds is not None:
@@ -1182,21 +1197,37 @@ def pinheck_card_files(mode_dir, port):
     return out
 
 
-def stage(mode_dir, pad_dir, port, stock=None):
+def _ph_watch(out, port, watch):
+    """PAD-2392: what the game's window needs to watch the blocks of the program *out* run (tools/pinheck_emu/
+    blockwatch.py), beside it; nothing there when they are not watched."""
+    for end in (".watch.json", ".watch.port"):
+        if os.path.exists(out + end):
+            os.remove(out + end)
+    if watch is None or not watch.slots:
+        return
+    conf = dict(ph().watch_places(port["prg"]), run=watch.run,
+                modes={str(i): {"key": key, "blocks": len(watch.modes[key]["paths"])}
+                       for i, key in watch.slots.items()})
+    with open(out + ".watch.json", "w", encoding="utf-8") as f:
+        json.dump(conf, f)
+
+
+def stage(mode_dir, pad_dir, port, stock=None, watch=None):
     """The pad/ folder on disk (the rig's Try it overlay); on a pinHeck title the modes PRG,
     written to ``pad_dir/<PRG>`` from *stock* (the update zip) -> its path."""
     if engine(port) == "pinheck":
         if not stock:
             raise Refused("Try it on %s needs its stock update (its PRG)" % port.get("title", "this game"))
-        data = build_prg(stock, mode_dir, port)
+        data = build_prg(stock, mode_dir, port, watch)
         os.makedirs(pad_dir, exist_ok=True)
         out = os.path.join(pad_dir, port["prg"] + ".PRG")
         with open(out, "wb") as f:
             f.write(data)
+        _ph_watch(out, port, watch)
         return out
     if os.path.isdir(pad_dir):
         shutil.rmtree(pad_dir)
-    for rel, src, mode in pad_files(mode_dir, port):
+    for rel, src, mode in pad_files(mode_dir, port, watch):
         dst = os.path.join(pad_dir, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if isinstance(src, bytes):

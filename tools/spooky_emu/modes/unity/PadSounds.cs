@@ -219,7 +219,7 @@ public static class PadSounds {
     // once a frame
     public static void Tick() {
         if (!Any || rt == null) return;
-        float now = Time.unscaledTime;
+        float now = PadTime.Now;
         if (now >= scanAt) { scanAt = now + Rescan; Scan(); }
         foreach (var src in sources) {
             if (src == null) continue;

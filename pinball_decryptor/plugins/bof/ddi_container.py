@@ -282,21 +282,29 @@ class Erofs:
                 alg = z["alg0"] if t == _T_HEAD1 else z["alg1"]
             yield la, llen, pblk * blk, plen, alg
 
-    def file_reader(self, ino):
+    def extents(self, ino):
+        """The compression map of a compressed inode, to hand back to
+        :meth:`file_reader` (seconds of work for a multi-GB file), or None for
+        an uncompressed one."""
+        return None if ino["layout"] in (0, 2) else list(self._extents(ino))
+
+    def file_reader(self, ino, extents=None, keep=1):
         """Return a ``read_range(start, n)`` for a compressed inode, with a
-        one-pcluster decompression cache (so sequential reads cost one
-        decompress per pcluster)."""
+        decompression cache of the last *keep* pclusters (so sequential reads
+        cost one decompress per pcluster).  *extents*: from :meth:`extents`."""
         if ino["layout"] in (0, 2):
             return lambda start, n: self._read_flat(ino, start, n)
-        extents = list(self._extents(ino))            # (la, llen, pa, plen, alg)
+        if extents is None:
+            extents = self.extents(ino)               # (la, llen, pa, plen, alg)
         starts = [e[0] for e in extents]
         import bisect
-        cache = {"la": -1, "data": b""}
+        cache = {}                                    # la -> data, oldest first
         dctx = self._zstd_dctx()
 
         def _decompress(la, llen, pa, plen, alg):
-            if cache["la"] == la:
-                return cache["data"]
+            if la in cache:
+                cache[la] = cache.pop(la)
+                return cache[la]
             raw = self._read(pa, plen)
             if alg == "plain":
                 out = raw[:llen]
@@ -307,7 +315,9 @@ class Erofs:
                 raise DdiError("unsupported EROFS compressor %r" % (alg,))
             if len(out) < llen:
                 raise DdiError("short pcluster: %d < %d" % (len(out), llen))
-            cache["la"], cache["data"] = la, out
+            cache[la] = out
+            while len(cache) > keep:
+                del cache[next(iter(cache))]
             return out
 
         def read_range(start, n):
@@ -318,6 +328,8 @@ class Erofs:
                 chunk = _decompress(la, llen, pa, plen, alg)
                 o = start - la
                 take = min(n, llen - o)
+                if take <= 0:                         # past the end of the file
+                    break
                 out += chunk[o:o + take]
                 start += take
                 n -= take

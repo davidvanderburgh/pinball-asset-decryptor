@@ -792,3 +792,18 @@ def test_linux_fetches_gdre_into_the_users_folder(tmp_path, monkeypatch):
     assert gdre_linux.installed(str(tmp_path / "gdre"))
     assert GP.gdre_missing(ex) is None and len(got) == 1
     assert not any("mv " in c for c in ex.cmds)
+
+
+def test_many_changed_scripts_are_checked_in_batches(tmp_path, monkeypatch):
+    """PAD-2402: every script on one command line passed what Windows takes, and the build stopped."""
+    seen = []
+
+    class Here:
+        def to_exec_path(self, p):
+            return p
+    monkeypatch.setattr(GP, "_gdre", lambda ex, args, timeout=0, stop=None: (
+        seen.append(args), "PADCHECK-BEGIN a\nPADCHECK-END 0")[1])
+    GP.check_scripts(Here(), [("s%d.gd" % i, "C:/%s/s%d.gd" % ("x" * 80, i)) for i in range(469)],
+                     str(tmp_path))
+    assert len(seen) == 5 and max(map(len, seen)) < 32000
+    assert sum(a.count("s468.gd") for a in seen) == 1

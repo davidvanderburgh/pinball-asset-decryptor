@@ -22,7 +22,7 @@ from ...core.card_map import card_kw
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.staged_originals import discard as discard_snapshots
 from .formats import detect_game, display_for_key, linux_partitions
-from ...core.elevated_flash import flash_image_with_privileges
+from ...core.elevated_flash import NetworkNotKept, flash_image_with_privileges
 from ...core.rawdevice import (SKIP_VERIFY_LOG, FlashCancelled, FlashError,
                               RawDeviceFile, format_size, is_device_path)
 from ...core import pad_temp
@@ -1195,6 +1195,11 @@ FORGETS_WIFI = ("The card was written without its own settings, so the machine s
                 "off and on, then Find my machine on the Network tab finds it. A machine on a network cable "
                 "needs nothing. (Keep the SD card's settings, audits and high scores, in this dialog, keeps it "
                 "next time.)")
+#: PAD-2380: the same on a Spike 3 card, whose settings a flash can't keep
+FORGETS_WIFI_S3 = ("The card was written without its own settings, so the machine starts as new: if it is on Wi-Fi, "
+                   "it has forgotten your Wi-Fi network. Join it again from the machine's own menu, switch the "
+                   "machine off and on, then Find my machine on the Network tab finds it. A machine on a network "
+                   "cable needs nothing.")
 
 
 class SternFlashImagePipeline(BasePipeline):
@@ -1209,9 +1214,12 @@ class SternFlashImagePipeline(BasePipeline):
 
     def __init__(self, image_path, device_path,
                  log_cb, phase_cb, progress_cb, done_cb, menu_only=False,
-                 verify=True, keep_data=False, network_from=None):
+                 verify=True, keep_data=False, network_from=None, spike3=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.image_path = image_path
+        #: PAD-2380: a Spike 3 image gets the network options after it is on the card (a copy of it is 62 GB)
+        self.spike3 = bool(spike3)
+        self._network = None
         #: PAD-1467 "Keep my network settings": the project whose remote access, Wi-Fi and remote-buttons
         #: options go onto a COPY of the image, which is what gets written (core/network_keep.py)
         self.network_from = network_from or None
@@ -1245,7 +1253,10 @@ class SternFlashImagePipeline(BasePipeline):
 
         staged = None
         if self.network_from and not self.menu_only:
-            staged = self._with_network()
+            if self.spike3:  # parity: dispatch, options go on after the flash, no 62 GB copy
+                self._network = self._network_after()
+            else:
+                staged = self._with_network()
         try:
             self._flash(staged or self.image_path)
         finally:
@@ -1267,6 +1278,24 @@ class SternFlashImagePipeline(BasePipeline):
             return menu_network.has_remote_access(image_path)
         except Exception:                                   # noqa: BLE001 - the card is written; a note never fails it
             return False
+
+    def _network_after(self):
+        """PAD-2380: the network options for after the flash, tried on the image's system files first: a missing
+        key or a card that can't take them is refused here, before the card is touched."""
+        from ...core import network_keep
+        from ...core.card_extras import ExtrasError
+        said = network_keep.said(self.network_from, network_keep.SPIKE3)
+        if not said:
+            return None
+        self._log("Checking that this image can take your network settings (%s)..." % said, "info")
+        try:
+            job = network_keep.flash_job(self.network_from, self.image_path, cancel=lambda: self._cancelled,
+                                         progress=self._progress)
+        except ExtrasError as e:
+            self._check_cancel()
+            raise PipelineError("Check card", "%s\n\nThe card was not changed." % e) from e
+        self._log("They go on the card after the image." if job else "The image already has them.", "info")
+        return job
 
     def _with_network(self):
         """PAD-1467: a copy of the image with the project's network options on it; its path, or None when the
@@ -1326,7 +1355,13 @@ class SternFlashImagePipeline(BasePipeline):
                 on_verify_start=lambda: self._set_phase(2),  # Verify card
                 menu_only=self.menu_only,
                 **card_kw(self._card_cb),
-                **({"keep_data": True} if self.keep_data else {}))
+                **({"keep_data": True} if self.keep_data else {}),
+                **({"network": self._network} if self._network else {}))
+        except NetworkNotKept as e:
+            raise PipelineError(
+                "Network settings",
+                "The image is on the card, but your network settings are not: %s\n\nThe card works as the image "
+                "is. To add them, use the Network tab with this card in the reader." % e) from e
         except FlashCancelled:
             # The card is now partially written — surface it as a cancel, but
             # make clear the card is no longer usable until re-flashed.  A
@@ -1345,8 +1380,9 @@ class SternFlashImagePipeline(BasePipeline):
         self._check_cancel()
 
         self._set_phase(3)  # Flush
-        if not self.menu_only and not self.keep_data and self._reached_over_network(image_path):
-            self._log(FORGETS_WIFI, "warning")
+        if not self.menu_only and not self.keep_data and (
+                (self._network or {}).get("ssh") or self._reached_over_network(image_path)):
+            self._log(FORGETS_WIFI_S3 if self.spike3 else FORGETS_WIFI, "warning")
         self._done(True, ("Wrote the boot menu (%s) onto the SD card (%s) - "
                           "the games and the machine's own settings and "
                           "scores were left alone."
@@ -1366,8 +1402,9 @@ class SternFlashImagePipeline(BasePipeline):
 # numpy (for the Write's resample/level fit).
 
 class Spike1ExtractPipeline(BasePipeline):
-    """Decode every sound in a Spike 1 card image (.iso) to a per-sound WAV,
-    and every DMD picture, font glyph and animation frame to a PNG."""
+    """Decode every sound on a Spike 1 card to a per-sound WAV, and every DMD
+    picture, font glyph and animation frame to a PNG.  *input_path* is a card
+    image (.iso) or the card in a reader."""
 
     PHASES = ("Detect", "Locate partitions", "Decode pictures",
               "Decode audio", "Checksums")
@@ -1389,6 +1426,11 @@ class Spike1ExtractPipeline(BasePipeline):
         self._set_phase(0)  # Detect
         self._log("Detecting Stern Spike 1 card...", "info")
         key = detect_spike1_game(self.input_path)
+        if key is None and is_device_path(self.input_path):
+            raise PipelineError(
+                "Detect",
+                "This drive doesn't hold a Stern Spike 1 card. Check that "
+                "the right drive is picked.")
         if key is None:
             raise PipelineError("Detect", _not_a_card(
                 self.input_path,
@@ -1563,15 +1605,12 @@ class Spike1RevertPipeline(BasePipeline):
         if not self.rels:
             self._done(True, "Nothing to restore from the source card.")
             return
-        if self.is_device:
-            raise PipelineError(
-                "Read source",
-                "Spike 1 Direct-SD isn't wired up yet — revert from the "
-                "original .iso instead.")
         if detect_spike1_game(self.source) is None:
             raise PipelineError(
                 "Read source",
-                "The Original image isn't a Spike 1 card, so the "
+                ("The card in the reader" if self.is_device
+                 else "The Original image") +
+                " isn't a Spike 1 card, so the "
                 "pre-snapshot edits can't be restored from it. Re-extract "
                 "to reset those files.")
         try:

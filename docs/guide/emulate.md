@@ -5,6 +5,9 @@
 The Emulate tabs run a machine's own game program on this PC, so you can
 watch what you built before it goes near the machine.
 
+Every Emulate tab shows the start as steps, and the status line names the one
+under way.
+
 | Machine | Runs on | Needs | Playfield window | Save states |
 |---|---|---|---|---|
 | Stern Spike 2 | Windows (WSL2), Linux, macOS (container) | a card image | Clickable playfield | Yes (on Linux, run as root) |
@@ -16,9 +19,10 @@ watch what you built before it goes near the machine.
 | Barrels of Fun | Windows (WSL2) | the `.fun` | Switch window on the game's playfield drawing | No |
 | Spooky | Windows (WSL2), macOS (container) | the update file or zip | Clickable playfield | No |
 | Pinball Brothers | Windows (WSL2) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | No |
+| Chicago Gaming | Windows (WSL2) | the installer or card `.img` | Switch and lamp window | No |
 
-Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers and Spooky
-are described with their manufacturers in [Supported
+Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers, Spooky and
+Chicago Gaming are described with their manufacturers in [Supported
 manufacturers](manufacturers.md).
 
 ## Stern Spike 2
@@ -27,8 +31,8 @@ Pick a card image and press **Start emulator**. The real game runs in its
 own window at 60 fps, with sound, video, lamps and keyboard. It boots the
 way the machine does: splash, boot checks, then attract.
 
-- **The start is shown as steps.** A lamp lights for each one, marked Full
-  boot or From the saved boot. A step that stops the start turns red.
+- **The start steps** are marked Full boot or From the saved boot. A step that
+  stops the start turns red.
 - **The card is never written to.** Its game partition is mounted read
   only. A stock card and your own build both work.
 - **No time limit.** It runs until you press Stop, which then checks that
@@ -71,8 +75,9 @@ nothing; one that isn't gets an amber notice naming each missing piece.
   distro disk), dropping the least recently used cards first. **Cache…**
   shows each card's image and whether a rig is using it, sets the limit, and
   deletes cards; deleting is always safe.
-- **Kept sounds:** extracting a Spike 2 card keeps its decoded sounds, so the
-  next extract of that card is much faster. They count toward the same limit.
+- **Kept sounds:** extracting a Spike 2 card or a SAM game file keeps its
+  decoded sounds, so the next extract of it is much faster. They count toward
+  the same limit.
 - **Use the extracted card** and **Use the last build** switch back to the
   project's own cards.
 
@@ -178,6 +183,15 @@ every insert lit live and every switch clickable.
 - **It runs on a free rig, muted.** You can pause, change the speed, jump or stop while it plays.
 - **At the end it compares the two games.** It checks the mode logs and the score at each ball end and at game over, and names an extra ball end if there was one.
 
+### Watch a recorded game
+
+The emulator keeps a recording of the games you play on it, on Stern Spike 2 and Spike 3.
+
+- **Open an emulator game** lists them. Pick one and it opens as a timeline: every switch, coil, mode, ball and score, in order.
+- **Press Play and the game runs again at its own speed,** or up to 8 times faster. Each switch and coil has a light that comes on when it did, and the score counts up as it was made.
+- **Drag the playhead to any moment.** The lights and the score show how the game stood right then.
+- **With reduced motion on, nothing plays.** Dragging the playhead still works.
+
 ### Save states
 
 **Save state** on the playfield window checkpoints the whole running game;
@@ -261,6 +275,7 @@ without them the game still runs and the log says save states are off.
 
 The differences:
 
+- **Faster starts after an edit.** Changed videos, same-size pictures and sounds that keep their packed size load from the saved boot. Text, layout, game settings and a sound that makes the bank grow need a full boot, and the log says why.
 - **Your own OTP key unlocks it.** The Emulate and Compare tabs stay locked
   until the key is on file; paste it in the key gate or point at a keyfile.
   The key is verified once and kept per user.

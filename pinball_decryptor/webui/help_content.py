@@ -136,6 +136,11 @@ HELP_CONTENT = {
                 {"icon": "list", "tone": "info", "title": "Length-prefix names",
                  "text": "Where available: `01m22s235 - idx0001.wav`, so the same "
                          "sounds sort together across firmware versions."}]},
+            "Some games find each sound by its file name, so the app leaves the name "
+            "alone there and puts the words in the sound's comment on the **Audio** tab: "
+            "Jersey Jack, Spooky, Barrels of Fun, Pinball Brothers, "
+            "Dutch Pinball and American Pinball. Song names go in the comment for "
+            "Chicago Gaming too.",
             "Results also go to callouts.csv and music_titles.csv. Better call-out "
             "names: pick a higher **Voice recognition quality** under these options "
             "(slower; bigger model).",
@@ -200,7 +205,8 @@ HELP_CONTENT = {
         ]),
         ("Translate", [
             "**Translate…** puts the callouts in German, French, Spanish or Italian and speaks them. "
-            "Run **Auto-name call-outs** on the Extract tab first, so the app knows what each callout says.",
+            "If **Auto-name call-outs** was not ticked on Extract, press **Listen** in the window so the app "
+            "knows what each callout says.",
             "- Pick the language and press **Translate**. Type over any line you want to change.\n"
             "- Each voice in the game gets its own stock voice. Pick another one above the list.\n"
             "- The play buttons beside a line play the original and the spoken translation.\n"
@@ -645,6 +651,19 @@ HELP_CONTENT = {
             "stops at the end, on ■, on a click on another row, when you open a "
             "replacement picker, or when you go to another tab.",
         ]),
+        ("Use part of a clip", [
+            "**Use part of a clip…** keeps only a stretch of a clip, and crops its picture to the slot. "
+            "Right-click a video and pick it, or press **Use part…** above the replacement.",
+            "- Drag the two handles under the picture, or type **Starts at** and **Length**. "
+            "Drag the part between the handles to move it along the clip.\n"
+            "- Drag the box on the picture to choose what stays. It always has the slot's shape, so there are "
+            "no black bars. Pick **Whole picture** to crop nothing.\n"
+            "- **In the slot** shows the result. **Play the part** plays it.\n"
+            "- **As long as the original** makes the part the length of the clip it replaces.\n"
+            "- **Use in this slot** saves the part in the project's **Cut clips** folder and "
+            "makes it the slot's replacement. Your own file is not changed.\n"
+            "- To change it later, open **Use part of a clip…** on the same video again.",
+        ]),
         ("Search by content",
          "Tick **Search by content** and the search box also finds clips by what "
          "they show: type *explosion*, *a red car* or a character's name. The "
@@ -998,6 +1017,8 @@ HELP_CONTENT = {
             "- After a click in **Layers** or **Contents**, Up and Down pick the row "
             "above or below (Shift+Up/Down in Layers takes a range).\n"
             "- Drag to move, drag a corner to resize, arrows to nudge (Shift: 10 px).\n"
+            "- **Fan out**, by the preview, spreads the layers apart so you can see what is "
+            "under what. Click a layer to pick it and the scene folds flat again.\n"
             "- **Snap** under the preview: **Snap to grid** (pick the **Grid size**) and "
             "**Snap to other parts** pull what you drag onto the grid, or onto the edges and "
             "middles of the other pictures, lines of text and the screen, a pink line showing "
@@ -1870,8 +1891,8 @@ HELP_CONTENT = {
             "- When the server is off, the machine tries three times, 10 seconds apart, then lets that game "
             "go. The game itself never waits for it.\n"
             "- Nothing goes to Stern, and no score is changed. On its own it keeps the card on Insider "
-            "Connected; with modes on the same card, the scores stay off Insider Connected as they always "
-            "do, and still come to your server.\n\n"
+            "Connected; a game that stays off Insider Connected (one of your modes started in it, or it was a "
+            "co-op game) still comes to your server.\n\n"
             "A message looks like "
             "`{\"source\":\"PAD score feed\",\"game\":\"Godzilla Premium/LE 1.16\",\"players\":2,"
             "\"scores\":[123456780,98765430],\"insider\":[\"3f2a9c1e-...\",null],...}`:\n\n"
@@ -2093,8 +2114,8 @@ HELP_CONTENT = {
             "switched off.",
         ]),
         ("Quiet hours", [
-            "**Quiet Hours** turns the machine down at night. Pick a start time, an end time and a volume on its tile, "
-            "put it in the menu, then Write. On the machine, set **QUIET HOURS** to On in the operator menu (it is Off "
+            "**Quiet Hours** turns the machine down at night. Pick a start time, an end time and a volume beside "
+            "it, put it in the menu, then Write. On the machine, set **QUIET HOURS** to On in the operator menu (it is Off "
             "by default).\n\n"
             "Between the two times the machine plays no louder than your volume, and the knocker and shaker stay off. "
             "At the end time everything is as it was. The hours may pass midnight, and they work when the machine is "
@@ -2146,8 +2167,7 @@ HELP_CONTENT = {
             "settings of the app's than the game has spare rows, they share two: pick HANDICAP's number on "
             "**MORE SETTINGS** and the row under it becomes HANDICAP (the card keeps each one's value). A "
             "game that cannot give even those has handicaps always on.\n"
-            "- Like the operator's own settings, handicaps keep the card on Insider Connected. With "
-            "modes or co-op play on the same card, the scores stay on the machine as those always do.\n"
+            "- Like the operator's own settings, handicaps keep the card on Insider Connected.\n"
             "- In a co-op game each teammate picks one at their first ball.",
         ]),
         ("Game difficulty", [
@@ -2180,8 +2200,7 @@ HELP_CONTENT = {
             "- It lasts until the machine is switched off. To end it sooner, pick the same entry again: "
             "it now reads **STANDARD / ENDS PROLONGED COMPETITION**.\n"
             "- The machine's settings are never changed.\n"
-            "- On its own it keeps the card on Insider Connected, as the game's own Competition does. With "
-            "modes or co-op play on the same card, the scores stay on the machine as those always do.",
+            "- On its own it keeps the card on Insider Connected, as the game's own Competition does.",
         ]),
         ("Inactivity pauses timers", [
             "**Inactivity pauses timers** shows on Guardians of the Galaxy (Pro and "
@@ -2194,8 +2213,7 @@ HELP_CONTENT = {
             "- A mission's clock on this game is its song. The song keeps playing while the clock waits, "
             "and if a long wait outlasts the song, the clock counts down the rest by itself.\n"
             "- Turn the setting off in the operator menu and the clocks never wait, as before.\n"
-            "- On its own, it keeps the card's scores on Insider Connected. With modes or co-op play on "
-            "the same card, the scores stay on the machine as those always do.",
+            "- On its own, it keeps the card's scores on Insider Connected.",
         ]),
         ("Phone Wi-Fi QR codes", [
             "**Phone Wi-Fi QR codes** lets the machine join Wi-Fi from the QR code a phone shows when it "
@@ -2235,9 +2253,7 @@ HELP_CONTENT = {
          "- **Run in emulator** starts the emulator with this project's changes.\n"
          "- Needs an image build, not a direct SD write."),
         ("Insider Connected",
-         "A card with attract items of your own keeps its scores off Insider Connected: they stay on the "
-         "machine. The page and the Write log say so. A flipper code's set alone (no other attract items, no "
-         "modes on the card) keeps nothing off: scores go to Insider Connected as the game's own do."),
+         "Attract items and a flipper code's clips change no score, so games still go to Insider Connected."),
         ("Flipper code",
          "A secret for the attract mode. Set a code of flipper presses (3 to 16, left and right) and a set of "
          "your own clips, photos and text cards. In attract, with no game being played, press the flipper "
@@ -2358,6 +2374,7 @@ HELP_CONTENT = {
         ("Several builds in a row",
          "**Build queue…** builds several projects one after another, so you can leave "
          "them running.\n\n"
+         "- Drag a project, or use its arrows, to build it earlier or later.\n"
          "- A build that fails, or needs an answer from you, doesn't stop the rest.\n"
          "- The computer stays awake until the last one ends, and a desktop notice "
          "tells you about each one."),
@@ -2559,6 +2576,10 @@ HELP_CONTENT = {
          "plays with it.\n"
          "- A picture is kept pixel for pixel, only fitted down when it is bigger "
          "than the screen."),
+        ("Spike 3 and Send to machine",
+         "A Spike 3 test card plays no sounds.\n\n"
+         "**Send to machine** puts a test card on a Spike 2 or Spike 3 machine over "
+         "remote access, without taking the card out."),
         ("On the machine",
          "Flippers move between the entries, **START** opens one, **ACTION** goes "
          "back. In a list, START shows the one picked full screen; the flippers "
@@ -2653,6 +2674,9 @@ HELP_CONTENT = {
             "an old modded card to reuse, or dump a folder to compare two cards.",
             {"note": "Browsing never changes the card. Only **Replace with…** writes "
                      "to it, and only after you confirm."},
+            {"note": "It also opens game files and disk images from Jersey Jack, "
+                     "Pinball Brothers, Spooky, Dutch Pinball and Barrels of Fun. "
+                     "Files inside backups and signed updates are read-only."},
         ]),
         ("Open and browse",
          "Pick the card in **Card Image** and press **Open**.\n\n"
@@ -3338,6 +3362,58 @@ HELP_CONTENT = {
          "- The game keeps its settings, audits and high scores between runs, as a "
          "machine does."),
     ],
+    "Emulate CGC": [
+        ("What it runs",
+         "Runs the real Chicago Gaming game on this PC, in its own window. The emulator "
+         "stands in for the machine's boards, with the balls in the trough.\n\n"
+         "| Game | Runs here |\n"
+         "|---|---|\n"
+         "| Medieval Madness | Yes |\n"
+         "| Attack From Mars | Yes |\n"
+         "| Monster Bash | Yes |\n"
+         "| Cactus Canyon | Yes |\n"
+         "| Pulp Fiction | Yes, with its service monitor as the picture |"),
+        ("Getting started", [
+            "Pick the game's installer or card image (`.img`): one from Chicago Gaming, "
+            "or one you built with this app. The file is only read.",
+            {"flow": [
+                {"icon": "file", "title": "Pick", "text": "the game's `.img`"},
+                {"icon": "play", "title": "Start",
+                 "text": "the first time unpacks it, then it loads in under a minute"}]},
+            "- The unpacked game is kept, so the same file starts quickly again. Pulp "
+            "Fiction takes about 4 GB, the others under 1 GB. **Cache…** beside Browse… "
+            "shows and deletes them.\n"
+            "- A card you built plays with your changes in it.\n"
+            "- While a game is starting, **Start** is **Cancel**.",
+        ]),
+        ("Playing", [
+            "The virtual playfield opens beside the game. These games ship no playfield "
+            "picture, so the switches and lamps are lists. Lamps have numbers, "
+            "because the games don't name them.",
+            {"flow": [
+                {"icon": "play", "title": "Start", "text": "add coins, then Start serves a ball"},
+                {"icon": "up", "title": "Plunge", "text": "F fires it into play"},
+                {"icon": "grip", "title": "Hit", "text": "press the switches it would hit"},
+                {"icon": "down", "title": "Drain", "text": "D sends it back to the trough"}]},
+            "- There is no ball physics. Hold a switch with the mouse; hold the right "
+            "button on one to rip it (a spinner spinning).\n"
+            "- Closed the playfield? **Playfield window** brings it back.\n\n"
+            "### Keys (playfield or game window focused)\n"
+            "| Key | Does |\n"
+            "|---|---|\n"
+            "| Arrow keys | flippers |\n"
+            "| 1 | Start |\n"
+            "| 5 | coin |\n"
+            "| F / D | plunge / drain |\n"
+            "| Pause or F9 | freeze the game |",
+        ]),
+        ("Good to know",
+         "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
+         "in its service menu.\n"
+         "- **Stop** ends the game and closes the playfield; so does closing the "
+         "game's window.\n"
+         "- The game keeps its settings and high scores between runs, as a machine does."),
+    ],
     "Emulate": [
         ("What it does", [
             "Runs the real Stern Spike 2 game on this PC, in its own window, at 60 fps "
@@ -3529,8 +3605,9 @@ HELP_CONTENT = {
          "- **Cache…** beside Browse lists every cached card with its size and last "
          "boot, and deletes any of them. The same cards are in **Manage disk space** "
          "(⚙ settings menu).\n"
-         "- Extracting a Spike 2 card keeps its decoded sounds too, so the next extract "
-         "of that card is much faster. They count toward the cache's size limit.\n"
+         "- Extracting a Spike 2 card or a SAM game file keeps its decoded sounds too, "
+         "so the next extract of it is much faster. They count toward the cache's size "
+         "limit.\n"
          "- Deleting is always safe: the card re-copies on its next boot. When disk "
          "space runs low the cache drops the longest-unbooted cards by itself."),
         ("Country, Power and Topper", [
@@ -3575,7 +3652,8 @@ HELP_CONTENT = {
          "- **Faster starts after an edit.** With \"Apply my replaced assets\" "
          "ticked, the emulator saves the game once it has booted. If you then "
          "change only videos, or replace sounds, the next start skips the boot. "
-         "Anything else you change boots the game as usual. The log says which "
+         "On Spike 3, pictures of the same size skip it too. Anything else you "
+         "change boots the game as usual. The log says which "
          "one happened. If nothing changed, Restart game does a full boot."),
         ("Sound and video",
          "- **Volume** and **Mute** set the emulator's own sound, live, and are "
@@ -4231,6 +4309,59 @@ HELP_CONTENT = {
             {"note": "Installing any normal update afterwards takes the menu away "
                      "again.", "kind": "warn"},
         ]),
+        ("American Pinball (one update file)", [
+            "Pick **American Pinball** and the tab takes up to seven versions of one "
+            "game. **Build update…** writes ONE update, such as "
+            "lov-gamecode_multi.pkg.",
+            {"flow": [
+                {"icon": "file", "title": "Build update…", "text": "one .pkg"},
+                {"icon": "upload", "title": "USB stick",
+                 "text": "the only update on it; run the machine's code update"},
+                {"icon": "multiboot", "title": "Next power-up",
+                 "text": "the menu shows before the game"}]},
+            "- Flippers choose, START boots, and the countdown boots the version "
+            "chosen last.\n"
+            "- The first version travels whole, and the machine falls back to it if "
+            "anything goes wrong. Every other version carries only the files it "
+            "changes.\n"
+            "- Each version keeps its own settings and scores. They start as a copy "
+            "of the first version's.\n"
+            "- To see the menu again, switch the machine off and on.\n"
+            "- Pick full updates. An update that holds only part of a game is "
+            "refused.",
+            {"note": "Installing a normal update afterwards takes the menu away. The "
+                     "other versions' settings stay on the machine and come back with "
+                     "the next multi-boot update.", "kind": "warn"},
+        ]),
+        ("Pinball Brothers (one update file)", [
+            "Pick **Pinball Brothers** and the tab takes up to seven versions of one "
+            "game. **Build update…** writes ONE update, such as pbap_multi.upd.",
+            {"flow": [
+                {"icon": "file", "title": "Build update…", "text": "one .upd"},
+                {"icon": "upload", "title": "USB stick",
+                 "text": "the only pb*.upd on it; plug it in and switch on"},
+                {"icon": "multiboot", "title": "Next power-up",
+                 "text": "the menu shows before the game"}]},
+            "- Flippers choose, START boots, and the countdown boots the version "
+            "chosen last.\n"
+            "- Each version keeps its own settings and scores. They start as a copy "
+            "of the first version's.\n"
+            "- Pinball Brothers sends whole updates (gigabytes) and small ones that "
+            "hold only what changed. Put a whole one first and the small ones are "
+            "laid over it. A list of small ones only is laid over the game already "
+            "on the machine.\n"
+            "- To see the menu again, switch the machine off and on.\n"
+            "- A normal update installed later goes into the first version, and the "
+            "menu stays.\n"
+            "- **To take the menu away,** put a text file named pinball.conf on an "
+            "empty USB stick with the one line gamedir=/game/abba (or /game/alien, "
+            "/game/queen), plug it in and switch on.\n\n"
+            "| Game | Supported |\n"
+            "|---|---|\n"
+            "| Alien, ABBA, Queen | Yes |\n"
+            "| Predator | No: that machine starts its game another way, with no "
+            "place for a menu |",
+        ]),
         ("Spooky Pinball (one update file)", [
             "Pick **Spooky Pinball** and the tab takes a game's stock update plus up "
             "to eight more builds of the same game (Halloween and Ultraman are one "
@@ -4498,8 +4629,8 @@ PREVIEW_HELP = {
                 "Long names (the game's 10-letter name entry) are shortened so they all fit.\n"
                 "- Co-op and team games, and STANDARD or a challenge played ENHANCED or joined by a "
                 "teammate, keep their scores and achievements off Insider Connected: they stay on the machine. "
-                "Every other game reports to Insider Connected as usual. A card that also carries modes keeps "
-                "every game's scores on the machine.\n\n"
+                "Every other game reports to Insider Connected as usual. A game "
+                "also stays on the machine from the moment one of your modes starts in it.\n\n"
                 "**Awards…**, under the tick, picks the awards shown after each co-op game: who of the "
                 "team scored the most points, used the most ball saves, had the longest ball, started "
                 "the most modes, and any count the game keeps itself (on Godzilla, the jet fighters "
@@ -4649,7 +4780,7 @@ PREVIEW_HELP = {
                 "- A plain **Start** is still a normal one-player game, and it reports to Insider Connected as it "
                 "always has; so do STANDARD and a challenge played NORMAL or CHARACTERS. CO-OP PLAY, the TEAM PLAY "
                 "games, ENHANCED (and a game a teammate joined) keep their scores, high scores and achievements on "
-                "the machine. A card that also carries modes keeps every game's scores off Insider Connected.",
+                "the machine. A game also stays on the machine from the moment one of your modes starts in it.",
             ]),
             ("Making a mode", [
                 "**New mode**, over the list, asks how you want to build it, with a "
@@ -4909,13 +5040,16 @@ PREVIEW_HELP = {
             ("Before you flash a real machine", [
                 {"note": _limits("Before you flash a real machine"), "kind": "warn"},
                 "### Scores and Insider Connected\n"
-                "A mode scores through the game's own scoring, so its points are not "
-                "the game's stock scoring. With modes on the card, players still log in "
-                "to Insider Connected and see its message of the day, but the machine "
-                "sends it no game, no scores, no high scores and no achievements: the "
-                "mode runtime holds those reports back, and the game logs each as a "
-                "failed message and plays on. The game is not given the list of "
-                "Insider achievements either, so it awards none on the machine.\n\n"
+                "Players still log in to Insider Connected, and standard games are sent to it as usual: "
+                "scores, high scores and achievements.\n\n"
+                "When one of your modes starts, the rest of that game stays on the machine, because a mode's "
+                "points are not the game's own scoring. That includes a mode that starts by itself, on a shot, "
+                "in a standard game. The next game is sent as usual again. A mode that only starts from the "
+                "start menu never touches a standard game.\n\n"
+                "Co-op, team and practice games stay on the machine too. On a card with added Pokemon, every "
+                "game does.\n\n"
+                "The machine sends its list of high scores as a whole. While a score from one of those games is "
+                "in that list, the list is not sent. Standard games' own scores still are.\n\n"
                 "The page says so under the title. A title whose port cannot do this "
                 "(one worked out before the gate existed) cannot carry modes until its "
                 "port is worked out again.",
@@ -5132,9 +5266,14 @@ def _play_options_intro():
             "**Insider Connected keeps working.** Nothing here changes a score, so ")
     if not preview.enabled("modes"):
         return [text + "players keep Insider Connected as before: scores, high scores and achievements."]
-    return [text + "on a card with these and none of your modes or co-op play, players keep Insider Connected "
-            "as before: scores, high scores and achievements. Your own modes and co-op play (on the Modes tab) "
-            "are what keep a card's scores on the machine."]
+    return [text + "players keep Insider Connected as before: scores, high scores and achievements. Only a game "
+            "that one of your own modes, co-op or teams takes part in stays on the machine."]
+
+
+WATCH_TIP = (
+    "While the game runs, a mode made of blocks lights each block as it runs and shows its variables "
+    "and timers in the **Now** column. **Pause** freezes the game, **Step** runs to the mode's next "
+    "block, and **Resume** carries on.")
 
 
 def _jjp_modes_games():
@@ -5203,6 +5342,7 @@ JJP_MODES_HELP = [
         "Press Try it again: a running game is stopped and started again with the change. The "
         "Emulate tab's own Start button runs the stock game, without your modes. The purple "
         "key is needed, as for any JJP game in the emulator.",
+        WATCH_TIP,
     ]),
     ("Putting it on the machine", [
         "**Write to USB stick** is the everyday way: it writes a hotfix folder to a "
@@ -5267,6 +5407,7 @@ PB_MODES_HELP = [
     ("Trying and building", [
         "**Try it** starts the stock update in the Emulate PB tab with your modes in it. Start a game there and "
         "make a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes a small update with your modes. On Alien, ABBA and Queen, copy it to the top folder "
         "of a USB stick and power the machine up with the stick in. On Predator, put it on the update stick "
         "beside the stock update it follows. The modes play only in the game program of the stock update you "
@@ -5373,6 +5514,7 @@ BOF_MODES_HELP = [
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes a folder with the mode runtime and your modes. On Labyrinth, pick that folder as "
         "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start. "
         "Dune's and Winchester's machines can't take them yet, so on those games try them in the emulator.",
@@ -5440,6 +5582,7 @@ SPOOKY_MODES_HELP = [
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate tab with your modes in it, from the stock "
         "update, without building anything. Start a game there and make a mode's start shots.",
+        WATCH_TIP,
         "**Build** writes the stock update again with your modes in it, under the same name "
         "(the machine reads an update by its name). Install it as you would a stock update. "
         "Scooby-Doo restarts once by itself on its first start after the update, to take up the "
@@ -5510,9 +5653,14 @@ CGC_MODES_HELP = [
         "them out, and **Check** says so if a mode asks for one.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    ("Trying them", [
+        "**Try it** starts the game in the Emulate tab with your modes in it, without writing a card. Pick "
+        "the game's image (.img) on the Emulate tab first. Then start a game there and make a mode's start "
+        "shots.",
+    ]),
     ("Putting them on the card", [
         "**Put in the project** adds your modes to the project folder. The Write tab does the same when it "
-        "writes the card, so you can go straight there. There is no Try it for these games.",
+        "writes the card, so you can go straight there.",
         "To take the modes out, delete them and write the card again.",
     ]),
 ]
@@ -5606,7 +5754,8 @@ GENERAL_CONTENT = [
      "- **Fonts**: every letter back from the game's own font pictures\n"
      "- **Modes**: every mode made in the project (its folder under modes) and every "
      "change to the game's own modes\n\n"
-     "It cannot be undone, and works on the whole project only: one scene goes back "
+     "You can take a Reset back: PAD keeps the project as it was first, and **Project ▾ > Change history…** goes back "
+     "to it. Reset works on the whole project only: one scene goes back "
      "with **Revert** on the Scenes tab. Your own files picked from elsewhere stay "
      "where they are; nothing on a card changes until the next Write."),
     ("Recent paths",
@@ -5618,6 +5767,23 @@ GENERAL_CONTENT = [
      "project folder. So a slot that says \"changed on disk\" still shows, months "
      "later, what it was changed with. Open it from **Project ▾ > Change history…**; "
      "it is plain text."),
+    ("Go back to an earlier day",
+     "PAD keeps how the project was as you work. **Project ▾ > Change history…** lists those states, newest first, "
+     "with what changed at each and which ones you built a card from.\n\n"
+     "**Go back to this point** puts the whole project back the way it was then: sounds, videos, images, text, "
+     "fonts, scenes, colors, modes and settings. PAD first tells you what that changes. How the project is now is "
+     "kept too, so you can return to it from the same list.\n\n"
+     "A state is kept when you open the project, a few minutes after a change, when PAD closes, and before a "
+     "Write, an Extract, a Reset, a Revert all or an import.\n\n"
+     "- **Your own files**: a file you picked from elsewhere is never changed. If it has changed or moved since, PAD "
+     "puts its own copy in the project's **Restored files** folder and uses that.\n"
+     "- **Modes outside the project**: on most makers other than Stern, a game's modes are shared by all your projects "
+     "of that game, so they go back in those projects too.\n"
+     "- **What stays**: the cards you built, and the history itself.\n"
+     "- **Another card**: a state from before you extracted a different card into the folder can't be picked.\n\n"
+     "The copies take at most 5 GB of the project folder. Change that at the top of the list, or pick **Off** to "
+     "delete them and keep no more. The oldest states go first when the limit is reached. They are not in "
+     "a project you send to someone or save under another name."),
     ("Make a video of your retheme",
      "**Retheme map > Share reel…** makes a video of about a minute to post: your "
      "clips beside the originals, up to five new callouts, your music, and a count "
@@ -5626,10 +5792,11 @@ GENERAL_CONTENT = [
      "used.\n\n"
      "A project from a custom Stern Spike 2 card has no original clips in it. Pick the "
      "game's official card image in **Original clips from** and they are read from "
-     "there. A clip with no known original plays alone."),
+     "there. For other games, extract the official version into a folder next to "
+     "your project and the reel finds it. A clip with no known original plays alone."),
     ("Compare two projects",
-     "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
-     "project differ from another project of the same game, side by side.\n\n"
+     "**Project ▾ > Compare projects…** shows how the open project differs from another project of the same game, "
+     "side by side: pictures, scenes, themes, text, videos, sounds, music modes, options and modes.\n\n"
      "1. Pick the **Project To Compare (B)**. The open project is **(A)**.\n"
      "2. Pick a **Reference For (A)** if you have one: an untouched extraction of "
      "the original game, in the same version as the project. PAD can then say who "
@@ -5644,9 +5811,18 @@ GENERAL_CONTENT = [
      "draws, and its lines' colors and words. If (B) has themes that show the scene in "
      "their own way, PAD asks which of your themes each one goes into. The letters of a font are a row of their own under "
      "Pictures.\n\n"
+     "**Save pack…** saves the ticked rows in one file, to merge into another project later or on another PC. "
+     "**Open pack…** uses that file in place of Project B. Compare, tick and merge as usual. A pack holds only the "
+     "files its rows need, and no folder names from your PC.\n\n"
      "**Themes** lists what each theme of (B) shows in its own way: scenes, fonts, video look, videos and music mode. "
      "It is compared with your theme of the same name, or with theme 1 if you have none. Tick what you want and PAD asks "
      "which theme it goes into, or makes a new one.\n\n"
+     "**Videos** and **Audio** play both files side by side. A merge copies them into (A), in the folder "
+     "**Merged files**, and picks them on its tabs.\n\n"
+     "**Service menu** lists the layout and every option. An option, a layout or a mode takes the place of the one (A) "
+     "has. The two are not mixed. Server addresses and passwords are never compared or copied.\n\n"
+     "If the two projects are not the same game version, PAD pairs their sounds and videos first. What has no sure "
+     "partner is counted, not listed.\n\n"
      "If (A) already has changes of its own, PAD makes a backup of them first. "
      "**Undo merge** takes the merge back until you close PAD, and (B) is never changed. To go the other way, open project (B) and compare "
      "again."),

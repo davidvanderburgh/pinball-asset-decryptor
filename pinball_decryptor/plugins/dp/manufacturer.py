@@ -1,8 +1,9 @@
 """Dutch Pinball manufacturer plugin (The Big Lebowski + Alice in Wonderland)."""
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
-from .formats import detect_game
+                              PartitionImages, Prerequisite)
+from ...core.usb_update import UsbUpdate
+from .formats import delta_info, detect_game
 from .games import GAME_DB
 from .pipeline import (AaiwExtractPipeline, DpDirectSsdExtractPipeline,
                        DpDirectSsdWritePipeline, TblExtractPipeline,
@@ -19,12 +20,16 @@ class DutchPinballManufacturer(Manufacturer):
     display = "Dutch Pinball"
     games = _GAMES
     capabilities = Capabilities(
+        # PAD-2426: the Alice stick holds a Clonezilla backup of the game disk.
+        # The Big Lebowski's updates are ZIPs of files, with no partitions
+        partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=True,
         # PAD-2119: the Video Modes tab; its Make the machine's files writes the folder the Multi-boot tab's
         # Video mode row puts in the multi-boot update (core/video_mode/deliver.py).
         video_modes=True,
         decode_dmd=True, chain_deltas=True, direct_ssd=True,
         replace_audio=True,
+        transcribe=True,  # PAD-2360: the words as each sound's comment
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # AAIW ships loose .mp4 / .mov (ProRes 4444 with alpha) that the
         # Direct-SSD write repacks in place.  TBL's videos are .cdmd with no
@@ -42,6 +47,7 @@ class DutchPinballManufacturer(Manufacturer):
         # pictures, on the Images tab.  AAIW's game is a native program on
         # its disk image that never comes into the project, so it has none.
         replace_text=True,
+        translate=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,
@@ -63,6 +69,10 @@ class DutchPinballManufacturer(Manufacturer):
     text_empty_hint = ("Extract the game again to read its text. Alice in "
                        "Wonderland has no text to edit here.")
 
+    def game_words(self, assets_dir):
+        from .tbl_text import ProgramWords
+        return ProgramWords()
+
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import tbl_text
         return tbl_text.ensure_manifest(assets_dir, log_cb)
@@ -73,6 +83,15 @@ class DutchPinballManufacturer(Manufacturer):
     input_spec = InputSpec(
         label="Dutch Pinball files",
         extensions=(".zip", ".img"),
+    )
+    partition_images = PartitionImages(
+        extensions=(".img", ".raw"),
+        noun="disk image", label="Disk images",
+        field="Disk Image",
+        hint="The Alice in Wonderland .img, or a disk image (.img, .raw)",
+        sub="Browse the Alice in Wonderland image or a disk image: see its "
+            "partitions and files, preview pictures and text, and extract "
+            "any file or folder.",
     )
     # The optional "decode DMD" checkbox toggles the colour dot-matrix shader
     # on TBL's decoded videos.  Off by default; the shader upscales 8x and
@@ -97,6 +116,11 @@ class DutchPinballManufacturer(Manufacturer):
     # ~15x faster, no WSL).  WSL2 is only the fallback when 7-Zip is absent.
     # No partclone/zstd/debugfs binaries: those are handled in pure Python.
     prerequisites = (
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
         Prerequisite(name="WSL2", where="wsl",
                      probe="echo ok",
                      reason="Alice in Wonderland .img extraction (fallback; "
@@ -104,6 +128,10 @@ class DutchPinballManufacturer(Manufacturer):
                      install_hint="Install 7-Zip (7-zip.org), or "
                                   "wsl --install -d Ubuntu"),
     )
+
+    def open_partition_image(self, path):
+        from ...core.clonezilla_image import BackupImage
+        return BackupImage(path, read_only="")
 
     @staticmethod
     def _is_aaiw_input(input_path):
@@ -240,6 +268,24 @@ class DutchPinballManufacturer(Manufacturer):
     def extract_input_help(self):
         return ("Extract a Big Lebowski update `.zip` (full or delta), or an "
                 "Alice's Adventures in Wonderland full-image `.img`.")
+
+    def usb_update(self, output_path, original_path):
+        if detect_game(output_path) != "tbl":
+            return UsbUpdate(output_path, why="This is not a Big Lebowski or Bride of Pinbot update. Alice's Adventures in Wonderland "
+                                              "does not update from a USB stick.")
+        # the machine lists TBL-v<digits.dots>.zip and unpacks its <version>/
+        # folder, so the name has to say the version that is inside
+        version = delta_info(output_path)[0]
+        name = _machine_info.update_name(output_path, version)
+        prefix = name.split("-")[0]
+        return UsbUpdate(
+            output_path, name, takes=prefix + r"-v[\d.]+\.zip",
+            like="BOP2-v1.21.zip" if prefix == "BOP2" else "TBL-v1.15.zip",
+            steps=("Plug the stick into the machine.",
+                   "In the service menu, pick Software, then USB Update, and install the new version.",
+                   "Then pick the new version in Version Select.",
+                   "The list leaves out versions the machine already has. To install %s again, delete the old "
+                   "one in Version Select first." % version))
 
 
 

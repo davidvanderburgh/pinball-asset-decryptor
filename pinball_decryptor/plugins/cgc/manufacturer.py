@@ -26,11 +26,16 @@ class CGCManufacturer(Manufacturer):
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         transcribe=True,
+        # PAD-2361: Auto-name music.  Pulp Fiction plays shortened cuts of
+        # real songs (Jungle Boogie, You Never Can Tell) as pfmusic_sound_nnn.
+        music_id=True,
         # PAD-2119: the Video Modes tab; Write builds the project's video modes into the card
         # (plugins/cgc/video_modes.py, PAD-1676).
         video_modes=True,
+        # PAD-2382: the Emulate tab (tools/cgc_emu, tools/cgcpf_emu)
+        emulate_cgc=True,
         # PAD-2162: custom modes, hosted in the remake's game program and put in by Write
-        cgc_modes=True,  # parity: PAD-2162 (the remake's own rules host; the WPC emumm program only, Cactus Canyon and Pulp Fiction left out)
+        cgc_modes=True,  # parity: the remake's own rules host (the WPC emumm program only, Cactus Canyon and Pulp Fiction left out)
         # WPC remakes (MM/AFM/MB) ship the original Williams ROM --
         # surfaces a "Decode DMD scenes (experimental)" checkbox that
         # decodes scenes/animations/fonts into output_dir/dmd/.
@@ -60,6 +65,7 @@ class CGCManufacturer(Manufacturer):
         # ARM program, also in place (pin_text), and so are Pulp Fiction's
         # (its service and test screens; its in-play words are pictures).
         replace_text=True,
+        translate=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Leveling lands exactly for every sound the games play: the loose
         # WAVs, the .bnk banks and Cactus Canyon's new_audio/ (usb.so, PCM).
@@ -111,6 +117,7 @@ class CGCManufacturer(Manufacturer):
     write_phases = ("Detect", "Stage partitions", "Patch", "Write image")
     flash_phases = ("Check card", "Write image", "Verify card", "Flush")
     flash_skip_verify = True
+    transcribe_renames = True
     transcribe_phases = ("Load model", "Transcribe", "Rename", "Write CSV")
     # Flash-dialog wording.  CGC installs from a microSD card or a USB drive
     # (depends on the cabinet), so the noun covers both; the picker still
@@ -282,6 +289,10 @@ class CGCManufacturer(Manufacturer):
     # PAD-2159: the ROM lines are edited in place, never longer (wpc_text)
     text_can_grow = False
     text_empty_hint = "Extract the game again to read its text."
+
+    def game_words(self, assets_dir):
+        from .rom_words import RomWords
+        return RomWords()
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import wpc_text

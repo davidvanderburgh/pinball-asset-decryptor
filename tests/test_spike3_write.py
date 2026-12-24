@@ -523,6 +523,7 @@ def test_write_card_runs_through_and_closes_the_original(tmp_path, monkeypatch):
     monkeypatch.setattr(W, "plan_sounds", lambda *a, **k: [])
     monkeypatch.setattr(W, "_Copier", lambda s, d, key_source=None: NS(wait=lambda *a: None,
                                                       join=lambda: None))
+    monkeypatch.setattr(W, "_check_room", lambda *a: None)      # tests/test_pad2380_spike3_room.py
     refreshed = []
     monkeypatch.setattr(W, "_sidx_new_files", lambda r, jobs, work, log: ([], None))   # PAD-1284: no new file
     monkeypatch.setattr(W, "_sidx_refresh", lambda vol, r, path, node, staged, log:

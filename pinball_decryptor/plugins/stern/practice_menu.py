@@ -1007,6 +1007,22 @@ def _docked(project, tree, unused, raw=None):
     return out
 
 
+def modes_home(tree):
+    """PAD-2420 (DoomWalrus666: "Why is there a start menu setting for practice mode AND game modes? They have the same
+    selections"): ``(path, node)`` of the folder a game mode with no place yet joins - the top level's :data:`MODES_HOME`,
+    else the folder of the owner's that holds the most of the game's modes (the first of equals) - or None when no
+    folder holds any, so a map whose modes live in PRACTICE MODE never grows a second folder of them."""
+    for n in tree or ():
+        if n.get("kind") == "folder" and n.get("name") == MODES_HOME:
+            return "", n
+    best, most = None, 0
+    for path, n in _walk(tree or []):
+        held = sum(1 for k in n.get("items") or () if k.get("kind") == "mode") if n.get("kind") == "folder" else 0
+        if held > most:
+            best, most = (path, n), held
+    return best
+
+
 def _flipper_on(project):
     try:
         from . import flipper_techniques as FT
@@ -1019,8 +1035,9 @@ def expand(project, tree, unused, modes=None, flipper=None, practice=None):
     """Simon (2026-12-20: "no folder is special"): ``(tree, unused)`` with every folder PAD used to fill whole (kind
     ``modes`` / ``flipper``) turned into an ordinary folder of ``mode`` / ``time`` entries - the owner's names, help,
     times and Not used for them carried over - and each of the game's modes (*modes*: :func:`game_modes`) that is
-    nowhere yet, and Flipper Techniques' lengths when it is on (*flipper*) and none is anywhere, in a folder of their
-    own at the end of the top level (the folder of that name there, when there is one). Simon (2026-12-22: "unused
+    nowhere yet in the folder that holds the others (:func:`modes_home`), else in a GAME MODES folder at the end of the
+    top level; Flipper Techniques' lengths, when it is on (*flipper*) and none is anywhere, in a folder of their own
+    there (the folder of that name, when there is one). Simon (2026-12-22: "unused
     settings should be docked"): while Practice Mode is off (*practice*) neither is on the card, so what is nowhere stays
     off the map (:func:`_docked` lists it in Not used) and goes on it by itself once Practice Mode is on."""
     practice = _practice_on(project) if practice is None else bool(practice)
@@ -1082,11 +1099,11 @@ def expand(project, tree, unused, modes=None, flipper=None, practice=None):
     have = {n.get("orig") for _p, n in everything if n["kind"] == "mode"}
     missing = [o for o in modes if o not in have]
     if missing and practice:
-        home = [n for n in tree if n["kind"] == "folder" and n["name"] == MODES_HOME]
+        home = modes_home(tree)
         if not home:
-            home = [{"name": MODES_HOME, "kind": "folder", "items": []}]
-            tree.append(home[0])
-        home[0]["items"].extend({"name": o, "kind": "mode", "orig": o, "items": []} for o in missing)
+            home = ("", {"name": MODES_HOME, "kind": "folder", "items": []})
+            tree.append(home[1])
+        home[1]["items"].extend({"name": o, "kind": "mode", "orig": o, "items": []} for o in missing)
     if flipper and practice and not any(n["kind"] == "time" for _p, n in everything):
         home = [n for n in tree if n["kind"] == "folder" and n["name"] == FLIPPER_HOME]
         if not home:
@@ -1622,8 +1639,10 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
             entries += 1
     gone = {n.get("orig") for _p, n in _walk(clean(unused or [])) if n["kind"] == "mode"}
     rest = [ln for o, ln in by_mode.items() if o not in gone]
-    if rest:                                            # the game's modes the map has no place for: GAME MODES, last
-        out.append("modes_folder %s" % MODES_HOME)
+    if rest:                                            # the game's modes the map has no place for: beside the others
+        home = modes_home(tree)                         # (PAD-2420), else in GAME MODES, last
+        home = _path(*home) if home else MODES_HOME
+        out.append("modes_folder %s" % (home if len(home) <= PATH_MAX else MODES_HOME))
         out += rest
         entries += len(rest)
     for path, node in _walk(clean(unused or [])):      # Simon (2026-12-20): a mode's own challenge in Not used

@@ -87,6 +87,9 @@ VOICE_STUDIO_DIR = "Voice studio"
 # "Cut songs" holds the parts of songs "Use part of a song" saved (core.
 # song_cut, PAD-2313): the user's own sounds for the card's slots.
 CUT_SONGS_DIR = "Cut songs"
+# "Cut clips" holds the parts of clips "Use part of a clip" saved (core.
+# clip_cut, PAD-2344): the user's own clips for the card's slots.
+CUT_CLIPS_DIR = "Cut clips"
 # A project kept in source control (core.project_vcs, PAD-2108) holds the
 # tool's own folder at its top: never an asset, never baselined or written.
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
@@ -95,7 +98,8 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             VOICE_STUDIO_DIR,
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
-                            SPLIT_SONGS_DIR, CUT_SONGS_DIR}) | VCS_DIRS
+                            SPLIT_SONGS_DIR, CUT_SONGS_DIR,
+                            CUT_CLIPS_DIR}) | VCS_DIRS
 
 def pad_entries_at_root(source_dir, extra=()):
     """Names at the root of *source_dir* that the app put there, not the game:

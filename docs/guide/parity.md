@@ -30,7 +30,7 @@ The last row is how much of what could apply each platform has.
 | Write | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Mod Pack | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Partition Explorer |  |  | · | PAD-2386 | · |  |  |  |  | · |  | ✓ | ✓ | PAD-2385 | · | · | · |
-| Default Settings | ✓ | PAD-2356 |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| Default Settings | ✓ | ✓ |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Compare | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | Emulate | ✓ | ✓ |  | ✓ |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Key Server | · | · | · | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 53% | 52% | 29% | 40% | 15% | 56% | 69% | 31% | 60% | 15% | 64% | 89% | 100% | 43% | 78% | 15% | 36% |
+| **Share of what applies** | 53% | 54% | 29% | 40% | 15% | 56% | 69% | 31% | 60% | 15% | 64% | 89% | 100% | 43% | 78% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 

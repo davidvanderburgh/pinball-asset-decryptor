@@ -32,6 +32,12 @@ class ScenesTab(TabService):
         self.ap = ApScreens(self)
         self.set(folder="", empty="", kind="", godot={"on": False}, ap={"on": False})
 
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self.godot.close()
+        self.godot.undo.clear()
+        self.ap.close()
+
     def _scenes(self):
         text = self.window.service("text")
         return getattr(text, "scenes", None)
@@ -129,6 +135,10 @@ class ScenesTab(TabService):
         self.godot.set_wipe(on)
 
     @rpc
+    def g_fan(self, on):
+        return self.godot.fan_out(on)
+
+    @rpc
     def g_move(self, path, dx, dy):
         return self.godot.move(path, dx, dy)
 
@@ -172,6 +182,10 @@ class ScenesTab(TabService):
     @rpc
     def a_wipe(self, on):
         self.ap.set_wipe(on)
+
+    @rpc
+    def a_fan(self, on):
+        return self.ap.fan_out(on)
 
     @rpc
     def a_move(self, path, dx, dy):

@@ -21,6 +21,24 @@ ORIGINAL = "Original"
 CUSTOM = "Custom"
 
 _CACHE = {}
+_KINDS = ("images", "audio", "video")
+
+
+def _kind(rel):
+    """``"images"``, ``"audio"`` or ``"video"`` of the project file *rel*, else ``""``: its first folder where the
+    extract sorts by kind (Stern), else its extension (the other makers keep the game's own folders)."""
+    from .audio_slots import AUDIO_EXTS
+    from .image import IMAGE_EXTS
+    from .video import VIDEO_EXTS
+    top = rel.split("/", 1)[0]
+    if top in _KINDS:
+        return top
+    ext = os.path.splitext(rel)[1].lower()
+    if ext in AUDIO_EXTS:
+        return "audio"
+    if ext in VIDEO_EXTS or ext == ".cdmd":             # .cdmd: a Dutch Pinball clip
+        return "video"
+    return "images" if ext in IMAGE_EXTS or ext == ".dds" else ""
 
 
 def _baseline(folder):
@@ -39,7 +57,7 @@ def _by_sound(baseline):
     from .slot_rename import sound_id
     ids = {}
     for rel, md5 in baseline.items():
-        i = sound_id(rel) if rel.startswith("audio/") else None
+        i = sound_id(rel) if _kind(rel) == "audio" else None
         if i:
             ids[i] = None if i in ids and ids[i] != md5 else md5
     return lambda rel: ids.get(sound_id(rel) or "")
@@ -74,7 +92,7 @@ def _stamp(folder):
 
 def origins(assets_dir, candidates=()):
     """``{"official": True when the project came off the official card, "against": the folder or record measured
-    against ("" when none), "custom": {asset rel (images/..., audio/..., video/...)}, "known": {kind: True when
+    against ("" when none), "custom": {asset rel}, "known": {kind: True when
     that kind could be measured}, "text_custom": {(source, words)}}``, cached until the project's sidecars
     change."""
     if not assets_dir or not os.path.isdir(assets_dir):
@@ -103,17 +121,20 @@ def origins(assets_dir, candidates=()):
             mine, theirs = _baseline(assets_dir), _baseline(ref)
             sound = _by_sound(theirs)
             for rel, md5 in mine.items():
-                kind = rel.split("/", 1)[0]
-                if kind not in ("images", "audio", "video"):
+                kind = _kind(rel)
+                if not kind:
                     continue
                 other = theirs.get(rel)
                 if other is None and kind == "audio":
                     other = sound(rel)
                 if other != md5:
                     out["custom"].add(rel)
-            out["text_custom"] = _text_keys(assets_dir) - _text_keys(ref)
             out["against"] = ref
-            out["known"] = {k: True for k in ("images", "audio", "video", "text")}
+            out["known"] = {k: True for k in _KINDS}
+            lines = _text_keys(ref)
+            if lines:                                   # no list of the official text yet: not known, not all custom
+                out["text_custom"] = _text_keys(assets_dir) - lines
+                out["known"]["text"] = True
         else:
             try:
                 from ..plugins.stern.stock_prints import project_off_stock
@@ -129,9 +150,9 @@ def origins(assets_dir, candidates=()):
 
 
 def origin_of(info, rel):
-    """``"Original"``, ``"Custom"`` or None (not known) for the asset *rel* (``images/...``, ``audio/...`` or
-    ``video/...``) of :func:`origins` *info*."""
-    kind = rel.split("/", 1)[0]
+    """``"Original"``, ``"Custom"`` or None (not known) for the picture, sound or clip *rel* of
+    :func:`origins` *info*."""
+    kind = _kind(rel)
     if not info.get("known", {}).get(kind):
         return None
     return CUSTOM if rel in info["custom"] else ORIGINAL

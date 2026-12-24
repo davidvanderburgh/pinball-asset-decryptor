@@ -421,7 +421,8 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, SceneWipeMixin, TreeEditM
                  rebuild_msg="", layout_dialog=None, tips=TIPS,
                  tree=False, tree_view=None, tree_layers=None, tree_busy=False,
                  tree_loading=False, tree_img_rev=0, tree_see={}, preparing=None,
-                 tree_live=None, fills_reading=False,
+                 tree_live=None, tree_fan=None, tree_fan_busy=False,
+                 fills_reading=False,
                  card_note="", pic_note="", tree_play=None, mode_layout=None,
                  resize_from=self._tree_resize_from())
 
@@ -1858,6 +1859,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, SceneWipeMixin, TreeEditM
                 "line of text to select it; drag to move, drag a corner to resize.")
             self._render_tree_preview(scene_dir)
             return
+        self._tfan.clear()
         self._tshown_card = None
         self.set(tree=False, tree_view=None, tree_layers=None, tree_busy=False,
                  tree_loading=False)

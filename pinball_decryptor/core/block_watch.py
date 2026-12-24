@@ -43,7 +43,7 @@ def block_ids(program):
 
 def offered(mfr):
     """Can this maker's emulator show a Blocks mode's running block?"""
-    # parity: PAD-2338 has Spike 2; the others follow with their own reports
+    # parity: PAD-2392 the other runtimes do not report which block runs yet
     return (getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") == "spike2")
 
 

@@ -700,6 +700,12 @@ def _put_ranges(image, parts, ranges, bundle_dir):
                 at += length
 
 
+def offered(mfr):
+    """Whether a Write of *mfr*'s picked era can put the project on the card."""
+    # parity: PAD card levels are built into Stern Spike 2 and Spike 3 images
+    return getattr(mfr, "key", "") == "stern" and getattr(mfr, "current_era", "spike2") in ("spike2", "spike3")
+
+
 def _write_file_range(f, runs, file_off, data, block_size):
     """Write *data* at byte *file_off* of a file whose blocks are *runs* ``[(file_off, disk_off, n)]``."""
     pos = 0

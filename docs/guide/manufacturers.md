@@ -28,14 +28,18 @@ and [Multi-boot cards](multi-boot.md).
 - **Games:** 4 (Labyrinth, Dune, Winchester, Bon Jovi)
 - **Reads:** `.fun`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Compare,
-  Emulate, Multi-boot, Modes, Video Modes, Network, Visual Pinball
+  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
+  Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network,
+  Visual Pinball
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
   GDRE Tools included. The app reads it natively.
 - **Emulate BoF** plays Dune, Winchester or Labyrinth on this PC, with the
   cabinet switches in their own window.
+- **Default Settings** changes what a fresh machine starts with, such as
+  free play, balls per game and the high-score names, for Labyrinth, Dune
+  and Winchester. Bon Jovi's can be read but not changed.
 - **Multi-boot** (Labyrinth): the stock `.fun` and other builds become one
   update with a boot menu. See [Multi-boot cards](multi-boot.md).
 - **Bon Jovi is extract-only for now.** Its `.fun` is a vendor-signed disk
@@ -94,7 +98,8 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Games:** 5 (Medieval Madness Remake, AFM Remake, MB Remake, Pulp Fiction, Cactus Canyon)
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
-  Profile, Retheme Map, Write, Mod Pack, Compare, Modes, Video Modes
+  Profile, Retheme Map, Write, Mod Pack, Compare, Emulate, Modes, Video
+  Modes, Visual Pinball
 - **Inside the tabs:** Flash, Auto-transcribe
 
 The installer `.img` nests three disk images inside each other, with no
@@ -398,7 +403,7 @@ decode and re-encode them bit-exact.
 | Replace Text | The scenes' text and the game program's own text (mode names, award lines), which may grow longer than the original. |
 | Color profile | One colour correction for the whole screen, or a profile baked into chosen files only. |
 | Default Settings | The settings and factory high scores a fresh card boots with, including names, and settings the machine's menu hides. |
-| Play Options | **Captions** shows each callout's words on the screen while it plays, using your transcripts. The operator menu gets a CAPTIONS row, Off by default. A sound you replaced needs its new words saved first. |
+| Play Options | **Captions** shows each callout's words on the screen while it plays, using your transcripts. The operator menu gets a CAPTIONS row, Off by default, and rows for the size, place, color and background you pick. A sound you replaced needs its new words saved first. |
 
 ### Building the card
 

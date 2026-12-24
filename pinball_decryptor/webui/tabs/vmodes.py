@@ -161,6 +161,10 @@ class VideoModesTab(VmMachineMixin, TabService):
         _CM, VM = self._place_mods()
         return VM.button_words(self._place["label"]) or None
 
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._doc = self._hist = self._saved = None
+
     def on_project(self, folder):
         if self.shown() and not self._place:
             self.refresh()

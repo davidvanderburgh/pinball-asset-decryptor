@@ -111,6 +111,9 @@ COLOUR_BLIND = "colour_blind"
 SPOKEN_SCORES = "spoken_scores"
 #: PAD-2337: captions: Off/On (stored 0, 1), Off to start with
 CAPTIONS = "captions"
+#: PAD-2410: how the captions look (core.accessibility CAPTION_LOOK), values from zero; their rows give way
+#: (:func:`plan_many` ``yields``) to every other setting when a game's menu is full
+CAPTION_LOOKS = ("caption_size", "caption_place", "caption_color", "caption_back")
 #: Simon (2026-11-25): BOOT MENU FLIPPER (:mod:`.boot_flip`): a multi-boot card's right flipper hold back to the boot menu,
 #: seconds with no game on before the hold counts, 0 Off (2026-11-26) - read by padmenu.so, not by the runtime
 BOOT_FLIP = "boot_flip"
@@ -204,6 +207,10 @@ SETTINGS = {
     COLOUR_BLIND: (None, "COLOR BLIND", "Color Blind", 16),
     SPOKEN_SCORES: (None, "SPOKEN SCORES", "Spoken Scores", 16),
     CAPTIONS: (None, "CAPTIONS", "Captions", 16),
+    "caption_size": (None, "CAPTION SIZE", "Caption Size", 16),                    # PAD-2410
+    "caption_place": (None, "CAPTION PLACE", "Caption Place", 16),
+    "caption_color": (None, "CAPTION COLOR", "Caption Color", 16),
+    "caption_back": (None, "CAPTION BACKGROUND", "Caption Background", 16),
     BOOT_FLIP: (None, "BOOT MENU VIA FLIPPER", "Boot Menu Via Flipper", 16),   # Simon 2026-11-27: "Via"
     BOOT_SHOW: (None, "BOOT MENU", "Boot Menu", 16),
     BOOT_TIMER: (None, "BOOT MENU TIMER", "Boot Menu Timer", 16),
@@ -246,7 +253,7 @@ START_MENU = {
     BATTLE_MENU: ("challenge",), BATTLE_TOURNEY: ("challenge",),
 }
 NOT_START_MENU = frozenset((MUSIC_MODE, AUDIO_PROFILE, EDITION, BRIGHTNESS, CONTRAST, SATURATION, HANDICAP, DIFFICULTY,
-                            IMAGE_SET, SAVED_PROGRESS, VIDEO_MODES, COLOUR_BLIND, SPOKEN_SCORES, CAPTIONS, BOOT_FLIP,
+                            IMAGE_SET, SAVED_PROGRESS, VIDEO_MODES, COLOUR_BLIND, SPOKEN_SCORES, CAPTIONS, *CAPTION_LOOKS, BOOT_FLIP,
                             BOOT_SHOW,
                             BOOT_TIMER, GAME_HISTORY, QUIET_HOURS, THEMES, PRACTICE_IDLE, BATTLE_IDLE, BATTLE_ROUNDS,
                             BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES,
@@ -1760,7 +1767,38 @@ def ungrown(table):
     return AdjustmentTable(bytes(raw)), undo
 
 
+#: why a setting that gives way has no row
+YIELDED = "the other settings need the room in this game's menu"
+#: the settings that give way, the first to go first
+YIELD_ORDER = ("caption_back", "caption_color", "caption_place", "caption_size")
+
+
 def plan_many(table, wanted, share=True):
+    """:func:`_plan_all`, and PAD-2410: a setting whose options say ``yields`` never costs another one its row. The
+    menu is planned without them first; they go in when that refuses nothing more, else fewer of them do
+    (:data:`YIELD_ORDER`), and one left out is refused with :data:`YIELDED`."""
+    rows = [tuple(w) + ({},) if len(w) == 3 else tuple(w) for w in wanted]
+    give = [r[0] for r in rows if r[3].get("yields")]
+    rows = [r[:3] + ({k: v for k, v in r[3].items() if k != "yields"},) for r in rows]
+    if not give:
+        return _plan_all(table, wanted, share)
+    got = _plan_all(table, rows, share)
+    if not got[3]:
+        return got                                          # all of them fit (one plan takes seconds on a real game)
+    base = _plan_all(table, [r for r in rows if r[0] not in give], share) if len(rows) > len(give) else ([], {}, None, {})
+    took = {s.key for s in base[0]}
+    left = sorted(give, key=lambda k: YIELD_ORDER.index(k) if k in YIELD_ORDER else -1)
+    out = []
+    while left:
+        if out:
+            got = _plan_all(table, [r for r in rows if r[0] not in out], share)
+        if took <= {s.key for s in got[0]} and not any(k in got[3] for k in left):
+            return got[:3] + ({**got[3], **{k: YIELDED for k in out}},)
+        out.append(left.pop(0))
+    return base[:3] + ({**base[3], **{k: YIELDED for k in out}},)
+
+
+def _plan_all(table, wanted, share=True):
     """:func:`_plan_many`, and PAD-1394: the rows an earlier Write gave settings of ours that this one no longer wants
     (:func:`stale_rows`: EDITION or HANDICAP turned off, settings moved onto the shared rows or onto another page) are
     taken off the menu - left out of the table to grow when one grows, else by same-size writes in *writes*. The same
@@ -2149,7 +2187,7 @@ PAGE_KINDS = (
     ("Co-op & Teams", "Co-op and team games: which are offered and how", (ALT_AVAIL, ALT_STYLE, ALT_PICK, ONLINE_COOP,
                                                                           COOP_PLAY, ALT_MODES)),
     ("Players", "Handicap and the players' own settings", (DIFFICULTY, HANDICAP, COLOUR_BLIND, SPOKEN_SCORES,
-                                                           CAPTIONS)),
+                                                           CAPTIONS, *CAPTION_LOOKS)),
     ("Picture", "The screen's brightness, contrast and saturation", (BRIGHTNESS, CONTRAST, SATURATION)),
     ("Boot Menu", "The multi-boot card's menu", (BOOT_SHOW, BOOT_TIMER, BOOT_FLIP)),
     ("Game Extras", "Music, themes, video modes and saved progress", (MUSIC_MODE, AUDIO_PROFILE, THEMES, IMAGE_SET,

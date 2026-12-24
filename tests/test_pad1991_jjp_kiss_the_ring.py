@@ -124,7 +124,7 @@ def test_the_gate_shuts_and_opens_on_the_proc_thread_never_under_a_running_award
     assert "if (hold_wanted) award_sync();" in tick
     assert tick.index("if (hold_wanted) award_sync();") < tick.index("pthread_mutex_unlock(&mu);")
     held = _body(c, "static long award_held(int i)")
-    assert "HELD OFF the game's award %s: \\\"%s\\\" is running (%u refused; asked by %s)" in held
+    assert "HELD OFF the game's award %s: \\\"%s\\\" is running%s (%u refused; asked by %s)" in held
     assert "return 0;" in held
 
 

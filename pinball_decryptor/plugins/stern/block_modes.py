@@ -283,6 +283,7 @@ from ...core import row_marks as RM
 from ...core import block_change as BC
 from ...core import block_vars as BV
 from ...core import block_watch as BW
+from ...core import block_words as BWD
 from . import more_kaiju as MK
 
 BLOCKS_FILE = "blocks.json"
@@ -2233,6 +2234,12 @@ def _check_stack(stack, depth, where, ctx):
         elif op == "log":
             if len(str(b.get("text") or "")) > TEXT_MAX:
                 ctx["out"].append("%s logs more than %d letters." % (where, TEXT_MAX))
+            if b.get("what") == "data":             # PAD-2413: a value or a condition's state, not a line of text
+                v = b.get("value")
+                if not isinstance(v, dict) or v.get("k") not in NUM_KINDS + BOOL_KINDS:
+                    ctx["out"].append("%s writes data in the log, but no data is picked." % where)
+                else:
+                    (_check_bool if v["k"] in BOOL_KINDS else _check_num)(v, where, ctx)
         elif op == "hud_text":
             if b.get("which") not in ("title", "line"):
                 ctx["out"].append("%s writes the HUD's title or line: choose which." % where)
@@ -3132,6 +3139,12 @@ class _Gen:
             elif op == "drain_to_one":             # PAD-733: the flippers off until the extra balls drain, one back
                 out.append(pad + "if (run.on && pm_balls_in_play() > 1 && !pm_drain_to_one()) "
                            "pm_log(\"the extra balls stay: this game cannot take them away\");")
+            elif op == "log" and b.get("what") == "data":      # PAD-2413: "shots = 4", "the mode is lit = yes"
+                v, called = b.get("value"), _c_str(BWD.log_name(b))
+                if isinstance(v, dict) and v.get("k") in BOOL_KINDS:
+                    out.append(pad + 'pm_log("%%s = %%s", %s, (%s) ? "yes" : "no");' % (called, self.cond(v)))
+                else:
+                    out.append(pad + 'pm_log("%%s = %%lld", %s, (long long)(%s));' % (called, self.num(v)))
             elif op == "log":
                 out.append(pad + 'pm_log("%%s", %s);' % _c_str(str(b.get("text") or "")[:TEXT_MAX]))
             elif op == "hud_award" and not self.p["hud"]["on"] and self.p["screen"]:

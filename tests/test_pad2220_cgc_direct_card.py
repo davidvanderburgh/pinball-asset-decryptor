@@ -84,7 +84,8 @@ def test_an_installer_is_still_found_by_its_emmc_img(tmp_path, monkeypatch):
         ["/opt/pinstall/pinstall"], ["/emmc.img", "/lost+found"]])
     got = F.find_card_layout(str(img), "cactus_canyon")
     assert got == {"kind": "installer",
-                   "part": F.find_data_partition(str(img))}
+                   "part": F.find_data_partition(str(img)),
+                   "emmc_path": "/emmc.img"}
     assert got["part"]["start_lba"] == starts[1]
 
 

@@ -123,7 +123,7 @@ def test_the_tab_shows_with_no_code_on_windows(monkeypatch):
     monkeypatch.setattr(preview, "_active", frozenset())
     assert win._gate(mfr)["Visual Pinball"] is True
     # PAD-943 (David): on every manufacturer the app emulates
-    for cap in ("emulate_spike1", "emulate_jjp", "emulate_ap", "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb"):
+    for cap in ("emulate_spike1", "emulate_jjp", "emulate_ap", "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb", "emulate_cgc"):
         other = types.SimpleNamespace(capabilities=types.SimpleNamespace(**{cap: True}))
         assert win._gate(other)["Visual Pinball"] is True, cap
     # not for a manufacturer the Spike 2 emulator does not run

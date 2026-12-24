@@ -1,7 +1,7 @@
 """PAD-1014 (DragonRR): snapping in the Scenes editor.  Snap to grid (on/off, a grid size),
 Snap to other parts (edges and middles of the other pictures, lines of text and the screen),
 and the point of what is dragged that snaps: Auto (any edge or the middle) or one of nine
-handles.  The math is pure functions in text_scenes.js, run here under Node; the canvas puts
+handles.  The math is pure functions in core/snap.js, run here under Node; the canvas puts
 them on every move, box-corner and scale drag (Alt held: none)."""
 
 import json
@@ -85,6 +85,14 @@ def test_snapping_math(tmp_path):
         (tmp_path / "core" / (mod + ".js")).write_text(
             "".join("export const %s = () => null;\n" % n for n in sorted(names)),
             encoding="utf-8")
+    # PAD-2354: the math lives in core/snap.js, which every maker's page shares
+    with open(os.path.join(_TABS, os.pardir, "core", "snap.js"), encoding="utf-8") as f:
+        snap = f.read()
+    (tmp_path / "core" / "snap.js").write_text(snap, encoding="utf-8")
+    for names, mod in re.findall(r"import \{([^}]*)\} from \"\./(\w+)\.js\"", snap):
+        stubs.setdefault(mod, set()).update(n.strip() for n in names.split(",") if n.strip())
+        (tmp_path / "core" / (mod + ".js")).write_text(
+            "".join("export const %s = () => null;\n" % n for n in sorted(stubs[mod])), encoding="utf-8")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     (tmp_path / "run.js").write_text(_RUN, encoding="utf-8")
     run = subprocess.run([shutil.which("node"), str(tmp_path / "run.js")],
@@ -129,13 +137,14 @@ def test_snapping_math(tmp_path):
 def test_canvas_snaps_every_drag_and_offers_the_menu():
     src = _src()
     # every pointer move goes through the snapping, Alt held turns it off
-    assert "snapDrag(dragTo(q, e.clientX, e.clientY, x, y), snapOf(e, q))" in src
+    assert "dragTo(q, e.clientX, e.clientY, x, y), d = snapDrag(to, snapOf(e, q))" in src
     assert "e.altKey" in src
     # the Snap menu is on the bar under the preview
     tree_actions = src[src.index("function TreeActions"):]
     assert "<${SnapButton} />" in tree_actions[:2000]
     # the settings are the viewer's own and kept (and survive storage that throws)
-    assert 'const SNAP_KEY = "pad.scenes.snap"' in src
+    with open(os.path.join(_TABS, os.pardir, "core", "snap.js"), encoding="utf-8") as f:
+        assert 'const SNAP_KEY = "pad.scenes.snap"' in f.read()
 
 
 def test_a_snapped_drop_lands_on_the_line():

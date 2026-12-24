@@ -8,7 +8,8 @@ import os
 import sys
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
+                              PartitionImages, Prerequisite)
+from ...core.usb_update import UsbUpdate
 from .executor import create_executor
 from .games import FUN_FILE_TO_GAME, GAME_DB
 from .pipeline import DecryptPipeline, ModifyPipeline, detect_game
@@ -194,6 +195,9 @@ class BOFManufacturer(Manufacturer):
     display = "Barrels of Fun"
     games = _GAMES
     capabilities = Capabilities(
+        # PAD-2426: a Bon Jovi .fun is a disk image with the game's system
+        # inside.  The older games' .fun is one encrypted file
+        partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         # PAD-2125: the game's Godot screens as a Godot editor project (off
         # by default: recovering the pack adds minutes)
@@ -204,6 +208,9 @@ class BOFManufacturer(Manufacturer):
         replace_text=True,
         # PAD-2160: the Scenes tab lays out the Godot project's scenes
         godot_scenes=True,
+        # Default Settings tab (PAD-2356): the factory settings and high-score
+        # names in the game's own scripts (plugins/bof/settings.py)
+        settings_editor=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,
@@ -256,6 +263,15 @@ class BOFManufacturer(Manufacturer):
         label="Barrels of Fun game files",
         extensions=(".fun",),
     )
+    partition_images = PartitionImages(
+        extensions=(".fun", ".img", ".raw"),
+        noun="game file", label="BoF updates and disk images",
+        field="Game File",
+        hint="The Bon Jovi update (.fun), or a disk image (.img, .raw)",
+        sub="Browse the Bon Jovi update or a disk image: see its partitions "
+            "and files, preview pictures and text, and extract any file or "
+            "folder.",
+    )
     # BOF flows match the upstream DECRYPT_PHASES / MODIFY_PHASES — see
     # plugins/bof/games.py.  5 phases each; the unified contract used to
     # silently clamp to 4.
@@ -272,6 +288,10 @@ class BOFManufacturer(Manufacturer):
     # Godot project, which Extract writes only when its box is ticked
     text_empty_hint = ("Extract again with Godot project ticked: the "
                        "game's text is read from its scenes and scripts.")
+
+    def open_partition_image(self, path):
+        from .explorer import FunImage
+        return FunImage(path)
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from ..stern import godot_text
@@ -439,6 +459,18 @@ class BOFManufacturer(Manufacturer):
                 "but changes can't be built into an installable update yet, so "
                 "editing has no effect for now (see the Image Info window for "
                 "why, and how you can help).")
+
+    def usb_update(self, output_path, original_path):
+        key = detect_game(output_path) or detect_game(original_path or "")
+        if key == "bonjovi":
+            return UsbUpdate(output_path, why=BONJOVI_WHY)
+        if key is None:
+            return UsbUpdate(output_path, why="PAD can't tell which game this update is for. Pick the game's own "
+                                              ".fun file on the Extract tab, then try again.")
+        return UsbUpdate(
+            output_path, GAME_DB[key]["fun_file"],
+            steps=("Plug the stick into the machine and follow the update on its screen.",
+                   "Pull the stick out when the update is done."))
 
     def write_install_help(self):
         return ("1. Copy the output .fun file to a USB drive (FAT32).\n"

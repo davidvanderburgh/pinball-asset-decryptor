@@ -80,3 +80,5 @@ tools/padvm/*.c text eol=lf
 tools/padvm/*.h text eol=lf
 tools/padvm/*.py text eol=lf
 tools/padvm/s1/*.c text eol=lf
+# the same file as the Spike 2 SDK's, byte for byte (test_pad2293_mode_boards)
+tools/jjp_emu/mode_board.h text eol=lf

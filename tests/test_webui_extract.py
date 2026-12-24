@@ -157,8 +157,9 @@ def test_stern_eras(tmp_path, era, label, cats, capture):
         assert st["input_label"] == label
         assert len(st["categories"]) == cats
         assert st["capture_cap"] is capture
-        # PAD-1998: a Spike 3 card in the reader is read in place too
-        sd = era in ("spike2", "spike3")
+        # PAD-1998: a Spike 3 card in the reader is read in place too,
+        # PAD-2385: and a Spike 1 card
+        sd = era in ("spike2", "spike3", "spike1")
         assert st["direct"] is sd
         assert st["identify"] is sd
         assert st["read_card"] is sd

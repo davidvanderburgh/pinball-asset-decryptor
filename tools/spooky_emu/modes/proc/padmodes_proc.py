@@ -2879,6 +2879,8 @@ def _runtime_class(base):
                                                      "running": _running_modes,
                                                      "side": lambda g: self.pad_side_key()}), modes)
             self.blocks.store = SAVED["store"]                         # PAD-2133: None when the row is off
+            if self.blocks.clock is not None:                          # PAD-2392: Try it watches: one clock for all
+                globals()["time"] = self.blocks.clock
             want_all = any("valid_playfield" in m.get("start_on", ()) for m in modes) or any(
                 m["blocks"].any_switch() for m in self.blocks.modes) or IDLE["on"]      # PAD-2164: every switch
             names = list(_switch_names(game).values()) if want_all else []

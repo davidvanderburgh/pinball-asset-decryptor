@@ -20,7 +20,7 @@ import shutil
 
 from ...core.ext4_grow import LOOP_PROBE
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
+                              PartitionImages, Prerequisite)
 from . import config, usbstick
 from .games import GAME_DB, detect_iso_game
 from .pipeline import (DecryptionPipeline, DirectSSDDecryptPipeline,
@@ -191,6 +191,8 @@ class JJPManufacturer(Manufacturer):
     display = "Jersey Jack Pinball"
     games = _GAMES
     capabilities = Capabilities(
+        # PAD-2426: a game ISO is a Clonezilla backup of the game disk
+        partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,
         # No Text tab (PAD-2159): the game program is a native ELF sealed by
         # Sentinel LDK, string literals included, so its words can't be
@@ -274,6 +276,14 @@ class JJPManufacturer(Manufacturer):
     input_spec = InputSpec(
         label="JJP game ISOs",
         extensions=(".iso",),
+    )
+    partition_images = PartitionImages(
+        extensions=(".iso", ".img", ".raw"),
+        noun="game file", label="JJP game ISOs and disk images",
+        field="Game File", hint="A game ISO, or a disk image (.img, .raw)",
+        sub="Browse a JJP game ISO or a disk image: see its partitions and "
+            "files, preview pictures and text, and extract any file or "
+            "folder.",
     )
     # JJP standalone flows — see jjp/config.py STANDALONE_PHASES /
     # STANDALONE_MOD_PHASES.  Mod has 7 phases vs. the unified 4-step
@@ -378,6 +388,12 @@ class JJPManufacturer(Manufacturer):
                      reason="Audio processing for Write pipeline",
                      install_hint="apt-get install ffmpeg (in WSL)"),
     )
+
+    def open_partition_image(self, path):
+        from ...core.clonezilla_image import BackupImage
+        return BackupImage(path, read_only=(
+            "JJP game files are encrypted and checked, so they can't be "
+            "replaced here. You can browse and extract them."))
 
     def audio_length_note(self):
         return ("Each replacement plays at its own length, longer or shorter "

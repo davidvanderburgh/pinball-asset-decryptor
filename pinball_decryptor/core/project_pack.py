@@ -22,10 +22,12 @@ from . import mod_transfer as MT
 from . import project_compare as PC
 from . import project_merge as PM
 from . import project_parts as parts
+from .project_layout import KINDS
 
 EXT = ".padpack"
 KIND = "pad-differences"
-VERSION = 1
+#: 2: a pack of another maker's project than Stern's, which says whose it is and what its files are
+VERSION = 2
 MANIFEST = ".padpack.json"
 #: a file of the pack, named in its settings
 TOKEN = "@pack/"
@@ -98,6 +100,8 @@ def _pairs(cmp, rows):
             want = {r["b"] for r in rows if parts.part_of(r["id"]) == part} | {
                 b for r in rows for b in (r.get("plan") or {}).values()}
             out[part] = {b: a for b, a in res["match"].items() if b in want and a}
+    if not cmp.b.layout.listed:                          # a slot is the file at the same place in every project
+        return {}
     ver = cmp.versions[0]
     had = pairs_of(cmp.b.folder) or {}                   # a pack made of a pack
     if ver and out:
@@ -146,10 +150,10 @@ def _scene_pictures(side, card, files, fonts, sheets):
 
 
 def _picture(side, rel, files):
-    files.rels.add("images/" + rel)
+    files.rels.add(side.layout.key(rel))
     files.add(side.file(rel))
     # the project's own copy as well: it is what pairs the picture with the other project's, and gives its size
-    files.add(os.path.join(str(side.folder), "images", *rel.split("/")))
+    files.add(side.layout.path(rel))
 
 
 def _settings(folder, files, cards):
@@ -250,6 +254,14 @@ def _scene_records(folder, out, cards):
     text_manifest.save(out, [r for r in text_manifest.load(folder) if r.get("path") in cards])
 
 
+def _slots(layout, files, only):
+    """Which of the pack's files are pictures, videos and sounds: off Stern the project's folders say it, and a pack is
+    too little of them to tell."""
+    picked = files.rels | set(only.get("video", ())) | {k for kind, k in only.get("audio", ()) if kind == "sound"}
+    at = {arc for _p, arc in files.at.values()}
+    return {k: [r for r in layout.files(k) if r in picked or r in at] for k in KINDS}
+
+
 def write(cmp, ids, path, progress=None, cancel=None):
     """Save the rows *ids* of *cmp* as the pack *path*; returns the pack's :func:`about`."""
     from . import hidden_data
@@ -258,10 +270,10 @@ def write(cmp, ids, path, progress=None, cancel=None):
     if not rows:
         raise PackError("Nothing that can go in a pack is ticked.")
     meter = PC._Meter(progress, cancel)
-    side, folder = cmp.b, str(cmp.b.folder)
+    side, folder, listed = cmp.b, str(cmp.b.folder), cmp.b.layout.listed
     files, only = _Files(folder), _keys(rows)
-    letters = PC._font_letters(folder)
-    fonts = text_colour.fonts_by_key(folder)
+    letters = PC._font_letters(folder) if listed else {}
+    fonts = text_colour.fonts_by_key(folder) if listed else {}
     sheets = {k: {r[7:] if r.startswith("images/") else r for r in text_colour.atlas_rels(f)} for k, f in fonts.items()}
     scenes = set(only.get("scenes", ()))
     themed = {}
@@ -293,30 +305,35 @@ def write(cmp, ids, path, progress=None, cancel=None):
                 files.rels.add(b)
                 files.add(clip)
     cards = scenes | {c for cs in themed.values() for c in cs}
-    _at, used = PC._drawers(side)
+    _at, used = PC._drawers(side) if listed else ({}, {})
     named = cards | {c for rel in only.get("pictures", ()) for c in used.get(rel, ())}
     in_fonts = {f for f, per in letters.items() if set(per.values()) & set(only.get("pictures", ()))} | {
         os.path.basename(b)[:-4] for _n, kind, b in only.get("themes", ()) if kind == "font"}
     named |= {c for c, man in side.trees.items() if in_fonts & {
         o.get("font") for o in ((man or {}).get("objects") or {}).values() if o and o.get("kind") == "Text"}}
-    man = {"kind": KIND, "version": VERSION, "game": MT._game_folder(folder) or "", "game_version": PC.version_of(folder),
+    man = {"kind": KIND, "version": 1 if listed else VERSION,
+           "game": (MT._game_folder(folder) if listed else PC.game_of(folder)) or "", "game_version": PC.version_of(folder),
            "only": only, "pairs": _pairs(cmp, rows), "rows": {k: sum(r["id"].startswith(x) for r in rows)
                                                                 for k, x in ROW_LETTERS.items()}}
+    if not listed:
+        man.update(maker=side.layout.maker, label=side.layout.label(), sam=side.layout.sam)
     part = path + ".part"
     try:
         with tempfile.TemporaryDirectory(prefix="pad_diffpack_") as tmp:
-            for rel in _LISTS:
+            for rel in _LISTS if listed else ():
                 src = os.path.join(folder, *rel.split("/"))
                 if os.path.isfile(src):
                     dst = os.path.join(tmp, *rel.split("/"))
                     os.makedirs(os.path.dirname(dst), exist_ok=True)
                     shutil.copyfile(src, dst)
-            os.makedirs(os.path.join(tmp, "images", "scene_textures"), exist_ok=True)
-            _json(os.path.join(tmp, "images", "scene_textures", "scene_tree.json"),
-                  {c: side.trees[c] for c in sorted(named) if c in side.trees})
-            _scene_records(folder, tmp, cards)
+            if listed:
+                _json(os.path.join(tmp, "images", "scene_textures", "scene_tree.json"),
+                      {c: side.trees[c] for c in sorted(named) if c in side.trees})
+                _scene_records(folder, tmp, cards)
             _json(os.path.join(tmp, SIDE_CAR), _no_paths(dict(
-                _settings(folder, files, cards), **parts.pack(folder, only, files, tmp))))
+                _settings(folder, files, cards), **parts.pack(folder, only, files, tmp, side.layout.maker))))
+            if not listed:
+                man["slots"] = _slots(side.layout, files, only)
             _json(os.path.join(tmp, ".extract_source.json"), {"card_version": man["game_version"]})
             _json(os.path.join(tmp, MANIFEST), man)
             lists = [(os.path.join(d, f), os.path.relpath(os.path.join(d, f), tmp).replace("\\", "/"))

@@ -194,6 +194,7 @@ class JJPManufacturer(Manufacturer):
         # PAD-2426: a game ISO is a Clonezilla backup of the game disk
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,
+        mod_transfer=True,
         # No Text tab (PAD-2159): the game program is a native ELF sealed by
         # Sentinel LDK, string literals included, so its words can't be
         # found or patched; edata holds pictures, clips, sounds and fonts,

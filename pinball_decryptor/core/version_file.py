@@ -106,3 +106,70 @@ def check(mfr, project, old_file, new_file):
         raise UpdateRefused("%s is %s, and this machine already runs %s: pick the newer version."
                             % (name, label(new), label(old)))
     return (label(old) if old["game"] else ""), label(new), new["version"]
+
+
+def noun(mfr):
+    """What this maker calls the file a new version comes as: "install ISO", "update file"..."""
+    from . import machines
+    if getattr(mfr, "_era", "") == "sam":       # parity: dispatch, a SAM game's update is a code file and no card
+        return "code file"
+    return machines.noun(mfr.key)
+
+
+def file_types(mfr):
+    """The Browse filter for a new version's file."""
+    from ..webui.extract_helpers import input_filetypes
+    return input_filetypes(mfr)
+
+
+def other_games(mfr, project, own_file, picked):
+    """The first of the *picked* files that no project of *own_file*'s game can move onto, in words, or ""."""
+    own = identify(mfr, own_file, project)
+    for path in picked:
+        why = refuse(mfr, path, project)
+        if why:
+            return why
+        new = identify(mfr, path)
+        if own["game"] and new["game"] != own["game"]:
+            return "%s is %s, and this project is %s: pick a file of the same game." % (
+                os.path.basename(path), label(new), own["title"])
+    return ""
+
+
+def _free_folder(folder, path):
+    """*folder*, or the next "folder 2" when it holds the finished extract of another file: Barrels of Fun names every
+    version of a game the same, and an old extract must not stand in for the new version's."""
+    from . import extract_source, mod_port
+    out, n = folder, 1
+    while mod_port.has_baseline(out) and extract_source.other_card_recorded(out, path):
+        n += 1
+        out = "%s %d" % (folder, n)
+    return out
+
+
+def port_jobs(mfr, project, paths, out_dir, workspace=""):
+    """:func:`.mod_port.plan_ports` for these makers: each folder and build says its version, and each build has the
+    name the machine's updater takes. *workspace*: the new project's folder, for an update."""
+    from . import mod_port
+    jobs = mod_port.plan_ports(project, paths, out_dir)
+    taken = set()
+    for job in jobs:
+        raw = job["raw"]
+        stem, ext = os.path.splitext(os.path.basename(raw))
+        version = identify(mfr, raw, project)["version"]
+        named = stem
+        if version and version not in stem.replace("_", "."):
+            named = "%s %s" % (stem, version)
+        if workspace:
+            job["workspace"] = workspace
+        elif named != stem:
+            job["workspace"] = os.path.join(out_dir, named + mod_port.EXTRACT_SUFFIX)
+        job["workspace"] = _free_folder(job["workspace"], raw)
+        name = "%s - %s%s" % (named, os.path.basename(os.path.normpath(project)) or "mods", ext)
+        name = mfr.write_name_for(raw, mfr.force_write_ext(name))
+        if os.path.normcase(name) in taken:
+            root, e = os.path.splitext(name)
+            name = "%s (%d)%s" % (root, len(taken) + 1, e)
+        taken.add(os.path.normcase(name))
+        job["output"] = os.path.join(out_dir, name)
+    return jobs

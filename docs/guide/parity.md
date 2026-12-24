@@ -98,7 +98,7 @@ The last row is how much of what could apply each platform has.
 | Keep decoded sounds for the next extract | · | · | · | · | · | · | · | · | · | · | · | PAD-2390 | ✓ | · | PAD-2390 | · | · |
 | Project on the card |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Modes in a mod pack | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
-| Transfer to a new version | PAD-2364 | PAD-2364 | · | PAD-2364 | · | PAD-2364 | PAD-2364 | PAD-2364 | PAD-2364 | · | PAD-2364 | ✓ | ✓ | PAD-2364 | PAD-2364 | · | · |
+| Transfer to a new version | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Fast multi-boot build and update |  |  | · |  | · |  | PAD-2408 |  |  | · |  | PAD-2408 | ✓ |  | · | · | · |
 | My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Captions |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
@@ -111,7 +111,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 68% | 67% | 29% | 58% | 15% | 70% | 81% | 41% | 73% | 15% | 75% | 97% | 100% | 53% | 79% | 15% | 36% |
+| **Share of what applies** | 69% | 69% | 29% | 59% | 15% | 71% | 82% | 42% | 74% | 15% | 76% | 97% | 100% | 54% | 82% | 15% | 36% |
 
 Why a cell is · (can't apply there):
 

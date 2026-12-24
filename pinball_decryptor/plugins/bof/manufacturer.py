@@ -204,6 +204,7 @@ class BOFManufacturer(Manufacturer):
         # inside.  The older games' .fun is one encrypted file
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
+        mod_transfer=True,
         # PAD-2125: the game's Godot screens as a Godot editor project (off
         # by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),

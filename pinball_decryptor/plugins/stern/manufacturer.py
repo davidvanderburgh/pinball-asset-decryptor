@@ -276,6 +276,7 @@ _SAM_CAPS = Capabilities(
     capture=True,
     write=True,
     modpack=True,
+    mod_transfer=True,
     replace_audio=True,
     replace_image=True,
     dmd_shades=True,
@@ -301,6 +302,7 @@ _SPIKE1_CAPS = Capabilities(
     # PAD-2162: custom modes, compiled into that same grown program (tools/padvm/s1)
     spike1_modes=True,  # parity: the Spike 1 era's own rules host; Spike 2 and 3 have their own mode makers
     modpack=True,
+    mod_transfer=True,
     replace_audio=True,
     audio_level_offset=True,
     # PAD-869: every word on the DMD is a string in the game program (the

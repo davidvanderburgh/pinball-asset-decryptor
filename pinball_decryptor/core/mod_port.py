@@ -102,7 +102,7 @@ def run_ports(jobs, extract, transfer, stage, write, log, cancel):
             if not job.get("build", True):
                 # PAD-2209: the new project only; its card is built later
                 log("The new project is made at %s. Check it, then build "
-                    "the card on its Write tab." % job["workspace"], "info")
+                    "it on its Write tab." % job["workspace"], "info")
                 results.append((job, "ok", detail or ""))
                 continue
             stage(job["workspace"])
@@ -129,7 +129,7 @@ def run_ports(jobs, extract, transfer, stage, write, log, cancel):
     return results
 
 
-def summarize(results):
+def summarize(results, noun="card image"):
     """Human summary of a :func:`run_ports` result set, one line per target,
     ready for the completion dialog and the log."""
     lines = []
@@ -148,6 +148,6 @@ def summarize(results):
         else:
             lines.append("%s: FAILED - %s" % (name, detail))
     n_ok = sum(1 for _j, s, _d in results if s == "ok")
-    head = "Ported the project onto %d of %d card image(s)." % (
-        n_ok, len(results))
+    head = "Ported the project onto %d of %d %s(s)." % (
+        n_ok, len(results), noun)
     return head + "\n\n" + "\n".join(lines)

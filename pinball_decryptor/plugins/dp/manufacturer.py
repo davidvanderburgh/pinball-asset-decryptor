@@ -24,6 +24,7 @@ class DutchPinballManufacturer(Manufacturer):
         # The Big Lebowski's updates are ZIPs of files, with no partitions
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=True,
+        mod_transfer=True,
         # PAD-2119: the Video Modes tab; its Make the machine's files writes the folder the Multi-boot tab's
         # Video mode row puts in the multi-boot update (core/video_mode/deliver.py).
         video_modes=True,

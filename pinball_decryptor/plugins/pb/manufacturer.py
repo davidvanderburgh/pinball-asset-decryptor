@@ -27,6 +27,7 @@ class PBManufacturer(Manufacturer):
         # PAD-2426: the ISOs are Clonezilla backups of the game disk
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=True, iso=True,
+        mod_transfer=True,
         replace_audio=True,
         transcribe=True,  # PAD-2360: the words as each sound's comment
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124

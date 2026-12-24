@@ -423,10 +423,11 @@ class Capabilities:
     # Mod-transfer path: surfaces a "Transfer Mods to New Version" section on the
     # (shared) Mod Pack tab that pulls a user's pending Replace edits from an OLD
     # extract folder onto the current new-version one, reconciling layout changes
-    # (see core.mod_transfer).  Set True only for plugins where a new firmware
-    # version ships a re-laid-out card and mods are worth carrying over — Stern
-    # Spike 2, whose audio is index-numbered (idxNNNN.wav) and must be matched by
-    # sound content, not index.  Off elsewhere (the section is hidden).
+    # (see core.mod_transfer), and "Update to <version>" on My machines.  Stern
+    # Spike 2 and 3 match sounds by content inside the card; every other maker
+    # goes by the extract's file names and stock checksums (PAD-2364,
+    # core.version_pairing, laid out by :meth:`Manufacturer.version_layout`).
+    # Off: the section is hidden.
     mod_transfer: bool = False
     # Partition-explorer path: surfaces the "Partition Explorer" tab, which
     # lists the partitions of a disk image, a backup or an update file, browses

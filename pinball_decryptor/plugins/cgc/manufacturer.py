@@ -25,6 +25,7 @@ class CGCManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
+        mod_transfer=True,
         transcribe=True,
         # PAD-2361: Auto-name music.  Pulp Fiction plays shortened cuts of
         # real songs (Jungle Boogie, You Never Can Tell) as pfmusic_sound_nnn.

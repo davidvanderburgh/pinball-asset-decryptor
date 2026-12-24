@@ -5,7 +5,7 @@
 Serves the app from <repo> on scratch settings and scratch mode folders, one maker at a time, with a scratch project
 of test tones and test clips at the game's own names (made here; nothing of a maker's is copied). Shoots
 <prefix>_audio_<maker>.png (the right-click menu of a song), <prefix>_video_<maker>.png (of a clip; not AP),
-<prefix>_attract_<maker>.png and <prefix>_lights_bof.png. A tab the maker does not have is shot as the page the app
+<prefix>_attract_<maker>.png, <prefix>_lights_bof.png and <prefix>_videomode_bof.png (the Modes tab). A tab the maker does not have is shot as the page the app
 opens in its place. Nothing is written to a card.
 """
 import hashlib
@@ -61,7 +61,7 @@ def make_project(root, maker, m):
         names = [n for n in port["sounds"] if n.endswith("_main")][:3] + list(port["sounds"])[:m["sounds"]]
         rels = ["1.15/assets/%s/%s/%s.wav" % ("music" if n.endswith("_main") else "sound", n, n) for n in names]
     for k, rel in enumerate(rels):
-        tone(os.path.join(root, *rel.split("/")), 3 if k == 0 else 1, 330 + 60 * k)
+        tone(os.path.join(root, *rel.split("/")), 24 if k == 0 else 1, 330 + 60 * k)
     if m["video"]:
         dst = os.path.join(root, *m["video"].split("/"))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -154,6 +154,17 @@ def shoot(repo, out, prefix, maker, pw):
             menu_shot(page, clip, pic("video"), "[Rr]andom")
             page.keyboard.press("Escape")
             page.keyboard.press("Escape")
+        if maker == "bof":                                  # a mode that plays a video mode: its button, then one made
+            api("ui.select_tab", "modes")
+            time.sleep(5)
+            new = page.get_by_role("button", name="New video mode", exact=True)
+            print("  video mode buttons", new.all_inner_texts(), flush=True)
+            if new.count():
+                new.first.click()
+                time.sleep(2)
+                print("  menu:", [t.strip() for t in page.locator("[role=menuitem]").all_inner_texts()][:12], flush=True)
+            page.screenshot(path=pic("videomode"))
+            page.keyboard.press("Escape")
         if prefix == "before":                              # no such tab: the Make group's own page
             api("ui.select_tab", "modes")
             time.sleep(5)
@@ -172,7 +183,8 @@ def shoot(repo, out, prefix, maker, pw):
             if maker == "bof":
                 api("ui.select_tab", "lights")
                 time.sleep(4)
-                print("  new show", api("lights.new_show", "rainbow"), flush=True)
+                from pinball_decryptor.plugins import maker_lights as ML
+                print("  new show", api("lights.new_show", "rainbow", ML.song_slot(song.rsplit("-", 1)[0])), flush=True)
                 time.sleep(4)
                 page.screenshot(path=pic("lights"))
         print(maker, "page errors:", errors, flush=True)

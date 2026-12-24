@@ -2346,7 +2346,7 @@ HELP_CONTENT = {
          "Speaker lights: Batman 66, Deadpool, Dungeons & Dragons, Elvira's House of Horrors, Foo Fighters Pro, "
          "Godzilla, James Bond 007, Jaws, Jurassic Park, Star Wars, Uncanny X-Men and Venom. On the other games "
          "the page says why not."),
-        ("Jersey Jack, Spooky and Pinball Brothers",
+        ("Jersey Jack, Spooky, Pinball Brothers and Barrels of Fun",
          "The page makes shows for these games' cabinet and backbox lights too. On a Jersey Jack game it is called "
          "**Hot rails**, Jersey Jack's name for the light strips along the cabinet. The shows are kept with the "
          "game's modes and go onto the card with them. Pick the game's card on **Select card** first."),
@@ -5223,6 +5223,8 @@ PREVIEW_HELP["modes"]["Video Modes"] += [
         "- **Barrels of Fun and The Big Lebowski:** **Make the machine's files…** takes the game's update and makes "
         "the mode's folder. Pick that folder in the Video mode row of the Multi-boot tab, and the multi-boot "
         "update carries the mode.\n"
+        "- **A mode of your own on Barrels of Fun:** **New video mode** on the Modes tab makes a mode that plays "
+        "one. The game holds the ball while it plays, and Write puts it on with your other modes.\n"
         "- **American Pinball:** **Make the machine's files…** takes the game's code package and makes the same "
         "package with the mode in it.\n"
         "- **Pinball Brothers:** **Make the machine's files…** takes the game's update and makes a small update the "

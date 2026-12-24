@@ -208,6 +208,8 @@ def _random_clips(mfr):
     from pinball_decryptor.core.registry import Manufacturer
     if mfr.key == "stern":                      # parity: the clips are drawn by the Spike 2 and Spike 3 mode runtime
         return mfr.current_era in ("spike2", "spike3")
+    if mfr.key == "ap":                         # parity: Houdini draws every animation from pictures: no clip to swap
+        return False
     return type(mfr).video_variants_offer is not Manufacturer.video_variants_offer
 
 
@@ -325,10 +327,6 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Music modes": [("PAD-2358", _PROC)],
-    "Attract": [("PAD-2358", _PROC)],
-    "Random clips": [("PAD-2358", _PROC)],
-    "Expression Lights": [("PAD-2358", _PROC)],
     "Auto-transcribe": [("PAD-2425", ["Pedretti"])],
     "Callouts by voice": [("PAD-2425", ["Pedretti"])],
     "Modes in a mod pack": [("PAD-2363", _OTHERS + ["CGC", "Spike 1"])],
@@ -377,6 +375,10 @@ CANT = [
      "a Funhouse 2.0 update is a plain zip, with no disk image to look inside"),
     ("Save card as image", {"JJP", "DP"},
      "the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy"),
+    ("Expression Lights", {"AP", "DP"},
+     "Houdini and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
+    ("Random clips", {"AP"},
+     "Houdini draws its animations from pictures, so there is no clip to swap"),
     ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
      "these have no Replace tabs to open while an Extract runs"),
     ("Scenes", {"JJP", "PB", "Pedretti", "DP"},

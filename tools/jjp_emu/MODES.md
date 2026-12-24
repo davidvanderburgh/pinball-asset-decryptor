@@ -640,8 +640,8 @@ Where it runs:
 
 ## Your photos, clips and text cards in attract (PAD-2136)
 
-The same idea as Stern's Attract tab (plugins/stern/attract_items.py), for JJP, Spooky and
-Pinball Brothers games. The owner's pictures, clips and text cards play full screen on black,
+The same idea as Stern's Attract tab (plugins/stern/attract_items.py), for JJP, Spooky,
+Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball games. The owner's pictures, clips and text cards play full screen on black,
 as a round, every `attract_every` seconds while the game sits in attract.
 
 - Files live in the title's mode folder, named alone. The Attract tab copies a picked file in,
@@ -660,6 +660,10 @@ Runtimes:
 - Spooky: P-ROC, Unity and Godot titles. On Unity any coin-door button keeps items away for
   300 s, as the game has no service-menu signal. Not on pinHeck titles: their dot-matrix display is run
   by its own chip, with no files to show. Not on Alice Cooper: its screen is a separate player.
+- Barrels of Fun (PAD-2358): the Godot runtime Looney Tunes uses, `pad_modes.gd`: `png`, `jpg` and `ogv`.
+- American Pinball's Houdini (PAD-2358): the P-ROC runtime, `padmodes_proc.py`: `png`, `jpg` and `mp4`.
+- Dutch Pinball's The Big Lebowski (PAD-2358): `padmodes_dp.py`: `png`, and `cdmd`, the game's own clip format, which
+  the app makes from any clip up to 120 seconds long.
 
 
 ## Balls and coils (PAD-1353)
@@ -1590,7 +1594,9 @@ runs out, it gives the lights back to the game. It is `jjp_lights.c`; it runs ev
 its log lines start `light show` in jjpmodes.log. The cabinet strips on Godfather sit on the CAB board, which only the
 Collector's Edition has, so an SE or LE paints none of them (`light shows: 0 of 449 lights on this machine`).
 The same file plays on Spooky (P-ROC `padmodes_proc.py`, Unity `PadLights.cs`) and Pinball Brothers games
-(`tools/padvm/pb_lights.h`). On titles without cabinet lights (Wonka, Godot and pinHeck Spooky titles) the tab says so.
+(`tools/padvm/pb_lights.h`), and on Barrels of Fun (`godot/lightshow.gd`, PAD-2358): the lights in the speaker panel, and
+on Dune the topper's too. On titles without cabinet lights (Wonka, Godot and pinHeck Spooky titles, Houdini, The Big
+Lebowski) the tab says so.
 
 ## Random clips (PAD-2135)
 
@@ -1619,7 +1625,9 @@ The same `padclips.h` runs in Pinball Brothers' `padvm_pbio.so` (its open family
 (the open family's GOT entries in every library the game loads, rescanned as Unity loads more). Spooky's Rick and
 Morty (P-ROC) loads each extra beside the clip at boot and the clip's key gives the pick (`padmodes_proc.py`), and
 Looney Tunes (Godot) swaps the player's stream when it joins and again each time it is hidden between showings
-(`pad_modes.gd`; the attract player joins once per boot). The pinHeck titles (Jetsons,
+(`pad_modes.gd`; the attract player joins once per boot). Barrels of Fun uses the same runtime, and its one long-lived
+player is watched as well (PAD-2358). The Big Lebowski (`padmodes_dp.py`) loads each extra at boot, cut or held to the
+length of the game's own clip, which its timing counts on. Houdini draws from pictures and has no clips. The pinHeck titles (Jetsons,
 Domino's, Rob Zombie) and Alice Cooper (its screen is a separate Unity player) say why on the Video tab instead.
 
 ## Music modes and sounds (PAD-2134)

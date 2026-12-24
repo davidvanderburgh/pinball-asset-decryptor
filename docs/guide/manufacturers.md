@@ -13,8 +13,8 @@ and [Multi-boot cards](multi-boot.md).
 - **Reads:** `.pkg` (AES-256-CBC encrypted ZIP)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
-  Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network,
-  Visual Pinball
+  Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video Modes,
+  Network, Visual Pinball
 - **Inside the tabs:** Auto-transcribe, Music ID
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
@@ -36,8 +36,8 @@ and [Multi-boot cards](multi-boot.md).
 - **Reads:** `.fun`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
-  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Video
-  Modes, Network, Visual Pinball
+  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
+  Video Modes, Network, Expression Lights, Visual Pinball
 - **Inside the tabs:** Auto-transcribe
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
@@ -209,8 +209,8 @@ per scene.
 - **Reads:** The Big Lebowski: `.zip` (full + delta updates); Alice: `.img` (Clonezilla auto-installer)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
-  Default Settings, Compare, Emulate, Multi-boot, Modes, Video Modes,
-  Network, Visual Pinball
+  Default Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video
+  Modes, Network, Visual Pinball
 - **Inside the tabs:** Apply Delta, Direct SSD, Auto-transcribe
 
 - **Unencrypted.** Both games ship plain files.

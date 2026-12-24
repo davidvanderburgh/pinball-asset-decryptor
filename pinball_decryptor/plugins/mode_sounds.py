@@ -1,4 +1,4 @@
-"""Music modes and sound options kept in a title's mode folder (PAD-2134): Jersey Jack, Spooky and Pinball Brothers.
+"""Music modes and sound options kept in a title's mode folder (PAD-2134): every maker but Stern whose games run modes.
 
 Stern's Audio-tab sound features (:mod:`.stern.sound_modes`, :mod:`.stern.jukebox`) on the makers whose games carry
 PAD's mode runtime:

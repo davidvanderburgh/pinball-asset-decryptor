@@ -68,6 +68,9 @@ if [ -z "$pid" ]; then
     exit 0
 fi
 echo "running=1"
+# which game this is: a Restart game is a new one (PAD-2348). The number alone
+# does not say so, a saved boot brings its own back; the start time does.
+echo "game_id=$pid.$(sed 's/.*) //' "/proc/$pid/stat" 2>/dev/null | cut -d' ' -f20)"
 
 read -r cpu rss <<<"$(ps -o pcpu=,rss= -p "$pid" 2>/dev/null)"
 echo "cpu=${cpu:-0}"

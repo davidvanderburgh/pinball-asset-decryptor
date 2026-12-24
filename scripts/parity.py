@@ -146,6 +146,11 @@ def _warm_start(mfr):
     return warm_start.offered(mfr)
 
 
+def _boot_steps(mfr):
+    from pinball_decryptor.core import boot_steps
+    return boot_steps.offered(mfr)
+
+
 CORE_ROWS = [
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
@@ -161,6 +166,7 @@ CORE_ROWS = [
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Pick while extracting", _while_extracting),
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
+    ("Emulator boot shown as steps", _boot_steps),       # PAD-2348 Stern Spike 2 first
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2

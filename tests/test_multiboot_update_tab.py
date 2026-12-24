@@ -21,6 +21,9 @@ from tests.test_multiboot_tab import (  # noqa: E402
 def _no_wsl_home_probe(monkeypatch):
     monkeypatch.setattr(multiboot_core, "wsl_home", lambda: "/home/x")
     monkeypatch.setattr(multiboot_core, "wsl_account", lambda: ("x", "/home/x"))
+    # an earlier test's real app may have asked this PC for the runtime, which puts "-d <name>" in every argv
+    from pinball_decryptor.core import runtime
+    monkeypatch.setattr(runtime, "_STATUS_CACHE", {"when": 0.0, "value": None})
 
 
 # ------------------------------------------------------------------ argv

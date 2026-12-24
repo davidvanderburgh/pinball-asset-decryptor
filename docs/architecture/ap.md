@@ -106,14 +106,14 @@ The extracted directory mirrors the ZIP exactly (the game tree, e.g. `procgame/`
 
 ### Output naming
 
-The output path is whatever the caller passes; the user is told to name it like the original — `<game>-gamecode_YYYY.MM.DD.pkg` ([pipeline.py:170](../../pinball_decryptor/plugins/ap/pipeline.py#L170)). Because the receiving machine never verifies a signature, a rebuilt package installs identically to an official one.
+The output path is whatever the caller passes; the user is told to name it like the original — `<game>-gamecode_YY.MM.DD.pkg` ([pipeline.py:170](../../pinball_decryptor/plugins/ap/pipeline.py#L170)). Because the receiving machine never verifies a signature, a rebuilt package installs identically to an official one.
 
 ### Install instructions
 
 From `write_install_help` ([manufacturer.py:62](../../pinball_decryptor/plugins/ap/manufacturer.py#L62)):
 
 1. Copy the output `.pkg` to a USB drive formatted FAT32.
-2. Name it like the original (`<game>-gamecode_YYYY.MM.DD.pkg`).
+2. Name it like the original (`<game>-gamecode_YY.MM.DD.pkg`).
 3. Insert the USB drive and run **CODE UPDATE** from the coin-door menu.
 4. The machine decrypts, unzips, and reboots into the new code.
 

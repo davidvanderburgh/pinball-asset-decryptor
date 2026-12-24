@@ -304,6 +304,8 @@ class TeamMixin:
                     "  •  %s (%s's)" % (r["label"], r["owner"]) for r in clash)):
             return False
         self._flush_tabs()
+        if not self._tm_keep(folder):
+            return False
 
         def work(progress, cancel):
             return TS.receive(folder, parts, progress=progress)

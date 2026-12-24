@@ -2,10 +2,12 @@
 
     python scripts/shot_pad2337.py <repo> <out dir> <project with callouts.csv> [--prefix before|after]
                                     [--card NAME] [--era spike2|spike3] [--find WORD]
+                                    [--program ELF --program-name pokemon_le-0_87_0]
 
 Serves the app from <repo> on scratch settings with a copy of the project (its wavs are not needed) and shoots
 <prefix>_playopts.png, <prefix>_svcmenu.png and, where the app has it, <prefix>_words.png with a word search typed in.
-A Spike 3 project (PAD-2399): --card pokemon_le-0_88_0_spike3.Release.64G.sdcard-secure.raw --era spike3."""
+A Spike 3 project (PAD-2399): --card pokemon_le-0_88_0_spike3.Release.64G.sdcard-secure.raw --era spike3.
+With no such card on this PC, --program hands the Service menu tab the game's program, as an earlier read would."""
 import json
 import os
 import shutil
@@ -39,7 +41,11 @@ def main():
     with open(settings, "w", encoding="utf-8") as f:
         json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern",
                    "manufacturers": {"stern": {"extract_output": project, "write_assets": project, "extract_input": card}}}, f)
-    env = {"PYTHONPATH": site.getusersitepackages(), "PAD_TITLE_CACHE": os.path.join(scratch, "titles.json"),
+    titles = os.path.join(scratch, "titles")
+    if option("--program", ""):
+        os.makedirs(os.path.join(titles, "menu_programs"))
+        shutil.copyfile(option("--program", ""), os.path.join(titles, "menu_programs", option("--program-name", "") + ".elf"))
+    env = {"PYTHONPATH": site.getusersitepackages(), "PAD_TITLE_CACHE": titles,
            "PYTHONUSERBASE": os.path.join(os.environ.get("APPDATA", ""), "Python")}
     proc, url = webui_shot.start_server(
         settings, scratch, app_cmd=[sys.executable, os.path.join(repo, "Pinball Asset Decryptor.pyw")], extra_env=env)

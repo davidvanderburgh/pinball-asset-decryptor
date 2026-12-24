@@ -564,6 +564,10 @@ order, named by what they show where the card says so (High Scores,
 Replay At, the champions...). Put your own photos, clips and text cards
 between them with **Add**, each for as many seconds as you like.
 
+**Play** shows the attract mode screen by screen, without sound, and lights the
+row on show. The screen times are measured for Godzilla LE 1.16, LE 1.17 and
+Pro 1.17; other games may differ a little from the machine.
+
 For a whole new game of your own, **Replace the game's attract** takes off
 every screen of the game's except its high score and champion screens, and
 puts a title card of yours first (type your game's name on it, PRESS START
@@ -576,7 +580,8 @@ result before you Write.
 
 The **Start Menu** tab lays out the menu that both flipper buttons open in
 attract. Drag its entries and folders on the map, and set how long the menu
-waits before it closes. The tab's **?** explains each control.
+waits before it closes. **Play** on the preview steps through the menu with its
+countdown running. The tab's **?** explains each control.
 
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.

@@ -2035,6 +2035,10 @@ HELP_CONTENT = {
     ],
     # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)
     "Start Menu": [
+        ("Play", [
+            "**Play** on the preview presses the right flipper every 2 seconds while the countdown runs. **Stop** "
+            "ends it.",
+        ]),
         ("What it's for", [
             "The menu the player opens by pressing both flipper buttons in attract, where they pick the kind of game "
             "to play. Lay out everything on it here: the game's own entries, co-op's games and your own folders, and "
@@ -2194,6 +2198,9 @@ HELP_CONTENT = {
         ]),
     ],
     "Attract": [
+        ("Play",
+         "**Play** shows the attract mode screen by screen and lights the row on show. The arrows step one "
+         "screen back or on. The preview has no sound."),
         ("What it's for",
          "Stern Spike 2. Put your own photos, clips and text cards between the screens the game shows in "
          "attract mode, each for as long as you like. The page lists the game's own attract screens in "

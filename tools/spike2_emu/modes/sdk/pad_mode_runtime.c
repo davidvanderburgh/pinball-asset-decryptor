@@ -1054,11 +1054,14 @@ static unsigned score32_points(unsigned player, uint64_t points)
     return (unsigned)(points < room ? points : room);
 }
 
+static void insider_taint(const char *why, int began);   /* PAD-2422: the Insider Connected gate's section */
+
 uint64_t pm_score_add(unsigned player, uint64_t points)
 {
     pm_addr f32 = fn("score_add32"), f = fn("score_add");
     unsigned n;
     if (player < 1 || player > 4) return 0;
+    insider_taint("a mode of ours scores", 0);         /* PAD-2422 */
     if (f32) {
         n = score32_points(player, points);
         return n ? ((unsigned (*)(unsigned, unsigned))(unsigned long)f32)(player, n) : 0;
@@ -1076,6 +1079,7 @@ uint64_t pm_score_sub(unsigned player, uint64_t points)
     pm_addr s32 = data("scores32"), s64 = data("scores"), f32 = fn("score_add32"), f = fn("score_add");
     uint64_t have = pm_score(player), take = points < have ? points : have;
     if (player < 1 || player > 4 || !take) return 0;
+    insider_taint("a mode of ours takes points", 0);   /* PAD-2422 */
     if (s32) {                           /* the table pm_score reads: the game's own RW data */
         if (!maps_has(s32, 16, MAP_R)) return 0;
         ((unsigned *)(unsigned long)s32)[player - 1] = (unsigned)(have - take);
@@ -1249,6 +1253,7 @@ int pm_begin(void)
         return 0;
     }
     if (running != current) {
+        insider_taint("a mode of ours begins", 1);     /* PAD-2422 */
         running_as[0] = 0;
         refused_forget();
         begun++;
@@ -1392,6 +1397,7 @@ int pm_begin_layer(unsigned priority, unsigned flags)
             pm_log("not started: %d modes of ours already run over the base mode - the most at once", LAYERS_MAX);
         return 0;
     }
+    insider_taint("a mode of ours begins", 1);         /* PAD-2422 */
     i = n_layers++;
     layers[i].m = current;
     layers[i].prio = priority;
@@ -7738,6 +7744,7 @@ int pm_multiball_start(unsigned balls, unsigned ballsave_s)
 {
     unsigned r, arg3;
     if (!multiball_ok() || !pm_in_game()) return 0;
+    insider_taint("a mode of ours plays one of the game's own", 0);     /* PAD-2422 */
     if (balls < 2) balls = 2;
     if (balls > 6) balls = 6;
     if (ballsave_s > 120) ballsave_s = 120;
@@ -7799,6 +7806,7 @@ int pm_extra_ball(void)
         return 0;
     }
     if (!pm_in_game() || extra_ball_tilted()) return 0;
+    insider_taint("a mode of ours plays one of the game's own", 0);     /* PAD-2422 */
     if (*cnt >= 9) return 0;
     if (fn("extra_ball_award")) {   /* the game's own award: its audit, the player's count, the shoot-again lamp, and
                                        its own limits (AD_EXTRA_BALL_LIMIT...): 1 given, 2 refused for points, 0 not */
@@ -11078,6 +11086,7 @@ int pm_game_wizard(int n, int how)
         say("game wizard %d: not one of the game's mini-wizards the port names (1-%d)", n, wizards_n);
         return 0;
     }
+    insider_taint("a mode of ours plays one of the game's own", 0);     /* PAD-2422 */
     name = wizard_name(n);
     p = pm_player();
     if (!pm_in_game() || p < 1 || p > 4) {
@@ -13230,7 +13239,9 @@ static void hl_tick_begin(void);               /* PAD-1789: the health numbers, 
 static void hl_tick_end(void);
 static void on_tick_timed(pm_reg *r);           /* PAD-1789: on_tick, timed (the end of this file) */
 static void dex_slots(void);                    /* PAD-2177: catchable species (dex.cfg) */
+static int dex_pools_on;                         /* PAD-2422: the encounter pools are the card's */
 static int dex_wanted(void);                    /* PAD-2177: dex.cfg has species for the first tick */
+static void insider_tick(void);                 /* PAD-2422: the Insider Connected gate */
 static void icn_tick(void);                     /* PAD-2389: the power-up notice that Insider Connected is off */
 
 static void on_tick(pm_reg *r)
@@ -13277,6 +13288,7 @@ static void on_tick(pm_reg *r)
     quiet_tick();                             /* PAD-2339: the quiet hours' start and end */
     EACH_MODE(m) if (m->tick) HL_CB(m, m->tick());
     current = 0;
+    insider_tick();                           /* PAD-2422: after the modes', so a mode that ended is over */
     icn_tick();                               /* PAD-2389: before gfx_tick, which takes an ended notice down */
     gfx_tick();                               /* PAD-1655: a drawing mode's end takes its pictures off the glass */
     flist_stale();                            /* Simon (2026-12-13): the practice list's held BACK and its end */
@@ -15784,6 +15796,7 @@ int pm_game_mode_start(unsigned id)
      * whose starts take no arguments (they set their own first, as the mini-wizards' do, PAD-473); never on a machine */
     if (!block_obj[id] && !place_fn[id] && !(getenv("PAD_TEST_PLAIN_START") && *getenv("PAD_TEST_PLAIN_START") == '1'))
         return 0;
+    insider_taint("a mode of ours plays one of the game's own", 0);     /* PAD-2422 */
     pm_snprintf(key, sizeof key, "block_start_%u", id);
     if (!(f = place_check[id] ? place_from[id] : fn(key))) return 0;   /* PAD-715: a check's mode, its own start */
     say("place: the game's %s (mode %u) started for a test (its START at 0x%08" PMA ", object 0x%08" PMA ")", place_name(id),
@@ -18808,14 +18821,6 @@ static int attract_asks(void)
     return got;
 }
 static int attract_wanted(void) { return attract_asks() & 1; }
-
-/* PAD-1746 (DoomWalrus666: "I would NOT want this to restrict Insider Connected"): what attract.cfg asks holds
- * Insider Connected back - its items do, as PAD-782 chose; a flipper code's set alone on a card of no modes does not */
-static int attract_holds(void)
-{
-    int a = attract_asks();
-    return (a & 2) || ((a & 1) && !(a & 4));
-}
 
 /* PAD-1407: every entry's test made ours (the ones carrying items have theirs already), so a hidden screen says no and
  * each screen is said the first time it comes up */
@@ -25009,7 +25014,7 @@ static void buttons_arm(void)
  *                             menu_settings.py puts the row on a spare setting): co-op only while it says On
  *   only                      (round 2) the card carries no modes (the build says so: the prebuilt runtime always
  *                             holds the form mode's reader, so the runtime cannot count them): with a setting and no
- *                             attract item, Insider Connected is held back only while it says On (insider_while)
+ *                             attract item, no co-op, team or Enhanced game can be started while it says Off
  * A teammate joins when Start adds a player while the button is held, in a one-player game (then any Start in that
  * co-op game): the game's own add runs (credits, its own hooks, the most players it allows) and counts the player, so
  * the teammate has a score panel of its own. A plain Start in a one-player game adds a competing player as the game
@@ -31131,9 +31136,7 @@ static void team_menu_arm(void);              /* PAD-1052, with the start menu's
 #define COOP_USER_ENTRY 20u                  /* a player's entry: the uuid (16 bytes) and its flags word */
 static pm_addr cu_mgr;                      /* coop.cfg `users`: the user manager (a PIE's moved by game_base) */
 static unsigned cu_off[2];                  /* ... and its two tables' fields */
-static unsigned cu_award;                   /* coop.cfg `achievements`: the game's achievement award */
 static unsigned cu_g, cu_p;                 /* the game's player cu_g holds player cu_p's entry now (0: as made) */
-static unsigned cu_awards_held;
 
 /* the entries' place in table t for player p (1..4): t + 20p + 4 (tests lift it verbatim). PAD-1326: the same on
  * Spike 3 (Star Wars ELG 1.10's lookup at 0x277e10: umaddl x0, #20, player, #4) */
@@ -31408,8 +31411,6 @@ static void coop_name_arm(void)
     coop_icon_arm();                                          /* PAD-1315 */
 }
 
-static int on_coop_award(pm_reg *r);       /* below the Insider Connected gate */
-
 static void coop_users_arm(void)
 {
     if (cu_mgr && (!maps_has(cu_mgr + cu_off[0], sizeof(pm_addr), MAP_R)
@@ -31420,13 +31421,6 @@ static void coop_users_arm(void)
         say("co-op insider: the teammate up has the game's player's Insider login (manager 0x%08" PMA ", +0x%x +0x%x)",
             cu_mgr, cu_off[0], cu_off[1]);
         coop_name_arm();                                      /* PAD-1267 */
-    }
-    if (cu_award) {
-        if (is_game_process(cu_award) && hook_veto(cu_award, on_coop_award))
-            say("co-op insider: the game's achievement award (0x%08x) is refused while Insider Connected is held back",
-                cu_award);
-        else
-            say("co-op insider: the achievement award 0x%08x could not be hooked", cu_award);
     }
 }
 
@@ -32436,12 +32430,6 @@ static void coop_line(const char *s)
         if (cu_mgr) cu_mgr += (pm_addr)game_base;                       /* PAD-1326: a PIE's (0 on Spike 2) */
         return;
     }
-    if (str_starts(s, "achievements ")) {                                 /* PAD-1108: the award */
-        p = s + 13;
-        cu_award = (unsigned)number(&p, &ok);
-        if (!ok) cu_award = 0;
-        return;
-    }
     if (str_starts(s, "left ")) { p = s + 5; coop_left = (unsigned)number(&p, &ok); if (!ok) coop_left = 0; return; }
     if (str_starts(s, "action ")) { p = s + 7; coop_action = (unsigned)number(&p, &ok); if (!ok) coop_action = 0; return; }
     if (str_starts(s, "lane ")) { p = s + 5; coop_lane = (unsigned)number(&p, &ok); if (!ok) coop_lane = 0; return; }
@@ -32463,34 +32451,19 @@ static void coop_line(const char *s)
     if (str_starts(s, "styles rows")) coop.rows = 1;         /* Simon (2026-12-02): the three rows alone */
 }
 
-/* round 2: the CO-OP PLAY row's live value from coop.cfg when the card carries no modes ("only"), read before the gate
- * is armed (0: none - a card with modes keeps the whole gate) */
-static int coop_cfg_only;                        /* PAD-1443: coop.cfg says `only` (the card carries no modes) */
-static pm_addr coop_setting_wanted(void)
+/* PAD-2422: coop.cfg says `only`: the card carries co-op and no modes, so nothing but co-op can score of its own */
+static int coop_cfg_alone(void)
 {
     static char raw[1024];
     long n = -1, i;
     unsigned k;
-    pm_addr v = 0;
-    const char *p;
-    int ok, only = 0, sw = 0;
     for (k = 0; k < sizeof COOP_FILES / sizeof COOP_FILES[0] && n < 0; k++)
         n = pm_read_file(COOP_FILES[k], raw, sizeof raw - 1);
     if (n <= 0) return 0;
     raw[n] = 0;
-    for (i = 0; i < n; i++) {
-        if (i && raw[i - 1] != '\n') continue;
-        if (str_starts(raw + i, "only")) only = 1;
-        if (str_starts(raw + i, "switch")) sw = 1;     /* Simon: an Off / On row - the gate holds per game */
-        if (str_starts(raw + i, "setting ")) {
-            p = raw + i + 8;
-            v = (pm_addr)number(&p, &ok);
-            if (!ok) v = 0;
-        }
-    }
-    coop_cfg_only = only;
-    /* Simon: with an Off / On row the gate is PAD-1443's per game - Off, no game is one of ours, so all report */
-    return only && v && !sw ? setting_addr(v) : 0;                 /* PAD-1326: a PIE's (0 on Spike 2); PAD-1382: or a shared one */
+    for (i = 0; i < n; i++)
+        if ((!i || raw[i - 1] == '\n') && str_starts(raw + i, "only")) return 1;
+    return 0;
 }
 
 /* coop.cfg asks for co-op: the card takes the runtime's whole gate, as attract items do */
@@ -36360,24 +36333,46 @@ static int achq_find(pm_addr begin)
     return -1;
 }
 
-/* round 2 (PAD-1017, DoomWalrus666): on a card of co-op and nothing else, the gate holds back only while the service
- * menu's CO-OP PLAY is not Off (PAD-1073: Classic or Enhanced, the word at insider_while): Off, the card's Insider Connected is the game's own -
- * the game plays stock then. 0: the whole gate, always (a card with modes). */
-static pm_addr insider_while;                     /* PAD-1326: an address */
-/* PAD-1443 (daveyvandy: "always have it available and if you select it then you don't send anything to insider
- * connect"): a card of co-op and nothing else with no CO-OP PLAY row holds back per GAME - a game played as one of
- * ours (a co-op, team or ENHANCED game, or the start menu's cursor on one of our entries as its session begins) keeps
- * its session, high scores, events and achievement awards on the machine; a Standard game is the game's own */
-static int insider_per_game;
-static int insider_game_held;                     /* this game's session began as one of ours, or became one */
-static int insider_gated;                         /* PAD-2389: insider_arm's hooks are in: 1 it can hold back, -1 a card of
-                                                   * an attract flipper code's set alone, which holds nothing back */
+/* PAD-2422 (DoomWalrus666: "Insider connected should ONLY be disabled for custom game modes, NOT simply having custom
+ * modes on the card"): the gate holds back per GAME, on every card. A game is held from the moment something of ours takes
+ * part in it - a mode of ours begins, scores, or hands the player one of the game's own; a co-op, team or ENHANCED game; a
+ * practice game - to its end and past it: its session's end and its high scores are sent once it is over. Every other game
+ * is the game's own on Insider Connected. Only added Pokemon (dex.cfg) change every game, so that card holds them all.
+ *
+ * What a hold belongs to is the game's own count of game starts (event game_start), not its session_start message: that one
+ * may be built after a mode has begun, and Godzilla's Start + Left begins a new game with no game over. */
+#define INSIDER_CARRY_MS 2000ul                   /* a ball start dispatched just before its game_start (Iron Maiden) */
+static volatile int insider_held;                 /* something of ours took part in this game */
+static volatile int insider_late;                 /* the game before it was held, and this one's session has not begun:
+                                                   * what goes out now is that game's */
+static volatile unsigned long insider_held_ms;    /* when a mode of ours last began in it */
+static unsigned insider_game;                     /* the game_start count the two belong to */
+static int insider_whole;                         /* added Pokemon: every game is held */
+static int insider_award;                         /* the game's achievement award is hooked (icnotice.cfg) */
+static int insider_gated;                         /* PAD-2389: insider_arm's hooks are in */
 #define INSIDER_SESSION_START "/api/v3/game/session_start"
 
-/* 1 when the gate holds back now (tests lift it verbatim) */
-static int insider_holding(unsigned while_at, unsigned value)
+/* a game_start since the hold was made (tests lift it verbatim): the hold is the last game's, unless it is so fresh that
+ * its mode began on this very game's first ball */
+static void insider_new_game(unsigned game, unsigned long now)
 {
-    return !while_at || coop_row_mode(value) != 0u;          /* PAD-1073: Classic or Enhanced */
+    if (game == insider_game) return;
+    insider_game = game;
+    if (!insider_held) return;
+    if (now - insider_held_ms < INSIDER_CARRY_MS) return;
+    insider_held = 0;
+    insider_late = 1;
+}
+
+/* something of ours takes part in the game being played: the rest of it is held (tests lift it verbatim) */
+static void insider_taint(const char *why, int began)
+{
+    if (!insider_gated || !(pm_in_game() || pm_player())) return;
+    insider_new_game(chg_game_now(), pm_ms());
+    if (began) insider_held_ms = pm_ms();
+    if (insider_held) return;
+    insider_held = 1;
+    say("insider: %s - the rest of this game stays off Insider Connected", why);
 }
 
 /* PAD-1449: a game of ours that is still the game's own for Insider Connected: Standard or a challenge while its style
@@ -36401,22 +36396,28 @@ static int coop_game_now(void)
         || (tm.kind && team_pick_live(tm.pending, tm.seen_ms, pm_ms()));
 }
 
-/* PAD-1443: the gate holds back now - a card with modes always; a co-op card with the row while it is not Off; a co-op
- * card without it while this game is one of ours (a teammate joining mid-game holds the rest of it back) */
+static int msel_alone(void);             /* PAD-2004 (below): a card of PRACTICE MODE and nothing else */
 static int msel_insider(void);           /* PAD-2004 (below): -1 not MODE SELECT's say, else 1 hold / 0 not */
 static void msel_session_start(void);    /* PAD-2004 round 5 (below): a game's session begins */
+/* the gate holds back now */
 static int insider_holding_now(void)
 {
     int ms = msel_insider();
-    if (ms >= 0) return ms;
-    if (insider_while)
-        return insider_holding(1, *(volatile const unsigned *)(unsigned long)insider_while);
-    if (!insider_per_game) return 1;
-    if (!insider_game_held && coop_teammates() && !coop_insider_free()) {
-        insider_game_held = 1;
-        say("insider: this game became one of ours - the rest of it stays off Insider Connected");
-    }
-    return insider_game_held;
+    if (insider_whole || ms > 0) return 1;
+    insider_new_game(chg_game_now(), pm_ms());
+    if (!insider_late && !insider_held && coop_teammates() && !coop_insider_free())
+        insider_taint("this game became a co-op, team or Enhanced game", 0);     /* PAD-1443: a teammate joined */
+    return insider_held || insider_late;
+}
+
+/* every tick, after the modes' own: a mode that began out of a game (the start menu's pick) and plays into it */
+static void insider_tick(void)
+{
+    int k = chg.pick - CHALLENGE_OWN;
+    if (!insider_gated || !pm_in_game()) return;
+    if (any_ours()) insider_taint("a mode of ours runs", 0);
+    else if (k >= 0 && k < N_OWN_CHALLENGE && !own_challenge[k].stock && chg.pick_game == chg_game_now())
+        insider_taint("the start menu began a mode of ours", 0);
 }
 
 static void on_agent_header(pm_reg *r)
@@ -36424,21 +36425,52 @@ static void on_agent_header(pm_reg *r)
     const char *s = (const char *)(unsigned long)r[1];
     if (s && s[0] == '/') str_copy(insider_endpoint, sizeof insider_endpoint, s, INSIDER_ENDPOINT_MAX - 1);
     else insider_endpoint[0] = 0;
-    if (str_starts(insider_endpoint, INSIDER_SESSION_START)) msel_session_start();   /* PAD-2004 round 5 */
-    if (insider_per_game && str_starts(insider_endpoint, INSIDER_SESSION_START)) {   /* PAD-1443: a game begins */
-        insider_game_held = coop_game_now();
-        say("insider: a game's session begins - %s", insider_game_held
-            ? "one of ours (co-op, team or ENHANCED): it stays off Insider Connected"
-            : "a Standard game: Insider Connected as the game always has");
+    if (!str_starts(insider_endpoint, INSIDER_SESSION_START)) return;
+    msel_session_start();                                           /* PAD-2004 round 5 */
+    insider_new_game(chg_game_now(), pm_ms());
+    insider_late = 0;                                               /* what goes out from here is this game's */
+    if (!insider_held && (coop_game_now() || (own_pending >= 0 && !own_challenge[own_pending].stock))) {
+        insider_held = 1;                                           /* PAD-1443: picked on the start menu */
+        insider_held_ms = pm_ms();
     }
+    say("insider: a game's session begins (game %u) - %s", insider_game, insider_whole || insider_held
+        ? "not a Standard game: it stays off Insider Connected"
+        : "a Standard game so far: Insider Connected as the game always has");
+}
+
+/* the card has modes: a mode file, or a mode built into the object itself (the SDK's own way) */
+static int insider_mode_files(void)
+{
+    static const char *const f[] = { "/usr/local/padmode/mode.cfg", "/dump/mode.cfg" };
+    const struct pm_mode *m;
+    char c[2];
+    unsigned k;
+    EACH_MODE(m) if (!m->name || __builtin_strcmp(m->name, "mode")) return 1;
+    for (k = 0; k < sizeof f / sizeof f[0]; k++)
+        if (pm_read_file(f[k], c, 1) > 0) return 1;
+    return 0;
+}
+
+/* no mode of ours can score on this card: co-op, PRACTICE MODE, attract screens or records alone. Asked at the first
+ * query - MODE SELECT is armed after the gate */
+static int insider_no_modes(void)
+{
+    static int is = -1;
+    if (is < 0)
+        is = coop_cfg_alone() || msel_alone() || !insider_mode_files();
+    return is;
 }
 
 static int on_agent_begin(pm_reg *r)
 {
     int i;
     unsigned n;
-    if (!insider_holding_now()) return 0;                           /* CO-OP PLAY Off, or a Standard game */
-    if (insider_achq >= 0 && r[2] == (unsigned)insider_achq) {      /* PAD-698: the achievement list */
+    int query = insider_achq >= 0 && r[2] == (unsigned)insider_achq;
+    /* PAD-698: the achievement list. PAD-2422: asked for out of any game, so what decides is whether an award can be
+     * refused later, in a game that is held (on_insider_award) */
+    if (query && insider_award && !insider_whole) return 0;
+    if (!(query && !insider_no_modes()) && !insider_holding_now()) return 0;
+    if (query) {
         n = ++insider_achq_held;
         if (n == 1)
             say("insider: the achievement query (message type %d) is not sent - the game has no "
@@ -36459,20 +36491,47 @@ static int on_agent_begin(pm_reg *r)
     return 1;
 }
 
-static pm_addr coop_setting_wanted(void);        /* PAD-1017 round 2, below */
+static int coop_cfg_alone(void);                 /* PAD-1017 round 2, below */
 static int attract_wanted(void);                 /* PAD-782, below */
 
-/* PAD-1108: the game's achievement award (coop.cfg `achievements`): refused while the gate holds back - the game shows
- * no NEW INSIDER ACHIEVEMENT! for a list it was given before CO-OP PLAY went on */
-static int on_coop_award(pm_reg *r)
+/* PAD-1108: the game's achievement award (icnotice.cfg `award`, a link address): refused while the gate holds back */
+static const char *const INSIDER_FILES[] = { "/usr/local/padmode/icnotice.cfg", "/dump/icnotice.cfg" };
+static unsigned insider_awards_held;
+
+static int on_insider_award(pm_reg *r)
 {
     unsigned n;
     (void)r;
-    if (!insider_holding_now()) return 0;                           /* CO-OP PLAY Off, or a Standard game */
-    n = ++cu_awards_held;
+    if (!insider_holding_now()) return 0;
+    n = ++insider_awards_held;
     if (n == 1 || !(n & (n - 1)))
-        say("co-op insider: an achievement award refused while Insider Connected is held back (%u so far)", n);
+        say("insider: an achievement award refused - this game stays off Insider Connected (%u so far)", n);
     return 1;
+}
+
+static void insider_award_arm(void)
+{
+    static char raw[8192];
+    long n = -1, i;
+    unsigned k;
+    pm_addr at = 0;
+    const char *p;
+    int ok;
+    for (k = 0; k < sizeof INSIDER_FILES / sizeof INSIDER_FILES[0] && n < 0; k++)
+        n = pm_read_file(INSIDER_FILES[k], raw, sizeof raw - 1);
+    if (n > 0) raw[n] = 0;
+    for (i = 0; i < n; i++) {
+        if ((i && raw[i - 1] != '\n') || !str_starts(raw + i, "award ")) continue;
+        p = raw + i + 6;
+        at = (pm_addr)number(&p, &ok);
+        if (!ok) at = 0;
+        else at += (pm_addr)game_base;                /* PAD-1326: a PIE's (0 on Spike 2) */
+    }
+    insider_award = at && is_game_process(at) && hook_veto(at, on_insider_award);
+    if (insider_award)
+        say("insider: the game's achievement award (0x%08" PMA ") is refused in a game that is held", at);
+    else
+        say("insider: %s", !at ? "the card names no achievement award" : "the achievement award could not be hooked");
 }
 
 /* 1 = the gate is up. 0 = this port cannot keep scores off Insider Connected, or (PAD-698) the
@@ -36499,38 +36558,16 @@ static int insider_arm(void)
         insider_achq = -1;
         return 0;
     }
-    {   /* round 2: a card of co-op and nothing else holds back only while CO-OP PLAY says On */
-        pm_addr at = coop_setting_wanted();           /* the card carries no modes ("only") */
-        int row = at && !attract_holds() && maps_has(at, 4, MAP_R);
-        int per_game = !row && !at && coop_cfg_only && !attract_holds();
-        /* PAD-1750: a set alone holds nothing back, so the boot line must not say score reports stay here */
-        int none = !row && !per_game && !at && !coop_wanted() && !rec_wanted() && attract_wanted() && !attract_holds();
-        if (none)
-            say("insider: the gate is hooked but holds nothing back (agent_header 0x%08" PMA ", agent_begin 0x%08"
-                PMA ", the achievement query is message type %d at 0x%08" PMA "): a card of an attract flipper code's "
-                "set and no modes - score reports, achievements and the rest of Insider Connected are the game's own",
-                fn("agent_header"), fn("agent_begin"), insider_achq, insider_achq_at);
-        else
-            say("insider: score reports stay on this machine (the game session, high scores and game "
-                "events; agent_header 0x%08" PMA ", agent_begin 0x%08" PMA "), and the game gets no achievements to "
-                "award (the achievement query, message type %d, loaded at 0x%08" PMA ", is held back); the login "
-                "and the rest of Insider Connected are untouched", fn("agent_header"), fn("agent_begin"),
-                insider_achq, insider_achq_at);
-        if (row) {
-            insider_while = at;
-            say("insider: a card of co-op and nothing else - all of that only while the service menu's CO-OP PLAY "
-                "says On (value at 0x%08" PMA ", now %s); Off, Insider Connected is the game's own",
-                at, insider_holding(at != 0, *(volatile const unsigned *)(unsigned long)at) ? "On" : "Off");
-        } else if (per_game) {                        /* PAD-1443: no row - per game */
-            insider_per_game = 1;
-            say("insider: a card of co-op and nothing else - all of that only for a game played as one of ours "
-                "(co-op, team or ENHANCED, picked on the start menu or joined); a Standard game is the game's own on "
-                "Insider Connected");
-        } else if (none) {
-            insider_per_game = 1;                     /* PAD-1746: no game is ever one of ours - none is held back */
-        }
-        insider_gated = none ? -1 : 1;
-    }
+    insider_award_arm();
+    insider_whole = dex_wanted() || dex_pools_on;
+    insider_gated = 1;
+    say("insider: the gate is in (agent_header 0x%08" PMA ", agent_begin 0x%08" PMA ") - %s; the login and the rest of "
+        "Insider Connected are untouched", fn("agent_header"), fn("agent_begin"), insider_whole
+        ? "added Pokemon change every game, so no game's session, high scores or events are sent"
+        : "a game that a mode, co-op, teams or practice takes part in keeps its session, high scores and events on this "
+          "machine; every other game is sent as always");
+    say("insider: the achievement query (message type %d, loaded at 0x%08" PMA ") is %s", insider_achq, insider_achq_at,
+        insider_whole ? "not sent" : insider_award ? "sent" : "sent only on a card without modes: an award could not be refused");
     return 1;
 }
 
@@ -43010,6 +43047,7 @@ static void dex_pools_arm(long n)
             return;
         }
     if (pool_mapped) mprotect(blk, (rows * 8 + 0xfffUL) & ~0xfffUL, 1);
+    dex_pools_on = 1;
     say("pools: %lu encounter rows (%lu filled) at %p, the game's own block has room for 242; %u bases, %u sizes "
         "repointed", rows, filled, (void *)blk, nanc, npin);
 }
@@ -44502,6 +44540,8 @@ static void msel_session_start(void)
     if (msel.armed) say("practice mode: a game's session begins - %s", msel_game_held
         ? "a practice game: it stays off Insider Connected" : "not a practice game: Insider Connected as ever");
 }
+
+static int msel_alone(void) { return msel.armed && msel.only; }
 
 static int msel_insider(void)
 {
@@ -47188,18 +47228,19 @@ static void ftq_after_arm(void)
  * icnotice.cfg beside the runtime (core/ic_notice.py has the words, plugins/stern/ic_notice.py writes the file):
  *   only                       the card carries nothing that holds Insider back but Offline Insider
  *   gfx <file>                 the picture set with the font
- *   <when> <kind> <words>      a line of the panel, in order. when: every (each game is held back), row (co-op's, while
- *                              CO-OP PLAY is not Off), game (co-op's games alone), offline (Offline Insider).
+ *   award <address>            the game's achievement award, for the gate (insider_award_arm)
+ *   <when> <kind> <words>      a line of the panel, in order. when: every (each game is held back: added Pokemon), game
+ *                              (PAD-2422: the games added content takes part in), offline (Offline Insider).
  *                              kind: title, text, why
- * Which of the four shows is not the file's to say: it is read off the gate itself, so a card whose gate never went in,
- * or whose CO-OP PLAY is Off, shows nothing. Start, a game, or anybody else drawing ends it. */
+ * Which of them shows is not the file's to say: it is read off the gate itself, so a card whose gate never went in, or a
+ * card of co-op alone whose CO-OP PLAY is Off, shows nothing. Start, a game, or anybody else drawing ends it. */
 #define ICN_MS     15000ul
 #define ICN_FRAME_MS 250ul                 /* the most one frame counts for */
 #define ICN_LINES  48
 #define ICN_AGENT  "/usr/local/padinsider/padagent"          /* core/offline_insider.py's BIN */
-enum { ICN_NONE, ICN_EVERY, ICN_ROW, ICN_GAME, ICN_OFFLINE };
+enum { ICN_NONE, ICN_EVERY, ICN_GAME, ICN_OFFLINE };
 static const char *const ICN_FILES[] = { "/usr/local/padmode/icnotice.cfg", "/dump/icnotice.cfg" };
-static const char *const ICN_WHEN[] = { "", "every ", "row ", "game ", "offline " };
+static const char *const ICN_WHEN[] = { "", "every ", "game ", "offline " };
 static const struct pm_mode *gfx_drawer;                     /* the drawn screens' section, below */
 static volatile unsigned gfx_drawn;                          /* the same: frames shown with a mode's pictures on them */
 static struct {
@@ -47210,14 +47251,15 @@ static struct {
     struct { unsigned char when, kind; const char *s; } line[ICN_LINES];      /* kind 0 title, 1 text, 2 why */
 } icn;
 
-/* which notice this card's Insider Connected asks for (tests lift it verbatim). gated: insider_gated; practice: a card
- * of PRACTICE MODE alone, which holds back only a practice game */
-static int icn_pick(int offline, int gated, int practice, int row, int row_holds, int per_game)
+/* which notice this card's Insider Connected asks for (tests lift it verbatim). gated: insider_gated; whole: added
+ * Pokemon; practice: a card of PRACTICE MODE alone, which holds back only a practice game; off: a card of co-op alone
+ * whose CO-OP PLAY is Off */
+static int icn_pick(int offline, int gated, int whole, int practice, int off)
 {
     if (offline) return ICN_OFFLINE;
-    if (gated <= 0 || practice) return ICN_NONE;
-    if (row) return row_holds ? ICN_ROW : ICN_NONE;
-    return per_game ? ICN_GAME : ICN_EVERY;
+    if (gated <= 0) return ICN_NONE;
+    if (whole) return ICN_EVERY;
+    return practice || off ? ICN_NONE : ICN_GAME;
 }
 
 static int icn_wanted(void) { return icn.on; }
@@ -47310,10 +47352,12 @@ static void icn_tick(void)
     const char *why;
     if (!icn.on || icn.done) return;
     if (!icn.asked) {
-        int fd = open(ICN_AGENT, O_RDONLY), row = insider_while != 0, when;
+        int fd = open(ICN_AGENT, O_RDONLY), when, k;
         if (fd >= 0) close(fd);
-        when = icn_pick(fd >= 0, insider_gated, msel.armed && msel.only, row,
-                        row && insider_holding(1, *(volatile const unsigned *)(unsigned long)insider_while), insider_per_game);
+        when = icn_pick(fd >= 0, insider_gated, insider_whole, msel_alone(),
+                        coop_cfg_alone() && !coop.teams_always && !coop_switched_on());
+        for (k = 0; k < icn.n && icn.line[k].when != when; k++) ;
+        if (k == icn.n) when = ICN_NONE;            /* the card has no words for it: what it carries holds nothing back */
         icn.asked = 1;
         icn.last = pm_ms();
         icn.drawn = gfx_drawn;

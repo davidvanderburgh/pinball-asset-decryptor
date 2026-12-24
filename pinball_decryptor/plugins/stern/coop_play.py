@@ -617,8 +617,7 @@ def project_title(project, probe=False):
 def cfg_text(game_elf, awards=None, characters=None, sites=(), values=None, setting=0, only=False, port=None):
     """``coop.cfg`` for the card whose game program is *game_elf* (bytes): co-op on, the right flipper button,
     (round 2) *setting*, the CO-OP PLAY row's live value, when the service menu switches it; *only* when the card
-    carries no modes (then the Insider Connected gate holds back only while CO-OP PLAY says On; PAD-1443: with no
-    setting, only for a game played as co-op, a team game or ENHANCED); (PAD-1028) an
+    carries no modes (Insider Connected is held back per game either way, PAD-2422); (PAD-1028) an
     ``award`` line for each award ticked (*awards*: the project's choices, :func:`load_awards`); and (PAD-1031) the
     characters' lines (*characters*: :func:`load_characters`; *sites* / *values*: the port's site names and value
     lines)."""
@@ -822,6 +821,9 @@ def insider_users(game_elf):
 
 def achievement_award(game_elf):
     """The game's achievement award (the one function counting AUD_CONNECTIVITY_ACHIEVEMENTS_GIVEN), or None."""
+    from .adjustments import is_wide
+    if is_wide(bytes(game_elf[:0x40])):
+        return achievement_award_a64(game_elf)
     from . import stock_scan as S, stock_scan_c as SC
     from .mode_framework import audit_add
     from .portchallenge import Elf
@@ -846,8 +848,60 @@ def achievement_award(game_elf):
     return e.text_va + 4 * k
 
 
+def achievement_award_a64(b):
+    """PAD-2422: the same function on a Spike 3 program (its link address), or None. The audit add is the function handed
+    most of the audit ids with an amount of 1; the award is the one place that hands it this id, and starts at the
+    `sub sp` before that call (60 words on every build read: Star Wars, Fallout, Pokemon, AC/DC, Transformers, The
+    Walking Dead)."""
+    import collections
+    import struct
+    from . import mode_records as MR
+    from . import spike3_requests as SR
+    ids = MR.audit_ids_a64(SR.Program(b))
+    aid = ids.get("AUD_CONNECTIVITY_ACHIEVEMENTS_GIVEN")
+    if aid is None:
+        return None
+    phoff = struct.unpack_from("<Q", b, 32)[0]
+    heads = [struct.unpack_from("<IIQQQQQQ", b, phoff + 56 * i) for i in range(struct.unpack_from("<H", b, 56)[0])]
+    code = [h for h in heads if h[0] == 1 and h[1] & 1]                 # PT_LOAD, executable: the largest is .text's
+    if not code:
+        return None
+    _t, _f, off, va, _pa, size = max(code, key=lambda h: h[5])[:6]
+    w = struct.unpack_from("<%dI" % (size // 4), b, off)
+    every, calls, ours = set(ids.values()), collections.Counter(), collections.defaultdict(list)
+    for k in range(6, len(w)):
+        if w[k] & 0xFC000000 != 0x94000000 or 0x52800021 not in w[k - 6:k]:             # bl, after mov w1, #1
+            continue
+        given = [(x >> 5) & 0xFFFF for x in w[k - 6:k] if x & 0xFFE0001F == 0x52800000]  # mov w0, #id
+        if given and given[-1] in every:
+            to = _a64_branch(va + 4 * k, w[k], True)
+            calls[to] += 1
+            if given[-1] == aid:
+                ours[to].append(k)
+    if not calls:
+        return None
+    hits = ours.get(calls.most_common(1)[0][0], [])
+    if len(hits) != 1:
+        return None
+    for k in range(hits[0], max(hits[0] - 90, 0), -1):
+        if w[k] & 0xFFC003FF == 0xD10003FF:                             # sub sp, sp, #n
+            start = va + 4 * k
+            return start if any(_a64_branch(va + 4 * j, w[j], True) == start for j in range(len(w))) else None
+    return None
+
+
+def award_line(game_elf):
+    """PAD-2422: ``icnotice.cfg``'s ``award`` line, or "": the runtime refuses the award in a game it keeps off Insider
+    Connected, so the achievements stay on for every other game."""
+    try:
+        a = achievement_award(game_elf)
+    except Exception:                                                # noqa: BLE001 - a build the finder cannot read
+        a = None
+    return "award 0x%08x" % a if a else ""
+
+
 def insider_lines(game_elf):
-    """coop.cfg's ``users`` and ``achievements`` lines for this program (each left out when not found)."""
+    """coop.cfg's ``users`` line for this program (left out when not found)."""
     out = []
     try:
         u = insider_users(game_elf)
@@ -855,12 +909,6 @@ def insider_lines(game_elf):
         u = None
     if u:
         out.append("users 0x%08x 0x%x 0x%x" % u)
-    try:
-        a = achievement_award(game_elf)
-    except Exception:                                                # noqa: BLE001
-        a = None
-    if a:
-        out.append("achievements 0x%08x" % a)
     return out
 
 

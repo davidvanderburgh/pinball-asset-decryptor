@@ -1130,7 +1130,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
             result = menu_plan(project, game_elf, offline_prof)
         if result is not None:
             from . import ic_notice as ICN
-            ICN.into(result, scratch, offline=offline, dex=bool(dex), only=not dex)
+            ICN.into(result, scratch, offline=offline, dex=bool(dex), only=not dex, game_elf=game_elf)
         return result
     titles = {spec.title for _s, spec in modes}
     if len(titles) > 1:
@@ -1259,7 +1259,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     if battle_row_settings:                          # PAD-2169: the battle's other rows, with the battle
         battle_rows_into(result, scratch, battle_row_settings)
     from . import ic_notice as ICN                   # PAD-2389: last, it reads what the card carries
-    return ICN.into(result, scratch, offline=offline, dex=bool(dex))
+    return ICN.into(result, scratch, offline=offline, dex=bool(dex), game_elf=game_elf)
 
 
 # ---- PAD-1403: the cabinet buttons as shots ---------------------------------------------------------------------

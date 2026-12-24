@@ -95,12 +95,13 @@ def test_the_bar_loads_on_the_images_and_video_pages(tmp_path):
     (tmp_path / "core").mkdir()
     stubs = {}
     for name in ("color.js", "color_pane.js", "images.js", "video.js",
-                 "video_gl.js", "originals.js", "pixel_edit.js"):   # PAD-1547: images.js opens Edit pixels
+                 "video_gl.js", "originals.js", "pixel_edit.js",    # PAD-1547: images.js opens Edit pixels
+                 "clip_cut.js"):                                    # PAD-2344: video.js opens Use part of a clip
         src = _src(name)
         (tmp_path / "tabs" / name).write_text(src, encoding="utf-8")
         for m in re.finditer(r"import \{([^}]*)\}\s*from \"\.\./core/(\w+)\.js\"", src):
             stubs.setdefault(m.group(2), set()).update(
-                n.strip() for n in m.group(1).split(",") if n.strip())
+                n.split(" as ")[0].strip() for n in m.group(1).split(",") if n.strip())
     for mod, names in stubs.items():
         (tmp_path / "core" / (mod + ".js")).write_text(
             "".join("export const %s = () => null;\n" % n for n in sorted(names)),

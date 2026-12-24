@@ -914,8 +914,9 @@ class Paths:
         v = self.told(e, env, own or {})
         return v if isinstance(v, int) else None
 
-    def told(self, e, env, own):
-        """*e* with what *env* knows filled in."""
+    def told(self, e, env, own, later=False):
+        """*e* with what *env* knows filled in; *later* leaves a word the start-up left at 0 as it is, for what
+        the program stores there afterwards."""
         if e is None or isinstance(e, int):
             return e
         if e in env:
@@ -925,20 +926,21 @@ class Paths:
         if e[0] == "+":
             out = e[1]
             for s, x in e[2]:
-                v = self.told(x, env, own)
+                v = self.told(x, env, own, later)
                 if v is None:
                     return None
                 out = plus(out, times(v, s))
             return out
-        a = self.told(e[1], env, own)
+        a = self.told(e[1], env, own, later)
         if a is None:
             return None
         if not isinstance(a, int):
-            return self.told(own[a], env, own) if a in own else (e[0], a)
+            return self.told(own[a], env, own, later) if a in own else (e[0], a)
         c, terms = _parts(e[1])
         if terms and self.mem.word(c & ~3) is not None and not c <= a < self.end(c, min(abs(s) for s, _x in terms)):
             return None
-        return self.load(e[0], a, table=True)
+        got = self.load(e[0], a, table=True)
+        return (e[0], a) if later and got == 0 and self.mem.writable(a) else got
 
     #: every address the program mentions, in order (set by the reader)
     marks = ()

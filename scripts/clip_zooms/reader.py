@@ -1,7 +1,7 @@
 """How far each clip is zoomed, every time the game plays it (PAD-2440).
 
 Spike 2 Godzilla plays most clips through one shared player, and the zoom isn't the clip's: each call
-hands over a crop label with the clip's name. :func:`read` finds those calls in the game program and
+hands over a crop label with the clip's name. :class:`Reader` finds those calls in the game program and
 reads, path by path (:mod:`.prog_paths`), the clip and crop pairs each one can pass. A crop that can't be
 read is said to be unknown, never guessed.
 """
@@ -53,7 +53,8 @@ def _words(e):
 
 class Reader:
     def __init__(self, elf, names, labels, play, prog=None, model=None):
-        from . import prog_paths, prog_start, stock_scan as S
+        from pinball_decryptor.plugins.stern import stock_scan as S
+        from . import prog_paths, prog_start
         self.S, self.names, self.play = S, set(names), play
         self.labels = set(labels)
         self.prog = prog or S.program(elf)
@@ -89,7 +90,15 @@ class Reader:
 
     def start(self, va):
         """Where the function holding *va* starts: its push, or the little before it that callers enter at."""
-        p = self.prog.func_start(va)
+        entries = self._entries()
+        for p in range(va + 4, va + 24, 4):
+            if p in entries:
+                if self._begin(p) <= va:
+                    return self._begin(p)
+                break
+        return self._begin(self.prog.func_start(va))
+
+    def _begin(self, p):
         if p not in self._fn:
             self._fn[p] = next((a for a in range(p, p - 24, -4) if a in self.targets or a in self.slots), p)
         return self._fn[p]
@@ -372,24 +381,29 @@ class Reader:
     def row(self, addr):
         """The names in a list the program keeps in memory it asked for, read at a place that isn't known."""
         from .prog_paths import _parts
-        for scale, term in _parts(addr)[1]:
+        terms = _parts(addr)[1]
+        apart = next((k for k, _t in terms if 4 <= k <= 64), None)
+        for scale, term in terms:
             if scale == 1 and term[0] == "s" and term not in self.paths.given:
                 got = self.listed(addr, term)
                 if got:
                     return got
-            elif scale == 1 and term[0] == "m" and isinstance(term[1], int) and not self.kept(term):
-                return self.copied(self.near_users(term[1]))
+            elif scale == 1 and term[0] == "m" and isinstance(term[1], int) and not any(isinstance(v, int) for v, _f in self.kept(term)):
+                return self.copied(self.near_users(term[1]), apart)
         return set()
 
     def near_users(self, addr):
         return {self.start(x) for v in self.marks_near(addr) if addr - v < 0x80 for x in self.prog.references(v)}
 
-    def copied(self, fns):
-        """The clips in the one table of names the functions *fns* take names from; none when they use two."""
+    def copied(self, fns, apart=None):
+        """The clips in the one table of names the functions *fns* take names from; none when they use two (*apart*: how far apart its
+        names must be, when that is known)."""
         tables = {}
         for fn in fns:
             for at in self.tables().get(fn, ()):
                 tables.setdefault(at, fn)
+        if len(tables) > 1 and apart:
+            tables = {at: fn for at, fn in tables.items() if self._apart(at) == apart}
         if len(tables) != 1:
             return set()
         (at, fn), = tables.items()
@@ -401,6 +415,10 @@ class Reader:
         hits = [(a, v) for a in range(at, end, 4) for v in [self.mem.word(a)] if v and self.clip(v)]
         gaps = {b[0] - a[0] for a, b in zip(hits, hits[1:])}
         return [v for _a, v in hits] if hits and hits[0][0] - at < 16 and len(gaps) < 2 else []
+
+    def _apart(self, at):
+        rows = self._rows_at(at)
+        return next((a - at for a in range(at + 4, at + 256, 4) if self.mem.word(a) == rows[1]), None) if len(rows) > 1 else None
 
     def tables(self):
         """``{function: the tables of clip names it uses}``."""
@@ -585,12 +603,19 @@ class Reader:
                         isinstance(t[1], tuple) and t[1][0] == "s" and t[1] not in self.paths.given
                         for t in atom[1][2]):
                     n = value if name == atom else n
-                n, c = (self.paths.told(x, {}, dict(own)) for x in (n, c))
+                raw = n, c
+                n, c = (self.paths.told(x, {}, dict(own)) for x in raw)
                 pairs, ok = self.pairs(n, c, loop, top, own)
                 if ok:
                     out.update({(p, by): 1 for p in pairs})
-                else:
-                    out.update({x: 1 for x in self.through(n, c, loop, top, own, by, obj, deep + 1)})
+                    continue
+                got = self.through(n, c, loop, top, own, by, obj, deep + 1)
+                if not got and deep < 2:
+                    # a list the start-up left empty and the program fills later
+                    late = [self.paths.told(x, {}, dict(own), True) for x in raw]
+                    if late != [n, c]:
+                        got = self.through(*late, loop, top, own, by, obj, 5)
+                out.update({x: 1 for x in got})
             if out:
                 break
         return list(out)
@@ -644,9 +669,18 @@ class Reader:
         return t if t in self.labels else None
 
     # -- the program --
+    def jumps(self):
+        """The places that end by going straight on into the player (``b``, not ``bl``)."""
+        import numpy as np
+        w = self.prog.tw
+        at = np.nonzero((w >> np.uint32(24) & np.uint32(15)) == 10)[0]
+        to = (w[at] & np.uint32(0xFFFFFF)).astype(np.int64)
+        to = self.prog.tlo + 4 * at + 8 + 4 * np.where(to >> 23, to - (1 << 24), to)
+        return (self.prog.tlo + 4 * at[to == self.play]).tolist()
+
     def jobs(self):
         """``[(function that plays clips, class, this)]``: what :meth:`read` goes through, one by one."""
-        fns = dict.fromkeys(self.start(site) for site in self.prog.callers(self.play))
+        fns = dict.fromkeys(self.start(site) for site in sorted([*self.prog.callers(self.play), *self.jumps()]))
         return [(fn, cls, this) for fn in fns for cls, this in self.contexts(fn)]
 
     def read(self, only=None):
@@ -693,7 +727,3 @@ class Reader:
                 for _s, _t, regs, _top, _own in self.run(caller, frozenset((fn,)), [] if this is None else [this]):
                     self.follow(fn, c2, regs[:4], up + 1, chain + ((caller, c2),))
 
-
-def read(elf, names, labels, prog=None, model=None):
-    from . import clip_full_frame as CF
-    return Reader(elf, names, labels, CF.find(elf).va, prog, model).read()

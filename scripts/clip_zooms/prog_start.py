@@ -56,7 +56,7 @@ class Memory:
 
 def still(elf):
     """The program's memory as its file has it (no start-up code run)."""
-    from . import progreloc
+    from pinball_decryptor.plugins.stern import progreloc
     parts = []
     for off, va, fsz, msz, flg in _loads(elf, progreloc):
         parts.append((va, bytes(elf[off:off + fsz]) + bytes(max(0, msz - fsz)), bool(flg & 2)))
@@ -100,7 +100,7 @@ def imports(elf, mem):
 
 def stubs(elf, mem, lo, hi):
     """``{address in lo..hi: name}`` of the stubs the program calls other libraries' functions through."""
-    from .stock_scan import rot_imm
+    from pinball_decryptor.plugins.stern.stock_scan import rot_imm
     names = {slot: name for slot, name, _t, _v in imports(elf, mem)}
     out = {}
     for a in range(lo & ~3, hi - 8, 4):

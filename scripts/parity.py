@@ -154,6 +154,7 @@ CORE_ROWS = [
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
     ("Phone page", _core("phone_page")),
+    ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("Music modes", _music_modes),
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB

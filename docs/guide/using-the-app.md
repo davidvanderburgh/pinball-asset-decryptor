@@ -664,6 +664,11 @@ card image with every change since the extract, from every session.
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
+- **League night** (Network tab, machines with **Score feed**) runs a night for 2 or more players.
+  Add the players and the machines, pick a format, and PAD draws each round.
+  Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
+- **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
+  It has no key and can't change anything.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
 - **Building again** onto this app's own untouched build updates it in

@@ -181,12 +181,20 @@ def test_a_refused_view_and_a_full_house():
 # ------------------------------------------------------------------------------------------------ the server
 class Hub:
     KEY = "k" * 22
-
     def __init__(self):
         self.pressed, self.watching, self.ticks = [], 0, 0
 
     def key(self):
         return self.KEY
+
+    def phone_on(self):
+        return True
+
+    def league_on(self):
+        return False
+
+    def score_posted(self, address, doc):
+        pass
 
     def state(self):
         return {"title": "Godzilla"}

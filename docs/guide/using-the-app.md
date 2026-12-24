@@ -371,6 +371,11 @@ Pick a clip for any video slot. A clip that isn't a drop-in is converted
 to the slot's format when you build; transparency is kept where the
 original has it.
 
+- **Use part of a clip...** (right-click a video, or **Use part...** above the replacement) keeps only a stretch of a clip and crops its picture to the slot.
+  - Drag the ends under the picture, or type where the part starts and how long it is.
+  - Drag the box on the picture to choose what stays. It has the slot's shape, so there are no black bars. **Whole picture** crops nothing.
+  - **In the slot** shows the result, and **Play the part** plays it.
+  - The part is saved in the project's `Cut clips` folder. Your own file is not changed.
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
 ### What the build does with your clip

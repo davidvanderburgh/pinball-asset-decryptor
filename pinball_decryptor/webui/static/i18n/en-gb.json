@@ -862,6 +862,7 @@
 "color-blind inserts:": "colour-blind inserts:",
 "color-blind inserts: left out - {}": "colour-blind inserts: left out - {}",
 "color-blind inserts: {} colors on the game's RGB inserts, {}": "colour-blind inserts: {} colours on the game's RGB inserts, {}",
+"color-mix(in srgb, var(--tl-c) {}%, transparent)": "colour-mix(in srgb, var(--tl-c) {}%, transparent)",
 "colors corrected": "colours corrected",
 "colors each. Paste each side's line into the column of that side's LED strip for the table, in the DOF Config Tool or your directoutputconfig. NOBOOL makes the game's brightness the strip's.": "colours each. Paste each side's line into the column of that side's LED strip for the table, in the DOF Config Tool or your directoutputconfig. NOBOOL makes the game's brightness the strip's.",
 "colors. Pick a starting point or move a slider to stage one.": "colours. Pick a starting point or move a slider to stage one.",

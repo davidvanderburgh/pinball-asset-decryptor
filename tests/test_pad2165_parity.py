@@ -94,6 +94,7 @@ EXPECTED = {
     "Animated pictures": _S23,
     "Video quality report": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Video source search": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
+    "Partition Explorer": "BoF,DP,JJP,PB,Spooky," + _S23 + ",Spike 1",
     "Random clips": "JJP,PB,Spooky," + _S23,
     "Theme video look and music": "Spike 2",
     "Godot projects": "BoF,Spooky,Spike 3",

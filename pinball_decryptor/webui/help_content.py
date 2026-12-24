@@ -2108,8 +2108,8 @@ HELP_CONTENT = {
             "switched off.",
         ]),
         ("Quiet hours", [
-            "**Quiet Hours** turns the machine down at night. Pick a start time, an end time and a volume on its tile, "
-            "put it in the menu, then Write. On the machine, set **QUIET HOURS** to On in the operator menu (it is Off "
+            "**Quiet Hours** turns the machine down at night. Pick a start time, an end time and a volume beside "
+            "it, put it in the menu, then Write. On the machine, set **QUIET HOURS** to On in the operator menu (it is Off "
             "by default).\n\n"
             "Between the two times the machine plays no louder than your volume, and the knocker and shaker stay off. "
             "At the end time everything is as it was. The hours may pass midnight, and they work when the machine is "
@@ -2669,6 +2669,9 @@ HELP_CONTENT = {
             "an old modded card to reuse, or dump a folder to compare two cards.",
             {"note": "Browsing never changes the card. Only **Replace with…** writes "
                      "to it, and only after you confirm."},
+            {"note": "It also opens game files and disk images from Jersey Jack, "
+                     "Pinball Brothers, Spooky, Dutch Pinball and Barrels of Fun. "
+                     "Files inside backups and signed updates are read-only."},
         ]),
         ("Open and browse",
          "Pick the card in **Card Image** and press **Open**.\n\n"

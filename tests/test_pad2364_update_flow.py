@@ -121,3 +121,10 @@ def test_update_moves_the_project_and_asks_about_what_is_left(tmp_path, monkeypa
     assert staged_changes.load(ws)["audio"] == {"g/a.ogg": str(mine)}
     assert open(os.path.join(ws, "g", "cfg.txt"), "rb").read() == b"my own words"
     assert "Update to Sonic 1.1?" in said and "gone.ogg" in said
+
+
+def test_the_question_names_each_file_under_its_line():
+    from pinball_decryptor.core import game_update
+    _title, words = game_update.question({"carried": [], "clean": False, "modes": "", "left_out": [
+        "Transfer: 1 picture replacement(s) NOT carried:", "    graphics/old.png: gone"]}, build=False)
+    assert "\n  - 1 picture replacement(s) NOT carried:\n      graphics/old.png: gone\n" in words

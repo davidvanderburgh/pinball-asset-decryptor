@@ -149,7 +149,8 @@ def question(report, cap=12, build=True):
         return "Update to %s" % new, "\n".join(lines)
     lines += ["", "These can NOT be carried:"]
     left = report["left_out"]
-    lines += ["  - " + t for t in left[:cap]]
+    for t in left[:cap]:        # an indented line names a file of the line above it
+        lines.append("      " + t.strip() if t.startswith(" ") else "  - " + t.replace("Transfer: ", "", 1))
     if len(left) > cap:
         lines.append("  - and %d more (all of them are in the log)" % (len(left) - cap))
     if report["modes"]:

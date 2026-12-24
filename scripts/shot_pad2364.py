@@ -98,7 +98,8 @@ def main():
     fresh = dict(stock)
     del fresh["graphics/old_topper.png"]
     fresh["sounds/v3/callout_01.wav"] = fresh.pop("sounds/callout_01.wav")
-    ws = os.path.join(work, "Wonka project - Willy Wonka 3.03")
+    from pinball_decryptor.core import game_update
+    ws = game_update.workspace_for(project, "Willy Wonka & the Chocolate Factory 3.03")
     extract(ws, fresh)
     extract_source.write_extract_source(ws, new)
     folder = os.path.join(modes, OLD)

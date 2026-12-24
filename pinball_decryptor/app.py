@@ -13,7 +13,7 @@ from . import __version__
 from .core import build_output, build_queue, desktop, modpack, update_slots, update_splash
 from .core.atomic_file import write_json_atomic
 from .core.config import APP_NAME, SETTINGS_FILE
-from .core.extract_source import write_extract_source
+from .core.extract_source import read_extract_source, write_extract_source
 from .core.messages import (CardMsg, DoneMsg, LinkMsg, LogLineMsg, LogMsg, PhaseMsg,
                             PrereqMsg, ProgressMsg, StepMsg, UiCallMsg)
 from .core.prereqs import check_prerequisite, probes_wsl
@@ -6090,11 +6090,19 @@ class App:
         """Compare *job*'s new extract with *project*, log it, write the full
         list beside the builds and show it on the Mod Pack tab.  Never
         raises: the port goes on without it."""
-        from .core import version_news
+        from .core import version_file, version_news
+        layout = self._version_layout(project)
         try:
             log_cb("Comparing %s with this project's version..."
                    % os.path.basename(job["raw"]), "info")
-            news = version_news.compare(project, job["workspace"])
+            new = {"version": ""}
+            old = ""
+            if layout is not None:
+                new = version_file.identify(self._current_mfr, job["raw"], job["workspace"])
+                src = (read_extract_source(project) or {}).get("input_path") or ""
+                old = version_file.identify(self._current_mfr, src, project)["version"]
+            news = version_news.compare(project, job["workspace"], layout=layout,
+                                        old_version=old, new_version=new["version"])
             if not news.get("new_version") and hasattr(self._current_mfr,
                                                        "card_version"):
                 try:   # an extract with no record of its card: ask the card
@@ -6116,9 +6124,8 @@ class App:
                 log_cb("Couldn't write the list (%s)." % e, "warning")
             page["card"] = os.path.basename(job["raw"])
             modes = getattr(self._current_mfr, "mode_news", None)
-            if self._version_layout(project) is not None:
-                from .core import version_file, version_modes
-                new = version_file.identify(self._current_mfr, job["raw"], job["workspace"])
+            if layout is not None:
+                from .core import version_modes
                 got = version_modes.plan(self._current_mfr, project, job["workspace"], job["raw"], new["version"])
                 page["modes"] = " ".join(t[7:] if t.startswith("Modes: ") else t for _lv, t in got["lines"])
                 if page["modes"]:

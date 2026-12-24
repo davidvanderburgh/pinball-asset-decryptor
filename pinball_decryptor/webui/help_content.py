@@ -2632,8 +2632,8 @@ HELP_CONTENT = {
          "send your pack.\n"
          "- Without internet, the last list is shown."),
         ("Port + build", [
-            "Pick the new **stock card image** (the .raw straight from the manufacturer, "
-            "no extracting by hand) and press **Port + build**: a new firmware, the "
+            "Pick the new **stock version** from the maker (a card image, install ISO or "
+            "update file, no extracting by hand) and press **Port + build**: a new firmware, the "
             "other model (Pro, Premium, LE), or several cards at once.",
             {"flow": [
                 {"icon": "extract", "title": "Extract", "text": "each card"},

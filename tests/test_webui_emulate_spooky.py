@@ -356,7 +356,6 @@ def test_a_dmd_game_runs_in_its_own_window_not_the_rig(rig, monkeypatch, tmp_pat
             self.alive = False
             return 0
 
-    monkeypatch.setattr(subprocess, "Popen", Proc)
     monkeypatch.setattr(tab, "windows_python", lambda *a, **k: "py.exe")
     monkeypatch.setattr(tab.rigslot, "hidden", lambda: False)
     # the Windows / Linux road: a Mac refuses these (the in_box tests below)
@@ -366,6 +365,7 @@ def test_a_dmd_game_runs_in_its_own_window_not_the_rig(rig, monkeypatch, tmp_pat
     z = tmp_path / "Jetsons_Code.zip"
     z.write_bytes(b"")
     with web_app(tmp_path, mfr="spooky") as w:
+        monkeypatch.setattr(subprocess, "Popen", Proc)
         _spooky(w)
         svc = _svc(w)
         w.window.spooky_emulate_file_var.set(str(z))
@@ -517,10 +517,9 @@ def test_on_a_mac_ready_opens_the_box_screen_and_its_playfield(rig, monkeypatch,
     monkeypatch.setattr(core, "in_box", lambda: True)
     monkeypatch.setattr(core, "rig_cmd",
                         lambda *a, **k: ran.append((a, k)) or ["true"])
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: Done())
-    monkeypatch.setattr(subprocess, "Popen",
-                        lambda cmd, **k: opened.append(cmd))
     with web_app(tmp_path, mfr="spooky") as w:
+        monkeypatch.setattr(subprocess, "Popen", lambda cmd, **k: opened.append(cmd))
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: Done())
         _spooky(w)
         svc = _svc(w)
         table = "/var/tmp/pad_spkproc/rig0/switches.json"
@@ -539,10 +538,10 @@ def test_on_a_mac_a_dmd_game_says_where_it_runs(rig, monkeypatch, tmp_path):
     from pinball_decryptor.webui import emulate_spooky_core as core
     launched = []
     monkeypatch.setattr(core, "in_box", lambda: True)
-    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: launched.append(a))
     z = tmp_path / "Jetsons_Code.zip"
     z.write_bytes(b"")
     with web_app(tmp_path, mfr="spooky") as w:
+        monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: launched.append(a))
         _spooky(w)
         svc = _svc(w)
         said = []

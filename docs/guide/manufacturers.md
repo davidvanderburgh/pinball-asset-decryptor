@@ -28,9 +28,9 @@ and [Multi-boot cards](multi-boot.md).
 - **Games:** 4 (Labyrinth, Dune, Winchester, Bon Jovi)
 - **Reads:** `.fun`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
-  Settings, Compare, Emulate, Multi-boot, Modes, Video Modes, Network,
-  Visual Pinball
+  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
+  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Video
+  Modes, Network, Visual Pinball
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
@@ -186,8 +186,9 @@ per scene.
 - **Games:** 2 (The Big Lebowski, Alice's Adventures in Wonderland)
 - **Reads:** The Big Lebowski: `.zip` (full + delta updates); Alice: `.img` (Clonezilla auto-installer)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
-  Compare, Emulate, Multi-boot, Modes, Video Modes, Network, Visual Pinball
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
+  Default Settings, Compare, Emulate, Multi-boot, Modes, Video Modes,
+  Network, Visual Pinball
 - **Inside the tabs:** Apply Delta, Direct SSD
 
 - **Unencrypted.** Both games ship plain files.
@@ -210,9 +211,9 @@ per scene.
 - **Games:** 12 (Wonka, GnR, Hobbit, Wizard of Oz, Avatar, Sonic the Hedgehog, etc.)
 - **Reads:** `.iso` Clonezilla image, or **directly from the game SSD**
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Retheme Map, Write, Mod Pack, Default Settings, Compare, Emulate,
-  Key Server, Multi-boot, Modes, Attract, Video Modes, Network, Service
-  Menu, Expression Lights, Visual Pinball
+  Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
+  Settings, Compare, Emulate, Key Server, Multi-boot, Modes, Attract, Video
+  Modes, Network, Service Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SSD, Flash
 
 - **No dongle needed** to extract or write, on every title including the
@@ -318,9 +319,9 @@ DRIVE in the machine's menu.
 - **Games:** 4 (ABBA, Alien, Queen, Predator)
 - **Reads:** `.upd`, `.iso` (Clonezilla)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
-  Compare, Emulate, Modes, Attract, Video Modes, Network, Expression Lights,
-  Visual Pinball
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
+  Default Settings, Compare, Emulate, Modes, Attract, Video Modes, Network,
+  Expression Lights, Visual Pinball
 - **Inside the tabs:** Apply Delta
 
 **Emulate PB** plays Predator, Alien, ABBA and Queen from their update
@@ -343,9 +344,9 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **Games:** 14 (Beetlejuice, Evil Dead, R&M, Halloween, Looney Tunes, etc.)
 - **Reads:** `.pkg`, `.ed`, `.scooby`, `.beetlejuice`, `.looney`, `.iso`, `.zip`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
-  Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video Modes,
-  Network, Expression Lights, Visual Pinball
+  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
+  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
+  Video Modes, Network, Expression Lights, Visual Pinball
 - **Inside the tabs:** Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in

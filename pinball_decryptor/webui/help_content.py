@@ -2669,6 +2669,9 @@ HELP_CONTENT = {
             "an old modded card to reuse, or dump a folder to compare two cards.",
             {"note": "Browsing never changes the card. Only **Replace with…** writes "
                      "to it, and only after you confirm."},
+            {"note": "It also opens game files and disk images from Jersey Jack, "
+                     "Pinball Brothers, Spooky, Dutch Pinball and Barrels of Fun. "
+                     "Files inside backups and signed updates are read-only."},
         ]),
         ("Open and browse",
          "Pick the card in **Card Image** and press **Open**.\n\n"

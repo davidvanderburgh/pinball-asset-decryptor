@@ -219,7 +219,12 @@ def test_every_rig_script_parses():
     assert len(scripts) > 50
 
     def parse(sh):
-        r = subprocess.run(["bash", "-n"], input=sh.read_bytes(), capture_output=True)
+        # A script that does not parse always says where. A busy PC can fail to
+        # start bash at all, which says nothing: only that is tried again.
+        for _ in range(4):
+            r = subprocess.run(["bash", "-n"], input=sh.read_bytes(), capture_output=True)
+            if not r.returncode or r.stderr.strip():
+                break
         return r.returncode and "%s: %s" % (sh.name, r.stderr.decode(errors="replace"))
     with ThreadPoolExecutor(8) as pool:
         assert [bad for bad in pool.map(parse, scripts) if bad] == []

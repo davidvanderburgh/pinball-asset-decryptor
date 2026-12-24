@@ -19,7 +19,7 @@ import sys
 
 from ...core.ext4_grow import LOOP_PROBE, with_bundled_debugfs
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
+                              PartitionImages, Prerequisite)
 from ...core.transcribe import TranscribePipeline
 from ...core.musicid import MusicIdPipeline
 from ..pinmame_classic import capture as _wscapture
@@ -615,6 +615,20 @@ class SternManufacturer(Manufacturer):
               "(.bin or .zip) or MAME ROM zip (Whitestar)",
         extensions=(".img", ".bin", ".raw", ".iso", ".zip", ".ebi", ".spk"),
     )
+    partition_images = PartitionImages(
+        extensions=(".raw", ".img", ".bin"),
+        noun="card image", label="Card image", field="Card Image",
+        hint="A card image: .raw, .img or .bin",
+        sub="Browse a card image: see its partitions and files, preview "
+            "pictures, fonts and text, extract any file or folder, and "
+            "right-click a file to replace it with your own.",
+        find=True,
+    )
+
+    def open_partition_image(self, path):
+        from .explorer import CardImage
+        return CardImage(path, logical=True)
+
     _SPIKE2_EXTRACT_PHASES = ("Detect", "Locate partitions", "Extract images",
                               "Extract video", "Decode audio", "Checksums")
     _SPIKE1_EXTRACT_PHASES = Spike1ExtractPipeline.PHASES

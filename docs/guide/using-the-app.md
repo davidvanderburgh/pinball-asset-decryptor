@@ -927,11 +927,11 @@ it again restores the whole setup.
   project, with every pick, edit, build and revert between them. **Go back to
   this point** puts the whole project back the way it was then (sounds,
   videos, images, text, fonts, scenes, colors, modes and settings). How it is
-  now is kept too, so you can return to it. PAD keeps a state when you open
-  the project, a few minutes after a change, when it closes, and before a
-  Write, an Extract, a Reset, a Revert all or an import. The copies take at
-  most 5 GB of the project folder; change that, or turn it off, at the top of
-  the list.
+  now is kept too, so you can return to it.
+- **When PAD keeps a state:** when you open or close the project, a few
+  minutes after a change, and before a Write, an Extract, a Reset, a Revert
+  all or an import. The copies take at most 5 GB of the project folder. You
+  can change that, or turn it off, at the top of the Change history list.
 - **Relink moved files…** (folder button) fixes a project moved to another
   PC or drive. Point it at the folder that holds your files now; nothing
   is copied or written until you press Relink.

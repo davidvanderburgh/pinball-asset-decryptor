@@ -994,7 +994,7 @@ class App:
     def _apply_manufacturer(self, mfr):
         self._current_mfr = mfr
         self._load_manufacturer_paths(mfr.key)
-        App._recover_project(self, App._project_folder(self))
+        App._recover_project(self, self._project_folder())
         # The restored folder may already BE a project — put it (back) in
         # the title bar.  Without this, a restart showed the detected card's
         # caption while every tab pointed at the loaded project, and the

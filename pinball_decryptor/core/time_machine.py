@@ -244,7 +244,7 @@ def _md5(path, cancel=None):
             if not block:
                 return h.hexdigest()
             if cancel and cancel():
-                raise Cancelled("Cancelled.")
+                raise Cancelled("Canceled.")
             h.update(block)
 
 
@@ -258,7 +258,7 @@ def _copy(src, dst, cancel=None):
             if not block:
                 return h.hexdigest(), size
             if cancel and cancel():
-                raise Cancelled("Cancelled.")
+                raise Cancelled("Canceled.")
             h.update(block)
             size += len(block)
             g.write(block)
@@ -390,7 +390,7 @@ def _hash_all(stats, wanted, cancel, progress=None):
         out[key] = (md5, size)
         stats.note(key, size, mtime_ns, md5)
     if cancel and cancel():
-        raise Cancelled("Cancelled.")
+        raise Cancelled("Canceled.")
     return out
 
 
@@ -1089,7 +1089,7 @@ def _prepare(project, p, todo, roots, state, cancel, say):
             ops.append({"dst": state.base_path, "new": ready})
         for i, ((key, rel), (ent, src)) in enumerate(puts):
             if cancel and cancel():
-                raise Cancelled("Cancelled.")
+                raise Cancelled("Canceled.")
             say("Getting the files ready", i, len(puts))
             ready = os.path.join(dirs[key], "new", str(i))
             md5, size = _copy(src, ready, cancel)
@@ -1128,7 +1128,7 @@ def _prepare(project, p, todo, roots, state, cancel, say):
             if any(o["old"].startswith(d + os.sep) for o in ops):
                 os.makedirs(os.path.join(d, "old"), exist_ok=True)
         if cancel and cancel():
-            raise Cancelled("Cancelled.")
+            raise Cancelled("Canceled.")
         write_json_atomic(_journal(project), {"ops": ops, "dirs": list(dirs.values())})
     except BaseException:
         for d in dirs.values():

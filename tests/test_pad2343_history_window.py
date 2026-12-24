@@ -277,6 +277,18 @@ def test_cancel_while_keeping_stops_the_action(app, monkeypatch):
     assert got == [False] and not w.state("shellx").get("job")
 
 
+def test_a_build_started_while_going_back_runs_says_to_wait(app):
+    w = app
+    svc = w.run(lambda: w.window.service("shellx"))
+    asked = len(w.asked)
+    w.run(lambda: svc.set(job={"id": 99, "title": "Change history", "frac": 0.0, "detail": "", "text": ""}))
+    try:
+        assert w.run(w.app._keep_first, w.folder) is False
+    finally:
+        w.run(lambda: svc.set(job=None))
+    assert len(w.asked) == asked + 1 and "Wait for the running job" in str(w.asked[-1])
+
+
 def test_every_tab_drops_what_it_holds(app):
     w = app
     names = [n for n in ("vmodes", "lights", "attract", "color", "text", "defaults", "audio", "modes", "scenes", "write")

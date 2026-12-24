@@ -223,7 +223,10 @@ class TimeMachineMixin:
         self._tm_point = ""
         if keeper is None or not folder or not os.path.isdir(folder):
             return True
-        if self._tm_busy or self.get("job"):    # one thing at a time: this one was pressed while another is starting
+        if self._tm_busy:       # pressed twice: the first press goes on
+            return False
+        if self.get("job"):
+            compat.messagebox.showwarning(TITLE, "Wait for the running job to finish first.")
             return False
         same = os.path.normcase(os.path.normpath(folder)) == os.path.normcase(
             os.path.normpath(self._active_folder() or "."))
@@ -373,7 +376,7 @@ class TimeMachineMixin:
             finally:
                 stop.set()
             if cancel():
-                raise TM.Cancelled("Cancelled.")
+                raise TM.Cancelled("Canceled.")
             if not out.get("ok"):
                 raise TM.TimeMachineError(out.get("summary") or "The card could not be read.")
         return run

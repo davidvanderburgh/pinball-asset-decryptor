@@ -597,6 +597,8 @@ countdown running. The tab's **?** explains each control.
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
   tournament as separate entries.
+- **Going back.** An open folder shows HOLD BOTH FLIPPERS TO GO BACK, on the
+  machine and in the preview.
 
 ### Quiet hours (Stern Spike 2 and Spike 3)
 

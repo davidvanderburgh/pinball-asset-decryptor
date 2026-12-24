@@ -156,7 +156,7 @@ class BlockWatchMixin:
         live = self._tryit_live if self._tryit["state"] == "live" else None
         modes = (live or {}).get("watch")
         s3 = self._s3_slot() if self._watch_s3 and self._tryit["state"] == "live" else None
-        if s3 is not None:
+        if s3 is not None:                      # parity: dispatch, Spike 3 has its own helper
             modes = self._watch_s3
         if self._watch_other is not None and not modes:
             self._watch_show()
@@ -170,7 +170,7 @@ class BlockWatchMixin:
             self._watch_modes = modes
             self._watch = BW.Watch(modes)
             self._watch_gen += 1
-            if s3 is None:
+            if s3 is None:                      # parity: dispatch, each era has its own helper
                 cmd = self._rig_cmd("modes/tryit.sh", "watch")
             else:
                 from .emulate_rig import spike3_watch_cmd

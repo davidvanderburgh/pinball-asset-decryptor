@@ -81,15 +81,18 @@ def linux(path):
     return "/mnt/" + path[0].lower() + path[2:].replace("\\", "/")
 
 
+DISTRO = "PAD-Runtime"             # where the app runs its rigs, a Jersey Jack one apart
+
+
 def riglock(*args):
     d = linux(REPO) + "/tools/" + LOCK
-    return subprocess.run(["wsl", "-d", "PAD-Runtime", "-u", "root", "--", "bash", d] + list(args),
+    return subprocess.run(["wsl", "-d", DISTRO, "-u", "root", "--", "bash", d] + list(args),
                           capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
 
 
 def runtime(cmd):
     """The app runs its rigs in PAD-Runtime (it says so to every wsl.exe it starts); a script has to ask for it."""
-    return [cmd[0], "-d", os.environ.get("PAD_PROOF_DISTRO", "PAD-Runtime")] + cmd[1:] if "-d" not in cmd[:3] else cmd
+    return [cmd[0], "-d", DISTRO] + cmd[1:] if "-d" not in cmd[:3] else cmd
 
 
 def pick(ids, *names):
@@ -106,8 +109,8 @@ def main():
     maker, label, stock = GAMES[game]
     ns, plugin, core, env_name = MAKER[maker]
     if maker == "jjp":
-        global LOCK
-        LOCK = "jjp_emu/jjplock.sh"
+        global LOCK, DISTRO
+        LOCK, DISTRO = "jjp_emu/jjplock.sh", "Ubuntu"
     stock = os.path.join(IMAGES, stock)
     os.makedirs(out, exist_ok=True)
     slot = arg("--slot")
@@ -148,7 +151,7 @@ def main():
         folder = M.title_dir(label)
         for f in glob.glob(os.path.join(folder, "*.mode")):
             os.remove(f)
-        PP.write_mode(folder, shot, PP.MODE + "code = watch_proof\n")
+        PP.write_mode(folder, shot, PP.MODE.replace("seconds = 0", "seconds = 600") + "code = watch_proof\n")
         M.save_blocks(label, "watch_proof.mode", json.load(open(os.path.join(folder, "watch_proof.blocks.json"))))
         say("check:", M.check(label)[1] or "no problems")
     else:
@@ -205,7 +208,7 @@ def main():
                 f.write(JJP_STEPS.replace("SHOT", shot))
             with open(os.path.join(out, "drive.log"), "w") as f:
                 feeder.append(subprocess.Popen(
-                    ["wsl", "-d", "PAD-Runtime", "-u", "root", "--", "env", "PAD_SLOT=" + slot, "PAD_LABEL=PAD-2392",
+                    ["wsl", "-d", DISTRO, "-u", "root", "--", "env", "PAD_SLOT=" + slot, "PAD_LABEL=PAD-2392",
                      "python3", linux(REPO) + "/tools/jjp_emu/jjpdrive.py", linux(steps)],
                     stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags))
             return bool(until(lambda w: w.get("on"), 420))
@@ -255,6 +258,9 @@ def main():
                 time.sleep(1)
             time.sleep(2)
             say("built" if not M.code_stale(label) else "NOT BUILT")
+        if arg("--before"):                 # the same mode in an app without the strip (a copy of these scripts there)
+            shots(url, arg("--before"), game, api, "before_%s-watch.png")
+            return 0
         api(url, "modes.%s_try" % ns)
         up = time.time() + 1500
         last = None
@@ -301,7 +307,7 @@ def main():
             held.append((w or {}).get("held"))
             time.sleep(0.3)
         check("Step stops before each next block", None not in held and len(set(held)) == 4, held)
-        shots(url, arg("--shots"), game, api, held=True)
+        shots(url, arg("--shots"), game, api, "after_%s-stopped.png")
         api(url, "modes.watch_resume")
         w = watch()
         check("Resume after Step", until(lambda x: x["vars"]["count"] >= w["vars"]["count"] + 2, 8))
@@ -327,7 +333,7 @@ def main():
             riglock("release", slot, "PAD-2392")
 
 
-def shots(url, art, game, api, held=False):
+def shots(url, art, game, api, name="after_%s-watch.png"):
     """The Modes tab while the mode runs (a still and the frames of a GIF at real speed), or stopped before a block."""
     if not art:
         return
@@ -339,11 +345,12 @@ def shots(url, art, game, api, held=False):
                              "localStorage.setItem('pad.hint.mymachines', '1'); } catch (e) {}")
         page.goto(url + "&motion=1")
         page.wait_for_function("window.__padReady === true", timeout=60000)
-        page.wait_for_selector(".bk-watch", timeout=30000)
-        page.evaluate("document.querySelector('.bk-watch').scrollIntoView({block: 'start'})")
+        first = "[data-bk-path]" if name.startswith("before") else ".bk-watch"
+        page.wait_for_selector(first, timeout=30000)
+        page.evaluate("s => document.querySelector(s).scrollIntoView({block: 'start'})", first)
         page.wait_for_timeout(1300)
-        page.screenshot(path=os.path.join(art, "after_%s-%s.png" % (game, "stopped" if held else "watch")))
-        if not held:
+        page.screenshot(path=os.path.join(art, name % game))
+        if name == "after_%s-watch.png":
             d = os.path.join(art, "frames_" + game)
             os.makedirs(d, exist_ok=True)
             t0, times = time.time(), []

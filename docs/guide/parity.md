@@ -74,12 +74,12 @@ The last row is how much of what could apply each platform has.
 | Translate |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | See it in the game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Play statistics |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Watch a Blocks mode run |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
+| Watch a Blocks mode run |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Quiet hours |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Share reel | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 49% | 49% | 23% | 30% | 15% | 53% | 63% | 25% | 58% | 15% | 61% | 86% | 100% | 36% | 83% | 15% | 31% |
+| **Share of what applies** | 49% | 51% | 23% | 30% | 15% | 53% | 65% | 25% | 60% | 15% | 63% | 88% | 100% | 36% | 83% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 

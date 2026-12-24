@@ -685,6 +685,7 @@ class TryItMixin:
         return ""
 
     def _tryit_prepare(self, card):
+        self._watch_s3 = None               # PAD-2392: the run before this one's
         project = self._tryit_project or self.project()
         ffmpeg = self._ffmpeg_path()
         if not card or not os.path.isfile(card):

@@ -122,7 +122,7 @@ def drive(cmd, key, frozen_s=10.0, up_s=240.0):
     check("each run of the once-a-second block is told on its own, a second apart", len(gaps) >= 5 and
           all(b[1] - a[1] == 1 for a, b in zip(at, at[1:])) and 0.8 < gaps[len(gaps) // 2] < 1.5,
           ["%.2f" % g for g in gaps])
-    check("variables", h.vars and h.vars[0] == h.hits[COUNT] and h.vars[1] == -7, h.vars)
+    check("variables", h.until(lambda: h.vars and h.vars[0] == h.hits[COUNT] and h.vars[1] == -7, 0.6) is not None, h.vars)
     check("mode running", h.on)
 
     h.ask("pause")
@@ -166,7 +166,8 @@ def drive(cmd, key, frozen_s=10.0, up_s=240.0):
     h = Helper(cmd)
     ok = h.until(lambda: h.live and h.hits.get(COUNT), 10) is not None
     n = h.hits.get(COUNT, 0)
-    check("and leaves the game running", ok and h.until(lambda: h.hits[COUNT] >= n + 2, 8) is not None and not h.paused)
+    check("and leaves the game running", ok and h.until(lambda: h.hits[COUNT] >= n + 2, 8) is not None and not h.paused,
+          "live %s, on %s, paused %s, runs %s -> %s" % (h.live, getattr(h, "on", None), h.paused, n, h.hits.get(COUNT)))
     h.close()
     return out
 

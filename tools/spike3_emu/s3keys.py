@@ -312,7 +312,8 @@ class Keys:
     # ---- the Pause keeper ------------------------------------------------
     def pause_serve(self, pids=None):
         """Serve one padglhost stop request (stop_want / stop_gen), if a new
-        one is waiting: SIGSTOP or SIGCONT the slot's game, then answer
+        one is waiting: hold the slot's game (its clock; with no speed block
+        SIGSTOP / SIGCONT) or let it go on, then answer
         stop_n and stop_ack, in that order (padglhost reads the ack). Returns
         what was done, or None."""
         if not self.writable:
@@ -406,7 +407,7 @@ def main():
             got = k.pause_serve()
             if got:
                 print("%s [s3keys] pause: %s %d game process(es)" % (
-                    time.strftime("%H:%M:%S"), "froze" if got[0] == "stop" else "resumed", got[1]),
+                    time.strftime("%H:%M:%S"), "paused" if got[0] == "stop" else "resumed", got[1]),
                     flush=True)
             time.sleep(0.01)
     finally:

@@ -1,6 +1,10 @@
 """PAD-2392: watching a Blocks mode run on every maker's emulator. Each runtime plays the same watched mode on its
 stand-in game and its watch file is read back; the helper's half is tried on a process of our own."""
+import json
 import os
+import shutil
+import signal
+import subprocess
 import sys
 import threading
 import time
@@ -295,3 +299,57 @@ def test_a_pinheck_game_is_watched_over_a_socket(tmp_path):
         assert not rig.still
     finally:
         srv.sock.close()
+
+
+# ============================================================================ Jersey Jack
+def test_jjp_is_watched_paused_and_stepped(tmp_path):
+    """The real runtime around a fake game, the mode as Try it builds it, and the helper the Modes tab starts: the same
+    checks as on the makers' emulators (scripts/proof_pad2392.py), a held game's clock and timers among them."""
+    if not sys.platform.startswith("linux") or not shutil.which("gcc") or not shutil.which("g++"):
+        pytest.skip("the runtime builds with gcc on Linux")
+    from pinball_decryptor.plugins.jjp import block_modes as JB
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import proof_pad2392 as PP
+    vm = os.path.join(ROOT, "pinball_decryptor", "core", "video_mode", "engine")
+    jjp = os.path.join(ROOT, "tools", "jjp_emu")
+    host, modes, blk = str(tmp_path / "host"), tmp_path / "modes", tmp_path / "blk"
+    modes.mkdir()
+    blk.mkdir()
+    subprocess.run(["gcc", "-O1", "-w", "-std=gnu11", "-rdynamic", "-I" + vm, "-o", host,
+                    os.path.join(ROOT, "tests", "jjp_watch_harness.c"), os.path.join(vm, "vm_engine.c"),
+                    "-ldl", "-lpthread", "-lm"], check=True)
+    prog = json.loads(json.dumps(PP.PROGRAM).replace("SHOT", "switch_target"))
+    (modes / "w.cpp").write_text(JB.to_cpp(prog, "Watch proof", "w", watch="w"), encoding="utf-8")
+    (modes / "w.mode").write_text(PP.MODE.replace("seconds = 0", "seconds = 600") + "code = w\n", encoding="utf-8")
+    subprocess.run(["bash", os.path.join(jjp, "modes", "sdk", "build_code.sh"), str(modes / "w.cpp"),
+                    str(modes / "w.so")], check=True, stdout=subprocess.DEVNULL)
+    (blk / "watch.id").write_text("run-1", encoding="utf-8")
+    with open(tmp_path / "log", "w", encoding="utf-8") as log:
+        game = subprocess.Popen([host, str(modes), "90"], stdout=log, stderr=log, start_new_session=True,
+                                env=dict(os.environ, PAD_BLK_DIR=str(blk)))
+    try:
+        (tmp_path / "pid").write_text(str(game.pid), encoding="utf-8")
+        got = PP.drive([sys.executable, os.path.join(ROOT, "tools", "blkwatch_core.py"), str(blk), str(tmp_path / "pid"),
+                        str(blk / "watch.id"), "run-1", "group"], "w", float(os.environ.get("PAD_FROZEN_S", "3")), 10)
+        bad = [(what, seen) for what, ok, seen in got if not ok]
+        assert len(got) > 8 and not bad, (bad, (tmp_path / "log").read_text(errors="replace")[-1500:])
+        assert game.poll() is None
+    finally:
+        os.killpg(game.pid, signal.SIGKILL)
+        game.wait()
+
+
+# ============================================================================ which makers have it
+def test_which_makers_show_the_running_block():
+    class Maker:
+        def __init__(self, key, era=""):
+            self.key, self._era = key, era
+    assert all(BW.offered(Maker(k)) for k in ("jjp", "pb", "spooky", "bof"))
+    assert all(BW.offered(Maker("stern", e)) for e in ("spike2", "spike3"))
+    assert not any(BW.offered(Maker(k)) for k in ("ap", "dp", "cgc", "pedretti", "williams"))
+    assert not BW.offered(Maker("stern", "spike1"))
+
+
+def test_the_spike_3_helper_is_asked_for_by_slot():
+    from pinball_decryptor.webui.emulate_core import spike3_watch_cmd
+    assert [str(a) for a in spike3_watch_cmd(4)][-2:] == ["--watch", "4"]

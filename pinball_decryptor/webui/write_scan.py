@@ -28,6 +28,8 @@ PENDING_TEXT_GROW_OFF = "Pending (Replace Text — too long, grow is off)"
 TEXT_STATUSES = (PENDING_TEXT, PENDING_TEXT_GROWS, PENDING_TEXT_GROWS_SCENE,
                  PENDING_TEXT_GROW_OFF)
 PENDING_MODE = "Pending (Modes)"
+PENDING_MODE_FOLDER = "Pending (Modes: in a folder for the Multi-boot tab)"
+PENDING_MODE_OFF = "Pending (left out: this machine can't take modes yet)"
 PENDING_STOCK_MODES = "Pending (game's own modes)"
 
 _MD5SUM_RE = re.compile(r'^([a-f0-9]{32})\s+\*?(.+)$')
@@ -912,9 +914,11 @@ def title_mode_rows(mfr, assets_path, source):
     from ..core import staged_modes
     try:
         modes = staged_modes.pending(mfr, source, assets_path)
+        status = {"folder": PENDING_MODE_FOLDER, "nowhere": PENDING_MODE_OFF}.get(
+            staged_modes.goes(mfr, source, assets_path) if modes else "", PENDING_MODE)
     except Exception as e:                              # noqa: BLE001
         return [("Modes — %s" % e, "mode", PENDING_MODE, "pending")]
-    return [("%s  —  %s" % (name, file), "mode", PENDING_MODE, "pending") for file, name in modes]
+    return [("%s  —  %s" % (name, file), "mode", status, "pending") for file, name in modes]
 
 
 # ----------------------------------------------------------------------

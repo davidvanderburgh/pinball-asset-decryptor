@@ -29,6 +29,15 @@ def _label(mod):
         n.endswith(".mode") for n in os.listdir(os.path.join(ex, lb)))), labels[0])
 
 
+def _status(mfr, mod, label):
+    """The row says where the mode ends up: in the update, in a folder for a Multi-boot card, or nowhere yet."""
+    if mfr.key == "dp":
+        return write_scan.PENDING_MODE_FOLDER
+    if mfr.key == "bof":
+        return write_scan.PENDING_MODE_OFF if mod.build_why(label) else write_scan.PENDING_MODE_FOLDER
+    return write_scan.PENDING_MODE
+
+
 def _own_mode(mod, label, name="My Mode"):
     d = mod.title_dir(label, seed=False)
     os.makedirs(d, exist_ok=True)
@@ -65,7 +74,7 @@ def test_a_mode_alone_is_a_row(maker, tmp_path):
     _own_mode(mod, label)
     rows = write_scan.title_mode_rows(mfr, project, "x.upd")
     assert [r for r in rows if r[0].startswith("My Mode")] == [
-        ("My Mode  —  90_my_mode.mode", "mode", write_scan.PENDING_MODE, "pending")]
+        ("My Mode  —  90_my_mode.mode", "mode", _status(mfr, mod, label), "pending")]
     assert staged_modes.fingerprint(mfr) != before
     assert staged_modes.anything(mod, label)
 
@@ -209,6 +218,12 @@ def test_pb_modes_are_stamped_for_the_program_they_ship_with(monkeypatch, tmp_pa
 def test_the_ssd_message_names_where_they_go():
     from pinball_decryptor.plugins.dp.pipeline import SSD_ONLY_FILES
     assert "Default settings" in SSD_ONLY_FILES and "Multi-boot" in SSD_ONLY_FILES
+
+
+@pytest.mark.parametrize("label, goes", [("labyrinth-2026.01.30", "folder"), ("winchester-2026.04.29", "nowhere")])
+def test_bof_rows_follow_what_the_machine_can_take(manufacturers_by_key, monkeypatch, label, goes):
+    monkeypatch.setattr(staged_modes, "label_for", lambda *_a: label)
+    assert staged_modes.goes(manufacturers_by_key["bof"], "x.fun", "p") == goes
 
 
 def test_a_maker_without_modes_has_no_rows(tmp_path):

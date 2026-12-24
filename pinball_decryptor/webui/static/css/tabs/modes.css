@@ -95,10 +95,6 @@
 button.modes-list-grp { cursor: pointer; border-radius: 6px; }
 button.modes-list-grp:hover { color: var(--ink-2); background: var(--panel-2); }
 .modes-list-grp:first-child { padding-top: 2px; }
-/* PAD-2263: a mode dragged to a new place in the list, and the line where it would land */
-.mode-dragging { opacity: .5; }
-.mode-drop-before { box-shadow: inset 0 2px 0 var(--accent) !important; }
-.mode-drop-after { box-shadow: inset 0 -2px 0 var(--accent) !important; }
 .modes-list .li.game .ellip { color: var(--ink-2); }
 /* PAD-834: one of the game's modes with nothing to change here (its tooltip says so) */
 .modes-list .li.game.bare .ellip { color: var(--ink-3); }

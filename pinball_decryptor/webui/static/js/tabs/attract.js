@@ -7,6 +7,7 @@ import { html, Roll, useState, useEffect, useRef, PageHead, Card, Button, Field,
          openMenu, Modal, Seg, mediaUrl } from "../core/ui.js";
 import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
+import { useItemIds, useReorder } from "../core/reorder.js";
 import { useStill, beside, advance, STILL_WORDS } from "../core/playline.js";
 import { still } from "../core/motion.js";
 import { FilePlay, FileEq } from "./audio.js";
@@ -17,6 +18,7 @@ const T = {
   sometimes: "The game shows this screen only at times (after a game, or with one of its settings on). Your items "
     + "next to it show every time round.",
   drag: "Drag to move it between the game's screens, or use the arrows.",
+  dragSet: "Drag to change the order, or use the arrows.",
   seconds: "How long it stays on the screen, in seconds. A clip at 0 plays to its end.",
   tryit: "Start the emulator with this project's changes, your attract items among them.",
   hide: "Take this screen of the game's off the attract mode. Your items next to it still show.",
@@ -181,8 +183,11 @@ function LookButton({ it, where, running }) {
     disabled=${running} onClick=${() => call("attract.look_open", where, it.i)}>Look…<//>`;
 }
 
-function CodeRow({ it, n, last, running }) {
-  return html`<div class=${cx("at-row at-item", it.missing && "bad")}>
+const Grip = ({ words }) => html`<span class="at-grip ro-grip" ...${tip(words)}><${Icon} name="grip" /></span>`;
+
+function CodeRow({ it, n, last, running, more }) {
+  return html`<div class=${cx("at-row at-item", it.missing && "bad")} ...${more}>
+    <${Grip} words=${T.dragSet} />
     <span class="muted small">${n + 1}.</span>
     <span class="at-ic"><${Icon} name=${KIND_ICON[it.kind] || "image"} /></span>
     ${it.kind === "text"
@@ -205,6 +210,9 @@ function FlipperCode({ s }) {
   const set = s.code_set || [];
   const keys = (s.code || "").split("");
   const full = set.length >= s.code_items_max;
+  const ids = useItemIds(set);
+  const ro = useReorder({ order: ids, canDrag: () => !s.running && set.length > 1,
+    onDrop: (id, to) => call("attract.code_move_by", set[ids.indexOf(id)].i, to.steps) });
   return html`<div class="stack" style="gap:8px">
     <div class="row">
       <span class="small muted">Code</span>
@@ -220,7 +228,8 @@ function FlipperCode({ s }) {
         onClick=${() => call("attract.code_press", "back")} />
     </div>
     ${s.code_why ? html`<${Note} kind="warn">${s.code_why}<//>` : null}
-    ${set.map((it, n) => html`<${CodeRow} it=${it} n=${n} last=${n === set.length - 1} running=${s.running} />`)}
+    ${set.length ? html`<div class="at-set" ...${ro.list}>${set.map((it, n) => html`<${CodeRow} key=${ids[n]} it=${it} n=${n}
+      last=${n === set.length - 1} running=${s.running} more=${ro.row(ids[n])} />`)}</div>` : null}
     <div class="row">
       <${Button} size="sm" icon="film" disabled=${s.running || full} onClick=${() => call("attract.code_add", "clip")}>Add clips…<//>
       <${Button} size="sm" icon="image" disabled=${s.running || full} onClick=${() => call("attract.code_add", "photo")}>Add photos…<//>
@@ -247,9 +256,9 @@ function addMenu(e, g, running) {
   ], { align: "right" });
 }
 
-function GameRow({ g, running, lit }) {
+function GameRow({ g, running, lit, more }) {
   const span = g.n > 1 ? `screens ${g.first + 1}–${g.last + 1}` : `screen ${g.first + 1}`;
-  return html`<div class=${cx("at-row at-game", g.hidden && "off", lit && "lit")}>
+  return html`<div class=${cx("at-row at-game", g.hidden && "off", lit && "lit")} ...${more}>
     <span class="at-ic"><${Icon} name="sd" /></span>
     <span class="at-name">${g.name}${g.n > 1 ? html` <span class="muted">×${g.n}</span>` : null}</span>
     <span class="muted small">${span}</span>
@@ -264,11 +273,9 @@ function GameRow({ g, running, lit }) {
   </div>`;
 }
 
-function ItemRow({ it, running, onDragStart, onDrop, dragging, lit }) {
-  return html`<div class=${cx("at-row at-item", it.missing && "bad", dragging && "dragging", lit && "lit")} draggable=${!running}
-      onDragStart=${(e) => { e.dataTransfer.effectAllowed = "move"; onDragStart(); }}
-      onDragOver=${(e) => e.preventDefault()} onDrop=${(e) => { e.preventDefault(); onDrop(); }}>
-    <span class="at-grip" ...${tip(T.drag)}><${Icon} name="grip" /></span>
+function ItemRow({ it, running, lit, more }) {
+  return html`<div class=${cx("at-row at-item", it.missing && "bad", lit && "lit")} ...${more}>
+    <${Grip} words=${T.drag} />
     <span class="at-ic"><${Icon} name=${KIND_ICON[it.kind] || "image"} /></span>
     ${it.kind === "text"
       ? html`<textarea class="at-text" rows=${Math.max(1, (it.text || "").split("\n").length)} disabled=${running}
@@ -422,21 +429,18 @@ function Preview({ s, onAt }) {
 }
 
 function Sequence({ s, up }) {
-  const [drag, setDrag] = useState(null);           // the sequence index of the item being dragged
   const seq = s.seq || [];
-  const drop = (to) => {
-    if (drag === null || drag === to) { setDrag(null); return; }
-    call("attract.move_by", seq[drag].i, to - drag);
-    setDrag(null);
-  };
-  return html`<div class="at-seq" onDragEnd=${() => setDrag(null)}>
+  const items = seq.filter((row) => row.t === "item"), itemIds = useItemIds(items);
+  let k = 0;
+  const ids = seq.map((row) => (row.t === "game" ? "game" + row.first : itemIds[k++]));
+  const ro = useReorder({ order: ids, canDrag: (id) => !s.running && !id.startsWith("game"),
+    onDrop: (id, to) => call("attract.move_by", items[itemIds.indexOf(id)].i, to.steps) });
+  return html`<div class="at-seq" ...${ro.list}>
     ${seq.map((row, n) => row.t === "game"
-      ? html`<div onDragOver=${(e) => e.preventDefault()} onDrop=${(e) => { e.preventDefault(); drop(n); }}>
-          <${GameRow} g=${row} running=${s.running}
-            lit=${!!up && up.kind !== "own" && up.entry >= row.first && up.entry <= row.last} /></div>`
-      : html`<${ItemRow} it=${row} running=${s.running} dragging=${drag === n}
-          lit=${!!up && up.kind === "own" && up.item === row.i}
-          onDragStart=${() => setDrag(n)} onDrop=${() => drop(n)} />`)}
+      ? html`<${GameRow} key=${ids[n]} g=${row} running=${s.running} more=${ro.row(ids[n])}
+          lit=${!!up && up.kind !== "own" && up.entry >= row.first && up.entry <= row.last} />`
+      : html`<${ItemRow} key=${ids[n]} it=${row} running=${s.running} more=${ro.row(ids[n])}
+          lit=${!!up && up.kind === "own" && up.item === row.i} />`)}
   </div>`;
 }
 
@@ -474,8 +478,9 @@ const MK = {
   folder: "Open the game's mode folder, where your photos and clips are kept with its modes.",
 };
 
-function MkRow({ it, n, last, L }) {
-  return html`<div class=${cx("at-row at-item", (it.missing || it.problem) && "bad")}>
+function MkRow({ it, n, last, L, more }) {
+  return html`<div class=${cx("at-row at-item", (it.missing || it.problem) && "bad")} ...${more}>
+    <${Grip} words=${T.dragSet} />
     <span class="muted small">${n + 1}.</span>
     <span class="at-ic"><${Icon} name=${KIND_ICON[it.kind === "picture" ? "photo" : it.kind] || "image"} /></span>
     ${it.kind === "text"
@@ -498,6 +503,9 @@ function MakerPage({ s }) {
   const L = m.limits || {};
   const items = m.items || [];
   const full = items.length >= (L.max || 16);
+  const ids = useItemIds(items);
+  const ro = useReorder({ order: ids, canDrag: () => items.length > 1,
+    onDrop: (id, to) => call("attract.mk_move_by", items[ids.indexOf(id)].i, to.steps) });
   const head = html`<${PageHead} title="Attract" sub=${s.intro}>
     ${items.length ? html`<${Chip} kind="acc"><${Roll}>${items.length} of ${L.max} items<//><//>` : null}
     <${Button} icon="refresh" onClick=${() => call("attract.refresh")}>Read again<//>
@@ -511,7 +519,7 @@ function MakerPage({ s }) {
     <${Card} title=${`${m.title}: your attract items`}
       sub="Shown full screen in this order. A flipper press or a game start takes them off.">
       ${items.length
-        ? html`<div class="at-seq">${items.map((it, n) => html`<${MkRow} it=${it} n=${n} last=${n === items.length - 1} L=${L} />`)}</div>`
+        ? html`<div class="at-seq" ...${ro.list}>${items.map((it, n) => html`<${MkRow} key=${ids[n]} more=${ro.row(ids[n])} it=${it} n=${n} last=${n === items.length - 1} L=${L} />`)}</div>`
         : html`<span class="muted small">No items yet. Add photos, clips or a text card.</span>`}
       <div class="row">
         <${Button} kind="primary" icon="plus" disabled=${full} title=${MK.add}

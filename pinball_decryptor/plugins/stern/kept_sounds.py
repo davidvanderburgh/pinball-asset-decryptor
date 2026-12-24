@@ -1,7 +1,9 @@
-"""Which kept sounds (:mod:`...core.sound_store`) a Stern Spike 2 card's are,
-for an extract to copy them out of an earlier one instead of decoding (PAD-2326).
+"""Which kept sounds (:mod:`...core.sound_store`) a Stern card's or SAM game
+file's are, for an extract to copy them out of an earlier one instead of
+decoding (PAD-2326 Spike 2, PAD-2390 SAM).  Spike 3 holds plain samples:
+nothing to decode, so nothing to keep.
 
-Two sets, each kept under what its files are a function of:
+A Spike 2 card has two sets, each kept under what its files are a function of:
 
 * the card's own sounds (``image.bin``): the decoder's code, the game program,
   ``image.bin``, the sound board's program if one is needed, and the list of
@@ -14,6 +16,9 @@ The banks are the slow part to even look at (Deadpool Pro: a minute to copy
 them off the card), so :meth:`Banks.from_card` knows them by the whole card
 file's sha256.
 
+A SAM game file has one (:class:`SamSounds`): its samples and the songs stitched
+from them, under the decoder's code and the game file's bytes.
+
 The decoder's code is read from its source files as the audio encoder's is
 (``engine._source_code_digest``): an app update that does not touch it keeps
 everything; one that does decodes afresh.
@@ -21,6 +26,7 @@ everything; one that does decodes afresh.
 
 import functools
 import glob
+import hashlib
 import os
 import platform
 import re
@@ -45,8 +51,6 @@ COPIERS = 4
 @functools.lru_cache(maxsize=None)
 def _code_digest(modules):
     """What the code of *modules* and the libraries under it do, as a string."""
-    import hashlib
-
     from . import engine as E
     from . import info
     h = hashlib.sha256()
@@ -62,6 +66,24 @@ def _code_digest(modules):
         h.update(str(E._code_closure_digest(E, ["_write_wav"])).encode())
         h.update(str(E._code_closure_digest(info, ["container_counts"])).encode())
         h.update(E._ILLEGAL_FN.pattern.encode())
+    except Exception:                                       # noqa: BLE001
+        from ... import __version__
+        h.update(("app " + __version__).encode())           # no sources to read
+    return h.hexdigest()
+
+
+@functools.lru_cache(maxsize=None)
+def _sam_code_digest():
+    """The same of a SAM game file's sounds."""
+    from . import engine as E
+    from . import sam_audio
+    h = hashlib.sha256()
+    try:
+        import numpy
+        h.update(("%s %s" % (platform.python_version(), numpy.__version__)).encode())
+        with open(sam_audio.sam_sound.__file__, "rb") as f:
+            h.update(E._source_code_digest(f.read()))
+        h.update(E._code_closure_digest(sam_audio, ["_song_pcm", "_write_wav"]).encode())
     except Exception:                                       # noqa: BLE001
         from ... import __version__
         h.update(("app " + __version__).encode())           # no sources to read
@@ -100,18 +122,18 @@ class Inputs:
             return self._digest
 
 
-class Sounds:
-    """The kept copies of a card's own sounds."""
+class _Kept:
+    """One set of kept sounds, over a whole extract."""
 
-    def __init__(self, inputs, params):
-        self.inputs, self.params = inputs, params
-        self._pack = self._writer = None
+    _pack = _writer = None
+
+    def _key(self):
+        raise NotImplementedError
 
     def open(self, need):
-        """Look them up (reads the program and ``image.bin`` through).  *need*:
-        the bytes all the sounds take."""
-        key = _store.key_of("spike2 sounds", _code_digest(_DECODER_MODULES),
-                            self.inputs.digest(), _canonical(self.params))
+        """Look them up (reads what the key is made of).  *need*: the bytes
+        all the sounds take."""
+        key = self._key()
         self._pack = _store.open_pack(key)
         self._writer = _store.Writer(key, need)
 
@@ -136,6 +158,36 @@ class Sounds:
                 writer.commit()
             else:
                 writer.abort()
+
+
+class Sounds(_Kept):
+    """The kept copies of a card's own sounds, by sound number."""
+
+    def __init__(self, inputs, params):
+        self.inputs, self.params = inputs, params
+
+    def _key(self):
+        return _store.key_of("spike2 sounds", _code_digest(_DECODER_MODULES),
+                             self.inputs.digest(), _canonical(self.params))
+
+
+class SamSounds(_Kept):
+    """The kept copies of a SAM game file's sounds, by ``s<sample>`` and
+    ``song<number>``.  *data*: the game file's bytes, so one in a zip and the
+    same one bare share a set."""
+
+    def __init__(self, data):
+        self.data = data
+
+    def _key(self):
+        return _store.key_of("sam sounds", _sam_code_digest(),
+                             hashlib.sha256(self.data).hexdigest())
+
+    def add(self, name, wav):
+        """Keep *wav*, the file's bytes: thousands of small files are slow to
+        open again."""
+        if self._writer is not None:
+            self._writer.add_bytes(name, wav)
 
 
 def _bank_files(audio_dir, cat):

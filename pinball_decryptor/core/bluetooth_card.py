@@ -307,7 +307,7 @@ DETAILS = details(SPIKE2)
 
 def platform_of(mfr):
     """The card platform of *mfr*'s current era that the plugin goes on, or None."""
-    # parity: gap, not ported yet: Bluetooth card options beyond Stern
+    # parity: another developer's plugin that only knows Stern's Spike 2 and Spike 3 programs
     if mfr is None or getattr(mfr, 'key', '') != 'stern':
         return None
     return {'spike2': SPIKE2, 'spike3': SPIKE3}.get(getattr(mfr, '_era', ''))

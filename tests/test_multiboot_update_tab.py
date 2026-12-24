@@ -321,6 +321,7 @@ def test_an_update_that_first_mixes_game_versions_asks_and_then_goes_ahead(monke
         t, runs, said, asked, after = _tab(), [], [], [], []
         t.form = multiboot_core.MultibootForm
         t._loaded_form, t._run_kind = None, ""
+        t._rows, t._kept_menu = [], None
         t._on_loaded_path = lambda: True
         t._apply_blockers = lambda form, prepare: []
         t.media_dir = lambda: str(tmp_path)

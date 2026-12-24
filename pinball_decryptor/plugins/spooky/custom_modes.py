@@ -25,6 +25,7 @@ import importlib.util
 import os
 import re
 import shutil
+import sys
 
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
@@ -788,9 +789,11 @@ def write_pad_modes(label, folder=None):
     main.x86_64; ``top``: files beside main.x86_64, Godot's override.cfg), None when they have
     none; ValueError with the check's problems."""
     d = title_dir(label, seed=False)
-    # PAD-2135: a folder of only the score feed (PAD-2101) or only random clips goes too
-    if not os.path.isdir(d) or not any(f.endswith((".mode", ".stock")) or f in ("scorefeed.cfg", "clips.cfg", "sounds.cfg")
-                                       for f in os.listdir(d)):
+    # PAD-2438: with no mode in it, whatever plays without one goes too (the score feed, clips, sounds, light shows,
+    # attract items)
+    from ...core import staged_modes
+    if not os.path.isdir(d) or not (any(f.endswith((".mode", ".stock")) for f in os.listdir(d))
+                                    or staged_modes.anything(sys.modules[__name__], label)):
         return None
     broken = refresh_video(label)                    # PAD-1675: the video modes built as they are now
     if broken:

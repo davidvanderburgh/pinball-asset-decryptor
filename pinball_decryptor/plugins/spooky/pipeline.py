@@ -1012,8 +1012,13 @@ class WritePipeline(_BasePipeline):
             n = getattr(pm[1], "modes", None)
             if n is None:
                 n = sum(1 for rel, _s, _m in pm[0] if rel.endswith(".mode"))
-            self.log("Custom modes: %d mode(s) from the Modes tab go in, with the runtime; %s"
-                     % (n, SM.loads_how(label)), "success")
+            if n:
+                self.log("Custom modes: %d mode(s) from the Modes tab go in, with the runtime; %s"
+                         % (n, SM.loads_how(label)), "success")
+            from ...core import staged_modes
+            extras = staged_modes.title_extras(SM, label)       # PAD-2438
+            if extras:
+                self.log("Added to this update: %s." % staged_modes.extras_words(extras), "success")
         return pm
 
     def _process_textures(self, changed_files):

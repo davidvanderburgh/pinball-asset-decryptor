@@ -28,6 +28,11 @@ CARD_ONLY = ("bof_modes", "dp_modes")
 #: files of a title's folder besides its modes that the runtime plays
 EXTRAS = ("clips.cfg", "sounds.cfg", "scorefeed.cfg", "lights.show", "pad_defaults.seed")
 _MODE_EXTS = (".mode", ".stock")
+#: the makers whose title.cfg holds something that plays with no mode at all: the Attract tab's items (PAD-2136), the
+#: colour-blind and spoken-score options (PAD-2138), and a JJP game's changed service menu rows (PAD-2019)
+# parity: the other makers' runtimes draw no attract items (plugins/jjp/maker_attract.py maker())
+TITLE_CFG = ("jjp_modes", "spooky_modes", "pb_modes")
+_TITLE_KEYS = (b"attract_item", b"colour_blind", b"spoken_scores", b"stock_setting")
 
 
 def capability(mfr):
@@ -50,6 +55,8 @@ def label_for(mod, source, project):
     label = mod.label_for_card(source) if source else ""
     if not label and project and os.path.isdir(project) and hasattr(mod, "label_for_extract"):
         label = mod.label_for_extract(project)
+    if not label and not source and project and os.path.isdir(project) and hasattr(mod, "label_for_project"):
+        label = mod.label_for_project(project)
     return label or ""
 
 
@@ -89,14 +96,47 @@ def staged(mod, label, examples=False):
     return out
 
 
+def title_extras(mod, label):
+    """PAD-2438: what *label*'s title.cfg puts on the machine with no mode, in words: ``[(kind, words)]``, kind
+    "attract", "access" or "service". A Write of four attract clips and nothing else left them off without a word."""
+    folder = mod.title_dir(label, seed=False) if label else ""
+    raw = _read(os.path.join(folder, "title.cfg")) if folder else None
+    if not raw or not any(k in raw for k in _TITLE_KEYS) or not any(mod is module(c) for c in TITLE_CFG):
+        return []
+    from ..plugins.jjp import maker_attract
+    checker = maker_attract.grammar(mod)
+    lines = [(k, v) for _n, k, v in checker.parse_cfg(raw.decode("utf-8", "replace"))]
+    last = dict(lines)
+    out = []
+    items = [v for k, v in lines if k == "attract_item"]
+    if items and not maker_attract.why_not(mod, label):
+        exts = maker_attract.exts(mod, label)
+        counts = {"clip": 0, "picture": 0, "text": 0, "": 0}
+        for v in items:
+            _problem, item = checker.parse_attract_item(v, exts)
+            counts[item["kind"] if item else ""] += 1       # a line the check will refuse still counts
+        out.append(("attract", ", ".join("%d %s%s" % (counts[k], said, "" if counts[k] == 1 else "s") for k, said in (
+            ("clip", "clip"), ("picture", "picture"), ("text", "text card"), ("", "item")) if counts[k])))
+    access = [said for on, said in (
+        (checker.parse_colour_blind(last.get("colour_blind", ""))[1], "color blind colors"),
+        (checker.parse_spoken(last.get("spoken_scores", ""))[1], "spoken scores")) if on]
+    if access:
+        out.append(("access", " and ".join(access)))
+    rows = {v.split("|")[0].strip() for k, v in lines if k == "stock_setting"}
+    if rows and maker_attract.is_jjp(mod):               # parity: only the JJP runtime adds rows for the stock game
+        out.append(("service", "%d changed setting%s" % (len(rows), "" if len(rows) == 1 else "s")))
+    return out
+
+
 def anything(mod, label):
     """Whether *label*'s folder holds something the machine does not have: a mode of the person's, a random clip, a
-    sound, the score feed, a light show or default settings."""
+    sound, the score feed, a light show, default settings, or a title.cfg line that plays with no mode."""
     folder = mod.title_dir(label, seed=False) if label else ""
     if not folder or not os.path.isdir(folder):
         return False
     return bool(staged(mod, label)) or any(
-        os.path.getsize(p) > 0 for p in (os.path.join(folder, x) for x in EXTRAS) if os.path.isfile(p))
+        os.path.getsize(p) > 0 for p in (os.path.join(folder, x) for x in EXTRAS) if os.path.isfile(p)) \
+        or bool(title_extras(mod, label))
 
 
 def pack_folder(mod, label, scratch):
@@ -127,7 +167,21 @@ def carries(mod, label):
         p = os.path.join(folder, name)
         if os.path.isfile(p) and os.path.getsize(p):
             words.append(said)
+    return _joined(words + _said(title_extras(mod, label)))
+
+
+def _joined(words):
     return ", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else "".join(words)
+
+
+def _said(extras):
+    return ["attract mode items (%s)" % words if kind == "attract" else
+            "service menu changes" if kind == "service" else words for kind, words in extras]
+
+
+def extras_words(extras):
+    """:func:`title_extras` as one phrase for a log line."""
+    return _joined(_said(extras))
 
 
 def pending(mfr, source, project):
@@ -138,6 +192,15 @@ def pending(mfr, source, project):
         return []
     mod = module(cap)
     return staged(mod, label_for(mod, source, project), examples=cap in PACKS_EXAMPLES)
+
+
+def pending_extras(mfr, source, project):
+    """:func:`title_extras` of the title a Write of *project* is for."""
+    cap = capability(mfr)
+    if cap not in TITLE_CFG:
+        return []
+    mod = module(cap)
+    return title_extras(mod, label_for(mod, source, project))
 
 
 def goes(mfr, source, project):
@@ -152,7 +215,7 @@ def goes(mfr, source, project):
 
 
 def fingerprint(mfr):
-    """What :func:`pending` can depend on besides the project and the picked file: every title folder's files with
+    """What :func:`pending` and :func:`pending_extras` can depend on besides the project and the picked file: every title folder's files with
     their sizes and times. Cheap, reads no file, makes no folder."""
     cap = capability(mfr)
     if not cap:
@@ -167,7 +230,7 @@ def fingerprint(mfr):
         try:
             with os.scandir(os.path.join(root, t)) as it:
                 for e in it:
-                    if e.name.endswith(_MODE_EXTS):
+                    if e.name.endswith(_MODE_EXTS) or e.name == "title.cfg":
                         st = e.stat()
                         out.append((t, e.name, st.st_mtime_ns, st.st_size))
         except OSError:

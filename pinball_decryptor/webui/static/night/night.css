@@ -1,0 +1,69 @@
+/* PAD-2340: a phone gets one column; from 900 px across (a TV, a tablet on its side) it is two, sized to fill the
+   screen without scrolling: --people and --lines are set by night.js. */
+:root { color-scheme: dark; --bg: #15171a; --panel: #22262b; --line: #333940; --ink: #e9eae7; --dim: #a3a8ab;
+  --accent: #e8a33d; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; color: var(--ink);
+  font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+h1, h2, p { margin: 0; }
+h1 { font-size: 1.4rem; font-weight: 650; overflow-wrap: anywhere; }
+h2 { font-size: .95em; font-weight: 600; color: var(--dim); margin-bottom: .5em; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 1em; padding: 2px 2px 12px; }
+#round { flex: none; color: var(--accent); font-weight: 600; }
+#winner { font-size: 1.5em; font-weight: 700; color: var(--accent); padding: 0 2px 12px; overflow-wrap: anywhere; }
+#note { background: var(--panel); border-left: 3px solid var(--accent); border-radius: 4px; padding: 10px 12px;
+  margin-bottom: 12px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0;
+  margin-bottom: 12px; }
+main.away { opacity: .5; }
+
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { font-size: .8em; font-weight: 500; color: var(--dim); text-align: right; padding: 0 0 .3em .8em; }
+td { text-align: right; padding: .38em 0 .38em .8em; border-top: 1px solid var(--line); color: var(--dim); }
+th.name, td.name { text-align: left; width: 99%; }
+td.name { color: var(--ink); overflow-wrap: anywhere; }
+td.place { padding-left: 0; min-width: 1.6em; text-align: center; }
+td.points { color: var(--ink); font-weight: 700; font-size: 1.15em; }
+.first td.place, .first td.points { color: var(--accent); }
+.first td.name { font-weight: 650; }
+.out { opacity: .5; }
+
+#cards { display: grid; gap: .7em; }
+.match { border: 1px solid var(--line); border-radius: 8px; padding: .55em .7em; background: #1b1e22; }
+.match.playing { border-color: var(--accent); }
+.match.waiting { opacity: .7; }
+.machine { display: flex; justify-content: space-between; align-items: baseline; gap: .8em; margin-bottom: .15em; }
+.machine b { overflow-wrap: anywhere; }
+.machine span { flex: none; color: var(--dim); font-size: .85em; }
+.playing .machine span, .up .machine span { color: var(--accent); }
+.player { display: grid; grid-template-columns: 1em minmax(0, 1fr) auto 2em; gap: .6em; align-items: baseline;
+  padding: .12em .4em; margin: 0 -.4em; border-radius: 4px; }
+.player.now { background: #33291a; }
+.nth { color: var(--dim); font-variant-numeric: tabular-nums; }
+.who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score { font-weight: 700; font-variant-numeric: tabular-nums; }
+.now .score, .won .score { color: var(--accent); }
+.got { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+#sits { color: var(--dim); margin-top: .7em; }
+.moved { animation: moved .9s ease-out; }
+@keyframes moved { from { color: #fff; text-shadow: 0 0 .7em var(--accent); } }
+
+@media (min-width: 900px) {
+  body { height: 100vh; display: flex; flex-direction: column; padding: 2.4vh 2.2vw; }
+  header { padding-bottom: 1.6vh; }
+  h1 { font-size: min(3.2vw, 5.4vh); }
+  #round { font-size: min(2.2vw, 3.8vh); }
+  #winner { font-size: min(3.4vw, 6vh); padding-bottom: 1.6vh; }
+  #note { font-size: min(1.5vw, 2.6vh); }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1.6vw; }
+  main.alone { grid-template-columns: minmax(0, 1fr); }
+  section { margin: 0; padding: 1.8vh 1.4vw; overflow: auto; }
+  #standings { font-size: clamp(12px, min(2vw, 78vh / var(--people) / 2.35), 40px); }
+  #matches { font-size: clamp(12px, min(3.2vw / var(--wide), 78vh / var(--lines) / 1.75), 36px); }
+  #cards { grid-template-columns: repeat(var(--wide), minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) { .moved { animation: none; } }

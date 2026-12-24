@@ -22,18 +22,26 @@ SEND_MAX = 1 << 20
 CANDIDATES = 8
 
 
-def local_pieces(tree, node, piece=None):
-    """The build's file as ``[(sha1 hex, length)]``, one per *piece* (:data:`PIECE`)."""
+def digests(chunks, piece=None):
+    """A file's ``(offset, bytes)`` *chunks*, in order, read once -> ``(its sha1 hex, the sha1 of each *piece*
+    (:data:`PIECE`) one after another as bytes)``."""
     piece = piece or PIECE
-    out, buf = [], b""
-    for _off, chunk in tree.chunks(node):
-        buf += bytes(chunk)
-        while len(buf) >= piece:
-            out.append((hashlib.sha1(buf[:piece]).hexdigest(), piece))
-            buf = buf[piece:]
+    whole, out, buf = hashlib.sha1(), [], b""
+    for _off, chunk in chunks:
+        whole.update(chunk)
+        buf = buf + bytes(chunk) if buf else bytes(chunk)
+        full = len(buf) // piece * piece
+        view = memoryview(buf)
+        out += [hashlib.sha1(view[i:i + piece]).digest() for i in range(0, full, piece)]
+        buf = buf[full:]
     if buf:
-        out.append((hashlib.sha1(buf).hexdigest(), len(buf)))
-    return out
+        out.append(hashlib.sha1(buf).digest())
+    return whole.hexdigest(), b"".join(out)
+
+
+def hexes(pieces):
+    """The piece hashes of :func:`digests` as a list of hex strings."""
+    return [pieces[i:i + 20].hex() for i in range(0, len(pieces), 20)]
 
 
 def _lengths(size, n, piece):

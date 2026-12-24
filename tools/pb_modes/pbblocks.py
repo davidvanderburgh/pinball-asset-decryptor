@@ -118,6 +118,7 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk",
          "place", "pass",                             # PAD-2038: last, so the others keep their numbers
          "startn", "endn",                            # PAD-2240: start / end another of your modes, by file name
+         "logn",                                      # PAD-2413: a log line of a number: its name, then the value
          "at")                                        # PAD-2392: Try it: this block runs now
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
@@ -568,6 +569,12 @@ class _Cfg:
         if op == "jjp_coil":
             c = nm.coil_id(b.get("coil"))
             return "coil %d %d" % (c, max(0, J._int(b.get("ms"), 0))) if c is not None else ""
+        if op == "log" and b.get("what") == "data":     # PAD-2413: a condition is an If that writes yes or no
+            v, W = b.get("value"), self.J.BWD
+            if isinstance(v, dict) and v.get("k") in self.J.CONDS:
+                called = W.log_name(b, W.COND_NAME_MAX)
+                return "if %s 1 log %s 1 log %s" % (self.cond(v), text(called + " = yes"), text(called + " = no"))
+            return "logn %s %s" % (text(W.log_name(b)), self.val(v))
         if op == "log":
             return "log %s" % text(b.get("text"))
         if op == "unlight_mode":

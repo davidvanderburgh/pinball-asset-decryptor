@@ -5255,6 +5255,13 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._slug, self._spec, self._code_slug = None, None, None
         self.set(notes={})
 
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self.forget_reset("", ("modes",))
+        for ns in ("jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm"):
+            setattr(self, "_%s_file" % ns, "")
+        self._unread = True
+
     def refresh_after_revert(self):
         """PAD-569 Reset…: the modes folder may be gone; list what is there now."""
         self.refresh()

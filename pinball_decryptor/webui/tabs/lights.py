@@ -273,6 +273,10 @@ class LightsTab(TabService):
             got[k] = dict(s, slot=ML.song_slot(k), key=k, name=got.get(k, {}).get("name") or s["name"])
         return sorted(got.values(), key=lambda r: r["name"].lower())
 
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._project = None
+
     def on_project(self, folder):
         if self.shown():                # PAD-1546: else on_show reads it
             self._read()

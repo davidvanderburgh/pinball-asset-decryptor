@@ -48,6 +48,7 @@ from ..shellx_reel import ReelMixin
 from ..shellx_report import ReportMixin
 from ..shellx_reset import ResetMixin
 from ..shellx_team import TeamMixin
+from ..shellx_timemachine import TimeMachineMixin
 from ..update_interval import (UPDATE_INTERVAL_CHOICES,
                                normalize_update_interval)
 from ...core.updater import (AUTO_DOWNLOAD_DEFAULT, AUTO_DOWNLOAD_KEY,
@@ -134,7 +135,7 @@ def _visuals():
     return dict(MFR_VISUALS)
 
 
-class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin,
+class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin, TimeMachineMixin,
                   DonationsMixin, ReportMixin, GettingStartedMixin, GamesMixin, TabService):
     ns = "shellx"
     key = ""
@@ -209,6 +210,7 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, NetLook
         self._cmp_init()
         self._disk_init()
         self._reset_init()
+        self._tm_init()
         self._team_init()
         self._machines_init()
         self._gs_init()

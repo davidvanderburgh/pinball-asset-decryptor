@@ -35,7 +35,8 @@ start of the mode, or read back as saved, is not a change).
 statements: start_mode (from a script that runs while it is not running), end_mode, add_time {seconds},
 set_time {seconds, at_least}, multiball {balls, save}, ball_save {seconds}, score {points},
 set {var, value}, change {var, by}, if {cond, then, else}, jjp_sound {sound}, jjp_lamp {lamp,
-color, blink}, jjp_lamp_off {lamp}, jjp_title {text, value}, jjp_coil {coil, ms}, log {text}.
+color, blink}, jjp_lamp_off {lamp}, jjp_title {text, value}, jjp_coil {coil, ms}, log {text},
+or log {what: data, text, value}: a value or a condition's state, named by text (PAD-2413).
 PAD-2040: light_mode {shot, lamp, color, blink}, unlight_mode, lights_off, jjp_lamp_fade {lamp,
 color, ms}, light_show {strip, lamps, first, last, fx, color, color2, ms, size}, light_show_off
 {strip}, flippers {to}, hold_ball {to}, set_hits {shot, value}, score_weapon {points},
@@ -74,10 +75,15 @@ except ImportError:      # loaded by its path (tools/pb_modes/pbblocks.py jb()):
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "block_watch.py"))
     BW = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(BW)
+    _spec = _ilu.spec_from_file_location("pad_block_words", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "block_words.py"))
+    BWD = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(BWD)
 else:
     from ...core import block_change as BC
     from ...core import block_vars as BV
     from ...core import block_watch as BW
+    from ...core import block_words as BWD
 
 FORMAT = 1
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "played",
@@ -479,6 +485,8 @@ def problems(program, names=None, marks=None):
                      "set_hits": "value", "score_weapon": "points", "timer_start": "ms", "hud_counter": "value"}
             if op in slots and not isinstance(b.get(slots[op]), dict):
                 out.append("%s: %s has an empty slot" % (where, stmt_words(b)))
+            if op == "log" and b.get("what") == "data" and not isinstance(b.get("value"), dict):      # PAD-2413
+                out.append("%s: it writes data in the log, but no data is picked" % where)
             for v in _values({k: v for k, v in b.items() if k not in ("then", "else")}):
                 if v.get("k") == "var" and v.get("name") not in var_names:
                     out.append("%s: a value names the variable %r, which this mode does not have" % (where, v.get("name")))
@@ -842,6 +850,11 @@ class _Gen:
             return [t + "jm_title(%s);" % _str(b.get("text"))]
         if op == "jjp_coil":
             return [t + "jm_coil(%s, %d);" % (_str(b.get("coil")), _int(b.get("ms"), 0))]
+        if op == "log" and b.get("what") == "data":      # PAD-2413: "shots = 4", "the mode is lit = yes"
+            v, called = b.get("value"), _str(BWD.log_name(b))
+            if isinstance(v, dict) and v.get("k") in CONDS:
+                return [t + 'jm_log("%%s = %%s", %s, (%s) ? "yes" : "no");' % (called, self.cond(v))]
+            return [t + 'jm_log("%%s = %%lld", %s, (long long)(%s));' % (called, self.val(v))]
         if op == "log":
             return [t + "jm_log(\"%%s\", %s);" % _str(b.get("text"))]
         # ---- PAD-2040: Spike 2's catalogue on JJP

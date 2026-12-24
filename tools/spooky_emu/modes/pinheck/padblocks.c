@@ -43,7 +43,9 @@ enum { C_CMP = 1, C_AND, C_OR, C_NOT, C_RUN, C_CAN, C_LIT, C_STOCK, C_F, C_PL };
 enum { S_STARTM = 1, S_ENDM, S_UNLIGHT, S_ALLOFF, S_PASS, S_ADDT, S_SETT, S_SETL, S_SCORE, S_PROG, S_MB, S_COIL,
        S_TSTOP, S_SHOWOFF, S_SAVE, S_GSND, S_LAMPOFF, S_PANEL, S_SET, S_CHG, S_SETHITS, S_TSTART, S_IF, S_LAMP,
        S_LIGHT, S_FADE, S_TITLE, S_HUD, S_WORDS, S_LOG, S_CTR, S_AWARD, S_SHOW,
-       S_STARTN, S_ENDN, S_AT };                 /* PAD-2240: last, so the others keep their numbers */
+       S_STARTN, S_ENDN,                   /* PAD-2240: last, so the others keep their numbers */
+       S_LOGN,                             /* PAD-2413 */
+       S_AT };                             /* PAD-2392: Try it: this block runs now */
 #define WHEN_RUNNING 0
 #define WHEN_IDLE 1
 #define WHEN_ANY 2
@@ -512,6 +514,10 @@ static void p_stmt(void)
     } else if (is(w, n, "log")) {
         emit(S_LOG);
         p_text();
+    } else if (is(w, n, "logn")) {                          /* PAD-2413: a number, by its name */
+        emit(S_LOGN);
+        p_text();
+        p_val();
     } else if (is(w, n, "startn") || is(w, n, "endn")) {    /* PAD-2240: another of your modes, by file name */
         emit(is(w, n, "startn") ? S_STARTN : S_ENDN);
         p_text();
@@ -1660,6 +1666,16 @@ static const u8 *stmt(int i, const u8 *p)
         lb_begin(i);
         lb_s(" says: ");
         lb_text(b->text + k);
+        lb_end();
+        break;
+    case S_LOGN:
+        k = rd(&p);
+        v = val(i, &p);
+        lb_begin(i);
+        lb_s(" says: ");
+        lb_text(b->text + k);
+        lb_s(" = ");
+        lb_n(v);
         lb_end();
         break;
     case S_CTR: {

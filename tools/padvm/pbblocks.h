@@ -58,7 +58,7 @@ static const char *const PB_W[] = {
     "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
     "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-    "startn", "endn", "at", NULL};
+    "startn", "endn", "logn", "at", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -71,6 +71,7 @@ enum {
     PBW_PICK, PBW_FX, PBW_GSHOW, PBW_GAUGE, PBW_PROG, PBW_MOPEN, PBW_MCLOSE, PBW_PK,
     PBW_PLACE, PBW_PASS,                                          /* PAD-2038: last, so the others keep their numbers */
     PBW_STARTN, PBW_ENDN,                                         /* PAD-2240: start / end another of your modes */
+    PBW_LOGN,                                                     /* PAD-2413: a log line of a number */
     PBW_AT,                                                       /* PAD-2392: Try it: this block runs now */
     PBW_COUNT};
 
@@ -1067,6 +1068,12 @@ static void pb_stmt(pb_x *x, int ex)
         return;
     }
     case PBW_COIL: { long long c = pb_tok(x), ms = pb_tok(x); if (ex && c >= 0) pb_coil(i, (int)c, (int)ms); return; }
+    case PBW_LOGN: {
+        const char *s = pb_str(b, pb_tok(x));
+        long long v = pb_val(x);
+        if (ex) say("modes: %s says: %s = %lld", m->title, s, v);
+        return;
+    }
     case PBW_LOG: { const char *s = pb_str(b, pb_tok(x)); if (ex) say("modes: %s says: %s", m->title, s); return; }
     case PBW_LIGHT: {
         long long sw = pb_tok(x), l = pb_tok(x), rgb = pb_tok(x), mode = pb_tok(x);

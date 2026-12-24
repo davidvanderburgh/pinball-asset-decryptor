@@ -503,6 +503,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.block_watch" \
     --hidden-import "pinball_decryptor.plugins.stern.kept_sounds" \
+    --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --collect-all "unicorn" \
     --collect-all "capstone" \
     --collect-all "numpy" \

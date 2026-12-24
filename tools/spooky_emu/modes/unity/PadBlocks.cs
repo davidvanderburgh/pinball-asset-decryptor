@@ -248,7 +248,9 @@ public class BProgram {
         "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
         "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
         "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-        "startn", "endn", "at" };                                 // PAD-2240
+        "startn", "endn",                                   // PAD-2240
+        "logn",                                             // PAD-2413
+        "at" };                                             // PAD-2392: Try it: this block runs now
 
     public BProgram(string text, string name) {
         Name = name;
@@ -379,6 +381,7 @@ public class BProgram {
             case "title": case "hud": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); return s;
             case "words": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); s.I = new long[] { x.Int() }; return s;
             case "log": s.T = x.Text(); return s;
+            case "logn": s.T = x.Text(); s.V = Val(x); return s;      // PAD-2413: a number, by its name
             case "startn": case "endn": s.T = x.Text(); return s;     // PAD-2240: another of your modes, by file name
             case "ctr": s.I = new long[] { x.Int() }; s.T = x.Text(); s.V = Val(x); return s;
             case "award": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); s.T2 = x.Text(); s.I = new long[] { x.Int() }; return s;
@@ -863,6 +866,7 @@ public class BPlayer {
                 break;
             case "coil": { var n = b.NameOf("bcoil", s.I[0]); if (n != null) h.Coil(m, n, (int)s.I[1]); break; }
             case "log": h.Log(m.BName + " says: " + s.T); break;
+            case "logn": h.Log(m.BName + " says: " + s.T + " = " + Val(m, s.V)); break;
         }
     }
 

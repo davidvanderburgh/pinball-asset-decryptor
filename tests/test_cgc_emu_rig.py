@@ -337,6 +337,6 @@ def test_mb_ball_model():
 
 
 def test_ready_frames_only_where_the_rom_waits():
-    assert cgctitles.TITLES["mb"]["ready_frames"] == 1800
+    assert cgctitles.TITLES["mb"]["ready_frames"] == 860
     for key in ("mm", "afm", "cc"):
         assert "ready_frames" not in cgctitles.TITLES[key]

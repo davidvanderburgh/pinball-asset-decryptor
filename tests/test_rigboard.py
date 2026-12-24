@@ -162,6 +162,7 @@ POSTS = {
     ("ap_emu", "run_game.sh"): "rigboard_post ap ",
     ("bof_emu", "run_game.sh"): "rigboard_post bof ",
     ("cgc_emu", "run_game.sh"): "rigboard_post cgc ",
+    ("cgcpf_emu", "run_game.sh"): "rigboard_post cgcpf ",
     ("dp_emu", "run_game.sh"): "rigboard_post dp ",
     ("dp_emu", "run_aaiw.sh"): "rigboard_post dp ",
     ("jjp_emu", "run_game.sh"): "rigboard_post jjp ",
@@ -174,6 +175,7 @@ CLEARS = {
     ("ap_emu", "killgame.sh"): "rigboard_clear ap ",
     ("bof_emu", "killgame.sh"): "rigboard_clear bof ",
     ("cgc_emu", "killgame.sh"): "rigboard_clear cgc ",
+    ("cgcpf_emu", "killgame.sh"): "rigboard_clear cgcpf ",
     ("dp_emu", "killgame.sh"): "rigboard_clear dp ",
     ("jjp_emu", "killgame.sh"): "rigboard_clear jjp ",
     ("pb_emu", "killgame.sh"): "rigboard_clear pb ",
@@ -290,7 +292,7 @@ def test_board_env_is_empty_off_windows(monkeypatch):
     assert rigslot.board_env() == []
 
 
-@pytest.mark.parametrize("tab", ["emulate_ap", "emulate_bof", "emulate_dp",
+@pytest.mark.parametrize("tab", ["emulate_ap", "emulate_bof", "emulate_cgc", "emulate_dp",
                                  "emulate_jjp", "emulate_pb", "emulate_spike1",
                                  "emulate_spooky"])
 def test_every_emulate_tab_launch_carries_the_board(tab):
@@ -400,7 +402,7 @@ def test_the_quiet_words_win_over_a_tabs_own(monkeypatch):
     assert out.stdout.split() == ["0", "0", "1"], out.stderr
 
 
-@pytest.mark.parametrize("tab", ["emulate", "emulate_ap", "emulate_bof",
+@pytest.mark.parametrize("tab", ["emulate", "emulate_ap", "emulate_bof", "emulate_cgc",
                                  "emulate_dp", "emulate_jjp", "emulate_pb",
                                  "emulate_spike1", "emulate_spooky"])
 def test_every_emulate_tab_start_ends_with_the_quiet_words(tab):
@@ -412,7 +414,7 @@ def test_every_emulate_tab_start_ends_with_the_quiet_words(tab):
         assert s.index("rigslot.board_env()") < s.index("rigslot.quiet_env()")
 
 
-@pytest.mark.parametrize("tab", ["emulate_ap", "emulate_bof", "emulate_dp",
+@pytest.mark.parametrize("tab", ["emulate_ap", "emulate_bof", "emulate_cgc", "emulate_dp",
                                  "emulate_pb", "emulate_spooky"])
 def test_a_hidden_run_opens_no_playfield_window(tab):
     with open(os.path.join(REPO, "pinball_decryptor", "webui", "tabs", tab + ".py"),

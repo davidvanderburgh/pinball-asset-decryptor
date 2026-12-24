@@ -32,7 +32,7 @@ The last row is how much of what could apply each platform has.
 | Partition Explorer |  |  | · | PAD-2386 | · |  |  |  |  | · |  | ✓ | ✓ | PAD-2385 | · | · | · |
 | Default Settings | ✓ | PAD-2356 |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Compare | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
-| Emulate | ✓ | ✓ |  | PAD-2382 |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| Emulate | ✓ | ✓ |  | ✓ |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Key Server | · | · | · | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | · |
 | Multi-boot | PAD-2374 | ✓ | · |  | · | ✓ | ✓ |  | PAD-2374 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Test Card | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
@@ -45,7 +45,7 @@ The last row is how much of what could apply each platform has.
 | Plugins | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Service Menu | PAD-2370 | PAD-2370 | · |  | · | PAD-2370 | ✓ |  | PAD-2370 | · | PAD-2370 | ✓ | ✓ |  | · | · | · |
 | Expression Lights | PAD-2358 | PAD-2358 | · |  | · | PAD-2358 | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Visual Pinball | ✓ | ✓ |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| Visual Pinball | ✓ | ✓ |  | ✓ |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | PinMAME capture | · | · | ✓ | · | ✓ | · | · | · | · | ✓ | · | · | · | · | ✓ | ✓ | ✓ |
 | Apply Delta | · | · | · | · | · | ✓ | · | · | ✓ | · | · | · | · | · | · | · | · |
 | Direct card access |  |  | · |  | · | ✓ | ✓ |  |  | · |  | ✓ | ✓ | PAD-2385 | · | · | · |
@@ -110,7 +110,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 52% | 52% | 23% | 37% | 15% | 56% | 69% | 30% | 59% | 15% | 64% | 88% | 100% | 42% | 77% | 15% | 31% |
+| **Share of what applies** | 52% | 52% | 23% | 39% | 15% | 56% | 69% | 30% | 59% | 15% | 64% | 88% | 100% | 42% | 77% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 

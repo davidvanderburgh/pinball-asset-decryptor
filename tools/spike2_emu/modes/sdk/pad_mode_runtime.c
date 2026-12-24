@@ -19872,8 +19872,8 @@ static void fstyle_line(const char *p)          /* fstyle <path>|<style> */
 }
 /* Simon (2026-12-23: "Add a button on any folder (that can have the step function) to take the global switch for alt
  * text ... by default step folders do NOT accept the alt text"): modeselect.cfg `falt <folder path>` - that folder's
- * text swaps: closed, the line under its name takes turns with PRESS ACTION. Every open folder's hint line takes turns with how to
- * go back (frame_remind_now, PAD-2420). `remind off` switches both off for every folder */
+ * text swaps: closed, the line under its name takes turns with PRESS ACTION; open, its hint line takes turns with how
+ * to go back (frame_remind_now). `remind off` switches both off for every folder */
 #define FALTS 64
 #define FALT_MS 3000ul
 static char falts[FALTS][64];

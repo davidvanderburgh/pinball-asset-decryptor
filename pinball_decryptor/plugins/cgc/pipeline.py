@@ -52,6 +52,7 @@ from .formats import (detect_game, find_card_layout, find_data_partition,
 from .games import GAME_DB, asset_subtrees
 from . import mapped_edit as ME
 from . import mods as M
+from . import remote_access as RA
 from . import video_modes as VM
 from ...core import pad_temp
 
@@ -148,7 +149,7 @@ def _stage_dir_for(run_id, game_key=None):
 class ExtractPipeline(BasePipeline):
     """Extract assets from a CGC installer `.img`.
 
-    Phase 0: Detect game from filename.
+    Phase 0: Detect the game.
     Phase 1: Extract installer P3 -> staging, dump emmc.img out of it.
     Phase 2: Extract emmc.img P2 -> staging, rdump asset subtree to output.
     Phase 3: Generate baseline checksums + done.
@@ -205,7 +206,7 @@ class ExtractPipeline(BasePipeline):
 
     def _run(self):
         self._set_phase(0)
-        self._log("Detecting game from filename...", "info")
+        self._log("Detecting the game...", "info")
         if not is_img_file(self.img_path):
             raise PipelineError("Detect",
                 f"Not a CGC installer .img: {os.path.basename(self.img_path)}\n"
@@ -214,12 +215,12 @@ class ExtractPipeline(BasePipeline):
         game_key = detect_game(self.img_path)
         if game_key is None:
             raise PipelineError("Detect",
-                f"Cannot identify CGC game from filename: "
-                f"{os.path.basename(self.img_path)}\n\n"
-                f"The filename must contain the game's name: Medieval "
-                f"Madness, Attack From Mars, Monster Bash, Pulp Fiction or "
-                f"Cactus Canyon. Rename the file to include it and try "
-                f"again.")
+                f"No Chicago Gaming game found in "
+                f"{os.path.basename(self.img_path)}.\n\n"
+                f"PAD reads Medieval Madness, Attack From Mars, Monster "
+                f"Bash, Pulp Fiction and Cactus Canyon. If this is one of "
+                f"them, the copy may be incomplete: download it or save the "
+                f"card again.")
         info = GAME_DB[game_key]
         self._log(f"Game detected: {info['display']}", "success")
         self._log(f"  Platform: {info['platform']}", "info")
@@ -920,6 +921,10 @@ class WritePipeline(BasePipeline):
     #: inode numbers of the files this build wrote; None when nobody is counting
     _written_inodes = None
     _stage_exec = None
+    #: PAD-2383: the remote access and network this project asks for
+    #: (remote_access.plan), and the build's Send record while it is made
+    _remote = None
+    _send = None
     _exec_to_host = ExtractPipeline._exec_to_host
 
     def __init__(self, original_img, assets_dir, output_img,
@@ -1004,7 +1009,17 @@ class WritePipeline(BasePipeline):
                           "warning")
             changed[target] = os.path.join(
                 self.assets_dir, "build", M.MODS_DIR, *target.split("/"))
-        if not changed:
+        # PAD-2383: remote access (the Network tab) and the network the score
+        # feed needs; a build of only these is a build with changes.
+        try:
+            self._remote = RA.plan(self.assets_dir)
+        except RA.RemoteAccessError as e:
+            raise PipelineError("Write", f"{e} Nothing was written; the "
+                                f"original image is unchanged.")
+        if not changed and self._remote:
+            self._log("  No modified files found: only the network settings "
+                      "change.", "info")
+        elif not changed:
             self._log(
                 "  No modified files found -- output will be a byte-for-byte "
                 "copy of the original .img (useful as a smoke test).", "info")
@@ -1026,6 +1041,11 @@ class WritePipeline(BasePipeline):
         # that boots the game straight from its own partition. Read from the
         # source before the long copy, so an unknown card stops at once.
         self._layout = _card_layout(self.original_img, game_key)
+        try:
+            RA.check_root(self._remote, self._layout.get("root"))
+        except RA.RemoteAccessError as e:
+            raise PipelineError("Write", f"{e} Nothing was written; the "
+                                f"original image is unchanged.")
 
         if self.update_from and self.update is not False:
             self._copy_last_build()
@@ -1041,8 +1061,9 @@ class WritePipeline(BasePipeline):
             self._card_reader = None
             build_record.remove(self.output_img)
             self._run_staged(info, game_key, changed, mod_plan)
+        RA.finish_record(self, self._send)
 
-        if not changed:
+        if not changed and not self._remote:
             self._log("Done (no changes applied).", "success")
             kind = ("card" if self._layout["kind"] == "direct"
                     else "installer")
@@ -1052,10 +1073,15 @@ class WritePipeline(BasePipeline):
             return
 
         self._log("Done.", "success")
+        what = f"{len(changed)} modification(s)"
+        if RA.asks_for_network(self._remote):
+            config = self._remote["config"]
+            what += (" and remote access on" if config and config["enabled"]
+                     else " and the network on for the score feed")
         if self._layout["kind"] == "direct":
             self._done(True,
                 f"{info['display']} card rebuilt with "
-                f"{len(changed)} modification(s).\n\n"
+                f"{what}.\n\n"
                 f"Output: {self.output_img}\n\n"
                 f"This card boots the game directly, with no installer step. "
                 f"Write the whole image to the machine's card: the "
@@ -1066,7 +1092,7 @@ class WritePipeline(BasePipeline):
             return
         self._done(True,
             f"{info['display']} installer rebuilt with "
-            f"{len(changed)} modification(s).\n\n"
+            f"{what}.\n\n"
             f"Output: {self.output_img}\n\n"
             f"Flash the whole image to your machine's installer medium -- a "
             f"USB drive or a microSD card, depending on the unit (some CGC "
@@ -1134,7 +1160,7 @@ class WritePipeline(BasePipeline):
         work, drop_work = self._edit_folder(changed)
         executor = self.executor
         try:
-            if changed:
+            if changed or self._remote:
                 with open(self.original_img, "rb") as f:
                     delta = self._plan_delta(f, stock["size"], work, info,
                                              game_key, changed, mod_plan)
@@ -1144,7 +1170,8 @@ class WritePipeline(BasePipeline):
             self._card_reader = None
             self._check_cancel()
             self._set_phase(3)
-            self._write_delta(delta, last, stock, game_key, bool(changed))
+            self._write_delta(delta, last, stock, game_key,
+                              bool(changed or self._remote))
         finally:
             self.executor = executor
             self._card_reader = None
@@ -1160,7 +1187,7 @@ class WritePipeline(BasePipeline):
         or without the share, the app's temporary folder does."""
         self._stage_exec = None
         executor = self.executor
-        if sys.platform == "win32" and changed:
+        if sys.platform == "win32" and (changed or self._remote):
             stage = f"/var/tmp/cgc_edit_{os.getpid()}_{os.urandom(4).hex()}"
             need = 1024 + sum(os.path.getsize(p)
                               for p in changed.values()) // (1024 * 1024)
@@ -1368,6 +1395,15 @@ class WritePipeline(BasePipeline):
         self._log("Writing modified files into inner ext4 via debugfs...",
                   "info")
         self._write_modified_files(inner_exec, changed, inner_root)
+        try:
+            written = (RA.apply(self, inner_exec, self._remote, game_key,
+                                changed, inner_root) if self._remote else [])
+            self._send = RA.collect_record(self, inner_exec, self._remote,
+                                           game_key, changed, inner_root,
+                                           written)
+        except RA.RemoteAccessError as e:
+            raise PipelineError("Write", f"{e} The build was stopped; the "
+                                f"original image is unchanged.")
 
         # The mods were just written with debugfs -w, which exits 0 even
         # when it damages the filesystem it is editing, and this is the one
@@ -1408,7 +1444,7 @@ class WritePipeline(BasePipeline):
                                 size, self._progress)
         self._check_cancel()
 
-        if not changed:
+        if not changed and not self._remote:
             # Even a verbatim copy must hold a real payload: this path runs no
             # other guard, so a source whose emmc.img is empty (RTS's recurring
             # 0-byte/2023 payload, copied straight through) would otherwise

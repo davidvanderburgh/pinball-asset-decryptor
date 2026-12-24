@@ -75,6 +75,8 @@ ITSELF, headless:
   the pick are drawn ahead on the idle worker (`_draw_ahead`; it yields to an
   edit, a queued render, a run that writes and, past the two cards beside the
   pick, the size check), and the page fetches them early (`preview.near`).
+  The same on every maker (PAD-2423): they all build their menu from the one
+  selector.
 * Status checks: four chips (ok / now / no / bad colours) with the
   `status_checks` sentences as tooltips, platform labels.
 * Images table: columns Title | Subtitle | Picture | Music | Confirm | Code

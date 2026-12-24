@@ -20,9 +20,10 @@ MODULES = {
     "dp_modes": ("..plugins.proc_modes", "dp"),
     "cgc_modes": ("..plugins.padrules_modes", "cgm"),
     "spike1_modes": ("..plugins.padrules_modes", "s1m"),
+    "pedretti_modes": ("..plugins.padrules_modes", "pgm"),
 }
 #: the makers whose Write packs the title's folder as it is, untouched examples too
-PACKS_EXAMPLES = ("spooky_modes", "cgc_modes")
+PACKS_EXAMPLES = ("spooky_modes", "cgc_modes", "pedretti_modes")
 #: the makers whose update cannot hold a mode: Write puts them in a folder the Multi-boot tab puts on a card
 CARD_ONLY = ("bof_modes", "dp_modes")
 #: files of a title's folder besides its modes that the runtime plays
@@ -32,6 +33,8 @@ _MODE_EXTS = (".mode", ".stock")
 #: colour-blind and spoken-score options (PAD-2138), and a JJP game's changed service menu rows (PAD-2019)
 # parity: the other makers' runtimes draw no attract items (plugins/jjp/maker_attract.py maker())
 TITLE_CFG = ("jjp_modes", "spooky_modes", "pb_modes")
+#: and those whose title.cfg holds only the colour-blind and spoken-score options (PAD-2357)
+ACCESS_CFG = ("bof_modes", "ap_modes", "dp_modes")
 _TITLE_KEYS = (b"attract_item", b"colour_blind", b"spoken_scores", b"stock_setting")
 
 
@@ -101,7 +104,7 @@ def title_extras(mod, label):
     "attract", "access" or "service". A Write of four attract clips and nothing else left them off without a word."""
     folder = mod.title_dir(label, seed=False) if label else ""
     raw = _read(os.path.join(folder, "title.cfg")) if folder else None
-    if not raw or not any(k in raw for k in _TITLE_KEYS) or not any(mod is module(c) for c in TITLE_CFG):
+    if not raw or not any(k in raw for k in _TITLE_KEYS) or not any(mod is module(c) for c in TITLE_CFG + ACCESS_CFG):
         return []
     from ..plugins.jjp import maker_attract
     checker = maker_attract.grammar(mod)
@@ -109,7 +112,7 @@ def title_extras(mod, label):
     last = dict(lines)
     out = []
     items = [v for k, v in lines if k == "attract_item"]
-    if items and not maker_attract.why_not(mod, label):
+    if items and any(mod is module(c) for c in TITLE_CFG) and not maker_attract.why_not(mod, label):
         exts = maker_attract.exts(mod, label)
         counts = {"clip": 0, "picture": 0, "text": 0, "": 0}
         for v in items:
@@ -120,7 +123,7 @@ def title_extras(mod, label):
     access = [said for on, said in (
         (checker.parse_colour_blind(last.get("colour_blind", ""))[1], "color blind colors"),
         (checker.parse_spoken(last.get("spoken_scores", ""))[1], "spoken scores")) if on]
-    if access:
+    if access and getattr(mod, "has_access", lambda _l: True)(label):
         out.append(("access", " and ".join(access)))
     rows = {v.split("|")[0].strip() for k, v in lines if k == "stock_setting"}
     if rows and maker_attract.is_jjp(mod):               # parity: only the JJP runtime adds rows for the stock game
@@ -197,7 +200,7 @@ def pending(mfr, source, project):
 def pending_extras(mfr, source, project):
     """:func:`title_extras` of the title a Write of *project* is for."""
     cap = capability(mfr)
-    if cap not in TITLE_CFG:
+    if cap not in TITLE_CFG + ACCESS_CFG:
         return []
     mod = module(cap)
     return title_extras(mod, label_for(mod, source, project))

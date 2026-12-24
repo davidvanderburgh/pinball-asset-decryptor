@@ -14,7 +14,8 @@ from pinball_decryptor.webui import write_scan
 
 ENV = {"jjp_modes": "PAD_JJP_MODES_DIR", "spooky_modes": "PAD_SPOOKY_MODES_DIR", "pb_modes": "PAD_PB_MODES_DIR",
        "bof_modes": "PAD_BOF_MODES_DIR", "ap_modes": "PAD_AP_MODES_DIR", "dp_modes": "PAD_DP_MODES_DIR",
-       "cgc_modes": "PAD_CGM_MODES_DIR", "spike1_modes": "PAD_S1M_MODES_DIR"}
+       "cgc_modes": "PAD_CGM_MODES_DIR", "spike1_modes": "PAD_S1M_MODES_DIR",
+       "pedretti_modes": "PAD_PGM_MODES_DIR"}
 MAKERS = {"jjp": "jjp_modes", "spooky": "spooky_modes", "pb": "pb_modes", "bof": "bof_modes", "ap": "ap_modes",
           "dp": "dp_modes"}
 
@@ -308,3 +309,33 @@ def test_write_to_ssd_finds_the_title_by_the_projects_sounds(monkeypatch, tmp_pa
     _attract(mod, label)
     assert staged_modes.label_for(mod, "", str(project)) == label
     assert staged_modes.label_for(mod, "unknown.iso", str(project)) == ""
+
+
+@every_maker
+def test_accessibility_options_alone_are_written(maker, tmp_path):
+    """PAD-2438: color blind colors or spoken scores and nothing else, on every maker whose machines have them."""
+    mfr, mod, label, _root = maker
+    project = str(tmp_path / "project")
+    os.makedirs(project)
+    d = mod.title_dir(label)
+    with open(os.path.join(d, "title.cfg"), "a", encoding="utf-8") as f:
+        f.write("\ncolour_blind = red_green\n")
+    if not getattr(mod, "has_access", lambda _l: True)(label):
+        assert staged_modes.title_extras(mod, label) == []
+        return
+    assert staged_modes.anything(mod, label)
+    assert staged_modes.carries(mod, label) == "color blind colors"
+    assert write_scan.title_extra_rows(mfr, project, "x.upd") == [
+        ("Accessibility: color blind colors", "program", _status(mfr, mod, label), "pending")]
+
+
+def test_pinheck_has_no_accessibility_to_write(monkeypatch, tmp_path):
+    monkeypatch.setenv(ENV["spooky_modes"], str(tmp_path / "modes"))
+    mod = staged_modes.module("spooky_modes")
+    label = next(t["label"] for t in mod.titles() if not mod.has_access(t["label"]))
+    for name in os.listdir(mod.title_dir(label)):
+        if name.endswith((".mode", ".stock")):
+            os.remove(os.path.join(mod.title_dir(label), name))
+    with open(os.path.join(mod.title_dir(label), "title.cfg"), "a", encoding="utf-8") as f:
+        f.write("\ncolour_blind = red_green\n")
+    assert mod.write_pad_modes(label) is None

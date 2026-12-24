@@ -63,11 +63,11 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 | American Pinball | 6 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball |
 | Barrels of Fun | 4 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Partition Explorer, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for Labyrinth. Bon Jovi can only be extracted. |
 | Capcom | 6 | Extract, PinMAME capture. Extract saves every sound as a WAV. PinMAME capture records the DMD animations with sound. |
-| Chicago Gaming Company | 5 | Extract, Write, Mod Pack, Replace Audio/Images/Text, Flash, Auto-transcribe, Emulate, Modes, Visual Pinball |
+| Chicago Gaming Company | 5 | Extract, Write, Mod Pack, Replace Audio/Images/Text, Partition Explorer, Flash, Auto-transcribe, Emulate, Modes, Network, Visual Pinball |
 | Data East (classic DMD) | 16 | PinMAME capture. Records the DMD animations with sound. |
 | Dutch Pinball | 2 | Extract, Write, Apply Delta, Mod Pack, Replace Audio/Video/Images/Text, Default Settings, Partition Explorer, Direct SSD, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for The Big Lebowski. |
 | Jersey Jack Pinball | 12 | Extract, Write, Mod Pack, Replace Audio/Video/Images, Default Settings, Partition Explorer, Direct SSD, Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball. Emulate needs the game's own purple USB key. |
-| Pedretti Gaming | 2 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text. Funhouse 2.0 kit: swap its voices, sounds, music, clips and pictures. Tales of the Arabian Nights Remake: swap its sounds and display pictures, and edit its text. |
+| Pedretti Gaming | 2 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Modes. Funhouse 2.0 kit: swap its voices, sounds, music, clips and pictures. Tales of the Arabian Nights Remake: swap its sounds and display pictures, and edit its text. |
 | Pinball Brothers | 4 | Extract, Write, Apply Delta, Mod Pack, Replace Audio/Video/Images/Text, Default Settings, Partition Explorer, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for Alien, ABBA and Queen. |
 | Sega (Whitestar DMD) | 19 | PinMAME capture. Records the DMD animations with sound. |
 | Spooky Pinball | 14 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Partition Explorer, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball |

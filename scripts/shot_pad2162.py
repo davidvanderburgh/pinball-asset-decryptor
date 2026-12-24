@@ -34,6 +34,7 @@ def shoot(out_dir, name, maker, upd, wait):
                    "PAD_UI_NO_RIG": "1",
                    "PAD_S1M_MODES_DIR": os.path.join(scratch, "s1_modes"),
                    "PAD_CGM_MODES_DIR": os.path.join(scratch, "cgc_modes"),
+                   "PAD_PGM_MODES_DIR": os.path.join(scratch, "pgm_modes"),
                    "PYTHONUSERBASE": os.path.join(os.environ.get("APPDATA", ""), "Python")})
     print("repo", REPO, "url", url, flush=True)
     try:

@@ -1,0 +1,7 @@
+12:42:14 +1s rig 1 (/home/david/padslots/1/root): king_kong_le-v063 off /mnt/wsl/cards/pad2434/king_kong_le-1_03_0_spike2.raw, x4 once in attract
+12:42:14 +1s run started (watch.sh 30; /home/david/padslots/1/rigjob.king_kong_le-v063/watch.log)
+12:42:39 +26s attract at 26s (state=attract)
+12:42:39 +26s attract show up at 26s (its first clip opened)
+12:42:41 +28s switches: select=25 plus=26 minus=27 back=28 lf=63 rf=62 action=34 start=36
+12:43:07 +54s his menu said:       1 spikebt: king_kong_le-1.03: menu hooks armed - simulated pairing, native music preview
+12:43:14 +61s rig stopped: 0 process(es) left (must be 0)

@@ -3,7 +3,9 @@
 The maker-neutral half of the Partition Explorer.  :class:`PartitionImage`
 opens a disk image (MBR with its logical partitions, GPT, or one bare ext
 filesystem with no partition table), lists its partitions, walks the ext4
-ones, previews and extracts files, and replaces one.
+ones, previews and extracts files, and replaces one.  It can also open a disk
+image kept as a file inside a partition (*images_inside*, PAD-2386) and list
+that one's partitions beside its own, read in place.
 
 What builds on it:
 
@@ -12,6 +14,8 @@ What builds on it:
 * :mod:`.clonezilla_image`: the Clonezilla backups JJP, Pinball Brothers, Spooky
   and Dutch Pinball ship.
 * ``plugins/bof/explorer.py``: EROFS partitions in a BoF update.
+* ``plugins/cgc/manufacturer.py``: the game's own disk image, a file on a
+  Chicago Gaming installer card.
 
 A partition is read through a *reader*, kept by partition index.  Anything
 with these members will do (:class:`.ext4_reader.Ext4Reader` is the model):
@@ -30,7 +34,10 @@ The one write is :meth:`PartitionImage.replace_file`:
     Windows / e2fsprogs on macOS.
 """
 
+import bisect
+import dataclasses
 import functools
+import io
 import os
 import re
 import struct
@@ -118,6 +125,11 @@ class Partition:
     device: str = ""
     # why its files can't be replaced here, in one plain sentence; "" = they can
     read_only: str = ""
+    # PAD-2386: the file on the image this partition is inside of ("/emmc.img"),
+    # which *offset* and *lba_start* then count from; "" = on the disk itself
+    inside: str = ""
+    # the one the tab opens on, instead of the first it can browse
+    main: bool = False
 
     def __post_init__(self):
         if not self.device:
@@ -258,9 +270,73 @@ def host_name(name):
     return name
 
 
+class FileInPartition(io.RawIOBase):
+    """A regular file of a partition as a seekable, read-only file of its own,
+    read in place (PAD-2386: a disk image that is a file on another one).
+
+    Reads what a mounted filesystem would serve: a hole, and a block that was
+    set aside but never written, are zeros.  It seeks the reader's own handle,
+    so its reads need the same care as the reader's (one at a time)."""
+
+    def __init__(self, reader, node):
+        super().__init__()
+        self._r = reader
+        self._size = node["size"]
+        self._pos = 0
+        bs = reader.block_size
+        self._runs = [(log * bs, phys * bs, cnt * bs) for log, phys, cnt, unwritten
+                      in sorted(reader._runs_flagged(node)) if cnt and not unwritten]
+        self._starts = [r[0] for r in self._runs]
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self._pos
+
+    def seek(self, off, whence=0):
+        self._pos = max(0, off + (0, self._pos, self._size)[whence])
+        return self._pos
+
+    def read(self, n=-1):
+        left = max(0, self._size - self._pos)
+        n = left if n is None or n < 0 else min(n, left)
+        out = []
+        while n:
+            i = bisect.bisect_right(self._starts, self._pos) - 1
+            start, disk, length = self._runs[i] if i >= 0 else (0, 0, 0)
+            within = self._pos - start
+            if within < length:
+                take = min(n, length - within)
+                data = self._r._read(disk + within, take)
+                if len(data) != take:
+                    raise EOFError("the image ends inside a file on it")
+            else:
+                end = self._starts[i + 1] if i + 1 < len(self._starts) else self._size
+                take = min(n, end - self._pos)
+                data = bytes(take)
+            out.append(data)
+            self._pos += take
+            n -= take
+        return b"".join(out)
+
+    def readinto(self, b):
+        data = self.read(len(b))
+        b[:len(data)] = data
+        return len(data)
+
+
 # ---------------------------------------------------------------------------
 # the image
 # ---------------------------------------------------------------------------
+
+#: why a file of an image inside the image can't be replaced here
+INSIDE_READ_ONLY = ("These files are inside %s, so they can't be replaced here. "
+                    "Change them on the Replace tabs and use Write.")
+
 
 class PartitionImage:
     """Open a disk image for browsing.
@@ -273,15 +349,20 @@ class PartitionImage:
 
     *read_only* is why no file of this image may be replaced here, in one
     plain sentence; "" when they may.
+
+    *images_inside* names files that may be a disk image themselves
+    ("/emmc.img").  The partitions of each one found are listed after the
+    image's own, read-only, and the largest one is the ``main`` one.
     """
 
     #: the game keeps its own record of every file, which a replace refreshes
     #: (:meth:`_record_writes`)
     KEEPS_RECORD = False
 
-    def __init__(self, source, logical=True, read_only=""):
+    def __init__(self, source, logical=True, read_only="", images_inside=()):
         self._logical = logical
         self._read_only = read_only
+        self._images_inside = tuple(images_inside)
         self._readers = {}                 # partition index -> reader
         if hasattr(source, "read") and hasattr(source, "seek"):
             self._f = source
@@ -307,6 +388,8 @@ class PartitionImage:
         self._lock = threading.RLock()
         try:
             self._parts = self._scan_partitions()
+            if self._images_inside:
+                self._parts = self._parts + self._scan_inside(self._parts)
         except Exception:
             self.close()
             raise
@@ -325,7 +408,9 @@ class PartitionImage:
 
     def _reopen(self):
         """This image opened afresh (after its blocks moved)."""
-        return type(self)(self._source_path, logical=self._logical)
+        more = ({"images_inside": self._images_inside}
+                if self._images_inside else {})
+        return type(self)(self._source_path, logical=self._logical, **more)
 
     def _record_writes(self, reader, rel, data=None, src_path=None, size=None):
         """The extra ``[(disk_offset, bytes), ...]`` that keep the game's own
@@ -406,9 +491,43 @@ class PartitionImage:
                                    read_only=self._read_only))
         return parts
 
+    def _scan_inside(self, outer):
+        """The partitions of each disk image among *images_inside*, their
+        readers registered under indexes after the image's own.  One that is
+        missing or can't be read is left out: the image itself still opens."""
+        found = []
+        index = max((p.index for p in outer), default=-1) + 1
+        for p in outer:
+            reader = self._readers.get(p.index)
+            if reader is None:
+                continue
+            for path in self._images_inside:
+                try:
+                    res = self._resolve(reader, path)
+                    if res is None or (res[1]["mode"] & S_IFMT) != S_IFREG:
+                        continue
+                    name = os.path.basename(path)
+                    image = PartitionImage(FileInPartition(reader, res[1]))
+                    parts = image.partitions()
+                except Exception:                    # noqa: BLE001
+                    continue
+                largest = max((q for q in parts if q.browsable),
+                              key=lambda q: q.size, default=None)
+                for q in parts:
+                    if q.browsable:
+                        self._readers[index] = image.reader(q.index)
+                    found.append(dataclasses.replace(
+                        q, index=index, inside=path,
+                        device="%s p%d" % (name, q.index + 1),
+                        read_only=INSIDE_READ_ONLY % name,
+                        main=q is largest and not any(f.main for f in found)))
+                    index += 1
+        return found
+
     def partitions(self):
         """The partitions, the primary ones first and then, with ``logical``,
-        the ones inside an extended partition."""
+        the ones inside an extended partition; last, those of an image inside
+        the image."""
         return list(self._parts)
 
     def _reader(self, part_index):

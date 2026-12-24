@@ -810,56 +810,65 @@ def screen_times_wanted(project, game_raw, log, real_card=True):
                                 ext4_available=None if real_card else (lambda: (True, "")))
 
 
-def _menu_prof(project, history_setting, shared_cfg="", boot_cfg="", practice=None, quiet_setting=0):
+def _menu_prof(project, history_setting, shared_cfg="", boot_cfg="", practice=None, quiet_setting=0, smenu=False):
     """PAD-2141: the title a plan carrying only service menu rows names (GAME HISTORY, QUIET HOURS, the shared MORE
     SETTINGS rows or the BOOT MENU rows alone), else None."""
-    if not history_setting and not shared_cfg and not boot_cfg and not practice and not quiet_setting:
+    if not (history_setting or shared_cfg or boot_cfg or practice or quiet_setting or smenu):
         return None
     from .clip_variants import project_title
     return project_title(project, probe=True)
 
 
-def _practice_cfg(work, practice, port, game_raw, only, log):
-    """PAD-2141: ``modeselect.cfg`` in *work* for PRACTICE MODE on Spike 3 (the engine's _mode_select_cfg on Spike 2),
-    its path, or "" when the card's *port* lists no mode it can start. *practice* holds the placed rows' live values
-    by key, *game_raw* is the game program, *only* says the card carries nothing else for the runtime."""
-    from . import game_mode_start as GMS
+class _Placed:
+    """PAD-2371: an operator menu row spike3_menu placed, as the engine's menu jobs look to :func:`_start_menu_files`."""
+
+    ok, placeholder = True, False
+
+    def __init__(self, key, live, log):
+        self.KEY, self.log = key, log
+        self.setting = type("_Row", (), {"live": live})()
+
+
+def _start_menu_due(project, port_text, practice, start_rows, coop, log):
+    """PAD-2371: whether the card carries a start menu of the project's: PRACTICE MODE, the map, the countdown or their
+    rows, as far as the card's port can carry them. The rest is said in the log."""
+    from . import engine as E
+    from . import start_menu as SMn
+    for line in SMn.left_out(project, port_text):
+        log("Start menu: " + line, "warning")
+    can, want = SMn.port_can(port_text), SMn.asked(project)
+    return bool(practice or start_rows or (can["countdown"] and want["countdown"])
+                or (can["menu"] and (want["menu"] or (coop and E._map_has_coop_games(project)))))
+
+
+def _start_menu_files(project, work, practice, start_rows, port, game_raw, only, coop, log):
+    """PAD-2371: ``(modeselect.cfg, startmenu.cfg)`` in *work*, by the engine's own Spike 2 builders (the map, the
+    names, Flipper Techniques, the co-op games and the countdown), each "" when there is nothing for it. *practice*
+    and *start_rows* hold the placed rows' live values by key, *only* says the card has no modes and no co-op."""
+    from . import engine as E
     from . import menu_settings as MS
     from . import mode_select as MSel
-    from . import sound_modes as SMo
-    from .coop_play import action_button
+    from . import start_menu as SMn
     try:
         with open(port, encoding="utf-8", errors="replace") as f:
-            text = f.read()
+            can = SMn.port_can(f.read())
     except (OSError, TypeError):
-        text = ""
-    modes = GMS.modes(text)
-    if not modes:
-        log("Practice mode: this game's build has no modes PAD can start, so PRACTICE MODE adds nothing.", "warning")
-        return ""
-    try:
-        buttons = list(SMo.flipper_buttons(game_raw))
-        if len(buttons) == 2:
-            buttons.append(action_button(game_raw))
-    except Exception:                                   # noqa: BLE001 - a program the switch reader cannot read
-        buttons = []
+        can = SMn.port_can("")
     os.makedirs(work, exist_ok=True)
-    try:
-        gfx = MSel.GFX_NAME if MSel.write_font(os.path.join(work, MSel.GFX_NAME)) else None
-    except Exception:                                   # noqa: BLE001 - no font: the plain practice menu
-        gfx = None
-    reset = MSel.reset_of(game_raw)
-    save_row, idle_row = practice.get(MS.PRACTICE_SAVE), practice.get(MS.PRACTICE_IDLE)
-    save_adj = MSel.save_adj_of(game_raw) if save_row else None
-    path = os.path.join(work, MSel.CFG_NAME)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(MSel.cfg_text(practice[MS.MODE_SELECT], modes, only, buttons, None, reset, gfx, save_row, save_adj,
-                              idle_row))
-    log("Practice mode: %d of the game's modes can be picked under PRACTICE on the start menu." % len(modes), "info")
-    if not reset:
-        log("Practice mode: PAD could not find this game's own reset, so START MENU on the practice menu ends the game "
-            "the usual way.", "info")
-    return path
+    menu = None
+    if practice and can["modes"]:
+        menu = _Placed(MSel.KEY, practice[MS.MODE_SELECT], log)
+    elif can["menu"] and ((coop and E._map_has_coop_games(project)) or E._own_menu_changed(project)):
+        menu = E._NoPracticeMenu(log)
+    msel = ""
+    if menu is not None:
+        save, idle = (_Placed(k, practice[k], log) if practice.get(k) else None
+                      for k in (MS.PRACTICE_SAVE, MS.PRACTICE_IDLE))
+        msel = E._mode_select_cfg(menu, work, port, only=only, game_elf=game_raw,
+                                  text_edits=E._changed_radium_text(project), save_menu=save, idle_menu=idle,
+                                  project=project)
+    start = E._start_menu_cfg(project, [_Placed(k, v, log) for k, v in (start_rows or {}).items()], work, only=only)
+    return msel, start
 
 
 def _history_cfg(work, setting):
@@ -888,7 +897,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
          hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None,
          comp_setting=0, video_setting=0, history_setting=0, shared_cfg="", boot_cfg="", practice=None,
          online_setting=0, scene_sets=None, image_setting=0, battle_rows=None, cap_setting=0,
-         look_settings=None, quiet_setting=0):
+         look_settings=None, quiet_setting=0, start_rows=None):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
     Write leaves modes out: the rest of the project is still written). Raises
@@ -954,6 +963,11 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         scn = None                                  # no IMAGE SET row: spike3_menu has said why
     from . import screen_time as ST
     stime_maybe = ST.enabled() and bool(_changed_videos(project))
+    from . import engine as E, start_menu as SMn
+    # PAD-2371: the start menu as the project lays it out; what the card's port can carry is settled once it is read
+    _ask = SMn.asked(project)
+    smenu = bool(practice or start_rows or _ask["menu"] or _ask["countdown"]
+                 or (coop_prof is not None and E._map_has_coop_games(project)))
     modes, code = [], []
     if not MW.preview_on():
         off = MW.preview_left_out(project)
@@ -965,7 +979,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and not quiet_setting
+            and not quiet_setting and not smenu
             and wqr_prof is None and dex_prof is None and scn is None and icn_prof is None):    # PAD-2141: GAME HISTORY alone too
         return None
 
@@ -984,7 +998,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and not quiet_setting
+            and not quiet_setting and not smenu
             and wqr_prof is None and dex_prof is None and scn is None and icn_prof is None):    # PAD-2141: GAME HISTORY alone too
         return None
     state, target = card_state(reader)
@@ -1030,6 +1044,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         if icn_prof is not None:                    # PAD-2389
             log("Offline Insider's power-up notice: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "the notice goes on").replace("they were", "it was"), "warning")
+        if smenu:                                   # PAD-2371
+            log("Start menu: left out of this build: %s." % MULTIBOOT_WORDS.replace(
+                "modes go on", "the start menu goes on").replace("they were", "it was"), "warning")
         if scn is not None:                         # PAD-2144
             log("Image sets: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "the themes go on"), "warning")
@@ -1039,12 +1056,16 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         raise MW.ModeWriteError("the card's game program was not found (/games/game names %s)"
                                 % (target or "nothing"))
     game_raw = bytes(reader.read_file_bytes(fw))
+    if smenu:
+        from . import spike3_menu
+        smenu = _start_menu_due(project, spike3_menu._port_text(project, game_raw), practice, start_rows,
+                                coop_prof is not None, log)
     stime, stime_prof = (screen_times_wanted(project, game_raw, log, real_card=real_card) if stime_maybe
                          else ([], None))
     if (not modes and not code and not feed and not slots and not stime and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and not quiet_setting
+            and not quiet_setting and not smenu
             and wqr_prof is None and dex_prof is None and scn is None and icn_prof is None):
         return None
     dex_text = ""
@@ -1115,7 +1136,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 f.write(mus.program)
             if (coop_prof is not None or hand_prof is not None or saved_setting or cvd_setting
                     or spk_setting or cap_setting or coop_rows or comp_setting or video_setting or history_setting
-                    or shared_cfg or boot_cfg or practice or online_setting or scn is not None
+                    or shared_cfg or boot_cfg or practice or start_rows or online_setting or scn is not None
                     or battle_rows or quiet_setting):                                   # PAD-2141, PAD-2251, PAD-2415
                 # PAD-1326: the machine runs the music modes' program, MUSIC MODE grown first and then the rows
                 # of spike3_menu.rows_wanted: CO-OP PLAY's and HANDICAP's live values are read off that same grow
@@ -1160,6 +1181,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                     practice = {k: live[k] for k in practice if live.get(k)}
                     if not practice.get(MS.MODE_SELECT):
                         practice = {}
+                if start_rows:                                 # PAD-2371: the same grow's
+                    start_rows = {k: live[k] for k in start_rows if live.get(k)}
                 if scn is not None and image_setting:           # PAD-2144: the same grow's IMAGE SET
                     image_setting = live.get(MS.IMAGE_SET, 0)
                     if not image_setting:
@@ -1206,7 +1229,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and not quiet_setting
+            and not quiet_setting and not smenu
             and wqr_prof is None and dex_prof is None and icn_prof is None and not extra_cfg and not scenes_staged[0]):
         # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition; PAD-2141; PAD-2145: or turns/attract;
         # PAD-2144: or the image sets
@@ -1270,7 +1293,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      access=access, access_prof=acc_prof,                            # PAD-1607
                      coop_rows=coop_rows or None, comp_setting=comp_setting,          # PAD-2141
                      video_setting=video_setting,
-                     menu_prof=_menu_prof(project, history_setting, shared_cfg, boot_cfg, practice, quiet_setting),
+                     menu_prof=_menu_prof(project, history_setting, shared_cfg, boot_cfg, practice, quiet_setting, smenu),
                      wifi_qr=wqr_prof is not None, wifi_qr_prof=wqr_prof,             # PAD-2143
                      offline=icn_prof is not None, offline_prof=icn_prof,             # PAD-2389
                      dex=dex_text, dex_prof=dex_prof,                                 # PAD-2177
@@ -1289,11 +1312,16 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                                        mus.program if mus is not None else game_raw, not (modes or code))
         result.lines.append("quiet hours: %(start)s to %(end)s, volume %(volume)d of 63 or lower, when the service "
                             "menu's QUIET HOURS is On" % Q.load(project))
-    if practice:                                    # PAD-2141: modeselect.cfg, PRACTICE MODE for the runtime
-        result.modeselect_file = _practice_cfg(os.path.join(scratch, "practice"), practice, result.port, game_raw,
-                                               not (modes or code) and coop_prof is None, log)
-        if result.modeselect_file:
+    if smenu:                                       # PAD-2141, PAD-2371: modeselect.cfg and startmenu.cfg
+        result.modeselect_file, result.startmenu_file = _start_menu_files(
+            project, os.path.join(scratch, "startmenu"), practice, start_rows, result.port, game_raw,
+            not (modes or code) and coop_prof is None, coop_prof is not None, log)
+        if result.modeselect_file and practice:
             result.lines.append("practice mode: the start menu can begin the game's own modes")
+        if result.modeselect_file or result.startmenu_file:
+            result.lines.append("start menu: the card carries the Start Menu tab's menu"
+                                if result.modeselect_file else "start menu: the card carries the Start Menu tab's "
+                                "settings")
     if shared_cfg:                                  # PAD-2141: settings.cfg, the shared MORE SETTINGS rows
         from . import menu_settings as MS
         sdir = os.path.join(scratch, "settings")
@@ -1331,7 +1359,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      ("spoken scores: ", "Spoken scores: "),
                      ("captions: ", "Captions: "),                                      # PAD-2399
                      ("video modes: ", "Video modes: "), ("game history: ", "Game history: "),   # PAD-2141
-                     ("practice mode: ", "Practice mode: "), ("quiet hours: ", "Quiet hours: "),
+                     ("practice mode: ", "Practice mode: "), ("start menu: ", "Start menu: "), ("quiet hours: ", "Quiet hours: "),
                      ("phone wi-fi qr codes: ", "Phone Wi-Fi QR codes: "),              # PAD-2143
                      ("species: ", "Pokemon species: ")):                               # PAD-2177
         lines = [(cap + l[len(low):]) if l.startswith(low) else l for l in lines]

@@ -28,7 +28,7 @@ import { RulesSheetDialog } from "./modes_sheet.js";
 import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
 import { useModeOrder, projectScope } from "./modes_order.js";   // PAD-2263
 import { useFolders, NewFolderButton } from "./modes_groups.js";   // PAD-2264
-import { JjpModes, SpookyModes, PbModes, BofModes, ApModes, DpModes, S1Modes, CgModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
+import { JjpModes, SpookyModes, PbModes, BofModes, ApModes, DpModes, S1Modes, CgModes, PgModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
 
 export const css = true;
 
@@ -1593,6 +1593,7 @@ export default function ModesTab() {
   if (s.dpm && s.dpm.on) return html`<${DpModes} s=${s} />`;
   if (s.s1m && s.s1m.on) return html`<${S1Modes} s=${s} />`;   // PAD-2162
   if (s.cgm && s.cgm.on) return html`<${CgModes} s=${s} />`;
+  if (s.pgm && s.pgm.on) return html`<${PgModes} s=${s} />`;   // PAD-2384
   // the card is being read and there is no mode to show yet: bones where the list and the editor go
   const firstRead = !!s.reading && s.reading.state === "reading" && !(s.rows || []).length && !(s.game_rows || []).length;
   return html`<div class="page modes-page">

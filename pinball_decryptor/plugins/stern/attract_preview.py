@@ -1,4 +1,4 @@
-"""PAD-2350: a Stern Spike 2 game's attract mode for the Attract tab's Play (:mod:`...core.attract_play` lays it out).
+"""PAD-2350: a Stern Spike 2 or Spike 3 (PAD-2371) game's attract mode for the Attract tab's Play (:mod:`...core.attract_play` lays it out).
 
 What comes from where:
 
@@ -10,9 +10,10 @@ What comes from where:
   and, after it, the boxes its words go in;
 * a clip: the project's own (as the owner changed it), else the card's.
 
-# parity: PAD-2350, Spike 2 first: another maker's game needs its own adapter like this one; the timeline and the
-# page's player are shared."""
+The other makers' adapter is plugins/jjp/maker_attract.py; the timeline (core/attract_play.py) and the page's player are
+shared."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -69,6 +70,36 @@ def clip_length(data):
     except struct.error:
         return 0.0
     return ticks / scale if scale else 0.0
+
+
+@contextlib.contextmanager
+def _open(image):
+    """A reader of the card *image*'s games."""
+    from . import engine as E, spike3
+    # parity: dispatch, each era has its own card reader, Spike 3 is encrypted
+    if spike3.is_spike3_card(image):
+        from . import spike3_card
+        from .ext4 import Ext4Reader
+        vol = spike3_card.open_games(image)
+        try:
+            yield Ext4Reader(vol, 0, vol.size)
+        finally:
+            getattr(vol, "close", lambda: None)()
+        return
+    with open(image, "rb") as f:
+        yield E._locate(f, E._linux_partitions(image))[0]
+
+
+def _names_of(raw, pages):
+    """``{entry: [the C strings the screen's code names, in its order]}`` from the game program *raw*."""
+    from . import attract_items as AI
+    if raw[4:5] == b"\x02":                             # a 64-bit program: Spike 3
+        from .screen_time import _Elf64
+        e = _Elf64(raw)
+        return {p.entry: AI._a64_strings_of(e, p.page) for p in pages}
+    from .portchallenge import Elf
+    e = Elf(raw)
+    return {p.entry: AI._strings_of(e, p.page) for p in pages}
 
 
 class _OneScene:
@@ -163,19 +194,17 @@ class Preview:
                 return
             self._ready = True
             from . import attract_items as AI, engine as E, layered_test as LT, title_reader as TR
-            from .portchallenge import Elf
             self.image = AI.project_image(self.project)
             if not self.image:
                 return
-            elf = Elf(TR.game_program(self.image)[2])
             clips = self._manifest()
             want = [p for p in self.pages if p.page and p.entry in self.shown()]
-            strings = {p.entry: AI._strings_of(elf, p.page) for p in want}
+            strings = _names_of(bytes(TR.game_program(self.image)[2]), want)
             for entry, ss in strings.items():
                 clip = next((s for s in ss if s in clips), "")
                 if clip:
                     self._clips[entry] = clip
-            scenes = self._scenes(E, strings)
+            scenes = self._scenes(strings)
             if not scenes:
                 return
             home = os.path.join(self.folder, "scene")
@@ -206,13 +235,12 @@ class Preview:
                 self._labels[entry] = (key, at[label], boxes)
                 return
 
-    def _scenes(self, E, strings):
+    def _scenes(self, strings):
         """The scenes that hold most of the screens' names, ``{card path: bytes}``."""
         names = {s for ss in strings.values() for s in ss if 3 < len(s) < 60 and " " not in s and "/" not in s}
         keys = {s: struct.pack("<Q", len(s)) + s.encode("ascii", "replace") for s in names}
         top, found = "%s/assets/lcd/" % self.prof.game_dir, []
-        with open(self.image, "rb") as f:
-            reader, _fw, _img = E._locate(f, E._linux_partitions(self.image))
+        with _open(self.image) as reader:
             for path, _ino, node in reader.iter_regular_files(max_depth=12):
                 if node is None or not path.endswith("/scene.radium") or not path.lstrip("/").startswith(top):
                     continue
@@ -311,11 +339,10 @@ class Preview:
 
     def _off_card(self, names):
         """``(name, bytes)`` of each clip of *names* that is on the card."""
-        from . import engine as E, mode_write as MW
+        from . import mode_write as MW
         if not self.image or not names:
             return
-        with open(self.image, "rb") as f:
-            reader, _fw, _img = E._locate(f, E._linux_partitions(self.image))
+        with _open(self.image) as reader:
             for name in names:
                 node = MW.lookup(reader, self._manifest()[name][1])
                 if node is not None:

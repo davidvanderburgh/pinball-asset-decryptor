@@ -24,6 +24,9 @@ and [Multi-boot cards](multi-boot.md).
   Valhalla first), with a virtual playfield of lights and switches.
 - **Auto-name call-outs** writes what each callout says in its comment on
   Replace Audio. The file keeps its name, which the game needs.
+- **Practice and accessibility:** hold both flipper buttons in attract to play one
+  mode as a practice game. Color-blind insert colors and spoken scores are set up
+  on the Modes tab, with their rows on the game's settings page.
 - **Planned:** extracting from the Clonezilla `.iso`.
 - Format notes: [docs/AP_PKG_RE.md](../../docs/AP_PKG_RE.md).
 
@@ -49,6 +52,9 @@ and [Multi-boot cards](multi-boot.md).
   Replace Audio. The file keeps its name, which the game needs.
 - **Multi-boot** (Labyrinth): the stock `.fun` and other builds become one
   update with a boot menu. See [Multi-boot cards](multi-boot.md).
+- **Practice and accessibility:** hold both flipper buttons in attract to play one
+  mode as a practice game. Color-blind insert colors and spoken scores are set up
+  on the Modes tab, with their rows on the game's settings page.
 - **Bon Jovi is extract-only for now.** Its `.fun` is a vendor-signed disk
   image, so the app can read every asset but can't build an update or
   emulate it yet. Image Info says how an owner could help; notes in
@@ -105,9 +111,9 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Games:** 5 (Medieval Madness Remake, AFM Remake, MB Remake, Pulp Fiction, Cactus Canyon)
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
-  Profile, Retheme Map, Write, Mod Pack, Compare, Emulate, Modes, Video
-  Modes, Visual Pinball
-- **Inside the tabs:** Flash, Auto-transcribe, Music ID
+  Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Compare,
+  Emulate, Modes, Video Modes, Network, Visual Pinball
+- **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
 encryption. The app opens all three; you get the game's asset tree.
@@ -124,6 +130,15 @@ encryption. The app opens all three; you get the game's asset tree.
 - **Video modes (Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon):** a video mode made in the Video modes tab goes on the card with Write and plays on the remake's dot-matrix display as colored dots. On Medieval Madness it takes the place of the game's own video mode: when the game lights it (spell F-I-R-E) and the ball lands in the left popper.
 - **When a video mode starts on the other three:** they have no video mode of their own to replace, so every third ball a player puts in the left popper (Attack From Mars), the right popper (Monster Bash) or the saloon popper (Cactus Canyon) starts one. The game pauses with the ball held, the video mode plays on the flipper buttons and the launch button (Start on Cactus Canyon, which has none), its score is added to the player's, and the game goes on. The player's Dots view shows what the panel will show.
 - **Checked before writing:** every program or library going onto the card must be 32-bit ARM hard-float and need nothing newer than the machine's glibc 2.13. One that fails stops the Write before anything changes, since a bad preloaded library boot-loops the machine.
+
+### Remote access and the score feed (Network tab)
+
+- **Games:** Medieval Madness 3.00, Attack From Mars, Monster Bash, Pulp Fiction and Cactus Canyon 1.13. Not Lyman Sheats' Cactus Canyon 1.1.7, which runs on a different system.
+- **What you need:** a network cable from the machine's computer board to your router. Install the image PAD builds once, the usual way.
+- **Remote access:** lets PAD see the machine, send your changes over the network, start the game again and collect its logs. Only a computer with your key can log in.
+- **Send:** copies only the files that changed, then starts the game again.
+- **Score feed:** posts each finished game's scores to an address you choose. It can post live scores during a game too.
+- **No settings backup:** these games keep settings, audits and high scores in a chip on the board, not in files. A Send doesn't touch them.
 
 ### Options on the Extract and Replace tabs
 
@@ -212,6 +227,9 @@ per scene.
   build lets this PC log in to the machine, Send it later updates and
   look after its settings and logs. Alice can't take it: it has no update
   to carry it.
+- **Practice and accessibility:** hold both flipper buttons in attract to play one
+  mode as a practice game. Color-blind insert colors and spoken scores are set up
+  on the Modes tab, with their rows on the game's settings page.
 - **Emulate DP** plays either game from its disk image: see
   [Emulate](emulate.md#dutch-pinball).
 
@@ -285,7 +303,7 @@ Sonic's support was worked out.
 - **Games:** 2 (Funhouse 2.0, "Rudy's Nightmare", the FAST and PinSound kit for a Williams Funhouse; Tales of the Arabian Nights Remake)
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Compare
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Compare, Modes
 
 ### Funhouse 2.0
 
@@ -324,6 +342,10 @@ Write makes a full update zip with your changes in it. Unzip it, copy its
 `update` folder to an empty USB drive and plug the drive into the USB cable
 inside the coin door. Then pick 2026 REMAKE MENU, NETWORK, UPDATE FROM USB
 DRIVE in the machine's menu.
+
+On the Modes tab you can make your own modes for version 0.992. Write puts
+them inside the game program in the update. To take them out, delete them and
+write the update again, or install the official update.
 
 ## Pinball Brothers
 

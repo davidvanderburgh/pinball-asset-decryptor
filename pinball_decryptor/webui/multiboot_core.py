@@ -2205,6 +2205,7 @@ def validate_form(form, sources=True):
                         "editor's Make the machine's files." % vm)
     cm = (getattr(form, "custom_modes", "") or "").strip()
     if cm:                                     # PAD-2156, PAD-2155
+        from ..plugins import mode_access      # PAD-2357: practice, spoken scores... with no mode ride too
         be_cm = backend_for(form)
         if not getattr(be_cm, "custom_modes", False):
             errs.append("Custom modes ride only in a Barrels of Fun or Big Lebowski update.")
@@ -2212,7 +2213,7 @@ def validate_form(form, sources=True):
             errs.append("The custom modes folder %s holds no modes: write it again with Build on the Modes tab."
                         % cm)
         elif getattr(be_cm, "key", "") != "bof" and not (os.path.isdir(cm) and any(
-                n.endswith((".mode", ".stock")) for n in os.listdir(cm))):
+                n.endswith((".mode", ".stock")) for n in os.listdir(cm)) or mode_access.settings_on(cm)):
             errs.append("The custom modes folder %s holds no modes: write it again with Build on the Modes tab."
                         % cm)
     be = backend_for(form)
@@ -6855,9 +6856,11 @@ def card_size_view(info, platform="stern"):
 
     ``{"known", "need", "over", "total", "scale", "cap", "spare", "bands",
     "head", "detail", "why"}`` - ``bands`` being ``[(label, bytes, kind), ...]``
-    with *kind* ``"image"`` or ``"overhead"``, ``cap`` the biggest card there
-    is (where the overflow starts), and ``why`` the paragraph behind the
-    sentence when the card you must buy is bigger than the games in it.
+    with *kind* ``"image"`` or ``"overhead"``, ``files`` the game file behind
+    each image band (what says it is the same game in the next plan: only the
+    Spike 2 planner's rows name it), ``cap`` the biggest card there is (where
+    the overflow starts), and ``why`` the paragraph behind the sentence when
+    the card you must buy is bigger than the games in it.
 
     ``scale`` is the card the bar is drawn against - the smallest one that
     fits - so the fill means "this much of the card you need is used" rather
@@ -6871,7 +6874,7 @@ def card_size_view(info, platform="stern"):
     fits = info.get("fits") or {}
     view = {"known": bool(total), "need": None, "over": False,
             "total": total or 0, "scale": total or 1, "spare": None,
-            "cap": None, "bands": [], "head": "", "detail": "", "saved": 0,
+            "cap": None, "bands": [], "files": [], "head": "", "detail": "", "saved": 0,
             "why": ""}
     if not total:
         return view
@@ -6889,12 +6892,13 @@ def card_size_view(info, platform="stern"):
     else:
         view["over"] = True
         view["scale"] = total
-    games = 0
+    games, paths = 0, info.get("paths") or ()
     for idx, dev, size, src in info.get("sizes") or ():
         if size:
             games += size
             view["bands"].append(
                 ("Image %d - %s" % (idx, src or dev), size, "image"))
+            view["files"].append((paths[idx] if idx < len(paths) else "") or src or dev)
     free = info.get("free")
     if free:
         # the room the games partitions keep for in-place updates (item 93):
@@ -12236,6 +12240,7 @@ class MultibootPanel:
             return
         if rc == 0:
             self._plan_info = parse_plan(text, **self._pk())
+            self._plan_info["paths"] = [t[1] for t in form_trees(self.form())]
             self._plan_failed = False
             self._plan_why = ""
             self._take_versions(self._plan_info.get("versions") or {})

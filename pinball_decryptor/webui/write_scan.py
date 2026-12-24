@@ -932,8 +932,10 @@ def title_extra_rows(mfr, assets_path, source):
     named = {"attract": ("Attract: ", PENDING_ATTRACT), "access": ("Accessibility: ", PENDING_MODE),
              "service": ("Service menu: ", PENDING_SERVICE_MENU)}
     try:
-        return [(named[kind][0] + words, "program", named[kind][1], "pending")
-                for kind, words in staged_modes.pending_extras(mfr, source, assets_path)]
+        extras = staged_modes.pending_extras(mfr, source, assets_path)
+        off = {"folder": PENDING_MODE_FOLDER, "nowhere": PENDING_MODE_OFF}.get(
+            staged_modes.goes(mfr, source, assets_path) if extras else "")
+        return [(named[kind][0] + words, "program", off or named[kind][1], "pending") for kind, words in extras]
     except Exception as e:                              # noqa: BLE001
         return [("Attract: %s" % e, "program", PENDING_ATTRACT, "pending")]
 

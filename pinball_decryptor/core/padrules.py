@@ -14,6 +14,8 @@ hosts have no operator menu of ours, so the game plays what ``title.cfg`` asks f
 """
 import importlib.util
 import os
+import re
+import struct
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
@@ -259,6 +261,114 @@ def data_h(modes, port, title=None, title_max=0, var="PR_DATA"):
                 len(modes), game.strip(), var, max(1, len(modes)), body or "    {0}", var, max(1, len(cab)),
                 ", ".join(str(c) for c in cab) or "0", var, len(modes), coop, _c_str(game.strip()), var, len(cab),
                 var))
+
+
+# ---------------------------------------------------------------------------- the same data without a compiler
+
+_INIT = re.compile(r'\s*(?:(\.\w+)\s*=|("(?:[^"\\]|\\.)*")|(-?0x[0-9A-Fa-f]+|-?\d+)u?|([{},]))')
+
+
+def _c_value(text, at=0):
+    """One C initializer of :func:`mode_c`'s own writing at *text*[*at*]: a number, a string, a list or a dict."""
+    m = _INIT.match(text, at)
+    if m.group(2):
+        return re.sub(r"\\(.)", r"\1", m.group(2)[1:-1]), m.end()
+    if m.group(3):
+        return int(m.group(3), 0), m.end()
+    if m.group(4) != "{":
+        raise RulesError("the modes' data could not be packed")
+    at, rows, fields = m.end(), [], {}
+    while True:
+        m = _INIT.match(text, at)
+        if m.group(4) == "}":
+            return fields or rows, m.end()
+        if m.group(4) == ",":
+            at = m.end()
+        elif m.group(1):
+            fields[m.group(1)[1:]], at = _c_value(text, m.end())
+        else:
+            v, at = _c_value(text, at)
+            rows.append(v)
+
+
+def _layout():
+    """``padrules.h``'s ``struct pr_mode`` and ``pr_data`` as a 64-bit little-endian machine keeps them."""
+    import ctypes as C
+    base = C.LittleEndianStructure
+    U8, I8, U16, I16, U32, U64 = C.c_uint8, C.c_int8, C.c_uint16, C.c_int16, C.c_uint32, C.c_uint64
+
+    def struct_of(name, *fields):
+        return type(name, (base,), {"_fields_": [(n, t) for names, t in fields for n in names.split()]})
+
+    sw = struct_of("pr_sw", ("n", U8), ("id", I16 * SW))
+    lrow = struct_of("pr_lrow", ("seconds complete start_count", U16), ("ball_save", U8))
+    at = struct_of("pr_at", ("secs", U16), ("snd", I16))
+    sp = struct_of("pr_sp", ("sw", sw), ("points", U32))
+    also = struct_of("pr_also", ("sw", sw), ("count", U8))
+    mode = struct_of(
+        "pr_mode", ("name title", U64), ("start shots end_shots combo hold_on", sw),
+        ("start_count seconds complete", U16),
+        ("reset_ball once start_on panel start_max cooldown rising combo_s", U8), ("needs needs_ball", I8),
+        ("points complete_points start_score", U32), ("snd_start snd_shot snd_complete snd_end", I16),
+        ("shot_every n_at n_sp n_also", U8), ("at", at * 8), ("sp", sp * 8), ("also", also * 3),
+        ("n_lamps pattern blink ball_save", U8), ("lamps", I16 * LAMPS), ("lamp_rgb", U32), ("coil", I16 * 3),
+        ("coil_ms", U16 * 3), ("hold_coil", I16), ("hold_ms", U16), ("hold_mode levels", U8), ("lv", lrow * 4))
+    data = struct_of("pr_data", ("magic", U32), ("count coop", U8), ("game mode", U64), ("n_cab", U8), ("cab", U64))
+    return C, mode, data
+
+
+def _fill(C, to, v):
+    """Put the parsed initializer *v* into the ctypes structure or array *to*."""
+    if isinstance(to, C.Array):
+        rows = enumerate(v)
+    elif isinstance(v, dict):
+        rows = v.items()
+    else:
+        rows = zip([f[0] for f in to._fields_], v)
+    for k, x in rows:
+        if isinstance(x, (list, dict)):
+            _fill(C, to[k] if isinstance(to, C.Array) else getattr(to, k), x)
+        elif isinstance(to, C.Array):
+            to[k] = x
+        else:
+            setattr(to, k, x)
+
+
+def data_blob(modes, port, title=None, title_max=0):
+    """:func:`data_h`'s data already compiled for a 64-bit little-endian machine, for a game PAD has no compiler for
+    (PAD-2384): a header, the places that hold a distance into the data (the library turns them into addresses), and
+    the data.  ``lamp_rgb`` is 0 for a mode that names no colour, so its lamps keep their own."""
+    text = data_h(modes, port, title, title_max)
+    C, Mode, Data = _layout()
+    body = text[text.index("= {\n") + 2:]
+    rows = _c_value(body)[0] if modes else []
+    cab = [int(n) for n in port.get("cabinet_ids") or ()]
+    coop = int(re.search(r"\{PR_MAGIC, \d+, (\d+)", text).group(1))
+    out, places = bytearray(C.sizeof(Data) + C.sizeof(Mode) * len(modes)), []
+
+    def add(raw, align=1):
+        out.extend(bytes(-len(out) % align))
+        at = len(out)
+        out.extend(raw)
+        return at
+
+    for i, (m, row) in enumerate(zip(modes, rows)):
+        at, st = C.sizeof(Data) + i * C.sizeof(Mode), Mode()
+        row = dict(row, name=add(row["name"].encode("utf-8") + b"\0"), title=add(row["title"].encode("utf-8") + b"\0"))
+        if not (m.get("lamp_color") or "").strip():
+            row["lamp_rgb"] = 0
+        _fill(C, st, row)
+        out[at:at + C.sizeof(Mode)] = bytes(st)
+        places += [at + Mode.name.offset, at + Mode.title.offset]
+    d = Data(magic=0x31524450, count=len(modes), coop=coop, mode=C.sizeof(Data), n_cab=len(cab))
+    d.game = add(("%s %s" % (port.get("title", ""), port.get("version", ""))).strip().encode("utf-8") + b"\0")
+    d.cab = add(struct.pack("<%dh" % len(cab), *cab) or b"\0\0", 2)
+    places += [Data.game.offset, Data.mode.offset, Data.cab.offset]
+    out[:C.sizeof(Data)] = bytes(d)
+    out.extend(bytes(-len(out) % 8))
+    at = (24 + 4 * len(places) + 7) & ~7
+    head = b"PRB1" + struct.pack("<5I", C.sizeof(Data), C.sizeof(Mode), len(places), at, len(out))
+    return (head + struct.pack("<%dI" % len(places), *places)).ljust(at, b"\0") + bytes(out)
 
 
 _MK = []

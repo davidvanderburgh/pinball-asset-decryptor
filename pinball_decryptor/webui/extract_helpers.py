@@ -584,7 +584,7 @@ def fmt_size(n):
     return "%d bytes" % n
 
 
-def default_image_name(drive, noun):
+def default_image_name(drive, noun, ext=".raw"):
     """A file name for the picked card that says what it came off."""
     base = (getattr(drive, "model", "") or noun or "card").strip()
     safe = "".join(c if (c.isalnum() or c in " -_") else "_" for c in base)
@@ -592,7 +592,7 @@ def default_image_name(drive, noun):
     size = getattr(drive, "size_bytes", None)
     if size:
         safe += "-%dGB" % round(size / 10 ** 9)
-    return safe + ".raw"
+    return safe + ext
 
 
 def destination_is_on(drive, folder, platform=None):

@@ -5,8 +5,8 @@ import sys
 
 from ...core.ext4_grow import with_bundled_debugfs
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
-from .formats import detect_game
+                              PartitionImages, Prerequisite)
+from .formats import EMMC_PATHS, detect_game
 from .games import GAME_DB
 from ...core.transcribe import TranscribePipeline
 from .pipeline import ExtractPipeline, FlashImagePipeline, WritePipeline
@@ -35,7 +35,7 @@ class CGCManufacturer(Manufacturer):
         # PAD-2382: the Emulate tab (tools/cgc_emu, tools/cgcpf_emu)
         emulate_cgc=True,
         # PAD-2162: custom modes, hosted in the remake's game program and put in by Write
-        cgc_modes=True,  # parity: the remake's own rules host (the WPC emumm program only, Cactus Canyon and Pulp Fiction left out)
+        cgc_modes=True,  # parity: the remakes' own rules hosts (the WPC emumm program and Cactus Canyon's pin; Pulp Fiction left out)
         # WPC remakes (MM/AFM/MB) ship the original Williams ROM --
         # surfaces a "Decode DMD scenes (experimental)" checkbox that
         # decodes scenes/animations/fonts into output_dir/dmd/.
@@ -79,7 +79,26 @@ class CGCManufacturer(Manufacturer):
         # separate imaging tool (Etcher / Rufus / Win32DiskImager).  Same
         # generic core.rawdevice path Stern uses, with a size guard.
         flash_image=True,
+        # PAD-2386: Cactus Canyon is only sold on a card, so the app can save
+        # one; and the game sits in an image inside the image (emmc.img),
+        # which the Partition Explorer opens as partitions of its own.
+        read_card_image=True,
+        partition_explorer=True,
     )
+    card_image_ext = ".img"         # what detect_game and Extract take
+    partition_images = PartitionImages(
+        extensions=(".img", ".raw"),
+        noun="card image", label="CGC installer and card images",
+        field="Card Image", hint="An installer image or a saved card (.img)",
+        sub="Browse a Chicago Gaming installer image or a saved Cactus Canyon "
+            "card: see the game's files, preview pictures and text, and "
+            "extract any file or folder.",
+    )
+
+    def open_partition_image(self, path):
+        from ...core.partition_image import PartitionImage
+        return PartitionImage(path, images_inside=EMMC_PATHS)
+
     def image_slot_dirs(self, assets_dir):
         """The game partition's own folders plus display_art/; never the
         folders Extract decodes for viewing (dmd/, dcs/, videos/...) or the
@@ -333,10 +352,9 @@ class CGCManufacturer(Manufacturer):
         return ("Extract a Chicago Gaming Company installer `.img` "
                 "(Medieval Madness Remake, Attack From Mars Remake, "
                 "Monster Bash Remake, Pulp Fiction, Cactus Canyon). "
-                "Cactus Canyon ships only on a physical microSD master "
-                "card — image the whole card to a .img (e.g. with dd / "
-                "Win32DiskImager) and name it so it contains "
-                "\"CactusCanyon\"; its original DCS sound ROMs are decoded "
+                "Cactus Canyon is only sold on a microSD card: press Save "
+                "card as image… to copy yours into a file, then extract "
+                "that. Its original DCS sound ROMs are decoded "
                 "to WAV under dcs_audio/ via DCSExplorer (downloaded on first use). "
                 "Requires WSL2 "
                 "(Windows) / Docker (macOS) with e2fsprogs (debugfs). "

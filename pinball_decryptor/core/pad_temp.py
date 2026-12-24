@@ -121,6 +121,7 @@ NAMES = (
     _n("cc_dcs_", "Chicago Gaming Company", "Cactus Canyon DCS scratch"),
     _n("cc_anim_", "Chicago Gaming Company", "Cactus Canyon video render"),
     _n("pad_cgc_libs_", "Chicago Gaming Company", "game library staging"),
+    _n("pad_cgc_edit_", "Chicago Gaming Company", "card edit staging"),
     _n("pad_cc_usb_", "Chicago Gaming Company", "USB stick staging"),
     _n("pad_pf_bnk_", "Chicago Gaming Company", "Pulp Fiction sound bank staging"),
     _n("pad_aaiw_", "Dutch Pinball", "Alice in Wonderland staging"),

@@ -2328,6 +2328,8 @@ HELP_CONTENT = {
          "A rebuild onto this app's own untouched build **updates it in place**: only "
          "what changed since is written, and anything taken back gets its stock content "
          "back. Minutes, not hours, on a big mod.\n\n"
+         "- This works on Stern Spike 2 and Chicago Gaming cards. Other games are "
+         "always built from the original.\n"
          "- Its record is the **.pad-build.json** beside it. Answer **No**, or delete "
          "it, to build from the original.\n"
          "- A build with modes (Stern Spike 2) is updated too, also when you add, change "

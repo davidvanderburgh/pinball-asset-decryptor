@@ -18,7 +18,7 @@ import shlex
 
 import pytest
 
-from pinball_decryptor.core.executor import WslExecutor
+from pinball_decryptor.core.executor import CommandError, WslExecutor
 from pinball_decryptor.plugins.cgc import pipeline as cgc_pipeline
 from pinball_decryptor.plugins.cgc.pipeline import WritePipeline
 
@@ -46,10 +46,9 @@ class _RecordingExecutor(WslExecutor):
 
     def run(self, bash_cmd, timeout=120):
         self.commands.append(bash_cmd)
-        # The re-packed-P3 fsck guard parses a trailing "__RC__<code>"; hand it
-        # a clean result so the pipeline proceeds (this test isn't about fsck).
+        # A clean result so the pipeline proceeds (this test isn't about fsck).
         if "e2fsck" in bash_cmd:
-            return "__RC__0"
+            return ""
         if bash_cmd.startswith("dumpe2fs"):
             # Clean journal (no needs_recovery) -- the armed case gets its
             # own stateful executor below.
@@ -109,6 +108,12 @@ def _drive_write_with(rec, tmp_path, monkeypatch):
                         lambda h: {"start_bytes": 100 * 1024 ** 2,
                                    "size_bytes": 3000 * 1024 ** 2,
                                    "start_lba": 204800})
+
+    # These tests are about the long way: each partition copied out, edited and
+    # copied back.  The card here is zeros, which only that way's fakes accept.
+    def _long_way(self, *a, **k):
+        raise cgc_pipeline.ME.Unsupported("a made-up card")
+    monkeypatch.setattr(WritePipeline, "_run_mapped", _long_way)
 
     done = {}
     wp = WritePipeline(
@@ -254,7 +259,7 @@ class _ArmedJournalExecutor(_RecordingExecutor):
         if bash_cmd.startswith("e2fsck -fy "):
             self.commands.append(bash_cmd)
             self.replayed.add(shlex.split(bash_cmd)[2])
-            return "__RC__0"
+            return ""
         return super().run(bash_cmd, timeout)
 
 
@@ -308,10 +313,10 @@ class _OrphanListExecutor(_RecordingExecutor):
             if bash_cmd.startswith("e2fsck -fy "):
                 if self.repairable:
                     self.repaired.add(target)
-                return "Clearing orphaned inode 39687\n__RC__1"
+                raise CommandError(bash_cmd, 1, "Clearing orphaned inode 39687")
             if target in self.repaired:
-                return "__RC__0"
-            return "Deleted inode 39687 has zero dtime.  Fix? no\n__RC__4"
+                return ""
+            raise CommandError(bash_cmd, 4, "Deleted inode 39687 has zero dtime.  Fix? no")
         return super().run(bash_cmd, timeout)
 
 

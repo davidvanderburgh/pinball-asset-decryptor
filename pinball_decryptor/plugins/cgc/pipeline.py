@@ -29,15 +29,16 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 from ...core.checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS,
                                TRACKING_SIDECARS, generate_checksums,
                                is_other_extract,
                                md5_file, read_checksums)
-from ...core import runtime
+from ...core import build_record, runtime
 from ...core.extract_feed import NO_FEED
-from ...core.executor import CommandError, create_executor
+from ...core.executor import CommandError, create_executor, run_code
 from ...core.card_map import card_kw
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.elevated_flash import flash_image_with_privileges
@@ -49,6 +50,7 @@ from ..williams import wpc_extract
 from .formats import (detect_game, find_card_layout, find_data_partition,
                       find_game_partition, is_img_file, read_mbr_partitions)
 from .games import GAME_DB
+from . import mapped_edit as ME
 from . import mods as M
 from . import video_modes as VM
 from ...core import pad_temp
@@ -853,24 +855,74 @@ class ExtractPipeline(BasePipeline):
 # Write pipeline
 # ---------------------------------------------------------------------------
 
+#: The rules a build record is written by (PAD-2332).  Raise it when a change
+#: to the writer would put different bytes on the card for the same edits, so
+#: a build made by the old rules is built whole once instead of updated.
+BUILD_RULES = 1
+#: ``maker`` in the build record, so no other maker's writer updates a CGC card.
+BUILD_MAKER = "cgc"
+
+
+def build_update_reason(original_img, assets_dir, output_img):
+    """``None`` when the build at *output_img* can be updated in place with
+    the project's current edits, else one sentence saying why not."""
+    rec = build_record.read(output_img)
+    why = build_record.update_reason(rec, original_img, output_img,
+                                     assets_dir, BUILD_RULES)
+    if why is None and (rec.get("maker") != BUILD_MAKER
+                        or not isinstance(rec.get("delta"), list)):
+        why = "it is not a build of this game"
+    return why
+
+
+class _HeldClock:
+    """An executor whose e2fsprogs all read the same time (PAD-2332), so the
+    same edits make the same bytes whenever they are built."""
+
+    def __init__(self, executor, seconds):
+        self._executor = executor
+        self._head = (f"export E2FSPROGS_FAKE_TIME={int(seconds)} "
+                      f"E2FSCK_TIME={int(seconds)}; ")
+
+    def run(self, bash_cmd, timeout=120):
+        return self._executor.run(self._head + bash_cmd, timeout=timeout)
+
+    def __getattr__(self, name):
+        return getattr(self._executor, name)
+
+
 class WritePipeline(BasePipeline):
-    """Rebuild a CGC installer `.img` with modified assets baked in.
+    """Rebuild a CGC card `.img` with modified assets baked in.
 
     Phase 0: Detect game, diff modified files against baseline.
-    Phase 1: Copy original .img to output path (the byte stream we'll patch).
-    Phase 2: Extract P3 + emmc.img + emmc-P2 to staging.
-    Phase 3: debugfs -w write each modified file into emmc-P2;
-             re-pack emmc-P2 bytes back into emmc.img;
-             re-pack emmc.img bytes back into P3;
-             re-pack P3 bytes back into the output .img.
+    Phase 1: Stage the partitions' bookkeeping (:mod:`.mapped_edit`).
+    Phase 2: debugfs -w write each modified file into the game partition's
+             stage, check it, and work out which bytes of the card changed.
+    Phase 3: Copy the original to the output and write those bytes, or, onto
+             the last build of the same project (PAD-2332), only them.
+
+    A card that can't be edited that way goes the long way instead
+    (:meth:`_run_staged`): copy, carry each partition out, edit, carry back.
+
+    *update*: ``None`` updates the last build when that is possible, ``True``
+    is the user asking for it, ``False`` always builds from the original.
+    *update_from* is a build to copy to the output first and update there.
     """
 
+    #: the original's game partition, while a mapped edit is under way
+    _card_reader = None
+    #: inode numbers of the files this build wrote; None when nobody is counting
+    _written_inodes = None
+
     def __init__(self, original_img, assets_dir, output_img,
-                 log_cb, phase_cb, progress_cb, done_cb):
+                 log_cb, phase_cb, progress_cb, done_cb,
+                 update=None, update_from=None):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.original_img = original_img
         self.assets_dir = assets_dir
         self.output_img = output_img
+        self.update = update
+        self.update_from = update_from
         self.executor = create_executor()
 
     def _put_custom_modes(self):
@@ -967,7 +1019,326 @@ class WritePipeline(BasePipeline):
         # source before the long copy, so an unknown card stops at once.
         self._layout = _card_layout(self.original_img, game_key)
 
-        # Copy original -> output.  Patching happens against the copy.
+        if self.update_from and self.update is not False:
+            self._copy_last_build()
+        same_file = (os.path.abspath(self.original_img)
+                     == os.path.abspath(self.output_img))
+        try:
+            if same_file:
+                raise ME.Unsupported("the output is the original itself")
+            self._run_mapped(info, game_key, changed, mod_plan)
+        except ME.Unsupported as e:
+            self._log(f"Building the long way, through a copy of each "
+                      f"partition: {e}.", "info")
+            self._card_reader = None
+            build_record.remove(self.output_img)
+            self._run_staged(info, game_key, changed, mod_plan)
+
+        if not changed:
+            self._log("Done (no changes applied).", "success")
+            kind = ("card" if self._layout["kind"] == "direct"
+                    else "installer")
+            self._done(True,
+                f"{info['display']} {kind} rebuilt (no modifications).\n\n"
+                f"Output: {self.output_img}")
+            return
+
+        self._log("Done.", "success")
+        if self._layout["kind"] == "direct":
+            self._done(True,
+                f"{info['display']} card rebuilt with "
+                f"{len(changed)} modification(s).\n\n"
+                f"Output: {self.output_img}\n\n"
+                f"This card boots the game directly, with no installer step. "
+                f"Write the whole image to the machine's card: the "
+                f"\"Build / flash SD card...\" button on this Write tab does "
+                f"it (run the app as Administrator), or use Etcher, Rufus (DD "
+                f"mode) or Win32DiskImager. Keep a copy of the card you "
+                f"took out first.")
+            return
+        self._done(True,
+            f"{info['display']} installer rebuilt with "
+            f"{len(changed)} modification(s).\n\n"
+            f"Output: {self.output_img}\n\n"
+            f"Flash the whole image to your machine's installer medium -- a "
+            f"USB drive or a microSD card, depending on the unit (some CGC "
+            f"machines install from a microSD master card, not USB). Easiest: "
+            f"use the \"Build / flash SD card...\" button on this "
+            f"Write tab (run the app as Administrator). You can also use "
+            f"Etcher / Rufus (DD mode) / Win32DiskImager. Insert it with the "
+            f"machine powered off, power on, and follow CGC's on-screen "
+            f"installer prompt. Keep a backup of the untouched card/drive "
+            f"first.")
+
+    def _copy_last_build(self):
+        """Put the build at ``update_from`` at the output, a new file, with its
+        record, so only what changed since is then written.  Anything that
+        stops the copy but the user's Cancel builds from the original."""
+        src, dst = self.update_from, self.output_img
+        if os.path.exists(dst):
+            self._log(f"{dst} already exists, so {os.path.basename(src)} is "
+                      f"not copied over it.", "warning")
+            return
+        self._log(f"Copying the last build, {src}, to "
+                  f"{os.path.basename(dst)}. Only what changed since it was "
+                  f"built is then written, and {os.path.basename(src)} is "
+                  f"kept as it is.", "info")
+        os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
+        try:
+            build_record.copy_build(
+                src, dst, progress=lambda d, t: self._progress(
+                    d, t, f"{d >> 20} of {t >> 20} MB"),
+                cancel=self._check_cancel)
+        except PipelineError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the original is the fallback
+            self._log(f"The last build could not be copied to the new name "
+                      f"({e}); building from the original instead.", "warning")
+            self.update = False
+            return
+        self.update = True
+
+    def _last_delta(self):
+        """What the build at the output wrote on the card, as its record has
+        it, when this build may update it; else None, and the log says why."""
+        if self.update is False:
+            return None
+        rec = build_record.read(self.output_img)
+        why = build_update_reason(self.original_img, self.assets_dir,
+                                  self.output_img)
+        if why is None:
+            return rec["delta"]
+        if self.update or rec:
+            self._log(f"Building from the original rather than updating the "
+                      f"build already at {self.output_img}: {why}.",
+                      "warning" if self.update else "info")
+        return None
+
+    def _run_mapped(self, info, game_key, changed, mod_plan):
+        """Build as the original plus the bytes that change (PAD-2332).
+
+        Everything is worked out and checked before the output is touched, so
+        a build that is refused leaves the last one as it was.  Raises
+        :class:`mapped_edit.Unsupported`, also before the output is touched,
+        for a card that has to be built the long way."""
+        last = self._last_delta()
+        stock = build_record.file_stamp(self.original_img)
+        work = pad_temp.mkdtemp(prefix="pad_cgc_edit_")
+        executor = self.executor
+        try:
+            if changed:
+                with open(self.original_img, "rb") as f:
+                    delta = self._plan_delta(f, stock["size"], work, info,
+                                             game_key, changed, mod_plan)
+            else:
+                delta = ME.Delta()
+            self.executor = executor
+            self._card_reader = None
+            self._check_cancel()
+            self._set_phase(3)
+            self._write_delta(delta, last, stock, game_key, bool(changed))
+        finally:
+            self.executor = executor
+            self._card_reader = None
+            shutil.rmtree(work, ignore_errors=True)
+
+    def _plan_delta(self, f, size, work, info, game_key, changed, mod_plan):
+        """Edit the game partition on a stage; returns the card's changes."""
+        tools = self.executor
+        self._set_phase(1)
+        part = self._layout["part"]
+        inner = ME.whole(f, size).part(part["start_bytes"],
+                                       part["size_bytes"])
+        parts = []
+        label = "game partition"
+        if self._layout["kind"] != "direct":
+            self._log("Reading the installer's data partition...", "info")
+            p3 = ME.Stage(inner, os.path.join(work, "p3.img"),
+                          self._check_cancel)
+            # CGC ships every installer with P3's journal DIRTY.  The machine
+            # would replay it at the first mount of /data, so retire it here
+            # (the long way round does the same).
+            self.executor = _HeldClock(tools, p3.before.clock)
+            self._replay_stale_journal(tools.to_exec_path(p3.path),
+                                       "installer data partition (P3)")
+            emmc = self._map_emmc(p3)
+            parts.append((p3.path, p3.changes(p3.scan())))
+            try:
+                part = _parse_mbr_for_linux(emmc.read_at(446, 64).hex())
+            except ValueError as e:
+                raise PipelineError("Stage partitions",
+                    f"The installer's emmc.img holds no game partition "
+                    f"({e}). The original image is unchanged.")
+            inner = emmc.part(part["start_bytes"], part["size_bytes"])
+            label = "inner game partition"
+        self._log("Reading the game partition...", "info")
+        game = ME.Stage(inner, os.path.join(work, "game.img"),
+                        self._check_cancel)
+        self.executor = _HeldClock(tools, game.before.clock)
+        game_exec = tools.to_exec_path(game.path)
+        self._replay_stale_journal(game_exec, label)
+        tidied = game.scan()
+
+        self._set_phase(2)
+        self._card_reader = game.before.reader
+        self._written_inodes = set()
+        self._edit_game_partition(game_exec, info, game_key, changed,
+                                  mod_plan)
+        self._log("Working out what changes on the card...", "info")
+        parts.append((game.path, game.changes(tidied, self._written_inodes)))
+        return ME.Delta(parts, self._check_cancel)
+
+    def _map_emmc(self, p3):
+        """``/emmc.img`` as the card holds it: a :class:`mapped_edit.MappedFile`
+        over the card.  Its place must be the same before and after the
+        journal of the partition it lies on was replayed."""
+        from ..stern.ext4 import Ext4Error
+        from .formats import _ext4_lookup
+        found = []
+        with open(p3.path, "rb") as f:
+            for reader in (p3.before.reader,
+                           ME.Ext4Reader(f, 0, p3.src.size)):
+                try:
+                    ino = _ext4_lookup(reader, EMMC_INNER_PATH)
+                    node = reader.read_inode(ino) if ino else None
+                    size = node["size"] if node else 0
+                    runs = reader._runs_flagged(node) if size else []
+                    found.append((size, runs,
+                                  reader.mapped_ranges(node) if size else []))
+                except (Ext4Error, OSError, ValueError, struct.error) as e:
+                    raise ME.Unsupported(f"its emmc.img could not be read "
+                                         f"({e})")
+        size, runs, ranges = found[1]
+        self._check_emmc_size(size)
+        if found[0] != found[1]:
+            raise ME.Unsupported("its emmc.img moves when the partition it "
+                                 "is on is repaired")
+        if any(unwritten for _l, _p, _n, unwritten in runs):
+            raise ME.Unsupported("part of its emmc.img was never written")
+        pieces = []
+        for at, off, n in ranges:
+            for disk, length in p3.src.pieces(off, n):
+                pieces.append((at, disk, length))
+                at += length
+        return ME.MappedFile(p3.src.f, pieces, size)
+
+    def _write_delta(self, delta, last, stock, game_key, modified):
+        """Phase 3: the output, whole or updated, its check and its record."""
+        out = self.output_img
+        os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+        recorded = build_record.mark_building(out)
+        if not recorded:
+            last = None
+        mb = 1024 * 1024
+        if last is None:
+            self._log(f"Copying {os.path.basename(self.original_img)} -> "
+                      f"{os.path.basename(out)}...", "info")
+            started = []
+
+            def copied(done, total, text=""):
+                started.append(1)
+                self._check_cancel()
+                self._progress(done, total, text)
+            try:
+                _copy_with_progress(self.original_img, out, stock["size"],
+                                    copied)
+            except BaseException:
+                if started:
+                    # part of a card is no card: take it away again
+                    build_record.remove(out)
+                    try:
+                        os.remove(out)
+                    except OSError:
+                        pass
+                raise
+        else:
+            self._log(f"Updating the last build, {os.path.basename(out)}: "
+                      f"only what changed since is written.", "info")
+        try:
+            n = delta.apply(
+                self.original_img, out, last or (),
+                lambda d, t: (self._check_cancel(), self._progress(
+                    d, t, f"{d / mb:.0f} of {t / mb:.0f} MB")))
+        except BaseException:
+            # Half old, half new: complete-looking, flashable, and broken.
+            build_record.remove(out)
+            self._quarantine_output()
+            raise
+        self._log(f"  {n / mb:.1f} MB of changes written.", "info")
+        try:
+            self._final_output_verify(expect_clean_journal=modified)
+        except PipelineError:
+            build_record.remove(out)
+            raise
+        if not recorded:
+            return
+        # Last of all: from here on the next build may update this one.
+        from ... import __version__
+        try:
+            build_record.write(out, {
+                "version": build_record.BUILD_MANIFEST_VERSION,
+                "app": __version__,
+                "rules": BUILD_RULES,
+                "maker": BUILD_MAKER,
+                "game": game_key,
+                "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "complete": True,
+                "stock": stock,
+                "output": build_record.file_stamp(out),
+                "assets": os.path.abspath(self.assets_dir),
+                "delta": delta.ranges,
+            })
+        except OSError as e:
+            build_record.remove(out)
+            self._log(f"The build's record could not be written ({e}), so "
+                      f"the next build starts from the original.", "warning")
+
+    def _edit_game_partition(self, inner_exec, info, game_key, changed,
+                             mod_plan):
+        """Phase 2: put every changed file into the game partition staged at
+        *inner_exec* and check it, without touching the output."""
+        inner_root = info["asset_subtree"]
+        card_dir = pad_temp.mkdtemp(prefix="pad_cgc_libs_")
+        try:
+            self._build_mods(inner_exec, mod_plan, changed, card_dir)
+            self._check_programs(inner_exec, changed, card_dir, inner_root)
+        finally:
+            shutil.rmtree(card_dir, ignore_errors=True)
+        if game_key == "cactus_canyon":
+            self._fit_cc_bank(inner_exec, changed, inner_root)
+        else:
+            self._fit_jps_banks(inner_exec, changed, inner_root)
+        self._log("Writing modified files into inner ext4 via debugfs...",
+                  "info")
+        self._write_modified_files(inner_exec, changed, inner_root)
+
+        # The mods were just written with debugfs -w, which exits 0 even
+        # when it damages the filesystem it is editing, and this is the one
+        # the game boots from.
+        self._verify_partition_fs(
+            inner_exec, "game partition" if self._layout["kind"] == "direct"
+            else "inner game partition (emmc P2)")
+
+    def _card_file(self, inner_exec, path, dest, timeout=600):
+        """Copy the card's own file *path* out of the game partition to *dest*
+        on this computer.  A mapped edit reads the ORIGINAL: its stage has no
+        file data."""
+        if self._card_reader is None:
+            dump = shlex.quote(
+                f"dump {_quote_dbg(path)} "
+                f"{_quote_dbg(self.executor.to_exec_path(dest))}")
+            self.executor.run(
+                f"debugfs -R {dump} {shlex.quote(inner_exec)} 2>&1",
+                timeout=timeout)
+            return
+        m = re.search(r"\bInode:\s*(\d+)", self._inner_stat(inner_exec, path))
+        if m:
+            r = self._card_reader
+            r.extract_file(r.read_inode(int(m.group(1))), dest)
+
+    def _run_staged(self, info, game_key, changed, mod_plan):
+        """The long way: copy the card, carry the partitions out, edit, and
+        carry them back.  For a card :mod:`.mapped_edit` can't work on."""
         self._set_phase(1)
         os.makedirs(os.path.dirname(self.output_img) or ".", exist_ok=True)
         if os.path.abspath(self.original_img) != os.path.abspath(
@@ -981,22 +1352,14 @@ class WritePipeline(BasePipeline):
         self._check_cancel()
 
         if not changed:
-            self._set_phase(3)
             # Even a verbatim copy must hold a real payload: this path runs no
             # other guard, so a source whose emmc.img is empty (RTS's recurring
             # 0-byte/2023 payload, copied straight through) would otherwise
             # ship a card the machine SHELL-ERRORs on.
             self._final_output_verify()
-            self._log("Done (no changes applied).", "success")
-            kind = ("card" if self._layout["kind"] == "direct"
-                    else "installer")
-            self._done(True,
-                f"{info['display']} {kind} rebuilt (no modifications).\n\n"
-                f"Output: {self.output_img}")
             return
 
         # Stage the nested partitions on the executor side.
-        self._set_phase(2)
         data_part = self._layout["part"]
         direct = self._layout["kind"] == "direct"
         run_id = os.getpid()
@@ -1070,33 +1433,10 @@ class WritePipeline(BasePipeline):
                 # hazard as P3 if any title/version ever ships it dirty.
                 self._replay_stale_journal(inner_exec, "inner game partition")
 
+            self._set_phase(2)
+            self._edit_game_partition(inner_exec, info, game_key, changed,
+                                      mod_plan)
             self._set_phase(3)
-            inner_root_to_assets_root = info["asset_subtree"]
-            card_dir = pad_temp.mkdtemp(prefix="pad_cgc_libs_")
-            try:
-                self._build_mods(inner_exec, mod_plan, changed, card_dir)
-                self._check_programs(inner_exec, changed, card_dir,
-                                     inner_root_to_assets_root)
-            finally:
-                shutil.rmtree(card_dir, ignore_errors=True)
-            if game_key == "cactus_canyon":
-                self._fit_cc_bank(inner_exec, changed,
-                                  inner_root_to_assets_root)
-            else:
-                self._fit_jps_banks(inner_exec, changed,
-                                    inner_root_to_assets_root)
-            self._log("Writing modified files into inner ext4 via debugfs...",
-                      "info")
-            self._write_modified_files(
-                inner_exec, changed, inner_root_to_assets_root)
-
-            # The mods were just written with debugfs -w, which exits 0 even
-            # when it damages the filesystem it is editing.  This inner ext4
-            # is the one the game actually boots from after install, and until
-            # now it shipped unchecked (only the outer P3 was verified).
-            self._verify_partition_fs(
-                inner_exec, "game partition" if direct
-                else "inner game partition (emmc P2)")
 
             if direct:
                 self._log("Writing the game partition back into the output "
@@ -1173,33 +1513,6 @@ class WritePipeline(BasePipeline):
         # armed-journal refusal that only applies to modified builds.
         self._final_output_verify(expect_clean_journal=True)
 
-        self._log("Done.", "success")
-        if direct:
-            self._done(True,
-                f"{info['display']} card rebuilt with "
-                f"{len(changed)} modification(s).\n\n"
-                f"Output: {self.output_img}\n\n"
-                f"This card boots the game directly, with no installer step. "
-                f"Write the whole image to the machine's card: the "
-                f"\"Build / flash SD card...\" button on this Write tab does "
-                f"it (run the app as Administrator), or use Etcher, Rufus (DD "
-                f"mode) or Win32DiskImager. Keep a copy of the card you "
-                f"took out first.")
-            return
-        self._done(True,
-            f"{info['display']} installer rebuilt with "
-            f"{len(changed)} modification(s).\n\n"
-            f"Output: {self.output_img}\n\n"
-            f"Flash the whole image to your machine's installer medium -- a "
-            f"USB drive or a microSD card, depending on the unit (some CGC "
-            f"machines install from a microSD master card, not USB). Easiest: "
-            f"use the \"Build / flash SD card...\" button on this "
-            f"Write tab (run the app as Administrator). You can also use "
-            f"Etcher / Rufus (DD mode) / Win32DiskImager. Insert it with the "
-            f"machine powered off, power on, and follow CGC's on-screen "
-            f"installer prompt. Keep a backup of the untouched card/drive "
-            f"first.")
-
     def _fit_cc_bank(self, inner_exec, changed, inner_root):
         """Cut Cactus Canyon's longer sounds back if the card has no room.
 
@@ -1249,12 +1562,7 @@ class WritePipeline(BasePipeline):
         card = pad_temp.mkdtemp(prefix="pad_cc_usb_")
         try:
             card_usb = os.path.join(card, "usb.so")
-            dump = shlex.quote(
-                f"dump {_quote_dbg(f'{root}/{rel}')} "
-                f"{_quote_dbg(self.executor.to_exec_path(card_usb))}")
-            self.executor.run(
-                f"debugfs -R {dump} {shlex.quote(inner_exec)} 2>&1",
-                timeout=600)
+            self._card_file(inner_exec, f"{root}/{rel}", card_usb)
             summary = cc_usb_audio.repack_usb(
                 card_usb, os.path.join(self.assets_dir, NEW_AUDIO_SUBDIR),
                 host, fit=True)
@@ -1270,12 +1578,7 @@ class WritePipeline(BasePipeline):
                     pass
             i2c_host = changed.get("ccdata/i2c.so")
             if i2c_host:
-                dump = shlex.quote(
-                    f"dump {_quote_dbg(f'{root}/ccdata/i2c.so')} "
-                    f"{_quote_dbg(self.executor.to_exec_path(i2c_host))}")
-                self.executor.run(
-                    f"debugfs -R {dump} {shlex.quote(inner_exec)} 2>&1",
-                    timeout=60)
+                self._card_file(inner_exec, f"{root}/ccdata/i2c.so", i2c_host)
         finally:
             shutil.rmtree(card, ignore_errors=True)
         self._log(
@@ -1348,12 +1651,7 @@ class WritePipeline(BasePipeline):
             for rel in banks:
                 host = changed[rel]
                 card_bnk = os.path.join(card, os.path.basename(host))
-                dump = shlex.quote(
-                    f"dump {_quote_dbg(f'{root}/{rel}')} "
-                    f"{_quote_dbg(self.executor.to_exec_path(card_bnk))}")
-                self.executor.run(
-                    f"debugfs -R {dump} {shlex.quote(inner_exec)} 2>&1",
-                    timeout=600)
+                self._card_file(inner_exec, f"{root}/{rel}", card_bnk)
                 summary = repack_bnk(card_bnk, host[:-4], host)
                 for note in summary.get("clamp_notes", []):
                     self._log(f"    {rel}: {note}", "warning")
@@ -1389,12 +1687,7 @@ class WritePipeline(BasePipeline):
                 sub = os.path.join(host_dir, str(len(os.listdir(host_dir))))
                 os.makedirs(sub)
                 dest = os.path.join(sub, name)
-                dump = shlex.quote(
-                    f"dump {_quote_dbg(path)} "
-                    f"{_quote_dbg(self.executor.to_exec_path(dest))}")
-                self.executor.run(
-                    f"debugfs -R {dump} {shlex.quote(inner_exec)} 2>&1",
-                    timeout=120)
+                self._card_file(inner_exec, path, dest, timeout=120)
                 if os.path.isfile(dest) and os.path.getsize(dest):
                     return dest
                 break
@@ -1623,6 +1916,16 @@ class WritePipeline(BasePipeline):
             except CommandError as e:
                 raise PipelineError("Write",
                     f"debugfs write failed for {rel}: {e.output}")
+            failed = re.search(r"^write: *(.+)$", out, re.M)
+            if failed:
+                # It leaves an inode of the FULL size with the missing blocks
+                # as holes, so the size check below passes, and so does
+                # e2fsck: only this line says the file was cut short.
+                raise PipelineError("Write",
+                    f"{rel} did not fit on the card: debugfs could not write "
+                    f"all of it ({failed.group(1).strip()}). Use a smaller "
+                    f"file, or put another file back to the original. The "
+                    f"build was aborted; the original image is unchanged.")
             if out.strip():
                 # debugfs write echoes "Allocated N blocks ..." -- noisy
                 # but informative; surface as info-level.
@@ -1668,6 +1971,9 @@ class WritePipeline(BasePipeline):
                     f"{cause} The build was aborted; the original "
                     f"image is "
                     f"unchanged.\n\ndebugfs stat output:\n{out.strip()}")
+            node = re.search(r"\bInode:\s*(\d+)", out)
+            if node and self._written_inodes is not None:
+                self._written_inodes.add(int(node.group(1)))
             self._restore_meta(inner_exec, inner_path, want_meta.get(rel),
                                _parse_inode_meta(out))
 
@@ -1895,8 +2201,10 @@ class WritePipeline(BasePipeline):
         installer can't copy ("SHELL ERROR"), and the staged-vs-repacked guard
         downstream compares 0 == 0 and misses it.  Catch it at the source.
         """
-        size = int(self.executor.run(
-            _size_cmd(emmc_exec), timeout=10).strip() or "0")
+        self._check_emmc_size(int(self.executor.run(
+            _size_cmd(emmc_exec), timeout=10).strip() or "0"))
+
+    def _check_emmc_size(self, size):
         if size < self._MIN_PLAUSIBLE_EMMC:
             raise PipelineError("Stage partitions",
                 f"The source installer image holds an empty or truncated "
@@ -1972,7 +2280,7 @@ class WritePipeline(BasePipeline):
         else:
             # Not while armed: -fn skips journal recovery, so an armed fs
             # reads as inconsistent until the replay below.
-            if self._fsck_readonly_rc(image_exec)[0] == "0":
+            if self._fsck_readonly_rc(image_exec)[0] == 0:
                 return
             orphans = ("orphan list left by an unclean unmount"
                        if "First orphan inode" in out
@@ -1981,21 +2289,22 @@ class WritePipeline(BasePipeline):
                 f"  {label}: the source filesystem has {orphans} -- "
                 f"tidying it with e2fsck before writing the modifications.",
                 "info")
-        out = self.executor.run(
-            f"e2fsck -fy {shlex.quote(image_exec)} 2>&1; echo __RC__$?",
-            timeout=900)
-        rc = out.rsplit("__RC__", 1)[-1].strip()
-        body = out.rsplit("__RC__", 1)[0].strip()
+        rc, body = run_code(
+            self.executor, f"e2fsck -fy {shlex.quote(image_exec)} 2>&1", 900)
         # 0 = clean after replay (stock images), 1 = e2fsck corrected
         # something.  Anything else means the source fs is genuinely damaged.
-        if rc not in ("0", "1"):
+        if rc not in (0, 1):
             raise PipelineError("Stage partitions",
                 f"Repairing the {label} before editing failed (e2fsck exit "
                 f"{rc}) -- the source image's filesystem is damaged and can't "
                 f"be built on. If this source .img was produced by an older "
                 f"version of this app, rebuild from a factory installer "
                 f"image.\n\ne2fsck output:\n{body}")
-        if rc == "1":
+        if rc == 1:
+            # A line for every inode it looked at says nothing more than a few do.
+            lines = body.splitlines()
+            if len(lines) > 12:
+                body = "\n".join(lines[:6] + [f"... {len(lines) - 12} more lines ..."] + lines[-6:])
             self._log(
                 f"  {label}: e2fsck corrected inconsistencies before the "
                 f"edits (an unclean unmount, or a source .img built by an older app "
@@ -2009,7 +2318,7 @@ class WritePipeline(BasePipeline):
                 f"replay -- refusing to build an image the machine would "
                 f"corrupt at first mount.")
         rc, body = self._fsck_readonly_rc(image_exec)
-        if rc != "0":
+        if rc != 0:
             raise PipelineError("Stage partitions",
                 f"The source image's {label} still fails its filesystem "
                 f"check after e2fsck repaired it (exit {rc}) -- it is too "
@@ -2017,12 +2326,9 @@ class WritePipeline(BasePipeline):
                 f"image.\n\ne2fsck output:\n{body}")
 
     def _fsck_readonly_rc(self, image_exec):
-        """``e2fsck -fn`` an image; return (exit code str, output)."""
-        out = self.executor.run(
-            f"e2fsck -fn {shlex.quote(image_exec)} 2>&1; echo __RC__$?",
-            timeout=900)
-        return (out.rsplit("__RC__", 1)[-1].strip(),
-                out.rsplit("__RC__", 1)[0].strip())
+        """``e2fsck -fn`` an image; return (exit code, output)."""
+        return run_code(
+            self.executor, f"e2fsck -fn {shlex.quote(image_exec)} 2>&1", 900)
 
     def _verify_partition_fs(self, image_exec, label):
         """Read-only e2fsck of a re-packed ext4 partition image; abort on any
@@ -2037,7 +2343,7 @@ class WritePipeline(BasePipeline):
         """
         self._log(f"Verifying {label} filesystem...", "info")
         rc, body = self._fsck_readonly_rc(image_exec)
-        if rc != "0":
+        if rc != 0:
             raise PipelineError("Write",
                 f"The re-packed {label} failed its filesystem check — the "
                 f"rebuilt installer would freeze the machine at power-up "

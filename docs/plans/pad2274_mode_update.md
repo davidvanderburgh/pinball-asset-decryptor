@@ -61,6 +61,6 @@ not build this project from the original used here.
 | Platform | Measured | Decision |
 |---|---|---|
 | Spike 3 | AC/DC, one sound: 40 s whole from a compact card, 18 s of it waiting for the copy. 246 s from an uncompacted 62 GB image on a spinning drive, 216 s of it copying | Not ported: at most 18 s to save on a compact card |
-| Chicago Gaming | Only the card copy (16 GB, Pulp Fiction): 64 s on the fast drive, 426 s from a busy spinning drive. No whole build was timed | Not ported: the copy is the most an update could save, and this Write keeps no build record to update from |
+| Chicago Gaming | Only the card copy (16 GB, Pulp Fiction): 64 s on the fast drive, 426 s from a busy spinning drive. No whole build was timed | Ported later, see [pad2332_cgc_update.md](pad2332_cgc_update.md) |
 | Spike 1 | Not measured | Not ported: a plain copy of a small card, and no modes |
 | JJP, Spooky, BoF, American, Pinball Brothers, Dutch | Not measured | Nothing to update: the Write makes a packed or encrypted file |

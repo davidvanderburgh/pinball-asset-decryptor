@@ -25,6 +25,8 @@ LINES_MAX = 16384
 BYTES_MAX = 2 * 1024 * 1024 - 1
 #: the letters' height in px, as the runtime lays its two lines out
 FONT_PX = 44
+#: PAD-2410: the height the large sizes are drawn from
+BIG_PX = 76
 #: what a caption can be written with: ASCII, and the Latin letters other languages' callouts use
 CHARS = "".join(chr(c) for c in list(range(32, 127)) + list(range(0xA1, 0x180)) if c != 0xAD)
 _CHARSET = frozenset(CHARS)
@@ -212,7 +214,9 @@ def write_font(path):
     err = None
     for face in [f for f in VMB.PROMPT_FACES if os.path.isfile(f)] + [None]:
         try:
-            G.write(path, [], fonts=[G.ttf_font(face, FONT_PX, chars=CHARS, name="captions")])
+            # PAD-2410: a second set of letters for the large sizes, so they are not the small ones stretched
+            G.write(path, [], fonts=[G.ttf_font(face, FONT_PX, chars=CHARS, name="captions"),
+                                     G.ttf_font(face, BIG_PX, chars=CHARS, name="captions_big")])
             return
         except Exception as e:                          # noqa: BLE001 - a face Pillow cannot read: the next one
             err = e

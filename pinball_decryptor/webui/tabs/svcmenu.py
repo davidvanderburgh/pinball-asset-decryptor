@@ -79,6 +79,10 @@ SETTINGS = (
     ("colour_blind", "Color Blind", "Play options tab: color-blind insert colors."),
     ("spoken_scores", "Spoken Scores", "Play options tab: the machine says each player's score."),
     ("captions", "Captions", "Shows each callout's words on the game's screen while it plays. Off by default."),
+    ("caption_size", "Caption Size", "How big the captions' letters are."),                          # PAD-2410
+    ("caption_place", "Caption Place", "Shows the captions at the bottom or the top of the screen."),
+    ("caption_color", "Caption Color", "The color of the captions' letters."),
+    ("caption_back", "Caption Background", "What is behind the captions' words. None gives the letters a black outline."),
     # Simon (2026-12-16): "We need a new service item in there for THEMES"; Image Set "only should apply if we are
     # ONLY changing images"
     ("themes", "Themes", "Lets the operator pick a theme: its pictures, video look and music. It shows from the next "
@@ -325,6 +329,10 @@ class ServiceMenuTab(TabService):
                 from ...plugins.stern import accessibility as AC
                 on = bool({"colour_blind": AC.load_cvd, "captions": AC.load_captions}.get(key, AC.load_spoken)(project))
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
+            elif key.startswith("caption_"):             # PAD-2410: with the captions, not switched here
+                from ...plugins.stern import accessibility as AC
+                on = bool(AC.load_captions(project))
+                row.update(on=on, note="" if on else "Not on the card: Captions is off.")
             elif key == "saved_progress":               # PAD-1402: follows the modes, not switched here
                 on = key in has
                 row.update(on=on, note="" if on else "Not on the card: the project saves nothing between games.")
@@ -374,6 +382,10 @@ class ServiceMenuTab(TabService):
         data["values"] = values
         name = dict((k, n) for k, n, _w in SETTINGS).get(key, key)
         self._save(project, data, "value of %s" % name)
+        from ...plugins.stern import menu_settings as MS
+        modes = self._modes() if key in MS.CAPTION_LOOKS else None
+        if modes is not None:                           # PAD-2410: Play options shows the same choice
+            modes._publish_caption_look(project)
         return True
 
     @rpc
@@ -1066,6 +1078,9 @@ def _values_of(key, wanted):
     elif opts.get("from_zero"):                         # Simon (2026-12-14): MENU COUNTDOWN starts at 10
         low = MS.low_of(opts, n)
         labels = [str(low + i * step) for i in range(n)]
+        from ...plugins.stern import accessibility as AC
+        if key in AC.CAPTION_LOOK_OF:                   # PAD-2410: the machine shows the number, so say what it is
+            labels = ["%s %s" % (v, c[0]) for v, c in zip(labels, AC.CAPTION_LOOK[AC.CAPTION_LOOK_OF[key]]["choices"])]
     else:
         labels = [str(i + 1) for i in range(n)]
     return labels, int(opts.get("default", 1))
@@ -1108,6 +1123,10 @@ def _switched_off(key, project):
             return E._SpokenScoresMenu(None).wanted()
         if key == "captions":
             return E._CaptionsMenu(None).wanted()
+        from ...plugins.stern import accessibility as _ACl
+        if key in _ACl.CAPTION_LOOK_OF:                 # PAD-2410
+            look = _ACl.CAPTION_LOOK_OF[key]
+            return E._CaptionLookMenu(look, _ACl.caption_look(project)[look], None).wanted()
         if key == "colour_blind":
             from ...plugins.stern import accessibility as AC
             return E._ColourBlindMenu(AC.load_cvd(project) or AC.DEFAULT_PRESET, None).wanted()

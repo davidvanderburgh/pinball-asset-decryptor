@@ -2092,6 +2092,16 @@ HELP_CONTENT = {
             "setting. The card keeps each setting's value in a file of its own, so it stays set after the machine is "
             "switched off.",
         ]),
+        ("Quiet hours", [
+            "**Quiet Hours** turns the machine down at night. Pick a start time, an end time and a volume on its tile, "
+            "put it in the menu, then Write. On the machine, set **QUIET HOURS** to On in the operator menu (it is Off "
+            "by default).\n\n"
+            "Between the two times the machine plays no louder than your volume, and the knocker and shaker stay off. "
+            "At the end time everything is as it was. The hours may pass midnight, and they work when the machine is "
+            "switched on in the middle of them. Headphones are not turned down.\n\n"
+            "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
+            "normal volume.",
+        ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
         ]),

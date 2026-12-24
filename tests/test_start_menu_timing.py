@@ -129,7 +129,7 @@ def test_the_godzilla_port_names_the_countdown():
 def test_the_runtime_reads_and_arms_it_and_leaves_the_chooser_alone():
     src = _rt()
     assert '"/usr/local/padmode/startmenu.cfg", "/dump/startmenu.cfg"' in src
-    assert "smc_arm();" in src and "|| smc_cfg_only() || icn_cfg_only())" in src
+    assert "smc_arm();" in src and "|| smc_cfg_only() || icn_cfg_only()" in src
     # Simon: "coop mode for the time being is left with its autocycle" - the chooser's lines as they were
     letter = _lift(src, "static void sty_menu_letter(")
     assert "int phase = (int)((pm_ms() - smn.walk_ms) / COOP_PICK_FLIP_MS), say_it;" in letter

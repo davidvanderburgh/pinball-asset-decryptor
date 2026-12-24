@@ -181,7 +181,7 @@ def test_the_service_menu_tab_offers_it():
     from pinball_decryptor.webui.tabs import svcmenu
     names = dict((k, n) for k, n, _w in svcmenu.SETTINGS)
     assert names["mode_select"] == "Practice Mode"
-    assert "key in (SM.HISTORY_KEY, SM.MSEL_KEY)" in inspect.getsource(svcmenu.ServiceMenuTab)
+    assert "key in (SM.HISTORY_KEY, SM.QUIET_KEY, SM.MSEL_KEY)" in inspect.getsource(svcmenu.ServiceMenuTab)
 
 
 def test_the_godzilla_pro_start_menu_is_ported_like_the_le():

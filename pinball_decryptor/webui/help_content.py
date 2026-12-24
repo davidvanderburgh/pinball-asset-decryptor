@@ -4231,6 +4231,59 @@ HELP_CONTENT = {
             {"note": "Installing any normal update afterwards takes the menu away "
                      "again.", "kind": "warn"},
         ]),
+        ("American Pinball (one update file)", [
+            "Pick **American Pinball** and the tab takes up to seven versions of one "
+            "game. **Build update…** writes ONE update, such as "
+            "lov-gamecode_multi.pkg.",
+            {"flow": [
+                {"icon": "file", "title": "Build update…", "text": "one .pkg"},
+                {"icon": "upload", "title": "USB stick",
+                 "text": "the only update on it; run the machine's code update"},
+                {"icon": "multiboot", "title": "Next power-up",
+                 "text": "the menu shows before the game"}]},
+            "- Flippers choose, START boots, and the countdown boots the version "
+            "chosen last.\n"
+            "- The first version travels whole, and the machine falls back to it if "
+            "anything goes wrong. Every other version carries only the files it "
+            "changes.\n"
+            "- Each version keeps its own settings and scores. They start as a copy "
+            "of the first version's.\n"
+            "- To see the menu again, switch the machine off and on.\n"
+            "- Pick full updates. An update that holds only part of a game is "
+            "refused.",
+            {"note": "Installing a normal update afterwards takes the menu away. The "
+                     "other versions' settings stay on the machine and come back with "
+                     "the next multi-boot update.", "kind": "warn"},
+        ]),
+        ("Pinball Brothers (one update file)", [
+            "Pick **Pinball Brothers** and the tab takes up to seven versions of one "
+            "game. **Build update…** writes ONE update, such as pbap_multi.upd.",
+            {"flow": [
+                {"icon": "file", "title": "Build update…", "text": "one .upd"},
+                {"icon": "upload", "title": "USB stick",
+                 "text": "the only pb*.upd on it; plug it in and switch on"},
+                {"icon": "multiboot", "title": "Next power-up",
+                 "text": "the menu shows before the game"}]},
+            "- Flippers choose, START boots, and the countdown boots the version "
+            "chosen last.\n"
+            "- Each version keeps its own settings and scores. They start as a copy "
+            "of the first version's.\n"
+            "- Pinball Brothers sends whole updates (gigabytes) and small ones that "
+            "hold only what changed. Put a whole one first and the small ones are "
+            "laid over it. A list of small ones only is laid over the game already "
+            "on the machine.\n"
+            "- To see the menu again, switch the machine off and on.\n"
+            "- A normal update installed later goes into the first version, and the "
+            "menu stays.\n"
+            "- **To take the menu away,** put a text file named pinball.conf on an "
+            "empty USB stick with the one line gamedir=/game/abba (or /game/alien, "
+            "/game/queen), plug it in and switch on.\n\n"
+            "| Game | Supported |\n"
+            "|---|---|\n"
+            "| Alien, ABBA, Queen | Yes |\n"
+            "| Predator | No: that machine starts its game another way, with no "
+            "place for a menu |",
+        ]),
         ("Spooky Pinball (one update file)", [
             "Pick **Spooky Pinball** and the tab takes a game's stock update plus up "
             "to eight more builds of the same game (Halloween and Ultraman are one "

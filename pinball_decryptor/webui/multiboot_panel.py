@@ -1281,7 +1281,8 @@ class WebMultibootPanel(_Base):
             "editions_tip": mt.EDITIONS_TIP,
             # PAD-1309: Jersey Jack and The Big Lebowski have no BACK hold (Version Select
             # is The Big Lebowski's way back), so the row is not shown for them
-            "back_hold_ok": self._backend.key not in ("jjp", "dp"),
+            # parity: PAD-2374, American Pinball's and Pinball Brothers' launchers end once a game runs
+            "back_hold_ok": self._backend.key not in ("jjp", "dp", "ap", "pb"),
             # Simon, 2026-11-22: the right flipper back to the menu reads a Spike 2 game's node bus (padmenu.so),
             # so the Boot menu choice is a Stern Spike 2 card's alone
             # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus

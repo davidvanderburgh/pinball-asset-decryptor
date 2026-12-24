@@ -45,7 +45,7 @@ PLATFORMS = [
      "pictures. "
      "Tales of the Arabian Nights Remake: swap its sounds and display "
      "pictures, and edit its text."),
-    ("pb", "", "Pinball Brothers", "Pinball Brothers", ""),
+    ("pb", "", "Pinball Brothers", "Pinball Brothers", "Multi-boot is for Alien, ABBA and Queen."),
     ("sega", "", "Sega (Whitestar DMD)", "Sega (Whitestar DMD)",
      "Records the DMD animations with sound."),
     ("spooky", "", "Spooky Pinball", "Spooky Pinball", ""),

@@ -141,12 +141,12 @@ func _multiplier():
 
 
 # our colour [r, g, b] on an LED at LED_PRI: Looney's Leds takes the board's opcode and the bytes, BoF's a Color
-func _led_on(n: int, c: Array) -> void:
+func _led_on(n: int, c: Array, pri: int = LED_PRI) -> void:
 	if host == "gdtoons":
-		_Leds.enable(n, LED_PRI, _Hw.OPCODE_SET_LED, c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2]), 0, false)
+		_Leds.enable(n, pri, _Hw.OPCODE_SET_LED, c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2]), 0, false)
 	else:
 		var k = c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2])      # hooked: remapped on its way out
-		_Leds.enable(n, LED_PRI, Color8(int(k[0]), int(k[1]), int(k[2])), false)
+		_Leds.enable(n, pri, Color8(int(k[0]), int(k[1]), int(k[2])), false)
 
 
 # a coil's own pulse, in ms (Looney: its item's pulse_ms; BoF: its FAST param_1)
@@ -194,6 +194,7 @@ func _ready() -> void:
 	load_modes()
 	_clips_join()                                    # PAD-2135: random clips
 	_snd_join()                                      # PAD-2134: music modes and sounds
+	_lights_join()                                   # PAD-2358: light shows on the cabinet's lights
 	cp_boot()                                        # PAD-2131: a power on: the row Off
 	if OS.has_environment("PADMODES_PORT"):
 		port_path = OS.get_environment("PADMODES_PORT")
@@ -678,10 +679,21 @@ static func _place(c: Control, at: Array, screen: Vector2, own: Vector2) -> void
 # a constant of an autoload by its name as a mode file writes it (Leds.ORBIT_INNER4, Coils.SHAKER)
 static func _const_of(node: Object, w: String) -> int:
 	var want := w.to_upper()
-	var consts: Dictionary = node.get_script().get_script_constant_map()
+	var consts := own_consts(node)
 	if consts.has(want) and typeof(consts[want]) == TYPE_INT:
 		return consts[want]
+	var x = node.get(want)      # PAD-2358: Dune's and Winchester's speaker LEDs are vars, a setting turns their order
+	if typeof(x) == TYPE_INT and "items" in node and node.items.has(x):
+		return x
 	return -1
+
+
+# the constants of the game's own script: ours in its place (ac_hook_leds, vm_hook_coils) has none of them
+static func own_consts(node: Object) -> Dictionary:
+	var s = node.get_script()
+	while s.resource_path == "" and s.get_base_script() != null:
+		s = s.get_base_script()
+	return s.get_script_constant_map()
 
 
 static func _words(v: String) -> Array:
@@ -1384,6 +1396,10 @@ func _voice_poll() -> void:
 
 func _process(delta: float) -> void:
 	snd_tick()          # PAD-2134: ours in place of the game's voice and music
+	if ls != null:
+		ls.tick()           # PAD-2358
+	if not clip_players.is_empty():
+		_clip_tick()        # PAD-2358
 	if ip_on:
 		ip_tick()           # PAD-2164
 	if page_ready:      # PAD-2130: the operator's page, in attract
@@ -2669,10 +2685,14 @@ func write_port(scored = null) -> void:
 		ids[it.name] = n
 		labs[it.name] = it.get("display_name", it.name)
 	var lamps := []
-	var consts: Dictionary = _Leds.get_script().get_script_constant_map()
+	var consts := own_consts(_Leds)
 	for k in consts:
 		if typeof(consts[k]) == TYPE_INT:
 			lamps.append(k)
+	for q in _Leds.get_property_list():      # PAD-2358: the speaker LEDs some games keep as vars
+		var pn := str(q["name"])
+		if q["usage"] & PROPERTY_USAGE_SCRIPT_VARIABLE and pn.begins_with("SPEAKER_") and _const_of(_Leds, pn) >= 0:
+			lamps.append(pn)
 	var voice: Array = _Audio.voice_lines.keys()
 	voice.sort()
 	var effects := []
@@ -2702,7 +2722,7 @@ func write_port(scored = null) -> void:
 	}
 	# PAD-2156: every coil the game names, with its own pulse ms (the port picks the ones a mode may fire)
 	var coil_ms := {}
-	var cc: Dictionary = _Coils.get_script().get_script_constant_map()
+	var cc := own_consts(_Coils)
 	for k in cc:
 		if typeof(cc[k]) == TYPE_INT and _Coils.items.has(cc[k]):
 			coil_ms[k] = _coil_own_ms(cc[k])
@@ -4016,7 +4036,7 @@ func _clips_join() -> void:
 			s["name"] = ""                           # two clips of that name: by the path's end only
 	plog("random clips: %d clip(s) play one of several (%s)" % [clip_slots.size(), p])
 	if not clip_slots.is_empty():
-		get_tree().node_added.connect(_clip_node)
+		get_tree().node_added.connect(_clip_node if host == "gdtoons" else _clip_live)
 
 
 func _clip_pick(path: String) -> String:
@@ -4057,6 +4077,45 @@ func _clip_node(n: Node) -> void:
 	n.set_meta("pad_clip_src", st.file)
 	_clip_set(n)
 	n.visibility_changed.connect(_clip_again.bind(n))
+
+
+# Barrels of Fun's games keep their players and set a clip's stream long after the player joined, so every player is
+# looked at each frame: a stream the game has just set, or one it starts again, gets its pick (PAD-2358).
+var clip_players := []
+
+
+func _clip_live(n: Node) -> void:
+	if n is VideoStreamPlayer and not n in clip_players:
+		clip_players.append(n)
+
+
+func _clip_tick() -> void:
+	for i in range(clip_players.size() - 1, -1, -1):
+		if not is_instance_valid(clip_players[i]):
+			clip_players.remove_at(i)
+			continue
+		var n: VideoStreamPlayer = clip_players[i]
+		if not n.is_inside_tree():
+			continue
+		var st = n.stream
+		var at: float = n.stream_position if st != null and n.is_playing() else -1.0
+		var again: bool = at >= 0.0 and at + 0.5 < float(n.get_meta("pad_clip_at", 0.0)) and not n.loop
+		if at >= 0.0:
+			n.set_meta("pad_clip_at", at)
+		if st == n.get_meta("pad_clip_seen", null) and not again:
+			continue
+		n.set_meta("pad_clip_seen", st)
+		if not st is VideoStreamTheora or st.file == "":
+			continue
+		if not st.file.begins_with(dir):
+			if not _clip_has(st.file):
+				continue
+			n.set_meta("pad_clip_src", st.file)
+		elif not n.has_meta("pad_clip_src"):
+			continue                # an attract item's or a mode's own clip
+		_clip_set(n)
+		n.set_meta("pad_clip_seen", n.stream)
+		n.set_meta("pad_clip_at", 0.0)
 
 
 func _clip_set(n: VideoStreamPlayer) -> void:
@@ -4149,6 +4208,65 @@ static func snd_matches(key: String, path: String) -> bool:
 	var k := key.replace("\\", "/").trim_prefix("/").trim_suffix("/").to_lower()
 	var p := path.replace("\\", "/").to_lower()
 	return k != "" and (p == k or p.ends_with("/" + k))
+
+
+var snd_topper := {"ours": null, "seen": null, "pos": 0.0, "db0": 0.0}      # PAD-2358
+var snd_flip_t := 0.0         # when a flipper last asked for an attract sound
+var ls = null                 # PAD-2358: the light shows (lightshow.gd), when modes/lights.show has any
+
+
+func _lights_join() -> void:
+	var p := dir.path_join("lights.show")
+	if not FileAccess.file_exists(p) or FileAccess.file_exists(dir.path_join("off")):
+		return
+	var s = load(here.path_join("lightshow.gd"))
+	if s == null:
+		plog("light shows: lightshow.gd did not load")
+		return
+	ls = s.new()
+	if not ls.join(self, p):
+		ls = null
+
+
+# PAD-2358: Barrels of Fun's coil calls, for a video mode to hold: its board object sends each one at once (no queue to
+# take them from, as Looney's Warden has) and reads its ports on a thread, so the Coils script is what is swapped. *vm*
+# is asked first (pad_video.gd coil_ask); without one every call goes to the game's own.  A call the game makes on the
+# board itself passes by (Dune's sand trap and pain box: its port lets no video mode start there).
+const VM_COILS := {"pulse": "_num", "hold": "_num, _time = 1.0", "endless_hold": "_num", "manual_enable": "_num",
+	"turn_on": "_num", "enable_slings": "", "turn_off": "_num", "release_hold": "_num", "manual_disable": "_num",
+	"disable_coil": "_num", "disable_slings": "", "fire_magnet": "_number"}
+
+
+func vm_hook_coils(vm) -> bool:
+	if "_pad_vm" in _Coils:
+		_Coils.set("_pad_vm", vm)
+		return true
+	var base = _Coils.get_script()
+	var have := {}
+	for mt in base.get_script_method_list():
+		have[mt["name"]] = true
+	var src: String = "extends \"%s\"\n\nvar _pad_vm = null\n" % str(base.resource_path)
+	for f in VM_COILS:
+		if have.has(f):
+			var args: String = VM_COILS[f].replace(" = 1.0", "")
+			src += "\nfunc %s(%s)%s:\n\tif _pad_vm != null and _pad_vm.coil_ask(\"%s\", [%s]):\n\t\treturn\n\tsuper(%s)\n" % [
+				f, VM_COILS[f], " -> void" if f == "fire_magnet" else "", f, args, args]
+	var s := GDScript.new()
+	s.source_code = src
+	var err := s.reload()
+	if err != OK:
+		plog("video mode: the game's Coils cannot be held (%s)" % error_string(err))
+		return false
+	var keep := {}
+	for q in _Coils.get_property_list():
+		if q["usage"] & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			keep[q["name"]] = _Coils.get(q["name"])
+	_Coils.set_script(s)
+	for n in keep:
+		_Coils.set(n, keep[n])
+	_Coils.set("_pad_vm", vm)
+	plog("video mode: %s's coil calls can be held (%d values kept)" % [base.resource_path, keep.size()])
+	return true
 
 
 func _snd_join() -> void:
@@ -4430,6 +4548,14 @@ func _snd_watch(p, st: Dictionary, music: bool) -> void:
 		p.volume_db = st["db0"]
 		st["ours"] = null
 	var own = p.stream
+	# PAD-2358: Barrels of Fun's games say a line of their own on a flipper in attract; ours plays there instead
+	if p == _Audio.voice_player and snd_flip_t > 0.0 and b_now() - snd_flip_t < 0.3 and _attract():
+		snd_flip_t = 0.0
+		st["db0"] = p.volume_db
+		p.volume_db = -80.0         # silent, not stopped: the game goes on from its end
+		st["ours"] = own
+		plog("sounds: the game's own flipper line in attract (%s) kept quiet" % own.resource_path.get_file())
+		return
 	if own.resource_path == "" or not _snd_wanted(own.resource_path):
 		return
 	var got := snd_pick(own.resource_path)
@@ -4455,9 +4581,13 @@ func _snd_watch(p, st: Dictionary, music: bool) -> void:
 
 
 func snd_tick() -> void:
+	if ls != null:
+		ls.hear()           # PAD-2358: the game's song, before ours takes its place
 	if snd.is_empty():
 		return
 	_snd_watch(_Audio.voice_player, snd_voice, false)
+	if host == "cooper":
+		_snd_watch(_Audio.topper_player, snd_topper, false)      # PAD-2358: the topper's own voice
 	_snd_watch(_Audio.music_player, snd_music, true)
 
 
@@ -4485,6 +4615,8 @@ func _snd_switch(sw) -> void:
 				break
 	if n in snd_flips and _attract() and not page_open:
 		var now := b_now()
+		if host == "cooper":
+			snd_flip_t = now
 		if now - snd_att_t >= float(snd["agap"]):
 			var at: Array = snd["attract"]
 			_snd_play(at[snd_att_k % at.size()], "%s in attract" % _Switches.items[n].name)

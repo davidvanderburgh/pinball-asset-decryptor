@@ -164,9 +164,14 @@ class EmulateCGCTab(RigTabMixin, TabService):
 
     def _poll_kind(self):
         """The rig to poll: the running game's while one runs (or starts),
-        else the picked file's - the WPC remakes' when nothing is picked."""
+        else the picked file's - the WPC remakes' when nothing is picked.  An
+        image whose name says nothing keeps the rig that was last asked:
+        ``_read_status`` looks at the other one too."""
         if not (self._last_up or self._busy):
-            self._kind = cgc.kind_of(self.file_path()) or "cgc"
+            path = self.file_path()
+            kind = cgc.kind_of(path)
+            if kind or not cgc.kinds_to_try(path):
+                self._kind = kind or "cgc"
         return self._kind
 
     # ------------------------------------------------------------------
@@ -670,12 +675,27 @@ class EmulateCGCTab(RigTabMixin, TabService):
     # ------------------------------------------------------------------
     # polling
     # ------------------------------------------------------------------
-    def _read_status(self):
-        kind = self._poll_kind()
+    def _status_of(self, kind):
         # Pulp Fiction's status reads the game's memory, which takes root
         cmd = cgc.rig_cmd_root if kind == "cgcpf" else cgc.rig_cmd
         info = self._run_status(cmd("status.sh", kind=kind))
         info["_kind"] = kind
+        return info
+
+    def _read_status(self):
+        kind = self._poll_kind()
+        info = self._status_of(kind)
+        # an image whose name doesn't say which rig runs it: a game may be up
+        # on the other one (the app was restarted, or just started it)
+        if (info.get("wsl") == "1" and info.get("running") != "1"
+                and not self._busy):
+            for other in cgc.kinds_to_try(self.file_path()):
+                if other == kind or cgc.kind_of(self.file_path()):
+                    continue
+                more = self._status_of(other)
+                if more.get("running") == "1":
+                    self._kind, info = other, more
+                    break
         # the app's own Linux, for the setup notice: on this worker, since a
         # cold answer costs wsl.exe calls (cached after that)
         try:

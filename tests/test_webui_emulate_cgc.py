@@ -380,3 +380,33 @@ def test_pulp_fictions_status_is_read_as_root(kind, tmp_path, monkeypatch):
         monkeypatch.setattr(svc, "_poll_kind", lambda: kind)
         svc._read_status()
         assert ran[0] == [{"cgc": "user", "cgcpf": "root"}[kind]]
+
+
+def test_an_unknown_name_finds_the_rig_its_game_runs_on(rig, tmp_path, monkeypatch):
+    """The name says nothing about the rig: the tab asked only the remakes'
+    and said "Stopped" while Pulp Fiction ran, and Stop went there too."""
+    with web_app(tmp_path, mfr="cgc") as w:
+        svc = _svc(w)
+        svc.cgc_emulate_file_var.set(_image(tmp_path, "my card.img"))
+        up = {"kind": "cgcpf"}
+        asked = []
+
+        def status(kind):
+            asked.append(kind)
+            return {"wsl": "1", "running": "1" if up["kind"] == kind else "0",
+                    "_kind": kind}
+        monkeypatch.setattr(svc, "_status_of", status)
+        svc._last_up = svc._busy = False
+        assert svc._read_status()["running"] == "1"
+        assert svc._kind == "cgcpf"
+        # and it stays there, one question a poll
+        svc._last_up = True
+        del asked[:]
+        svc._read_status()
+        assert asked == ["cgcpf"]
+        # a file whose name says its rig never asks the other
+        svc._last_up, up["kind"] = False, ""
+        svc.cgc_emulate_file_var.set(_image(tmp_path, "PulpFiction102Installer.img"))
+        del asked[:]
+        svc._read_status()
+        assert asked == ["cgcpf"]

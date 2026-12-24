@@ -2596,7 +2596,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         why = _AC.title_refusal(prof, "captions") if project else ""
         shown = bool(project) and (on or not why)
         words = len(_CAP.callouts(project)) if shown else 0
-        no = shown and (why or _CAP.refusal(project))
+        # parity: PAD-2399 ships on Spike 3 too, whose Write reads the sounds' keys off the card, not the project
+        keys = prof is None or not _AC.is_spike3(prof)
+        no = shown and (why or _CAP.refusal(project, keys=keys))
         note = no or ("%s callout%s words." % ("{:,}".format(words), " has" if words == 1 else "s have")
                       if words else "")
         self.set(cap_shown=shown, cap_on=on, cap_note=note, cap_note_kind="err" if no and on else "",

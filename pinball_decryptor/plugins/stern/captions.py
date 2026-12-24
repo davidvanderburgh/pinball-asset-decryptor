@@ -63,9 +63,20 @@ def _idx(name):
     return _wav_idx(os.path.splitext(os.path.basename(name or ""))[0])
 
 
+def _rel(f, row):
+    folder = f.get(row, "folder").replace("\\", "/").strip("/")
+    return "/".join(p for p in ("" if folder == "." else folder, f.get(row, "file")) if p)
+
+
+def _others(rel):
+    """Whether *rel* is a sound of another program on a Spike 3 card (``audio_<folder>``, :func:`.spike3_write.sound_dir`):
+    it has numbers of its own, which are not the game's (PAD-2399)."""
+    return "/" in rel and rel.split("/", 1)[0].lower().startswith("audio_")
+
+
 def callouts(project):
     """``{idx: {"rel", "text", "ms"}}`` of the project's callouts that have words: its ``callouts.csv`` rows of speech
-    (or with no type), one for each sound. ``{}`` without the file, or when it cannot be read."""
+    (or with no type), one for each of the game's sounds. ``{}`` without the file, or when it cannot be read."""
     from ...core.transcribe import CALLOUTS_CSV, CalloutsFile
     path = os.path.join(project or "", CALLOUTS_CSV)
     if not project or not os.path.isfile(path):
@@ -84,18 +95,20 @@ def callouts(project):
             ms = max(0, int(float(f.get(row, "seconds").replace(",", ".")) * 1000))
         except ValueError:
             ms = 0
-        folder = f.get(row, "folder").replace("\\", "/").strip("/")
-        rel = "/".join(p for p in ("" if folder == "." else folder, f.get(row, "file")) if p)
+        rel = _rel(f, row)
+        if _others(rel):
+            continue
         out[idx] = {"rel": rel, "text": text, "ms": ms}
     return out
 
 
-def refusal(project):
-    """Why the project has no captions to put on a card, or ``""``."""
+def refusal(project, keys=True):
+    """Why the project has no captions to put on a card, or ``""``. *keys* False: the project need not have the sounds'
+    keys, as a Spike 3 Write reads them off the card itself (PAD-2399)."""
     from . import clip_sounds as CS
     if not callouts(project):
         return NO_WORDS
-    return "" if CS.read_keys(project) else NO_KEYS
+    return "" if not keys or CS.read_keys(project) else NO_KEYS
 
 
 # ---- the app's list ----------------------------------------------------------------------------------------------
@@ -104,7 +117,8 @@ def replaced(project):
     from ...core.checksums import read_checksums
     from .engine import _select_changed_idx_wavs
     try:
-        return dict(_select_changed_idx_wavs(project, read_checksums(project)))
+        return {i: w for i, w in _select_changed_idx_wavs(project, read_checksums(project)).items()
+                if not _others(os.path.relpath(w, project).replace(os.sep, "/"))}
     except Exception:                                   # noqa: BLE001 - no baseline: nothing is known to be replaced
         return {}
 
@@ -128,7 +142,7 @@ def save_words(project, idx, text):
     from ...core.caption_words import mark
     from ...core.transcribe import CALLOUTS_CSV, CalloutsFile
     f = CalloutsFile(os.path.join(project, CALLOUTS_CSV))
-    hits = [r for r in f.rows if _idx(f.get(r, "file")) == idx]
+    hits = [r for r in f.rows if _idx(f.get(r, "file")) == idx and not _others(_rel(f, r))]
     if not hits:
         return False
     for row in hits:

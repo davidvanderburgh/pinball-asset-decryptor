@@ -262,13 +262,14 @@ def test_access_wanted_follows_the_project_and_the_title(monkeypatch):
     monkeypatch.setattr(MW, "host_refusal", lambda: "")
     monkeypatch.setattr(AC, "load_cvd", lambda p: "red_green")
     monkeypatch.setattr(AC, "load_spoken", lambda p: True)
+    monkeypatch.setattr(AC, "load_captions", lambda p: False)
     monkeypatch.setattr(HC, "project_title", lambda p, probe=False: profs["star_wars_elg_1_10_spike3"])
-    assert S3M.access_wanted("p", real_card=False) == ({"cvd": "", "spoken": True},
+    assert S3M.access_wanted("p", real_card=False) == ({"cvd": "", "spoken": True, "captions": False},
                                                        profs["star_wars_elg_1_10_spike3"])
     monkeypatch.setattr(HC, "project_title", lambda p, probe=False: profs["pokemon_le_0_87_spike3"])
-    assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": True}     # PAD-1727
+    assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": True, "captions": False}     # PAD-1727
     monkeypatch.delitem(AC.SPEAK_CARRIERS_A64, "pokemon_le_0_87_spike3")       # a build with no carriers yet
-    assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": False}
+    assert S3M.access_wanted("p", real_card=False)[0] == {"cvd": "red_green", "spoken": False, "captions": False}
     monkeypatch.setattr(AC, "load_cvd", lambda p: "")
     assert S3M.access_wanted("p", real_card=False) is None
 
@@ -276,10 +277,11 @@ def test_access_wanted_follows_the_project_and_the_title(monkeypatch):
 def test_the_spike3_write_passes_the_rows_live_values():
     import inspect
     from pinball_decryptor.plugins.stern import spike3_modes as S3M, spike3_write as W
-    assert {"cvd_setting", "spk_setting"} <= set(inspect.signature(S3M.plan).parameters)
-    assert {"cvd_setting", "spk_setting"} <= set(inspect.signature(W._plan_modes).parameters)
+    assert {"cvd_setting", "spk_setting", "cap_setting"} <= set(inspect.signature(S3M.plan).parameters)
+    assert {"cvd_setting", "spk_setting", "cap_setting"} <= set(inspect.signature(W._plan_modes).parameters)
     src = inspect.getsource(W.write_card)
     assert "menu.live(MS.COLOUR_BLIND)" in src and "menu.live(MS.SPOKEN_SCORES)" in src
+    assert "menu.live(MS.CAPTIONS)" in src
 
 
 def test_a_spike3_plan_carries_access_cfg(monkeypatch, tmp_path):

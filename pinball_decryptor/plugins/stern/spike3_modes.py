@@ -625,14 +625,16 @@ def attract_wanted(project, real_card=True):
 
 
 def access_wanted(project, real_card=True):
-    """PAD-1607: ``({"cvd": preset or "", "spoken": bool}, profile)`` of the accessibility options
+    """PAD-1607: ``({"cvd": preset or "", "spoken": bool, "captions": bool}, profile)`` of the accessibility options
     (:mod:`.accessibility`) this Spike 3 build carries, else None. The 64-bit runtime recolors the game's RGB inserts
-    (the port's ``lamp`` lines) and says the scores on a carrier (:func:`spoken_words`). Quiet: the engine's Write
+    (the port's ``lamp`` lines), says the scores on a carrier (:func:`spoken_words`) and shows each callout's words
+    (PAD-2399). Quiet: the engine's Write
     (``_access_for_build``) has already said why not."""
     from . import accessibility as AC
     from . import handicap as HC
     preset, spoken = AC.load_cvd(project), AC.load_spoken(project)
-    if (not preset and not spoken) or MW.spike3_host_refusal():
+    captions = AC.load_captions(project)
+    if (not preset and not spoken and not captions) or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -645,9 +647,33 @@ def access_wanted(project, real_card=True):
         preset = ""
     if spoken and AC.title_refusal(prof, "spoken"):
         spoken = False
-    if not preset and not spoken:
+    if captions and AC.title_refusal(prof, "captions"):
+        captions = False
+    return _access_left({"cvd": preset, "spoken": spoken, "captions": captions}, prof)
+
+
+def _access_left(opts, *prof, **off):
+    """The accessibility options *opts* with *off* taken out (``spoken=False``), None when none is left; with *prof*
+    ``(opts, prof)``."""
+    opts = dict(opts, **off)
+    if not any(opts.values()):
         return None
-    return {"cvd": preset, "spoken": spoken}, prof
+    return (opts,) + prof if prof else opts
+
+
+def caption_rows(project, reader, log):
+    """PAD-2399: ``{key: (ms, words)}`` of the callouts of this card with words, by the keys the card's own
+    ``image.bin`` gives its sounds, so a project extracted before Extract kept them has captions too. ``{}`` with a
+    line saying why. A mode's own sound is a record of its own here, so no callout is taken over."""
+    from ...core.checksums import read_checksums
+    from . import engine, spike3_write as W
+    try:
+        keys = W.game_sound_keys(reader)
+        edits = W._changed_wavs(project, W.GAME_SOUNDS, read_checksums(project))
+    except Exception as e:                              # noqa: BLE001 - never fails a build
+        log("Captions: left out of this build: the card's sounds could not be read (%s)." % e, "warning")
+        return {}
+    return engine._captions_rows(project, edits, keys, (), log, card_keys=True)
 
 
 def spoken_words(project, reader, game_raw, prof, log=None, taken_requests=(), adds=None):
@@ -848,7 +874,7 @@ def _history_cfg(work, setting):
 def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, ""), coop_setting=0, coop_ok=True,
          hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None,
          comp_setting=0, video_setting=0, history_setting=0, shared_cfg="", boot_cfg="", practice=None,
-         online_setting=0, scene_sets=None, image_setting=0, battle_rows=None):
+         online_setting=0, scene_sets=None, image_setting=0, battle_rows=None, cap_setting=0):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
     Write leaves modes out: the rest of the project is still written). Raises
@@ -902,7 +928,12 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     acc_opts, acc_prof = access_wanted(project, real_card=real_card) or (None, None)   # PAD-1607
     if acc_opts is not None and acc_opts["spoken"] and real_card and not spk_setting:
         # never on without the operator's say, as on Spike 2: no SPOKEN SCORES row (spike3_menu said why), no scores
-        acc_opts = dict(acc_opts, spoken=False) if acc_opts["cvd"] else None
+        acc_opts = _access_left(acc_opts, spoken=False)
+    cap_rows = {}                                                          # PAD-2399
+    if acc_opts is not None and acc_opts.get("captions"):
+        cap_rows = caption_rows(project, reader, log)
+        if not cap_rows or (real_card and not cap_setting):                # and no CAPTIONS row, no captions
+            cap_rows, acc_opts = {}, _access_left(acc_opts, captions=False)
     scn = scene_sets if scene_sets and scene_sets.get("scenes") else None      # PAD-2144
     if scn is not None and real_card and not image_setting:
         scn = None                                  # no IMAGE SET row: spike3_menu has said why
@@ -1042,9 +1073,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         speak, w_adds = spoken_words(project, reader, game_raw, acc_prof, log,
                                      taken_requests=[u["request"] for u in used], adds=adds)
         if speak is None:
-            acc_opts = dict(acc_opts, spoken=False)
-            if not acc_opts["cvd"]:
-                acc_opts = None
+            acc_opts = _access_left(acc_opts, spoken=False)
         else:
             adds = dict(adds)
             for cp, news in w_adds.items():
@@ -1067,7 +1096,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             with open(mus_prog, "wb") as f:
                 f.write(mus.program)
             if (coop_prof is not None or hand_prof is not None or saved_setting or cvd_setting
-                    or spk_setting or coop_rows or comp_setting or video_setting or history_setting
+                    or spk_setting or cap_setting or coop_rows or comp_setting or video_setting or history_setting
                     or shared_cfg or boot_cfg or practice or online_setting or scn is not None
                     or battle_rows):                                                    # PAD-2141, PAD-2251
                 # PAD-1326: the machine runs the music modes' program, MUSIC MODE grown first and then the rows
@@ -1125,7 +1154,13 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                         log("Spoken scores: left out of this build: the game's operator menu has no room for SPOKEN "
                             "SCORES beside MUSIC MODE.", "warning")
                         speak = None
-                        acc_opts = dict(acc_opts, spoken=False) if acc_opts["cvd"] else None
+                        acc_opts = _access_left(acc_opts, spoken=False)
+                if cap_setting:                                # PAD-2399
+                    cap_setting = live.get(MS.CAPTIONS, 0)
+                    if not cap_setting and cap_rows:
+                        log("Captions: left out of this build: the game's operator menu has no room for CAPTIONS "
+                            "beside MUSIC MODE.", "warning")
+                        cap_rows, acc_opts = {}, _access_left(acc_opts, captions=False)
             adds = dict(adds)
             for cp, news in mus.news.items():
                 adds[cp] = list(adds.get(cp) or ()) + list(news)
@@ -1177,7 +1212,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             with open(words_cfg, "w", encoding="utf-8", newline="\n") as f:
                 f.write(SMo.cfg_text(0, 0, [], not (modes or code), speak=speak))
     access = ({"cvd": acc_opts["cvd"], "cvd_setting": cvd_setting if acc_opts["cvd"] else 0,
-               "spoken": bool(acc_opts["spoken"]), "spoken_setting": spk_setting if acc_opts["spoken"] else 0}
+               "spoken": bool(acc_opts["spoken"]), "spoken_setting": spk_setting if acc_opts["spoken"] else 0,
+               "captions": cap_rows, "captions_setting": cap_setting if cap_rows else 0}      # PAD-2399
               if acc_opts is not None else None)
 
     def read_card(rel):
@@ -1259,6 +1295,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      ("expression lights: ", "Expression lights: "),                    # PAD-1379
                      ("color-blind inserts: ", "Color-blind inserts: "),                # PAD-1607
                      ("spoken scores: ", "Spoken scores: "),
+                     ("captions: ", "Captions: "),                                      # PAD-2399
                      ("video modes: ", "Video modes: "), ("game history: ", "Game history: "),   # PAD-2141
                      ("practice mode: ", "Practice mode: "),
                      ("phone wi-fi qr codes: ", "Phone Wi-Fi QR codes: "),              # PAD-2143

@@ -72,9 +72,11 @@ def _hand_row():
 
 
 def access_rows(project):
-    """PAD-1607: the COLOR BLIND and SPOKEN SCORES rows this Spike 3 build's accessibility options ask for
-    (:func:`.spike3_modes.access_wanted`), as Spike 2's (engine ``_ColourBlindMenu`` / ``_SpokenScoresMenu``)."""
+    """PAD-1607: the COLOR BLIND, SPOKEN SCORES and CAPTIONS (PAD-2399) rows this Spike 3 build's accessibility options ask for
+    (:func:`.spike3_modes.access_wanted`), as Spike 2's (engine ``_ColourBlindMenu`` / ``_SpokenScoresMenu`` /
+    ``_CaptionsMenu``). No CAPTIONS row without words to show, as there."""
     from . import accessibility as AC
+    from . import captions as CAP
     from . import spike3_modes
     acc = spike3_modes.access_wanted(project)
     if acc is None:
@@ -85,6 +87,8 @@ def access_rows(project):
                                                                "help_text": AC.CVD_MENU_HELP, "from_zero": True}))
     if acc[0].get("spoken"):
         rows.append((MS.SPOKEN_SCORES, 2, (), {"default": 1, "help_text": AC.SPOKEN_MENU_HELP, "onoff": True}))
+    if acc[0].get("captions") and not CAP.refusal(project, keys=False):
+        rows.append((MS.CAPTIONS, 2, (), {"default": 1, "help_text": AC.CAPTIONS_MENU_HELP, "onoff": True}))
     return rows
 
 
@@ -393,6 +397,8 @@ _LEFT = {
                       "color-blind colors are always on on this card."),             # PAD-1607, as on Spike 2
     MS.SPOKEN_SCORES: ("Spoken scores: SPOKEN SCORES could not be added to the operator menu (%s), so this card "
                        "says no scores."),
+    MS.CAPTIONS: ("Captions: CAPTIONS could not be added to the operator menu (%s), so this card shows no "
+                  "captions."),                                                    # PAD-2399
     MS.IMAGE_SET: ("Image sets: IMAGE SET could not be added to the operator menu (%s), so the themes are left out "
                    "of this card."),                                               # PAD-2144
     MS.SAVED_PROGRESS: ("Saved progress: SAVED PROGRESS could not be added to the operator menu (%s), so this card "
@@ -477,6 +483,9 @@ def _placed(s, names, log):
     elif s.key == MS.SPOKEN_SCORES:
         log("Spoken scores: SPOKEN SCORES is in the operator menu (%s), Off by default. On: the machine says each "
             "player's score at the end of each ball." % s.where, "info")
+    elif s.key == MS.CAPTIONS:                          # PAD-2399
+        log("Captions: CAPTIONS is in the operator menu (%s), Off by default. Set it to On and each callout's words "
+            "show on the screen while it plays." % s.where, "info")
     elif s.key == MS.IMAGE_SET:                         # PAD-2144
         log("Image sets: IMAGE SET is in the operator menu (%s). It picks which theme's pictures the screens show, "
             "1 to %d, 1 by default. A change shows from the next start of the game." % (s.where, s.values), "info")

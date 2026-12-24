@@ -29,7 +29,7 @@ M.release_info = lambda m: {"title": "Pokemon", "edition": "", "build": "0.87.0"
 code_watch.newest = lambda *a: (0, 88, 0)
 G.spike3_multiboot = lambda c: True
 G.read_build = lambda p, reader=None: ("pokemon_pro" if "pro" in os.path.basename(p) else "pokemon_le",
-                                       (0, 88, 0) if p == NEW else (0, 87, 0))
+                                       "0.88.0" if p == NEW else "0.87.0")
 G._stock_status = lambda p: "official"
 SM._games = lambda c: []
 A.filedialog.askopenfilename = lambda **k: NEW

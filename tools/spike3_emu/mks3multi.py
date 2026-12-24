@@ -660,9 +660,10 @@ def interruptible():
 
 
 def _runs_us(pid):
+    """Is *pid* a live run of this tool, or of its self test (s3multi_selftest.py, which works from its own process)?"""
     try:
         with open("/proc/%s/cmdline" % pid, "rb") as f:
-            return TOOL.encode() in f.read()
+            return b"s3multi" in f.read()
     except OSError:
         return False
 
@@ -705,6 +706,21 @@ def _loops_of(image):
     return sorted(os.path.basename(r.split()[0]) for r in rows.splitlines() if r.split()[1:] == want)
 
 
+def _detach(loop, image):
+    """Let go of *loop*, but only while *image* is what it holds. A loop let go of while in use frees itself later
+    and another program may have it by then: held open here it can't change hands between the look and the act."""
+    import fcntl
+    with contextlib.suppress(OSError):
+        st = os.stat(image)
+        fd = os.open(loop, os.O_RDONLY | os.O_CLOEXEC)
+        try:
+            info = fcntl.ioctl(fd, 0x4C05, bytes(232))              # LOOP_GET_STATUS64: lo_device, lo_inode, ...
+            if struct.unpack_from("=QQ", info) == (st.st_dev, st.st_ino):
+                fcntl.ioctl(fd, 0x4C01)                             # LOOP_CLR_FD
+        finally:
+            os.close(fd)
+
+
 def release_leftovers(image, others=True):
     """A run killed outright leaves *image* mounted in the kernel; mounting it a second time beside that
     would ruin its filesystem. Whatever of ours still holds it is unmounted and let go; refused when
@@ -737,7 +753,7 @@ def release_leftovers(image, others=True):
             say("let go of %s, which a run that was cut short still held" % os.path.basename(image))
             live = False
         if not live or others:
-            subprocess.run(["losetup", "-d", "/dev/" + loop], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            _detach("/dev/" + loop, image)
 
 
 @contextlib.contextmanager
@@ -771,7 +787,7 @@ def games_mounted(card, image, writable, mnt):
         if dm:
             dmcrypt.close_crypt(name)
         if loop:
-            subprocess.run(["losetup", "-d", loop])
+            _detach(loop, image)
         with contextlib.suppress(OSError):
             os.rmdir(mnt)
 

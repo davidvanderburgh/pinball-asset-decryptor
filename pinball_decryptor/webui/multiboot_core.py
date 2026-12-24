@@ -13303,7 +13303,7 @@ class MultibootPanel:
                           "(a minute or two, not a fresh build)."
                           % "; ".join(menu))
             elif menu and self._backend.key == "jjp":
-                detail = ("%s. The games stay as they are. The menu is part of the first game's packed files, so "
+                detail = ("Changes the menu: %s. The games stay as they are. The menu is part of the first game's packed files, so "
                           "those are unpacked, changed and packed again, and the ISO is written new: several "
                           "minutes." % "; ".join(menu))
             elif menu:

@@ -3338,6 +3338,58 @@ HELP_CONTENT = {
          "- The game keeps its settings, audits and high scores between runs, as a "
          "machine does."),
     ],
+    "Emulate CGC": [
+        ("What it runs",
+         "Runs the real Chicago Gaming game on this PC, in its own window. The emulator "
+         "stands in for the machine's boards, with the balls in the trough.\n\n"
+         "| Game | Runs here | Try it for custom modes |\n"
+         "|---|---|---|\n"
+         "| Medieval Madness | Yes | Yes |\n"
+         "| Attack From Mars | Yes | Yes |\n"
+         "| Monster Bash | Yes | Yes |\n"
+         "| Cactus Canyon | Yes | No |\n"
+         "| Pulp Fiction | Yes, with its service monitor as the picture | No |"),
+        ("Getting started", [
+            "Pick the game's installer or card image (`.img`): one from Chicago Gaming, "
+            "or one you built with this app. The file is only read.",
+            {"flow": [
+                {"icon": "file", "title": "Pick", "text": "the game's `.img`"},
+                {"icon": "play", "title": "Start",
+                 "text": "the first time unpacks it, then it loads in under a minute"}]},
+            "- The unpacked game is kept, so the same file starts quickly again. Pulp "
+            "Fiction takes about 4 GB, the others under 1 GB. **Cache…** beside Browse… "
+            "shows and deletes them.\n"
+            "- A card you built plays with its own custom modes and video mode in it.\n"
+            "- While a game is starting, **Start** is **Cancel**.",
+        ]),
+        ("Playing", [
+            "The virtual playfield opens beside the game. These games ship no playfield "
+            "picture, so the switches and lamps are lists. Lamps have numbers, "
+            "because the games don't name them.",
+            {"flow": [
+                {"icon": "play", "title": "Start", "text": "add coins, then Start serves a ball"},
+                {"icon": "up", "title": "Plunge", "text": "F fires it into play"},
+                {"icon": "grip", "title": "Hit", "text": "press the switches it would hit"},
+                {"icon": "down", "title": "Drain", "text": "D sends it back to the trough"}]},
+            "- There is no ball physics. Hold a switch with the mouse; hold the right "
+            "button on one to rip it (a spinner spinning).\n"
+            "- Closed the playfield? **Playfield window** brings it back.\n\n"
+            "### Keys (playfield or game window focused)\n"
+            "| Key | Does |\n"
+            "|---|---|\n"
+            "| Arrow keys | flippers |\n"
+            "| 1 | Start |\n"
+            "| 5 | coin |\n"
+            "| F / D | plunge / drain |\n"
+            "| Pause or F9 | freeze the game |",
+        ]),
+        ("Good to know",
+         "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
+         "in its service menu.\n"
+         "- **Stop** ends the game and closes the playfield; so does closing the "
+         "game's window.\n"
+         "- The game keeps its settings and high scores between runs, as a machine does."),
+    ],
     "Emulate": [
         ("What it does", [
             "Runs the real Stern Spike 2 game on this PC, in its own window, at 60 fps "
@@ -5510,9 +5562,14 @@ CGC_MODES_HELP = [
         "them out, and **Check** says so if a mode asks for one.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    ("Trying them", [
+        "**Try it** starts the game in the Emulate tab with your modes in it, without writing a card. Pick "
+        "the game's image (.img) on the Emulate tab first. Then start a game there and make a mode's start "
+        "shots.",
+    ]),
     ("Putting them on the card", [
         "**Put in the project** adds your modes to the project folder. The Write tab does the same when it "
-        "writes the card, so you can go straight there. There is no Try it for these games.",
+        "writes the card, so you can go straight there.",
         "To take the modes out, delete them and write the card again.",
     ]),
 ]

@@ -16,9 +16,10 @@ watch what you built before it goes near the machine.
 | Barrels of Fun | Windows (WSL2) | the `.fun` | Switch window on the game's playfield drawing | No |
 | Spooky | Windows (WSL2), macOS (container) | the update file or zip | Clickable playfield | No |
 | Pinball Brothers | Windows (WSL2) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | No |
+| Chicago Gaming | Windows (WSL2) | the installer or card `.img` | Switch and lamp window | No |
 
-Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers and Spooky
-are described with their manufacturers in [Supported
+Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers, Spooky and
+Chicago Gaming are described with their manufacturers in [Supported
 manufacturers](manufacturers.md).
 
 ## Stern Spike 2

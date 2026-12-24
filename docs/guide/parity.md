@@ -72,14 +72,14 @@ The last row is how much of what could apply each platform has.
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Callouts by voice |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | ✓ | · | · |
 | Translate |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| See it in the game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
+| See it in the game | ✓ | ✓ | · | · | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Play statistics |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Watch a Blocks mode run |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Quiet hours |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Share reel | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 49% | 49% | 23% | 33% | 15% | 53% | 63% | 25% | 58% | 15% | 61% | 86% | 100% | 36% | 83% | 15% | 31% |
+| **Share of what applies** | 49% | 49% | 23% | 34% | 15% | 53% | 63% | 25% | 58% | 15% | 61% | 86% | 100% | 36% | 83% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 
@@ -92,4 +92,5 @@ Why a cell is · (can't apply there):
 - **Pick while extracting**: these have no Replace tabs to open while an Extract runs.
 - **Scenes**: Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
 - **See it in the game**: a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it is, without the project's edits.
+- **See it in the game**: a Chicago Gaming game's modes can only play the game's own sounds, so they can't play a file of your own.
 <!-- end of parity matrix -->

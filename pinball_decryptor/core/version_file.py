@@ -82,9 +82,11 @@ def refuse(mfr, path, project=""):
         return "%s is not a %s file the app can read." % (name, mfr.display)
     onto = mfr.patch_only(path, project)
     if onto:
-        return ("%s holds only the files that changed since %s, not the whole game, so a new project can't be made from "
-                "it. Pick the full update. To put this one on your project, use Apply Delta on the Write tab."
-                % (name, onto))
+        why = ("%s holds only the files that changed since %s, not the whole game, so a new project can't be made from "
+               "it. Pick the full update." % (name, onto))
+        if mfr.capabilities.apply_delta:
+            why += " To put this one on your project, use Apply Delta on the Write tab."
+        return why
     return ""
 
 

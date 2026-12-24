@@ -25,8 +25,9 @@ def files(tmp_path, monkeypatch):
     return make
 
 
-def _mfr(patch=""):
-    return types.SimpleNamespace(key="x", display="Maker", patch_only=lambda path, assets_dir="": patch)
+def _mfr(patch="", delta=True):
+    return types.SimpleNamespace(key="x", display="Maker", patch_only=lambda path, assets_dir="": patch,
+                                 capabilities=types.SimpleNamespace(apply_delta=delta))
 
 
 def test_a_newer_build_of_the_same_game_is_taken(files):
@@ -49,6 +50,27 @@ def test_every_other_file_is_refused(files, old, new, says):
 def test_a_patch_is_sent_to_apply_delta(files):
     with pytest.raises(UpdateRefused, match="version 1.10.*Apply Delta"):
         VF.check(_mfr("version 1.10"), "", files("sonic@1.10.bin"), files("sonic@1.15.bin"))
+
+
+def test_a_patch_names_apply_delta_only_where_the_maker_has_it(files):
+    with pytest.raises(UpdateRefused) as e:
+        VF.check(_mfr("version 1.10", delta=False), "", files("sonic@1.10.bin"), files("sonic@1.15.bin"))
+    assert "Apply Delta" not in str(e.value) and "Pick the full update" in str(e.value)
+
+
+def test_a_funhouse_update_without_sound_packs_is_a_patch(tmp_path):
+    def kit(name, *members):
+        with tarfile.open(tmp_path / name, "w:gz") as tar:
+            for m in members:
+                info = tarfile.TarInfo(m)
+                info.size = 1
+                tar.addfile(info, io.BytesIO(b"x"))
+        return str(tmp_path / name)
+    mfr = registry.get_manufacturer("pedretti")
+    picture = "update/pinball/assets/fh2/emulation/6.png"
+    assert mfr.patch_only(kit("pinball-fh2-1010_1.code", picture))
+    assert not mfr.patch_only(kit("pinball-fh2-10.code", picture, "update/music.pspack"))
+    assert not mfr.patch_only(__file__)
 
 
 def test_which_files_are_patches(tmp_path):

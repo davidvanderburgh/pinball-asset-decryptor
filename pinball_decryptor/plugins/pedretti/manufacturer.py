@@ -16,7 +16,7 @@ import os
 
 from ...core.registry import Capabilities, Game, InputSpec, Manufacturer
 from ...core.usb_update import UsbUpdate
-from .formats import (GAME_DISPLAY, GAME_KEY, TOTAN_DISPLAY, TOTAN_KEY,
+from .formats import (GAME_DISPLAY, GAME_KEY, TOTAN_DISPLAY, TOTAN_KEY, is_patch,
                       is_code_update, is_totan_update, totan_name_for, totan_root,
                       update_name_for)
 from .pipeline import (ASSETS, CLIP_DIRS as FH2_CLIP_DIRS,
@@ -77,6 +77,9 @@ class PedrettiManufacturer(Manufacturer):
     # Pure Python: gzip + tar, zip, the PinSound pack format and CGC's
     # sound and picture files.
     prerequisites = ()
+
+    def patch_only(self, path, assets_dir=""):
+        return "the full update (pinball-fh2-10.code)" if is_patch(path) else ""
 
     def version_layout(self, assets_dir):
         """Totan's sounds and pictures have their name behind a number."""

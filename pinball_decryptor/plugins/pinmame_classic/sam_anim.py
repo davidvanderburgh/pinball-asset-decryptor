@@ -45,6 +45,7 @@ so a frame that can't fit even then is simplified (fewer shades) until
 it does, or keeps its original picture.
 """
 
+import copy
 import struct
 from dataclasses import dataclass, field
 
@@ -619,13 +620,41 @@ class WritePlan:
 
 
 def plan_write(data, art, frames, edits, owned, spare=None):
-    """How to write *edits* (number -> new frame) into the image.
+    """:func:`_plan_write`, with every edited picture a too long frame hangs on taken down a step until all fit.
+
+    A delta can sit in another run than the picture it changes: that picture fits its own place, while the delta
+    against it has outgrown its own (Metallica 1.70, frame 196 on an edited 195). At the last step every picture is
+    its original, and originals fit."""
+    base_of = bases(art)
+    kept = copy.deepcopy(vars(spare)) if spare is not None else None
+    floor = {}
+    while True:
+        plan, stuck = _plan_write(data, art, frames, edits, owned, spare, floor)
+        if not stuck:
+            return plan
+        down = set()
+        for n in stuck:
+            while n is not None and n not in down:
+                if n in edits and floor.get(n, 0) < len(SIMPLIFY_LEVELS) + 1:
+                    down.add(n)
+                n = base_of.get(n)
+        if not down:
+            raise SamAnimError("frames %s don't fit their place" % sorted(stuck))
+        for n in down:
+            floor[n] = floor.get(n, 0) + 1
+        if spare is not None:
+            vars(spare).update(copy.deepcopy(kept))
+
+
+def _plan_write(data, art, frames, edits, owned, spare, floor):
+    """``(plan, frames that don't fit)``: how to write *edits* (number -> new frame) into the image.
 
     *frames* are the original decoded frames (:func:`decode_all`); only
     *owned* records are written.  Every delta whose base frame changes is
     re-encoded too, so the frames the game shows are exactly the edited
     ones and the originals everywhere else -- or, for a frame that can't
-    fit, a simplified version of it, or its original.
+    fit, a simplified version of it, or its original.  *floor* (number -> step) is where a picture starts on
+    that ladder.
 
     *spare* (optional) is room the file has free elsewhere, an object whose
     ``take(n)`` returns the file offset of ``n`` bytes it gives up, or
@@ -637,7 +666,8 @@ def plan_write(data, art, frames, edits, owned, spare=None):
     plan = WritePlan()
     edits = {k: v for k, v in edits.items() if k in owned}
     if not edits:
-        return plan
+        return plan, set()
+    stuck = set()
     followers = {}
     for k, b in base_of.items():
         if b is not None:
@@ -676,7 +706,7 @@ def plan_write(data, art, frames, edits, owned, spare=None):
         start = sl[g[0]][0]
         end = sl[g[-1]][1]
         ladder = (None,) + SIMPLIFY_LEVELS + ("original",)
-        step = {n: 0 for n in work if n in edits}
+        step = {n: floor.get(n, 0) for n in work if n in edits}
 
         def attempt():
             trial, body, fmts = {}, {}, {}
@@ -733,7 +763,8 @@ def plan_write(data, art, frames, edits, owned, spare=None):
             left = [n for n in step if step[n] < len(ladder) - 1
                     and n not in away]
             if not left:
-                raise SamAnimError("frames %s don't fit their place" % work)
+                stuck.update(work)
+                break
             n = max(left, key=lambda k: (len(body[k]), -k))
             step[n] += 1
             trial, body, fmts, fits = attempt()
@@ -766,7 +797,7 @@ def plan_write(data, art, frames, edits, owned, spare=None):
         if k in group_of:
             settle(group_of[k])
     plan.frames = shown
-    return plan
+    return plan, stuck
 
 
 def apply_plan(image, art, plan):

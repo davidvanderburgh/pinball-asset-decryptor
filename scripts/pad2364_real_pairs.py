@@ -3,7 +3,7 @@
     python scripts/pad2364_real_pairs.py <maker> <old file> <new file> <work folder> [--era sam]
 
 Extracts both, edits the old one (a sound, picture and clip that stayed, one that moved, one that is gone, a line of
-text and a file edited in place), presses Port + build, extracts what was built and compares it with the stock new
+text), presses Port + build, extracts what was built and compares it with the stock new
 version. What each edit should do is worked out here from the files' own checksums, not with the code under test.
 """
 import argparse
@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -22,7 +23,7 @@ from pathlib import Path
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [REPO, os.path.join(REPO, "tests")]
-KINDS = {"audio": (".wav", ".ogg", ".mp3"), "image": (".png", ".jpg", ".webp"), "video": (".mp4", ".ogv", ".webm")}
+KINDS = {"audio": (".wav", ".ogg", ".mp3"), "image": (".png", ".jpg", ".webp"), "video": (".mp4", ".ogv", ".webm", ".cdmd")}
 
 
 def tree(root):
@@ -40,6 +41,23 @@ def tree(root):
     return out
 
 
+def plain(rel):
+    """*rel* without Dutch Pinball's version folder ("1.10/"), which every release and every build renames."""
+    return re.sub(r"(^|/)\d+\.\d+(?=/)", r"\1#", rel)
+
+
+def slots(mfr, kind, folder):
+    """The files of *folder* the app's *kind* tab lets a user replace."""
+    import importlib
+    scan = getattr(importlib.import_module("pinball_decryptor.core.%s_slots" % kind), "scan_%s_slots" % kind)
+
+    def hook(name):
+        return getattr(mfr, name)(folder) if hasattr(mfr, name) else None
+    kw = {} if kind == "audio" else {"probe": False}
+    return {s.rel_path for s in scan(folder, roots=hook(kind + "_slot_dirs"), exts=hook(kind + "_slot_exts"),
+                                     keep_dirs=hook("slot_keep_dirs") or (), **kw)}
+
+
 def tone(path, hz):
     with wave.open(path, "wb") as w:
         w.setparams((2, 2, 44100, 0, "NONE", ""))
@@ -52,16 +70,18 @@ def pic(path, like, i):
     from PIL import Image
     try:
         with Image.open(like) as im:
-            size = im.size
+            im = im.convert("RGBA")
     except Exception:                                   # noqa: BLE001 - odd picture: any size
-        size = (64, 64)
-    Image.new("RGB", size, [(255, 0, 0), (0, 255, 0), (0, 0, 255)][i % 3]).save(path)
+        im = Image.new("RGBA", (64, 64))
+    box = (0, 0, max(1, im.width // 6), max(1, im.height // 4))
+    im.paste([(255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255)][i % 3], box)
+    im.save(path)
     return path
 
 
 def pick(kind, old, new, only):
     """One file of *kind* per case: {case: (old path, new path or "")}."""
-    by_sum, seen = {}, {}
+    by_sum, seen, by_name = {}, {}, {plain(r): r for r in new}
     for rel, s in new.items():
         by_sum.setdefault(s, []).append(rel)
     for s in old.values():
@@ -71,12 +91,12 @@ def pick(kind, old, new, only):
         if not rel.lower().endswith(KINDS[kind]) or not only(rel) or seen[s] > 1:
             continue
         there = by_sum.get(s) or []
-        if there == [rel]:
-            got.setdefault("same", (rel, rel))
+        if len(there) == 1 and plain(there[0]) == plain(rel):
+            got.setdefault("same", (rel, there[0]))
         elif len(there) == 1:
             got.setdefault("moved", (rel, there[0]))
-        elif not there and rel in new:
-            got.setdefault("changed", (rel, rel))
+        elif not there and plain(rel) in by_name:
+            got.setdefault("changed", (rel, by_name[plain(rel)]))
         elif not there:
             got.setdefault("gone", (rel, ""))
     return got
@@ -96,6 +116,10 @@ def main():
 
     def say(*t):
         print(time.strftime("%H:%M:%S"), *t, flush=True)
+
+    from pinball_decryptor.core import runtime
+    # Extract runs on the main thread here, which never waits on WSL to learn which Linux to use: ask once first
+    runtime._STATUS_CACHE.update(when=time.monotonic(), value=runtime._status())
 
     with web_app(Path(work) / "app", mfr=a.maker, era=a.era) as w:
         mfr = w.app._current_mfr
@@ -120,7 +144,8 @@ def main():
         for kind, cap in cats.items():
             if not getattr(mfr.capabilities, cap, False):
                 continue
-            cases = pick(kind, stock_old, stock_new, lambda rel: not rel.startswith("_IMPORT"))
+            offered = slots(mfr, kind, src)
+            cases = pick(kind, stock_old, stock_new, offered.__contains__)
             for i, (case, (o, n)) in enumerate(sorted(cases.items())):
                 mine = os.path.join(media, "%s_%s" % (kind, case))
                 if kind == "audio":
@@ -186,16 +211,17 @@ def main():
         again = os.path.join(work, "again")
         shutil.rmtree(again, ignore_errors=True)
         extract(job["output"], again)
-        built = tree(again)
+        built = {plain(r): s for r, s in tree(again).items()}
+        stock_new = {plain(r): s for r, s in stock_new.items()}
         changed = {r for r in set(built) | set(stock_new) if built.get(r) != stock_new.get(r)}
-        carried = {p for k in cats for p in (got.get(k) or ())}
+        carried = {plain(p) for k in cats for p in (got.get(k) or ())}
         for p in sorted(carried - changed):
             bad.append(("in the build", p, "still stock"))
         say("changed in the build: %d, of them mine: %d" % (len(changed), len(changed & carried)))
         say("others:", sorted(changed - carried)[:15])
         if line:
             rows = text_manifest.load(again)
-            ok = any(r["original"].startswith(line["replacement"][:8]) for r in rows if r["path"] == line["path"])
+            ok = any(r["original"].startswith(line["replacement"][:8]) for r in rows if plain(r["path"]) == plain(line["path"]))
             say("text in the build:", ok)
             if not ok:
                 bad.append(("text", line["path"]))

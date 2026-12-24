@@ -881,7 +881,7 @@ def _q(path):
 
 #: PAD-2157: which processes are the game's loop and the game itself, by maker (core/maker_machines.py): the
 #: scripts below say ``$PAD_LOOPS`` and ``$PAD_GAMES``
-from .maker_machines import names_script as _names_script, PB_GAMEDIR as _PB_GAMEDIR, GAME_SH as _GAME_SH  # noqa: E402
+from .maker_machines import names_script as _names_script, PB_GAMEHOME as _PB_GAMEHOME, GAME_SH as _GAME_SH  # noqa: E402
 
 #: Processes by the KERNEL's name for them (``/proc/<pid>/stat``): ``game`` is the program /games/game started on
 #: both platforms, with or without modes (a hook that execs it hands the name on), ``game_monitor`` the card's
@@ -1337,7 +1337,7 @@ echo "PAD_SEND_PAUSED $m"
 # PAD-2157: a Pinball Brothers machine says its game folder's program (/game/alien/pinprog: the game is "alien")
 GAME_LINK = ('readlink /games/game 2>/dev/null || { [ -f /jjpe/gen1/setenv.sh ] && '
              '. /jjpe/gen1/setenv.sh >/dev/null 2>&1 && echo "/jjpe/$GAMENAME/game"; } || '
-             '{ [ -f /etc/init.d/S02pinprog ] && { ' + _PB_GAMEDIR + '; } && echo "$G/pinprog"; } || '
+             '{ [ -f /etc/init.d/S02pinprog ] && { ' + _PB_GAMEHOME + '; } && echo "$G/pinprog"; } || '
              # PAD-2157: a Barrels of Fun machine has no game folder: its updater names the update it takes
              '{ [ -d /home/pinball/craze ] && G=$(' + _GAME_SH['bof'] + ') && [ -n "$G" ] && echo "/bof/$G/game"; } || '
              # PAD-2157: a Spooky machine: the title PAD's update named (scooby_doo)

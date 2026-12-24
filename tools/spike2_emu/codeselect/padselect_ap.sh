@@ -92,6 +92,7 @@ if [ "${1:-}" = run ]; then
         say "running $v"
     else
         export PAD_BOOT=stock
+        rm -f "$B/start"        # the name of the version that plays (core/maker_machines.py AP_CONFIG)
         say "cannot lay $v over the game: the first game starts"
     fi
     start_players

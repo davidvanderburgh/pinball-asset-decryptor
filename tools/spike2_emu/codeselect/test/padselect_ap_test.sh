@@ -78,6 +78,7 @@ check "the first game's player is stopped" '! kill -0 $old 2>/dev/null'
 mv "$W" "$W.away"
 out=$(run bash -c 'echo "$PAD_BOOT $(cat version)"')
 check "no folder: the first game ($out)" '[ "$out" = "stock 1.0" ]'
+check "and nothing says the version plays" '[ ! -e "$B/start" ]'
 mv "$W.away" "$W"
 MENU_DIES=1 menu "" 2>/dev/null
 check "a menu that dies: the first game" '[ ! -e "$B/start" ]'

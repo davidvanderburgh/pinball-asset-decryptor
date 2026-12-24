@@ -172,6 +172,8 @@ def conf_text(title):
     return "\n".join([
         CONF_MARK,
         "gamedir=/game/%s" % d,
+        # PAD-2374: a boot menu on the machine stays; its launcher preloads the game folder's pad/ the same way
+        "[ -f /game/padboot/pinprog ] && gamedir=/game/padboot",
         'if [ -f $gamedir/pad/%s ] && [ -d $gamedir/pad/vm ] && [ -f $gamedir/pinprog ] && '
         '[ "$(md5sum < $gamedir/pinprog | cut -d" " -f1)" = "$(cat $gamedir/pad/pinprog.md5 2>/dev/null)" ]; then'
         % RUNTIME,

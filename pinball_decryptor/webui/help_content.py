@@ -204,7 +204,8 @@ HELP_CONTENT = {
         ]),
         ("Translate", [
             "**Translate…** puts the callouts in German, French, Spanish or Italian and speaks them. "
-            "Run **Auto-name call-outs** on the Extract tab first, so the app knows what each callout says.",
+            "If **Auto-name call-outs** was not ticked on Extract, press **Listen** in the window so the app "
+            "knows what each callout says.",
             "- Pick the language and press **Translate**. Type over any line you want to change.\n"
             "- Each voice in the game gets its own stock voice. Pick another one above the list.\n"
             "- The play buttons beside a line play the original and the spoken translation.\n"

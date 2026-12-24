@@ -30,8 +30,8 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 - **Replace** sounds, videos, pictures and text, with side-by-side previews
   of the original and yours. Replacements are converted to whatever the
   game needs.
-- **Translate** a Stern Spike 2 game's text and callouts into German,
-  French, Spanish or Italian.
+- **Translate** a game's text and callouts into German, French, Spanish or
+  Italian.
 - **Build** a new card image or update with your changes, or write them
   straight onto the SD card or SSD.
 - **Share** your changes as a small mod pack, apply someone else's,

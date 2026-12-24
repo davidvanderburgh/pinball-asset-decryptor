@@ -12209,7 +12209,7 @@ class MultibootPanel:
         scores of its own - custom modes change the scoring, so that is the
         right answer for nearly every such image - and after that the tick is
         the owner's: a later plan never ticks it again."""
-        # parity: custom modes exist only on Stern, so only Stern images get mode-driven own scores
+        # parity: only Spike 2's card tool reports each image's modes
         if self._backend.key != "stern":
             return
         form = self.form()

@@ -21,6 +21,7 @@ import sys
 import threading
 
 from .. import compat
+from ...core.modpack import packs_modes
 from .base import TabService, rpc
 from .modpack_library import LibraryMixin
 
@@ -133,9 +134,7 @@ class ModPackTab(LibraryMixin, TabService):
         transfer = bool(getattr(caps, "mod_transfer", False))
         self.set(modpack_cap=bool(getattr(caps, "modpack", False)),
                  transfer_cap=transfer,
-                 # PAD-1408: only Stern projects have modes to put in a pack
-                 # parity: only Stern projects have modes to put in a pack
-                 modes_cap=getattr(mfr, "key", "") == "stern")
+                 modes_cap=packs_modes(mfr))
         self._bind_project_var()
         # Tk apply_manufacturer: the transfer section shows only for
         # mod_transfer plugins, and pre-fills the destination when it does.

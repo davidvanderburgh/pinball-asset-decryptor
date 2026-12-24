@@ -24,13 +24,14 @@ from ..plugins.bof import custom_modes as BM
 from . import emulate_bof_core as bof
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
+from .modes_places import places   # PAD-2367
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
 SETTINGS_KEY = "bof_modes"
 
 
-class BofModesMixin:
+class BofModesMixin(places("bof", lambda: BM)):
     _bof_label = ""
     _bof_file = ""
     _bof_build = None
@@ -127,6 +128,7 @@ class BofModesMixin:
                                                                            "sound_file", "picture_file",
                                                                            "video_file")}
             st["check"] = self._bof_check_state()
+            st["layout"] = self._bof_layout()
             st["sounds"] = self._bof_sounds_state(port)
             st["build"] = self._bof_build_state()
             st["points_scale"] = int(port.get("points_scale") or 1)
@@ -234,6 +236,8 @@ class BofModesMixin:
     def _bof_publish(self, **parts):
         st = dict(self.get("bof") or {})
         st.update(parts)
+        if "title_cfg" in parts:
+            st["layout"] = self._bof_layout()
         self.set(bof=st)
         self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 

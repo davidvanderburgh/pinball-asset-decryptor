@@ -640,13 +640,13 @@ export function ModeLayout({ j, screen, title, hint }) {
   const lay = (j.layout || {})[screen];
   if (!lay || !(lay.elements || []).length) return null;
   return html`<${LayoutEditor} key=${screen + (j.open || "")} lay=${lay} size=${(j.layout || {}).size} backdrops=${useBackdrops(j)}
-    title=${title} hint=${hint} onBrowse=${() => call(R("backdrop_browse"))} />`;
+    title=${title} hint=${hint} ns=${NS} onBrowse=${() => call(R("backdrop_browse"))} />`;
 }
 
 function FormGroups({ j, have }) {
   const f = j.form || {};
   const meta = j.fields || {};
-  const editor = NS === "jjp" && j.layout && j.layout.mode;
+  const editor = j.layout && j.layout.mode;
   // a group whose every key the title cannot do (Picture and video on Alice Cooper and the pinHeck
   // DMD games, PAD-1469) is not drawn at all
   return (j.groups || []).filter((g) => g.keys.length).map((g) => html`<div class="jjpm-group" key=${g.title}>
@@ -806,12 +806,12 @@ function TitleSettings({ j, have }) {
     <div class="hd" style="cursor:pointer" onClick=${() => setOpen(!open)}><span class="h2"><${Twist} open=${open} /> Every mode of this game</span>
       <span class="muted small">defaults a mode's own settings override: ${(j.title_keys || []).some((k) => k.startsWith("font") || k.endsWith("color")) ? "fonts, colors, the panel" : "the panel"}${(j.title_keys || []).includes("game_type_at") ? ", and the attract menu's game type picker" : ""}${t.game ? ` - loads only into ${j.game_name || t.game}` : ""}</span></div>
     ${open ? html`<div class="bd">
-      ${NS === "jjp" && j.layout ? html`<${ModeLayout} j=${j} screen="title_mode" title="Every mode's screen"
+      ${j.layout ? html`<${ModeLayout} j=${j} screen="title_mode" title="Every mode's screen"
         hint="Where every mode's panel, title, total and timer go, unless a mode places its own." />
         <${ModeLayout} j=${j} screen="menu" title="The attract game type menu"
         hint="The menu a player opens in attract (both flipper buttons held a second), with its lines as the game lists them." />
-        <${GameScreen} j=${j} />` : null}
-      ${(j.title_keys || []).filter((k) => !(NS === "jjp" && j.layout && TITLE_PLACES.has(k))).map((k) => html`<${Row} key=${k} k=${k} prefix="title:" meta=${(j.fields || {})[k]} value=${t[k]} j=${j} have=${have} />`)}</div>` : null}
+        ${NS === "jjp" ? html`<${GameScreen} j=${j} />` : null}` : null}
+      ${(j.title_keys || []).filter((k) => !((j.layout || {}).title_mode && TITLE_PLACES.has(k))).map((k) => html`<${Row} key=${k} k=${k} prefix="title:" meta=${(j.fields || {})[k]} value=${t[k]} j=${j} have=${have} />`)}</div>` : null}
   </section>`;
 }
 

@@ -34,20 +34,20 @@ FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
               "complete_points", "use_handicap")),     # PAD-2130
     ("Starts", ("start_on", "start_after", "in_place_of", "inside", "start_score", "start_combo", "combo_seconds",
-                "start_count_reset", "start_once")),
+                "start_count_reset", "start_once", "start_at")),
     ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music")),
     ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
-                "panel_color")),
-    ("Balls", ("multiball", "multiball_on", "add_ball", "ball_save")),
+                "panel_color", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-2367: places
+    ("Balls", ("multiball", "multiball_on", "multiball_until", "add_ball", "ball_save")),
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),
     ("Online co-op", ("online",)),                                    # PAD-2137
     ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "start_also", "start_max", "cooldown",
                             "start_needs", "sound_at", "sound_shot_every", "lamp_pattern")),   # PAD-2366
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
-              "panel_color", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
+              "panel_color", "panel_at", "title_at", "value_at", "timer_at", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
               "coop", "competition", "practice", "idle_pause",
               "colour_blind", "spoken_scores")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
 #: what an empty key means on a PB game (pbmodes.h); an empty lamp_color keeps the game's own colour

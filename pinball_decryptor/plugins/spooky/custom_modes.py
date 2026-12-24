@@ -47,13 +47,13 @@ FORM_GROUPS = (
               "complete_points", "use_handicap")),     # PAD-2130
     # PAD-1424: JJP's start rules, lamps, balls and coils (the JJP form's groups)
     ("Starts", ("start_hold", "start_on", "start_after", "start_score", "start_combo", "combo_seconds",
-                "start_count_reset", "start_once")),
+                "start_count_reset", "start_once", "start_at")),
     ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music")),
     ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
-                "timer_color", "panel_color")),
-    ("Balls", ("multiball", "multiball_on", "add_ball", "ball_save")),
+                "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-2367: places
+    ("Balls", ("multiball", "multiball_on", "multiball_until", "add_ball", "ball_save")),
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),
     ("Online co-op", ("online",)),                                    # PAD-2137
     # PAD-1508: Spike 2's rules (tools/jjp_emu/MODES.md "Spike 2's rules")
@@ -62,7 +62,8 @@ FORM_GROUPS = (
                             "inside", "in_place_of")),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
-              "timer_color", "panel_color", "lamp_color", "lamp_blink", "coil_holds",
+              "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at",
+              "lamp_color", "lamp_blink", "coil_holds",
               "handicap", "difficulty", "coop", "competition", "practice", "idle_pause",
               "colour_blind", "spoken_scores")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
 
@@ -98,7 +99,7 @@ DEFAULTS = {
     "panel": "middle", "sound_channel": "fanfare", "picture_at": "0 0 100 100", "video_at": "0 0 100 100",
     "video_loop": "yes", "lamp_color": "ffffff", "lamp_blink": "4", "coil_hold_on": "shots", "coil_holds": "off",
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
-    "start_hold": "no",
+    "start_hold": "no", "multiball_until": "one_ball",
     "points_ladder": "fixed",
     "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
     "coop": "off",   # PAD-2137
@@ -118,6 +119,11 @@ LABELS = {
     "lamps": "Lamps", "lamp_color": "Lamp color", "lamp_blink": "Flashes a second",
     "multiball": "Multiball", "multiball_on": "Multiball balls come on",
     "add_ball": "Add a ball on", "ball_save": "Ball save",
+    # PAD-2367: JJP's keys
+    "multiball_until": "Multiball mode ends at", "start_at": "Starts when the ball next hits",
+    "panel_at": "Panel box (x y w h, % of screen; empty = the panel place)",
+    "title_at": "Title box (x y w h, % of the panel)", "value_at": "Total box (x y w h, % of the panel)",
+    "timer_at": "Timer box (x y w h, % of the panel)",
     "coil_start": "Coil at the start", "coil_shot": "Coil on each shot",
     "coil_complete": "Coil on completion", "coil_hold": "Hold a coil",
     "coil_hold_on": "Hold it on", "coil_holds": "Coil holds on this title",

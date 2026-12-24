@@ -49,7 +49,7 @@ from ..plugins.jjp import custom_modes as CM
 from ..plugins.jjp import score_feed as JSF
 from ..plugins.jjp import machinestick as MS
 from ..plugins.jjp import mode_packs as MP
-from ..plugins.jjp import screen_layout as SL
+from ..core import screen_layout as SL
 from . import emulate_jjp_core as jjpc
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
@@ -706,7 +706,7 @@ class JjpModesMixin:
     # ------------------------------------------------------------------ the layout editor (PAD-1515)
     def _jjp_layout(self):
         """The layout editor's screens: the open mode's screen and progress board, and title.cfg's
-        mode screen (every mode's defaults) and attract game type menu (plugins/jjp/screen_layout.py)."""
+        mode screen (every mode's defaults) and attract game type menu (core/screen_layout.py)."""
         label = self._jjp_label
         if not label:
             return {}

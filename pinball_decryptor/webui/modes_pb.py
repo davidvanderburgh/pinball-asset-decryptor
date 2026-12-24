@@ -24,13 +24,14 @@ from ..plugins.pb import custom_modes as PM
 from . import emulate_pb_core as pbc
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
+from .modes_places import places   # PAD-2367
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
 SETTINGS_KEY = "pb_modes"
 
 
-class PbModesMixin:
+class PbModesMixin(places("pb", lambda: PM)):
     _pb_label = ""
     _pb_file = ""
     _pb_build = None
@@ -128,6 +129,7 @@ class PbModesMixin:
                                                                            "sound_file",
                                                                            "picture_file", "video_file")}
             st["check"] = self._pb_check_state()
+            st["layout"] = self._pb_layout()
             st["sounds"] = self._pb_sounds_state(port)
             st["build"] = self._pb_build_state()
             st["points_scale"] = 1
@@ -266,6 +268,8 @@ class PbModesMixin:
     def _pb_publish(self, **parts):
         st = dict(self.get("pb") or {})
         st.update(parts)
+        if "title_cfg" in parts:
+            st["layout"] = self._pb_layout()
         self.set(pb=st)
         self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 

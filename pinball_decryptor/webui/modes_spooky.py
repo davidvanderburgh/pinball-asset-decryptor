@@ -30,6 +30,7 @@ from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.spooky import custom_modes as SM
 from . import modes_maker_views as MV
+from .modes_places import places   # PAD-2367
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
@@ -39,7 +40,7 @@ SETTINGS_KEY = "spooky_modes"
 WATCHES = True
 
 
-class SpookyModesMixin:
+class SpookyModesMixin(places("spk", lambda: SM)):
     _spk_label = ""
     _spk_file = ""
     _spk_build = None
@@ -134,6 +135,7 @@ class SpookyModesMixin:
                                                                        "coil_hold", "events", "after", "sound_or_file",
                                                                        "sound_file", "picture_file", "video_file")}
                 st["check"] = self._spk_check_state()
+                st["layout"] = self._spk_layout()
                 st["sounds"] = self._spk_sounds_state(port)
                 st["build"] = self._spk_build_state()
                 st["points_scale"] = port.get("points_scale") or 1
@@ -279,6 +281,8 @@ class SpookyModesMixin:
     def _spk_publish(self, **parts):
         st = dict(self.get("spk") or {})
         st.update(parts)
+        if "title_cfg" in parts:
+            st["layout"] = self._spk_layout()
         self.set(spk=st)
         self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 

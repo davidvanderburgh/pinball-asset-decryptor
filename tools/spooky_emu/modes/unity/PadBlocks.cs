@@ -219,6 +219,8 @@ public class BProgram {
         { "bsnd", new List<string>() }, { "bgm", new List<string>() } };
     public List<BScript> Scripts = new List<BScript>();
     public int NCombos;
+    public int NWatch;                                  // PAD-2392: a watched build (Try it): how many blocks,
+    public string WKey;                                 // and the name of its watch file (blk_<key>)
     // state
     public long[] Var;
     public double[] TEnd;
@@ -246,7 +248,7 @@ public class BProgram {
         "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
         "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
         "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-        "startn", "endn" };                                 // PAD-2240
+        "startn", "endn", "at" };                                 // PAD-2240
 
     public BProgram(string text, string name) {
         Name = name;
@@ -267,6 +269,11 @@ public class BProgram {
                     string key = x.I < toks.Length ? x.Word() : "";
                     if (i < 0 || !SavedStore.KeyOk(key)) throw new BadProgram("bsave wants <variable> <key>");
                     SKey[i] = key;
+                }
+                else if (k == "bwatch") {                                 // PAD-2392: <blocks> <key>
+                    NWatch = x.Int();
+                    WKey = x.I < toks.Length ? x.Word() : "";
+                    if (NWatch < 1 || NWatch > 65536 || !SavedStore.KeyOk(WKey)) throw new BadProgram("bwatch wants <blocks> <key>");
                 }
                 else if (k == "btimers") NTimers = x.Int();
                 else if (k == "bfile") Files.Add(x.Text());
@@ -361,6 +368,7 @@ public class BProgram {
         switch (w) {
             case "startm": case "endm": case "unlight": case "alloff": case "pass": return s;
             case "addt": case "sett": case "setl": case "score": case "prog": s.V = Val(x); return s;
+            case "at": s.I = new long[] { x.Int() }; return s;                 // PAD-2392: block N runs now
             case "mb": case "coil": s.I = new long[] { x.Int(), x.Int() }; return s;
             case "tstop": case "showoff": case "save": case "gsnd": case "lampoff": case "panel": case "snd": case "music":
                 s.I = new long[] { x.Int() }; return s;
@@ -415,6 +423,102 @@ public class BProgram {
 }
 
 // Every blocks mode of the folder, played over the host.
+// PAD-2392: one watched mode's file blk_<key> in the folder PAD_BLK_DIR (its layout: tools/jjp_emu/blk_rt.h): which of
+// its blocks run, its values, and the wait before a block the helper (tools/blkwatch_core.py) asks for. Only the
+// emulator sets PAD_BLK_DIR, and only Try it's build has the ids: a machine's modes do none of this.
+public class BWatch {
+    [DllImport("libc.so.6", EntryPoint = "open")] static extern int COpen(string path, int flags);
+    [DllImport("libc.so.6", EntryPoint = "close")] static extern int CClose(int fd);
+    [DllImport("libc.so.6", EntryPoint = "chmod")] static extern int CChmod(string path, int mode);
+    [DllImport("libc.so.6", EntryPoint = "mmap")]
+    static extern IntPtr CMap(IntPtr at, IntPtr len, int prot, int flags, int fd, IntPtr off);
+
+    public static readonly Dictionary<BProgram, BWatch> All = new Dictionary<BProgram, BWatch>();
+    static BWatch first;                        // whose word 14 the clock reads: the helper keeps it alike in each
+    static double last;
+    const int HoldMs = 2000;
+    readonly IBMode m;
+    readonly BProgram b;
+    readonly IntPtr map;
+    readonly int n, vars;
+    int seq;
+
+    public static void Open(List<IBMode> modes, IBlocksHost h) {
+        All.Clear();
+        first = null;
+        string dir = Environment.GetEnvironmentVariable("PAD_BLK_DIR");
+        if (string.IsNullOrEmpty(dir)) return;
+        foreach (var m in modes.Where(x => x.Blocks.NWatch > 0)) {
+            try {
+                var w = new BWatch(m, dir);
+                All[m.Blocks] = w;
+                if (first == null) first = w;
+                w.Say(h);
+                w.Put(0, 0x424c4b57);
+            } catch (Exception e) { h.Log(m.BName + ": its blocks can not be watched: " + e.Message); }
+        }
+    }
+
+    BWatch(IBMode m, string dir) {
+        this.m = m;
+        b = m.Blocks;
+        n = b.NWatch;
+        vars = (64 + 4 * (n + b.TEnd.Length) + 7) & ~7;
+        int size = vars + 8 * b.Var.Length;
+        string path = System.IO.Path.Combine(dir, "blk_" + b.WKey);
+        if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+        System.IO.File.WriteAllBytes(path, new byte[size]);
+        CChmod(path, 438);                                               // 0666
+        int fd = COpen(path, 2);
+        if (fd < 0) throw new System.IO.IOException("no " + path);
+        map = CMap(IntPtr.Zero, new IntPtr(size), 3, 1, fd, IntPtr.Zero);  // read and write, shared
+        CClose(fd);
+        if (map == new IntPtr(-1)) throw new System.IO.IOException("no map of " + path);
+        Put(1, 1); Put(2, n); Put(3, b.Var.Length); Put(4, b.TEnd.Length); Put(6, -1);
+    }
+
+    void Put(int word, int v) { Marshal.WriteInt32(map, 4 * word, v); }
+    int Word(int word) { return Marshal.ReadInt32(map, 4 * word); }
+
+    // The host's clock without what the game stood still (word 14); the host reads its clock before it asks here.
+    public static double Clock(double t) {
+        if (first == null) return t;
+        last = Math.Max(last, t - (uint)first.Word(14) / 1000.0);
+        return last;
+    }
+
+    // The mode's values, as they are now.
+    public void Say(IBlocksHost h) {
+        double now = h.Now();
+        for (int i = 0; i < b.TEnd.Length; i++)
+            Put(16 + n + i, b.TEnd[i] == 0 ? -1 : (int)Math.Min(int.MaxValue, Math.Max(0, (b.TEnd[i] - now) * 1000)));
+        for (int i = 0; i < b.Var.Length; i++) Marshal.WriteInt64(map, vars + 8 * i, b.Var[i]);
+        Put(5, m.BRunning ? 1 : 0);
+        Put(6, m.BRunning && m.BSeconds > 0 ? (int)Math.Ceiling(m.BLeft) : -1);
+        Put(7, Math.Max(0, h.Player()));
+        Put(8, ++seq);
+        Put(10, unchecked((int)(uint)((long)(now * 1000) & 0xffffffffL)));
+    }
+
+    // Block k runs now; held before it when the helper asked for that, two seconds at most with nobody there.
+    public void At(IBMode mode, int k, IBlocksHost h) {
+        if (k < 0 || k >= n) return;
+        Put(16 + k, Word(16 + k) + 1);
+        Put(9, k);
+        if (Word(12) != 1) return;
+        Say(h);
+        Put(12, 0);
+        Put(13, k + 1);
+        var t0 = DateTime.UtcNow;
+        double was = 0;
+        while (Word(13) != 0 && was >= 0 && was < HoldMs) {
+            System.Threading.Thread.Sleep(1);
+            was = (DateTime.UtcNow - t0).TotalMilliseconds;
+        }
+        Put(13, 0);
+    }
+}
+
 public class BPlayer {
     public const string OwnLamp = "lamp", OwnLit = "lit";
     public const int Shows = 8, LineWords = 0, LineHud = 1, LineAward = 5, LineAwardSub = 6;
@@ -431,6 +535,7 @@ public class BPlayer {
         h = host;
         Every = modes.ToList();
         Modes = Every.Where(m => m.Blocks != null).ToList();
+        BWatch.Open(Modes, h);
     }
 
     // ------------------------------------------------------------------ PAD-2133: saved progress
@@ -600,6 +705,11 @@ public class BPlayer {
 
     void Stmt(IBMode m, BStmt s) {
         var b = m.Blocks;
+        if (s.W == "at") {
+            BWatch w;
+            if (BWatch.All.TryGetValue(b, out w)) w.At(m, (int)s.I[0], h);
+            return;
+        }
         double now = h.Now();
         switch (s.W) {
             case "startm":
@@ -992,6 +1102,7 @@ public class BPlayer {
     }
 
     public void Tick() {
+        foreach (var kv in BWatch.All) kv.Value.Say(h);
         double now = h.Now();
         if (now - paintedAt < 0.02) return;
         paintedAt = now;

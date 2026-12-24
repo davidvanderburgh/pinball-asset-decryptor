@@ -88,6 +88,8 @@ def _rewrite(src, key):
             src = src.replace(a, b)
     src = re.sub(r'"Where the update with your modes goes[^)]*\)"', '"Where the card with your modes goes"', src) \
         if key == "s1m" else src
+    # parity: PAD-2392 watches Spooky's own games; these makers' rigs do not serve the helper yet
+    src = src.replace("WATCHES = True", "WATCHES = False")
     src = src.replace("emulate_spooky", emu)
     src = src.replace("PAD_SPOOKY_TRY_DIR", "PAD_%s_TRY_DIR" % key.upper())
     src = src.replace("spooky_modes", "%s_modes" % key).replace("spooky-modes-build", "%s-modes-build" % key)

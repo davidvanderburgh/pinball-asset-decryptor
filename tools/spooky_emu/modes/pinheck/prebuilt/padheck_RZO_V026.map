@@ -1,15 +1,15 @@
 
 Discarded input sections
 
- .reginfo       0x00000000       0x18 /tmp/ccnAUbYy.o
+ .reginfo       0x00000000       0x18 /tmp/cc4LTJ8F.o
  .MIPS.abiflags
-                0x00000000       0x18 /tmp/ccnAUbYy.o
- .pdr           0x00000000      0xc00 /tmp/ccnAUbYy.o
- .comment       0x00000000       0x2c /tmp/ccnAUbYy.o
+                0x00000000       0x18 /tmp/cc4LTJ8F.o
+ .pdr           0x00000000      0xc20 /tmp/cc4LTJ8F.o
+ .comment       0x00000000       0x2c /tmp/cc4LTJ8F.o
  .note.GNU-stack
-                0x00000000        0x0 /tmp/ccnAUbYy.o
+                0x00000000        0x0 /tmp/cc4LTJ8F.o
  .gnu.attributes
-                0x00000000       0x10 /tmp/ccnAUbYy.o
+                0x00000000       0x10 /tmp/cc4LTJ8F.o
 
 Memory Configuration
 
@@ -45,40 +45,41 @@ Linker script and memory map
                 0xa0002cc1                        GAME_ball_limit = 0xa0002cc1
                 0xa000249c                        GAME_coil_busy = 0xa000249c
                 0xa0000290                        GAME_players = 0xa0000290
-LOAD /tmp/ccnAUbYy.o
+LOAD /tmp/cc4LTJ8F.o
                 0x9d050000                        . = PAD_FLASH
 
 .head           0x9d050000       0x18
  *(.head)
- .head          0x9d050000       0x18 /tmp/ccnAUbYy.o
+ .head          0x9d050000       0x18 /tmp/cc4LTJ8F.o
                 0x9d050000                PAD_HEAD
 
-.text           0x9d050020     0x9bb0
+.text           0x9d050020     0x9bf0
  *(.text.entry)
- .text.entry    0x9d050020     0x2ecc /tmp/ccnAUbYy.o
+ .text.entry    0x9d050020     0x2ecc /tmp/cc4LTJ8F.o
                 0x9d050020                pad_entry
  *(.text .text.*)
  *fill*         0x9d052eec        0x4 
- .text          0x9d052ef0     0x6ce0 /tmp/ccnAUbYy.o
-                0x9d056500                pad_link_send
+ .text          0x9d052ef0     0x6d20 /tmp/cc4LTJ8F.o
+                0x9d05651c                pad_link_send
+                0x9d05753c                pad_blk_at
 
-.rodata         0x9d059bd0     0x13f0
+.rodata         0x9d059c10     0x1420
  *(.rodata .rodata.*)
  .rodata.str1.4
-                0x9d059bd0     0x123c /tmp/ccnAUbYy.o
-                               0x126c (size before relaxing)
- *fill*         0x9d05ae0c        0x4 
- .rodata        0x9d05ae10      0x1b0 /tmp/ccnAUbYy.o
+                0x9d059c10     0x1240 /tmp/cc4LTJ8F.o
+                               0x1270 (size before relaxing)
+ .rodata        0x9d05ae50      0x1e0 /tmp/cc4LTJ8F.o
+                0x9d05afe0                pad_blk_layout
 
-.data           0x9d05afc0        0x0
+.data           0x9d05b030        0x0
  *(.data .data.* .sdata .sdata.*)
- .data          0x9d05afc0        0x0 /tmp/ccnAUbYy.o
+ .data          0x9d05b030        0x0 /tmp/cc4LTJ8F.o
 
-.bss            0x9d05afc0        0x0
+.bss            0x9d05b030        0x0
  *(.bss .bss.* .sbss .sbss.* COMMON)
- .bss           0x9d05afc0        0x0 /tmp/ccnAUbYy.o
-                0x9d05b000                        . = ALIGN (0x100)
-                0x9d05b000                        PAD_DATA = .
+ .bss           0x9d05b030        0x0 /tmp/cc4LTJ8F.o
+                0x9d05b100                        . = ALIGN (0x100)
+                0x9d05b100                        PAD_DATA = .
                 0xa0010000                        PAD_RUN = PAD_RAM_AT
                 0x00000001                        ASSERT ((SIZEOF (.data) == 0x0), padheck: no initialised variables (no start-up code runs them))
                 0x00000001                        ASSERT ((SIZEOF (.bss) == 0x0), padheck: every variable lives in struct run (PAD_RUN))
@@ -94,4 +95,4 @@ LOAD /tmp/ccnAUbYy.o
 OUTPUT(/tmp/padheck_RZO_V026.elf elf32-tradlittlemips)
 
 .mdebug.abi32   0x00000000        0x0
- .mdebug.abi32  0x00000000        0x0 /tmp/ccnAUbYy.o
+ .mdebug.abi32  0x00000000        0x0 /tmp/cc4LTJ8F.o

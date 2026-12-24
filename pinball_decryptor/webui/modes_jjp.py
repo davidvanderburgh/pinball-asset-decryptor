@@ -218,6 +218,7 @@ class JjpModesMixin:
                 st["packs"] = MP.list_packs(self._jjp_label)
                 st["pack"] = getattr(self, "_jjp_pack", None)
         self.set(jjp=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     def _jjp_fields(self):
         """{key: {label, kind, default, choices}} for every key the form shows."""
@@ -347,6 +348,7 @@ class JjpModesMixin:
         st = dict(self.get("jjp") or {})
         st.update(parts)
         self.set(jjp=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     def _jjp_need(self):
         if not self._jjp_label:

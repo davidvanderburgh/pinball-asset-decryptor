@@ -23,7 +23,7 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
 	"cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
 	"pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-	"startn", "endn"]                   # PAD-2240
+	"startn", "endn", "at"]                   # PAD-2240
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2
@@ -43,6 +43,7 @@ const R_SAVED_ALL := 3
 
 var host = null
 var modes := []
+var watched := []           # PAD-2392: the modes Try it watches; none on a machine
 var every := []             # PAD-2240: every mode, for startn / endn
 var played := {}            # "player|game mode name" -> true
 var gm_running = null       # null, or {game mode name: true}
@@ -198,6 +199,8 @@ static func _stmt(rd: Dictionary):
 	var w := _word(rd)
 	if rd["err"] != "":
 		return null
+	if w == "at":                       # PAD-2392: the next block's id, in a watched build only
+		return [w, _int(rd)]
 	if w in ["startm", "endm", "unlight", "alloff", "pass"]:
 		return [w]
 	if w in ["addt", "sett", "setl", "score", "prog"]:
@@ -336,7 +339,14 @@ static func parse(text: String, name: String = "mode") -> Dictionary:
 		var rest := toks.slice(1)
 		var rd := {"t": rest, "i": 0, "err": ""}
 		var head: String = toks[0]
-		if head == "bvars":
+		if head == "bwatch":               # PAD-2392: Try it's build: how many blocks, and the watch file's name
+			var count := _int(rd)
+			var key := _word(rd)
+			if rd["err"] == "" and count > 0 and count <= 65536 and key.is_valid_filename():
+				b["watch"] = {"n": count, "key": key, "hits": PackedInt32Array(), "last": 0, "seq": 0, "said": 1000,
+					"sum": 0, "path": ""}
+				b["watch"]["hits"].resize(count)
+		elif head == "bvars":
 			var kept := []
 			var reset := []                # PAD-2133: each variable's 0-3 (R_*)
 			for w in rest:
@@ -449,10 +459,12 @@ static func name_of(b: Dictionary, table: String, i: int):
 func setup(h, all_modes: Array) -> void:
 	host = h
 	modes = []
+	watched = []
 	every = all_modes
 	for m in all_modes:
 		if m.get("blocks") != null:
 			modes.append(m)
+	_watch_ready()
 
 
 # ------------------------------------------------------------ a walk
@@ -605,6 +617,9 @@ func stmt(m: Dictionary, s: Array) -> void:
 	var b: Dictionary = m["blocks"]
 	var h = host
 	var w: String = s[0]
+	if w == "at":
+		watch_at(m, s[1])
+		return
 	var now: float = h.b_now()
 	if w == "startm":
 		if not m["running"] and not b["ending"] and h.b_playing() and h.b_can_start(m):
@@ -1240,6 +1255,134 @@ func tick() -> void:
 		for k in b["held"].keys():
 			if b["held"].has(k):
 				paint_one(m, k, b["held"][k], now)
+	for m in watched:
+		watch_tick(m)
+
+
+# ------------------------------------------------------------ PAD-2392: Try it's watched build
+# A watched mode says which of its blocks run, and its values, in the file blk_<key> of the folder PAD_BLK_DIR
+# (spike2_emu/modes/sdk/blk_watch.h has its layout), and stops at a block when the helper (blkwatch_core.py) asks.
+# Only the emulator sets PAD_BLK_DIR, and only Try it's build has the ids: a machine's modes do none of this.
+func _watch_ready() -> void:
+	var folder := OS.get_environment("PAD_BLK_DIR")
+	if folder == "":
+		return
+	for m in modes:
+		var w = m["blocks"].get("watch")
+		if w == null:
+			continue
+		w["path"] = folder.path_join("blk_" + w["key"])
+		var f := FileAccess.open(w["path"], FileAccess.WRITE)      # made anew: another run's is of no use
+		if f == null:
+			host.b_log("%s: its blocks cannot be watched: %s cannot be written" % [m["name"], w["path"]])
+			continue
+		f.store_buffer(_watch_data(m))
+		f.close()
+		watched.append(m)
+
+
+# The time the game stood still while it was paused, in ms: the helper keeps it in the file
+func frozen_ms() -> int:
+	if watched.is_empty():
+		return 0
+	return maxi(0, _watch_word(watched[0], 56))
+
+
+static func _watch_word(m: Dictionary, at: int) -> int:
+	var f := FileAccess.open(m["blocks"]["watch"]["path"], FileAccess.READ)
+	if f == null:
+		return -1
+	f.seek(at)
+	return f.get_32()
+
+
+func _watch_data(m: Dictionary) -> PackedByteArray:
+	var b: Dictionary = m["blocks"]
+	var w: Dictionary = b["watch"]
+	var now: float = host.b_now()
+	var nt: int = b["t_end"].size()
+	var at: int = 64 + 4 * w["n"]
+	var end: int = (at + 4 * nt + 7) & ~7
+	var d := PackedByteArray()
+	d.resize(end + 8 * b["var"].size())
+	d.encode_u32(0, 0x424C4B57)
+	d.encode_u32(4, 1)
+	d.encode_u32(8, w["n"])
+	d.encode_u32(12, b["var"].size())
+	d.encode_u32(16, nt)
+	d.encode_u32(20, 1 if m["running"] else 0)
+	d.encode_u32(24, ceili(maxf(0.0, m["left"])) if m["running"] and m["seconds"] > 0 else 0xFFFFFFFF)
+	d.encode_u32(28, maxi(0, host.b_player()))
+	d.encode_u32(32, w["seq"])
+	d.encode_u32(36, w["last"])
+	d.encode_u32(40, int(now * 1000.0) & 0xFFFFFFFF)
+	for i in range(w["n"]):
+		d.encode_u32(64 + 4 * i, w["hits"][i])
+	for i in range(nt):
+		var t: float = b["t_end"][i]
+		d.encode_s32(at + 4 * i, maxi(0, int((t - now) * 1000.0)) if t != 0.0 else -1)
+	for i in range(b["var"].size()):
+		d.encode_s64(end + 8 * i, int(b["var"][i]))
+	return d
+
+
+# All but the four words the helper writes (bytes 48 to 63)
+func _watch_write(m: Dictionary, d: PackedByteArray) -> void:
+	var w: Dictionary = m["blocks"]["watch"]
+	var f := FileAccess.open(w["path"], FileAccess.READ_WRITE)
+	if f == null:
+		return
+	w["seq"] += 1
+	d.encode_u32(32, w["seq"])
+	f.seek(64)
+	f.store_buffer(d.slice(64))
+	f.seek(0)
+	f.store_buffer(d.slice(0, 48))
+	f.close()
+	w["said"] = 0
+
+
+# Before each block (and first in each script): it runs now
+func watch_at(m: Dictionary, id: int) -> void:
+	var w = m["blocks"].get("watch")
+	if w == null or w["path"] == "" or id < 0 or id >= w["n"]:
+		return
+	w["hits"][id] += 1
+	w["last"] = id
+	w["said"] = 1000                        # written at the end of this tick
+	if _watch_word(m, 48) != 1:
+		return
+	_watch_write(m, _watch_data(m))
+	var ctl := PackedByteArray()
+	ctl.resize(8)
+	ctl.encode_u32(4, id + 1)
+	_watch_ctl(w, 48, ctl)
+	var t0 := Time.get_ticks_msec()         # the helper freezes the game here; alone it goes on after 2 s
+	while Time.get_ticks_msec() - t0 < 2000:
+		if _watch_word(m, 52) <= 0:
+			return
+		OS.delay_msec(2)
+	_watch_ctl(w, 52, ctl.slice(0, 4))
+
+
+static func _watch_ctl(w: Dictionary, at: int, d: PackedByteArray) -> void:
+	var f := FileAccess.open(w["path"], FileAccess.READ_WRITE)
+	if f != null:
+		f.seek(at)
+		f.store_buffer(d)
+		f.close()
+
+
+# The end of each tick: what changed, and a few times a second that it is alive
+func watch_tick(m: Dictionary) -> void:
+	var w: Dictionary = m["blocks"]["watch"]
+	var d := _watch_data(m)
+	var sum := hash([d.slice(20, 32), d.slice(64)])
+	w["said"] += 1
+	if sum == w["sum"] and w["said"] < 15:
+		return
+	w["sum"] = sum
+	_watch_write(m, d)
 
 
 func poll_game_modes() -> void:

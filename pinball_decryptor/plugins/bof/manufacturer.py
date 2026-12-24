@@ -202,6 +202,7 @@ class BOFManufacturer(Manufacturer):
         # PAD-2159: the Text tab, on the Godot project's scenes and scripts
         # (plugins/stern/godot_text.py); a line may grow
         replace_text=True,
+        translate=True,
         # PAD-2160: the Scenes tab lays out the Godot project's scenes
         godot_scenes=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
@@ -272,6 +273,10 @@ class BOFManufacturer(Manufacturer):
     # Godot project, which Extract writes only when its box is ticked
     text_empty_hint = ("Extract again with Godot project ticked: the "
                        "game's text is read from its scenes and scripts.")
+
+    def game_words(self, assets_dir):
+        from ..stern.godot_text import ScriptWords
+        return ScriptWords(assets_dir)
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from ..stern import godot_text

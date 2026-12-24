@@ -491,7 +491,8 @@ machine, and each tab's **?** explains its own controls.
 **Replace Text** it proposes words for every line on the display. On **Replace
 Audio** it proposes words for every callout and speaks them.
 
-1. Extract the game. For the callouts, tick **Auto-name call-outs** too.
+1. Extract the game. For the callouts, tick **Auto-name call-outs** too. If you
+   did not, **Translate…** can listen to them for you.
 2. Press **Translate…**, pick the language and press **Translate**.
 3. Read the list. Type over any line you want to change.
 4. Press **Use lines** or **Speak callouts**, close the window, and build as usual.
@@ -505,7 +506,12 @@ Audio** it proposes words for every callout and speaks them.
 - To take a line back, untick it and press the same button again.
 - It runs on your computer and sends nothing out. The first time it downloads up to
   136 MB for a language, and 400 MB for the voices.
-- It is for Stern Spike 2 games.
+- It works on every maker with a **Replace Text** or **Replace Audio** tab. Jersey
+  Jack games get their callouts translated, not the words on the display.
+- Some games keep each word in a space of a fixed size. A line too long for it says
+  so and waits for shorter words from you.
+- For Barrels of Fun and Spooky's Looney Tunes, tick **Godot project** when you extract
+  to get the words on the display.
 
 The translations are made with [Opus-MT](https://github.com/Helsinki-NLP/Opus-MT)
 by Helsinki-NLP (CC BY 4.0). The voices are

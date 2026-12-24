@@ -10,7 +10,7 @@ import os
 import shutil
 import threading
 
-from ...core.checksums import generate_checksums
+from ...core.checksums import TRACKING_SIDECARS, generate_checksums
 from ...core.extract_feed import NO_FEED
 from ...core.pipeline_base import BasePipeline as _CoreBasePipeline
 from ...core.pipeline_base import PipelineError  # re-exported for callers
@@ -1165,6 +1165,8 @@ class WritePipeline(_BasePipeline):
                     continue
                 full = os.path.join(root, fname)
                 rel = os.path.relpath(full, self.assets_dir).replace("\\", "/")
+                if rel in TRACKING_SIDECARS:
+                    continue
                 current.add(rel)
                 if rel in baseline:
                     h = hashlib.md5()

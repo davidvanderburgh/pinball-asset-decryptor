@@ -194,6 +194,7 @@ _SPIKE3_CAPS = Capabilities(
     replace_image=True,
     scenes=True,
     replace_text=True,
+    translate=True,
     # PAD-1090: the Emulate tab runs a Spike 3 card on the Spike 3 rig
     # (tools/spike3_emu/s3launch.sh), with the virtual playfield beside it
     emulate=True,
@@ -285,6 +286,7 @@ _SAM_CAPS = Capabilities(
     # PAD-2159: the DMD's text lines are strings in the code update
     # (sam_text.py), edited in place
     replace_text=True,
+    translate=True,
 )
 
 # Spike 1: audio, display text and DMD pictures extract + write.  The master
@@ -310,6 +312,7 @@ _SPIKE1_CAPS = Capabilities(
     # space the ELF already carries (spike1_text.py), so the file keeps its
     # size.
     replace_text=True,
+    translate=True,
     # PAD-870: every DMD picture, font glyph and animation frame in
     # image.bin's picture table (S.A.M.'s formats, spike1_images.py):
     # Extract writes them as PNGs, Replace Images + Write re-encode edits in
@@ -859,16 +862,13 @@ class SternManufacturer(Manufacturer):
 
     def stock_translations(self, assets_dir, lang):
         """PAD-2336: the lines the game itself holds in *lang* (stock_lines.py)."""
-        # parity: PAD-2336 (only the Spike 2 game program's line table is read so far)
-        if self._era != "spike2":
-            return {}
         from . import stock_lines
-        return stock_lines.stock_lines(assets_dir, lang)
+        return stock_lines.stock_lines(assets_dir, lang, self._era)
 
     def text_fitter(self, assets_dir):
         """PAD-2336: measures lines in the scenes' own boxes and fonts (text_fit.py)."""
-        # parity: PAD-2336 (Translate is on Spike 2 first; Spike 3's scenes can use the same measuring)
-        if self._era != "spike2":
+        # parity: SAM and Spike 1 draw on a dot display from the game program, without scenes to measure a line in
+        if self._era not in ("spike2", "spike3"):
             return None
         from . import text_fit
         return text_fit.Fitter(assets_dir)

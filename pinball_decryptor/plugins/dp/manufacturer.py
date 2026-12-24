@@ -42,6 +42,7 @@ class DutchPinballManufacturer(Manufacturer):
         # pictures, on the Images tab.  AAIW's game is a native program on
         # its disk image that never comes into the project, so it has none.
         replace_text=True,
+        translate=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,
@@ -62,6 +63,10 @@ class DutchPinballManufacturer(Manufacturer):
     # PAD-2159: AAIW has no text rows (see replace_text)
     text_empty_hint = ("Extract the game again to read its text. Alice in "
                        "Wonderland has no text to edit here.")
+
+    def game_words(self, assets_dir):
+        from .tbl_text import ProgramWords
+        return ProgramWords()
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import tbl_text

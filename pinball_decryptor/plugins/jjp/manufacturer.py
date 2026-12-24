@@ -228,6 +228,10 @@ class JJPManufacturer(Manufacturer):
         # full_dump knobs.
         asset_filters=True,
         replace_audio=True,
+        # PAD-2402: Translate speaks the callouts. Its other half needs a Text
+        # tab, and there is none: parity: the game program holds the words, and
+        # it is sealed by the USB key.
+        translate=True,
         # PAD-2140: the Default Settings tab - read from a boot of the game on
         # the Emulate tab, carried to the machine by PAD's modes runtime
         # (plugins/jjp/settings.py).

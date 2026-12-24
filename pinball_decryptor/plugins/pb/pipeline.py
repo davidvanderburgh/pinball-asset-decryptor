@@ -8,7 +8,7 @@ import shutil
 import tarfile
 
 from ...core import clonezilla, pad_temp, remote_send_jjp
-from ...core.checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS,
+from ...core.checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS, TRACKING_SIDECARS,
                                generate_checksums, md5_file,
                                note_extract_files, read_checksums)
 from ...core.staged_originals import ORIG_DIR
@@ -583,6 +583,7 @@ class WritePipeline(BasePipeline):
                 # the Text tab's manifest and the app's own folders
                 dirnames[:] = [d for d in dirnames
                                if d not in _NOT_GAME_DIRS]
+                filenames = [f for f in filenames if f not in TRACKING_SIDECARS]
             for fn in filenames:
                 if fn.startswith("."):
                     continue

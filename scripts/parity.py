@@ -170,7 +170,7 @@ CORE_ROWS = [
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348 Stern Spike 2 first
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
-    ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2
+    ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Play statistics", _core("play_stats")),   # PAD-2341 the shots, game lengths and scores of recorded games
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first
@@ -193,9 +193,7 @@ NATIVE = [
 #: open tickets that port a feature to more platforms: row -> [(ticket, [platforms])].
 #: The matrix shows the ticket in the cells it covers. When the ticket ships,
 #: its cells turn into "on" by themselves and the entry here can go.
-PORTS = {
-    "Replace Text": [("PAD-2159", ["SAM", "JJP", "Spooky", "BoF", "DP"])],
-}
+PORTS = {}
 
 
 #: rows a few platforms can't take, for a reason found when the feature was ported:
@@ -207,6 +205,8 @@ CANT = [
      "Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, "
      "and Dutch Pinball's screens are Python code and encoded clips, so there is no "
      "layout file to edit (PAD-2160)"),
+    ("Replace Text", {"JJP"},
+     "a Jersey Jack game's words are in its program, which is sealed by the USB key"),
     ("See it in the game", {"Spike 1"},
      "a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it "
      "is, without the project's edits"),

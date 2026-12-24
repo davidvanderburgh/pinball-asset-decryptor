@@ -239,9 +239,12 @@ class TranscribePipeline(BasePipeline):
     def __init__(self, assets_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
                  model_size="tiny.en", rename_after=False,
-                 music_min_seconds=DEFAULT_MUSIC_MIN_SECONDS):
+                 music_min_seconds=DEFAULT_MUSIC_MIN_SECONDS, sounds=None):
+        """*sounds*: listen to these files (paths below *assets_dir*, any kind the listener opens) instead of every
+        unnamed .wav (PAD-2402)."""
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.assets_dir = assets_dir
+        self.sounds = None if sounds is None else list(sounds)
         self.model_size = model_size
         self.rename_after = rename_after
         self.music_min_seconds = float(music_min_seconds)
@@ -271,7 +274,8 @@ class TranscribePipeline(BasePipeline):
             from . import name_memory
             name_memory.apply_saved_names(self.assets_dir, self._log)
 
-        wavs = _find_wavs(self.assets_dir)
+        wavs = _find_wavs(self.assets_dir) if self.sounds is None else [
+            os.path.join(self.assets_dir, *rel.split("/")) for rel in self.sounds]
         if not wavs and _has_named_wavs(self.assets_dir):
             # Auto-name now over a folder that is named already (PAD-460)
             self._log("  Every sound here already has a name.", "info")

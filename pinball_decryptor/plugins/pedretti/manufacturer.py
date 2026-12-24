@@ -46,6 +46,7 @@ class PedrettiManufacturer(Manufacturer):
         # (pp_text), so none may grow.  Funhouse 2.0's words are drawn from
         # font sheets, not strings.
         replace_text=True,
+        translate=True,
         # TOTAN Remake's decoded display pictures, and Funhouse 2.0's own
         # PNG pictures (PAD-2163)
         replace_image=True,
@@ -139,6 +140,10 @@ class PedrettiManufacturer(Manufacturer):
     text_empty_hint = ("Extract a Tales of the Arabian Nights Remake update "
                        "to edit its text. Funhouse 2.0 has no text to edit "
                        "here.")
+
+    def game_words(self, assets_dir):
+        from .pp_text import ProgramWords
+        return ProgramWords()
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import pp_text

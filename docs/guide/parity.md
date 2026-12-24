@@ -21,7 +21,7 @@ The last row is how much of what could apply each platform has.
 | Replace Audio | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Replace Video | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replace Images | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
-| Replace Text | ✓ | ✓ |  | ✓ |  | ✓ | PAD-2159 | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
+| Replace Text | ✓ | ✓ |  | ✓ |  | ✓ | · | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Scenes | ✓ | ✓ | · |  | · | · | · | · | · | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Color Profile | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Themes |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
@@ -71,7 +71,7 @@ The last row is how much of what could apply each platform has.
 | Emulator boot shown as steps |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Callouts by voice |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | ✓ | · | · |
-| Translate |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
+| Translate | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | See it in the game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Play statistics |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Watch a Blocks mode run |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
@@ -79,7 +79,7 @@ The last row is how much of what could apply each platform has.
 | Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Quiet hours |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Share reel | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 49% | 49% | 23% | 30% | 15% | 53% | 63% | 25% | 58% | 15% | 61% | 86% | 100% | 36% | 83% | 15% | 31% |
+| **Share of what applies** | 51% | 51% | 23% | 32% | 15% | 54% | 66% | 27% | 60% | 15% | 63% | 88% | 100% | 38% | 84% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 
@@ -91,5 +91,6 @@ Why a cell is · (can't apply there):
 - **Insider Connected notice**: only Stern Spike 2 and Spike 3 games have Insider Connected.
 - **Pick while extracting**: these have no Replace tabs to open while an Extract runs.
 - **Scenes**: Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
+- **Replace Text**: a Jersey Jack game's words are in its program, which is sealed by the USB key.
 - **See it in the game**: a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it is, without the project's edits.
 <!-- end of parity matrix -->

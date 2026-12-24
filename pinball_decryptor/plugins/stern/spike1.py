@@ -571,7 +571,8 @@ def extract_text(reader, game_dir, output_dir, log=None):
             log("No game program found next to image.bin; no display text "
                 "extracted.", "warning")
             return 0
-        rows = spike1_text.scan(reader.read_file_bytes(node))
+        raw = reader.read_file_bytes(node)
+        rows = spike1_text.scan(raw)
     except Exception as e:                          # noqa: BLE001
         log("Couldn't read the game program's display text (%s); text "
             "skipped." % e, "warning")
@@ -593,6 +594,8 @@ def extract_text(reader, game_dir, output_dir, log=None):
         log("Couldn't write text/strings.tsv (%s); text skipped." % e,
             "warning")
         return 0
+    from . import line_groups
+    line_groups.keep(raw, output_dir, log)
     # Spike 1 has no mode scenes to read: mark the manifest read so the Text
     # tab doesn't go looking for a Spike 2 card behind it
     _program_modes_read(output_dir, era="spike1")

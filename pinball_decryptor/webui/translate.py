@@ -66,6 +66,7 @@ class TranslateMixin:
 
     _tr = None
     _tr_part = ""
+    _tr_can = staticmethod(T.offered)
 
     def _tr_later(self, fn):
         self.ctx.loop.after(0, fn)
@@ -74,13 +75,13 @@ class TranslateMixin:
         self.set(tr=dict(self.get("tr") or {}, **values))
 
     def _tr_offer(self, mfr):
-        self.set(tr_offered=T.offered(mfr))
+        self.set(tr_offered=self._tr_can(mfr))
 
     # -- open and close ------------------------------------------------------------
     @rpc
     def tr_open(self):
         project = self._tr_project()
-        if not project or not T.offered(self.mfr) or self._tr_blocked():
+        if not project or not self._tr_can(self.mfr) or self._tr_blocked():
             return False
         self.tr_close()
         from ..core import voice_world
@@ -88,10 +89,11 @@ class TranslateMixin:
         if not book.lang:
             book.lang = self._tr_ui_lang()
         self._tr = {"project": project, "book": book, "rows": [], "by": {}, "rev": 0, "stop": False, "model": None,
-                    "speaker": None, "dir": None, "n": 0, "lock": threading.RLock(), "mfr": self.mfr}
+                    "speaker": None, "ear": None, "dir": None, "n": 0, "lock": threading.RLock(), "mfr": self.mfr}
         self.set(tr={"busy": "", "error": "", "said": "", "done": 0, "total": 0, "percent": 0, "rev": 0, "lang": book.lang,
                      "langs": [{"value": k, "label": "%s (%s)" % v if v[0] != v[1] else v[0]} for k, v in T.LANGS.items()],
-                     "why": voice_world.why_not() or "", "download": 0, "heard": None, "voices": [], "need": ""})
+                     "why": voice_world.why_not() or "", "download": 0, "heard": None, "voices": [], "need": "",
+                     "can_listen": self._tr_listens()})
         return self._tr_reload()
 
     def _tr_ui_lang(self):
@@ -103,12 +105,16 @@ class TranslateMixin:
     def _tr_blocked(self):
         return False
 
+    def _tr_listens(self):
+        """Does this window write down what the callouts say itself?"""
+        return False
+
     @rpc
     def tr_close(self):
         tr, self._tr = self._tr, None
         if tr is None:
             return True
-        tr["stop"] = True
+        self._tr_halt(tr)
         self.set(tr=None)
 
         def _run():
@@ -156,8 +162,14 @@ class TranslateMixin:
     def tr_stop(self):
         """Stop the work in progress.  What is done so far is kept."""
         if self._tr is not None:
-            self._tr["stop"] = True
+            self._tr_halt(self._tr)
         return True
+
+    @staticmethod
+    def _tr_halt(tr):
+        tr["stop"] = True
+        if tr["ear"] is not None:
+            tr["ear"].cancel()
 
     def _tr_missing(self, tr):
         from ..core import translate_model
@@ -301,7 +313,8 @@ class TranslateMixin:
                 tr["model"].close()
                 return None
             maker = T.Proposer(lang, stock=tr["mfr"].stock_translations(project, lang), model=tr["model"],
-                               names=T.names_in(said, game_title(project)))
+                               names=T.names_in(said, game_title(project)),
+                               codes=getattr(tr.get("game"), "codes", None))
             saved = shown = time.monotonic()
             error = ""
             for i, row in enumerate(todo):
@@ -333,6 +346,7 @@ class TranslateTextMixin(TranslateMixin):
     """The on-screen lines, on the Text tab."""
 
     _TR_HALF = "text"
+    _tr_can = staticmethod(T.text_offered)
 
     def _tr_project(self):
         return self._text_scan_dir if self._text_rows else ""
@@ -345,7 +359,9 @@ class TranslateTextMixin(TranslateMixin):
             tr["of"] = self._text_rows
             fitter = tr["fitter"] = tr["mfr"].text_fitter(tr["project"])
             shown = tr["mfr"].stock_translations(tr["project"], "en")
-            tr["lines"] = X.lines(list(tr["of"]), shown, fitter, self._locked)
+            game = tr["game"] = tr["mfr"].game_words(tr["project"])
+            tr["lines"] = X.lines(list(tr["of"]), shown, fitter,
+                                  lambda r: self._locked(r) or game.leaves(r))
             tr["rows"] = [{"key": ln.en, "en": ln.en, "n": len(ln.rows), "line": ln, "places": []} for ln in tr["lines"]]
             tr["by"] = {r["key"]: r for r in tr["rows"]}
         return {"need": "" if tr["rows"] else "This game has no lines to translate."}
@@ -366,7 +382,7 @@ class TranslateTextMixin(TranslateMixin):
             return False
         if not e.get("to"):
             return False
-        got = X.land(line, [e["to"]] + list(e.get("short") or ()), tr["book"].lang, tr["fitter"])
+        got = X.land(line, [e["to"]] + list(e.get("short") or ()), tr["book"].lang, tr["fitter"], tr["game"])
         if got is None:
             return False
         state = got["state"]
@@ -446,6 +462,7 @@ class TranslateCalloutsMixin(TranslateMixin):
     """The callouts, on the Audio tab."""
 
     _TR_HALF = "callouts"
+    _tr_can = staticmethod(T.audio_offered)
 
     def _tr_project(self):
         return self._scan_dir if self._by_rel else ""
@@ -453,8 +470,45 @@ class TranslateCalloutsMixin(TranslateMixin):
     def _tr_blocked(self):
         return self._running()
 
+    def _tr_listens(self):
+        return not getattr(self.mfr.capabilities, "transcribe", False)      # the others' Extract tab does it
+
     def _tr_entries(self, tr):
         return tr["book"].callouts
+
+    @rpc
+    def tr_listen(self):
+        """Listen to every sound and write what is said in it to callouts.csv.  No file is renamed: these games find
+        their sounds by name."""
+        if not self._tr_listens():
+            return False
+        rels = sorted((r for r in self._by_rel if r not in self._foreign), key=str.lower)
+
+        def work(tr):
+            from ..core import transcribe
+            end = []
+            ear = tr["ear"] = transcribe.TranscribePipeline(
+                tr["project"], lambda t, level="info": self._tr_later(lambda: self.log(t, level)), lambda i: None, lambda d, t, what="": self._tr_tick(tr, d, t),
+                lambda ok, message, *a: end.append((ok, message)), sounds=rels)
+            try:
+                if tr["stop"]:
+                    return None
+                ear.run()
+            finally:
+                tr["ear"] = None
+            ok, message = end[-1] if end else (False, "")
+            if tr["stop"]:
+                return {"said": "Stopped. Nothing was written down."}
+            if not ok:
+                return {"error": message}
+            with tr["lock"]:
+                tr["rows"], tr["by"] = [], {}
+            out = self._tr_load(tr)
+            with tr["lock"]:
+                for row in tr["rows"]:
+                    self._tr_fill(tr, row)
+            return out
+        return self._tr_job("listen", work)
 
     def _tr_missing(self, tr):
         from ..core import voice_world
@@ -471,6 +525,7 @@ class TranslateCalloutsMixin(TranslateMixin):
 
     def _tr_load(self, tr):
         from ..core import voice_world
+        from ..core.transcribe import CALLOUTS_CSV
         if not tr["rows"]:
             self.stop_all_preview_playback()
             rels = sorted((r for r in self._by_rel if r not in self._foreign), key=str.lower)
@@ -482,7 +537,7 @@ class TranslateCalloutsMixin(TranslateMixin):
             tr["rows"], tr["by"] = rows, {r["key"]: r for r in rows}
         voices = self._tr_voices(tr)
         written = bool(callout_texts(tr["project"]))
-        need = "" if written else "words"
+        need = "" if written or os.path.isfile(os.path.join(tr["project"], CALLOUTS_CSV)) and self._tr_listens() else "words"
         return {"voices": voices, "need": need if need or tr["rows"] else "none",
                 "choices": [{"value": v, "label": "%s (%s)" % (name, what)} for v, name, what in voice_world.VOICES]}
 
@@ -500,10 +555,11 @@ class TranslateCalloutsMixin(TranslateMixin):
                 heard = {find(row): " ".join((got.get(row, "text") or "").split()) for row in got.rows}
             except (OSError, ValueError, csv.Error):
                 heard = {}
-        labels = [(name_memory.split_decode_name(os.path.basename(r)) or ("", os.path.splitext(os.path.basename(r))[0], ""))[1]
-                  or "" for r in rels]
+        named = [name_memory.split_decode_name(os.path.basename(r)) for r in rels]
+        # a file the game itself names ("vo_0231.ogg") says nothing about what is spoken in it; the app never renames one
+        labels = [n[1] if n else os.path.splitext(os.path.basename(r))[0] for r, n in zip(rels, named)]
         out = []
-        for rel, label, (words, sure) in zip(rels, labels, voice_groups.spoken_words(labels)):
+        for rel, n, label, (words, sure) in zip(rels, named, labels, voice_groups.spoken_words(labels)):
             text = heard.get(rel) or ""
             if voice_groups.code_words(label) is not None:
                 sure = not doubtful(text) if text else sure
@@ -511,7 +567,7 @@ class TranslateCalloutsMixin(TranslateMixin):
             elif not text or _CODE_NAME.match(label):
                 continue
             else:
-                if label and not self._words_make(rel, text, label):
+                if n and label and not self._words_make(rel, text, label):
                     text = label
                 sure = not doubtful(text)
             if re.search(r"[^\W\d_]", text):

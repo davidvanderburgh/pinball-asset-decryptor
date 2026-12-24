@@ -710,6 +710,7 @@ another, so you can leave them running overnight.
   location and options you have on the Write tab. **Add another project…**
   lists your other projects. If the file it makes is already there, the app
   asks once, when you add it.
+- **Order:** drag a project, or use its arrows, to build it earlier or later.
 - **Start building** works down the list. Changes you make to a project are
   picked up when its turn comes. Your open project is back when it ends.
 - A build that fails doesn't stop the rest. Neither does one that needs an

@@ -2371,6 +2371,7 @@ HELP_CONTENT = {
         ("Several builds in a row",
          "**Build queue…** builds several projects one after another, so you can leave "
          "them running.\n\n"
+         "- Drag a project, or use its arrows, to build it earlier or later.\n"
          "- A build that fails, or needs an answer from you, doesn't stop the rest.\n"
          "- The computer stays awake until the last one ends, and a desktop notice "
          "tells you about each one."),

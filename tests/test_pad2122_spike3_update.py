@@ -109,17 +109,17 @@ def test_a_card_that_is_not_spike3_or_has_no_key_is_not_one(monkeypatch, tmp_pat
     assert G.spike3_multiboot(str(f)) is False
 
 
-def test_update_on_a_spike3_multiboot_card_says_so_before_any_picker(monkeypatch):
+def test_update_on_a_spike3_multiboot_card_takes_the_multiboot_way(monkeypatch):
+    """PAD-2408: the picker opens, and the card is updated as a multi-boot one, never built as a one-game card."""
     from pinball_decryptor import app as A
-    said, picked = [], []
+    took = []
     monkeypatch.setattr(G, "spike3_multiboot", lambda card: True)
-    monkeypatch.setattr(A.messagebox, "showinfo", lambda t, m: said.append(m))
-    monkeypatch.setattr(A.filedialog, "askopenfilename", lambda **k: picked.append(k) or "")
+    monkeypatch.setattr(A.filedialog, "askopenfilename", lambda **k: "new.raw")
     host = SimpleNamespace(_current_mfr=SimpleNamespace(capabilities=SimpleNamespace(mod_transfer=True)),
-                           window=SimpleNamespace(_running=False))
-    assert A.App._start_machine_update(host, "m1", "", "card.multi.raw") is False
-    assert said == [G.SPIKE3_MULTI_WORDS] and picked == []
-    assert "can't update one in place yet" in said[0] and "Multi-boot tab" in said[0]
+                           window=SimpleNamespace(_running=False), _card_is_multiboot=A.App._card_is_multiboot,
+                           _start_multiboot_update=lambda card, raw, on: took.append((card, raw)) or True)
+    assert A.App._start_machine_update(host, "m1", "", "card.multi.raw") is True
+    assert took == [("card.multi.raw", "new.raw")]
 
 
 def test_the_row_marks_a_spike3_multiboot_card_only_when_newer_code_is_out(monkeypatch, tmp_path):
@@ -133,12 +133,12 @@ def test_the_row_marks_a_spike3_multiboot_card_only_when_newer_code_is_out(monke
     assert SM._multi_s3(str(tmp_path / "gone.raw")) is False
 
 
-def test_the_tooltip_says_a_spike3_multiboot_card_cannot_be_updated_in_place():
+def test_the_tooltip_no_longer_turns_a_spike3_multiboot_card_away():
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "pinball_decryptor" / "webui" / "static" / "js"
           / "shell.js").read_text(encoding="utf-8")
     line = next(ln for ln in js.splitlines() if ln.strip().startswith("update: (r) =>"))
-    assert "r.multi_s3 ?" in line and "can't update one in place yet" in line
+    assert "multi_s3" not in js and "Updates every image of this game on the multi-boot card" in line
 
 
 def _entering(monkeypatch, era_now, spike3_cards):
@@ -188,8 +188,3 @@ def test_spike3_multiboot_card_prints_as_image_0():
     assert _spike3_multi_img0(one) is one
     none = {"data/x": 1}
     assert _spike3_multi_img0(none) is none
-
-
-def test_multiboot_words_name_the_real_button():
-    from pinball_decryptor.core import game_update
-    assert "\"Transfer Mods to New Version\"" in game_update.SPIKE3_MULTI_WORDS

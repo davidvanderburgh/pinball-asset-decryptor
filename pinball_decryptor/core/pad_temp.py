@@ -175,6 +175,8 @@ NAMES = (
     _n("pad_restore_", STERN, "the project read off a card"),
     _n("pad-game-", APP, "game file export"),
     _n("pad-game-code-", APP, "game file code staging"),
+    _n("pad_fh2_", "Pedretti Gaming", "video clips out of the updates beside a Funhouse 2.0 one"),
+    _n("pad-names-", APP, "a recorded game's name tables, while its timeline is read"),
     _n("pad_vidbudget_", APP, "video fitting staging"),
     _n("pad_vidq_", APP, "video quality check / source search clips"),
     _n("pad-encprobe-", APP, "video encoder check"),

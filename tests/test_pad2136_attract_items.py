@@ -169,6 +169,18 @@ def test_the_attract_tab_edits_a_jjp_title(tmp_path, monkeypatch):
         assert len(w.state("attract")["mk"]["items"]) == 1
 
 
+@pytest.mark.parametrize("maker, label, on", [("spooky", "scooby_doo", True), ("spooky", "rob_zombie", False)])
+def test_the_champions_switch_is_there_where_a_mode_has_a_score_table(tmp_path, monkeypatch, maker, label, on):
+    """PAD-2367: score tables work on the other makers' games too, but not on pinHeck's."""
+    from pinball_decryptor.plugins.jjp import maker_attract as MA
+    from pinball_decryptor.plugins.spooky import custom_modes as SM
+    monkeypatch.setenv("PAD_SPOOKY_MODES_DIR", str(tmp_path))
+    label = {"scooby_doo": "scooby_doo-2025.12.01.09", "rob_zombie": "rob_zombie-V026"}[label]
+    assert MA.has_champions(SM, label) is on
+    MA.write(SM, label, [], champions=False)
+    assert MA.read(SM, label)["champions"] is not on
+
+
 # ---- the JJP runtime ---------------------------------------------------------------------------------------
 
 def test_jjp_runtime_parses_without_newer_glibc_calls():

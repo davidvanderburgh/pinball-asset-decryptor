@@ -49,6 +49,13 @@ def test_the_whole_game_type_needs_the_flippers_off(tmp_path):
     assert "type_over 1" in mk.cfg_text(modes, port).splitlines()
 
 
+def test_a_version_whose_flippers_stay_on_refuses_the_whole_game(tmp_path):
+    mk, port, _m, problems = _cfg(tmp_path, "alien-4.1.2", "", "game_type = FINAL\ngame_over = yes\n")
+    assert len(problems) == 1 and "flippers" in problems[0], problems
+    keys = [k for _g, ks in PM.form_groups(port) for k in ks]
+    assert "game_over" not in keys and "game_type" in keys and "score_table" in keys
+
+
 def test_modes_with_no_game_type_write_no_new_line(tmp_path):
     mk, port, modes, _p = _cfg(tmp_path, "queen-2.1G", "", "start = %s\n" % PM.load_port("queen-2.1G")["switches"][2])
     text = mk.cfg_text(modes, port)

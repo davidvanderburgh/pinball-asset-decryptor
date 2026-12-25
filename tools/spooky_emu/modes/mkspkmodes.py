@@ -311,6 +311,8 @@ CANNOT = (                                       # parity: each row says what th
      "the game keeps no score on the screen that a mode's picture covers"),
     (TYPE_KEYS + MENU_KEYS, lambda p: engine(p) == "pinheck",
      "the game has no menu of PAD's while it waits for a player, so there is nowhere to pick a game type"),
+    (("game_over",), lambda p: engine(p) == "freewpc" and not (p.get("addr") or {}).get("flip_off"),
+     "PAD cannot switch the flippers off on that version, so the ball would play on after the mode"),
     (TABLE_KEYS, lambda p: engine(p) == "pinheck",
      "nothing a mode writes there is kept when the power goes off"),
     (MENU_ROW_KEYS, lambda p: engine(p) != "freewpc",    # parity: PB's menu is a list, the others' one line

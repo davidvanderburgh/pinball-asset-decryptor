@@ -29,6 +29,7 @@ import sys
 
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
+from ..jjp import custom_modes as JM   # PAD-2367: the shared keys' labels and defaults
 
 #: the title names, by the plugin's game key
 GAME_NAMES = {"scooby_doo": "Scooby-Doo", "beetlejuice": "Beetlejuice",
@@ -47,7 +48,7 @@ FORM_GROUPS = (
               "complete_points", "use_handicap")),     # PAD-2130
     # PAD-1424: JJP's start rules, lamps, balls and coils (the JJP form's groups)
     ("Starts", ("start_hold", "start_on", "start_after", "start_score", "start_combo", "combo_seconds",
-                "start_count_reset", "start_once", "start_at")),
+                "start_count_reset", "start_once", "start_at", "game_type")),
     ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music",
                 "game_sounds", "music_duck")),            # PAD-2367
     ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop", "hud")),
@@ -63,6 +64,11 @@ FORM_GROUPS = (
                             "inside", "in_place_of")),
     # PAD-2367: a mode for a set of the game's own modes, its board, and rows on PAD's settings page
     ("Wizard mode", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds")),
+    # PAD-2367: a game that is one mode, picked with the flippers in attract, and its table of best totals
+    ("Challenge game and score table", ("game_over", "score_table", "score_table_title", "score_table_at",
+                                        "score_table_picture", "score_table_picture_at", "score_table_panel_color",
+                                        "score_table_title_color", "score_table_line_color", "score_table_font_title",
+                                        "score_table_font_line", "score_table_every", "score_table_seconds")),
     ("Operator settings", ("setting",)),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
@@ -70,7 +76,12 @@ TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", 
               "lamp_color", "lamp_blink", "coil_holds",
               "handicap", "difficulty", "coop", "competition", "practice", "idle_pause",
               "colour_blind", "spoken_scores",   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
-              "setting")                         # PAD-2367
+              "setting",                         # PAD-2367, and how the game type menu looks
+              "game_type_normal", "game_type_title", "game_type_hint", "game_type_at", "game_type_panel_color",
+              "game_type_bar_color", "game_type_title_color", "game_type_item_color", "game_type_pick_color",
+              "game_type_pick_bar_color", "game_type_hint_color", "game_type_font_title", "game_type_font_item",
+              "game_type_font_hint", "game_type_picture", "game_type_picture_at", "game_type_title_at",
+              "game_type_lines_at", "game_type_hint_at")
 
 
 def screen_keys_out(port):
@@ -114,6 +125,8 @@ DEFAULTS = {
     "practice": "off",   # PAD-2132
     "idle_pause": "off",   # PAD-2164
     "colour_blind": "off", "spoken_scores": "off",   # PAD-2138
+    # PAD-2367: JJP's game types and score tables mean the same here
+    **{k: v for k, v in JM.DEFAULTS.items() if k.startswith(("game_type", "game_over", "score_table"))},
 }
 LABELS = {
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
@@ -127,6 +140,7 @@ LABELS = {
     "multiball": "Multiball", "multiball_on": "Multiball balls come on",
     "add_ball": "Add a ball on", "ball_save": "Ball save",
     # PAD-2367: JJP's keys
+    **{k: v for k, v in JM.LABELS.items() if k.startswith(("game_type", "game_over", "score_table"))},
     "auto_launch": "Launch balls by itself", "hold_ball": "Hold the ball when it starts",
     "game_sounds": "The game's own sounds while it runs", "hud": "Keep the game's score on show",
     "music_duck": "Music under callouts (game, light, none, or % kept)",

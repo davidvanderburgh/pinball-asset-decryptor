@@ -175,9 +175,13 @@ def test_form_leaves_out_what_the_screen_cannot_show(sm):
                       "panel_at", "title_at", "value_at", "timer_at")
     assert sm.title_form(ac) == screen + ("lamp_color", "lamp_blink", "coil_holds",
                                           "handicap", "difficulty", "coop", "competition", "practice", "idle_pause",
-                                          "colour_blind", "spoken_scores", "setting")   # PAD-2367, PAD-2130, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+                                          "colour_blind", "spoken_scores", "setting") + tuple(
+                                              k for k in sm.TITLE_FORM if k.startswith("game_type_")
+                                              and k not in sm.screen_keys_out(ac))   # PAD-2367, PAD-2130, PAD-2131, PAD-2132, PAD-2164, PAD-2138
     assert dict(sm.form_groups(rm))["Screen"] == dict(sm.FORM_GROUPS)["Screen"]
-    assert sm.title_form(rm) == sm.TITLE_FORM and sm.title_form(None) == sm.TITLE_FORM
+    # its game type menu shows one line at a time, so there is no row to colour or place
+    assert sm.title_form(rm) == tuple(k for k in sm.TITLE_FORM if k not in sm.mk().MENU_ROW_KEYS)
+    assert sm.title_form(None) == sm.TITLE_FORM
 
 
 # ============================================================================ the runtime's Unity panel

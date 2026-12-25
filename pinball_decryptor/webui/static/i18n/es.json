@@ -2331,7 +2331,7 @@
 "Could not detect game name on the SSD. The partition may not contain a JJP game, or the filesystem layout is unexpected.": "No se pudo detectar el nombre del juego en el SSD. Puede que la partición no contenga un juego de JJP o que la estructura del sistema de archivos sea inesperada.",
 "Could not draw the boot menu: {}.": "No se pudo dibujar el menú de arranque: {}.",
 "Game picture": "Imagen del juego",
-"a game on this multi-boot": "un juego de este multi-boot",
+"a game on this multi-boot": "un juego de este multiarranque",
 "Showing a game's picture instead of the menu: {}.": "Se muestra la imagen de un juego en lugar del menú: {}.",
 "Could not find a Dutch Pinball game partition on the selected drive (tried partitions: {}).": "No se encontró una partición de juego de Dutch Pinball en la unidad seleccionada (particiones probadas: {}).",
 "Could not find a Dutch Pinball game partition on {}.": "No se encontró una partición de juego de Dutch Pinball en {}.",

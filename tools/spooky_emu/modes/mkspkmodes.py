@@ -159,6 +159,12 @@ KEYS = collections.OrderedDict([
     # PAD-2367: its balls and the game's own sounds while it runs
     ("auto_launch", ("yes", "no")), ("hold_ball", ("yes", "no")), ("game_sounds", "game_sounds"),
     ("music_duck", "music_duck"), ("hud", ("no", "yes")),
+    # PAD-2367: a game started on the attract menu to play it, and that game's own high scores
+    ("game_type", "game_type"), ("game_over", ("yes", "no")), ("score_table", "int"), ("score_table_title", "text"),
+    ("score_table_picture", "picture_file"), ("score_table_picture_at", "box"), ("score_table_at", "box"),
+    ("score_table_panel_color", "rgba"), ("score_table_title_color", "rgba"), ("score_table_line_color", "rgba"),
+    ("score_table_font_title", "font"), ("score_table_font_line", "font"),
+    ("score_table_every", "int"), ("score_table_seconds", "int"),
 ])
 #: PAD-1675: the runtimes that play a video mode (libpadvm.so, the engine drawn in software): engine -> the builds of
 #: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
@@ -245,7 +251,9 @@ TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "o
                                       ("attract_item", "attract_item"), ("attract_every", "attract_every"),
                                       ("attract_champions", ("on", "off")),
                                       # PAD-2134: the music mode a pinHeck game plays (it has no menu of PAD's)
-                                      ("musicmode", "musicmode")])
+                                      ("musicmode", "musicmode")]
+                                     # PAD-2367: the attract menu's own words, places, colours and picture
+                                     + [(k, v) for k, v in MJ.TITLE_KEYS.items() if k.startswith("game_type")])
 #: title.cfg keys given on several lines, a line each (PAD-2136)
 TITLE_REPEATABLE = ("attract_item", "setting")
 #: PAD-2367: the engines whose runtime runs each of these keys. Spike 1 and Chicago Gaming (padrules) run none: _PR_WHY
@@ -274,6 +282,11 @@ def hud_at(port):
 #: PAD-2367: the games whose effects and fanfares are two kinds of sound to the runtime (padmix_proc.py)
 SPLIT_SOUNDS = ("houdini",)
 WIZARD_KEYS = ("start_all", "start_all_count")
+#: PAD-2367: game types and their score tables; MENU_ROW_KEYS colour the rows of JJP's list, which the others' menu lacks
+TYPE_KEYS = ("game_type", "game_over")
+MENU_KEYS = tuple(k for k in MJ.TITLE_KEYS if k.startswith("game_type"))
+MENU_ROW_KEYS = ("game_type_bar_color", "game_type_item_color", "game_type_pick_bar_color")
+TABLE_KEYS = tuple(k for k in KEYS if k.startswith("score_table"))
 BOARD_KEYS = ("progress", "progress_picture", "progress_at", "progress_seconds")
 #: PAD-2367: what a title cannot do for a reason of its own: (keys, whether it is so for the port, the reason).
 #: The check's message and the app's form both come from here (keys_not_here, why_not)
@@ -296,9 +309,19 @@ CANNOT = (                                       # parity: each row says what th
      "a mode there has no picture or video that could cover the score"),
     (("hud",), lambda p: not hud_at(p),
      "the game keeps no score on the screen that a mode's picture covers"),
+    (TYPE_KEYS + MENU_KEYS, lambda p: engine(p) == "pinheck",
+     "the game has no menu of PAD's while it waits for a player, so there is nowhere to pick a game type"),
+    (TABLE_KEYS, lambda p: engine(p) == "pinheck",
+     "nothing a mode writes there is kept when the power goes off"),
+    (MENU_ROW_KEYS, lambda p: True,
+     "its menu shows one game type at a time, so it has no other rows and no bar to colour"),
+    (TABLE_KEYS, lambda p: p.get("screen") == "unity_player",
+     "a mode cannot draw on that game's screen while it waits for a player, so the table would never show"),
+    (("game_type_picture", "game_type_picture_at", "score_table_picture", "score_table_picture_at"), lambda p: p.get("screen") in NO_MEDIA_SCREENS,
+     "a mode there can only put text on the screen"),
 )
 #: engines whose runtime shows attract items (PAD-2136): pinHeck's dot-matrix display is run by a chip of
-#: its own and its game has no files; only JJP has challenge score tables for attract_champions to keep out
+#: its own and its game has no files
 ATTRACT_ENGINES = ("proc", "freewpc", "unity", "godot")
 ATTRACT_KEYS = ("attract_item", "attract_every")
 #: what the build writes into the staged title.cfg (never the person's)
@@ -425,8 +448,8 @@ def keys_not_here(port):
         out.add("online")
     if port is not None and (engine(port) not in ATTRACT_ENGINES or port.get("screen") == "unity_player"):
         out.update(ATTRACT_KEYS)                 # PAD-2136
-    if port is not None:
-        out.add("attract_champions")             # PAD-2136: JJP's challenge score tables only
+    if port is not None and (engine(port) not in ATTRACT_ENGINES or port.get("screen") == "unity_player"):
+        out.add("attract_champions")             # parity: no score tables there, TABLE_KEYS' rows in CANNOT say why
     for keys, engines in LAYOUT_ENGINES:         # parity: Spike 1 and Chicago Gaming modes: _PR_WHY has each reason
         if port is not None and engine(port) not in engines:
             out.update(keys)                     # PAD-2367
@@ -527,7 +550,7 @@ def _not_here(k, port, v=""):
     if k == "attract_champions":                  # PAD-2136
         if (v or "").strip().lower() in ("on", ""):
             return None
-        return "attract_champions is not on %s: it has no champion score tables of ours to leave out of attract" % t
+        return "attract_champions is not on %s: a mode has no score table there to leave out of attract" % t
     if k in ATTRACT_KEYS:
         if engine(port) == "pinheck":
             return ("%s is not on %s: its screen is a dot-matrix display run by a chip of its own, and the game "
@@ -697,7 +720,9 @@ def setting_rows(m):
 
 def board_pictures(m):
     """PAD-2367: the files a mode's progress board shows."""
-    out = [m["progress_picture"]] if m.get("progress_picture") else []
+    out = [m[k] for k in ("progress_picture", "score_table_picture") if m.get(k)]
+    if m.get("game_type") and m.get("game_type_picture"):      # title.cfg's
+        out.append(m["game_type_picture"])
     for ln in (m.get("progress") or "").split("\n"):
         out += [w for w in MJ.progress_box(ln.split())[0][1:3] if w not in out]
     return out
@@ -1003,6 +1028,10 @@ def check_modes(mode_dir, port=None, blocks=True):
         v = _int(m.get("start_score") or "")
         if v is not None and v <= 0:
             problems.append("%s: start_score must be above 0" % fn)
+        for k, lo, hi in (("score_table_every", 5, 3600), ("score_table_seconds", 2, 60)):       # PAD-2367
+            v = _int(m.get(k) or "")
+            if v is not None and not lo <= v <= hi:
+                problems.append("%s: %s must be %d-%d seconds" % (fn, k, lo, hi))
         v = _int(m.get("combo_seconds") or "")
         lo = 0 if engine(port) in SPIKE2_ENGINES else 1        # PAD-1508: 0 = no time limit
         if v is not None and not lo <= v <= 60:
@@ -1054,6 +1083,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     asked_by_others(modes, problems)
     problems.extend(MJ.start_needs_problems(modes))
     problems.extend(MJ.inside_problems(modes))
+    problems.extend(MJ.game_type_problems(modes))                                    # PAD-2367
     if engine(port) in ("pinheck", "padrules"):         # PAD-2130/2162: the build works the levels out
         for m in modes:
             m["_title"] = title

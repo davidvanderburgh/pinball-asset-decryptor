@@ -559,6 +559,7 @@ def _join(main):
     pm.load_comp(title)                             # PAD-2357: competition
     pm.load_idle(title)                             # PAD-2164: the Inactivity Pauses Timers row, before the runtime
     pm.load_practice(title)                         # PAD-2357: practice games
+    pm.load_types(title, modes, pm.MODE_DIR)        # PAD-2367: game types and their score tables
     pm.load_sound_rows()                            # PAD-2358: music modes, the operator's saved rows
     pm.AT_CLIPS = ("cdmd",)                         # PAD-2358: a clip is one of the game's own kind
     at = pm.load_attract(title, pm.MODE_DIR)
@@ -652,9 +653,27 @@ def make_page(g):
         # the colour DMD is narrower than a screen: shorter help lines
         PAGE_HELP = ("LEFT: NEXT   RIGHT: CHANGE", "BOTH: SAVE AND CLOSE")
         PR_HELP = ("FLIPPERS: CHOOSE", "START: PLAY")
+        ST_HELP = "FLIPPERS: CHOOSE - BOTH: TAKE IT"
 
-        def pad_show(self, title, value, lines):
-            self.layer = dp_lines(self, title, value, [t for t, _colour in lines])
+        def pad_show(self, title, value, lines, look=None, hint=""):
+            self.shows = ""
+            if look and any(pm.place(look, k) for k in ("panel_at", "title_at", "value_at", "timer_at")):    # PAD-2367
+                self.layer = dp_boxes(self, pm.place(look, "panel_at"), [
+                    (title, look.get("font_title"), pm.place(look, "title_at") or (0, 0, 100, 40)),
+                    (value, look.get("font_value"), pm.place(look, "value_at") or (0, 40, 100, 36)),
+                    (hint, look.get("font_timer"), pm.place(look, "timer_at") or (0, 78, 100, 22))])
+                return
+            self.layer = dp_lines(self, title, value, [t for t, _colour in lines] + [x for x in hint.split(" - ") if x])
+
+        def pad_table(self, t, lit):
+            """PAD-2367: a score table, in the game's own fonts and their colours; the new place has a mark."""
+            look, n = pm.st_look(t), float(t["places"])
+            texts = [(pm.st_title(t), look["font_title"], (3, 2, 94, 17))]
+            for i, (total, who) in enumerate(t["rows"]):
+                y, h = 21 + 77 * i / n, 77 / n * 0.92
+                texts += [((">%d." if i == lit else "%d.") % (i + 1), look["font_value"], (2, y, 14, h)),
+                          (who, look["font_value"], (18, y, 26, h)), (pm.commas(total), look["font_value"], (46, y, 52, h))]
+            self.layer = dp_boxes(self, pm.place(look, "panel_at"), texts)
 
         def pad_clear(self):
             self.layer = None
@@ -735,7 +754,7 @@ def _practice_balls(cls, main):
         return
 
     def get_balls_per_game(self, *a, **k):
-        if self is main and _pm().PRACTICE["game"] is not None and getattr(self, "ball", 0):
+        if self is main and _pm().pr_plays() is not None and getattr(self, "ball", 0):
             return self.balls_per_game
         return orig(self, *a, **k)
     cls.get_balls_per_game = get_balls_per_game
@@ -854,6 +873,27 @@ def _font_for(rt, name, names, text, w, h):
         if b - a <= h and _font(rt, n).size(text)[0] <= w and (_font_ink(best) != (a, b) or n == name):
             best = n
     return best
+
+
+def dp_boxes(mode, at, texts):
+    """PAD-2367: an opaque screen of (text, wanted font, box in percent of the panel *at*) texts, each fitted to its box."""
+    import dp
+    names = _fonts()
+    w, h = _display_size(_state["main"])
+    px, py, pw, ph = [a * b / 100.0 for a, b in zip(at or (0, 0, 100, 100), (w, h, w, h))]
+    layers = []
+    for text, want, b in texts:
+        if not text:
+            continue
+        bx, by, bw, bh = px + pw * b[0] / 100.0, py + ph * b[1] / 100.0, pw * b[2] / 100.0, ph * b[3] / 100.0
+        name = _font_for(mode, _pick_font(want, names, TEXT_FONT), names, text, bw, bh)
+        ink = _font_ink(name)
+        t = dp.TextLayer(int(bx + bw / 2), int(by + (bh - (ink[1] - ink[0])) / 2) - ink[0], _font(mode, name), justify="center")
+        t.set_text(str(text))
+        layers.append(t)
+    layer = dp.GroupedLayer(w, h, layers)
+    layer.opaque = True
+    return layer
 
 
 def dp_placed(rt, m, secs, names, big, small, w, h):

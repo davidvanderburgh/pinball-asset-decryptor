@@ -91,7 +91,8 @@ def test_spooky_says_why_pinheck_and_alice_cooper_cannot():
     assert "attract_item" in sk.keys_not_here({"engine": "pinheck"})
     assert "attract_item" in sk.keys_not_here({"engine": "unity", "screen": "unity_player"})
     assert "attract_item" not in sk.keys_not_here({"engine": "godot"})
-    assert "attract_champions" in sk.keys_not_here({"engine": "godot"})
+    assert "attract_champions" not in sk.keys_not_here({"engine": "godot"})             # PAD-2367: its score tables
+    assert "attract_champions" in sk.keys_not_here({"engine": "pinheck"})
     why = sk._not_here("attract_item", {"engine": "pinheck"}, "x")
     assert why and "dot" in why.lower()
 

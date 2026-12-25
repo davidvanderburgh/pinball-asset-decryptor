@@ -435,6 +435,8 @@ class Mix(object):
                              "%d seconds are up" % HOLD_MAX)
             return
         m = next((m for m in self.rt.pad_modes if m["running"] and m.get("launch") and m.get("mb_served")), None)
+        if m is None and hasattr(self.rt, "pr_drain"):
+            m = self.rt.pr_drain()                  # a challenge game that is over: a ball in the lane goes too
         if m is None or not live:
             self.lane = [0.0, 0, 0.0]
             return

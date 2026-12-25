@@ -1026,7 +1026,7 @@ def page_wanted():
     result, spoken scores)."""
     # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134, PAD-2164, PAD-2138
     return bool(LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or COMP["on"] or SAVED["on"] or PRACTICE["on"]
-                or IDLE["on"] or SETTINGS["rows"] or snd_rows_on() or ac_any())
+                or IDLE["on"] or SETTINGS["rows"] or snd_rows_on() or ac_any() or TYPES["items"])
 
 
 def join(game, mode_dir=None):
@@ -1051,6 +1051,7 @@ def join(game, mode_dir=None):
     load_comp(title)                                     # PAD-2131: after the rows its save writes back
     load_idle(title)                                     # PAD-2164
     load_practice(title)                                 # PAD-2132
+    load_types(title, modes, mode_dir or MODE_DIR)       # PAD-2367
     try:
         hook_leds(game)                                  # PAD-2138: the game's colours and ours
     except Exception:
@@ -1484,6 +1485,176 @@ def pr_picks(modes):
 
 def pr_label(m):
     return (m.get("title") or m["name"]).upper()
+
+
+# ============================================================================ game types and score tables (PAD-2367)
+# A mode with a game_type line is a line of its own on the menu practice mode uses.  A game started on it starts the mode
+# on each player's first ball; with game_over = yes that ball is the player's last, as in a practice game, but its scores
+# count.  score_table keeps the best mode totals of those games in a file beside the settings, takes a new place's
+# initials after the game, and shows the table in attract.
+GT_MAX = 9
+ST_IDLE = 20.0                  # no press for this long: the initials are taken as they are
+ST_FIRST = 15.0                 # the first table, this long into attract
+ST_REPEAT, ST_RUN = 0.6, 0.12   # a flipper held this long runs through the letters, one each ST_RUN
+ST_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <"      # < takes the last letter back
+TYPES = {"items": [], "title": {}, "look": {}, "game": None, "over": False, "had": set(), "tables": [], "best": {},
+         "new": [], "pics": {}, "dir": ""}
+
+
+def gt_text(key, stock=""):
+    return (TYPES["title"].get(key) or "").strip() or stock
+
+
+def load_types(title, modes, d):
+    """The modes' game_type and score_table lines (after load_levels, which knows where the settings are)."""
+    TYPES.update(items=[], title=title, look={}, game=None, over=False, had=set(), tables=[], best={}, new=[], pics={},
+                 dir=d)
+    for m in modes:
+        c = m["cfg"]
+        if not (c.get("game_type") or "").strip() or len(TYPES["items"]) >= GT_MAX:
+            continue
+        TYPES["items"].append(m)
+        places = min(10, to_int(c.get("score_table"), 0))
+        if places <= 0:
+            continue
+        path = os.path.join(os.path.dirname(LEVELS["path"] or settings_path(d)),
+                            "pad_scores_%s.txt" % os.path.splitext(m["file"])[0])
+        t = {"m": m, "places": places, "rows": [], "every": max(5, to_int(c.get("score_table_every"), 45)),
+             "secs": max(2, to_int(c.get("score_table_seconds"), 8)), "next": 0.0, "path": path}
+        if os.path.isfile(path):
+            try:
+                t["rows"] = st_parse(_read(path), places)
+            except Exception:
+                log("score table: %s cannot be read; it starts empty" % path)
+        TYPES["tables"].append(t)
+    if not TYPES["items"]:
+        return
+    look = {"panel_color": gt_text("game_type_panel_color", "000000e0"), "title_color": gt_text("game_type_title_color", "ffdc00"),
+            "value_color": gt_text("game_type_pick_color", "ffffff"), "timer_color": gt_text("game_type_hint_color", "c8c8c8")}
+    for k, v in (("panel_at", "game_type_at"), ("title_at", "game_type_title_at"), ("value_at", "game_type_lines_at"),
+                 ("timer_at", "game_type_hint_at"), ("font_title", "game_type_font_title"),
+                 ("font_value", "game_type_font_item"), ("font_timer", "game_type_font_hint")):
+        look[k] = gt_text(v)
+    TYPES["look"] = look
+    log("game types: %d on the menu, %d with a score table" % (len(TYPES["items"]), len(TYPES["tables"])))
+
+
+def st_put(rows, total, who, places):
+    """A total into the rows; the older of two equal ones stays above -> its place from 0, or -1."""
+    i = 0
+    while i < len(rows) and rows[i][0] >= total:
+        i += 1
+    if total <= 0 or i >= places:
+        return -1
+    rows.insert(i, [total, who])
+    del rows[places:]
+    return i
+
+
+def st_parse(text, places):
+    """"<total> <initials>" a line -> [[total, initials]], best first."""
+    out = []
+    for s in text.splitlines():
+        n, _sp, who = s.strip().partition(" ")
+        if n.isdigit():
+            st_put(out, int(n), who.strip()[:3], places)
+    return out
+
+
+def st_save(t):
+    try:
+        tmp = t["path"] + ".tmp"
+        with open(tmp, "w") as f:
+            f.write("# PAD score table of %s: a total and its initials a line, best first\n" % t["m"]["name"])
+            for n, who in t["rows"]:
+                f.write("%d %s\n" % (n, who))
+        getattr(os, "replace", os.rename)(tmp, t["path"])
+        log("score table: saved to %s" % t["path"])
+    except Exception as e:
+        log("score table: NOT saved (%s)" % e)
+
+
+def st_title(t):
+    c = t["m"]["cfg"]
+    return (c.get("score_table_title") or "").strip() or t["m"]["name"].upper() + " HIGH SCORES"
+
+
+def st_look(t):
+    """A table's panel as a mode's panel keys: its place, its colours and its fonts."""
+    c = t["m"]["cfg"]
+    return {"panel_at": (c.get("score_table_at") or "").strip() or "20 8 60 84",
+            "panel_color": c.get("score_table_panel_color") or "000000c8",
+            "title_color": c.get("score_table_title_color") or c.get("title_color") or "ffffff",
+            "value_color": c.get("score_table_line_color") or c.get("value_color") or "ffdc00",
+            "font_title": c.get("score_table_font_title") or c.get("font_title") or "",
+            "font_value": c.get("score_table_font_line") or c.get("font_value") or ""}
+
+
+def st_attract_off():
+    """title.cfg attract_champions = off: a table shows only when a place was just made."""
+    return gt_text("attract_champions", "on").lower() in ("off", "no")
+
+
+def pr_active():
+    return PRACTICE["on"] and PRACTICE["en"]
+
+
+def pr_items(modes):
+    """The menu's lines: a normal game, the game types, then practice on each mode -> [(kind, mode, words)]."""
+    ty = TYPES["items"]
+    out = [("", None, gt_text("game_type_normal", "NORMAL GAME") if ty else "NORMAL GAME")]
+    out += [("type", m, m["cfg"]["game_type"].strip()) for m in ty]
+    if pr_active():
+        out += [("practice", m, ("PRACTICE: " if ty else "") + pr_label(m)) for m in pr_picks(modes)]
+    return out
+
+
+def pr_item(modes, sel):
+    it = pr_items(modes)
+    return it[sel] if 0 < sel < len(it) else it[0]
+
+
+def pr_plays():
+    """The mode whose end ends the ball: the practice game's, or a game type's with game_over = yes."""
+    return TYPES["game"] if TYPES["over"] else PRACTICE["game"]
+
+
+def table_layer(game, t, lit):
+    """A score table: its title in the top of its panel, a row a place under it."""
+    from procgame import dmd
+    look = st_look(t)
+    W, H = _display_size(game)
+    x0, y0, w, h = [int(a * b / 100.0) for a, b in zip(place(look, "panel_at"), (W, H, W, H))]
+    w, h = max(8, w), max(8, h)
+    frame = dmd.Frame(w, h)
+    frame.fill_rect(0, 0, w, h, colour(look["panel_color"], (0, 0, 0, 200)))
+    f = _font(game, look["font_title"])
+    if f is not None:
+        size, (tw, th) = _fit(f, st_title(t), int(w * 0.92), max(10, int(h * 0.14)), max(1, int(h * 0.14)))
+        f.draw(frame, st_title(t), int((w - tw) / 2), int(h * 0.03 + (h * 0.14 - th) / 2), colour(look["title_color"])[:3],
+               None, font_size=size)
+    f = _font(game, look["font_value"])
+    row = h * 0.76 / t["places"]
+    cells = [("%d." % (i + 1), who, commas(n)) for i, (n, who) in enumerate(t["rows"])]
+    if f is not None:
+        size = max(6, int(min(row * 0.68, h * 0.12, w * 0.055)))
+        for c in cells:
+            for text, part in zip(c, (0.12, 0.28, 0.44)):
+                if text:
+                    size = min(size, _fit(f, text, int(w * part), size)[0])
+        for i, c in enumerate(cells):
+            col = colour(look["value_color"])[:3]
+            if i == lit:
+                col = (255, 255, 255) if tuple(col) != (255, 255, 255) else (255, 220, 0)
+            for k, text in enumerate(c):
+                if not text:
+                    continue
+                _s, (tw, th) = _fit(f, text, w, size)
+                x = w * (0.05, 0.20, 0.95)[k] - (tw if k == 2 else 0)
+                f.draw(frame, text, int(x), int(h * 0.20 + row * i + (row - th) / 2), col, None, font_size=size)
+    layer = dmd.FrameLayer(opaque=False, frame=frame)
+    layer.set_target_position(x0, y0)
+    return layer
 
 
 def load_practice(title):
@@ -2218,6 +2389,8 @@ def _page_class(base):
             self.layer = None
             self.co_until, self.co_drawn = 0.0, None        # PAD-2137: co-op's result in attract
             self.pr_held, self.pr_last, self.pr_chord, self.pr_opening = None, 0.0, False, False   # PAD-2132
+            self.st_cur, self.st_until, self.st_in, self.shows = None, 0.0, False, ""        # PAD-2367: a score table
+            self.st_begin()
             if not (self.left and self.right):
                 log("settings page: no flipper buttons found (left %s, right %s); title.cfg's levels only" % (
                     self.left, self.right))
@@ -2284,8 +2457,10 @@ def _page_class(base):
                 now = time.time()
                 if COOP["on"] and not self.open:
                     self.co_tick(now)
-                if PRACTICE["on"]:
+                if PRACTICE["on"] or TYPES["items"]:
                     self.pr_tick(now)                       # PAD-2132
+                if TYPES["tables"]:
+                    self.st_tick(now)                       # PAD-2367
                 if ac_any():
                     ac_tick(now, self)                      # PAD-2138
                 if self.open:
@@ -2321,11 +2496,15 @@ def _page_class(base):
         #: the settings page's help lines, and the practice menu's
         PAGE_HELP = ("LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE", "BOTH FLIPPERS: SAVE AND CLOSE")
         PR_HELP = ("FLIPPERS: CHOOSE   START: PLAY",)
+        ST_HELP = "FLIPPERS: CHOOSE   BOTH: TAKE IT"
+        GT_HINT = "FLIPPERS TO CHOOSE - START TO PLAY"
 
-        def pad_show(self, title, value, lines):
-            """A title, a value under it and up to a few (text, colour) lines, on black over the game's attract.
+        def pad_show(self, title, value, lines, look=None, hint=""):
+            """A title, a value under it and up to a few (text, colour) lines, on black over the game's attract, or in
+            *look*'s colours and places with *hint* where a mode's seconds go (PAD-2367).
             A game on another framework draws its own way (PAD-2357)."""
-            fake = {"cfg": {"panel_color": "000000"}, "total": 0, "title": title}
+            fake = {"cfg": look or {"panel_color": "000000"}, "total": 0, "title": title, "hint": hint}
+            self.shows = ""
             scr = (True, value, dict(enumerate(lines)))
             tcp = unity_client(self.game)
             if tcp is not None:
@@ -2345,7 +2524,7 @@ def _page_class(base):
             rt = _state.get("runtime")
             if rt is None:
                 return
-            if not (P["en"] and self.left):
+            if not ((pr_active() or TYPES["items"]) and self.left):
                 if P["open"]:
                     self.pr_close("Practice Mode is Off")
                 return
@@ -2360,9 +2539,11 @@ def _page_class(base):
                 return
             if P["again_at"] > 0 and now >= P["again_at"]:
                 P["again_at"], P["game"] = 0.0, None
-                picks = pr_picks(rt.pad_modes)
-                i = picks.index(P["again"]) if P["again"] in picks else -1
-                self.pr_open(rt, i + 1, "the practice game is over - Start plays it again")
+                at = [i for i, x in enumerate(pr_items(rt.pad_modes)) if x[0] == "practice" and x[1] is P["again"]]
+                self.pr_open(rt, at[0] if at else 0, "the practice game is over - Start plays it again")
+                return
+            if TYPES["new"]:                    # PAD-2367: the flippers pick a player's initials
+                self.pr_held = None
                 return
             l, r = self.down.get(self.left), self.down.get(self.right)
             if not P["open"]:
@@ -2384,7 +2565,7 @@ def _page_class(base):
             P = PRACTICE
             P["open"], P["sel"], P["armed"] = True, sel, 0
             self.pr_last, self.pr_chord = time.time(), False
-            log("practice: menu OPEN (%s), %d of ours: %s" % (why, len(pr_picks(rt.pad_modes)), self.pr_name(rt)))
+            log("practice: menu OPEN (%s), %d of ours: %s" % (why, len(pr_items(rt.pad_modes)) - 1, self.pr_name(rt)))
             self.pr_draw(rt)
 
         def pr_close(self, why):
@@ -2396,9 +2577,7 @@ def _page_class(base):
             log("practice: menu closed (%s)" % why)
 
         def pr_name(self, rt):
-            picks = pr_picks(rt.pad_modes)
-            s = PRACTICE["sel"]
-            return pr_label(picks[s - 1]) if 0 < s <= len(picks) else "NORMAL GAME"
+            return pr_item(rt.pad_modes, PRACTICE["sel"])[2]
 
         def pr_release(self, sw):
             """A flipper let go while the menu is up: right = next, left = previous; not the opening hold or a chord."""
@@ -2410,7 +2589,7 @@ def _page_class(base):
                 if not (self.down.get(self.left) or self.down.get(self.right)):
                     self.pr_opening = self.pr_chord = False
                 return None
-            n = len(pr_picks(rt.pad_modes)) + 1
+            n = len(pr_items(rt.pad_modes))
             PRACTICE["sel"] = (PRACTICE["sel"] + (1 if sw.name == self.right else n - 1)) % n
             log("practice: %s" % self.pr_name(rt))
             self.pr_draw(rt)
@@ -2418,10 +2597,163 @@ def _page_class(base):
 
         def pr_draw(self, rt):
             try:
-                self.pad_show("PRACTICE  (%d of %d)" % (PRACTICE["sel"] + 1, len(pr_picks(rt.pad_modes)) + 1),
+                if TYPES["items"]:                              # PAD-2367
+                    hint = gt_text("game_type_hint", self.GT_HINT)
+                    self.pad_show("%s  (%d of %d)" % (gt_text("game_type_title", "GAME TYPE"), PRACTICE["sel"] + 1,
+                                                      len(pr_items(rt.pad_modes))),
+                                  self.pr_name(rt), [], TYPES["look"], "" if hint.lower() == "none" else hint)
+                    if gt_text("game_type_picture"):
+                        self.layer = self.pad_under(self.layer, TYPES["dir"], gt_text("game_type_picture"),
+                                                    gt_text("game_type_picture_at"))
+                    return
+                self.pad_show("PRACTICE  (%d of %d)" % (PRACTICE["sel"] + 1, len(pr_items(rt.pad_modes))),
                               self.pr_name(rt), [(t, 0xffffff) for t in self.PR_HELP])
             except Exception:
                 log("practice: drawing failed: %s" % traceback.format_exc())
+
+        # ------------------------------------------------------------ score tables (PAD-2367)
+        def st_begin(self):
+            self.st_typed, self.st_at, self.st_last = "", 0, time.time()
+            self.st_l = self.st_r = self.st_drawn = None
+            self.st_both, self.st_step = False, 0.0
+
+        def st_enter(self, why):
+            """The first place made goes into its table, as typed so far."""
+            t, p, total = TYPES["new"].pop(0)
+            who = self.st_typed.strip() or "---"
+            i = st_put(t["rows"], total, who, t["places"])
+            if i >= 0:
+                log('score table: player %d\'s %d entered as "%s": place %d (%s)' % (p + 1, total, who, i + 1, why))
+                st_save(t)
+            self.st_begin()
+            if not TYPES["new"]:
+                self.st_show(t, i)
+
+        def st_game_start(self):
+            while TYPES["new"]:                 # Start was pressed before the initials were in: kept as they are
+                self.st_enter("a new game started")
+            self.st_hide()
+
+        def st_up(self):
+            return bool(TYPES["new"]) or self.st_cur is not None
+
+        def st_show(self, t, lit):
+            if not t["rows"]:
+                return
+            self.st_cur, self.st_until = t, time.time() + t["secs"]
+            log('score table: "%s" shown (%d places)' % (t["m"]["name"], len(t["rows"])))
+            try:
+                self.pad_table(t, lit)
+                self.shows = "table"
+            except Exception:
+                log("score table: drawing failed: %s" % traceback.format_exc())
+
+        def st_hide(self):
+            if self.st_cur is not None:
+                self.st_cur["next"] = time.time() + self.st_cur["every"]
+                self.st_cur = None
+            if self.shows:                      # not when another screen of ours has taken its place
+                self.pad_clear()
+                self.shows = ""
+
+        def st_tick(self, now):
+            rt = _state.get("runtime")
+            g = self.game
+            free = not (self.open or PRACTICE["open"] or _in_game(g) or self.co_drawn is not None
+                        or COOP.get("result") is not None or getattr(rt, "pad_video", None) is not None
+                        or _service_on(g) or _entering_initials(g))
+            if not free:
+                self.st_hide()
+                self.st_in = self.st_in and not _in_game(g)
+                self.st_drawn, self.st_last = None, now
+                return
+            if not self.st_in:
+                self.st_in = True
+                for t in TYPES["tables"]:
+                    t["next"] = now + ST_FIRST
+            at = _state.get("attract")
+            if TYPES["new"]:
+                if at is not None:
+                    at.stop("a player's initials")
+                self.st_pick(now)
+                return
+            if self.st_cur is not None:
+                if now >= self.st_until:
+                    self.st_hide()
+                return
+            if (at is not None and at.cur >= 0) or st_attract_off():
+                return
+            for t in TYPES["tables"]:
+                if now >= t["next"]:
+                    t["next"] = now + t["every"]
+                    self.st_show(t, -1)
+                    if self.st_cur is not None:
+                        return
+
+        def st_pick(self, now):
+            """The initials: left and right flipper step through the letters, both together take one."""
+            l, r, step = bool(self.down.get(self.left)), bool(self.down.get(self.right)), 0
+            if l and r:
+                self.st_both = True
+            if (l and self.st_l is None) or (r and self.st_r is None):
+                self.st_last, self.st_step = now, now + ST_REPEAT
+            elif not self.st_both and l != r and now >= self.st_step:
+                self.st_step, self.st_last, step = now + ST_RUN, now, 1 if r else -1
+            if not l and not r and (self.st_l is not None or self.st_r is not None):
+                if self.st_both:
+                    self.st_both = False
+                    c = ST_LETTERS[self.st_at]
+                    self.st_typed = self.st_typed[:-1] if c == "<" else self.st_typed + c
+                    if len(self.st_typed) >= 3:
+                        self.st_enter("all three letters")
+                        return
+                elif now - max(self.st_l or 0.0, self.st_r or 0.0) < ST_REPEAT:
+                    step = 1 if self.st_r is not None else -1
+            self.st_l = (now if self.st_l is None else self.st_l) if l else None
+            self.st_r = (now if self.st_r is None else self.st_r) if r else None
+            self.st_at = (self.st_at + step) % len(ST_LETTERS)
+            if now - self.st_last >= ST_IDLE:
+                self.st_enter("%d s with no press" % ST_IDLE)
+                return
+            t, p, total = TYPES["new"][0]
+            c = ST_LETTERS[self.st_at]
+            key = (p, total, self.st_typed, c)
+            if key == self.st_drawn:
+                return
+            self.st_drawn = key
+            out = list(self.st_typed) + ["[%s]" % ("_" if c == " " else c)]
+            out += ["-"] * (3 - len(out))
+            look = dict((k, v) for k, v in t["m"]["cfg"].items() if k in (
+                "panel_color", "title_color", "value_color", "timer_color", "font_title", "font_value", "font_timer"))
+            i = st_put(list(t["rows"]), total, "", t["places"])
+            try:
+                self.pad_show("PLAYER %d - PLACE %d" % (p + 1, i + 1), "  ".join(out), [], look, self.ST_HELP)
+                self.shows = "initials"
+            except Exception:
+                log("score table: drawing failed: %s" % traceback.format_exc())
+
+        def pad_under(self, layer, d, pic, at):
+            """*layer* over a picture of the mode folder in its box, or *layer* alone."""
+            if not (pic or "").strip():
+                return layer
+            from procgame import dmd
+            W, H = _display_size(self.game)
+            key = (pic, at)
+            if key not in TYPES["pics"]:
+                TYPES["pics"][key] = None
+                try:
+                    f = dmd.Animation().load(os.path.join(d, pic.strip())).frames[0]
+                    TYPES["pics"][key] = _state["runtime"]._pad_place(
+                        dmd, dmd.FrameLayer(opaque=False, frame=f), box(at or "0 0 100 100"), W, H, f.width, f.height, frame=f)
+                except Exception:
+                    log("picture %s failed: %s" % (pic, traceback.format_exc()))
+            under = TYPES["pics"][key]
+            return layer if under is None else dmd.GroupedLayer(W, H, [under, layer], opaque=False)
+
+        def pad_table(self, t, lit):
+            c = t["m"]["cfg"]
+            self.layer = self.pad_under(table_layer(self.game, t, lit), t["m"].get("dir") or TYPES["dir"],
+                                        c.get("score_table_picture"), c.get("score_table_picture_at"))
 
         def page_open(self):
             if PRACTICE["open"]:
@@ -2654,6 +2986,8 @@ def _attract_class(base):
         def tick(self, t):
             page = _state.get("page")
             page_open = page is not None and getattr(page, "open", False)
+            if self.cur < 0 and page is not None and (PRACTICE["open"] or page.st_up()):
+                return                                  # PAD-2367: the menu, a player's initials or a score table is up
             if _in_game(self.game) or _service_on(self.game) or page_open:
                 if self.cur >= 0:
                     self.stop("the settings page opened" if page_open else
@@ -3238,20 +3572,25 @@ def _runtime_class(base):
             P = PRACTICE
             sel = P["sel"] if P["open"] else P["armed"]
             P.update(armed=0, again_at=0.0, game=None, flip_off=False, started=False, ball_at=0.0, end_at=0.0)
-            if P["on"] and P["en"] and sel > 0:
-                picks = pr_picks(self.pad_modes)
-                if sel <= len(picks):
-                    P["game"] = picks[sel - 1]
             pg = _state.get("page")
+            if pg is not None:
+                pg.st_game_start()                  # PAD-2367
+            TYPES.update(game=None, over=False, had=set(), best={})
+            kind, m, words = pr_item(self.pad_modes, sel)
+            if kind == "practice":
+                P["game"] = m
+            elif kind == "type":
+                TYPES["game"], TYPES["over"] = m, (m["cfg"].get("game_over") or "no").strip().lower() == "yes"
+                log('game type: "%s" picked%s' % (words, " - each player has one ball at it" if TYPES["over"] else ""))
             if P["open"] and pg is not None:
-                pg.pr_close("a practice game" if P["game"] is not None else "a normal game")
+                pg.pr_close("a practice game" if kind == "practice" else "a game type" if kind else "a normal game")
             if P["game"] is not None:
                 log('practice: "%s" picked - a practice game (ball save %d s, auto quit %d s)' % (
                     pr_label(P["game"]), P["save"], P["quit"]))
 
         def pr_last_ball(self):
             P = PRACTICE
-            if P["game"] is None:
+            if pr_plays() is None:
                 return
             g = self.game
             ball = to_int(str(getattr(g, "ball", 0)), 0)
@@ -3262,20 +3601,31 @@ def _runtime_class(base):
                 log("practice: the player's last ball (ball %d, the game had %s)" % (ball, P["old_balls"]))
 
         def pr_ball_start(self):
-            P = PRACTICE
-            m = P["game"]
+            P, T = PRACTICE, TYPES
+            if T["game"] is not None and not T["over"]:     # PAD-2367: a game type's mode, on each player's first ball
+                p = _player_index(self.game)
+                if to_int(str(getattr(self.game, "ball", 0)), 0) == 1 and p not in T["had"] and not T["game"]["running"]:
+                    T["had"].add(p)
+                    self.pad_start(T["game"])
+                return
+            m = pr_plays()
             if m is None:
                 return
             now = time.time()
             P.update(ball_at=now, flip_at=now, end_at=0.0, started=False)
             if not m["running"]:
                 self.pad_start(m)
-            if P["save"] > 0:
+                P["started"] = bool(m["running"])
+            if P["save"] > 0 and not T["over"]:
                 self.pad_ball_save(m, P["save"])
+
+        def pr_drain(self):
+            """The mode of a game type whose ball is over, or None: a ball in the shooter lane is sent out to drain."""
+            return TYPES["game"] if TYPES["over"] and PRACTICE["flip_off"] else None
 
         def pr_tick(self, now):
             P = PRACTICE
-            m = P["game"]
+            m = pr_plays()
             if m is None or P["ball_at"] <= 0 or not self.ball_live:
                 return
             if P["flip_off"]:
@@ -3294,7 +3644,7 @@ def _runtime_class(base):
             why = None
             if P["end_at"] and now - P["end_at"] >= PR_END_QUIET:
                 why = "the mode is over"
-            elif P["quit"] > 0 and now - P["flip_at"] >= P["quit"]:
+            elif not TYPES["over"] and P["quit"] > 0 and now - P["flip_at"] >= P["quit"]:
                 why = "no flipper for %d s" % P["quit"]
             if why is None:
                 return
@@ -3303,12 +3653,19 @@ def _runtime_class(base):
                 self.game.enable_flippers(False)
             except Exception:
                 log("practice: the flippers would not go off: %s" % traceback.format_exc())
+            if TYPES["over"]:                       # PAD-2367: nothing brings the ball back
+                try:
+                    bs = getattr(self.game, "ball_save", None)
+                    if bs is not None and bs.is_active():
+                        bs.disable()
+                except Exception:
+                    log("game type: the ball save would not end: %s" % traceback.format_exc())
             log("practice: %s - the flippers are off, the ball drains" % why)
 
         def pr_ball_end(self):
             P = PRACTICE
             P["ball_at"] = 0.0
-            if P["game"] is not None:           # PAD-2357: an extra ball won in it would play the last ball again
+            if pr_plays() is not None:          # PAD-2357: an extra ball won in it would play the last ball again
                 try:
                     p = self.game.current_player()
                     if p is not None and int(getattr(p, "extra_balls", 0) or 0) > 0:
@@ -3329,7 +3686,8 @@ def _runtime_class(base):
 
         def pr_game_end(self):
             P = PRACTICE
-            if P["game"] is None:
+            if pr_plays() is None:
+                TYPES["game"] = None                # PAD-2367
                 return
             self.pr_ball_end()
             self.pr_flippers_on()
@@ -3339,8 +3697,28 @@ def _runtime_class(base):
                 except Exception:
                     pass
                 P["old_balls"] = None
+            if TYPES["over"]:                       # PAD-2367
+                log('game type: "%s" is over' % TYPES["game"]["name"])
+                TYPES.update(game=None, over=False)
+                return
             log("practice: the practice game is over (not posted)")
             P["again"], P["again_at"] = P["game"], time.time() + PR_AGAIN
+
+        def st_game_end(self):
+            """PAD-2367: the places the players' best totals make, each asked for its initials once in attract."""
+            for t in TYPES["tables"]:
+                if t["m"] is not TYPES["game"]:
+                    continue
+                for p in sorted(TYPES["best"]):
+                    n = TYPES["best"][p]
+                    i = st_put(list(t["rows"]), n, "", t["places"])
+                    log("score table: player %d's %d %s" % (p + 1, n, 'makes place %d of "%s"' % (i + 1, t["m"]["name"])
+                                                            if i >= 0 else "makes no place"))
+                    if i >= 0:
+                        TYPES["new"].append((t, p, n))
+            pg = _state.get("page")
+            if TYPES["new"] and pg is not None:
+                pg.st_begin()
 
         # ------------------------------------------------------------ co-op and teams (PAD-2137)
         def pad_side(self):
@@ -3481,6 +3859,7 @@ def _runtime_class(base):
             self.blocks.game_end()                      # PAD-2133: the last player's saved values
             self.pad_coop_scores()
             self.pad_feed("game_end")
+            self.st_game_end()                          # PAD-2367: before the game type is forgotten
             self.pr_game_end()                          # PAD-2132: after the feed, which posts no practice game
             if COOP["game"]:
                 try:
@@ -3967,6 +4346,9 @@ def _runtime_class(base):
                 self.pad_online(m, "won")
             self.pad_online(m, "end")
             m["end_why"] = None
+            if m is TYPES["game"]:                # PAD-2367: the player's best total of the game
+                p = m.get("run_player", 0)
+                TYPES["best"][p] = max(TYPES["best"].get(p, 0), int(m["total"]))
             for x in self.pad_modes:              # a mode inside this one ends with it (PAD-1508)
                 if x.get("inside_mode") is m and x["running"]:
                     self.pad_stop(x, "the mode it runs inside ended")
@@ -5449,7 +5831,7 @@ def blocks_rows(m, secs, scr):
     rows = []
     if on:
         rows = [("title", m["title"], "ffffff"), ("value", commas(m["total"] if prog is None else prog), "ffdc00"),
-                ("timer", "" if secs < 0 else str(secs), "ffffff")]
+                ("timer", m.get("hint") or ("" if secs < 0 else str(secs)), "ffffff")]
     for k in sorted(lines):
         text, rgb = lines[k]
         rows.append(("line%d" % k, text, "%06x" % (rgb & 0xffffff)))
@@ -5482,7 +5864,7 @@ def panel_layer(game, m, secs, scr=None):
     if on:
         rows = [("title", m["title"], 0.0, 0.45, "ffffff"),
                 ("value", commas(m["total"] if scr is None or scr[1] is None else scr[1]), 0.42, 0.36, "ffdc00"),
-                ("timer", "" if secs < 0 else str(secs), 0.76, 0.24, "ffffff")]
+                ("timer", m.get("hint") or ("" if secs < 0 else str(secs)), 0.76, 0.24, "ffffff")]
     for k, text, ry, frac, col in rows:
         if not text:
             continue

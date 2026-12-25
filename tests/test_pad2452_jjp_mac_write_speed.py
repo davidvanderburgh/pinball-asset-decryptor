@@ -175,6 +175,23 @@ def test_a_file_that_fails_in_a_batch_is_the_only_one_reported(tmp_path):
     assert "allocate block" in errors[1].output and len(files) == 3
 
 
+def test_the_send_record_reads_every_changed_file_in_a_few_trips(tmp_path):
+    from pinball_decryptor.core import remote_send_jjp
+    from pinball_decryptor.plugins.jjp import remote_access
+    shared = tmp_path / "PadTest_modified.iso.send"
+    files = {f"/jjpe/{i:03}.webm": bytes([i]) * (i + 1) for i in range(100)}
+    ex = Shell(shared, _debugfs(files))
+    p = _pipe(ex)
+    p.image_path, p._send_paths = "Sonic.iso", set(files) | {"/jjpe/taken_off"}
+    iso = tmp_path / "PadTest_modified.iso"
+    iso.write_bytes(b"iso")
+    ex.tmp = remote_send_jjp.set_dir(str(iso))
+    made = remote_access.write_send_record(p, str(iso), None)
+    assert {f["path"]: f["size"] for f in made["files"]} == {k: len(v) for k, v in files.items()}
+    assert all((tmp_path / ex.tmp / f["file"]).read_bytes() == files[f["path"]] for f in made["files"])
+    assert len(ex.ran) < 12
+
+
 def test_a_trip_is_limited_by_count_and_by_size_and_is_one_file_elsewhere(tmp_path):
     (tmp_path / "f").write_bytes(b"x" * 100)
     files = [(str(i), str(tmp_path / "f")) for i in range(70)]

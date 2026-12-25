@@ -7052,7 +7052,8 @@ class StandaloneModPipeline(ModPipeline):
 
                 # PAD-1587: what this build changed, file by file, for Send to machine
                 try:
-                    remote_access.write_send_record(self, self._output_iso_path, self._remote_config)
+                    self._timed("Send record", lambda: remote_access.write_send_record(
+                        self, self._output_iso_path, self._remote_config))
                 except (remote_access.RemoteAccessError, OSError, CommandError) as e:
                     self.log(f"No Send record for this build ({e}); it installs from a USB stick as "
                              f"usual, but Send to machine needs it built again.", "warning")

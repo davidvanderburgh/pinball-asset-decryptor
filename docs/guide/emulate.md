@@ -228,6 +228,21 @@ session.
   screen (an unplugged monitor) is skipped. **Reset windows** puts them all
   back at their defaults.
 - **Game display** picks the game window's monitor and whether it sits where you leave it, fills the screen or takes a set window, with or without a frame. A change reaches a running game within a second.
+- **Sharper picture** (under **Game display**, on Windows) draws the game's
+  screen at 1080p or 4K instead of the machine's own 1360 x 768. Off by
+  default. A change counts from the next Start.
+  - Lines, text and pictures get sharper by themselves.
+  - **Make sharper videos…** makes a bigger copy of every video on the card
+    with AI, on this computer's graphics card. It says first how many there
+    are, how long they run and how much disk space they need. A whole card
+    can take many hours: **Stop** keeps what is finished, and the next run
+    goes on from there.
+  - A video without a copy plays at its own size, so you can play before
+    the run is done.
+  - It also works for VPX tables that run through this emulator.
+  - The card and the machine are not changed. A real machine only plays
+    videos at their own size.
+  - 4K needs a fast graphics card. If the game stutters, pick 1080p.
 - **Sound and video log** (**Open** under **Windows the emulator opens**) lists every sound and clip the game starts, in order, named from the project. Play a sound in place (it plays the recording the game picked, and the button turns to **Stop**), or double-click a row to open it on the Audio or Video tab.
 - **Silence after the boot chime** usually means it is still at Tech
   Alerts.
@@ -287,7 +302,8 @@ The differences:
 - **A second screen gets its own window.** Fallout's Pip-Boy screen opens
   in a smaller window beside the game window.
 - **Game display applies here too.** The game window takes the monitor,
-  full screen or set window you picked, as on Spike 2.
+  full screen or set window you picked, as on Spike 2. **Sharper picture**
+  is for Spike 2 games only.
 
 ## Jersey Jack Pinball
 

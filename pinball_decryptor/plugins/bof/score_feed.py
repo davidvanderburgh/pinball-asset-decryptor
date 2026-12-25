@@ -65,7 +65,8 @@ FIELDS = tuple(
     for n, t, w in _KF.FIELDS)
 SAMPLE = {"source": "PAD score feed", "game": "Labyrinth 2026.01.30", "port": "labyrinth 2026.01.30",
           "game_number": 3, "game_type": "standard", "challenge": None, "time": 1794510083, "players": 2,
-          "scores": [12345670, 9876540], "insider": None}
+          "scores": [12345670, 9876540], "insider": None,
+          "names": ["Ann", "Bob"]}
 LIVE_EVENTS_TEXT = _KF.LIVE_EVENTS_TEXT
 LIVE_FIELDS = _KF.LIVE_FIELDS
 LIVE_SAMPLE = dict(_KF.LIVE_SAMPLE, game="Labyrinth 2026.01.30")

@@ -5,6 +5,7 @@ import zipfile
 
 from ...core.checksums import CHECKSUMS_FILE
 from ...core.extract_feed import NO_FEED
+from ...core.project_carrier import is_ours
 from .crypto import looks_like_ap_pkg
 from .games import GAME_DB, PKG_FILENAME_PATTERNS
 
@@ -67,9 +68,9 @@ def extract_zip(zip_path, output_dir, progress_cb=None, feed=NO_FEED):
     """
     extracted = []
     with zipfile.ZipFile(zip_path, "r") as zf:
-        members = zf.namelist()
+        members = [m for m in zf.namelist() if not is_ours(m)]    # PAD-2482: the project PAD put in it
         total = len(members)
-        feed.plan((m.filename, m.file_size) for m in zf.infolist())
+        feed.plan((m.filename, m.file_size) for m in zf.infolist() if not is_ours(m.filename))
         for i, member in enumerate(feed.in_order(members, rel=str)):
             zf.extract(member, output_dir)
             if not member.endswith("/"):

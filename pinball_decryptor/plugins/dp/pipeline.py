@@ -13,6 +13,7 @@ from ...core.checksums import (generate_checksums, md5_file,
                                note_extract_files, read_checksums)
 from ...core.executor import CommandError, create_executor
 from ...core.pipeline_base import BasePipeline, PipelineError
+from ...core.project_carrier import NAME, is_ours
 from ...core.tar_utils import format_size
 from . import aaiw, cdmd, ssd
 from .formats import detect_game
@@ -33,6 +34,8 @@ def _safe_zip_targets(zf, dest_dir):
     dest_abs = os.path.abspath(dest_dir)
     for info in zf.infolist():
         name = info.filename.replace("\\", "/")
+        if is_ours(name):
+            continue                                    # PAD-2482: the project PAD put in it
         if name.startswith("/") or ".." in name.split("/"):
             yield info, None
             continue
@@ -561,7 +564,7 @@ class TblWritePipeline(BasePipeline):
                     self._check_cancel()
                     rel = m.filename.replace("\\", "/")
                     # Drop the original delta marker — we write a fresh one.
-                    if rel == delta_marker:
+                    if rel == delta_marker or is_ours(rel):
                         continue
                     if pad_files and "/" in rel and rel.split("/", 1)[1] in replaced:
                         continue
@@ -605,6 +608,8 @@ class TblWritePipeline(BasePipeline):
                         dst.write(abs_path, arcname=remap(rel))
                         if j % 25 == 0 or j == len(extras) - 1:
                             self._progress(j + 1, len(extras), f"append: {rel}")
+        if self.carry is not None:
+            self.carry.member(self.output_zip, f"{top}/{NAME}" if top else NAME)
 
     def _find_extra_files(self, original_names):
         from ...core.checksums import pad_entries_at_root
@@ -682,7 +687,7 @@ def _apply_delta_zip(assets_folder, delta_zip_path, delta_version,
                 rel = f"{base_version}/{rest}"
             else:
                 rel = norm
-            if not rel or ".." in rel.split("/"):
+            if not rel or ".." in rel.split("/") or is_ours(rel):
                 continue
             target = os.path.abspath(os.path.join(assets_folder, *rel.split("/")))
             if target != dest_abs and not target.startswith(dest_abs + os.sep):

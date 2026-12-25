@@ -111,7 +111,7 @@ class ClipCutMixin:
     def clipcut_pick(self):
         """Another clip, picked from inside the window."""
         cut, shown = self._cc, self.get("clip_cut") or {}
-        if cut is None or shown.get("busy") or cut["saving"]:
+        if cut is None or "film" in cut or shown.get("busy") or cut["saving"]:
             return False
         path = self._cc_ask(cut["rel"])
         if not path or self._cc is not cut:
@@ -141,6 +141,8 @@ class ClipCutMixin:
         cut = self._cc
         if not cut or not cut["source"] or not self._cc_there(cut):
             return "That clip is not in the list any more. Close this and pick it again."
+        if "film" in cut:                       # a part of the movie, for "Draft from a movie"
+            return self._fd_changed(cut, start, end, box)
         if cut["saving"]:
             return True
         cut["saving"] = True

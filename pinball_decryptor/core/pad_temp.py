@@ -179,6 +179,7 @@ NAMES = (
     _n("pad_luks_", SHARED, "encrypted card staging"),
     _n("pad_pinned_", SHARED, "card grow check"),
     _n("pad_remove_", SHARED, "card files taken off"),
+    _n("pad_project_", SHARED, "the project a card or update carries, while it is made or read"),
     _n("pad_bundle_", SHARED, "the project for the card, a file at a time"),
     _n("pad_project_", STERN, "the project put on the card"),
     _n("pad_restore_", STERN, "the project read off a card"),
@@ -223,6 +224,7 @@ NAMES = (
     _n("pad_update_swap_failed.txt", APP, "why the last update did not finish",
        exact=True, kept=True),
     _n("pad_mode_crashes.txt", APP, "crashes in your modes, as last shown", exact=True),
+    _n("pad-draft-", APP, "Draft from a movie, a song being cut"),
     _n("pad_playfield_rig", APP, "Emulate playfield log"),
     _n("pad-vpx-fetched", TOOLS, "Visual Pinball fetched files", exact=True),
     # -- the emulator tools (most run in the Linux side's /tmp) -------------

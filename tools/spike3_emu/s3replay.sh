@@ -2,13 +2,14 @@
 # s3replay.sh - play a game recorded on a Spike 3 machine back on a Spike 3 rig of its own (PAD-1804).
 #
 #   wsl -u root -e bash s3replay.sh <recording> [--slot N] [--after S] [--out DIR] [--who LABEL] [--show]
-#                                               [-- <s3replay.py options>]
+#                                               [--clip FROM:TO] [-- <s3replay.py options>]
 #
 #   <recording>   a folder machine_replay.py made from a Grab logs zip: run.json, switches.log (the game's input
 #                 trace), nvram/nv/<title>/ (the machine's settings), modes/ (the mode runtime and its port)
 #   --slot N      the rig slot to replay on (default: the lowest free one, s3slot.sh free)
 #   --after S     how long the game goes on after the last recorded change before it is stopped (default 10 s)
 #   --out DIR     where the replay's logs go (default /var/tmp/replay-<name>)
+#   --clip F:T    keep that stretch (ms of the record) as a video's parts in OUT (PAD-2469): the app draws the video
 #   --show        a window to watch (still muted); Guided Setup is then walked for it too
 #
 # Spike 2's replayrun.sh, for Spike 3. The slot is emptied and given the machine's settings (/data/nv/<title>, the
@@ -24,7 +25,7 @@ S=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REC=${1:?usage: s3replay.sh <recording> [--slot N] [--after S] [--out DIR] [--show]}
 shift
 REC=${REC%/}
-WANT="" AFTER=10 OUT="" WHO=${PAD_LABEL:-PAD-replay} XOPT=() SHOW=""
+WANT="" AFTER=10 OUT="" WHO=${PAD_LABEL:-PAD-replay} XOPT=() SHOW="" CLIP=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --slot) WANT=$2; shift 2 ;;
@@ -32,6 +33,7 @@ while [ $# -gt 0 ]; do
         --out) OUT=$2; shift 2 ;;
         --who) WHO=$2; shift 2 ;;
         --show) SHOW=1; shift ;;
+        --clip) CLIP=$2; shift 2 ;;
         --) shift; XOPT=("$@"); break ;;
         *) echo "s3replay: unknown option $1" >&2; exit 2 ;;
     esac
@@ -84,6 +86,26 @@ fi
 # PAD-1824: the machine's random picks and saved progress as the game began (replayplan.py), in the slot's /dump
 ts "$(python3 "$S/../spike2_emu/replayplan.py" "$REC" "$DUMP")"
 MODES=$SD.modes; rm -rf "$MODES"; mkdir -p "$MODES/files"
+# PAD-2469: --clip FROM:TO keeps that stretch (the record's ms) as a video's parts, in OUT (../spike2_emu/clipcap.py):
+# the whole run at real speed but for the way there, and hidden. Its files live on the rig's own disk while it plays:
+# the app's are on the Windows drive, where one slow write can hold the feeder up.
+SPOOL=/var/tmp/padclip-s3-$SLOT CTL="" STATE="" RELAY="" CLIPPER="" CENV=()
+FEEDLOG=$OUT/replay.txt
+if [ -n "$CLIP" ]; then
+    rm -rf "$SPOOL"; mkdir -p "$SPOOL"
+    touch "$OUT/clip.start"
+    CENV=(PAD_S3_AUDIO_OUT=1 PAD_S3_LAMPS=1)
+    for ((i = 0; i + 1 < ${#XOPT[@]}; i++)); do
+        [ "${XOPT[i]}" = --ctl ] && CTL=${XOPT[i + 1]}
+        [ "${XOPT[i]}" = --state ] && STATE=${XOPT[i + 1]}
+    done
+    if [ -n "$CTL$STATE" ]; then
+        bash "$S/../spike2_emu/cliprelay.sh" $$ "${CTL:-$SPOOL/ctl.none}" "$SPOOL/ctl" "$SPOOL/state" "${STATE:-$SPOOL/state.none}" &
+        RELAY=$!
+    fi
+    XOPT=(--ctl "$SPOOL/ctl" --state "$SPOOL/state" ${XOPT[@]+"${XOPT[@]}"})
+    FEEDLOG=$SPOOL/replay.txt
+fi
 SO=""
 if [ -d "$REC/modes" ]; then
     for f in "$REC/modes"/*; do
@@ -99,16 +121,22 @@ WIN=(); GUIDE=${PAD_S3_AUTOGUIDE:-1}
 # only a backstop (the run ends when the feeder does): room for the slowest speed (0.25x) and half an hour paused
 SECS=$(( SECS_REC * 4 + 1800 + 420 + AFTER ))
 ( env PAD_LABEL="$WHO" PAD_HIDDEN=$([ -n "$SHOW" ] && echo 0 || echo 1) PAD_S3_BALLS=0 PAD_S3_AUTOGUIDE=$GUIDE \
-      PAD_S3_KEEP_SLOT=1 ${SO:+PAD_S3_MODE_SO="$SO" PAD_S3_MODE_FILES="$MODES/files"} \
+      ${CENV[@]+"${CENV[@]}"} PAD_S3_KEEP_SLOT=1 ${SO:+PAD_S3_MODE_SO="$SO" PAD_S3_MODE_FILES="$MODES/files"} \
       bash "$S/s3run.sh" "$CARD" --slot "$SLOT" --bus --bridge ${WIN[@]+"${WIN[@]}"} --secs "$SECS" \
       > "$OUT/run.out" 2>&1 ) &
 RUN=$!
-python3 -u "$S/s3replay.py" "$REC" --slot "$SLOT" --go "$GO" --hands "$HANDS" ${XOPT[@]+"${XOPT[@]}"} > "$OUT/replay.txt" 2>&1 &
+python3 -u "$S/s3replay.py" "$REC" --slot "$SLOT" --go "$GO" --hands "$HANDS" ${XOPT[@]+"${XOPT[@]}"} > "$FEEDLOG" 2>&1 &
 FEED=$!
 stop_all() {
     kill "$FEED" 2> /dev/null
     pkill -TERM -f "s3run.sh .*--slot $SLOT " 2> /dev/null
     for i in $(seq 1 60); do kill -0 "$RUN" 2> /dev/null || break; sleep 1; done
+    [ -n "$CLIPPER" ] && kill "$CLIPPER" 2> /dev/null
+    [ -n "$RELAY" ] && kill "$RELAY" 2> /dev/null
+}
+stopped() {   # the app's Stop while the game is still on its way to attract
+    [ -n "$CLIP" ] && grep -qs "^stop" "$SPOOL/ctl" || return 1
+    ts "stopped before the record began"; stop_all; rm -rf "$SPOOL"; exit 5
 }
 trap 'stop_all; exit 130' TERM INT HUP
 
@@ -118,6 +146,7 @@ for i in $(seq 1 420); do
     grep -aq "ready on\|\[mode\]\|armed" "$DUMP/mode.log" 2> /dev/null && { up=1; break; }
     [ -z "$SO" ] && grep -aq "progress run 100" "$OUT/run.out" 2> /dev/null && { up=1; break; }
     kill -0 "$RUN" 2> /dev/null || break
+    stopped
     sleep 1
 done
 if [ -z "$up" ]; then
@@ -143,6 +172,7 @@ else
     ts "the first boot's GAME SETUP screen stayed up; the record goes in anyway"
 fi
 rm -f "$HANDS"; sleep 1
+stopped
 
 ts "handing the game the record"
 rm -f "$DUMP/pad_input_trace" "$DUMP/pad_input_trace.1"
@@ -154,14 +184,34 @@ if [ -f "$REC/replay_seed" ]; then
     cp "$REC/replay_seed" "$DUMP/pad_replay_seed" && ts "the game's random draws: the machine's seed, $(cat "$REC/replay_seed")"
 fi
 touch "$GO"
+if [ -n "$CLIP" ]; then
+    # the lamps' tables and switches are this slot's (playfield.py reads them by these names)
+    PAD_ROOT="$SD" PAD_TABLES="$SD/tables" PAD_LOGDIR="$SD" PAD_SLOT="$SLOT" \
+        python3 -u "$S/../spike2_emu/clipcap.py" --out "$SPOOL" --state "$SPOOL/state" --ctl "$SPOOL/ctl" --jump \
+        --from "${CLIP%%:*}" --to "${CLIP##*:}" --ring "$SD" --pcm "$DUMP/pcm.*" --pcm-fmt "$DUMP/pcm.fmt" \
+        --stage "$TITLE" &
+    CLIPPER=$!
+fi
 wait "$FEED"; RC=$?
-ts "$(tail -1 "$OUT/replay.txt")"
-sleep "$AFTER"
+ts "$(tail -1 "$FEEDLOG")"
+if [ -n "$CLIPPER" ]; then
+    # the stretch can run past the last switch: the game plays on until it is all recorded
+    kill -0 "$RUN" 2> /dev/null || { ts "the game went away during the replay"; kill "$CLIPPER" 2> /dev/null; }
+    wait "$CLIPPER" || RC=1
+    CLIPPER=""
+else
+    sleep "$AFTER"
+fi
 F=$(ls "$SD/frames"/frame_*.png 2> /dev/null | sort -t_ -k2 -n | tail -2 | head -1)
 [ -n "$F" ] && cp "$F" "$OUT/end.png" && ts "the glass at the end: $OUT/end.png"
 for f in mode.log pad_input_trace s3replay.state; do cp "$DUMP/$f" "$OUT/" 2> /dev/null; done
 cp "$SD/s3replay.state" "$SD/bridge.log" "$OUT/" 2> /dev/null
 stop_all
+if [ -n "$CLIP" ]; then
+    # the flight recorder's files (connectivity.up/dump/pad_history): the score as it changes
+    find "$SD/connectivity.up/dump/pad_history" -type f -newer "$OUT/clip.start" -exec cp {} "$OUT/" \; 2> /dev/null
+    cp "$SPOOL"/* "$OUT/" && rm -rf "$SPOOL" || { ts "the video's files could not be copied to $OUT"; RC=1; }
+fi
 rm -rf "$MODES" "$GO"
 ts "done (rig $SLOT given back); everything is in $OUT"
 exit $RC

@@ -24,6 +24,7 @@ from ...core.checksums import NON_ASSET_DIRS, TRACKING_SIDECARS
 from ...core.ext4_grow import loop_unavailable_reason
 from ...core.extract_feed import NO_FEED, PREV_ORIG_DIR, HasFeed, active_feed
 from ...core.keep_awake import KeepAwake as _PreventSystemSleep
+from ...core.project_carrier import NAME as CARRIED
 from ...core import pad_temp
 from ...core.staged_originals import ORIG_DIR
 
@@ -5899,6 +5900,35 @@ class ModPipeline(DecryptionPipeline):
 
     # --- Phase 8: Build ISO ---
 
+    #: The install stick is FAT32, whose files stop at 4 GB.
+    _CARRIED_PART = 3584 * 1024 * 1024
+
+    def _carried_parts(self):
+        """``[(path for the Linux tools, name in the ISO)]``: the project this
+        build carries for PAD, in parts a FAT32 stick can hold."""
+        path = self.carry.packed() if self.carry else None
+        if not path:
+            return []
+        size, step = os.path.getsize(path), self._CARRIED_PART
+        if size <= step:
+            return [(self.executor.to_exec_path(path), CARRIED)]
+        out = []
+        with open(path, "rb") as src:
+            for i in range((size + step - 1) // step):
+                part = f"{path}.{i:03d}"
+                with open(part, "wb") as dst:
+                    left = step
+                    while left:
+                        self._check_cancel()
+                        b = src.read(min(left, 8 * 1024 * 1024))
+                        if not b:
+                            break
+                        dst.write(b)
+                        left -= len(b)
+                out.append((self.executor.to_exec_path(part),
+                            f"{CARRIED}.{i:03d}"))
+        return out
+
     def _phase_build_iso(self):
         """Assemble modified Clonezilla ISO by splicing new partition chunks
         into the original ISO.  Uses xorriso -indev/-outdev with
@@ -5959,6 +5989,12 @@ class ModPipeline(DecryptionPipeline):
             base = chunk_path.rsplit("/", 1)[-1]
             iso_path = f"{partimag}/{base}"
             map_cmds.append(f"-map '{chunk_path}' '{iso_path}'")
+
+        # the project for PAD (PAD-2482), at the ISO's root beside live/ and home/:
+        # an earlier build's goes whatever this one carries
+        rm_cmd += f" \\\n  -find / -maxdepth 1 -name '{CARRIED}*' -exec rm --"
+        for part, name in self._carried_parts():
+            map_cmds.append(f"-map '{part}' '/{name}'")
 
         map_str = " \\\n  ".join(map_cmds)
 
@@ -6685,7 +6721,7 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
         # here would delete the plaintext members outright, because the
         # decrypt scan keeps only files whose filler size it can detect.
         excludes = [edata_rel, "proc", "sys", "dev", "run", "tmp",
-                    "lost+found"]
+                    "lost+found", CARRIED]
 
         # Count all filesystem entries (files, symlinks, dirs) for accurate
         # progress — tar xvf outputs all of them, not just regular files.
@@ -7127,6 +7163,8 @@ class StandaloneModPipeline(ModPipeline):
                 raise PipelineError("Encrypt", str(e)) from None
             self._check_cancel()
 
+            if not self._is_iso():
+                self._carry_in_root()                   # PAD-2482
             if self._is_iso():
                 self.on_phase(4)  # Convert
                 self._timed("Convert", self._phase_convert_standalone)
@@ -7240,6 +7278,43 @@ class StandaloneModPipeline(ModPipeline):
             self.on_phase(cleanup_phase)
             self._phase_cleanup_standalone()
             self.on_done(False, f"Unexpected error: {e}")
+
+    #: Left free in a drive image's game partition after the project goes in:
+    #: the machine writes its own logs and scores there.
+    _CARRY_HEADROOM = 256 * 1024 * 1024
+
+    def _carry_in_root(self):
+        """A drive image has no installer around it, so the project for PAD
+        goes in the game partition's top folder (PAD-2482).  Never fails the
+        Write: what went wrong is said and the image is as good without it."""
+        if self.carry is None:
+            return
+        try:
+            self._debugfs_run(f'rm "/{CARRIED}"', writable=True)
+        except CommandError:
+            pass                                        # there was none
+        try:
+            stats = self._debugfs_run("stats", timeout=60)
+            free = re.search(r"^Free blocks:\s*(\d+)", stats, re.M)
+            bsize = re.search(r"^Block size:\s*(\d+)", stats, re.M)
+            if not (free and bsize):
+                raise CommandError("debugfs stats", 0, stats.strip()[:200])
+            path = self.carry.packed(room=max(
+                0, int(free.group(1)) * int(bsize.group(1))
+                - self._CARRY_HEADROOM))
+            if not path:
+                return
+            self._debugfs_run(
+                f'write "{self.executor.to_exec_path(path)}" "/{CARRIED}"',
+                writable=True, timeout=1800)
+            said = self._debugfs_run(f'stat "/{CARRIED}"', timeout=30)
+            size = re.search(r"Size:\s*(\d+)", said)
+            if not size or int(size.group(1)) != os.path.getsize(path):
+                self._debugfs_run(f'rm "/{CARRIED}"', writable=True)
+                raise CommandError("debugfs write", 0, "it did not land whole")
+        except (CommandError, OSError) as e:
+            self.log(f"The project was not put on the card for PAD: {e}",
+                     "warning")
 
     def _debugfs_dump_file(self, image_file_path, timeout=120):
         """Extract a file from the ext4 image via debugfs dump.
@@ -9527,6 +9602,7 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
         all_files = []
         self._debugfs_ls_recursive_filtered(
             "/", all_files, exclude_dirs, prefix="")
+        all_files = [p for p in all_files if p.lstrip("/") != CARRIED]
 
         total = len(all_files)
         if total == 0:

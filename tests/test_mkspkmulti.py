@@ -358,3 +358,39 @@ def test_tidy_cache(tmp_path):
     assert freed == 10 + 100 + 10 + 10 + 10
     for gone in (stale, old_layer, old_index, dead_part, old_part):
         assert gone not in left
+
+
+# -- PAD-2483: a look at the file (inspect) stops where the menu ends ---------------------------------------------
+
+def test_a_look_stops_at_the_first_build(tmp_path, scooby, sel, monkeypatch):
+    stock, mod = scooby
+    out = tmp_path / "multi"
+    out.mkdir()
+    path = _build(stock, [mod], str(out), sel)
+    monkeypatch.setattr(mk, "_menu_of", lambda *a: pytest.fail("read to the end"))
+    rep = mk.inspect_update(path, count=False)
+    assert [i["title"] for i in rep["images"]] == ["SCOOBY", "MINE"] and rep["builds"] is None
+    with pytest.raises(mk.Refused, match="not a multi-boot"):
+        mk.inspect_update(stock, count=False)
+
+
+def test_a_look_never_reads_a_big_game_program(tmp_path):
+    big = _tar(tmp_path / "2025.10.08.looney", {"main.x86_64": b"\x7fELF" + b"\0" * (2 << 20)}, mode="w")
+    with pytest.raises(mk.Refused, match="not a multi-boot"):
+        mk.inspect_update(big, count=False)
+
+
+def test_the_update_is_moved_to_another_drive(tmp_path, scooby, sel, monkeypatch):
+    """the work folder and the picked folder on two drives: a rename fails there (EXDEV)"""
+    stock, mod = scooby
+    out = tmp_path / "multi"
+    out.mkdir()
+    real = os.rename
+
+    def across(a, b, **k):
+        if str(b).startswith(str(out)) and not str(a).startswith(str(out)):
+            raise OSError(18, "Invalid cross-device link")
+        return real(a, b, **k)
+    monkeypatch.setattr(os, "rename", across)
+    monkeypatch.setattr(os, "replace", across)
+    assert mk.main(["verify", "--zip", _build(stock, [mod], str(out), sel)]) == 0

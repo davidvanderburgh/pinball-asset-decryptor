@@ -579,6 +579,8 @@ class WritePipeline(BasePipeline):
                 self._progress(i + 1, len(items), rel)
             self._add_overlay(dst, "./")
             pb_remote.add(dst, self._remote, os.path.basename(self.output_upd), self._log)
+        if self.carry is not None:
+            self.carry.tail(tmp)
         os.replace(tmp, self.output_upd)
 
     def _repack(self, changed):
@@ -653,6 +655,8 @@ class WritePipeline(BasePipeline):
                 self._add_overlay(dst, name_prefix)
                 pb_remote.add(dst, self._remote,
                               os.path.basename(self.output_upd), self._log)
+        if self.carry is not None:
+            self.carry.tail(self.output_upd)
 
     @staticmethod
     def _norm_member_name(name):

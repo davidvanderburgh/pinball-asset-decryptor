@@ -4487,6 +4487,27 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self._clear_picks(rels)
         return True
 
+    def assign_many(self, picks):
+        """PAD-2468: ``{slot: file, or None for no pick}`` at once, for a window of another tab.  The picks that were
+        there, in the same form, so they can be put back; None when the list is not this project's or a build runs."""
+        if self._running() or self._scanning or not (
+                self._scan_dir and self._norm(self._scan_dir) == self._norm(self._assets() or "")):
+            return None
+        picks = {rel: path for rel, path in picks.items() if rel in self._by_rel}
+        earlier = {rel: self._assign.get(rel) for rel in picks}
+        for rel, path in picks.items():
+            self._missing.pop(rel, None)
+            if path:
+                self._assign[rel] = path
+            else:
+                self._assign.pop(rel, None)
+        self._save_staged_changes()
+        self._refresh_list()
+        if self._current_rel in picks:
+            self._load_rep_pane(self._current_rel)
+        self._update_clear_all()
+        return earlier
+
     @rpc
     def clear_all(self):
         """Clear replacements…: every replacement on this tab."""

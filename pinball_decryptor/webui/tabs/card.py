@@ -8,7 +8,7 @@ renders the ``extract`` namespace and calls ``extract.*`` for the picker.
 This service owns what the page shows ABOUT the picked card, both read on a
 worker so the tab never waits on them:
 
-* ``preview`` - the boot screen, or a multi-boot card's menu
+* ``preview`` - the boot screen (Stern), or any maker's multi-boot menu
   (:mod:`..card_preview`), as a "yes, that one" for the pick;
 * ``info`` - the Image Info report, shown under the card tile rather than
   in a window of its own.
@@ -25,12 +25,16 @@ at once.
 """
 
 import json
+import logging
 import os
 import threading
 
 from ..shellx_games import look as look_for_game
 from .base import TabService, rpc
 from .. import card_preview as CP
+from .. import multi_games as MG
+
+log = logging.getLogger(__name__)
 
 
 class CardTab(TabService):
@@ -89,9 +93,8 @@ class CardTab(TabService):
         look_for_game(self.window, path)
         seq = self._seq
         self._start_info(seq, mfr, path)
-        # parity: gap, not ported yet: card preview for other makers
-        if getattr(mfr, "key", "") == "stern":
-            self._start_preview(seq, path)
+        if getattr(getattr(mfr, "capabilities", None), "multiboot", False):
+            self._start_preview(seq, path, mfr)
         return True
 
     @rpc
@@ -104,7 +107,7 @@ class CardTab(TabService):
         ck = CP.card_key(path)
         if ck:
             for name in ("splash.png", "boot.png", "menu.png", INFO_FILE,
-                         GAMES_FILE):
+                         GAMES_FILE, MG.KEPT):
                 try:
                     os.remove(os.path.join(CP.cache_root(), ck, name))
                 except OSError:
@@ -120,16 +123,57 @@ class CardTab(TabService):
     def _preview(self, **kw):
         self.set(preview=dict(self.get("preview") or {}, **kw))
 
-    def _start_preview(self, seq, path):
+    def _other_menu(self, seq, path, out, runner, platform):
+        """PAD-2483: the boot menu of a multi-boot that is not a Spike 2 card: its games read by
+        :mod:`..multi_games`, the menu drawn by that maker's own menu program, the first game's picture when it
+        can't be.  True when the page has been told; False for a file with one game (or one that can't be read)."""
+        if platform in ("", "stern") or CP.card_key(path) is None:     # parity: dispatch, a Spike 2 card is read below
+            return False
+        try:
+            got = MG.look(path, platform, runner)
+        except CP.Cancelled:
+            return True
+        except Exception as e:                          # noqa: BLE001
+            log.info("no games read from %s: %s", path, e)
+            return False
+        if not got:
+            return False
+        many = {"games": len(got["titles"]), "titles": got["titles"]}
+        self._post(seq, self._preview, state="loading", stage="Drawing the boot menu…", **many)
+        shot, why = CP.cached(out, "menu.png"), ""
+        if shot is None:
+            try:
+                shot = CP.menu_png(path, out, runner, platform=platform, info=got["info"])
+            except CP.Cancelled:
+                return True
+            except Exception as e:                      # noqa: BLE001
+                why = str(e) or e.__class__.__name__
+        kind, note = "menu", ""
+        if shot is None:
+            art = next((a for a in got["art"] if a), "")
+            shot = CP.cached(*os.path.split(art)) if art else None
+            kind, note = "game", "Showing a game's picture instead of the menu: %s." % why
+        if shot is None:
+            self._post(seq, self._preview, state="none", note="Could not draw the boot menu: %s." % why)
+        else:
+            self._post(seq, self._preview, state="ready", kind=kind, note=note, **shot)
+        return True
+
+    def _start_preview(self, seq, path, mfr):
         ck = CP.card_key(path)
         out = os.path.join(CP.cache_root(), ck or "device")
         runner = CP.Runner()
         self._runner = runner
-        self.set(preview={"state": "loading", "stage": "Reading the card…"})
+        # parity: only a Spike 2 card has a picture of its own to wait for; the rest show one once it is known to
+        # be a multi-boot
+        own = getattr(mfr, "key", "") == "stern"
+        self.set(preview={"state": "loading" if own else "none", "stage": "Reading the card…"})
 
         def _work():
             CP.touch(out)
             CP.prune_cache(keep=(os.path.basename(out),))
+            if self._other_menu(seq, path, out, runner, MG.platform_of(mfr, path)) or not own:
+                return
             games = _kept_games(out) if ck else None
             if games is None:
                 games = CP.games_on(path)

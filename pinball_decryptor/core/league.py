@@ -49,6 +49,11 @@ def base_game(game):
     return re.sub(r"\s+v?\d+(\.\d+)+\S*$", "", game).strip() or game
 
 
+def title_of(game):
+    """A game's name without its model and spelling, as machines are told apart by."""
+    return _plain(base_game(game))
+
+
 def _sizes(n, count):
     return [n // count + (1 if i < n % count else 0) for i in range(count)]
 
@@ -456,10 +461,32 @@ class Night:
             why = ("It had 1 player, and the match has %d." % len(match["players"]) if len(scores) == 1 else
                    "It had %d players, and the match has %d." % (len(scores), len(match["players"])))
         else:
-            match.update(scores=scores, by="feed")
+            match.update(scores=self._in_order(match, scores, doc.get("names")), by="feed")
             self._go_on()
             return "filled", match
         return "aside", self._set_aside(machine["name"] if machine else base_game(game) or address, scores, why)
+
+    def _in_order(self, match, scores, names):
+        """*scores* in the match's play order. The machine says who played (*names*, PAD-2467): the match's own players
+        in another order each get their own score. Any other names say nothing about who they are here."""
+        if not isinstance(names, list):
+            return scores
+        said = [_words(n, MOST_NAME).casefold() for n in names]
+        ours = [self.player(p)["name"].casefold() for p in match["players"]]
+        return [scores[said.index(n)] for n in ours] if sorted(said) == sorted(ours) else scores
+
+    def up(self):
+        """``{(address, title): (match id, names in play order)}`` of the matches that can be played now, for each
+        machine that has posted."""
+        if self.state != "on":
+            return {}
+        ready, out = self.next_up(), {}
+        for m in self.matches():
+            machine = self.machine(m["machine"]) if m["id"] in ready else None
+            if machine and machine["address"]:
+                out[machine["address"], title_of(machine["game"])] = (
+                    m["id"], [self.player(p)["name"] for p in m["players"]])
+        return out
 
     def _hear(self, address, game):
         key = "%s %s" % (address, _plain(base_game(game)))

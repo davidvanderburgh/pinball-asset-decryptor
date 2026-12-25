@@ -754,7 +754,7 @@ def _pack(us0, tar_tmp, out_path):
     """the plain tar(.gz) written -> the update, packed as the primary was"""
     _f, gpg, games = _spooky()
     if us0.fmt in ("tar_gz", "plain_tar"):
-        os.replace(tar_tmp, out_path)
+        shutil.move(tar_tmp, out_path)      # the work folder can sit on another drive (PAD-2483)
     elif us0.fmt == "gpg_tar_gz":
         say("signing it as a Beetlejuice update (the machine installs it in developer mode)")
         gpg.sign_beetlejuice(tar_tmp, out_path)
@@ -960,6 +960,43 @@ def _menu_of(path, work):
     return u, got, start, builds
 
 
+def _menu_first(path, work):
+    """PAD-2483: :func:`_menu_of` for a look at the file: every writer here puts the menu before the
+    builds, so the read stops at the first build file (or, on an ordinary update, at its first game
+    file) instead of unpacking gigabytes to the end.  The builds are not counted (None)."""
+    u = SpkUpdate(path)
+    if u.title["proc"]:
+        first = sp.first_name(path, u.fmt) if u.fmt in AES_FMTS else ""
+        if first and not first.startswith(sp.PAD_DIR + "/"):
+            raise Refused("%s carries no boot menu (no %s/images.conf): it is not a multi-boot"
+                          % (os.path.basename(path), sp.PAD_DIR))
+        return _menu_of(path, work)
+    pre, launcher = "uptest/" + PAD + "/", "uptest/main.x86_64"
+    got, start = {}, b""
+    members = u.members(work)
+    try:
+        for r, ti, bp in members:
+            if ti.isdir():
+                continue
+            if bp == launcher and ti.isfile():
+                if ti.size > 1 << 20:
+                    break                       # the game itself (Looney Tunes: 1.7 GB), not our script
+                start = r.extractfile(ti).read()
+                continue
+            if not bp.startswith(pre) or re.match(r"^[bd]\d+/", bp[len(pre):]):
+                break
+            if ti.isfile():
+                got[bp[len(pre):]] = r.extractfile(ti).read()
+    finally:
+        members.close()
+    if "images.conf" not in got:
+        if b"multi-boot launcher" in start:
+            return _menu_of(path, work)         # ours, in an order no writer here makes: read it all
+        raise Refused("%s carries no boot menu (no %simages.conf): it is not a multi-boot"
+                      % (os.path.basename(path), PAD + "/" if u.title["flat"] else pre))
+    return u, got, start, None
+
+
 def _menu_of_proc(u, path, work):
     pre = sp.PAD_DIR + "/"
     got, builds, start = {}, collections.Counter(), b""
@@ -981,10 +1018,12 @@ def _menu_of_proc(u, path, work):
     return u, got, start, builds
 
 
-def inspect_update(path, media_out=None):
+def inspect_update(path, media_out=None, count=True):
+    """what the update carries.  *count* False: the menu only, without reading on to count the
+    builds' files (``builds`` is None)"""
     work = tempfile.mkdtemp(prefix="spkinspect.")
     try:
-        u, got, start, builds = _menu_of(path, work)
+        u, got, start, builds = (_menu_of if count else _menu_first)(path, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     conf = parse_conf(got["images.conf"].decode("utf-8", errors="replace"))
@@ -1024,7 +1063,7 @@ def inspect_update(path, media_out=None):
         ("title", u.key), ("game", u.game),
         ("tool", build.get("tool")), ("tool_version", build.get("version")), ("written", build.get("written")),
         ("hook", b"multi-boot launcher" in start), ("install_step", b"multi-boot launcher" in start),
-        ("builds", dict(builds)), ("images", images), ("groups", []), ("default_card", conf.get("default_card")),
+        ("builds", None if builds is None else dict(builds)), ("images", images), ("groups", []), ("default_card", conf.get("default_card")),
         ("timeout", conf["timeout"]), ("back_hold", conf.get("back_hold")),
         ("default", conf["default"]), ("heading", conf.get("heading")),
         ("text_size", conf.get("text_size")), ("counter", conf.get("counter")),
@@ -1411,7 +1450,7 @@ def main(argv=None):
         if a.cmd == "verify":
             return verify_update(a)
         if a.cmd == "inspect":
-            rep = inspect_update(a.zip, a.media_out)
+            rep = inspect_update(a.zip, a.media_out, count=False)
             if a.as_json:
                 print(json.dumps(rep, indent=1))
             else:

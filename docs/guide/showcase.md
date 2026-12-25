@@ -7,6 +7,9 @@
 Open the image someone sent you in PAD, on any tab. If its creator registered it, the game shows up on the page with
 its title, picture and web page. From there you can write it to an SD card or open it in the emulator.
 
+**Emulate** is on every game an emulator can run. It opens the Emulate tab with the game's file picked: press **Start**
+there. Spooky and Pinball Brothers files need the name the maker gives them, or the emulator can't tell the game.
+
 You can also press **Add a game** and pick an image or a `.padgame` file. A `.padgame` holds a game's details and
 picture, not the game itself. Use **Find its image** to tell PAD where the image is.
 

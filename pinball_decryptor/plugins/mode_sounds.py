@@ -308,6 +308,95 @@ def any_wanted(project):
                 or (box.songs and marks))
 
 
+def for_card(project):
+    """PAD-2482: the project's sound choices as a card or update carries them: ``(values, [(rel, path)], lost)``.
+
+    Off Stern no Extract reads the added sounds back, so each goes along in the form the machine plays it (what
+    :func:`sync` puts in ``sounds/``), never the author's own file: under ``Restored files/`` by a name of PAD's own.
+    Its EQ, and its level when files keep their own loudness, are in it already and not carried a second time; a level
+    over the matched loudness stays, since the next Write matches the file again. *lost*: the files that could not be
+    made."""
+    from ..core import audio_balance as AB
+    from .stern import jukebox as JB, sound_modes as SM
+    modes, box, marks = plan(project)
+    rule = level_rule()
+    keep_db = rule["how"] != AB.OWN
+    files, lost = {}, [0]
+
+    def made(rel, src, db=0, eq=None, match=True):
+        try:
+            got = convert(project, rel, src, db=db, eq=eq, rule=rule, match=match)
+        except SoundError:
+            lost[0] += 1
+            return ""
+        h = hashlib.sha256()
+        with open(got, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        to = "Restored files/sound-%s%s" % (h.hexdigest()[:12], os.path.splitext(got)[1].lower())
+        files[to] = got
+        return os.path.join(project, *to.split("/"))
+
+    def several(rel, srcs, levels, eq_key):
+        """The sounds in turn, numbered from 2, without the ones that could not be made: ``(files, levels)``."""
+        out, db = [], {}
+        for k, f in enumerate(srcs, 2):
+            lv = (levels or {}).get(k) or 0
+            got = made(rel, f, lv, eqs.get(rel, {}).get(eq_key % k))
+            if got:
+                out.append(got)
+                if lv and keep_db:
+                    db[len(out) + 1] = lv
+        return out, db
+
+    eqs = modes.eqs or {}
+    out = SM.Modes()
+    out.names = list(modes.names)
+    out.random = set(modes.random)
+    out.mode_random = dict(modes.mode_random or {})
+    for rel, by in modes.slots.items():
+        got = {m: made(rel, f, ((modes.levels or {}).get(rel) or {}).get(m) or 0, eqs.get(rel, {}).get(str(m)))
+               for m, f in by.items()}
+        got = {m: f for m, f in got.items() if f}
+        if got:
+            out.slots[rel] = got
+            db = {m: v for m, v in ((modes.levels or {}).get(rel) or {}).items() if m in got and v}
+            if db and keep_db:
+                out.levels[rel] = db
+    for rel, srcs in modes.turns.items():
+        got, db = several(rel, srcs, (modes.turn_levels or {}).get(rel), "t%d")
+        if got:
+            out.turns[rel] = got
+            if db:
+                out.turn_levels[rel] = db
+    for rel, by in modes.mode_turns.items():
+        for m, srcs in by.items():
+            got, db = several(rel, srcs, ((modes.mode_turn_levels or {}).get(rel) or {}).get(m), "m%dt%%d" % m)
+            if got:
+                out.mode_turns.setdefault(rel, {})[m] = got
+                if db:
+                    out.mode_turn_levels.setdefault(rel, {})[m] = db
+    tpl = _template(project, sorted(modes.slots) + sorted(modes.turns)) if modes.shots or modes.attract else ""
+    if tpl:
+        for r in modes.shots:
+            f = made(tpl, r["file"], eq=r.get("eq"), match=False)
+            if f:
+                out.shots.append(dict({k: v for k, v in r.items() if k != "eq"}, file=f))
+        for k, f in enumerate(modes.attract, 1):
+            f = made(tpl, f, eq=(modes.attract_eqs or {}).get(k), match=False)
+            if f:
+                out.attract.append(f)
+        out.attract_gap = modes.attract_gap
+    songs = []
+    slots = [r for r in marks if is_sound(r)]
+    for s in box.songs if slots else ():
+        f = made(slots[0], s.audio, eq=s.eq)
+        if f:
+            songs.append(JB.Song(audio=f, video="", weight=s.weight, pool=s.pool, eq={}))
+    values = {SM.STAGED_KEY: SM.to_json(out), JB.STAGED_KEY: JB.to_json(JB.Jukebox(songs=songs)), MUSIC_KEY: marks}
+    return values, sorted(files.items()), lost[0]
+
+
 def sync(project, mode_dir, log=None, cancel=None, can=None, rule=None, at=None):
     """Make *mode_dir*'s sounds the project's: every file converted (:func:`convert`) into ``sounds/`` and said in
     ``sounds.cfg``; files no longer wanted taken out.  *can* (rel -> why not, or ``""``) leaves out the game sounds

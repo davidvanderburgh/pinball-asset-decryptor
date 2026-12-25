@@ -7,6 +7,7 @@
  *
  * Nothing in the game is hooked and nothing of it is written: a thread of this library's looks at the game's memory
  * every POLL_MS.  So it works beside a video mode's library or the player rules' (both of which hook the game's loop).
+ * The players' names (cgc_names.h, PAD-2467) go on the frame and into the sound on their way out of the program.
  *
  *   MM, AFM, MB   the 6809's RAM (the program's symbol CPU1Memory): players, player up, ball, the BCD scores
  *   CC 1.13       the program's own state `sys`, nvram_read(0x44) and NVP_get_scores()
@@ -82,6 +83,7 @@ static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
     if (ccap) *chal = 0;
 }
 #include "../jjp_emu/jjp_feed.c"
+#include "cgc_names.h"
 
 /* ---- the program ---------------------------------------------------------------------------------------------- */
 static uint8_t *exe;
@@ -405,6 +407,7 @@ __attribute__((constructor)) static void cgc_feed_init(void)
     feed_score_get = cf_score;
     feed_player_up = cf_player_up;
     feed_num_players = cf_players;
+    if (feed.live) { names_voice_here = cn_voice; names_on("plain", 1, 1); }      /* the dots have no accented letters */
     sigfillset(&all);                   /* the game's signals stay the game's threads' */
     pthread_sigmask(SIG_SETMASK, &all, &old);
     if (pthread_create(&th, NULL, watch, NULL) == 0) pthread_detach(th);

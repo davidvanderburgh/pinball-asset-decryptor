@@ -96,6 +96,7 @@ def test_the_bar_loads_on_the_images_and_video_pages(tmp_path):
     stubs = {}
     for name in ("color.js", "color_pane.js", "images.js", "video.js",
                  "video_gl.js", "originals.js", "pixel_edit.js",    # PAD-1547: images.js opens Edit pixels
+                 "make_picture.js",                                  # PAD-2463: images.js opens Make a picture
                  "clip_cut.js"):                                    # PAD-2344: video.js opens Use part of a clip
         src = _src(name)
         (tmp_path / "tabs" / name).write_text(src, encoding="utf-8")

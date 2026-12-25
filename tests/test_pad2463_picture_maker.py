@@ -199,6 +199,9 @@ def test_a_picked_picture_is_kept_by_its_words(tmp_path):
     assert name('a "cat"/dog: *') == "a catdog 2.png"
     assert name("???") == "picture.png" and name("con") == "con picture.png"
     assert name("../../up") == "up.png"
+    assert name("a haunted castle on a cliff at night, full moon, bats") == (
+        "a haunted castle on a cliff at night full moon.png")
+    assert name("x" * 90) == "x" * 48 + ".png"
     assert os.listdir(tmp_path / checksums.MADE_PICTURES_DIR)
 
 

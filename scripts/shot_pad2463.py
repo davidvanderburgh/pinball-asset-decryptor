@@ -139,7 +139,7 @@ def after(page, out, shot, row, open_tab, url, project):
     box.wait_for()
     box.fill(WORDS)
     grab()
-    page.locator(".modal-foot, .modal footer, .mkpic-foot").get_by_role("button", name="Make 4 pictures").click()
+    page.get_by_role("button", name="Make 4 pictures").click()
     use = page.get_by_role("button", name="Use this picture")
     done = page.locator(".mkpic-cell img")
     mid = False

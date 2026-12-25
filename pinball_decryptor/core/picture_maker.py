@@ -553,7 +553,10 @@ def keep(path, project, description):
     folder = os.path.join(project, MADE_PICTURES_DIR)
     os.makedirs(folder, exist_ok=True)
     s = re.sub(r"[^\w -]+", "", unicodedata.normalize("NFC", description))
-    s = " ".join(s.split())[:48].strip(" -_") or "picture"
+    s = " ".join(s.split())
+    if len(s) > 48:                     # cut between two words where it can
+        s = s[:49].rsplit(" ", 1)[0][:48]
+    s = s.strip(" -_") or "picture"
     if re.fullmatch(r"(?i)con|prn|aux|nul|com\d|lpt\d", s):
         s += " picture"
     n = 1

@@ -162,6 +162,10 @@ class MultibootBackend:
     #: ...and whether its menu plays the videos as hardware clips, and sounds
     test_clips: bool = False
     test_sounds: bool = False
+    #: THE MENU IS WORDS ON THE MACHINE'S 128 x 32 DOTS (PAD-2514): a title, the line under it, the heading and the
+    #: countdown.  No pictures, sounds or colours, so no media step and no menu program to install, and the tab
+    #: draws the machine's own dots itself (webui/dot_menu.py).
+    words_only: bool = False
 
     # ---- pure helpers -----------------------------------------------------
     def device(self, img):
@@ -171,7 +175,7 @@ class MultibootBackend:
         each build's)."""
         if self.key == "dp":
             return "stock" if img == 0 else "build%d" % img
-        if self.key in ("ap", "pb"):
+        if self.key in ("ap", "pb", "s1", "cgc"):
             return "stock" if img == 0 else "version%d" % img   # a version's folder (diffmulti.py)
         if self.key == "spooky":
             return "b%d" % img           # mkspkmulti.py: b0 the primary, carried whole
@@ -222,6 +226,22 @@ class MultibootBackend:
                 return "QUEEN", _version_words("%s.%s%s %s" % (m.group(1), m.group(2),
                                                               m.group(3).upper(), m.group(4)))
             return re.sub(r"[_\s]+", " ", stem).strip(), ""
+        if self.key == "s1":
+            # GOT_LE-1_37.iso, KISS_LE-1_41_0.iso, transformers_pin-1.0.18.iso
+            stem = re.sub(r"\.(iso|img|raw)$", "", b, flags=re.I)
+            m = re.match(r"^(.*?)-(\d+(?:[._]\d+)*)(.*)$", stem)
+            if m:
+                return (re.sub(r"[_\s]+", " ", m.group(1)).strip().upper(),
+                        _version_words(m.group(2).replace("_", ".") + " " + m.group(3)))
+            return re.sub(r"[_\s]+", " ", stem).strip(), ""
+        if self.key == "cgc":
+            # MedievalMadness300Installer.img is Medieval Madness 3.00
+            stem = re.sub(r"\.(img|raw)$", "", b, flags=re.I)
+            m = re.match(r"^([A-Za-z_ ]+?)[_ ]?(\d)(\d\d)Installer(.*)$", stem, flags=re.I)
+            if m:
+                name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", m.group(1)).replace("_", " ")
+                return name.upper(), _version_words("%s.%s %s" % (m.group(2), m.group(3), m.group(4)))
+            return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", re.sub(r"[_\s]+", " ", stem)).strip(), ""
         if self.key == "spooky":
             # A Spooky update is named for its date or version (v2025.12.01.09.scooby,
             # tcm-1_00.pkg, code_H78.pkg), the same for a mod PAD wrote: the extension
@@ -747,7 +767,64 @@ S3 = MultibootBackend(
     test_entry=True, test_screen="1920x1080",
     own_tool=True)
 
-BACKENDS = {STERN.key: STERN, JJP.key: JJP, BOF.key: BOF, DP.key: DP, SPOOKY.key: SPOOKY,
+#: A STERN SPIKE 1 CARD OF SEVERAL VERSIONS (PAD-2514): a game and its rethemes on one card, with a menu on the
+#: machine's own dots before the game starts (tools/spike1_emu/mks1multi.py, MULTIBOOT.md).
+_DOT_CARD = dict(
+    own_tool=True, words_only=True, card_flag="--card", out_ext=".img", out_suffix=".multi.img", out_noun="card",
+    out_label="Multi-boot card image:",
+    medium="SD card", medium_needed="SD card needed:", medium_holds="card holds",
+    flash_frame="Flash to an SD card",
+    flash_tick="Write the card onto an SD card (you pick which card next)",
+    build_flash_text="Build / flash card…",
+    overhead_label="The menu",
+    sizes=(("4G", "4 GB"), ("8G", "8 GB"), ("16G", "16 GB"), ("32G", "32 GB")),
+    fits_re=re.compile(r"fits SD\s+(\d+G)\s+card size\s+\d+:\s+(YES|NO)\s*\(spare\s+(-?\d+)\)"),
+    total_re=re.compile(r"^card-size\s+(\d+)"),
+    status_checks=(("card", "Card image"), ("images", "Images"),
+                   ("built", "Built"), ("ready", "Ready to flash")),
+    max_cards=7, groups=False, compact=False, machine_volume=False,
+    volume_default=50, volume_max=100, attract_clip=False,
+    update=False, bypass=False, extract=False, read_card=False,
+    selector_src=_SPIKE2 + "/codeselect",
+    selector_default="", selector_suffix="", selector_binary="", preview_native=True, conf_font="",
+    root_steps=frozenset(("build", "inject")),
+    sound=False, scores_column=False, own_settings=False, emulate=True, flash=True,
+    add_choices=frozenset({"_add_image"}))
+_S1 = "tools/spike1_emu"
+S1 = MultibootBackend(
+    key="s1", label="Stern Spike 1",
+    tool_dir=_S1, tool=_S1 + "/mks1multi.py", media_tool=(_S1 + "/mks1multi.py", "media"),
+    ensure_tool=_S1 + "/mks1multi.py",
+    image_exts=(".iso", ".img", ".raw"),
+    image_types=(("Spike 1 card images", "*.iso *.img *.raw"), ("All files", "*.*")),
+    image_noun="card image", image_pick_title="Pick a Spike 1 card image for the card",
+    empty_path_text=("No card yet. Add the Spike 1 card images below and the path fills itself in, "
+                     "or type where the card should be written."),
+    flash_detail=("You pick the SD card in the next dialog, and nothing is written before you "
+                  "confirm there. Put the card in the machine in place of its own, and keep "
+                  "the original as it is."),
+    tab_sub=("Several versions of one Spike 1 game on one SD card, with a menu on the "
+             "machine's dot display at power-up."),
+    **_DOT_CARD)
+#: ...AND A CHICAGO GAMING REMAKE'S INSTALLER CARD (PAD-2514, tools/cgc_emu/mkcgcmulti.py)
+_CGC = "tools/cgc_emu"
+CGC = MultibootBackend(
+    key="cgc", label="Chicago Gaming",
+    tool_dir=_CGC, tool=_CGC + "/mkcgcmulti.py", media_tool=(_CGC + "/mkcgcmulti.py", "media"),
+    ensure_tool=_CGC + "/mkcgcmulti.py",
+    image_exts=(".img", ".raw"),
+    image_types=(("Chicago Gaming installer cards", "*.img *.raw"), ("All files", "*.*")),
+    image_noun="installer card image", image_pick_title="Pick a Chicago Gaming installer card image",
+    empty_path_text=("No card yet. Add the installer card images below and the path fills itself in, "
+                     "or type where the card should be written."),
+    flash_detail=("You pick the SD card in the next dialog, and nothing is written before you "
+                  "confirm there. Install it on the machine as you would an update from "
+                  "Chicago Gaming."),
+    tab_sub=("Several versions of one Chicago Gaming remake on one installer card, with a menu "
+             "on the machine's display at power-up."),
+    **_DOT_CARD)
+
+BACKENDS = {S1.key: S1, CGC.key: CGC, STERN.key: STERN, JJP.key: JJP, BOF.key: BOF, DP.key: DP, SPOOKY.key: SPOOKY,
             S3.key: S3, AP.key: AP, PB.key: PB}
 
 

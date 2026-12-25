@@ -982,7 +982,7 @@ def test_suggest_title_splits_the_card_name():
 
 
 def test_capability_is_the_makers_with_a_builder_only(manufacturers_by_key):
-    """Multi-boot is Stern's Spike 2 era, Jersey Jack (item 118: the same
+    """Multi-boot is Stern's Spike eras, Jersey Jack (item 118: the same
     tab with a JJP backend behind it) and Barrels of Fun (PAD-342: a BOF
     backend) - and nobody else."""
     from pinball_decryptor.core.registry import Capabilities
@@ -992,7 +992,7 @@ def test_capability_is_the_makers_with_a_builder_only(manufacturers_by_key):
         stern.set_era("spike2")
         assert stern.capabilities.multiboot is True
         stern.set_era("spike1")
-        assert stern.capabilities.multiboot is False
+        assert stern.capabilities.multiboot is True      # PAD-2514
         stern.set_era("whitestar")
         assert stern.capabilities.multiboot is False
     finally:
@@ -1003,8 +1003,9 @@ def test_capability_is_the_makers_with_a_builder_only(manufacturers_by_key):
     assert manufacturers_by_key["spooky"].capabilities.multiboot is True  # PAD-980
     assert manufacturers_by_key["ap"].capabilities.multiboot is True      # PAD-2374
     assert manufacturers_by_key["pb"].capabilities.multiboot is True      # PAD-2374
+    assert manufacturers_by_key["cgc"].capabilities.multiboot is True     # PAD-2514
     for key, mfr in manufacturers_by_key.items():
-        if key not in ("stern", "jjp", "bof", "dp", "spooky", "ap", "pb"):
+        if key not in ("stern", "jjp", "bof", "dp", "spooky", "ap", "pb", "cgc"):
             assert getattr(mfr.capabilities, "multiboot", False) is False, key
 
 

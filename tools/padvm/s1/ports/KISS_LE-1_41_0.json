@@ -310,6 +310,7 @@
  ],
  "maker": "s1m",
  "points_scale": 1,
+ "card_sha256": "cf5124483f438cfb09ab30babe800bef6b6f83522e0a001ba52dfd46297efef0",
  "program_sha256": "a6a394f39c37e3514e467be4155bae5b6a0c429cb26ade49693264b5d97101a9",
  "program_size": 5171658,
  "sound_ids": {

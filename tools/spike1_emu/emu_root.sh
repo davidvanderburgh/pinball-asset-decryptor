@@ -34,6 +34,15 @@ GAME_EXE="$(tr -d '[:space:]' < "$G/.game_exe" 2>/dev/null)"; : "${GAME_EXE:=gam
 # persistent board EEPROM (path is inside the chroot) + how many times to
 # (re)launch the game — first boot provisions the EEPROM then exits expecting
 # game_monitor to relaunch it, so we loop like game_monitor.
+# A multi-boot card (PAD-2514): /games/game is the boot menu's program in /games/pad_boot, which becomes the chosen
+# version by itself. Its folder sits beside the first version's in the extraction. S1_NO_MENU=1 plays the first version.
+PADBOOT="$(dirname "$(readlink -f "$G")")/pad_boot"
+if [ -f "$PADBOOT/game" ] && [ "$GAME_PATH" = "/games/$GAME_NAME" ] && [ "${S1_NO_MENU:-0}" != 1 ]; then
+    GAME_DIR="$GAME_PATH"; GAME_PATH=/games/pad_boot
+    rm -f "$R/var/volatile/tmp/pad_boot.run"   # power-up: the menu asks (see s1_boot.c)
+else
+    PADBOOT=""; GAME_DIR="$GAME_PATH"
+fi
 : "${S1_EE_FILE:=/data/board_eeprom.bin}"
 : "${S1_RUNS:=1}"
 # DMD refresh the display thread is paced to (see s1hwshim --dmd-fps).  Without
@@ -160,9 +169,13 @@ s1_mounts() {
   mount --bind "$R/.padqemu/cpuinfo" "$R/proc/cpuinfo" 2>/dev/null \
     || mount --bind "$S1_CPUINFO" "$R/proc/cpuinfo" 2>/dev/null || true
   mount -t sysfs sysfs "$R/sys" 2>/dev/null || true
-  mkdir -p "$R/data" "$R/dump/log" "$R$GAME_PATH"
+  mkdir -p "$R/data" "$R/dump/log" "$R$GAME_DIR" "$R$GAME_PATH"
   chmod -R 0777 "$R/data" "$R/dump" 2>/dev/null || true
-  mount --bind "$G" "$R$GAME_PATH"
+  mount --bind "$G" "$R$GAME_DIR"
+  if [ -n "$PADBOOT" ]; then
+    mount --bind "$PADBOOT" "$R$GAME_PATH"
+    ln -sfn pad_boot/game "$R/games/game" 2>/dev/null || true
+  fi
   [ "$GAME_PATH" = "/games/$GAME_NAME" ] \
     && ln -sf "/games/$GAME_NAME/game" "$R/games/game" 2>/dev/null || true
   # null/zero/full/random/urandom are real char nodes in the root itself
@@ -201,7 +214,7 @@ s1_mounts() {
   cp "$S1_QEMU" "$R/usr/bin/qemu-arm-pad" 2>/dev/null || true
 }
 export -f s1_mounts
-export R G GAME_NAME GAME_PATH GAME_EXE S1_CPUINFO S1_QEMU S1_STRACE S1_NO_BINFMT S1_PCM_PACE S1_EE_FILE S1_RUNS S1_I2C_LOG S1_GDB S1_TTYS4_CAP S1_PIVOT PIVOTROOT
+export R G GAME_NAME GAME_DIR PADBOOT GAME_PATH GAME_EXE S1_CPUINFO S1_QEMU S1_STRACE S1_NO_BINFMT S1_PCM_PACE S1_EE_FILE S1_RUNS S1_I2C_LOG S1_GDB S1_TTYS4_CAP S1_PIVOT PIVOTROOT
 
 if [ "$S1_PIVOT" = "1" ]; then
   # Checkpointable boot.  The game_monitor-style restart loop moves OUTSIDE

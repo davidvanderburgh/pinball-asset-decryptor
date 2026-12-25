@@ -25,6 +25,7 @@ import { goTo } from "../core/goto.js";
 import { useClipScrub } from "../core/clipscrub.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 import { ClipCutModal } from "./clip_cut.js";
+import { CutoutModal, CUTOUT_CLIP_TIP } from "./cutout.js";
 
 export const css = true;
 
@@ -1185,6 +1186,7 @@ export default function VideoTab() {
   const choose = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.choose", rel)); };
   // PAD-2344: a stretch of a clip, and a piece of its picture
   const cutClip = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.clipcut_open", rel)); };
+  const cutOut = (rel) => { clearTimeout(selectJob.current); pauseAll(); call("video.cutout_open", rel); };
   // PAD-838: a video file dropped on a row from the desktop is its replacement
   const dropOn = (rel) => {
     setSel(new Set([rel])); anchor.current = rel;
@@ -1248,6 +1250,7 @@ export default function VideoTab() {
       { label: "▶  Play original", onClick: () => playRow(rel, "orig") },
       { label: "Choose replacement…", onClick: () => choose(rel) },
       info.cut && { label: "Use part of a clip…", onClick: () => cutClip(rel) },
+      info.cutout && { label: "Cut out the subject…", title: CUTOUT_CLIP_TIP, onClick: () => cutOut(rel) },
       info.has_pick && { label: "▶  Play replacement", onClick: () => playRow(rel, "rep") },
       { label: "Compare side by side", onClick: () => openCompare([rel]) },
       info.see && { label: info.see.label, title: info.see.tip, onClick: () => call("video.see_game", rel) },
@@ -1483,6 +1486,7 @@ export default function VideoTab() {
     <span class="grow"></span>
     <${Button} drop size="sm" onClick=${() => currentRel && choose(currentRel)} disabled=${!currentRel}>Choose…<//>
     ${pv.cut !== false ? html`<${Button} size="sm" title=${T.part} onClick=${() => currentRel && cutClip(currentRel)} disabled=${!currentRel}>Use part…<//>` : null}
+    ${pv.cutout ? html`<${Button} size="sm" icon="scissors" title=${CUTOUT_CLIP_TIP} onClick=${() => currentRel && cutOut(currentRel)} disabled=${!currentRel}>Cut out…<//>` : null}
     ${pv.can_clear ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("video.clear", [pv.rel])}>Clear replacement<//>` : null}
   </div>`;
   const origHead = html`<div class="row vid-panehead">
@@ -1642,6 +1646,7 @@ export default function VideoTab() {
     ${spec ? html`<${SpecDialog} spec=${spec} onClose=${() => setSpec(null)} />` : null}
     ${q.open ? html`<${QualityWindow} q=${q} w=${s.words || {}} />` : null}
     ${best.open ? html`<${BestWindow} b=${best} w=${s.words || {}} />` : null}
+    ${s.cutout && s.cutout.open ? html`<${CutoutModal} c=${s.cutout} ns="video" />` : null}
     ${s.clip_cut ? html`<${ClipCutModal} key=${s.clip_cut.rel} v=${s.clip_cut} plays=${enginePlays} proxyFormat=${proxyFormat} />` : null}
   </div>`);
 }

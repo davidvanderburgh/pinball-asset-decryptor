@@ -13029,9 +13029,10 @@ def _log_copy_on_disk(output_path, log):
 
 
 def _discard_output(output_path):
-    """Remove a half-prepared output and its record together."""
+    """Remove a half-prepared output and its records together."""
     _safe_remove(output_path)
     _safe_remove(build_manifest_path(output_path))
+    _safe_remove(str(output_path) + build_record.CHECK_RECORD_SUFFIX)
 
 
 _file_stamp = build_record.file_stamp

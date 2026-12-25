@@ -1,0 +1,14 @@
+# Double Rack - a starter mode: both inlanes start a two-ball multiball, the slings score it for 30 seconds
+name = Double Rack
+title = DOUBLE RACK
+start = leftInlane rightInlane
+start_count = 2
+multiball = 2 10
+shots = leftSling rightSling
+points = 50000
+seconds = 30
+sound_start = sfxBBQ3rd
+sound_shot = sfxSpiceHigh_5
+font_title = big_shoulders_black
+font_value = bebas
+font_timer = big_shoulders_bold

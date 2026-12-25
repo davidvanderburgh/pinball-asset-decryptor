@@ -37,6 +37,8 @@ def serve(table, distro="", slot="0", audio_ctl="", title="", rig_name="cgc"):
     title = title or table.get("title") or "Chicago Gaming"
     rig = Rig(distro, slot, rig_name)
     app = appf.App(table, rig, "", title, slot=slot, audio_ctl=audio_ctl)
+    if rig_name == "cgc":
+        app.lamp_default = "bulb"       # the games these remake came with bulbs (Pulp Fiction is a new game)
     # the lamps the game has, before the page asks (it lays its grid out once)
     st = rig.ask("state")
     if st and st.get("up"):

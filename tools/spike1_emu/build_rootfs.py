@@ -211,6 +211,44 @@ def early_spike1_game_dir(rootfs):
     return None
 
 
+def extract_multi_boot(game, game_name, gamedir):
+    """The other versions of a multi-boot card (PAD-2514): its ``/games/pad_boot`` beside *gamedir*, or nothing.
+
+    The card keeps a file two versions share as hard links to one copy; the copy made here does too, the first
+    version's folder included, so a second version costs only what differs."""
+    if _lookup(game, "pad_boot/images.conf") is None:
+        return 0
+    dest = os.path.join(os.path.dirname(os.path.abspath(gamedir)), "pad_boot")
+    top, got, files = game_name + "/", {}, 0
+    stack = [("pad_boot", _lookup(game, "pad_boot"))]
+    for path, ino, _node in game.iter_regular_files(max_depth=4, min_size=1):
+        rel = path.strip("/")
+        if rel.startswith(top):
+            got[ino] = os.path.join(gamedir, rel[len(top):])
+    while stack:
+        rel, ino = stack.pop()
+        here = dest + rel[len("pad_boot"):]
+        os.makedirs(here, exist_ok=True)
+        for name, child, _ft in game._iter_dir(game.read_inode(ino)):
+            if name in (".", ".."):
+                continue
+            node, out = game.read_inode(child), os.path.join(here, name)
+            kind = node["mode"] & S_IFMT
+            if kind == S_IFDIR:
+                stack.append((rel + "/" + name, child))
+            elif kind == S_IFLNK:
+                os.symlink(_symlink_target(game, node), out)
+            elif kind == S_IFREG:
+                if child in got:
+                    os.link(got[child], out)
+                else:
+                    game.extract_file(node, out)
+                    os.chmod(out, 0o755)
+                    got[child] = out
+                files += 1
+    return files
+
+
 def main():
     card, rootfs_dir, gamedir = sys.argv[1:4]
     f, ext = _open_partitions(card)
@@ -250,6 +288,10 @@ def main():
             os.chmod(out, 0o755)
             n += 1
     print("extracted %d game files -> %s" % (n, gamedir), flush=True)
+    if not early:
+        n = extract_multi_boot(game, game_name, gamedir)
+        if n:
+            print("multi-boot card: %d files of its menu and other versions" % n, flush=True)
     # write the resolved game name so the launcher knows the /games/<TITLE>,
     # and for an early card WHERE the game must be mounted and WHAT to run —
     # emu_root.sh reads these; absent means the DMD-generation defaults.

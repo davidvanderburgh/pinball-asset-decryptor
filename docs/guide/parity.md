@@ -34,7 +34,7 @@ The last row is how much of what could apply each platform has.
 | Compare | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | Emulate | ✓ | ✓ |  | ✓ |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | Key Server | · | · | · | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | · |
-| Multi-boot | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Multi-boot | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Test Card | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Attract | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
@@ -113,7 +113,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 79% | 80% | 31% | 65% | 17% | 82% | 85% | 49% | 80% | 17% | 83% | 98% | 100% | 61% | 86% | 17% | 38% |
+| **Share of what applies** | 79% | 80% | 31% | 66% | 17% | 82% | 85% | 50% | 80% | 17% | 83% | 98% | 100% | 62% | 86% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 
@@ -128,6 +128,7 @@ Why a cell is · (can't apply there):
 - **Bluetooth**: it is another developer's plugin, which only knows Stern's Spike 2 and Spike 3 games.
 - **Plugins**: they are made by another developer for Stern's Spike 2 and Spike 3 games.
 - **Wi-Fi options**: they fix Spike 2's own system and its USB Wi-Fi drivers; no other machine has been measured.
+- **Multi-boot** (Pedretti): the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514).
 - **Get the maker's newer code** (Pedretti): Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446).
 - **Watch a Blocks mode run** (CGC, Pedretti, Spike 1): their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427).
 - **Service Menu** (CGC, Pedretti): our modes can't draw on the display or see the flipper buttons there, so a page to change settings on the machine isn't possible; the Play options tab sets them before a Write (PAD-2450).
@@ -135,8 +136,8 @@ Why a cell is · (can't apply there):
 - **Partition Explorer** (Pedretti): a Funhouse 2.0 update is a plain zip, with no disk image to look inside.
 - **Save card as image** (DP, JJP): the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy.
 - **Save card as image** (BoF, PB): the game is on a drive built into the machine's computer, not on a card you can pull and copy.
-- **Expression Lights** (AP, DP): Houdini and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint.
-- **Random clips** (AP): Houdini draws its animations from pictures, so there is no clip to swap.
+- **Expression Lights** (AP, DP): American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint.
+- **Random clips** (AP): Houdini, Oktoberfest and Valhalla draw their animations from pictures, and the newer games play clips in a separate video player that opens each file by itself (PAD-2375).
 - **Save card as image** (AP, Pedretti): the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy.
 - **Pick while extracting** (Capcom, DE, Sega, Whitestar, WPC): these have no Replace tabs to open while an Extract runs.
 - **Scenes** (DP, JJP, Pedretti, PB): Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
@@ -159,7 +160,6 @@ Why a cell is · (can't apply there):
 Ticked, with more on the way:
 
 - **Modes** (AP, BoF, DP, JJP, PB, Spooky): still missing some of the blocks of the Blocks editor (PAD-2369).
-- **Modes** (AP): still missing Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge (PAD-2375).
 - **Practice mode** (Spike 3): it is not on every title yet (PAD-2379).
 - **Play Statistics** (Spike 3, Spike 2): still missing numbers for each player (PAD-2394).
 - **Share reel** (AP, BoF, DP, JJP, Pedretti, PB, Spooky, Spike 3): still missing a check on real games of these makers (PAD-2407).

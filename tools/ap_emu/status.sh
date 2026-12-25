@@ -10,7 +10,7 @@
 # The game's last lines: `tail $AP_RIG/game.out`.
 . "$(dirname "$0")/appath.sh"
 echo "wsl=1"
-[ -f "$AP_PY/.ready" ] && echo "ready=1" || echo "ready=0"
+ap_ready && echo "ready=1" || echo "ready=0"
 if ap_game_alive; then
     P=$(ap_game_pid)
     B=$(cat "$AP_RIG/build" 2>/dev/null)

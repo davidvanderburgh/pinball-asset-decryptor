@@ -98,23 +98,9 @@ def load_port(path_or_label):
 
 
 # ============================================================================ check
-#: what a mode may not set on a title whose screen PAD's runtime cannot draw on: American Pinball's
-#: apiav titles (Hot Wheels, Galactic Tank Force, Barry-O's BBQ) show their screen in apiav, AP's own
-#: player, so a panel drawn with the game's procgame layers never shows
-SCREEN_KEYS = ("font_title", "font_value", "font_timer", "panel_color", "panel", "title_color", "value_color",
-               "timer_color", "picture", "video", "video_mode")
-
-
 def check(mode_dir, port, blocks=True):
     """-> (modes, problems), as the runtime will read the folder."""
     modes, problems = ms().check_modes(mode_dir, port, blocks)
-    if port.get("screen") == "apiav":
-        for m in modes:
-            for k in SCREEN_KEYS:
-                if m.get(k):
-                    problems.append("%s: %s: %s shows its screen in its own video player, which PAD's modes "
-                                    "cannot draw on; take the line out" % (m.get("file", "?"), k,
-                                                                         port.get("title", "this game")))
     return modes, problems
 
 
@@ -314,9 +300,10 @@ TITLES = {
 }
 #: coils a mode may fire: not the ones the game's ball handling and flippers own
 _NOT_A_MODE_COIL = re.compile(r"flipper|trough|launch|autofire|plunger|kicker|eject|release|vuk|catapult|scoop|"
-                              r"lock|saucer|knocker|^gi$|reserved|tbd|aux|backpanel|start_button|ballsave", re.I)
+                              r"lock|saucer|knocker|^gi$|reserved|tbd|aux|backpanel|start_?button|ballsave|"
+                              r"^bar[A-Z]|bartender|Mech$|Sleep$|[a-z]Direction$", re.I)
 #: coils built to stay on: a mode may hold them (coil_hold)
-_HOLD = re.compile(r"flash|magnet|motor|shaker|post|diverter|spot|lid|gate", re.I)
+_HOLD = re.compile(r"flash|magnet|motor|shaker|post(?!Main)|diverter|spot|lid|gate|Hold$", re.I)
 
 
 def coils_of(raw):
@@ -325,7 +312,7 @@ def coils_of(raw):
     return coils, [c for c in coils if _HOLD.search(c)]
 
 
-def make_port(raw, label, stock=None, screen=None):
+def make_port(raw, label, stock=None):
     """The runtime's own report (PADMODES_PORT) -> the port the app ships."""
     game, _, ver = label.partition("-")
     if game not in TITLES:
@@ -351,8 +338,6 @@ def make_port(raw, label, stock=None, screen=None):
     for k, v in raw.items():
         if k not in out and k not in ("points_scale_measured", "coils"):
             out[k] = v
-    if screen:
-        out["screen"] = screen
     out["coils"], out["coil_holds"] = coils, holds
     out["points_scale"] = int(round(float(m["scored"]) / float(m["asked"])))
     return out
@@ -378,7 +363,6 @@ def main(argv=None):
     p.add_argument("raw")
     p.add_argument("label")
     p.add_argument("stock", nargs="?")
-    p.add_argument("--screen", help="apiav: a title whose screen is AP's own video player")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -395,7 +379,7 @@ def main(argv=None):
         elif a.cmd == "port":
             with open(a.raw, encoding="utf-8") as f:
                 raw = json.load(f)
-            port = make_port(raw, a.label, a.stock, a.screen)
+            port = make_port(raw, a.label, a.stock)
             os.makedirs(PORTS, exist_ok=True)
             dst = os.path.join(PORTS, a.label + ".json")
             with open(dst, "w", encoding="utf-8", newline="\n") as f:

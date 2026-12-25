@@ -4,10 +4,10 @@
   "picture": [385, 768],
   "px_per_inch": 19.012,
   "flippers": {
-    "left": {"pivot": [144.5, 645.5], "tip": [186.5, 667.8], "up": [186.5, 623.2], "button": "dswitch_l_flipper_lo"},
-    "right": {"pivot": [235.0, 645.5], "tip": [193.0, 667.8], "up": [193.0, 623.2], "button": "dswitch_r_flipper_lo"},
-    "upper_left": {"pivot": [44.0, 388.0], "tip": [52.0, 420.0], "up": [74.8, 399.8], "button": "dswitch_l_flipper_lo"},
-    "upper_right": {"pivot": [300.0, 234.0], "tip": [275.0, 263.0], "up": [261.9, 230.2], "button": "dswitch_r_flipper_lo"}
+    "left": {"pivot": [132.7, 638.1], "tip": [168.5, 659.4], "up": [170.4, 620.4], "button": "dswitch_l_flipper_lo"},
+    "right": {"pivot": [250.2, 637.1], "tip": [214.2, 659.3], "up": [211.6, 619.7], "button": "dswitch_r_flipper_lo"},
+    "upper_left": {"pivot": [42.7, 381.4], "tip": [52.1, 423.0], "up": [82.2, 397.6], "button": "dswitch_l_flipper_lo"},
+    "upper_right": {"pivot": [300.9, 235.8], "tip": [272.1, 267.8], "up": [258.2, 230.6], "button": "dswitch_r_flipper_lo"}
   },
   "places": {
     "drain": [189.8, 702.7],
@@ -20,7 +20,7 @@
     "v": 40
   },
   "plunge": {
-    "path": ["@lane", "@lane_top", [238.7, 23.0], [146.3, 30.7], [180.2, 345.6], "~switch_inlane_left_2"],
+    "path": ["@lane", "@lane_top", [238.7, 23.0], [146.3, 30.7], [181.9, 345.6], "~switch_inlane_left_2"],
     "v": 110,
     "to": "left"
   },

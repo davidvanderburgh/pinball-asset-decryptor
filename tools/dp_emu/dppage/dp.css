@@ -61,3 +61,13 @@ button { font: inherit; color: inherit; }
 .row.latched .l::after { content: "  latched"; color: var(--accent); font-size: 11px; }
 
 .tip { white-space: pre-line; position: fixed; z-index: 10; pointer-events: none; padding: 5px 8px; border-radius: 6px; background: #000c; border: 1px solid var(--line-2); font-size: 12px; max-width: 320px; }
+
+/* PAD-2474: a switch closing pulses once, and lets go softly */
+.m, .row .dot { transition: background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out; }
+.m.on, .row.on .dot { transition-duration: 0s; animation: sw-made 240ms ease-out; }
+@keyframes sw-made { from { box-shadow: 0 0 0 7px var(--sw-on); } }
+
+/* PAD-2474: nothing moves for a computer set to reduce motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+}

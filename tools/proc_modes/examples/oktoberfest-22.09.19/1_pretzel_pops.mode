@@ -1,0 +1,15 @@
+# Pretzel Pops - a starter mode: the spinner starts it, the three pops score it
+name = Pretzel Pops
+title = PRETZEL POPS
+start = spinner
+shots = leftPop rightPop bottomPop
+points = 25000
+seconds = 20
+complete = 3
+complete_points = 250000
+sound_start = rock_fanfare_1
+sound_shot = Gen_Pop_Bumper
+sound_complete = beer_barrel_super_jackpot_fanfare
+font_title = okto_xlarge
+font_value = largehd
+font_timer = okto_med

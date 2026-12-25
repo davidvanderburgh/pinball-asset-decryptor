@@ -28,6 +28,9 @@
 .mb-screen { position: relative; width: 100%; background: #0b0e13; padding: 0; align-items: stretch;
   justify-content: stretch; cursor: default; }
 .mb-screen:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mb-dots { display: block; padding: 10px; background: #0a0603; }
+.mb-dots:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mb-dots canvas { display: block; width: 100%; height: auto; }
 .mb-frame { position: relative; width: 100%; height: 100%; }
 .mb-frame > img { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: fill; display: block; }
 .mb-clip { position: absolute; display: block; max-width: none !important; max-height: none !important;

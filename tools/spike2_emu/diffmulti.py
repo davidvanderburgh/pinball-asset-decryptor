@@ -107,6 +107,7 @@ class DiffMulti:
     selector_files = collections.OrderedDict()
     conf_header = []
     doc = ""
+    one_file = True                             # the output is a file on a USB stick (a card image is not)
 
     # ---------------------------------------------------------------- what a maker's driver says
     def open(self, path):
@@ -117,6 +118,9 @@ class DiffMulti:
 
     def own(self, rel):
         return False
+
+    def slugs(self, pkgs):
+        return slugs_of(pkgs)
 
     def always(self, pkgs):
         return ()
@@ -139,6 +143,11 @@ class DiffMulti:
         """*path* with its menu's folder replaced by *menu* (the versions' files kept), written to *part*"""
         raise NotImplementedError
 
+    def put_menu(self, path, part, menu):
+        """:meth:`rewrite`, then the new file in the old one's place"""
+        self.rewrite(path, part, menu)
+        os.replace(part, path)
+
     def verify_files(self, path, bad):
         """Read every file back; add what is wrong to *bad*"""
 
@@ -160,7 +169,7 @@ class DiffMulti:
                 raise Refused("image %d (%s) is %s, and the first game is %s: every game of one machine must be the "
                               "same title" % (i, p.base, p.name, pkgs[0].name))
         self.check(pkgs)
-        slugs = slugs_of(pkgs)
+        slugs = self.slugs(pkgs)
         always = self.always(pkgs)
         diffs = [diff(pkgs[0], p, self.own, always) for p in pkgs[1:]]
         return pkgs, slugs, diffs
@@ -301,7 +310,7 @@ class DiffMulti:
         PROGRESS.finish()
         size = os.path.getsize(out)
         say("wrote %s (%s)" % (out, gb(size)))
-        if size > FAT32_MAX:
+        if self.one_file and size > FAT32_MAX:
             say("warning: %s is bigger than a FAT32 stick holds in one file (%s): format the stick as exFAT"
                 % (os.path.basename(out), gb(FAT32_MAX)))
         say("on the machine: %s" % self.install_words(out))
@@ -440,8 +449,7 @@ class DiffMulti:
             kept = collections.OrderedDict((n, d) for n, d in got.items()
                                            if n not in replaced and not n.startswith("media/"))
             menu = self.menu(sel, conf, man, media, media_dir, kept)
-            self.rewrite(path, part, menu)
-            os.replace(part, path)
+            self.put_menu(path, part, menu)
             PROGRESS.finish()
             say("the menu of %s is rewritten (%s)" % (path, gb(os.path.getsize(path))))
             return 0

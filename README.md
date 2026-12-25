@@ -45,9 +45,9 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
   It keeps working, but gets no new tables, maps, platforms or fixes, and PAD
   does not answer VPX questions or requests. For help, tables and maps, go to
   the spike2-vpx and Unspike communities, which are not part of PAD.
-- **Multi-boot**: put several complete games on one Stern Spike 2 SD card
-  (or Jersey Jack install stick, or Barrels of Fun or Spooky update) and pick
-  one from a menu at power-up.
+- **Multi-boot**: put several complete games on one Stern Spike 1 or 2 SD card
+  (or a Chicago Gaming installer card, a Jersey Jack install stick, or a
+  Barrels of Fun or Spooky update) and pick one from a menu at power-up.
 
 <p>
   <a href="docs/screenshots/stern-extract.png"><img src="docs/screenshots/stern-extract.png" width="49%" alt="The Extract tab with a Stern Godzilla LE SD-card image detected and per-type extract checkboxes"></a>
@@ -63,7 +63,7 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 | American Pinball | 6 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball |
 | Barrels of Fun | 4 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Partition Explorer, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for Labyrinth. Bon Jovi can only be extracted. |
 | Capcom | 6 | Extract, PinMAME capture. Extract saves every sound as a WAV. PinMAME capture records the DMD animations with sound. |
-| Chicago Gaming Company | 5 | Extract, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Partition Explorer, Flash, Auto-transcribe, Emulate, Modes, Network, Visual Pinball |
+| Chicago Gaming Company | 5 | Extract, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Partition Explorer, Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for all the remakes except Pulp Fiction. |
 | Data East (classic DMD) | 16 | PinMAME capture. Records the DMD animations with sound. |
 | Dutch Pinball | 2 | Extract, Write, Apply Delta, Mod Pack, Replace Audio/Video/Images/Text, Default Settings, Partition Explorer, Direct SSD, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for The Big Lebowski. |
 | Jersey Jack Pinball | 12 | Extract, Write, Mod Pack, Replace Audio/Video/Images, Default Settings, Partition Explorer, Direct SSD, Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball. Emulate needs the game's own purple USB key. |
@@ -73,7 +73,7 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 | Spooky Pinball | 14 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Partition Explorer, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Visual Pinball |
 | Stern Spike 3 | 9 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Partition Explorer, Direct SD (read only), Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Plugins, Visual Pinball. Needs your own OTP key, pasted or as a keyfile. Write puts your edits back through the card's own encryption. |
 | Stern Spike 2 | 28 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Partition Explorer, Direct SD, Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Plugins, Visual Pinball. Extract also reads Stern's own `.spk.zip` download. |
-| Stern Spike 1 | 6 | Extract, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Partition Explorer, Direct SD (read only), Flash, Auto-transcribe, Emulate, Modes, Visual Pinball |
+| Stern Spike 1 | 6 | Extract, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Partition Explorer, Direct SD (read only), Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Visual Pinball |
 | Stern SAM | 26 | Extract, PinMAME capture, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Auto-transcribe. Replace Images covers stills, fonts and DMD animation frames. |
 | Stern Whitestar | 17 | PinMAME capture. Records the DMD animations with sound. |
 | Williams (WPC) | 44 | Extract, PinMAME capture, Auto-transcribe. Extract decodes DMD scenes, animations, fonts and sound from the ROM. |

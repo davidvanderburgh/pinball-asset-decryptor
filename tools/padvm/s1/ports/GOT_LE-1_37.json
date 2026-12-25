@@ -278,6 +278,7 @@
  ],
  "maker": "s1m",
  "points_scale": 1,
+ "card_sha256": "240db7bed730b8958c8d1d34e160e296d2306fda22533e5f1461df389e65d410",
  "program_sha256": "4fb6015d174ae7d5cbcc4eb4bbcd98ffd420c4d1ae78f752f8ba8a3c240640df",
  "program_size": 6267491,
  "sound_ids": {

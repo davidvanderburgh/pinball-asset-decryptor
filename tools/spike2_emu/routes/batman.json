@@ -4,11 +4,11 @@
   "picture": [330, 710],
   "px_per_inch": 16.296,
   "flippers": {
-    "left": {"pivot": [99.0, 560.9], "tip": [134.9, 580.1], "up": [134.9, 541.7], "button": "switch_left_flipper_button"},
-    "right": {"pivot": [231.0, 560.9], "tip": [195.1, 580.1], "up": [195.1, 541.7], "button": "switch_right_flipper_button"}
+    "left": {"pivot": [103.7, 575.0], "tip": [133.2, 595.5], "up": [137.1, 561.8], "button": "switch_left_flipper_button"},
+    "right": {"pivot": [199.4, 575.0], "tip": [170.5, 595.2], "up": [166.5, 562.2], "button": "switch_right_flipper_button"}
   },
   "places": {
-    "drain": [165.0, 610.0],
+    "drain": [151.5, 621.2],
     "trough": [267.0, 603.0],
     "lane": [292.0, 596.0],
     "lane_top": [292.0, 71.0]
@@ -18,7 +18,7 @@
     "v": 40
   },
   "plunge": {
-    "path": ["@lane", "@lane_top", [204.6, 21.3], [125.4, 28.4], [156.9, 319.5], [79.4, 520.2]],
+    "path": ["@lane", "@lane_top", [204.6, 21.3], [125.4, 28.4], [143.4, 319.5], [84.1, 534.3]],
     "v": 110,
     "to": "left"
   },
@@ -26,10 +26,10 @@
     "path": ["@drain", "@trough"]
   },
   "routes": {
-    "left_loop": {"from": "right", "v": 88, "path": [{"at": "switch_left_loop", "lift": 6.0, "v": 40.0}, [79.4, 520.2]], "to": "left"},
-    "left_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_left_ramp_exit", "lift": 6.0, "v": 40.0}, [250.6, 520.2]], "to": "right"},
-    "penguin_vuk": {"from": "left", "v": 70, "path": [{"at": "switch_penguin_vuk", "hold": {"max_s": 3}}, [250.6, 520.2]], "to": "right"},
-    "right_loop": {"from": "left", "v": 88, "path": [{"at": "switch_right_loop", "lift": 6.0, "v": 40.0}, [250.6, 520.2]], "to": "right"},
-    "right_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_right_ramp_exit", "lift": 6.0, "v": 40.0}, [250.6, 520.2]], "to": "right"}
+    "left_loop": {"from": "right", "v": 88, "path": [{"at": "switch_left_loop", "lift": 6.0, "v": 40.0}, [84.1, 534.3]], "to": "left"},
+    "left_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_left_ramp_exit", "lift": 6.0, "v": 40.0}, [218.9, 534.3]], "to": "right"},
+    "penguin_vuk": {"from": "left", "v": 70, "path": [{"at": "switch_penguin_vuk", "hold": {"until": "coil_penguin_vuk", "max_s": 12}}, [218.9, 534.3]], "to": "right"},
+    "right_loop": {"from": "left", "v": 88, "path": [{"at": "switch_right_loop", "lift": 6.0, "v": 40.0}, [218.9, 534.3]], "to": "right"},
+    "right_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_right_ramp_exit", "lift": 6.0, "v": 40.0}, [218.9, 534.3]], "to": "right"}
   }
 }

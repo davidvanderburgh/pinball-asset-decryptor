@@ -28,6 +28,8 @@ ROWS = {
     "dp": ("zip-size", "1.15 {n} the stock version", "9.0{i} {n} {f}'s files (0.20 GB unpacked)"),
     "ap": ("zip-size", "stock {n} {f}, whole", "1.4.{i} {n} the 22 files of {f} that differ (0.02 GB unpacked)"),
     "pb": ("zip-size", "stock {n} {f}, whole", "1.4.{i} {n} the 22 files of {f} that differ (0.02 GB unpacked)"),
+    "s1": ("card-size", "stock {n} {f}, its whole card", "{s} {n} what differs in {f} (0.41 GB in all)"),
+    "cgc": ("card-size", "stock {n} {f}, its whole card", "{s} {n} what differs in {f} (0.41 GB in all)"),
 }
 
 FITS = {"stern": "fits Stern %dG image size %d: %s (spare %d)", "s3": "fits SD %dG card size %d: %s (spare %d)"}

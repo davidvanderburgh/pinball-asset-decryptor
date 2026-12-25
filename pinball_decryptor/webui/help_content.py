@@ -3761,6 +3761,9 @@ HELP_CONTENT = {
             "**+**, **SELECT** for the operator menu), a coin door open/close button "
             "(open cuts 48V, like the real interlock) and the ball trough, each "
             "position clickable.\n"
+            "- **LEDs / Bulbs** picks how the lights look: LEDs switch at once, Bulbs "
+            "warm up and fade out. The pick is kept for each game, and Chicago Gaming "
+            "remakes start on Bulbs.\n"
             "- A click on a VUK, scoop or eject drops a ball in: it stays there until "
             "the game kicks it out, as on the machine. Click it again to take it out.\n"
             "- **Down the left:** the cabinet's own lighting, live: the topper, the "
@@ -4440,6 +4443,61 @@ HELP_CONTENT = {
             "| Alien, ABBA, Queen | Yes |\n"
             "| Predator | No: that machine starts its game another way, with no "
             "place for a menu |",
+        ]),
+        ("Stern Spike 1 (one SD card)", [
+            "Pick **Stern Pinball · SPIKE 1** and the tab takes up to seven versions "
+            "of one game, such as the stock card and your retheme.",
+            {"flow": [
+                {"icon": "file", "title": "Build / flash card…", "text": "one card image"},
+                {"icon": "sd", "title": "Write the SD card",
+                 "text": "put it in the machine"},
+                {"icon": "multiboot", "title": "Next power-up",
+                 "text": "the menu shows on the dot display"}]},
+            "- Flippers choose, START boots, and the countdown boots the version "
+            "played last.\n"
+            "- Each version keeps its own settings and scores. They start as a copy "
+            "of the first version's.\n"
+            "- If a version can't start, the machine plays the first one.\n"
+            "- To see the menu again, switch the machine off and on.\n"
+            "- The versions must be for the same machine: a Pro card and an LE card "
+            "are refused together.\n\n"
+            "| Game | Supported |\n"
+            "|---|---|\n"
+            "| Game of Thrones LE 1.37, Ghostbusters LE 1.17, KISS LE 1.41, WWE "
+            "WrestleMania LE 1.35, Whoa Nellie 1.55, Primus 1.03, Can Crusher 1.01 "
+            "| Yes |\n"
+            "| Pro machines and older versions | No: PAD has no menu for their game "
+            "programs |\n"
+            "| WWE WrestleMania with changed sounds or pictures | No: the card has no "
+            "room for them twice |\n"
+            "| Transformers Pin | No: its card is laid out another way |",
+            {"note": "Tested in the emulator, not yet on a real machine. Keep your "
+                     "original SD card.", "kind": "warn"},
+        ]),
+        ("Chicago Gaming (one installer card)", [
+            "Pick **Chicago Gaming** and the tab takes up to seven versions of one "
+            "remake, such as the stock installer card and your retheme.",
+            {"flow": [
+                {"icon": "file", "title": "Build / flash card…",
+                 "text": "one installer card"},
+                {"icon": "upload", "title": "Install it",
+                 "text": "the same way as Chicago Gaming's own card"},
+                {"icon": "multiboot", "title": "Next power-up",
+                 "text": "the menu shows on the display"}]},
+            "- Flippers choose, START boots, and the countdown boots the version "
+            "played last.\n"
+            "- Each version keeps its own settings and scores. They start as a copy "
+            "of the first version's.\n"
+            "- If a version can't start, the machine plays the first one.\n"
+            "- To see the menu again, switch the machine off and on.\n\n"
+            "| Game | Supported |\n"
+            "|---|---|\n"
+            "| Medieval Madness, Attack from Mars, Monster Bash | Yes |\n"
+            "| Cactus Canyon | Yes, except 1.1.7 |\n"
+            "| Pulp Fiction | No: its game program has no place for the menu |",
+            {"note": "Tested in the emulator, not yet on a real machine. Installing "
+                     "Chicago Gaming's own card afterwards takes the menu and the "
+                     "other versions away.", "kind": "warn"},
         ]),
         ("Spooky Pinball (one update file)", [
             "Pick **Spooky Pinball** and the tab takes a game's stock update plus up "

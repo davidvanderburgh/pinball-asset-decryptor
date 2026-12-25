@@ -127,7 +127,10 @@ done
 TITLE=$(python3 "$CGC_TOOLS/cgctitles.py" detect "$GAME/$GHOME/$PROG") ||
     { echo "prepare.sh: a CGC card, but not a title this rig knows" >&2; exit 4; }
 
-need=$(( $(du -sk "$GAME/$GHOME/$PROG" | cut -f1) + 64 * 1024 ))
+# A multi-boot card's other versions (PAD-2514), next to the game's folder
+ALL=("$GAME/$GHOME/$PROG")
+[ -f "$GAME/$GHOME/pad_boot/start.sh" ] && ALL+=("$GAME/$GHOME/pad_boot")
+need=$(( $(du -skc "${ALL[@]}" | tail -1 | cut -f1) + 64 * 1024 ))
 mkdir -p "$CGC_CACHE"
 free=$(df -Pk "$CGC_CACHE" | awk 'NR==2 {print $4}')
 if [ "$free" -lt "$need" ]; then
@@ -138,7 +141,8 @@ fi
 rm -rf "$DEST.tmp"
 mkdir -p "$DEST.tmp/sysroot"
 echo "progress 5"
-cp -a "$GAME/$GHOME/$PROG" "$DEST.tmp/$PROG" ||
+# in one go: files the versions share stay one file
+cp -a "${ALL[@]}" "$DEST.tmp/" ||
     { rm -rf "$DEST.tmp"; echo "prepare.sh: copying the game folder failed" >&2; exit 5; }
 # A stripped program (Cactus Canyon 1.1.7) gets the names the shim hooks by
 if [ "$PROG" = pin ]; then

@@ -132,12 +132,48 @@ class _Server(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+#: PAD-2474: how each game's lights are shown, {game: "led" | "bulb"}. The windows of every maker come through here, so
+#: the pick is kept here once rather than in each server's own settings.
+LAMP_LOOK_FILE = os.path.join(os.path.expanduser("~"), ".pad_lamp_look.json")
+LAMP_LOOKS = ("led", "bulb")
+
+
+def _lamp_looks():
+    try:
+        with open(LAMP_LOOK_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def lamp_look(game, default="led"):
+    """How *game*'s lights are shown: as picked before, else *default*."""
+    look = _lamp_looks().get(str(game))
+    return look if look in LAMP_LOOKS else default
+
+
+def save_lamp_look(game, look):
+    look = look if look in LAMP_LOOKS else LAMP_LOOKS[0]
+    d = _lamp_looks()
+    d[str(game)] = look
+    try:
+        with open(LAMP_LOOK_FILE + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(d, f, indent=1)
+        os.replace(LAMP_LOOK_FILE + ".tmp", LAMP_LOOK_FILE)
+    except OSError:
+        pass                            # a pick not kept is still shown now
+    return look
+
+
 class WebHost:
     """The server, the event stream and the windows for one app.
 
     `app` answers four calls: ``state(page)`` -> a JSON-able snapshot,
     ``api(method, args)`` -> a JSON-able result, ``blob(key)`` -> (bytes,
     mime) or None, and ``file(name)`` -> a path or None (the artwork).
+    ``lamp_default`` on it ("bulb") says how its lights are shown until the
+    user picks.
     """
 
     def __init__(self, static_dir, app, title="PAD"):
@@ -156,6 +192,7 @@ class WebHost:
         self._ready = False
         self._quitting = False
         self._plock = threading.Lock()
+        self._lamp_game = title         # whose lights the LEDs / Bulbs pick is for
 
     # ---- lifecycle -------------------------------------------------------
     def start(self):
@@ -210,6 +247,9 @@ class WebHost:
                     except Exception as e:              # noqa: BLE001
                         return self._send(500, json.dumps({"error": str(e)}))
                     st = dict(st or {})
+                    if "view" in st:
+                        host._lamp_game = st.get("game") or st.get("title") or host.title
+                        st["lamp_look"] = lamp_look(host._lamp_game, getattr(host.app, "lamp_default", "led"))
                     st["_seq"] = host.bus.seq
                     return self._send(200, json.dumps(st))
                 if path == "/events":
@@ -235,7 +275,10 @@ class WebHost:
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
                     req = json.loads(self.rfile.read(n) or b"{}")
-                    r = host.app.api(req.get("m"), req.get("a") or [])
+                    if req.get("m") == "lamp_look":
+                        r = save_lamp_look(host._lamp_game, (req.get("a") or [""])[0])
+                    else:
+                        r = host.app.api(req.get("m"), req.get("a") or [])
                     return self._send(200, json.dumps({"ok": True, "r": r}))
                 except Exception as e:                  # noqa: BLE001
                     return self._send(200, json.dumps({"ok": False,

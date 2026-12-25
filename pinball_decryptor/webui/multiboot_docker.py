@@ -169,7 +169,7 @@ CMD ["bash"]
 #: this the same way (``_stage_project_file`` copies partclone_to_raw.py
 #: into the cache rather than mounting the bundle).
 _RIGS = ("jjp_emu", "spike2_emu", "bof_emu", "dp_emu", "spooky_emu", "ap_emu",
-         "pbio_emu")
+         "pbio_emu", "spike1_emu", "cgc_emu", "padvm")
 
 #: ...and the package's leaf modules a rig imports from a bare python3 (see
 #: plugins/__init__.py): mkbofmulti.py reads both programs' Godot pack
@@ -192,6 +192,7 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/core/audio.py",
                   "pinball_decryptor/core/build_record.py",    # PAD-2332: engine.py imports it
                   "pinball_decryptor/core/card_map.py",       # PAD-2341: rawdevice.py imports it (PAD-2347)
+                  "pinball_decryptor/core/card_mark.py",      # v2.76.0: rawdevice.py imports it
                   "pinball_decryptor/core/checksums.py",
                   "pinball_decryptor/core/extract_feed.py",
                   "pinball_decryptor/core/colour_profile.py",
@@ -225,6 +226,19 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   # mkapmulti.py opens American Pinball's updates with the
                   # plugin's key (PAD-2374)
                   "pinball_decryptor/plugins/ap/games.py",
+                  # mks1multi.py opens Spike 1 cards and puts the menu in their
+                  # stock program (PAD-2514)
+                  "pinball_decryptor/core/staged_changes.py",
+                  "pinball_decryptor/plugins/stern/spike1.py",
+                  "pinball_decryptor/plugins/stern/spike1_boot.py",
+                  "pinball_decryptor/plugins/stern/spike1_video_modes.py",
+                  # ...and mkcgcmulti.py opens Chicago Gaming's cards
+                  "pinball_decryptor/core/sparse_card.py",
+                  "pinball_decryptor/plugins/cgc/formats.py",
+                  "pinball_decryptor/plugins/cgc/games.py",
+                  "pinball_decryptor/plugins/cgc/mapped_edit.py",
+                  "pinball_decryptor/plugins/cgc/mods.py",
+                  "pinball_decryptor/plugins/cgc/video_modes.py",
                   # Spooky's mkspkmulti.py reads and packs the updates with the
                   # plugin's own detection and GPG layers (PAD-980)
                   "pinball_decryptor/plugins/spooky/formats.py",

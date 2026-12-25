@@ -91,7 +91,7 @@ def floats(buf):
 
 def wav_open(path, ch, rate):
     """A 16-bit WAV being written; wav_close fills in its sizes."""
-    fh = open(path, "wb")
+    fh = open(path, "wb", buffering=0)      # its length says how much has played (clipcap.py)
     fh.write(b"RIFF" + bytes(4) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, ch, rate, rate * ch * 2, ch * 2, 16)
              + b"data" + bytes(4))
     return fh
@@ -118,12 +118,34 @@ def to_s16(buf, tag, bits):
     return struct.pack("<%dh" % n, *vals)
 
 
-def run(fifo, out, tones, step=0.1, wav=None):
+F_SETPIPE_SZ = 1031
+
+
+def raw_format(path):
+    """What a stream with no header is: *path* says "rate channels" once the game has opened its sound. 44100 2 when
+    it has not after 10 s."""
+    for _ in range(100):
+        try:
+            with open(path) as f:
+                rate, ch = (int(v) for v in f.read().split()[:2])
+            return 1, ch, rate, 16
+        except (OSError, ValueError):
+            time.sleep(0.1)
+    return 1, 2, 44100, 16
+
+
+def run(fifo, out, tones, step=0.1, wav=None, live=False, raw=None):
+    """*live*: next to nothing waits in the pipe, so what is kept is what plays now, and <wav>.fmt says "rate channels"."""
+    step = 0.03 if live else step
     nstream = 0
     with open(out, "a", buffering=1) as log:
         while True:
-            with open(fifo, "rb") as fh:
-                fmt = parse_header(fh)
+            with open(fifo, "rb", buffering=0 if live else -1) as fh:
+                if live:
+                    import fcntl
+                    fcntl.fcntl(fh, F_SETPIPE_SZ, 4096)
+                    fh = Whole(fh)
+                fmt = raw_format(raw) if raw else parse_header(fh)
                 if not fmt:
                     continue
                 tag, ch, rate, bits = fmt
@@ -133,11 +155,30 @@ def run(fifo, out, tones, step=0.1, wav=None):
                     nstream += 1
                     keep = wav_open("%s.%d.wav" % (wav, nstream), ch, rate)
                     log.write("# wav %s.%d.wav\n" % (wav, nstream))
+                    if live:
+                        with open(wav + ".fmt", "w") as f:
+                            f.write("%d %d\n" % (rate, ch))
                 try:
                     stream(fh, log, tones, step, fmt, keep)
                 finally:
                     if keep:
                         wav_close(keep)
+
+
+class Whole:
+    """Reads of a raw pipe that return all they were asked for, but at the end."""
+
+    def __init__(self, fh):
+        self.fh = fh
+
+    def read(self, n):
+        out = b""
+        while len(out) < n:
+            got = self.fh.read(n - len(out))
+            if not got:
+                break
+            out += got
+        return out
 
 
 def stream(fh, log, tones, step, fmt, keep):
@@ -177,6 +218,8 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--tone", type=float, action="append", default=[])
     ap.add_argument("--wav", help="keep each stream as <prefix>.<n>.wav (16-bit)")
+    ap.add_argument("--live", action="store_true", help="keep the sound as it plays, for a video (PAD-2469)")
+    ap.add_argument("--raw", metavar="FILE", help="the stream is 16-bit samples with no header; FILE says \"rate channels\"")
     a = ap.parse_args(argv)
     if not os.path.exists(a.fifo):
         os.mkfifo(a.fifo)
@@ -186,7 +229,7 @@ def main(argv=None):
 
     signal.signal(signal.SIGTERM, stop)
     try:
-        run(a.fifo, a.out, a.tone, wav=a.wav)
+        run(a.fifo, a.out, a.tone, wav=a.wav, live=a.live, raw=a.raw)
     except KeyboardInterrupt:
         pass
     return 0

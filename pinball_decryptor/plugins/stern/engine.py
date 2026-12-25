@@ -22081,86 +22081,18 @@ def _lowpass(samples, cutoff_hz, np, fs=44100.0):
 # REPLACED sound is compared against its pristine .orig snapshot (or, without
 # one, the stock population median) with plain-language flags.
 
-def _wav_profile(path, np):
-    """Waveform metrics for one WAV: duration, levels, edges, spectrum."""
-    import math
-    s = _load_wav(path, False, np)
-    n = len(s)
-    if n == 0:
-        return None
-    x = s.astype(np.float64)
-    peak = float(np.abs(x).max())
-    rms = float(np.sqrt((x ** 2).mean()))
-    dbfs = lambda v: -120.0 if v <= 0 else 20.0 * math.log10(v / 32768.0)
-
-    def first_above(frac):
-        i = np.flatnonzero(np.abs(x) >= frac * peak)
-        return (i[0] / 44.1) if len(i) else -1.0          # ms
-
-    def last_above(frac):
-        i = np.flatnonzero(np.abs(x) >= frac * peak)
-        return ((n - 1 - i[-1]) / 44.1) if len(i) else -1.0
-
-    # Whole-file spectrum (these are short callouts; decimate very long files
-    # to keep the FFT cheap).
-    xs = x if n <= 2 ** 21 else x[:: (n // 2 ** 20)]
-    S = np.abs(np.fft.rfft(xs * np.hanning(len(xs)))) ** 2
-    f = np.fft.rfftfreq(len(xs), 1 / 44100.0)
-    tot = max(float(S.sum()), 1e-9)
-    return {
-        "dur_s": round(n / 44100.0, 4),
-        "peak_dbfs": round(dbfs(peak), 1),
-        "rms_dbfs": round(dbfs(rms), 1),
-        "dc_counts": int(round(float(x.mean()))),
-        "lead5_ms": round(first_above(0.05), 1),
-        "lead50_ms": round(first_above(0.50), 1),
-        "tail5_ms": round(last_above(0.05), 1),
-        "centroid_hz": int((S * f).sum() / tot),
-        "pct_gt4k": round(float(S[f > 4000].sum()) / tot * 100.0, 1),
-        "pct_gt8k": round(float(S[f > 8000].sum()) / tot * 100.0, 1),
-    }
-
-
-_PROFILE_FIELDS = ["dur_s", "peak_dbfs", "rms_dbfs", "dc_counts", "lead5_ms",
-                   "lead50_ms", "tail5_ms", "centroid_hz", "pct_gt4k",
-                   "pct_gt8k"]
-
-
-def _profile_flags(rep, ref):
-    """Plain-language deviations of a replacement profile vs its reference."""
-    flags = []
-    if ref["lead5_ms"] >= 0 and rep["lead5_ms"] >= 0:
-        if rep["lead5_ms"] < 10.0 and ref["lead5_ms"] - rep["lead5_ms"] > 10.0:
-            flags.append("starts much hotter than stock (lead-in %.0fms vs "
-                         "%.0fms)" % (rep["lead5_ms"], ref["lead5_ms"]))
-    if rep["centroid_hz"] > max(2 * ref["centroid_hz"], 1500):
-        flags.append("much brighter than stock (centroid %dHz vs %dHz)"
-                     % (rep["centroid_hz"], ref["centroid_hz"]))
-    if rep["pct_gt8k"] > ref["pct_gt8k"] + 5.0:
-        flags.append("treble-heavy vs stock (%.1f%% vs %.1f%% above 8kHz)"
-                     % (rep["pct_gt8k"], ref["pct_gt8k"]))
-    if rep["peak_dbfs"] > ref["peak_dbfs"] + 6.0:
-        flags.append("much hotter peak than stock (%.1f vs %.1f dBFS)"
-                     % (rep["peak_dbfs"], ref["peak_dbfs"]))
-    if abs(rep["dc_counts"]) > 100:
-        flags.append("carries a DC offset (%+d counts)" % rep["dc_counts"])
-    return flags
-
-
 def audio_profile_report(assets_dir, log, progress=None):
-    """Characterize every ``idxNNNN.wav`` under *assets_dir* and write
+    """Characterize every ``idxNNNN.wav`` under *assets_dir* (measured and
+    compared by ``core.audio_profile``, every maker's since PAD-2486) and write
     ``audio_profile.csv`` beside the extract baseline.
 
     Returns ``(csv_path, n_sounds, n_replaced, n_flagged)``.  Replaced sounds
     (bytes differ from ``.checksums.md5``) are compared against their pristine
     ``.orig`` snapshot when one exists, else against the median profile of the
     unchanged (stock) population."""
-    import csv
-    import statistics
-
     import numpy as np
 
-    from ...core import staged_originals
+    from ...core import audio_profile, staged_originals
     from ...core.checksums import read_checksums
 
     baseline = read_checksums(assets_dir)
@@ -22199,64 +22131,20 @@ def audio_profile_report(assets_dir, log, progress=None):
         if prev is None or (changed and not prev[1]):
             by_idx[idx] = (path, changed)
 
-    rows = []
-    stock_profiles = []
-    n_rep = 0
-    items = sorted(by_idx.items())
-    for i, ((folder, idx), (path, changed)) in enumerate(items):
-        if progress:
-            progress(i, len(items), os.path.basename(path))
-        try:
-            prof = _wav_profile(path, np)
-        except Exception as e:
-            log("idx%04d: could not profile (%s)" % (idx, e), "warning")
-            continue
-        if prof is None:
-            continue
-        ref = None
-        if changed:
-            n_rep += 1
-            rel = rel_by_idx.get((folder, idx))
-            snap = staged_originals.snapshot_path(assets_dir, rel) if rel else None
-            if snap:
-                try:
-                    ref = _wav_profile(snap, np)
-                except Exception:
-                    ref = None
-        else:
-            stock_profiles.append(prof)
-        rows.append({"idx": idx, "file": os.path.basename(path) if folder in ("", "audio")
-                     else folder + "/" + os.path.basename(path),
-                     "status": "replaced" if changed else "stock",
-                     "prof": prof, "ref": ref})
-
-    # Population median as the fallback reference for snapshot-less edits.
-    pop_ref = None
-    if stock_profiles:
-        pop_ref = {k: statistics.median(p[k] for p in stock_profiles)
-                   for k in _PROFILE_FIELDS}
-
-    csv_path = os.path.join(assets_dir, "audio_profile.csv")
-    n_flagged = 0
-    with open(csv_path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh)
-        w.writerow(["idx", "file", "status"] + _PROFILE_FIELDS
-                   + ["stock_" + k for k in _PROFILE_FIELDS] + ["flags"])
-        for r in rows:
-            ref = r["ref"] or (pop_ref if r["status"] == "replaced" else None)
-            flags = _profile_flags(r["prof"], ref) if ref else []
-            if flags:
-                n_flagged += 1
-                log("idx%04d %s: %s" % (r["idx"], r["file"],
-                                        "; ".join(flags)), "warning")
-            w.writerow(["idx%04d" % r["idx"], r["file"], r["status"]]
-                       + [r["prof"][k] for k in _PROFILE_FIELDS]
-                       + [(r["ref"] or {}).get(k, "") for k in _PROFILE_FIELDS]
-                       + ["; ".join(flags)])
-    log("Audio profile written: %s (%d sounds, %d replaced, %d flagged)."
-        % (csv_path, len(rows), n_rep, n_flagged),
-        "success" if not n_flagged else "warning")
-    return csv_path, len(rows), n_rep, n_flagged
+    items = []
+    for (folder, idx), (path, changed) in sorted(by_idx.items()):
+        rel = rel_by_idx.get((folder, idx)) if changed else None
+        name = os.path.basename(path)
+        if folder not in ("", "audio"):
+            name = folder + "/" + name
+        items.append({
+            "key": "idx%04d" % idx, "name": "idx%04d %s" % (idx, name),
+            "file": name, "path": path, "changed": changed,
+            "snap": staged_originals.snapshot_path(assets_dir, rel) if rel
+            else None})
+    return audio_profile.report(
+        assets_dir, items, log, progress,
+        read=lambda p: (_load_wav(p, False, np), 44100))
 
 
 class _BodyOverlay:

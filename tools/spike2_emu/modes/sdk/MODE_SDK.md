@@ -7994,6 +7994,21 @@ waiting is replaced by the next instead of queueing behind it. mode.log:
     score feed: live - game 1: 61 event(s) posted, 0 dropped; the live work on 21750 ticks: 4 us a tick on average,
       at most 921 us, 0 tick(s) over 1 ms (two clock reads back to back took up to 34 us: the host's own pauses)
 
+**The players' names (PAD-2467).** Every live event carries the header `X-PAD-Names: 1`. PAD's own server (the app's
+phone page, or a league night) answers with the names typed there; any other server answers 204, or anything without
+them, and nothing changes. The answer is one line of JSON, headers and all under 1536 bytes:
+
+    {"rev":7,"names":["Ann","Zoë"],"show":["Ann","Zoë"],"voice":"/names/voice/7/"}
+
+`rev` changes whenever a name does. `show` is each name in the letters the card's font has ("" when it has none of
+them: the banner then says only PLAYER 2). `voice` comes once the computer has spoken the names: `GET` that path with
+the player's number after it answers a WAV (16-bit mono, 22,050 Hz, 3 s at most), or 404 for a player without one.
+At each turn the runtime shows the name over the game's picture for 3.5 s, and mixes the WAV into what the game writes
+to its sound card, with the game's own sound at 45% meanwhile. Player 1's waits for the answer to `game_start`, 4 s at
+most; when that post fails the names are forgotten, since they may be the last game's. Events and reports carry
+`"names":[...]` while names are held. A card with the live feed has `captions.padgfx` for the letters; without it
+the names are only spoken. mode.log's lines begin `names:`. Tests: `tests/test_pad2467_names_runtime.py`.
+
 The sample overlay (`examples/score_feed_overlay/`: `overlay_server.py`, standard-library Python, takes the posts and
 serves `overlay.html`, a transparent page for an OBS Browser source that reads its `/state` four times a second) is
 what the Network tab's **Save the sample overlay...** copies out. Tests: `tests/test_pad1575_live_feed.py`.
@@ -8499,14 +8514,14 @@ players are. Nothing to call: the runtime does it on every card that carries mod
 |---|---|---|
 | 0 | the Insider Connected login, 32 hex digits | at the game's start, or when the login comes in during the game |
 | 1 | the initials entered for a high score | after the game over |
-| 2 | the login's own name | not written yet: the game keeps no copy of it at an address we know |
+| 2 | the name typed on the app's phone page (PAD-2467) | when that player's first turn comes |
 
 The logins are read from the game's user manager (the `users` line saved progress uses; a card without saved progress
 gets a `saved.cfg` with only that line). The initials come from the HIGHEST SCORES table: an entry that holds a player's
 final score and wasn't there before the game is that player's. Two players with the same score are told apart by order.
 
-The names stay in the recordings on the machine and on the computer that collects them. The score feed and the crash
-report don't carry them.
+The names stay in the recordings on the machine and on the computer that collects them. The crash report doesn't carry
+them; the score feed carries only the names typed on the phone page.
 
 ## Crash records (PAD-1788)
 

@@ -14,13 +14,20 @@ const T = {
   pick: "Opens another clip in this window.",
   use: "Saves the part and makes it the slot's replacement. Your own file is not changed.",
   big: "Makes the box as big as the picture allows.",
+  // PAD-2468: the same window on a whole movie, of which it shows a minute at a time
+  filmStart: "Where the part starts in the movie, in minutes and seconds, such as 72:05.5. Another place in the movie can be typed here.",
+  filmUse: "Makes this part the proposal for the slot and keeps it.",
+  earlier: "Goes half a minute back in the movie.",
+  later: "Goes half a minute on in the movie.",
 };
+const JUMP = 30;                // seconds of the movie that Earlier and Later go
 const SHORTEST = 0.1;           // core/clip_cut.py
 const CELLS = 24;               // frames in a strip, core/clip_strip.py
 const PREVIEW = 340;            // the slot's picture: CSS pixels at the most, either way
 const SHAPES = [{ value: "box", label: "Crop to the slot" }, { value: "whole", label: "Whole picture" }];
 const CORNERS = [["nw", "Top left corner"], ["ne", "Top right corner"], ["sw", "Bottom left corner"], ["se", "Bottom right corner"]];
 
+const hours = (t) => `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, "0")}:${String(Math.floor(t) % 60).padStart(2, "0")}`;
 const pics = (clip, w, h, more = "") => `${mediaUrl(clip.path).replace("/media?", "/clip?")}&w=${w}&h=${h}&v=${encodeURIComponent(clip.ver)}${more}`;
 
 // The frames through the clip, and the part of it that is kept.
@@ -159,6 +166,12 @@ function Cutter({ clip, v, cut, setCut, plays, proxyFormat }) {
   const sw = v.sw || clip.w, sh = v.sh || clip.h, s = Math.min(PREVIEW / sw, PREVIEW / sh);
   const cw = Math.round(sw * s), ch = Math.round(sh * s), dpr = window.devicePixelRatio || 1;
   const note = lengthNote(fit, kept);
+  const film = v.film || 0, at = clip.at || 0;
+  const scene = (t) => { stop(); call("video.draft_scene", t, whole ? null : box, whole); };
+  const goTo = (t) => {
+    if (film && (t < at || t > at + clip.seconds - Math.min(kept, v.stock || kept))) { scene(t); return; }
+    stop(); setPart(startAt(part, t - at, clip.seconds, SHORTEST), "start");
+  };
   return html`<div class="vs-body cc-body">
     <div class="cc-top">
       <div class="cc-left">
@@ -183,8 +196,9 @@ function Cutter({ clip, v, cut, setCut, plays, proxyFormat }) {
     </div>
     <${Strip} clip=${clip} part=${part} setPart=${setPart} onGrab=${grab} head=${head} />
     <div class="row vs-line">
-      <${TimeBox} id="cc-start" label="Starts at" title=${T.start} value=${part.start}
-        onSet=${(t) => { stop(); setPart(startAt(part, t, clip.seconds, SHORTEST), "start"); }} />
+      ${film ? html`<${Button} size="sm" icon="left" title=${T.earlier} disabled=${at <= 0} onClick=${() => scene(at + part.start - JUMP)}>Earlier<//>` : null}
+      <${TimeBox} id="cc-start" label="Starts at" title=${film ? T.filmStart : T.start} value=${at + part.start} onSet=${goTo} />
+      ${film ? html`<${Button} size="sm" iconRight="right" title=${T.later} disabled=${at + clip.seconds >= film - 0.1} onClick=${() => scene(at + part.start + JUMP)}>Later<//>` : null}
       <${TimeBox} id="cc-length" label="Length" title=${T.length} value=${kept}
         onSet=${(t) => { stop(); setPart(madeLong(part, t, clip.seconds, SHORTEST), "start"); }} />
       <span class="grow"></span>
@@ -193,7 +207,7 @@ function Cutter({ clip, v, cut, setCut, plays, proxyFormat }) {
     </div>
     <div class="small muted">${v.stock ? html`<span>${`The original is ${showTime(v.stock)} long.`}</span> ` : null}
       ${note ? html`<span class="vs-warn">${note}</span> ` : null}
-      <span>Drag the ends to change the length, or drag the part between them to move it along the clip.</span></div>
+      <span>Drag the ends to change the length, ${film ? "or drag the part between them to move it along." : "or drag the part between them to move it along the clip."}</span></div>
     ${clip.proxy_err ? html`<${Note} kind="err">${clip.proxy_err}<//>` : null}
   </div>`;
 }
@@ -210,15 +224,15 @@ export function ClipCutModal({ v, plays, proxyFormat }) {
     const got = await call("video.clipcut_use", cut.part.start, cut.part.end, cut.whole ? null : cut.box);
     if (got !== true) setErr(got || "The part could not be saved.");
   };
-  const error = err || v.error;
-  return html`<${Modal} title=${`Use part of a clip: ${v.slot}`} icon="video" cls="cc-modal" xwide sticky onClose=${close}
-    footer=${html`<${Button} kind="ghost" icon="file" title=${T.pick} disabled=${busy || saving} onClick=${() => call("video.clipcut_pick")}>Choose another clip…<//>
+  const error = err || v.error, film = v.film;
+  return html`<${Modal} title=${film ? `Use part of the movie: ${v.slot}` : `Use part of a clip: ${v.slot}`} icon="video" cls="cc-modal" xwide sticky onClose=${close}
+    footer=${html`${film ? null : html`<${Button} kind="ghost" icon="file" title=${T.pick} disabled=${busy || saving} onClick=${() => call("video.clipcut_pick")}>Choose another clip…<//>`}
       <span class="grow">${saving ? html`<div class="row"><span class="small muted nw">Saving the part…</span><${Progress} pct=${v.pct} /></div>` : null}</span>
       <${Button} onClick=${close}>Cancel<//>
-      <${Button} kind="primary" title=${T.use} disabled=${!cut || busy} busy=${saving} onClick=${use}>Use in this slot<//>`}>
-    <div class="row cut-song cc-name"><b>${v.name || ""}</b>${clip && !busy ? html`<span class="mono muted nw">${`${clip.w} × ${clip.h}`}</span>
-      <span class="mono muted nw">${showTime(clip.seconds)}</span>` : null}</div>
-    ${busy ? html`<div class="row vs-line"><${Spinner} /><span>Reading the clip…</span></div>`
+      <${Button} kind="primary" title=${film ? T.filmUse : T.use} disabled=${!cut || busy} busy=${saving} onClick=${use}>${film ? "Use this part" : "Use in this slot"}<//>`}>
+    <div class="row cut-song cc-name"><b>${v.name || ""}</b>${clip && !busy ? html`${film ? null : html`<span class="mono muted nw">${`${clip.w} × ${clip.h}`}</span>`}
+      <span class="mono muted nw">${film ? hours(film) : showTime(clip.seconds)}</span>` : null}</div>
+    ${busy ? html`<div class="row vs-line"><${Spinner} /><span>${film ? "Reading the movie…" : "Reading the clip…"}</span></div>`
       : clip ? html`<div class=${cx(saving && "cc-busy")}><${Cutter} key=${clip.id} clip=${clip} v=${v} cut=${cut} setCut=${setCut}
           plays=${plays} proxyFormat=${proxyFormat} /></div>` : null}
     ${error ? html`<${Note} kind="err">${error}<//>` : null}<//>`;

@@ -237,9 +237,9 @@ HELP_CONTENT = {
             {"cards": [
                 {"icon": "gear", "tone": "info", "title": "Whole build",
                  "text": "**Replacement loudness** in Advanced Audio Options: match "
-                         "(default) or full scale (on SAM and Spike 1: keep each "
-                         "replacement's own level), plus a ±12 dB offset. Moves "
-                         "every replacement together."},
+                         "the original (default) or full scale, plus a ±12 dB "
+                         "offset. On most games it can also keep each file's own "
+                         "level. Moves every replacement together."},
                 {"icon": "wave", "tone": "ok", "title": "One clip",
                  "text": "**Loudness for this clip**, beside the Replacement preview. "
                          "Stacks on the build-wide offset; the Level column shows "
@@ -665,6 +665,19 @@ HELP_CONTENT = {
             "- **Use in this slot** saves the part in the project's **Cut clips** folder and "
             "makes it the slot's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a clip…** on the same video again.",
+        ]),
+        ("Draft from a movie", [
+            "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
+            "PAD finds a part of the movie for every clip and a part of a song for every piece of music.",
+            "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
+            "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
+            "**Change…** to pick the moment yourself.\n"
+            "- On the keyboard, K keeps, D drops and A shows another.\n"
+            "- **Keep these** keeps every row in the list that you have not decided on.\n"
+            "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
+            "them all back.\n"
+            "- A whole movie takes 10 to 20 minutes. You can close the window while it works. The draft is kept with the "
+            "project, so you can go on another day.",
         ]),
         ("Search by content",
          "Tick **Search by content** and the search box also finds clips by what "
@@ -1920,6 +1933,9 @@ HELP_CONTENT = {
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
+            "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
+            "They stay until you change or clear them. The machine needs its score feed set to this computer.",
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
             "feed, and the standings show on a TV or a phone.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",

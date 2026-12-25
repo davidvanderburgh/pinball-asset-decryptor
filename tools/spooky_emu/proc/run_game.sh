@@ -177,6 +177,11 @@ if [ "$AUDIO" = 1 ] && [ -S "$SPP_PULSE" ]; then
     AUDIO_ENV="SDL_AUDIODRIVER=pulse PULSE_SERVER=unix:$SPP_PULSE PULSE_CLIENTCONFIG=$SPP_RIG/pulse-client.conf"
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0"
+    if [ -n "${SPK_CLIP:-}" ]; then      # PAD-2469: still muted, kept for a video of a replay
+        . "$SPP_TOOLS/../clipsound.sh"
+        clip_sound sdl "$SPP_RIG" "$SPP_USER" "$SPK_CLIP" || exit 1
+        AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIODELAY=0 $CLIP_ENV"
+    fi
 fi
 mkdir -p /game     # the mount point only; nothing is ever written to it
 

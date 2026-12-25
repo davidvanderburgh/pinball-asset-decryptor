@@ -431,6 +431,9 @@ static volatile int co_game;                                  /* PAD-2137: (the 
 static int co_show, co_installed, co_players;
 static long co_banner_until;
 static void co_frame(void), co_draw_screen(void), co_draw_banner(void);
+static int nmj_on;                                            /* PAD-2467: the live score feed asks for the players' names (below) */
+static void nmj_frame(void), nmj_media(void);
+static void *nmj_font;                                        /* title.cfg's font_value: the names' font (none: the built-in one) */
 static void on_cfg(pm_t *m, const char *v), on_fire(pm_t *m, int when, const char *sw);
 /* PAD-2136: the owner's photos, clips and text cards in attract (jjp_attract.c) */
 static void at_cfg(const char *k, const char *v); static void at_style(const pm_t *base);
@@ -1221,6 +1224,7 @@ static void load_modes(void)
     snprintf(path, sizeof path, "%s/title.cfg", moddir);
     if (load_file(&base, path)) lg("title defaults from %s", path);
     at_style(&base);                     /* PAD-2136: a text card's font and colour */
+    nmj_font = base.font_value;
     /* A mode ISO made from a multi-boot ISO hooks root A's rungame.sh, which
      * also starts image 1's game: modes written for one title stay out of
      * another. */
@@ -4042,6 +4046,7 @@ static void *media_loader(void *arg)
     want |= lsh_ptr() != NULL;                  /* PAD-2139: a light show finds its song among the game's se_ */
     want |= ps_on;                              /* PAD-2134: the music modes' files, the shots' and attract sounds */
     want |= ac_spoken;                          /* PAD-2138: the spoken scores' words */
+    want |= nmj_on;                             /* PAD-2467: the players' names, spoken */
     if (!want) return NULL;
     al_load_sample_ = sym("al_load_sample");
     se_csi = sym("_ZN11SoundEffect23create_sample_instancesEPKc");
@@ -4085,6 +4090,7 @@ static void *media_loader(void *arg)
     vm_make_sounds();                     /* PAD-1674 */
     ps_media(1);                          /* PAD-2134: shot and attract sounds */
     ac_media();                           /* PAD-2138 */
+    nmj_media();                          /* PAD-2467 */
     return NULL;
 }
 
@@ -9655,11 +9661,13 @@ void al_flip_display(void)
                 if (pms[i].nprog && t < pms[i].prog_until && !game_busy()) { draw_progress(&pms[i]); break; }
         }
         if (!gt_open && co_game && co_installed && in_game() && now_ms() < co_banner_until) co_draw_banner();   /* PAD-2137 */
+        nmj_frame();                             /* PAD-2467: whose turn it is, by name */
         pthread_mutex_unlock(&mu);
     } else if (watching) {                       /* PAD-1816: no modes: the game's events only */
         pthread_mutex_lock(&mu);
         per_frame();
         if (at_frame()) at_draw();               /* PAD-2136: attract items on a folder of no modes */
+        nmj_frame();                             /* PAD-2467 */
         pthread_mutex_unlock(&mu);
     }
     if (real_flip) real_flip();
@@ -9728,6 +9736,10 @@ static void watch_only(void)
     attract_state = last_state = state_get();
     lg("no modes to run; logging the game's events only (ball-in-play state %d, now %d)", ingame_state, attract_state);
     watching = 1;
+    if (nmj_on) {                        /* PAD-2467: the names' voices, once the game's sounds are in */
+        pthread_t mt;
+        if (pthread_create(&mt, NULL, media_loader, NULL) == 0) pthread_detach(mt);
+    }
     at_install();                        /* PAD-2136 */
 }
 
@@ -10909,6 +10921,83 @@ static int feed_hook_ready(const char *hook)
 }
 #include "jjp_feed.c"                     /* PAD-2101: the score feed */
 
+/* ---- PAD-2467: the players' names --------------------------------------------------------------------------
+ * pad_names.h says when; here is how a Jersey Jack game shows and speaks one: a strip that slides in from the top of
+ * the main screen, and the voice as one of the game's own SoundEffects, on the channel its spoken scores use, so the
+ * operator's volume holds.  A voice's samples stay in memory (130 kB each at most, new ones only with new names). */
+static pm_t nmj_pm = { .file = "names" };
+static struct { unsigned rev; char path[96]; void *se; } nmj_v[4];
+static pthread_mutex_t nmj_mu = PTHREAD_MUTEX_INITIALIZER;
+static volatile int nmj_ready;                   /* the game's sounds are known: ours can be made */
+static void *nmj_said; static long nmj_said_at;
+
+/* (nmj_mu) a voice's file becomes a sound of the game's */
+static void nmj_make(int k)
+{
+    if (!nmj_v[k].path[0]) return;
+    nmj_v[k].se = make_own_sound(&nmj_pm, nmj_v[k].path, 5, "");
+    unlink(nmj_v[k].path);
+    nmj_v[k].path[0] = 0;
+}
+
+/* the feed's thread: a voice came */
+static int nmj_voice(int player, unsigned rev, const unsigned char *wav, unsigned len)
+{
+    static const char *const dirs[] = { "/dev/shm", "/tmp", "/jjpe/temp" };
+    unsigned at;
+    int k = player - 1, ok = 0;
+    if (!nm_wave(wav, len, &at)) return 0;
+    pthread_mutex_lock(&nmj_mu);
+    nmj_v[k].se = NULL; nmj_v[k].rev = rev;
+    for (size_t i = 0; i < sizeof dirs / sizeof *dirs && !ok; i++) {
+        snprintf(nmj_v[k].path, sizeof nmj_v[k].path, "%s/pad_name_%u_%d.wav", dirs[i], rev, player);
+        FILE *f = fopen(nmj_v[k].path, "wb");
+        if (!f) continue;
+        ok = fwrite(wav, 1, len, f) == len;
+        if (fclose(f)) ok = 0;
+        if (!ok) unlink(nmj_v[k].path);
+    }
+    if (!ok) { nmj_v[k].path[0] = 0; lg("names: player %d's voice could not be kept - not spoken", player); }
+    else if (nmj_ready) { nmj_make(k); ok = nmj_v[k].se != NULL; }
+    pthread_mutex_unlock(&nmj_mu);
+    return ok;
+}
+
+/* media_loader's end: voices that came before the game's sounds were in */
+static void nmj_media(void)
+{
+    if (!nmj_on) return;
+    pthread_mutex_lock(&nmj_mu);
+    nmj_ready = 1;
+    for (int k = 0; k < 4; k++) nmj_make(k);
+    pthread_mutex_unlock(&nmj_mu);
+}
+
+/* the render thread, under mu */
+static void nmj_frame(void)
+{
+    if (!nmj_on) return;
+    long t = now_ms();
+    if (nmj_said && (t - nmj_said_at > 3500 || (t - nmj_said_at > 80 && se_is_playing && !se_is_playing(nmj_said)))) nmj_said = NULL;
+    struct names_do d;
+    names_step(ac_say.i < ac_say.n || ac_say.cur != NULL || nmj_said != NULL, &d);
+    if (d.speak && !pthread_mutex_trylock(&nmj_mu)) {
+        int k = d.speak - 1;
+        if (nmj_v[k].rev == d.rev && nmj_v[k].se) { nmj_said = nmj_v[k].se; nmj_said_at = t; }
+        pthread_mutex_unlock(&nmj_mu);
+        play(nmj_said);
+    }
+    if (!d.player || gt_open || !gx_begin()) return;
+    float W = gx.W, H = gx.H, w = W * 0.5f, h = H * 0.2f, x = (W - w) / 2, y = -h + d.a * (h + H * 0.11f);
+    void *f = nmj_font && jfont ? jfont(nmj_font) : co_font(0);
+    char who[16]; snprintf(who, sizeof who, "PLAYER %d", d.player);
+    gx.fill_rect(x, y, x + w, y + h, col(0x000000d8));
+    gx.fill_rect(x, y + h - H * 0.006f, x + w, y + h, col(0xffb000ff));
+    gx_text_box(f, 0xffb000ff, x + w * 0.05f, y + h * 0.10f, w * 0.9f, h * 0.22f, who);
+    gx_text_box(f, 0xffffffff, x + w * 0.05f, y + h * 0.36f, w * 0.9f, h * 0.5f, d.name);
+    gx_end();
+}
+
 static void *installer(void *arg)
 {
     (void)arg;
@@ -10917,7 +11006,12 @@ static void *installer(void *arg)
     {                                  /* PAD-2101: the score feed, on a card of modes or of only it */
         const char *gn = getenv("GAMENAME");
         if (*game_name && gn && *gn && strcmp(gn, game_name)) lg("score feed: these files are for %s; not this game", game_name);
-        else feed_install(moddir);
+        else {
+            names_voice_here = nmj_voice;            /* PAD-2467 */
+            names_on("plain", 1, 1);                 /* ASCII: not every title's font has the accented letters */
+            feed_install(moddir);
+            nmj_on = feed.armed && feed.post && feed.live;
+        }
     }
     pcl_load(moddir);                  /* PAD-2135: random clips, with modes or alone */
     cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */

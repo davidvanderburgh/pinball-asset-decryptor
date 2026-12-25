@@ -1124,6 +1124,7 @@ public class PadRuntime {
         if (PadAccess.Any) try { PadAccess.Tick(this); } catch (Exception e) { Loader.Log("accessibility: " + e); }   // PAD-2138
         if (Trace.On != null) Trace.On.Poll();         // PAD-1806: the switches, before the modes react
         if (Feed.On != null) Feed.On.Poll();           // PAD-2101: the scores, for the score feed
+        if (PlayerNames.On != null) try { PlayerNames.On.Tick(); } catch (Exception e) { Loader.Log("names: " + e); }   // PAD-2467
         if (Boards.On != null) Boards.On.Read();       // PAD-2293
         if (placeEarly.Count > 0 && now - placeEarlyAt > 2f) PlaceEarly(false);    // PAD-2042
         try { PadVideo.Tick(this); } catch (Exception e) { Loader.Log("video mode: " + e); }   // PAD-1675
@@ -3028,6 +3029,8 @@ public class Trace {
     const string Stick = "/game/media";
     static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     public static Trace On;
+    // PAD-2469: every change of the score too, for a video of a replay
+    static readonly bool SayScores = Environment.GetEnvironmentVariable("PAD_TRACE_SCORES") == "1";
 
     readonly string path, key, version, logPath, settingsAt;
     readonly object gate = new object();
@@ -3084,7 +3087,12 @@ public class Trace {
         try {
             if (Glue.HasPlayers()) {
                 int pl = Glue.Player();
-                if (pl >= 0 && pl < 4) { scores[pl] = Glue.PlayerScore(); lastPlayer = pl; }
+                if (pl >= 0 && pl < 4) {
+                    long was = scores[pl];
+                    scores[pl] = Glue.PlayerScore(); lastPlayer = pl;
+                    if (SayScores && inGame && scores[pl] != was)
+                        lock (gate) buf.Add("[score] " + Ms() + " ms player " + (pl + 1) + " " + scores[pl]);
+                }
             }
         } catch (Exception) { }
         if (inGame && buf.Count > 0 && Ms() - flushedAt >= FlushMs) Flush();
@@ -3491,6 +3499,7 @@ public class Feed {
             On = new Feed(u, h, tp, m.Groups[6].Success && m.Groups[6].Value.Length > 0 ? m.Groups[6].Value : "/",
                           t.Length > 0 ? t : "Spooky game", pt, lv);
             Loader.Log("score feed: armed - each game's scores to " + u + (lv ? " (and the live events)" : ""));
+            if (lv) PlayerNames.Make(h, tp);                     // PAD-2467
             On.campaign = oc; On.team = ot; On.machine = om; On.key = ok;
             if (oc.Length > 0)
                 Loader.Log("score feed: online co-op - campaign \"" + oc + "\", team \"" + ot + "\", machine \"" + om + "\"" +
@@ -3505,6 +3514,7 @@ public class Feed {
         for (int i = 0; i < 4; i++) scores[i] = 0;
         players = 1; player = 0; ball = 0; challenge = null;
         counts.Clear(); countsFullSaid = false;      // PAD-2137: each game counts from nothing
+        if (PlayerNames.On != null) PlayerNames.On.GameStart();  // PAD-2467: before its event, whose answer has the names
         Live("game_start");
     }
 
@@ -3517,6 +3527,7 @@ public class Feed {
         if (who > players) players = Math.Min(4, who);
         if (was != 0 && who != was) Live("player_change");
         Live("ball_start");
+        if (PlayerNames.On != null) PlayerNames.On.BallStart(who);
     }
 
     public void BallEnd() { if (inGame) { Read(); Live("ball_end"); } }
@@ -3581,7 +3592,7 @@ public class Feed {
         return OnlineJson("{\"source\":\"PAD score feed\",\"game\":" + Str(title) + ",\"port\":" + Str(port) + ",\"game_number\":" +
                games + ",\"game_type\":\"" + (challenge == null && PadLevels.CpGame != 0 ? "competition" : GameType(challenge, Coop.Game, Math.Max(1, players))) + "\",\"challenge\":" +
                Str(challenge) + ",\"time\":" + Unix() + ",\"players\":" + Math.Max(1, players) + ",\"scores\":" +
-               Scores() + ",\"insider\":null}");
+               Scores() + PlayerNames.Json(players) + ",\"insider\":null}");
     }
 
     // PAD-2137: online co-op's fields after the report's own (jjp_feed.c feed_online_json): the campaign, team, machine
@@ -3615,7 +3626,7 @@ public class Feed {
         Put(new[] { "live", ev, "{\"source\":\"PAD score feed\",\"event\":\"" + ev + "\",\"seq\":" + seq + ",\"game\":" +
             Str(title) + ",\"game_number\":" + games + ",\"ms\":" + Ms() + ",\"time\":" + Unix() + ",\"players\":" +
             Math.Max(1, players) + ",\"player\":" + Math.Max(1, player) + ",\"ball\":" + ball + ",\"scores\":" +
-            Scores() + "}" });
+            Scores() + PlayerNames.Json(players) + "}" });
     }
 
     void Put(string[] item) {
@@ -3634,39 +3645,71 @@ public class Feed {
 
     // (status, why): one HTTP/1.0 POST; status 0 when no answer.  sign: a mode board's signature (PAD-2293)
     public static int Post(string host, int tcpPort, string path, string body, int waitMs, string sign, out string why) {
+        byte[] got;
+        return Ask(host, tcpPort, path, body, waitMs, sign == null ? "" : "X-PAD-Sign: " + sign + "\r\n", 0, out got, out why);
+    }
+
+    // (status, why): one HTTP/1.0 request, a GET when body is null; status 0 when no answer.  more: header lines of its
+    // own.  most: the answer's body is read too, up to this many bytes (PAD-2467); 0: only its first line
+    public static int Ask(string host, int tcpPort, string path, string body, int waitMs, string more, int most,
+                          out byte[] answer, out string why) {
         why = "";
+        answer = new byte[0];
+        long end = Ms() + 2 * waitMs;
         try {
             using (var c = new System.Net.Sockets.TcpClient()) {
                 var ar = c.BeginConnect(host, tcpPort, null, null);
                 if (!ar.AsyncWaitHandle.WaitOne(waitMs)) { why = "no connection in " + waitMs + " ms"; return 0; }
                 c.EndConnect(ar);
                 c.SendTimeout = c.ReceiveTimeout = waitMs;
-                var data = Encoding.UTF8.GetBytes(body);
-                var head = Encoding.ASCII.GetBytes("POST " + path + " HTTP/1.0\r\nHost: " + (tcpPort == 80 ? host :
-                    host + ":" + tcpPort) + "\r\nUser-Agent: PAD-score-feed\r\nContent-Type: application/json\r\n" +
-                    (sign == null ? "" : "X-PAD-Sign: " + sign + "\r\n") +
-                    "Content-Length: " + data.Length + "\r\nConnection: close\r\n\r\n");
+                var data = Encoding.UTF8.GetBytes(body ?? "");
+                var head = Encoding.ASCII.GetBytes((body == null ? "GET " : "POST ") + path + " HTTP/1.0\r\nHost: " + (tcpPort == 80 ? host :
+                    host + ":" + tcpPort) + "\r\nUser-Agent: PAD-score-feed\r\n" + more +
+                    (body == null ? "" : "Content-Type: application/json\r\nContent-Length: " + data.Length + "\r\n") +
+                    "Connection: close\r\n\r\n");
                 var st = c.GetStream();
                 st.Write(head, 0, head.Length);
                 st.Write(data, 0, data.Length);
-                var got = new byte[256];
-                int n = 0;
-                while (n < got.Length) {
+                var got = new byte[256 + (most > 0 ? 1024 + most : 0)];
+                int n = 0, at = -1, size = -1;           // at: where its body starts; size: the body's length, when it says
+                while (n < got.Length && Ms() < end) {
                     int r = st.Read(got, n, got.Length - n);
                     if (r <= 0) break;
                     n += r;
-                    if (Encoding.ASCII.GetString(got, 0, n).Contains("\r\n")) break;
+                    if (most == 0) {
+                        if (Encoding.ASCII.GetString(got, 0, n).Contains("\r\n")) break;
+                        continue;
+                    }
+                    if (at < 0) {
+                        string h = Encoding.ASCII.GetString(got, 0, Math.Min(n, 2048));
+                        int e = h.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+                        if (e < 0) continue;
+                        at = e + 4;
+                        var m = System.Text.RegularExpressions.Regex.Match(h.Substring(0, at),
+                            @"\nContent-Length: *(\d{1,8})\r", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        if (m.Success) size = int.Parse(m.Groups[1].Value);
+                    }
+                    if (size >= 0 && n - at >= size) break;
                 }
-                string line = Encoding.ASCII.GetString(got, 0, n).Split('\r')[0];
+                string line = Encoding.ASCII.GetString(got, 0, Math.Min(n, 256)).Split('\r')[0];
                 var parts = line.Split(' ');
                 int code;
                 if (parts.Length >= 2 && parts[0].StartsWith("HTTP/", StringComparison.Ordinal) &&
-                    int.TryParse(parts[1], out code)) { why = line; return code; }
+                    int.TryParse(parts[1], out code)) {
+                    why = line;
+                    if (at >= 0 && n - at <= most && (size < 0 || n - at >= size)) {      // a whole one only
+                        answer = new byte[size < 0 ? n - at : size];
+                        Array.Copy(got, at, answer, 0, answer.Length);
+                    }
+                    return code;
+                }
                 why = "no HTTP answer";
                 return 0;
             }
         } catch (Exception e) { why = e.Message; return 0; }
     }
+
+    bool Idle() { lock (gate) return queue.Count == 0; }
 
     void Run() {
         while (true) {
@@ -3677,12 +3720,17 @@ public class Feed {
             }
             string why;
             if (it[0] == "live") {
-                if (Ms() < holdUntil) continue;
-                int code = Post(it[2], LiveWaitMs, out why);
+                var nm = PlayerNames.On;                       // PAD-2467
+                if (Ms() < holdUntil) { if (nm != null) nm.Answered(it[1], 0, null); continue; }
+                byte[] answer;
+                int code = Ask(host, tcpPort, path, it[2], LiveWaitMs, nm != null ? "X-PAD-Names: 1\r\n" : "", nm != null ? 1500 : 0,
+                               out answer, out why);
+                if (nm != null) nm.Answered(it[1], code, answer);
                 if (code < 200 || code >= 300) {
                     holdUntil = Ms() + LiveHoldMs;
                     Loader.Log("score feed: a live event not taken - " + why + " (the next ones wait 5 s)");
                 }
+                while (nm != null && Idle() && nm.Fetch()) { }
                 continue;
             }
             for (int n = 1; n <= Tries; n++) {
@@ -3696,6 +3744,273 @@ public class Feed {
                 else System.Threading.Thread.Sleep(GapMs);
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------ the players' names (PAD-2467)
+// Typed on the app's phone page.  The answer to a live event carries them ({"rev":N,"names":[..],"show":[..],
+// "voice":"/names/voice/N/"}; 204: none are set), and each voice is a WAV fetched from the feed's own server at
+// <voice><player>.  At each turn the player's name is on the screen for 3.5 s and spoken once.  As pad_mode_runtime.c
+// (Spike 2 and 3) does it: an extra ball is not a new turn, a game whose start the app did not answer has no names, and
+// player 1's turn waits up to 4 s for that answer.  The feed's thread reads and fetches; the main one shows and speaks.
+public class PlayerNames {
+    const int TurnMs = 4000, BannerMs = 3500, AgainMs = 5000, VoiceMost = 400000;
+    public static PlayerNames On;
+    static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    public class Set { public long Rev; public string[] Typed, Plain; public string Voice; }
+    class Voice { public int Rate; public float[] Data; }     // Data null: this player has none
+    readonly object gate = new object();
+    readonly string host;
+    readonly int port;
+    // under the gate
+    Set set;
+    Dictionary<int, Voice> voices = new Dictionary<int, Voice>();
+    long startAt, againAt;                                     // startAt: the game_start still to be answered
+    bool waiting;
+    // the main thread's
+    int last, turn;
+    long turnAt, bannerAt;
+    bool shown;
+    AudioSource src;
+    GameObject root;
+    CanvasGroup fade;
+    TMPro.TextMeshProUGUI who, name;
+
+    PlayerNames(string host, int port) { this.host = host; this.port = port; }
+
+    public static void Make(string host, int port) {
+        On = new PlayerNames(host, port);
+        Loader.Log("names: shown and spoken when the app has them");
+    }
+
+    static long Ms() { return clock.ElapsedMilliseconds; }
+
+    void Forget(string why) {                                  // under the gate
+        waiting = false;
+        if (set != null) Loader.Log("names: gone - " + why);
+        set = null;
+        voices = new Dictionary<int, Voice>();
+    }
+
+    public void GameStart() {
+        last = turn = 0;
+        lock (gate) { startAt = Ms(); waiting = true; }
+    }
+
+    public void BallStart(int p) {
+        if (p == last || p < 1 || p > 4) return;
+        last = turn = p; turnAt = Ms(); shown = false;
+    }
+
+    // ,"names":[..] for the players of this game; "" when none of them has a name
+    public static string Json(int players) {
+        Set s = null;
+        if (On != null) lock (On.gate) s = On.set;
+        if (s == null) return "";
+        var all = Enumerable.Range(0, Math.Max(1, players)).Select(i => i < s.Typed.Length ? s.Typed[i] : "").ToArray();
+        return all.All(n => n.Length == 0) ? "" : ",\"names\":[" + string.Join(",", all.Select(n => Feed.Str(n)).ToArray()) + "]";
+    }
+
+    // ---- the feed's thread
+    public void Answered(string ev, int code, byte[] body) {
+        bool start = ev == "game_start";
+        lock (gate) {
+            if (code < 200 || code >= 300) {
+                if (start) Forget("the app did not answer when the game started");
+                return;
+            }
+            if (start) waiting = false;
+            var got = code == 200 ? Read(body) : null;
+            if (got == null) { Forget("the app has none set"); return; }
+            if (set != null && got.Rev == set.Rev && got.Voice == set.Voice) return;
+            if (set == null || got.Rev != set.Rev) voices = new Dictionary<int, Voice>();
+            set = got;
+            againAt = 0;
+            Loader.Log("names: " + string.Join(", ", got.Typed.Select(n => "\"" + n + "\"").ToArray()) + " (revision " + got.Rev +
+                       (got.Voice.Length > 0 ? ", spoken)" : ")"));
+        }
+    }
+
+    // The answer's body, or null: anything that is not one is no names at all
+    public static Set Read(byte[] body) {
+        try {
+            if (body == null || body.Length < 2 || body.Length > 1500) return null;
+            string o = new UTF8Encoding(false, true).GetString(body);
+            var rev = System.Text.RegularExpressions.Regex.Match(o, @"^\s*\{.*?(?<!\\)""rev""\s*:\s*(\d{1,15})\s*[,}]",
+                                                                System.Text.RegularExpressions.RegexOptions.Singleline);
+            var typed = List(o, "names");
+            if (!rev.Success || typed == null || typed.All(n => n.Length == 0) || long.Parse(rev.Groups[1].Value) == 0) return null;
+            var plain = List(o, "show");
+            var v = System.Text.RegularExpressions.Regex.Match(o, @"(?<!\\)""voice""\s*:\s*""(/names/voice/[0-9]+/)""");
+            return new Set { Rev = long.Parse(rev.Groups[1].Value), Typed = typed, Voice = v.Success ? v.Groups[1].Value : "",
+                             Plain = plain != null && plain.Length == typed.Length ? plain : typed };
+        } catch (Exception) { return null; }
+    }
+
+    // up to four strings of the list called key, or null when it is no list of strings
+    static string[] List(string o, string key) {
+        const string One = @"""(?:[^""\\]|\\.)*""";
+        var m = System.Text.RegularExpressions.Regex.Match(o, @"(?<!\\)""" + key + @"""\s*:\s*\[\s*(?:(" + One + @")\s*(?:,\s*(" + One + @")\s*)*)?\]");
+        if (!m.Success || !m.Groups[1].Success) return null;
+        var l = new List<string> { m.Groups[1].Value };
+        foreach (System.Text.RegularExpressions.Capture c in m.Groups[2].Captures) l.Add(c.Value);
+        return l.Take(4).Select(q => {
+            string n = System.Text.RegularExpressions.Regex.Replace(q.Substring(1, q.Length - 2), @"\\(?:u([0-9a-fA-F]{4})|(.))", x =>
+                x.Groups[1].Success ? ((char)Convert.ToInt32(x.Groups[1].Value, 16)).ToString() :
+                "nrtbf".IndexOf(x.Groups[2].Value, StringComparison.Ordinal) >= 0 ? " " : x.Groups[2].Value).Trim();
+            return n.Length > 24 ? n.Substring(0, 24) : n;
+        }).ToArray();
+    }
+
+    // Fetches the next voice still missing; false when there is none to fetch now
+    public bool Fetch() {
+        Set s;
+        int p = 0;
+        lock (gate) {
+            s = set;
+            if (s == null || s.Voice.Length == 0 || Ms() < againAt) return false;
+            for (int i = 0; i < s.Typed.Length && p == 0; i++) if (s.Typed[i].Length > 0 && !voices.ContainsKey(i + 1)) p = i + 1;
+        }
+        if (p == 0) return false;
+        byte[] wav;
+        string why;
+        int code = Feed.Ask(host, port, s.Voice + p, null, 3000, "", VoiceMost, out wav, out why);
+        var v = code == 404 ? new Voice() : code == 200 ? Wave(wav) : null;
+        lock (gate) {
+            if (set == null || set.Rev != s.Rev) return true;
+            if (v == null) {
+                againAt = Ms() + AgainMs;
+                Loader.Log("names: player " + p + "'s voice did not come (" + why + ") - again in 5 s");
+                return false;
+            }
+            voices[p] = v;
+        }
+        if (v.Data != null) Loader.Log("names: player " + p + "'s voice is here, " + v.Data.Length * 1000L / v.Rate + " ms");
+        return true;
+    }
+
+    // 16-bit mono sound at most 3 s long out of a WAV file's bytes, or null
+    static Voice Wave(byte[] b) {
+        if (b.Length < 44 || Encoding.ASCII.GetString(b, 0, 4) != "RIFF" || Encoding.ASCII.GetString(b, 8, 4) != "WAVE") return null;
+        int rate = 0;
+        for (long at = 12; at + 8 <= b.Length; ) {
+            string id = Encoding.ASCII.GetString(b, (int)at, 4);
+            long size = BitConverter.ToUInt32(b, (int)at + 4);
+            at += 8;
+            if (id == "fmt " && at + 16 <= b.Length) {
+                if (BitConverter.ToUInt16(b, (int)at) != 1 || BitConverter.ToUInt16(b, (int)at + 2) != 1 ||
+                    BitConverter.ToUInt16(b, (int)at + 14) != 16) return null;
+                rate = BitConverter.ToInt32(b, (int)at + 4);
+            } else if (id == "data") {
+                if (rate < 8000 || rate > 48000) return null;
+                int n = (int)Math.Min(Math.Min(size, b.Length - at) / 2, rate * 3L);
+                if (n < 1) return null;
+                var f = new float[n];
+                for (int i = 0; i < n; i++) f[i] = BitConverter.ToInt16(b, (int)at + 2 * i) / 32768f;
+                return new Voice { Rate = rate, Data = f };
+            }
+            at += size + (size & 1);
+        }
+        return null;
+    }
+
+    // ---- the main thread, once a frame
+    public void Tick() {
+        long now = Ms();
+        if (bannerAt != 0) {
+            long gone = now - bannerAt;
+            if (gone >= BannerMs) { bannerAt = 0; root.SetActive(false); }
+            else fade.alpha = Mathf.Clamp01(Mathf.Min((gone + 15) / 200f, (BannerMs - gone) / 400f));
+        }
+        Set s;
+        Voice v = null;
+        bool has = false;
+        lock (gate) {
+            if (waiting && now - startAt > TurnMs) Forget("the app did not answer when the game started");
+            if (turn == 0 || waiting) return;
+            s = set;
+            has = voices.TryGetValue(turn, out v);
+        }
+        if (now - turnAt > TurnMs || s == null || turn > s.Typed.Length || s.Typed[turn - 1].Length == 0) { turn = 0; return; }
+        if (!shown) {
+            shown = true;
+            Banner(turn, s.Typed[turn - 1], s.Plain[turn - 1]);
+            bannerAt = now;
+            Loader.Log("names: player " + turn + "'s turn, " + s.Typed[turn - 1]);
+        }
+        if (!has || PadAccess.Speaking) return;                // not over a score being read out
+        if (v.Data != null) {
+            Speak(v);
+            Loader.Log("names: player " + turn + "'s name is spoken, " + (now - turnAt) + " ms after their turn came");
+        }
+        turn = 0;
+    }
+
+    void Speak(Voice v) {
+        Up();
+        if (src == null) {
+            src = root.transform.parent.gameObject.AddComponent<AudioSource>();
+            src.playOnAwake = false; src.spatialBlend = 0f;
+        }
+        var clip = AudioClip.Create("pad-name", v.Data.Length, 1, v.Rate, false);
+        clip.SetData(v.Data, 0);
+        AudioSource vc = null;
+        try { vc = Glue.VoiceChannel(); } catch (Exception) { }
+        if (vc != null) { src.outputAudioMixerGroup = vc.outputAudioMixerGroup; src.volume = Math.Max(vc.volume, 0.2f); }
+        if (src.clip != null) UnityEngine.Object.Destroy(src.clip);
+        src.clip = clip;
+        src.Play();
+    }
+
+    void Banner(int p, string typed, string plain) {
+        Up();
+        var f = Port.Font("");
+        foreach (var t in new[] { who, name }) if (f != null && t.font != f) t.font = f;
+        who.text = "PLAYER " + p;
+        // the game's font may lack an accent: the name without it then
+        name.text = "<noparse>" + (name.font == null || name.font.HasCharacters(typed) ? typed : plain).Replace("<", "\u2039") + "</noparse>";
+        fade.alpha = 0f;
+        root.SetActive(true);
+    }
+
+    void Up() {
+        if (root != null) return;
+        var top = new GameObject("PadNames");                  // stays on: the voice is its own
+        UnityEngine.Object.DontDestroyOnLoad(top);
+        var c = top.AddComponent<Canvas>();
+        c.renderMode = RenderMode.ScreenSpaceOverlay;
+        c.sortingOrder = 30001;
+        var sc = top.AddComponent<CanvasScaler>();
+        sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        sc.referenceResolution = new Vector2(1920, 1080);
+        root = new GameObject("box");
+        root.transform.SetParent(top.transform, false);
+        root.AddComponent<Image>().color = Panel.Colour("000000f0");
+        fade = root.AddComponent<CanvasGroup>();
+        var rt = root.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.24f, 0.40f);
+        rt.anchorMax = new Vector2(0.76f, 0.66f);
+        rt.offsetMin = rt.offsetMax = Vector2.zero;
+        who = Line("who", 0.66f, 0.94f, "ffb000");
+        name = Line("name", 0.08f, 0.68f, "ffffff");
+        root.SetActive(false);
+    }
+
+    TMPro.TextMeshProUGUI Line(string n, float y0, float y1, string rgb) {
+        var g = new GameObject(n);
+        g.transform.SetParent(root.transform, false);
+        var rt = g.AddComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.04f, y0);
+        rt.anchorMax = new Vector2(0.96f, y1);
+        rt.offsetMin = rt.offsetMax = Vector2.zero;
+        var t = g.AddComponent<TMPro.TextMeshProUGUI>();
+        t.alignment = TMPro.TextAlignmentOptions.Center;
+        t.enableAutoSizing = true;
+        t.fontSizeMin = 10;
+        t.fontSizeMax = 200;
+        t.enableWordWrapping = false;
+        t.color = Panel.Colour(rgb);
+        return t;
     }
 }
 

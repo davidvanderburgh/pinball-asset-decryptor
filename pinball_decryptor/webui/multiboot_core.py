@@ -8966,6 +8966,7 @@ class MultibootPanel:
             self._error("Wait for the current run to finish before switching "
                         "the manufacturer.")
             return False
+        self._stop_measuring()
         self._backend = be
         held = self._held_form
         if getattr(self, "_rows", None) is not None and hasattr(self, "_out_var"):
@@ -12327,6 +12328,34 @@ class MultibootPanel:
         self._draw_size()               # ...and thinking while it is on the worker
         return True
 
+    def _stop_measuring(self):
+        """Stop the size check that is running: the form it measures is about
+        to be replaced (another file read, another maker).  It hashes or
+        unpacks every byte of the games, a minute and more, and the read used
+        to wait behind it (PAD-2483).  It only reads, so killing it mid-tool
+        is safe.  True when there was one."""
+        if not (self._pv_busy and self._measuring is not None):
+            return False
+        self._measuring = None
+        self._size_progress = None
+        self._pv_cancel = True          # its finish says nothing
+        proc = self._proc
+        if proc is not None and self._proc_preview:
+            try:
+                proc.kill()
+            except Exception:                           # noqa: BLE001
+                pass            # it finished meanwhile
+            if _mac.enabled():
+                _mac.kill_running()     # see cancel_run
+        # a read that fails leaves the form as it was: measure it after all
+        self._cancel_plan()
+        try:
+            self._plan_job = self._timer().after(self.PLAN_RETRY_MS,
+                                                 self._plan_now)
+        except tk.TclError:                             # pragma: no cover
+            self._plan_job = None
+        return True
+
     #: ...and how long it waits before asking again when the worker was
     #: busy.  A build holds it for minutes; this is a poll, so it is slow.
     PLAN_RETRY_MS = 2000
@@ -12697,6 +12726,7 @@ class MultibootPanel:
             return False
         self._ok("Reading %s…" % path)
         self._run_kind = "load"
+        self._stop_measuring()
         seen = {}
 
         def step(label, rc, text):
@@ -15967,6 +15997,8 @@ class MultibootPanel:
                     texts[label] = "\n".join(lines)
                     failed = label
                     break
+                if preview and self._pv_cancel and rc != 0:
+                    break               # stopped on purpose (_stop_measuring)
                 texts[label] = "\n".join(lines)
                 if not echo and rc != 0:
                     for line in lines:                  # it failed: say why

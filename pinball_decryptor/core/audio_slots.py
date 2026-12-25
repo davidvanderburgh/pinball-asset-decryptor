@@ -274,13 +274,15 @@ def _level(slot, rep, tmp, chain, level, render, actions):
     """PAD-2124: stage *rep* at *tmp* leveled by the build's rule (:mod:`.audio_balance`): its
     loudness matched to the stock sound ``level["stock"]``, plus the clip's own and the project's
     offset (``"clip"``, ``"project"``, together held to +/-12 dB), or with ``"how"`` OWN the file's
-    own level plus the offsets. The gain goes into the same ffmpeg pass as the EQ, with the Stern
+    own level plus the offsets, or FULL normalized to full scale (:func:`_normalize`). The gain goes into the same ffmpeg pass as the EQ, with the Stern
     build's soft limiter when it pushes peaks past the ceiling. What landed in the slot (its
     format, its channels, its length) is measured, and when it is off what it was leveled to (a
     stereo file folded to a mono slot, a cut, peaks the limiter folded) it is made again from the
     replacement with the gain put right: never more than a few times, and never raised more than
     the limiter's make-up past the first gain. Returns an error message, or ``""``."""
     from . import audio_balance as AB
+    if level.get("how") == AB.FULL:
+        return _normalize(slot, rep, tmp, chain, level, render, actions)
     stock = AB.measure(level.get("stock")) if level.get("how") == AB.MATCH else None
     got = AB.measure(rep, chain)
     gain, target, makeup = AB.level_to(stock, got, level.get("clip") or 0,
@@ -311,6 +313,54 @@ def _level(slot, rep, tmp, chain, level, render, actions):
     if landed and landed.get("lufs") is not None and level.get("how") == AB.MATCH and stock \
             and stock.get("lufs") is not None:
         actions[-1] += " (%.1f LUFS, stock %.1f)" % (landed["lufs"], stock["lufs"])
+    return ""
+
+
+def _normalize(slot, rep, tmp, chain, level, render, actions):
+    """PAD-2486: stage *rep* at *tmp* normalized to full scale: what lands in the slot peaks at the
+    ceiling a Stern build normalizes to (0.97 of full scale). A negative offset is a plain cut from
+    there; a positive one drives the sound into the soft limiter, as a Stern build does. It is the
+    landed file's peak that counts: folding stereo to mono, a resample, a cut that drops the
+    loudest part and a lossy encoder all move it, so it is measured and made again until it is
+    right. A silent file is staged as it is. Returns an error message, or ``""``."""
+    from . import audio_balance as AB
+    got = AB.measure(rep, chain)
+    fmt = AB.format_filter(got, slot.info.channels, slot.info.sample_rate) if got and slot.info else ""
+    pre = ",".join(f for f in (chain, fmt) if f)
+    if fmt:
+        got = AB.measure(rep, pre)
+    if not got or got.get("peak") is None:
+        return render(chain, actions)
+    total = max(-AB.OFFSET_MAX, min(AB.OFFSET_MAX, (level.get("project") or 0) + (level.get("clip") or 0)))
+    want = AB.CEILING_DB + min(total, 0)
+    boost = max(total, 0)
+    gain = want - got["peak"]
+
+    def _make(*filters):
+        """One pass through *filters*: ``(error, the actions, the landed peak or None)``."""
+        extra = []
+        err = render(",".join(f for f in (pre,) + filters if f), extra)
+        return err, extra, None if err else (AB.measure(tmp) or {}).get("peak")
+
+    for _round in range(6):
+        err, extra, peak = _make(AB.gain_filter(gain, None))
+        if err:
+            return err
+        if peak is None or abs(want - peak) <= AB.TOLERANCE_LU:
+            break
+        gain += want - peak
+    if boost:
+        folded, trim = AB.gain_filter(gain + boost, AB.CEILING_DB - gain), 0.0
+        for _round in range(5):
+            err, extra, peak = _make(folded, AB.gain_filter(trim, None))
+            if err:
+                return err
+            if peak is None or peak <= AB.CEILING_DB + AB.TOLERANCE_LU:
+                break
+            trim -= peak - AB.CEILING_DB        # a lossy encoder's overshoot
+    actions.extend(extra)
+    actions.append("normalized to full scale" + (" %+d dB" % total if total else "")
+                   + (" (peak %.1f dBFS)" % peak if peak is not None else ""))
     return ""
 
 

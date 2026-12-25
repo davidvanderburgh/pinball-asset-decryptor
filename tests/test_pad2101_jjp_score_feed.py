@@ -80,7 +80,7 @@ def test_contract_is_sterns_shape_without_insider_logins_or_modes():
     head, body = c["request"].split("\n\n", 1)
     assert head.startswith("POST /x HTTP/1.0\nHost: 10.0.0.5:9000\n") and "Content-Length: %d" % len(body) in head
     sample = json.loads(body)
-    assert list(sample) == [n for n, _t, _w in JF.FIELDS] == [n for n, _t, _w in SF.FIELDS][:10]
+    assert list(sample) == [n for n, _t, _w in JF.FIELDS] == [n for n, _t, _w in SF.FIELDS][:10] + ["names"]
     assert sample["insider"] is None
     assert [e["name"] for e in c["live"]["events"]] == list(JF.LIVE_EVENTS)
     assert all(n not in ("mode", "kind") for n in (f["name"] for f in c["live"]["fields"]))

@@ -14,6 +14,7 @@ html.bp-1020 .cp-grid { grid-template-columns: minmax(0, 1fr); }
   border: 1px solid var(--line); cursor: ew-resize; touch-action: none; user-select: none; outline: none; }
 .cp-wipe:focus-visible { box-shadow: 0 0 0 2px var(--accent-line); }
 .cp-wipe canvas { display: block; max-width: 100%; height: auto; }
+.cp-wipe .cp-fade { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
 .cp-wipe .cp-before { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cp-why { margin: 0; }
 

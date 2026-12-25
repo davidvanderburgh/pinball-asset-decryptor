@@ -32,6 +32,7 @@ VOICE_PRINTS = ".voiceprints.npz"       # what it heard, so another run is quick
 TRACKING_SIDECARS = frozenset({"callouts.csv", "music_titles.csv",
                                ".hashcache.json", ".probecache.json",
                                ".picsearch.npz",
+                               ".film_draft.json",      # core.film_draft (PAD-2468)
                                # core.asset_marks (PAD-2288)
                                ".asset_marks.json",
                                VOICES_FILE, VOICE_PRINTS,

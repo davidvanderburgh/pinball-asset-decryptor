@@ -71,7 +71,9 @@ _CACHE = {}
 
 
 def _player_zooms(assets_dir):
-    from . import scene_edit
+    from . import clip_full_frame, full_frame, scene_edit
+    ticked = set((clip_full_frame.load(assets_dir) or {}).values())
+    whole = {(card, n["id"]) for card, n, _z, _c in full_frame.players(assets_dir)} if ticked else ()
     trees = scene_edit.trees_of(assets_dir) or {}
     edits = scene_edit.load(assets_dir)
     out = {}
@@ -112,8 +114,10 @@ def _player_zooms(assets_dir):
                     continue
                 for clip in o.get("clips") or ():
                     was = out.get(clip)
-                    if was is None or o["w"] * z > was[0] * was[2]:
-                        out[clip] = (int(o["w"]), int(o["h"]), float(z))
+                    # PAD-2440: a clip ticked Full frame is never zoomed in that player
+                    cz = min(z, 1.0) if clip in ticked and (card, n.get("id")) in whole else z
+                    if was is None or o["w"] * cz > was[0] * was[2]:
+                        out[clip] = (int(o["w"]), int(o["h"]), float(cz))
     return out
 
 

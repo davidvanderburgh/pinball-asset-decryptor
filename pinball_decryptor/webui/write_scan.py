@@ -463,6 +463,7 @@ def pending_rows(window, mfr, assets_path, *, grow_on, direct):
     rows.extend(own_clip_rows(mfr, assets_path, direct=direct))
     rows.extend(colour_rows(mfr, assets_path))
     rows.extend(chosen_files_rows(mfr, assets_path))
+    rows.extend(full_frame_rows(mfr, assets_path))
     rows.extend(score_colour_rows(mfr, assets_path))
     rows.extend(service_menu_rows(mfr, assets_path))
     rows.extend(_ssd_left_off(mfr, direct, defaults_rows(mfr, assets_path)))
@@ -698,6 +699,27 @@ def service_menu_rows(mfr, assets_path):
             label += "  —  not set up yet (shows 0)"
         out.append(("service menu: " + label, "program", PENDING_SERVICE_MENU, "pending"))
     return out
+
+
+#: PAD-2440: clips ticked Full frame, one by one
+PENDING_FULL_FRAME = "Pending (full frame)"
+
+
+def full_frame_rows(mfr, assets_path):
+    """PAD-2440: the clips ticked Full frame in the Video tab (the game program shows them unzoomed), as one row."""
+    # parity: the zoom is asked for in the Spike 2 game program's code
+    if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
+        return []
+    try:
+        from ..plugins.stern import clip_full_frame
+        ticked = clip_full_frame.load(assets_path)
+    except Exception:                                   # noqa: BLE001
+        return []
+    if ticked is None:
+        return []
+    n = len(set(ticked.values()))
+    return [("in-game clips  —  %s" % ("%d shown at full frame" % n if n else "all with the game's own zoom"),
+             "video", PENDING_FULL_FRAME, "pending")]
 
 
 def score_colour_rows(mfr, assets_path):
@@ -1038,6 +1060,12 @@ def fingerprint(window, assets_path, epoch, grow_on):
     try:
         from ..plugins.stern import stock_modes
         parts.append(stock_modes.fingerprint(assets_path))
+    except Exception:                                   # noqa: BLE001
+        parts.append(None)
+    try:
+        # PAD-2440: the clips ticked Full frame
+        from ..plugins.stern import clip_full_frame
+        parts.append(sorted((clip_full_frame.load(assets_path) or {"": ""}).items()))
     except Exception:                                   # noqa: BLE001
         parts.append(None)
     try:

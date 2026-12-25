@@ -62,6 +62,7 @@ from ..clip_cut import ClipCutMixin
 from ..clip_hover import ClipHoverMixin
 from ..colour_save import ColourSaveMixin
 from ..sharpen_ui import SharpenMixin
+from ..video_full_frame import FullFrameMixin
 from ..picture_index import ContentSearchMixin
 from ..video_best import BEST_TIP, BestQualityMixin, image_words
 from ..video_modes import ModesMixin
@@ -150,8 +151,8 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, UndoMixin,
-               ContentSearchMixin, TabService):
+class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
+               UndoMixin, ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -206,6 +207,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._missing = {}
         self._asis = {}                  # rel -> per-clip as-is override
         self._keep = {}                  # rel -> Imported size (Simon, 2026-11-21; core/video_sizes.py)
+        self._ff_reset()
         self._sh_init()                  # PAD-2290: the clips ticked "Sharpen with AI"
         self._length = {}                # rel -> per-clip length choice
         self._color = {}                 # rel -> per-clip colour switch (PAD-312)
@@ -318,6 +320,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._missing = {}
         self._asis = {}
         self._keep = {}
+        self._ff_reset()
         self._sharp = set()
         self._length = {}
         self._color = {}
@@ -761,6 +764,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._missing = {}
         self._asis = {}
         self._keep = {}
+        self._ff_reset()
         self._sharp = set()
         self._length = {}
         self._color = {}
@@ -973,6 +977,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
                     rel: saved_keep(v) for rel, v in
                     (staged.get(KEEP_KEY) or {}).items()
                     if rel in self._by_rel}
+                self._ff_load(staged)
                 self._sharp = {rel for rel in staged.get("video_sharpen") or ()
                                if rel in self._by_rel}
                 self._color = {
@@ -1657,6 +1662,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
                 **self._scr_row(rel, s, rep, is_changed),
                 **self._m_row(rel),
                 **self._origin_row(rel),
+                **self._ff_row(rel),
                 **self._size_row(s, rep)}
 
     # Simon (2026-11-21): "Same as pictures" - the Images tab's Original / Imported / Current / Written for a
@@ -1809,44 +1815,6 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self.log("Replace Video: best size set for %d clip%s (%d smaller, %d bigger than before)."
                  % (len(picks), "" if len(picks) == 1 else "s", smaller, bigger), "info")
         self._save_staged()
-        self._probe_conv_async()
-        self._refresh_list()
-        if self._current:
-            self._update_note(self._current)
-        return True
-
-    # ---- PAD-2440 (DoomWalrus666: "seen full frame as they are intended"): the game's own zoom, off ----
-    def _full_frame_async(self):
-        """Publish the Full frame tick (``None`` hides it): worked out on a worker, the scene file is a big read."""
-        folder = self._assets_path()
-        # parity: the crops are labels of the Spike 2 scene's own video player
-        if self._mfr_key() != "stern" or not folder:
-            self.set(full_frame=None)
-            return
-        self._ff_run = run = getattr(self, "_ff_run", 0) + 1
-
-        def _work():
-            from ...plugins.stern import full_frame
-            try:
-                got = full_frame.state(folder)
-            except Exception:                               # noqa: BLE001 - no tick
-                got = None
-            self.ctx.loop.post(lambda: self._ff_run == run and self.set(full_frame=got))
-
-        threading.Thread(target=_work, name="video-full-frame", daemon=True).start()
-
-    @rpc
-    def set_full_frame(self, value):
-        """Show the clips of the card's in-game player whole, or as the game crops them (plugins/stern/full_frame)."""
-        from ...plugins.stern import full_frame
-        folder = self._assets_path()
-        if self._is_running() or not folder:
-            return False
-        full_frame.set_on(folder, bool(value))
-        self._ff_run = getattr(self, "_ff_run", 0) + 1
-        self.set(full_frame=full_frame.state(folder))
-        self.log("Replace Video: " + ("the game shows its in-game clips at full frame." if value
-                                      else "the game zooms its in-game clips as it always has."), "info")
         self._probe_conv_async()
         self._refresh_list()
         if self._current:
@@ -2615,6 +2583,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             data[KEEP_KEY] = {rel: saved_keep(v) for rel, v in self._keep.items()}
         else:
             data.pop(KEEP_KEY, None)
+        self._ff_save(data)
         self._sh_write(data, "video_sharpen", picks, self._theme_clips)
         # PAD-446: the slots' random clips, and one history line per slot
         old_var = data.get("video_variants")
@@ -3391,6 +3360,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             return {"multi": True, "rows": len(rows),
                     "targets": len(self._targets(rows)),
                     "sharp": self._sh_menu(rows),
+                    "ff": self._ff_menu(rows),
                     "csave": (self._cs_menu_label(len(rows))
                               if self._per_file_colour() else None)}
         if not rows:
@@ -3405,6 +3375,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             "cut": self._cc_offered(),                       # PAD-2344
             "can_clear": bool(self._targets([rel])),
             "sharp": self._sh_menu([rel]),
+            "ff": self._ff_menu([rel]),
             # parity: Video extras (scenes, modes, themes) read the Stern game program
             "stern": self._mfr_key() == "stern",
             "scenes": self._scene_browser() is not None,

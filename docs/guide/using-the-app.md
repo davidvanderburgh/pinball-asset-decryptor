@@ -410,10 +410,15 @@ The **Convert** column says it before you build:
 - **Best size for every clip** (Stern Spike 2) puts every replacement clip on
   at the biggest size that needs no more video memory than the original. For
   most clips that is the original's size.
-- **Full frame** (Stern Spike 2) shows the whole picture of every in-game clip,
-  for games such as Godzilla that zoom in on clips and cut off the edges.
-  It applies to the game's own clips too. Off by default, and the tick
+- **Full frame for all clips** (Stern Spike 2) shows the whole picture of every
+  in-game clip, for games such as Godzilla that zoom in on clips and cut off the
+  edges. It applies to the game's own clips too. Off by default, and the tick
   appears when the game on the card zooms its clips.
+- **Full frame**, a column in the list (Godzilla), does the same for one clip at
+  a time.
+- **Export zoom list (CSV)…** (Godzilla), under **More**, saves how far the game
+  zooms each clip in every part of the game that plays it. "Not known" marks a
+  zoom the app couldn't work out.
 - **Encode your own?** Right-click > **What this slot needs…** gives the
   container, codec, size and frame rate, plus a ready ffmpeg command.
 - **MP4 or QuickTime** makes no difference on Stern Spike 2: the machine

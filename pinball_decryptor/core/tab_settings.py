@@ -30,7 +30,7 @@ SECTIONS = {
     "audio": ("audio", "audio_loop", "audio_keep", "audio_levels", "audio_eq",
               "grow_keep_whole", "audio_trim", "audio_cut", "audio_cut_rels",
               "audio_profiles"),  # PAD-1908
-    "video": ("video", "video_asis_slots", "video_length_slots", "video_keep_size_slots",
+    "video": ("video", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots",
               "video_sharpen",
               "video_trim", "video_no_conversion", "video_best_quality",
               "video_color_slots", "color_all_videos", "video_color_stock",

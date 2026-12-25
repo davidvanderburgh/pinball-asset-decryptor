@@ -27,8 +27,8 @@ from .rpc import rpc
 UNDO_STEPS = 100
 
 #: the picks' per-slot parts, and the boxes over the list
-SLOT_PARTS = ("assign", "asis", "length", "color", "stock_on", "sharp", "variants", "missing", "keep")
-BOXES = ("trim", "no_conversion", "best_quality", "color_stock")
+SLOT_PARTS = ("assign", "asis", "length", "color", "stock_on", "sharp", "variants", "missing", "keep", "full")
+BOXES = ("trim", "no_conversion", "best_quality", "color_stock", "full_own")
 
 #: a slot a part had no entry for
 _NONE = object()
@@ -77,6 +77,7 @@ class UndoMixin:
             "asis": dict(self._asis),
             "length": dict(self._length),
             "keep": dict(self._keep),              # PAD-2440: Imported size, or its best size
+            "full": self._ff_now(),                # PAD-2440: Full frame, clip by clip
             "color": dict(self._color),
             "stock_on": dict.fromkeys(self._stock_on, True),
             "sharp": dict.fromkeys(self._sharp, True),     # PAD-2290
@@ -86,6 +87,7 @@ class UndoMixin:
             "no_conversion": bool(self.video_no_conversion_var.get()),
             "best_quality": bool(self.video_best_quality_var.get()),
             "color_stock": bool(self._color_stock),
+            "full_own": self._full is not None,
         }
 
     def _u_note(self, one, many, before):
@@ -146,6 +148,8 @@ class UndoMixin:
         for box, pair in boxes.items():
             if box == "color_stock":
                 self._color_stock = pair[side]
+            elif box == "full_own":
+                pass                                    # with the slots, below
             else:
                 getattr(self, "video_%s_var" % box).set(pair[side])
         made = False
@@ -170,6 +174,14 @@ class UndoMixin:
                     have.pop(rel, None)
                 elif rel in self._by_rel:
                     have[rel] = list(value) if part == "variants" else value
+        if slots.get("full") or "full_own" in boxes:
+            full = self._ff_now()
+            for rel, pair in (slots.get("full") or {}).items():
+                if pair[side] is _NONE:
+                    full.pop(rel, None)
+                else:
+                    full[rel] = pair[side]
+            self._full = full if boxes.get("full_own", (True, True))[side] else None
         for part in ("stock_on", "sharp"):
             have = getattr(self, "_" + part)
             for rel, pair in (slots.get(part) or {}).items():

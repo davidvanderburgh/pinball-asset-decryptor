@@ -273,3 +273,24 @@ def test_frame_layout_matches_the_helper():
     assert head == struct.pack(">BQII", ord("W"), 0x0102030405, 3, 8) + b"/games/a"
     want = hmac.new(key, struct.pack(">Q", 7) + head[:17] + b"/games/a" + b"xyz", hashlib.sha1).digest()
     assert mac == want
+
+
+@needs_cc
+def test_what_has_arrived_is_told_only_once_the_machine_wrote_it(helper, tmp_path, small_frames, monkeypatch):
+    """PAD-2456: every CHECK_SPAN the helper is asked, and says so once everything before is in the file."""
+    from pinball_decryptor.core import send_arrivals
+    monkeypatch.setattr(send_arrivals, "CHECK_SPAN", 1 << 20)
+    m = machine(helper)
+    data = os.urandom(6 * (1 << 20) + 12345)
+    path, told = tmp_path / "game.asset", []
+
+    class F(__import__("io").BytesIO):
+        def arrived(self, upto):
+            if upto:
+                assert path.read_bytes()[:upto] == data[:upto]
+            told.append(upto)
+
+    m._put(str(path), F(data), len(data))
+    assert path.read_bytes() == data and m.sftp.putfo_paths == []
+    assert told[0] == 0 and told[1:] == sorted(told[1:])
+    assert [u for u in told if u]                   # answers that come together are told as one

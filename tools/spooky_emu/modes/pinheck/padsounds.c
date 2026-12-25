@@ -135,9 +135,24 @@ static void snd_swap(volatile u8 *p)
     }
 }
 
+/* PAD-2367: a running mode has the game's sounds off (a packet with no name only empties the queue: that goes) */
+static int snd_quiet(volatile const u8 *p)
+{
+    int i;
+    if (D.magic != DATA_MAGIC || R.magic != RUN_MAGIC || R.own_snd || !R.live ||
+        !((p[0] | p[1] | p[2]) & 0x7F))
+        return 0;
+    for (i = 0; i < D.count; i++)
+        if (R.m[i].running && (R.quiet & (1u << i)))
+            return 1;
+    return 0;
+}
+
 /* the game's link_send, every call of it (the build re-points them): a sound's name swapped first */
 void pad_link_send(void *self, int cmd)
 {
+    if ((cmd == 1 || cmd == 8) && snd_quiet(GAME_data_out + 1))
+        return;
     if (cmd == 1 || cmd == 8 || cmd == 0x0D)            /* play, queue, pan: the name in bytes 1..3 */
         snd_swap(GAME_data_out + 1);
     else if (cmd == 9)                                  /* music by name: bytes 0..2 */
@@ -174,7 +189,7 @@ static void snd_tick(void)
                     continue;
                 put_name(put_str(t, "sounds: a shot plays ", 24), h->name);
                 log3(-1, t, 0, 0, 0);
-                GAME_play_sfx(GAME_this, 1, h->name[0], h->name[1], h->name[2], 255);
+                own_sfx((const char *)h->name);
             }
         }
     }

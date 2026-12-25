@@ -91,7 +91,8 @@ def test_spooky_says_why_pinheck_and_alice_cooper_cannot():
     assert "attract_item" in sk.keys_not_here({"engine": "pinheck"})
     assert "attract_item" in sk.keys_not_here({"engine": "unity", "screen": "unity_player"})
     assert "attract_item" not in sk.keys_not_here({"engine": "godot"})
-    assert "attract_champions" in sk.keys_not_here({"engine": "godot"})
+    assert "attract_champions" not in sk.keys_not_here({"engine": "godot"})             # PAD-2367: its score tables
+    assert "attract_champions" in sk.keys_not_here({"engine": "pinheck"})
     why = sk._not_here("attract_item", {"engine": "pinheck"}, "x")
     assert why and "dot" in why.lower()
 
@@ -166,6 +167,18 @@ def test_the_attract_tab_edits_a_jjp_title(tmp_path, monkeypatch):
         assert mk["items"][1]["seconds"] == 9 and mk["every"] == 120 and mk["champions"] is False
         assert w.call("attract.mk_remove", 0) is True
         assert len(w.state("attract")["mk"]["items"]) == 1
+
+
+@pytest.mark.parametrize("maker, label, on", [("spooky", "scooby_doo", True), ("spooky", "rob_zombie", False)])
+def test_the_champions_switch_is_there_where_a_mode_has_a_score_table(tmp_path, monkeypatch, maker, label, on):
+    """PAD-2367: score tables work on the other makers' games too, but not on pinHeck's."""
+    from pinball_decryptor.plugins.jjp import maker_attract as MA
+    from pinball_decryptor.plugins.spooky import custom_modes as SM
+    monkeypatch.setenv("PAD_SPOOKY_MODES_DIR", str(tmp_path))
+    label = {"scooby_doo": "scooby_doo-2025.12.01.09", "rob_zombie": "rob_zombie-V026"}[label]
+    assert MA.has_champions(SM, label) is on
+    MA.write(SM, label, [], champions=False)
+    assert MA.read(SM, label)["champions"] is not on
 
 
 # ---- the JJP runtime ---------------------------------------------------------------------------------------

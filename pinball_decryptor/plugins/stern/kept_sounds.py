@@ -37,7 +37,7 @@ from ...core import sound_store as _store
 
 #: What decodes a card's own sounds.  A module one of these starts to use goes
 #: here (tests/test_pad2326_sound_store.py reads their imports).
-_DECODER_MODULES = ("__init__", "codec", "elf", "emulator", "locate", "masterdir",
+_DECODER_MODULES = ("__init__", "batch", "codec", "elf", "emulator", "locate", "masterdir",
                     "netbridge", "parallel", "rbtree", "window")
 #: What decodes and names a music bank's songs, besides.
 _BANK_MODULES = ("category", "sfx_names", "soundbank")

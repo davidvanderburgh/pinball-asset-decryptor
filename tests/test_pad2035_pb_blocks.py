@@ -38,7 +38,7 @@ def test_every_pb_title_offers_the_whole_palette(label):
     """Every PB port has the game's places every block needs, so each game gets the full catalogue."""
     cat = B.catalogue(PM.load_port(label))
     assert cat == {"hats": list(B.HATS), "ops": list(B.OPS), "values": list(B.VALUES), "conds": list(B.CONDS)}
-    assert len(B.HATS) == 14 and len(B.OPS) == 40                         # PAD-2036: menus, shows; PAD-2038: place
+    assert len(B.HATS) == 14 and len(B.OPS) == 43       # PAD-2036: menus, shows; PAD-2038: place; PAD-2367: hold, sounds, duck
 
 
 def test_a_game_without_a_place_is_not_offered_its_blocks():

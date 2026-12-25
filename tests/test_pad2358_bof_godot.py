@@ -272,10 +272,14 @@ def godot():
 
 @pytest.fixture(scope="module")
 def story(godot, tmp_path_factory):
-    root = str(tmp_path_factory.mktemp("bof"))
+    return run_story(godot, str(tmp_path_factory.mktemp("bof")))
+
+
+def run_story(godot, root, driver=DRIVER, more={}):
+    """(root, the driver's STORY lines, all output); `more`: path -> text put over the stand-ins."""
     md = os.path.join(root, "modes")
     for d in ("sounds", "clips"):
-        os.makedirs(os.path.join(md, d))
+        os.makedirs(os.path.join(md, d), exist_ok=True)
     for n in ("pad_modes.gd", "pad_video.gd", "lightshow.gd"):
         shutil.copy(os.path.join(GODOT, n), root)
     for n in ("song.wav", "line.wav"):
@@ -300,7 +304,9 @@ def story(godot, tmp_path_factory):
     os.replace(L.ML.path(root), os.path.join(root, "all.show"))
     for n, text in STUBS.items():
         put(n, G._gd(text))
-    put("driver.gd", G._gd(DRIVER).replace("TIMES", ", ".join(str(t) for t in L._TIMES)))
+    for n, text in more.items():
+        put(n, G._gd(text) if n.endswith(".gd") else text)
+    put("driver.gd", G._gd(driver).replace("TIMES", ", ".join(str(t) for t in L._TIMES)))
     auto = ["Fast", "Events", "Game", "Switches", "Modes", "Audio", "Flippers", "Leds", "Coils", "Music"]
     put("project.godot", 'config_version=5\n\n[application]\n\nconfig/name="t"\nrun/main_scene="res://m.tscn"\n'
         'config/use_custom_user_dir=true\nconfig/custom_user_dir_name="pad2358_t_%d"\n\n[autoload]\n\n%s\n' % (

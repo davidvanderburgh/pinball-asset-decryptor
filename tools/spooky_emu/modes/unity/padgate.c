@@ -16,8 +16,12 @@
  *
  * It also counts what goes to and comes from the board for the machine's health files (PAD-1796, padvm_health.h).
  *
+ * A mode's hold_ball (PAD-2367, PadMix.cs) is pad_gate(2): the coils named with pad_gate_pass() fire as ever (flippers,
+ * slingshots, the knocker), an "off" goes through and drops the hold it ends, and all the kept messages go at its end, in
+ * the order they were asked.  pad_gate_block() keeps one coil quiet, gate or no gate, and keeps nothing: the launch coil.
+ *
  * Exported for PadModes.cs: pad_gate(on), pad_gate_dropped(), pad_gate_coils(coils, counts, cap), pad_gate_holder(),
- * pad_gate_kick(coil).
+ * pad_gate_kick(coil), pad_gate_pass(coil, on), pad_gate_block(coil, on), pad_gate_kept(coils, cap).
  */
 #include <errno.h>
 #include <sys/types.h>
@@ -37,6 +41,9 @@ static struct timespec gate_t0;
 #define GATE_EARLY_MS 5000
 static unsigned char gate_last[GATE_COILS][GATE_MSG];
 static int gate_last_n[GATE_COILS];
+static long gate_seq[GATE_COILS], gate_seq_no;       /* when each was asked last */
+static unsigned char gate_pass[GATE_COILS], gate_block[GATE_COILS];
+static volatile int gate_blocks;                      /* how many coils are blocked */
 static pthread_mutex_t gate_mu = PTHREAD_MUTEX_INITIALIZER;
 
 /* PAD-1796: what goes to and comes from the board counted (padvm_health.h, ph_spk_out/ph_spk_in).  The board's fd is
@@ -81,6 +88,18 @@ static int warden_fires(const unsigned char *m)
            op == 191 || (op == 131 && m[3] != 0);
 }
 
+/* a message that ends a hold: the coil goes off */
+static int gate_ends(const unsigned char *m, int board)
+{
+    return board == 2 ? m[1] == 18 && m[4] == 0 : m[1] == 130 || (m[1] == 131 && m[3] == 0);
+}
+
+/* the kept message is a hold, not a pulse */
+static int gate_holds(const unsigned char *m, int board)
+{
+    return board == 2 ? m[1] == 18 : m[1] == 129 || m[1] == 131 || m[1] == 186 || m[1] == 187;
+}
+
 /* the gate over one write: what goes on to the board is written to out (at most n bytes); returns its length */
 static size_t gate_filter(const unsigned char *b, size_t n, unsigned char *out)
 {
@@ -99,8 +118,17 @@ static size_t gate_filter(const unsigned char *b, size_t n, unsigned char *out)
                 fires = b[i + 1] == 23 || (b[i + 1] == 18 && len > 4 && b[i + 4] != 0);
             } else len = 0;
         }
+        unsigned coil = !len || len < (gate_board == 2 ? 4u : 3u) ? GATE_COILS : gate_board == 2 ? b[i + 3] : b[i + 2];
+        if (len && fires && coil < GATE_COILS) {
+            if (gate_on != 1 && gate_block[coil]) { i += len; continue; }
+            if (!gate_on || (gate_on == 2 && gate_pass[coil])) fires = 0;
+        }
+        if (gate_on == 2 && coil < GATE_COILS && !fires && len > (gate_board == 2 ? 4u : 2u) && gate_ends(b + i, gate_board)) {
+            pthread_mutex_lock(&gate_mu);
+            if (gate_last_n[coil] && gate_holds(gate_last[coil], gate_board)) gate_last_n[coil] = 0;
+            pthread_mutex_unlock(&gate_mu);
+        }
         if (len && fires) {
-            unsigned coil = gate_board == 2 ? b[i + 3] : b[i + 2];
             pthread_mutex_lock(&gate_mu);
             gate_dropped++;
             if (coil < GATE_COILS) {
@@ -110,6 +138,7 @@ static size_t gate_filter(const unsigned char *b, size_t n, unsigned char *out)
                 gate_count[coil]++;
                 size_t c = len < GATE_MSG ? len : GATE_MSG;
                 memcpy(gate_last[coil], b + i, c); gate_last_n[coil] = (int)c;
+                gate_seq[coil] = ++gate_seq_no;
             }
             pthread_mutex_unlock(&gate_mu);
             i += len;
@@ -139,7 +168,7 @@ static ssize_t gate_write(int fd, const void *buf, size_t n, int via_serial)
 __attribute__((visibility("default"))) ssize_t write(int fd, const void *buf, size_t n)
 {
     if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
-    if (gate_on) {
+    if (gate_on || gate_blocks) {
         ssize_t r = gate_write(fd, buf, n, 0);
         if (r != -2) return r;
     }
@@ -180,7 +209,7 @@ __attribute__((visibility("default"))) int write_serial(int fd, unsigned char *b
 {
     if (!real_write_serial) real_write_serial = (int (*)(int, unsigned char *, int, int, int))dlsym(RTLD_NEXT, "write_serial");
     if (!real_write_serial) { errno = ENOSYS; return -1; }
-    if (gate_on && count > 0) {
+    if ((gate_on || gate_blocks) && count > 0) {
         if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
         ssize_t r = gate_write(fd, buf + off, (size_t)count, 1);
         if (r != -2) return (int)r;
@@ -198,7 +227,7 @@ __attribute__((visibility("default"))) void pad_gate(int on)
         gate_dropped = 0; memset(gate_count, 0, sizeof gate_count); memset(gate_early, 0, sizeof gate_early);
         memset(gate_last_n, 0, sizeof gate_last_n); clock_gettime(CLOCK_MONOTONIC, &gate_t0);
     }
-    gate_on = on ? 1 : 0;
+    gate_on = on == 2 ? 2 : on ? 1 : 0;
     pthread_mutex_unlock(&gate_mu);
     plog("coil gate %s%s", on ? "ON: the game's coil messages are held back" : "off",
          on ? "" : gate_dropped ? "" : " (it held back none)");
@@ -234,6 +263,35 @@ __attribute__((visibility("default"))) int pad_gate_holder(void)
     if (best < 0) for (int c = 0; c < GATE_COILS; c++) if (gate_count[c] && (best < 0 || gate_count[c] > gate_count[best])) best = c;
     pthread_mutex_unlock(&gate_mu);
     return best;
+}
+
+__attribute__((visibility("default"))) void pad_gate_pass(int coil, int on)
+{
+    if (coil >= 0 && coil < GATE_COILS) gate_pass[coil] = on ? 1 : 0;
+}
+
+__attribute__((visibility("default"))) void pad_gate_block(int coil, int on)
+{
+    if (coil < 0 || coil >= GATE_COILS) return;
+    if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
+    pthread_mutex_lock(&gate_mu);
+    if (gate_block[coil] != (on ? 1 : 0)) { gate_block[coil] = on ? 1 : 0; gate_blocks += on ? 1 : -1; }
+    pthread_mutex_unlock(&gate_mu);
+}
+
+/* the coils with a kept message, in the order the game asked for them */
+__attribute__((visibility("default"))) int pad_gate_kept(int *coils, int cap)
+{
+    int n = 0;
+    pthread_mutex_lock(&gate_mu);
+    for (int c = 0; c < GATE_COILS; c++) {
+        if (!gate_last_n[c] || n >= cap) continue;
+        int at = n++;
+        while (at > 0 && gate_seq[coils[at - 1]] > gate_seq[c]) { coils[at] = coils[at - 1]; at--; }
+        coils[at] = c;
+    }
+    pthread_mutex_unlock(&gate_mu);
+    return n;
 }
 
 /* the kept message of `coil` sent to the board now (the gate off): 1 when it went */

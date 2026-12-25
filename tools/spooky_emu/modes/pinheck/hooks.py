@@ -79,6 +79,7 @@ HOOKS = {
         save_timer=0xA00007CC, load_timer=0xA00007D8, ball_queue=0xA0000510, extra_balls=0xA0000728,
         ball_limit=0xA0002914, coil_busy=0xA00022E0, coil_scale=15, lamp_max=8,
         trough=(34, 35), lane=32, balls=2,
+        plunge=(5, 10), plunge_power=None,              # PAD-2367: the coil and the pulse the game launches with
         coils={'KNOCKER': (0, 30, False), 'SHAKER': (1, 75, True)},
         sigs={
             0x9D02EFC8: "ed62400f",                     # jal 0x9D018BB4
@@ -114,6 +115,7 @@ HOOKS = {
         save_timer=0xA00008CC, load_timer=0xA00008D8, ball_queue=0xA0000658, extra_balls=0xA000080C,
         ball_limit=0xA0002735, coil_busy=0xA00021E8, lamp_max=8,
         trough=(1, 2, 3), lane=0, balls=3,
+        plunge=(16, 10), plunge_power=0xA0002714,       # PAD-2367: the operator's plunger strength, gp - 0x5AEC
         coils={'KNOCKER': (0, 30, False), 'SHAKER': (1, 75, True), 'MAGNET': (5, 150, True), 'STOP_POST': (6, 225, True)},
         sigs={
             0x9D030920: "d867400f",                     # jal 0x9D019F60
@@ -140,6 +142,7 @@ HOOKS = {
         save_timer=0xA0000384, load_timer=0xA0000390, ball_queue=0xA00009A0, extra_balls=0xA00002D0,
         ball_limit=0xA0002CC1, coil_busy=0xA000249C, lamp_max=8,
         trough=(1, 2, 3, 4, 5, 6, 7), lane=0, balls=None,
+        plunge=None, plunge_power=None,                 # no multiball there: its balls are not known
         coils={},
         sigs={
             0x9D04A2FC: "f2a0400f",                     # jal 0x9D0283C8
@@ -158,7 +161,9 @@ LINK_KEYS = ("gp", "this", "tick_target", "add_score", "play_sfx", "text_str", "
              # PAD-1469
              "save_timer", "load_timer", "ball_queue", "extra_balls", "ball_limit", "coil_busy",
              # PAD-2137: co-op and teams add up the players' scores
-             "players")
+             "players",
+             # PAD-2367: a mode's ball in the shooter lane launched as hard as the operator set it (None: a fixed pulse)
+             "plunge_power")
 
 
 class Refused(Exception):

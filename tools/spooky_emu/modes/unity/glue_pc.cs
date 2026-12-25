@@ -531,6 +531,7 @@ public static class Glue {
         int i = G.getCurrentPlayerIndex();
         return i >= 0 && i < G.players.Count ? G.players[i] : null;
     }
+    public static void NoExtra() { var p = Up(); if (p != null) p.extra_balls = 0; }      // PAD-2367
     public static int ExtraBallsLeft() { var p = Up(); return p == null ? 0 : p.extra_balls; }
     public static int ExtraBallsAwarded() { var p = Up(); return p == null ? -1 : p.extra_balls; }
     public static int BallsInPlay() { return HasPlayers() ? G.getBallsInPlay() : -1; }
@@ -548,6 +549,7 @@ public static class Glue {
 #else
     public static int Player() { return HasPlayers() ? Math.Max(0, G.getCurrentPlayer() - 1) : 0; }
     // one count for the game (extraballMode.extraballs): what the player up has to play
+    public static void NoExtra() { var e = G.extraballmode; if (e != null) e.extraballs = 0; }      // PAD-2367
     public static int ExtraBallsLeft() { var e = G.extraballmode; return e == null ? 0 : e.extraballs; }
     public static int ExtraBallsAwarded() { var e = G.extraballmode; return HasPlayers() && e != null ? e.extraballs : -1; }
     public static int BallsInPlay() { return HasPlayers() && G.trough != null ? G.trough.BallsInPlay() : -1; }
@@ -652,6 +654,29 @@ public static class Glue {
         how = "(" + clip.name + ", " + clip.length.ToString("0.00") + " s) played with audioHelper.playVoice (" + t.ToString("0.00") + ")";
         return clip.name;
     }
+
+    // PAD-2367: a coil's number on the board, and the depth of the game's own dip under callouts (its settings stay)
+#if TCM
+    public static int CoilNumber(string c) { var k = CoilOf(c); return k == null ? -1 : k.getIndex(); }
+    static float dipWas = -1f;
+    static bool dipOn;
+    public static void Duck(float keep) {
+        var sm = audioHelper.manager;
+        if (sm == null) return;
+        if (keep >= 0f) {
+            if (dipWas < 0f) { dipWas = sm.duckLevel; dipOn = sm.duckEnabled; }
+            sm.duckEnabled = true; sm.duckLevel = keep;
+        } else if (dipWas >= 0f) { sm.duckEnabled = dipOn; sm.duckLevel = dipWas; dipWas = -1f; }
+    }
+#else
+    public static int CoilNumber(string c) { var k = CoilOf(c); return k == null ? -1 : k.num; }
+    public static void Duck(float keep) {                    // it fades to a tenth: that fade gets our depth
+        var sm = audioHelper.manager;
+        if (sm == null || keep < 0f || sm.last_music_volume <= 0f) return;
+        if (Mathf.Abs(sm.targetMusicVolume - sm.last_music_volume * 0.1f) < 0.0005f)
+            sm.targetMusicVolume = sm.last_music_volume * Mathf.Clamp(keep, 0.001f, 1f);
+    }
+#endif
 
     public static AudioSource VoiceChannel() { var g = G; return g != null && g.soundmanager != null ? g.soundmanager.voice_channel : null; }
 

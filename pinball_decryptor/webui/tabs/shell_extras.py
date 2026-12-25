@@ -105,6 +105,8 @@ KEEP_AWAKE_TIP = ("Stops the computer going to sleep until the job ends. The scr
                   "default.")
 JOB_NOTICE_TIP = ("Shows a desktop notice when a job of more than a minute ends and this window is not in front. Every "
                   "build in the build queue gets one. On by default.")
+KEPT_JJP_TIP = ("PAD keeps the last Jersey Jack games it unpacked, so the next build of one starts sooner. "
+                "This deletes them to free disk space.")
 CARD_IMAGES_TIP = (
     "Double-click a .raw card image, or right-click a .raw, .img or .iso "
     "and pick Write to a card with PAD: PAD opens on that machine's write "
@@ -293,6 +295,7 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, GetMixi
             "agent_setup": self._show_agent_setup,
             "voice_quality": self._pick_voice_quality,
             "clear_voice_models": self._clear_voice_models,
+            "kept_jjp_games": self._delete_kept_jjp_games,
             "recheck_prereqs": self._recheck_prereqs,
             "install_prereqs": self.install_prereqs,
             "preview_features": lambda: self._open_dialog("preview_features"),
@@ -519,6 +522,12 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, GetMixi
                 {"id": "disk_space",
                  "label": "Warn every %d GiB…" % disk_warning.step_gb(),
                  "title": "Change the step in Manage disk space."}]})
+        if sys.platform == "darwin":
+            # PAD-2452: they sit inside Docker's own disk, where Finder does
+            # not show them
+            items.append({"id": "kept_jjp_games",
+                          "label": "Delete kept Jersey Jack games…",
+                          "needs_idle": True, "title": KEPT_JJP_TIP})
         # the cascade's LABEL is the live prerequisite summary, so the state
         # shows without opening it (the page counts shell.prereqs, which
         # the probes fill in)
@@ -637,6 +646,41 @@ class ShellExtras(ProjectsMixin, CompareMixin, ReelMixin, MachinesMixin, GetMixi
             mb.showinfo("Clear Downloaded Voice Models",
                         "No downloaded voice models found.")
         return True
+
+    def _delete_kept_jjp_games(self):
+        """⚙ → Delete kept Jersey Jack games (a Mac only, PAD-2452)."""
+        if self.window._is_running():
+            return False
+        # Docker can take a while to answer, so not on the menu's thread
+        threading.Thread(target=self._kept_jjp_games_work, name="pad-kept-jjp", daemon=True).start()
+        return True
+
+    def _kept_jjp_games_work(self):
+        mb, title = compat.messagebox, "Delete Kept Jersey Jack Games"
+        from ...plugins.jjp.executor import CommandError, DockerExecutor
+        docker = DockerExecutor()
+        try:
+            size = docker.kept_games_bytes()
+            if size is None:
+                mb.showinfo(title, "No Jersey Jack games are kept.")
+                return
+            if not mb.askyesno(
+                    title,
+                    "Delete the unpacked Jersey Jack games and free %.1f GB?\n\n"
+                    "Your projects and builds stay as they are. The next build "
+                    "of each game takes longer, because it unpacks the game "
+                    "again." % (size / 1e9)):
+                return
+            if self.window._is_running():
+                mb.showinfo(title, "A job has started, so nothing was deleted. Try again when it ends.")
+                return
+            docker.delete_kept_games()
+        except (CommandError, OSError, ValueError) as e:
+            log.warning("kept Jersey Jack games: %s", e)
+            mb.showerror(title, "Docker did not answer, so nothing was deleted. "
+                                "Start Docker Desktop and try again.")
+            return
+        mb.showinfo(title, "The kept Jersey Jack games are deleted.")
 
     def _recheck_prereqs(self):
         fn = self.window.cb.get("on_recheck_prereqs")

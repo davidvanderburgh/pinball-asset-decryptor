@@ -10,6 +10,7 @@ import hashlib
 import pytest
 
 from pinball_decryptor.core import remote_send as R
+from pinball_decryptor.core import send_arrivals as A
 from tests.test_remote_send import BUILD_RANGES, STOCK_GAMES, FakeMachine, as_machine, build_games, make_plan
 
 HASH_RATE = 20 << 20          # bytes a second a Godzilla hashes (docs/plans/pad-1465-raw-send.md)
@@ -112,7 +113,7 @@ def test_a_step_that_runs_past_its_time_says_so_plainly(machine):
 
 
 def test_the_files_that_arrived_are_checked_a_batch_at_a_time_with_the_bar_moving(monkeypatch):
-    monkeypatch.setattr(R, "CHECK_BATCH", 20)          # the build's two new files: one batch each
+    monkeypatch.setattr(A, "CHECK_SPAN", 20)          # the build's two new files: one batch each
     m = FakeMachine()
     calls, seen = [], []
     real = m.state
@@ -127,7 +128,7 @@ def test_the_files_that_arrived_are_checked_a_batch_at_a_time_with_the_bar_movin
 
 
 def test_a_file_damaged_in_a_later_batch_is_still_caught(monkeypatch):
-    monkeypatch.setattr(R, "CHECK_BATCH", 20)
+    monkeypatch.setattr(A, "CHECK_SPAN", 20)
     m = FakeMachine(corrupt={"mode.so"})
     with pytest.raises(R.SendError, match="mode.so didn't arrive whole"):
         R.send(make_plan(STOCK_GAMES, build_games(), BUILD_RANGES), m)

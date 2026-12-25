@@ -309,9 +309,33 @@ static void ps_said(const char *key, int f)
 }
 
 /* the game's own volume, as the game set it (ours over it when louder) */
-static int (*ps_real_vol)(int, int);
-static int (*ps_real_vmus)(int);
 static int ps_clamp_vol(double v) { return v < 0 ? 0 : v > 128 ? 128 : (int)(v + 0.5); }
+
+/* PAD-2367: a channel whose level is ours to work out (a louder sound of ours, or one game_sounds takes away): the
+ * game's own level is kept from here on.  1 = it already was */
+static int ps_owned(int ch)
+{
+    if (PS.boost[ch] > 0 || PX.cut[ch] > 0) return 1;
+    if (!ps_real_vol) *(void **)&ps_real_vol = dlsym(RTLD_NEXT, "Mix_Volume");
+    if (ps_real_vol) PS.saved[ch] = ps_real_vol(ch, -1);
+    return 0;
+}
+
+static void ps_level(int ch)
+{
+    if (ps_real_vol) ps_real_vol(ch, ps_clamp_vol(PS.saved[ch] * (PS.boost[ch] > 0 ? PS.boost[ch] : 1) * (1 - PX.cut[ch])));
+}
+
+static void ps_put_music(void)
+{
+    static int was = -1;
+    if (PX.share < 0 && (PX.heard & PX_SPEECH) && was < 0) return;             /* no mode has a say: the game's own */
+    if (!ps_real_vmus) *(void **)&ps_real_vmus = dlsym(RTLD_NEXT, "Mix_VolumeMusic");
+    if (!ps_real_vmus) return;
+    int v = ps_clamp_vol(px_music(now_s()) * (PS.mboost > 0 ? PS.mboost : 1));
+    if (v != was) ps_real_vmus(v);
+    was = PX.share < 0 && (PX.heard & PX_SPEECH) ? -1 : v;
+}
 
 HOOK void *SDL_RWFromFile(const char *file, const char *mode)
 {
@@ -339,12 +363,15 @@ HOOK int Mix_Volume(int ch, int vol)
 {
     if (!ps_real_vol) *(void **)&ps_real_vol = dlsym(RTLD_NEXT, "Mix_Volume");
     if (!ps_real_vol) return 0;
-    if (role != 1 || ch < 0 || ch >= 64 || PS.boost[ch] <= 0) {
+    if (role != 1 || ch < 0 || ch >= 64 || (PS.boost[ch] <= 0 && PX.cut[ch] <= 0)) {
         if (ch < 0 && vol >= 0) memset(PS.boost, 0, sizeof PS.boost);   /* every channel: the game's level again */
-        return ps_real_vol(ch, vol);
+        int r = ps_real_vol(ch, vol);
+        if (role == 1 && ch < 0 && vol >= 0)
+            for (int c = 1; c <= 2; c++) if (PX.cut[c] > 0) { PS.saved[c] = vol; ps_level(c); }       /* PAD-2367 */
+        return r;
     }
     int was = PS.saved[ch];
-    if (vol >= 0) { PS.saved[ch] = vol; ps_real_vol(ch, ps_clamp_vol(vol * PS.boost[ch])); }
+    if (vol >= 0) { PS.saved[ch] = vol; ps_level(ch); }
     return was;
 }
 
@@ -352,9 +379,14 @@ HOOK int Mix_VolumeMusic(int vol)
 {
     if (!ps_real_vmus) *(void **)&ps_real_vmus = dlsym(RTLD_NEXT, "Mix_VolumeMusic");
     if (!ps_real_vmus) return 0;
-    if (role != 1 || PS.mboost <= 0) return ps_real_vmus(vol);
-    int was = PS.msaved;
-    if (vol >= 0) { PS.msaved = vol; ps_real_vmus(ps_clamp_vol(vol * PS.mboost)); }
+    if (role == 1 && vol >= 0) px_music_set(vol);                 /* PAD-2367 */
+    int mine = PX.share >= 0 || !(PX.heard & PX_SPEECH);
+    if (role != 1 || (PS.mboost <= 0 && !mine)) return ps_real_vmus(vol);
+    int was = mine ? PX.vmus : PS.msaved;
+    if (vol >= 0) {
+        PS.msaved = vol;
+        ps_real_vmus(ps_clamp_vol((mine ? px_music(now_s()) : vol) * (PS.mboost > 0 ? PS.mboost : 1)));
+    }
     return was;
 }
 
@@ -369,9 +401,10 @@ HOOK int Mix_PlayChannelTimed(int ch, void *chunk, int loops, int ticks)
     int got = real(ch, ours ? ours : chunk, loops, ticks);
     if (got >= 0 && got < 64) {
         if (!ps_real_vol) *(void **)&ps_real_vol = dlsym(RTLD_NEXT, "Mix_Volume");
-        if (PS.boost[got] > 0 && ps_real_vol) { ps_real_vol(got, PS.saved[got]); PS.boost[got] = 0; }
+        if (PS.boost[got] > 0 && ps_real_vol) { PS.boost[got] = 0; ps_level(got); }
         double g = ours ? ps_gain() : 1.0;
-        if (g != 1.0 && ps_real_vol) { PS.saved[got] = ps_real_vol(got, -1); PS.boost[got] = g; ps_real_vol(got, ps_clamp_vol(PS.saved[got] * g)); }
+        if (g != 1.0 && ps_real_vol) { ps_owned(got); PS.boost[got] = g; ps_level(got); }
+        px_started(got);                                          /* PAD-2367 */
     }
     if (k >= 0) ps_said(PS.k[k].key, ours ? f : -1);              /* a key sounds.cfg names: what played for it */
     return got;

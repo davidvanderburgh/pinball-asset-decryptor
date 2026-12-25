@@ -303,26 +303,18 @@ def _block_main(conn, kind, gr_path, img_path, stock_rows, first_warm,
             continue
         try:
             _op, p, three, jobs = msg
-            out = []
             if p["chan"] == 2:
                 sr = sr or StereoRecover(emu)
                 if three is not None:
                     sr._three_probe[(p["scale"], p["chan"])] = three
-                for k, cursor, L, R in jobs:
-                    L = np.asarray(L, np.int64)
-                    R = np.asarray(R, np.int64)
-                    rec = sr.recover_block(p, cursor, nf=len(L))
-                    m = rec["m"]
-                    frame, _ = sr.encode_block(L[:m], R[:m], rec)
-                    out.append((k, m, frame))
+                out = sr.encode_run(
+                    p, [(k, cursor, np.asarray(L, np.int64),
+                         np.asarray(R, np.int64)) for k, cursor, L, R in jobs])
             else:
                 gr = gr or GenRecover(emu)
-                for k, cursor, seg, _r in jobs:
-                    seg = np.asarray(seg, np.int64)
-                    K, rb = gr.recover_block(p, cursor, n=len(seg))
-                    m = len(K)
-                    enc, _ = gr.encode_block(seg[:m], K, rb)
-                    out.append((k, m, enc))
+                out = gr.encode_run(
+                    p, [(k, cursor, np.asarray(seg, np.int64), None)
+                        for k, cursor, seg, _r in jobs])
             conn.send(("ok", out))
         except Exception as e:                          # noqa: BLE001
             conn.send(("error", "a worker's encode failed: %r" % (e,)))

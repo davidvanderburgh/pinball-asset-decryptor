@@ -287,6 +287,16 @@ def take(iso, dst, base, progress=None, spare=0, room=None):
     return True
 
 
+def kept_path(iso, base):
+    """Where the kept game is, for a run that only reads it (PAD-2453); None when there is none."""
+    f = open_kept(iso, base)
+    if f is None:
+        return None
+    f.close()
+    touch(base)
+    return os.path.realpath(os.path.join(base, RAW))
+
+
 def _drop_dead_parts(raw):
     """What a killed mount.sh left half restored beside *raw* (``.part.<its pid>``)."""
     for p in glob.glob(glob.escape(raw) + ".part.*"):
@@ -295,16 +305,23 @@ def _drop_dead_parts(raw):
             os.unlink(p)
 
 
-def keep(iso, src, base, spare=0, room=None, progress=None):
+def _same_disk(src, parent):
+    return os.stat(src).st_dev == os.stat(parent).st_dev
+
+
+def keep(iso, src, base, spare=0, room=None, progress=None, move=False):
     """A fresh, whole restore *src* copied in as the kept game.  False when the disk would be left
     with less than *spare* bytes (*room*: what is free, when the caller knows better than df).
-    A copy of another game under this name is replaced, so what it takes counts as room."""
+    A copy of another game under this name is replaced, so what it takes counts as room.
+    *move*: *src* itself becomes the kept game, which takes no room and no second copy (PAD-2453).
+    It is still at *src* whenever this answers False."""
     if identity(iso) is None:
         return False
     parent = os.path.dirname(base) or "."
     raw = os.path.realpath(os.path.join(base, RAW))
     _drop_dead_parts(raw)
-    left = _room(parent, room) - os.stat(src).st_blocks * 512
+    move = move and _same_disk(src, parent)
+    left = _room(parent, room) - (0 if move else os.stat(src).st_blocks * 512)
     if left < spare:
         if (state(iso, base) not in ("other", "unknown") or _in_use(raw)
                 or left + os.stat(raw).st_blocks * 512 < spare):
@@ -313,6 +330,8 @@ def keep(iso, src, base, spare=0, room=None, progress=None):
         os.unlink(raw)
     os.makedirs(base, exist_ok=True)
     touch(base)
+    if move:
+        return _move_in(iso, src, base)
     # beside the folder under the working copies' own name: what a killed run leaves is then
     # cleaned up like every other leftover (core/wsl_disk.py's jjp_raw_*)
     part = os.path.join(parent, "jjp_raw_%s.part.%d" % (os.path.basename(base), os.getpid()))
@@ -325,6 +344,19 @@ def keep(iso, src, base, spare=0, room=None, progress=None):
         if os.path.exists(part):
             os.unlink(part)
     return stamp(iso, base)
+
+
+def _move_in(iso, src, base):
+    kept, done = os.path.join(base, RAW), False
+    forget(base)
+    os.replace(src, kept)
+    try:
+        done = stamp(iso, base)
+    finally:
+        if not done:
+            forget(base)
+            os.replace(kept, src)
+    return done
 
 
 # ============================================================================ the cap
@@ -374,6 +406,7 @@ def main(argv=None):
     for cmd, text in (("state", "same, other, unknown or none"), ("stamp", "mark the copy as this ISO's game"),
                       ("take", "copy the kept game to --file (exit 1: none to use)"),
                       ("keep", "keep the fresh restore --file (exit 1: no room for it)"),
+                      ("path", "where the kept game is, as 'Kept: <path>' (exit 1: none to use)"),
                       ("drop", "stop using the kept game")):
         s = sub.add_parser(cmd, help=text)
         s.add_argument("--iso", required=True)
@@ -383,6 +416,9 @@ def main(argv=None):
             s.add_argument("--file", required=True)
             s.add_argument("--spare", type=int, default=0)
             s.add_argument("--room", type=int)
+        if cmd == "keep":
+            s.add_argument("--move", action="store_true",
+                           help="--file itself becomes the kept game, when it is on the same disk")
     s = sub.add_parser("trim", help="drop the least recently used games over --cap bytes")
     s.add_argument("--cap", type=int, required=True)
     s.add_argument("--cache-dir")
@@ -401,6 +437,11 @@ def main(argv=None):
     if a.cmd == "drop":
         forget(base)
         return 0
+    if a.cmd == "path":
+        kept = kept_path(a.iso, base)
+        if kept:
+            print("Kept: " + kept)
+        return 0 if kept else 1
     last = [-1]
 
     def progress(pct):
@@ -408,7 +449,7 @@ def main(argv=None):
             last[0] = pct
             print("Completed: %d%%" % pct, flush=True)
     if a.cmd == "keep":
-        return 0 if keep(a.iso, a.file, base, a.spare, a.room, progress) else 1
+        return 0 if keep(a.iso, a.file, base, a.spare, a.room, progress, a.move) else 1
     return 0 if take(a.iso, a.file, base, progress, a.spare, a.room) else 1
 
 

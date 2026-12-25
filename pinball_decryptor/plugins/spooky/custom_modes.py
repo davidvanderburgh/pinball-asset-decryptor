@@ -29,6 +29,7 @@ import sys
 
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
+from ..jjp import custom_modes as JM   # PAD-2367: the shared keys' labels and defaults
 
 #: the title names, by the plugin's game key
 GAME_NAMES = {"scooby_doo": "Scooby-Doo", "beetlejuice": "Beetlejuice",
@@ -47,24 +48,40 @@ FORM_GROUPS = (
               "complete_points", "use_handicap")),     # PAD-2130
     # PAD-1424: JJP's start rules, lamps, balls and coils (the JJP form's groups)
     ("Starts", ("start_hold", "start_on", "start_after", "start_score", "start_combo", "combo_seconds",
-                "start_count_reset", "start_once")),
-    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music")),
-    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
+                "start_count_reset", "start_once", "start_at", "game_type")),
+    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music",
+                "game_sounds", "music_duck")),            # PAD-2367
+    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop", "hud")),
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
-                "timer_color", "panel_color")),
-    ("Balls", ("multiball", "multiball_on", "add_ball", "ball_save")),
+                "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-2367: places
+    ("Balls", ("multiball", "multiball_on", "multiball_until", "auto_launch", "add_ball", "ball_save", "hold_ball")),
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),
     ("Online co-op", ("online",)),                                    # PAD-2137
     # PAD-1508: Spike 2's rules (tools/jjp_emu/MODES.md "Spike 2's rules")
     ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "penalty", "start_also", "start_max",
                             "cooldown", "start_needs", "sound_at", "sound_shot_every", "lamp_pattern",
                             "inside", "in_place_of")),
+    # PAD-2367: a mode for a set of the game's own modes, its board, and rows on PAD's settings page
+    ("Wizard mode", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds")),
+    # PAD-2367: a game that is one mode, picked with the flippers in attract, and its table of best totals
+    ("Challenge game and score table", ("game_over", "score_table", "score_table_title", "score_table_at",
+                                        "score_table_picture", "score_table_picture_at", "score_table_panel_color",
+                                        "score_table_title_color", "score_table_line_color", "score_table_font_title",
+                                        "score_table_font_line", "score_table_every", "score_table_seconds")),
+    ("Operator settings", ("setting",)),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
-              "timer_color", "panel_color", "lamp_color", "lamp_blink", "coil_holds",
+              "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at",
+              "lamp_color", "lamp_blink", "coil_holds",
               "handicap", "difficulty", "coop", "competition", "practice", "idle_pause",
-              "colour_blind", "spoken_scores")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+              "colour_blind", "spoken_scores",   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+              "setting",                         # PAD-2367, and how the game type menu looks
+              "game_type_normal", "game_type_title", "game_type_hint", "game_type_at", "game_type_panel_color",
+              "game_type_bar_color", "game_type_title_color", "game_type_item_color", "game_type_pick_color",
+              "game_type_pick_bar_color", "game_type_hint_color", "game_type_font_title", "game_type_font_item",
+              "game_type_font_hint", "game_type_picture", "game_type_picture_at", "game_type_title_at",
+              "game_type_lines_at", "game_type_hint_at")
 
 
 def screen_keys_out(port):
@@ -98,7 +115,9 @@ DEFAULTS = {
     "panel": "middle", "sound_channel": "fanfare", "picture_at": "0 0 100 100", "video_at": "0 0 100 100",
     "video_loop": "yes", "lamp_color": "ffffff", "lamp_blink": "4", "coil_hold_on": "shots", "coil_holds": "off",
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
-    "start_hold": "no",
+    "start_hold": "no", "multiball_until": "one_ball",
+    "progress_at": "0 0 100 100", "progress_seconds": "5",   # PAD-2367
+    "auto_launch": "yes", "hold_ball": "no", "game_sounds": "all", "music_duck": "game", "hud": "no",
     "points_ladder": "fixed",
     "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
     "coop": "off",   # PAD-2137
@@ -106,6 +125,8 @@ DEFAULTS = {
     "practice": "off",   # PAD-2132
     "idle_pause": "off",   # PAD-2164
     "colour_blind": "off", "spoken_scores": "off",   # PAD-2138
+    # PAD-2367: JJP's game types and score tables mean the same here
+    **{k: v for k, v in JM.DEFAULTS.items() if k.startswith(("game_type", "game_over", "score_table"))},
 }
 LABELS = {
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
@@ -118,6 +139,21 @@ LABELS = {
     "lamps": "Lamps", "lamp_color": "Lamp color", "lamp_blink": "Flashes a second",
     "multiball": "Multiball", "multiball_on": "Multiball balls come on",
     "add_ball": "Add a ball on", "ball_save": "Ball save",
+    # PAD-2367: JJP's keys
+    **{k: v for k, v in JM.LABELS.items() if k.startswith(("game_type", "game_over", "score_table"))},
+    "auto_launch": "Launch balls by itself", "hold_ball": "Hold the ball when it starts",
+    "game_sounds": "The game's own sounds while it runs", "hud": "Keep the game's score on show",
+    "music_duck": "Music under callouts (game, light, none, or % kept)",
+    "multiball_until": "Multiball mode ends at", "start_at": "Starts when the ball next hits",
+    "panel_at": "Panel box (x y w h, % of screen; empty = the panel place)",
+    "title_at": "Title box (x y w h, % of the panel)", "value_at": "Total box (x y w h, % of the panel)",
+    "timer_at": "Timer box (x y w h, % of the panel)",
+    "start_all": "Starts once the player has played all of these game modes",
+    "start_all_count": "...or this many of them",
+    "progress": "Progress pictures (one a line: game mode picture [unlit picture] [x y w h])",
+    "progress_picture": "Progress board picture (a file of ours, under the others)",
+    "progress_at": "Progress box (x y w h, % of screen)", "progress_seconds": "Progress shows for (seconds)",
+    "setting": "Rows on PAD's settings page (one a line: key | Label | values | default | help)",
     "coil_start": "Coil at the start", "coil_shot": "Coil on each shot",
     "coil_complete": "Coil on completion", "coil_hold": "Hold a coil",
     "coil_hold_on": "Hold it on", "coil_holds": "Coil holds on this title",
@@ -409,6 +445,12 @@ def save_blocks(label, fn, program):
     mk().spk().jb().save(blocks_path(label, fn), program)
 
 
+def setting_ids(mode):
+    """The keys of a mode's own setting rows, for the blocks editor's Setting value (PAD-2367)."""
+    keys = [r.split("|")[0].strip() for r in (mode.get("setting") or "").splitlines()]
+    return [k for k in keys if k]
+
+
 def blocks_names(port, folder):
     """What the Blocks editor offers on this game: its switches, lamps, sounds and coils, its own modes, the mode
     folder's own files, the lamp rows a light show runs along, and the blocks the game can play (``has``)."""
@@ -567,6 +609,8 @@ def names_for(port, kind, folder=None):
         return names_for(port, "sound_file", folder) + list(port.get("sounds") or ())
     if kind == "events":
         return [e for e in mk().MJ.START_EVENTS if e in (port.get("start_events") or mk().MJ.START_EVENTS)]
+    if kind == "played":               # PAD-2367: start_all
+        return list(dict.fromkeys(port.get("game_modes") or ()))
     if kind == "after":
         seen = ["any"]
         for n in list(port.get("game_modes") or ()) + list(port.get("mode_classes") or ()):

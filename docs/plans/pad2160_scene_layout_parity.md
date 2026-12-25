@@ -13,7 +13,7 @@ the code says why.
 | Barrels of Fun, Spooky Looney Tunes | Godot 4 text scenes (.tscn) | yes, `core/godot_scenes.py` (done) |
 | Stern Spike 3 Pokemon | Godot 4.4 scenes, many inside box containers | yes, same module; containers laid out as Godot does (done) |
 | Spooky Unity titles | Unity binary asset files | no: binary serialized scenes, no writer |
-| JJP | drawn in compiled code (`jjp/screen_layout.py`) | no scene file |
+| JJP | drawn in compiled code (`core/screen_layout.py`) | no scene file |
 | Pinball Brothers | drawn by the C++ `vidprog` binary | no scene file |
 | Dutch Pinball | Python code (TBL) and encoded clips (AAIW) | no scene file |
 | Pedretti | layout compiled into `pp` | no scene file |

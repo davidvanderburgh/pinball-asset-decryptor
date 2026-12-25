@@ -53,6 +53,12 @@ real image of each.
   - JJP Godfather 2.03 ISO: 950, 37, 31 min (most of it copying the ISO's
     filesystem out).
   - BoF Dune .fun: 297, 10, 4.5 min.
+- Since PAD-2453 the check reads only the clips, with the same rows. On the
+  same PC and images, before and after:
+  - PB Alien ISO: 453 clips, 308 s, now 5 s. PB pbap141: 5.5 s, now 5 s.
+  - DP Alice: 44 s, now 20 s. DP Lebowski ZIP: 196 clips, 32 s, now 5 s.
+  - JJP Godfather: 120 s, now 81 s the first time; 70 s, now 29 s with the
+    unpacked game kept from an earlier run.
 - AP source search on a real AES pkg with two replaced clips: both found,
   sure, score 1.00.
 - Shots in `work/artifacts/PAD-2127`.

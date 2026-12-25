@@ -192,6 +192,7 @@ public static class Glue {
     public static void LastBallUndo() { if (bpgWas >= 0) G.balls_per_game = bpgWas; bpgWas = -1; }
     public static int Ball() { return HasPlayers() ? G.ball : 0; }
     public static int Player() { return HasPlayers() ? G.getCurrentPlayerIndex() : 0; }
+    public static void NoExtra() { var p = Up(); if (p != null) p.extra_balls = 0; }      // PAD-2367
     public static int ExtraBallsLeft() { var p = Up(); return p == null ? 0 : p.extra_balls; }
     public static int ExtraBallsAwarded() { var p = Up(); return p == null ? -1 : p.extra_balls; }
     public static int BallsInPlay() { return HasPlayers() && G.trough != null ? G.trough.activeBalls : -1; }
@@ -274,6 +275,16 @@ public static class Glue {
         float t = audio.playVoice(name);
         how = "(" + clip.name + ", " + clip.length.ToString("0.00") + " s) played with audio.playVoice (" + t.ToString("0.00") + ")";
         return clip.name;
+    }
+
+    // PAD-2367: a coil's number on the board, and the depth of the game's own dip under callouts (its setting stays)
+    public static int CoilNumber(string c) { var k = CoilOf(c); return k == null ? -1 : k.getIndex(); }
+    static float dipWas = -1f;
+    public static void Duck(float keep) {
+        var sm = soundMaster.Instance;
+        if (sm == null) return;
+        if (keep >= 0f) { if (dipWas < 0f) dipWas = sm.musicDuckScaler; sm.musicDuckScaler = keep; }
+        else if (dipWas >= 0f) { sm.musicDuckScaler = dipWas; dipWas = -1f; }
     }
 
     public static AudioSource VoiceChannel() { return audio.getVoiceChannel(); }

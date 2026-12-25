@@ -95,6 +95,7 @@ def _mod_pipe(tmp_path, image, **attrs):
     pipe._debugfs_run = image.run
     pipe._debugfs_tmp = str(tmp_path)
     pipe._native_debugfs_path = "debugfs"
+    pipe._wsl_img = "/var/tmp/jjp_raw_x.img"
     pipe.game_name = "Sonic"
     pipe.changed_files = []
     for k, v in attrs.items():
@@ -197,7 +198,7 @@ def _verify_pipe(tmp_path, disk_encrypted, content, lead, scheme,
     pipe.fl_dat_path = str(fl)
     pipe.changed_files = [(rel, str(replacement))]
     pipe._write_scheme = scheme
-    pipe._debugfs_dump_file = lambda path, timeout=None: disk_encrypted
+    pipe._debugfs_read_file = lambda path, timeout=None: (disk_encrypted, "")
     pipe._expected_spot = {
         'md5': hashlib.md5(disk_encrypted).hexdigest(),
         'size': len(disk_encrypted),
@@ -287,7 +288,7 @@ def _audio_pipe(tmp_path, orig_encrypted, scheme, entry_path=SONIC_WAV,
     pipe.game_name = "Sonic"
     pipe._write_scheme = scheme
     pipe._wsl_img = "/var/tmp/jjp_raw.img"
-    pipe._debugfs_dump_file = lambda path, timeout=None: orig_encrypted
+    pipe._debugfs_read_file = lambda path, timeout=None: (orig_encrypted, "")
     pipe.skip_duration_match = False
     pipe.keep_full_length_paths = frozenset()
     entry = FileEntry(path=entry_path, filler_size=filler,
@@ -551,6 +552,8 @@ def test_dump_is_read_back_from_the_host_in_native_mode(tmp_path):
 
     def fake_run(command, writable=False, timeout=120):
         # what real debugfs does: write the asset at the dump target
+        if not command.startswith("dump"):
+            return ""
         dest = command.rsplit('" "', 1)[1].rstrip('"')
         with open(dest, "wb") as fh:
             fh.write(b"asset-bytes")
@@ -572,11 +575,12 @@ def test_dump_is_read_back_through_the_executor_in_container_mode(tmp_path):
         def __init__(self):
             self.commands = []
 
+        shares_host_tmp = False
+
         def run(self, command, timeout=None):
             self.commands.append(command)
-            if command.startswith("base64 "):
-                return _b64.b64encode(b"asset-bytes").decode() + "\n"
-            return ""
+            return ("Inode: 12\n\nPAD-DUMPED\n"
+                    + _b64.b64encode(b"asset-bytes").decode() + "\n")
 
     pipe = _mod_pipe(tmp_path, FakeImage({}))
     pipe._native_debugfs_path = None
@@ -585,8 +589,9 @@ def test_dump_is_read_back_through_the_executor_in_container_mode(tmp_path):
     pipe.executor = _Exec()
 
     assert pipe._debugfs_dump_file("/jjpe/x.webm") == b"asset-bytes"
-    assert any(c.startswith("base64 '/var/tmp/jjp_debugfs_dead1234/")
-               for c in pipe.executor.commands), pipe.executor.commands
+    # the dump, its read-back and its clean-up are one trip (PAD-2452)
+    (command,) = pipe.executor.commands
+    assert "base64 '/var/tmp/jjp_debugfs_dead1234/" in command
 
 
 def test_no_encrypt_phase_dumps_into_the_hosts_temp_dir():

@@ -21,7 +21,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
          "startn", "endn",                    # PAD-2240
          "logn",                              # PAD-2413
-         "at")                                # PAD-2392: Try it: this block runs now
+         "at",                                # PAD-2392: Try it: this block runs now
+         "st", "ap", "hold", "hear", "duck")   # PAD-2367: a setting row, start_all's modes played; the ball, the game's sounds
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
@@ -314,9 +315,9 @@ def _val(x):
     w = x.word()
     if w == "n":
         return ("n", x.int())
-    if w in ("v", "h", "tl", "cs", "pk"):
+    if w in ("v", "h", "tl", "cs", "pk", "st"):
         return (w, x.int())
-    if w in ("sc", "tot", "sl", "b", "p", "cc"):
+    if w in ("sc", "tot", "sl", "b", "p", "cc", "ap"):
         return (w,)
     if w == "o":
         return ("o", x.int(), _val(x), _val(x))
@@ -351,7 +352,8 @@ def _stmt(x):
         return (w,)
     if w in ("addt", "sett", "setl", "score", "prog"):
         return (w, _val(x))
-    if w in ("mb", "coil", "tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music"):
+    if w in ("mb", "coil", "tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music", "hold", "hear",
+             "duck"):
         n = 2 if w in ("mb", "coil") else 1
         return (w,) + tuple(x.int() for _ in range(n))
     if w in ("set", "chg", "sethits", "tstart"):
@@ -456,7 +458,7 @@ class Program(object):
         self.watch = None                     # PAD-2392: (blocks, the watch file's name) in Try it's build
         self.reset, self.skey = [], {}        # PAD-2133: each variable's 0-3 (R_*); a saved one's key (bsave)
         self.sv_p, self.sv_stamp, self.sv_last = -9, 0, {}
-        self.names = {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": []}
+        self.names = {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": [], "bset": []}
         self.scripts = []
         for n, line in enumerate(text.splitlines()):
             toks = line.split()
@@ -628,6 +630,10 @@ class Player(object):
             return b.chain
         if w == "cs":
             return b.cstep[v[1]] if 0 <= v[1] < len(b.cstep) else 0
+        if w == "st":                         # PAD-2367
+            return self.host.setting(m, b.name_of("bset", v[1]))
+        if w == "ap":
+            return self.host.all_played(m)
         if w == "o":
             a, c = self.val(m, v[2]), self.val(m, v[3])
             return arith(v[1], a, c)
@@ -736,6 +742,12 @@ class Player(object):
                 b.var[s[1]] = v if w == "set" else b.var[s[1]] + v
         elif w == "if":
             self.run(m, s[2] if self.cond(m, s[1]) else s[3])
+        elif w == "hold":                      # PAD-2367
+            h.hold(m, s[1])
+        elif w == "hear":
+            h.hear(m, s[1])
+        elif w == "duck":
+            h.duck(m, s[1])
         elif w == "gsnd":
             n = b.name_of("bsnd", s[1])
             if n:
@@ -1238,7 +1250,7 @@ class Host(object):
 
     def start(self, m, why):
         self.log("%s: started by %s" % (m["name"], why))
-        self.rt.pad_start(m)
+        self.rt.pad_earned(m, why)
 
     def stop(self, m, why):
         self.rt.pad_stop(m, why)
@@ -1251,6 +1263,16 @@ class Host(object):
 
     def player(self):
         return self.fn["player"](self.rt.game) + 1
+
+    def setting(self, m, key):
+        """PAD-2367: the mode's own row: its number, or the choice's place."""
+        f = self.fn.get("setting")
+        return f(m, key) if f is not None and key else 0
+
+    def all_played(self, m):
+        """PAD-2367: how many of its start_all modes the player up has played."""
+        f = self.fn.get("all_played")
+        return f(m) if f is not None else 0
 
     def player_up(self):
         """PAD-2133: the player up (1..), or 0 when no game is on."""
@@ -1273,6 +1295,15 @@ class Host(object):
         self.log("%s: multiball, %d balls asked for (%d in play), ball save %d s" % (m["name"], balls, have, save))
         if save > 0:
             self.rt.pad_ball_save(m, save, balls=max(2, balls))
+
+    def hold(self, m, on):                     # PAD-2367
+        self.rt.mix.hold(m, bool(on))
+
+    def hear(self, m, every):
+        self.rt.mix.hear(m, bool(every))
+
+    def duck(self, m, keep):
+        self.rt.mix.duck(m, keep)
 
     def ball_save(self, m, secs):
         self.rt.pad_ball_save(m, secs)
@@ -1301,14 +1332,18 @@ class Host(object):
         try:
             if ms > 0:
                 ms = max(100, min(5000, ms))
+                rt.mix.ours(True)              # PAD-2367: hold_ball lets the mode's own coil through
                 c.patter(on_time=8, off_time=24, original_on_time=0, now=True)
                 m["held"] = (c, time.time() + ms / 1000.0)
                 self.log("%s: coil %s held %d ms" % (m["name"], c.name, ms))
             else:
+                rt.mix.ours(True)
                 c.pulse()
                 self.log("%s: coil %s pulsed" % (m["name"], c.name))
         except Exception as e:                # noqa: BLE001
             self.log("%s: coil %s failed: %r" % (m["name"], name, e))
+        finally:
+            rt.mix.ours(False)
 
     def paint(self, name, rgb):
         """A lamp of the game's in our colour (0xRRGGBB), or handed back (None)."""

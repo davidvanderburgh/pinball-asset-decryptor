@@ -46,6 +46,11 @@ public interface IBlocksHost {
     void Coil(IBMode m, string name, int ms);
     void Paint(string lamp, int rgb);   // 0xRRGGBB, or -1: handed back to the game
     ICollection<string> GameModes();    // the game's modes running now
+    long Setting(IBMode m, string key); // PAD-2367: a setting row of the mode's: its number, or the choice's place
+    void Hold(IBMode m, bool on);       // PAD-2367: hold_ball, game_sounds (all or none), music_duck in %
+    void Heard(IBMode m, bool on);
+    void Duck(IBMode m, int keep);
+    long AllPlayed(IBMode m);           // PAD-2367: how many of its start_all modes the player has played
     void Redraw();
 }
 
@@ -216,7 +221,7 @@ public class BProgram {
     public List<int> Stock = new List<int>();
     public Dictionary<string, List<string>> Names = new Dictionary<string, List<string>> {
         { "bsw", new List<string>() }, { "blamp", new List<string>() }, { "bcoil", new List<string>() },
-        { "bsnd", new List<string>() }, { "bgm", new List<string>() } };
+        { "bsnd", new List<string>() }, { "bgm", new List<string>() }, { "bset", new List<string>() } };
     public List<BScript> Scripts = new List<BScript>();
     public int NCombos;
     public int NWatch;                                  // PAD-2392: a watched build (Try it): how many blocks,
@@ -250,7 +255,9 @@ public class BProgram {
         "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
         "startn", "endn",                                   // PAD-2240
         "logn",                                             // PAD-2413
-        "at" };                                             // PAD-2392: Try it: this block runs now
+        "at",                                               // PAD-2392: Try it: this block runs now
+        "st", "ap",
+        "hold", "hear", "duck" };                                       // PAD-2367: a setting row of the mode's, its start_all modes played
 
     public BProgram(string text, string name) {
         Name = name;
@@ -348,8 +355,8 @@ public class BProgram {
     static BVal Val(Toks x) {
         string w = x.Word();
         if (w == "n") return new BVal { W = w, N = x.Long() };
-        if (w == "v" || w == "h" || w == "tl" || w == "cs" || w == "pk") return new BVal { W = w, N = x.Int() };
-        if (w == "sc" || w == "tot" || w == "sl" || w == "b" || w == "p" || w == "cc") return new BVal { W = w };
+        if (w == "v" || w == "h" || w == "tl" || w == "cs" || w == "pk" || w == "st") return new BVal { W = w, N = x.Int() };
+        if (w == "sc" || w == "tot" || w == "sl" || w == "b" || w == "p" || w == "cc" || w == "ap") return new BVal { W = w };
         if (w == "o") { int op = x.Int(); var a = Val(x); var b = Val(x); return new BVal { W = w, Op = op, A = a, B = b }; }
         throw new BadProgram("not a value: " + w);
     }
@@ -373,6 +380,7 @@ public class BProgram {
             case "at": s.I = new long[] { x.Int() }; return s;                 // PAD-2392: block N runs now
             case "mb": case "coil": s.I = new long[] { x.Int(), x.Int() }; return s;
             case "tstop": case "showoff": case "save": case "gsnd": case "lampoff": case "panel": case "snd": case "music":
+            case "hold": case "hear": case "duck":           // PAD-2367
                 s.I = new long[] { x.Int() }; return s;
             case "set": case "chg": case "sethits": case "tstart": s.I = new long[] { x.Int() }; s.V = Val(x); return s;
             case "if": s.C = Cond(x); s.Then = Body(x); s.Else = Body(x); return s;
@@ -639,6 +647,8 @@ public class BPlayer {
             case "sl": return !m.BRunning || m.BSeconds <= 0 ? 0 : Math.Max(0, (long)Math.Ceiling(m.BLeft - 1e-6));
             case "b": return Math.Max(1, h.Balls());
             case "p": return h.Player();
+            case "st": return h.Setting(m, b.NameOf("bset", v.N));      // PAD-2367
+            case "ap": return h.AllPlayed(m);
             case "tl": {
                 long k = v.N;
                 if (k < 0 || k >= b.TEnd.Length || b.TEnd[k] == 0) return 0;
@@ -865,6 +875,9 @@ public class BPlayer {
                 h.Redraw();
                 break;
             case "coil": { var n = b.NameOf("bcoil", s.I[0]); if (n != null) h.Coil(m, n, (int)s.I[1]); break; }
+            case "hold": h.Hold(m, s.I[0] != 0); break;      // PAD-2367
+            case "hear": h.Heard(m, s.I[0] != 0); break;
+            case "duck": h.Duck(m, (int)s.I[0]); break;
             case "log": h.Log(m.BName + " says: " + s.T); break;
             case "logn": h.Log(m.BName + " says: " + s.T + " = " + Val(m, s.V)); break;
         }

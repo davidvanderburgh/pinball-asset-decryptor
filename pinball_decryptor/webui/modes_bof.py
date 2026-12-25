@@ -24,13 +24,14 @@ from ..plugins.bof import custom_modes as BM
 from . import emulate_bof_core as bof
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
+from .modes_places import places   # PAD-2367
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
 SETTINGS_KEY = "bof_modes"
 
 
-class BofModesMixin:
+class BofModesMixin(places("bof", lambda: BM)):
     _bof_label = ""
     _bof_file = ""
     _bof_build = None
@@ -123,10 +124,11 @@ class BofModesMixin:
             st["folder"] = BM.title_dir(self._bof_label)
             st["names"] = {k: BM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
                                                                            "coil_pulse", "coil_hold", "events",
-                                                                           "after", "in_place", "sound_or_file",
+                                                                           "after", "played", "in_place", "sound_or_file",
                                                                            "sound_file", "picture_file",
                                                                            "video_file")}
             st["check"] = self._bof_check_state()
+            st["layout"] = self._bof_layout()
             st["sounds"] = self._bof_sounds_state(port)
             st["build"] = self._bof_build_state()
             st["points_scale"] = int(port.get("points_scale") or 1)
@@ -140,6 +142,7 @@ class BofModesMixin:
         folder = BM.title_dir(self._bof_label)
         prog = BM.read_blocks(self._bof_label, self._bof_file)
         choices = BM.blocks_names(port, folder)
+        choices["settings"] = BM.SM.setting_ids(BM.read_mode(self._bof_label, self._bof_file))   # PAD-2367
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
         choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(BM.list_modes(self._bof_label), lambda m: m["name"])
@@ -234,6 +237,8 @@ class BofModesMixin:
     def _bof_publish(self, **parts):
         st = dict(self.get("bof") or {})
         st.update(parts)
+        if "title_cfg" in parts:
+            st["layout"] = self._bof_layout()
         self.set(bof=st)
         self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 

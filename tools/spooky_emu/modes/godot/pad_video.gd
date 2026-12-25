@@ -149,6 +149,7 @@ func begin(runtime, mode: Dictionary) -> bool:
 					holds.append(int(x))
 		replay = rec.size() > 0
 		rt.plog("vm %s: replay of %d steps, %d hold(s)" % [v["slug"], rec.size(), holds.size()])
+	rt.hb_release("a video mode starts")      # PAD-2367: the game waits either way
 	if rt.host == "cooper" and not rt.vm_hook_coils(self):
 		return false
 	vm.call("start", seed, level, offset)

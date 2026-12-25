@@ -9,7 +9,7 @@ carries them as it carries a mode's own pictures:
     attract_item = <picture or clip of the folder> [seconds]
     attract_item = text [seconds] <line>|<line>
     attract_every = <seconds between rounds>
-    attract_champions = off          (JJP: the modes' challenge score tables stay out of attract)
+    attract_champions = off          (the modes' challenge score tables stay out of attract)
 
 The grammar and the limits are the checker's (tools/jjp_emu/mkjjpmodes.py parse_attract_item); every runtime reads
 the same lines (tools/jjp_emu/MODES.md "Your photos, clips and text cards in attract").
@@ -93,6 +93,12 @@ def why_not(CM, label):
     return ck._not_here("attract_item", port, "x") or "This game's runtime cannot show attract items."
 
 
+def has_champions(CM, label):
+    """The title's runtime keeps score tables of the modes' challenge games (PAD-2367), so they can stay out of attract."""
+    ck = _checker(CM)
+    return not hasattr(ck, "keys_not_here") or "attract_champions" not in ck.keys_not_here(CM.load_port(label) or {})
+
+
 def limits(CM):
     mj = grammar(CM)
     return {"max": mj.ATTRACT_MAX_ITEMS, "lines": mj.ATTRACT_TEXT_LINES, "chars": mj.ATTRACT_LINE_CHARS,
@@ -140,7 +146,7 @@ def item_line(it):
 
 
 def write(CM, label, items, every=None, champions=None):
-    """Save the items (in order), the time between rounds and (JJP) the champions switch into title.cfg."""
+    """Save the items (in order), the time between rounds and the champions switch into title.cfg."""
     mj = grammar(CM)
     t = CM.read_title(label)
     t["attract_item"] = "\n".join(it["line"] if it.get("problem") else item_line(it) for it in items)
@@ -148,7 +154,7 @@ def write(CM, label, items, every=None, champions=None):
         every = max(mj.ATTRACT_EVERY[0], min(mj.ATTRACT_EVERY[1], int(every)))
         t["attract_every"] = "" if every == mj.ATTRACT_EVERY[2] else str(every)
     if champions is not None:
-        t["attract_champions"] = "" if champions or not is_jjp(CM) else "off"
+        t["attract_champions"] = "" if champions or not has_champions(CM, label) else "off"
     for k in ("attract_item", "attract_every", "attract_champions"):
         if not t.get(k):
             t.pop(k, None)

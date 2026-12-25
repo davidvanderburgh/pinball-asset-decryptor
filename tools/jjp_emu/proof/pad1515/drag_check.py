@@ -17,7 +17,7 @@ REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 sys.path.insert(0, REPO)
 import webui_shot  # noqa: E402
-from pinball_decryptor.plugins.jjp import screen_layout as SL  # noqa: E402
+from pinball_decryptor.core import screen_layout as SL  # noqa: E402
 
 ISO = r"D:\Pinball\images\JJP\Wonka-v03.03.iso"
 LABEL = "Wonka-v03.03"

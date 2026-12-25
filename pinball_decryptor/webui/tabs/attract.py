@@ -125,7 +125,7 @@ class AttractTab(TabService):
             return False
         maker = next((v for k, v in MK_MAKERS.items() if k in CM.__name__), "")
         st = {"maker": maker, "label": label, "title": "", "items": [], "every": 60, "champions": True,
-              "champions_shown": MA.is_jjp(CM), "why": "" if label else MK_NONE, "error": error,
+              "champions_shown": bool(label) and MA.has_champions(CM, label), "why": "" if label else MK_NONE, "error": error,
               "limits": MA.limits(CM), "accept": ""}
         if label:
             try:

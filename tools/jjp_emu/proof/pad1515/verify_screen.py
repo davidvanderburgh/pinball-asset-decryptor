@@ -2,7 +2,7 @@
     python verify_screen.py <unmoved frame.png> <moved frame.png> <moved census.json> <title.cfg>
 For each screen_move: the part's pixels in the unmoved frame (its census box, where the game draws
 it), scaled by its scale, are searched for in the moved frame around where the layout editor shows it
-(plugins/jjp/screen_layout.py: the box's centre moved by dx dy, its size times the scale): the best
+(core/screen_layout.py: the box's centre moved by dx dy, its size times the scale): the best
 match must be within 4 px of there, and match well (correlation >= 0.6).  For each screen_hide: the
 part's spot must have changed outright (0.3 % of its box or more; a still HUD changes 0 %).  rc 0 = all of them.
 """
@@ -15,7 +15,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..", "..", "..")))
-from pinball_decryptor.plugins.jjp import screen_layout as SL  # noqa: E402
+from pinball_decryptor.core import screen_layout as SL  # noqa: E402
 
 
 def gray(img):

@@ -45,6 +45,7 @@
 #include "../jjp_emu/blk_rt.h"                                      /* PAD-2392 */
 
 static void pm_start(int i, const char *why);
+static void pm_earned(int i, int up, const char *why);
 static void pm_end(int i, int result, const char *why);
 static int pm_eligible(int i);
 static int pm_may(pm_mode_t *m, int up);
@@ -58,7 +59,7 @@ static const char *const PB_W[] = {
     "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
     "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
-    "startn", "endn", "logn", "at", NULL};
+    "startn", "endn", "logn", "at", "st", "ap", "hold", "hear", "duck", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -73,6 +74,8 @@ enum {
     PBW_STARTN, PBW_ENDN,                                         /* PAD-2240: start / end another of your modes */
     PBW_LOGN,                                                     /* PAD-2413: a log line of a number */
     PBW_AT,                                                       /* PAD-2392: Try it: this block runs now */
+    PBW_ST, PBW_AP,                                               /* PAD-2367: a setting row, start_all modes played */
+    PBW_HOLD, PBW_HEAR, PBW_DUCK,                                 /* PAD-2367: hold_ball, game_sounds, music_duck */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -109,6 +112,7 @@ typedef struct {
 } pb_combo_t;
 
 typedef struct pb_prog {
+    char setk[32][24]; int nset;                                  /* PAD-2367: bset: the setting rows st reads, by key */
     long long code[PB_CODE];
     int ncode;
     char str[PB_STRS];
@@ -219,7 +223,7 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
 {
     if (strcmp(k, "bvars") && strcmp(k, "btimers") && strcmp(k, "bfile") && strcmp(k, "bstock") && strcmp(k, "bs")
         && strcmp(k, "bxy") && strcmp(k, "bgi") && strcmp(k, "bfx") && strcmp(k, "bmenu") && strcmp(k, "bbuttons")
-        && strcmp(k, "bsave") && strcmp(k, "bstart") && strcmp(k, "bwatch")) return 0;
+        && strcmp(k, "bsave") && strcmp(k, "bstart") && strcmp(k, "bwatch") && strcmp(k, "bset")) return 0;
     if (role != 1) return 1;                                     /* vidprog draws what pinprog shares: no program */
     if (!m->b) {
         m->b = calloc(1, sizeof(pb_t));
@@ -297,6 +301,9 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         if (mn->n < 1) snprintf(mn->item[mn->n++], sizeof mn->item[0], "OK");
         mn->def = def >= 1 && def <= mn->n ? def : 1;
         b->nmenu++;
+    } else if (!strcmp(k, "bset")) {                              /* PAD-2367: bset 'key 'key... */
+        int off = 0;
+        while (b->nset < 32 && sscanf(v, " '%23s%n", b->setk[b->nset], &off) == 1) { b->nset++; v += off; }
     } else if (!strcmp(k, "bstock")) {
         char t[40];
         int off = 0;
@@ -888,6 +895,8 @@ static long long pb_val(pb_x *x)
     case PBW_N: return pb_tok(x);
     case PBW_V: k = pb_tok(x); return k >= 0 && k < b->nvars ? b->var[k] : 0;
     case PBW_H: k = pb_tok(x); return k >= 0 && k < 256 ? b->hits[k] : 0;
+    case PBW_ST: k = pb_tok(x); return k >= 0 && k < b->nset ? ms_value(&PM.m[x->i], b->setk[k]) : 0;   /* PAD-2367 */
+    case PBW_AP: return pw_count(&PM.m[x->i], *PM.player_up);
     case PBW_PK: k = pb_tok(x); return k >= 0 && k < PB_MENUS ? b->picked[k] : 0;
     case PBW_SC: return m->hits;
     case PBW_TOT: return m->total;
@@ -984,7 +993,7 @@ static void pb_stmt(pb_x *x, int ex)
     case PBW_STARTM: {
         int up = pb_up();
         if (ex && !m->on && !b->ending && PB.live && up >= 1 && up <= 4 && pm_eligible(i) && pm_may(m, up))
-            pm_start(i, "its blocks");
+            pm_earned(i, up, "its blocks");
         return;
     }
     case PBW_ENDM: if (ex && m->on) pm_end(i, 1, "its blocks"); return;
@@ -1006,7 +1015,7 @@ static void pb_stmt(pb_x *x, int ex)
             return;
         }
         say("modes: %s starts the mode %s", m->title, o->title);
-        pm_start(j, "another mode");
+        pm_earned(j, up, "another mode");
         return;
     }
     case PBW_PASS: if (ex) PB.pass = 1; return;                   /* PAD-2038: let the game's mode run */
@@ -1049,7 +1058,7 @@ static void pb_stmt(pb_x *x, int ex)
         return;
     }
     case PBW_IF: { int c = pb_cond(x); pb_body(x, ex && c); pb_body(x, ex && !c); return; }
-    case PBW_GSND: { long long s = pb_tok(x); if (ex && s >= 0) { PM.sound((unsigned)s); say("modes: %s: sound %lld", m->title, s); } return; }
+    case PBW_GSND: { long long s = pb_tok(x); if (ex && s >= 0) { pm_game_sound((int)s); say("modes: %s: sound %lld", m->title, s); } return; }
     case PBW_LAMP: {
         long long l = pb_tok(x), rgb = pb_tok(x), mode = pb_tok(x);
         pb_held_t *h = ex ? pb_take(b, (int)l, PB_OWN_LAMP, m->on) : NULL;
@@ -1068,6 +1077,9 @@ static void pb_stmt(pb_x *x, int ex)
         return;
     }
     case PBW_COIL: { long long c = pb_tok(x), ms = pb_tok(x); if (ex && c >= 0) pb_coil(i, (int)c, (int)ms); return; }
+    case PBW_HOLD: { int on = (int)pb_tok(x); if (ex) px_hold(i, on); return; }                               /* PAD-2367 */
+    case PBW_HEAR: { int all = (int)pb_tok(x); if (ex) { m->heard = all ? 7 : 0; px_apply(); } return; }
+    case PBW_DUCK: { int keep = (int)pb_tok(x); if (ex) { m->duck = keep; px_apply(); } return; }
     case PBW_LOGN: {
         const char *s = pb_str(b, pb_tok(x));
         long long v = pb_val(x);
@@ -1346,7 +1358,7 @@ static void pb_switch(int sw, int up, const int *ran)
         }
         if (b->lit && !m->on && sw == b->lit_sw && PB.live && up >= 1 && up <= 4 && pm_eligible(i) && pm_may(m, up)) {
             say("modes: %s: its lit switch %d: start", m->title, sw);
-            pm_start(i, "its lit switch");
+            pm_earned(i, up, "its lit switch");
         }
     }
 }

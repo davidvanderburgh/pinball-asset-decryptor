@@ -281,10 +281,23 @@ def _format_for(ext):
     return _EXT_FORMAT.get(ext.lower())
 
 
+def _on_black(im):
+    """*im* as RGB, what is see-through in it black.  A plain convert only drops the see-through part, and so shows
+    the colours a cut-out picture still has under it: its old background (PAD-2462)."""
+    if not _has_alpha(im):
+        return im.convert("RGB")
+    im = im.convert("RGBA")
+    base = Image.new("RGBA", im.size, (0, 0, 0, 255))
+    base.alpha_composite(im)
+    out = base.convert("RGB")
+    out.info = im.info
+    return out
+
+
 def _prep_mode(im, fmt, alpha):
     """Return *im* in a mode the target *fmt* can save (JPEG has no alpha)."""
     if fmt == "JPEG":
-        return im.convert("RGB")
+        return _on_black(im)
     if alpha:
         return im.convert("RGBA") if im.mode != "RGBA" else im
     # Keep palette images as-is for PNG/GIF/BMP; otherwise normalise to RGB(A).
@@ -384,7 +397,7 @@ def recompress_image_to_size(src_path, dst_path, max_bytes,
 
             attempts = []
             if fmt == "JPEG":
-                base = im.convert("RGB")
+                base = _on_black(im)
                 for q in (92, 85, 75, 60, 45, 30):
                     attempts.append(lambda q=q: _write(base, quality=q,
                                                        optimize=True))

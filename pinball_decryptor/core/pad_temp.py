@@ -216,6 +216,7 @@ NAMES = (
     _n("pad_colour_luts", APP, "color profile tables", exact=True, kept=True),
     _n("pad-video-preview", APP, "video previews", exact=True, kept=True),
     _n("pad-sharpen-", APP, "Sharpen with AI, the check that it runs here"),
+    _n("pad-cutout-", APP, "Cut out the subject, the picture while its window is open"),
     _n("pad-webui-screen", APP, "machine screen pictures", exact=True),
     _n("pad_vpx_register.log", APP, "Visual Pinball set-up log", exact=True),
     _n("pad_update_swap_failed.txt", APP, "why the last update did not finish",

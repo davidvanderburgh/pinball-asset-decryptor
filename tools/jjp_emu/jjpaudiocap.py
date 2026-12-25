@@ -121,7 +121,20 @@ def to_s16(buf, tag, bits):
 F_SETPIPE_SZ = 1031
 
 
-def run(fifo, out, tones, step=0.1, wav=None, live=False):
+def raw_format(path):
+    """What a stream with no header is: *path* says "rate channels" once the game has opened its sound. 44100 2 when
+    it has not after 10 s."""
+    for _ in range(100):
+        try:
+            with open(path) as f:
+                rate, ch = (int(v) for v in f.read().split()[:2])
+            return 1, ch, rate, 16
+        except (OSError, ValueError):
+            time.sleep(0.1)
+    return 1, 2, 44100, 16
+
+
+def run(fifo, out, tones, step=0.1, wav=None, live=False, raw=None):
     """*live*: next to nothing waits in the pipe, so what is kept is what plays now, and <wav>.fmt says "rate channels"."""
     step = 0.03 if live else step
     nstream = 0
@@ -132,7 +145,7 @@ def run(fifo, out, tones, step=0.1, wav=None, live=False):
                     import fcntl
                     fcntl.fcntl(fh, F_SETPIPE_SZ, 4096)
                     fh = Whole(fh)
-                fmt = parse_header(fh)
+                fmt = raw_format(raw) if raw else parse_header(fh)
                 if not fmt:
                     continue
                 tag, ch, rate, bits = fmt
@@ -206,6 +219,7 @@ def main(argv=None):
     ap.add_argument("--tone", type=float, action="append", default=[])
     ap.add_argument("--wav", help="keep each stream as <prefix>.<n>.wav (16-bit)")
     ap.add_argument("--live", action="store_true", help="keep the sound as it plays, for a video (PAD-2469)")
+    ap.add_argument("--raw", metavar="FILE", help="the stream is 16-bit samples with no header; FILE says \"rate channels\"")
     a = ap.parse_args(argv)
     if not os.path.exists(a.fifo):
         os.mkfifo(a.fifo)
@@ -215,7 +229,7 @@ def main(argv=None):
 
     signal.signal(signal.SIGTERM, stop)
     try:
-        run(a.fifo, a.out, a.tone, wav=a.wav, live=a.live)
+        run(a.fifo, a.out, a.tone, wav=a.wav, live=a.live, raw=a.raw)
     except KeyboardInterrupt:
         pass
     return 0

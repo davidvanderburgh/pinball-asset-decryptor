@@ -121,6 +121,8 @@ class Board:
         #: (ms, player, score) and (ms, player), in time order; *over*: the last end is the game's last
         self.scores, self.ends, self.over = sorted(scores), sorted(set(ends)), over
         self._times = [s[0] for s in self.scores]
+        #: {player: the last ball the recorded game had}; past it there is no next ball, whatever the end was noted as
+        self.most = {}
 
     def at(self, ms):
         """(player, ball, score)"""
@@ -133,7 +135,8 @@ class Board:
         done = sum(1 for t, p in self.ends if p == player and t <= then)
         if self.over and done and done == sum(1 for _t, p in self.ends if p == player):
             done -= 1
-        return player, done + 1, next((s for _t, p, s in reversed(self.scores[:i]) if p == player), 0)
+        ball = min(done + 1, max(self.most.get(player, done + 1), sum(1 for _t, p in self.ends if p == player)))
+        return player, ball, next((s for _t, p, s in reversed(self.scores[:i]) if p == player), 0)
 
     @property
     def players(self):
@@ -202,6 +205,14 @@ TRACES = ("clip_trace.txt", "pad_input_trace", "pad_input_trace.log")
 
 
 def board_of(spool, game):
+    """The score, the ball and the player of the video in the folder *spool*, for the recorded *game*."""
+    board = _board_of(spool, game)
+    for c in balls(game):
+        board.most[c.player] = max(c.ball, board.most.get(c.player, 0))
+    return board
+
+
+def _board_of(spool, game):
     """The best board the folder *spool* holds: the replay's flight record, the replay's own trace, or the ball ends of
     the recorded *game* itself. :class:`ClipError` when the replay kept a record and no game was played in it."""
     files = sorted(p for ext in ("rec", "part", "cut") for p in glob.glob(os.path.join(spool, "*." + ext)))
@@ -301,6 +312,9 @@ def read_spool(folder):
         sp.times = a[:, :4].copy().view("<f4").ravel().tolist()
         sp.states = a[:, 4:].reshape(ticks, n, 5)
         sp.lamps = [tuple(p) for p in lay.get("lamps") or ()]
+        if not sp.lamps:                    # a board's every output: only the lights this stretch lit are worth a place
+            lit = sp.states[:, :, 3].any(axis=0)
+            sp.states = sp.states[:, lit] if lit.any() else None
         sp.base = tuple(lay.get("base") or (0, 0))
         sp.radius, sp.glow = float(lay.get("radius") or 5.5), float(lay.get("glow") or 11)
         art = os.path.join(folder, lay["art"]) if lay.get("art") else ""

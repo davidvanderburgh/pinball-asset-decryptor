@@ -1,5 +1,6 @@
 """PAD-2469: a recorded game, or a stretch of it, as one video (core/game_clip.py, tools/spike2_emu/clipcap.py,
 webui/emulate_clip.py)."""
+import importlib.util
 import json
 import os
 import shutil
@@ -334,3 +335,73 @@ def test_a_jersey_jack_clip_makes_the_sounds_pipe_before_the_game_and_ends_the_r
     au = open(os.path.join(emu, "audio.sh"), encoding="utf-8").read()
     assert '[ -p "$FIFO" ] && break' in au
     assert "JJP_TRACE_SCORES=1" in open(os.path.join(emu, "run_game.sh"), encoding="utf-8").read()
+
+
+# ---------------------------------------------------------------------------------------------- Spooky
+SPK = os.path.join(ROOT, "tools", "spooky_emu")
+
+
+def _read(*parts):
+    with open(os.path.join(SPK, *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+def _module(name, folder=SPK):
+    spec = importlib.util.spec_from_file_location("pad2469_" + name, os.path.join(folder, name + ".py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_the_last_ball_stays_up_when_the_game_never_noted_its_end(tmp_path):
+    lines = ["[trace] 1000 ms game 1 start at 5 - looney 2025.10.08, switches 0..127, spooky godot"]
+    lines += ["[trace] %d ms ball_end %d player 1 scores %d 0 0 0" % (n * 20000, n, n * 100) for n in (1, 2, 3)]
+    (tmp_path / "pad_input_trace").write_text("\n".join(lines) + "\n")
+    b = GC.board_of(str(tmp_path), MR.games_in("\n".join(lines))[0])
+    assert b.at(30000)[1] == 2 and b.at(55000)[1] == 3
+    assert b.at(90000)[1] == 3                       # there was no ball 4
+
+
+def test_a_spooky_boards_lights_are_read_from_the_rigs_state(tmp_path):
+    L = _module("spkcliplamps")
+    rgb = bytearray(L.SLOTS * 3)
+    rgb[3:6] = bytes((0, 128, 0))
+    (tmp_path / "vpxhw.state").write_bytes(bytes(L.HEAD + L.SLOTS) + bytes(rgb))
+    lamps = L.Lamps(L.Warden(str(tmp_path)))
+    now = lamps.tick()
+    assert len(now) == len(lamps.layout()["names"]) == L.SLOTS and lamps.layout()["lamps"] == []
+    assert now[0] == L.DARK and now[1][:3] == (0, 255, 0) and 0.6 < now[1][3] < 0.7
+    (tmp_path / "vpxhw.state").write_bytes(b"half")   # caught half written: the last whole one stands
+    assert lamps.tick() == now
+
+
+def test_only_the_lights_that_lit_are_shown_when_nothing_says_where_they_sit(tmp_path):
+    spool = tmp_path / "s"
+    _spool(spool)
+    (spool / "clip_lamps.json").write_text(json.dumps(dict(lamps=[], base=[0, 0], radius=5, glow=10, names=list("abc"))))
+    with open(spool / "clip_lamps.bin", "wb") as f:
+        f.write(struct.pack("<f", 0.0) + bytes(5) + bytes((255, 0, 0, 255, 40)) + bytes(5))
+        f.write(struct.pack("<f", 1.0) + bytes(15))
+    assert GC.read_spool(str(spool)).states.shape[1] == 1
+    (spool / "clip_lamps.bin").write_bytes(struct.pack("<f", 0.0) + bytes(15))
+    assert GC.read_spool(str(spool)).states is None
+
+
+def test_a_spooky_sound_without_a_header_is_read_as_its_game_says(tmp_path):
+    A = _module("jjpaudiocap", os.path.join(ROOT, "tools", "jjp_emu"))
+    (tmp_path / "mixer").write_text("48000 1")
+    assert A.raw_format(str(tmp_path / "mixer")) == (1, 1, 48000, 16)
+
+
+def test_a_spooky_clip_keeps_sound_score_and_lights_and_leaves_nothing_behind():
+    sh = _read("spkreplayrun.sh")
+    assert sh.index("export SPK_CLIP=$SPOOL") < sh.index("watch.sh\" \"$UPD") < sh.index('clipcap.py" --out')
+    finish = sh[sh.index("finish() {"):sh.index("trap 'finish")]
+    assert "jjpaudiocap.py --fifo $RIG/" in finish and 'rm -rf "$SPOOL"' in finish
+    assert "PAD_TRACE_SCORES=1" in _read("clipsound.sh")
+    assert "PAD_TRACE_SCORES" in _read("proc", "netns.sh")            # that rig builds the game's environment anew
+    for rel in (("modes", "godot", "pad_modes.gd"), ("modes", "proc", "padmodes_proc.py"), ("modes", "unity", "PadModes.cs")):
+        text = _read(*rel)
+        assert "PAD_TRACE_SCORES" in text and "[score] " in text, rel
+    for rel in (("run_game.sh",), ("proc", "run_game.sh")):
+        assert "SPK_CLIP" in _read(*rel) and "clip_sound " in _read(*rel)

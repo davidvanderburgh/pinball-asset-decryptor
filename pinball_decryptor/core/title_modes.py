@@ -463,7 +463,7 @@ def put(home, rec, src, replace=False, known=None, backup="", prune=False, group
 
 def _groups_in(folder, groups, files):
     import tempfile
-    with tempfile.TemporaryDirectory(prefix="pad-groups-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="pad_groups_") as tmp:
         mode_groups.save(tmp, mode_groups.clean(groups))
         mode_groups.carry(tmp, folder, {m: m for g in mode_groups.load(tmp) for m in g["modes"] if m in files})
 

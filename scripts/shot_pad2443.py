@@ -12,6 +12,7 @@ import http.server
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -102,8 +103,9 @@ def clear_toasts(page):
         page.wait_for_timeout(400)
 
 
-def shoot_motion(page, out_dir, prefix):
-    """From the open Get menu to the finished download, at real speed; stills of both ends."""
+def shoot_motion(page, out_dir, prefix, start=None):
+    """From the open Get menu to the finished download, at real speed; stills of both ends.  *start*: the button of
+    a row whose Update to menu starts it instead (PAD-2446)."""
     from PIL import Image
     frames, t0 = [], time.monotonic()
 
@@ -117,7 +119,12 @@ def shoot_motion(page, out_dir, prefix):
             page.wait_for_timeout(60)
 
     until(lambda: False, 1.2)
-    page.get_by_text("Card image, to send or write to a card").click()
+    if start is None:
+        page.get_by_text("Card image, to send or write to a card").click()
+    else:
+        start.click()
+        until(lambda: False, 1.2)
+        page.get_by_text(re.compile("^Download .* from ")).click()
     ok = page.get_by_role("button", name="Choose this folder")
     until(ok.is_visible, 10)
     until(lambda: False, 1.2)
@@ -125,7 +132,8 @@ def shoot_motion(page, out_dir, prefix):
     bar = page.locator(".mach-getting")
     until(lambda: False, 6)
     page.screenshot(path=os.path.join(out_dir, prefix + "downloading.png"))
-    until(lambda: "done" in (bar.get_attribute("class") or "") or "failed" in (bar.get_attribute("class") or ""), 60)
+    # Update to carries straight on once the file is here, so its strip may be gone by the next look.
+    until(lambda: not bar.count() or page.locator(".mach-getting.done, .mach-getting.failed").count() > 0, 60)
     until(lambda: False, 2.5)
     clear_toasts(page)
     page.screenshot(path=os.path.join(out_dir, prefix + "downloaded.png"))

@@ -3,8 +3,9 @@
 DoomWalrus666: "I edited my videos to be seen full frame of the edit, so artificially zooming it in game may not be
 ideal."  Godzilla plays its 598 in-game clips on one player, and that player's scene has a labelled frame for each way
 to show one: Normal 1.00x, ScoreFrame 1.065x, SquareCrop 1.29x, LetterboxCrop 1.32x.  The game's code picks the label
-at every play, so the zoom belongs to the moment and not to the clip: it cannot be taken off one clip.  It can be taken
-off the player: every label gets Normal's own place and size.
+at every play, so the zoom belongs to the moment and not to the clip: nothing in the scene takes it off one clip (the
+program's code can, :mod:`.clip_full_frame`).  It can be taken off the player: every label gets Normal's own place and
+size.
 
 The change is one ``look`` edit (:mod:`.scene_edit`) on the player's node, marked :data:`MARK`, kept with the project's
 other Scenes edits, so the Scenes tab shows it, the Write builds it, and :mod:`.video_sizes` reads the zoom as gone."""

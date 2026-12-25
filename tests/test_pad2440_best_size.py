@@ -7,6 +7,7 @@ import sys
 import pytest
 
 from pinball_decryptor.core import video_sizes as core
+from pinball_decryptor.core.video import find_ffmpeg
 from pinball_decryptor.plugins.stern import scene_edit
 from pinball_decryptor.plugins.stern.video_sizes import frame_units
 from tests.test_video_screen_sizes import _man, _slot
@@ -79,6 +80,8 @@ def test_only_spike_2_knows_its_frame_cost(manufacturers_by_key):
 
 @pytest.fixture
 def project(tmp_path):
+    if not find_ffmpeg():
+        pytest.skip("no ffmpeg")            # the clips are made with it; the Linux CI runner has none
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts"))
     try:
         import shot_pad2440

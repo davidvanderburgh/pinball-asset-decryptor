@@ -4959,6 +4959,17 @@ def _stock_mode_words_to_restore(disk_f, parts, assets_dir):
         return 0
 
 
+def _full_frame_on_card(disk_f, parts):
+    """PAD-2440: does the card's program already show some clips without their zoom
+    (:mod:`.clip_full_frame`, a card this app built)?  Never raises."""
+    try:
+        from . import clip_full_frame
+        reader, fw_node, _img = _locate(disk_f, parts)
+        return bool(clip_full_frame.find(bytes(reader.read_file_bytes(fw_node))).patched)
+    except Exception:
+        return False
+
+
 def _stock_mode_restore_ok(assets_dir, output_path, prev=None):
     """True when a Write with NOTHING to write should put the build at
     *output_path* back to the original card instead of refusing (item 145).
@@ -4974,12 +4985,14 @@ def _stock_mode_restore_ok(assets_dir, output_path, prev=None):
     :func:`write_image` already read (read here when it has none).  Never
     raises."""
     try:
-        if not _stock_mode_managed(assets_dir):
-            return False
+        managed = _stock_mode_managed(assets_dir)
         if not os.path.isfile(_lp(output_path)):
             return False
         rec = prev or read_build_manifest(output_path)
         if not rec or rec.get("building"):
+            return False
+        # PAD-2440: or the last build showed clips at full frame, and none is ticked now
+        if not managed and not rec.get("full_frame"):
             return False
         return (os.path.normcase(os.path.abspath(str(rec.get("assets") or "")))
                 == os.path.normcase(os.path.abspath(str(assets_dir))))
@@ -5041,8 +5054,8 @@ def _compute_patches_or_restore(restore_ok, log, *args, allow_empty=False, **kwa
             log('No game changes to make: building the complete image with its network settings.', 'info')
         return (_empty_build_bypass(args[0], args[1], log) if len(args) >= 2 else [],
                 _with_stock_modes((0, 0, 0, 0)), None, None, None)
-    log("Nothing is staged any more (the game's own modes are all back at "
-        "stock), so this Write puts the card back to the original: the last "
+    log("Nothing is staged any more, "
+        "so this Write puts the card back to the original: the last "
         "build's changes come out.", "info")
     return [], _with_stock_modes((0, 0, 0, 0), 0, restored=True), None, None, None
 
@@ -5065,7 +5078,7 @@ def _empty_build_bypass(disk_f, parts, log):
 
 def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
                          grow=None, shader=None, clips=None, parts=None,
-                         menu=None):
+                         menu=None, full_frame=None):
     """Resolve game-program (ELF) display-text edits for one firmware file.
 
     Three composition modes, mirroring how the firmware itself reaches the
@@ -5096,6 +5109,9 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
     *menu* (PAD-494, a :class:`_MusicModeMenu`) is the MUSIC MODE setting:
     its captions, help and range in place, and the menu's category table, one
     record longer, in the same extension segment.
+
+    *full_frame* (PAD-2440, a :class:`.clip_full_frame.Job`) is the list of
+    clips the game shows without its zoom, in the same extension segment.
 
     Returns ``(writes, n_strings, overlays, grown)`` — *grown* is ``None``
     unless the firmware was grown, else ``{"node", "path", "valpatch_mode",
@@ -5140,6 +5156,11 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
                   "write")
         menu = None
     if menu is not None and not over:
+        over = [None]
+    if full_frame is not None and full_frame.names and grow is not None and not grow.get("ok"):
+        full_frame.fail(grow.get("why") or "the game program can't grow on this write")
+        full_frame = None
+    if full_frame is not None and full_frame.names and not over:
         over = [None]
     if parts and not over and grow is not None and grow.get("ok"):
         # a mode's own copy of a line needs the extension segment, however
@@ -5227,6 +5248,9 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
         blob = _own_clip_program(raw, clips, reloc, file_writes, blob, log)
         if clips.program is not None:
             file_writes = list(file_writes) + clips.program.writes
+    if full_frame is not None:
+        # PAD-2440: the clips shown without the game's zoom, looked up by name in clip_play
+        file_writes, blob = _full_frame_program(raw, full_frame, reloc, file_writes, blob, no_grow_why)
     if menu is not None:
         # PAD-494: MUSIC MODE, after the rest (its table word-aligned)
         if reloc is None:
@@ -5259,6 +5283,8 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
             if clips is not None:
                 clips.fail("placing the new names in the game program failed "
                            "(%s)" % e)
+            if full_frame is not None and full_frame.names:
+                full_frame.fail("placing the list in the game program failed (%s)" % e)
             file_writes, n, blob = progtext.plan_writes(
                 raw, edits, log,
                 no_grow_why="placing longer text in new space failed (%s)" % e,
@@ -5281,6 +5307,32 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
         writes.extend(_place(reader, node, off, b))
         ov.setdefault(ib, (node, {}))[1][off] = b
     return writes, n, ov, None
+
+
+def _full_frame_program(raw, job, reloc, file_writes, blob, why):
+    """PAD-2440: *job*'s list (:mod:`.clip_full_frame`) after what is in *blob* already; returns the
+    file writes and the blob with it. A program it can't go into keeps the game's zoom, said once."""
+    from . import clip_full_frame as _CFF
+    if job.names and reloc is None:
+        job.fail(why or "the game program can't grow on this write")
+        return file_writes, blob
+    padded = bytes(blob) + bytes(-len(blob) % 4)
+    buf = bytearray(raw)
+    for off, b in file_writes:
+        buf[off:off + len(b)] = b
+    try:
+        writes, mine = _CFF.plan(bytes(buf), job.names,
+                                 reloc["base_va"] + reloc["used"] + len(padded) if reloc else 0)
+    except _CFF.FullFrameError as e:
+        job.fail(str(e))
+        return file_writes, blob
+    if mine:
+        if reloc["used"] + len(padded) + len(mine) > reloc["capacity"]:
+            job.fail("the game program has no room left for the list")
+            return file_writes, blob
+        blob = padded + mine
+    job.done(bool(writes))
+    return list(file_writes) + writes, blob
 
 
 def _own_clip_job(reader, assets_dir, records, log):
@@ -6146,7 +6198,7 @@ def _padded_text(new_bytes, orig_len, looks=()):
 
 def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
                         grow_dir=None, dest_is_device=False, shader=None,
-                        clips=None, menu=None):
+                        clips=None, menu=None, full_frame=None):
     """Resolve the user's display-text edits to a flat list of in-place writes
     ``[(disk_offset, bytes), ...]`` (same form ``_compute_patches`` collects).
 
@@ -6198,7 +6250,7 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
     # PAD-305: *shader* (a color profile) is a game-program edit of its own;
     # the program joins the edits even when no line of its text changed.
     fw_path = None
-    if shader is not None or clips is not None or menu is not None:
+    if shader is not None or clips is not None or menu is not None or full_frame is not None:
         fw_path, _fw_node = _game_program_path(reader, cancel)
         if fw_path is None:
             if menu is not None:
@@ -6209,7 +6261,9 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
                     "the colors are left as they are.", "warning")
             if clips is not None:
                 clips.fail("the game program wasn't found on the card")
-            shader = clips = None
+            if full_frame is not None:
+                full_frame.fail("the game program wasn't found on the card")
+            shader = clips = full_frame = None
         else:
             edits = dict(edits)
             edits.setdefault(fw_path, [])
@@ -6243,6 +6297,7 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
     # edits never pays for it).  The color profile always needs it: the
     # corrected shaders are longer than the game's own.
     over_any = (shader is not None) or (clips is not None) or bool(parts) or (
+        full_frame is not None and bool(full_frame.names)) or (
         menu is not None) or any(
         len(n) > len(o) for prs in edits.values() for o, n in prs)
     if over_any and grow_dir:
@@ -6277,6 +6332,7 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
                 shader=shader if card_path == fw_path else None,
                 clips=clips if card_path == fw_path else None,
                 parts=parts.get(card_path),
+                **({"full_frame": full_frame} if full_frame is not None and card_path == fw_path else {}),
                 **({"menu": menu} if menu is not None and card_path == fw_path else {}))
             writes += pw
             n_strings += pn
@@ -9757,6 +9813,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # (PAD-2000: a Spike 3 card's are spike3_write's, the 64-bit program moved there)
     # parity: dispatch, Spike 3 makes its own clip copies in spike3_write
     own_clips = [] if _is_spike3(disk_f) else _clip_modes.records(assets_dir)
+    # PAD-2440: the clips shown without the game's zoom (Video tab, Full frame), a list in the game program
+    from . import clip_full_frame as _clip_full
+    # parity: Godzilla's zooming clip player is a Spike 2 program
+    full_job = None if _is_spike3(disk_f) else _clip_full.job(assets_dir, log)
+    if full_job is not None and not full_job.names and not _full_frame_on_card(disk_f, parts):
+        full_job = None                     # nothing ticked, and nothing of ours on the card to take off
     # Recoloured display text (text/colors.tsv) — the colour lives in the scene,
     # not in the font, so this is a radium patch too.
     color_edits = _changed_radium_text_colors(assets_dir)
@@ -9799,6 +9861,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             audio_edits, music_edits = type(audio_edits)(), type(music_edits)()
         if "videos" in _left:
             video_edits = type(video_edits)()
+            full_job = None
         if "pictures" in _left:
             image_edits = type(image_edits)()
             texture_edits = type(texture_edits)()
@@ -10083,7 +10146,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         and picture_prof is None and not _attract_on and not _coop_on and not _idle_on and not _wqr_on and not _icn_on
         and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
         and not stock_mode_edits and shader_prof is None
-        and not own_clips and not score_edits
+        and not own_clips and full_job is None and not score_edits
         # parity: dispatch, Spike 2 menu stand-in rows only exist on Spike 2
         and not (not _is_spike3(disk_f)
                  and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None))
@@ -10097,7 +10160,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             and picture_prof is None and not _attract_on and not _coop_on and not _idle_on and not _wqr_on and not _icn_on
             and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
             and not stock_mode_edits and shader_prof is None
-            and not own_clips and not score_edits and not wifi_menu
+            and not own_clips and full_job is None and not score_edits and not wifi_menu
             and not _s3_scene_sets                      # PAD-2144: a Spike 3 card's themes
             # parity: dispatch, Spike 2 menu stand-in rows only exist on Spike 2
             and not (not _is_spike3(disk_f)
@@ -10259,7 +10322,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             radimg_edits=radimg_edits, variants=variant_slots,
             # and the small ones (_SPACE_MARGIN)
             margin=(_SPACE_MARGIN if (text_edits or radimg_edits or _modes_on
-                                      or shader_prof is not None
+                                      or shader_prof is not None or full_job is not None
                                       or (audio_edits and _pathA_enabled()))
                     else 0),
             cancel=cancel)
@@ -11650,7 +11713,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         smenu_cfg = ""                          # Simon (2026-12-14): the start menu's startmenu.cfg
         msel_cfg = ""                           # PAD-2004: MODE SELECT's modeselect.cfg
         if (text_edits or shader_prof is not None or clip_job is not None
-                or menu_job is not None or wifi_menu):
+                or menu_job is not None or wifi_menu or full_job is not None):
             if progress:
                 _step("menus")
                 progress(90, 100, "Preparing display text...")
@@ -11660,6 +11723,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 reader, assets_dir, log, cancel, patched_fw=patched_gr,
                 grow_dir=grow_work, dest_is_device=dest_is_device,
                 shader=shader_prof, clips=clip_job,
+                **({"full_frame": full_job} if full_job is not None else {}),
                 **({"menu": menu_job} if menu_job is not None else {}))
             _merge_radium_overlays(radium_overlays, _t_ov)
             if menu_job is not None and not menu_job.ok:
@@ -13271,6 +13335,10 @@ def _build_record(original_path, output_path, assets_dir, parts, by_file,
     }
     if modes:
         rec["modes"] = modes
+    from . import clip_full_frame
+    ticked = clip_full_frame.load(assets_dir)
+    if ticked:
+        rec["full_frame"] = len(ticked)
     if card_size:
         # the class the output was grown to (card_size.py); *partitions*
         # stays the ORIGINAL's, which every in-place range was resolved in

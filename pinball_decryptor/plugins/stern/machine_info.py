@@ -20,12 +20,18 @@ import re
 #: row shows.  Its files come down only when asked for (:mod:`.stern_downloads`).
 GAME_CODE_PAGE = "https://www.sternpinball.com/support/game-code/"
 
-_SIDX = re.compile(r"^([a-z0-9_]+)-(\d+)_(\d+)_(\d+)"
+# A few Spike 1 builds are named with two numbers (``WWE-1_35.spk``): the third
+# is then 0.
+_SIDX = re.compile(r"^([a-z0-9_]+)-(\d+)_(\d+)(?:_(\d+))?"
                    r"(?:_spike[23])?(?:\.sidx)?$")
 # a download name anywhere on the page, JSON-escaped or not: the key is
 # preceded by a "/" (or "\/"), which [a-z0-9_] never spans
 _DOWNLOAD = re.compile(
-    r"([a-z0-9_]+)-(\d+)_(\d+)_(\d+)(_spike\d)?\.spk(?:\.zip)?\b")
+    r"([a-z0-9_]+)-(\d+)_(\d+)(?:_(\d+))?(_spike\d)?\.spk(?:\.zip)?\b")
+
+#: The names Stern spells two ways: a card image's, and the update's for the
+#: same game.  The update's is the one the page check goes by.
+_SAME = {"got_pro": "got", "ghostbusters": "ghostbusters_pro"}
 
 #: Key suffix -> the edition words Stern sells it under.  LE and Premium run
 #: the same code (the page lists both against one ``_le`` download).
@@ -36,7 +42,18 @@ _EDITIONS = (("_the_pin", "Home Edition"), ("_elg", "Home Edition"),
 _TITLES = {
     "james_bond_60th": "James Bond 007 60th Anniversary",
     "beatles": "The Beatles",
+    # Spike 1's, whose names are mostly initials
+    "got": "Game of Thrones",
+    "wn": "Whoa Nellie! Big Juicy Melons",
+    "wwe": "WWE WrestleMania",
+    "kiss": "KISS",
+    "can_crusher": "Can Crusher",
+    "heavy_metal": "Heavy Metal",
+    "transformers_pin": "Transformers The Pin",
 }
+
+#: Spike 1 releases whose plain name is the Pro.
+_PLAIN_PRO = ("got", "kiss", "wwe", "ghostbusters")
 
 
 def parse_sidx(sidx):
@@ -45,13 +62,15 @@ def parse_sidx(sidx):
     m = _SIDX.match((sidx or "").strip().lower().rsplit("/", 1)[-1])
     if not m:
         return None
-    return m.group(1), tuple(int(m.group(i)) for i in (2, 3, 4))
+    return m.group(1), tuple(int(m.group(i) or 0) for i in (2, 3, 4))
 
 
 def watch_key(key, spike3=False):
     """The key a release's newest build is kept under: its own, with
-    ``_spike3`` on the end for the Spike 3 board."""
+    ``_spike3`` on the end for the Spike 3 board, and one spelling for a
+    game Stern's two pages name apart."""
     key = (key or "").lower()
+    key = _SAME.get(key, key)
     # parity: Stern numbers its two boards' releases apart
     if spike3 and key and not key.endswith("_spike3"):
         key += "_spike3"
@@ -104,7 +123,8 @@ def release_info(sidx, known_keys=()):
         if key.endswith(suffix):
             base, edition = key[:-len(suffix)], words
             break
-    if not edition and key + "_le" in set(known_keys or ()):
+    if not edition and (key in _PLAIN_PRO
+                        or key + "_le" in set(known_keys or ())):
         edition = "Pro"
     return {"key": key, "version": list(version),
             "build": short_version(version), "title": _title(base),
@@ -129,7 +149,7 @@ def parse_game_code_page(text):
     newest = {}
     for m in _DOWNLOAD.finditer((text or "").lower()):
         key = watch_key(m.group(1), m.group(5) == "_spike3")
-        v = tuple(int(m.group(i)) for i in (2, 3, 4))
+        v = tuple(int(m.group(i) or 0) for i in (2, 3, 4))
         if v > newest.get(key, ()):
             newest[key] = v
     return newest

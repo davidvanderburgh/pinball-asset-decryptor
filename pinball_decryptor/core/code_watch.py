@@ -5,8 +5,9 @@ release it lists, so a machine's row can say "1.17 is out" with a link.
 Rules (the ticket's, and the shape of :mod:`.updater`'s own check):
 
 * read only: this module READS the page and follows no download on it.  A
-  Stern file comes down only when the owner presses Get on My machines
-  (PAD-2443, ``plugins/stern/stern_downloads.py``), never by itself;
+  file comes down only when the owner presses Get on My machines (PAD-2443
+  ``plugins/stern/stern_downloads.py``, PAD-2446 ``maker_downloads.py``),
+  never by itself;
 * once a day per manufacturer (a failed read tries again after a few hours),
   only while the owner has a machine of that make, and never when they have
   switched the check off;

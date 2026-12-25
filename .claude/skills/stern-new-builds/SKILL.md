@@ -120,10 +120,13 @@ then once with `--check`.
    made with the `newbuild/` rig jobs (`checkjob.sh`, `stamp.py`).
 2. `make_shipped_reads.py` (above) again, as the new port replaces the derived one, then
    `python scripts/make_stock_prints.py D:\Pinball\images\Stern\spike2`.
-3. Proven tables in `mode_project.py`, `menu_settings.PROVEN`,
+3. Godzilla only: `python scripts/make_clip_zooms.py <LE card.raw> <Pro card.raw>` with the new
+   cards, for the Video tab's zoom list (PAD-2440, about 5 minutes a build).
+   Then add the build to `BUILDS` in `tests/test_pad2440_clip_zooms.py`.
+4. Proven tables in `mode_project.py`, `menu_settings.PROVEN`,
    `sound_modes.PROVEN / TURN_PROVEN`, `mode_sounds.TITLES`.
-4. Tests: `test_stern_game_rules`, `test_stern_mode_runtime`, `test_stern_stock_modes`.
-5. Mind the November 2026 framework changes (coil record 0x70, renumbered
+5. Tests: `test_stern_game_rules`, `test_stern_mode_runtime`, `test_stern_stock_modes`.
+6. Mind the November 2026 framework changes (coil record 0x70, renumbered
    adjustments, video layout). See `docs/plans/pad1555_stern_nov_2026_builds.md`.
 
 ## 4. Docs and checks

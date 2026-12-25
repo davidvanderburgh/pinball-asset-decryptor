@@ -338,3 +338,10 @@ _machine_kinds.register(
     stock=_machine_info.STOCK,
     page=_machine_info.HUB, parse=_machine_info.parse_code_page,
     pages=_machine_info.PAGES, page_words="Dutch Pinball's game pages")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("dp", _machine_info.parse_code_files,
+                          _machine_info.HOSTS,
+                          none={"aaiw": "Dutch Pinball shares this file on another site's web page, "
+                                        "so PAD can't download it."})

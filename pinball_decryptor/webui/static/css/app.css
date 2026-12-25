@@ -627,6 +627,7 @@ html.still .toast-time { display: none; }
 .mach-getting { border-color: var(--accent-line); }
 .mach-getting.done { border-color: var(--ok); }
 .mach-getting .mono { overflow-wrap: anywhere; }
+.mach-getting .mach-got { white-space: pre-line; }
 .mach-getting .prog { width: 100%; }
 /* PAD-1585: the page's empty state - what a machine is and the ways to add one */
 .sx-mach-page .inner { gap: 22px; }

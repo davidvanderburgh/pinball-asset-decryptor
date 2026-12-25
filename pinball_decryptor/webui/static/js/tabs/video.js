@@ -40,6 +40,7 @@ const T = {
   // PAD-2440 (DoomWalrus666: "best size for every clip")
   bestSize: "Puts every replacement clip on at the biggest size that needs no more video memory than the original. For most clips that is the original's size. PAD shows what changes and asks first.",
   // PAD-2440 (DoomWalrus666: "seen full frame as they are intended")
+  zooms: "Saves a list of how far the game zooms each clip, in every part of the game that plays it.",
   fullFrame: "Shows the whole picture of every in-game clip. The game normally zooms in on many of them and cuts off the edges. Applies to the game's own clips too. Score panels still cover part of the screen. Off by default.",
   part: "Keeps only a stretch of a clip, and crops its picture to the slot's shape. Your own file is not changed.",
   notesHide: "Hides the notes about this clip (its size, its sound, where it plays) so the players get more room. Warnings stay in sight. PAD remembers your choice.",
@@ -256,8 +257,8 @@ function clock(pos, dur) {
 // Tk tree's minwidth.  Measured over every slot, not only the filtered view,
 // so typing in Search doesn't make the columns jump.
 const FIT_MAX = 480;
-const COL_MIN = { rel: 160, len: 46, res: 70, imp: 64, cur: 64, wri: 64, keep: 64, fmt: 80, aud: 70, org: 58, mark: 58, rep: 110, fit: 70, col: 56, conv: 60, modes: 110, seen: 120 };
-const HEADS = { rel: "Original Video", len: "Length", res: "Original", imp: "Imported", cur: "Current", wri: "Written", keep: "Imported size", fmt: "Format",
+const COL_MIN = { rel: 160, len: 46, res: 70, imp: 64, cur: 64, wri: 64, keep: 64, full: 56, fmt: 80, aud: 70, org: 58, mark: 58, rep: 110, fit: 70, col: 56, conv: 60, modes: 110, seen: 120 };
+const HEADS = { rel: "Original Video", len: "Length", res: "Original", imp: "Imported", cur: "Current", wri: "Written", keep: "Imported size", full: "Full frame", fmt: "Format",
                 aud: "Audio", org: "Origin", mark: "Mark", rep: "Replacement", fit: "Vs stock", col: "Color", conv: "Convert", modes: "Played in",
                 seen: "When it plays" };
 // Simon (2026-11-21): "another column (Probably audio, video, images and even text) to account for whether the
@@ -314,6 +315,7 @@ const colorTip = (r, cs) => (r.col_lock
 // The long-named columns share the width that is left over (more or less
 // of it); the others keep the width that fits them, so a narrow window
 // shortens names, never "MP4 h264 30fps" or a length.
+const FULL_TIP = "Shows the whole picture of this clip. The game normally zooms in on many clips and cuts off the edges. Works on the game's own clips and on yours. Off by default.";
 const FLEX = ["rel", "rep", "modes", "seen"];
 const ROW_H = 34;
 const isWaiting = (r) => !!r.w;      // PAD-2280: its file is still to come
@@ -1248,6 +1250,7 @@ export default function VideoTab() {
           ? { label: `Clear ${info.targets} replacement${info.targets === 1 ? "" : "s"} in this selection`, onClick: () => call("video.clear", rels) }
           : { label: "No replacements in this selection", disabled: true },
         info.sharp && { label: info.sharp.label, onClick: () => call("video.set_sharpen", rels, info.sharp.on) },
+        info.ff && { label: info.ff.label, title: FULL_TIP, onClick: () => call("video.set_full_clips", rels, info.ff.on) },
         info.csave && { sep: true },
         info.csave && { label: info.csave, title: T.csave, onClick: () => call("video.colour_save", rels) },
         { sep: true }, marked(rels),
@@ -1263,6 +1266,7 @@ export default function VideoTab() {
       { label: "Compare side by side", onClick: () => openCompare([rel]) },
       info.see && { label: info.see.label, title: info.see.tip, onClick: () => call("video.see_game", rel) },
       info.sharp && { label: info.sharp.label, onClick: () => call("video.set_sharpen", [rel], info.sharp.on) },
+      info.ff && { label: info.ff.label, title: FULL_TIP, onClick: () => call("video.set_full_clips", [rel], info.ff.on) },
       info.can_clear && { sep: true },
       info.can_clear && { label: "Clear replacement", onClick: () => call("video.clear", [rel]) },
       info.stern && info.scenes && { sep: true },
@@ -1342,6 +1346,8 @@ export default function VideoTab() {
   const modesCol = !!(md.ready && (md.list || []).length);
   // PAD-1232: Vs stock, once a clip has a replacement to compare
   const fitCol = allRows.some((r) => r.fit);
+  // PAD-2440: Full frame, on a card whose game can show one clip whole
+  const fullCol = allRows.some((r) => r.ff != null);
   // a dragged column's width, never under its minimum
   const onResize = (out) => {
     const w = {};
@@ -1403,6 +1409,10 @@ export default function VideoTab() {
           : html`<input type="checkbox" class="vid-keep" checked=${!!r.k} aria-label="Imported size: keep your clip's own size"
               ...${tip(r.kb ? { head: KEEP_TIP, lines: ["This clip goes on at its best size."] } : r.k_risk ? { head: KEEP_TIP, lines: [{ text: r.k_risk, tone: "warn" }] } : KEEP_TIP)}
               onClick=${(e) => { e.stopPropagation(); e.preventDefault(); if (e.detail > 1) return; call("video.set_keep", r.rel, !r.k); }} />`) },
+    fullCol && { key: "full", label: "Full frame", width: width("full"), cls: "vid-keepcell", title: FULL_TIP,
+      render: (r) => (r.ff == null ? "" : html`<input type="checkbox" class="vid-keep" checked=${!!r.ff} disabled=${r.ff_all || running}
+        aria-label="Full frame: show the whole picture of this clip" ...${tip(r.ff_all ? { head: FULL_TIP, lines: ["Full frame for all clips is on."] } : FULL_TIP)}
+        onClick=${(e) => { e.stopPropagation(); e.preventDefault(); if (e.detail > 1) return; call("video.set_full_clips", [r.rel], !r.ff); }} />`) },
     fitCol && { key: "fit", label: "Vs stock", width: width("fit"), num: true, sort: "fit", title: FIT_TIP,
       render: (r) => (r.fit
         ? html`<span class=${cx("vid-fit", r.fit_cls === "on" ? "acc-ink" : "dim")}
@@ -1529,6 +1539,7 @@ export default function VideoTab() {
         title=${"More: Export CSV, Export compare report, " + (s.color_offered ? "Save clips with their color profiles…, " : "") + "Clear replacements…, Save / load settings" + (s.var_share ? ", Save / load random clips" : "") + (s.quality_report ? ", " + ((s.words || {}).check_menu || "Check card…") : "")}
         onClick=${(e) => openMenu(e.currentTarget, [
           { label: "Export CSV", icon: "download", title: T.csv, onClick: () => call("video.export_csv") },
+          s.full_frame ? { label: "Export zoom list (CSV)…", icon: "download", title: T.zooms, onClick: () => call("video.export_zooms") } : null,
           { label: "Export compare report (CSV)…", icon: "download", title: T.compareCsv, disabled: s.report_busy,
             onClick: () => call("video.export_compare") },
           s.color_offered ? { label: "Save clips with their color profiles…", icon: "download", title: T.csaveAll,
@@ -1579,7 +1590,7 @@ export default function VideoTab() {
             onChange=${(v) => call("video.set_trim", v)} />
           ${s.best_supported && (s.words || {}).best_tick !== false ? html`<${Check} checked=${s.best_quality} label="Best quality" title=${s.best_tip} cls="small"
             onChange=${(v) => call("video.set_best_quality", v)} />` : null}
-          ${s.full_frame ? html`<${Check} checked=${s.full_frame.on} label="Full frame" title=${T.fullFrame} cls="small" disabled=${running}
+          ${s.full_frame ? html`<${Check} checked=${s.full_frame.on} label="Full frame for all clips" title=${T.fullFrame} cls="small" disabled=${running}
             onChange=${(v) => call("video.set_full_frame", v)} />` : null}
           <${Check} checked=${s.gpu && s.gpu_ok !== false} label="Use graphics card" title=${s.gpu_tip} cls="small" disabled=${s.gpu_ok === false}
             onChange=${(v) => call("video.set_gpu", v)} />

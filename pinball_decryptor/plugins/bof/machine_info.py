@@ -21,6 +21,7 @@ import os
 import re
 
 from ...core import lineage
+from ...core.maker_downloads import address_at, note, versions
 
 #: BoF's code-update hub: the link a row shows when its title has no page.
 SUPPORT_PAGE = "https://shop.kollectfun.com/code-update/"
@@ -50,7 +51,7 @@ STOCK = {
 }
 
 _SIDX = re.compile(r"^([a-z0-9]+)-(\d{4})\.(\d{2})\.(\d{2})$")
-_ZIP_LINK = re.compile(r"bof_([a-z0-9]+)_(20\d\d)(\d\d)(\d\d)\.zip")
+_ZIP_LINK = re.compile(r"bof_([a-z0-9]+)_(20\d\d)(\d\d)(\d\d)\.zip", re.I)
 _DDI_ROOT = re.compile(r"_(20\d\d)\.(\d\d)\.(\d\d)\.img\.root-")
 
 
@@ -134,19 +135,33 @@ def fun_print(path):
             "official": bool(stock) and stock == pr, "manufacturer": "bof"}
 
 
-def parse_code_page(text):
-    """``{key: (y, m, d)}``: the newest build every BoF code-update page
-    links, from its zip's name."""
-    newest = {}
-    for m in _ZIP_LINK.finditer((text or "").lower()):
-        key = _ZIP_CODES.get(m.group(1))
+#: BoF keeps its updates on Dropbox, which sends the file from a server of
+#: its own (a new, short-lived address each time)
+HOSTS = ("www.dropbox.com", ".dl.dropboxusercontent.com")
+
+
+def _file_url(url):
+    """The address that sends the file itself: the page's (``dl=0``) opens a
+    web page about it."""
+    return re.sub(r"([?&])dl=0\b", r"\1dl=1", url)
+
+
+def parse_code_files(text):
+    """``{key: ((y, m, d), [addresses])}``: the newest build every BoF
+    code-update page links, from its zip's name."""
+    found = {}
+    for m in _ZIP_LINK.finditer(text or ""):
+        key = _ZIP_CODES.get(m.group(1).lower())
         if key is None:
             continue
         try:
             v = datetime.date(*(int(m.group(i)) for i in (2, 3, 4)))
         except ValueError:
             continue
-        v = (v.year, v.month, v.day)
-        if v > newest.get(key, ()):
-            newest[key] = v
-    return newest
+        note(found, key, (v.year, v.month, v.day),
+             _file_url(address_at(text, m.start())))
+    return found
+
+
+def parse_code_page(text):
+    return versions(parse_code_files(text))

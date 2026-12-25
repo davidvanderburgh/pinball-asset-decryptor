@@ -15088,5 +15088,17 @@
 "the machine runs {}": "la máquina usa {}",
 "{} from Stern to this computer. You pick the card image, or the update for a USB stick.": "{} de Stern a este ordenador. Eliges la imagen de tarjeta o la actualización para una memoria USB.",
 "{} is downloaded. My machines (top bar) puts it on the machine.": "{} se ha descargado. Mis máquinas (barra superior) lo pone en la máquina.",
-"{} is still downloading. Let it finish, or cancel it first.": "{} todavía se está descargando. Deja que termine o cancélalo antes."
+"{} is still downloading. Let it finish, or cancel it first.": "{} todavía se está descargando. Deja que termine o cancélalo antes.",
+"Moves this machine's sounds, pictures, clips, text, settings and modes onto {}'s {} and builds it. PAD downloads the new {} from {}, or you pick one you have.": "Pasa los sonidos, imágenes, clips, textos, ajustes y modos de esta máquina a la versión de {}: {}, y la compila. PAD descarga el archivo nuevo ({}) de {}, o eliges uno que ya tengas.",
+"Download from {}": "Descargar de {}",
+"Download {} from {}…": "Descargar {} de {}…",
+"Downloads {} {} from {} into a folder you pick.": "Descarga {} {} de {} en una carpeta que elijas.",
+"Use a file I have…": "Usar un archivo que tengo…",
+"Make USB install stick": "Crear memoria USB de instalación",
+"Puts this download on a USB stick under the name the machine looks for, and shows the steps at the machine.": "Copia esta descarga en una memoria USB con el nombre que busca la máquina y muestra los pasos en la máquina.",
+"Opens the stick writer with this download picked. The machine installs the new version from the stick.": "Abre la grabación de la memoria USB con esta descarga elegida. La máquina instala la versión nueva desde ella.",
+"Asking {} what is out…": "Preguntando a {} qué hay disponible…",
+"Pick a folder for the download": "Elige una carpeta para la descarga",
+"{}'s newest build of {} is {}, and the machine already has it.": "La versión más nueva de {} para {} es {}, y la máquina ya la tiene.",
+"{}'s page has no file of {} to download right now.": "La página de {} no tiene ahora ningún archivo de {} para descargar."
 }

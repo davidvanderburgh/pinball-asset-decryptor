@@ -236,6 +236,7 @@ def _tab():
 
 def test_the_build_runs_each_step_and_says_where_the_card_is(tmp_path, monkeypatch):
     from pinball_decryptor.webui import multiboot_core as mbc
+    monkeypatch.setattr(mbc._mac, "enabled", lambda: False)     # on a Mac the steps would start Docker first (PAD-2321)
     seen = {}
 
     def fake(form, out, media, cwd=None, test_specs=None, p3_mib=0):
@@ -257,6 +258,7 @@ def test_the_build_runs_each_step_and_says_where_the_card_is(tmp_path, monkeypat
 
 def test_a_failed_step_says_which_and_why(tmp_path, monkeypatch):
     from pinball_decryptor.webui import multiboot_core as mbc
+    monkeypatch.setattr(mbc._mac, "enabled", lambda: False)     # on a Mac the steps would start Docker first (PAD-2321)
     monkeypatch.setattr(mbc, "testcard_commands", lambda *a, **k: [
         ("prepare", [sys.executable, "-c", "import sys; print('selectmedia: refused: no ffmpeg'); sys.exit(2)"])])
     tab = _tab()

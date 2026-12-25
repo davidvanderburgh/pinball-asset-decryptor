@@ -63,12 +63,12 @@ def test_a_second_push_replaces_the_first_and_the_last_one_finishes():
 
 def test_a_merge_after_a_release_leaves_its_macos_jobs_running():
     assert _replay([RELEASE, MERGE, MERGE]) == {
-        (1, MAC, 1), (1, MAC, 2), (3, LINUX, 1)}
+        (1, MAC, 1), (1, MAC, 2), (1, MAC, 3), (3, LINUX, 1)}
 
 
 def test_the_next_release_replaces_the_last_ones_macos_jobs():
     assert _replay([RELEASE, MERGE, RELEASE]) == {
-        (3, MAC, 1), (3, MAC, 2), (3, LINUX, 1)}
+        (3, MAC, 1), (3, MAC, 2), (3, MAC, 3), (3, LINUX, 1)}
 
 
 def test_manual_runs_and_reruns_are_left_alone_and_cancel_nothing():

@@ -66,7 +66,7 @@ def main(title, out):
                           "hud = yes", "multiball = 2", "multiball_until = last_ball", "game_sounds = none"])
     mode("3_quiet.mode", ["name = STOPPED", "start = " + quiet, "shots = " + shot, "points = 1000", "seconds = 12",
                           "game_sounds = speech", "music_duck = none", "panel_at = 56 56 40 38"] +
-         (["picture = lit.png", "picture_at = 0 0 100 100", "hud = yes"] if title == "ultraman" else []))
+         (["picture = lit.png", "picture_at = 0 0 100 100", "hud = yes"] if title in ("ultraman", "bj") else []))
     mode("4_wizard.mode", ["name = WIZARD", "start_all = %s,%s" % (one, two) if port.get("engine") != "proc" else
                            "start_all = %s %s" % (one, two), "start_at = " + wiz, "start_once = game", "seconds = 15",
                            "shots = " + shot, "points = 1000",

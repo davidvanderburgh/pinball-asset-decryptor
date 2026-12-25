@@ -289,3 +289,18 @@ def test_the_godot_runtime(tmp_path):
     r = run(["--headless", "--path", path(str(tmp_path)), "--script", "res://main.gd"])
     assert (tmp_path / "out.txt").is_file(), r.stdout[-1500:] + r.stderr[-1500:]
     same((tmp_path / "out.txt").read_text(), want)
+
+
+def test_jersey_jack_menu_never_taller_than_the_screen():
+    """Twelve lines at their own size are 114 % of the screen: the heading and the button line ran off it."""
+    from pathlib import Path
+    from pinball_decryptor.plugins.jjp import screen_layout as sl
+    c = (Path(__file__).resolve().parent.parent / "tools" / "jjp_emu" / "jjpmodes.c").read_text(encoding="utf-8")
+    assert "ph > H * %.2ff" % sl._MENU_MOST in c and "s = H * %.2ff / ph" % sl._MENU_MOST in c
+    for n in range(1, 13):
+        d = sl.menu_defaults(n)
+        x, y, w, h = d["game_type_at"]
+        assert y >= 0 and y + h <= 100, n
+        x, y, w, h = d["game_type_hint_at"]
+        assert y + h <= 100, n
+    assert sl.menu_defaults(4)["game_type_at"][3] == 54.0       # a short menu keeps its size

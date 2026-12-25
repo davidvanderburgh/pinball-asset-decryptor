@@ -1,6 +1,7 @@
 """PAD-2372 screenshots: the Start menu tab on the makers whose modes sit in a title's mode folder.
 
-    python scripts/shot_pad2372.py <repo> <out dir> [--prefix before|after] [--only jjp|spooky|pb|pinheck]
+    python scripts/shot_pad2372.py <repo> <out dir> [--prefix before|after] [--only jjp|spooky|pb]
+                                    [--motion]
 
 Serves <repo> on scratch settings and scratch mode folders. Before: the Make group of the maker's left menu, with no
 Start menu. After: the tab, with a layout set through its own calls. Nothing is written to a card.
@@ -27,6 +28,76 @@ CARDS = {
 MODES = ("First Shot", "Lane Rush", "Ramp Frenzy", "Last Call", "Quiet One")
 ROWS = ("0 mode %(lane_rush)s | RUSH HOUR", "0 folder | MULTIBALLS", "1 mode %(first_shot)s",
         "1 mode %(last_call)s | THE LAST CALL", "0 mode %(ramp_frenzy)s", "0 hide mode %(quiet_one)s")
+
+
+CURSOR = """() => { const c = document.createElement('div');
+  c.style.cssText = 'position:fixed;z-index:99999;pointer-events:none;width:0;height:0;left:0;top:0;'
+    + 'border:solid transparent;border-width:0 9px 16px 0;border-left:0;filter:drop-shadow(0 0 1px #000);';
+  c.innerHTML = '<svg width="16" height="22" style="position:absolute"><path d="M1 1v16l4-4 3 7 3-1-3-7h5z" fill="#fff" stroke="#000"/></svg>';
+  document.body.append(c);
+  for (const t of ['pointermove', 'mousemove', 'drag', 'dragover'])
+    addEventListener(t, (e) => { if (e.clientX || e.clientY) { c.style.left = e.clientX + 'px'; c.style.top = e.clientY + 'px'; } }, true); }"""
+
+
+def film(page, path):
+    """RAMP FRENZY dragged into the folder, then the preview walked into it: the page's own frames, at their own times."""
+    import base64
+    import io
+    from PIL import Image
+    frames = []
+    cdp = page.context.new_cdp_session(page)
+
+    def got(e):
+        frames.append((e["metadata"]["timestamp"], base64.b64decode(e["data"])))
+        cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]})
+    cdp.on("Page.screencastFrame", got)
+    page.evaluate(CURSOR)
+    mid = lambda loc: (lambda b: (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2))(loc.bounding_box())   # noqa: E731
+
+    def glide(to, ms=600):
+        x0, y0 = at[0]
+        for k in range(1, 25):
+            f = k / 24
+            f = f * f * (3 - 2 * f)
+            page.mouse.move(x0 + (to[0] - x0) * f, y0 + (to[1] - y0) * f)
+            page.wait_for_timeout(ms / 24)
+        at[0] = to
+    at = [(560.0, 640.0)]
+    page.mouse.move(*at[0])
+    cdp.send("Page.startScreencast", {"format": "png", "everyNthFrame": 1})
+    page.wait_for_timeout(700)
+    grips = page.locator(".sm-grip")
+    glide(mid(grips.nth(4)))
+    page.wait_for_timeout(250)
+    page.mouse.down()
+    x, y = mid(grips.nth(3))
+    glide((x + 26, y - 8), 900)
+    page.wait_for_timeout(500)
+    page.mouse.up()
+    page.wait_for_timeout(1200)
+    for name, times in (("Right flipper", 2), ("Both", 1), ("Right flipper", 2), ("Start", 1), ("Both", 1)):
+        b = page.get_by_role("button", name=name, exact=True)
+        glide(mid(b), 450)
+        for _ in range(times):
+            page.mouse.click(*at[0])
+            page.wait_for_timeout(750)
+    page.wait_for_timeout(900)
+    cdp.send("Page.stopScreencast")
+    end = time.time()
+    ims, ms = [], []
+    for k, (t, png) in enumerate(frames):
+        gap = round(((frames[k + 1][0] if k + 1 < len(frames) else end) - t) * 100) * 10
+        if ims and ms[-1] < 40:            # GIF players slow down frames shorter than this
+            ms[-1] += gap
+            ims[-1] = png
+            continue
+        ims.append(png)
+        ms.append(max(gap, 10))
+    pics = [Image.open(io.BytesIO(p)).convert("RGB") for p in ims]
+    w, h = pics[0].size
+    pics = [p.crop((round(w * .16), round(h * .05), w, round(h * .8))).quantize(96, dither=Image.Dither.NONE) for p in pics]
+    pics[0].save(path, save_all=True, append_images=pics[1:], duration=ms, loop=0, optimize=True)
+    print("film:", len(pics), "frames", sum(ms), "ms", os.path.getsize(path) // 1024, "KB", flush=True)
 
 
 def shoot(repo, out, maker, prefix, pw, size=(1440, 1000)):
@@ -73,6 +144,8 @@ def shoot(repo, out, maker, prefix, pw, size=(1440, 1000)):
         page.wait_for_function("window.__padReady === true", timeout=60000)
         time.sleep(4)
         page.screenshot(path=os.path.join(out, "%s_start-menu-%s.png" % (prefix, maker)))
+        if "--motion" in sys.argv:
+            film(page, os.path.join(out, "%s_start-menu-%s-motion.gif" % (prefix, maker)))
         print(maker, "page errors:", errors, flush=True)
         browser.close()
     finally:

@@ -8218,6 +8218,8 @@ static void draw_menu(void)
     if (gtl.has_at) {
         x0 = gtl.at[0] * W / 100; x1 = x0 + gtl.at[2] * W / 100; y0 = gtl.at[1] * H / 100;
         s = gtl.at[3] * H / 100 / ph; ph *= s; rowh *= s;
+    } else if (ph > H * 0.96f) {     /* a full window of lines is taller than the screen: the whole menu shrinks to fit */
+        s = H * 0.96f / ph; ph *= s; rowh *= s; y0 = (H - ph) / 2;
     }
     float y1 = y0 + ph, cx = (x0 + x1) / 2, in = (x1 - x0) * 0.054f;
     if (gtl.pic_bmp && al.ok) draw_fit(gtl.pic_bmp, gtl.pic_w, gtl.pic_h, gtl.pic_at, W, H);   /* under the panel */

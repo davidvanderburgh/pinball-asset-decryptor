@@ -91,6 +91,7 @@ if [ $MULTI = 1 ]; then
     B=$CGC_RIG/home/pad_boot
     cp -al "$(realpath "$BUILD/pad_boot")" "$B"
     mkdir -p "$NV/pad_boot_nv"
+    rm -rf "$B/nv"                      # a built card has an empty one
     ln -s "$NV/pad_boot_nv" "$B/nv"
     for v in "$B"/*/"$PROG"; do
         [ -f "$v" ] && v=$(dirname "$v") && keep_files "$v" "$NV/$(basename "$v")"

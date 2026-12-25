@@ -299,8 +299,9 @@ def _s1v():
 
 
 def _same_program(raw, port):
-    want = port.get("program_sha256")
-    if want and hashlib.sha256(raw).hexdigest() != want:
+    # the card's own program, or the emulator's copy of it (s1patch.py changes a few bytes there)
+    want = [port[k] for k in ("card_sha256", "program_sha256") if port.get(k)]
+    if want and hashlib.sha256(raw).hexdigest() not in want:
         raise Refused("this game program is not %s %s's stock one (a different version, or grown already)"
                       % (port.get("title"), port.get("version")))
 

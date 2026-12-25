@@ -56,7 +56,20 @@ sounds from** points at the title's extract folder: a game's `se_X` is the
 extract's `X.wav` (2,690 of Wonka's 2,723 match). A mode's own sound, music,
 picture and video files go in that folder (**Open the mode folder**); the sound
 keys then offer them beside the game's sounds, and the **Picture and video** group
-and the music key pick from them (PAD-1352). **Build** runs `mkjjpmodes.py
+and the music key pick from them (PAD-1352).
+
+**Save, load and copy** (PAD-2485, every maker's Modes page but Stern's, which has its own):
+a mode or all of a title's modes go into one `.zip` with the files they name, their blocks,
+C++, notes and folders, and load back beside the modes already there. **Copy this mode to
+another game** does the same between two titles, of any two makers: every key the other
+runtime reads is kept, a switch, lamp or sound it has no equal of is dropped and listed, and
+a clip is converted to the format that game plays. `core/mode_files.py` does all of it.
+**Cut from a video** on the form makes a clip, a sound or a picture from a video file, in the
+title's own format (`core/film_modes.py`: webm on JJP and Spooky's Unity games, ogv on Legends
+of Tera and BoF, mp4 on PB, AP and Rick and Morty; sound only on The Big Lebowski and Alice
+Cooper). The cut lands in the mode folder as `filmcut_*`.
+
+**Build** runs `mkjjpmodes.py
 build` as root in the app's Linux on the stock ISO it finds beside the Select card
 pick (or `D:\Pinball\images\JJP`), with its scratch in
 `/var/tmp/pad_jjpmodes_work`; Cancel stops it inside Linux, where it unmounts and

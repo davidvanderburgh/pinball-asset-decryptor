@@ -689,7 +689,10 @@ func _media(m: Dictionary, on: bool) -> void:
 		var vp := VideoStreamPlayer.new()
 		vp.stream = v
 		vp.expand = true
-		vp.loop = m["video_loop"]
+		if "loop" in vp:
+			vp.loop = m["video_loop"]
+		elif m["video_loop"]:   # PAD-2485: parity: Godot 4.1 (Looney Tunes) has no loop on its video player
+			vp.finished.connect(_video_again.bind(vp))
 		vp.volume_db = -80.0                         # silent, as on JJP
 		layer_in.add_child(vp)
 		vp.play()
@@ -713,6 +716,16 @@ func _media(m: Dictionary, on: bool) -> void:
 			tr.position -= off
 			m["media"].append(tr)
 			plog("%s: picture %s (%dx%d) on the screen at %s" % [m["name"], m["picture"], img.get_width(), img.get_height(), m["picture_at"]])
+
+
+# PAD-2485: a mode's looped video from its start again, with a fresh stream: an old Godot's ended one stays blank
+func _video_again(vp: VideoStreamPlayer) -> void:
+	if not is_instance_valid(vp) or not vp.is_inside_tree() or not vp.stream is VideoStreamTheora:
+		return
+	var v := VideoStreamTheora.new()
+	v.file = vp.stream.file
+	vp.stream = v
+	vp.play()
 
 
 # fitted in the box (x y w h, percent of the screen), its shape kept, centred

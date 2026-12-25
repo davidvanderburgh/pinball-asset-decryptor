@@ -243,6 +243,7 @@ _SHOT_TIP_PLAIN = ("Sounds the machine plays when a shot is hit while one of the
 #: PAD-945: the most of them (sound_modes.SHOT_MAX)
 _SHOT_MAX = 32
 
+from ...core import audio_balance, audio_profile
 from .. import compat, see_in_game
 from ..shellx_common import open_dialog, reveal_menu_label, reveal_picked
 from ..find_originals import FindOriginalsMixin
@@ -413,12 +414,12 @@ LOUDNESS_CHOICES = (
     ("match", "Match the sound being replaced (default)"),
     ("full", "Normalize each replacement to full scale"),
 )
-#: the only Advanced settings a SAM or Spike 1 build reads (PAD-588); their
-#: "full" turns the match off and keeps the replacement's own level
+#: the only Advanced settings a build other than Spike 2's reads (PAD-588)
 ADV_LOUDNESS_KEYS = ("loudness", "loudness_db")
-LOUDNESS_CHOICES_OWN = (
-    ("match", "Match the sound being replaced (default)"),
-    ("full", "Keep each replacement's own level"),
+#: PAD-2486: every maker normalizes; all but Spike 2 and Spike 3 can also
+#: leave a replacement at the level it was made
+LOUDNESS_CHOICES_OWN = LOUDNESS_CHOICES + (
+    ("own", "Keep each replacement's own level"),
 )
 HEAD_CHOICES = (
     ("encode", "Re-encode from the first sample (default)"),
@@ -777,13 +778,12 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         # their Loop / Full one, and the Advanced dialog's loudness row alone
         staged = bool(getattr(caps, "audio_level_at_staging", False))
         self._level_staged = staged
-        # PAD-2145: Spike 3's encoder reads the loudness row alone, but its
-        # "full" normalizes to the peak cap as Spike 2's does, and Profile vs
-        # stock reads its idx files the same way
-        # parity: Spike 3 normalizes like Spike 2; other makers do not
-        self._adv_norm = self._adv_full or (
+        # PAD-2486: every maker normalizes to full scale, and every one but
+        # these two can also keep a replacement's own level
+        # parity: the Spike 2 and Spike 3 encoder has no own-level mode
+        self._adv_own = not (
             mfr.key == "stern"
-            and getattr(mfr, "current_era", "spike2") == "spike3")
+            and getattr(mfr, "current_era", "spike2") in ("spike2", "spike3"))
         self.set(col=col, req_cap=False, req_note="",
                  level_cap=bool(getattr(caps, "audio_level_offset", False)),
                  level_staged=staged,
@@ -791,7 +791,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                  is not None,
                  # parity: Advanced levers need the Stern encoder or leveling at staging
                  adv_cap=(mfr.key == "stern" or staged), adv_full=self._adv_full,
-                 adv_profile=self._adv_norm,
+                 adv_profile=audio_profile.offered(mfr),
                  sel=[],
                  pex=mfr.finds_partition_files(),
                  profile_busy=False)
@@ -3953,8 +3953,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         """``(how the build levels replacements, the project-wide offset)``."""
         from ...core import audio_balance as AB
         adv = self._advanced or {}
-        how = AB.MATCH if adv.get("loudness", "match") == "match" else (
-            AB.FULL if getattr(self, "_adv_norm", getattr(self, "_adv_full", True)) else AB.OWN)
+        how = AB.level_how(adv, own=getattr(self, "_adv_own", False))
         try:
             project = int(float(adv.get("loudness_db") or 0))
         except (TypeError, ValueError):
@@ -7649,8 +7648,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         # settings.json carries is gone with its checkbox (PAD-843)
         cfg.update({k: v for k, v in self._advanced.items()
                     if v is not None and k in ADV_DEFAULTS})
-        if cfg.get("loudness") not in dict(LOUDNESS_CHOICES):
-            cfg["loudness"] = "match"
+        own = getattr(self, "_adv_own", False)
+        cfg["loudness"] = audio_balance.level_how(self._advanced, own=own)
         if cfg.get("head_mode") not in dict(HEAD_CHOICES):
             cfg["head_mode"] = "encode"
         if cfg.get("leadout") not in dict(LEADOUT_CHOICES):
@@ -7659,12 +7658,11 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         cfg["slot_seed_db"] = cfg.get("slot_seed_db") or 65
         cfg["experiment_idxs"] = str(cfg.get("experiment_idxs") or "")
         full = getattr(self, "_adv_full", True)
-        norm = getattr(self, "_adv_norm", full)
         return {"cfg": cfg, "defaults": dict(ADV_DEFAULTS), "full": full,
-                "norm": norm,
+                "own": own,
                 "loudness": [{"value": k, "label": v}
-                             for k, v in (LOUDNESS_CHOICES if norm
-                                          else LOUDNESS_CHOICES_OWN)],
+                             for k, v in (LOUDNESS_CHOICES_OWN if own
+                                          else LOUDNESS_CHOICES)],
                 "head": [{"value": k, "label": v} for k, v in HEAD_CHOICES],
                 "leadout": [{"value": k, "label": v}
                             for k, v in LEADOUT_CHOICES]}
@@ -7685,6 +7683,14 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
                         str(cfg.get("experiment_idxs") or "")
                         .replace(";", ",").split(",")
                         if t.strip().isdigit())
+        loud = cfg.get("loudness")
+        if loud not in dict(LOUDNESS_CHOICES_OWN):
+            loud = "match"
+        if (loud == "full" and not getattr(self, "_adv_own", False)
+                and audio_balance.level_how(self._advanced) == "own"):
+            # Spike 2 and Spike 3 show the other makers' "own" as full scale:
+            # OK on their dialog leaves it alone
+            loud = "own"
         out = {
             "head_mode": cfg.get("head_mode") if cfg.get("head_mode")
             in dict(HEAD_CHOICES) else "encode",
@@ -7694,8 +7700,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             "experiment_idxs": idxs,
             "slot_seed": bool(cfg.get("slot_seed")),
             "slot_seed_db": num(cfg.get("slot_seed_db"), 40, 90, 65),
-            "loudness": cfg.get("loudness") if cfg.get("loudness")
-            in dict(LOUDNESS_CHOICES) else "match",
+            "loudness": loud, "loudness_v": audio_balance.HOW_VERSION,
             "loudness_db": num(cfg.get("loudness_db"), -12, 12, 0),
         }
         self._advanced = out
@@ -7715,8 +7720,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if not assets:
             compat.messagebox.showinfo(
                 "Profile vs stock",
-                "Scan an extract folder on the Audio tab first — the report "
-                "characterizes the sounds in that folder.")
+                "Scan an extract folder on the Audio tab first. The report "
+                "measures the sounds in that folder.")
             return False
         cb = self.window.cb.get("on_audio_profile")
         if cb is not None:

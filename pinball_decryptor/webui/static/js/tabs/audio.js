@@ -50,7 +50,7 @@ const T = {
   // PAD-2124: a maker whose card has no menu row for the profiles
   profileStaged: "Picks the audio profile this tab shows and changes. Each profile has its own loudness and EQ for every sound. The card is built with the profile shown here, so pick the one for the machine before you write.",
   profileRenameStaged: "Names the profile shown.",
-  advLoud: "Sets how loud every replacement plays: matched to the sound it replaces (the default) or kept at its own level, with a dB offset for the whole build on top.",
+  advLoud: "Sets how loud every replacement plays. By default each one matches the sound it replaces. You can also turn the whole build up or down.",
   profileDelete: "Deletes the profile shown, with its loudness and EQ. Profile 1 stays.",
   intro: "Assign a replacement track to any slot — almost any audio format is accepted and auto-converted — then build the update on the Write tab.",
   folder: "The project folder — shared by every tab. It is set on the Extract tab. Click to open it.",
@@ -70,7 +70,7 @@ const T = {
   seq: "When a clip finishes, select and play the next row in the list, following whatever sort, search and Type filter are showing.\n\nStops at the end of the list, and any ■ (or clicking another row) stops it.",
   subst: "While playing sequentially, a row that has a replacement (picked now, or already changed on disk) plays the replacement instead of the original — the whole list sounds the way the built card will.\n\nSo anything that still sounds stock is a clip you haven't replaced yet.\n\nIt applies to the ▶ buttons too: with this ticked, pressing ▶ under Original on a row you have replaced plays your replacement, so what you hear is always what the card will play.\n\nTicking this turns on \"Play sequentially\" as well.",
   adv: "Fine-tune how replacements are encoded: experimental head/tail block handling and the anti-pop codec seed — plus machine-render preview WAVs on Build.\n\nThese are levers for chasing clicks heard on the real machine. Defaults match the standard behavior.\n\nA * on the button means at least one option is currently OFF its default (they persist between sessions) — open the dialog to see which, or to set everything back.",
-  profile: "Characterize every sound in the scanned extract folder — lead-in, fade-out, peak/RMS level, DC offset, spectral brightness — and flag replacements that deviate from the game's own callout style. Writes audio_profile.csv into the extract folder.",
+  profile: "Measures every sound in the project: its level, how fast it starts and stops, and how bright it is. Flags replacements that stand out from the sounds they replace. Saves the numbers as audio_profile.csv in the project folder.",
   loop: "Loop this replacement in-game.\n\nThese music stems normally play once — there's no built-in loop — so a replacement that's shorter than the original goes silent partway through its mode. Ticking Loop bakes a forward-loop flag into the rebuilt audio (the same loop_mode flag Godot's importer would set), so the engine repeats your clip to fill the mode; the game stops or fades it on the next song change.\n\nDefaults ON for tracks with \"LOOP\" in the name (the mode music). Leave it OFF for one-shot sound effects and callouts.",
   cutOne: "This replacement is cut to the length of the sound it replaces when you Write. Its music mode files are cut the same way. Right-click the row to untick it.",
   cut: "Cut every replacement that runs longer than the sound it replaces to that sound's length when you Write, instead of playing it whole.\n\nMusic mode files are cut to their sound's length the same way, and so are files in turn or at random. A song the game plays in parts is cut to the whole song's length.\n\nA shorter replacement still ends at its own length.\n\nTo cut only some replacements, leave this unticked, right-click them and tick Cut to the original's length.",
@@ -694,11 +694,9 @@ function AdvancedModal({ data, onClose }) {
   const plat = (state.write || {}).platform;
   const mac = plat ? plat === "darwin" : /Mac/.test(navigator.platform || "");
   const ok = () => { onClose(); call("audio.advanced_set", cfg); };
-  // SAM and Spike 1 builds read only the loudness row (PAD-588): the rest
+  // builds other than Spike 2's read only the loudness row (PAD-588): the rest
   // are Spike 2 encoder levers, left as they are when restoring from here
   const full = data.full !== false;
-  // PAD-2145: Spike 3 reads the loudness row alone, and normalizes as Spike 2 does
-  const norm = full || data.norm === true;
   const defaults = () => setCfg((c) => ({ ...c, loudness: "match", loudness_db: 0,
     ...(full ? { head_mode: "encode", leadout: "silence", previews: false,
       experiment_idxs: "", slot_seed: false, slot_seed_db: 65 } : {}) }));
@@ -713,10 +711,9 @@ function AdvancedModal({ data, onClose }) {
       <div class="row wrap"><span class="lbl nw">Replacement loudness:</span>
         <${Select} value=${cfg.loudness} options=${data.loudness} onChange=${put("loudness")} width=${340} />
         <span class="lbl">then</span>${num("loudness_db", -12, 12, 1)}<span class="lbl">dB</span></div>
-      ${full || !norm ? null : html`<p class="aud-expl">This row moves every replacement in the build together. For one clip on its own, use the "Loudness for this clip" box beside the Replacement preview; its dB adds to this one.
+      ${full ? null : html`<p class="aud-expl">This row moves every replacement in the build together. For one clip on its own, use the "Loudness for this clip" box beside the Replacement preview; its dB adds to this one.
 By default each replacement is matched to the loudness of the sound it replaces, so it sits with its neighbours. Use the dB box to sit above or below stock. "Normalize each replacement to full scale" turns the match off: each replacement is made as loud as it can go, plus the dB box. Boosts are soft-limited, never hard-clipped.</p>`}
-      ${full || norm ? null : html`<p class="aud-expl">This row is the setting for the WHOLE build: it moves every replacement together. For one clip on its own, use the "Loudness for this clip" box beside the Replacement preview (its dB stacks on top of this one).
-By default every replacement is gained to the same loudness as the sound it replaces, so it sits with its neighbours instead of jumping out; the level you mixed your own file at does not change the build. Use the dB box to sit deliberately above or below stock. "Keep each replacement's own level" turns the match off: your file plays at the level you mixed it, plus the dB box. Boosts are soft-limited, never hard-clipped.</p>`}
+      ${data.own ? html`<p class="aud-expl">"Keep each replacement's own level" plays each file as loud as you mixed it, plus the dB box.</p>` : null}
       ${full ? html`<p class="aud-expl">This row is the setting for the WHOLE build: it moves every replacement together. For one clip on its own, use the "Loudness for this clip" box beside the Replacement preview on the Audio tab (its dB stacks on top of this one).
 By default every replacement is gained to the same loudness as the sound it replaces, so it sits with its neighbours instead of jumping out. That match ignores the level you mixed your own file at: exporting the same track louder and rebuilding produces exactly the same card. Use the dB box to sit deliberately above or below stock — handy for music, which Stern mixes as a bed under the callouts. "Normalize to full scale" ignores the stock level instead and pushes each replacement as loud as the codec will carry. Boosts are soft-limited, never hard-clipped. The build log records whichever setting built the card.</p>
       <hr />
@@ -1434,7 +1431,7 @@ export default function AudioTab() {
         onClick=${() => call("ui.select_tab", "attract")}>Attract flipper sounds…<//>` : null}
       ${s.jukebox ? html`<${JukeboxButton} j=${s.jukebox} onOpen=${openJuke} />` : null}
       ${s.shots ? html`<${ShotsButton} g=${s.shots} onOpen=${openShots} />` : null}
-      ${s.adv_cap ? html`<${Button} kind="ghost" icon="gear" title=${s.level_staged ? T.advLoud : T.adv} onClick=${openAdv}>${s.adv_marker ? "Advanced…*" : "Advanced…"}<//>` : null}
+      ${s.adv_cap ? html`<${Button} kind="ghost" icon="gear" title=${s.adv_full ? T.adv : T.advLoud} onClick=${openAdv}>${s.adv_marker ? "Advanced…*" : "Advanced…"}<//>` : null}
       <${Button} kind="ghost" icon="more" label="More" busy=${s.profile_busy}
         title=${"More: Export CSV, Rename from callouts.csv" + (s.mixer ? ", Name songs from the DJ Mixer" : "") + ", Update callouts.csv, Update comments, Clear replacements…, Save / load settings" + (s.modes_share ? ", Save / load / find lost music modes" : "") + (s.adv_profile ? ", Profile vs stock" : "")}
         onClick=${(e) => openMenu(e.currentTarget, [

@@ -407,22 +407,22 @@ def _level_gains(assets_dir):
     return pieces, songs
 
 
-def _fit_and_level(rep, orig, frames, db, match_on, name, log, rate=24000):
+def _fit_and_level(rep, orig, frames, db, how, name, log, rate=24000):
     """*rep* cut to *frames* (with an edge fade), level-matched to *orig*,
     then padded with silence to *frames*.  The match measures only what
     plays: padding measured with it would read a short replacement as
     quiet and boost it (half the length = +3 dB too loud)."""
     if len(rep) > frames:
         rep = _s1._fit_frames(rep, frames)
-    if match_on and not orig.any():
+    if how == "match" and not orig.any():
         log("  note: %s replaces a silent slot - the original gives no level "
             "reference, keeping the replacement's own level" % name)
     db = max(min(db, _s1._MATCH_GAIN_DB_MAX), -_s1._MATCH_GAIN_DB_MAX)
-    rep = _s1._match_level(rep, orig, db, match=match_on, rate=rate)
+    rep = _s1._match_level(rep, orig, db, how=how, rate=rate)
     return _s1._fit_frames(rep, frames)
 
 
-def _split_songs(data, bank, edits, pieces_edited, gains, build_db, match_on,
+def _split_songs(data, bank, edits, pieces_edited, gains, build_db, how,
                  log, check):
     """Cut each edited whole song back into its pieces.  Returns
     ``({sample index: (pcm float [n, 1], song file name)}, n_songs,
@@ -456,7 +456,7 @@ def _split_songs(data, bank, edits, pieces_edited, gains, build_db, match_on,
                               dtype=np.float32).reshape(-1, 1)
             rep = _fit_and_level(rep, orig, frames,
                                  build_db + gains.get(sound, 0.0),
-                                 match_on, name, log, rate=rate)
+                                 how, name, log, rate=rate)
         except Exception as e:                          # noqa: BLE001
             skipped.append(name)
             log("  ! %s could not be encoded (%s) - skipped, the song keeps "
@@ -501,11 +501,9 @@ def write_image(original_path, assets_dir, output_path, log=None,
     if song_edits:
         log("Changed whole songs: %d" % len(song_edits))
     build_db = _s1._build_gain_db()
-    match_on = _s1._match_loudness_enabled()
+    how = _s1._level_how(log)
     if build_db:
         log("Build-wide loudness offset: %+.1f dB" % build_db)
-    if not match_on:
-        log("Loudness match: off (Advanced audio options)")
     if phase:
         phase(2)
 
@@ -517,7 +515,7 @@ def write_image(original_path, assets_dir, output_path, log=None,
     if song_edits:
         from_songs, n_songs, skipped = _split_songs(
             data, bank, song_edits, set(changed), song_gains, build_db,
-            match_on, log, check)
+            how, log, check)
     items = sorted(set(changed) | set(from_songs))
     for n, idx in enumerate(items):
         if check():
@@ -543,7 +541,7 @@ def write_image(original_path, assets_dir, output_path, log=None,
                 # shrink (stern.manufacturer._GROW_ERAS says why, PAD-2161).
                 rep = _fit_and_level(rep, orig, s.count,
                                      build_db + gains.get(idx, 0.0),
-                                     match_on, name, log, rate=s.rate)
+                                     how, name, log, rate=s.rate)
             except Exception as e:
                 skipped.append(name)
                 log("  ! %s could not be encoded (%s) - skipped, the slot "

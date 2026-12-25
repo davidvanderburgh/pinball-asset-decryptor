@@ -13,6 +13,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { render } from "../vendor/preact-htm.js";
 import { raw } from "../core/rpc.js";
 import { useNs, loadAll, connect } from "../core/store.js";
+import { applyTheme } from "../core/theme.js";
 import { VolumeControl, StateChip, introLines } from "./emulate_jjp_shared.js";
 
 export const css = true;
@@ -231,12 +232,6 @@ function SwitchCard({ s }) {
 // emulate_spike1_view.html?view=display|switches: one panel, full-window,
 // fed like the cards.  The play keys work anywhere in the window (Tk bound
 // them on the whole Toplevel), and a window losing focus lets them go.
-function applyTheme(theme) {
-  let t = theme || "dark";
-  if (t === "system") t = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-  document.documentElement.classList.toggle("light", t === "light");
-}
-
 function DisplayWindow({ s }) {
   const frame = useFrame(!!s.view_open);
   return html`<div class="emu-view-display"><${DisplayBody} s=${s} frame=${frame} /></div>`;

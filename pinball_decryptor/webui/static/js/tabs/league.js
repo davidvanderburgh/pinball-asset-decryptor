@@ -1,6 +1,7 @@
 // PAD-2340: League night (webui/league_host.py; the night itself is core/league.py). Setting it up, the matches as the
 // scores come in, what had to be put right by hand, and the page for a TV or a phone.
 import { html, useState, Card, Field, Check, Note, Button, Select, call, cx, Twist, Icon } from "../core/ui.js";
+import { MoveList } from "../core/movelist.js";
 import { Said, ScanCode, LetIn, ScoresHere } from "./home_page.js";
 
 const go = (what, ...args) => call("network.league_do", what, ...args);
@@ -38,7 +39,7 @@ function Players({ g }) {
   return html`<${Card} cls="net-opt" title="Players" extra=${html`<span class="muted small">${count(players.filter((p) => !p.out).length, "1 player", "{} players")}</span>`}>
     ${setup || g.format === "groups" ? html`<${AddLine} label="A player's name" hint="Name, or several with commas"
       onAdd=${(text) => go("add_players", text.split(","))} />` : null}
-    ${players.length ? html`<ul class="lg-list">${players.map((p) => html`<li key=${p.id} class=${cx(p.out && "lg-out")}>
+    ${players.length ? html`<${MoveList} as="ul" class="lg-list">${players.map((p) => html`<li key=${p.id} class=${cx(p.out && "lg-out")}>
         <${Field} sm cls="grow lg-name" value=${p.name} maxLength="24"
           onCommit=${(v) => v.trim() && v !== p.name && go("rename_player", p.id, v)} />
         ${p.out ? html`<span class="muted small">Left</span>
@@ -47,7 +48,7 @@ function Players({ g }) {
           : html`<${Button} size="sm" kind="ghost" onClick=${() => go("remove_player", p.id)}
               title=${p.started ? `Leaves ${p.name} out of the next rounds. The points stay.` : `Takes ${p.name} off the list.`}
               >${p.started ? "Leaves" : "Remove"}<//>`}
-      </li>`)}</ul>` : html`<p class="net-does">Add 2 to 32 players. A pasted list works too, one name a line.</p>`}
+      </li>`)}<//>` : html`<p class="net-does">Add 2 to 32 players. A pasted list works too, one name a line.</p>`}
   <//>`;
 }
 
@@ -57,13 +58,13 @@ function Machines({ g, n, s, p }) {
   const open = setup || g.format === "groups";
   return html`<${Card} cls="net-opt" title="Machines" extra=${html`<span class="muted small">${count(machines.filter((m) => !m.out).length, "1 machine", "{} machines")}</span>`}>
     <div class="lg-heard" hidden=${!open || !heard.length}><div class="lbl">Heard on your network</div>
-      <ul class="lg-list">${heard.map((h) => html`<li key=${h.key}><b class="grow">${h.name}</b>
+      <${MoveList} as="ul" class="lg-list">${heard.map((h) => html`<li key=${h.key}><b class="grow">${h.name}</b>
         <span class="muted small mono">${h.address}</span>
-        <${Button} size="sm" onClick=${() => go("add_heard", h.key)}>Add<//></li>`)}</ul></div>
+        <${Button} size="sm" onClick=${() => go("add_heard", h.key)}>Add<//></li>`)}<//></div>
     ${open ? html`<${AddLine} label="A machine's name" hint="Or type its name, like Godzilla"
       title="Adds a machine that has not sent a game yet. Its first game is matched by the name."
       onAdd=${(text) => go("add_machine", text)} />` : null}
-    ${machines.length ? html`<ul class="lg-list">${machines.map((m) => html`<li key=${m.id} class=${cx(m.out && "lg-out")}>
+    ${machines.length ? html`<${MoveList} as="ul" class="lg-list">${machines.map((m) => html`<li key=${m.id} class=${cx(m.out && "lg-out")}>
         <b class="grow">${m.name}</b>
         <span class=${cx("small", m.heard ? "ok-ink" : "muted")}>${m.out ? "Taken out" : m.heard ? "Sends its scores" : "Not heard from yet"}</span>
         ${m.out ? html`<${Button} size="sm" onClick=${() => go("return_machine", m.id)}>Back in<//>`
@@ -71,7 +72,7 @@ function Machines({ g, n, s, p }) {
           : html`<${Button} size="sm" kind="ghost" onClick=${() => go("remove_machine", m.id)}
               title=${setup ? `Takes ${m.name} off the list.` : `For a machine that broke down. Its matches move to the other machines.`}
               >${setup ? "Remove" : "Take out"}<//>`}
-      </li>`)}</ul>`
+      </li>`)}<//>`
       : html`<p class="net-does">${g.on ? "A machine shows up here by itself when a game ends on it."
         : "A machine shows up here by itself when a game ends on it, once League night is on."}</p>`}
     <button type="button" class="net-contract-hd" aria-expanded=${help} onClick=${() => setHelp(!help)}>
@@ -165,7 +166,7 @@ function Matches({ g }) {
       <${Select} sm value=${String(at)} onChange=${(v) => setAt(Number(v))} title="Shows another round."
         options=${[{ value: "0", label: g.state === "done" ? "Last round" : "This round" },
           ...rounds.map((_, i) => ({ value: String(i + 1), label: `Round ${i + 1}` }))]} />` : null}>
-    <div class="lg-matches">${shown.map((m) => html`<${Match} key=${m.id} m=${m} g=${g} />`)}</div>
+    <${MoveList} class="lg-matches">${shown.map((m) => html`<${Match} key=${m.id} m=${m} g=${g} />`)}<//>
     ${!at && (g.sits || []).length ? html`<span class="small muted">Sitting out: ${g.sits.join(", ")}</span>` : null}
     ${others.length ? html`<div class="lbl">Games that were set aside</div>
       ${others.map((o) => html`<${Other} key=${o.id} o=${o} g=${g} />`)}` : null}
@@ -178,8 +179,8 @@ function Standings({ g }) {
     ${over && winners.length ? html`<div class="lg-winner"><${Icon} name="trophy" />
       <b>${winners.length === 1 ? `Winner: ${winners[0]}` : `Winners: ${winners.join(", ")}`}</b></div>` : null}
     <table class="net-fields lg-table"><thead><tr><th></th><th>Player</th><th>Points</th><th>Wins</th><th>Games</th></tr></thead>
-      <tbody>${(g.standings || []).map((r) => html`<tr key=${r.id} class=${cx(r.out && "lg-out")}><td>${r.played ? r.place : ""}</td>
-        <td>${r.name}</td><td><b>${r.points}</b></td><td>${r.wins}</td><td>${r.played}</td></tr>`)}</tbody></table>
+      <${MoveList} as="tbody">${(g.standings || []).map((r) => html`<tr key=${r.id} class=${cx(r.out && "lg-out")}><td>${r.played ? r.place : ""}</td>
+        <td>${r.name}</td><td><b>${r.points}</b></td><td>${r.wins}</td><td>${r.played}</td></tr>`)}<//></table>
     ${g.format === "groups" ? html`<div class="row"><span class="lbl">Rounds</span>
       <${Select} sm width=${80} value=${String(g.rounds_wanted)} onChange=${(v) => go("set_rounds", Number(v))}
         title="More rounds than were played go on with the night."

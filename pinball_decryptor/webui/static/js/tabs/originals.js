@@ -88,7 +88,7 @@ export function OriginalsWindow({ ns, o }) {
   };
   return html`<div class="modal wide org-win" ref=${ref} role="dialog" aria-modal="false"
       aria-label=${o.title} tabindex="-1" onKeyDown=${onKey}
-      style=${`transform:translate(calc(-50% + ${off.x}px), calc(-50% + ${off.y}px))`}>
+      style=${`translate:calc(-50% + ${off.x}px) calc(-50% + ${off.y}px)`}>
     <div class="hd org-hd" onMouseDown=${startDrag}><${Icon} name=${sound ? "audio" : "images"} cls="lg" /><span class="h2">${o.title}</span>
       <${Button} kind="ghost" size="sm" icon="x" title="Close" onClick=${close} /></div>
     <div class="bd">

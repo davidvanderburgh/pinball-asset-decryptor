@@ -1,6 +1,6 @@
-// PAD-2340: League night on a TV or a phone. Plain script, served on its own (core/phone_page.py).
+// PAD-2340: League night on a TV or a phone. Served on its own (core/phone_page.py), with the app's row mover.
 // Everything it says is in NIGHT_TEXT there, which also sends the words in the app's language.
-"use strict";
+import { places, glide } from "./listmove.js";
 
 const $ = (id) => document.getElementById(id);
 const WORDS = JSON.parse($("words").textContent);
@@ -41,8 +41,7 @@ function setCell(cell, text, flash) {
 }
 
 function drawStandings(list) {
-  const body = $("rows"), was = new Map();
-  for (const [id, row] of rows) was.set(id, row.getBoundingClientRect().top);
+  const body = $("rows"), was = places(body);
   const here = new Set(list.map((p) => p.id));
   for (const [id, row] of rows) {
     if (!here.has(id)) { row.remove(); rows.delete(id); }
@@ -66,14 +65,8 @@ function drawStandings(list) {
   const order = list.map((p) => rows.get(p.id));
   if (order.every((row, i) => body.children[i] === row)) return;
   body.append(...order);
-  if (STILL.matches) return;
-  for (const [id, row] of rows) {
-    const by = was.has(id) ? was.get(id) - row.getBoundingClientRect().top : 0;
-    if (Math.abs(by) > 1) {
-      row.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }],
-        { duration: 700, easing: "cubic-bezier(.2,.8,.2,1)" });
-    }
-  }
+  // slower than in the app: it is read from across a room
+  if (!STILL.matches) glide(was, body, { ms: 700, easing: "cubic-bezier(.2,.8,.2,1)" });
 }
 
 // ---------------------------------------------------------------- the matches

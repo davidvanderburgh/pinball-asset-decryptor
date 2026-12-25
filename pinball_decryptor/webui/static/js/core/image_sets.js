@@ -9,6 +9,7 @@
 // another theme never looks like a change to the project itself.
 import { html, useState, Select, Button, Field, Modal, Note, Check, call } from "./ui.js";
 import { useNs } from "./store.js";
+import { MoveList, keyed } from "./movelist.js";
 
 const MANAGE = "__manage";
 const PICK_TIP = "Which theme you are looking at and changing. Theme 1 is the project as it is. Each other theme "
@@ -76,8 +77,8 @@ function ManageSets({ onClose }) {
       picked, the pictures you choose are kept for it alone. The operator picks a theme in the game's service menu
       (Image Set); it takes effect on the next power up. At most ${s.most || 8} themes.</p>
     ${s.why ? html`<${Note} kind="err">${s.why}<//>` : null}
-    <div class="imgsets-list">
-      ${names.map((n, i) => html`<div class="imgsets-row" key=${`${i}:${n}`}>
+    <${MoveList} class="imgsets-list">
+      ${keyed(names, (n) => n).map(([n, key], i) => html`<div class="imgsets-row" key=${key}>
         <span class="imgsets-num mono">${i + 1}</span>
         <${Field} sm value=${n} maxLength=${24} width=${220} title="Its name, as the service menu's help line shows it"
           onChange=${() => {}} onCommit=${(v) => { if (v.trim() && v.trim() !== n) call("imgsets.rename", i + 1, v.trim()); }} />
@@ -90,7 +91,7 @@ function ManageSets({ onClose }) {
             onClick=${() => call("imgsets.remove", i + 1)} />
         </span>`}
       </div>`)}
-    </div>
+    <//>
     <div class="imgsets-add">
       <${Field} sm value=${fresh} placeholder=${`Theme ${names.length + 1}`} maxLength=${24} width=${220}
         disabled=${full} onChange=${setFresh} onCommit=${() => {}} />

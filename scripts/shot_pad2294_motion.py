@@ -35,6 +35,8 @@ DRIVE = """() => {
 
 
 class Film:
+    many = False                                     # every frame gets its own 256 colours: a fade of the whole page
+
     def __init__(self, page, clip, scale=1.0):
         self.page, self.clip, self.scale, self.frames, self.mouse = page, clip, scale, [], None
 
@@ -109,7 +111,8 @@ class Film:
         for i, f in enumerate(pick):
             sheet.paste(f, (0, i * f.height))
         pal = sheet.quantize(256, method=Image.Quantize.MEDIANCUT)
-        done = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in out]
+        done = [f.quantize(256, method=Image.Quantize.MEDIANCUT) if self.many else f.quantize(palette=pal, dither=Image.Dither.NONE)
+                for f in out]
         done[0].save(path, save_all=True, append_images=done[1:], duration=times, loop=0, optimize=False, disposal=1)
         print("film", path, done[0].size, len(done), "frames", sum(times), "ms", os.path.getsize(path) // 1024, "KB", flush=True)
 

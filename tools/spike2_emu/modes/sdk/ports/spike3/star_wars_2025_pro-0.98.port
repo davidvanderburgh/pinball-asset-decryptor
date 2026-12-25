@@ -641,14 +641,14 @@ rule 48  0x008b3678 Sarlacc Pit Multiball
 rule 49  0x008b3940 Sarlacc Rancor
 rule 50  0x008b3098 Sarlacc Jabbas Palace
 rule 51  0x008b3388 Sarlacc Lukes Gift
-rule 52  0x008b3ec0 Vader Bounty Hunters 1
-rule 53  0x008b3ec0 Vader Bounty Hunters 2
-rule 54  0x008b3ec0 Vader Bounty Hunters 3
-rule 55  0x008b3ec0 Vader Bounty Hunters 4
-rule 56  0x008b3ec0 Vader Bounty Hunters 5
-rule 57  0x008b3ec0 Vader Bounty Hunters 6
-rule 58  0x008b3ec0 Vader Bounty Hunters 7
-rule 59  0x008b3ec0 Vader Bounty Hunters 8
+rule 52  0x008b3ec0 Vader Bounty Hunters
+rule 53  0x008b4d00 Vader Emperors Guidance
+rule 54  0x008b4f60 Vader Emperors Orders
+rule 55  0x008b4aa0 Vader Family Reunion
+rule 56  0x008b4380 Vader Grand Moff Tarkin
+rule 57  0x008b4840 Vader Lack Of Faith
+rule 58  0x008b4120 Vader Lord Vader Arrives
+rule 59  0x008b45e0 Vader Death Star II Plans
 rule 60  0x008b2dd0 Sarlacc Escape
 rule 68  0x008b1e50 Leia 4 Multiball
 rule 69  0x008b2818 Yoda 4

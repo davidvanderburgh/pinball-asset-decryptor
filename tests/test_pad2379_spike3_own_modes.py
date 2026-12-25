@@ -94,3 +94,41 @@ def test_port_lines():
     assert "site  gmode_start_1  0x00001000 0x00001000 0x00001004" in out
     assert "value gmode_proc_1  52" in out and "data  gmode_left_1  0x00002008" in out
     assert out[0] == M.BEGIN and out[-1] == M.END
+
+
+def test_star_wars_eight_vader_modes_are_told_apart():
+    """All eight are built on one constructor, then each stores its own vtable: eight modes, not one eight times."""
+    ports = [p for p in PORTS if os.path.basename(p).startswith("star_wars_2025_")]
+    assert len(ports) == 4
+    for port in ports:
+        with open(port, encoding="utf-8") as f:
+            rows = [ln.strip().split(None, 3) for ln in f if ln.startswith("rule ")]
+        vader = {r[3]: r[2] for r in rows if r[3].startswith("Vader ")}
+        assert {"Vader Bounty Hunters", "Vader Lack Of Faith", "Vader Death Star II Plans"} <= set(vader), port
+        assert len(set(vader.values())) == len(vader), port
+
+
+def test_the_class_put_in_after_the_constructor_call_wins():
+    from pinball_decryptor.plugins.stern import spike3_rules as R
+
+    class Prog:
+        ptrs = {0x20F08: 0x5000}
+
+        def __init__(self, words):
+            self.words = words
+
+        def word(self, va):
+            return self.words.get(va)
+    # bl; adrp x3, +0x10000; ldr x3, [x3, #0xf08]; the next bl
+    prog = Prog({0x10000: 0x94000010, 0x10004: 0x90000083, 0x10008: 0xF9478463, 0x1000C: 0x94000010})
+    assert R._installed(prog, {0x5010: "cmode_mine"}, 0x10000) == "cmode_mine"
+    prog.words[0x10004] = 0x94000010                      # the next call first: nothing was put in
+    assert R._installed(prog, {0x5010: "cmode_mine"}, 0x10000) is None
+
+
+def test_a_start_that_shows_a_moment_later_is_waited_for():
+    with open(os.path.join(SDK, "pad_mode_runtime.c"), encoding="utf-8") as f:
+        src = f.read()
+    body = src[src.index("static void on_startm_tick("):]
+    body = body[:body.index("\n}\n")]
+    assert "startm.pending = startm.called = 1;" in body and "STARTM_SEEN_MS" in body

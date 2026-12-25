@@ -38642,7 +38642,8 @@ static int gmode_running(unsigned n)
     return -1;
 }
 
-/* the game's own start of mode n: 1 = called and it runs (or the port cannot say), 0 with `why` */
+/* the game's own start of mode n: 1 = called and it runs (or the port cannot say), 2 = called and not seen running yet
+ * (Star Wars ELG's starts launch a process that raises the flag a moment later: on_startm_tick watches), 0 with `why` */
 static int gmode_start(unsigned n, const char **why)
 {
     pm_addr f = gmode_at("start", n, 1), o = gmode_at("obj", n, 0), g = gmode_at("built", n, 0), a;
@@ -38664,8 +38665,7 @@ static int gmode_start(unsigned n, const char **why)
         ((volatile unsigned *)(unsigned long)a)[p - 1] = (unsigned)id;
     }
     ((void (*)(pm_addr, pm_addr))(unsigned long)f)(o ? o : arg >= 0 ? (pm_addr)arg : 0, 0);
-    if (gmode_running(n) == 0) { *why = "the game's own rules said not now (another mode running?)"; return 0; }
-    return 1;
+    return gmode_running(n) == 0 ? 2 : 1;
 }
 
 /* a mode of the game's by its id - a `rule` row's, else a gmode number - runs for the player up: 1, 0, -1 cannot tell */
@@ -45330,8 +45330,9 @@ static void see_tick(void)
  * virtual the 64-bit compiler inlined into its callers, so the table it reads is named instead. */
 #define STARTM_WAIT_MS 90000u
 #define STARTM_POLL_TICKS 8u
+#define STARTM_SEEN_MS 6000u               /* PAD-2379: how long a gmode's start may take to show as running */
 /* PAD-2004: `after` - a start-menu pick's start waits this long after its ball starts (the game's own ball start first) */
-static struct { int on, pending, waited; char route[8]; unsigned n; unsigned long at, after; unsigned ticks;
+static struct { int on, pending, waited, called; char route[8]; unsigned n; unsigned long at, after; unsigned ticks;
                 char text[96]; } startm;              /* PAD-2289: `text` - a clip's name, a sound's record key */
 
 static const char *startm_name(const char *route, unsigned n, char *buf, unsigned cap)
@@ -45460,6 +45461,7 @@ static void on_startm_tick(pm_reg *regs)
         for (i = 0; a[i] && i + 1 < sizeof startm.text; i++) startm.text[i] = a[i];
         startm.text[i] = 0;
         startm.pending = ok && startm.route[0];
+        startm.called = 0;
         if (!startm.pending) say("start a mode: the request \"%s\" was not understood", b);
         startm.waited = 0;
         startm.at = pm_ms();
@@ -45469,6 +45471,20 @@ static void on_startm_tick(pm_reg *regs)
     prc_tick();                                               /* PAD-2004 round 2: the practice game's turns */
     ftq_tick();                                               /* Simon (2026-12-12): FLIPPER TECHNIQUES */
     if (!startm.pending) return;
+#if PM_A64
+    if (startm.called) {                                      /* PAD-2379: called, not seen running yet */
+        if (gmode_running(startm.n) == 1)
+            say("start a mode: %s started (the game's own start, %s %u, player %u)",
+                startm_name(startm.route, startm.n, nm, sizeof nm), startm.route, startm.n, pm_player());
+        else if (pm_ms() - startm.at > STARTM_SEEN_MS)
+            say("start a mode: %s not started - the game's own rules said not now (another mode running?)",
+                startm_name(startm.route, startm.n, nm, sizeof nm));
+        else
+            return;
+        startm.pending = startm.called = 0;
+        return;
+    }
+#endif
     if (startm.after && pm_ms() - startm.at < startm.after) return;   /* PAD-2004 */
     if (!pm_player() || !pm_in_game()) {
         if (!startm.waited) {
@@ -45490,7 +45506,13 @@ static void on_startm_tick(pm_reg *regs)
             say("start a mode: %s not started - %s", startm_name(startm.route, startm.n, nm, sizeof nm), why);
         return;
     }
-    if (startm_call(startm.route, startm.n, &why))
+    ok = startm_call(startm.route, startm.n, &why);
+    if (ok == 2) {                                            /* PAD-2379: a gmode, watched above */
+        startm.pending = startm.called = 1;
+        startm.at = pm_ms();
+        return;
+    }
+    if (ok)
         say("start a mode: %s started (the game's own start, %s %u, player %u)", startm_name(startm.route, startm.n, nm, sizeof nm),
             startm.route, startm.n, pm_player());
     else
@@ -45525,6 +45547,7 @@ static void startm_queue(const char *route, unsigned n, unsigned long after)
     startm.route[i] = 0;
     startm.n = n;
     startm.pending = 1;
+    startm.called = 0;
     startm.waited = 0;
     startm.at = pm_ms();
     startm.after = after;

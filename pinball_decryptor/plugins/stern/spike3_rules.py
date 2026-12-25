@@ -209,6 +209,35 @@ def _table(prog, objs):
     return best, n
 
 
+def _installed(prog, by_vptr, call):
+    """The class whose vtable the code after a constructor call puts in the object: an inlined subclass constructor
+    calls its base's, then stores its own vtable (Star Wars: eight Vader modes built on one constructor). None when
+    the next call comes first."""
+    page = {}
+    for i in range(1, 16):
+        va = call + 4 * i
+        w = prog.word(va)
+        if w is None or (w & 0xFC000000) == 0x94000000:          # bl
+            return None
+        if (w & 0x9F000000) == 0x90000000:                       # adrp Xd
+            imm = ((w >> 5 & 0x7FFFF) << 2) | (w >> 29 & 3)
+            page[w & 31] = (va & ~0xFFF) + (((imm ^ 0x100000) - 0x100000) << 12)
+            continue
+        base = page.get(w >> 5 & 31)
+        if base is None:
+            continue
+        if (w & 0xFFC00000) == 0xF9400000:                       # ldr Xt, [Xn, #imm]: the vtable from the GOT
+            vt = prog.ptrs.get(base + (w >> 10 & 0xFFF) * 8)
+        elif (w & 0xFFC00000) == 0x91000000:                     # add Xd, Xn, #imm: its address itself
+            vt = base + (w >> 10 & 0xFFF)
+        else:
+            continue
+        cls = by_vptr.get(vt) or by_vptr.get((vt or 0) + 16)
+        if cls:
+            return cls
+    return None
+
+
 def read(raw):
     """``{"table", "count", "start_slot", "running_slot", "modes": [(id, vptr, name)], "objs": {id: va}}`` from a
     Spike 3 game program's bytes, else None (a plain-C title, or a program the reader cannot place). ``table`` and
@@ -232,9 +261,13 @@ def read(raw):
     if slot is None:
         return None
     fw = set(C.FRAMEWORK)
+    by_vptr = {model[c]["vtable"] + 16: c for c in model
+               if (model[c] or {}).get("vtable") and S.derives(model, c, "cmode")}
     modes = []
     for o in objs:
         c = o.get("class")
+        if c and o.get("ctor_call"):
+            c = _installed(prog, by_vptr, o["ctor_call"]) or c
         if (o.get("id") is None or not o.get("obj") or not c or c in fw or c.endswith("_null")
                 or c == "cmode_generic"):            # the framework's fill-in, not a mode a player picks
             continue
@@ -246,7 +279,7 @@ def read(raw):
         modes.append((o["id"], vt + 16, mode_name(c), o["obj"]))
     modes.sort()
     names = [m[2] for m in modes]
-    for i, (rid, vptr, name, obj) in enumerate(modes):            # Star Wars: eight Vader Bounty Hunters, numbered
+    for i, (rid, vptr, name, obj) in enumerate(modes):            # two of one class: numbered
         if names.count(name) > 1:
             modes[i] = (rid, vptr, "%s %d" % (name, names[:i + 1].count(name)), obj)
     return {"table": tab and tab[0], "count": tab and tab[1], "start_slot": slot, "running_slot": running,
@@ -256,7 +289,8 @@ def read(raw):
 def mode_name(cls):
     """``cmode_story_bulbasaur_1`` -> ``Story Bulbasaur 1``: the class name as the player reads it."""
     s = re.sub(r"^cmode_", "", cls)
-    return " ".join(w if w.isdigit() else w.capitalize() for w in s.split("_") if w)
+    return " ".join(w.upper() if w in ("ii", "iii", "iv") else w if w.isdigit() else w.capitalize()
+                    for w in s.split("_") if w)
 
 
 def port_lines(found):

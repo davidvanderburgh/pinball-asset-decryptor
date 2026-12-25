@@ -627,11 +627,11 @@ rule 43  0x00737148 Sarlacc Pit Multiball
 rule 44  0x00737400 Sarlacc Rancor
 rule 45  0x00736c08 Sarlacc Jabbas Palace
 rule 46  0x00736ea8 Sarlacc Lukes Gift
-rule 47  0x00737958 Vader Bounty Hunters 1
-rule 48  0x00737958 Vader Bounty Hunters 2
-rule 49  0x00737958 Vader Bounty Hunters 3
-rule 50  0x00737958 Vader Bounty Hunters 4
-rule 51  0x00737958 Vader Bounty Hunters 5
-rule 52  0x00737958 Vader Bounty Hunters 6
-rule 53  0x00737958 Vader Bounty Hunters 7
-rule 54  0x00737958 Vader Bounty Hunters 8
+rule 47  0x00737958 Vader Bounty Hunters
+rule 48  0x00738708 Vader Emperors Guidance
+rule 49  0x00738950 Vader Emperors Orders
+rule 50  0x007384c0 Vader Family Reunion
+rule 51  0x00737de8 Vader Grand Moff Tarkin
+rule 52  0x00738278 Vader Lack Of Faith
+rule 53  0x00737ba0 Vader Lord Vader Arrives
+rule 54  0x00738030 Vader Death Star II Plans

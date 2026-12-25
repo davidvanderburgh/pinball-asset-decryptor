@@ -45,8 +45,8 @@ def upd(game, size):
     """A made-up update that holds only what changed."""
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=1) as tar:
-        for name, data in (("%s/code/readme.txt" % game, b"made up\n"),
-                           ("%s/assets/clip.bin" % game, os.urandom(size))):
+        for name, data in (("./game/%s/code/readme.txt" % game, b"made up\n"),
+                           ("./game/%s/assets/clip.bin" % game, os.urandom(size))):
             info = tarfile.TarInfo(name)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))

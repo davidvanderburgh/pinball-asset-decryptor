@@ -328,7 +328,7 @@ def main(argv):
     def info(done=False):
         return dict(at=int(clock.now() - shift), first=first, last=last, speed=padsw.speed(m),
                     paused=bool(struct.unpack_from("<I", m, padsw.OFF_PAUSED)[0]), fed=fed, missed=missed,
-                    total=len(evs), jump=jump, done=done, shift=int(shift))
+                    total=len(evs), jump=jump, done=done, shift=int(shift), mono=time.monotonic())
 
     def tell(*a, **kw):
         if mirror:

@@ -470,6 +470,8 @@ export function GameTimeline({ n }) {
         <span class="grow"></span>
         <${Button} disabled=${!p} onClick=${() => call("network.timeline_replay")}
           title="Opens the Emulate tab with this game ready to play back, switch for switch, on the emulator.">Replay this on the emulator<//>
+        <${Button} icon="video" disabled=${!p} onClick=${() => call("network.timeline_replay")}
+          title="Opens the Emulate tab with this game picked. Under Save a video, choose the best ball, the whole game or a part of it.">Save a video<//>
         <${Button} disabled=${tl.busy} onClick=${() => call("network.timeline_open_emulator")}
           title="Lists the games the emulator recorded on this computer.">Open an emulator game<//>
         <${Button} onClick=${() => call("network.timeline_open_zip")}>Open a logs zip…<//>

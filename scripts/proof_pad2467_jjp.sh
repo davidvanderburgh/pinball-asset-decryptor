@@ -30,11 +30,11 @@ for _ in $(seq 120); do pid=$(cd "$T" && python3 -c 'import swdump; print(swdump
 if [ -z "$pid" ] || grep -q "H0007\|KEY NOT" /var/tmp/jjp_game.log; then say "NO GAME"; grep -m3 "H0007\|KEY NOT\|FATAL" /var/tmp/jjp_game.log; exit 2; fi
 say "booted"
 {   printf 'wait game state 2 -> 4 300\nsleep 20\nmark\n'
-    for i in 1 2 3 4; do printf 'press dswitch_start\nsleep 2.5\n'; [ $i = 1 ] && printf 'shot %s\n' "$OUT/turn1.png"; done
+    for i in 1 2 3 4; do printf 'press dswitch_start\nsleep 2.5\n'; [ $i = 1 ] && printf 'shot %s\nsleep 0.4\nshot %s\n' "$OUT/turn1a.png" "$OUT/turn1b.png"; done
     for b in 2 3 4 5 6; do
-        for _ in 1 2 3 4 5 6 7; do printf 'sleep 6\npress switch_bumper_left\n'; done    # a ball in play, past its ball save
-        printf 'mark\ndrain\n'
-        printf "waitnew names: player [1-4]'s turn 90\nsleep 1.2\nshot %s\n" "$OUT/turn$b.png"
+        printf 'sleep 22\npress switch_bumper_left\nsleep 1\npress switch_bumper_left\nsleep 1\nmark\npress switch_outlane_left\nsleep 0.3\ndrain\nsleep 1\ndrain\n'    # past its ball save; twice, as the game can have two balls out
+        printf "waitnew names: player [1-4]'s turn 60\n"
+        for k in a b c; do printf 'sleep 0.5\nshot %s\n' "$OUT/turn$b$k.png"; done
     done; printf 'sleep 5\n'
 } > "$OUT/steps.txt"
 (cd "$T" && JJP_DISPLAY=${JJP_NESTED:-:1} python3 jjpdrive.py "$OUT/steps.txt") > "$OUT/drive.log" 2>&1; say "drive: rc=$?"

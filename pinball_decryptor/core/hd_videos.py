@@ -29,8 +29,8 @@ from collections import namedtuple
 
 from . import payloads, sharpen
 
-#: Cheap to decode: a 4K copy has to keep up with a running game.  "zerolatency"
-#: style tricks are not needed, no-CABAC and no-deblock (fastdecode) halve it.
+#: Cheap to decode, so a 4K copy keeps up with a running game: fastdecode (no
+#: CABAC, no deblocking) halves the decoder's work.
 ENCODE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
           "-tune", "fastdecode", "-g", "60", "-movflags", "+faststart"]
 #: megabytes a second of a full-screen clip, measured, for "about n GB"
@@ -307,6 +307,26 @@ def _make(mod, image, clip, size, fb_w, cancel, progress):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _sweep(root):
+    """Drop what a killed run left.  A second PAD window may be making videos
+    too, so a folder anything was written to in the last hour stays."""
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        if not name.startswith("work-"):
+            continue
+        with contextlib.suppress(OSError):
+            newest = max([os.path.getmtime(path)] + [
+                os.path.getmtime(os.path.join(d, n))
+                for d, _s, files in os.walk(path) for n in files])
+            if time.time() - newest > 3600:
+                shutil.rmtree(path, ignore_errors=True)
+
+
+def making():
+    """True while this app makes copies."""
+    return _RUNNING.locked()
+
+
 def make(mod, image, found, size, fb_w=1360, log=None, progress=None,
          cancel=None):
     """Make every copy of *found* the store lacks.  ``(made, failed)``.
@@ -327,9 +347,7 @@ def make(mod, image, found, size, fb_w=1360, log=None, progress=None,
         todo.sort(key=lambda c: c.frames * c.width * c.height)
         root = store()
         os.makedirs(root, exist_ok=True)
-        for name in os.listdir(root):   # a run that was killed left these
-            if name.startswith("work-"):
-                shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+        _sweep(root)
         work = float(sum(c.frames * c.width * c.height for c in todo)) or 1.0
         done = failed = row = 0
         behind = 0.0

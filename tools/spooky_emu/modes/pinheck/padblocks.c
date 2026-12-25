@@ -45,7 +45,8 @@ enum { S_STARTM = 1, S_ENDM, S_UNLIGHT, S_ALLOFF, S_PASS, S_ADDT, S_SETT, S_SETL
        S_LIGHT, S_FADE, S_TITLE, S_HUD, S_WORDS, S_LOG, S_CTR, S_AWARD, S_SHOW,
        S_STARTN, S_ENDN,                   /* PAD-2240: last, so the others keep their numbers */
        S_LOGN,                             /* PAD-2413 */
-       S_AT };                             /* PAD-2392: Try it: this block runs now */
+       S_AT,                               /* PAD-2392: Try it: this block runs now */
+       S_HEAR };                           /* PAD-2367: the game's sounds on (1) or off (0) */
 #define WHEN_RUNNING 0
 #define WHEN_IDLE 1
 #define WHEN_ANY 2
@@ -523,6 +524,9 @@ static void p_stmt(void)
         p_text();
     } else if (is(w, n, "at")) {                            /* PAD-2392: only a watched Try it has these */
         emit(S_AT);
+        p_int_out();
+    } else if (is(w, n, "hear")) {                          /* PAD-2367 */
+        emit(S_HEAR);
         p_int_out();
     } else if (is(w, n, "ctr")) {
         emit(S_CTR);
@@ -1617,6 +1621,11 @@ static const u8 *stmt(int i, const u8 *p)
         lb_end();
         break;
     }
+    case S_HEAR:
+        k = rd(&p);
+        quiet_set(i, !k);
+        log3(i, !k ? "blocks: the game's sounds off" : "blocks: the game's sounds on", 0, 0, 0);
+        break;
     case S_AT:
         pad_blk_at(i, rd(&p));
         break;

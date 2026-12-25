@@ -647,9 +647,12 @@ def all_names(v, port):
     return MJ._names(v)
 
 
-def ball_problems(fn, m):
-    """PAD-2367: a ball held or launched for nothing."""
+def ball_problems(fn, m, port=None):
+    """PAD-2367: a ball held or launched for nothing, or a launch the game does itself."""
     out = []
+    if (m.get("auto_launch") or "").strip().lower() == "no" and engine(port or {}) == "pinheck":  # parity: the game's own ball queue fires the launch coil there
+        out.append("%s: auto_launch = no: %s launches a mode's balls itself, so they cannot wait for the plunge" % (
+            fn, (port or {}).get("title", "this game")))
     if m.get("auto_launch") and not m.get("multiball"):
         out.append("%s: auto_launch without a multiball line (it is ignored)" % fn)
     if (m.get("hold_ball") or "").strip().lower() == "yes" and not m.get("_blocks") \
@@ -989,7 +992,7 @@ def check_modes(mode_dir, port=None, blocks=True):
         if blocks:                                     # PB's checker runs its own blocks checks (PAD-2035)
             blocks_check(mode_dir, port, m, problems)  # PAD-2039
         problems.extend(wizard_problems(fn, m, mode_dir, port))                      # PAD-2367
-        problems.extend(ball_problems(fn, m))
+        problems.extend(ball_problems(fn, m, port))
         if not any(m.get(k) for k in MJ.START_RULES) and (m.get("start_hold") or "").lower() != "yes" \
                 and not (m.get("_blocks") and spk().starts_itself(m["_blocks"])):
             problems.append("%s: no start rule (start, start_on, start_after, start_score or start_combo%s): "

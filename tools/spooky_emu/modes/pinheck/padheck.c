@@ -69,6 +69,9 @@ extern volatile u8 GAME_lamp_ram[64];        /* 0..8 a lamp, refilled by houseKe
 extern volatile u32 GAME_save_timer;         /* the ball save, ms left */
 extern volatile u32 GAME_load_timer;         /* non-zero from a ball's load until it is in the lane */
 extern volatile u16 GAME_ball_queue;         /* balls the game still has to load and launch */
+#ifdef PLUNGE_POWER
+extern volatile u16 GAME_plunge_power;       /* PAD-2367: the operator's plunger strength */
+#endif
 extern volatile u8 GAME_extra_balls;         /* extra balls the player has waiting */
 extern volatile u8 GAME_ball_limit;          /* the balls-per-game setting + 1 */
 extern volatile u8 GAME_players;             /* PAD-2137: the players in this game (1..4) */
@@ -101,6 +104,8 @@ extern volatile u8 GAME_players;             /* PAD-2137: the players in this ga
 #define NO_COIL 0xFF
 /* pad_mode.rules (PAD-2367): with RULE_LAST_BALL a multiball plays on to the last ball */
 #define RULE_LAST_BALL 4
+#define RULE_LAUNCH 8           /* a multiball mode's ball left in the shooter lane is launched */
+#define RULE_QUIET 16           /* game_sounds = none */
 /* pad_mode.placed (PAD-2367): the texts have places of their own; the timer is apart from the total */
 #define PLACED_ANY 1
 #define PLACED_TIMER 2
@@ -150,7 +155,7 @@ struct pad_data {
     u8 trough[8];               /* the trough switches (and any ball locks beside them) */
     u8 coil_ok[24];             /* per coil: 1 a mode may pulse it, 2 a mode may hold it */
     u8 coil_own[24];            /* its own pulse, in fireCoil time units (an asked one is shorter) */
-    u8 lamp_max, balls, pad1, pad2;     /* balls: the game's balls (0: not known) */
+    u8 lamp_max, balls, pad1, plunge;   /* balls: the game's balls (0: not known); plunge: the launch coil (0xFF none) */
     char names[MAX_MODES][20];  /* the .mode file names, for the log */
     struct pad_mode mode[MAX_MODES];
 };
@@ -213,6 +218,9 @@ struct run {
     } snd;
     u8 pend[MAX_MODES];             /* PAD-2367: the side whose earned start waits for start_at, 0 none */
     u8 told[MAX_MODES], drawn_to;   /* last_ball said how it goes on; the last line the panel uses */
+    u8 own_snd, lane_n;             /* PAD-2367: the sound going out is a mode's; launches tried */
+    u32 quiet, lane_next;           /* the modes whose run has the game's sounds off, a bit each; when the ball in
+                                       the shooter lane is launched next (0: none there) */
 };
 
 #define RUN_MAGIC 0x32444150u   /* "PAD2" */
@@ -352,11 +360,23 @@ static void log_levels(int i)
 }
 
 /* ------------------------------------------------------------------ the game's sound */
+static void quiet_set(int i, int on)
+{
+    R.quiet = on ? R.quiet | 1u << i : R.quiet & ~(1u << i);
+}
+
+static void own_sfx(const char *s)                  /* a sound of ours: game_sounds = none lets it by */
+{
+    R.own_snd = 1;
+    GAME_play_sfx(GAME_this, 1, s[0], s[1], s[2], 255);
+    R.own_snd = 0;
+}
+
 static void sound_named(int i, const char *key, const char *s)
 {
     if (!s[0])
         return;
-    GAME_play_sfx(GAME_this, 1, s[0], s[1], s[2], 255);
+    own_sfx(s);
     log3(i, key, 0, 0, s);
 }
 
@@ -366,7 +386,7 @@ static void sound(int i, int which)
     static const char *const key[4] = {"sound_start ", "sound_shot ", "sound_complete ", "sound_end "};
     if (!s[0])
         return;
-    GAME_play_sfx(GAME_this, 1, s[0], s[1], s[2], 255);
+    own_sfx(s);
     log3(i, key[which], 0, 0, s);
 }
 
@@ -902,6 +922,38 @@ static void serve(int i, u32 now)
     log2n(i, "multiball, balls ", m->mb_balls, ", ball save s ", m_mb_save(i));
 }
 
+/* PAD-2367 auto_launch: a ball half a second in the shooter lane while a multiball mode runs is launched, again every
+   2.5 s, every 10 s after four tries (the game launches the ones it serves itself; this is for the one it left) */
+static void launch_tick(u32 now)
+{
+    int i, t, on = 0;
+    if (D.plunge >= 24 || D.lane >= 64)
+        return;
+    for (i = 0; i < D.count; i++)
+        if (R.m[i].running && (D.mode[i].rules & RULE_LAUNCH) && R.m[i].mb != 1)
+            on = i + 1;
+    if (!on || !R.live || GAME_tilt || !(GAME_switch_ram[D.lane >> 3] & (1 << (D.lane & 7)))) {
+        R.lane_next = 0;
+        R.lane_n = 0;
+        return;
+    }
+    if (!R.lane_next)
+        R.lane_next = (now + 500) | 1;
+    if ((int)(now - R.lane_next) < 0 || GAME_coil_busy[D.plunge])
+        return;
+    t = D.coil_own[D.plunge];
+#ifdef PLUNGE_POWER
+    if (GAME_plunge_power && GAME_plunge_power < 60)
+        t = GAME_plunge_power;
+#endif
+    GAME_coil_fire(GAME_this, D.plunge, t);
+    R.lane_n++;
+    R.lane_next = (now + (R.lane_n >= 4 ? 10000 : 2500)) | 1;
+    if (R.lane_n >= 4)
+        R.lane_n = 4;
+    log2n(on - 1, "auto_launch: a ball in the shooter lane, pulse ", t, ", try ", R.lane_n);
+}
+
 static void add_ball(int i, int sw, u32 now)
 {
     const struct pad_mode *m = &D.mode[i];
@@ -1241,6 +1293,7 @@ static void start(int i, u32 now)
     const struct pad_mode *m = &D.mode[i];
     R.m[i].running = 1;
     R.pend[i] = R.told[i] = 0;                      /* PAD-2367 */
+    quiet_set(i, m->rules & RULE_QUIET);
     R.m[i].hits = 0;
     R.m[i].made = 0;
     R.m[i].total = 0;
@@ -1756,6 +1809,7 @@ static void tick(void)
         else
             serve_tick(i, now);
     }
+    launch_tick(now);
     blk_tick(now);
     hold_tick(now);
     lamps(now);

@@ -313,7 +313,9 @@ def spike2_rules(m, port, fn, place=(0, 0, 0, 0)):
     pat = (m.get("lamp_pattern") or "").strip().lower()
     rules = (1 if (m.get("points_ladder") or "").strip() == "rising" else 0) | \
         (2 if (m.get("start_needs") or "").split()[-1:] == ["ball"] else 0) | \
-        (4 if (m.get("multiball_until") or "").strip() == "last_ball" else 0)      # PAD-2367
+        (4 if (m.get("multiball_until") or "").strip() == "last_ball" else 0) | \
+        (8 if _words(m.get("multiball")) and (m.get("auto_launch") or "yes").strip().lower() != "no" else 0) | \
+        (16 if (m.get("game_sounds") or "").strip().lower() == "none" else 0)      # PAD-2367
     out = _bits(_words(m.get("end_shots")), port, "end_shots", fn)
     out += struct.pack("<BBBB", rules, min(_int(m.get("sound_shot_every")), 255), min(_int(m.get("start_max")), 255),
                        min(_int(m.get("cooldown")), 255))
@@ -335,8 +337,12 @@ def title_head(port):
     for _name, (c, ms, hold) in (t.get("coils") or {}).items():
         ok[c] = 1 | (2 if hold else 0)
         own[c] = max(1, min(255, ms // sc))
+    plunge = t.get("plunge")                 # PAD-2367: the launch coil (no coil a mode may name) and its pulse
+    if plunge:
+        own[plunge[0]] = plunge[1]
     return struct.pack("<BB", t.get("lane", 0xFF) if t.get("lane") is not None else 0xFF, sc) + bytes(trough) + \
-        bytes(ok) + bytes(own) + struct.pack("<BBBB", t.get("lamp_max", 8), t.get("balls") or 0, 0, 0)
+        bytes(ok) + bytes(own) + struct.pack("<BBBB", t.get("lamp_max", 8), t.get("balls") or 0, 0,
+                                              plunge[0] if plunge else 0xFF)
 
 
 def pack_data(modes, port, off=False):
@@ -521,11 +527,17 @@ def pack_blocks(modes, port):
     return out + b"\0" * (-len(out) % 4)
 
 
+def silences(m):
+    """The mode can switch the game's sounds off: game_sounds = none, or a block that does (PAD-2367)."""
+    return (m.get("game_sounds") or "").strip().lower() == "none" or bool(re.search(r"\bhear\b", m.get("_blk") or ""))
+
+
 def build_prg(stock, modes, port, off=False, title=None, sounds=None):
     """The stock PRG with the runtime, the modes and the tick patch: bytes, or Refused.  *title*: title.cfg's keys
     (the handicap and difficulty, PAD-2130); None takes the ones mkspkmodes.check_modes left on the modes.
     *sounds*: sounds.cfg's text (PAD-2134): then every call of the game's link_send goes through the runtime's
-    pad_link_send, which plays the person's sounds in place of the game's."""
+    pad_link_send, which plays the person's sounds in place of the game's. A mode that silences the game's sounds
+    needs those calls too (PAD-2367)."""
     stem = port.get("prg") or ""
     try:
         t = H.check(stock, stem)
@@ -546,7 +558,7 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None):
     if H.word(stock, t["tick_site"]) != H.jal(t["tick_target"]):
         raise Refused("%s: the tick site %08X is not jal %08X" % (stem, t["tick_site"], t["tick_target"]))
     struct.pack_into("<I", out, t["tick_site"] - H.FLASH, H.jal(head["entry"]))
-    if snd:
+    if snd or any(silences(m) for m in modes):
         if not head.get("link_send"):
             raise Refused("the mode runtime for %s is too old for sounds: build it again (build.sh)" % stem)
         sites = link_sites(stock, t)

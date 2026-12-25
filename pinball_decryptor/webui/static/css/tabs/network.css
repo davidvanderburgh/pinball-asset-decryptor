@@ -279,3 +279,19 @@ html.bp-1100 .tl-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .lg-table td:nth-child(n+3), .lg-table th:nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
 .lg-table td:nth-child(2) { width: 60%; overflow-wrap: anywhere; }
 .lg-link { overflow-wrap: anywhere; font-size: 16px; }
+
+/* PAD-2465: Room lights: the lights on the list, and a row for what each moment of a game does to them */
+.rl-light { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+.rl-ha { display: flex; flex-direction: column; gap: 6px; }
+.rl-add { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
+.rl-add .net-oc-row { align-items: flex-end; }
+.rl-add .net-oc-row:first-child { align-items: center; }
+.rl-looks { display: flex; flex-direction: column; }
+.rl-look { display: grid; grid-template-columns: minmax(6rem, 1.2fr) 6.5rem minmax(6.5rem, 1.4fr) 34px max-content; align-items: center;
+  gap: 10px; min-height: 44px; border-bottom: 1px solid var(--line); }
+.rl-level { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-level input { flex: 1; min-width: 0; }
+.rl-level span { min-width: 3.2em; text-align: right; }
+.rl-back, .rl-none { grid-column: 2 / -1; }
+html.bp-760 .rl-look { grid-template-columns: 1fr 7rem 34px 4rem; padding: 8px 0; }
+html.bp-760 .rl-look .rl-level { grid-column: 1 / -1; grid-row: 2; }

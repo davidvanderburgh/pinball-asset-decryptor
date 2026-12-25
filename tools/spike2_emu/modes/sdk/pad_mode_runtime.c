@@ -34714,6 +34714,10 @@ static void comp_arm(void)
  *                                      the report's name for it, the first the strongest (score_feed.type_lines)
  *   board <what the app wrote>         optional, up to MB_BOARDS (PAD-2293): a mode board this machine is on
  *                                      (mode_board.h); boards work with no feed line too
+ *   light / look ...                   optional (PAD-2465): lights in the room that follow the game (room_lights.h);
+ *                                      they work with no feed line too
+ *   jackpot audit <id> [<id> ...]      optional (PAD-2465): the game's own audits that count a jackpot awarded
+ *   jackpot text                       ... a jackpot is known by the words the game puts on the screen (jackpot_words)
  *   only                               the card carries no modes: armed before the score gate with nothing else (the
  *                                      scores stay on Insider Connected too; the feed changes no score)
  * It scores nothing, so it arms before the score gate. */
@@ -35450,7 +35454,7 @@ static void feed_type_sample(void)
  * event is game_start, ball_start, ball_end, player_change, score (at most once a LIVE_SCORE_MS, while a score
  * changes), mode_start / mode_end (with "mode", its name, and "kind": "card" a mode of the card's own, "game" one of
  * the game's own modes where the runtime follows their starts (a card with modes: the block hooks), "multiball" and
- * "bonus" off the game's event bus), tilt, or game_end (the final scores, the report that follows it). Every event
+ * "bonus" off the game's event bus), tilt, jackpot (PAD-2465), or game_end (the final scores, the report that follows it). Every event
  * carries the whole state - how many play, who is up, that player's ball (the ball starts counted for that player this
  * game: an extra ball counts on), every score - so an overlay needs only the latest one. With scorefeed.cfg's
  * `players <player> <count>` line (score_feed.players_line: the framework's player-up byte, the ball's next to it, and
@@ -35974,8 +35978,165 @@ static void live_send_step(void)
     }
 }
 
+/* ---- PAD-2465: a jackpot, and the lights in the room that follow the game (room_lights.h) ----------------------
+ * No game's bus says "a jackpot was awarded". The app writes the audits of this game that count one (jackpot audit),
+ * and for a game that counts none, that the words on the screen say it (jackpot text). Either one is a jackpot: the
+ * live feed's `jackpot` event and the lights' jackpot look. Both within JACKPOT_ONE_MS are one. */
+#define RL_FMT feed_fmt
+#define RL_SAY say
+#define RL_ERRNO() feed_errno()
+#include "room_lights.h"
+#define JACKPOT_IDS    96
+#define JACKPOT_ONE_MS 400ul
+#define LIGHTS_MB_MS   500ul                    /* two balls for this long are a multiball, not a ball save's hand-over */
+#define LIGHTS_ONE_MS  300ul                    /* ... and one ball for this long is its end */
+#define LIGHTS_QUIET_MS 12000ul                 /* no game_over on the port: play stopped this long is the end */
+#define LIGHTS_LEFT_MS 45000ul                  /* game_over on the port, but the game was left another way */
+
+static struct {
+    unsigned n_ids, ids[JACKPOT_IDS];
+    int text, audits_on, text_on;
+    volatile unsigned seen;                     /* added where the game awards one, read on the tick */
+    unsigned done, by_audit, by_text;
+    unsigned long ms;
+} jp;
+
+static struct {
+    int on, b2;
+    unsigned games_seen, balls_seen, overs_seen, tilt_id, tilts_seen;
+    volatile unsigned tilts;
+    unsigned long mb_ms, out_ms, tick_us, max_us, sum_us, ticks;
+} lit;
+
+/* set_text(text, const std::string &): the words are at the string's own pointer. A text is given its words again and
+ * again (every frame, on some screens), so the jackpots on the screen are kept by their object, and one counts when it
+ * comes: not while it stays, and not while only its value counts up. */
+static void on_jackpot_text(pm_reg *r)
+{
+    static struct { pm_addr text; unsigned words; } up[16];
+    static unsigned next;
+    const char *w;
+    unsigned h, i, at = 16;
+    if (!r[0] || !r[1] || !(w = ((const char *const *)r[1])[0])) return;
+    h = rl_jackpot_words(w, jp.text == 2);
+    for (i = 0; i < 16; i++)
+        if (up[i].text == (pm_addr)r[0]) { at = i; break; }
+    if (!h) {
+        if (at < 16) up[at].text = 0;
+        return;
+    }
+    if (at < 16 && up[at].words == h) return;
+    if (at == 16) at = next++ & 15u;
+    up[at].text = (pm_addr)r[0];
+    up[at].words = h;
+    jp.by_text++;
+    __sync_fetch_and_add(&jp.seen, 1u);
+}
+static void on_jackpot_audit(pm_reg *r)
+{
+    unsigned i;
+    if (!(unsigned)r[1]) return;
+    for (i = 0; i < jp.n_ids; i++)
+        if (jp.ids[i] == (unsigned)r[0]) {
+            jp.by_audit++;
+            __sync_fetch_and_add(&jp.seen, 1u);
+            return;
+        }
+}
+
+/* on the tick: 1 when a jackpot was awarded since the last look */
+static int jackpot_now(int in_game)
+{
+    unsigned n = jp.seen;
+    unsigned long now = pm_ms();
+    if (n == jp.done) return 0;
+    jp.done = n;
+    if (!in_game || (jp.ms && now - jp.ms < JACKPOT_ONE_MS)) return 0;
+    jp.ms = now | 1ul;
+    return 1;
+}
+
+static void lights_tick(int in_game, int jackpot)
+{
+    unsigned long now = pm_ms(), t = live_us();
+    unsigned games = feed.games, balls = feed.balls, overs = feed.overs, tilts = lit.tilts;
+    int b;
+    if (games != lit.games_seen || (balls != lit.balls_seen && !rl.playing)) rl_game(now);
+    if (balls != lit.balls_seen || games != lit.games_seen || in_game) lit.out_ms = now;
+    lit.games_seen = games;
+    lit.balls_seen = balls;
+    if (overs != lit.overs_seen) {
+        lit.overs_seen = overs;
+        rl_over(now);
+    } else if (rl.playing && now - lit.out_ms >= (feed.over_named ? LIGHTS_LEFT_MS : LIGHTS_QUIET_MS))
+        rl_over(now);
+    b = in_game && pm_balls_in_play() >= 2;
+    if (b != lit.b2) {
+        lit.b2 = b;
+        lit.mb_ms = now;
+    }
+    if (b != rl.mb && now - lit.mb_ms >= (b ? LIGHTS_MB_MS : LIGHTS_ONE_MS)) rl_multiball(b, now);
+    if (jackpot) rl_shot(RL_JP, now);
+    if (tilts != lit.tilts_seen) {
+        lit.tilts_seen = tilts;
+        rl_shot(RL_TILT, now);
+    }
+    rl_tick();
+    t = live_us() - t;
+    if (t > lit.max_us) lit.max_us = t;
+    lit.sum_us += t;
+    if (++lit.ticks >= 20000) {
+        say("room lights: %lu us a tick on average, at most %lu us; jackpots so far: %u by audit, %u by the words on the "
+            "screen", lit.sum_us / lit.ticks, lit.max_us, jp.by_audit, jp.by_text);
+        lit.ticks = lit.sum_us = lit.max_us = 0;
+    }
+}
+
+/* scorefeed.cfg's jackpot line */
+static void jackpot_line(const char *p)
+{
+    int ok;
+    if (str_starts(p, "text")) {
+        jp.text = p[4] == ' ' && p[5] == '!' ? 2 : 1;   /* "text !": this game's awards say JACKPOT! */
+        return;
+    }
+    if (!str_starts(p, "audit ")) return;
+    for (p += 6; jp.n_ids < JACKPOT_IDS; ) {
+        unsigned id = (unsigned)number(&p, &ok);
+        if (!ok) break;
+        jp.ids[jp.n_ids++] = id;
+    }
+}
+
+static void jackpot_arm(void)
+{
+    if (jp.n_ids) jp.audits_on = fn("audit_add") && hook(fn("audit_add"), on_jackpot_audit);
+    if (jp.text) jp.text_on = site("set_text") && fn("set_text") && hook(fn("set_text"), on_jackpot_text);
+    if (jp.n_ids || jp.text)
+        say("jackpots: %u of the game's audits%s, the words on the screen%s", jp.n_ids, !jp.n_ids || jp.audits_on ? ""
+            : " (they cannot be followed on this build)", jp.text_on ? "" : jp.text ? " cannot be followed on this build"
+            : " are not asked for");
+}
+
+static void lights_arm(void)
+{
+    int id = event_bus_id("tilt");
+    unsigned i;
+    if (!rl.n) return;
+    lit.tilt_id = id >= 0 ? (unsigned)id : ~0u;
+    lit.on = 1;
+    for (i = 0; i < RL_LIGHTS; i++)
+        if (rl.l[i].used)
+            say("room lights: light %u is %s at %s:%u - playing %s, multiball %s, jackpot %s, tilt %s", i + 1,
+                rl.l[i].wled ? "a WLED light" : "told by a web address", rl.l[i].host, rl.l[i].port,
+                rl.l[i].look[RL_PLAY].n ? "yes" : "no", rl.l[i].look[RL_MB].n ? "yes" : "no",
+                rl.l[i].look[RL_JP].n ? jp.audits_on || jp.text_on ? "yes" : "not known on this game" : "no",
+                rl.l[i].look[RL_TILT].n ? id >= 0 ? "yes" : "not known on this game" : "no");
+}
+
 static void on_feed_dispatch(pm_reg *r)
 {
+    if (r[0] == lit.tilt_id && lit.on) __sync_fetch_and_add(&lit.tilts, 1u);    /* PAD-2465 */
     if (lv.on) live_bus((unsigned)r[0]);                /* PAD-1575 */
     if (r[0] == feed.game_id) __sync_fetch_and_add(&feed.games, 1u);
     else if (r[0] == feed.ball_id) __sync_fetch_and_add(&feed.balls, 1u);
@@ -35985,9 +36146,10 @@ static void on_feed_dispatch(pm_reg *r)
 static void on_feed_tick(pm_reg *regs)
 {
     unsigned games = feed.games, balls = feed.balls, overs = feed.overs, p = pm_player();
-    int in_game = pm_in_game();
+    int in_game = pm_in_game(), jackpot = jackpot_now(in_game);
     unsigned long t_us = 0;
     (void)regs;
+    if (lit.on) lights_tick(in_game, jackpot);          /* PAD-2465: first, so a flash is not kept waiting */
     cr_tick();                                /* PAD-1788: the hang watchdog's heartbeat */
     feed_send_step();
     if (lv.on) {                                        /* PAD-1575: the live events' post, one step */
@@ -36075,6 +36237,7 @@ static void on_feed_tick(pm_reg *regs)
         unsigned long c0, c1;
         t_us = live_us();
         live_tick(in_game);
+        if (jackpot) live_emit("jackpot", 0, 0);        /* PAD-2465 */
         c0 = live_us();
         c1 = live_us();                                 /* nothing between: the host's own pauses, for the log */
         t_us = lv.tick_us + (c0 - t_us);
@@ -36157,7 +36320,8 @@ static void feed_cfg_word(const char *p, char *out, unsigned cap)
 
 static void feed_arm(void)
 {
-    static char raw[4096];                              /* PAD-2293: room for the boards' lines */
+    static char raw[32768];                             /* PAD-2293, PAD-2465: room for the boards' and the lights' lines
+                                                           (a light's looks stay in here) */
     char url[FEED_HOST_MAX + FEED_PATH_MAX + 16];
     struct site *bus = site("hook_dispatch");
     long n = -1, i;
@@ -36168,10 +36332,19 @@ static void feed_arm(void)
     for (k = 0; k < sizeof FEED_FILES / sizeof FEED_FILES[0] && n < 0; k++)
         n = pm_read_file(FEED_FILES[k], raw, sizeof raw - 1);
     if (n <= 0) return;
+    if (n >= (long)sizeof raw - 1) {
+        say("score feed: off - scorefeed.cfg is longer than %u bytes", (unsigned)sizeof raw - 2);
+        return;
+    }
     raw[n] = 0;
     for (i = 0; i < n; i++) {
-        if (i && raw[i - 1] != '\n') continue;
+        if (i && raw[i - 1] != '\n' && raw[i - 1]) continue;
         if (str_starts(raw + i, "only")) feed.only = 1;
+        else if (str_starts(raw + i, "light ") || str_starts(raw + i, "look ")) {      /* PAD-2465 (cut at its end) */
+            const char *bad = rl_line(raw + i);
+            if (bad) say("room lights: a line was left out - %s", bad);
+        }
+        else if (str_starts(raw + i, "jackpot ")) jackpot_line(raw + i + 8);           /* PAD-2465 */
         else if (str_starts(raw + i, "live")) lv.wanted = 1;           /* PAD-1575: also during the game */
         else if (str_starts(raw + i, "players ")) {                     /* PAD-1575: the game's own bytes */
             p = raw + i + 8;
@@ -36222,15 +36395,15 @@ static void feed_arm(void)
             }
         }
     }
-    if (!url[0] && mb.n) {                              /* PAD-2293: the boards alone, no feed */
+    if (!url[0] && (mb.n || rl.n)) {                    /* PAD-2293, PAD-2465: the boards or the lights alone, no feed */
         lv.wanted = 0;
     } else if (!feed_parse_url(url, feed.host, sizeof feed.host, &feed.port, feed.path, sizeof feed.path)) {
         say("score feed: off - scorefeed.cfg's feed line is not an http:// address (%s)", url[0] ? url : "none");
-        if (!mb.n) return;
+        if (!mb.n && !rl.n) return;
         lv.wanted = 0;
     } else if (!feed_ipv4(feed.host, feed.ip)) {
         say("score feed: off - %s is not an IPv4 address (a name lookup would hold the game up)", feed.host);
-        if (!mb.n) return;
+        if (!mb.n && !rl.n) return;
         lv.wanted = 0;
     } else feed.post = 1;
     if (!socket || !connect || !send || !__errno_location) {
@@ -36262,6 +36435,8 @@ static void feed_arm(void)
     for (k = 0; k < mb.n; k++)
         say("mode boards: the best run of %s goes to http://%s:%u as %s", mb.b[k].mode, mb.b[k].host, mb.b[k].port,
             mb.b[k].machine);
+    if (rl.n || lv.wanted) jackpot_arm();               /* PAD-2465 */
+    lights_arm();
     if (!feed.post) return;                             /* PAD-2293: no feed, nothing more to say */
     if (lv.wanted) {                                    /* PAD-1575: the events while a game is played */
         static const char *const ev[LV_KINDS] = { 0, "game_start", "ball_start", "ball_end", "multiball_start",

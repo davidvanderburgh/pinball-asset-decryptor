@@ -112,6 +112,7 @@ static void *sym(const char *name) { return name && *name ? dlsym(RTLD_DEFAULT, 
 #include "padclips.h"                /* PAD-2135: random clips */
 #define PS_LOG(...) lg(__VA_ARGS__)   /* padsounds.h and padsaved.h log the same way */
 #include "padsounds.h"               /* PAD-2134: music modes and the other sound options */
+#include "padlayout.h"                /* PAD-2372: the practice menu's order, folders and names */
 #include "padsaved.h"                 /* PAD-2133: saved progress */
 static int sv_on;                     /* PAD-2133: a mode saves progress (its code imports jm_saved_put) or title.cfg saved_progress = on */
 static int sv_said;                   /* title.cfg set saved_progress */
@@ -1076,6 +1077,14 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "practice")) {                         /* PAD-2132: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: practice belongs in title.cfg (ignored)", m->file);
         else pr_cfg(v);
+    }
+    else if (!strcmp(k, "practice_row") || !strcmp(k, "practice_count") || !strcmp(k, "practice_title") ||
+             !strcmp(k, "practice_normal")) {                  /* PAD-2372: that menu's lines, countdown and words */
+        if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);
+        else if (k[9] == 'r') { if (!ml_add_row(v)) lg("title.cfg: practice_row = %s: not used", v); }
+        else if (k[9] == 'c') ml_set_secs(v);
+        else if (k[9] == 't') ml_copy(ml_title, sizeof ml_title, v, strlen(v));
+        else ml_copy(ml_normal, sizeof ml_normal, v, strlen(v));
     }
     else if (!strcmp(k, "colour_blind") || !strcmp(k, "spoken_scores")) {   /* PAD-2138: rows of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);
@@ -6587,6 +6596,7 @@ static int hk_diag(void *a) { (void)a; attract_st = -2; lg("game type: the servi
  * no Action button (Start is their third button) have nothing to change.  The menu closed: Action is the game's */
 static int gt_act_si = -1;                 /* dswitch_action_button's shot slot (wrapped), or -1 */
 static void *gt_start_obj;                 /* dswitch_start: its dispatch read at each press (+0x10, as wrapped) */
+static const char *gt_label(int sel);
 static int gt_swallow(int si, unsigned a)
 {
     if (si != gt_act_si || !gt_start_obj || !__atomic_load_n(&gt_open, __ATOMIC_SEQ_CST)) return 0;
@@ -6594,7 +6604,7 @@ static int gt_swallow(int si, unsigned a)
     if (!start) return 0;
     int sel = __atomic_load_n(&gt_sel, __ATOMIC_SEQ_CST);
     lg("game type menu: Action pressed with %s picked - the game's Start (dispatch %u)",
-       sel > 0 && sel <= ngt ? pms[gt_idx[sel - 1]].gtype : gt_normal, a);
+       gt_label(sel), a);
     start(a);
     return 1;
 }
@@ -6626,6 +6636,7 @@ static int gt_swallow(int si, unsigned a)
 static struct { int pm, gm; char name[40]; } pr_t[PR_MAX];   /* the practice lines: ours (pm) or the game's (gm) */
 static int npr;                              /* on the menu now (pr_build) */
 static int pr_pick = -1;                     /* this game's practice line, or -1: not a practice game */
+static int pr_again_pm = -1, pr_again_gm = -1;   /* the practice game just played: the mode to open the menu on */
 static int pr_player, pr_seen, pr_replay, pr_save_s, pr_quit_s, pr_ours_n, pr_game_n;
 static long pr_end_at, pr_flip_at;
 static void ch_left_none(int p, int at_start);
@@ -6696,8 +6707,24 @@ static void pr_pretty(const char *s, char *out, size_t n)
     out[o] = 0;
 }
 
+/* PAD-2372: every line the menu can show, in its order with no rows, laid out as title.cfg's practice_row lines say */
+static void pr_lay_out(void)
+{
+    char id[72], label[48];
+    ml_begin();
+    for (int k = 0; k < ngt; k++) ml_cand(ML_TYPE, k, pms[gt_idx[k]].gtype, pms[gt_idx[k]].gtype);
+    for (int k = 0; k < npr; k++) {
+        snprintf(id, sizeof id, "%s", pr_t[k].pm >= 0 ? pms[pr_t[k].pm].file : pr_t[k].name);
+        size_t L = strlen(id);
+        if (pr_t[k].pm >= 0 && L > 5 && !strcmp(id + L - 5, ".mode")) id[L - 5] = 0;
+        snprintf(label, sizeof label, "PRACTICE: %.21s", pr_t[k].name);   /* core/practice.py ENTRY_CHARS 31 */
+        ml_cand(pr_t[k].pm >= 0 ? ML_MODE : ML_GAME, k, id, label);
+    }
+    ml_build();
+}
+
 /* the practice lines, ours first, then the game's (built as the menu opens: always-on ones show up as it plays) */
-static void pr_build(void)
+static void pr_list(void)
 {
     npr = pr_ours_n = pr_game_n = 0;
     if (!pr_armed()) return;
@@ -6720,17 +6747,16 @@ static void pr_build(void)
     }
 }
 
-/* the menu: 0 the normal game, 1..ngt the game types, then the practice lines */
-static int gt_count(void) { return ngt + npr; }
-static const char *gt_label(int sel)
+static void pr_build(void) { pr_list(); pr_lay_out(); }
+
+/* the page of the menu that is up: line 0 the normal game (BACK in a folder), then its lines (padlayout.h) */
+static int gt_count(void) { return ml_count(); }
+static const char *gt_label(int sel) { return ml_label(sel, gt_normal); }
+/* line sel's own number when it is of this kind, else -1: a game type's place in gt_idx, a practice line's in pr_t */
+static int gt_ref(int sel, int kind)
 {
-    static char buf[4][48]; static int turn;
-    if (sel <= 0) return gt_normal;
-    if (sel <= ngt) return pms[gt_idx[sel - 1]].gtype;
-    if (sel - ngt - 1 >= npr) return gt_normal;
-    char *b = buf[turn++ & 3];
-    snprintf(b, sizeof buf[0], "PRACTICE: %.21s", pr_t[sel - ngt - 1].name);   /* core/practice.py ENTRY_CHARS 31 */
-    return b;
+    int i = ml_at(sel);
+    return i >= 0 && ml_it[i].kind == kind ? ml_it[i].ref : -1;
 }
 
 /* our mode, or the game's, running (or ours on its way in) */
@@ -6836,10 +6862,11 @@ static void pr_tick(void)
 /* HookGameStart_ (mu held), after ch_game_start: menu line sel picked */
 static void pr_game_start(int sel)
 {
-    pr_pick = sel > ngt && sel - ngt - 1 < npr ? sel - ngt - 1 : -1;
+    pr_pick = gt_ref(sel, ML_MODE);
+    if (pr_pick < 0) pr_pick = gt_ref(sel, ML_GAME);
     pr_player = 0; pr_seen = 0; pr_end_at = 0; pr_wait = 0;
     if (pr_pick < 0) { pr_replay = 0; return; }
-    pr_replay = sel;
+    pr_replay = 1; pr_again_pm = pr_t[pr_pick].pm; pr_again_gm = pr_t[pr_pick].gm;
     ch_in_game = 1;                          /* the game's own high score tables are off till attract */
     pr_save_s = pr_secs("prsave", PR_SAVE_STEP, 0);
     pr_quit_s = pr_secs("prquit", PR_QUIT_STEP, PR_QUIT_DEFAULT);
@@ -6870,8 +6897,12 @@ static void menu_frame(void)
     if (!gt_open) {
         if (pr_replay && !(ini_active && (ini_active() & 0xff))) {     /* PAD-2132: after a practice game, its pick again */
             pr_build();
-            if (pr_replay <= gt_count()) {
-                gt_open = 1; gt_wait = 1; gt_sel = pr_replay; gt_input_at = t; gt_both_since = 0;
+            int at = 0;
+            for (int k = 0; k < npr && !at; k++)
+                if (pr_t[k].pm == pr_again_pm && pr_t[k].gm == pr_again_gm)
+                    at = ml_goto(pr_t[k].pm >= 0 ? ML_MODE : ML_GAME, k);
+            if (at) {
+                gt_open = 1; gt_wait = 1; gt_sel = at; gt_input_at = t; gt_both_since = 0;
                 lg("practice: the menu again on %s - Start plays it again", gt_label(gt_sel));
             }
             pr_replay = 0;
@@ -6889,15 +6920,22 @@ static void menu_frame(void)
     } else {
         if (gt_wait) { if (!l && !r) gt_wait = 0; }       /* let go of the hold first */
         else {
+            static int one;                  /* PAD-2372: the pick before the first flipper of two moved it */
             int was = gt_sel, n = gt_count();
-            if (l && !gt_l) gt_sel = (gt_sel + n) % (n + 1);
-            if (r && !gt_r) gt_sel = (gt_sel + 1) % (n + 1);
+            if (l && r && ml_folders()) {     /* both: into a folder, or back out of one; then let go of both */
+                gt_sel = ml_both(gt_l || gt_r ? one : gt_sel);
+                gt_wait = 1; gt_input_at = t; was = gt_sel;
+                lg("game type menu: both flippers: %s, on %s", ml_heading(gt_title), gt_label(gt_sel));
+            } else one = (l && !gt_l) || (r && !gt_r) ? gt_sel : one;
+            if (gt_wait) ;
+            else if (l && !gt_l) gt_sel = (gt_sel + n) % (n + 1);
+            if (!gt_wait && r && !gt_r) gt_sel = (gt_sel + 1) % (n + 1);
             if (gt_sel != was) {
                 gt_input_at = t;
                 lg("game type menu: %s", gt_label(gt_sel));
             }
         }
-        if (t - gt_input_at > 30000) { gt_open = 0; gt_sel = 0; lg("game type menu: no button for 30 s - closed (a normal game)"); }
+        if (t - gt_input_at > ml_secs * 1000L) { gt_open = 0; gt_sel = 0; lg("game type menu: no button for %d s - closed (a normal game)", ml_secs); }
     }
     gt_l = l; gt_r = r;
 }
@@ -6907,7 +6945,7 @@ static void played_game_start(void)
 {
     int sel = gt_open ? gt_sel : now_ms() - gt_left_at < 10000 ? gt_left_sel : 0;
     gt_open = 0; gt_left_sel = 0; gt_sel = 0; gt_first = 0;
-    gt_pick = sel > 0 && sel <= ngt ? gt_idx[sel - 1] : -1;
+    gt_pick = gt_ref(sel, ML_TYPE) >= 0 ? gt_idx[gt_ref(sel, ML_TYPE)] : -1;
     if (ngt || pr_on) lg("game type: %s", gt_label(sel));
     gt_cover_until = gt_pick >= 0 ? now_ms() + 5000 : 0;   /* the game's own screen never shows before it */
     ch_game_start();                                        /* PAD-1992 */
@@ -8169,8 +8207,12 @@ static void draw_menu(void)
     int all = gt_count() + 1, n = all < PR_WINDOW ? all : PR_WINDOW;   /* PAD-2132: a window of the lines */
     int first = gt_sel - (n - 1) > 0 ? gt_sel - (n - 1) : 0;
     char title[80];
-    if (all > n) snprintf(title, sizeof title, "%s (%d of %d)", gt_title, gt_sel + 1, all);
-    else snprintf(title, sizeof title, "%s", gt_title);
+    if (all > n) snprintf(title, sizeof title, "%s (%d of %d)", ml_heading(gt_title), gt_sel + 1, all);
+    else snprintf(title, sizeof title, "%s", ml_heading(gt_title));
+    int own = ml_nrow || *ml_title || *ml_normal;     /* PAD-2372: names of the person's own: each fits the panel */
+    char hint[128];
+    long left = ml_secs - (now_ms() - gt_input_at) / 1000;
+    snprintf(hint, sizeof hint, "%s   %ld", !gtl.hint_set && ml_folders() ? ML_HINT : gtl.hint, left > 0 ? left : 0);
     /* its own size: centred, as tall as its lines; a game_type_at box scales the whole layout into it */
     float ph = H * 0.24f + n * rowh, y0 = (H - ph) / 2, x0 = W * 0.22f, x1 = W * 0.78f, s = 1;
     if (gtl.has_at) {
@@ -8199,7 +8241,7 @@ static void draw_menu(void)
 #define GT_BOX(b, X, Y, BW, BH) float X = x0 + (b)[0] * (x1 - x0) / 100, Y = y0 + (b)[1] * ph / 100, \
         BW = (b)[2] * (x1 - x0) / 100, BH = (b)[3] * ph / 100
     if (gtl.has_t) { GT_BOX(gtl.t_at, bx, by, bw, bh); gx_text_box(ft, gtl.title, bx, by, bw, bh, title); }
-    else if (all > n) {          /* the longer title in the panel's width */
+    else if (all > n || own) {   /* the longer title in the panel's width */
         float hh = 8 * 4 * s;
         gx_text_box(ft, gtl.title, x0 + in, y0 + H * 0.055f * s - hh / 2, x1 - x0 - 2 * in, hh, title);
     }
@@ -8218,17 +8260,17 @@ static void draw_menu(void)
         float y = y0 + H * 0.13f * s + i * rowh, top = y - H * 0.012f * s, bot = y + rowh - H * 0.022f * s;
         const char *str = gt_label(first + i);
         if (first + i == gt_sel && (gtl.pick_bar & 0xff)) gx.fill_rect(x0 + in, top, x1 - in, bot, col(gtl.pick_bar));
-        if (first + i > ngt) {   /* PAD-2132: a practice line is longer: it fits the panel */
+        if (own || gt_ref(first + i, ML_MODE) >= 0 || gt_ref(first + i, ML_GAME) >= 0) {   /* PAD-2132: a practice line is longer: it fits the panel */
             float hh = 8 * 3.2f * s;
             gx_text_box(fi, first + i == gt_sel ? gtl.pick : gtl.item, x0 + in * 1.4f, (top + bot - hh) / 2, x1 - x0 - 2.8f * in, hh, str);
         } else GT_TEXT(fi, first + i == gt_sel ? gtl.pick : gtl.item, (top + bot) / 2, 4, str);
     }
     if (*gtl.hint) {
-        if (gtl.has_h) { GT_BOX(gtl.h_at, bx, by, bw, bh); gx_text_box(fh, gtl.hint_rgba, bx, by, bw, bh, gtl.hint); }
-        else if (plot_os && fh) GT_TEXT(fh, gtl.hint_rgba, y1 - H * 0.065f * s, 2.5f, gtl.hint);
+        if (gtl.has_h) { GT_BOX(gtl.h_at, bx, by, bw, bh); gx_text_box(fh, gtl.hint_rgba, bx, by, bw, bh, hint); }
+        else if (plot_os && fh) GT_TEXT(fh, gtl.hint_rgba, y1 - H * 0.065f * s, 2.5f, hint);
         else {      /* the built-in font at 2.5 times its 8 px, narrower when it would run past the panel (PAD-2028) */
             float hh = 8 * 2.5f * s;
-            gx_text_box(NULL, gtl.hint_rgba, x0 + in, y1 - H * 0.065f * s - hh / 2, x1 - x0 - 2 * in, hh, gtl.hint);
+            gx_text_box(NULL, gtl.hint_rgba, x0 + in, y1 - H * 0.065f * s - hh / 2, x1 - x0 - 2 * in, hh, hint);
         }
     }
 #undef GT_BOX

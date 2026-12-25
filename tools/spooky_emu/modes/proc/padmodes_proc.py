@@ -1365,7 +1365,8 @@ PR_SAVES = tuple(range(0, 61, 5))
 PR_QUITS = tuple(range(0, 121, 5))
 PR_HOLD, PR_IDLE, PR_END_QUIET, PR_START_WAIT, PR_AGAIN = 1.5, 30.0, 1.5, 5.0, 4.0
 PRACTICE = {"on": False, "en": 1, "save": 0, "quit": 15,
-            "open": False, "sel": 0, "armed": 0, "game": None, "again": None, "again_at": 0.0,
+            "open": False, "menu": None, "title": {}, "idle": 30.0, "left": 0,      # PAD-2372
+            "armed": None, "game": None, "again": None, "again_at": 0.0,
             "old_balls": None, "ball_at": 0.0, "flip_at": 0.0, "end_at": 0.0, "started": False, "flip_off": False}
 
 
@@ -1390,10 +1391,145 @@ def pr_label(m):
     return (m.get("title") or m["name"]).upper()
 
 
+class PracticeMenu(object):
+    """PAD-2372: the practice menu laid out as title.cfg's practice_row lines say: folders, order, names, what is left
+    off.  pinball_decryptor/core/practice_layout.py is the reference; tools/jjp_emu/padlayout.h is the walk in C."""
+    KINDS = ("folder", "mode", "type", "game", "games")
+
+    def __init__(self, title="PRACTICE", normal="NORMAL GAME"):
+        self.title, self.normal, self.rows, self.items, self.open, self.sel = title, normal, [], [], -1, 0
+
+    def add_row(self, v):
+        """``<depth> [hide] <kind> [id] [| name]``: True when it is a row."""
+        left, _bar, name = v.partition("|")
+        w = left.split()
+        if len(self.rows) >= 128 or len(w) < 2 or w[0] not in "01234" or len(w[0]) != 1:
+            return False
+        depth, hide = int(w.pop(0)), w[0].lower() == "hide"
+        w = w[1:] if hide else w
+        kind = w[0].lower() if w else ""
+        ident = " ".join(w[1:])
+        if kind not in self.KINDS or not (ident or kind in ("folder", "games")):
+            return False
+        self.rows.append((depth, hide, kind, ident, name.strip()[:31]))
+        return True
+
+    def build(self, cands):
+        """*cands*: ``[(kind, what it starts, id, label)]`` in the order they show with no rows."""
+        used, of_row = set(), {}
+        for n, (_d, _h, kind, ident, _name) in enumerate(self.rows):    # a mode a row names is that row's
+            for c, x in enumerate(cands):
+                if c not in used and x[0] == kind and x[2].lower() == ident.lower():
+                    used.add(c)
+                    of_row[n] = c
+                    break
+        got, at, can = [], {}, 0
+
+        def add(c, label, parent):
+            used.add(c)
+            got.append({"kind": cands[c][0], "ref": cands[c][1], "label": label, "parent": parent, "shown": True})
+        for n, (depth, hide, kind, _ident, name) in enumerate(self.rows):
+            if hide:
+                if kind == "games":
+                    used.update(c for c, x in enumerate(cands) if x[0] == "game")
+                continue
+            if kind not in ("folder", "games") and n not in of_row:
+                continue                                                # its mode is not on this machine
+            depth = min(depth, can)
+            parent = at[depth - 1] if depth else -1
+            can = depth
+            if kind == "folder":
+                at[depth] = len(got)
+                can = min(depth + 1, 4)
+                got.append({"kind": kind, "ref": None, "label": name or "FOLDER", "parent": parent, "shown": False})
+            elif kind == "games":
+                for c, x in enumerate(cands):
+                    if x[0] == "game" and c not in used:
+                        add(c, x[3], parent)
+            else:
+                add(of_row[n], name or cands[of_row[n]][3], parent)
+        for c, x in enumerate(cands):
+            if c not in used:
+                add(c, x[3], -1)
+        for i in reversed(got):
+            if i["shown"] and i["parent"] >= 0:
+                got[i["parent"]]["shown"] = True
+        place, self.items = {}, []
+        for n, i in enumerate(got):
+            if i["shown"]:
+                place[n] = len(self.items)
+                i["parent"] = place.get(i["parent"], -1)
+                self.items.append(i)
+        self.open, self.sel = -1, 0
+
+    def page(self):
+        return [n for n, i in enumerate(self.items) if i["parent"] == self.open]
+
+    def here(self):
+        p = self.page()
+        return self.items[p[self.sel - 1]] if 0 < self.sel <= len(p) else None
+
+    def count(self):
+        return len(self.page()) + 1
+
+    def folders(self):
+        return any(i["kind"] == "folder" for i in self.items)
+
+    def heading(self):
+        return self.title if self.open < 0 else self.items[self.open]["label"]
+
+    def label(self, line):
+        p = self.page()
+        if not 0 < line <= len(p):
+            return self.normal if self.open < 0 else "< BACK"
+        i = self.items[p[line - 1]]
+        return i["label"] + (" >" if i["kind"] == "folder" else "")
+
+    def move(self, step):
+        self.sel = (self.sel + step) % self.count()
+
+    def both(self):
+        """Both flippers: into a folder, or back out of one."""
+        h = self.here()
+        if h is not None and h["kind"] == "folder":
+            self.open, self.sel = self.page()[self.sel - 1], 1
+        elif self.open >= 0:
+            was, self.open = self.open, self.items[self.open]["parent"]
+            self.sel = self.page().index(was) + 1
+
+    def pick(self):
+        """What Start plays, or None for a normal game."""
+        h = self.here()
+        return h["ref"] if h is not None and h["kind"] != "folder" else None
+
+    def go_to(self, what):
+        self.open, self.sel = -1, 0
+        for n, i in enumerate(self.items):
+            if i["kind"] != "folder" and i["ref"] is what:
+                self.open = i["parent"]
+                self.sel = self.page().index(n) + 1
+                return
+
+
+def pr_lay_out(modes):
+    P, title = PRACTICE, PRACTICE["title"]
+    if P["menu"] is None:
+        P["menu"] = PracticeMenu((title.get("practice_title") or "").strip() or "PRACTICE",
+                                 (title.get("practice_normal") or "").strip() or "NORMAL GAME")
+        for row in (title.get("practice_row") or "").split("\n"):
+            if row.strip() and not P["menu"].add_row(row):
+                log("title.cfg: practice_row = %s: not used" % row)
+        s = (title.get("practice_count") or "").strip()
+        P["idle"] = min(120, max(10, int(s))) if s.isdigit() else PR_IDLE
+    P["menu"].build([("mode", m, os.path.splitext(m["file"])[0], pr_label(m)) for m in pr_picks(modes)])
+    return P["menu"]
+
+
 def load_practice(title):
     """title.cfg practice = on, then the operator's saved Practice rows (after load_levels)."""
     on = (title.get("practice") or "off").strip().lower() in ("on", "yes")
-    PRACTICE.update(on=on, en=1, save=0, quit=15, open=False, sel=0, armed=0, game=None, again=None, again_at=0.0,
+    PRACTICE.update(on=on, en=1, save=0, quit=15, open=False, menu=None, title=title, armed=None,
+                    game=None, again=None, again_at=0.0,
                     old_balls=None, ball_at=0.0, end_at=0.0, started=False, flip_off=False)
     if not on:
         return
@@ -2225,6 +2361,7 @@ def _page_class(base):
         #: the settings page's help lines, and the practice menu's
         PAGE_HELP = ("LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE", "BOTH FLIPPERS: SAVE AND CLOSE")
         PR_HELP = ("FLIPPERS: CHOOSE   START: PLAY",)
+        PR_HELP_FOLDERS = ("FLIPPERS: CHOOSE   BOTH: OPEN   START: PLAY",)
 
         def pad_show(self, title, value, lines):
             """A title, a value under it and up to a few (text, colour) lines, on black over the game's attract.
@@ -2257,16 +2394,14 @@ def _page_class(base):
             if busy:
                 if P["open"]:
                     if _in_game(self.game):
-                        P["armed"] = P["sel"]               # the game's start may come before its message
+                        P["armed"] = P["menu"].pick()          # the game's start may come before its message
                     self.pr_close("the settings page opened" if self.open else
                                   "a game started" if _in_game(self.game) else "a video")
                 self.pr_held = None
                 return
             if P["again_at"] > 0 and now >= P["again_at"]:
                 P["again_at"], P["game"] = 0.0, None
-                picks = pr_picks(rt.pad_modes)
-                i = picks.index(P["again"]) if P["again"] in picks else -1
-                self.pr_open(rt, i + 1, "the practice game is over - Start plays it again")
+                self.pr_open(rt, P["again"], "the practice game is over - Start plays it again")
                 return
             l, r = self.down.get(self.left), self.down.get(self.right)
             if not P["open"]:
@@ -2276,17 +2411,25 @@ def _page_class(base):
                     elif now - self.pr_held >= PR_HOLD:
                         self.pr_held = None
                         self.pr_opening = True
-                        self.pr_open(rt, 0, "both flippers held")
+                        self.pr_open(rt, None, "both flippers held")
                 else:
                     self.pr_held = None
                 return
-            if now - self.pr_last >= PR_IDLE and not (l or r):
-                P["sel"] = 0
-                self.pr_close("%d s with no press" % PR_IDLE)
+            if now - self.pr_last >= P["idle"] and not (l or r):
+                P["menu"].sel = 0
+                self.pr_close("%d s with no press" % P["idle"])
+            elif self.pr_left() != P["left"]:
+                self.pr_draw(rt)
 
-        def pr_open(self, rt, sel, why):
+        def pr_left(self):
+            return max(0, int(-(-(PRACTICE["idle"] - (time.time() - self.pr_last)) // 1)))
+
+        def pr_open(self, rt, on, why):
             P = PRACTICE
-            P["open"], P["sel"], P["armed"] = True, sel, 0
+            pr_lay_out(rt.pad_modes)
+            if on is not None:
+                P["menu"].go_to(on)
+            P["open"], P["armed"] = True, None
             self.pr_last, self.pr_chord = time.time(), False
             log("practice: menu OPEN (%s), %d of ours: %s" % (why, len(pr_picks(rt.pad_modes)), self.pr_name(rt)))
             self.pr_draw(rt)
@@ -2300,30 +2443,38 @@ def _page_class(base):
             log("practice: menu closed (%s)" % why)
 
         def pr_name(self, rt):
-            picks = pr_picks(rt.pad_modes)
-            s = PRACTICE["sel"]
-            return pr_label(picks[s - 1]) if 0 < s <= len(picks) else "NORMAL GAME"
+            menu = PRACTICE["menu"]
+            return menu.label(menu.sel)
 
         def pr_release(self, sw):
             """A flipper let go while the menu is up: right = next, left = previous; not the opening hold or a chord."""
             rt = _state.get("runtime")
             self.pr_last = time.time()
-            if rt is None:
+            menu = PRACTICE["menu"]
+            if rt is None or menu is None:
                 return None
             if self.pr_chord or self.pr_opening:
                 if not (self.down.get(self.left) or self.down.get(self.right)):
+                    folder = not self.pr_opening and menu.folders()     # both let go: into a folder, or back out
                     self.pr_opening = self.pr_chord = False
+                    if folder:
+                        menu.both()
+                        log("practice: both flippers: %s, on %s" % (menu.heading(), self.pr_name(rt)))
+                        self.pr_draw(rt)
                 return None
-            n = len(pr_picks(rt.pad_modes)) + 1
-            PRACTICE["sel"] = (PRACTICE["sel"] + (1 if sw.name == self.right else n - 1)) % n
+            menu.move(1 if sw.name == self.right else -1)
             log("practice: %s" % self.pr_name(rt))
             self.pr_draw(rt)
             return None
 
         def pr_draw(self, rt):
+            menu = PRACTICE["menu"]
+            PRACTICE["left"] = self.pr_left()
+            text = list(self.PR_HELP_FOLDERS if menu.folders() else self.PR_HELP)
+            text[-1] += "   %d" % PRACTICE["left"]
             try:
-                self.pad_show("PRACTICE  (%d of %d)" % (PRACTICE["sel"] + 1, len(pr_picks(rt.pad_modes)) + 1),
-                              self.pr_name(rt), [(t, 0xffffff) for t in self.PR_HELP])
+                self.pad_show("%s  (%d of %d)" % (menu.heading(), menu.sel + 1, menu.count()),
+                              self.pr_name(rt), [(t, 0xffffff) for t in text])
             except Exception:
                 log("practice: drawing failed: %s" % traceback.format_exc())
 
@@ -2588,7 +2739,7 @@ def _attract_class(base):
 
 # ============================================================================ the mode files
 #: keys a mode file may give on several lines (PAD-1508), newline-joined as mkjjpmodes.py reads them
-REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "penalty": 8, "attract_item": 16, "online": 8}  # online: PAD-2137
+REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "penalty": 8, "attract_item": 16, "online": 8, "practice_row": 128}  # online: PAD-2137
 
 
 def parse(text, into=None):
@@ -3086,12 +3237,10 @@ def _runtime_class(base):
         # ------------------------------------------------------------ practice games (PAD-2132)
         def pr_game_start(self):
             P = PRACTICE
-            sel = P["sel"] if P["open"] else P["armed"]
-            P.update(armed=0, again_at=0.0, game=None, flip_off=False, started=False, ball_at=0.0, end_at=0.0)
-            if P["on"] and P["en"] and sel > 0:
-                picks = pr_picks(self.pad_modes)
-                if sel <= len(picks):
-                    P["game"] = picks[sel - 1]
+            pick = P["menu"].pick() if P["open"] else P["armed"]
+            P.update(armed=None, again_at=0.0, game=None, flip_off=False, started=False, ball_at=0.0, end_at=0.0)
+            if P["on"] and P["en"]:
+                P["game"] = pick
             pg = _state.get("page")
             if P["open"] and pg is not None:
                 pg.pr_close("a practice game" if P["game"] is not None else "a normal game")

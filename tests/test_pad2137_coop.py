@@ -92,7 +92,7 @@ def test_pb_lines():
 
 def test_pb_runtime_pins():
     h = _src("tools", "padvm", "pbmodes.h")
-    assert "0x504d4437u" in h                                   # PMD7 since PAD-2134 (PMD6: the cfg layout grew)
+    assert "0x504d4438u" in h                                   # PMD7 since PAD-2134 (PMD6: the cfg layout grew)
     assert '"coop.scores"' in h or "coop.scores" in h
     assert "w >= 0 && w <= 3 && n && feed_count_name_ok(c)" in h
     assert '"cooperation"' in _src("tools", "padvm", "pb_feed.h")

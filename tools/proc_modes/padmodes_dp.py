@@ -651,6 +651,7 @@ def make_page(g):
         # the colour DMD is narrower than a screen: shorter help lines
         PAGE_HELP = ("LEFT: NEXT   RIGHT: CHANGE", "BOTH: SAVE AND CLOSE")
         PR_HELP = ("FLIPPERS: CHOOSE", "START: PLAY")
+        PR_HELP_FOLDERS = ("FLIPPERS: CHOOSE", "BOTH: OPEN   START: PLAY")
 
         def pad_show(self, title, value, lines):
             self.layer = dp_lines(self, title, value, [t for t, _colour in lines])

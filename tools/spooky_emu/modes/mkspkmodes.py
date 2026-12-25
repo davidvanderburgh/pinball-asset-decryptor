@@ -229,6 +229,9 @@ TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "o
                                       ("competition", "competition"),                       # PAD-2131
                                       ("idle_pause", "idle_pause"),                         # PAD-2164
                                       ("practice", "practice"),                             # PAD-2132
+                                      # PAD-2372: that menu's lines, countdown and words
+                                      ("practice_row", "practice_row"), ("practice_count", "practice_count"),
+                                      ("practice_title", "practice_text"), ("practice_normal", "practice_text"),
                                       ("colour_blind", "colour_blind"),                     # PAD-2138
                                       ("spoken_scores", "spoken_scores"),                   # PAD-2138
                                       # PAD-2136: the owner's pictures, clips and text cards in attract
@@ -237,7 +240,8 @@ TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "o
                                       # PAD-2134: the music mode a pinHeck game plays (it has no menu of PAD's)
                                       ("musicmode", "musicmode")])
 #: title.cfg keys given on several lines, a line each (PAD-2136)
-TITLE_REPEATABLE = ("attract_item",)
+TITLE_REPEATABLE = ("attract_item", "practice_row")
+PRACTICE_MENU_KEYS = ("practice_row", "practice_count", "practice_title", "practice_normal")   # PAD-2372
 #: engines whose runtime shows attract items (PAD-2136): pinHeck's dot-matrix display is run by a chip of
 #: its own and its game has no files; only JJP has challenge score tables for attract_champions to keep out
 ATTRACT_ENGINES = ("proc", "freewpc", "unity", "godot")
@@ -360,6 +364,7 @@ def keys_not_here(port):
         out.add("idle_pause")                    # PAD-2164
     if port is not None and engine(port) not in PRACTICE_ENGINES:
         out.add("practice")                      # PAD-2132
+        out.update(PRACTICE_MENU_KEYS)           # PAD-2372
     if port is not None and engine(port) not in ACCESS_ENGINES:  # parity: pinHeck's lamps are mono and it plays only its own sounds
         out.update(ACCESS_KEYS)                  # PAD-2138
     if port is not None and engine(port) not in ONLINE_ENGINES:
@@ -436,7 +441,7 @@ def _not_here(k, port, v=""):
         return None                               # PAD-2131: asks for nothing
     if k == "idle_pause" and (v or "").strip().lower() in ("off", "no", ""):
         return None                               # PAD-2164: asks for nothing
-    if k == "practice":                           # PAD-2132
+    if k == "practice" or k in PRACTICE_MENU_KEYS:    # PAD-2132, PAD-2372
         if (v or "").strip().lower() in ("off", "no", ""):
             return None
         return ("practice is not on %s: its game has no menu of the app's to pick a mode on and no settings page "
@@ -715,7 +720,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     if not os.path.isdir(mode_dir):
         raise Refused("%s is not a folder" % mode_dir)
     title_name = (port or {}).get("title", "this game")
-    title, attract = {}, []
+    title, attract, menu_rows = {}, [], 0
     tpath = os.path.join(mode_dir, "title.cfg")
     if os.path.isfile(tpath):
         with open(tpath, encoding="utf-8", errors="replace") as f:
@@ -746,6 +751,12 @@ def check_modes(mode_dir, port=None, blocks=True):
                     if len(attract) == MJ.ATTRACT_MAX_ITEMS + 1:
                         problems.append("title.cfg:%d: more than %d attract_item lines; the runtime takes %d"
                                         % (n, MJ.ATTRACT_MAX_ITEMS, MJ.ATTRACT_MAX_ITEMS))
+                    continue
+                if k == "practice_row":               # PAD-2372: a line a line of the menu
+                    menu_rows += 1
+                    if menu_rows == MJ.PRACTICE_ROWS_MAX + 1:
+                        problems.append("title.cfg:%d: more than %d practice_row lines; the runtime takes %d"
+                                        % (n, MJ.PRACTICE_ROWS_MAX, MJ.PRACTICE_ROWS_MAX))
                     continue
                 title[k] = v
     problems.extend(MJ.attract_file_problems(mode_dir, attract, attract_exts(port)))

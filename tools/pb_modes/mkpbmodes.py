@@ -1375,9 +1375,10 @@ def access_lines(modes, port, title=None):
     return ["access %d %d %d" % (cvd, spk, min(max(ids) + 1, 256) if ids else 0)]
 
 
-def practice_lines(modes, port):
+def practice_lines(modes, port, title=None):
     """PAD-2132: title.cfg's practice (every mode carries the title's keys): ``practice 1``, then a ``prgame`` line for
-    each of the game's own modes the practice menu offers: ``prgame t|m <hex> <NAME>``."""
+    each of the game's own modes the practice menu offers: ``prgame t|m <hex> <NAME>``. PAD-2372: *title*'s
+    ``practice_row`` lines (``prow``), countdown (``pcount``) and words (``ptitle``, ``pnormal``), when it has them."""
     t = modes[0] if modes else {}
     _p, on = ms().MJ.parse_practice(t.get("practice", ""))
     if not on:
@@ -1385,6 +1386,19 @@ def practice_lines(modes, port):
     out = ["practice 1"]
     for name, (kind, va) in sorted((port.get("game_mode_addr") or {}).items()):
         out.append("prgame %s %s %s" % ("t" if kind == "timed" else "m", va, name.replace("_", " ").upper()[:31]))
+    MJ, title = ms().MJ, title or {}
+    for ln in (title.get("practice_row") or "").splitlines()[:MJ.PRACTICE_ROWS_MAX]:
+        bad, r = MJ.parse_practice_row(ln)
+        if not bad:
+            out.append("prow %d %s%s%s%s" % (r["depth"], "hide " if r["hide"] else "", r["kind"],
+                                             " " + r["id"][:47] if r["id"] else "",    # a slug's length (pbmodes.h)
+                                             " | " + r["name"] if r["name"] else ""))
+    if (title.get("practice_count") or "").strip():
+        out.append("pcount %d" % MJ.practice_count(title["practice_count"]))
+    for k, word in (("practice_title", "ptitle"), ("practice_normal", "pnormal")):
+        bad, name = MJ.parse_practice_text(title.get(k))
+        if name and not bad:
+            out.append("%s %s" % (word, name))
     return out
 
 
@@ -1422,7 +1436,7 @@ def read_title(mode_dir):
     if os.path.isfile(p):
         with open(p, encoding="utf-8", errors="replace") as f:
             for _n, k, v in ms().MJ.parse_cfg(f.read()):
-                out[k] = out[k] + "\n" + v if k in out and k == "attract_item" else v
+                out[k] = out[k] + "\n" + v if k in out and k in ms().TITLE_REPEATABLE else v
     return out
 
 
@@ -1492,7 +1506,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
     out += saved_lines(modes)                       # PAD-2133
     out += comp_lines(modes, title)                 # PAD-2131
     out += idle_lines(modes, title, port)           # PAD-2164
-    out += practice_lines(modes, port)              # PAD-2132
+    out += practice_lines(modes, port, title)       # PAD-2132, PAD-2372
     out += access_lines(modes, port, title)         # PAD-2138
     out += attract_lines(title or {}, port)         # PAD-2136
     for m in modes:

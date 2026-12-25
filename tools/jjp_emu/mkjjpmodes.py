@@ -429,7 +429,7 @@ KEYS = collections.OrderedDict([
 #: keys a mode file may give on several lines, and how many lines the runtime takes (PAD-1508)
 REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "progress": 32, "setting": 16, "online": 8}
 #: title.cfg keys given on several lines (PAD-1515)
-TITLE_REPEATABLE = ("screen_move", "screen_hide", "stock_setting", "attract_item")
+TITLE_REPEATABLE = ("screen_move", "screen_hide", "stock_setting", "attract_item", "practice_row")
 #: start_on words -> the game's Hook<...>::list each one needs (jjpmodes.c EVENTS)
 START_EVENTS = collections.OrderedDict([
     ("ball_start", "HookBallStart_"), ("first_ball", "HookFirstBall_"), ("last_ball", "HookLastBall_"),
@@ -481,6 +481,9 @@ TITLE_KEYS = collections.OrderedDict([
     ("competition", "competition"),
     # PAD-2132: a player picks one mode on the attract menu and plays only it (MODES.md "Practice mode")
     ("practice", "practice"),
+    # PAD-2372: that menu's lines, countdown and words (MODES.md "The practice menu's order")
+    ("practice_row", "practice_row"), ("practice_count", "practice_count"),
+    ("practice_title", "practice_text"), ("practice_normal", "practice_text"),
     # PAD-2164: an Inactivity Pauses Timers row: Off / On, On by default (MODES.md "Inactivity pauses timers")
     ("idle_pause", "idle_pause"),
     # PAD-2138: colour-blind insert colours and spoken scores (MODES.md "Accessibility")
@@ -825,6 +828,60 @@ def parse_practice(v):
     return "must be on or off", None
 
 
+#: PAD-2372: the practice menu's own lines, for every runtime (padlayout.h, PadModes.cs, pad_modes.gd, padmodes_proc.py;
+#: pinball_decryptor/core/practice_layout.py is the reference they are tested against)
+PRACTICE_ROWS_MAX, PRACTICE_DEPTH, PRACTICE_NAME = 128, 4, 31
+PRACTICE_COUNT = (10, 120, 30)                 # seconds: least, most, default
+PRACTICE_KINDS = ("folder", "mode", "type", "game", "games")
+
+
+def parse_practice_text(v):
+    """A name on the practice menu -> (problem or None, the name)."""
+    s = (v or "").strip()
+    if len(s) > PRACTICE_NAME:
+        return "%s: a name on the menu is %d characters at most" % (s, PRACTICE_NAME), None
+    if "#" in s or "|" in s or any(not " " <= c <= "~" for c in s):
+        return "%s: plain letters, digits and signs only, with no # and no |" % s, None
+    return None, s
+
+
+def parse_practice_row(v):
+    """title.cfg `practice_row = <depth> [hide] <folder|mode|type|game|games> [id] [| name]` ->
+    (problem or None, {depth, kind, hide, id, name})."""
+    left, _bar, name = (v or "").partition("|")
+    w = left.split(None, 1)
+    if not w or not re.match(r"^[0-9]$", w[0]) or int(w[0]) > PRACTICE_DEPTH:
+        return "starts with how deep the line sits in folders, 0 to %d" % PRACTICE_DEPTH, None
+    depth, rest = int(w[0]), (w[1:] or [""])[0].split(None, 1)
+    hide = bool(rest) and rest[0].lower() == "hide"
+    if hide:
+        rest = (rest[1:] or [""])[0].split(None, 1)
+    kind = rest[0].lower() if rest else ""
+    if kind not in PRACTICE_KINDS:
+        return "takes folder, mode, type, game or games after its depth", None
+    rid = rest[1].strip() if len(rest) > 1 else ""
+    bad, name = parse_practice_text(name)
+    if bad:
+        return bad, None
+    if kind == "folder" and hide:
+        return "a folder has no hide: take its line out", None
+    if kind == "folder" and not name:
+        return "a folder needs a name: 0 folder | MULTIBALLS", None
+    if kind in ("folder", "games") and rid:
+        return "%s takes no name before the |" % kind, None
+    if kind not in ("folder", "games") and not rid:
+        return "%s needs to say which one" % kind, None
+    if len(rid) > 63:
+        return "%s: 63 characters at most" % rid, None
+    return None, {"depth": depth, "kind": kind, "hide": hide, "id": rid, "name": name}
+
+
+def practice_count(v):
+    """title.cfg `practice_count` -> the seconds with no button before the menu closes."""
+    v = (v or "").strip()
+    return min(max(int(v), PRACTICE_COUNT[0]), PRACTICE_COUNT[1]) if re.match(r"^[0-9]{1,4}$", v) else PRACTICE_COUNT[2]
+
+
 def practice_seconds(step, top):
     """The row's value names: Off, then step ... top."""
     return ["Off"] + [str(x) for x in range(step, top + 1, step)]
@@ -1055,6 +1112,13 @@ def check_value(kind, v, port=None):
         return None if (v or "").strip().lower() in ("on", "off", "yes", "no", "") else "must be on or off"
     if kind == "practice":
         return parse_practice(v)[0]
+    if kind == "practice_row":                    # PAD-2372
+        return parse_practice_row(v)[0]
+    if kind == "practice_text":
+        return parse_practice_text(v)[0]
+    if kind == "practice_count":
+        ok = re.match(r"^[0-9]{1,4}$", (v or "").strip()) and PRACTICE_COUNT[0] <= int(v) <= PRACTICE_COUNT[1]
+        return None if ok or not (v or "").strip() else "must be %d to %d seconds" % PRACTICE_COUNT[:2]
     if kind == "idle_pause":                      # PAD-2164
         return None if (v or "").strip().lower() in ("on", "off", "yes", "no", "") else "must be on or off"
     if kind == "colour_blind":                      # PAD-2138
@@ -1421,7 +1485,7 @@ def check_modes(mode_dir, port=None):
     problems, modes = [], []
     if not os.path.isdir(mode_dir):
         raise Refused("%s is not a folder" % mode_dir)
-    title, screen, attract, stock_rows = {}, [], [], 0
+    title, screen, attract, stock_rows, menu_rows = {}, [], [], 0, 0
     tpath = os.path.join(mode_dir, "title.cfg")
     if os.path.isfile(tpath):
         with open(tpath, encoding="utf-8", errors="replace") as f:
@@ -1441,6 +1505,12 @@ def check_modes(mode_dir, port=None):
                     if len(attract) == ATTRACT_MAX_ITEMS + 1:
                         problems.append("title.cfg:%d: more than %d attract_item lines; the runtime takes %d"
                                         % (n, ATTRACT_MAX_ITEMS, ATTRACT_MAX_ITEMS))
+                    continue
+                if k == "practice_row":                 # PAD-2372: a line a line of the menu
+                    menu_rows += 1
+                    if menu_rows == PRACTICE_ROWS_MAX + 1:
+                        problems.append("title.cfg:%d: more than %d practice_row lines; the runtime takes %d"
+                                        % (n, PRACTICE_ROWS_MAX, PRACTICE_ROWS_MAX))
                     continue
                 if k in TITLE_REPEATABLE:               # PAD-1515: a line each, up to the runtime's count
                     screen.append(v)

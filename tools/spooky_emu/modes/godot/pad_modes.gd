@@ -712,7 +712,7 @@ static func _words(v: String) -> Array:
 
 
 # keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
-const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8}     # online: PAD-2137
+const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8, "practice_row": 128}     # online: PAD-2137
 
 
 static func parse(text: String, into: Dictionary = {}) -> Dictionary:
@@ -1647,6 +1647,8 @@ func load_levels(title: Dictionary) -> void:
 	ip_on = str(title.get("idle_pause", "")).strip_edges().to_lower() in ["on", "yes"]      # PAD-2164
 	ip = 1
 	pr_on = str(title.get("practice", "off")).strip_edges().to_lower() == "on"      # PAD-2132
+	pr_title = title
+	pr_menu = null
 	pr_en = 1
 	pr_save = 0
 	pr_quit = 15
@@ -2117,7 +2119,6 @@ func page_draw() -> void:
 const PR_SAVES := [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]
 const PR_QUITS := [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120]
 const PR_HOLD := 1.5
-const PR_IDLE := 30.0
 const PR_END_QUIET := 1.5
 const PR_START_WAIT := 5.0
 const PR_AGAIN_AFTER := 4.0
@@ -2133,7 +2134,11 @@ var pr_opening := false
 var pr_chord := false
 var pr_l := false
 var pr_r := false
-var pr_sel := 0
+var pr_menu: PrMenu = null  # PAD-2372: its lines
+var pr_title := {}          # title.cfg
+var pr_idle := 30.0         # title.cfg practice_count
+var pr_left := 0            # the seconds left it shows
+var pr_armed = null         # the pick when the game's start closed the menu before its message came
 var pr_held_at := -1.0
 var pr_last := 0.0
 var pr_ball_at := -1.0
@@ -2142,6 +2147,151 @@ var pr_end_at := -1.0
 var pr_started := false
 var pr_flip_off := false
 var pr_balls_old := -1
+
+
+# PAD-2372: the practice menu laid out as title.cfg's practice_row lines say: folders, order, names, what is left off.
+# pinball_decryptor/core/practice_layout.py is the reference; tools/jjp_emu/padlayout.h is the same walk in C.
+class PrMenu:
+	const DEEP := 4
+	const KINDS := ["folder", "mode", "type", "game", "games"]
+	var rows := []
+	var cands := []
+	var items := []
+	var opened := -1
+	var sel := 0
+	var normal := "NORMAL GAME"
+	var heading := "PRACTICE"
+
+	# "<depth> [hide] <folder|mode|type|game|games> [id] [| name]"
+	func add_row(v: String) -> bool:
+		var bar := v.find("|")
+		var words := Array((v if bar < 0 else v.substr(0, bar)).replace("\t", " ").split(" ", false))
+		if rows.size() >= 128 or words.size() < 2 or not (words[0] in ["0", "1", "2", "3", "4"]):
+			return false
+		var r := {"depth": str(words.pop_front()).to_int(), "hide": false, "name": "" if bar < 0 else v.substr(bar + 1).strip_edges().left(31)}
+		if str(words[0]).to_lower() == "hide":
+			r["hide"] = true
+			words.pop_front()
+		if words.is_empty() or not (str(words[0]).to_lower() in KINDS):
+			return false
+		r["kind"] = str(words.pop_front()).to_lower()
+		r["id"] = " ".join(PackedStringArray(words))
+		if r["id"] == "" and r["kind"] != "folder" and r["kind"] != "games":
+			return false
+		rows.append(r)
+		return true
+
+	func clear() -> void:
+		cands = []
+		items = []
+		opened = -1
+		sel = 0
+
+	func offer(kind: String, what, id: String, label: String) -> void:
+		cands.append({"kind": kind, "ref": what, "id": id, "label": label, "used": false})
+
+	func _item(c: Dictionary, label: String, parent: int) -> Dictionary:
+		c["used"] = true
+		return {"kind": c["kind"], "ref": c["ref"], "label": label, "parent": parent, "shown": true}
+
+	func build() -> void:
+		var found := {}
+		for n in rows.size():      # a mode a row names is that row's, whatever a group says
+			for c in cands:
+				if not c["used"] and c["kind"] == rows[n]["kind"] and str(c["id"]).to_lower() == str(rows[n]["id"]).to_lower():
+					c["used"] = true
+					found[n] = c
+					break
+		var got := []
+		var at := {}
+		var can := 0
+		for n in rows.size():
+			var r: Dictionary = rows[n]
+			if r["hide"]:
+				if r["kind"] == "games":
+					for c in cands:
+						if c["kind"] == "game":
+							c["used"] = true
+				continue
+			if r["kind"] != "folder" and r["kind"] != "games" and not found.has(n):
+				continue      # its mode is not on this machine
+			var depth: int = mini(r["depth"], can)
+			var parent: int = at[depth - 1] if depth > 0 else -1
+			can = depth
+			if r["kind"] == "folder":
+				at[depth] = got.size()
+				can = mini(depth + 1, DEEP)
+				got.append({"kind": "folder", "ref": null, "label": r["name"] if r["name"] != "" else "FOLDER", "parent": parent, "shown": false})
+			elif r["kind"] == "games":
+				for c in cands:
+					if c["kind"] == "game" and not c["used"]:
+						got.append(_item(c, c["label"], parent))
+			else:
+				got.append(_item(found[n], r["name"] if r["name"] != "" else found[n]["label"], parent))
+		for c in cands:
+			if not c["used"]:
+				got.append(_item(c, c["label"], -1))
+		for n in range(got.size() - 1, -1, -1):
+			if got[n]["shown"] and got[n]["parent"] >= 0:
+				got[got[n]["parent"]]["shown"] = true
+		var place := {}
+		items = []
+		for n in got.size():
+			if got[n]["shown"]:
+				place[n] = items.size()
+				got[n]["parent"] = place.get(got[n]["parent"], -1)
+				items.append(got[n])
+		opened = -1
+		sel = 0
+
+	func page() -> Array:
+		return range(items.size()).filter(func(n): return items[n]["parent"] == opened)
+
+	func here():
+		var p := page()
+		return items[p[sel - 1]] if sel > 0 and sel <= p.size() else null
+
+	func count() -> int:      # the page's lines, the normal game's (or BACK) with them
+		return page().size() + 1
+
+	func folders() -> bool:
+		return items.any(func(i): return i["kind"] == "folder")
+
+	func title() -> String:
+		return heading if opened < 0 else str(items[opened]["label"])
+
+	func label(line: int) -> String:
+		var p := page()
+		if line <= 0 or line > p.size():
+			return normal if opened < 0 else "< BACK"
+		var i: Dictionary = items[p[line - 1]]
+		return str(i["label"]) + (" >" if i["kind"] == "folder" else "")
+
+	func move(step: int) -> void:
+		sel = posmod(sel + step, count())
+
+	func both() -> void:      # both flippers: into a folder, or back out of one
+		var h = here()
+		if h != null and h["kind"] == "folder":
+			opened = page()[sel - 1]
+			sel = 1
+		elif opened >= 0:
+			var was := opened
+			opened = items[opened]["parent"]
+			sel = page().find(was) + 1
+
+	func pick():      # what Start plays, or null for a normal game
+		var h = here()
+		return h["ref"] if h != null and h["kind"] != "folder" else null
+
+	func go_to(what) -> void:
+		opened = -1
+		sel = 0
+		for n in items.size():
+			if items[n]["kind"] != "folder" and is_same(items[n]["ref"], what):
+				opened = items[n]["parent"]
+				sel = page().find(n) + 1
+				return
 
 
 static func pr_step(v: String, steps: Array, def: int) -> int:
@@ -2168,7 +2318,28 @@ func pr_label(m: Dictionary) -> String:
 
 
 func pr_name() -> String:
-	return pr_label(all[pr_sel - 1]) if pr_sel > 0 and pr_sel <= all.size() else "NORMAL GAME"
+	return pr_menu.label(pr_menu.sel)
+
+
+func pr_lay_out() -> void:
+	if pr_menu == null:
+		pr_menu = PrMenu.new()
+		var words := str(pr_title.get("practice_title", "")).strip_edges()
+		if words != "":
+			pr_menu.heading = words
+		words = str(pr_title.get("practice_normal", "")).strip_edges()
+		if words != "":
+			pr_menu.normal = words
+		for row in str(pr_title.get("practice_row", "")).split("\n", false):
+			if not pr_menu.add_row(row):
+				plog("title.cfg: practice_row = %s: not used" % row)
+		words = str(pr_title.get("practice_count", "")).strip_edges()
+		if words.is_valid_int():
+			pr_idle = clampf(words.to_int(), 10, 120)
+	pr_menu.clear()
+	for m in all:
+		pr_menu.offer("mode", m, str(m["file"]).get_basename(), pr_label(m))
+	pr_menu.build()
 
 
 # once a frame, after the settings page
@@ -2189,14 +2360,15 @@ func pr_tick() -> void:
 		return
 	if page_open or game_on or ball_live or video != null:
 		if pr_open:
+			if game_on:
+				pr_armed = pr_menu.pick()
 			pr_close("the settings page opened" if page_open else "a game started")
 		pr_held_at = -1.0
 		return
 	if pr_again_at > 0.0 and now >= pr_again_at:
 		pr_again_at = -1.0
 		pr_game = null
-		var i := all.find(pr_again)
-		pr_show(i + 1 if i >= 0 else 0, "the practice game is over - Start plays it again")
+		pr_show(pr_again, "the practice game is over - Start plays it again")
 		return
 	if not pr_open:
 		if l and r and _attract():
@@ -2205,7 +2377,7 @@ func pr_tick() -> void:
 			elif now - pr_held_at >= PR_HOLD:
 				pr_held_at = -1.0
 				pr_opening = true
-				pr_show(0, "both flippers held")
+				pr_show(null, "both flippers held")
 		else:
 			pr_held_at = -1.0
 		return
@@ -2216,21 +2388,34 @@ func pr_tick() -> void:
 	if (l_edge and not l) or (r_edge and not r):      # a release
 		if pr_chord or pr_opening:
 			if not l and not r:
+				var folder: bool = not pr_opening and pr_menu.folders()      # both let go: into a folder, or back out
 				pr_opening = false
 				pr_chord = false
+				if folder:
+					pr_menu.both()
+					plog("practice: both flippers: %s, on %s" % [pr_menu.title(), pr_name()])
+					pr_draw()
 		else:
-			var n := all.size() + 1
-			pr_sel = (pr_sel + 1) % n if r_edge and not r else (pr_sel + n - 1) % n
+			pr_menu.move(1 if r_edge and not r else -1)
 			plog("practice: " + pr_name())
 			pr_draw()
-	if now - pr_last >= PR_IDLE and not l and not r:
-		pr_sel = 0
-		pr_close("%d s with no press" % int(PR_IDLE))
+	if now - pr_last >= pr_idle and not l and not r:
+		pr_menu.sel = 0
+		pr_close("%d s with no press" % int(pr_idle))
+	elif pr_secs_left() != pr_left:
+		pr_draw()
 
 
-func pr_show(s: int, why: String) -> void:
+func pr_secs_left() -> int:
+	return maxi(0, ceili(pr_idle - (b_now() - pr_last)))
+
+
+func pr_show(on, why: String) -> void:
+	pr_lay_out()
+	if on != null:
+		pr_menu.go_to(on)
+	pr_armed = null
 	pr_open = true
-	pr_sel = s
 	pr_last = b_now()
 	plog("practice: menu OPEN (%s), %d of ours: %s" % [why, all.size(), pr_name()])
 	pr_draw()
@@ -2248,9 +2433,10 @@ func pr_close(why: String) -> void:
 func pr_draw() -> void:
 	var cfg := {"panel_color": "000000"}
 	var at := _panel_box(cfg)
-	labels["title"].text = "PRACTICE  (%d of %d)" % [pr_sel + 1, all.size() + 1]
+	labels["title"].text = "%s  (%d of %d)" % [pr_menu.title(), pr_menu.sel + 1, pr_menu.count()]
 	labels["value"].text = pr_name()
-	labels["timer"].text = "FLIPPERS: CHOOSE   START: PLAY"
+	pr_left = pr_secs_left()
+	labels["timer"].text = "FLIPPERS: CHOOSE%s   START: PLAY   %d" % ["   BOTH: OPEN" if pr_menu.folders() else "", pr_left]
 	labels["timer"].set_meta("secs", -2)
 	_fit(labels["title"])
 	_fit(labels["value"])
@@ -2267,8 +2453,9 @@ func pr_game_start() -> void:
 	pr_ball_at = -1.0
 	pr_end_at = -1.0
 	pr_balls_old = -1
-	if pr_active() and pr_open and pr_sel > 0 and pr_sel <= all.size():
-		pr_game = all[pr_sel - 1]
+	if pr_active():
+		pr_game = pr_menu.pick() if pr_open else pr_armed
+	pr_armed = null
 	if pr_open:
 		pr_close("a practice game" if pr_game != null else "a normal game")
 	if pr_game != null:

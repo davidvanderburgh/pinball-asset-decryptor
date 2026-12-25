@@ -224,7 +224,7 @@ public class SideState { public int Hits, RunsGame; public bool RanThisGame; pub
 public class PadRuntime {
     // keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
     static readonly Dictionary<string, int> Repeatable = new Dictionary<string, int> {
-        { "shot_points", 8 }, { "start_also", 3 }, { "sound_at", 8 }, { "attract_item", 16 }, { "online", 8 } };   // online: PAD-2137
+        { "shot_points", 8 }, { "start_also", 3 }, { "sound_at", 8 }, { "attract_item", 16 }, { "online", 8 }, { "practice_row", 128 } };   // online: PAD-2137
     public const int ModeId = 9001;
     public string Dir;
     public List<CMode> All = new List<CMode>();
@@ -1724,20 +1724,152 @@ public static class IdlePause {
     }
 }
 
+// PAD-2372: the practice menu laid out as title.cfg's practice_row lines say: folders, order, names, what is left off.
+// pinball_decryptor/core/practice_layout.py is the reference; tools/jjp_emu/padlayout.h is the same walk in C.
+public class PadMenu {
+    class Row { public int Depth; public bool Hide; public string Kind, Id, Name; }
+    class Item { public string Kind, Id, Label; public int Parent = -1, Ref = -1; public bool Used, Shown; }
+    const int Rows = 128, Deep = 4;
+    readonly List<Row> rows = new List<Row>();
+    readonly List<Item> cands = new List<Item>();
+    List<Item> items = new List<Item>();
+    int open = -1;
+    public int Sel;
+    public string Normal = "NORMAL GAME", Title = "PRACTICE";
+
+    // "<depth> [hide] <folder|mode|type|game|games> [id] [| name]"
+    public bool AddRow(string v) {
+        int bar = v.IndexOf('|');
+        string name = bar < 0 ? "" : v.Substring(bar + 1).Trim();
+        var w = new List<string>((bar < 0 ? v : v.Substring(0, bar)).Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries));
+        if (rows.Count >= Rows || w.Count < 2 || w[0].Length != 1 || w[0][0] < '0' || w[0][0] > '0' + Deep) return false;
+        var r = new Row { Depth = w[0][0] - '0', Name = name.Length > 31 ? name.Substring(0, 31) : name };
+        w.RemoveAt(0);
+        if (w[0].ToLowerInvariant() == "hide") { r.Hide = true; w.RemoveAt(0); }
+        if (w.Count == 0) return false;
+        r.Kind = w[0].ToLowerInvariant();
+        if (Array.IndexOf(new[] { "folder", "mode", "type", "game", "games" }, r.Kind) < 0) return false;
+        w.RemoveAt(0);
+        r.Id = string.Join(" ", w.ToArray());
+        if (r.Id.Length == 0 && r.Kind != "folder" && r.Kind != "games") return false;
+        rows.Add(r);
+        return true;
+    }
+
+    public void Clear() { cands.Clear(); items.Clear(); open = -1; Sel = 0; }
+    public void Offer(string kind, int refer, string id, string label) {
+        cands.Add(new Item { Kind = kind, Ref = refer, Id = id, Label = label });
+    }
+
+    void Add(List<Item> to, Item c, string label, int parent) {
+        c.Used = true;
+        to.Add(new Item { Kind = c.Kind, Ref = c.Ref, Id = c.Id, Label = label, Parent = parent, Shown = true });
+    }
+
+    public void Build() {
+        var found = new Dictionary<Row, Item>();
+        foreach (var c in cands) c.Used = false;
+        foreach (var r in rows) {                                  // a mode a row names is that row's, whatever a group says
+            if (r.Kind == "folder" || r.Kind == "games") continue;
+            foreach (var c in cands)
+                if (!c.Used && c.Kind == r.Kind && string.Equals(c.Id, r.Id, StringComparison.OrdinalIgnoreCase)) { c.Used = true; found[r] = c; break; }
+        }
+        var all = new List<Item>();
+        var at = new int[Deep + 2];
+        int can = 0;
+        foreach (var r in rows) {
+            if (r.Hide) {
+                if (r.Kind == "games") foreach (var c in cands) if (c.Kind == "game") c.Used = true;
+                continue;
+            }
+            bool group = r.Kind == "folder" || r.Kind == "games";
+            if (!group && !found.ContainsKey(r)) continue;         // its mode is not on this machine
+            int depth = Math.Min(r.Depth, can), parent = depth > 0 ? at[depth - 1] : -1;
+            can = depth;
+            if (r.Kind == "folder") {
+                at[depth] = all.Count;
+                can = Math.Min(depth + 1, Deep);
+                all.Add(new Item { Kind = "folder", Label = r.Name.Length > 0 ? r.Name : "FOLDER", Parent = parent });
+            } else if (r.Kind == "games") {
+                foreach (var c in cands) if (c.Kind == "game" && !c.Used) Add(all, c, c.Label, parent);
+            } else Add(all, found[r], r.Name.Length > 0 ? r.Name : found[r].Label, parent);
+        }
+        foreach (var c in cands) if (!c.Used) Add(all, c, c.Label, -1);
+        for (int n = all.Count - 1; n >= 0; n--) if (all[n].Shown && all[n].Parent >= 0) all[all[n].Parent].Shown = true;
+        var place = new int[all.Count];
+        items = new List<Item>();
+        for (int n = 0; n < all.Count; n++) {
+            if (!all[n].Shown) continue;
+            place[n] = items.Count;
+            if (all[n].Parent >= 0) all[n].Parent = place[all[n].Parent];
+            items.Add(all[n]);
+        }
+        open = -1; Sel = 0;
+    }
+
+    List<int> Page() {
+        var p = new List<int>();
+        for (int n = 0; n < items.Count; n++) if (items[n].Parent == open) p.Add(n);
+        return p;
+    }
+    int Here() { var p = Page(); return Sel > 0 && Sel <= p.Count ? p[Sel - 1] : -1; }
+    public int Count { get { return Page().Count + 1; } }         // the page's lines, the normal game's (or BACK) with them
+    public bool Folders { get { foreach (var i in items) if (i.Kind == "folder") return true; return false; } }
+    public string Heading { get { return open < 0 ? Title : items[open].Label; } }
+    public string Label(int line) {
+        var p = Page();
+        if (line <= 0 || line > p.Count) return open < 0 ? Normal : "< BACK";
+        var i = items[p[line - 1]];
+        return i.Kind == "folder" ? i.Label + " >" : i.Label;
+    }
+    public void Move(int step) { int n = Count; Sel = (Sel + step + n) % n; }
+    // both flippers: into a folder, or back out of one
+    public void Both() {
+        int h = Here();
+        if (h >= 0 && items[h].Kind == "folder") { open = h; Sel = 1; }
+        else if (open >= 0) { int was = open; open = items[open].Parent; Sel = Page().IndexOf(was) + 1; }
+    }
+    // what Start plays: Offer's number, or -1 for a normal game
+    public int Pick { get { int h = Here(); return h >= 0 && items[h].Kind != "folder" ? items[h].Ref : -1; } }
+    public void Goto(int refer) {
+        for (int n = 0; n < items.Count; n++)
+            if (items[n].Kind != "folder" && items[n].Ref == refer) { open = items[n].Parent; Sel = Page().IndexOf(n) + 1; return; }
+        open = -1; Sel = 0;
+    }
+}
+
 public static class Practice {
-    public const float MenuHold = 1.5f, Idle = 30f, EndQuiet = 1.5f, StartWait = 5f, AgainAfter = 4f;
+    public const float MenuHold = 1.5f, EndQuiet = 1.5f, StartWait = 5f, AgainAfter = 4f;
     public static CMode Game;                         // the practice game's pick, kept until the menu is back
     static bool open, opening, chord, lWas, rWas, flipOff, started;
     static float heldAt = -1f, last, againAt = -1f, ballAt = -1f, endAt = -1f, flipAt;
-    static int sel, armed;
-    static CMode again;
+    static int shownLeft;
+    static float idle = 30f;                          // title.cfg practice_count
+    static CMode again, armed;
+    static PadMenu menu;                              // PAD-2372
     static Panel panel;
 
     public static bool IsOpen { get { return open; } }
     static bool On { get { return PadLevels.PrOn && PadLevels.PrEn == 1 && PadPage.IsReady; } }
     static List<CMode> Picks(PadRuntime r) { return r.All.Where(m => !m.Challenge).ToList(); }
     static string Label(CMode m) { return (m.Get("title", m.Name) ?? m.Name).ToUpperInvariant(); }
-    static string Name(PadRuntime r) { var p = Picks(r); return sel > 0 && sel <= p.Count ? Label(p[sel - 1]) : "NORMAL GAME"; }
+    static string Name() { return menu.Label(menu.Sel); }
+    static CMode Picked(PadRuntime r) { var p = Picks(r); int i = menu == null ? -1 : menu.Pick; return i >= 0 && i < p.Count ? p[i] : null; }
+    static string TitleKey(string k, string def) { string v; return PadRuntime.TitleKeys.TryGetValue(k, out v) && v.Trim().Length > 0 ? v.Trim() : def; }
+
+    static void LayOut(PadRuntime r) {
+        if (menu == null) {
+            menu = new PadMenu { Title = TitleKey("practice_title", "PRACTICE"), Normal = TitleKey("practice_normal", "NORMAL GAME") };
+            foreach (var row in TitleKey("practice_row", "").Split('\n'))
+                if (row.Trim().Length > 0 && !menu.AddRow(row)) Loader.Log("title.cfg: practice_row = " + row + ": not used");
+            int s;
+            if (int.TryParse(TitleKey("practice_count", ""), out s)) idle = Mathf.Clamp(s, 10, 120);
+        }
+        menu.Clear();
+        var p = Picks(r);
+        for (int i = 0; i < p.Count; i++) menu.Offer("mode", i, p[i].File.Substring(0, p[i].File.Length - 5), Label(p[i]));
+        menu.Build();
+    }
 
     // once a frame, after the settings page
     public static void Tick(PadRuntime r) {
@@ -1749,7 +1881,7 @@ public static class Practice {
         if (!On) { if (open) Close("Practice Mode is Off"); return; }
         if (PadPage.IsOpen || Glue.HasPlayers() || PadVideo.Any()) {
             if (open) {
-                if (Glue.HasPlayers()) armed = sel;          // the game's start may come before its message
+                if (Glue.HasPlayers()) armed = Picked(r);          // the game's start may come before its message
                 Close(PadPage.IsOpen ? "the settings page opened" : Glue.HasPlayers() ? "a game started" : "a video");
             }
             heldAt = -1f;
@@ -1757,34 +1889,47 @@ public static class Practice {
         }
         if (againAt > 0f && now >= againAt) {
             againAt = -1f; Game = null;
-            int i = Picks(r).IndexOf(again);
-            Open(r, i < 0 ? 0 : i + 1, "the practice game is over - Start plays it again");
+            Open(r, again, "the practice game is over - Start plays it again");
             return;
         }
         if (!open) {
             if (l && rt) {
                 if (heldAt < 0f) heldAt = now;
-                else if (now - heldAt >= MenuHold) { heldAt = -1f; opening = true; Open(r, 0, "both flippers held"); }
+                else if (now - heldAt >= MenuHold) { heldAt = -1f; opening = true; Open(r, null, "both flippers held"); }
             } else heldAt = -1f;
             return;
         }
         if (l && rt) chord = true;
         if (lEdge || rEdge) last = now;
         if ((lEdge && !l) || (rEdge && !rt)) {             // a release
-            if (chord || opening) { if (!l && !rt) opening = chord = false; }
-            else {
-                int n = Picks(r).Count + 1;
-                sel = rEdge && !rt ? (sel + 1) % n : (sel + n - 1) % n;
-                Loader.Log("practice: " + Name(r));
+            if (chord || opening) {
+                if (!l && !rt) {
+                    bool folder = !opening && menu.Folders;        // both let go: into a folder, or back out of one
+                    opening = chord = false;
+                    if (folder) {
+                        menu.Both();
+                        Loader.Log("practice: both flippers: " + menu.Heading + ", on " + Name());
+                        Draw(r);
+                    }
+                }
+            } else {
+                menu.Move(rEdge && !rt ? 1 : -1);
+                Loader.Log("practice: " + Name());
                 Draw(r);
             }
         }
-        if (now - last >= Idle && !l && !rt) { sel = 0; Close((int)Idle + " s with no press"); }
+        if (now - last >= idle && !l && !rt) { menu.Sel = 0; Close((int)idle + " s with no press"); }
+        else if (Left(now) != shownLeft) Draw(r);
     }
 
-    static void Open(PadRuntime r, int s, string why) {
-        open = true; sel = s; last = PadTime.Now; armed = 0;
-        Loader.Log("practice: menu OPEN (" + why + "), " + Picks(r).Count + " of ours: " + Name(r));
+    static int Left(float now) { return Math.Max(0, Mathf.CeilToInt(idle - (now - last))); }
+
+    static void Open(PadRuntime r, CMode on, string why) {
+        LayOut(r);
+        int i = on == null ? -1 : Picks(r).IndexOf(on);
+        if (i >= 0) menu.Goto(i);
+        open = true; last = PadTime.Now; armed = null;
+        Loader.Log("practice: menu OPEN (" + why + "), " + Picks(r).Count + " of ours: " + Name());
         Draw(r);
     }
 
@@ -1798,17 +1943,18 @@ public static class Practice {
         try {
             if (panel == null) panel = new Panel();
             var st = PadPage.Style;
-            st.Title = "PRACTICE  (" + (sel + 1) + " of " + (Picks(r).Count + 1) + ")";
-            panel.Page(st, Name(r), "FLIPPERS: CHOOSE   START: PLAY");
+            st.Title = menu.Heading + "  (" + (menu.Sel + 1) + " of " + menu.Count + ")";
+            shownLeft = Left(PadTime.Now);
+            panel.Page(st, Name(), "FLIPPERS: CHOOSE" + (menu.Folders ? "   BOTH: OPEN" : "") + "   START: PLAY   " + shownLeft);
         } catch (Exception e) { Loader.Log("practice: drawing failed: " + e); }
     }
 
     // the game's start: a practice game when the menu was on a mode
     public static void GameStart(PadRuntime r) {
-        int s = open ? sel : armed;
-        armed = 0; againAt = -1f; Game = null;
+        var pick = open ? Picked(r) : armed;
+        armed = null; againAt = -1f; Game = null;
         flipOff = started = false; ballAt = endAt = -1f;
-        if (On && s > 0) { var p = Picks(r); if (s <= p.Count) Game = p[s - 1]; }
+        if (On) Game = pick;
         if (open) Close(Game != null ? "a practice game" : "a normal game");
         if (Game != null) Loader.Log("practice: \"" + Label(Game) + "\" picked - each ball plays it and is the player's last");
     }

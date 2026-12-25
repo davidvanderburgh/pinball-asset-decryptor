@@ -256,8 +256,8 @@ stick…** turns them into one multi-boot install stick.
 - **Changing one game** on a multi-boot ISO you already made: open the ISO,
   replace the game and press **Build / make stick…**. The app writes only
   that game and the menu into the same ISO, in about two minutes. Changing
-  only the menu takes under a minute. If the update is cut short, start it
-  again and it carries on.
+  only the menu takes under a minute, and an update that is cut short carries
+  on when you start it again.
 - The **Onto:** row can install straight onto the game's SSD in a dock on
   this PC, with no stick. On an SSD that already has the install, **Write:**
   can replace only the boot menu or only one game, and keeps the settings

@@ -2083,7 +2083,10 @@ HELP_CONTENT = {
         ("The rows", [
             "Tick a row to put it on the page and pick what it starts at. A value the operator has saved at the "
             "machine stays, even if you change where the row starts.",
-            "**Saved Progress** and **Music Mode** appear by themselves when your modes use them.",
+            "On a Stern Spike 1 game a change counts from the next game, and saved values last until you write the card "
+            "again.",
+            "**Saved Progress** and **Music Mode** appear by themselves when your modes use them, on the games that have "
+            "them.",
         ]),
     ],
     "Play Options Title": [
@@ -2095,8 +2098,9 @@ HELP_CONTENT = {
         ("What the operator sees", [
             "Each option you tick adds its rows to the machine's settings page, so the operator can change it later. "
             "A value saved at the machine stays, even if you change where it starts here.",
-            "Spooky's Rob Zombie, Jetsons and Domino's have no settings page. Their options stay as you set them "
-            "here.",
+            "On a Stern Spike 1 game a saved value lasts until you write the card again.",
+            "Chicago Gaming and Pedretti games, and Spooky's Rob Zombie, Jetsons and Domino's, have no settings page. "
+            "Their options stay as you set them here until you update the machine again.",
         ]),
     ],
     # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)

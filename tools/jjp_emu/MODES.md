@@ -427,8 +427,9 @@ Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% 
 `"<name>": player 2 handicap +2, difficulty Easy: 26 s (20), shots to finish 4 (5) ...`.
 `mkjjpmodes.level_scale` works it out the same way.
 
-Spooky and Pinball Brothers games have no operator menu for us to add rows to. They get a page
-of their own for the same rows (docs/plans/pad2130_handicap.md).
+Spooky, Pinball Brothers and Stern Spike 1 games have no operator menu for us to add rows to. They
+get a page of their own for the same rows (docs/plans/pad2130_handicap.md). Chicago Gaming and Pedretti
+games have no page: they always play with title.cfg's values.
 
 ## Co-op and teams (PAD-2137)
 
@@ -443,8 +444,8 @@ coop = teams               # the same row, Teams by default
 ```
 
 It is off by default. When on, CUSTOM CODE gets a CO-OP PLAY heading with "Co-op Play" (Off, Co-op,
-Teams). Spooky and Pinball Brothers games get the row on PAD's own settings page (both flippers for 5 s
-in attract). The choice is read when a game starts.
+Teams). Spooky, Pinball Brothers and Stern Spike 1 games get the row on PAD's own settings page (both
+flippers for 5 s in attract). Chicago Gaming and Pedretti games play the way title.cfg says. The choice is read when a game starts.
 
 - **Co-op**: every player is on one side. **Teams**: players 1 and 3 against 2 and 4 (with 3 players,
   1 and 3 against 2).
@@ -1749,6 +1750,13 @@ says why it is not there.
   Try it plays the grown program on the Spike 1 rig for one start.
   `ball_save` is not on WWE WrestleMania (its program has no ball save to
   start).
+  A card with `handicap`, `difficulty` or `coop` in title.cfg gets a settings
+  page on the display (`tools/padvm/s1/s1_page.h`, PAD-2450). In attract, hold
+  both flipper buttons for 5 seconds. The left one goes to the next row, the
+  right one changes the value, and both together save and close it. It also
+  saves and closes after 20 seconds with no press. A game plays with the
+  values it started with. They are kept in `/data/pad_settings.cfg` until the
+  card is written again.
 - **Chicago Gaming.** Ports: `tools/cgc_emu/modes/ports/`, made by
   `mkcgcmodes.py port <extract>` from the remake's Williams ROM. Switches and
   lamps use WPC matrix numbers (11 to 88). Sounds are the game's DCS commands
@@ -1758,6 +1766,9 @@ says why it is not there.
   `launch.sh`. Try it plays them in the Emulate tab. `ball_save`, `start_on`
   and `panel` are not available: the ROM keeps its ball save, ball starts and
   display to itself. Pulp Fiction runs a different program and is left out.
+  `handicap`, `difficulty` and `coop` come from title.cfg. There is no page to
+  change them on the machine, because the library neither draws on the display
+  nor sees the flipper buttons. The same goes for the next two games.
 - **Cactus Canyon** (Chicago Gaming, version 1.1.3 only). Its game program is
   not a ROM in an emulator, so its port is read from the program's own tables
   (`"host": "z5"`). Switches keep their WPC matrix numbers, lamps have the

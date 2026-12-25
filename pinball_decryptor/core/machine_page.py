@@ -4,7 +4,7 @@ With no game on, both flipper buttons held 5 seconds open it. It shows one row a
 and its number, the value, and how to work it. The rows come from the same makers the build uses (mkjjpmodes.py, *MJ*);
 what differs per runtime is the order of the rows, how a few values are spelled and whether the choices show as a list.
 The sources: tools/spooky_emu/modes/unity/PadModes.cs (Rows), godot/pad_modes.gd and proc/padmodes_proc.py (page_rows),
-tools/padvm/pbmodes.h (pl_kind, pl_show)."""
+tools/padvm/pbmodes.h (pl_kind, pl_show), tools/padvm/s1/s1_page.h (Stern Spike 1's 128 x 32 dots: short names)."""
 
 LOUD = 12                                            # a music mode's loudness: -12 dB to +12 dB
 _ONE = "LEFT: NEXT   RIGHT: CHANGE   BOTH: SAVE"
@@ -18,12 +18,21 @@ LOOKS = {
     "godot": {"order": _SPOOKY + ("access", "music"), "hint": (_ONE,)},
     "freewpc": {"order": ("handicap", "difficulty", "coop", "saved", "comp", "idle", "music", "practice", "access"),
                 "hint": (_ONE,), "choices": 7, "loud_practice": True, "plus_zero": True},
+    # PAD-2450: the file with the operator's values is on the game card, so writing the card again starts them over
+    "spike1": {"order": ("handicap", "difficulty", "coop"), "hint": ("L:NEXT R:CHANGE L+R:SAVE",), "dots": True,
+               "heading": "%s  %d/%d", "short": {"difficulty": "MODE DIFFICULTY"}, "capitals": True,
+               "until_card": True},
 }
 
 
 def has_page(engine):
     """Whether the runtime draws the page at all. pinHeck's does not: its board has no menu of ours."""
     return engine in LOOKS
+
+
+def until_card(engine):
+    """Whether a value the operator saved lasts only until the card is written again."""
+    return bool(LOOKS.get(engine, {}).get("until_card"))
 
 
 def _signed(n, zero):
@@ -65,7 +74,8 @@ def _group(MJ, name, cfg, uses_saved, music, look):
 def page(MJ, engine, cfg, uses_saved=False, music=()):
     """``{"rows": [{key, group, heading, values, at}], "hint": [...], "choices": n}`` of a title whose title.cfg is
     *cfg*, on a machine nobody has changed yet; None for a runtime with no page. *choices*: 0 = the screen shows the
-    row's value alone, n = a list of up to n choices about it."""
+    row's value alone, n = a list of up to n choices about it. *dots*: a dot-matrix display. *more*: the runtime also
+    has the rows that come with the modes (Saved Progress, Music Mode)."""
     look = LOOKS.get(engine)
     if look is None:
         return None
@@ -73,9 +83,11 @@ def page(MJ, engine, cfg, uses_saved=False, music=()):
     for name in look["order"]:
         for r in _group(MJ, name, cfg, uses_saved, list(music), look):
             values, at = list(r["values"]), r["values"].index(r["default"])
-            if name == "practice" and look.get("loud_practice"):
+            if look.get("capitals") or name == "practice" and look.get("loud_practice"):
                 values = [v.upper() for v in values]
             rows.append({"key": r["key"], "group": name, "label": r["label"], "values": values, "at": at})
     for i, r in enumerate(rows):
-        r["heading"] = "%s  (%d of %d)" % (r["label"].upper(), i + 1, len(rows))
-    return {"rows": rows, "hint": list(look["hint"]), "choices": look.get("choices", 0)}
+        r["heading"] = look.get("heading", "%s  (%d of %d)") % (
+            look.get("short", {}).get(r["key"], r["label"].upper()), i + 1, len(rows))
+    return {"rows": rows, "hint": list(look["hint"]), "choices": look.get("choices", 0),
+            "dots": bool(look.get("dots")), "more": "saved" in look["order"] or "music" in look["order"]}

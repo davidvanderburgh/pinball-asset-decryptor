@@ -1,5 +1,5 @@
 // Play options (PAD-2370) for the makers whose modes live in the title's mode folder: Jersey Jack, Spooky, Pinball
-// Brothers, Barrels of Fun, American Pinball and Dutch Pinball. One card an option: what it does, its tick, and what
+// Brothers, Barrels of Fun, American Pinball, Dutch Pinball, Stern Spike 1, Chicago Gaming and Pedretti. One card an option: what it does, its tick, and what
 // it starts at. Python half: webui/tabs/titleopts.py (core/title_options.py holds the options). Stern's is playopts.js.
 import { html, PageHead, Card, Check, Note, Empty, call } from "../core/ui.js";
 import { useNs } from "../core/store.js";
@@ -24,14 +24,16 @@ export default function TitleOptions() {
   const s = useNs("titleopts");
   if (!s.label) {
     return html`<div class="page to-page"><${PageHead} title="Play options" sub=${s.intro} />
-      <${Empty} icon="gear" title="No game picked">${s.none_why}<//>
+      <${Empty} icon="gear" title=${s.none_title}>${s.none_why}<//>
       ${s.error ? html`<${Note} kind="error">${s.error}<//>` : null}</div>`;
   }
   return html`<div class="page to-page">
     <${PageHead} title="Play options" sub=${s.intro} />
     ${s.error ? html`<${Note} kind="error">${s.error}<//>` : null}
     <${Note}>${s.has_page
-      ? "The operator can change these at the machine. A value saved there stays, even if you change where it starts here."
+      ? s.until_card
+        ? "The operator can change these at the machine. A value saved there stays until you write the card again."
+        : "The operator can change these at the machine. A value saved there stays, even if you change where it starts here."
       : "This game has no settings page for them, so they stay as you set them here until you update the machine again."}<//>
     <div class="to-grid">${(s.options || []).map((o) => html`<${Option} key=${o.key} o=${o} />`)}</div>
   </div>`;

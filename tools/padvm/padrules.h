@@ -141,18 +141,26 @@ static int pr_in(const struct pr_sw *s, int id)
     return 0;
 }
 
-static int pr_side_of(int player)
-{
-    if (!PR.d || PR.d->coop == PR_COOP_OFF)
-        return player & 3;
-    return PR.d->coop == PR_COOP_TEAMS ? (player & 1) : 0;
-}
-
-static const struct pr_lrow *pr_lrow(int i)
+/* PAD-2450: a host whose operator can change them at the machine (Spike 1's settings page) answers these itself:
+ *   static const struct pr_lrow *prh_levels(int i)   mode i's values for the player up, 0 = as the mode is written
+ *   static int prh_coop(void)                        PR_COOP_* for the game being played */
+#ifndef PR_HOST_LEVELS
+static const struct pr_lrow *prh_levels(int i)
 {
     const struct pr_mode *m = &PRD[i];
     return m->levels ? &m->lv[prh_player() & 3] : 0;
 }
+static int prh_coop(void) { return PR.d->coop; }
+#endif
+
+static int pr_side_of(int player)
+{
+    if (!PR.d || prh_coop() == PR_COOP_OFF)
+        return player & 3;
+    return prh_coop() == PR_COOP_TEAMS ? (player & 1) : 0;
+}
+
+static const struct pr_lrow *pr_lrow(int i) { return prh_levels(i); }
 static uint32_t pr_seconds(int i) { const struct pr_lrow *r = pr_lrow(i); return r ? r->seconds : PRD[i].seconds; }
 static uint32_t pr_complete(int i) { const struct pr_lrow *r = pr_lrow(i); return r ? r->complete : PRD[i].complete; }
 static uint32_t pr_ball_save_s(int i) { const struct pr_lrow *r = pr_lrow(i); return r ? r->ball_save : PRD[i].ball_save; }
@@ -420,7 +428,7 @@ static void pr_init(const struct pr_data *d)
     PR.active = PR_NONE;
     if (PR.d)
         PR_SAY("[pad] rules: %d mode(s) for %s%s", PR.d->count, PR.d->game,
-               PR.d->coop == PR_COOP_TEAMS ? ", teams" : PR.d->coop == PR_COOP_ON ? ", co-op" : "");
+               prh_coop() == PR_COOP_TEAMS ? ", teams" : prh_coop() == PR_COOP_ON ? ", co-op" : "");
     else
         prh_say("[pad] rules: no modes");
 }
@@ -566,8 +574,8 @@ static void pr_game_end(void)
     if (!PR.d)
         return;
     pr_stop("game end");
-    if (PR.in_game && PR.d->coop != PR_COOP_OFF)
-        PR_SAY("[pad] rules: %s total %lu", PR.d->coop == PR_COOP_TEAMS ? "teams" : "co-op",
+    if (PR.in_game && prh_coop() != PR_COOP_OFF)
+        PR_SAY("[pad] rules: %s total %lu", prh_coop() == PR_COOP_TEAMS ? "teams" : "co-op",
                (unsigned long)PR.co_total);
     PR.in_game = 0;
 }

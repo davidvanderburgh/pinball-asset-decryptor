@@ -2239,7 +2239,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                     "pb": ("_pb_on", "_pb_card", "_pb_label", "pb_refresh"),
                     "bof": ("_bof_on", "_bof_card", "_bof_label", "bof_refresh"),
                     "ap": ("_proc_on", "_apm_card", "_apm_label", "apm_refresh"),
-                    "dp": ("_proc_on", "_dpm_card", "_dpm_label", "dpm_refresh")}
+                    "dp": ("_proc_on", "_dpm_card", "_dpm_label", "dpm_refresh"),
+                    "s1m": ("_proc_on", "_s1m_card", "_s1m_label", "s1m_refresh"),
+                    "cgm": ("_proc_on", "_cgm_card", "_cgm_label", "cgm_refresh"),
+                    "pgm": ("_proc_on", "_pgm_card", "_pgm_label", "pgm_refresh")}
 
     def title_store(self):
         """PAD-2370: ``(maker's key, its custom-modes module, title label, selected card)`` when the open game keeps
@@ -2247,7 +2250,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         from ...plugins import title_store as _TS
         for key, (on, card, _label, _refresh) in self.TITLE_STORES.items():
             got = getattr(self, on)()
-            if not got or (on == "_proc_on" and got != key + "m"):
+            if not got or (on == "_proc_on" and card != "_%s_card" % got):
                 continue
             SM, path = _TS.store(key), getattr(self, card)()
             return key, SM, SM.label_for_card(path) or "", path
@@ -2257,15 +2260,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         """The open game's mode folders that sit beside the app's settings, not in the project
         (PAD-2430: the File locations window). Stern Spike 2's are in the project."""
         got = self.title_store()
-        if got:
-            SM, label = got[1:3]
-        else:                                               # Spike 1, Chicago Gaming and Pedretti keep modes only
-            from ...plugins import padrules_modes as _RM
-            key = self._proc_on()
-            if key not in _RM.MAKERS:
-                return []
-            SM = _RM.maker(key)
-            label = SM.label_for_card(getattr(self, "_%s_card" % key)())
+        if not got:
+            return []
+        SM, label = got[1:3]
         folder = SM.title_dir(label, seed=False) if label else ""
         return [folder] if folder and os.path.isdir(folder) else []
 
@@ -2341,8 +2338,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     def title_changed(self, label):
         """Another tab wrote in title *label*'s mode folder: its page here reads it again (the Write list too)."""
-        for mine, refresh in [v[2:] for v in self.TITLE_STORES.values()] + [
-                ("_s1m_label", "s1m_refresh"), ("_cgm_label", "cgm_refresh"), ("_pgm_label", "pgm_refresh")]:
+        for mine, refresh in [v[2:] for v in self.TITLE_STORES.values()]:
             if label and getattr(self, mine, None) == label:   # the Modes tab's build / stick read it too
                 try:
                     getattr(self, refresh)()

@@ -374,6 +374,9 @@ CANT = [
      "Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
+    ("Service Menu", {"CGC", "Pedretti"},
+     "our modes can't draw on the display or see the flipper buttons there, so a page to change "
+     "settings on the machine isn't possible; the Play options tab sets them before a Write (PAD-2450)"),
     ("Partition Explorer", {"AP"},
      "an American Pinball update is a set of loose files, with no disk image to look inside"),
     ("Partition Explorer", {"Pedretti"},

@@ -1,5 +1,5 @@
-// Service menu (PAD-2370) for Spooky, Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball: the
-// settings page our mode runtime draws, one row at a time as the machine shows it, and which rows are on it. The two
+// Service menu (PAD-2370) for Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball and Stern
+// Spike 1: the settings page our mode runtime draws, one row at a time as the machine shows it, and which rows are on it. The two
 // flipper buttons under the screen work the preview only. Python half: webui/tabs/pagemenu.py (core/machine_page.py).
 import { html, useState, PageHead, Card, Button, Check, Note, Empty, call, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
@@ -14,7 +14,7 @@ function around(values, at, n) {
 }
 
 function Screen({ page, row, at }) {
-  return html`<div class=${cx("pm-screen", page.choices ? "list" : "one")}>
+  return html`<div class=${cx("pm-screen", page.choices ? "list" : "one", page.dots && "dots")}>
     <div class="pm-head">${row.heading}</div>
     <div class="pm-vals">${page.choices
       ? around(row.values, at, page.choices).map((x) => html`<div class=${cx("pm-val", x.on && "on")}>${x.v}</div>`)
@@ -28,7 +28,7 @@ function Machine({ page }) {
   const [moved, setMoved] = useState({});          // key -> [the start it was moved from, where it is]
   const rows = page.rows;
   if (!rows.length) {
-    return html`<div class="pm-screen"><div class="pm-none">No rows yet. The machine shows no settings page until you tick one.</div></div>`;
+    return html`<div class=${cx("pm-screen", page.dots && "dots")}><div class="pm-none">No rows yet. The machine shows no settings page until you tick one.</div></div>`;
   }
   const i = Math.min(pick, rows.length - 1);
   const row = rows[i];
@@ -60,7 +60,7 @@ export default function PageMenu() {
   const head = html`<${PageHead} title="Service menu" sub=${s.intro} />`;
   const error = s.error ? html`<${Note} kind="error">${s.error}<//>` : null;
   if (!s.label) {
-    return html`<div class="page pm-page">${head}<${Empty} icon="list" title="No game picked">${s.none_why}<//>${error}</div>`;
+    return html`<div class="page pm-page">${head}<${Empty} icon="list" title=${s.none_title}>${s.none_why}<//>${error}</div>`;
   }
   if (!s.page) {
     return html`<div class="page pm-page">${head}${error}
@@ -72,19 +72,21 @@ export default function PageMenu() {
       <div class="stack">
         <${Card} title="On the machine" sub="With no game on, hold both flipper buttons for 5 seconds.">
           <${Machine} key=${s.label} page=${s.page} />
-          <div class="small muted">Values the operator saves at the machine stay, even if you change where a row starts here.</div>
+          <div class="small muted">${s.until_card
+            ? "Values the operator saves at the machine stay until you write the card again. A change counts from the next game."
+            : "Values the operator saves at the machine stay, even if you change where a row starts here."}</div>
         <//>
       </div>
       <div class="stack">
         <${Card} title="Rows on the page" sub="Tick the ones the operator should have.">
           ${(s.options || []).map((o) => html`<${Row} key=${o.key} o=${o} />`)}
         <//>
-        <${Card} title="Rows that come with your modes">
+        ${s.page.more ? html`<${Card} title="Rows that come with your modes">
           <p class="pm-p"><b>Saved Progress</b> ${s.saved ? "is on the page. It lets the operator clear what your modes remember from game to game."
             : "appears when a mode made of blocks keeps a variable from game to game."}</p>
           <p class="pm-p"><b>Music Mode</b> and its loudness rows ${s.music > 1 ? `are on the page, for your ${s.music} music modes.`
             : "appear when the game has two or more music modes."}</p>
-        <//>
+        <//>` : null}
       </div>
     </div>
   </div>`;

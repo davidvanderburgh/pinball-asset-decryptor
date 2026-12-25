@@ -263,7 +263,7 @@ def test_what_cannot_be_kept_is_built_without(monkeypatch, tmp_path, err):
     rounds, logged = [], []
 
     def inner(*a, **k):
-        rounds.append(E._SOUND_PLAN.none_left)
+        rounds.append(getattr(E._SOUND_PLAN, "none_left", False))
         E._HOLE_WRITES.writes.append(len(rounds))
         if len(rounds) == 1:
             E._SOUND_PLAN.left_in = True

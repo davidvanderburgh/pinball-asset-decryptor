@@ -492,7 +492,7 @@ function DiskSpaceDialog({ close }) {
     const picked = shown.filter((r) => r.level === 2 && sel.has(r.id));
     const pickedText = picked.length
       ? `${picked.length} ticked: ${fmtBinary(picked.reduce((n, r) => n + (r.bytes || 0), 0))}` : "";
-    const all = shown.filter((r) => r.level === 0).flatMap((r) => r.leaves);
+    const all = shown.filter((r) => r.level === 0 && r.id !== "L:hdv").flatMap((r) => r.leaves);
     return html`<div class=${cx("sx-list", cls)}>
       <${DiskTree} rows=${shown} sel=${sel} setSel=${setSel} busy=${busy} />
       <div class="row sx-list-ft">

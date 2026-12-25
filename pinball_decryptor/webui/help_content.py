@@ -369,7 +369,7 @@ HELP_CONTENT = {
          "It opens where you left it; a double-click on the title bar puts it back.\n"
          "- Needs an image build, not a direct SD write."),
         ("Sounds on shots",
-         "Stern Spike 2. While one of the game's modes runs, a hit on a shot you pick "
+         "Stern Spike 2 and Spike 3. While one of the game's modes runs, a hit on a shot you pick "
          "plays a sound you pick: one of the game's own sounds (one it never plays, say) or a "
          "file of yours.\n\n"
          "- Right-click a sound > **Play on a shot in one of the game's modes…** opens the "
@@ -1254,6 +1254,31 @@ HELP_CONTENT = {
             "losslessly at the slot's exact size, with no byte limit.",
         ]),
         # PAD-2290
+        ("Make a picture from a description",
+         "**Make a picture…**, beside **Choose…** and on the right-click menu, paints a picture from your "
+         "words. You get a few at the slot's exact size and shape. Pick one and it becomes the replacement.\n\n"
+         "- Say what is in the picture, then the style: \"a haunted castle on a hill at night, full moon, comic "
+         "book art\". English works best.\n"
+         "- It is good at places, creatures and characters. A short word or two in quotes often works; long texts, "
+         "logos and exact shapes don't.\n"
+         "- The first time, PAD asks to download the picture maker (5 to 6.5 GB, once). A stopped download carries on "
+         "where it was. After that it works without the internet, and nothing is ever uploaded.\n"
+         "- A graphics card with 4 GB of memory or more paints the pictures, four at a time, usually in a few "
+         "minutes. Close games first.\n"
+         "- Without such a card the processor paints two at a time. That can take 10 minutes or more for each "
+         "one, and needs about 6 GB of free memory.\n"
+         "- If the graphics card fails, the processor takes over. **Use the graphics card again** gives the card "
+         "another try.\n"
+         "- It needs 8 GB of memory, and Windows, a newer Linux such as Ubuntu 24.04, or a Mac with an Apple "
+         "chip and macOS 26.\n"
+         "- You can close the window while it paints. **Make a picture…** opens it again.\n"
+         "- **Keep the original's see-through shape** makes the new picture see-through in the same places as "
+         "the game's own. It shows only where the original has see-through parts, and is on by default.\n"
+         "- **Make 4 more** (or **Make 2 more**) adds different ones from the same words, or from new ones.\n"
+         "- The picture you use is saved in the project's **Made pictures** folder.\n"
+         "- The graphics card paints a full-screen picture at its real size. The processor paints smaller ones and "
+         "makes them bigger, so they look softer.\n"
+         "- Sexual pictures are refused."),
         ("Sharpen with AI (small pictures)",
          "A picture smaller than its slot is made bigger, and can look soft on the machine. "
          "**Sharpen with AI**, under the preview, redraws it with sharper edges first.\n\n"
@@ -1888,6 +1913,7 @@ HELP_CONTENT = {
             "is on. You only see the pages your machine can use.",
             "- **Score feed** sends each game's final scores to a computer of yours. Online co-op and mode boards are "
             "set up here too.",
+            "- **Room lights** makes smart lights in the room dim, flash and pulse with the game.",
             "- **Wi-Fi** makes a machine on Wi-Fi join your network at the first attempt and, with a second tick, on "
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
@@ -1897,7 +1923,7 @@ HELP_CONTENT = {
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
             "feed, and the standings show on a TV or a phone.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
-            "Tick what you want on the first three, then Write the card. None of them changes a score: a card with "
+            "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
         ]),
         ("Score feed", [
@@ -1954,6 +1980,27 @@ HELP_CONTENT = {
             "Runs with a handicap or a changed difficulty don't count, and neither do co-op, team and practice games.",
             {"note": "Each machine signs its scores with its own key, so nobody can post as another machine. A "
                      "machine's own owner could still send a made-up score. The board's owner can remove any machine.",
+             "kind": "warn"},
+        ]),
+        ("Room lights", [
+            "**Room lights** makes smart lights in the room follow the game. They dim when a game starts, pulse in "
+            "multiball, flash on a jackpot, turn red on a tilt, and go back to how they were when the game is over. The "
+            "machine tells the lights itself, so no computer has to be on.\n\n"
+            "- **A WLED light:** type its address and click **Add**. The machine talks to it directly.\n"
+            "- **Any other light, like Hue:** use Home Assistant. Type its address and the lights that should follow the "
+            "game, and click **Add**. Then click **Copy the automation** and paste it into a new automation in Home "
+            "Assistant. You do this once.\n"
+            "- **What they do:** pick a look, a brightness and a color for each moment. **Try** shows it on your lights "
+            "for a few seconds.\n"
+            "- When you are happy with it, Write the card.",
+            "The machine can drive 4 lights, and a Home Assistant one can stand for a whole room. Give each one an address "
+            "that stays the same in your router, because the machine finds it by that number. The game never waits for a "
+            "light.",
+            "Some games don't tell when a jackpot is scored. The page says so, and the other moments still work. The "
+            "lights work on Stern Spike 2 games for now.",
+            {"note": "If you switch the machine off during a game, the lights stay as they are. Flashing lights can trouble "
+                     "people with photosensitive epilepsy: pick **Color** instead of **Bright flash** for guests who are "
+                     "sensitive to them.",
              "kind": "warn"},
         ]),
         ("Remote access (SSH)", [
@@ -2215,6 +2262,15 @@ HELP_CONTENT = {
             "switched on in the middle of them. Headphones are not turned down.\n\n"
             "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
             "normal volume.",
+        ]),
+        ("Race your best (Stern Spike 2)", [
+            "**Race Your Best** shows how far ahead of or behind the machine's best game you are. Put it in the menu, then "
+            "Write. On the machine, set **RACE YOUR BEST** to On in the operator menu (it is Off by default).\n\n"
+            "The first game played with it On becomes the best game. In later games a small line on the screen compares you "
+            "with that game at the same ball and the same time into it. The result is shown larger at the end of each "
+            "ball and at game over. A better game, by any player, becomes the new best.\n\n"
+            "Only standard games count: not a challenge, a competition, co-op, teams or practice. A player with a "
+            "handicap can race the best game but does not replace it. The line is hidden while one of your modes is running.",
         ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
@@ -3894,6 +3950,22 @@ HELP_CONTENT = {
          "is back.\n"
          "- The Visual Pinball tab's window layouts set this too, for the game's "
          "screen in a cabinet."),
+        ("Sharper picture",
+         "Draws a Spike 2 game's screen at 1080p or 4K instead of the machine's own "
+         "1360 x 768. It is on the **Game display** card, on Windows. Off by default, "
+         "and a change counts from the next Start.\n\n"
+         "- Lines, text and pictures get sharper by themselves.\n"
+         "- **Make sharper videos…** makes a bigger copy of every video on the card "
+         "with AI, on this computer's graphics card. It first says how many there are "
+         "and how much disk space they need. A whole card can take many hours.\n"
+         "- **Stop** keeps the finished videos, and the next run goes on from there.\n"
+         "- A video without a copy plays at its own size.\n"
+         "- It also works for VPX tables that run through this emulator.\n"
+         "- Your card is not changed. A real machine only plays videos at their own "
+         "size.\n"
+         "- 4K needs a fast graphics card. If the game stutters, pick 1080p.\n"
+         "- **Manage disk space** (⚙ settings menu) shows how much room the copies "
+         "take and can delete them."),
         ("Black game window",
          "On Windows the usual cause is a WSL that logs in as **root**: the renderer "
          "cannot reach WSLg's shared memory and draws nothing, while sound, switches "

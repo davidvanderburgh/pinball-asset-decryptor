@@ -21,10 +21,10 @@ import re
 import sys
 
 #: The files the pinned object is made from, in SOURCES.sha256's order.
-SOURCES = ("pad_mode.h", "pad_stock.h", "mode_board.h", "pad_mode_runtime.c", "mode_file.c", "build_mode.sh")
+SOURCES = ("pad_mode.h", "pad_stock.h", "mode_board.h", "room_lights.h", "pad_mode_runtime.c", "mode_file.c", "build_mode.sh")
 #: PAD-1269: the 64-bit ARM object the Spike 3 machine loads (prebuilt/mode64.so) adds the
 #: 64-bit hook layer pad_mode_runtime.c includes there.
-SOURCES_A64 = ("pad_mode.h", "pad_stock.h", "mode_board.h", "hook_a64.h", "pad_mode_runtime.c", "mode_file.c",
+SOURCES_A64 = ("pad_mode.h", "pad_stock.h", "mode_board.h", "room_lights.h", "hook_a64.h", "pad_mode_runtime.c", "mode_file.c",
                "build_mode.sh")
 BUILDER = "tools/spike2_emu/modes/sdk/build_prebuilt.sh"
 

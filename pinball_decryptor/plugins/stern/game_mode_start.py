@@ -16,14 +16,19 @@ the Emulate tab's Start a mode"). Each entry has a ROUTE, the port row that name
 * ``block <id>``  a named mode's start with its object (``site block_start_<id>``, ``data
   block_obj_<id>``, ``text block_name_<id>``). A start without an object is left out: a plain-C
   start's arguments are its own.
+* ``gmode <n>``   a plain-C Spike 3 title's mode (``site gmode_start_<n>``, ``text gmode_name_<n>``;
+  :mod:`spike3_c_modes` reads what its start needs from the game program).
+
+On Spike 3 a ``rule`` row may name the mode's object itself (``rule <id> <vtable> @<object> <name>``);
+it then needs only ``value stock_slot_start``.
 
 One name is listed once: a mode a port names on two routes (Godzilla's Planet X Multiball is both
-rule 7 and mini-wizard 3) takes the first of wizard, go, rule, block.
+rule 7 and mini-wizard 3) takes the first of wizard, go, rule, block, gmode.
 """
 import re
 
 #: the routes, in the order one of them wins when a mode is named on several
-ROUTES = ("wizard", "go", "rule", "block")
+ROUTES = ("wizard", "go", "rule", "block", "gmode")
 
 
 def _strip_comment(text):
@@ -63,8 +68,10 @@ def modes(port_text):
             text[key] = _strip_comment(rest)
         elif kind == "rule" and key.isdigit():
             bits = rest.split(None, 1)
+            name = bits[1] if len(bits) > 1 else ""
+            placed = re.match(r"@0x[0-9a-fA-F]+\s*", name)      # PAD-2153: the port names its object
             if bits:
-                rules.append((int(key), _strip_comment(bits[1]) if len(bits) > 1 else ""))
+                rules.append((int(key), _strip_comment(name[placed.end():] if placed else name), bool(placed)))
     found = []
     has_slots = "stock_slot_start" in value and "stock_slot_active" in value
     for key, name in text.items():
@@ -75,11 +82,12 @@ def modes(port_text):
                 found.append(("wizard", n, name))
             elif "wizard_go_%d" % n in site:
                 found.append(("go", n, name))
-    if "stock_slot_start" in value and (("stock_rule_get" in site and "stock_mode_manager" in data)
-                                        or ("stock_rule_table" in data and "stock_rule_count" in value)):
-        # PAD-2141: a Spike 3 port names the rule table itself (spike3_rules)
-        for n, name in rules:
-            if name:
+    if "stock_slot_start" in value:
+        # PAD-2141: a Spike 3 port names the rule table itself (spike3_rules), PAD-2379: or each mode's object
+        got = (("stock_rule_get" in site and "stock_mode_manager" in data)
+               or ("stock_rule_table" in data and "stock_rule_count" in value))
+        for n, name, placed in rules:
+            if name and (got or placed):
                 found.append(("rule", n, name))
     for key, name in text.items():
         m = re.match(r"block_name_(\d+)$", key)
@@ -87,6 +95,9 @@ def modes(port_text):
             n = int(m.group(1))
             if "block_start_%d" % n in site and "block_obj_%d" % n in data:
                 found.append(("block", n, name))
+        m = re.match(r"gmode_name_(\d+)$", key)
+        if m and name and "gmode_start_%s" % m.group(1) in site:
+            found.append(("gmode", int(m.group(1)), name))
     best = {}
     for route, n, name in found:
         k = _norm(name)

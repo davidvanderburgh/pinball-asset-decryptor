@@ -277,6 +277,32 @@ practice)   # PAD-2141 (MENU_FOLDER + MENU_PICK: one of the game's own modes und
   for k in $(seq 1 90); do grep -aqE "practice mode: (the )?menu|practice menu" $L && break; sleep 1; done
   sleep 4; shot menu
   grep -aE "practice|start a mode|PRACTICE" $L | grep -av "row found\|armed\|waits in\|a pick is" | cut -c1-200 | tail -24 ;;
+startall)   # PAD-2379 (MODE_LIST="rule 1|gmode 4|...", s3shots.py writes it): every mode of the game's the port lists,
+  # started one after another in this one game by its own start (startmode.go), SHOT_SW pressed before and in each
+  # MODE_RETRY=1: a mode turned away (a longer one still runs) is asked for once more in a new game
+  ask() { local p; for p in $(pgrep -x game); do [ "$(readlink /proc/$p/root)" = "/var/tmp/pad-s3/slot$SLOT/root" ] || continue
+      echo "$1" > "/tmp/startall.$SLOT"
+      nsenter -t "$p" -m -- cp "/tmp/startall.$SLOT" "/var/tmp/pad-s3/slot$SLOT/root/connectivity/dump/startmode.go"; return; done; echo "[play] no game process"; }
+  [ -n "${SHOT_SW:-}" ] && { echo "[play] $SHOT_SW before any mode"; $P sw "$SLOT" "$SHOT_SW"; sleep 3; grep -a "game mode shot sounds: switch" $L | tail -1; }
+  IFS='|' read -r -a ml <<< "$MODE_LIST"; ok=0
+  start1() { local n0 k; n0=$(grep -ac "start a mode: .* \(not \)\?started" $L); ask "$1"
+    for k in $(seq 1 32); do [ "$(grep -ac "start a mode: .* \(not \)\?started" $L)" -gt "$n0" ] && break; sleep 0.5; done
+    ln=$(grep -a "start a mode: .* \(not \)\?started" $L | tail -1); [ "$k" -lt 32 ] || ln="no answer"; }
+  for m in "${ml[@]}"; do
+    start1 "$m"
+    if [ "${MODE_RETRY:-0}" = 1 ] && echo "$ln" | grep -q "not started"; then
+      over() { grep -a "in_game . -> ." $L | tail -1 | grep -q "$1"; }
+      for k in $(seq 1 6); do drain > /dev/null; sleep 9; over "1 -> 0" && break; plunge > /dev/null; sleep 20; done   # past the ball save
+      for k in $(seq 1 8); do over "0 -> 1" && break
+        [ "$COINS" -gt 0 ] && $P coin "$SLOT" "$COINS" > /dev/null 2>&1; $P sw "$SLOT" "START BUTTON"; sleep 8
+        [ -n "$AFTER_START_SWS" ] && sws "$AFTER_START_SWS" 3; done
+      plunge > /dev/null; sleep 4; start1 "$m"; m="$m (new game)"
+    fi
+    echo "[play] $m: ${ln#*start a mode: }" | cut -c1-200; echo "$ln" | grep -q " started (" && ok=$((ok+1))
+    [ -n "${SHOT_SW:-}" ] && { sleep "${MODE_WAIT:-2}"; $P sw "$SLOT" "$SHOT_SW" > /dev/null; sleep 1; }
+    pgrep -x game > /dev/null || { echo "[play] the game stopped"; break; }
+  done
+  echo "[play] startall: $ok of ${#ml[@]} started"; grep -a "game mode shot sounds" $L | cut -c1-230 | tail -"${SHOT_LINES:-40}" ;;
 challenge)   # PAD-1506 (MENU_PICK picked the entry): wait out the picked game's first ball, then drain to its end
   for k in $(seq 1 120); do grep -aqE "END|ended" $L && break; sleep 1; done
   for d in $(seq 1 ${DRAINS:-3}); do echo "[play] drain $d: $(drain)"; sleep 8; plunge > /dev/null; sleep 4; done

@@ -239,8 +239,7 @@ def carrier_calls(prof):
 
 def flipper_hold_ok(prof):
     """PAD-1607: whether the runtime can see the left flipper button held in attract on ``prof``'s title (the scores
-    said on it): a Spike 3 port needs its switch edges (``site switch_edge``, as the handicaps' flippers; Pokemon and
-    both Star Wars 2025 have none), a Spike 2 one has its switch drain."""
+    said on it): a Spike 3 port needs its switch edges (``site switch_edge``, as the handicaps' flippers), a Spike 2 one has its switch drain."""
     if not is_spike3(prof):  # parity: dispatch, each era has its own button check
         return True
     from . import mode_project as MP

@@ -697,3 +697,8 @@ gshot 0x2000000000            Shot 0x2000000000
 
 # ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
 site wifi_qr_store  0x004abed0 0xf0002783 0xf9474c63
+
+# PAD-2379: the START and running virtuals of the modes above, for PRACTICE MODE and the sounds on their
+# shots (spike3_rules.slot_lines, from the game program)
+value stock_slot_start  11
+value stock_slot_running  15

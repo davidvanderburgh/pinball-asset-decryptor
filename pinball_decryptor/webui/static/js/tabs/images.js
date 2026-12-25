@@ -24,6 +24,8 @@ import { SetPicker, SetStrip } from "../core/image_sets.js";
 import { UnlockBox } from "../core/unlock_box.js";
 import { ContentSearch } from "../core/content_search.js";
 import { PixelEditor } from "./pixel_edit.js";
+import { MakePicture } from "./make_picture.js";
+import { CutoutModal, CUTOUT_TIP } from "./cutout.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 
 export const css = true;
@@ -63,6 +65,7 @@ const RES_TIPS = {
 };
 // PAD-1547: a small picture painted pixel by pixel, saved as its replacement
 const PIXEL_TIP = "Paint this picture pixel by pixel and save it as its replacement. For small pictures (up to 256 × 256), such as Sonic's ring display frames.";
+const MAKE_TIP = "Describe a picture in words and this PC paints four to choose from, at this slot's size. Nothing is uploaded.";
 const REP_TIP = "Click to choose a replacement for this image (double-click the row does the same), or drop an image file on the row.";
 // PAD-312: the chosen-files color profile, baked into this picture as it is staged
 const COLOR_TIP = "Green: a color profile is attached to this file. The Color profile tab's individual files profile is baked into it when you build. Red: no color profile is attached; it goes on the card as it is. Blue lock: the game's own picture, never touched (open the Images padlock under Advanced to give it a palette too). Click a palette to attach or detach it. Select several pictures (Shift-click or Ctrl-click) and pick a profile in the Colors bar to give it to all of them.";
@@ -788,8 +791,12 @@ export default function ImagesTab() {
           <span class="grow"></span>
           ${prevRel && p.pixel ? html`<${Button} size="sm" kind="ghost" icon="brush" onClick=${() => setPixel(prevRel)} disabled=${running}
             title=${PIXEL_TIP}>Edit pixels…<//>` : null}
+          ${prevRel && p.cutout ? html`<${Button} size="sm" kind="ghost" icon="scissors" onClick=${() => call("images.cutout_open", prevRel)} disabled=${running}
+            title=${CUTOUT_TIP}>Cut out…<//>` : null}
           ${prevRel && p.anim ? html`<${Button} drop size="sm" kind="ghost" icon="folder" onClick=${() => call("images.from_animation", prevRel)} disabled=${running}
             title=${ANIM_TIP}>Replace animation…<//>` : null}
+          ${prevRel && p.make ? html`<${Button} size="sm" kind="ghost" icon="image" onClick=${() => call("images.mp_open", prevRel)}
+            title=${MAKE_TIP}>Make a picture…<//>` : null}
           ${prevRel ? html`<${Button} drop size="sm" onClick=${() => choose(prevRel)}>Choose…<//>` : null}
           ${prevRel && p.clearable ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("images.clear_one", prevRel)}>Clear replacement<//>` : null}
         </div>
@@ -823,6 +830,8 @@ export default function ImagesTab() {
 
     ${s.note ? html`<p class="small muted img-note">${s.note}</p>` : null}
     ${pixel ? html`<${PixelEditor} rel=${pixel} onClose=${() => setPixel(null)} />` : null}
+    ${s.mkpic && s.mkpic.open ? html`<${MakePicture} d=${s.mkpic} />` : null}
+    ${s.cutout && s.cutout.open ? html`<${CutoutModal} c=${s.cutout} ns="images" />` : null}
     ${rename ? html`<${RenameModal} spec=${rename} onClose=${() => setRename(null)} />` : null}
     ${s.originals && s.originals.open ? html`<${OriginalsWindow} ns="images" o=${s.originals} />` : null}
   </div>${bar}</div>`;

@@ -665,6 +665,7 @@ class ModePlan:
     flip_file: str = ""
     history_file: str = ""                     # PAD-1790: history.cfg, GAME HISTORY's value word for the runtime
     quiet_file: str = ""                       # PAD-2339: quiet.cfg, the QUIET HOURS row, its times and volume
+    race_file: str = ""                        # PAD-2461: race.cfg, the RACE YOUR BEST row; race.padgfx is beside it
     startmenu_file: str = ""                   # Simon (2026-12-14): startmenu.cfg, the start menu's timing
     modeselect_file: str = ""                  # PAD-2004: modeselect.cfg, MODE SELECT's row and modes for the runtime
     #: image sets: ``scenes.cfg`` beside the mode files ("" = none) and the variants' own scene files with it
@@ -951,7 +952,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          idle_prof=None, wifi_qr=False, wifi_qr_prof=None,
          handicap=False, handicap_prof=None, handicap_setting=0, difficulty_setting=0, cabs=None, cabs_prof=None,
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
-         score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
+         score_feed_prof=None, room_lights=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
          scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
          video_setting=0, comp_setting=0, battle_idle_setting=0,
          battle_row_settings=None, dex="", dex_prof=None, offline=False, offline_prof=None):
@@ -1094,12 +1095,13 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                                      or coop_prof or attract_prof or variants_prof or sound_modes_prof
                                      or picture_prof)
             screen_into(result, os.path.join(scratch, "screens"), screen_times, only=True)
-        if score_feed:                               # PAD-1204: the score feed, alone or with the above
+        if score_feed or room_lights:                # PAD-1204: the score feed, alone or with the above; PAD-2465
             if result is None:
                 result = feed_plan(project, game_elf, score_feed_prof or screen_prof or comp_prof or handicap_prof
                                    or idle_prof or coop_prof or attract_prof or variants_prof or sound_modes_prof
                                    or picture_prof)
-            feed_into(result, game_elf, scratch, score_feed, only=True, online_setting=online_setting)
+            feed_into(result, game_elf, scratch, score_feed, only=True, online_setting=online_setting,
+                      lights=room_lights)
         if records:                                  # PAD-1280: the owner's records, alone or with the above
             if result is None:
                 result = records_plan(project, game_elf, records_prof or score_feed_prof or screen_prof or comp_prof
@@ -1240,8 +1242,9 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         comp_into(result, game_elf, scratch, only=False, setting=comp_setting)
     if screen_times:                                 # PAD-1115
         screen_into(result, os.path.join(scratch, "screens"), screen_times, only=False)
-    if score_feed:                                   # PAD-1204
-        feed_into(result, game_elf, scratch, score_feed, only=False, online_setting=online_setting)
+    if score_feed or room_lights:                    # PAD-1204, PAD-2465
+        feed_into(result, game_elf, scratch, score_feed, only=False, online_setting=online_setting,
+                  lights=room_lights)
     from . import mode_boards as MBS                 # PAD-2293: the boards this project's modes are on
     MBS.into_plan(result, game_elf, scratch)
     if records:                                      # PAD-1280
@@ -1463,7 +1466,7 @@ def feed_plan(project, game_elf, prof):
     return ModePlan(project=project, profile=prof, port=port, build=None)
 
 
-def feed_into(result, game_elf, scratch, url, only, online_setting=0):
+def feed_into(result, game_elf, scratch, url, only, online_setting=0, lights=None):
     """``scorefeed.cfg`` for *result*'s card: *url*, the game's name, the logins' tables read off *game_elf*; *only*
     when the card carries no modes (the runtime then arms this alone); *online_setting* the ONLINE CO-OP row's live
     value (Simon, 2026-11-27; 0: no such row)."""
@@ -1472,13 +1475,16 @@ def feed_into(result, game_elf, scratch, url, only, online_setting=0):
     if why:
         raise ModeWriteError(why)
     try:
-        live = bool(getattr(result, "project", "")) and SF.live_wanted(result.project)     # PAD-1575
+        live = bool(url and getattr(result, "project", "")) and SF.live_wanted(result.project)     # PAD-1575
         text = SF.cfg_text(url, getattr(result.profile, "label", ""), game_elf, only, live=live)
+        if lights or live:                          # PAD-2465: how a jackpot is known, and the lights it goes to
+            from . import room_lights as RL
+            text += "".join(l + "\n" for l in RL.card_lines(lights, game_elf, port=getattr(result, "port", None)))
     except SF.ScoreFeedError as e:
         raise ModeWriteError(str(e)) from None
     from . import online_coop as OC                 # PAD-1479: the campaign this card plays in
     oc = OC.wanted(getattr(result, "project", "")) if getattr(result, "project", "") else None
-    if oc and oc["url"].strip() == url.strip():
+    if oc and url and oc["url"].strip() == url.strip():
         text += "".join(l + "\n" for l in OC.cfg_lines(oc))
         if online_setting:                          # Simon: the ONLINE CO-OP row switches it
             text += "online_row 0x%08x\n" % online_setting
@@ -1488,6 +1494,10 @@ def feed_into(result, game_elf, scratch, url, only, online_setting=0):
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     result.scorefeed_file = path
+    if lights:
+        result.lines.append("room lights: %s" % RL.how(lights))
+        if not url:
+            return result
     result.lines.append("score feed: %s%s" % (SF.HOW % url, "" if "\nusers " in text
                                               else " (this game's Insider logins are not known: the reports name none)"))
     if live:                                        # PAD-1575
@@ -3304,6 +3314,12 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, QH.CFG_NAME)
             shutil.copyfile(result.quiet_file, dst)
             extras.append(dst)
+        if getattr(result, "race_file", ""):           # PAD-2461: race.cfg and its letters, the race for the runtime
+            from . import race_best as RB
+            for name in (RB.CFG_NAME, RB.FONT_NAME):
+                dst = os.path.join(out_dir, name)
+                shutil.copyfile(os.path.join(os.path.dirname(result.race_file), name), dst)
+                extras.append(dst)
         if getattr(result, "startmenu_file", ""):      # Simon (2026-12-14): startmenu.cfg, the start menu's timing
             from . import start_menu as SMn
             dst = os.path.join(out_dir, SMn.CFG_NAME)

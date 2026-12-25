@@ -59,6 +59,7 @@ from .. import look_switches, see_in_game
 from ..live_extract import WAITING, LiveExtractMixin
 from .. import video_helpers as vh
 from ..clip_cut import ClipCutMixin
+from ..cutout import ClipCutoutMixin
 from ..clip_hover import ClipHoverMixin
 from ..colour_save import ColourSaveMixin
 from ..sharpen_ui import SharpenMixin
@@ -151,7 +152,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
+class VideoTab(ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
                UndoMixin, ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -313,6 +314,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
         self._trace_assets()
         self._hover_stop()
         self.clipcut_close()
+        self._cut_end()
         self._scan_id += 1
         self._slots = []
         self._by_rel = {}
@@ -612,6 +614,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             self._refresh_list()
 
     def on_close(self):
+        self._cut_quit()
         self._hover_stop()
         self._scan_id += 1
         self._conv_pass += 1
@@ -3373,6 +3376,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
             "show_rep": reveal_menu_label("replacement") if self._assign.get(rel) else "",
             "open_rep": bool(self._open_target(rel, "rep")),
             "cut": self._cc_offered(),                       # PAD-2344
+            "cutout": self._cut_offered(rel),                # PAD-2462
             "can_clear": bool(self._targets([rel])),
             "sharp": self._sh_menu([rel]),
             "ff": self._ff_menu([rel]),
@@ -3949,7 +3953,7 @@ class VideoTab(ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, Lis
     def _pick_state(self, rel):
         return {"can_clear": bool(rel and self._targets([rel])),
                 "has_pick": bool(rel and self._assign.get(rel)),
-                "cut": self._cc_offered()}
+                "cut": self._cc_offered(), "cutout": self._cut_offered(rel)}
 
     def _stock_coloured(self, rel):
         """A game's own clip with its color profile attached (Advanced,

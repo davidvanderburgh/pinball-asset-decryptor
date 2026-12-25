@@ -26,6 +26,7 @@ from pinball_decryptor.webui import multiboot_docker as D
 from pinball_decryptor.webui import multiboot_core as mt
 from pinball_decryptor.webui.multiboot_core import ImageRow, MultibootForm
 
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISO0 = "/Volumes/Mac SSD/Sonichedge/Sonic-v00.930.iso"
 ISO1 = "/Volumes/Mac SSD/sonichedgehogcode/build/Sonic-v00.930-modified.iso"
 
@@ -357,8 +358,8 @@ def test_the_image_carries_the_arm_toolchain_and_qemu_for_stern_spike2():
 #: package list under an unchanged tag reaches nobody who needs it - which is
 #: the mistake PAD-194's fix would have made.  Change one, change both.
 _IMAGE_AS_AGREED = (
-    "pad-multiboot:8",
-    "bb368ffb46f325dabf3664da93aa2b51af9c76adf3c564b500bf6e468de4bf4e",
+    "pad-multiboot:9",
+    "409b77ad5567eff2017bac1851f798d98810d7c4c9cdd3ecc1764da7c20463ee",
 )
 
 
@@ -384,7 +385,11 @@ class _Fake:
     call and answers ``image inspect`` / ``inspect`` from *state*."""
 
     def __init__(self, arch="", image_id="sha256:new", container=None,
-                 volumes=()):
+                 volumes=(), pull=None, images=()):
+        #: the architecture a pull brings, or None = it cannot be downloaded
+        self.pull = pull
+        self.images = list(images)      # what ``docker images`` lists
+        self.remote = ""                # architecture of the pulled image
         self.arch = arch                # "" = no image on this machine
         self.image_id = image_id
         self.container = container      # (image id, {mounts}) or None
@@ -397,7 +402,9 @@ class _Fake:
         self.calls.append(args)
         out, rc = "", 0
         if args[:2] == ["image", "inspect"]:
-            if not self.arch:
+            if args[-1] == D.remote_image():
+                rc, out = (0, self.remote) if self.remote else (1, "")
+            elif not self.arch:
                 rc = 1
             elif "{{.Architecture}}" in args:
                 out = self.arch
@@ -414,6 +421,13 @@ class _Fake:
                                 + sorted(mounts))
         elif args[0] == "build":
             self.arch = D.ARCH
+        elif args[0] == "pull":
+            self.remote = self.pull or ""
+            rc = 0 if self.pull else 1
+        elif args[0] == "tag":
+            self.arch = self.remote
+        elif args[0] == "images":
+            out = "\n".join(self.images)
 
         class R:
             returncode = rc
@@ -452,6 +466,112 @@ def test_an_arm64_image_left_over_is_rebuilt_not_reused(mac, monkeypatch):
     monkeypatch.setattr(D, "_docker", fake)
     D.ensure_image()
     assert not any(c[0] == "build" for c in fake.calls)
+
+
+# ------------------------------------------- the ready-made image (PAD-2460)
+
+def _verbs(fake):
+    return [c[0] for c in fake.calls]
+
+
+def test_the_ready_made_image_is_downloaded_instead_of_built(mac, monkeypatch):
+    """Ten minutes of emulated apt-get, again after every update that
+    changed the recipe, was the wait.  A download is a minute or two."""
+    fake = _Fake(pull=D.ARCH)
+    monkeypatch.setattr(D, "_docker", fake)
+    log = []
+    D.ensure_image(log.append)
+    assert "build" not in _verbs(fake), fake.calls
+    assert ["pull", "--platform", D.PLATFORM, D.remote_image()] in fake.calls
+    assert ["tag", D.remote_image(), D.IMAGE] in fake.calls
+    assert "is ready" in log[-1], log
+
+
+@pytest.mark.parametrize("brings", [None, "arm64"])
+def test_no_usable_download_builds_here_as_before(mac, monkeypatch, brings):
+    fake = _Fake(pull=brings)
+    monkeypatch.setattr(D, "_docker", fake)
+    log = []
+    D.ensure_image(log.append)
+    assert "build" in _verbs(fake) and "tag" not in _verbs(fake)
+    assert any("could not be downloaded" in line for line in log), log
+
+
+def test_cancel_while_downloading_does_not_start_a_build(mac, monkeypatch):
+    fake = _Fake()
+    monkeypatch.setattr(D, "_docker", fake)
+
+    def pull(args, on_line, timeout):
+        assert args[0] == "pull", args
+        assert D.cancel_build() is True
+        return 1, "context canceled"
+    monkeypatch.setattr(D, "_docker_build", pull)
+    log = []
+    with pytest.raises(D.Cancelled):
+        D.ensure_image(log.append)
+    assert not any("could not be downloaded" in line for line in log), log
+    assert D.cancel_build() is False                # nothing left running
+
+
+def test_older_toolboxes_go_only_once_the_new_one_is_here(mac, monkeypatch):
+    """The old image's layers are what makes an update a small download, so
+    it must still be there while the new one is fetched.  Podman puts
+    localhost/ in front of a local name; the current one stays there too."""
+    old = "pad-multiboot:1"
+    fake = _Fake(pull=D.ARCH, images=[
+        old, D.IMAGE, "localhost/" + D.IMAGE, "localhost/" + old,
+        "someone/else:1"])
+    monkeypatch.setattr(D, "_docker", fake)
+    D.ensure_image()
+    gone = [c[-1] for c in fake.calls if c[0] == "rmi"]
+    assert sorted(gone) == sorted([D.remote_image(), old, "localhost/" + old])
+    assert (_verbs(fake).index("pull")
+            < fake.calls.index(next(c for c in fake.calls
+                                    if c[0] == "rmi" and c[-1] == old)))
+
+
+def test_the_published_name_follows_the_recipe():
+    """Tag and recipe both: a changed recipe is never answered by the image
+    of the old one."""
+    digest = hashlib.sha256(D.DOCKERFILE.encode("utf-8")).hexdigest()
+    assert D.remote_image().endswith(
+        "/pad-toolbox:%s-%s" % (D.IMAGE.rsplit(":", 1)[1], digest[:12]))
+
+
+def test_the_base_is_pinned_so_an_update_can_reuse_it():
+    """``debian:bookworm-slim`` moves every few weeks, and every layer above
+    a new base is a new download."""
+    assert re.search(r"^FROM \S+@sha256:[0-9a-f]{64}$", D.DOCKERFILE, re.M)
+    for rig in ("spike2_emu", "spooky_emu"):
+        with open(os.path.join(REPO, "tools", rig, "docker", "Dockerfile"),
+                  encoding="utf-8") as fh:
+            assert re.search(r"^FROM \S+@sha256:[0-9a-f]{64}$", fh.read(),
+                             re.M), rig
+
+
+def test_the_publisher_names_images_as_the_apps_scripts_do():
+    """scripts/toolbox_image.py works the emulator tags out in Python and
+    the box scripts with ``cksum``: these are cksum's own answers."""
+    sys.path.insert(0, os.path.join(REPO, "scripts"))
+    try:
+        import toolbox_image as T
+    finally:
+        sys.path.pop(0)
+    assert T.cksum(b"") == 4294967295
+    assert T.cksum(b"123456789") == 930766865
+    assert T.ref(D.REMOTE_NAME) == D.remote_image()
+    for name, folder in T.BOXES.items():
+        script = {"pad-spike2-emu": "padbox.sh",
+                  "pad-spooky-emu": "spkbox.sh"}[name]
+        with open(os.path.join(REPO, folder, script), encoding="utf-8") as fh:
+            body = fh.read()
+        assert D.REGISTRY in body and name in body, script
+    with open(os.path.join(REPO, ".github", "workflows", "toolbox.yml"),
+              encoding="utf-8") as fh:
+        flow = fh.read()
+    for name in T.NAMES:
+        assert "build ${{ matrix.image }}" in flow and "join " + name in flow
+        assert "image: " + name in flow, name
 
 
 def test_the_container_is_run_for_x86_64_too(mac, monkeypatch):
@@ -1298,6 +1418,7 @@ def test_the_build_streams_and_says_it_is_still_going(mac, monkeypatch):
     are read as they come, and every BUILD_HEARTBEAT seconds the Log says
     it is still going and the step it is on."""
     monkeypatch.setattr(D, "_image_field", lambda f: "")
+    monkeypatch.setattr(D, "_pull_image", lambda log: False)
     # a machine with docker AND podman (the Linux runner) asks the clock
     # inside docker_cli() too, and would eat the build's ticks
     monkeypatch.setattr(D, "_cli", lambda: "docker")

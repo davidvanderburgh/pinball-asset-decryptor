@@ -47,6 +47,7 @@ from ..boot_show import BootShowMixin
 from ..emulate_log import EmulateLogMixin
 from ..emulate_modestart import EmulateModeStartMixin
 from ..hd_videos_ui import HdVideosMixin
+from ..gamepad_card import GamepadCardMixin
 from ..see_in_game import SeeInGameMixin
 from ..emulate_replay import MachineReplayMixin
 from ..shellx_games import look as look_for_game
@@ -305,7 +306,7 @@ def _on_mac():
 
 
 class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, SeeInGameMixin,
-                 HdVideosMixin, TabService):
+                 HdVideosMixin, GamepadCardMixin, TabService):
     ns = "emulate"
     key = "Emulate"
     label = "Emulate"
@@ -533,7 +534,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                        if _slots_here() else _SLOTS_NEED_ROOT),
             game=None, which=None, mains_note="", not_card="",
             assets="", ovr_hint=rig.OVR_OFF, ovr_refused=False, left_off_notes=[],
-            cache=None, rename=None, gdisp=None, gms=None)
+            cache=None, rename=None, gdisp=None, gms=None, pad=None)
         self._run_label(False, False)
         # The panel wrote the control file at build so it exists before a
         # first Start (padplay.py reads it): the same here, bar captures.
@@ -543,6 +544,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._gms_init()    # PAD-1988: Start a mode (emulate_modestart.py)
         self._hdv_init()    # PAD-2526: Sharper picture (hd_videos_ui.py)
         self._see_init()    # PAD-2289: See it in the game (webui/see_in_game.py)
+        self._pad_init()    # PAD-2464: Game controller (webui/gamepad_card.py)
         # build(): the probes and the poll start once the window is up.
         self.ctx.loop.post(self._build)
 
@@ -687,6 +689,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
     def on_manufacturer(self, mfr):
         self._bind_assets()
         self._overrides_paint()
+        self._pad_sync()
 
     def rail_needs(self):
         # PAD-1090: a Spike 3 card is unusable without the user's OTP key
@@ -710,9 +713,14 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         # a monitor plugged in or out since: the picker lists them as now
         self._display_paint()
         self._hdv_paint()       # copies cleared in Manage disk space since
+        self._pad_sync()
+
+    def on_hide(self):
+        self._pad_sync()
 
     def on_close(self):
         self._stopped = True
+        self._pad_stop()
         if self._poll_job is not None:
             self.ctx.loop.after_cancel(self._poll_job)
             self._poll_job = None
@@ -3641,7 +3649,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                         self._copying = None if self._stopping \
                             else (building or None)
                         self._copying_pct = None
-                        self._copying_tip = rig._BOX_EXPLAIN
+                        self._copying_tip = rig.box_explain(box)
                         if self._copying:
                             self._post(self._push_copy, self._copying, None)
                     elif prog is not None and not self._stopping:
@@ -5019,6 +5027,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         if changed:
             self._gms_running_changed()
             self._hdv_running_changed()
+            self._pad_sync()
         # a watch.sh this tab launched counts as up for the ONE button, so a
         # poll sampled before the rig saw it cannot offer Start again
         self._run_label(up or self._launched(), busy)

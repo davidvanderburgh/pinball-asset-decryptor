@@ -167,6 +167,21 @@ fi
 # ---- the image: tagged by its sources, so a shipped fix arrives -------------
 DKSUM=$(cat "$SELF/Dockerfile" "$SELF/entrypoint.sh" 2>/dev/null | cksum | cut -d' ' -f1)
 IMAGE=${PAD_SPK_BOX_IMAGE:-pad-spooky-emu:c$DKSUM}
+# The same image ready-made (PAD-2460; .github/workflows/toolbox.yml builds and
+# publishes it under the same tag): a download of the parts this Mac has not
+# got. Any failure builds it here, as before.
+REMOTE=
+[ -n "${PAD_SPK_BOX_IMAGE:-}" ] || REMOTE=${PAD_TOOLBOX_REGISTRY:-ghcr.io/davidvanderburgh}/$IMAGE
+fetch() {
+    [ -n "$REMOTE" ] || return 1
+    echo "[box] downloading the emulator container (once per app update that changes it)"
+    if docker pull --platform "$PLATFORM" "$REMOTE" 2>&1 && docker tag "$REMOTE" "$IMAGE"; then
+        docker rmi "$REMOTE" >/dev/null 2>&1     # one name is enough
+        return 0
+    fi
+    echo "[box] the ready-made container could not be downloaded, so it is built on this Mac instead."
+    return 1
+}
 build() {
     echo "[box] building $IMAGE (the first time takes a few minutes)"
     BUILDKIT_PROGRESS=plain docker build --platform "$PLATFORM" -t "$IMAGE" "$SELF" 2>&1
@@ -196,9 +211,9 @@ UPD=${2:-}
 UPD_DIR=$(cd "$(dirname "$UPD")" && pwd)
 UPD_BASE=$(basename "$UPD")
 
-docker image inspect "$IMAGE" >/dev/null 2>&1 || build || exit 1
+docker image inspect "$IMAGE" >/dev/null 2>&1 || fetch || build || exit 1
 docker images pad-spooky-emu --format '{{.Repository}}:{{.Tag}}' 2>/dev/null \
-    | grep -vx "$IMAGE" | while read -r old; do docker rmi "$old" >/dev/null 2>&1 || true; done
+    | grep -vxE "([^ ]*/)?$IMAGE" | while read -r old; do docker rmi "$old" >/dev/null 2>&1 || true; done
 
 # One run at a time: a box left from an earlier run goes first.
 docker rm -f "$NAME" >/dev/null 2>&1

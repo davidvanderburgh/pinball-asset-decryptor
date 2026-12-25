@@ -53,6 +53,7 @@ NETWORK SHAPE, and every part of it is a decision:
 """
 
 import contextlib
+import errno
 import hashlib
 import os
 import re
@@ -126,6 +127,9 @@ class Payload:
     #: A full download URL, for a payload someone ELSE publishes (PAD-1606:
     #: mjrgh's DCSExplorer release).  Empty = this repo's release_tag asset.
     url: str = ""
+    #: Too big to start over (PAD-2463): a stopped or broken download keeps
+    #: its .part and the next one carries on from there.
+    resume: bool = False
 
 
 #: THE PINNED SET.  A new entry is added by the payload workflow
@@ -458,6 +462,18 @@ for _key, _file, _path, _sha, _size, _what in (
         version="SigLIP base patch16 224 (Google, Apache-2.0)",
         what=_what, dest="", url=_SIGLIP + _path))
 
+# Cut out a subject (core.cutout, PAD-2462).  The full-precision model: the
+# half-size fp16 one gives the same mask and takes three times as long on a
+# processor.
+register_host(Payload(
+    key="cutout-model", filename="birefnet_lite.onnx",
+    release_tag="onnx-community/BiRefNet_lite-ONNX de15b22b",
+    sha256="5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333",
+    size=224005088, version="BiRefNet lite (MIT)",
+    what="tells the subject of a picture from its background", dest="",
+    url="https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/"
+        "de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx/model.onnx"))
+
 _ORT_RELEASE = "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/"
 
 for _plat, _name, _url, _size, _sha in (
@@ -507,6 +523,71 @@ register_host(Payload(
         "onnxruntime_directml-1.23.0-cp312-cp312-win_amd64.whl",
 ))
 
+# PAD-2463: "Make a picture" (core.picture_maker) paints a described picture on
+# this PC.  All upstream files, fetched on first use: one of the programs, the
+# part that reads the description, and a painter with its decoder.  Which
+# painter depends on whether a graphics card does the work.  They are big, so
+# a download carries on where it stopped.
+_HF = "https://huggingface.co/"
+_SD = "https://github.com/leejet/stable-diffusion.cpp/releases/download/" \
+      "master-1307-0a45f1e/sd-master-0a45f1e-bin-"
+for _key, _name, _url, _size, _sha, _version, _what in (
+        ("program-win-x64", "program-win-x64.zip", _SD + "win-vulkan-x64.zip",
+         32977078,
+         "c5243240d92027d2b59e835e8e863d83bfad5494b2ba551707189767ef56b8f8",
+         "stable-diffusion.cpp master-1307 (leejet, MIT)",
+         "runs the parts that paint a described picture"),
+        ("program-linux-x64", "program-linux-x64.zip",
+         _SD + "Linux-Ubuntu-24.04-x86_64-vulkan.zip", 48913075,
+         "1ad5020b26750e9002e33926f6bcf2f9b94e9c5c3c0e83c04da697ddec0c31e8",
+         "stable-diffusion.cpp master-1307 (leejet, MIT)",
+         "runs the parts that paint a described picture"),
+        ("program-mac-arm64", "program-mac-arm64.zip",
+         _SD + "Darwin-macOS-26.7.3-arm64.zip", 48843882,
+         "01c76ce533a1b1071a6e9c790de6a48f0cbdf254b19f039948e4b94caa6b3b11",
+         "stable-diffusion.cpp master-1307 (leejet, MIT)",
+         "runs the parts that paint a described picture"),
+        ("words", "words.gguf",
+         _HF + "unsloth/Qwen3-4B-GGUF/resolve/"
+         "22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf",
+         2497281312,
+         "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a",
+         "Qwen3-4B Q4_K_M (Qwen, Apache-2.0)",
+         "reads the description of a picture to make"),
+        ("painter", "painter.gguf",
+         _HF + "leejet/Z-Image-Turbo-GGUF/resolve/"
+         "c61c0e422dc8b541b7548cf33a4ef8302b0f8085/z_image_turbo-Q4_0.gguf",
+         3683370944,
+         "2bc57986874c84f7ec6d02d9d7070a53b0029954a0e38a6e1342eb91095572f5",
+         "Z-Image-Turbo Q4_0 (Tongyi-MAI, Apache-2.0)",
+         "paints a described picture on the graphics card"),
+        ("decoder", "decoder.safetensors",
+         _HF + "Tongyi-MAI/Z-Image-Turbo/resolve/"
+         "f332072aa78be7aecdf3ee76d5c247082da564a6/vae/"
+         "diffusion_pytorch_model.safetensors", 167666902,
+         "f5b59a26851551b67ae1fe58d32e76486e1e812def4696a4bea97f16604d40a3",
+         "Z-Image-Turbo (Tongyi-MAI, Apache-2.0)",
+         "turns the graphics card's painting into pixels"),
+        ("small-painter", "small-painter.gguf",
+         _HF + "leejet/FLUX.2-klein-4B-GGUF/resolve/"
+         "3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf",
+         2460378560,
+         "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4",
+         "FLUX.2 klein 4B Q4_0 (Black Forest Labs, Apache-2.0)",
+         "paints a described picture on the processor"),
+        ("small-decoder", "small-decoder.safetensors",
+         _HF + "black-forest-labs/FLUX.2-klein-4B/resolve/"
+         "e7b7dc27f91deacad38e78976d1f2b499d76a294/vae/"
+         "diffusion_pytorch_model.safetensors", 168120878,
+         "ca70d2202afe6415bdbcb8793ba8cd99fd159cfe6192381504d6c4d3036e0f04",
+         "FLUX.2 klein 4B (Black Forest Labs, Apache-2.0)",
+         "turns the processor's painting into pixels")):
+    register_host(Payload(
+        key="picture-maker-" + _key,
+        filename="picture_maker_" + _name,
+        release_tag=_version.split(" (")[0],
+        sha256=_sha, size=_size, version=_version, what=_what, dest="",
+        resume=True, url=_url))
 
 _ESRGAN = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
 
@@ -634,10 +715,88 @@ def download(payload: Payload, dest: Optional[str] = None,
                          cancel)
 
 
+#: How often a resumable download picks up again without getting anywhere.
+_RESUME_TRIES = 3
+_RESUME_WAIT = 2.0
+
+
+def part_size(payload: Payload) -> int:
+    """Bytes of *payload* an earlier, stopped download already holds."""
+    if not payload.resume:
+        return 0
+    try:
+        have = os.path.getsize(cache_path(payload) + ".part")
+    except OSError:
+        return 0
+    return have if have <= payload.size else 0
+
+
+def _resume(payload, part, url, progress, do_open, cancel):
+    """Fill *part*, from where it stands, over as many connections as it
+    takes.  The caller checks the hash, so a wrong join cannot get through."""
+    tries = 0
+    while True:
+        have = os.path.getsize(part) if os.path.exists(part) else 0
+        if have == payload.size:
+            return
+        if have > payload.size:
+            _unlink(part)
+            have = 0
+        done = have
+        headers = {"User-Agent": "pad-payloads"}
+        if have:
+            headers["Range"] = "bytes=%d-" % have
+        try:
+            with do_open(urllib.request.Request(url, headers=headers),
+                         timeout=DOWNLOAD_TIMEOUT) as resp:
+                joins = have and getattr(resp, "status", 200) == 206 \
+                    and (resp.headers.get("Content-Range") or "").startswith(
+                        "bytes %d-" % have)
+                if not joins:
+                    done = 0            # the whole file again
+                with open(part, "ab" if joins else "wb") as out:
+                    while True:
+                        if cancel and cancel():
+                            raise DownloadCancelled(payload.filename)
+                        block = resp.read(_CHUNK)
+                        if not block:
+                            break
+                        out.write(block)
+                        done += len(block)
+                        if done > payload.size:
+                            return      # not our file: verify says so
+                        if progress:
+                            progress(done, payload.size)
+            if done == payload.size:
+                return
+            raise ConnectionError("the connection was cut")
+        except DownloadCancelled:
+            raise
+        except Exception as exc:                               # noqa: BLE001
+            code = getattr(exc, "code", None)
+            if code == 416 and have:
+                _unlink(part)
+            elif code in (401, 403, 404, 410) \
+                    or getattr(exc, "errno", None) == errno.ENOSPC:
+                raise
+            tries = 0 if done > have else tries + 1
+            if tries >= _RESUME_TRIES:
+                raise
+            until = time.monotonic() + _RESUME_WAIT
+            while time.monotonic() < until:
+                if cancel and cancel():
+                    raise DownloadCancelled(payload.filename) from None
+                time.sleep(0.05)
+
+
 def _download(payload, dest, part, url, log, progress, opener,
               cancel=None) -> str:
     do_open = opener or net.urlopen
+    drop = (lambda _p: None) if payload.resume else _unlink
     try:
+        if payload.resume:
+            _resume(payload, part, url, progress, do_open, cancel)
+            return _finish(payload, dest, part, log)
         req = urllib.request.Request(url, headers={"User-Agent": "pad-payloads"})
         with do_open(req, timeout=DOWNLOAD_TIMEOUT) as resp, \
                 open(part, "wb") as out:
@@ -652,11 +811,11 @@ def _download(payload, dest, part, url, log, progress, opener,
                 done += len(block)
                 if progress:
                     progress(done, payload.size)
-    except DownloadCancelled:
-        _unlink(part)
+    except (DownloadCancelled, _NotOurs):
+        drop(part)
         raise
     except Exception as exc:                                   # noqa: BLE001
-        _unlink(part)
+        drop(part)
         host = urllib.parse.urlsplit(url).hostname or "github.com"
         if host != "github.com":        # a file its own makers publish: there is no "Install from file" for these
             raise RuntimeError(
@@ -669,11 +828,18 @@ def _download(payload, dest, part, url, log, progress, opener,
             "objects.githubusercontent.com need to be reachable on 443 — or "
             "download the file on another machine and use \"Install from "
             "file\"." % (payload.filename, exc, host)) from exc
+    return _finish(payload, dest, part, log)
 
+
+class _NotOurs(RuntimeError):
+    """What arrived is not the pinned file."""
+
+
+def _finish(payload, dest, part, log) -> str:
     ok, why = verify(part, payload)
     if not ok:
         _unlink(part)
-        raise RuntimeError(
+        raise _NotOurs(
             "%s downloaded but %s. Antivirus or a proxy may have altered it; "
             "try again, or download it on another machine and use \"Install "
             "from file\"." % (payload.filename, why))

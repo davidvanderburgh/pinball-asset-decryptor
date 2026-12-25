@@ -115,13 +115,104 @@ def turns(project, modes, reader, log=None, adds=None, mswaps=()):
     return out_lines, randoms, used, news
 
 
+def _carrier(project, modes, prof, reader, card_path, img, stock_record, taken_requests):
+    """``(request, its record, its file's project rel, "")``: the first measured request the game never plays that
+    nothing of this build rides (*taken_requests*) or changes and the project has a file of; ``(None, None, None,
+    why)`` when there is none."""
+    from . import accessibility as AC
+    from . import spike3_write as W
+    dirs = W.project_sound_dirs(reader)
+    folder = next((f for cp, _n, f, stem in dirs if cp == card_path and stem is None), "")
+    files = _slot_files(project, folder)
+    busy = {SMo.slot_idx(r) for r in list(modes.slots) + list(modes.turns) + list(modes.mode_turns)}
+    taken_r = {int(r) for r in taken_requests}
+    why = "this title has no request the game never plays that the app has measured"
+    for r in AC.carrier_calls(prof):
+        if r in taken_r:
+            why = "every request the game never plays is taken by another sound of this build"
+            continue
+        rc = stock_record(r)
+        if rc is None:
+            why = "carrier request %d names no recording of %s" % (r, card_path)
+            continue
+        i = img.records.index(rc)
+        if i in busy:
+            why = "the sound under carrier request %d (idx %d) is one this build changes" % (r, i)
+            continue
+        if i not in files:
+            why = "this project has no file of sound idx %d (carrier request %d)" % (i, r)
+            continue
+        return r, rc, files[i], ""
+    return None, None, None, why
+
+
+def shots(project, modes, prof, reader, game_raw, log=None, taken_requests=(), adds=None):
+    """PAD-2379: ``(shots, used, news)`` for *modes*' sounds on the shots of the game's modes on a Spike 3 card:
+    *shots* the :func:`.sound_modes.cfg_text` *shots* entry (``request``, ``key``, ``files``), *used* the card
+    record's entries, *news* ``{card path: [NewRecord]}``; or ``(None, [], {})`` with the reason in the log. The
+    files are records beside a carrier's own, as :func:`attract`'s, on a request of their own."""
+    from . import spike3_write as W
+    from .spike3_modes import carrier_view, _wav_ms
+    log = log or (lambda *a, **k: None)
+    n = len(modes.shots)
+    if not n:
+        return None, [], {}
+
+    def out(why):
+        log("Sounds on shots: %d sound(s) on the shots of the game's modes are left out of this build: %s."
+            % (n, why), "warning")
+        return None, [], {}
+    why = SMo.shot_refusal(prof)
+    if why:
+        return out(why[0].lower() + why[1:].rstrip("."))
+    try:
+        card_path, img, stock_record = carrier_view(reader, game_raw)
+    except ValueError as e:
+        return out(str(e))
+    req, rec, rel, why = _carrier(project, modes, prof, reader, card_path, img, stock_record, taken_requests)
+    if req is None:
+        return out(why)
+    slot = img.records.index(rec)
+    modes.shot_rel = rel
+    modes.shot_plan = {"request": req, "slot": slot}
+    known = dict(SMo.game_modes(prof))
+    before = list((adds or {}).get(card_path) or ())
+    p2s = [r.param2 for r in before]
+    news, used, files = [], [], []
+    for k, row in enumerate(modes.shots, 1):
+        mode = SMo.shot_mode(k)
+        if int(row["mode"]) not in known:
+            log("Sounds on shots: %s is left out: this game has no mode %d (%s)." % (
+                SMo.what(rel, mode), int(row["mode"]), row.get("mode_name") or "no name"), "warning")
+            continue
+        try:
+            wav = SMo.convert(project, rel, mode, row["file"], log, eq=modes.eq(rel, mode))
+        except SMo.SoundModeError as e:
+            log("Sounds on shots: %s is left out: %s." % (SMo.what(rel, mode), str(e).rstrip(".")), "warning")
+            continue
+        flags, param = W.free_key(img.records, rec.flags_lo, rec.param, [(r.flags_lo, r.param) for r in before])
+        p2 = W.free_param2(img.records, ("shot|%d|%s" % (k, wav)).encode(), p2s)
+        p2s.append(p2)
+        nr = W.NewRecord(wav, rec.channels, flags, param, p2)
+        used.append({"rel": rel, "slot": slot, "mode": mode, "host": img.count + len(before), "db": 0, "lines": 1})
+        before.append(nr)
+        news.append(nr)
+        files.append((int(row["mode"]), int(row["switch"]), nr.key, int(_wav_ms(wav, rec.channels)) or 1,
+                      row.get("lit") or ""))
+    if not files:
+        return out("none of its files could be made into a sound")
+    log("Sounds on shots: %d sound(s) on the shots of the game's modes ride request %d (a sound the game never plays, "
+        "record %d): %s." % (len(files), req, slot, "; ".join(
+            "%s in %s" % (r.get("switch_name"), r.get("mode_name")) for r in modes.shots)), "info")
+    return {"request": req, "key": struct.pack("<II", rec.flags_lo, rec.param), "files": files}, used, {card_path: news}
+
+
 def attract(project, modes, prof, reader, game_raw, log=None, taken_requests=(), adds=None):
     """``(attract, used, news)`` for *modes*' flipper button sounds in attract on a Spike 3 card: *attract* the
     :func:`.sound_modes.cfg_text` *attract* entry (``request``, ``key``, ``switches``, ``files``, ``quiet``,
     ``gap_ms``), *used* the card record's entries, *news* ``{card path: [NewRecord]}``; or ``(None, [], {})``
     with the reason in the log. The carrier is a measured request the game never plays, not one *taken_requests*
     (the modes' own sounds, the spoken scores) already rides, whose slot file the project has."""
-    from . import accessibility as AC
     from . import engine
     from . import spike3_write as W
     from .spike3_modes import carrier_view, _wav_ms
@@ -144,30 +235,7 @@ def attract(project, modes, prof, reader, game_raw, log=None, taken_requests=(),
         card_path, img, stock_record = carrier_view(reader, game_raw)
     except ValueError as e:
         return out(str(e))
-    dirs = W.project_sound_dirs(reader)
-    folder = next((f for cp, _n, f, stem in dirs if cp == card_path and stem is None), "")
-    files = _slot_files(project, folder)
-    busy = {SMo.slot_idx(r) for r in list(modes.slots) + list(modes.turns) + list(modes.mode_turns)}
-    taken_r = {int(r) for r in taken_requests}
-    req = rec = rel = None
-    why = "this title has no request the game never plays that the app has measured"
-    for r in AC.carrier_calls(prof):
-        if r in taken_r:
-            why = "every request the game never plays is taken by a mode's own sound or the spoken scores"
-            continue
-        rc = stock_record(r)
-        if rc is None:
-            why = "carrier request %d names no recording of %s" % (r, card_path)
-            continue
-        i = img.records.index(rc)
-        if i in busy:
-            why = "the sound under carrier request %d (idx %d) is one this build changes" % (r, i)
-            continue
-        if i not in files:
-            why = "this project has no file of sound idx %d (carrier request %d)" % (i, r)
-            continue
-        req, rec, rel = r, rc, files[i]
-        break
+    req, rec, rel, why = _carrier(project, modes, prof, reader, card_path, img, stock_record, taken_requests)
     if req is None:
         return out(why)
     slot = img.records.index(rec)
@@ -211,8 +279,8 @@ def attract(project, modes, prof, reader, game_raw, log=None, taken_requests=(),
     return plan, used, {card_path: news}
 
 
-def cfg_lines(modes, turn_lines, randoms, att, used, only):
-    """The ``sounds.cfg`` text of the sounds in turn and the attract sounds (with their card record lines, no
+def cfg_lines(modes, turn_lines, randoms, att, used, only, shots=None):
+    """The ``sounds.cfg`` text of the sounds in turn, the attract sounds and the sounds on shots (with their card record lines, no
     mode names: the music modes' own file names them)."""
     rec = [l for l in SMo.card_record(modes, used) if not l.startswith(SMo.REC_MODE + "\t")]
-    return SMo.cfg_text(0, 0, [], only, record=rec, turns=turn_lines, randoms=randoms, attract=att)
+    return SMo.cfg_text(0, 0, [], only, record=rec, turns=turn_lines, randoms=randoms, attract=att, shots=shots)

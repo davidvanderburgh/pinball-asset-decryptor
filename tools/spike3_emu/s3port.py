@@ -582,6 +582,11 @@ def switch_ids(t):
     return out
 
 
+def lane_switch(ids):
+    """The shooter lane's switch id among *ids* (switch_ids), or None. "UPPER SHOOTER LANE" is another switch."""
+    return ids.get("SHOOTER LANE") or ids.get("SHOOTER LANE OPTO")
+
+
 # ---- the port ------------------------------------------------------------------------------------------
 def read_port(path):
     lines = []
@@ -2650,18 +2655,18 @@ def draft(ref, rport, tgt, game=None, version=None):
 # reference's own and is never carried; the switch lines are made from the target's own device table.
 
 #: a reference site that is its game's own content, never another title's
-GAME_SITE = re.compile(r"(show_\d+|block_start_\d+)$")
+GAME_SITE = re.compile(r"(show_\d+|block_start_\d+|gmode_\w+|stock_(slot|rule)_\w+)$")   # PAD-2379: its own modes
 #: reference values that are its game's own (its shows, callouts, held coils, mode flags, and its mode books: a
 #: place_flag / done_flag is the flag one of the REFERENCE game's modes sets - PAD-1288: on Fallout the same numbers
 #: line up in the framework's flag code but name none of its modes; PAD-1289: Star Wars ELG's 66 / 68 turned up at
 #: lined-up instructions on Pokemon LE, but they are the flags of ELG's own modes)
 GAME_VALUE = re.compile(r"(show_(secs|name|kind|call)_\d+|show_proc|countdown_\w+|mode_flag_\d+|right_gate_\w+|"
                         r"magnet_proc|game_flags_at|block_\w+|place_flag_\w+|done_flag_\w+|done_audit_\d+|"
-                        r"challenge_\w+|comp_menu_\w+)$")   # PAD-1327: a start menu's and the champion framework's numbers are measured per program
+                        r"challenge_\w+|comp_menu_\w+|gmode_\w+|shooter_lane_switch|stock_(slot|rule)_\w+)$")   # PAD-1327: a start menu's and the champion framework's numbers are measured per program
 #: sites only ever armed together: one placed without the other is written as a comment (PAD-1288: Fallout's
 #: coil_give lines up, its coil_take has no counterpart, and the runtime arms held coils on both or neither)
 SITE_PAIRS = (("coil_take", "coil_give"),)
-GAME_DATA = re.compile(r"right_gate_obj$")
+GAME_DATA = re.compile(r"(right_gate_obj|gmode_\w+|stock_(slot|rule)_\w+)$")
 #: the screen and clip features name the title's own hud / video bank scenes (per game). PAD-1380: the clip route's
 #: sites, globals and values are carried (unused until the port names its video bank, proven on the rig); the
 #: screen's finders are placed and written as comments until a title's HUD is measured
@@ -3513,6 +3518,23 @@ def screen_game_main(argv):
     return 1 if missing else 0
 
 
+def own_modes(port, elf):
+    """PAD-2379: write the target's own modes (what PRACTICE and sounds on shots list) into the drafted *port*; the
+    line to print. A C++ game's are ``rule`` rows (spike3_rules), a plain-C game's ``gmode_*`` ones (spike3_c_modes)."""
+    from pinball_decryptor.plugins.stern import spike3_c_modes, spike3_rules
+    with open(elf, "rb") as f:
+        raw = f.read()
+    try:
+        found = spike3_rules.read(raw)
+        if found:
+            with open(port, "a", encoding="utf-8", newline="\n") as f:
+                f.write("\n".join([""] + spike3_rules.port_lines(found)) + "\n")
+            return "%d of the game's own modes written (rule rows)" % len(found["modes"])
+        return "%d of the game's own modes written (gmode rows)" % len(spike3_c_modes.apply(port, raw, lane_switch(switch_ids(Elf(elf)))))
+    except Exception as e:                          # noqa: BLE001 - the draft stands without them, and says why
+        return "none of the game's own modes: %s" % e
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "screen-game":           # PAD-1673
@@ -3548,6 +3570,7 @@ def main(argv=None):
         print("%s: the game's own rules written (counts-as rows and rules in C)" % a.out)
     except Exception as e:                          # noqa: BLE001 - a title with none (crule, plain C) says why
         print("%s: no game rules block: %s" % (a.out, e))
+    print("%s: %s" % (a.out, own_modes(a.out, a.target_elf)))
     print("%s: %d functions matched; %d port site(s) not written%s" % (a.out, len(M.m), len(missing),
           (": " + ", ".join(missing)) if missing else ""))
     if core_missing:

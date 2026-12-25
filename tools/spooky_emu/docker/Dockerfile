@@ -27,7 +27,11 @@
 #   python3-gi + webkit   the virtual playfield (spkpf.py -> appf.py -> pfweb),
 #                         a web page in a GTK WebKit window in the box
 #   mesa (llvmpipe)       the games' OpenGL; a container has no GPU
-FROM ubuntu:24.04
+# THE BASE IS PINNED BY ITS DIGEST (PAD-2460): Macs download this image ready-made,
+# and only the layers that changed, so a base that moved would be all of it again.
+# For the same reason a new package goes in a RUN of its own at the end, not into
+# the big list below.
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         bash coreutils procps psmisc util-linux ca-certificates curl \

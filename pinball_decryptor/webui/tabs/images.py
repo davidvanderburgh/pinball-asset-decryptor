@@ -29,8 +29,10 @@ from .. import compat, look_switches, see_in_game
 from ..colour_save import ColourSaveMixin
 from ..shellx_common import open_dialog, reveal_menu_label as picked_menu_label, reveal_picked
 from ..sharpen_ui import SharpenMixin
+from ..picture_maker_ui import PictureMakerMixin
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import LiveExtractMixin
+from ..cutout import PictureCutoutMixin
 from ..picture_index import ContentSearchMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
@@ -356,8 +358,8 @@ def same_picture(a, b):
 
 
 # ---------------------------------------------------------------------------
-class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, SharpenMixin,
-                ContentSearchMixin, TabService):
+class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, SharpenMixin,
+                PictureMakerMixin, ContentSearchMixin, TabService):
     _tc_kind = "image"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -496,6 +498,7 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
     # ------------------------------------------------------------------
     def on_manufacturer(self, mfr):
         """Tk apply_manufacturer's "same clean slate for the image tab"."""
+        self._cut_end()
         self._visible_mfr = bool(getattr(mfr.capabilities, "replace_image",
                                          False))
         self._mfr_key = getattr(mfr, "key", "") or ""
@@ -548,6 +551,11 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         self.set(pex=self._pex_available())
         # the Color profile tab's profiles change elsewhere (PAD-463)
         self.publish_look()
+
+    def on_close(self):
+        self._cut_quit()
+        self._mp_quit()
+        super().on_close()
 
     def on_running(self, running, mode):
         self._running = bool(running)
@@ -765,6 +773,7 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         self._foreign_rels = set()
         self._foreign_twins = {}
         if folder_changed:
+            self._cut_end()
             self._cmp_reset()
             self._clear_preview()
             self._open_groups = set()
@@ -2161,22 +2170,31 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         if self._current_rel:
             self._render_preview(self._current_rel)
 
-    def _set_choose(self, rel, n):
-        from ...plugins.stern import scene_variants as SV
-        _n, _picks, rows = self._set_state()
-        names = (self.window.service("imgsets").get("names") or []) if self.window.service("imgsets") else []
-        name = names[n - 1] if n - 1 < len(names) else "theme %d" % n
-        if not rows.get(rel):
+    def _set_name(self, n):
+        svc = self.window.service("imgsets")
+        names = (svc.get("names") or []) if svc else []
+        return names[n - 1] if n - 1 < len(names) else "theme %d" % n
+
+    def _set_takes(self, rel, n):
+        """Whether theme *n* can have a picture of its own for *rel*; says why when not."""
+        if n > 1 and not self._set_state()[2].get(rel):
             compat.messagebox.showinfo(
                 "Themes", "%s is not inside a scene, so it cannot differ between themes: the card switches "
                 "whole scenes. Pick theme 1 to replace it for every theme." % rel)
+            return False
+        return True
+
+    def _set_choose(self, rel, n):
+        if not self._set_takes(rel, n):
             return None
         path = self._pick(self.window.ask_open, "image_replacement",
-                          "Choose theme %d (%s)'s picture for %s" % (n, name, rel), self._image_filetypes())
-        if not path:
-            return None
+                          "Choose theme %d (%s)'s picture for %s" % (n, self._set_name(n), rel), self._image_filetypes())
+        return self.assign(rel, path) if path else None
+
+    def _set_assign(self, rel, n, path):
+        from ...plugins.stern import scene_variants as SV
         SV.set_picture(self._scan_dir, n, rel, path)
-        self.log("Replace Images: theme %d (%s): %s ← %s" % (n, name, rel, os.path.basename(path)), "info")
+        self.log("Replace Images: theme %d (%s): %s ← %s" % (n, self._set_name(n), rel, os.path.basename(path)), "info")
         self.on_image_set(n)
         self._focus([rel], rel)
         return rel
@@ -2697,6 +2715,8 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             "color": self._color_row(rel),
             "has_pick": bool(rep),
             "pixel": self._pixel_offered(rel) if slot else False,
+            "make": self._mp_offered(rel),
+            "cutout": self._cut_offered(rel),                 # PAD-2462
             "clearable": bool(self._replacement_targets([rel]))
             if slot else False,
             "ver": self._preview_ver})
@@ -2955,8 +2975,14 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         path = self._pick(
             self.window.ask_open, "image_replacement",
             "Choose a replacement for %s" % rel, self._image_filetypes())
-        if not path:
-            return None
+        return self.assign(rel, path) if path else None
+
+    def assign(self, rel, path):
+        """Make the picture *path* the replacement of *rel*, for the theme
+        picked."""
+        n = self._image_set()
+        if n > 1:
+            return self._set_assign(rel, n, path)
         self._assignments[rel] = path
         self._keep_grown([rel])
         self._save_staged_changes()
@@ -3680,11 +3706,15 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         if iid not in self._by_rel:
             return []
         items.append({"label": "Choose replacement…", "act": "choose"})
+        if self._mp_offered(iid):
+            items.append({"label": "Make a picture…", "act": "make"})
         fr = self._frame_of(iid)
         if fr is not None:
             items.append({"label": "Replace animation (%d pictures)…" % fr.count, "act": "animation"})
         if self._pixel_offered(iid):
             items.append({"label": "Edit pixels…", "act": "pixel_edit"})
+        if self._cut_offered(iid):
+            items.append({"label": "Cut out the subject…", "act": "cutout"})
         sharp = self._sh_menu([iid])
         if sharp:
             items.append({"label": sharp["label"],
@@ -3732,6 +3762,8 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         """Run a menu entry from :meth:`menu`."""
         if action == "choose":
             return self.choose(iid)
+        if action == "make":                        # PAD-2463
+            return self.mp_open(iid)
         if action == "animation":
             return self.from_animation(iid)
         if action == "see_game":                     # PAD-2289
@@ -3740,6 +3772,8 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         if action == "pixel_edit":
             # PAD-1547: the page opens the Edit pixels window on it
             return {"pixel": iid} if self._pixel_offered(iid) else None
+        if action == "cutout":
+            return self.cutout_open(iid)
         if action == "csave":
             rows = [r for r in (sel or []) if r in self._by_rel]
             return self.colour_save(rows if iid in rows and len(rows) >= 2

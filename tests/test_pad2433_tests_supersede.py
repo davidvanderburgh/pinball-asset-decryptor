@@ -101,6 +101,12 @@ def test_a_cancelled_job_gives_its_runner_back_at_once():
     assert not [s["name"] for s in JOB["steps"] if "always()" in str(s.get("if", ""))]
 
 
+#: A run of these is never cut off: toolbox.yml publishes the images a release's
+#: Macs download (PAD-2460), and the run it would replace may be the only one
+#: that makes an earlier release's image.
+FINISHES = {"toolbox.yml"}
+
+
 def test_every_other_workflow_a_push_to_main_starts_replaces_its_older_run():
     seen = []
     for path in sorted(WF.glob("*.yml")):
@@ -110,6 +116,6 @@ def test_every_other_workflow_a_push_to_main_starts_replaces_its_older_run():
         if path.name == "test.yml" or not push or "branches" not in push:
             continue
         seen.append(path.name)
-        assert wf["concurrency"]["cancel-in-progress"] is True, path.name
+        assert wf["concurrency"]["cancel-in-progress"] is (path.name not in FINISHES), path.name
         assert "github.sha" not in wf["concurrency"]["group"], path.name
     assert "pages.yml" in seen

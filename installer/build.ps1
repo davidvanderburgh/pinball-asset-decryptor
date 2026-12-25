@@ -249,7 +249,8 @@ if ($PythonCacheOnly) {
 # set so the C++ library never runs on an older vcruntime than it was built
 # against (newer is backward compatible; the embeddable's is replaced).
 $vcDlls = @("vcruntime140.dll", "vcruntime140_1.dll",
-            "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll")
+            "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+            "msvcp140_codecvt_ids.dll")   # Make a picture's program (PAD-2463)
 $vcSrc = Join-Path $env:SystemRoot "System32"
 Write-Host "`nBundling the Visual C++ runtime from $vcSrc..." -ForegroundColor Cyan
 foreach ($dll in $vcDlls) {

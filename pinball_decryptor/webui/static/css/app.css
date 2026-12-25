@@ -494,7 +494,7 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 @keyframes pop-in { from { opacity: 0; transform: scale(.97); } }
 @keyframes pop-out { to { opacity: 0; transform: scale(.97); } }
 /* every bar that fills with a number (PAD-2471) */
-.prog i, .sx-bar i, .md-ishare i, .md-minibar i, .ps-bar i, .vmp-meter .bar i, .mb-bar .b-prog { transition: width var(--dur-slow) var(--ease-out); }
+.prog i, .sx-bar i, .md-ishare i, .md-minibar i, .vmp-meter .bar i, .mb-bar .b-prog { transition: width var(--dur-slow) var(--ease-out); }
 @keyframes slide-out { to { opacity: 0; transform: translateX(24px); } }
 /* a menu moves by its margin: a transform would carry its open submenu along and clip it */
 @keyframes menu-in { from { opacity: 0; margin-top: -4px; } }

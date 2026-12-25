@@ -713,6 +713,9 @@ for everyone or for one player.
 - **Who played.** Type a name for any game the machine couldn't name. Names stay
   on this computer.
 - **One game.** Click a point on a chart to see that game switch by switch.
+- **The charts move.** They draw in as you scroll to them, and change into the new
+  numbers when you pick another game, time or player. They stay still if your
+  computer is set to reduce motion.
 
 ## Retheme Map tab
 

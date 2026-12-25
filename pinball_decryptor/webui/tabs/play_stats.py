@@ -86,7 +86,7 @@ class PlayStatsService(TabService):
 
     # -- the numbers -------------------------------------------------------------------------------------------------
     def _load(self, title=None, span=None, player=None):
-        mid, old = self.get('machine'), self.get('page') or {}
+        mid, old = self.get('machine'), dict(self.get('page') or {})
         self._asked = asked = object()
         if not mid:
             self.set(page=None, pic=None, busy=False)
@@ -99,10 +99,17 @@ class PlayStatsService(TabService):
         def run():
             def say(**kw):
                 self.ctx.loop.post(lambda: self._asked is asked and self.set(**kw))
+
+            def another(page):
+                """Another game's picture comes with its numbers: its dots never stand on the game's before."""
+                if not old or page['title'] == old.get('title'):
+                    return {}
+                old['title'] = page['title']
+                return {'pic': P.picture(page['title']) if page['title'] else None}
             try:
                 while self._asked is asked:
                     page = P.page_state(mid, title, span, within=1.0, player=player)
-                    say(page=page, busy=bool(page['left']))
+                    say(page=page, busy=bool(page['left']), **another(page))
                     if not page['left']:
                         break
                 if self._asked is asked:

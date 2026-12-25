@@ -79,16 +79,19 @@ wl() { local i; for i in $(seq 1 $(($2 * 2))); do tail -n +$((M + 1)) "$LOG" 2>/
 ballend() {    # drains (tilting first where the ball save would serve it back) until the log has <regex>
     local k; for k in 1 2 3 4 5 6 7; do tail -n +$((M + 1)) "$LOG" | grep -a -q -E "$1" && return 0; sw drain; sleep 5; [ $k -gt 2 ] && { sw plunge; sleep 2; sw SHOT; sleep 1; }; done; wl "$1" 5; }
 
-game_dir() { case $KIND in ap) ls -d "$AP_RIG"/game/*/pad "$AP_RIG"/game/pad 2>/dev/null | head -1 | xargs -r dirname ;; dp) echo "$DP_RIG/vm" ;; rm) dirname "$(dirname "$LOG")" ;; esac; }
-seed() {    # the operator's saved MUSIC MODE row, where the title's runtime reads it, as soon as the rig has made the folder
-    local g f k w="music_mode = $MM"
-    for k in $(seq 1 1200); do
+game_dir() { case $KIND in ap) ls -d "$AP_RIG"/game/*/pad "$AP_RIG"/game/pad 2>/dev/null | head -1 | xargs -r dirname ;; dp) echo "$DP_RIG" ;; rm) dirname "$(dirname "$LOG")" ;; esac; }
+seed() {    # the operator's saved Music Mode row (musicmode or music_mode, by runtime), as soon as the rig has made its folder
+    local g f k d
+    put() { grep -q "^musicmode = $MM" "$1/pad_settings.cfg" 2>/dev/null && return
+            sed -i '/^music_*mode/d' "$1/pad_settings.cfg" 2>/dev/null
+            printf 'musicmode = %s\nmusic_mode = %s\n' "$MM" "$MM" >> "$1/pad_settings.cfg"; chmod 666 "$1/pad_settings.cfg"; }
+    for k in $(seq 1 2400); do
         case $KIND in
-            ap|rm|dp) g=$(game_dir); [ -n "$g" ] && [ -d "$g" ] && { [ -d "$g/config" ] && g=$g/config; [ -f "$g/pad_settings.cfg" ] || { echo "$w" > "$g/pad_settings.cfg"; chmod 666 "$g/pad_settings.cfg"; }; } ;;
-            pb) [ -d "$PB_RIG/vm" ] && [ ! -f "$PB_RIG/vm/pad_settings.cfg" ] && { echo "$w" > "$PB_RIG/vm/pad_settings.cfg"; chmod 666 "$PB_RIG/vm/pad_settings.cfg"; } ;;
-            unity|bof) for f in $(find "$STORE" "$BOF_HOME" -name pad_settings.cfg 2>/dev/null); do grep -q "^$w" "$f" || { sed -i '/^music_mode/d' "$f"; echo "$w" >> "$f"; }; done; return ;;
+            ap|rm|dp) g=$(game_dir); [ -n "$g" ] && [ -d "$g" ] && { [ -d "$g/config" ] && g=$g/config; put "$g"; } ;;
+            pb) [ -d "$PB_RIG/vm" ] && put "$PB_RIG/vm" ;;
+            unity|bof) while read -r d; do put "$d"; done < <(find "$STORE" -maxdepth 8 -type d \( -path "*/app_userdata/*" -o -path "*/unity3d/*/*" \) -prune 2>/dev/null) ;;
         esac
-        grep -a -q "music mode" "$LOG" 2>/dev/null && return; sleep 0.1
+        [ "$LOG" -nt "$A/names.sh" ] && [ "$(stat -c %Y "$LOG" 2>/dev/null || echo 0)" -ge "$T0" ] && grep -a -q "music mode" "$LOG" && return; sleep 0.1
     done; }
 rec() {    # rec <name> <seconds>: the hidden screen at its real speed, in the background
     [ "${REC:-0}" = 1 ] || return 0
@@ -101,7 +104,7 @@ want() { [ -z "${ONLY:-}" ] || [[ " $ONLY " = *" $1 "* ]]; }     # ONLY="sounds 
 serve() { sleep "${1:-6}"; sw plunge; sleep 3; }
 
 rm -f "$LOG"; say "=== PAD-2492 $TK, slot $S, music mode $MM (hidden, muted)"
-seed & SEED=$!
+T0=$(date +%s); seed & SEED=$!
 [ $TK = tbl ] && [ -n "$BUILD" ] && RUN=(bash "$T/run_game.sh" "$BUILD")
 timeout 600 "${RUN[@]}" > "$A/boot$MM.out" 2>&1; say "started, rc $?"
 M=0; wl "PadRuntime added|joined the game|PadModes joined|modes: settings page ready|modes: game types:|PADMODES" 150 || { tail -5 "$A/boot$MM.out" | cut -c1-200; exit 3; }
@@ -130,7 +133,7 @@ fi
 if want drain; then
 mark "DRAINER ends with its ball"; sw QUIET; wl "DRAINER.*(STARTED|start)" 5; sleep 1; sw SHOT; ballend "$END_ON"; sleep 1.5; shot drained; wl "$END_OFF" 40; sleep 1; shot drainedgone; got 8
 serve 7
-mark "DRAINER ends by the tilt"; sw QUIET; wl "DRAINER.*(STARTED|start)" 5; sleep 1; for k in 1 2 3 4; do sw tilt; sleep 1.6; done; wl "$END_ON" 10; sleep 0.5; shot tilted; sw drain; wl "$END_OFF" 40; got 10
+mark "DRAINER ends by the tilt"; sw QUIET; wl "DRAINER.*(STARTED|start)" 5; sleep 1; for k in 1 2 3 4 5; do sw tilt; sleep $([ $KIND = ap ] && echo 6 || echo 1.6); grep -q "DRAINER: ended (.*tilt" <(tail -n 12 "$LOG") && break; done; wl "$END_ON" 10; sleep 0.5; shot tilted; sw drain; wl "$END_OFF" 40; got 10
 serve 9
 fi
 if want over; then

@@ -128,6 +128,58 @@ class DpSound(object):
     def register_sound(self, key, path, is_voice=False):
         self._sc().register_sound(key, path, False)
 
+    # PAD-2492: a mode's own music.  The game's songs are Sounds too ("music_..."), started and queued by its rules, so
+    # they go on without a sound while ours plays and are as loud as before after it.
+    music = {}          # key -> the file
+    hushed = []         # (the game's Sound, its volume)
+    hushers = []        # who wants them quiet: a mode's music, a video mode
+    bed = None
+
+    def hush(self, who, on):
+        if on:
+            if who not in self.hushers:
+                self.hushers.append(who)
+            if not self.hushed:
+                for key, sounds in list(self.sounds.items()):
+                    if key.startswith("music_"):
+                        for s in sounds:
+                            self.hushed.append((s, s.get_volume()))
+                            s.set_volume(0.0)
+            return
+        if who in self.hushers:
+            self.hushers.remove(who)
+        if not self.hushers:
+            for s, was in self.hushed:
+                s.set_volume(was)
+            del self.hushed[:]
+
+    def register_music(self, key, path):
+        self.music[key] = path
+
+    def loop(self, path):
+        """The file over and over at the game's music volume, until the sound it gives is stopped (None: muted)."""
+        import dp
+        sc = self._sc()
+        if sc is None or getattr(dp.Main.instance, "mute", False):
+            return None
+        s = _our_sound(path)
+        ch = s.play(loops=-1)
+        if ch is not None:
+            sc.set_channel_volume(ch, getattr(sc, "get_music_volume", sc.get_sfx_volume)())
+        return s
+
+    def play_music(self, key, loops=-1):
+        if self.bed is not None:
+            self.bed.stop()
+        self.hush("music", True)
+        self.bed = self.loop(self.music[key])
+
+    def stop_music(self):
+        if self.bed is not None:
+            self.bed.stop()
+            self.bed = None
+        self.hush("music", False)
+
 
 class DpGame(object):
     """dp.main.Main as procgame's GameController: every name of the game's, and score(points), sound, game_tilted."""
@@ -628,15 +680,7 @@ def make_runtime(game, modes, title, port=""):
 
         def pad_music_loop(self, path):
             """The file over and over at the game's music volume, until the sound it gives is stopped (None: muted)."""
-            import dp
-            sc = dp.SoundController.instance
-            if sc is None or getattr(dp.Main.instance, "mute", False):
-                return None
-            s = _our_sound(path)
-            ch = s.play(loops=-1)
-            if ch is not None:
-                sc.set_channel_volume(ch, getattr(sc, "get_music_volume", sc.get_sfx_volume)())
-            return s
+            return self.game.sound.loop(path)
 
         def pad_draw(self, timer_only=False):
             if self.pad_video is not None:

@@ -4484,7 +4484,7 @@ def _runtime_class(base):
         def pad_award_points(self, points):
             return pad_award(self.game, points)
 
-        def pad_sound(self):
+        def pad_snd(self):
             return _sound(self.game)
 
         def pad_show_play(self, play):

@@ -206,7 +206,7 @@ def play_class(rt):
     own = getattr(rt, "PLAY", None)
     if own is not None:
         return own
-    return ApiavPlay if getattr(rt.pad_sound(), "pad_apiav", False) else Play
+    return ApiavPlay if getattr(rt.pad_snd(), "pad_apiav", False) else Play
 
 
 class Play(object):
@@ -550,7 +550,7 @@ class Play(object):
         have = self.v["sounds"].get(snd)
         try:
             if op == 0 and have:
-                self.rt.pad_sound().play(self.rt.pad_register_file(self.m, have[1]))
+                self.rt.pad_snd().play(self.rt.pad_register_file(self.m, have[1]))
                 return "played"
             if op == 1 and have:
                 self.music(have[1])
@@ -563,10 +563,10 @@ class Play(object):
         return "NOT on this machine"
 
     def music(self, name):
-        self.rt.pad_sound().play_music(self.rt.pad_register_file(self.m, name, music=True), loops=-1)
+        self.rt.pad_snd().play_music(self.rt.pad_register_file(self.m, name, music=True), loops=-1)
 
     def quiet(self):
-        self.rt.pad_sound().stop_music()
+        self.rt.pad_snd().stop_music()
 
     def events(self):
         L, v = self.L, self.v
@@ -691,7 +691,7 @@ class DpPlay(Play):
         self.stage_full = dp.FrameLayer(False, pygame.Surface((self.fw, self.fh), pygame.SRCALPHA, 32))
         self.stage_layer = None
         self.fullres = self.stage_full
-        self.bed, self.bed_file, self.hushed = None, "", []
+        self.bed, self.bed_file = None, ""
 
     def upload(self, px):
         import pygame
@@ -725,16 +725,7 @@ class DpPlay(Play):
 
     def game_music(self, on):
         """The game's own songs silent under ours, then back as loud as they were."""
-        if on:
-            for s, was in self.hushed:
-                s.set_volume(was)
-            self.hushed = []
-        elif not self.hushed:
-            for key, sounds in list(self.rt.pad_sound().sounds.items()):
-                if key.startswith("music_"):
-                    for s in sounds:
-                        self.hushed.append((s, s.get_volume()))
-                        s.set_volume(0.0)
+        self.rt.pad_snd().hush("video mode", not on)
 
     def music(self, name):
         self.quiet()

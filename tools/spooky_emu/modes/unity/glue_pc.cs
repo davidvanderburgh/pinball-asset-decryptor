@@ -161,6 +161,32 @@ public static class Glue {
 #endif
     }
 
+    // ---- PAD-2368: the game's own modes, changed (PadStock.cs)
+    static Detour stockScore;
+    public static void StockHooks() {
+#if TCM
+        if (PadStock.AnyScores) stockScore = PadStock.Hook(typeof(pinballController), "addScore",
+            new[] { typeof(int), typeof(double), typeof(bool) }, "StockScore");
+#else
+        if (PadStock.AnyScores) stockScore = PadStock.Hook(typeof(pinballController), "Score",
+            new[] { typeof(long), typeof(bool), typeof(bool) }, "StockScore");
+#endif
+        PadStock.OffByMethod();
+    }
+#if TCM
+    static long StockScore(pinballController self, int amount, double theDelay, bool noCombo) {
+        int to = PadStock.AwardInt(PadStock.Caller(), amount); long r = 0;
+        stockScore.Call(() => r = self.addScore(to, theDelay, noCombo));
+        return r;
+    }
+#else
+    static long StockScore(pinballController self, long amount, bool force, bool dontApply) {
+        long to = PadStock.Award(PadStock.Caller(), amount), r = 0;
+        stockScore.Call(() => r = self.Score(to, force, dontApply));
+        return r;
+    }
+#endif
+
     public static bool Ready() {
         var g = G;
         if (g == null || g._modes == null || g._modes.Count == 0 || g.soundmanager == null) return false;

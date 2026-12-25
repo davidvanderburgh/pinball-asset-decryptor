@@ -442,8 +442,11 @@ The tab's tools are Linux tools, so on a Mac the app runs them in a Linux
 container. **Docker Desktop** must be installed and running. If it isn't,
 the tab tells you which of the two is wrong and writes nothing.
 
-- The first card you write builds the container. After that it is reused.
-  On Apple silicon it runs emulated, so the first time takes a few minutes.
+- The first card you write downloads the container, about 450 MB: a minute or
+  two on most connections. After that it is reused, and an app update that
+  changes it downloads only the parts that differ.
+- If the download doesn't work, the app builds the container on your Mac
+  instead. That can take ten minutes or more on Apple silicon.
 - No password is asked for.
 - **Images on another disk** (under /Volumes) need sharing with Docker. Colima shares only your home folder, so the Log stops before writing and gives the two Terminal lines that share it.
 - The preview, the size strip and reading a card all work without Docker.

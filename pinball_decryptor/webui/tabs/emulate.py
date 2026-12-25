@@ -3632,7 +3632,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                         self._copying = None if self._stopping \
                             else (building or None)
                         self._copying_pct = None
-                        self._copying_tip = rig._BOX_EXPLAIN
+                        self._copying_tip = rig.box_explain(box)
                         if self._copying:
                             self._post(self._push_copy, self._copying, None)
                     elif prog is not None and not self._stopping:

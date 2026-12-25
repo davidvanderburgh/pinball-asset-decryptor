@@ -213,9 +213,12 @@ fi
 # missing again. The tag carries a checksum of the build context, so a changed
 # context is a new tag, which IS missing, and so builds. Superseded
 # generations are pruned after the build (see below).
+REMOTE=
 if [ -z "$IMAGE" ]; then
     DKSUM=$(cat "$SELF/Dockerfile" "$SELF/entrypoint.sh" 2>/dev/null | cksum | cut -d' ' -f1)
     IMAGE=pad-spike2-emu:c$DKSUM
+    # the same image ready-made (.github/workflows/toolbox.yml), under the same tag
+    REMOTE=${PAD_TOOLBOX_REGISTRY:-ghcr.io/davidvanderburgh}/$IMAGE
 fi
 
 # THE BUILD IS WATCHED, NOT JUST RUN (PAD-769). A Mac user's first Start sat
@@ -230,9 +233,12 @@ fi
 #   - and a build that prints NOTHING for PAD_BOX_SILENT_S (10 min; the longest
 #     quiet step measured is the ~40 s image export) is stopped with a message
 #     that says where to look, instead of waiting for ever.
-build() {
-    echo "[box] building $IMAGE (first time takes a few minutes)"
-    local beat pidf rc
+#
+# watched <building|downloading> <seconds of silence> <seconds in all> <command...>
+# runs the command that way; 0 is no limit. A command stopped by a limit fails.
+watched() {
+    local what=$1 quiet=$2 most=$3 beat pidf rc
+    shift 3
     beat=$(mktemp -t padbox-beat.XXXXXX) || beat=/tmp/padbox-beat.$$
     pidf=$beat.pid
     printf '%s' "$SECONDS" > "$beat"
@@ -241,14 +247,23 @@ build() {
     (
         start=$SECONDS; said=0; tick=${PAD_BOX_TICK_S:-60}
         while sleep 2; do
+            # Stop ends this script: what it was waiting for ends too
+            kill -0 $$ 2>/dev/null || {
+                read -r pid < "$pidf" 2>/dev/null && kill "$pid" 2>/dev/null
+                rm -f "$beat" "$pidf"
+                exit 0; }
             last=""; read -r last < "$beat" 2>/dev/null
             [ "$last" = done ] && exit 0
             case "$last" in ''|*[!0-9]*) last=$SECONDS ;; esac
+            if [ "$most" -gt 0 ] && [ $(( SECONDS - start )) -ge "$most" ]; then
+                read -r pid < "$pidf" 2>/dev/null && kill "$pid" 2>/dev/null
+                exit 0
+            fi
             mins=$(( (SECONDS - start) / tick ))
             [ "$mins" -gt "$said" ] || continue
             said=$mins
-            echo "[box] still building the emulator container: $mins min so far"
-            if [ $(( SECONDS - last )) -ge "${PAD_BOX_SILENT_S:-600}" ]; then
+            echo "[box] still $what the emulator container: $mins min so far"
+            if [ "$quiet" -gt 0 ] && [ $(( SECONDS - last )) -ge "$quiet" ]; then
                 echo "[box] docker has printed nothing for $(( (SECONDS - last) / 60 )) min, so the build is stopped." >&2
                 echo "[box] Open Docker Desktop: it may be waiting for you (an update, a sign-in, an agreement) or out of disk space. Then press Start again." >&2
                 read -r pid < "$pidf" 2>/dev/null && kill "$pid" 2>/dev/null
@@ -258,7 +273,8 @@ build() {
     ) &
     local watcher=$!
     (
-        BUILDKIT_PROGRESS=plain docker build -t "$IMAGE" "$SELF" 2>&1 &
+        export BUILDKIT_PROGRESS=plain
+        "$@" 2>&1 &
         echo $! > "$pidf"
         wait $!
     ) | while IFS= read -r line; do
@@ -270,8 +286,32 @@ build() {
     kill "$watcher" 2>/dev/null
     wait "$watcher" 2>/dev/null
     rm -f "$beat" "$pidf"
+    return "$rc"
+}
+
+build() {
+    echo "[box] building $IMAGE (first time takes a few minutes)"
+    watched building "${PAD_BOX_SILENT_S:-600}" 0 docker build -t "$IMAGE" "$SELF"
+    local rc=$?
     [ "$rc" = 0 ] || echo "[box] the emulator container did not build (docker exit $rc); the lines above say why." >&2
     return "$rc"
+}
+
+# READY-MADE FIRST (PAD-2460). The same image, built once by GitHub for both
+# kinds of Mac, is a download of what this Mac has not got; building it here
+# compiles criu and installs a few hundred packages. Any failure (offline, not
+# published yet, an old login to the registry) builds it here as before. No
+# silence limit: a pull prints nothing while one big layer comes in.
+fetch() {
+    [ -n "$REMOTE" ] || return 1
+    echo "[box] downloading the emulator container (once per app update that changes it)"
+    if watched downloading 0 "${PAD_BOX_PULL_S:-1800}" docker pull "$REMOTE" \
+            && docker tag "$REMOTE" "$IMAGE"; then
+        docker rmi "$REMOTE" >/dev/null 2>&1     # one name is enough
+        return 0
+    fi
+    echo "[box] the ready-made container could not be downloaded, so it is built on this Mac instead."
+    return 1
 }
 
 case "${1:-}" in
@@ -327,12 +367,14 @@ if [ "${1:-}" = slots.sh ]; then
         "$IMAGE" /pad/rig/slots.sh "${@:2}"
 fi
 
-# Build on demand rather than making the user remember a separate step.
-docker image inspect "$IMAGE" >/dev/null 2>&1 || build || exit 1
+# Got on demand rather than making the user remember a separate step.
+docker image inspect "$IMAGE" >/dev/null 2>&1 || fetch || build || exit 1
 # Prune the generations this one supersedes. rmi refuses an image a live
 # container still uses, which is the correct answer, so failures are ignored.
+# Podman lists the current one as localhost/pad-spike2-emu:c1, so the name is
+# matched without its registry: whole, this removed the image just made.
 docker images pad-spike2-emu --format '{{.Repository}}:{{.Tag}}' 2>/dev/null \
-    | grep -vx "$IMAGE" | while read -r old; do
+    | grep -vxE "([^ ]*/)?$IMAGE" | while read -r old; do
         docker rmi "$old" >/dev/null 2>&1 || true
     done
 

@@ -4017,5 +4017,32 @@
   "mode_tags": [],
   "points_scale": 1,
  "coils": ["CABIN BACK DROP KNOCK DOWN", "CABIN BACK DROP RESET UP", "CABIN FRONT DROP KNOCK DOWN", "CABIN FRONT DROP RESET UP", "KNOCKER", "LEFT DEADITE HIGH", "LEFT DEADITE HOLD", "LEFT SLING", "LOWER DROP BANK O-V-Y", "LOWER POP", "MIDDLE POP", "REAR MAGNET", "RIGHT DEADITE HIGH", "RIGHT DEADITE HOLD", "SHAKER", "UPPER DROP BANK G-R-O", "UPPER POP"],
- "coil_holds": ["LEFT DEADITE HOLD", "REAR MAGNET", "RIGHT DEADITE HOLD", "SHAKER"]
+ "coil_holds": ["LEFT DEADITE HOLD", "REAR MAGNET", "RIGHT DEADITE HOLD", "SHAKER"],
+ "stock": {
+  "modes": {
+   "book": {"points": true, "shots_off": ["captive_ball", "middle_vuk"]},
+   "cabin": {"points": true, "shots_off": ["cabin_back_drop_target", "cabin_front_drop_target", "cabin_vuk"]},
+   "cherlyMBmode": {"shots_off": ["subway"]},
+   "deadites": {"shots_off": ["left_deadite_bash", "right_deadite_bash"]},
+   "destroyBook": {"shots_off": ["subway"]},
+   "evilAwakens": {"shots_off": ["subway"]},
+   "groovy": {"points": true},
+   "hailToTheKing": {"shots_off": ["subway"]},
+   "hand": {"points": true, "shots_off": ["hand_hit", "mouse_trap_target"]},
+   "kandarianDemon": {"shots_off": ["lift_bank_left_target", "lift_bank_middle_target", "lift_bank_right_target", "right_orbit", "spinner", "subway"]},
+   "kitchenFightMode": {"shots_off": ["necklace_left"]},
+   "logic": {"points": true, "shots_off": ["left_orbit", "left_ramp", "middle_ramp", "rear_orbit_opto", "right_orbit", "right_ramp", "spinner"]},
+   "lowerPF": {"points": true, "shots_off": ["escapePath", "lower_pf_book_target", "lower_pf_drain", "lower_pf_launch_lane", "lower_pf_lockNload", "lower_pf_loop"]},
+   "machineMode": {"points": true},
+   "Mechs": {"points": true, "shots_off": ["left_sling", "lower_pop", "lower_pop_target", "middle_pop", "middle_pop_target", "right_scoop", "upper_pop", "upper_pop_target"]},
+   "mysteryMode": {"points": true},
+   "rightRamp": {"points": true, "shots_off": ["necklace_center", "necklace_left", "necklace_right", "right_ramp_scoop"]},
+   "rolloverMode": {"points": true, "shots_off": ["left_inlane", "left_midlane", "left_outlane", "right_inlane", "right_outlane"]},
+   "sanityMode": {"shots_off": ["subway"]},
+   "shotgun": {"points": true, "shots_off": ["shotgun_left", "shotgun_right"]},
+   "skillShotMode": {"points": true},
+   "topper": {"shots_off": ["topper_down"]},
+   "trapdoor": {"shots_off": ["lift_bank_left_target", "lift_bank_middle_target", "lift_bank_right_target", "subway"]}
+  }
+ }
 }

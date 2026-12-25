@@ -16,7 +16,7 @@ ROOT = sys.platform.startswith("linux") and hasattr(os, "geteuid") and os.geteui
 
 @pytest.mark.skipif(not ROOT or not os.path.exists("/dev/mapper/control") or not shutil.which("cryptsetup"),
                     reason="needs root on Linux with device mapper and cryptsetup")
-@pytest.mark.parametrize("part", ["compact", "check_catches", "update", "beside", "extract", "old_leftovers", "test_entry",
+@pytest.mark.parametrize("part", ["compact", "check_catches", "check_record", "update", "beside", "extract", "old_leftovers", "test_entry",
                                   "killed"])
 def test_selftest(part):
     r = subprocess.run([sys.executable, str(TOOL), "--only", part], capture_output=True, text=True, timeout=900)

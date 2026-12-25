@@ -18,12 +18,56 @@ Three things here make one changed mode cost one or two banks:
 * :func:`split_units_kept` keeps the banks' members, and :func:`kept_categories`
   their numbers (PAD-1783), so the sounds' ids stay as they were.
 
+* a sound whose mode was taken out keeps its record in a bank that is otherwise as it was
+  (PAD-2459, :class:`LeftWav`): the bank is the last build's, byte for byte, with a record
+  nothing plays, instead of one encoded again to be a little smaller.
+
 Nothing here changes what an encode makes."""
+import json
 import os
 
 from ...core.longpath import ext as _lp
 from . import bank_build as BB
 from .spike2 import soundbank as SB
+
+
+# --------------------------------------------------------------------------
+# PAD-2459: the sounds of modes no longer in the project
+# --------------------------------------------------------------------------
+class LeftWav(str):
+    """Stands in a bank's ``wavs`` for the file of a sound whose mode is no longer in the
+    project: there is no file to encode, only what the last build made the record from (the
+    file's checksum, its loop, gain and level reference), which is what the kept bank's key
+    needs.  A bank with one is used from the cache or not at all (:class:`LeftBankMiss`)."""
+
+    def __new__(cls, idx, md5, loop, gain, ref):
+        self = super().__new__(cls, "a taken out mode's sound, idx %d" % int(idx))
+        self.md5, self.loop, self.gain, self.ref = str(md5), bool(loop), gain, ref
+        return self
+
+
+class LeftBankMiss(Exception):
+    """A bank kept with a taken out mode's sound in it did not come out of the cache.  Raised
+    before anything is encoded: the build is worked out again without those sounds."""
+
+
+def _made_of(cache, jobs, params, loops, gains, level_refs):
+    """``{str(idx): [md5, loop, gain, ref]}``: what each sound of *jobs* was encoded from, for
+    a :class:`LeftWav` of a later build.  Only sounds whose gain and reference are plain
+    numbers: one matched to another file could not be named without that file."""
+    byidx = {p["idx"]: p for p in params}
+    out = {}
+    for j in jobs:
+        refs = BB.own_level_refs(level_refs, j.wavs, byidx)
+        for idx, wav in j.wavs.items():
+            gain, ref = (gains or {}).get(idx), refs.get(idx)
+            if type(gain) not in (int, float, type(None)) or type(ref) not in (int, type(None)):
+                continue
+            try:
+                out[str(int(idx))] = [cache.file_md5(wav), idx in loops, gain, ref]
+            except Exception:                           # noqa: BLE001 - not left in later
+                pass
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -35,7 +79,8 @@ def unit_ident(unit):
     return tuple(int(e.idx) for e in unit.edits)
 
 
-def split_units_kept(units, kept, limit=SB.MAX_BANK_BYTES, stride=SB.DEFAULT_STRIDE):
+def split_units_kept(units, kept, limit=SB.MAX_BANK_BYTES, stride=SB.DEFAULT_STRIDE,
+                     left=None, same=None):
     """:func:`.soundbank.split_units` that keeps the banks of the build before:
     *kept* is that build's banks, each a list of :func:`unit_ident` s.  A unit
     that was in a bank then is in the bank of the same members now, in the same
@@ -45,23 +90,34 @@ def split_units_kept(units, kept, limit=SB.MAX_BANK_BYTES, stride=SB.DEFAULT_STR
     with the most room, else into a new bank: so a card with one mode more has
     one or two banks that differ from the last build's, and every other bank is
     byte for byte the file that build encoded.  Packed afresh, one more sound
-    moved the biggest-first order along and most banks changed their members."""
+    moved the biggest-first order along and most banks changed their members.
+
+    PAD-2459: *left* ``{unit_ident: unit}`` are the sounds of modes no longer in the
+    project.  One stays where it was only in a bank that is otherwise as it was: every
+    other member still there and unchanged (*same* of its sound record's idx), at least one
+    of them, and nothing new put in.  A bank that changes anyway drops them."""
     units = list(units)
     by = {}
     for u in units:
         by.setdefault(unit_ident(u), u)
-    banks, touched, placed, alone = [], [], set(), []
+    banks, touched, placed, alone, whole = [], [], set(), [], {}
     for group in kept or ():
-        b = []
+        b, was = [], []
         for k in group:
             k = tuple(int(i) for i in k)
             u = by.get(k)
+            was.append(u if u is not None else (left or {}).get(k))
             if u is None or k in placed or SB.unit_bytes([u], stride) > limit:
                 continue
             if SB.unit_bytes(b + [u], stride) <= limit:
                 b.append(u)
                 placed.add(k)
         if b:
+            if (left and len(was) > len(b) and None not in was
+                    and [u for u in was if by.get(unit_ident(u)) is u] == b
+                    and SB.unit_bytes(was, stride) <= limit
+                    and (same is None or all(same(i) for u in b for i in unit_ident(u)))):
+                whole[len(banks)] = was
             banks.append(b)
             touched.append(False)
     rest = [(n, u) for n, u in enumerate(units)
@@ -79,7 +135,43 @@ def split_units_kept(units, kept, limit=SB.MAX_BANK_BYTES, stride=SB.DEFAULT_STR
         else:
             banks.append([u])
             touched.append(True)
-    return alone + banks
+    return alone + [b if touched[k] else whole.get(k, b) for k, b in enumerate(banks)]
+
+
+def split_parts_within(parts, kept, most, split, stride=SB.DEFAULT_STRIDE):
+    """PAD-2459: the units of *parts* (packed apart from each other) in at most *most* banks
+    with as many of the banks of the build before (*kept*) as that allows, or None when
+    there is no such packing with a bank kept.  *split* is ``fn(part, kept)``.
+
+    Kept whole, the banks can come to one more than the card can name, and every bank was
+    packed again for it: taking one mode out of a full Heisei card encoded 32 of its 34
+    banks.  The smallest are given up instead, their sounds going in with the others."""
+    here = {unit_ident(u): SB.unit_bytes([u], stride) for p in parts for u in p}
+
+    def size(group):
+        return sum(here.get(tuple(int(i) for i in k), 0) for k in group)
+    order = sorted((g for g in kept or () if size(g)), key=size)
+
+    def without(n):
+        gone = {id(g) for g in order[:n]}
+        some = [g for g in kept if id(g) not in gone]
+        return [b for p in parts if p for b in split(p, some)]
+    best, lo, hi = None, 1, len(order) - 1
+    while lo <= hi:                     # the fewest given up that is few enough banks
+        n = (lo + hi) // 2
+        got = without(n)
+        if len(got) <= most:
+            best, hi = got, n - 1
+        else:
+            lo = n + 1
+    return best
+
+
+def bytes_as_before(banks, kept, stride=SB.DEFAULT_STRIDE):
+    """How many bytes of *banks* (lists of units) are banks of the build before as they were."""
+    was = {tuple(tuple(int(i) for i in k) for k in g) for g in kept or ()}
+    return sum(SB.unit_bytes(b, stride) for b in banks
+               if tuple(unit_ident(u) for u in b) in was)
 
 
 def kept_categories(groups, was, was_cats, free):
@@ -120,6 +212,31 @@ def kept_categories(groups, was, was_cats, free):
 # --------------------------------------------------------------------------
 # the kept banks
 # --------------------------------------------------------------------------
+#: Which of the ``chain`` cache's entries are ``image.bin``'s own sounds.
+_IMAGE_SOUNDS = "image.json"
+
+
+def keep_image_sounds(cache, seen):
+    """PAD-2459: keep each of ``image.bin``'s own encodes in *cache* (the build's
+    :class:`.engine._ChainBodyCache`; *seen* is what it had used before them) for the next
+    build.  A build with nothing changed takes them all as one kept result and asks for none,
+    so the prune after it dropped them, and the next build with a bank more or less
+    (``image.bin``'s header names the banks) encoded every one again."""
+    if cache is None:
+        return
+    path = _lp(os.path.join(cache.dir, _IMAGE_SOUNDS))
+    now = sorted(set(cache.used) - set(seen))
+    try:
+        if now:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(now, f)
+        else:
+            with open(path, encoding="utf-8") as f:
+                cache.used.update(str(k) for k in json.load(f))
+    except (OSError, ValueError, TypeError):
+        pass
+
+
 def bank_own_key(cache, job, params, loops, gains, level_refs):
     """The :class:`.engine._ChainResultCache` key a finished bank is kept under:
     what the bank itself is made of and nothing of the rest of the card.  The
@@ -170,7 +287,7 @@ def _read_ahead(cache, img_path, jobs):
         try:
             cache.file_md5(path)
         except Exception:                               # noqa: BLE001
-            pass
+            pass                                        # (a LeftWav's is known: no file)
     # the biggest first, so the others go by while it is read
     _side_by_side(one, dict.fromkeys(
         [img_path] + [j.path for j in jobs] + [w for j in jobs for w in j.wavs.values()]))
@@ -203,9 +320,26 @@ def encode_banks(gr_path, img_path, jobs, params, np, log, loops=(), gains=None,
     build's on the very same card and is used as it is (PAD-1736).  With its
     own key alone, the card around it has changed: it is derived again on this
     build's ``image.bin`` under this build's number (:func:`_recheck_banks`)
-    and used when every record comes out as it was encoded, else encoded."""
+    and used when every record comes out as it was encoded, else encoded.
+
+    PAD-2459: a bank with a :class:`LeftWav` is one of those or :class:`LeftBankMiss` is
+    raised, before any bank is encoded."""
     from . import engine as E
     cache = E._chain_result_cache(body_cache, "banks") if jobs else None
+    left = {int(i): w for j in jobs for i, w in j.wavs.items() if isinstance(w, LeftWav)}
+    if left:
+        if cache is None:
+            raise LeftBankMiss("no kept banks here")
+        # what they were made from then stands for what this build would make them from
+        read = cache.file_md5
+        cache.file_md5 = lambda p: p.md5 if isinstance(p, LeftWav) else read(p)
+        loops = (set(loops or ()) - set(left)) | {i for i, w in left.items() if w.loop}
+        gains, level_refs = dict(gains or {}), dict(level_refs or {})
+        for i, w in left.items():
+            for d, v in ((gains, w.gain), (level_refs, w.ref)):
+                d.pop(i, None)
+                if v is not None:
+                    d[i] = v
     if cache is None:
         return BB._encode_banks_run(gr_path, img_path, jobs, params, np, log, loops, gains,
                                     level_refs, progress, cancel, body_cache)
@@ -261,6 +395,10 @@ def encode_banks(gr_path, img_path, jobs, params, np, log, loops=(), gains=None,
                 % (", ".join(SB.bank_name(jobs[i].cat) for i in sorted(good)), len(good),
                    len(jobs)), "info")
     todo = [i for i, r in enumerate(out) if r is None]
+    miss = [jobs[i].cat for i in todo
+            if any(isinstance(w, LeftWav) for w in jobs[i].wavs.values())]
+    if miss:
+        raise LeftBankMiss(", ".join(SB.bank_name(c) for c in miss))
     if todo:
         # a kept bank's derive settled the firmware's map-revalidation stub: the rest
         # are handed it, so they all go to the workers at once
@@ -277,6 +415,7 @@ def encode_banks(gr_path, img_path, jobs, params, np, log, loops=(), gains=None,
             elif keys[i] is not None:
                 cache.put(keys[i], r, file_from=jobs[i].path)
     cache.prune()
+    E._sound_plan_made(cache.base_key, _made_of(cache, jobs, params, loops, gains, level_refs))
     return out
 
 

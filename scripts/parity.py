@@ -303,8 +303,9 @@ CORE_ROWS = [
     ("Handicap", _title_key("handicap")),
     ("Competition", _title_key("competition")),
     ("Saved progress", _cap("modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")),
-    # .stock files on JJP and the P-ROC games (tools/jjp_emu/MODES.md)
-    ("Change the game's own modes", lambda m: _on(m, "spike2", "spike3", jjp=True, ap=True, dp=True)),
+    # .stock files on every maker but Stern (tools/jjp_emu/MODES.md)
+    ("Change the game's own modes", lambda m: _on(m, "spike2", "spike3", jjp=True, ap=True, dp=True, spooky=True,
+                                                  pb=True, bof=True)),
     # the emulator
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3")),
@@ -336,7 +337,6 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],
     "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],

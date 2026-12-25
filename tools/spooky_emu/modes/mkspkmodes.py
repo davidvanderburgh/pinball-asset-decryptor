@@ -55,6 +55,7 @@ Only the keys in KEYS run here; any other JJP key is refused by name with its re
 scale and rounds it (Scooby-Doo: x10, to 100): the port report says so, the build writes the
 scale into title.cfg for the runtime, and points the game would round are refused here.
 """
+import difflib
 import argparse
 import collections
 import importlib.util
@@ -890,30 +891,101 @@ def not_on_screen(k, port, v=""):
     return None
 
 
-# ============================================================================ .stock (PAD-2155)
-#: a P-ROC game's .stock keys (padmodes_proc.load_stock); JJP's other two need its engine's own hooks
+# ============================================================================ .stock (PAD-2155, PAD-2368)
+#: the .stock keys of every engine here (padmodes_proc.load_stock, PadStock.cs ...); JJP's other two need its
+#: engine's own hooks.  A P-ROC game takes all of them on all its modes; any other game's port says in "stock"
+#: which mode takes which: {"modes": {name: {"points": true, "shots_off": [switches] or "*"}}}, or {"why": reason}
 STOCK_KEYS = ("mode", "points", "points_x", "shots_off")
 STOCK_JJP_ONLY = ("seconds", "shots_add")
 MAX_STOCK = 32
+#: the machine's own switches, never offered in shots_off (the stockscan.py scripts leave them out of the ports
+#: too): a mode that lost one could strand a ball or shut the operator out
+STOCK_NEVER = re.compile(r"trough|coin|door|interlock|tilt|slam|eos|shooter|flipper|start|button|menu|dummy|"
+                         r"switch_\d|^(up|down|enter|exit|escape|volume.*)$", re.I)
 
 
 def stock_files(mode_dir, port):
-    """The folder's .stock files the runtime reads (P-ROC games only; other engines leave them be)."""
-    if engine(port or {}) != "proc" or not os.path.isdir(mode_dir):
+    """The folder's .stock files, on every engine: check_stock says which ones this game can't use."""
+    if not os.path.isdir(mode_dir):
         return []
     return sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
 
 
+def stock_wraps(mode_dir, port):
+    """{mode: [declarations]}: the functions pad_stock.gd wraps in each mode a .stock file scores anew."""
+    out, can = {}, (port.get("stock") or {}).get("modes") or {}
+    for fn in stock_files(mode_dir, port):
+        with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
+            mode = dict((k, v.strip()) for _n, k, v in MJ.parse_cfg(f.read())).get("mode")
+        if mode in can:
+            out[mode] = can[mode].get("points") or []
+    return out
+
+
+def stock_points(mode_dir, port):
+    """[(mode, points or None, points_x or None)] of the folder's .stock files; [] with an ``off`` file in it."""
+    out, can = [], (port.get("stock") or {}).get("modes") or {}
+    if not mode_dir or os.path.exists(os.path.join(mode_dir, "off")):
+        return out
+    for fn in stock_files(mode_dir, port):
+        with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
+            row = {k: v.strip() for _n, k, v in MJ.parse_cfg(f.read())}
+        if row.get("mode") not in can:
+            continue
+        if "points" in row:
+            out.append((row["mode"], int(re.sub(r"[,_]", "", row["points"])), None))
+        elif "points_x" in row:
+            out.append((row["mode"], None, float(row["points_x"])))
+    return out
+
+
+def _some(names, near):
+    """A few of *names* for a message: the ones closest to *near* first."""
+    close = difflib.get_close_matches(near.lower(), [n.lower() for n in names], 4, 0.5)
+    order = sorted(names, key=lambda n: (close.index(n.lower()) if n.lower() in close else len(close), n.lower()))
+    return ", ".join(order[:12]) + (", ..." if len(order) > 12 else "")
+
+
+def _stock_cannot(fn, seen, takes, sws, title):
+    """[problem] for what *takes* (a port's entry of the mode) leaves out; None: the mode takes everything."""
+    if takes is None:
+        return []
+    out, mode = [], seen["mode"][1]
+    for k in ("points", "points_x"):
+        if k in seen and not takes.get("points"):
+            out.append("%s:%d: %s: %s makes no awards of its own on %s; take the line out" % (
+                fn, seen[k][0], k, mode, title))
+    if "shots_off" in seen:
+        n, v = seen["shots_off"]
+        mine = takes.get("shots_off") or []
+        for w in v.replace(",", " ").split():
+            if mine == "*":
+                if w in sws and STOCK_NEVER.search(w):
+                    out.append("%s:%d: shots_off: %s is one of the machine's own switches, not a shot" % (fn, n, w))
+            elif (not sws or w in sws) and w not in mine:
+                out.append("%s:%d: shots_off: %s does not use %s (%s)" % (
+                    fn, n, mode, w, "it uses " + _some(mine, w) if mine else "PAD can't take a switch away from it"))
+    return out
+
+
 def check_stock(mode_dir, port):
-    """[problem] in the folder's .stock files, as padmodes_proc.load_stock reads them."""
+    """[problem] in the folder's .stock files, as the game's runtime reads them."""
     port = port or {}
     files = stock_files(mode_dir, port)
     out = []
+    can = None                                           # None: every mode takes every key (P-ROC, or no port)
+    if port and engine(port) != "proc":
+        can = (port.get("stock") or {}).get("modes")
+        if not can:
+            why = (port.get("stock") or {}).get("why") or "PAD can't change this game's own modes yet"
+            return ["%s: not used on %s: %s. Take the file out" % (fn, port.get("title", "this game"), why)
+                    for fn in files]
     if len(files) > MAX_STOCK:
         out.append("%d .stock files: the runtime takes %d" % (len(files), MAX_STOCK))
-    classes = set(port.get("game_modes") or ())
+    classes = set(can or port.get("game_modes") or ())
     sws = set(port.get("switches") or ())
     title = port.get("title", "this game")
+    first = {}
     for fn in files:
         with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
             rows = MJ.parse_cfg(f.read())
@@ -929,11 +1001,21 @@ def check_stock(mode_dir, port):
             out.append("%s: no mode = line: name one of the game's modes" % fn)
         elif classes and seen["mode"][1] not in classes:
             out.append("%s:%d: %s is not one of %s's modes (%s)" % (fn, seen["mode"][0], seen["mode"][1], title,
-                                                                 ", ".join(sorted(classes)[:12]) + ", ..."))
+                                                                 _some(classes, seen["mode"][1])))
+        elif seen["mode"][1] in first:
+            out.append("%s:%d: %s already changes %s; put both in one file" % (
+                fn, seen["mode"][0], first[seen["mode"][1]], seen["mode"][1]))
+        else:
+            first[seen["mode"][1]] = fn
+            out.extend(_stock_cannot(fn, seen, (can or {}).get(seen["mode"][1]), sws, title))
         if "points" in seen:
             n, v = seen["points"]
             if not v.replace(",", "").replace("_", "").isdigit() or int(v.replace(",", "").replace("_", "")) <= 0:
                 out.append("%s:%d: points must be a whole number above 0" % (fn, n))
+            else:
+                most = (port.get("stock") or {}).get("points_max")
+                if most and int(v.replace(",", "").replace("_", "")) > most:
+                    out.append("%s:%d: points: the most is %d on %s" % (fn, n, most, title))
         if "points_x" in seen:
             n, v = seen["points_x"]
             try:
@@ -941,6 +1023,10 @@ def check_stock(mode_dir, port):
                     raise ValueError
             except ValueError:
                 out.append("%s:%d: points_x must be a number above 0 (2, 1.5, 0.5)" % (fn, n))
+            else:
+                most = (port.get("stock") or {}).get("points_x_max")
+                if most and float(v) > most:
+                    out.append("%s:%d: points_x: the most is %d on %s" % (fn, n, most, title))
         if "shots_off" in seen:
             n, v = seen["shots_off"]
             for w in v.replace(",", " ").split():
@@ -999,7 +1085,7 @@ def check_modes(mode_dir, port=None, blocks=True):
                 title[k] = title[k] + "\n" + v if k == "setting" and title.get(k) else v     # PAD-2367
     problems.extend(MJ.attract_file_problems(mode_dir, attract, attract_exts(port)))
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
-    stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed (P-ROC)
+    stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed
     problems.extend(check_stock(mode_dir, port))
     if not files and not stocks and not attract and not MJ.access_on(mode_dir) and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
                                             for n in (FEED_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG)):   # feed, clips or light shows alone
@@ -1308,6 +1394,9 @@ def pad_files(mode_dir, port, watch=None):
             out.append(("pad_blocks.gd", os.path.join(GODOT, "pad_blocks.gd"), 0o644))
         if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):      # PAD-2358: light shows
             out.append(("lightshow.gd", os.path.join(GODOT, "lightshow.gd"), 0o644))
+        if stock_files(mode_dir, port):                # PAD-2368: the game's own modes, changed
+            out += [("pad_stock.gd", os.path.join(GODOT, "pad_stock.gd"), 0o644),
+                    ("stock.json", json.dumps(stock_wraps(mode_dir, port), indent=1).encode("utf-8"), 0o644)]
     elif engine(port) == "proc":
         # a package: procgame's get_class imports pad.padmodes_proc from the game's folder
         out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644),
@@ -1451,7 +1540,7 @@ def build_prg_of(prg, modes, port, mode_dir=None, watch=None):
     if sounds is not None:
         title = next((m["_title"] for m in modes if m.get("_title") is not None), None) or _title_of(mode_dir)
     try:
-        return ph().build_prg(ph().stock_of(prg), modes, port, title=title, sounds=sounds)
+        return ph().build_prg(ph().stock_of(prg), modes, port, title=title, sounds=sounds, own=stock_points(mode_dir, port))
     except ph().Refused as e:
         raise Refused(str(e))
 

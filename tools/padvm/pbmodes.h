@@ -524,6 +524,9 @@ static void pbs_mus_loaded(void *m, const char *file);
 static void *pbs_mus_play(void *m);
 static void ps_load(void);
 
+static uint8_t *pm_near_page(uintptr_t lo, uintptr_t hi, long pg);
+#include "pb_stock.h"                    /* PAD-2368: the game's own modes, .stock files */
+
 /* $PADVM_DIR/padmodes.cfg -> PM; role 1 checks the program and finds the game's places */
 static void pm_init(void)
 {
@@ -622,7 +625,8 @@ static void pm_init(void)
             int off2 = 0;
             unsigned long x;
             while (PM.ncalls < PM_CALLS && sscanf(v, "%lx%n", &x, &off2) == 1) { PM.calls[PM.ncalls++] = x; v += off2; }
-        } else if (gt_cfg(k, v, m ? PM.n - 1 : -1)) continue;     /* PAD-2367 */
+        } else if (own_cfg(k, v)) continue;                       /* PAD-2368 */
+        else if (gt_cfg(k, v, m ? PM.n - 1 : -1)) continue;     /* PAD-2367 */
         else if (!strcmp(k, "mode")) {
             if (PM.n >= PM_MAX) { m = NULL; continue; }
             m = &PM.m[PM.n++];
@@ -748,7 +752,7 @@ static void pm_init(void)
     free(ln);
     fclose(f);
     /* PAD-2120: the feed alone; PAD-2134: vidprog draws the settings page's Music Mode rows, so sounds keep it on */
-    if (!PM.n && (role == 2 ? !pbs_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d))) {
+    if (!PM.n && (role == 2 ? !pbs_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d) && !own_wanted())) {
         say("modes: %s has no modes", p);
         return;
     }
@@ -865,6 +869,7 @@ static void pm_init(void)
     PM.on = 1;
     pm_place_hook();
     pm_saved_hook();                                              /* PAD-2366 */
+    own_arm(bias);                                                /* PAD-2368 */
     pb_feed_arm(d);                                               /* PAD-2120: the score feed, when scorefeed.cfg asks */
     pbl_load();                                                   /* PAD-2139: the light shows, when lights.show is here */
     say("modes: %d mode%s for this game (%s board)%s", PM.n, PM.n == 1 ? "" : "s", PM.fast ? "a FAST" : "PB's I/O",
@@ -2835,6 +2840,7 @@ static void pm_tick(void)
     if (!PM.on || role != 1 || pm_busy) return;
     pm_busy = 1;
     pbl_tick();                                                   /* PAD-2139 */
+    own_tick();                                                   /* PAD-2368 */
     if (vm_done_mode >= 0) {                                       /* PAD-2037: a mode's video mode is over */
         int i = vm_done_mode, won = vm_done_result == 1;
         long pts = vm_done_pts;

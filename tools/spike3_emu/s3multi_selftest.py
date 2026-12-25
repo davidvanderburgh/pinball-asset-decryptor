@@ -117,8 +117,8 @@ def make_card(work, name, seed, version, key):
                     f.write(rng.randbytes(700000))
         elif part == 6:
             games_tree(tree, seed, version, COMMON)
-        loop = run(["losetup", "-f", "--show", "-o", str(AT[part] * 512 if part != 5 else (P4 + 1) * 512),
-                    "--sizelimit", str(SEG + size), path]).decode().strip()
+        loop = mk._free_loop(["-o", str(AT[part] * 512 if part != 5 else (P4 + 1) * 512),
+                              "--sizelimit", str(SEG + size), path], path)
         dm = "s3self_%d_%d_%s" % (os.getpid(), part, os.path.basename(loop))
         try:
             run(["cryptsetup", "luksFormat", "-q", "--type", "luks2", "--cipher", "aes-xts-plain64", "--key-size",
@@ -244,8 +244,7 @@ class Bench:
     def fsck(self, card):
         from pinball_decryptor.core import dmcrypt
         c = mk.Card(card, self.keyfile)
-        loop = run(["losetup", "-f", "--show", "-r", "-o", str(c.part_offset), "--sizelimit", str(c.part_bytes),
-                    card]).decode().strip()
+        loop = mk._free_loop(["-r", "-o", str(c.part_offset), "--sizelimit", str(c.part_bytes), card], card)
         name = "s3self_fsck_%d_%s" % (os.getpid(), os.path.basename(loop))
         try:
             dmcrypt.open_crypt(name, loop, c.segment_offset // 512, (c.part_bytes - c.segment_offset) // 512, c.key,
@@ -305,6 +304,79 @@ class Bench:
             os.unlink(os.path.join(m, "pad", mk.HASHES))
         rc, out = self.verify(card)
         assert rc == 0 and "contents: not checked" in out, out
+
+    def test_check_record(self):
+        """PAD-2458: a card copied to a Windows drive (played here) is checked against the record of what was
+        written: it catches what the full check does, and is never believed about a card that changed."""
+        mk.AS_WINDOWS = True
+        more = ("--workdir", os.path.join(self.work, "wd-record"))
+        quick, full = "all as it was written", "all as they were written"
+        card = self.build("m-record.raw", [self.a1, self.b], *more)
+        rec = card + mk.CHECK_SUFFIX
+        assert os.listdir(more[1]) == [], "nothing is left where the card was put together"
+        with open(rec, encoding="utf-8") as f:
+            text = f.read()
+        rc, out = self.verify(card)
+        assert rc == 0 and quick in out and full not in out and "system p" not in out, out
+        with self.mounted(card) as m:
+            at = {n: mk._first_block(os.path.join(m, "pad", n)) for n in ("img0/alpha/image.bin", "img1/bravo/scenes/7")}
+        c, st = mk.Card(card, self.keyfile), os.stat(card)
+        areas = mk.system_pieces(card, mk.used_pieces(card, mk._key_source(self.keyfile, card)))
+        spots = [(c.part_offset + c.segment_offset + v + 5, k.split("/")[0] + " contents") for k, v in at.items()]
+        spots += [(512 + 2 * MB, "system p1"), (512 + 9 * MB, "system p1"), (areas["p2"][-1][0] + 1000, "system p2")]
+        for off, what in spots:                  # one byte, the file's time put back: the disk's own fault
+            with open(card, "r+b") as f:
+                f.seek(off)
+                was = f.read(1)
+                f.seek(off)
+                f.write(bytes([was[0] ^ 1]))
+            os.utime(card, ns=(st.st_atime_ns, st.st_mtime_ns))
+            rc, out = self.verify(card)
+            assert rc == 1 and "DIFFER from what was written" in out, (what, out)
+            assert "contents, " in out.splitlines()[-1] and what in out.splitlines()[-1], (what, out)
+            with open(card, "r+b") as f:
+                f.seek(off)
+                f.write(was)
+            os.utime(card, ns=(st.st_atime_ns, st.st_mtime_ns))
+        assert quick in self.verify(card)[1]
+        # another time, another size on record, another build, rubbish: every file is read, as ever
+        doc = json.loads(text)
+        for bad in (dict(doc, mtime_ns=1), dict(doc, size=1), dict(doc, build_id="x"), dict(doc, format=99),
+                    dict(doc, pieces=[[1]]), dict(doc, pieces=[]), [], None):
+            with open(rec, "w", encoding="utf-8") as f:
+                f.write("{" if bad is None else json.dumps(bad))
+            rc, out = self.verify(card)
+            assert rc == 0 and quick not in out and out.count(full) == 2 and out.count("system p") == 2, out
+        with open(rec, "w", encoding="utf-8") as f:
+            f.write(text)
+        # a menu written into the card ends the record; an update by copy makes a new one
+        self.ok("inject", "--card", card, "--selector-dir", self.sel, "--keyfile", self.keyfile)
+        assert not os.path.exists(rec)
+        self.holds(card, [self.a1, self.b])
+        self.ok(*self.update_args(card, [self.a2, self.b, self.c]), *more)
+        assert os.listdir(more[1]) == []
+        rc, out = self.verify(card)
+        assert rc == 0 and quick in out and full not in out, out
+        os.unlink(rec)
+        self.holds(card, [self.a2, self.b, self.c])
+        # a finished card that is not what was meant to be on it never leaves the Linux side
+        real = mk.copy_tree
+        mk.copy_tree = lambda *a: dict(real(*a), game="-> elsewhere")
+        try:
+            rc, out = self.tool("build", *self.images([self.a1, self.b]), "--out", card + ".2", "--selector-dir",
+                                self.sel, "--keyfile", self.keyfile, *more)
+        finally:
+            mk.copy_tree = real
+        assert rc and not os.path.exists(card + ".2") and os.listdir(more[1]) == [], out
+        # no room to put the sources beside the card: read where they are
+        real, mk.staging = mk.staging, lambda *a: {}
+        try:
+            card = self.build("m-record-direct.raw", [self.a1, self.b], *more)
+        finally:
+            mk.staging = real
+        assert quick in self.verify(card)[1]
+        os.unlink(card + mk.CHECK_SUFFIX)
+        self.holds(card, [self.a1, self.b])
 
     def test_update(self):
         """Only what changed is written; the machine's own partitions are not touched."""
@@ -515,7 +587,7 @@ def main():
         t = time.time()
         Bench(work)
         print("cards made in %.0f s" % (time.time() - t), flush=True)
-        names = [n for n in ("killed", "build", "compact", "check_catches", "update", "beside", "extract", "old_leftovers",
+        names = [n for n in ("killed", "build", "compact", "check_catches", "check_record", "update", "beside", "extract", "old_leftovers",
                              "test_entry")
                  if not a.only or n in a.only.split(",")]
         # each in a process of its own, side by side

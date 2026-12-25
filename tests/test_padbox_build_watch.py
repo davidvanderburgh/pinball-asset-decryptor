@@ -140,3 +140,85 @@ def test_lines_outside_a_build_change_nothing():
     for line in ("#6 [2/6] RUN apt-get", "[box] starting",
                  "[box] still building the emulator container: 2 min so far"):
         assert core.box_build_line(line, st) is None
+
+
+# ------------------------------------------- the ready-made image (PAD-2460)
+
+def _run_start(pull, args="watch.sh 30", env=""):
+    """padbox.sh with no image on the machine; *pull* is what the stand-in's
+    ``docker pull`` does.  Stops at the first ``docker run``."""
+    with open(BOX, "rb") as fh:
+        body = fh.read().decode("utf-8")
+    prelude = "\n".join([
+        "set -- %s" % args,
+        "export PAD_BOX_TICK_S=1 PAD_BOX_SILENT_S=3 PAD_BOX_PULL_S=4 PAD_AUDIO=0 BOX_FMT_WAIT=1 HOME=$(mktemp -d) %s" % env,
+        'HAVE=$HOME/have; LOG=$HOME/log; : > "$LOG"',
+        """trap 'echo "--LOG--"; cat "$LOG"; rm -rf "$HOME"' EXIT""",
+        "docker() {",
+        '  echo "DOCKER $*" >> "$LOG"',
+        '  case "$1" in',
+        '    image) [ -f "$HAVE" ] ;;',
+        "    pull) %s ;;" % pull,
+        '    tag|build) touch "$HAVE" ;;',
+        '    images) printf "%s\\n" pad-spike2-emu:c1 "$IMAGE"'
+        ' "localhost/$IMAGE" localhost/pad-spike2-emu:c1 ;;',
+        "    run) echo RAN; exit 0 ;;",
+        "    *) return 0 ;;",
+        "  esac",
+        "}",
+        "",
+    ])
+    out = subprocess.run(["bash", "-s"], input=(prelude + body).encode("utf-8"),
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         timeout=90).stdout.decode("utf-8", "replace")
+    said, _, log = out.partition("--LOG--")
+    return said, [ln[7:] for ln in log.splitlines() if ln.startswith("DOCKER ")]
+
+
+def _did(calls, verb):
+    return [c for c in calls if c.split()[0] == verb]
+
+
+@needs_bash
+def test_the_container_is_downloaded_not_built():
+    said, calls = _run_start("echo 'abc: Pulling fs layer'; return 0")
+    assert "[box] downloading the emulator container" in said, said
+    assert not _did(calls, "build"), calls
+    pulled = _did(calls, "pull")
+    assert len(pulled) == 1, calls
+    assert re.search(r"ghcr\.io/davidvanderburgh/pad-spike2-emu:c\d+$",
+                     pulled[0]), pulled
+    # older images go, this one stays, also under Podman's localhost/ name
+    gone = {c.split()[-1] for c in _did(calls, "rmi")}
+    assert {"pad-spike2-emu:c1", "localhost/pad-spike2-emu:c1"} <= gone
+    now = pulled[0].rsplit("/", 1)[1]
+    assert not gone & {now, "localhost/" + now}, gone
+
+
+@needs_bash
+@pytest.mark.parametrize("pull", ["return 1", "exec sleep 60"])
+def test_a_download_that_fails_or_hangs_builds_as_before(pull):
+    said, calls = _run_start(pull)
+    assert _did(calls, "pull") and _did(calls, "build"), (said, calls)
+    assert "[box] building pad-spike2-emu:" in said
+
+
+@needs_bash
+def test_a_picked_image_is_never_downloaded():
+    said, calls = _run_start("return 0", env="PAD_BOX_IMAGE=mine:1")
+    assert not _did(calls, "pull") and _did(calls, "build"), (said, calls)
+
+
+def test_the_label_and_its_tooltip_say_download_while_it_downloads():
+    st = {}
+    say = core.box_build_line
+    assert say("[box] downloading the emulator container (once per app "
+               "update that changes it)", st) == \
+        "Downloading the emulator container…"
+    assert "downloaded" in core.box_explain(st)
+    assert say("[box] still downloading the emulator container: 2 min so far",
+               st) == "Downloading the emulator container (2 min)"
+    # ...and when that did not work, the build takes the label over
+    assert say("[box] building pad-spike2-emu:c1 (first time takes a few "
+               "minutes)", st) == "Building the emulator container…"
+    assert "being built" in core.box_explain(st)

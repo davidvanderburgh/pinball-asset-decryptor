@@ -55,6 +55,7 @@ Only the keys in KEYS run here; any other JJP key is refused by name with its re
 scale and rounds it (Scooby-Doo: x10, to 100): the port report says so, the build writes the
 scale into title.cfg for the runtime, and points the game would round are refused here.
 """
+import difflib
 import argparse
 import collections
 import importlib.util
@@ -886,30 +887,66 @@ def not_on_screen(k, port, v=""):
     return None
 
 
-# ============================================================================ .stock (PAD-2155)
-#: a P-ROC game's .stock keys (padmodes_proc.load_stock); JJP's other two need its engine's own hooks
+# ============================================================================ .stock (PAD-2155, PAD-2368)
+#: the .stock keys of every engine here (padmodes_proc.load_stock, PadStock.cs ...); JJP's other two need its
+#: engine's own hooks.  A P-ROC game takes all of them on all its modes; any other game's port says in "stock"
+#: which mode takes which: {"modes": {name: {"points": true, "shots_off": [switches] or "*"}}}, or {"why": reason}
 STOCK_KEYS = ("mode", "points", "points_x", "shots_off")
 STOCK_JJP_ONLY = ("seconds", "shots_add")
 MAX_STOCK = 32
 
 
 def stock_files(mode_dir, port):
-    """The folder's .stock files the runtime reads (P-ROC games only; other engines leave them be)."""
-    if engine(port or {}) != "proc" or not os.path.isdir(mode_dir):
+    """The folder's .stock files, on every engine: check_stock says which ones this game can't use."""
+    if not os.path.isdir(mode_dir):
         return []
     return sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
 
 
+def _some(names, near):
+    """A few of *names* for a message: the ones closest to *near* first."""
+    close = difflib.get_close_matches(near.lower(), [n.lower() for n in names], 4, 0.5)
+    order = sorted(names, key=lambda n: (close.index(n.lower()) if n.lower() in close else len(close), n.lower()))
+    return ", ".join(order[:12]) + (", ..." if len(order) > 12 else "")
+
+
+def _stock_cannot(fn, seen, takes, sws, title):
+    """[problem] for what *takes* (a port's entry of the mode) leaves out; None: the mode takes everything."""
+    if takes is None:
+        return []
+    out, mode = [], seen["mode"][1]
+    for k in ("points", "points_x"):
+        if k in seen and not takes.get("points"):
+            out.append("%s:%d: %s: %s makes no awards of its own on %s; take the line out" % (
+                fn, seen[k][0], k, mode, title))
+    if "shots_off" in seen and takes.get("shots_off") != "*":
+        n, v = seen["shots_off"]
+        mine = takes.get("shots_off") or []
+        for w in v.replace(",", " ").split():
+            if (not sws or w in sws) and w not in mine:
+                out.append("%s:%d: shots_off: %s does not use %s (%s)" % (
+                    fn, n, mode, w, "it uses " + _some(mine, w) if mine else "PAD can't take a switch away from it"))
+    return out
+
+
 def check_stock(mode_dir, port):
-    """[problem] in the folder's .stock files, as padmodes_proc.load_stock reads them."""
+    """[problem] in the folder's .stock files, as the game's runtime reads them."""
     port = port or {}
     files = stock_files(mode_dir, port)
     out = []
+    can = None                                           # None: every mode takes every key (P-ROC, or no port)
+    if port and engine(port) != "proc":
+        can = (port.get("stock") or {}).get("modes")
+        if not can:
+            why = (port.get("stock") or {}).get("why") or "PAD can't change this game's own modes yet"
+            return ["%s: not used on %s: %s. Take the file out" % (fn, port.get("title", "this game"), why)
+                    for fn in files]
     if len(files) > MAX_STOCK:
         out.append("%d .stock files: the runtime takes %d" % (len(files), MAX_STOCK))
-    classes = set(port.get("game_modes") or ())
+    classes = set(can or port.get("game_modes") or ())
     sws = set(port.get("switches") or ())
     title = port.get("title", "this game")
+    first = {}
     for fn in files:
         with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
             rows = MJ.parse_cfg(f.read())
@@ -925,7 +962,13 @@ def check_stock(mode_dir, port):
             out.append("%s: no mode = line: name one of the game's modes" % fn)
         elif classes and seen["mode"][1] not in classes:
             out.append("%s:%d: %s is not one of %s's modes (%s)" % (fn, seen["mode"][0], seen["mode"][1], title,
-                                                                 ", ".join(sorted(classes)[:12]) + ", ..."))
+                                                                 _some(classes, seen["mode"][1])))
+        elif seen["mode"][1] in first:
+            out.append("%s:%d: %s already changes %s; put both in one file" % (
+                fn, seen["mode"][0], first[seen["mode"][1]], seen["mode"][1]))
+        else:
+            first[seen["mode"][1]] = fn
+            out.extend(_stock_cannot(fn, seen, (can or {}).get(seen["mode"][1]), sws, title))
         if "points" in seen:
             n, v = seen["points"]
             if not v.replace(",", "").replace("_", "").isdigit() or int(v.replace(",", "").replace("_", "")) <= 0:
@@ -995,7 +1038,7 @@ def check_modes(mode_dir, port=None, blocks=True):
                 title[k] = title[k] + "\n" + v if k == "setting" and title.get(k) else v     # PAD-2367
     problems.extend(MJ.attract_file_problems(mode_dir, attract, attract_exts(port)))
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
-    stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed (P-ROC)
+    stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed
     problems.extend(check_stock(mode_dir, port))
     if not files and not stocks and not attract and not MJ.access_on(mode_dir) and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
                                             for n in (FEED_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG)):   # feed, clips or light shows alone

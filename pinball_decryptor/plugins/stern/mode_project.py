@@ -163,6 +163,7 @@ class TitleProfile:
     wizard_lights: tuple = ()        # PAD-473: the names of those a mode can light for it (the rest are started)
     wizard_claims: bool = False      # PAD-457: one a mode hands out is its mode's: the game's own lighting leaves it
     white_shots: tuple = ()          # PAD-733: the shots whose inserts are all one light (white only: no colour shows)
+    one_colour: tuple = ()           # PAD-2521: the names in `inserts` that are one light each (On / Off, no colour)
     inserts: tuple = ()              # PAD-503: the names of every insert the port names a mode can light (a villain's
     #                                  on Bond's Right ramp, shot or not); () = none it can light on this title
     status_bar: bool = False         # PAD-521: the port names the game's own status bar (`site status_bar`): a mode's
@@ -3605,6 +3606,7 @@ def profile_from_port(path):
         lamps=_lit_inserts(port) if key in LAMPS_PROVEN else 0,
         inserts=_named_inserts(port) if key in LAMPS_PROVEN else (),       # PAD-503
         white_shots=_white_shots(port) if key in LAMPS_PROVEN else (),     # PAD-733
+        one_colour=_one_colour(port) if key in LAMPS_PROVEN else (),       # PAD-2521
         light_route=light_route,
         bank_tree=measured.get("bank_tree", "auto_loaded"),
         hud_tree=measured.get("hud_tree", "auto_loaded"),
@@ -3941,6 +3943,13 @@ def _named_inserts(port):
         if name and "," not in name and name not in out:
             out.append(name)
     return tuple(out)
+
+
+def _one_colour(port):
+    """PAD-2521: the :func:`_named_inserts` whose every `lamp` line is ONE light (one id): the board gives it a level
+    and no colour, so a block only turns it on or off."""
+    rgb = {name for name, ids, _mask in port.get("lamp", ()) if sum(1 for i in ids if i) > 1}
+    return tuple(n for n in _named_inserts(port) if n not in rgb)
 
 
 def _white_shots(port):

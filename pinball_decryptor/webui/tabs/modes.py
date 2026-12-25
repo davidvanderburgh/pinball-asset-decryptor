@@ -5535,6 +5535,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                 "wizard_claims": bool(getattr(p, "wizard_claims", False)) if p is not None else False,
                 # PAD-503: the inserts a Light the mode at block may light beside its shot's (a villain's)
                 "inserts": list(getattr(p, "inserts", ()) or ()) if p is not None else [],
+                # PAD-2521: the shots and the named lights of one color: a block turns them on or off, no color
+                "one_colour_shots": list(getattr(p, "white_shots", ()) or ()) if p is not None else [],
+                "one_colour": list(getattr(p, "one_colour", ()) or ()) if p is not None else [],
                 # PAD-615: the game's challenges a script may take the place of ([] = none on this game)
                 "challenges": (list(getattr(p, "challenges", ()) or ())
                                + ([BM.CHALLENGE_NEW] if getattr(p, "challenge_menu", 0) else [])) if p is not None else [],
@@ -5643,7 +5646,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         problems = BM.problems(program, folder=folder, modes=modes, marks=pm, **BM.card_checks(p))   # PAD-658: one list
         if self._code_slug and self.project() and self._blocks_own_challenge(program):   # PAD-615 round 3
             problems += self._own_challenge_problems(blocks=(self._code_slug, program)).get(self._code_slug, [])
-        nm = BM.note_marks(program, getattr(p, "white_shots", ()) if p is not None else ())   # PAD-733, PAD-2223
+        nm = BM.note_marks(program)                                                           # PAD-2223
         if modes and any(m["text"] == BM.NOTHING_STARTS for m in nm) \
                 and BM.started_by(self.project(), modes, self._code_slug):   # PAD-2304: another of the modes starts it
             nm = [m for m in nm if m["text"] != BM.NOTHING_STARTS]

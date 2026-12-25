@@ -66,8 +66,43 @@ def needs_ffmpeg(src_fmt, tgt_fmt):
     return src_fmt["framerate"] != tgt_fmt["framerate"]
 
 
+def _convert_samples_numpy(raw, src_sw, src_ch, tgt_sw, tgt_ch):
+    """The PCM conversion of :func:`convert_wav_python` in numpy, sample for
+    sample the same.  None when numpy is missing or a format is not covered,
+    and the plain loops do it."""
+    try:
+        import numpy as np
+    except Exception:
+        return None
+    if (src_sw not in (1, 2, 3, 4) or tgt_sw not in (1, 2, 3, 4)
+            or len(raw) % (src_sw * src_ch)):
+        return None
+    data = np.frombuffer(raw, dtype=np.uint8)
+    if src_sw == 1:
+        s = ((data.astype(np.int32) - 128) << 8).astype('<i2')
+    else:
+        # The top 16 bits of a little-endian sample are its last two bytes.
+        s = np.frombuffer(data.reshape(-1, src_sw)[:, -2:].tobytes(), '<i2')
+
+    if src_ch == 1 and tgt_ch == 2:
+        s = np.repeat(s, 2)
+    elif src_ch > 2 and tgt_ch == 2:
+        s = s.reshape(-1, src_ch)[:, :2].reshape(-1)
+    elif src_ch >= 2 and tgt_ch == 1:
+        pair = s.reshape(-1, src_ch)[:, :2].astype(np.int32)
+        s = (pair.sum(axis=1) >> 1).astype('<i2')       # floor, as // does
+
+    if tgt_sw == 1:
+        return ((s.astype(np.int32) >> 8) + 128).astype(np.uint8).tobytes()
+    if tgt_sw == 2:
+        return s.astype('<i2').tobytes()
+    out = np.zeros((s.size, tgt_sw), dtype=np.uint8)
+    out[:, -2:] = np.frombuffer(s.tobytes(), np.uint8).reshape(-1, 2)
+    return out.tobytes()
+
+
 def convert_wav_python(data, src_fmt, tgt_fmt):
-    """Convert WAV data in-memory using pure Python.
+    """Convert WAV data in-memory, without ffmpeg.
 
     Handles bit-depth (8/24/32 -> target) and channel (mono<->stereo) changes.
     Returns converted WAV bytes, or None if sample rate differs (needs ffmpeg).
@@ -79,12 +114,29 @@ def convert_wav_python(data, src_fmt, tgt_fmt):
     with wave.open(io.BytesIO(data), "rb") as w:
         raw = w.readframes(w.getnframes())
 
-    nframes = src_fmt["nframes"]
     src_sw = src_fmt["sampwidth"]
     src_ch = src_fmt["nchannels"]
     tgt_sw = tgt_fmt["sampwidth"]
     tgt_ch = tgt_fmt["nchannels"]
 
+    out_raw = _convert_samples_numpy(raw, src_sw, src_ch, tgt_sw, tgt_ch)
+    if out_raw is None:
+        out_raw = _convert_samples_plain(
+            raw, src_sw, src_ch, tgt_sw, tgt_ch)
+    if out_raw is None:
+        return None
+
+    out_buf = io.BytesIO()
+    with wave.open(out_buf, "wb") as w:
+        w.setnchannels(tgt_ch)
+        w.setsampwidth(tgt_sw)
+        w.setframerate(tgt_fmt["framerate"])
+        w.writeframes(out_raw)
+    return out_buf.getvalue()
+
+
+def _convert_samples_plain(raw, src_sw, src_ch, tgt_sw, tgt_ch):
+    """The same conversion one sample at a time, where there is no numpy."""
     # --- Step 1: Normalize to array of 16-bit signed samples ---
     # (intermediate representation — we'll convert to target bit-depth after)
     if src_sw == 1:
@@ -159,14 +211,7 @@ def convert_wav_python(data, src_fmt, tgt_fmt):
     else:
         return None
 
-    # --- Step 4: Write output WAV ---
-    out_buf = io.BytesIO()
-    with wave.open(out_buf, "wb") as w:
-        w.setnchannels(tgt_ch)
-        w.setsampwidth(tgt_sw)
-        w.setframerate(tgt_fmt["framerate"])
-        w.writeframes(out_raw)
-    return out_buf.getvalue()
+    return out_raw
 
 
 # ------------------------------------------------------------------

@@ -60,13 +60,13 @@ def test_a_missing_rig_says_so_and_greys_start(tmp_path):
         assert "tools/dp_emu" in s["note"]
 
 
-def test_off_windows_it_says_windows_only(monkeypatch, tmp_path):
+def test_on_a_linux_desktop_it_says_where_it_runs(monkeypatch, tmp_path):
     from pinball_decryptor.webui import emulate_dp_core as core
     monkeypatch.setattr(core, "rig_available", lambda: True)
     monkeypatch.setattr(core, "platform_ok", lambda: False)
     with web_app(tmp_path, mfr="dp") as w:
         s = w.state(NS)
-        assert not s["go_enabled"] and "Windows only" in s["note"]
+        assert not s["go_enabled"] and "on Windows and on a Mac" in s["note"]
 
 
 def test_the_repo_rig_is_complete():

@@ -131,6 +131,11 @@ this slot's `PB_MARK`.
   wrappers (by `ns.pid`): they carry no `PB_MARK`, and once their programs
   were killed they sat stopped with zombies under them, one pair per run.
 
+## On a Mac (PAD-2501)
+
+The app runs these same scripts in a container there: see
+[tools/rigbox](../rigbox/README.md).
+
 ## Not done yet
 
 * The main toy (helicopter/minigun motors, `TOY *` position switches) is

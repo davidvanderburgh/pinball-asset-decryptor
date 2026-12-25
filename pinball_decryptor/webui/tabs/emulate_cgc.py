@@ -30,6 +30,7 @@ from pinball_decryptor.webui import rig as _rig
 from .. import compat
 from ...core import rigslot, runtime, timesync
 from .. import emulate_cgc_core as cgc
+from .. import macbox
 from .. import runtime_prompt as _runtime_ui
 from ...plugins.cgc.boot_steps import CgcBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
@@ -106,8 +107,8 @@ class EmulateCGCTab(RigTabMixin, TabService):
                     "incomplete.")
         elif not cgc.platform_ok():
             ok = False
-            note = ("The Chicago Gaming emulator runs through WSL, so it is "
-                    "available on Windows only.")
+            note = ("The Chicago Gaming emulator runs on Windows and on "
+                    "a Mac. It does not run on a Linux computer.")
         else:
             note = ""
         self.set(intro=INTRO, file_tip=FILE_TIP, volume_tip=VOLUME_TIP,
@@ -261,7 +262,8 @@ class EmulateCGCTab(RigTabMixin, TabService):
     def setup(self):
         """Set up emulator…: install or update the app's own Linux (the
         shared runtime_prompt ladder, with its consent for a replace)."""
-        if self._setting_up or rig_off() or not cgc.platform_ok():
+        if (self._setting_up or rig_off() or cgc.in_box()
+                or not cgc.platform_ok()):
             return False
         if self._busy or self._last_up:
             self._log("CGC: the game is running - stop it first.")
@@ -488,6 +490,17 @@ class EmulateCGCTab(RigTabMixin, TabService):
             cmd += ["--table", table]
         return cmd
 
+    def _box_window_cmd(self, info):
+        """The same window on a Mac: opened in the container, beside the
+        game.  None when no game is running."""
+        table = (info or {}).get("switches_json")
+        if not table:
+            return None
+        kind = info.get("_kind") or self._kind
+        return cgc.rig_cmd("playfield", "--slot", info.get("slot") or "0",
+                           "--rig", kind, "--table", table, kind=kind,
+                           env=["PAD_AUDIO_CTL=%s" % audio_ctl_file()])
+
     def _open_switches(self, info=None):
         if rigslot.hidden():
             # a session's app runs hidden: no window on the desktop, this
@@ -495,6 +508,11 @@ class EmulateCGCTab(RigTabMixin, TabService):
             self._log("CGC: a hidden run opens no playfield window "
                       "(PAD_HIDDEN=0 in this app's environment shows it).")
             return False
+        if cgc.in_box():
+            if info is None or not info.get("switches_json"):
+                info = self._read_status()
+            return macbox.open_screen(self._log, "CGC", "cgc",
+                                      self._box_window_cmd(info))
         if self._sw_proc is not None and self._sw_proc.poll() is None:
             return True
         if info is None or not info.get("switches_json"):
@@ -600,6 +618,8 @@ class EmulateCGCTab(RigTabMixin, TabService):
                 self._log("CGC: starting %s (a first start unpacks the game; "
                           "then it loads in under a minute)."
                           % os.path.basename(path))
+                if cgc.in_box():
+                    self._log("CGC: " + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
                 for kind in kinds:
                     self._kind = kind
@@ -712,7 +732,8 @@ class EmulateCGCTab(RigTabMixin, TabService):
         ready = up and info.get("attract") == "1"
         label, hint = cgc.state_text(info)
         tone = "ok" if ready else (
-            "warn" if label == "WSL not answering" else "")
+            "warn" if label in ("WSL not answering", "Docker not answering")
+            else "")
         rss = int(info.get("rss_kb") or 0)
         secs = int(info.get("uptime_s") or 0)
         name = info.get("title_name") or (

@@ -249,7 +249,7 @@ def _mac_emulator(mfr):
         return False
     if not hasattr(core, "platform_ok"):
         return False
-    with mock.patch.object(core.sys, "platform", "darwin"):
+    with mock.patch.object(sys, "platform", "darwin"):
         return bool(core.platform_ok())
 
 

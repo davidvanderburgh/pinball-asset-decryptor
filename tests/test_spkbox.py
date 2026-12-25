@@ -128,6 +128,20 @@ def test_a_start_runs_an_idle_amd64_box_then_watch_sh_inside_it():
 
 
 @needs_bash
+def test_try_its_folder_is_copied_into_the_box():
+    """PAD-2501: the Modes tab names a folder on the Mac, which the box has not
+    got; Try it on a Mac played the stock game."""
+    rc, text = _box("home/dev", 'watch.sh "$W/home/games/ac-gamecode.pkg"',
+                    env='SPK_PAD_OVERLAY="$W/home/games"')
+    assert rc == 0, text
+    log = text.split("--LOG--", 1)[1]
+    copy = [ln for ln in _lines(log, "DOCKER exec ") if "tar --no-same" in ln]
+    watch = [ln for ln in _lines(log, "DOCKER exec ") if "watch.sh" in ln]
+    assert len(copy) == 1 and "/pad/in/overlay" in copy[0]
+    assert "-e SPK_PAD_OVERLAY=/pad/in/overlay" in watch[0]
+
+
+@needs_bash
 def test_a_failed_start_removes_the_box():
     rc, text = _box("home/dev", 'watch.sh "$W/home/games/ac-gamecode.pkg"',
                     env="FAKE_RC=6")

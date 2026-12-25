@@ -10088,8 +10088,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     comp_prof = _comp_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     _comp_on = comp_prof is not None
     # PAD-1204: the score feed - scorefeed.cfg beside the runtime (the modes' delivery)
-    feed_prof, feed_url = _feed_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
-    _feed_on = bool(feed_url)
+    feed_prof, feed_url, feed_lights = _feed_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
+    _feed_on = bool(feed_url or feed_lights)
     # PAD-1280: the owner's records on the game's high scores - records.cfg beside the runtime (the modes' delivery)
     rec_prof, rec_list = _records_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     _rec_on = bool(rec_list)
@@ -10137,7 +10137,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # whether they go on)
         acc_prof, acc_preset, _acc_spoken, _acc_captions, _acc_on = None, "", False, False, False
         cabs_prof, cabs_shows, _cabs_on = None, [], False
-        feed_prof, feed_url, _feed_on = None, "", False
+        if feed_lights:     # PAD-2465
+            log("Room lights: left out of this build: they are for Spike 2 games for now.", "warning")
+        feed_prof, feed_url, feed_lights, _feed_on = None, "", None, False
         stime_lines, stime_prof, _stime_on = [], None, False
         rec_prof, rec_list, _rec_on = None, [], False
 
@@ -12188,6 +12190,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 else "Expression lights" if _cabs_on
                 else "Prolonged Competition" if _comp_on
                 else "High score records" if _rec_on and not _feed_on and not _stime_on   # PAD-1280
+                else "Room lights" if feed_lights and not feed_url and not _stime_on   # PAD-2465
                 else "Score feed" if _feed_on and not _stime_on
                 else "Image sets" if _scenes_on and not _stime_on
                 else "Screen times" if _stime_on
@@ -12229,7 +12232,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                          if _acc_on else "Adding the expression light shows..."
                          if _cabs_on else "Adding Prolonged Competition..."
                          if _comp_on else "Adding the records on the high scores..."
-                         if _rec_on and not _feed_on and not _stime_on else "Adding the score feed..."
+                         if _rec_on and not _feed_on and not _stime_on else "Adding the room lights..."
+                         if feed_lights and not feed_url and not _stime_on else "Adding the score feed..."
                          if _feed_on and not _stime_on else "Adding the screen times..."
                          if _stime_on else "Adding the service menu settings...")
             grow_work = grow_work or _work_dir(label, base="spike2_grow_")
@@ -12330,6 +12334,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     comp_setting=comp_setting,                         # Simon (2026-12-03): PROLONGED COMPETITION
                     screen_times=stime_lines, screen_prof=stime_prof,  # PAD-1115
                     score_feed=feed_url, score_feed_prof=feed_prof,   # PAD-1204
+                    room_lights=feed_lights,                           # PAD-2465
                     online_setting=online_setting,                     # Simon: ONLINE CO-OP
                     records=rec_list, records_prof=rec_prof,          # PAD-1280
                     saved=bool(_saved_modes), saved_setting=saved_setting,   # PAD-1402
@@ -12475,6 +12480,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                               else "adding Prolonged Competition" if _comp_on
                               else "adding the records on the high scores"
                               if _rec_on and not _feed_on and not _stime_on
+                              else "adding the room lights" if feed_lights and not feed_url and not _stime_on
                               else "adding the score feed" if _feed_on and not _stime_on
                               else "adding the screen times"), t0)
 
@@ -12830,6 +12836,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "comp": bool(getattr(mode_plan, "comp_file", "")),
                 # PAD-1204: the score feed (the address the reports go to)
                 "score_feed": (feed_url if getattr(mode_plan, "scorefeed_file", "") else ""),
+                # PAD-2465: the lights in the room the machine tells what to do (how many)
+                "room_lights": (len(feed_lights["lights"]) if feed_lights and getattr(mode_plan, "scorefeed_file", "") else 0),
                 # PAD-1280: the owner's records on the game's high scores (their names)
                 "records": ([r["name"] for r in rec_list] if getattr(mode_plan, "records_file", "") else []),
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
@@ -14490,17 +14498,26 @@ def _build_mode_profile(mode_list, code_list, assets_dir, feature_profs):
 
 
 def _feed_for_build(assets_dir, dest_is_device, log, ext4_available=None):
-    """PAD-1204: ``(profile, address)`` of the card the score feed goes on, or ``(None, "")`` when the project does not
-    ask for it or it is left out (one warning says why). The modes' gate, as inactivity pausing the timers'."""
+    """PAD-1204: ``(profile, address, lights)`` of the card the score feed goes on, or ``(None, "", None)`` when the
+    project asks for neither it nor the room lights (PAD-2465: the same program tells them, from the same file), or it is
+    left out (one warning says why). The modes' gate, as inactivity pausing the timers'."""
+    from . import room_lights as _RL
     from . import score_feed as _SF
     from . import mode_write as _MW
     on, url = _SF.load(assets_dir)
-    if not on:
-        return None, ""
-    why = _SF.url_problem(url)
-    if not why and dest_is_device:
+    lights = _RL.wanted(assets_dir)
+    if on:
+        why = _SF.url_problem(url)
+        if why:
+            log("Score feed: left out of this build: %s." % why.rstrip("."), "warning")
+            on = False
+    if not on and not lights:
+        return None, "", None
+    what = " and ".join(w for w, there in (("Score feed", on), ("Room lights" if not on else "room lights", lights)) if there)
+    why = ""
+    if dest_is_device:
         why = "a direct-SD write cannot add files to the card; build an image file to carry it"
-    elif not why:
+    else:
         why = _MW.host_refusal()
         if not why:
             if ext4_available is None:
@@ -14514,15 +14531,18 @@ def _feed_for_build(assets_dir, dest_is_device, log, ext4_available=None):
         prof = _SF.project_title(assets_dir, probe=True)
         if prof is None:                                # PAD-2185: a build the app has no port for yet
             prof = _SF.derive_title(assets_dir, say=lambda label: log(
-                "Score feed: %s is new to the app, so it first works out how the game plays. The first time takes "
-                "a few minutes." % label, "info"))
+                "%s: %s is new to the app, so it first works out how the game plays. The first time takes "
+                "a few minutes." % (what, label), "info"))
         why = _SF.title_refusal(prof)
     if why:
-        log("Score feed: left out of this build: %s." % why.rstrip("."), "warning")
-        return None, ""
-    url = url.strip()
-    log("Score feed: %s." % (_SF.HOW % url), "info")
-    return prof, url
+        log("%s: left out of this build: %s." % (what, why.rstrip(".")), "warning")
+        return None, "", None
+    url = url.strip() if on else ""
+    if on:
+        log("Score feed: %s." % (_SF.HOW % url), "info")
+    if lights:
+        log("Room lights: %s." % _RL.how(lights), "info")
+    return prof, url, lights
 
 
 def _spoken_in(sounds_cfg):
@@ -18447,7 +18467,7 @@ def _attract_entries(cfg):
 _P2_CARRIES = (("names", "modes"), ("variants", "random clips"), ("music_modes", "music modes"),
                ("picture", "picture settings"), ("attract", "attract items"), ("coop", "co-op play"),
                ("idle", "inactivity pausing the timers"), ("wifi_qr", "phone Wi-Fi QR codes"),
-               ("handicap", "handicaps"), ("difficulty", "the game difficulty"), ("comp", "Prolonged Competition"), ("score_feed", "score feed"),
+               ("handicap", "handicaps"), ("difficulty", "the game difficulty"), ("comp", "Prolonged Competition"), ("score_feed", "score feed"), ("room_lights", "room lights"),
                ("records", "high score records"), ("service_menu", "service menu settings"),
                ("offline_notice", "Offline Insider's power-up notice"))
 
@@ -18481,7 +18501,8 @@ def _install_modes(output_path, modes, landed, planned, log):
                                                  or modes.get("wifi_qr")
                                                  or modes.get("handicap") or modes.get("difficulty")
                                                  or modes.get("comp")
-                                                 or modes.get("score_feed") or modes.get("records")
+                                                 or modes.get("score_feed") or modes.get("room_lights")
+                                                 or modes.get("records")
                                                  or modes.get("service_menu") or modes.get("offline_notice"))
            else "Random clips" if modes.get("variants") else "Music modes"
            if modes.get("music_modes") else "Picture settings" if modes.get("picture")
@@ -18493,6 +18514,7 @@ def _install_modes(output_path, modes, landed, planned, log):
            else "Game difficulty" if modes.get("difficulty")   # PAD-2061
            else "Prolonged Competition" if modes.get("comp")   # PAD-1041
            else "Score feed" if modes.get("score_feed")   # PAD-1204
+           else "Room lights" if modes.get("room_lights")   # PAD-2465
            else "High score records" if modes.get("records")   # PAD-1280
            else "Offline Insider's power-up notice"
            if modes.get("offline_notice") and not modes.get("service_menu")   # PAD-2389
@@ -18611,11 +18633,16 @@ def _install_modes(output_path, modes, landed, planned, log):
         from . import score_feed as _SF
         log("Score feed on the card: %s. It changes no score: on its own it keeps the card on Insider Connected."
             % (_SF.HOW % modes["score_feed"]), "success")
+    if modes.get("room_lights"):              # PAD-2465
+        log("Room lights on the card: while a game is played, the machine tells %d light%s what to do. They change no "
+            "score: on their own they keep the card on Insider Connected."
+            % (modes["room_lights"], "" if modes["room_lights"] == 1 else "s"), "success")
     if modes.get("names") or not (modes.get("variants") or modes.get("music_modes")
                                   or modes.get("picture") or modes.get("attract") or modes.get("coop")
                                   or modes.get("idle") or modes.get("wifi_qr") or modes.get("handicap")
                                   or modes.get("difficulty") or modes.get("comp")
-                                  or modes.get("score_feed") or modes.get("records")
+                                  or modes.get("score_feed") or modes.get("room_lights")
+                                  or modes.get("records")
                                   or modes.get("themes")       # PAD-1462: a themes-only card is no "0 mode(s)"
                                   or modes.get("offline_notice")   # PAD-2389
                                   or modes.get("service_menu")):   # nor is a service-menu-only one

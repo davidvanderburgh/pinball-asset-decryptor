@@ -1888,6 +1888,7 @@ HELP_CONTENT = {
             "is on. You only see the pages your machine can use.",
             "- **Score feed** sends each game's final scores to a computer of yours. Online co-op and mode boards are "
             "set up here too.",
+            "- **Room lights** makes smart lights in the room dim, flash and pulse with the game.",
             "- **Wi-Fi** makes a machine on Wi-Fi join your network at the first attempt and, with a second tick, on "
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
@@ -1897,7 +1898,7 @@ HELP_CONTENT = {
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
             "feed, and the standings show on a TV or a phone.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
-            "Tick what you want on the first three, then Write the card. None of them changes a score: a card with "
+            "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
         ]),
         ("Score feed", [
@@ -1954,6 +1955,27 @@ HELP_CONTENT = {
             "Runs with a handicap or a changed difficulty don't count, and neither do co-op, team and practice games.",
             {"note": "Each machine signs its scores with its own key, so nobody can post as another machine. A "
                      "machine's own owner could still send a made-up score. The board's owner can remove any machine.",
+             "kind": "warn"},
+        ]),
+        ("Room lights", [
+            "**Room lights** makes smart lights in the room follow the game. They dim when a game starts, pulse in "
+            "multiball, flash on a jackpot, turn red on a tilt, and go back to how they were when the game is over. The "
+            "machine tells the lights itself, so no computer has to be on.\n\n"
+            "- **A WLED light:** type its address and click **Add**. The machine talks to it directly.\n"
+            "- **Any other light, like Hue:** use Home Assistant. Type its address and the lights that should follow the "
+            "game, and click **Add**. Then click **Copy the automation** and paste it into a new automation in Home "
+            "Assistant. You do this once.\n"
+            "- **What they do:** pick a look, a brightness and a color for each moment. **Try** shows it on your lights "
+            "for a few seconds.\n"
+            "- When you are happy with it, Write the card.",
+            "The machine can drive 4 lights, and a Home Assistant one can stand for a whole room. Give each one an address "
+            "that stays the same in your router, because the machine finds it by that number. The game never waits for a "
+            "light.",
+            "Some games don't tell when a jackpot is scored. The page says so, and the other moments still work. The "
+            "lights work on Stern Spike 2 games for now.",
+            {"note": "If you switch the machine off during a game, the lights stay as they are. Flashing lights can trouble "
+                     "people with photosensitive epilepsy: pick **Color** instead of **Bright flash** for guests who are "
+                     "sensitive to them.",
              "kind": "warn"},
         ]),
         ("Remote access (SSH)", [

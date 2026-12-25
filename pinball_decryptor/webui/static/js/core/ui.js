@@ -679,10 +679,11 @@ window.addEventListener("drop", async (e) => {
 // the row is swept once its replacement is set.
 // waiting(row): its file is still to come (PAD-2280).  The row is swept once when it lands (arrivals.js), and the row at
 // the top of the view stays where it is when others come in above it.
+// marked: each row carries its key (data-rk).  flown: the keys of rows that leave the list by their own flight (rowflight.js).
 export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect, onActivate,
                         rowClass, sort, onSort, empty, rowHeight = 34, cls = "", style,
                         onContext, header = true, multi, resizable, widths, onResize, keepOthers,
-                        onFileDrop, fileDropOk, landing, waiting }) {
+                        onFileDrop, fileDropOk, landing, waiting, marked, flown }) {
   const scroller = useRef(null);
   const headRef = useRef(null);
   const [view, setView] = useState({ top: 0, h: 600 });
@@ -738,7 +739,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
   const wrap = useRef(null);
   const slider = useRef(null);
   if (!slider.current) slider.current = rowSlider();
-  const list = { rows, rowKey, rowHeight, first, last };
+  const list = { rows, rowKey, rowHeight, first, last, flown };
   slider.current.before(list, wrap.current, scroller.current);
   // PAD-2346: files landing
   const came = useRef(null);
@@ -820,7 +821,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
           const land = landed && landed.get(id);
           return html`<div key=${id} class=${cx("tr", (onSelect || onActivate) && "click", isSel(id) && "sel", dropOn === id && "drop-on",
               takesFile(r, i) && "takes-file", landing && landing.row === id && "row-set", land && "row-landed", rowClass && rowClass(r, i))}
-            data-rk=${landing ? id : undefined}
+            data-rk=${landing || marked ? id : undefined}
             style=${`grid-template-columns:${template};position:absolute;left:0;right:0;top:${i * rowHeight}px;height:${rowHeight}px${land ? `;--land:${land.delay}ms` : ""}`}
             onClick=${(e) => { atRef.current = id; if (onSelect) onSelect(r, i, e); }}
             onDblClick=${() => onActivate && onActivate(r, i)}

@@ -34,8 +34,9 @@
 #define PM_GM 48
 #define PM_CALLS 64                      /* PAD-2038: the game's calls to its two mode starts */
 #define PM_PATH 160
+#include "../jjp_emu/padlayout.h"          /* PAD-2372: the practice menu's order, folders and names */
 #include "pbrules.h"                     /* PAD-2366: Spike 2's newer rules, what each means */
-#define PM_MAGIC 0x504d4437u             /* "PMD7": PAD-2134's music mode rows (PMD6: PAD-2137's co-op box;
+#define PM_MAGIC 0x504d4438u             /* "PMD8": PAD-2372's longer menu lines (PMD7: PAD-2134's music mode rows (PMD6: PAD-2137's co-op box;
                                             PMD5: PAD-2130's menu hint; PMD4: PAD-2036's gauge and menu) */
 
 typedef struct {
@@ -133,7 +134,7 @@ typedef struct {
     volatile int32_t gauge_mode, gauge_count;
     volatile int64_t gauge_level;
     uint32_t gauge_rgb;
-    struct { volatile int32_t on, sel, n, secs; uint32_t rgb; char title[36], item[12][32]; } menu;
+    struct { volatile int32_t on, sel, n, secs; uint32_t rgb; char title[48], item[12][40]; } menu;
     char menu_hint[64];                    /* PAD-2130: under the choices in place of the seconds, "" none */
     /* PAD-2137: the co-op box at the top: the team score at a ball's start, the result after the game */
     volatile int32_t co_on;
@@ -307,7 +308,6 @@ static struct {
 #define PR_QUIT_DEFAULT 15
 #define PR_END_QUIET 1.5                                          /* END_QUIET_MS: the mode over, then the flippers go off */
 #define PR_HOLD 1.5                                               /* both flippers this long in attract: the menu */
-#define PR_IDLE 30
 #define PR_GAMES 96
 #define PR_LINES (9 + PM_MAX + PR_GAMES)                          /* 9: the most game types (PAD-2367) */
 static struct {
@@ -319,7 +319,7 @@ static struct {
     struct { int pm, g, type; char name[32]; } line[PR_LINES];   /* the menu after NORMAL GAME: the game types (type:
                                                                      its number + 1), our modes, then the game's */
     int nl;
-    int open, opening, sel, was[2], secs, chord;                  /* the menu: sel 0 NORMAL GAME, k + 1 line k */
+    int open, opening, sel, was[2], secs, chord;                  /* the menu: sel a line of the page up (padlayout.h) */
     double held_at, last, again_at;
     int gb_was;                                                   /* balls per game before a practice game, -1 none */
     int game, again;                                              /* this game's line + 1 (0: not a practice game) */
@@ -595,6 +595,10 @@ static void pm_init(void)
                 PR.ng++;
             }
         }
+        else if (!strcmp(k, "prow")) { if (!ml_add_row(v)) say("modes: practice: a menu line not used: %s", v); }   /* PAD-2372 */
+        else if (!strcmp(k, "pcount")) ml_set_secs(v);
+        else if (!strcmp(k, "ptitle")) ml_copy(ml_title, sizeof ml_title, v, strlen(v));
+        else if (!strcmp(k, "pnormal")) ml_copy(ml_normal, sizeof ml_normal, v, strlen(v));
         else if (!strcmp(k, "coop")) { PL.co_style = atoi(v) == 2 ? 2 : atoi(v) == 1 ? 1 : 0; PL.co = PL.co_style; }
         else if (!strcmp(k, "setrow")) ms_cfg(v);                 /* PAD-2367 */
         else if (!strcmp(k, "hud_at")) sscanf(v, "%d %d %d %d", &pm_hud_at[0], &pm_hud_at[1], &pm_hud_at[2], &pm_hud_at[3]);
@@ -1945,6 +1949,7 @@ static void pl_tick(int in_game)
                 if (PL.opening) PL.opening = 0;
                 else pl_close("both flippers");
                 PL.chord = 0;
+                break;                                            /* both let go in one tick: the second is no press */
             }
             continue;
         }
@@ -2029,6 +2034,24 @@ static void pa_tick(int in_game)
 static void pm_start(int i, const char *why);
 static void pm_earned(int i, int up, const char *why);
 
+/* practice line k on the layout: a game type, a mode of ours or one of the game's own */
+static int pr_kind(int k) { return PR.line[k].type ? ML_TYPE : PR.line[k].pm >= 0 ? ML_MODE : ML_GAME; }
+
+/* PAD-2372: the lines, laid out as title.cfg says */
+static void pr_lay_out(void)
+{
+    ml_begin();
+    for (int k = 0; k < PR.nl; k++) {
+        int kind = pr_kind(k);
+        ml_cand(kind, k, kind == ML_TYPE ? PR.line[k].name : kind == ML_MODE ? PM.m[PR.line[k].pm].slug
+                         : PR.g[PR.line[k].g].name, PR.line[k].name);
+    }
+    ml_build();
+}
+
+/* the open page's heading: the folder's name, practice_title, or the game types' own */
+static const char *pr_heading(void) { return ml_heading(GT.n ? GT.title : "PRACTICE"); }
+
 /* PAD-2367: the game types come first, then practice's lines while Practice Mode is On */
 static void pr_build(void)
 {
@@ -2038,7 +2061,7 @@ static void pr_build(void)
         PR.line[PR.nl].pm = GT.t[k].pm; PR.line[PR.nl].g = -1; PR.line[PR.nl].type = k + 1;
         snprintf(PR.line[PR.nl++].name, sizeof PR.line[0].name, "%s", GT.t[k].name);
     }
-    if (!PR.on || !PR.en) return;
+    if (!PR.on || !PR.en) { pr_lay_out(); return; }
     for (int i = 0; i < PM.n && PR.nl < PR_LINES; i++) {
         PR.line[PR.nl].pm = i; PR.line[PR.nl].g = -1; PR.line[PR.nl].type = 0;
         snprintf(PR.line[PR.nl].name, sizeof PR.line[PR.nl].name, "%s%s", pre, PM.m[i].title);
@@ -2054,32 +2077,44 @@ static void pr_build(void)
         snprintf(PR.line[PR.nl].name, sizeof PR.line[PR.nl].name, "%s%s", pre, PR.g[g].name);
         PR.nl++;
     }
+    pr_lay_out();
+}
+
+/* the menu's pick: a practice line + 1, 0 a normal game (a folder and BACK too) */
+static int pr_picked(void)
+{
+    int i = ml_at(PR.sel);
+    return i >= 0 && ml_it[i].kind != ML_FOLDER ? ml_it[i].ref + 1 : 0;
 }
 
 static void pr_balls(int one);
-/* menu line sel is a game of one ball: practice, or a game type whose mode is the whole game */
-static int pr_one(int sel)
+/* a pick (pr_picked) that is a game of one ball: practice, or a game type whose mode is the whole game */
+static int pr_one(int pick)
 {
-    int k = sel > 0 && sel <= PR.nl ? PR.line[sel - 1].type : 0;
-    return sel > 0 && (!k || GT.t[k - 1].over);
+    int k = pick > 0 && pick <= PR.nl ? PR.line[pick - 1].type : 0;
+    return pick > 0 && (!k || GT.t[k - 1].over);
 }
 
 static void pr_show(void)
 {
-    pr_balls(pr_one(PR.sel));                                     /* such a pick showing: one ball a game */
-    int n = PR.nl + 1, top = PR.sel < 12 ? 0 : PR.sel - 11;      /* the menu shows 12 lines: the pick's 12 */
-    if (GT.n && n <= 12) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "%s", GT.title);
-    else snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "%.20s  (%d of %d)", GT.n ? GT.title : "PRACTICE",
-                  PR.sel + 1, n);
+    int pick = pr_picked();
+    pr_balls(pr_one(pick));                                       /* such a pick showing: one ball a game */
+    int n = ml_count() + 1, top = PR.sel < 12 ? 0 : PR.sel - 11;      /* the menu shows 12 lines: the pick's 12 */
+    char at[24];
+    const char *head = pr_heading();
+    snprintf(at, sizeof at, "  (%d of %d)", PR.sel + 1, n);
+    snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "%s%s", head,
+             (!GT.n || n > 12) && strlen(head) + strlen(at) < sizeof PM.sh->menu.title ? at : "");
     int k = 0;
     for (; k < 12 && top + k < n; k++)
         snprintf(PM.sh->menu.item[k], sizeof PM.sh->menu.item[k], "%s",
-                 top + k == 0 ? GT.normal : PR.line[top + k - 1].name);
+                 ml_label(top + k, GT.normal));
     PM.sh->menu.n = k;
     PM.sh->menu.sel = PR.sel - top;
     PM.sh->menu.rgb = 0x60e060;
     PM.sh->menu.secs = PR.secs;
-    snprintf(PM.sh->menu_hint, sizeof PM.sh->menu_hint, "%s", GT.n ? GT.hint : "FLIPPERS: CHOOSE   START: PLAY");
+    snprintf(PM.sh->menu_hint, sizeof PM.sh->menu_hint, "%s",
+             GT.n && GT.hint_set ? GT.hint : ml_folders() ? ML_HINT : GT.n ? GT.hint : "FLIPPERS: CHOOSE   START: PLAY");
     PM.sh->gt_menu = GT.n > 0;
     PM.sh->menu.on = 1;
     PM.sh->seq++;
@@ -2110,10 +2145,12 @@ static void pr_close(const char *why)
     say("modes: practice: the menu CLOSED (%s)", why);
 }
 
-static void pr_open(int sel, const char *why)
+/* again: the practice line + 1 to open on, 0 the first page */
+static void pr_open(int again, const char *why)
 {
     pr_build();
-    PR.open = 1; PR.sel = sel <= PR.nl ? sel : 0; PR.last = now_s(); PR.secs = PR_IDLE;
+    PR.sel = again > 0 && again <= PR.nl ? ml_goto(pr_kind(again - 1), again - 1) : 0;
+    PR.open = 1; PR.last = now_s(); PR.secs = ml_secs;
     int own = 0;
     for (int k = 0; k < PR.nl; k++) own += PR.line[k].g >= 0;
     say("modes: practice: the menu OPEN (%s), %d lines: %d game types, %d of ours, %d of the game's", why, PR.nl + 1,
@@ -2156,18 +2193,27 @@ static void pr_menu_tick(int in_game)
         PR.last = now;
         if (d[k]) continue;
         if (PR.chord || PR.opening) {                             /* the hold that opened it, or both again */
-            if (!d[0] && !d[1]) PR.opening = PR.chord = 0;
+            if (!d[0] && !d[1]) {
+                int folder = !PR.opening && ml_folders();         /* PAD-2372: both let go: into a folder, or out */
+                PR.opening = PR.chord = 0;
+                if (folder) {
+                    PR.sel = ml_both(PR.sel);
+                    say("modes: practice: both flippers: %s, on %s", pr_heading(), ml_label(PR.sel, GT.normal));
+                    pr_show();
+                }
+                break;                                            /* both let go in one tick: the second is no press */
+            }
             continue;
         }
-        int n = PR.nl + 1;
+        int n = ml_count() + 1;
         PR.sel = k == 1 ? (PR.sel + 1) % n : (PR.sel + n - 1) % n;
-        say("modes: practice: %s", PR.sel ? PR.line[PR.sel - 1].name : "NORMAL GAME");
+        say("modes: practice: %s", ml_label(PR.sel, GT.normal));
         pr_show();
     }
     PR.was[0] = d[0]; PR.was[1] = d[1];
     if (!PR.open) return;
-    int left = PR_IDLE - (int)(now - PR.last);
-    if (left <= 0 && !d[0] && !d[1]) { PR.sel = 0; pr_close("30 s with no press"); return; }
+    int left = ml_secs - (int)(now - PR.last);
+    if (left <= 0 && !d[0] && !d[1]) { PR.sel = 0; pr_close("no press till its countdown ended"); return; }
     if (left != PR.secs && left >= 0) { PR.secs = left; pr_show(); }
 }
 
@@ -2202,12 +2248,13 @@ static void pr_finish(const char *why)
 static void pr_game_start(void)
 {
     PR.game = 0; PR.zero = 0; PR.player = 0; PR.again_at = 0; PR.whole = 0; PR.finished = 0;
-    int type = PR.open && PR.sel > 0 && PR.sel <= PR.nl ? PR.line[PR.sel - 1].type : 0;
+    int pick = PR.open ? pr_picked() : 0;
+    int type = pick ? PR.line[pick - 1].type : 0;
     if (gt_game_start(type)) {                                    /* PAD-2367: a game type that is the whole game */
-        PR.game = PR.sel; PR.whole = 1;
+        PR.game = pick; PR.whole = 1;
         pr_balls(1);
-    } else if (!type && PR.on && PR.en && PR.open && PR.sel > 0 && PR.sel <= PR.nl) {
-        PR.game = PR.sel;
+    } else if (!type && PR.on && PR.en && pick) {
+        PR.game = pick;
         say("modes: practice: \"%s\" picked - a practice game (ball save %d s, auto quit %d s)",
             PR.line[PR.game - 1].name, PR.save, PR.quit);
         pr_balls(1);                                              /* set as the pick showed: here for a late pick */
@@ -3435,7 +3482,7 @@ static void pm_block_lines(SDL_Renderer *r, int W, int H)
         int row = H / 16, bw = W * 56 / 100, bh = row * (n + 2 + help) + row / 2, bx = (W - bw) / 2, by = (H - bh) / 2;
         void *ft = pm_line_font(row * 4 / 5), *fi = pm_line_font(row * 7 / 10), *fs = pm_line_font(row / 2);
         rect_t box = {bx, by, bw, bh}, edge = {bx - 3, by - 3, bw + 6, bh + 6};
-        char s[40];
+        char s[48];
         pt.SetDrawBlend(r, SDL_BLENDMODE_BLEND);
         pt.SetDrawColor(r, (c >> 16) & 255, (c >> 8) & 255, c & 255, 255);
         pt.FillRect(r, &edge);

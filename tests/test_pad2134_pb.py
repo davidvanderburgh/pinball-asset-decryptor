@@ -34,7 +34,7 @@ def queen():
 def test_the_runtime_is_built_in():
     assert '"pbsounds.h"' in _src("tools", "padvm", "build.py")
     h = _src("tools", "padvm", "pbmodes.h")
-    assert '#include "pbsounds.h"' in h and "0x504d4437u" in h                  # PMD7: the page's rows grew
+    assert '#include "pbsounds.h"' in h and "0x504d4438u" in h                  # PMD7: the page's rows grew
     assert "pbs_edge(sw, on);" in h and "pbs_tick(g);" in h and 'strcmp(k, "sndshot")' in h
     assert "pbs_mus_loaded(m, file);" in _src("tools", "padvm", "pb_lights.h")
     assert "pbs_mus_play(m)" in _src("tools", "padvm", "pb_lights.h")
@@ -51,7 +51,7 @@ def test_the_swaps_hook_the_mixer_and_say_each_one():
 
 def test_the_rows_fit_the_menu_box():
     h = _src("tools", "padvm", "pbmodes.h")
-    assert "char title[36], item[12][32]" in h
+    assert "char title[48], item[12][40]" in h
     for t in ("MUSIC MODE  (%d of %d)" % (13, 13), "MODE %d LOUDNESS  (%d of %d)" % (8, 13, 13)):
         assert len(t) < 36, t
     assert '"MUSIC MODE  (%d of %d)"' in h and '"MODE %d LOUDNESS  (%d of %d)"' in h

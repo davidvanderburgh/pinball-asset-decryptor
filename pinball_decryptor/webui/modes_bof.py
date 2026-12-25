@@ -314,6 +314,7 @@ class BofModesMixin(places("bof", lambda: BM)):
         BM.delete_mode(self._bof_label, self._bof_file)
         self._bof_file = ""
         self.bof_refresh()
+        return True
 
     @rpc
     def bof_set(self, key, value):

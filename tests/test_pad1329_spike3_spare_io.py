@@ -251,8 +251,8 @@ def test_the_lines_are_the_programs_own(port):
 # ---- the app ----------------------------------------------------------------------------------------------------
 def test_only_the_proven_spike3_builds_offer_them():
     s3 = {k for k in MP.SPARE_IO_PROVEN if k.endswith("/spike3")}
-    # every port but PAD-2150's AC/DC (shipped for its light shows; spare I/O never run on it), each proven
-    assert s3 == {path.stem + "/spike3" for path in PORTS.glob("*.port")} - {"ac_dc_remastered-0.87/spike3"}
+    # every port, each proven (PAD-2378: AC/DC Remastered was the last)
+    assert s3 == {path.stem + "/spike3" for path in PORTS.glob("*.port")}
     assert MP.SPARE_NO_OUTPUTS == {"star_wars_elg-1.10/spike3"}
     for path in sorted(PORTS.glob("*.port")):
         port = MP.read_port(str(path)) if hasattr(MP, "read_port") else None

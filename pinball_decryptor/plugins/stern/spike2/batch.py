@@ -28,6 +28,8 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
                                UC_ARM_REG_R10, UC_ARM_REG_R11, UC_ARM_REG_R12,
                                UC_ARM_REG_SP)
 
+from .window import StalledRun
+
 #: blocks to one run of the loop
 BATCH = 256
 #: fewer blocks than this are not worth opening a batch for
@@ -289,7 +291,7 @@ class BlockBatch:
                 mu.emu_start(self.loop, emu.LAND, timeout=_TIMEOUT_US)
             else:
                 mu.emu_start(self.loop, emu.LAND, count=_LIMIT)
-        except UcError as e:
+        except (UcError, StalledRun) as e:
             raise BatchError("the codec stopped: %s" % e)
         left = struct.unpack("<I", bytes(mu.mem_read(data + _COUNT, 4)))[0]
         if left or mu.reg_read(UC_ARM_REG_PC) != emu.LAND:

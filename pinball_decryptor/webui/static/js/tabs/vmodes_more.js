@@ -4,6 +4,7 @@
 // one button in every empty place.
 
 import { html, useEffect, useRef, useState, Button, Icon, tip, call, cx, openMenu } from "../core/ui.js";
+import { MoveList } from "../core/movelist.js";
 
 // ---- right-click menus -----------------------------------------------------------------------------------------
 // Each builder returns openMenu's items: the same commands the palette and the keys run, for what was clicked.
@@ -175,7 +176,7 @@ export function HistoryPanel({ ed, onClose }) {
       </form>
       ${msg ? html`<div class=${cx("vmh-msg", msg.kind)} role="status">${msg.text}</div>` : null}
       ${!h ? html`<div class="vmh-rows vmh-wait"><span class="spin"></span></div>`
-        : versions.length ? html`<div class="vmh-rows">${versions.map((v) => html`<div class=${cx("vmh-ver", v.same && "on")} key=${v.id}>
+        : versions.length ? html`<${MoveList} class="vmh-rows">${versions.map((v) => html`<div class=${cx("vmh-ver", v.same && "on")} key=${v.id}>
             ${renaming && renaming.id === v.id
               ? html`<div class="field sm grow"><input value=${renaming.name} maxlength="60" autofocus
                   onInput=${(e) => setRenaming({ id: v.id, name: e.target.value })}
@@ -189,7 +190,7 @@ export function HistoryPanel({ ed, onClose }) {
                   onClick=${() => run("restore", () => ed.restore(v.id))}>Go back<//>`}
             <button type="button" class="vme-ic" onClick=${() => setRenaming({ id: v.id, name: v.name })} ...${tip(v.auto ? "Name it: a named version is kept until you remove it" : "Rename")}><${Icon} name="edit" /></button>
             <button type="button" class="vme-ic" disabled=${!!busy} onClick=${() => run("remove", () => call("vmodes.edit_version_remove", v.id))} ...${tip("Remove this version. The mode itself is not touched")}><${Icon} name="trash" /></button>
-          </div>`)}</div>`
+          </div>`)}<//>`
         : html`<div class="vme-empty-s">No versions yet. Keep one before a big change, and it is one click to come back.</div>`}
       <div class="vme-lab"><span>Every change</span><span class="vme-shared">${h ? (h.total || steps.length) + (h.total === 1 ? " step" : " steps") : ""}</span></div>
       ${!h ? null : !steps.length ? html`<div class="vme-empty-s">No changes yet. Every change you make is a step here, kept even after the app is closed.</div>`

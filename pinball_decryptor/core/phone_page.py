@@ -9,7 +9,7 @@ computer only. This one answers other devices, so it has these routes and nothin
     POST /p/screen/open, /p/screen/close   a phone starts or stops watching          (key)
     GET  /p/screen?view=..&after=N         the next picture of the screen            (key)
     POST /scores                           where a machine's score feed posts        (no key: it can't send one)
-    GET  /night, /night/night.js, /night/night.css, /night/state
+    GET  /night, /night/night.js, /night/listmove.js, /night/night.css, /night/state
                                            League night's standings (static/night)   (no key: typed in on a TV)
 
 Each page answers only while it is turned on in the app: with the phone page off, no key opens anything under /p. The
@@ -510,6 +510,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._answer(200, page(hub.league_text(), "night.html", NIGHT), "text/html; charset=utf-8")
         if path == "/night/night.js":
             return self._answer(200, _file("night.js", NIGHT), "text/javascript; charset=utf-8")
+        if path == "/night/listmove.js":            # the app's own: rows change places the same way on the TV
+            return self._answer(200, _file("listmove.js", os.path.join(STATIC, "..", "js", "core")), "text/javascript; charset=utf-8")
         if path == "/night/night.css":
             return self._answer(200, _file("night.css", NIGHT), "text/css; charset=utf-8")
         if path == "/night/state":

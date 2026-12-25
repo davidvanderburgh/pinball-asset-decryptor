@@ -100,7 +100,8 @@ DRIVER = """
         print("STORY normal %s %s, table up %s" % [mode("Final")["running"], mode("Plain")["running"], P.st_cur != null])
         end_ball()
         Events.game_ended.emit()
-        P.pr_show(2, "test")
+        P.pr_show(null, "test")
+        P.pr_menu.sel = 2
         Events.game_started.emit()
         ball(1, 0)
         print("STORY plain %s, balls %d" % [mode("Plain")["running"], Game.balls_per_game])

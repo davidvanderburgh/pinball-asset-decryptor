@@ -29,7 +29,7 @@ def test_unity_runtime_uses_the_same_steps_and_keys():
     assert "PrEn = 1, PrSave = 0, PrQuit = 15;" in s
     assert "Enumerable.Range(0, 25).Select(i => i * 5)" in s            # 0..120
     for k in ('"Practice Mode"', '"Practice Ball Save"', '"Practice Auto Quit"', "public static class Practice",
-              '"FLIPPERS: CHOOSE   START: PLAY"', "was a practice game - not posted", "Practice.GameStart(this)",
+              '"FLIPPERS: CHOOSE" + (menu.Folders', "was a practice game - not posted", "Practice.GameStart(this)",
               "Practice.BallStart(this)", "Practice.Tick(this)"):
         assert k in s, k
 
@@ -46,7 +46,7 @@ def test_every_prebuilt_dll_carries_practice(title):
         data = f.read()
     flat = data.replace(b"\x00", b"")
     assert data[:2] == b"MZ"
-    for s in (b"Practice Auto Quit", b"prquit = ", b"PRACTICE  (", b"not posted"):
+    for s in (b"Practice Auto Quit", b"prquit = ", b"practice_row", b"not posted"):
         assert s in flat, (title, s)
 
 
@@ -106,7 +106,7 @@ def test_modes_md_documents_it():
 
 @pytest.mark.parametrize("path,keys", [
     (("tools", "spooky_emu", "modes", "godot", "pad_modes.gd"),
-     ('"Practice Auto Quit"', '"FLIPPERS: CHOOSE   START: PLAY"', "_Game.balls_per_game = _Game.ball",
+     ('"Practice Auto Quit"', '"FLIPPERS: CHOOSE%s   START: PLAY"', "_Game.balls_per_game = _Game.ball",
       "_Game.balls_per_game = pr_balls_old", "was a practice game - not posted")),
     (("tools", "spooky_emu", "modes", "proc", "padmodes_proc.py"),
      ('"Practice Auto Quit"', '"FLIPPERS: CHOOSE   START: PLAY"', "self.game.enable_flippers(False)",

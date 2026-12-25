@@ -9,14 +9,9 @@ import { html, useEffect, useRef, useState, Button, Field, Check, Chip, Note, Ta
 import { render } from "../vendor/preact-htm.js";
 import { raw } from "../core/rpc.js";
 import { useNs, loadAll, connect, TOKEN } from "../core/store.js";
+import { applyTheme } from "../core/theme.js";
 
 const POLL_MS = 700;
-
-function applyTheme(theme) {
-  let t = theme || "dark";
-  if (t === "system") t = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-  document.documentElement.classList.toggle("light", t === "light");
-}
 
 // The rows the app has sent, kept here: each poll asks only for the ones
 // past the last (a long session holds thousands).

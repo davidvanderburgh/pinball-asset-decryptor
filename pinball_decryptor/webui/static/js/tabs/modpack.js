@@ -7,6 +7,7 @@
 
 import { html, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, Progress, mediaUrl, tip, call, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { MoveList } from "../core/movelist.js";
 
 export const css = true;
 
@@ -177,7 +178,7 @@ function LibraryCard({ s }) {
   </div>`;
   return html`<${Card} cls="mp-library" title=${T.libTitle} sub=${T.libSub} extra=${extra}>
     ${lib.error ? html`<${Note} kind="warn">${lib.error}${lib.read ? " This is the list from " + lib.read + "." : ""}<//>` : null}
-    ${packs.length ? html`<ul class="mp-libs">${packs.map((p) => html`<${LibraryPack} key=${p.id} p=${p} job=${s.library_job} s=${s} />`)}</ul>
+    ${packs.length ? html`<${MoveList} as="ul" class="mp-libs">${packs.map((p) => html`<${LibraryPack} key=${p.id} p=${p} job=${s.library_job} s=${s} />`)}<//>
         ${s.project ? null : html`<div class="small muted">${T.libNoProject}</div>`}`
     : lib.loading || lib.error ? null
     : html`<${Empty} icon="modpack" title="No packs for this maker yet">Share yours and it can be the first.<//>`}

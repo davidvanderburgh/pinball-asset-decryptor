@@ -84,7 +84,7 @@ _FORMS = "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 3,Spike 2,Spike 1"
 #: PAD-2355: which platforms have each feature, checked against the app by hand
 EXPECTED = {
     "Music modes": "JJP,PB,Spooky,BoF,AP,DP," + _S23,
-    "Start Menu": "Spike 2,Spike 3",
+    "Start Menu": "Spike 2,Spike 3,JJP,Spooky,PB,BoF,AP,DP",
     "Themes": _S23,
     "Voice studio": _TWELVE,
     "Split a song": _TWELVE,
@@ -123,8 +123,8 @@ EXPECTED = {
 
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
-SURVEY = {2368, 2369, 2372, 2373,
-          2375, 2376, 2378, 2379}
+SURVEY = {2368, 2369, 2373,
+          2375, 2376, 2379}
 
 
 class SurveyTest(unittest.TestCase):

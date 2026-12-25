@@ -17,7 +17,7 @@ import { useNs } from "../core/store.js";
 import { StockDialog, FilmDialog, ClipDialog, PlayButton,
          HandicapLevelsDialog, RecordsDialog } from "./modes_dialogs.js";
 import { NewModeWizard, KindTiles } from "./modes_new.js";
-import { BlocksEditor, BlocksCode, ProgramBar, useModeProgram } from "./modes_blocks.js";
+import { BlocksEditor, BlocksCode, ProgramBar, useModeProgram, keepFolds } from "./modes_blocks.js";
 import { PlayfieldView } from "./modes_playfield.js";
 import { RecordedGamesList } from "./recorded_games.js";   // PAD-1838: shared with the Video modes tab
 import { LightShowsView } from "./modes_lightshows.js";
@@ -369,7 +369,7 @@ function ModeList({ s, reading, onNew, onAllNumbers, onSheet, onHandLevels, onRe
             ] },
           ])}>More<//>
         <${Button} size="sm" kind="ghost" icon="trash" disabled=${!s.del_ok} title="Delete the open mode."
-          onClick=${() => call("modes.delete")} />
+          onClick=${() => { const slug = (s.code || {}).slug; Promise.resolve(call("modes.delete")).then((gone) => { if (gone && slug) keepFolds(s.project || "", slug, []); }); }} />
       </div>
     </div>
     ${dir.dialog}
@@ -1193,7 +1193,7 @@ function BlocksViews({ s, c }) {
   const [stored, setPage] = useStored("pad.modes.blockspage", "blocks");
   const page = BLOCKS_PAGES.some(([k]) => k === stored) ? stored : "blocks";
   const View = BLOCKS_PAGES.find(([k]) => k === page)[3];
-  const pg = useModeProgram(c);
+  const pg = useModeProgram(c, s.project || "");
   const pane = useEnter(page);
   return html`<div class="bk-views row">
       <div class="pages" role="tablist">

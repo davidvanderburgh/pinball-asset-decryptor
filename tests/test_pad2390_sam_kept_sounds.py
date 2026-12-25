@@ -42,9 +42,9 @@ def rom(tmp_path, monkeypatch):
 @pytest.fixture
 def decoded(monkeypatch):
     """How many samples were decoded, a song's pieces among them."""
-    calls, real = [], sam_sound.decode
-    monkeypatch.setattr(sam_sound, "decode",
-                        lambda data, s: calls.append(s) or real(data, s))
+    calls, real = [], sam_sound.decode_adpcm
+    monkeypatch.setattr(sam_sound, "decode_adpcm",
+                        lambda raw, n: calls.append(n) or real(raw, n))
     return calls
 
 

@@ -72,7 +72,7 @@ def test_the_runtime_answers_the_preset_first_and_only_in_a_game():
     assert "setting_addr(hand.diff_setting)" in line                       # a MORE SETTINGS value too
     # the game difficulty alone: no pick, no flipper buttons needed
     assert "if (!hand.on || hand.nopick) return 0;" in R._lift(src, "static int hand_level_up(void)")
-    assert "if (!hand.on || hand.nopick) return;" in R._lift(src, "static void hand_tick(void)\n{")
+    assert "if (!hand.on || hand.nopick) return;" in R._lift(src, "static void hand_pick_tick(void)\n{")
     arm = R._lift(src, "static void hand_arm(void)")
     assert "if (!hand.nopick && (!hand.left || !hand.right || !edge_arm(&why))) {" in arm
     assert "if (!changes && !hand.diff_setting)" in arm

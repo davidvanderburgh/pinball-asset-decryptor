@@ -4,6 +4,7 @@
 
 import { html, PageHead, Card, Button, Field, Select, Check, Note, call, useEffect } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { MoveList } from "../core/movelist.js";
 
 export const css = true;
 
@@ -68,7 +69,7 @@ export default function KeyServer() {
         ${!s.ok ? html`<${Note}>${s.not_windows}<//>` : html`<div class="stack" style="gap:8px">
           ${!s.running ? html`<span class="muted">${s.stopped}</span>` : null}
           ${s.running && v ? (v.keys.length
-            ? v.keys.map((k) => html`<${KeyRow} key=${k.id} k=${k} games=${v.games} tips=${vt} />`)
+            ? html`<${MoveList} class="stack" style="gap:8px">${v.keys.map((k) => html`<${KeyRow} key=${k.id} k=${k} games=${v.games} tips=${vt} />`)}<//>`
             : html`<span class="muted">${v.empty}</span>`) : null}
           ${s.running && v ? v.waiting.map((w) => html`<span class="small warn-ink">${w}</span>`) : null}
           <div class="row" style="gap:14px">

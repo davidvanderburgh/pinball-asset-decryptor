@@ -11,6 +11,7 @@ import { useNs } from "../core/store.js";
 import { Booting } from "../core/booting.js";
 import { MenuWifi } from "../core/menu_wifi.js";
 import { still } from "../core/motion.js";
+import { MoveList, keyed } from "../core/movelist.js";
 import { bandSig, GONE_MS, slideBands } from "../core/bandslide.js";
 
 export const css = true;
@@ -635,8 +636,8 @@ function Members({ m }) {
     <//>`;
   }
   return html`<${Box} legend=${`Games (${n})`}>
-    <ol class="mb-members">
-      ${m.games.map((g, i) => html`<li class="row" key=${i + ":" + g.path}>
+    <${MoveList} as="ol" class="mb-members">
+      ${keyed(m.games, (g) => g.path).map(([g, key], i) => html`<li class="row" key=${key}>
         <span class="small dim mb-member-n">${i + 1}.</span>
         <span class="grow nw mb-member" title=${g.path}>${g.title} <span class="small dim mono">${g.file}</span></span>
         <${Button} kind="ghost" size="xs" icon="up" cls="mb-ic" disabled=${i === 0} label="Move up" onClick=${() => call("multiboot.member_move", i, -1)} />
@@ -644,7 +645,7 @@ function Members({ m }) {
         <${Button} kind="ghost" size="xs" icon="x" cls="mb-ic mb-del" disabled=${n <= 2} label="Remove"
           title=${n <= 2 ? "A random card needs at least two games" : "Take this game off the random card"} onClick=${() => call("multiboot.member_remove", i)} />
       </li>`)}
-    </ol>
+    <//>
     <div class="row">
       <${Button} drop onClick=${() => call("multiboot.member_add")}>Add files…<//>
       <${Button} drop onClick=${() => call("multiboot.member_add_folder")}>Add folder…<//>

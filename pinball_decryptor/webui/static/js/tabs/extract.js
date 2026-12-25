@@ -532,8 +532,15 @@ function saveSpot(id, v) {
 // rendered px per CSS px (the app zooms <html>; event and rect coordinates
 // are rendered, style.left / top are CSS)
 function scaleOf(el) {
-  const k = el && el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1;
+  const b = el && document.body;            // not el itself: a window that is popping open is drawn a little smaller
+  const k = b && b.offsetWidth ? b.getBoundingClientRect().width / b.offsetWidth : 1;
   return Number.isFinite(k) && k > 0 ? k : 1;
+}
+// el's box as it stands once it is open: the pop grows it from its middle
+function boxOf(el, k) {
+  const r = el.getBoundingClientRect(), w = el.offsetWidth * k, h = el.offsetHeight * k;
+  const left = (r.left + r.right - w) / 2, top = (r.top + r.bottom - h) / 2;
+  return { left, top, width: w, right: left + w };
 }
 
 const FLOAT_MIN_H = 180;
@@ -553,7 +560,7 @@ function FloatWin({ id, title, icon, onClose, children, footer, cls = "", dflt =
     setVh(innerHeight / k);
     const cur = spotRef.current;
     if (!cur) return;
-    const r = el.getBoundingClientRect();
+    const r = boxOf(el, k);
     let dx = 0, dy = 0;
     if (r.width <= innerWidth - 16) {
       if (r.right > innerWidth - 8) dx = innerWidth - 8 - r.right;
@@ -574,8 +581,8 @@ function FloatWin({ id, title, icon, onClose, children, footer, cls = "", dflt =
     if (e.button !== 0 || e.target.closest("button")) return;
     const el = ref.current;
     if (!el) return;
-    const r = el.getBoundingClientRect();
     const k = scaleOf(el);
+    const r = boxOf(el, k);
     const start = { mx: e.clientX, my: e.clientY, x: r.left / k, y: r.top / k };
     let last = null;
     const move = (ev) => {

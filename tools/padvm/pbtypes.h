@@ -28,6 +28,7 @@ static struct {
     int n, any;                                                   /* any: one of them has a table */
     int quiet;                                                    /* attract_champions = off */
     char normal[32], title[36], hint[64], font[3][PM_PATH], pic[PM_PATH];
+    int hint_set;                                                 /* game_type_hint is the owner's own words */
     int at[4], title_at[4], lines_at[4], hint_at[4], pic_at[4];
     uint32_t rgb[7];                                              /* panel, bars, title, line, pick, pick's bar, hint */
     /* the game program's */
@@ -51,7 +52,7 @@ static int gt_cfg(const char *k, const char *v, int mode)
             {"tm_lines_at", GT.lines_at}, {"tm_hint_at", GT.hint_at}, {"tm_pic_at", GT.pic_at}};
         if (!strcmp(k, "tm_normal")) snprintf(GT.normal, sizeof GT.normal, "%s", v);
         else if (!strcmp(k, "tm_title")) snprintf(GT.title, sizeof GT.title, "%s", v);
-        else if (!strcmp(k, "tm_hint")) snprintf(GT.hint, sizeof GT.hint, "%s", strcmp(v, "none") ? v : "");
+        else if (!strcmp(k, "tm_hint")) GT.hint_set = 1, snprintf(GT.hint, sizeof GT.hint, "%s", strcmp(v, "none") ? v : "");
         else if (!strcmp(k, "tm_pic")) pm_file(GT.pic, v);
         else if (!strcmp(k, "tm_quiet")) GT.quiet = atoi(v) == 1;
         else if (!strncmp(k, "tm_font", 7) && k[7] >= '0' && k[7] <= '2') pm_file(GT.font[k[7] - '0'], v);

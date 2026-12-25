@@ -78,3 +78,47 @@ def music_names(key, label):
             return service_menu.music_names(f.read())
     except OSError:
         return []
+
+
+#: the game types a menu holds on every runtime but JJP's (GT_MAX)
+TYPES_MAX = 9
+
+
+def practice_menu(key, label, cfg):
+    """What title *label*'s start menu can hold (PAD-2372): ``(why_not, candidates, group)``. *candidates* are
+    core/practice_layout.py's, in the runtime's own order; *group*: the game's own modes are on the menu too, but only
+    the machine knows their names; *why_not*: the sentence for a title with no such menu."""
+    SM, port = store(key), store(key).load_port(label) or {}
+    if key in padrules_modes.MAKERS:
+        # parity: the rules engine those games run has no practice menu
+        return "Custom modes on this game have no practice menu, so there is no start menu to change.", [], False
+    if "practice" not in form(key, label):
+        # parity: pinHeck's own board draws the screen, so our runtime has no menu on it
+        return "This game's own board draws its screen, so custom modes can't put a menu on it.", [], False
+    if port.get("can_run_modes") is False:
+        return "Custom modes don't run on this game yet, so it has no start menu to change.", [], False
+    ours, types, folder = [], [], SM.title_dir(label)
+    read = getattr(SM, "read_cfg", None) or store("spooky").read_cfg
+    for fn in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+        if not fn.endswith(".mode"):
+            continue
+        try:
+            m = read(os.path.join(folder, fn))
+        except Exception:                                   # noqa: BLE001 - a broken file never reaches the machine
+            continue
+        name = (m.get("title") or m.get("name") or fn[:-5]).strip().upper()
+        kind = (m.get("game_type") or "").strip()
+        if kind and (key == "jjp" or len(types) < TYPES_MAX):   # parity: JJP's runtime takes any number of game types
+            types.append(("type", kind, kind))
+        if key == "jjp":                                    # parity: its menu was the game types' own, so no start_hold rule
+            ours.append(("mode", fn[:-5], name))
+        elif key == "pb" or (m.get("start_hold") or "no").strip().lower() != "yes":    # parity: PB's has no such mode
+            ours.append(("mode", fn[:-5], name))
+    # parity: JJP's menu says PRACTICE: always, the rest once a game type is on it
+    pre = "PRACTICE: " if types or key == "jjp" else ""
+    names = {c[2][:31] for c in ours}
+    ours = types + [(k, i, pre + n[:31 - len(pre)]) for k, i, n in ours]
+    if key == "jjp":                                        # parity: dispatch, the names of a JJP game's modes are live
+        return "", ours, True
+    game = [n.replace("_", " ").upper()[:31] for n in sorted(port.get("game_mode_addr") or {})]
+    return "", ours + [("game", n, pre + n[:31 - len(pre)]) for n in game if n not in names], False

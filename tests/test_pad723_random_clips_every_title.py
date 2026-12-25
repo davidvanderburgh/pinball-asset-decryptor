@@ -69,9 +69,8 @@ def test_every_shipped_build_but_turtles_pro_158_has_a_route():
     # PAD-1323, and PAD-1380 named every drafted port's play bank, each one's clip seen on the glass in the emulator
     spike3 = [p for p in MP.profiles().values() if p.arch == "a64"]
     assert len(spike3) == 17                                  # PAD-2204: WD 0.95, TF 1.00, Fallout 0.83, SW LE/Pro 0.98; PAD-1504/1553: Pokemon LE/Pro 0.87; PAD-2016: 0.88
-    # PAD-2150: AC/DC Remastered's port is for its light shows, with no clip route
-    assert {CV.title_key(p): CV.route_of(p) for p in spike3 if CV.route_of(p) != "surface"} == {
-        "ac_dc_remastered-0.87": ""}
+    # PAD-2378: AC/DC Remastered has the route too, its clip seen over the concert film in the emulator
+    assert {CV.title_key(p): CV.route_of(p) for p in spike3 if CV.route_of(p) != "surface"} == {}
     routes = {CV.title_key(p): CV.route_of(p) for p in MP.profiles().values() if p.arch != "a64"}
     assert {k for k, r in routes.items() if not r} == {"turtles_pro-1.58"}
     assert {routes[k] for k in ("deadpool_le-1.14", "deadpool_le-1.16", "deadpool_pro-1.16")} == {"layer"}

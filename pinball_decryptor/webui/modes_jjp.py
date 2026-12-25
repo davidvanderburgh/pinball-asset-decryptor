@@ -679,6 +679,7 @@ class JjpModesMixin:
         CM.delete_mode(self._jjp_label, self._jjp_file)
         self._jjp_file = ""
         self.jjp_refresh()
+        return True
 
     @rpc
     def jjp_set(self, key, value):

@@ -3,6 +3,7 @@
 // core/play_stats.py.
 import { html, useState, useEffect, useRef, PageHead, Empty, Note, Field, Card, Button, Select, call, cx, tip } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { MoveList } from "../core/movelist.js";
 import { TabSkeleton } from "../core/skeleton.js";
 import { GameTimeline } from "./game_timeline.js";
 
@@ -181,7 +182,7 @@ function HeatMap({ p, pic }) {
         ${pic ? null : html`<p class="small muted">There is no playfield picture for this game yet. Run the game once in
           the Emulate tab and the picture shows here.</p>`}
         <table class="ps-shots"><thead><tr><th scope="col">Switch</th><th class="num" scope="col">Balls</th></tr></thead>
-          <tbody>${p.hits.map((h) => html`<tr key=${h.at}><th scope="row">${h.name}</th><td class="num">${num(h.n)}</td></tr>`)}</tbody></table>
+          <${MoveList} as="tbody">${p.hits.map((h) => html`<tr key=${h.at}><th scope="row">${h.name}</th><td class="num">${num(h.n)}</td></tr>`)}<//></table>
       </div>
     </div>
   <//>`;
@@ -195,13 +196,13 @@ function Players({ p }) {
       <thead><tr><th scope="col">Player</th><th class="num" scope="col">Games</th><th class="num" scope="col">Best score</th>
         <th class="num" scope="col">Average score</th><th class="num" scope="col">Average ball</th>
         <th class="num" scope="col">Shots made</th><th class="num" scope="col">Won</th></tr></thead>
-      <tbody>${p.people.map((r) => html`<tr key=${r.id} class=${r.id === p.player ? "ps-on" : ""}>
+      <${MoveList} as="tbody">${p.people.map((r) => html`<tr key=${r.id} class=${r.id === p.player ? "ps-on" : ""}>
         <th scope="row"><button type="button" class="ps-who" ...${tip(`Show only ${r.name}'s numbers.`)}
           onClick=${() => pick(p, { player: r.id })}>${r.name}</button></th>
         <td class="num">${num(r.games)}</td><td class="num">${num(r.best)}</td>
         <td class="num">${r.score == null ? "–" : num(Math.round(r.score))}</td><td class="num">${long(r.ball_s)}</td>
         <td class="num">${r.rate == null ? "–" : `${r.rate}%`}</td>
-        <td class="num">${r.against ? `${r.won} of ${r.against}` : "–"}</td></tr>`)}</tbody></table></div>
+        <td class="num">${r.against ? `${r.won} of ${r.against}` : "–"}</td></tr>`)}<//></table></div>
       <p class="small muted">Shots made: out of the tries at shots that can be missed. Won: games against other players.</p>`
       : html`<p class="muted">Nobody has a name yet. Sign in to Insider Connected before a game, or enter initials for a
           high score, and that player shows here. You can also type names in under Who played.</p>`}

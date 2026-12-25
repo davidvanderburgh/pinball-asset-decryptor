@@ -39,7 +39,7 @@ from unicorn.arm_const import (UC_ARM_REG_C1_C0_2, UC_ARM_REG_FPEXC,
 
 from . import rbtree as RB
 from .batch import BATCH, BATCH_MIN, BatchError, BlockBatch
-from .window import WindowUc
+from .window import StalledRun, WindowUc
 from .elf import parse_elf
 from .netbridge import BoardFirmwareError  # noqa: F401  (the engine's)
 
@@ -1780,16 +1780,13 @@ class Spike2Emu:
             self.extra[self.FIND_BL] = at_find
         self.extra[self.BANDLOOP] = at_bl
         self.extra[self.BANDOBJ] = at_bd
-        # PAD-2451: the last record's build returns to call()'s sentinel, and
-        # nothing stopped it there: it ran on through four million empty words,
-        # a page fault every 1024 of them (33 s of a 33.4 s bank walk).
-        self.extra[RET_SENTINEL] = lambda eng: eng.mu.emu_stop()
         try:
-            mu.emu_start(self.BANDLOOP, 0, count=limit)
+            # The last record leaves the loop and returns to RET_SENTINEL:
+            # stopping there saves running the limit out over empty pages,
+            # ten seconds a bank or more (PAD-2451, PAD-2455).
+            mu.emu_start(self.BANDLOOP, RET_SENTINEL, count=limit)
         except UcError:
             pass
-        finally:
-            self.extra.pop(RET_SENTINEL, None)
         if find_skip:
             self.extra.pop(self.FIND_BL, None)
         self.extra.pop(self.BANDLOOP, None)
@@ -2088,7 +2085,7 @@ class Spike2Emu:
         audio-looking L with a garbage R."""
         import numpy as np
         try:
-            res = self._decode_with_entry(p, fnv, max_secs=secs)
+            res = self._decode_with_entry(p, fnv, max_secs=secs, limited=True)
         except Exception:
             return None
         if res is None:
@@ -2299,8 +2296,13 @@ class Spike2Emu:
         return None
 
     def _decode_with_entry(self, p, entry, max_secs=None, cancel=None,
-                           progress=None):
-        """Decode one sound by driving codec ``entry``; see :meth:`decode`."""
+                           progress=None, limited=False):
+        """Decode one sound by driving codec ``entry``; see :meth:`decode`.
+
+        *limited* holds each block to 20 million instructions, for trying an
+        entry that may be the wrong one and loop for ever.  Without it the
+        blocks run 3.5 times faster (see :meth:`.window.WindowUc.emu_start`),
+        and a block that never returns fails the sound."""
         import numpy as np
         self.setup_decode()
         if getattr(self, "_capture_owners", None):
@@ -2384,9 +2386,14 @@ class Spike2Emu:
             mu.reg_write(UC_ARM_REG_SP, self.STK + self.STKSZ - 0x80000)
             mu.reg_write(UC_ARM_REG_LR, self.LAND)
             try:
-                mu.emu_start(entry, self.LAND, count=20_000_000)
+                # a sound about to go in batches keeps the limit on this, its
+                # first block: the batch drops the translations anyway
+                mu.emu_start(entry, self.LAND,
+                             count=20_000_000 if limited or batched else 0)
             except UcError:
                 break
+            except StalledRun:
+                return None
             o = np.frombuffer(bytes(mu.mem_read(r1 - 0x10, 204 * 8)),
                               dtype="<i4").astype(np.int64)
             Ls.append(o[0::2][2:202])

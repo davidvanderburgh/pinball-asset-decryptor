@@ -193,7 +193,9 @@ public static class Glue {
     public static string LastBall() {
         if (!HasPlayers()) return null;
         if (bpgWas < 0) bpgWas = Settings.balls_per_game;
-        Settings.balls_per_game = Math.Max(1, Ball());
+        int ball = Math.Max(1, Ball());
+        Settings.balls_per_game = ball;
+        Up().balls_remaining = 1;      // the game ends on the balls the player has left, not on the ball's number (PAD-2367)
         return "balls per game " + bpgWas + " -> " + Settings.balls_per_game;
     }
     public static void LastBallUndo() { if (bpgWas >= 0) Settings.balls_per_game = bpgWas; bpgWas = -1; }

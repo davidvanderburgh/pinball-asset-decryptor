@@ -239,7 +239,7 @@ public static class Types {
     public static void Tick() {
         if (tables.Count == 0) return;
         float now = Wall();
-        bool attract = !Glue.HasPlayers();
+        bool attract = PadRuntime.Attract;
         if (!attract || PadVideo.Any() || PadPage.IsOpen || Practice.IsOpen || Coop.Up) {
             Hide();
             inside = inside && attract;

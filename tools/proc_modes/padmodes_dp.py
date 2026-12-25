@@ -134,6 +134,7 @@ class DpGame(object):
         object.__setattr__(self, "main", main)
         object.__setattr__(self, "sound", DpSound())
         object.__setattr__(self, "ball_save", DpBallSave())
+        object.__setattr__(self, "trough", DpTrough())
 
     def __getattr__(self, name):
         return getattr(object.__getattribute__(self, "main"), name)
@@ -205,6 +206,25 @@ def _entering_initials():
     m = sys.modules.get("game.modes.highscore.highscore_manager") or sys.modules.get("game.modes.highscore")
     inst = getattr(getattr(m, "HighscoreManager", None), "instance", None)
     return bool(getattr(inst, "is_active", False))
+
+
+class DpTrough(object):
+    """PAD-2367: game.trough as padmodes_proc.py asks it.  The game's Trough keeps the number of balls it wants in
+    play (its own multiball raises it) and launches until that many are out."""
+
+    @staticmethod
+    def _t():
+        return sys.modules["game.modes.mech.trough"].Trough.instance
+
+    @property
+    def num_balls_in_play(self):
+        n = self._t().num_balls_in_play
+        return int(n() if callable(n) else n)
+
+    def add_balls(self, n):
+        t = self._t()
+        t.desired_balls_in_play = max(1, int(t.desired_balls_in_play or 0)) + int(n)
+        return "%d wanted" % t.desired_balls_in_play
 
 
 class DpBallSave(object):
@@ -583,7 +603,7 @@ def _join(main):
     pm._state.update(runtime=rt, made=True)
     if page:                                        # the operator's page
         try:
-            _state["page"] = make_page(g)
+            _state["page"] = pm._state["page"] = make_page(g)      # PAD-2367: the menu closes and arms through it
         except Exception:
             log("settings page: FAIL - %s" % traceback.format_exc())
     if cfg is not None:

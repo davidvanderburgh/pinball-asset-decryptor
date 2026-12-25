@@ -369,7 +369,7 @@ public static class PadSounds {
         bool l = left >= 0 && Glue.SwitchHeld(left), r = right >= 0 && Glue.SwitchHeld(right);
         bool pressed = (l && !lDown) || (r && !rDown);
         lDown = l; rDown = r;
-        if (!pressed || Glue.HasPlayers() || PadPage.IsOpen || PadVideo.Any()) return;
+        if (!pressed || !PadRuntime.Attract || PadPage.IsOpen || PadVideo.Any()) return;
         if (now - attractAt < agap) return;
         attractAt = now;
         string f = attract[attractNext++ % attract.Count];

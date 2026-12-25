@@ -2464,7 +2464,9 @@ def _page_class(base):
                 if ac_any():
                     ac_tick(now, self)                      # PAD-2138
                 if self.open:
-                    if now - self.last >= PAGE_IDLE and not (self.down.get(self.left) or self.down.get(self.right)):
+                    if _in_game(self.game):
+                        self.close("a game started")        # PAD-2367: else it covers the whole game
+                    elif now - self.last >= PAGE_IDLE and not (self.down.get(self.left) or self.down.get(self.right)):
                         self.close("%d s with no press" % PAGE_IDLE)
                     return
                 if self.left and self.down.get(self.left) and self.down.get(self.right) and not _in_game(self.game):

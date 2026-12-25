@@ -665,7 +665,7 @@ func _media(m: Dictionary, on: bool) -> void:
 		media_layer = CanvasLayer.new()
 		media_layer.layer = 127                      # under the panel (128), over the game
 		add_child(media_layer)
-	var size := get_viewport().get_visible_rect().size
+	var size := _screen()
 	layer_in = media_layer
 	if m["hud"] and hud_at.size() == 4:      # PAD-2367: the game's score stays in sight
 		var free := hud_free(hud_at)
@@ -2445,7 +2445,7 @@ func wz_draw() -> void:
 		media_layer = CanvasLayer.new()
 		media_layer.layer = 127                      # under the panel (128), over the game
 		add_child(media_layer)
-	var size := get_viewport().get_visible_rect().size
+	var size := _screen()
 	for x in want:
 		var img := Image.load_from_file(dir.path_join(x[0]))
 		if img == null:
@@ -2867,7 +2867,7 @@ static func st_put(rows: Array, total: int, who: String, places: int) -> int:
 
 
 func st_save(t: Dictionary) -> void:
-	var text := "# PAD score table of %s: a total and its initials a line, best first\n" % t["m"]["name"]
+	var text: String = "# PAD score table of %s: a total and its initials a line, best first\n" % t["m"]["name"]
 	for r in t["rows"]:
 		text += "%d %s\n" % [r[0], r[1]]
 	var tmp: String = t["path"] + ".tmp"
@@ -3077,7 +3077,11 @@ func st_draw() -> void:
 	var cfg: Dictionary = st_cur["m"]["cfg"]
 	var tint := str(cfg.get("score_table_title_color", cfg.get("title_color", "ffffff")))
 	var line := str(cfg.get("score_table_line_color", cfg.get("value_color", "ffdc00")))
-	var look := {"panel_at": cfg.get("score_table_at", "20 8 60 84"), "panel_color": cfg.get("score_table_panel_color", "000000c8"),
+	var view := _screen()
+	var where := str(cfg.get("score_table_at", "")).strip_edges()
+	if where == "":
+		where = "20 8 60 84"
+	var look := {"panel_at": where, "panel_color": cfg.get("score_table_panel_color", "000000c8"),
 		"title_at": "4 3 92 14", "title_color": tint, "font_title": cfg.get("score_table_font_title", cfg.get("font_title", "")),
 		"font_value": cfg.get("score_table_font_line", cfg.get("font_value", ""))}
 	var at := _panel_box(look)
@@ -3603,12 +3607,23 @@ func draw() -> void:
 	_draw_lines(cfg, view, w, h)
 
 
+# The size of the game's main screen, at the window's top left.  A BoF game draws both of its screens into one window:
+# Dune and Labyrinth 1280x720 with a 1280x390 one under it, Winchester 1366x768 with a 1920x720 one to its right.
+func _screen() -> Vector2:
+	var all := get_viewport().get_visible_rect().size
+	if all.x > all.y * 2.4:
+		return Vector2(round(all.y * 16.0 / 9.0), all.y)
+	if all.x < all.y * 1.3:
+		return Vector2(all.x, round(all.x * 9.0 / 16.0))
+	return all
+
+
 # The panel shown and laid out for cfg (a mode's, or the settings page's) -> [view size, width, height]
 func _panel_box(cfg: Dictionary) -> Array:
 	if panel == null:
 		_make_panel()
 	panel.visible = true
-	var view := get_viewport().get_visible_rect().size
+	var view := _screen()
 	var w := view.x * 0.56
 	var h := view.y * 0.27
 	box.position = Vector2(view.x * 0.22, view.y * PLACES.get(cfg.get("panel", "middle"), 0.36))
@@ -5110,11 +5125,11 @@ func at_begin(i: int, t: float) -> bool:
 		at_layer = CanvasLayer.new()
 		at_layer.layer = 127                     # over the game's attract, as a mode's picture is
 		add_child(at_layer)
-	var size := get_viewport().get_visible_rect().size
+	var size := _screen()
 	at_root = ColorRect.new()
 	at_root.color = Color.BLACK                  # the game's attract never shows through
 	at_root.position = Vector2.ZERO
-	at_root.size = size
+	at_root.size = get_viewport().get_visible_rect().size
 	at_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	at_layer.add_child(at_root)
 	at_ended = false

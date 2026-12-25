@@ -626,6 +626,8 @@ public class PadRuntime {
     // ------------------------------------------------------------------ the game's messages
     // PAD-2164: the game is over, though Beetlejuice and Scooby-Doo keep their players in attract
     public static bool GameIsOver;
+    // PAD-2367: no game is being played (the menu, the score tables, our initials entry and the page may show)
+    public static bool Attract { get { return !Glue.HasPlayers() || GameIsOver; } }
 
     public void OnNewGame() {
         GameIsOver = false;
@@ -1888,10 +1890,11 @@ public static class PadPage {
         if (!r && rDown) Up(false);
         float now = PadTime.Now;
         if (open) {
-            if (now - last >= Idle && !(lDown || rDown)) Close((int)Idle + " s with no press");
+            if (!PadRuntime.Attract) Close("a game started");
+            else if (now - last >= Idle && !(lDown || rDown)) Close((int)Idle + " s with no press");
             return;
         }
-        if (lDown && rDown && (!Glue.HasPlayers() || PadRuntime.GameIsOver) && !PadVideo.Any()) {
+        if (lDown && rDown && PadRuntime.Attract && !PadVideo.Any()) {
             Coop.Hide();                         // PAD-2137: the page over co-op's result
             if (heldAt < 0f) heldAt = now;
             else if (now - heldAt >= Hold && PadLevels.Rows().Count > 0) Open();      // PAD-2367: game types alone have no row
@@ -2051,12 +2054,12 @@ public static class Practice {
         bool l = PadPage.IsReady && Glue.SwitchHeld(PadPage.LeftSw), rt = PadPage.IsReady && Glue.SwitchHeld(PadPage.RightSw);
         bool lEdge = l != lWas, rEdge = rt != rWas;
         lWas = l; rWas = rt;
-        if (Plays != null && Glue.HasPlayers()) { Play(now, lEdge || rEdge); return; }
+        if (Plays != null && !PadRuntime.Attract) { Play(now, lEdge || rEdge); return; }
         if (!Menu) { if (open) Close("Practice Mode is Off"); return; }
-        if (PadPage.IsOpen || Glue.HasPlayers() || PadVideo.Any() || Types.Entering) {
+        if (PadPage.IsOpen || !PadRuntime.Attract || PadVideo.Any() || Types.Entering) {
             if (open) {
-                if (Glue.HasPlayers()) armed = sel;          // the game's start may come before its message
-                Close(PadPage.IsOpen ? "the settings page opened" : Glue.HasPlayers() ? "a game started" : "a video");
+                if (!PadRuntime.Attract) armed = sel;          // the game's start may come before its message
+                Close(PadPage.IsOpen ? "the settings page opened" : !PadRuntime.Attract ? "a game started" : "a video");
             }
             heldAt = -1f;
             return;
@@ -2361,7 +2364,7 @@ public static class PadAttract {
             } else if (!h) doorDown.Remove(d);
         }
         bool doorNow = t - doorAt < DoorWait;
-        if (Glue.HasPlayers() || PadVideo.Any() || PadPage.IsOpen || doorNow) {
+        if (!PadRuntime.Attract || PadVideo.Any() || PadPage.IsOpen || doorNow) {
             if (cur >= 0) Stop(PadPage.IsOpen ? "the settings page opened" : doorNow ? "a coin-door button" :
                 PadVideo.Any() ? "a video mode started" : "the game left attract");
             inside = false;

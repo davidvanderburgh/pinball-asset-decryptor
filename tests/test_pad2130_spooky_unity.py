@@ -112,7 +112,7 @@ def test_the_settings_page(src):
     page = _body(src, "public static class PadPage {", 9000)
     assert "public const float Hold = 5f, Idle = 20f;" in page
     # attract only: no players, no video mode playing
-    assert "lDown && rDown && (!Glue.HasPlayers() || PadRuntime.GameIsOver) && !PadVideo.Any()" in page
+    assert "lDown && rDown && PadRuntime.Attract && !PadVideo.Any()" in page
     assert "bool l = Glue.SwitchHeld(left), r = Glue.SwitchHeld(right);" in page
     for name in ("left_flipper_button", "leftFlipper", "right_flipper_button", "rightFlipper"):
         assert '"%s"' % name in page

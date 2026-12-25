@@ -94,7 +94,7 @@ def test_attract_flipper_sounds_wait_agap():
     s = _src("PadSounds.cs")
     assert 'PadPage.Flipper("left")' in s and 'PadPage.Flipper("right")' in s
     assert "if (now - attractAt < agap) return;" in s
-    assert "Glue.HasPlayers() || PadPage.IsOpen || PadVideo.Any()" in s
+    assert "!PadRuntime.Attract || PadPage.IsOpen || PadVideo.Any()" in s
 
 
 def test_files_read_mp3_too():

@@ -21,6 +21,7 @@ public class CMode { public string File, Name, Title; public Dictionary<string, 
 public static class PadTime { public static float Now = 1f; }
 public static class Loader { public static void Log(string s) { Console.WriteLine("LOG " + s); } }
 public class PadRuntime { public List<CMode> All = new List<CMode>();
+    public static bool Attract { get { return !Glue.HasPlayers(); } }
     public void StartMode(CMode m) { m.Running = true; m.Total = 0; m.RunPlayer = Glue.P; Console.WriteLine("STARTS " + m.Name); }
     public void Stop(CMode m, long total) { m.Running = false; m.Total = total; Types.Ran(m); } }
 public class Panel { public static string Now = "";

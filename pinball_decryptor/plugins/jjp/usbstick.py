@@ -19,10 +19,11 @@ Select proper Boot device" on a machine that boots USB in legacy mode (item 119,
                 kernel, initrd) sit at the start of the volume, not behind
                 13 GB of image pieces (item 121).
   4. Verify   — re-walk the stick: every source file present, same size.
-  A stick this app prepared before (PAD-2457) is not formatted again: a list on
-  it (:data:`MANIFEST`) says what each file was copied from, and only the files
-  that changed are copied (``UsbStickPreparePipeline._kept_files``).
   5. Eject    — flush + OS-eject so it's safe to pull immediately.
+
+A stick this app prepared before (PAD-2457) is not formatted again: a list on
+it (:data:`MANIFEST`) says what each file was copied from, and only the files
+that changed are copied (``UsbStickPreparePipeline._kept_files``).
 
 Per-OS mechanics:
   * Windows — PowerShell storage cmdlets (Clear-Disk/New-Partition/

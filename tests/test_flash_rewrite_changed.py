@@ -3,8 +3,9 @@
 After a write, every chunk's hash is remembered against the card.  The next
 write onto that card writes the chunks the new image changed straight away,
 and READS every other chunk off the card, leaving it alone only when the card
-holds exactly those bytes.  So a stale record costs time, never a wrong
-card, and the full verify still runs after it."""
+holds exactly those bytes.  Since PAD-2457 a chunk nothing can have touched is
+not read at all (``test_pad2457_quick_check.py``); these pin what is compared
+when that is in doubt, or when the whole card is asked for."""
 
 import json
 import os

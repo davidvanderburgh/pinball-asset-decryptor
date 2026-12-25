@@ -30,6 +30,8 @@ _MD5SUM_LINE = re.compile(r'^([a-f0-9]{32})\s+\*?(.+)$')
 VOICES_FILE = "voices.json"             # core.voice_groups (PAD-2335): who says each callout
 VOICE_PRINTS = ".voiceprints.npz"       # what it heard, so another run is quick
 TRACKING_SIDECARS = frozenset({"callouts.csv", "music_titles.csv",
+                               # core.audio_profile (PAD-2486)
+                               "audio_profile.csv",
                                ".hashcache.json", ".probecache.json",
                                ".picsearch.npz",
                                ".film_draft.json",      # core.film_draft (PAD-2468)

@@ -297,6 +297,8 @@ CORE_ROWS = [
     ("Split a song", _cap("replace_audio")),
     ("Use part of a song", _cap("replace_audio")),
     ("Longer replacement sounds", _longer_sounds),
+    ("Normalize to full scale", _core("audio_balance", "normalize_offered")),   # PAD-2486 every maker leveled
+    ("Profile vs stock", _core("audio_profile")),        # PAD-2486 every maker with Replace Audio
     # pictures and videos
     ("Before and after wipe", _cap("replace_image", "replace_video")),
     ("Animated pictures", _cap("scenes")),

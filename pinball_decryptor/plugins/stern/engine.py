@@ -9602,8 +9602,9 @@ def _compute_patches_rounds(disk_f, parts, assets_dir, log, progress, cancel,
         # PAD-1765: the hosts and banks of the build before (never a card written direct)
         _sound_plan_begin(None if dest_is_device else assets_dir)
     try:
-        for _round in range(_HOST_ROUNDS + 1):
-            _HOST_EXCLUDE.last = _round == _HOST_ROUNDS     # the last round leaves them out
+        _round = 0
+        while True:
+            _HOST_EXCLUDE.last = _round >= _HOST_ROUNDS     # the last round leaves them out
             _sound_plan_round()
             try:
                 got = _compute_patches_inner(
@@ -9614,6 +9615,7 @@ def _compute_patches_rounds(disk_f, parts, assets_dir, log, progress, cancel,
             except _HostsRetry as r:
                 # PAD-565: a music mode's or a sound in turn's record the encode
                 # could not re-encode: work the edits out again without it
+                _round += 1
                 _HOST_EXCLUDE.idxs |= set(r.idxs)
                 if own:
                     del held[:]
@@ -9621,6 +9623,12 @@ def _compute_patches_rounds(disk_f, parts, assets_dir, log, progress, cancel,
                     "(sound idx %s) cannot be re-encoded; working the build out again "
                     "with other records." % (len(r.idxs), ", ".join(map(str, r.idxs))),
                     "info")
+            except Exception as e:
+                # PAD-2459: once at most, and not one of the host rounds
+                if not outer or not _left_give_up(e, log):
+                    raise
+                if own:
+                    del held[:]
     finally:
         if own:
             _HOLE_WRITES.writes = None
@@ -10782,6 +10790,15 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # runtime points the game's requests at
                     _sm_frags, _sm_sids, _sm_seqs = {}, set(), []
                     _sm_idle = set()
+
+                    def _bank_keys():
+                        c = _chain_body_cache(assets_dir, gr_path, stock_ident, log)
+                        more = getattr(c, "carried_base", None) or ()
+                        return {getattr(c, "base_key", None),
+                                *((more,) if isinstance(more, str) else more)} - {None}
+                    # PAD-2459: the sounds of modes taken out since the last build, which
+                    # may stay in the banks they shared with others
+                    _left = _left_sounds(_bank_keys, grows, audio_edits)
                     # PAD-1797: the attract items' sounds go into sound banks of their own, as the
                     # modes' own sounds on a carrier do: the game holds image.bin in memory for
                     # good and a bank only while it plays (a dozen 5-minute songs under a flipper
@@ -10799,12 +10816,15 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                    or _SMo_is_speak(u["mode"])
                                    or _SMo_is_aclip(u["mode"])
                                    or _SMo_is_juke(u["mode"])]
+                        # (PAD-2459: the records of taken out modes' sounds still in their
+                        # banks count as taken, or a song in parts one held back would move)
                         _sm_frags, _sm_sids, _sm_seqs = _sound_modes_for_banks(
                             gr_path, img_path, params, desc_sites,
                             [u for u in sound_mode_used if u not in _sm_key],
                             list(mode_own_used or ()) + ([mode_sound_used]
                                                         if mode_sound_used else []),
-                            _old_bank_map, log, grows=grows,
+                            _old_bank_map, log,
+                            grows={**{i: x.grow for i, x in _left.items()}, **grows},
                             user_grows=_user_grows, fixed=_sm_key, unplayed=_sm_idle)
                     # PAD-1378: a file for a song of the game's own sound banks
                     # plays from a bank of ours or not at all: one that found no
@@ -10825,7 +10845,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             list(mode_own_used or ()) + ([mode_sound_used]
                                                         if mode_sound_used else []),
                             _old_bank_map, log, exclude_sids=_sm_sids,
-                            busy=set(grows) - set(_user_grows))
+                            busy=(set(grows) | set(_left)) - set(_user_grows))
                     for _bank_try in (0, 1):
                         if not (mode_own_used or _acl_bank or _game_ok or _sm_frags or _game_seqs
                                 or _sm_seqs):
@@ -10846,9 +10866,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                     or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on)
                                     else None),
                                 # (PR #85: image.bin grown before, so a bank or a trim)
-                                bank_all=bool(_bank_only))
+                                bank_all=bool(_bank_only),
+                                **({"left": _left} if _left else {}))
                             break
                         except SoundRoomError as _room_err:
+                            if getattr(_SOUND_PLAN, "left_in", False):
+                                raise       # (PAD-2459: tried again without those first)
                             # PAD-1378: a file for a song of the game's own sound banks
                             # has no road but a bank: where none fits beside the game's
                             # own (Dungeons & Dragons 1.10: image.bin and its biggest
@@ -11161,11 +11184,17 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             _st = os.path.join(grow_work, "image.bin")
                             os.replace(_lp(img_path), _lp(_st))
                             img_path, grow_places = _st, []
+                        # PAD-2459: the sounds of taken out modes still in these banks go
+                        # through as their modes' did, last, so the banks come out the same
+                        _lb = bank_plan.left
                         bank_beds = _build_sound_banks(
                             gr_path, img_path, params, desc_sites, bank_plan,
-                            list(mode_own_used or ()) + _acl_bank, _loop_idx,
+                            list(mode_own_used or ()) + _acl_bank
+                            + [dict(x.entry, name=str(x.wav), key="") for x in _lb.values()],
+                            _loop_idx | {i for i, x in _lb.items() if x.entry["music"]},
                             _sm_gains(slot_gains, sound_mode_used, _gain_db, _room, own=_own1),
-                            os.path.join(grow_work, "banks"), np, log,
+                            os.path.join(grow_work, "banks"), np,
+                            _left_quiet(log, _lb) if _lb else log,
                             _span(progress, 40, 45), cancel,
                             body_cache=chain_cache, carried=_carried, as_is=_card_own)
                         if cancel():
@@ -11174,6 +11203,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                     "image.bin had no room for" % len(bank_plan.banks), t0)
                     if _chain_edits or bank_beds:
                         if _chain_edits:
+                            _seen = set(chain_cache.used) if chain_cache is not None else set()
                             _cp, params = _chain_encode_appended(
                                 gr_path, img_path, params, _chain_edits, np, log,
                                 loops=_loop_idx,
@@ -11187,6 +11217,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                 progress=_span(progress, 45, 75),
                                 cancel=cancel, body_cache=chain_cache,
                                 stock=_stock_params)
+                            from .bank_reuse import keep_image_sounds
+                            keep_image_sounds(chain_cache, _seen)
                             audio_patches.update(_cp)
                         if chain_cache is not None:
                             if chain_cache.hits:
@@ -16605,6 +16637,10 @@ def _sound_plan_begin(assets_dir):
                 "banks": [[[int(i) for i in u] for u in g] for g in d.get("banks") or []],
                 # (PAD-1783: each bank's number; a plan saved before it has none)
                 "cats": [int(c) for c in d.get("cats") or []]}
+            # PAD-2459: what each bank sound was made from (a plan saved before has none)
+            _SOUND_PLAN.prev.update(
+                {k: d[k] for k in ("grow", "made") if isinstance(d.get(k), dict)},
+                made_base=d.get("made_base"))
     except (OSError, ValueError, TypeError, AttributeError, LookupError):
         pass
 
@@ -16612,10 +16648,82 @@ def _sound_plan_begin(assets_dir):
 def _sound_plan_round():
     """A build's choices start again (a round of ``_compute_patches_rounds``)."""
     _SOUND_PLAN.now = {"hosts": {}, "banks": []}
+    _SOUND_PLAN.left_in = False
 
 
 def _sound_plan_end():
     _SOUND_PLAN.path = _SOUND_PLAN.prev = _SOUND_PLAN.now = None
+    _SOUND_PLAN.none_left = _SOUND_PLAN.left_in = False
+
+
+def _sound_plan_made(base_key, made):
+    """PAD-2459: what each bank sound was encoded from (:func:`.bank_reuse._made_of`), under
+    which card and encoder, for a later build whose project no longer has its mode."""
+    now = getattr(_SOUND_PLAN, "now", None)
+    if now is not None:
+        now["made"], now["made_base"] = made, base_key
+
+
+#: PAD-2459: a sound whose mode was taken out of the project, still a record of its bank:
+#: *entry* is what its mode's entry held that the bank's play table is written from.
+_LeftSound = namedtuple("_LeftSound", "ident host grow wav entry")
+
+
+def _left_sounds(base_keys, grows, audio_edits):
+    """PAD-2459: ``{host idx: _LeftSound}`` for the modes' own sounds of the build before
+    whose mode is no longer in the project and whose bank may stay as it was: a bank with
+    another sound still in it, made by the same encoder for the same card (*base_keys*
+    gives the keys that are this build's; asked only when there is such a sound).
+
+    Taking a mode out used to encode every bank its sounds shared with others again, to be
+    rid of them: 32 banks and 9 minutes on a Heisei card.  Left where they are, nothing plays
+    them and the banks are the last build's as they stand."""
+    from . import bank_reuse as _BR
+    prev, now = getattr(_SOUND_PLAN, "prev", None), getattr(_SOUND_PLAN, "now", None)
+    if (not prev or now is None or getattr(_SOUND_PLAN, "none_left", False)
+            or not prev.get("made") or not prev.get("grow")):
+        return {}
+    here = {int(v[1]) for v in now["hosts"].values()} | {int(i) for i in grows}
+    out = {}
+    for ident, (request, host) in prev["hosts"].items():
+        if (not ident.startswith("mode|") or ident in now["hosts"] or host in here
+                or host in audio_edits
+                or not any([host] in g and any(i in here for u in g for i in u)
+                           for g in prev["banks"])):
+            continue
+        try:
+            room, want, req, music, swap = prev["grow"][str(host)]
+            md5, loop, gain, ref = prev["made"][str(host)]
+            out[host] = _LeftSound(
+                ident, [request, host], (int(room), int(want)),
+                _BR.LeftWav(host, md5, loop, gain, ref),
+                {"idx": host, "request": int(req), "music": bool(music), "swap": bool(swap)})
+        except (KeyError, TypeError, ValueError):
+            continue                    # (not a sound of its own in that bank)
+    return out if out and prev.get("made_base") in base_keys() else {}
+
+
+def _left_give_up(err, log):
+    """PAD-2459: whether a build that stopped on *err* is to be worked out again without the
+    sounds of taken out modes it left in their banks: a bank with one was not in the cache
+    after all, or the card has no room for them."""
+    from . import bank_reuse as _BR
+    from . import card_size as _CS
+    if not getattr(_SOUND_PLAN, "left_in", False) or not isinstance(
+            err, (_BR.LeftBankMiss, SoundRoomError, _CS.WontFit)):
+        return False
+    _SOUND_PLAN.none_left = True
+    log("The sounds of modes no longer in the project cannot stay in their sound banks (%s); "
+        "working the build out again without them."
+        % ("%s has to be encoded again" % err if isinstance(err, _BR.LeftBankMiss)
+           else "the room they take is needed"), "info")
+    return True
+
+
+def _left_quiet(log, left):
+    """*log* without the lines that say where the sounds *left* play: nothing plays them."""
+    names = {str(s.wav) for s in left.values()}
+    return lambda text, *a: None if any(n in str(text) for n in names) else log(text, *a)
 
 
 def _sound_plan_save():
@@ -27689,6 +27797,8 @@ class _BankPlan(object):
         # ``{host idx: game sid}``, and once built ``{game sid: bank sid}``
         self.game = {}
         self.banked = {}
+        # PAD-2459: taken out modes' sounds still in the banks, {host idx: _LeftSound}
+        self.left = {}
         # PAD-777: the most image.bin may come to beside the banks the game can play
         # from at once (soundbank.MAPPED_MAX less the biggest of them)
         self.image_room = None
@@ -28522,7 +28632,7 @@ def _sm_turn_hosts(used, banked=()):
 def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows, used,
                       reader, img_node, space_chk, log, game_sids=None, game_why=None,
                       sm_frags=None, game_seqs=None, sm_seqs=None, sm_hold=(),
-                      retire_touched=None, bank_all=False):
+                      retire_touched=None, bank_all=False, left=None):
     """Decide which of the modes' own sounds leave ``image.bin`` for a sound
     bank of their own (PAD-595), and take them out of *grows* and
     *audio_edits*.  Returns ``(plan or None, audio_edits, grows)``.
@@ -28560,7 +28670,9 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     and a retired bank no new one takes is emptied (``plan.retired``).
     *bank_all* (PR #85): ``image.bin`` was grown by an earlier build and may not grow again
     (:func:`_grown_source_gate`), so every bankable sound goes into a bank even when
-    ``image.bin`` has room: kept there, it would only be trimmed."""
+    ``image.bin`` has room: kept there, it would only be trimmed.
+    *left* (PAD-2459, :func:`_left_sounds`): sounds of modes no longer in the project, each
+    kept in its bank where that bank is otherwise the build before's (``plan.left``)."""
     from . import bank_build as BB
     from .spike2 import masterdir as MD
     from .spike2 import soundbank as SB
@@ -28819,6 +28931,21 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     # (one a sound channel, less its own), and never past the biggest bank Stern ships or
     # the emulator's window (soundbank.alone_bank_room).  The longest is placed first.
     one_of = {id(u): SB.unit_bytes([u], stride) for u in units}
+    # PAD-2459: the sounds of taken out modes, each a unit only its old bank can have
+    _live = {e.idx for u in units for e in u.edits}
+    left = {i: x for i, x in (left or {}).items() if i in byidx and i not in _live}
+    left_units = {(e.idx,): SB.BankUnit([e]) for e in BB.bank_edits(
+        {i: x.grow for i, x in left.items()}, byidx, directory)} if left else {}
+    _was_made = (getattr(_SOUND_PLAN, "prev", None) or {}).get("made") or {}
+
+    def _as_made(i):
+        """Whether bank sound *i*'s file is the one the build before encoded."""
+        try:
+            wav = audio_edits.get(i)
+            return str(i) in _was_made and (
+                wav is None or _ChainResultCache.file_md5(wav) == _was_made[str(i)][0])
+        except (OSError, TypeError, LookupError):
+            return False
 
     def _acl_unit(u):
         """PAD-1797: unit *u* is an attract item's sound alone (it plays only in attract)."""
@@ -28901,16 +29028,25 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
         was = (getattr(_SOUND_PLAN, "prev", None) or {}).get("banks")
         if was:
             from . import bank_reuse as _BR
-            kept_b = [b for p in parts if p
-                      for b in _BR.split_units_kept(p, was, limit=at, stride=stride)]
+
+            def _split(p, some):
+                return _BR.split_units_kept(p, some, limit=at, stride=stride,
+                                            left=left_units, same=_as_made)
+            kept_b = [b for p in parts if p for b in _split(p, was)]
             # PAD-2116: when packing afresh already moves image.bin's fragment table to its
             # end (PAD-1715), the kept banks have the moved table's names too. Counted
             # against the header's 35, DoomWalrus666's Godzilla card (89 banks) had five mode
             # songs swapped for longer ones, the kept banks came to one more than afresh, and
             # every bank was packed again: 73 of 92 changed and every sound was encoded again
             names = _room if len(fresh) + len(lg) <= _room else _room_moved
-            if len(kept_b) <= max(len(fresh), names - len(lg)):
+            most = max(len(fresh), names - len(lg))
+            if len(kept_b) <= most:
                 return sm, lg, kept_b
+            # PAD-2459: too many for that: all but the smallest of them, before none
+            some_b = _BR.split_parts_within(parts, was, most, _split, stride=stride)
+            if some_b and (_BR.bytes_as_before(some_b, was, stride)
+                           > _BR.bytes_as_before(fresh, was, stride)):
+                return sm, lg, some_b
         return sm, lg, fresh
     small, longs, bank_units = _cut(limit)
     # PAD-1089: image.bin's header names a card's sound banks in the few words before its first
@@ -29056,6 +29192,11 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                 what + "\n\nThis is the machine's memory, not the card's space: removing "
                 "videos or other files does not change it.")
         bank_units.append([u])
+    # PAD-2459: which of the taken out modes' sounds stayed in a bank
+    left = {i: x for i, x in left.items()
+            if any(u is left_units[(i,)] for g in bank_units for u in g)}
+    if left:
+        _SOUND_PLAN.left_in = True
     groups = []
     for g in bank_units:
         # (a game record two songs in parts share is copied into their bank once)
@@ -29131,8 +29272,27 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     if getattr(_SOUND_PLAN, "now", None) is not None:
         _SOUND_PLAN.now["banks"] = [idents[k] for k in order]
         _SOUND_PLAN.now["cats"] = list(cats)
+        # PAD-2459: what a later build without its mode needs to leave a sound where it is
+        _SOUND_PLAN.now["grow"] = {
+            str(i): [int(spilled[i][0]), int(spilled[i][1]), int(u["request"]),
+                     bool(u.get("music")), bool(u.get("swap"))]
+            for i, u in by_idx_used.items()
+            if i in spilled and not u.get("aclip") and u.get("request") is not None
+            and i not in game_sids and i not in sm_frags and i not in seq_of
+            and i not in mseq_of}
+        for i, x in left.items():
+            _SOUND_PLAN.now["hosts"][x.ident] = list(x.host)
+            _SOUND_PLAN.now["grow"][str(i)] = [*x.grow, x.entry["request"],
+                                               x.entry["music"], x.entry["swap"]]
     banks = list(zip(cats, groups))
     wavs = {i: audio_edits[i] for i in spilled}
+    if left:
+        wavs.update({i: x.wav for i, x in left.items()})
+        spilled = {**spilled, **{i: x.grow for i, x in left.items()}}
+        log("%d sound(s) of modes no longer in the project stay in their sound banks (%.1f MB). "
+            "Nothing plays them, and those banks need not be encoded again for them."
+            % (len(left), sum(e.body_bytes for g in groups for e in g if e.idx in left) / 1e6),
+            "info")
     # PAD-779: a part a song in parts is copied with keeps the user's same-length file, or
     # the game's own sound (decoded when the bank is built: None); it stays in image.bin too
     for j in list(parts_of) + list(mparts_of):
@@ -29172,9 +29332,10 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                "with them image.bin would come to %d MB, held in memory for good, where a "
                "bank is held only while it plays" % (with_all // 10**6))
         log("%d sound(s) go into a sound bank of their own, %s (%.1f MB): %s. In the bank: %s."
-            % (len(group), SB.bank_name(cat), size / 1e6, why,
-               ", ".join(_named(e.idx) for e in group)), "info")
+            % (sum(e.idx not in left for e in group), SB.bank_name(cat), size / 1e6, why,
+               ", ".join(_named(e.idx) for e in group if e.idx not in left)), "info")
     plan = _BankPlan(banks, wavs, spilled, dir_rel)
+    plan.left = left
     plan.retired = dict(retired)
     plan.game = {i: game_sids[i] for i in spilled if i in game_sids}
     # PAD-777: the most image.bin may come to beside the banks: the user's longer sounds

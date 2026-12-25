@@ -125,15 +125,18 @@ def smooth(points, step_px=2.0):
     return out
 
 
-#: A standard flipper bat, measured on the Spike 2 drawings' outlines: about 3.1 inches end to
-#: end, 0.66 wide round the pivot and 0.4 at the tip, so 2.5 from the pivot to the tip's centre.
-BAT_IN, BAT_BASE_R_IN, BAT_TIP_R_IN = 2.5, 0.33, 0.2
+#: A standard flipper bat with its rubber on, fitted to the outlines in all 32 Spike 2 drawings
+#: (flipperfit.py): 2.25 inches from the pivot to the tip's centre, and these radii with the line
+#: the page draws round it.  A short bat (Jaws, Iron Maiden) is as thick as a long one.
+BAT_IN, BAT_BASE_R_IN, BAT_TIP_R_IN = 2.25, 0.35, 0.19
+#: How a bat sits when nothing shows it, in degrees below level, and how far it swings: a lower
+#: bat, then an upper or middle one, which mostly hangs well down.
+LOWER_REST, LOWER_SWING, UPPER_REST, UPPER_SWING = 33, 56, 65, 55
 
 
-def bat_radii(f, ppi):
-    """A bat's (base, tip) radii in picture pixels: a standard bat's, smaller on a short one."""
-    k = min(1.0, max(0.7, math.dist(f["pivot"], f["tip"]) / (BAT_IN * ppi)))
-    return round(BAT_BASE_R_IN * ppi * k, 2), round(BAT_TIP_R_IN * ppi * k, 2)
+def bat_radii(ppi):
+    """A bat's (base, tip) radii in picture pixels."""
+    return round(BAT_BASE_R_IN * ppi, 2), round(BAT_TIP_R_IN * ppi, 2)
 
 
 def flipper_spots(f, ball_px):
@@ -332,7 +335,7 @@ class Routes:
         [name, pivot, tip, up, width, base radius, tip radius] (the last two PAD-1983)."""
         return {"r": round(self.ball_px / 2.0, 2),
                 "flippers": [[n, f["pivot"], f["tip"], f.get("up") or f["tip"],
-                              round(max(2.0, 0.28 * self.ppi), 2)] + list(bat_radii(f, self.ppi))
+                              round(max(2.0, 0.28 * self.ppi), 2)] + list(bat_radii(self.ppi))
                              for n, f in sorted(self.flippers.items())]}
 
 
@@ -869,32 +872,73 @@ def find_flippers(coils, buttons):
     return fl, buttons
 
 
-def draft(switches, coils, size, ppi, shots=(), title="", buttons=None, lane=None, trough=None):
+def turned(pivot, tip, deg):
+    """The tip after the bat turns by deg about its pivot (positive: clockwise on the picture)."""
+    a = math.radians(deg)
+    dx, dy = tip[0] - pivot[0], tip[1] - pivot[1]
+    return [round(pivot[0] + dx * math.cos(a) - dy * math.sin(a), 1),
+            round(pivot[1] + dx * math.sin(a) + dy * math.cos(a), 1)]
+
+
+def bat_at(side, pos, ppi, picture=None):
+    """One flipper from its coil's place: ({"pivot", "tip", "up"}, measured).  The picture's own
+    outline when it shows one there, else a usual bat hung on the coil, to correct by eye."""
+    sx = 1 if side.endswith("left") else -1            # the tip points toward the middle
+    lower = side in ("left", "right")
+    got = None
+    if picture is not None:
+        import flipperfit
+        got = flipperfit.measure(picture, ppi, pos)
+    if got:
+        pivot, tip = got["pivot"], got["tip"]
+    else:
+        pivot = [round(pos[0], 1), round(pos[1], 1)]
+        tip = turned(pivot, [pivot[0] + sx * BAT_IN * ppi, pivot[1]], sx * (LOWER_REST if lower else UPPER_REST))
+    return {"pivot": pivot, "tip": tip,
+            "up": turned(pivot, tip, -sx * (LOWER_SWING if lower else UPPER_SWING))}, bool(got)
+
+
+def remeasure(data, coils, buttons, picture):
+    """Put a route file's flippers where its picture shows them (in place): each one it has, and
+    any flipper coil it has no bat for.  Keeps each bat's own swing and button.  One the picture
+    does not show clearly keeps its angle and moves to its coil.  Returns {side: measured}."""
+    ppi, fl, done = data["px_per_inch"], data["flippers"], {}
+    pos, buttons = find_flippers(coils, buttons or {})
+    for side in sorted(set(fl) | set(pos)):
+        old = fl.get(side)
+        new, done[side] = bat_at(side, pos.get(side) or old["pivot"], ppi, picture)
+        if old:
+            def angle(k):
+                return math.degrees(math.atan2(old[k][1] - old["pivot"][1], old[k][0] - old["pivot"][0]))
+            if not done[side]:
+                dx, dy = (new["pivot"][i] - old["pivot"][i] for i in (0, 1))
+                new["tip"] = [round(old["tip"][0] + dx, 1), round(old["tip"][1] + dy, 1)]
+            swing = (angle("up") - angle("tip") + 180) % 360 - 180
+            new["up"] = turned(new["pivot"], new["tip"], swing)
+            new = dict(old, **new)
+        else:
+            btn = buttons.get(side) or buttons.get(side.split("_")[-1])
+            if btn:
+                new["button"] = btn
+        fl[side] = new
+    return done
+
+
+def draft(switches, coils, size, ppi, shots=(), title="", buttons=None, lane=None, trough=None, picture=None):
     """A first route file from what the tables know: the switches' and coils' places on the
     picture, the flipper coils, the mode's own shot switches, and the switches' names.
 
     switches: {symbol: (x, y)}; coils: {symbol: (x, y)}; size: the picture (w, h); ppi: its pixels
-    an inch; shots: switch symbols the mode lists; buttons: {"left": <switch>, "right": <switch>}.
-    Nothing here is measured from the machine: correct it by eye on the preview (`show`)."""
+    an inch; shots: switch symbols the mode lists; buttons: {"left": <switch>, "right": <switch>};
+    picture: the playfield picture, for the flippers it shows (flipperfit.py).
+    The rest is not measured: correct it by eye on the preview (`show`)."""
     W, H = size
     sw = {k: (float(v[0]), float(v[1])) for k, v in switches.items() if v is not None}
     low = {k.lower(): k for k in sw}
     fl_pos, buttons = find_flippers(coils, buttons or {})
-    L = BAT_IN * ppi                               # a standard bat, pivot to tip
     flippers = {}
-    for side, (x, y) in fl_pos.items():
-        sx = 1 if side.endswith("left") else -1   # the tip points toward the middle
-        if side in ("left", "right"):              # degrees below level at rest and up
-            rest, lift, n = 28, -28, L
-        else:
-            # an upper or middle bat mostly hangs well down, not out like a lower one: measured
-            # on twelve upper bats (the Spike 2 drawings' outlines, Godfather's and Wonka's art)
-            # they rest 31 to 84 degrees below level, most near 65, about 2.2 inches pivot to tip
-            rest, lift, n = 65, 65 - 55, 2.2 * ppi
-        tip = [x + sx * n * math.cos(math.radians(rest)), y + n * math.sin(math.radians(rest))]
-        up = [x + sx * n * math.cos(math.radians(lift)), y + n * math.sin(math.radians(lift))]
-        f = {"pivot": [round(x, 1), round(y, 1)], "tip": [round(tip[0], 1), round(tip[1], 1)],
-             "up": [round(up[0], 1), round(up[1], 1)]}
+    for side, pos in fl_pos.items():
+        f, _measured = bat_at(side, pos, ppi, picture)
         # an upper or middle bat with no button of its own fires with the main one on its side
         btn = buttons.get(side) or buttons.get(side.split("_")[-1])
         if btn:
@@ -903,11 +947,10 @@ def draft(switches, coils, size, ppi, shots=(), title="", buttons=None, lane=Non
     if "left" not in flippers or "right" not in flippers:   # no flipper coils placed: the bottom middle
         y = H * 0.79
         for side, x in (("left", W * 0.3), ("right", W * 0.7)):
-            flippers.setdefault(side, {"pivot": [round(x, 1), round(y, 1)],
-                                       "tip": [round(x + (1 if side == "left" else -1) * L * 0.88, 1), round(y + L * 0.47, 1)],
-                                       "up": [round(x + (1 if side == "left" else -1) * L * 0.88, 1), round(y - L * 0.47, 1)]})
-            if buttons.get(side):
-                flippers[side]["button"] = buttons[side]
+            if side not in flippers:
+                flippers[side], _measured = bat_at(side, (x, y), ppi)
+                if buttons.get(side):
+                    flippers[side]["button"] = buttons[side]
     lp, rp = flippers["left"], flippers["right"]
     mid_x = (lp["pivot"][0] + rp["pivot"][0]) / 2.0
     tip_y = max(lp["tip"][1], rp["tip"][1])
@@ -1122,6 +1165,11 @@ def main(argv=None):
     s.add_argument("--tables")
     s.add_argument("--pf")
     s.add_argument("--out", required=True)
+    fp = sub.add_parser("flippers", help="move a route file's flippers to where its picture shows them")
+    fp.add_argument("routes")
+    fp.add_argument("--devices")
+    fp.add_argument("--tables")
+    fp.add_argument("--pf")
     tm = sub.add_parser("times", help="how long each route takes, and how fast (in/s)")
     tm.add_argument("routes")
     tm.add_argument("--devices")
@@ -1139,12 +1187,32 @@ def main(argv=None):
             print("%(name)-24s off at %(v0)4.0f in/s  %(s)5.2f s  %(inches)5.1f in  mean %(mean)5.1f  "
                   "peak %(peak)5.1f  slowest %(slowest)5.1f in/s" % t)
         return 0
+    if args.cmd == "flippers":
+        if args.tables:
+            tb = spike2_tables(args.tables)
+            coils, buttons = tb["coils"], tb["buttons"]
+            pf = args.pf or os.path.join(args.tables, "playfield.png")
+        else:
+            if not args.pf:
+                ap.error("--pf is needed with --devices")
+            pf = args.pf
+            with open(args.devices) as f:
+                dev = json.load(f)
+            coils, buttons = jjp_coil_places(dev), jjp_buttons({}, dev)
+        with open(args.routes) as f:
+            data = json.load(f)
+        done = remeasure(data, coils, buttons, pf)
+        with open(args.routes, "w") as f:
+            f.write(dump(data))
+        for side, ok in done.items():
+            print("%s: %s" % (side, "measured" if ok else "not clear in the picture, check it by eye"))
+        return 0
     if args.tables:
         tb = spike2_tables(args.tables)
         pf = args.pf or os.path.join(args.tables, "playfield.png")
         if args.cmd == "draft":
             data = draft(tb["switches"], tb["coils"], tb["size"], tb["ppi"], shots=args.shots,
-                         title=args.title, buttons=tb["buttons"], lane=tb["lane"], trough=tb["trough"])
+                         title=args.title, buttons=tb["buttons"], lane=tb["lane"], trough=tb["trough"], picture=pf)
             with open(args.out, "w") as f:
                 f.write(dump(data))
             print("%s: %d routes: %s" % (args.out, len(data["routes"]), ", ".join(sorted(data["routes"]))))
@@ -1163,10 +1231,9 @@ def main(argv=None):
         size = Image.open(args.pf).size
         cal = (dev.get("calibration") or {}).get("x") or {}
         ppi = float(cal.get("scale") or size[0] / float((dev.get("playfield_inches") or {}).get("width") or 20.25))
-        coils = {_dsym(c): (c["x"], c["y"]) for c in dev.get("coils") or []
-                 if _dsym(c) and c.get("x") is not None}
-        data = draft(sws, coils, size, ppi, shots=args.shots, title=args.title,
-                     buttons=jjp_buttons(sws, dev), lane=jjp_lane(sws), trough=jjp_trough_exit(sws))
+        data = draft(sws, jjp_coil_places(dev), size, ppi, shots=args.shots, title=args.title,
+                     buttons=jjp_buttons(sws, dev), lane=jjp_lane(sws), trough=jjp_trough_exit(sws),
+                     picture=args.pf)
         with open(args.out, "w") as f:
             f.write(dump(data))
         print("%s: %d routes: %s" % (args.out, len(data["routes"]), ", ".join(sorted(data["routes"]))))
@@ -1205,7 +1272,9 @@ def spike2_tables(tdir):
             switches[k] = (float(p[-2]), float(p[-1]))
             ids[k] = int(p[0])
     for p in rows("device_xy.txt"):            # kind NAME... x y w h node idx flag image
-        if len(p) >= 10 and p[0] == "coil" and p[-1] == "playfield":
+        # the picture's name differs by title: "playfield", "Test/batman_playfield",
+        # "TestMode/Rope_PRO-X7_TOP_rotated_cropped"; "-" is a coil with no place on one
+        if len(p) >= 10 and p[0] == "coil" and p[-1] not in ("-", "backpanel"):
             coils[spike2_sym(" ".join(p[1:-8]), "coil")] = (float(p[-8]), float(p[-7]))
     for p in rows("switch_list.txt"):          # ids for switches with no place (the trough)
         if len(p) >= 2 and p[0].isdigit():
@@ -1250,6 +1319,12 @@ def jjp_switch_places(devices):
         if _dsym(s) and s.get("x") is not None and s.get("y") is not None:
             out.setdefault(_dsym(s), (s["x"], s["y"]))
     return out
+
+
+def jjp_coil_places(devices):
+    """{symbol: (x, y)} for every coil the JJP device tables place on the picture."""
+    return {_dsym(c): (c["x"], c["y"]) for c in devices.get("coils") or []
+            if _dsym(c) and c.get("x") is not None}
 
 
 def jjp_buttons(places, devices):

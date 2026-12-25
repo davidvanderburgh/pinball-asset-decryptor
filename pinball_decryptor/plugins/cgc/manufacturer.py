@@ -35,6 +35,8 @@ class CGCManufacturer(Manufacturer):
         video_modes=True,
         # PAD-2382: the Emulate tab (tools/cgc_emu, tools/cgcpf_emu)
         emulate_cgc=True,
+        # PAD-2514: the Multi-boot tab, several versions of a remake on one installer card (tools/cgc_emu/mkcgcmulti.py)
+        multiboot=True,
         # PAD-2162: custom modes, hosted in the remake's game program and put in by Write
         # PAD-2424: the Default Settings tab, plugins/cgc/settings.py
         settings_editor=True,

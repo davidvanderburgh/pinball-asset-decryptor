@@ -53,6 +53,13 @@ def hooked(text, game):
     return "".join(lines)
 
 
+def zeros(f, at, end):
+    f.seek(at)
+    while at < end:
+        at += f.write(bytes(min(end - at, 4 * MIB)))
+    f.flush()
+
+
 class Payload:
     """A card's emmc.img and the game partition in it, read in place"""
 
@@ -178,7 +185,7 @@ class CgcMulti(CardMulti):
             with mounted(dev) as data:
                 emmc = os.path.join(data, pay.emmc)
                 if whole > os.path.getsize(emmc):
-                    run("fallocate", "-l", str(whole), emmc)
+                    self.lengthen(emmc, whole)
                 if size != pay.bytes:
                     self.grow_entry(emmc, pay, size)
                 with loop(emmc, pay.start, size) as game:
@@ -188,7 +195,33 @@ class CgcMulti(CardMulti):
                     with mounted(game) as root:
                         yield root
                     fsck(game, "the finished game partition")
+                self.fill(emmc)
             fsck(dev, "the finished data partition")
+
+    @staticmethod
+    def lengthen(emmc, size):
+        """Make emmc.img *size* bytes long with zeros really written, so the card is known to have the room"""
+        with open(emmc, "r+b") as f:
+            zeros(f, f.seek(0, os.SEEK_END), size)
+            os.fsync(f.fileno())
+
+    @staticmethod
+    def fill(emmc):
+        """Write zeros where emmc.img has holes.  Linux clears a new inode table on a loop device by punching one, and
+        PAD's own reader takes a hole for a missing part of the partition (so Verify, and any later edit, refused)."""
+        with open(emmc, "r+b") as f:
+            os.fsync(f.fileno())
+            size, at = os.fstat(f.fileno()).st_size, 0
+            while at < size:
+                hole = os.lseek(f.fileno(), at, os.SEEK_HOLE)
+                if hole >= size:
+                    break
+                try:
+                    at = os.lseek(f.fileno(), hole, os.SEEK_DATA)
+                except OSError:                     # ENXIO: nothing but hole from here to the end
+                    at = size
+                zeros(f, hole, at)
+            os.fsync(f.fileno())
 
     @staticmethod
     def grow_entry(emmc, pay, size):

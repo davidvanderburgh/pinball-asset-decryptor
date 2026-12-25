@@ -319,3 +319,8 @@ Detection is **filename-based on purpose**: reading P3 to peek at the `package.d
 ## Related docs
 
 - **[docs/CGC_BNK_RE.md](../CGC_BNK_RE.md)** — the full JPS `.bnk` reverse-engineering journal (sessions 1-4): header/ID-table/event-chunk/per-buffer layout, the zlib-vs-RIFF storage discovery, the `hash1`/`hash2` open question, and the repack round-trip verification status.
+
+## Multi-boot
+
+Two or more versions of one remake share an installer card, with a menu at power-up (PAD-2514):
+`tools/cgc_emu/MULTIBOOT.md`.

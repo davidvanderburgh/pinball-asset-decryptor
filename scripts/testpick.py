@@ -75,7 +75,8 @@ ZONES = [
      ["test_spike2_*.py", "test_emulate_*.py", "test_webui_emulate.py",
       # item 90: the Multi-boot tab and the two rig tools it drives
       "test_multiboot_*.py", "test_webui_multiboot.py", "test_preview_audio.py",
-      "test_mkmulticard.py", "test_selectmedia.py", "test_mkapmulti.py"]),
+      "test_mkmulticard.py", "test_selectmedia.py", "test_mkapmulti.py",
+      "test_pad2514_*.py"]),
     # -- Spike 1 rig -------------------------------------------------------
     ("spike1", ["tools/spike1_emu/",
                 "pinball_decryptor/plugins/stern/spike1",   # spike1*.py

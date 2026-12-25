@@ -186,6 +186,7 @@ busy until the run has said PASS or FAIL.
 
 import ast
 import bisect
+import copy
 import errno
 import hashlib
 import io
@@ -220,7 +221,8 @@ from .theme import THEMES
 # ISO.  Every builder below takes its backend from the form (``platform``),
 # the panel from the manufacturer the app switched to, and the default is
 # Stern - so every argv the Stern tests pin is unchanged.
-from pinball_decryptor.webui.multiboot_backend import AP, BACKENDS, BOF, DP, JJP, PB, S3, SPOOKY, backend_for
+from pinball_decryptor.webui.multiboot_backend import (  # noqa: F401
+    AP, BACKENDS, BOF, CGC, DP, JJP, PB, S1, S3, SPOOKY, backend_for)
 
 
 def own_tool(be):
@@ -3373,7 +3375,7 @@ def plan_args(form):
             args += ["--layout", "store"]    # PAD-2148: the saving, as a Stern plan shows it
         if be.key == "s3" and getattr(form, "test_entry", False):
             args += test_entry_args(form)    # its files count in what must fit
-        if form.media_dir:
+        if form.media_dir and not be.words_only:
             args += ["--media-dir", wsl(form.media_dir)]
         if be.key == "dp" and (form.out or "").strip():
             # a Big Lebowski update's version IS its file name (TBL-v9.xxxx.zip):
@@ -3432,6 +3434,14 @@ def _bof_build_args(form):
     # by its first member, or by --default-card when its members keep cards
     args = [be.tool, "build"] + _image_args(form) + group_roll_args(form) + [
         "--out", wsl(form.out.strip().strip('"')),
+    ]
+    if be.words_only:                    # PAD-2514: a title, a line under it, the heading and the countdown
+        args += ["--titles", ";".join(titles), "--timeout", str(int(form.timeout)),
+                 "--default", str(row_first_image(form, int(form.default)))] + heading_args(form)
+        if any(subtitles):
+            args += ["--subtitles", ";".join(subtitles)]
+        return args + (["--force"] if form.force else [])
+    args += [
         "--selector-dir", platform_selector_dir(form.selector_dir, be),
         "--titles", ";".join(titles),
         "--timeout", str(int(form.timeout)),
@@ -3600,8 +3610,12 @@ def inject_args(form, card):
         # mkbofmulti.py inject --fun: the update unpacked, its menu rewritten,
         # packed and encrypted again over the same file (PAD-342); mkdpmulti.py
         # inject --zip: the zip's menu rewritten, the builds copied across
-        args = [be.tool, "inject",
-                be.card_flag, wsl(card.strip().strip('"')),
+        args = [be.tool, "inject", be.card_flag, wsl(card.strip().strip('"'))]
+        if be.words_only:                # PAD-2514
+            return args + ["--titles", ";".join(titles), "--subtitles", ";".join(subtitles),
+                           "--timeout", str(int(form.timeout)),
+                           "--default", str(row_first_image(form, int(form.default)))] + heading_args(form)
+        args += [
                 "--selector-dir", platform_selector_dir(form.selector_dir, be),
                 "--titles", ";".join(titles),
                 "--subtitles", ";".join(subtitles),
@@ -4410,6 +4424,8 @@ def install_selector_args(form, cwd=None):
 def install_selector_commands(form, cwd=None):
     """The 'selector' step, as the one-item command list every writing run
     starts with."""
+    if backend_for(form).words_only:
+        return []                        # the builder carries its menu ready made
     return [("selector", install_selector_args(form, cwd))]
 
 
@@ -4944,6 +4960,8 @@ def update_commands(form, card, media_dir="", prepare=False, expect_bytes=None, 
 
 
 def prepare_commands(form, media_dir, cwd=None):
+    if backend_for(form).words_only:
+        return []                        # a menu of words has no pictures or sounds to make
     return [("prepare", step_command("prepare", prepare_args(form, media_dir), form, cwd))]
 
 
@@ -8077,6 +8095,35 @@ class MultibootPanel:
         "version adds only the files that differ. The gray band at the end is the menu. "
         "The machine unpacks the update before it replaces the game, so its drive needs "
         "more room than the update's own size.")
+    #: ...and on a Stern Spike 1 machine (PAD-2514).
+    ABOUT_TIP_S1 = ("Builds one SD card that holds several versions of a Spike 1 game, "
+                    "with a menu on the dot display at power-up. The flippers choose, "
+                    "START boots, and a countdown boots the version played last. Every "
+                    "version keeps its own settings and scores. All of them must be the "
+                    "same game, such as Stern's card and your own retheme. The cards you "
+                    "pick are not changed.")
+    ADD_ROW_TEXT_S1 = "Add another version…"
+    LIST_TIP_S1 = ("Each row is one version in the menu. ✎ edits it, − takes it out, "
+                   "and ▲ / ▼ move it. The first row's card is used whole, and the machine "
+                   "starts it if anything goes wrong. Of every other row, only the files "
+                   "that differ from the first go in.")
+    SIZE_TIP_S1 = (
+        "How big the card comes out. The first version goes in whole. Every other "
+        "version adds only the files that differ. The gray band at the end is the menu.")
+    #: ...and on a Chicago Gaming remake (PAD-2514).
+    ABOUT_TIP_CGC = ("Builds one installer card that puts several versions of a Chicago "
+                     "Gaming remake on the machine, with a menu at power-up. The flippers "
+                     "choose, START boots, and a countdown boots the version played last. "
+                     "Every version keeps its own settings and scores. All of them must "
+                     "be the same game, such as Chicago Gaming's version and your own "
+                     "retheme. Installing a normal update later takes the menu away. The "
+                     "cards you pick are not changed.")
+    ADD_ROW_TEXT_CGC = ADD_ROW_TEXT_S1
+    LIST_TIP_CGC = LIST_TIP_S1
+    SIZE_TIP_CGC = (
+        "How big the card comes out. The first version goes in whole. Every other "
+        "version adds only the files that differ. The gray band at the end is the menu. "
+        "The machine's own memory has to hold them too, and Build says so if it can't.")
     #: ...and on a Pinball Brothers machine (PAD-2374).
     ABOUT_TIP_PB = ("Builds one Pinball Brothers update (.upd) that puts several "
                     "versions of Alien, ABBA or Queen on the machine, with a menu at "
@@ -8276,6 +8323,7 @@ class MultibootPanel:
         #: JJP install ISO.  The app switches it with the manufacturer
         #: (:meth:`set_platform`); a panel built on its own is a Stern one.
         self._backend = backend_for(platform)
+        self._held_form = None      # a saved form of another platform (restore_state)
         self._log_sink = log or (lambda msg: None)
         self._theme_fn = theme_fn or (lambda: "dark")
         self._badge_fn = badge_fn
@@ -8919,9 +8967,13 @@ class MultibootPanel:
                         "the manufacturer.")
             return False
         self._backend = be
+        held = self._held_form
         if getattr(self, "_rows", None) is not None and hasattr(self, "_out_var"):
             self.new_card()
+        self._held_form = held
         self._apply_platform_words()
+        if held and held.get("platform") == be.key:
+            self.restore_state(held)
         return True
 
     def about_tip(self):
@@ -8929,6 +8981,7 @@ class MultibootPanel:
         return {"jjp": self.ABOUT_TIP_JJP, "bof": self.ABOUT_TIP_BOF,
                 "dp": self.ABOUT_TIP_DP, "spooky": self.ABOUT_TIP_SPK,
                 "s3": self.ABOUT_TIP_S3, "ap": self.ABOUT_TIP_AP,
+                "s1": self.ABOUT_TIP_S1, "cgc": self.ABOUT_TIP_CGC,
                 "pb": self.ABOUT_TIP_PB}.get(
             self._backend.key, self.ABOUT_TIP)
 
@@ -8966,7 +9019,7 @@ class MultibootPanel:
         # over the class's, so a Stern panel keeps the texts its tests pin.
         cls = type(self)
         suffix = {"jjp": "_JJP", "bof": "_BOF", "dp": "_DP", "spooky": "_SPK",
-                  "s3": "_S3", "ap": "_AP", "pb": "_PB"}.get(be.key, "")
+                  "s3": "_S3", "ap": "_AP", "pb": "_PB", "s1": "_S1", "cgc": "_CGC"}.get(be.key, "")
         self.ADD_ROW_TEXT = getattr(cls, "ADD_ROW_TEXT" + suffix)
         self.LIST_TIP = getattr(cls, "LIST_TIP" + suffix)
         self.SIZE_TIP = getattr(cls, "SIZE_TIP" + suffix)
@@ -10259,7 +10312,7 @@ class MultibootPanel:
             # card, and its own music while it is highlighted (mkbofmulti.py
             # media pulls both out of the .fun); the menu-wide confirm sound
             row.art, row.anim, row.music, row.confirm = "auto", "auto", "auto", ""
-        elif be.key in ("dp", "spooky", "s3", "ap", "pb"):
+        elif be.words_only or be.key in ("dp", "spooky", "s3", "ap", "pb"):
             # PAD-853: a Big Lebowski update has no still or clip the tools can
             # take, so a card is its words until a picture is given; the
             # menu-wide confirm sound.  A Spooky update the same (PAD-980),
@@ -10794,6 +10847,7 @@ class MultibootPanel:
         emptying the path must not throw the image list away: people clear a
         path to retype it, and there has to be exactly one way to start
         over."""
+        self._held_form = None
         self._rows = []
         self._kept_menu = {}
         self._loaded_card = ""
@@ -11826,8 +11880,11 @@ class MultibootPanel:
           running, and "he left it on once" is not a reason to make noise on
           the next launch.  That is a decision, not an oversight.
         """
+        if self._held_form and not self._rows and not self._out_var.get().strip():
+            return copy.deepcopy(self._held_form)
         return {
             "v": STATE_VERSION,
+            "platform": self._backend.key,
             "card": self._out_var.get().strip(),
             "images": [asdict(r) for r in self._rows],
             "menu": {"move": self._move_var.get().strip(),
@@ -11896,6 +11953,11 @@ class MultibootPanel:
             restored = False
         if not restored:
             doc = {}
+        # PAD-2514: a project's era is only known once its card has been looked at, after this runs, and that switch
+        # clears the form.  Another platform's form waits for its platform (set_platform); state() still saves it.
+        self._held_form = None
+        if doc.get("platform") and doc["platform"] != self._backend.key:
+            self._held_form, doc = copy.deepcopy(doc), {}
         try:
             from ..core.admin import resolve_mapped_drive as _rmd
         except ImportError:                             # pragma: no cover
@@ -13500,6 +13562,11 @@ class MultibootPanel:
             detail = ("Writes a new update at %s. The first version goes in whole, "
                       "every other version adds only the files that differ, and the "
                       "finished update is read back to check it (minutes)." % field)
+        elif can and self._backend.words_only:
+            # PAD-2514: the first card whole, the others' own files
+            detail = ("Writes a new card image at %s. The first version goes in whole, "
+                      "every other version adds only the files that differ, and the "
+                      "finished card is read back to check it (minutes)." % field)
         elif can and self._backend.key == "spooky":
             # PAD-980: what a Spooky build does, in its own words
             detail = ("Writes a new update into %s, under the stock update's "
@@ -14700,6 +14767,8 @@ class MultibootPanel:
                                 self._pv_totals.get(key[:2]))
             self._draw_ahead(key)
             return
+        if self._backend.words_only:         # PAD-2514: the tab draws the dots itself, at once
+            return
         label = "%s frame %d is being drawn…" % (self._image_label(key[1]),
                                                  key[2])
         if self._pv_ahead is not None and key[0] == self._pv_fp:
@@ -14861,7 +14930,7 @@ class MultibootPanel:
 
         ``now=True`` (a modal's OK) still goes through the debounce, so an
         OK that lands mid-typing does not queue a second run."""
-        if self._stopped:
+        if self._stopped or self._backend.words_only:    # PAD-2514: the tab draws the dots itself, at once
             return False
         if not self._auto_preview.get():
             return False
@@ -14901,7 +14970,7 @@ class MultibootPanel:
         call directly: dropping the id of a job that is still armed leaves
         it to fire into a torn-down interpreter."""
         self._cancel_preview()
-        if self._stopped or not self._auto_preview.get():
+        if self._stopped or self._backend.words_only or not self._auto_preview.get():
             return False
         if self._pv_idle:
             self._pv_idle = False       # the restore's own echo - see there
@@ -15023,6 +15092,8 @@ class MultibootPanel:
         prepare would only copy them over themselves (a 'file' spec pointing
         into the directory selectmedia writes).  YES the moment one of them
         is changed, and always outside editing mode."""
+        if self._backend.words_only:
+            return False
         if not self._loaded_card or self._loaded_form is None:
             return True
         form = self.form() if form is None else form
@@ -15122,6 +15193,8 @@ class MultibootPanel:
         frame the preview points at, whether or not it is cached.
 
         ASKED FOR, so the restore's one-render hold does not apply."""
+        if self._backend.words_only:
+            return False
         self._pv_idle = False
         # A loaded card whose media has not been touched draws from the card
         # itself, so the .raw files it was built from need not be here.

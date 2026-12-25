@@ -337,6 +337,8 @@ _SPIKE1_CAPS = Capabilities(
     # to the DMD under tools/spike1_emu, so a tab that shows the running game is
     # worth surfacing (docs/architecture/spike1_emulation.md).  Windows/WSL only.
     emulate_spike1=True,
+    # PAD-2514: the Multi-boot tab, several versions of a game on one card (tools/spike1_emu/mks1multi.py)
+    multiboot=True,
     # Default Settings tab: preset the game firmware's compiled operator-
     # adjustment DEFAULTS (free play, volume, replay levels, …) inside a card
     # image.  Same model as Spike 2 (settings live in board NVRAM; the card

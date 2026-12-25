@@ -21,7 +21,7 @@ from .base import TabService, rpc
 def multiboot_platform(mfr):
     """The Multi-boot platform for a manufacturer: its own key, except a
     Stern card of the Spike 3 era, whose multi-boot card is built another way
-    (PAD-1263: the "s3" platform)."""
+    (PAD-1263: the "s3" platform), and one of the Spike 1 era (PAD-2514: "s1")."""
     key = getattr(mfr, "key", "stern") or "stern"
     # parity: dispatch, a Spike 3 multi-boot card is built another way
     if key == "stern":
@@ -32,6 +32,8 @@ def multiboot_platform(mfr):
             era = None
         if era == "spike3":  # parity: dispatch, a Spike 3 multi-boot card is built another way
             return "s3"
+        if era == "spike1":  # parity: dispatch, a Spike 1 multi-boot card is built another way
+            return "s1"
     return key
 
 log = logging.getLogger(__name__)
@@ -240,6 +242,13 @@ class MultibootTab(TabService):
                 return
             self._show_tab("emulate")
             fn(path)
+            return
+        if getattr(self._multiboot_panel, "platform", "stern") in ("s1", "cgc"):
+            # PAD-2514: each rig boots the card's own menu first
+            ns = {"s1": "emulate_spike1", "cgc": "emulate_cgc"}[self._multiboot_panel.platform]
+            self._show_tab(ns)
+            if not self.window.service(ns).launch_file(path):
+                self.window.append_log("[multi-boot] the emulator is busy; stop it first")
             return
         if getattr(self._multiboot_panel, "platform", "stern") == "jjp":
             target = getattr(self.window, "_jjp_emulate_panel", None) \

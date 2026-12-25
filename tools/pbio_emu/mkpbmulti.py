@@ -323,7 +323,7 @@ class PbMulti(DiffMulti):
 
     # ------------------------------------------------------------ writing
     @staticmethod
-    def put_menu(t, title, menu):
+    def add_menu(t, title, menu):
         t.member(6)
         t.add(CONF, conf_text(title).encode("ascii"))
         for rel, (data, mode) in menu.items():
@@ -340,7 +340,7 @@ class PbMulti(DiffMulti):
                        "copying the files that differ")
         t = TarOut(out)
         try:
-            self.put_menu(t, pkgs[0].title, menu)
+            self.add_menu(t, pkgs[0].title, menu)
             for src, names in wanted.items():
                 PROGRESS.step("copying the files of %s that differ" % os.path.basename(src))
                 t.member(1)
@@ -395,7 +395,7 @@ class PbMulti(DiffMulti):
         PROGRESS.start(size, "copying the games")
         t = TarOut(part)
         try:
-            self.put_menu(t, title, menu)
+            self.add_menu(t, title, menu)
             with open(path, "rb") as f:
                 f.seek(n)
                 t.raw(f, size)

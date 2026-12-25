@@ -35,7 +35,8 @@ from pinball_decryptor.core.ext4_reader import Ext4Error, Ext4Reader            
 CARD_SIZES = collections.OrderedDict([("4G", 3_800_000_000), ("8G", 7_600_000_000), ("16G", 15_900_000_000),
                                       ("32G", 30_900_000_000)])
 MB = 1024 * 1024
-SPARE = 8 * MB                                  # left free in the game partition
+# Left free in the game partition: ext4 itself holds back up to 4096 blocks (16 MB) that not even root may fill, and 8 MB
+SPARE = 24 * MB
 CHUNK = 4 * MB
 MENU_WORDS = "the menu draws on the machine's dot display: titles and the line under them only"
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")

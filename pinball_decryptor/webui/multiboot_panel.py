@@ -33,6 +33,7 @@ import threading
 import types
 
 from . import compat
+from . import dot_menu
 from . import multiboot_core as mt
 
 log = logging.getLogger(__name__)
@@ -835,6 +836,7 @@ class WebMultibootPanel(_Base):
             # per-image score store, a menu step in its emulator, a stick
             # writer - so the page leaves those controls off
             "sound": bool(be.sound),
+            "words_only": bool(be.words_only),       # PAD-2514: a menu of words on the machine's dots
             "scores_column": bool(be.scores_column),
             "emulate": bool(be.emulate),
             "flash": bool(be.flash),
@@ -1003,6 +1005,15 @@ class WebMultibootPanel(_Base):
 
     def _pub_summary(self, out):
         form = self.form()
+        if self._backend.words_only:            # PAD-2514: no theme, sounds or card styles to list
+            secs, d = int(form.timeout), int(form.default)
+            groups = [["Heading", (form.heading or "").strip() or "PICK A GAME"],
+                      ["Countdown", "%d seconds" % secs if secs else "none, it waits for START"]]
+            if 0 <= d < len(self._rows):
+                groups.append(["Starts on", mt.plain_title(self._rows[d], d)
+                               + ", then whatever was played last"])
+            out.update(summary="  ·  ".join("%s: %s" % (a, b) for a, b in groups), summary_groups=groups)
+            return
         text = mt.menu_summary(form)
         parts = text.split("  ·  ")
         groups = None
@@ -1045,7 +1056,9 @@ class WebMultibootPanel(_Base):
             "near": self._web_near(hl) if frame else [],
         }
         if frame is None:
-            if self._rows:
+            if self._backend.words_only:
+                pv["dots"] = self._dots(hl)
+            elif self._rows:
                 pv["sketch"] = self._sketch(hl)
             else:
                 pv["placeholder"] = ("The boot menu is drawn here, by the "
@@ -1081,6 +1094,15 @@ class WebMultibootPanel(_Base):
         if self._pv_busy or self._pv_debounce_job is not None:
             return "Drawing the boot menu…"
         return ""
+
+    def _dots(self, hl):
+        """The menu as the machine draws it, dot for dot (PAD-2514): rows of shades, 0 to f."""
+        if not self._rows:
+            return dot_menu.draw("ADD A VERSION", "", self._heading_var.get(), 0, 1)
+        i = max(0, min(hl, len(self._rows) - 1))
+        row = self._rows[i]
+        return dot_menu.draw(mt.plain_title(row, i), (row.subtitle or "").strip(), self._heading_var.get(),
+                             mt._int(self._timeout_var, 15), len(self._rows))
 
     def _sketch(self, hl):
         """The menu drawn from the form, in its own colours, for the page to
@@ -1313,7 +1335,7 @@ class WebMultibootPanel(_Base):
             # PAD-1309: Jersey Jack and The Big Lebowski have no BACK hold (Version Select
             # is The Big Lebowski's way back), so the row is not shown for them
             # parity: PAD-2374, American Pinball's and Pinball Brothers' launchers end once a game runs
-            "back_hold_ok": self._backend.key not in ("jjp", "dp", "ap", "pb"),
+            "back_hold_ok": self._backend.key not in ("jjp", "dp", "ap", "pb", "s1", "cgc"),
             # Simon, 2026-11-22: the right flipper back to the menu reads a Spike 2 game's node bus (padmenu.so),
             # so the Boot menu choice is a Stern Spike 2 card's alone
             # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus

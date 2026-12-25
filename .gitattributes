@@ -18,6 +18,7 @@ Dockerfile text eol=lf
 # The rule that takes effect is in tools/spike2_emu/.gitattributes (a deeper file
 # wins, and that one says `* text eol=lf`); this line alone did nothing.
 tools/spike1_emu/boot/*.elf binary
+tools/cgc_emu/boot/*.so binary
 tools/spike2_emu/modes/sdk/prebuilt/mode.so binary
 tools/spooky_emu/modes/unity/prebuilt/** binary
 tools/pedretti_emu/modes/prebuilt/*.so binary

@@ -80,6 +80,6 @@ A two-game card taken from LE 0.82 and Pro 0.87 to 0.88 took 42 to 48 s with the
 written). The LE and Pro 0.88 game files on it were then the same as on Stern's own cards.
 
 **Jersey Jack** (`mkjjpmulti.py`) makes a Clonezilla install ISO, where the games are packed and split into pieces.
-Games can't be changed inside it, so new games mean a new ISO. The check is quicker: the build records the sha256 of
+Changing one game used to mean a new ISO; since PAD-2454 the finished ISO is changed in place (below). The check is quicker: the build records the sha256 of
 every piece, and the check reads the pieces against it instead of unpacking the games. On a made-up 5.4 GB ISO it
 went from 49.6 s to 4.4 s; the build time is about the same.

@@ -50,8 +50,8 @@ encrypted again with the game's own key, as Write does).
                                                  the runtime's own report (PADMODES_PORT) made
                                                  into the shipped port report
 
-Only the keys in KEYS run on Spooky today; any other JJP key is refused by name ("not on
-Spooky games yet"), never silently ignored.  The game multiplies every award by its points
+Only the keys in KEYS run here; any other JJP key is refused by name with its reason
+(JJP_ONLY), never silently ignored.  The game multiplies every award by its points
 scale and rounds it (Scooby-Doo: x10, to 100): the port report says so, the build writes the
 scale into title.cfg for the runtime, and points the game would round are refused here.
 """
@@ -273,6 +273,9 @@ HUD_AT = {
     "evil_dead": "0 82 100 18", "beetlejuice": "0 80 100 20",
 }
 
+#: no update of these to run in the emulator, so the place of the score is not known
+NO_HUD_PLACE = ("ultraman",)
+
 
 def hud_at(port):
     """The place of *port*'s own score on its screen ("x y w h", %), or "" when it has none a mode covers."""
@@ -307,6 +310,8 @@ CANNOT = (                                       # parity: each row says what th
      "a mode there only writes its own lines of text and never covers the score"),
     (("hud",), lambda p: p.get("screen") in NO_MEDIA_SCREENS,
      "a mode there has no picture or video that could cover the score"),
+    (("hud",), lambda p: p.get("game") in NO_HUD_PLACE,
+     "PAD has not measured where that game keeps its score on the screen"),
     (("hud",), lambda p: not hud_at(p),
      "the game keeps no score on the screen that a mode's picture covers"),
     (TYPE_KEYS + MENU_KEYS, lambda p: engine(p) == "pinheck",
@@ -328,8 +333,18 @@ ATTRACT_ENGINES = ("proc", "freewpc", "unity", "godot")
 ATTRACT_KEYS = ("attract_item", "attract_every")
 #: what the build writes into the staged title.cfg (never the person's)
 BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version", "saved", "hud_at")    # saved: PAD-2133, hud_at: PAD-2367
-#: JJP keys the Spooky runtime does not run yet (docs/plans/spooky_modes.md ticket 8)
-NOT_YET = tuple(k for k in MJ.KEYS if k not in KEYS)
+#: PAD-2367: the JJP keys no other runtime has, each with why: they name parts of JJP's own engine
+JJP_ONLY = {
+    "code": "a mode's own code is C++ for JJP's engine; the Blocks editor makes a mode's rules here",
+    "sound_files": "it lists sounds for a mode's C++ code, and there is none here",
+    "music_files": "it lists music for a mode's C++ code, and there is none here",
+    "sound_like": "it copies the settings of a sound in JJP's sound list, and this game's sounds have none to copy",
+    "music_like": "it copies the settings of a sound in JJP's sound list, and this game's sounds have none to copy",
+    "game_modes": "a mode here runs beside the game's own modes and never holds them back",
+    "hold_multiballs": "a mode here runs beside the game's multiballs and never holds them back",
+    "allow_game_modes": "a mode here never holds the game's modes back, so there is nothing to allow",
+    "video_hold": "a video mode here holds every ball by itself, so there is no ball device to name",
+}
 
 
 # ============================================================================ ports
@@ -956,7 +971,7 @@ def check_modes(mode_dir, port=None, blocks=True):
                                     "the line out" % (n, k))
                     continue
                 if kind is None:
-                    problems.append("title.cfg:%d: %s" % (n, _unknown(k)))
+                    problems.append("title.cfg:%d: %s" % (n, _unknown(k, port)))
                     continue
                 if not_on_screen(k, port, v):
                     problems.append("title.cfg:%d: %s" % (n, not_on_screen(k, port, v)))
@@ -991,7 +1006,7 @@ def check_modes(mode_dir, port=None, blocks=True):
                 continue
             kind = KEYS.get(k)
             if kind is None:
-                problems.append("%s:%d: %s" % (fn, n, _unknown(k)))
+                problems.append("%s:%d: %s" % (fn, n, _unknown(k, port)))
                 continue
             why = _not_here(k, port, v) or not_on_screen(k, port, v)
             if why:
@@ -1149,9 +1164,9 @@ def asked_by_others(modes, problems):
     problems[:] = [x for x in problems if not any(x.startswith("%s.mode: no start rule" % s) for s in asked)]
 
 
-def _unknown(k):
-    if k in NOT_YET:
-        return "%s is not on Spooky games yet (the runtime would ignore it)" % k
+def _unknown(k, port=None):
+    if k in JJP_ONLY:
+        return "%s is not on %s: %s" % (k, (port or {}).get("title", "this game"), JJP_ONLY[k])
     return "unknown key %s" % k
 
 

@@ -115,7 +115,7 @@ export function rowSlider() {
     }
     const gone = [];
     for (const [k, d] of old.drawn) {
-      if (here.has(k) || !inView(d.y)) continue;
+      if (here.has(k) || !inView(d.y) || (now.flown && now.flown.has(String(k)))) continue;
       const kept = is.has(k), to = kept ? k : above(old, d.i, is);
       const y1 = to === undefined ? d.y : Math.max(-h, Math.min(viewH, newY(to)));
       if (!kept && to !== undefined && here.has(to)) lift.add(wrap.children[is.get(to) - now.first]);

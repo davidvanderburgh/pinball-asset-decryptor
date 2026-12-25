@@ -52,6 +52,25 @@ def _fits(row, new):
     return row_len(row, new) <= row_budget(row)
 
 
+def _name_rows(res, parts):
+    """Gives each listed row a name of its own, ``"k"``: its id is only its place in the list, which another row has once a
+    merge has taken some out."""
+    from ..core import project_parts as pp
+    seen = {}
+    for part in parts.values():
+        for shown in part["rows"]:
+            r = res.row(shown["id"])
+            bits = pp.key_of(r) if "key" in r else (r["id"][0], r.get("kind") or "", r.get("n") or 0, r.get("a") or "",
+                                                    r.get("b") or "", r["name"])
+            k = "|".join(str(b) for b in bits)
+            seen[k] = seen.get(k, 0) + 1
+            shown["k"] = k if seen[k] == 1 else "%s|%d" % (k, seen[k])
+
+
+def _keys(result):
+    return {r["k"] for part in ((result or {}).get("parts") or {}).values() for r in part["rows"]}
+
+
 #: a row of these parts, counted in a sentence
 WORDS = {"text": "line of text", "video": "video", "audio": "sound", "service": "service menu or option row", "modes": "mode row"}
 
@@ -489,11 +508,14 @@ class CompareMixin:
             if out is None:
                 return
             line = "Merged %s from %s." % (what, _source(res))
-            self._cmp_undo = {"undo": out["undo"], "name": what, "before": res}
+            self._cmp_undo = {"undo": out["undo"], "name": what, "before": res, "moved": []}
             self._cmp_reload(folder, [line] + (["Backup from before the merge: %s" % out["backup"]] if out["backup"] else []))
             if self._cmp is res and self.get("compare") is not None:
-                self._cmp = out["cmp"]
-                self._cmp_put(result=self._cmp_result(out["cmp"]), undo=what)
+                now = self._cmp_result(out["cmp"])
+                moved = sorted(_keys(self.get("compare")["result"]) - _keys(now))
+                self._cmp, self._cmp_undo["moved"] = out["cmp"], moved
+                # the page keeps the old lists until the message below is closed, then shows the rows go
+                self._cmp_put(result=now, undo=what, moved=self._cmp_moved("in", moved), telling=True)
             said = [line]
             if out["with_scenes"]:
                 said.append("%s came in with the scenes." % _n(out["with_scenes"], "picture"))
@@ -514,7 +536,10 @@ class CompareMixin:
                 if len(out["left"]) > 8:
                     said[-1] += "\nand %d more" % (len(out["left"]) - 8)
             said.append("The next Write puts it in the game.")
-            compat.messagebox.showinfo(TITLE, "\n\n".join(said))
+            try:
+                compat.messagebox.showinfo(TITLE, "\n\n".join(said))
+            finally:
+                self._cmp_put(telling=False)
 
         self._start_job(TITLE, "Merging into Project A...", work, done)
         return True
@@ -550,8 +575,14 @@ class CompareMixin:
         same = (os.path.normcase(st["there"]) == os.path.normcase(_source(u["before"]))
                 and os.path.isdir(u["before"].b.folder))        # a pack was closed with the window
         self._cmp = u["before"] if same else None
-        self._cmp_put(undo="", result=self._cmp_result(self._cmp) if same else None)
+        self._cmp_put(undo="", result=self._cmp_result(self._cmp) if same else None, telling=False,
+                      moved=self._cmp_moved("back", u["moved"]))
         return True
+
+    def _cmp_moved(self, way, keys):
+        """Which rows a merge took into (A) (*way* "in") or its Undo brought "back", for the page to show them go."""
+        was = (self.get("compare") or {}).get("moved") or {}
+        return {"seq": was.get("seq", 0) + 1, "way": way, "keys": keys}
 
     @staticmethod
     def _cmp_result(res):
@@ -583,6 +614,7 @@ class CompareMixin:
                  "where": r.get("where", ""), "details": r["details"][:200], "no": pm.why_not(r),
                  "sides": [bool(f) for f in r.get("files") or ()]}
                 for r in part["rows"]]}
+        _name_rows(res, parts)
         return {"parts": parts, "names": [res.a.name, res.b.name], "versions": list(res.versions),
                 "who": pc.WHO, "stock": bool(any(res.stock))}
 
@@ -608,6 +640,15 @@ class CompareMixin:
                         "plays": facts["codec"] in ("h264", "vp8", "vp9", "av1") and facts["pix_fmt"] in ("yuv420p", "yuvj420p")
                         and facts["ext"] in ("mp4", "m4v", "mov", "webm")})
         return out
+
+    @rpc(loop=False)
+    def compare_levels(self, rid):
+        """The waveforms of both sides of a sound row, None where one cannot be read."""
+        from .audio_media import sound_levels
+        row = self._cmp.row(rid) if self._cmp is not None else None
+        if row is None or not str(rid).startswith("a") or not row.get("files"):
+            return None
+        return [sound_levels(p) if p else None for p in row["files"]]
 
     @rpc(loop=False)
     def compare_pair(self, rid, w=700, h=520):

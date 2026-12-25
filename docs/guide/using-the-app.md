@@ -713,6 +713,9 @@ for everyone or for one player.
 - **Who played.** Type a name for any game the machine couldn't name. Names stay
   on this computer.
 - **One game.** Click a point on a chart to see that game switch by switch.
+- **The charts move.** They draw in as you scroll to them, and change into the new
+  numbers when you pick another game, time or player. They stay still if your
+  computer is set to reduce motion.
 
 ## Retheme Map tab
 
@@ -930,15 +933,17 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 **Project ▾ > Compare projects…** lists how the open project (A) differs from another project (B) of the same game.
 
-- **Compare:** pictures, scenes, themes, text, videos, sounds, music modes, service menu, options and modes side by side, with search, filters and a web page report. Comparing changes nothing in either project.
+- **Compare:** pictures, scenes, themes, text, videos, sounds, music modes, service menu, options and modes, with search, filters and a web page report. Comparing changes nothing in either project.
+- **Wipe** lays project A over project B in one frame. Drag the line to compare them. **Side by side** shows the two next to each other.
+- **Playing:** two videos play together, and you hear project B. For two sounds, **Hear** picks which one plays.
 - **Every maker:** pictures, text, videos, sounds, music modes, service menu, options and packs.
 - **Stern Spike 2 and Spike 3 only:** scenes and themes.
 - **Stern only:** modes. On other makers PAD keeps one set of modes for the game, so every project of it has the same ones.
 - **Options, layouts and modes:** one that is merged takes the place of the one in (A). The two are not mixed. Server addresses and passwords are never compared or copied.
 - **Videos and sounds:** a merge copies them into the folder **Merged files** in (A) and picks them on its tabs.
 - **Reference:** add an untouched extract of the original game to see who made each change.
-- **Merge into (A):** brings the ticked rows in as ordinary edits and lists what it could not match.
-- **Undo merge:** takes the merge back until you close PAD.
+- **Merge into (A):** brings the ticked rows in as ordinary edits and lists what it could not match. The merged rows leave the list and move into project A.
+- **Undo merge:** takes the merge back until you close PAD. Its rows move back into the list.
 - **Save pack…** keeps the ticked rows in one file (.padpack). **Open pack…** uses it in place of project (B), so it can be merged later or on another PC. A pack holds the changed files, but no folder names from your PC.
 
 ## Mod Pack tab
@@ -1093,6 +1098,12 @@ it again restores the whole setup.
   this point** puts the whole project back the way it was then (sounds,
   videos, images, text, fonts, scenes, colors, modes and settings). How it is
   now is kept too, so you can return to it.
+- **The timeline** above that list shows the same states, day by day. Drag
+  along it to see what changed at each one, and what going back there would
+  change. Dragging changes nothing: only the button does.
+- **Reading the timeline:** a taller bar is a bigger change, its colors are
+  the kinds of change, and a flag is a card you built. The arrow keys go one
+  state at a time, Page Up and Page Down one day.
 - **When PAD keeps a state:** when you open or close the project, a few
   minutes after a change, and before a Write, an Extract, a Reset, a Revert
   all or an import. The copies take at most 5 GB of the project folder. You

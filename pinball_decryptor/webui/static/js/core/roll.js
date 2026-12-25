@@ -9,7 +9,7 @@
 // the text underneath is see-through until they land.  The words on both
 // sides are read off the page, after the translator has been at them.
 //
-// The first draw is plain, and so is every change under reduced motion.  Not
+// The first draw is plain (*fresh*: it rolls up from zeros), and so is every change under reduced motion.  Not
 // for the rows of a Table: it reuses them while scrolling, and a reused
 // row's number would roll from another row's.
 
@@ -123,7 +123,7 @@ function Reels({ plan, line }) {
     : w.some((p) => typeof p !== "string") ? html`<span class="roll-w">${w.map(piece)}</span>` : w.join("")))}</span>`;
 }
 
-export function Roll({ children }) {
+export function Roll({ children, fresh }) {
   const text = useRef(null);
   const me = useRef({ last: null, timer: 0, gone: false }).current;
   const [roll, setRoll] = useState(null);          // {plan, line, id}: a new id is a new set of reels
@@ -152,6 +152,9 @@ export function Roll({ children }) {
     // after the translator, which hears of the change first, and before the page is painted
     queueMicrotask(() => { if (!me.gone && !me.timer) start(was); });
   });
+  useLayoutEffect(() => {
+    if (fresh) queueMicrotask(() => { if (!me.gone && !me.timer) start(text.current.textContent.replace(/\d/g, "0")); });
+  }, []);
   useLayoutEffect(() => () => { me.gone = true; clearTimeout(me.timer); }, []);
 
   return html`<span class=${roll ? "roll on" : "roll"}><span class="roll-t" ref=${text}>${children}</span>${

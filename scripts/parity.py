@@ -225,6 +225,13 @@ def _my_machines(mfr):
     return mfr.key in machines.kinds()
 
 
+def _multi_boot(mfr):
+    """The Multi-boot tab, and so webui/multi_games.py (PAD-2483): each platform's builder reads its own file back."""
+    from pinball_decryptor.webui.multiboot_backend import BACKENDS
+    from pinball_decryptor.webui.tabs.multiboot import multiboot_platform
+    return bool(mfr.capabilities.multiboot) and multiboot_platform(mfr) in BACKENDS
+
+
 def _newer_code(mfr):
     """Get <newer build> on My machines (PAD-2443, PAD-2446)."""
     from pinball_decryptor.core import maker_downloads
@@ -306,6 +313,9 @@ CORE_ROWS = [
     ("Fast multi-boot build and update", lambda m: _on(m, "spike2")),           # PAD-2329
     ("My machines", _my_machines),
     ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
+    ("Multi-boot games named on My machines", lambda m: _multi_boot(m) and _my_machines(m)),    # PAD-2483
+    ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
+    ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
     ("Captions", _plugin("plugins.stern.captions")),
     ("Co-op play", _title_key("coop")),
@@ -375,6 +385,9 @@ _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to
 CANT = [
     ("Multi-boot", {"Pedretti"},
      "the updaters there copy only the game's own files, so a menu can't be put in front of the game (PAD-2514)"),
+    *((row, {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)")
+      for row in ("Multi-boot games named on My machines", "Boot menu shown on Select card",
+                  "A multi-boot picked on Extract opens in Multi-boot")),
     ("Get the maker's newer code", {"Pedretti"},
      "Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},

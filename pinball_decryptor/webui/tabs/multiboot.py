@@ -13,6 +13,7 @@ work unchanged.  Status: docs/plans/web_ui_tabs/multiboot.md.
 import copy
 import logging
 import os
+import threading
 
 from ..rpc import RpcError
 from .base import TabService, rpc
@@ -295,6 +296,9 @@ class MultibootTab(TabService):
         panel.on_shown()
         panel._refresh_facts()
 
+    #: The pick being read for its games right now
+    _reading_pick = ""
+
     def _follow_select_card(self, panel):
         """Read the multi-boot card picked on the Select card tab, so the
         menu, the images and the preview are here when this tab opens.
@@ -309,11 +313,11 @@ class MultibootTab(TabService):
         without asking - David, 2026-09-26: "it should know that my
         selection hasn't changed".  Only an image FILE
         with two or more games (a card in a reader is read with From SD
-        card…), only on the Stern platform, never during a run, and never
-        over unsaved edits without the same question Browse… asks."""
+        card…), never during a run, and never over unsaved edits without
+        the same question Browse… asks.  A Spike 2 card says how many games it has at once; any other maker's file is
+        read on a worker (PAD-2483), and followed when the answer is in if this tab is still open."""
         ext = self.window.service("extract")
-        # parity: gap, not ported yet: opening a multi-game card from Extract on other makers
-        if ext is None or ext.get("ssd") or panel.platform != "stern":
+        if ext is None or ext.get("ssd"):
             return False
         path = (ext.extract_input_var.get() or "").strip().strip('"')
         if not path or not os.path.isfile(path):
@@ -331,12 +335,7 @@ class MultibootTab(TabService):
             # read by on_shown, with its edits carried over)
             self._remember_followed(key)
             return False
-        try:
-            from ...plugins.stern.multiimage import images_for_path
-            multi = len(images_for_path(path)) >= 2
-        except Exception:                               # noqa: BLE001
-            multi = False
-        if not multi or panel._busy:
+        if panel._busy or not self._several_games(panel.platform, path):
             return False
         self._remember_followed(key)
         if not panel._confirm_discard(path):
@@ -345,6 +344,36 @@ class MultibootTab(TabService):
         started = bool(panel.load_card(path))
         self._done()
         return started
+
+    def _several_games(self, platform, path):
+        """True when *path* is known to hold two or more games.  A file nobody has read yet is read on a worker,
+        and the follow tried again once it is."""
+        if platform == "stern":     # parity: dispatch, a Spike 2 card is read straight off its partitions
+            try:
+                from ...plugins.stern.multiimage import images_for_path
+                return len(images_for_path(path)) >= 2
+            except Exception:                           # noqa: BLE001
+                return False
+        from .. import multi_games
+        got = multi_games.cached(path, platform)
+        if got is None and self._reading_pick != path:
+            self._reading_pick = path
+
+            def work():
+                try:
+                    many = bool(multi_games.look(path, platform))
+                except Exception as e:                  # noqa: BLE001 - not an answer: asked again next time
+                    log.info("no games read from %s: %s", path, e)
+                    many = False
+                self.ctx.loop.post(self._pick_read, path, many)
+            threading.Thread(target=work, name="multiboot-pick", daemon=True).start()
+        return bool(got)
+
+    def _pick_read(self, path, many):
+        if self._reading_pick == path:
+            self._reading_pick = ""
+        if many and self.window.current_tab_key() == self.key:
+            self._follow_select_card(self._multiboot_panel)
 
     def _project_for_card(self):
         """The open PROJECT's folder, which a new card's default path is

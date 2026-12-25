@@ -30,6 +30,7 @@ unsigned t_pack(unsigned char *out) { return race_pack(&best, out); }
 int t_unpack(const unsigned char *in, unsigned n) { return race_unpack(in, n, &best); }
 int t_restarted(unsigned was, unsigned p, unsigned ball, uint64_t had, uint64_t has)
 { return race_restarted(was, p, ball, had, has); }
+unsigned t_idle(unsigned p, unsigned mask, unsigned busy) { return race_idle(p, mask, busy); }
 unsigned t_top(const uint64_t *s, unsigned n, unsigned skip) { return race_top(s, n, skip); }
 """
 
@@ -204,3 +205,14 @@ def test_the_emulator_runs_a_card_with_nothing_but_the_row():
 def test_the_best_is_kept_across_a_game_update():
     from pinball_decryptor.plugins.stern import race_best
     assert "return prof.game_dir, " in inspect.getsource(race_best.facts)      # not the key, which has the version
+
+
+def test_a_game_is_over_when_the_title_leaves_its_player_standing(lib):
+    """Elvira 3 keeps player 1, ball 3 through attract: only bit 0x10 of its mode mask says the game is over."""
+    assert lib.t_idle(1, 0, 0x210) == 0
+    assert lib.t_idle(1, 0x200, 0x210) == 0            # tilted: still a game
+    assert lib.t_idle(1, 0x204, 0x210) == 0
+    assert 0 < lib.t_idle(1, 0x10, 0x210) < 1000       # over, before anyone can press Start again
+    assert lib.t_idle(1, 0x98, 0x210) == lib.t_idle(0, 0x10, 0x210) == lib.t_idle(1, 0x10, 0x210)
+    assert lib.t_idle(0, 0, 0x210) == 3000             # nobody up, and nothing else said
+    assert lib.t_idle(1, 0x10, 0) == 0                 # a port that does not know the bits

@@ -51128,10 +51128,19 @@ static unsigned race_top(const uint64_t *score, unsigned players, unsigned skip)
         if (!(skip & 1u << k) && score[k - 1] && (!top || score[k - 1] > score[top - 1])) top = k;
     return top;
 }
+/* is nobody playing? 0 somebody is, else how long (ms) that must last before the game is over. Most titles put the player back to 0. Elvira 3 leaves "player 1, ball 3" standing all through
+ * attract and only its mode mask tells: 0x10 from the game's end to the next Start (0x200 is a tilt, still a game) */
+#define RACE_MASK_OVER  0x10u
+#define RACE_OVER_MS    3000u                  /* the player is 0: some titles do that for a moment between balls */
+#define RACE_BIT_MS     500u                   /* the game says it is over: a quick Start must not beat this */
+static unsigned race_idle(unsigned p, unsigned mask, unsigned busy)
+{
+    if (mask & busy & RACE_MASK_OVER) return RACE_BIT_MS;
+    return p ? 0 : RACE_OVER_MS;
+}
 /* race: end */
 
 #define RACE_SETTLE_MS  120ul                  /* a new player and ball are believed after this long */
-#define RACE_OVER_MS    3000ul                 /* a port with no game_over event: nobody up for this long */
 #define RACE_HELD_MS    800ul                  /* the Start button held: the game is being left */
 #define RACE_BALL_MS    4000ul                 /* a panel's time on the glass: a ball's */
 #define RACE_END_MS     6500ul                 /* and the game's */
@@ -51143,6 +51152,7 @@ static unsigned race_top(const uint64_t *score, unsigned players, unsigned skip)
 #define RACE_WHITE      0xf4f4f4u
 #define RACE_X          24.0f                  /* the line and the panel hang from the left edge, under the top line */
 #define RACE_Y          96.0f
+#define RACE_OVER_Y     236.0f                 /* the game's panel, under the MATCH title some games put top left (Godzilla) */
 static struct race_run race_run[4], race_best;
 static struct {
     int armed, only, over_named, set, font, state, asked;       /* state: the font, as cap.state */
@@ -51273,7 +51283,7 @@ static void race_over(const char *how)
     race.wait_new = 1;
     race.idle = 0;
     race.panel = 0;
-    if (race.start_held && pm_ms() - race.start_held < RACE_OVER_MS + 1000ul) {
+    if (race.start_held && pm_ms() - race.start_held < RACE_OVER_MS + 1000u) {
         race.live = 1;
         race_drop("it was left with the Start button");
         return;
@@ -51357,7 +51367,7 @@ static void race_kind(void)
 static void race_track(unsigned long now)
 {
     unsigned p = pm_player(), ball = *(volatile unsigned char *)(unsigned long)(race.player_at + 1);
-    unsigned overs = race.overs;
+    unsigned overs = race.overs, idle;
     unsigned long step = race.last ? now - race.last : 0;
     race.last = now;
     if (race.start && prc_sw(race.start)) {
@@ -51365,7 +51375,10 @@ static void race_track(unsigned long now)
         else if (now - race.start_down >= RACE_HELD_MS) race.start_held = now | 1;
     } else race.start_down = 0;
     if (ball > 20) ball = 0;
-    if (!p) {
+    idle = race_idle(p, data("mode_mask") ? *(volatile unsigned short *)(unsigned long)data("mode_mask") : 0,
+                     (unsigned)pm_port_value("mode_mask_busy", 0));
+    if (idle) {
+        p = 0;
         if (!race.idle) race.idle = now | 1;
         race.wait_new = 0;
         race.np = 0;
@@ -51376,8 +51389,8 @@ static void race_track(unsigned long now)
     if (overs != race.overs_seen) {
         race.overs_seen = overs;
         if (race.live) race_over("the game's game_over");
-    } else if (race.live && !race.over_named && race.idle && now - race.idle >= RACE_OVER_MS)
-        race_over("nobody is up");
+    } else if (race.live && !race.over_named && race.idle && now - race.idle >= idle)
+        race_over("nobody is playing");
     if (!p || !ball || race.wait_new) return;
     if (!race.live) {
         if (p == 1 && ball == 1 && pm_in_game()) race_begin();
@@ -51457,6 +51470,7 @@ static void race_draw(int panel, float in)
             v = pm_gfx_text_width(race.font, race.low, 30.0f);
             if (v > w) w = v;
             x -= (1.0f - in) * (w + 70.0f);
+            if (race.over_panel) y = RACE_OVER_Y;
             pm_gfx_box(x, y, w + 46.0f, 148.0f, 0x000000u, 0.80f * in, 0);
             pm_gfx_box(x, y, 8.0f, 148.0f, race.big_rgb, in, 1);
             pm_gfx_text(race.font, race.top, x + 28.0f, y + 10.0f, 30.0f, PM_ALIGN_LEFT, RACE_WHITE, in, 2);
@@ -51615,7 +51629,7 @@ static void race_arm(void)
     race.armed = 1;
     race.on = -1;                                               /* the first tick says which */
     say("race your best: armed - a game is over %s", race.over_named ? "at the game's game_over"
-        : "when nobody has been up for 3 s");
+        : "when the game says so, or nobody has been up for 3 s");
     race_load();
 }
 

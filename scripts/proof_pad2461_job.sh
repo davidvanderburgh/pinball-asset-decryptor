@@ -46,7 +46,7 @@ play() {
         P plunge > /dev/null
     done
     for k in 1 2 3; do job_shot "$JOB_OUT/${name}_over$k.png"; done
-    for i in 1 2 3 4 5 6; do job_press "$(sw 'action button\|launch')"; job_sleep 1.2; done
+    for i in 1 2 3 4 5 6; do k=$(sw 'action button\|launch'); [ -z "$k" ] || job_press "$k"; job_sleep 1.2; done
     job_sleep 8
     echo "== $name"; since; grep -a "score feed\|game: in_game" <(tail -n +$((M0 + 1)) "$ML") | tail -2 | cut -c1-160; best
 }

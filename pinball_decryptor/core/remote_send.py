@@ -46,6 +46,8 @@ import threading
 import time
 from pathlib import Path
 
+from .send_arrivals import Arrivals
+
 GAMES = "/games"
 ROOT = "/"
 LEDGER = "/data/pad/remote_send.json"
@@ -217,8 +219,10 @@ class _Tree:
 class _ChunkFile(io.RawIOBase):
     """A file of the build image, read in order, for an upload."""
 
-    def __init__(self, tree, node):
+    def __init__(self, tree, node, arrived=None):
         self._tree, self._node = tree, node
+        #: PAD-2456: told how much of the file is on the machine for good while it uploads
+        self.arrived = arrived
         self.rewind()
 
     def rewind(self):
@@ -794,6 +798,12 @@ class Machine:
     def check_lane(self):
         """PAD-2330: a second connection to this machine that files can be read over (``file_sha1s``, then
         ``close``) while this one sends, or None."""
+        return None
+
+    def check_ranges(self, ranges, helper=None):
+        """PAD-2456: parts of files (``(offset, length, path)``) read back from the card: ``{(path, offset): (the
+        whole file's size, the part's piece sha1s end to end)}`` of those it could read, or None when this machine
+        only hashes whole files.  *helper*: the one another connection put on the machine."""
         return None
 
     def boot_info(self):
@@ -1585,6 +1595,7 @@ class _RawLane:
         import hmac
         import socket
         self.key, self.seq, self.chan, self.sock = os.urandom(32), 0, None, None
+        self._heard, self.asked, self.written = b"", 0, 0
         try:
             self.chan = machine.t.open_session()
             self.chan.settimeout(20)
@@ -1620,17 +1631,50 @@ class _RawLane:
         self.sock.sendall(data)
         self.sock.sendall(mac)
 
+    def ask(self):
+        """PAD-2456: have the helper say when all sent so far is written; :meth:`hear` counts its answers."""
+        head, mac = raw_frame(self.key, self.seq, "S")
+        self.seq += 1
+        self.asked += 1
+        self.sock.sendall(head + mac)
+
+    def _line(self):
+        """The next whole line heard that isn't an answer to :meth:`ask`, or None."""
+        while b"\n" in self._heard:
+            line, _, self._heard = self._heard.partition(b"\n")
+            if not line.startswith(b"at "):
+                return line.decode("utf-8", "replace").strip()
+            self.written += 1
+        return None
+
+    def hear(self):
+        """Take in what the helper has said, without waiting for it: how many :meth:`ask` it has answered."""
+        while self.written < self.asked:
+            self.sock.settimeout(0)
+            try:
+                got = self.sock.recv(600)
+            except BlockingIOError:
+                break
+            finally:
+                self.sock.settimeout(120)
+            self._heard += got
+            text = self._line()
+            if text is not None or not got:
+                raise _RawFailed(text or "the machine closed the connection")
+        return self.written
+
     def finish(self):
         """End the stream; the bytes the helper wrote, once it says they all are."""
         head, mac = raw_frame(self.key, self.seq, "E")
         self.sock.sendall(head + mac)
-        reply = b""
-        while not reply.endswith(b"\n"):
+        text = self._line()
+        while text is None:
             got = self.sock.recv(600)
             if not got:
+                text = self._heard.decode("utf-8", "replace").strip()
                 break
-            reply += got
-        text = reply.decode("utf-8", "replace").strip()
+            self._heard += got
+            text = self._line()
         if not text.startswith("ok "):
             raise _RawFailed(text or "the machine closed the connection")
         return int(text[3:])
@@ -1918,11 +1962,17 @@ class SshMachine(Machine):
         except Exception:  # noqa: BLE001 - no helper: SSH carries it, as before
             return False
 
-    def _raw_send(self, path, pieces, progress=None):
+    def _raw_send(self, path, pieces, progress=None, arrived=None):
         """``(offset, bytes)`` pieces of one file over :data:`RAW_LANES` raw connections at once, cut into signed
-        frames.  Raises :class:`_RawFailed` when they couldn't carry it (nothing unsigned was written)."""
+        frames.  Raises :class:`_RawFailed` when they couldn't carry it (nothing unsigned was written).
+
+        PAD-2456: *arrived* is told, about every ``CHECK_SPAN`` bytes, how much of the file (its *pieces* then come
+        in order, from its start) the helper of every connection says it has written."""
         import queue
+
+        from .send_arrivals import CHECK_SPAN
         lanes, errors = [], []
+        ask, marks, told, tell = object(), [], [0], threading.Lock()
         try:
             for _n in range(RAW_LANES):
                 try:
@@ -1944,11 +1994,21 @@ class SshMachine(Machine):
                     item = q.get()
                     if item is None:
                         break
+                    if item is ask:
+                        lane.ask()
+                        continue
                     off, data = item
                     mv = memoryview(data)
                     for at in range(0, len(data), RAW_FRAME):
                         lane.write(path, off + at, mv[at:at + RAW_FRAME])
                     done[i] += len(data)
+                    if arrived is not None:
+                        lane.hear()
+                        with tell:
+                            n = min(ln.written for ln in lanes)
+                            if n > told[0]:
+                                told[0] = n
+                                arrived(marks[n - 1])
                 lane.finish()
             except BaseException as e:  # noqa: BLE001 - raised on the Send's own thread
                 errors.append(e)
@@ -1964,6 +2024,11 @@ class SshMachine(Machine):
                 if errors:
                     break
                 qs[n % len(qs)].put(piece)
+                end = piece[0] + len(piece[1])
+                if arrived is not None and end // CHECK_SPAN > (marks[-1] if marks else 0) // CHECK_SPAN:
+                    marks.append(end)
+                    for q in qs:
+                        q.put(ask)
                 if progress is not None:
                     progress(sum(done))
         finally:
@@ -1979,11 +2044,11 @@ class SshMachine(Machine):
         if progress is not None:
             progress(sum(done))
 
-    def _raw_try(self, path, pieces, progress=None):
+    def _raw_try(self, path, pieces, progress=None, arrived=None):
         """True when the raw lanes carried the write; False (and SSH for the rest of the Send) when they couldn't.
         A dropped SSH connection is raised as it is, so the step is done again once connected again."""
         try:
-            self._raw_send(path, pieces, progress)
+            self._raw_send(path, pieces, progress, arrived)
             if not getattr(self, "_raw_said", False):
                 self._raw_said = True
                 self.log("Sending the big files over a direct connection.", "info")
@@ -1999,15 +2064,20 @@ class SshMachine(Machine):
         """A whole file: over the raw lanes when it is big (PAD-1465), else over every SSH lane at once when it is
         big enough to gain (PAD-1434)."""
         again = getattr(fileobj, "rewind", None) or (lambda: fileobj.seek(0))
+        arrived = getattr(fileobj, "arrived", None)
+        if arrived is not None:
+            arrived(0)                                  # PAD-2456: from its start, also when a dropped one is sent again
         if size >= RAW_MIN and (hasattr(fileobj, "rewind") or hasattr(fileobj, "seek")) and self._raw_ready():
             with self.sftp.open(path, "wb"):
                 pass
             if self._raw_try(path, _pieces(fileobj, size),
-                             None if callback is None else (lambda done: callback(done, size))):
+                             None if callback is None else (lambda done: callback(done, size)), arrived):
                 got = self.sftp.stat(path).st_size
                 if got != size:
                     raise SendError("%s arrived %d bytes long, not %d; send again." % (path, got, size))
                 return
+            if arrived is not None:
+                arrived(0)
             again()
         if len(self._lanes) > 1 and size >= SPREAD_MIN:
             self._spread(path, _pieces(fileobj, size), create=True,
@@ -2600,6 +2670,27 @@ class SshMachine(Machine):
                 cur[1].append(ln)
         return res
 
+    def check_ranges(self, ranges, helper=None):
+        from .send_pieces import PIECE
+        if helper is None and not self.pieces_ready():
+            return None
+        nice = "n=; nice true 2>/dev/null && n=nice; $n " if getattr(self, "background", False) else ""
+        stdin = "".join("%d\t%d\t%s\n" % r for r in ranges).encode("utf-8", "surrogateescape")
+        _rc, out = self.sh("%s%s check %d" % (nice, helper or self._pieces, PIECE), stdin=stdin, check=False,
+                           timeout=7200)
+        res, cur = {}, None
+        for ln in out.split("\n"):
+            if ln.startswith("= "):
+                size, off, path = ln[2:].split(" ", 2)
+                cur = ((path, int(off)), int(size), [])
+            elif len(ln) == 40 and cur is not None:
+                cur[2].append(ln)
+            else:
+                if ln == "." and cur is not None:       # all of this part was read
+                    res[cur[0]] = (cur[1], bytes.fromhex("".join(cur[2])))
+                cur = None
+        return res
+
     def copy_pieces(self, copies):
         stdin = "".join("%s\t%d\t%s\t%d\t%d\n" % c for c in copies).encode("utf-8", "surrogateescape")
         _rc, out = self.sh("%s copy" % self._pieces, stdin=stdin, timeout=7200)
@@ -2747,7 +2838,7 @@ for _name in ("state", "sizes", "read_ranges", "free", "remount", "mkdir", "uplo
               "in_use", "describe", "file_ids", "boot_info", "read_hash_cache", "write_hash_cache",
               # PAD-1435: a batch of copies is cut where a copy would overwrite a piece the batch read (piece_puts),
               # so done again it reads what it read the first time
-              "piece_hashes", "copy_pieces"):
+              "piece_hashes", "copy_pieces", "check_ranges"):
     setattr(SshMachine, _name, _again(getattr(SshMachine, _name)))
 del _name
 
@@ -2809,32 +2900,6 @@ def parse_address(address):
 
 
 # ===================================================================== the Send
-#: PAD-1899: the files that arrived are checked a batch of about this many bytes per command, so the bar moves
-#: while the machine hashes gigabytes of them
-CHECK_BATCH = 1 << 30
-
-
-def check_arrived(machine, temps, ops, progress, cancel):
-    """PAD-1899: the paths of *ops* whose uploaded copy (*temps*) didn't hash as built.  Checked a batch at a time
-    with the bar on "Checking": one command over a whole big Send ran past its time limit on the machine."""
-    total = sum(op.size for op in ops) or 1
-    done, bad, i = 0, [], 0
-    while i < len(temps):
-        j, size = i, 0
-        while j < len(temps) and (j == i or size + ops[j].size <= CHECK_BATCH):
-            size += ops[j].size
-            j += 1
-        progress(done, total, "Checking the files that arrived")
-        got = machine.state(temps[i:j])
-        bad += [op.path for op, tmp in zip(ops[i:j], temps[i:j]) if got.get(tmp) != ("file", op.sha1)]
-        done += size
-        i = j
-        if cancel():
-            raise SendError("Send canceled.")
-    progress(total, total, "Checking the files that arrived")
-    return bad
-
-
 def _span(seconds):
     """*seconds* as a person says it: "10 minutes", "2 hours"."""
     if seconds >= 3600 and seconds % 3600 == 0:
@@ -3104,6 +3169,8 @@ class _Unread:
     def __init__(self, machine, sizes, cancel=None):
         self.machine, self.sizes, self.cancel = machine, dict(sizes), cancel or (lambda: False)
         self.got, self._lane, self._stopped, self._thread = {}, None, False, None
+        #: PAD-2456: says when what is being sent is read back (:meth:`Arrivals.busy`): this waits meanwhile
+        self.hold = lambda: False
 
     def start(self):
         self._thread = threading.Thread(target=self._run, name="pad-send-check", daemon=True)
@@ -3125,6 +3192,8 @@ class _Unread:
         try:
             self._lane = lane = self.machine.check_lane()
             for batch in self._batches() if lane is not None else ():
+                while self.hold() and not self._stopped:
+                    time.sleep(0.2)
                 if self._stopped:
                     break
                 self.got.update(lane.file_sha1s(batch))
@@ -3352,7 +3421,8 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
     mounts = sorted({op.mount for op in needed})
     temps = []
     rw = []
-    temp_ops = []
+    uploads = []
+    arrivals = Arrivals(machine, temps, cancel)     # PAD-2456: reads what arrives back beside the Send
     reboot_after = False
     changed = False
     # PAD-1427: the game is held for the Send (a game being played ends), and the machine's screen says PAD is
@@ -3361,7 +3431,10 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         machine.pause_game()
     progress = _also_on_screen(machine, progress)
     unread = cache.unread({op.path for op in needed})
-    reader = _Unread(machine, unread, cancel).start() if unread else None
+    reader = _Unread(machine, unread, cancel) if unread else None
+    if reader is not None:
+        reader.hold = arrivals.busy
+        reader.start()
     try:
         removable, leftovers = set(), []
         if one_by_one:
@@ -3422,7 +3495,8 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                     machine.screen_changing()
                     changed = True
                 log("Updating %d game file(s) in place (only the parts that differ)..." % len(job.ops), "info")
-                sent = pieces_run(machine, plan.trees[GAMES][0], job, cancel, progress, sent, total, temps)
+                sent = pieces_run(machine, plan.trees[GAMES][0], job, cancel, progress, sent, total, temps,
+                                  arrivals=arrivals)
         for op in puts:
             check()
             cur = getattr(op, "cur", None)
@@ -3441,22 +3515,24 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                 continue
             tmp = posixpath.join(posixpath.dirname(op.path), "." + posixpath.basename(op.path) + TMP_TAG)
             temps.append(tmp)
-            temp_ops.append(op)
+            uploads.append((tmp, op.path))
             log("Uploading %s (%s)..." % (op.path, _human(op.size)), "info")
             base = sent
 
             def cb(done, _total, base=base):
                 progress(base + done, total, "Uploading")
+                arrivals.check()
                 if cancel():
                     raise SendError("Send canceled.")
             out_t = plan.trees[op.mount][0]
-            machine.upload(tmp, _ChunkFile(out_t, op.node), op.size, op.mode, op.uid, op.gid, cb)
+            coming = arrivals.expect(op.path, tmp, op.size, op.sha1,
+                                     "%s didn't arrive whole on the machine (its check failed); nothing was changed. "
+                                     "Send again.", digests=lambda: out_t.digests(op.node))
+            machine.upload(tmp, _ChunkFile(out_t, op.node, coming), op.size, op.mode, op.uid, op.gid, cb)
+            coming.done()
             sent += op.size
-        if temps:
-            bad = check_arrived(machine, temps, temp_ops, progress, cancel)
-            if bad:
-                raise SendError("%s didn't arrive whole on the machine (its check failed); nothing was changed. "
-                                "Send again." % ", ".join(bad[:3]))
+            arrivals.settle()
+        arrivals.finish(progress)
         log("Every file arrived whole; putting them in place.", "info")
         progress(1, 1, "Finishing")
         check()
@@ -3468,8 +3544,8 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         links = [(op.path, op.target, op.uid, op.gid) for op in needed if op.kind == "link"]
         deletes = [(op.path, getattr(op, "cur", None) == ("dir",))
                    for op in sorted((o for o in needed if o.kind == "delete"), key=lambda o: -o.path.count("/"))]
-        machine.commit([(tmp, op.path) for op, tmp in zip(temp_ops, temps)], links, deletes)
-        temps = []
+        machine.commit(uploads, links, deletes)
+        temps.clear()
         for op in one_by_one:
             check()
             if not changed:
@@ -3530,6 +3606,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                 log("The game was stopped but hadn't started again after 40 s; switch the machine off and on.",
                     "warning")
     except BaseException:
+        arrivals.stop(keep=True)
         if temps:
             with contextlib.suppress(Exception):
                 machine.remove(temps)
@@ -3537,6 +3614,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             machine.screen_stopped(changed)
         raise
     finally:
+        arrivals.stop()
         if reader is not None:
             reader.stop()
         for mount in rw:
@@ -3650,10 +3728,10 @@ class _RawFile(io.RawIOBase):
 DELTA_BLOCK = 1 << 20
 #: PAD-1435: the machine's piece helper (resources/pieces/build.sh prints these), by `uname -m`
 PIECES_DIR = Path(__file__).resolve().parents[1] / "resources" / "pieces"
-PIECES_VERSION = "padpieces 2"
+PIECES_VERSION = "padpieces 3"
 PIECES_ARCH = {"armv7l": "armv7", "armv7": "armv7", "aarch64": "aarch64", "arm64": "aarch64"}
-PIECES_SHA256 = {"armv7": "fa0a33b8966a31b35cf29636996743f449e9b3fbd68282bb868762d4949a3ff2",
-                 "aarch64": "115a161100336ae5e948d0fe57c7388fec302fe7bb5e2a2f23dadcefb64edead"}
+PIECES_SHA256 = {"armv7": "5b61ba385e3f99d5514a8f05ea93313d091dd588e953f3b862a4988ed4fe19bc",
+                 "aarch64": "89ea9844a27e63bb99a0099094b86a80eb57acadb4ea28cb0d21b507c3c2e10d"}
 #: copies done in one go at most (the bar moves between batches)
 PIECES_BATCH = 64 << 20
 #: the machine hashes the same-size files a full Send compares in batches this big, the bar moving after each
@@ -3838,7 +3916,7 @@ def pieces_prepare(machine, tree, mount, ops, has, progress=None, log=None, know
     return job
 
 
-def pieces_run(machine, tree, job, cancel, progress, base, total, temps, free=None):
+def pieces_run(machine, tree, job, cancel, progress, base, total, temps, free=None, arrivals=None):
     """Make the machine's files *job*'s: copies of its own pieces first, in :func:`send_pieces.plan`'s order and in
     batches each safe to do again after a dropped connection (none overwrites a piece the batch read), then what
     it doesn't have, then each file's size, owner, mode and time, checked whole.  A new file is built beside its
@@ -3880,33 +3958,50 @@ def pieces_run(machine, tree, job, cancel, progress, base, total, temps, free=No
         batch_b += n
         reads.update((s, k) for k in range(so // PIECE, (so + n + PIECE - 1) // PIECE))
     flush()
-    for op in job.ops:
-        path = dest[op.path]
-        ranges = plan.sends.get(op.path, ())
-        for i in range(0, len(ranges), DELTA_BATCH):
-            if cancel is not None and cancel():
-                raise SendError("Send canceled.")
-            data = [(off, _read_node(tree, op.node, off, n)) for off, n in ranges[i:i + DELTA_BATCH]]
-            machine.write_ranges(path, data)
-            got = sum(len(b) for _o, b in data)
-            job.net += got
-            done += got
-            progress(base + done, total, "Updating")
-    for op in job.ops:
-        path = dest[op.path]
-        machine.truncate(path, op.size)
-        machine.set_attrs(path, op.mode, op.uid, op.gid)
-        machine.set_mtime(path, op.node["mtime"])
-        if machine.state([path]).get(path) != ("file", op.sha1):
-            if not job.known:
-                raise SendError("%s didn't check out on the machine after its changes were written; send again (the "
-                                "game stays stopped until it does)." % op.path)
-            # PAD-2330: a piece wasn't what was last sent there: the file is read now, and put right
-            job.net += delta_put(machine, tree, op, cancel, at=path)
-        if path != op.path:
-            machine.commit([(path, op.path)], [], [])
-            temps.remove(path)
+    # PAD-2456: each file is finished before the next one's parts are sent, and read back meanwhile
+    mine = Arrivals(machine, temps, cancel) if arrivals is None else arrivals
+    try:
+        for op in job.ops:
+            done = _pieces_file(machine, tree, job, op, dest[op.path], mine, cancel, done,
+                                lambda done: progress(base + done, total, "Updating"))
+            mine.settle()
+        if arrivals is None:
+            mine.finish(progress)
+    finally:
+        if arrivals is None:
+            mine.stop()
     return base + sum(op.size for op in job.ops)
+
+
+def _pieces_file(machine, tree, job, op, path, arrivals, cancel, done, progress):
+    """What the machine hasn't got of one of *job*'s files, sent into its copy at *path*, and the file finished;
+    *arrivals* checks it.  Returns *done* with the bytes sent added."""
+    def put_right():
+        # PAD-2330: a piece wasn't what was last sent there: the file is read now, and put right
+        job.net += delta_put(machine, tree, op, cancel, at=path)
+
+    coming = arrivals.expect(op.path, path, op.size, op.sha1,
+                             "%s didn't check out on the machine after its changes were written; send again (the "
+                             "game stays stopped until it does).", final=op.path if path != op.path else None,
+                             repair=put_right if job.known else None, digests=lambda: tree.digests(op.node))
+    ranges = job.plan.sends.get(op.path, ())
+    for i in range(0, len(ranges), DELTA_BATCH):
+        if cancel is not None and cancel():
+            raise SendError("Send canceled.")
+        arrivals.check()
+        data = [(off, _read_node(tree, op.node, off, n)) for off, n in ranges[i:i + DELTA_BATCH]]
+        machine.write_ranges(path, data)
+        if i + DELTA_BATCH < len(ranges):
+            coming(ranges[i + DELTA_BATCH][0])          # the machine's own pieces before it are there already
+        got = sum(len(b) for _o, b in data)
+        job.net += got
+        done += got
+        progress(done)
+    machine.truncate(path, op.size)
+    machine.set_attrs(path, op.mode, op.uid, op.gid)
+    machine.set_mtime(path, op.node["mtime"])
+    coming.done()
+    return done
 
 
 def _read_node(tree, node, off, n):
@@ -4634,6 +4729,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             else "; those it hashed on an earlier Send and that haven't changed since aren't read again" if cache.files
             else ": a few minutes"), "info")
     mounted, rw, all_ops, temps, walks = [], [], {}, [], {}
+    arrivals = Arrivals(machine, temps, cancel)     # PAD-2456: reads what arrives back beside the Send
     shared = {}                             # PAD-1543: {mount: store_links()} of the mounts holding a shared store
     reboot = False
     changed = False
@@ -4713,7 +4809,9 @@ def sync(target, machine, log=None, progress=None, cancel=None):
         # rewrites (only those are read, as the 1 MiB delta read them), the rest sent
         jobs, programs, running, known = {}, set(), set(), {}
         if unread:
-            reader = _Unread(machine, unread, cancel).start()
+            reader = _Unread(machine, unread, cancel)
+            reader.hold = arrivals.busy
+            reader.start()
         for mount, ops in all_ops.items():
             if mount == GAMES:
                 # PAD-2330: what the last Send left in the files this one changes (or copies, from a shared store)
@@ -4793,8 +4891,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                 check()
                 log("Updating %d game file(s) (%s) from the pieces the machine has and the parts it doesn't..."
                     % (len(job.ops), _human(sum(op.size for op in job.ops))), "info")
-                sent = pieces_run(machine, tree, job, cancel, progress, sent, total, temps)
-                delta_bytes += job.net
+                sent = pieces_run(machine, tree, job, cancel, progress, sent, total, temps, arrivals=arrivals)
             names = {}                          # PAD-1543: {a shared file: its other names}
             for name, first in shared.get(mount, {}).items():
                 names.setdefault(first, []).append(name)
@@ -4860,16 +4957,21 @@ def sync(target, machine, log=None, progress=None, cancel=None):
 
                 def cb(done, _total, base=base):
                     progress(base + done, total, "Uploading")
+                    arrivals.check()
                     if cancel():
                         raise SendError("Send canceled.")
-                machine.upload(dest, _ChunkFile(tree, op.node), op.size, op.mode, op.uid, op.gid, cb)
+                coming = arrivals.expect(op.path, dest, op.size, op.sha1,
+                                         "%s didn't arrive whole on the machine; send again.",
+                                         final=None if direct else op.path, digests=lambda: tree.digests(op.node))
+                machine.upload(dest, _ChunkFile(tree, op.node, coming), op.size, op.mode, op.uid, op.gid, cb)
                 machine.set_mtime(dest, op.node["mtime"])
+                coming.done()
                 sent += op.size
-                if machine.state([dest]).get(dest) != ("file", op.sha1):
-                    raise SendError("%s didn't arrive whole on the machine; send again." % op.path)
-                if not direct:
-                    machine.commit([(tmp, op.path)], [], [])
-                    temps.remove(tmp)
+                arrivals.settle()
+            # PAD-2456: every file of this partition in place before the links to them, and before the next one's
+            arrivals.finish(progress)
+            if job is not None:
+                delta_bytes += job.net
             links = [(op.path, op.target, op.uid, op.gid) for op in ops if op.kind == "link"]
             if links:
                 machine.commit([], links, [])
@@ -4907,6 +5009,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
         if GAMES in trees:
             cache.remember_sent(trees[GAMES])
     except BaseException:
+        arrivals.stop(keep=True)
         if temps:
             with contextlib.suppress(Exception):
                 machine.remove(temps)
@@ -4914,6 +5017,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             machine.screen_stopped(changed)
         raise
     finally:
+        arrivals.stop()
         if reader is not None:
             reader.stop()
         for mount in rw:

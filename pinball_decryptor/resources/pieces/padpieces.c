@@ -9,6 +9,11 @@
  *                          (the last may be short), one per line; "! PATH" when it can't be read
  *   padpieces copy         lines "SRC\tSOFF\tDST\tDOFF\tLEN" on stdin, done IN ORDER: LEN bytes of SRC at SOFF
  *                          written into DST at DOFF (created if missing, never truncated); "ok BYTES" at the end
+ *   padpieces check BS     PAD-2456: parts of files that just arrived, read back from the card.  Lines
+ *                          "OFF\tLEN\tPATH" on stdin; for each: "= SIZE OFF PATH" (the whole file's size), the sha1
+ *                          of each BS piece of that part, one per line, then "."; "! OFF PATH" when it can't be
+ *                          read.  The part is written out and dropped from memory first, so what is hashed is
+ *                          what the card holds.
  *   padpieces recv         PAD-1465: a Send's bulk bytes over a plain TCP connection, beside the SSH one that
  *                          started this.  stdin: the Send's key, 64 hex digits (it came over SSH, so only this
  *                          computer knows it).  Prints "port N", then takes ONE connection that opens with
@@ -16,7 +21,8 @@
  *                          Then frames (big-endian): type u8, offset u64, len u32, pathlen u32, path, data, and
  *                          HMAC-SHA1(key, seq u64 + the frame).  A frame is checked BEFORE a byte of it is written,
  *                          so nothing this computer didn't send reaches a file.  Type 'W' writes data into path at
- *                          offset (created if missing, never truncated), 'E' ends: "ok BYTES\n" back on the
+ *                          offset (created if missing, never truncated), 'S' (PAD-2456) asks how far it is: "at
+ *                          BYTES\n" back on the connection once every frame before it is written, 'E' ends: "ok BYTES\n" back on the
  *                          connection and stdout.  Anything wrong: "err WHAT\n" back, exit 1.
  *
  * Build: build.sh beside this file (static, no libraries).
@@ -38,7 +44,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "padpieces 2"
+#define VERSION "padpieces 3"
 
 /* ---- SHA-1 (FIPS 180-4) */
 typedef struct { uint32_t h[5]; uint64_t n; unsigned char b[64]; size_t k; } sha1_t;
@@ -201,6 +207,60 @@ static int do_hash(size_t bs)
             puts(hex);
             if ((size_t)r < bs) break;
         }
+        close(fd);
+        fflush(stdout);
+    }
+    free(buf);
+    return 0;
+}
+
+/* PAD-2456: [off, off+len) of fd out of the machine's memory, so the next read of it comes from the card */
+static void from_card(int fd, long long off, long long len)
+{
+#ifdef SYNC_FILE_RANGE_WRITE
+    if (sync_file_range(fd, off, len, SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE |
+                        SYNC_FILE_RANGE_WAIT_AFTER) < 0)
+#endif
+        fdatasync(fd);
+    /* only whole memory pages are dropped: the file's last, short one goes with a length past its end */
+    posix_fadvise(fd, (off_t)off, (off_t)((len + 65535) & ~65535LL), POSIX_FADV_DONTNEED);
+}
+
+static int do_check(size_t bs)
+{
+    unsigned char *buf = malloc(bs);
+    char line[8300], hex[41];
+    if (!buf) return 2;
+    while (fgets(line, sizeof line, stdin)) {
+        char *p = chomp(line), *q, *path;
+        struct stat st;
+        long long off, len, at;
+        int fd, bad = 0;
+        if (!*p) continue;
+        q = strchr(p, '\t');
+        path = q ? strchr(q + 1, '\t') : NULL;
+        if (!path) { fprintf(stderr, "bad line\n"); return 2; }
+        *path++ = 0;
+        off = atoll(p); len = atoll(q + 1);
+        if (off < 0 || len < 0) { fprintf(stderr, "bad line\n"); return 2; }
+        fd = open(path, O_RDONLY);
+        if (fd < 0 || fstat(fd, &st) < 0) { printf("! %lld %s\n", off, path); if (fd >= 0) close(fd); continue; }
+        if (len) from_card(fd, off, len);
+        printf("= %lld %lld %s\n", (long long)st.st_size, off, path);
+        for (at = 0; at < len; ) {
+            size_t n = len - at > (long long)bs ? bs : (size_t)(len - at);
+            ssize_t r = read_full(fd, buf, n, (off_t)(off + at));
+            sha1_t s;
+            if (r < 0) { printf("! %lld %s\n", off, path); bad = 1; break; }
+            if (r == 0) break;
+            sha1_init(&s);
+            sha1_add(&s, buf, (size_t)r);
+            sha1_hex(&s, hex);
+            puts(hex);
+            if ((size_t)r < n) break;
+            at += (long long)n;
+        }
+        if (!bad) puts(".");
         close(fd);
         fflush(stdout);
     }
@@ -383,6 +443,12 @@ static int do_recv(void)
         mac_of(key, seq++, hdr, sizeof hdr, (unsigned char *)path, plen, data, len, want);
         if (!same20(got, want)) { say(s, "err %s %lld\n", "bad signature", total); return 1; }
         if (hdr[0] == 'E') break;
+        if (hdr[0] == 'S') {
+            char at[40];
+            int n = snprintf(at, sizeof at, "at %lld\n", total);
+            if (write(s, at, (size_t)n) != n) { say(-1, "err %s %lld\n", "cut off", total); return 1; }
+            continue;
+        }
         if (hdr[0] != 'W' || !plen || strlen(path) != plen) { say(s, "err %s %lld\n", "bad frame", total); return 1; }
         if (strcmp(path, open_path)) {
             if (fd >= 0 && close(fd) < 0) { say(s, "err can't write %s %lld\n", open_path, total); return 1; }
@@ -403,12 +469,12 @@ int main(int argc, char **argv)
 {
     if (argc >= 2 && !strcmp(argv[1], "version")) { puts(VERSION); return 0; }
     if (argc >= 2 && !strcmp(argv[1], "recv")) return do_recv();
-    if (argc >= 3 && !strcmp(argv[1], "hash")) {
+    if (argc >= 3 && (!strcmp(argv[1], "hash") || !strcmp(argv[1], "check"))) {
         long bs = atol(argv[2]);
         if (bs < 64 || bs > (16 << 20)) return 2;
-        return do_hash((size_t)bs);
+        return argv[1][0] == 'h' ? do_hash((size_t)bs) : do_check((size_t)bs);
     }
     if (argc >= 2 && !strcmp(argv[1], "copy")) return do_copy();
-    fprintf(stderr, "usage: padpieces version | hash BS | copy | recv\n");
+    fprintf(stderr, "usage: padpieces version | hash BS | check BS | copy | recv\n");
     return 2;
 }

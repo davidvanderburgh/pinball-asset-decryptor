@@ -67,7 +67,8 @@ def release_info(machine):
     kind = _kinds.get((machine or {}).get("manufacturer"))
     if kind is None or not machine.get("sidx"):
         return None
-    return kind["release"](machine["sidx"])
+    return kind["release"](lineage.with_build(
+        machine["manufacturer"], machine["sidx"], machine.get("card")))
 
 
 def version_words(mfr_key, version):

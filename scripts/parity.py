@@ -368,8 +368,6 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
-    ("Get the maker's newer code", {"PB"},
-     "Pinball Brothers' download pages turn PAD away (PAD-2446)"),
     ("Get the maker's newer code", {"Pedretti"},
      "Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},

@@ -14,6 +14,8 @@ unpacking are here, the same for all of them.
   plain file name before it becomes a path.
 * What came down must be the machine's game: the same reader that added the
   machine reads the file too.
+* A maker's update can need an earlier one on the machine first.  Its plugin
+  then offers that one (PAD-2449, Pinball Brothers).
 
 A maker whose page turns PAD away, or that only links a web page, is not
 worked around: it is not registered, and *none* says why for one game.
@@ -55,10 +57,25 @@ class Maker:
     #: ``name(title, version words, the archive's own name)`` -> what the
     #: unpacked file is called
     name: object = None
+    #: ``find(release key, the machine's build, page address, read)`` for a
+    #: maker whose files are pages away from the listing, or that wants its
+    #: builds put on in order; used instead of *files*.  ``read(address)``
+    #: gives the text of a page on *hosts*.  See :func:`look`.
+    find: object = None
+    #: True when most of its updates hold only what changed since the last
+    #: one, so there is no whole game in them to move a project onto
+    patches: bool = False
 
 
-def register(mfr, files=None, hosts=(), holds="", none=None, name=None):
-    _makers[mfr] = Maker(files, tuple(hosts), holds, dict(none or {}), name)
+def register(mfr, files=None, hosts=(), holds="", none=None, name=None,
+             find=None, patches=False):
+    _makers[mfr] = Maker(files, tuple(hosts), holds, dict(none or {}), name,
+                         find, patches)
+
+
+def patches(mfr):
+    """True when this maker's updates mostly hold only what changed."""
+    return mfr in _makers and _makers[mfr].patches
 
 
 def offered(mfr):
@@ -132,19 +149,52 @@ def allowed(mfr, url):
         return False
 
 
-def _page(url, opener=None):
+def user_agent():
     from .. import __version__
+    return "Pinball-Asset-Decryptor/%s" % __version__
+
+
+def _page(url, opener=None):
     req = urllib.request.Request(url, headers={
-        "User-Agent": "Pinball-Asset-Decryptor/%s" % __version__,
+        "User-Agent": user_agent(),
         "Accept": "text/html"})
     with (opener or net.urlopen)(req, timeout=60) as r:
         return r.read(PAGE_BYTES).decode("utf-8", "replace")
 
 
-def look(mfr, key, opener=None):
-    """What the maker offers right now for the release *key*:
-    ``{"mfr", "key", "version", "urls"}``, or None."""
+def _reader(mfr, opener):
+    """``read(address)`` for a plugin that follows a page's links: only on
+    the maker's own servers, before and after a redirect."""
+    def read(url):
+        if not allowed(mfr, url):
+            raise OSError("the maker's page links outside its own site")
+        req = urllib.request.Request(url, headers={
+            "User-Agent": user_agent(), "Accept": "text/html"})
+        with (opener or net.urlopen)(req, timeout=60) as r:
+            end = getattr(r, "geturl", lambda: url)()
+            if not allowed(mfr, end):
+                raise OSError("the maker's page links outside its own site")
+            return r.read(PAGE_BYTES).decode("utf-8", "replace")
+    return read
+
+
+def look(mfr, key, opener=None, have=()):
+    """What the maker offers right now for the release *key*, a machine on
+    build *have* asking: ``{"mfr", "key", "version", "urls"}``, or None.  A
+    maker's own *find* can add ``"name"`` (what the file is called, when its
+    address doesn't say), ``"note"`` (what to know before it goes on the
+    machine) and ``"why"`` (it has that build, but no file PAD can get)."""
     m = _makers[mfr]
+    if m.find:
+        got = m.find(key, tuple(have or ()), code_watch.page_url(mfr, key),
+                     _reader(mfr, opener))
+        if not got:
+            return None
+        got = dict(got, mfr=mfr, key=key, version=tuple(got["version"]),
+                   urls=[u for u in got["urls"] if allowed(mfr, u)])
+        if not plain(got.get("name")):
+            got["name"] = ""
+        return got
     got = m.files(_page(code_watch.page_url(mfr, key), opener)).get(key)
     if not got:
         return None
@@ -234,7 +284,7 @@ def get(offer, title, words, folder, *, progress=None, cancel=None,
 
     home = place("%s %s" % (title, words), folder)
     os.makedirs(home, exist_ok=True)
-    name = url_name(url)
+    name = offer.get("name") or url_name(url)
     if m.holds:
         path = os.path.join(home, "download.pad")
     else:

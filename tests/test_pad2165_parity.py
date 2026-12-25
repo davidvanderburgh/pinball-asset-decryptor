@@ -108,7 +108,7 @@ EXPECTED = {
     "Transfer to a new version": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,SAM,Spike 1," + _S23,       # PAD-2364
     "Fast multi-boot build and update": "Spike 2",
     "My machines": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 1," + _S23,
-    "Get the maker's newer code": "AP,BoF,CGC,DP,JJP,Spooky,Spike 1," + _S23,       # PAD-2446
+    "Get the maker's newer code": "AP,BoF,CGC,DP,JJP,PB,Spooky,Spike 1," + _S23,       # PAD-2446, PAD-2449
     "Captions": _S23,
     "Co-op play": _FORMS,
     "Handicap": _FORMS,

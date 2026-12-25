@@ -66,3 +66,36 @@ def music_names(key, label):
             return service_menu.music_names(f.read())
     except OSError:
         return []
+
+
+def practice_menu(key, label, cfg):
+    """What title *label*'s start menu can hold (PAD-2372): ``(why_not, candidates, group)``. *candidates* are
+    core/practice_layout.py's, in the runtime's own order; *group*: the game's own modes are on the menu too, but only
+    the machine knows their names; *why_not*: the sentence for a title with no such menu."""
+    SM, port = store(key), store(key).load_port(label) or {}
+    if "practice" not in form(key, label):
+        # parity: pinHeck's own board draws the screen, so our runtime has no menu on it
+        return "This game's own board draws its screen, so custom modes can't put a menu on it.", [], False
+    if port.get("can_run_modes") is False:
+        return "Custom modes don't run on this game yet, so it has no start menu to change.", [], False
+    ours, types, folder = [], [], SM.title_dir(label)
+    read = getattr(SM, "read_cfg", None) or store("spooky").read_cfg
+    for fn in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+        if not fn.endswith(".mode"):
+            continue
+        try:
+            m = read(os.path.join(folder, fn))
+        except Exception:                                   # noqa: BLE001 - a broken file never reaches the machine
+            continue
+        name = (m.get("title") or m.get("name") or fn[:-5]).strip().upper()
+        if key == "jjp":                                    # parity: only its runtime has game types and says PRACTICE:
+            if (m.get("game_type") or "").strip():
+                types.append(("type", m["game_type"].strip(), m["game_type"].strip()))
+            ours.append(("mode", fn[:-5], "PRACTICE: " + name[:21]))
+        elif key == "pb" or (m.get("start_hold") or "no").strip().lower() != "yes":    # parity: PB's has no such mode
+            ours.append(("mode", fn[:-5], name[:31]))
+    if key == "jjp":                                        # parity: dispatch, the names of a JJP game's modes are live
+        return "", types + ours, True
+    names = {c[2] for c in ours}
+    game = [n.replace("_", " ").upper()[:31] for n in sorted(port.get("game_mode_addr") or {})]
+    return "", ours + [("game", n, n) for n in game if n not in names], False

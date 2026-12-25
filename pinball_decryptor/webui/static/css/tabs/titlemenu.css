@@ -1,0 +1,35 @@
+/* Start menu of the makers with a title.cfg (js/tabs/titlemenu.js, PAD-2372): the menu's lines, and the menu as the
+   machine draws it. */
+.sm-rows { display: flex; flex-direction: column; gap: 6px; }
+.sm-row { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 8px; border-radius: 8px; min-width: 0;
+  margin-left: calc(var(--deep, 0) * 26px); background: var(--panel-2); border: 1px solid var(--line); }
+.sm-row.folder { border-color: var(--accent-line); }
+.sm-row.off { opacity: .75; border-style: dashed; margin-top: 6px; }
+.sm-row > .field { flex: 0 1 250px; width: 250px; min-width: 120px; }
+.sm-grip { color: var(--ink-3); display: inline-flex; }
+.sm-ic { display: inline-flex; color: var(--ink-3); }
+.sm-row.folder .sm-ic { color: var(--accent); }
+.sm-ic svg.i { width: 16px; height: 16px; }
+.sm-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-more { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-acts { display: inline-flex; gap: 4px; flex: none; }
+.sm-off { margin-top: 16px; }
+.sm-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.sm-set { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.sm-set .lbl { flex: 0 0 90px; }
+
+.sm-screen { background: #000; border: 2px solid #3a3d4e; border-radius: 4px; color: #fff; aspect-ratio: 16 / 9;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; text-align: center;
+  overflow: hidden; padding: 10px; font-family: "Segoe UI", Arial, sans-serif; }
+.sm-head { font-size: 17px; font-weight: 700; }
+.sm-line { font-size: 24px; font-weight: 700; line-height: 1.2; color: #ffe11f; overflow-wrap: anywhere; }
+.sm-screen.list { border-color: #40c0ff; aspect-ratio: auto; min-height: 176px; gap: 10px; }
+.sm-screen.list .sm-head { color: #40c0ff; }
+.sm-screen.list .sm-lines { align-self: stretch; }
+.sm-screen.list .sm-line { font-size: 14px; line-height: 1.35; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sm-screen.list .sm-line.on { color: #000; background: #40c0ff; }
+.sm-screen.pb { border-color: #60e060; }
+.sm-screen.pb .sm-head { color: #60e060; }
+.sm-screen.pb .sm-line.on { background: #60e060; }
+.sm-hint { font-size: 11px; color: #c9c9d4; white-space: pre-wrap; }
+.sm-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }

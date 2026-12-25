@@ -7,6 +7,7 @@ Start menu. After: the tab, with a layout set through its own calls. Nothing is 
 """
 import json
 import os
+import re
 import site
 import sys
 import tempfile
@@ -24,9 +25,8 @@ CARDS = {
     "pb": (os.path.join(IMAGES, "Pinball Brothers", "pbq0210G.upd"), "pb_new"),
 }
 MODES = ("First Shot", "Lane Rush", "Ramp Frenzy", "Last Call", "Quiet One")
-ROWS = [{"kind": "mode", "id": 1, "name": "RUSH HOUR"}, {"kind": "folder", "name": "MULTIBALLS"},
-        {"kind": "mode", "id": 0, "depth": 1}, {"kind": "mode", "id": 3, "depth": 1, "name": "THE LAST CALL"},
-        {"kind": "mode", "id": 2}, {"kind": "mode", "id": 4, "hide": True}]
+ROWS = ("0 mode %(lane_rush)s | RUSH HOUR", "0 folder | MULTIBALLS", "1 mode %(first_shot)s",
+        "1 mode %(last_call)s | THE LAST CALL", "0 mode %(ramp_frenzy)s", "0 hide mode %(quiet_one)s")
 
 
 def shoot(repo, out, maker, prefix, pw, size=(1440, 1000)):
@@ -55,9 +55,11 @@ def shoot(repo, out, maker, prefix, pw, size=(1440, 1000)):
         if prefix == "after":
             api("ui.select_tab", "titlemenu")
             time.sleep(1)
-            slugs = {m: m.lower().replace(" ", "_") for m in MODES}
-            rows = [dict(r, id=slugs[MODES[r["id"]]]) if "id" in r else r for r in ROWS]
-            print(maker, "rows set:", api("titlemenu.set_rows", rows), api("titlemenu.set_count", 45), flush=True)
+            files = {}
+            for d, _, names in os.walk(env["PAD_%s_MODES_DIR" % maker.upper()]):
+                files.update({re.sub(r"^\d+_", "", n[:-5]): n[:-5] for n in names if n.endswith(".mode")})
+            rows = [r % {k: files[k] for k in files} for r in ROWS]
+            print(maker, "rows set:", api("titlemenu.set_rows", "\n".join(rows)), api("titlemenu.set_count", 45), flush=True)
             api("titlemenu.set_practice", True)
             time.sleep(1)
         browser = pw.chromium.launch(channel="msedge")

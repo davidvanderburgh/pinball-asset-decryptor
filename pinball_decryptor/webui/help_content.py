@@ -1187,6 +1187,10 @@ HELP_CONTENT = {
             "yours is replaced it saves them to a file in the project's **Backups** "
             "folder (untick that to skip it); load that file to put them back.",
         ]),
+        ("Cut out the subject", [
+            "Choose your clip for a slot, then press **Cut out…** to remove its background. The button shows when the game's own clip in that slot is see-through.",
+            "It takes about five seconds a frame, and you can close the window while it works.",
+        ]),
     ],
     "Replace Images": [
         ("How it works", [
@@ -1463,6 +1467,10 @@ HELP_CONTENT = {
          "- Slots the file doesn't set keep what they have; slots this card doesn't "
          "have are skipped.\n"
          "- The file only names your pictures, it doesn't hold them."),
+        ("Cut out the subject", [
+            "**Cut out…** beside **Choose…** removes your picture's background. The subject stays and everything around it turns see-through.",
+            "**Use as replacement** puts the cut picture in the slot. Your own file is not changed.",
+        ]),
     ],
     "Replace Text": [
         ("Scan and edit", [

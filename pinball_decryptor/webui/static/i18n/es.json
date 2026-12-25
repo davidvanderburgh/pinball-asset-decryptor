@@ -1,4 +1,8 @@
 {
+"Choose your clip for a slot, then press **Cut out…** to remove its background. The button shows when the game's own clip in that slot is see-through.": "Elige tu clip para un hueco y pulsa **Recortar…** para quitarle el fondo. El botón aparece cuando el clip del juego en ese hueco es transparente.",
+"It takes about five seconds a frame, and you can close the window while it works.": "Tarda unos cinco segundos por fotograma, y puedes cerrar la ventana mientras trabaja.",
+"**Cut out…** beside **Choose…** removes your picture's background. The subject stays and everything around it turns see-through.": "**Recortar…**, junto a **Elegir…**, quita el fondo de tu imagen. El sujeto se queda y todo lo que lo rodea se vuelve transparente.",
+"**Use as replacement** puts the cut picture in the slot. Your own file is not changed.": "**Usar como reemplazo** pone la imagen recortada en el hueco. Tu propio archivo no se cambia.",
 "A disk image: .img, .raw or .bin": "Una imagen de disco: .img, .raw o .bin",
 "A game ISO or ZIP, or a disk image (.img, .raw)": "Una ISO o ZIP del juego, o una imagen de disco (.img, .raw)",
 "A game ISO, or a disk image (.img, .raw)": "Una ISO del juego o una imagen de disco (.img, .raw)",

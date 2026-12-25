@@ -264,3 +264,80 @@ def test_a_card_with_the_live_feed_has_the_letters(tmp_path):
     assert [n for n, _ in r.asset_files] == [CAP.FONT_NAME] and len(r.lines) == 1
     MW._captions_into(r, str(tmp_path), {}, 0) if CAP.cfg_text({}) is not None else None
     assert [n for n, _ in r.asset_files].count(CAP.FONT_NAME) == 1
+
+
+TURNS = r"""
+#include <stdio.h>
+#include <string.h>
+#define NM_NAME_MAX 100
+#define NM_VOICE_MAX 48
+#define NM_TURN_MS 4000
+#define NM_BAN_MS 3500
+#define NM_IN_MS 200
+#define NM_OUT_MS 300
+enum { NM_SND_NONE, NM_SND_ASKED };
+@SET@
+static struct {
+    int on, shown, spoken;
+    unsigned start_seq, last_p, turn, ban_p;
+    unsigned long start_ms, turn_ms, ban_ms, drawn_ms;
+    char ban[NM_NAME_MAX];
+    struct nm_set s;
+} nm;
+static struct { int reported; } feed;
+static struct { int state; } cap = { 2 };
+static struct { int i, n; } spk;
+static struct { const short *v; unsigned vn, gen; unsigned long ask_ms; } nm_v;
+static short nm_wav[4][4];
+static unsigned nm_wav_n[4], gfx_tick_n;
+static int nm_wav_st[4] = { 1, 1, 1, 1 }, nm_snd, forgot;
+static int (*nm_hw_now)(void);
+static int hw(void) { return 0; }
+static unsigned long clk;
+static unsigned up, asked;
+static float top;
+static int seen;
+static unsigned long pm_ms(void) { return clk; }
+static unsigned pm_player(void) { return up; }
+static void nm_forget(const char *why) { (void)why; forgot++; }
+static void nm_fetch_step(void) {}
+static void cap_font_ready(void) {}
+static void gfx_tick(void) { gfx_tick_n++; }
+static void nm_voice_tick(void) {}
+#define str_copy(o, c, s, n) snprintf(o, c, "%s", s)
+#define say(...) (void)0
+static int nm_draw(float a) { if (a < 0) seen = seen ? 2 : -1; else { seen = 1; if (a > top) top = a; } return 1; }
+@FNS@
+int main(void)
+{
+    unsigned long at;
+    int bad = 0;
+    nm.on = 1; nm.s.rev = 7; nm_hw_now = hw;
+    for (up = 1; up <= 4; up++) strcpy(nm.s.name[up - 1], "Ann"), strcpy(nm.s.show[up - 1], "Ann");
+    for (at = 0; at < 40; at++) {                               /* a turn that comes on each of 40 milliseconds in a row */
+        unsigned long from = 100000 + at * 10001, whole = 0;
+        clk = from; seen = 0; top = 0; asked = nm_v.gen;
+        nm.start_seq = 5; nm.start_ms = pm_ms();                 /* the game's start, seen by a tick of the same moment */
+        up = 0; nm_tick(1);
+        nm.start_seq = 0; nm.last_p = 0;
+        up = 1 + (unsigned)(at % 4);
+        for (; clk < from + 5000; clk += 16) { nm_tick(1); if (seen == 1 && top >= 1.0f) whole = clk - from; }
+        if (seen != 2 || whole < 3000 || nm_v.gen != asked + 1) bad++;
+        nm.last_p = 0; up = 0;
+    }
+    printf("bad %d forgot %d\n", bad, forgot);
+    return 0;
+}
+"""
+
+
+def test_a_turn_is_shown_whole_whatever_millisecond_it_comes_on(tmp_path):
+    """The emulator showed about every other name only by voice: the banner's start was made odd (now | 1), so one that
+    began on an even millisecond was a moment ahead of the clock, its age wrapped, and it was over before it was drawn."""
+    src = RUNTIME.read_text(encoding="utf-8")
+    i = src.index("struct nm_set {")
+    fns = "\n".join(R._lift(src, sig) for sig in ("static void nm_banner_tick(unsigned long now)",
+                                                  "static void nm_tick(int in_game)\n{"))
+    out = R._host_run(tmp_path, TURNS.replace("@SET@", src[i:src.index("};", i) + 2]).replace("@FNS@", fns))
+    assert out.split() == ["bad", "0", "forgot", "0"]
+    assert "nm.start_ms = pm_ms();" in src

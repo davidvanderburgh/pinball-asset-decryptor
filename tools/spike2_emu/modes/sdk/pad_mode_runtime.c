@@ -35989,7 +35989,7 @@ static void live_ring(int to_next_game)
             lv.score_ms = pm_ms();
             live_emit("game_start", 0, 0);
             nm.start_seq = lv.seq;                      /* PAD-2467: its answer says whose game it is */
-            nm.start_ms = pm_ms() | 1ul;
+            nm.start_ms = pm_ms();
             nm.last_p = 0;
             break;
         case LV_BALL:
@@ -53066,7 +53066,7 @@ static void nm_tick(int in_game)
             if (!nm.shown && cap.state < 0) nm.shown = 1;   /* no letters on this card: spoken only */
             if (!nm.shown && cap.state == 2) {
                 nm.shown = 1;
-                nm.ban_ms = now | 1ul;
+                nm.ban_ms = now ? now : 1;              /* never a moment ahead of now: its age would wrap */
                 nm.drawn_ms = 0;
                 nm.ban_p = nm.turn;
                 str_copy(nm.ban, sizeof nm.ban, nm.s.show[k], sizeof nm.s.show[k]);

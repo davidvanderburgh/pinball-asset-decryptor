@@ -2263,6 +2263,15 @@ HELP_CONTENT = {
             "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
             "normal volume.",
         ]),
+        ("Race your best (Stern Spike 2)", [
+            "**Race Your Best** shows how far ahead of or behind the machine's best game you are. Put it in the menu, then "
+            "Write. On the machine, set **RACE YOUR BEST** to On in the operator menu (it is Off by default).\n\n"
+            "The first game played with it On becomes the best game. In later games a small line on the screen compares you "
+            "with that game at the same ball and the same time into it. The result is shown larger at the end of each "
+            "ball and at game over. A better game, by any player, becomes the new best.\n\n"
+            "Only standard games count: not a challenge, a competition, co-op, teams or practice. A player with a "
+            "handicap can race the best game but does not replace it. The line is hidden while one of your modes is running.",
+        ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
         ]),

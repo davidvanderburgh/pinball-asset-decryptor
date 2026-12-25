@@ -592,3 +592,71 @@ site  start_menu_open          0x00281390 0xd10d43ff 0xf9400001
 site  start_menu_count         0x0048f0f0 0xd2800121 0x52800020
 site  start_menu_count_press   0x0048f760 0xd2800120 0xf9005a60
 value start_menu_secs_at       824
+
+# PAD-2379: the game's own modes, for PRACTICE MODE's start (spike3_rules.port_lines, from the game
+# program): the rule table, its length, the START virtual (Start(this)), then every mode
+data  stock_rule_table  0x008d9550
+value stock_rule_count  78
+value stock_slot_start  30
+value stock_slot_running  35
+rule 6   0x008b68d8 Never Tell Me The Odds
+rule 7   0x008b0088 Escape Bespin
+rule 8   0x008afa90 Darkside Multiball
+rule 10  0x008b11d0 Hyperspace Loops
+rule 12  0x008b5760 Death Star Victory
+rule 13  0x008b5470 Death Star Multiball
+rule 14  0x008b5cf8 Death Star 2 Victory
+rule 15  0x008b5a48 Death Star 2 Multiball
+rule 16  0x008b5fe8 Hoth Multiball
+rule 17  0x008b2b08 Mynock Multiball
+rule 18  0x008aeec0 Character Mission Yoda 1
+rule 19  0x008af2b0 Character Mission Yoda 2
+rule 20  0x008af6a0 Character Mission Yoda 3
+rule 21  0x008ad720 Character Mission Luke 1
+rule 22  0x008adb10 Character Mission Luke 2
+rule 23  0x008adf00 Character Mission Luke 3
+rule 25  0x008aabd0 Character Mission Droids 2
+rule 26  0x008aafc0 Character Mission Droids 3
+rule 27  0x008abf80 Character Mission Lando 1
+rule 28  0x008ac370 Character Mission Lando 2
+rule 29  0x008ac760 Character Mission Lando 3
+rule 30  0x008ab3b0 Character Mission Han 1
+rule 31  0x008ab7a0 Character Mission Han 2
+rule 32  0x008abb90 Character Mission Han 3
+rule 33  0x008a9c10 Character Mission Chewbacca 1
+rule 34  0x008aa000 Character Mission Chewbacca 2
+rule 35  0x008aa3f0 Character Mission Chewbacca 3
+rule 36  0x008acb50 Character Mission Leia 1
+rule 37  0x008acf40 Character Mission Leia 2
+rule 38  0x008ad330 Character Mission Leia 3
+rule 39  0x008ae2f0 Character Mission Obi Wan 1
+rule 40  0x008ae6e0 Character Mission Obi Wan 2
+rule 41  0x008aead0 Character Mission Obi Wan 3
+rule 43  0x008b02e8 Falcon Cloud City
+rule 44  0x008b05d8 Falcon Dogfight
+rule 45  0x008b0900 Falcon Lightspeed
+rule 46  0x008b0bd8 Falcon Lightspeed Multiball
+rule 47  0x008b0ee0 Falcon Thats No Moon
+rule 48  0x008b3678 Sarlacc Pit Multiball
+rule 49  0x008b3940 Sarlacc Rancor
+rule 50  0x008b3098 Sarlacc Jabbas Palace
+rule 51  0x008b3388 Sarlacc Lukes Gift
+rule 52  0x008b3ec0 Vader Bounty Hunters 1
+rule 53  0x008b3ec0 Vader Bounty Hunters 2
+rule 54  0x008b3ec0 Vader Bounty Hunters 3
+rule 55  0x008b3ec0 Vader Bounty Hunters 4
+rule 56  0x008b3ec0 Vader Bounty Hunters 5
+rule 57  0x008b3ec0 Vader Bounty Hunters 6
+rule 58  0x008b3ec0 Vader Bounty Hunters 7
+rule 59  0x008b3ec0 Vader Bounty Hunters 8
+rule 60  0x008b2dd0 Sarlacc Escape
+rule 68  0x008b1e50 Leia 4 Multiball
+rule 69  0x008b2818 Yoda 4
+rule 70  0x008b14f0 Chewie 4
+rule 71  0x008b24f8 Obi Wan 4
+rule 72  0x008b21d8 Luke 4
+rule 73  0x008b1b30 Lando 4
+rule 74  0x008b1810 Han 4
+rule 75  0x008afd98 Droids 4
+rule 76  0x008b51d8 Not A Jedi Yet
+rule 77  0x008b6bc0 Ewok Encounter

@@ -614,53 +614,70 @@ site  attract_sleep       0x006b27f0 0xd0002661 0x91228021
 #   the attract pages' own clip loop: player_advance(player, ms) ; scene_show(player, 3) each frame
 site  attract_show        0x00713750 0xa9be53f3 0xaa0003f4
 site  player_advance      0x00713720 0xaa0003e1 0xb4000080
+# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
+site wifi_qr_store  0x006ea8d0 0xb0001a43 0xf9474c63
+
+# The start menu's countdown (PAD-2371, tools/spike3_emu/s3menu.py)
+site  start_menu_open          0x002982f0 0xd10dc3ff 0x910aa3f3
+site  start_menu_count         0x004d6230 0xd2800121 0x52800020
+site  start_menu_count_press   0x004d68a0 0xd2800120 0xf9005a60
+value start_menu_secs_at       856
+# PAD-2379: the START and running virtuals of the modes above, for PRACTICE MODE and the sounds on their
+# shots (spike3_rules.slot_lines, from the game program)
+value stock_slot_start  11
+value stock_slot_running  15
 # ---- PAD-2153: the game's own modes for counts-as rows and rules in C (stock_rules64) ----
 # The game's cmode modes, each a static object (rule <id> <vtable word> @<object> <name>); the base class's
 # shot entry v[18] asks v[17] (active) and hands (this, x1 shot, w2 factor) to v[42], the slot wrapped; the
-# per-player lit mask is the u64 at +0x20 + 8 * player (v[28] reads it). gshot lines are the game's own shot
+# per-player lit mask is the u64 at +0x30 + 8 * player (v[28] reads it). gshot lines are the game's own shot
 # bits (its cshot table, named by the insert of the shot's first lamp), not the switch bits above.
 value stock_slot_shot     42
 value stock_slot_active   17
 value stock_slot_lit      28
-value stock_field         0x20
+value stock_field         0x30
 value stock_shot_arg      1
 value stock_factor_arg    2
-rule 1   0x0098a008 @0x00aad138 Transformers Multiball
-rule 2   0x0097e778 @0x00aad330 Combiner Multiball
-rule 3   0x0097e130 @0x00aad3b8 Bumblebee Multiball
-rule 4   0x009812d0 @0x00aad620 Dinobot Wizard P1
-rule 5   0x00985120 @0x00aad430 One Shall Fall
-rule 6   0x009897c8 @0x00aaeca0 Tech Spec Mania
-rule 7   0x00988d38 @0x00aaed28 Stunt Loop
-rule 8   0x00989280 @0x00aaedb0 Super Feature
-rule 9   0x00986368 @0x00aaeae8 Rescue Optimus P1
-rule 10  0x00986a98 @0x00aaeb70 Rescue Optimus P2
-rule 11  0x009871e0 @0x00aaec00 Rescue Optimus P3
-rule 12  0x009819e8 @0x00aad6b8 Dinobot Wizard P2
-rule 13  0x00988620 @0x00aaded8 Starscream Frenzy
-rule 14  0x00988018 @0x00aae9b8 Soundwave
-rule 15  0x0097f110 @0x00aaea48 Countdown to Extinction
-rule 16  0x00982ec8 @0x00aadf60 Mission Default
-rule 17  0x009828d8 @0x00aae370 Mission Autobot Run
-rule 18  0x00983ae0 @0x00aae020 Mission Microbots
-rule 19  0x00984820 @0x00aae210 Mission Solar Needle
-rule 20  0x00984100 @0x00aae530 Mission Prime Target
-rule 21  0x009833c0 @0x00aae6e8 Mission Golden Lagoon
-rule 22  0x00985c08 @0x00aae870 Rescue Hurry Up
-rule 23  0x00987a20 @0x00aae910 Soundwave Hurry Up
-rule 24  0x00980e10 @0x00aad738 Dinobot Slings
-rule 25  0x00980780 @0x00aad7c0 Dinobot Objectives
-rule 26  0x0097f868 @0x00aad2b0 Dinobot Multiball
-rule 27  0x009800c0 @0x00aad900 Dinobot Multiball Post
-rule 28  0x0097b8d0 @0x00aad980 Challenge Op vs Meg
-rule 29  0x0097b0f8 @0x00aada50 Challenge Ghost Machine
-rule 30  0x0097c568 @0x00aadb60 Challenge the Movie
-rule 31  0x0097be90 @0x00aadc20 Challenge Prime Training
-rule 32  0x0097cc28 @0x00aadd38 Challenge the Movie Autobot City
-rule 33  0x0097d358 @0x00aaddc8 Challenge the Movie Optimus
-rule 34  0x0097da88 @0x00aade50 Challenge the Movie Showdown
-rule 1000 0x00989d98 @0x00aad0c8 Transformers
-rule 1001 0x00982008 @0x00aacf98 Mission
+rule 1   0x00a1e9b0 @0x00b56df0 Transformers Multiball
+rule 2   0x00a11530 @0x00b57018 Combiner Multiball
+rule 3   0x00a10ee0 @0x00b570b8 Bumblebee Multiball
+rule 4   0x00a14098 @0x00b57368 Dinobot Wizard P1
+rule 5   0x00a17ee8 @0x00b57148 One Shall Fall
+rule 6   0x00a1dcc8 @0x00b58d20 Tech Spec Mania
+rule 7   0x00a1bb10 @0x00b58dc8 Stunt Loop
+rule 8   0x00a1c058 @0x00b58e68 Super Feature
+rule 9   0x00a19138 @0x00b58b28 Rescue Optimus P1
+rule 10  0x00a19868 @0x00b58bc8 Rescue Optimus P2
+rule 11  0x00a19fb0 @0x00b58c68 Rescue Optimus P3
+rule 12  0x00a147b0 @0x00b57418 Dinobot Wizard P2
+rule 13  0x00a1b3f8 @0x00b57d78 Starscream Frenzy
+rule 14  0x00a1adf0 @0x00b589c8 Soundwave
+rule 15  0x00a11ed0 @0x00b58a70 Countdown to Extinction
+rule 16  0x00a15c90 @0x00b57e18 Mission Default
+rule 17  0x00a156a0 @0x00b582c0 Mission Autobot Run
+rule 18  0x00a168a8 @0x00b57f00 Mission Microbots
+rule 19  0x00a175e8 @0x00b58120 Mission Solar Needle
+rule 20  0x00a16ec8 @0x00b584a8 Mission Prime Target
+rule 21  0x00a16188 @0x00b58688 Mission Golden Lagoon
+rule 22  0x00a189d8 @0x00b58850 Rescue Hurry Up
+rule 23  0x00a1a7f8 @0x00b58908 Soundwave Hurry Up
+rule 24  0x00a13bd8 @0x00b574b8 Dinobot Slings
+rule 25  0x00a13548 @0x00b57560 Dinobot Objectives
+rule 26  0x00a12628 @0x00b56f80 Dinobot Multiball
+rule 27  0x00a12e88 @0x00b576b8 Dinobot Multiball Post
+rule 28  0x00a0e680 @0x00b57750 Challenge Op vs Meg
+rule 29  0x00a0dea8 @0x00b57838 Challenge Ghost Machine
+rule 30  0x00a0f318 @0x00b57960 Challenge the Movie
+rule 31  0x00a0ec40 @0x00b57a38 Challenge Prime Training
+rule 32  0x00a0f9d8 @0x00b57b68 Challenge the Movie Autobot City
+rule 33  0x00a10108 @0x00b57c10 Challenge the Movie Optimus
+rule 34  0x00a10838 @0x00b57cb0 Challenge the Movie Showdown
+rule 35  0x00a1c5a0 @0x00b58f00 Ultimate Doom
+rule 36  0x00a1cb08 @0x00b58fd8 Ultimate Doom Stage 1
+rule 37  0x00a1cf50 @0x00b59068 Ultimate Doom Stage 2
+rule 38  0x00a1d610 @0x00b59140 Ultimate Doom Stage 3
+rule 39  0x00a1e2d0 @0x00b59218 Victory Multiball
+rule 1000 0x00a1e740 @0x00b56bc0 Transformers
+rule 1001 0x00a14dd0 @0x00b56ae0 Mission
 gshot 0x2              @697   Left Sling Flash
 gshot 0x4              @698   Right Sling Flash
 gshot 0x8              @699   Upper Left Sling Flash
@@ -702,12 +719,3 @@ gshot 0x1000000               Shot 0x1000000
 gshot 0x400000000             Shot 0x400000000
 gshot 0x2000000000            Shot 0x2000000000
 # ---- PAD-2153 end ----
-
-# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
-site wifi_qr_store  0x006ea8d0 0xb0001a43 0xf9474c63
-
-# The start menu's countdown (PAD-2371, tools/spike3_emu/s3menu.py)
-site  start_menu_open          0x002982f0 0xd10dc3ff 0x910aa3f3
-site  start_menu_count         0x004d6230 0xd2800121 0x52800020
-site  start_menu_count_press   0x004d68a0 0xd2800120 0xf9005a60
-value start_menu_secs_at       856

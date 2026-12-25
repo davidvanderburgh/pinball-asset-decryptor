@@ -815,3 +815,8 @@ site  start_menu_open          0x00488a3c 0xd10d43ff 0xf9400085
 site  start_menu_count         0x008c32e0 0xd2800121 0x52800020
 site  start_menu_count_press   0x008c3950 0xd2800120 0xf9005a60
 value start_menu_secs_at       824
+
+# PAD-2379: the START and running virtuals of the modes above, for PRACTICE MODE and the sounds on their
+# shots (spike3_rules.slot_lines, from the game program)
+value stock_slot_start  11
+value stock_slot_running  16

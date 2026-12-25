@@ -165,7 +165,7 @@ def _lit_getter(ins):
                 add = int(m.group(3), 16)
         if i.mnemonic == "ldr" and i.op_str.startswith("x0, [") and "sxtw #3" in i.op_str and add is not None:
             return add
-        if i.mnemonic in ("ret", "br", "blr"):
+        if i.mnemonic in ("ret", "br", "blr", "b"):           # "b": a tail call, the next function follows
             return None
     return None
 

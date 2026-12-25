@@ -282,7 +282,7 @@ def hud_at(port):
 #: PAD-2367: the games whose effects and fanfares are two kinds of sound to the runtime (padmix_proc.py)
 SPLIT_SOUNDS = ("houdini",)
 WIZARD_KEYS = ("start_all", "start_all_count")
-#: PAD-2367: game types and their score tables; MENU_ROW_KEYS colour the rows of JJP's list, which the others' menu lacks
+#: PAD-2367: game types and their score tables; MENU_ROW_KEYS colour a list's rows: only PB's menu is one
 TYPE_KEYS = ("game_type", "game_over")
 MENU_KEYS = tuple(k for k in MJ.TITLE_KEYS if k.startswith("game_type"))
 MENU_ROW_KEYS = ("game_type_bar_color", "game_type_item_color", "game_type_pick_bar_color")
@@ -313,7 +313,7 @@ CANNOT = (                                       # parity: each row says what th
      "the game has no menu of PAD's while it waits for a player, so there is nowhere to pick a game type"),
     (TABLE_KEYS, lambda p: engine(p) == "pinheck",
      "nothing a mode writes there is kept when the power goes off"),
-    (MENU_ROW_KEYS, lambda p: True,
+    (MENU_ROW_KEYS, lambda p: engine(p) != "freewpc",    # parity: PB's menu is a list, the others' one line
      "its menu shows one game type at a time, so it has no other rows and no bar to colour"),
     (TABLE_KEYS, lambda p: p.get("screen") == "unity_player",
      "a mode cannot draw on that game's screen while it waits for a player, so the table would never show"),

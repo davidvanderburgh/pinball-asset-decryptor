@@ -1286,7 +1286,7 @@ def level_lines(modes, port, title=None):
     pr_on = bool(practice_lines(modes, {}))                     # PAD-2132: and practice, its menu and rows
     ip_on = bool(idle_lines(modes))                             # PAD-2164: and Inactivity Pauses Timers
     ac_on = bool(access_lines(modes, {}, title))                       # PAD-2138: and accessibility, its rows and hold
-    st_on = any(m.get("setting") for m in modes)               # PAD-2367: and the modes' own setting rows
+    st_on = any(m.get("setting") or m.get("game_type") for m in modes)   # PAD-2367: the modes' own rows, game types
     if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on or st_on):
         return []
     ids = port.get("switch_ids") or {}
@@ -1548,6 +1548,72 @@ def duck_share(v):
     return {"game": -1, "light": 71, "none": 100}.get(v, _whole(v, -1))
 
 
+#: PAD-2367: title.cfg's game type menu -> pbtypes.h's lines; the colours and fonts are numbered as its arrays are
+_MENU_TEXT = (("game_type_normal", "tm_normal", 31), ("game_type_title", "tm_title", 35), ("game_type_hint", "tm_hint", 63))
+_MENU_AT = (("game_type_at", "tm_at"), ("game_type_title_at", "tm_title_at"), ("game_type_lines_at", "tm_lines_at"),
+            ("game_type_hint_at", "tm_hint_at"), ("game_type_picture_at", "tm_pic_at"))
+_MENU_RGB = ("panel", "bar", "title", "item", "pick", "pick_bar", "hint")
+_MENU_FONT = ("title", "item", "hint")
+
+
+def _rgba(*values):
+    """The first of *values* that is given, as rrggbbaa."""
+    h = next(v for v in ((x or "").strip().lstrip("#") for x in values) if v)
+    return h if len(h) == 8 else h + "ff"
+
+
+def _at(key, v):
+    w = [_whole(x, -1) for x in (v or "").split()]
+    return ["%s %s" % (key, " ".join(str(x) for x in w))] if len(w) == 4 and all(0 <= x <= 100 for x in w) else []
+
+
+def menu_lines(modes, title=None):
+    """PAD-2367: how the game type menu looks, when a mode has a game_type (pbtypes.h reads them before the modes)."""
+    if not any(m.get("game_type") for m in modes):
+        return []
+    t = dict(modes[0])
+    t.update(title or {})
+    out = ["%s %s" % (c, t[k].strip()[:n]) for k, c, n in _MENU_TEXT if (t.get(k) or "").strip()]
+    for k, c in _MENU_AT:
+        out += _at(c, t.get(k))
+    out += ["tm_rgb%d %s" % (i, _rgba(t["game_type_%s_color" % k])) for i, k in enumerate(_MENU_RGB)
+            if (t.get("game_type_%s_color" % k) or "").strip()]
+    out += ["tm_font%d %s" % (i, t["game_type_font_%s" % k].strip()) for i, k in enumerate(_MENU_FONT)
+            if (t.get("game_type_font_%s" % k) or "").strip()]
+    if (t.get("game_type_picture") or "").strip():
+        out.append("tm_pic %s" % media_name(t["game_type_picture"]))
+    if (t.get("attract_champions") or "").strip().lower() in ("off", "no"):
+        out.append("tm_quiet 1")
+    return out
+
+
+def type_lines(m):
+    """PAD-2367: a mode's game_type, game_over and score_table; the table's colours and fonts are the mode's unless
+    it has its own."""
+    name = (m.get("game_type") or "").strip()
+    if not name:
+        return []
+    out = ["type %s" % name[:31]] + (["type_over 1"] if (m.get("game_over") or "").strip().lower() == "yes" else [])
+    places = min(10, _whole(m.get("score_table"), 0) or 0)
+    if places < 1:
+        return out
+    out.append("table %d %d %d %s" % (places, max(5, _whole(m.get("score_table_every"), 45) or 45),
+                                      max(2, _whole(m.get("score_table_seconds"), 8) or 8),
+                                      re.sub(r"[^A-Za-z0-9_.\-]", "_", mode_slug(m))[:63]))
+    out.append("table_title %s" % ((m.get("score_table_title") or "").strip()
+                                   or (m.get("name") or "MODE").upper() + " HIGH SCORES")[:63])
+    out.append("table_rgb %s %s %s" % (_rgba(m.get("score_table_panel_color"), "000000c8"),
+                                       _rgba(m.get("score_table_title_color"), m.get("title_color"), "ffffff"),
+                                       _rgba(m.get("score_table_line_color"), m.get("value_color"), "ffdc00")))
+    out += _at("table_at", m.get("score_table_at")) + _at("table_pic_at", m.get("score_table_picture_at"))
+    for i, (k, own) in enumerate((("score_table_font_title", "font_title"), ("score_table_font_line", "font_value"))):
+        f = (m.get(k) or "").strip() or (m.get(own) or "").strip()
+        out += ["table_font%d %s" % (i, f)] if f else []
+    if (m.get("score_table_picture") or "").strip():
+        out.append("table_pic %s" % media_name(m["score_table_picture"]))
+    return out
+
+
 def cfg_text(modes, port, font=None, title=None, watch=None):
     """padmodes.cfg (pbmodes.h reads it) for checked *modes*; *title*: title.cfg's keys (PAD-2136's attract items);
     *watch*: Try it's core.block_watch.Watched, for blocks that say when they run (PAD-2392)."""
@@ -1576,6 +1642,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
     out += attract_lines(title or {}, port)         # PAD-2136
     rows, row_at = setting_rows(modes, title)       # PAD-2367
     out += rows
+    out += menu_lines(modes, title)                 # PAD-2367
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
@@ -1583,6 +1650,7 @@ def cfg_text(modes, port, font=None, title=None, watch=None):
         out.append("file %s" % mode_slug(m)[:47])                    # PAD-2240: startn / endn find it by this
         if (m.get("use_handicap") or "yes").strip().lower() == "no":
             out.append("hc_off 1")
+        out += type_lines(m)                        # PAD-2367
         out += online_lines(m, port)                # PAD-2137
         parent = (m.get("inside") or "").strip()
         if parent in index and parent != m.get("name"):

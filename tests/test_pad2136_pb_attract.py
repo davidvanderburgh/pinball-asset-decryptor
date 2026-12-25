@@ -86,7 +86,8 @@ def test_the_runtime_shows_the_round_and_takes_an_item_down():
     at = next(i for i, ln in enumerate(fields) if ln.strip().startswith("volatile int32_t att_ok;"))
     assert "att_press;" in fields[at + 1]
     assert [ln.split(";")[0].split()[-1] for ln in fields[at + 2:]
-            if ln.strip().startswith("volatile")] == ["board", "board_got"]      # PAD-2367: grew at the end again
+            if ln.strip().startswith("volatile")] == ["board", "board_got", "att_up", "gt_menu", "gt_nrow",
+                                                    "gt_ask"]      # PAD-2367: grew at the end again
     for marker in ("#define PA_MAX 16", "#define PA_LINES 6", "#define PA_AWAY 600", "#define PA_SLOT (PM_MAX + 1)",
                    '"attract_item"', '"attract_every"', '"attract_font"', '"attract_rgb"', '"abuttons"', '"aservice"',
                    "int at_up = pa_frame();", "if (at_up) pa_draw(r, W, H);",

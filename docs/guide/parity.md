@@ -40,7 +40,7 @@ The last row is how much of what could apply each platform has.
 | Attract | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Video Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Play Options | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
-| Start Menu |  |  | · |  | · |  | PAD-2372 |  | PAD-2372 | · | PAD-2372 | ✓ | ✓ |  | · | · | · |
+| Start Menu | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Network | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Plugins | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Service Menu | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
@@ -113,7 +113,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 78% | 77% | 31% | 65% | 17% | 80% | 84% | 49% | 78% | 17% | 80% | 98% | 100% | 61% | 86% | 17% | 38% |
+| **Share of what applies** | 79% | 79% | 31% | 65% | 17% | 82% | 85% | 49% | 79% | 17% | 81% | 98% | 100% | 61% | 86% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 
@@ -160,7 +160,6 @@ Ticked, with more on the way:
 
 - **Modes** (AP, BoF, DP, JJP, PB, Spooky): still missing some of the blocks of the Blocks editor (PAD-2369).
 - **Modes** (AP): still missing Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge (PAD-2375).
-- **Modes** (Spike 3): still missing AC/DC Remastered (PAD-2378).
 - **Practice mode** (Spike 3): it is not on every title yet (PAD-2379).
 - **Play Statistics** (Spike 3, Spike 2): still missing numbers for each player (PAD-2394).
 - **Share reel** (AP, BoF, DP, JJP, Pedretti, PB, Spooky, Spike 3): still missing a check on real games of these makers (PAD-2407).

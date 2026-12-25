@@ -180,10 +180,11 @@ SPIKE3_PROVEN = frozenset({
     "pokemon_le-0.88",               # PAD-2016: 0.88's menu is 0.87's, the same spare setting
     "pokemon_pro-0.88",
     "walking_dead_remastered_le-0.95",   # PAD-2204: 0.95's menu has the spare setting 0.92's lacks
+    "ac_dc_remastered-0.87",         # PAD-2378: its menu has the spare setting; the rig walk set EDITION 2
 })
 SPIKE3_NO_SPARE = ("Editions are not offered on %s: its game program uses every setting EDITION "
                    "could take, so its operator menu cannot take EDITION.")
-SPIKE3_NOT_PROVEN = ("Editions are not offered on %s yet. They work on these Spike 3 games: Star Wars ELG 1.10, "
+SPIKE3_NOT_PROVEN = ("Editions are not offered on %s yet. They work on these Spike 3 games: AC/DC Remastered 0.87, Star Wars ELG 1.10, "
                      "Star Wars 2025 LE and Pro 0.98, Fallout 0.81 to 0.83, Transformers 0.96 and 1.00, Pokemon 0.87 and "
                      "0.88, LE and Pro, and Walking Dead Remastered LE 0.95.")
 #: the Spike 3 builds read and found to have no setting to spare

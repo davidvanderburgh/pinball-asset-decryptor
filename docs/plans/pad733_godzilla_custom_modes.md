@@ -152,7 +152,8 @@ old_start_hud, battle_shape; reference_stock_pick_transition is the game's own p
 - **v27: "For custom mode shots then, we should use shots that can be colored. Exceptions are for shots that are
   named on the screen."** The title profile carries `white_shots` (every insert of the shot one light: on Godzilla
   the Powerlines, Maser and Godzilla targets, Skill shot, return lanes, Shield ramp spinner) and the Modes tab notes
-  each one a mode lights in a colour without a screen line naming it (`block_modes.white_shot_notes`). His 13 modes
+  each one a mode lights in a colour without a screen line naming it (`block_modes.white_shot_notes`; gone since PAD-2521: such a light has
+  on / off in its row, no color to pick). His 13 modes
   against it: KAMACURAS's mantis map moved off its four white spots (lane 1 Left ramp / Shield target center /
   Left spinner, lane 2's far ring the Top spinner; desk: the mantis over them, a kill on the Left ramp); SUPER X2
   names its Shield ramp spinner (CHARGE: SHIELDS OR SHIELD RAMP SPINNER); the rest light colour shots or name the

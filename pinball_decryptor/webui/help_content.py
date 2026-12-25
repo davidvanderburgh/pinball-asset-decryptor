@@ -2089,6 +2089,35 @@ HELP_CONTENT = {
             "them.",
         ]),
     ],
+    "Start Menu Title": [
+        ("What it's for", [
+            "Arranges the menu a player opens before a game to practice one mode: the order of its lines, folders, "
+            "names, and which modes are left off.",
+            "To open the menu at the machine, hold both flipper buttons with no game on, for about 1.5 seconds. The "
+            "flippers choose a line and Start plays it. Pressing both flippers opens a folder, and pressing them "
+            "again goes back.",
+            "It needs custom modes, and **Practice menu** ticked. Rob Zombie, Jetsons and Domino's have no such menu.",
+        ]),
+        ("The lines", [
+            "Drag a line to move it. Drop it right under a folder to put it in. The arrow buttons do the same.",
+            "Type in a line to rename it on the menu. Clear it to get the mode's own name back.",
+            "**x** leaves a mode off the menu. It then waits under **Not on the menu**, where you can put it back. On a "
+            "folder, **x** removes the folder and keeps what is in it.",
+            "A mode you make later shows up at the end of the menu by itself.",
+        ]),
+        ("The game's own modes", [
+            "Pinball Brothers games list each of their own modes, so you can move, rename or leave off any of them.",
+            "Jersey Jack games only name theirs while the game runs, so they are one line here. To give one its own "
+            "line, type its name as the machine's menu shows it and press **Add one of the game's modes**.",
+        ]),
+        ("The preview", [
+            "Shows the menu as the machine will. The buttons under it work like the real ones, and nothing you do "
+            "there is saved.",
+        ]),
+        ("Closes after", [
+            "How many seconds the menu waits with no button pressed, 10 to 120. 30 by default.",
+        ]),
+    ],
     "Play Options Title": [
         ("What it's for", [
             "Ways to play that go on the machine with your custom modes: handicaps, custom mode difficulty, co-op, "

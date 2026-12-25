@@ -144,6 +144,12 @@ handicap)
     $P sw "$SLOT" "${fl[0]}" 300; glass 1; sleep 1; $P sw "$SLOT" "${fl[0]}" 300; glass 2; sleep 1
     $P sw "$SLOT" "${fl[1]}" 300; glass 3; sleep 1
     echo "[play] flippers pressed by $(date +%T.%N | cut -c1-12)"
+    # PAD-2378: PICK_TAKE (AC/DC: ACTION BUTTON) takes the pick; then the flippers and that button are the game's own
+    # choice's: the right flipper steps it, the button picks
+    if [ -n "${PICK_TAKE:-}" ]; then
+      $P sw "$SLOT" "$PICK_TAKE" 300; glass 4; echo "[play] taken: $(grep -a "takes" $L | tail -1 | cut -c1-160)"
+      $P sw "$SLOT" "${fl[1]}" 300; glass 5; $P sw "$SLOT" "$PICK_TAKE" 300; glass 6
+    fi
   fi
   for k in $(seq 1 6); do out=$(plunge); echo "[play] plunge $k: $out"; echo "$out" | grep -q "nothing in the shooter" || break; sleep 4; done
   sleep 2; sws "$EARLY_SWS" 1; sws "$SHOT_SWS" 2

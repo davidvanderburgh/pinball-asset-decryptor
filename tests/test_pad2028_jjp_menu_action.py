@@ -101,7 +101,7 @@ def test_the_default_hint_shrinks_to_fit_inside_the_menu():
     draw = src[src.index("static void draw_menu(void)"):]
     draw = draw[:draw.index("#undef GT_BOX")]
     assert "else if (plot_os && fh) GT_TEXT(fh, gtl.hint_rgba" in draw
-    assert re.search(r"gx_text_box\(NULL, gtl\.hint_rgba, x0 \+ in, [^;]*x1 - x0 - 2 \* in, hh, gtl\.hint\)", draw)
+    assert re.search(r"gx_text_box\(NULL, gtl\.hint_rgba, x0 \+ in, [^;]*x1 - x0 - 2 \* in, hh, hint\)", draw)
     from pinball_decryptor.core import screen_layout as SL
     for n in (2, 3, 5):
         d = SL.menu_defaults(n)

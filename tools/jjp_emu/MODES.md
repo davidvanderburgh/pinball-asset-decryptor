@@ -597,7 +597,7 @@ The log says it: `idle_pause: no switch for 6 s - timers paused (...)`,
 Practice mode lets a player play one mode again and again, one ball at a time, without a full game.
 `practice = on` in title.cfg turns it on (the Modes tab's Practice Mode tick box writes it).
 
-In attract, hold both flipper buttons about a second and a half: a PRACTICE menu opens. The flipper
+In attract, hold both flipper buttons about a second and a half (one second on JJP): a PRACTICE menu opens. The flipper
 buttons step through NORMAL GAME, then our modes, then the game's own modes where the runtime can start
 them (JJP's game types and modes, Pinball Brothers' modes). Start plays the one shown. 30 s with no press
 closes the menu. Holding the flippers on for 5 s opens PAD's settings page instead, as before.
@@ -635,6 +635,45 @@ Where it runs:
   game turns the flippers on by itself at the next ball.
 - Not on pinHeck titles. Their runtime has no hook to end a ball or turn the flippers off, so
   `mkspkmodes.py` leaves the `practice` key out of their title.cfg, and the Modes tab says why.
+
+### The practice menu's order (PAD-2372)
+
+The Start Menu tab arranges the menu, and writes these keys to title.cfg. With no `practice_row` the menu
+is the usual one.
+
+| Key | What it does |
+|---|---|
+| `practice_row` | One line of the menu, repeated in menu order: `<depth> [hide] <kind> [id] [\| name]`. |
+| `practice_count` | Seconds with no button pressed before the menu closes, 10 to 120. 30 by default. |
+| `practice_title` | The menu's heading. |
+| `practice_normal` | The line that starts a normal game. |
+
+`depth` is 0 to 4: a line belongs to the nearest folder above it with a smaller depth. The kinds:
+
+- `folder`: a folder. It needs a name.
+- `mode <id>`: one of our modes. The id is its .mode file's name, without `.mode`.
+- `type <name>`: one of your game types, by its `game_type` text.
+- `game <name>`: one of the game's own modes, by the name the machine's menu shows.
+- `games`: all of the game's own modes that have no line of their own.
+
+`hide` leaves the line off the menu. A name after `|` replaces the mode's own. Names are up to 31 plain
+characters, without `#` or `|`. The menu reads up to 128 rows.
+
+```
+practice_count = 45
+practice_row = 0 mode 1_kaiju_rush | Kaiju Rush
+practice_row = 0 folder | Multiballs
+practice_row = 1 mode 2_big_multiball
+practice_row = 0 hide mode 3_test_shots
+practice_row = 0 games
+```
+
+Both flipper buttons together open the folder that is lit, and go back out of it. Start plays a mode and
+does nothing on a folder. A mode with no row goes at the end, so a mode made later is never lost. A row for
+a mode that is gone, and a folder with nothing in it, are left out.
+
+`core/practice_layout.py` is the reference. `padlayout.h` is the same thing for the C runtimes and the
+other runtimes carry their own copy. `tests/test_pad2372_practice_layout.py` holds them to one answer.
 
 ## Accessibility (PAD-2138)
 

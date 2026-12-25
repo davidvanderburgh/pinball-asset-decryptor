@@ -77,7 +77,7 @@ def test_a_challenge_game_and_its_table(tmp_path, monkeypatch):
     pm, m = x.pm, x.mode("Final")
     assert pm.page_wanted()
     x.menu()
-    assert x.seen[-1] == ("GAME TYPE  (1 of 3)", "NORMAL GAME", "FLIPPERS TO CHOOSE - START TO PLAY")
+    assert x.seen[-1] == ("GAME TYPE  (1 of 3)", "NORMAL GAME", "FLIPPERS TO CHOOSE - START TO PLAY   30")
     x.tap(False, True)
     assert x.seen[-1][1] == "FINAL BATTLE CHALLENGE"
     x.g.ball = 1

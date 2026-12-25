@@ -1587,15 +1587,8 @@ at 0 its own. The PAD-1326 stop did not come back, so hand_wanted, the plan's wa
 and hand_arm's 64-bit refusal are gone. Proof scripts: `PROOF=coophand` in play.sh (COOPCFG / HANDCFG in s3proof.sh).
 The pick on the glass: `PICK_SHOT=1` (play.sh, PROOF=handicap) keeps a frame before the presses and after each; Star
 Wars 2025 LE 0.96 showed P1 HANDICAP 0, -1, -2, -1 at the top right, Pokemon Pro 0.87 the same line under its credits.
-AC/DC Remastered 0.87 is left without handicaps (and without a port): a port drafted from Fallout's (s3port.py) ran
-on the rig (MB TEST served 3 balls, 5 shots scored 15,000,000, ended on its clock) and its handicap pick took -1 (ball
-save 4, its own 5), but AC/DC's flippers at each ball's start step the game's own song select (LIVE WIRE, GIRLS GOT
-RHYTHM, IF YOU WANT BLOOD ...), so every press of the pick changes the song too, and its top line shows the song, not
-BALL n, so the pick never shows. Its message table (the draft could not place it) is 0x04578d38, 3683 lines, BALL %d
-line 1258, the songs 3620-3639 (the walk from "BALL %d" back over the group pointers lands on Fallout 0.82's own
-0x065fbdb8). A handicap for AC/DC needs a pick of its own (other buttons, its own line), not this one.
-AC/DC now has a port (PAD-2150, `ac_dc_remastered-0.87.port`) for its cabinet lights and song shows; it refuses
-handicaps for the reason above and co-op (no start-menu work for it yet).
+AC/DC Remastered 0.87's flippers at each ball's start step the game's own song select (LIVE WIRE, GIRLS GOT RHYTHM,
+IF YOU WANT BLOOD ...), so its handicap has a pick of its own (PAD-2378, below): it comes before the song select.
 
 ## Music modes on Spike 3 (PAD-1324)
 
@@ -2105,3 +2098,41 @@ the game's frames at the page flip:
   with SAVED PROGRESS ticked as well, ONLINE CO-OP is the one left out (the plan says so) and online co-op then runs
   as set up, always on, as with no row.
 - The added-ball save power's words no longer say "Anguirus's included" on games other than Godzilla.
+
+## AC/DC Remastered 0.87, every feature (PAD-2378)
+
+Its port was made for light shows (PAD-2150). It now has every site another current Spike 3 title has. The things AC/DC
+does its own way:
+
+- **Handicap pick.** At each ball's start the flippers step the song select and Action takes the song. With
+  `value hand_pick_first 1` the pick has the flippers and Action first: the flippers set the handicap, Action takes it,
+  then the song select has them. The pick also closes when the ball leaves the lane. A button held as it closes stays
+  hidden until it is let go; Start + a flipper (the game's reset) always reaches the game. The top line shows the song
+  and the receiver display is artwork, so `text hand_label PLAYER` letters the pick on the player's score panel.
+- **Clips.** The concert film is on `video_bank` (914f6bd9) and the game asks for it about 11 times a second.
+  `film_reask` keeps the ask off a clip of ours; the film request (0x207f40) also stops and plays the surface, so
+  `film_stop_call` and `film_play_call` are kept off it too. The film comes back when the clip ends. `attract_bank`
+  (60ed7e50) lies under the film and shows in attract only.
+- **Sounds.** No mono request of one sound is free, so its carriers are stereo: start 324, end 332, shot 423, spoken
+  355, attract flipper 385, music 107. `s3carriers.py` takes stereo when a build has too few mono ones.
+- **Left out.** The `stock_*`, `rule` and `gshot` lines need a C++ title's mode objects, and AC/DC's modes are plain C:
+  so no practice of its modes, and no sounds on their shots. `held_coils`, the ELG blocks and show sites and the Pokemon
+  toys are other titles' own hardware. `switch_edge_shots 0` is not needed: its shots arrive as edges.
+
+Rig proof (2026-12-24, stock 0.87 card, slots 6 to 10, hidden and muted):
+
+| feature | what was seen |
+|---|---|
+| co-op, teams | CO-OP PLAY in the start menu; a team game played and ended |
+| handicap | the pick on the score panel, then the song select; the same with co-op on |
+| Prolonged Competition | the entry picked, its game run |
+| MODE CHALLENGE | entry 4 of 4 (the game has 3 of its own); the high score saved |
+| multiball, ball save | balls served and ended on the clock; a drain served back, the control's was not |
+| clips | two clips: the clip's picture on 48.8% and 50.1% of the screen while it played, 0% before and after; the film back |
+| own sounds, music, spoken scores | start, shot, end and music files in the PCM; scores spoken at each ball's end and in attract |
+| attract items, attract flipper sounds | the item full screen; the press's file in the PCM |
+| editions and music modes | the setting walked in the service menu, each value taken |
+| colour-blind inserts | 13 inserts changed colour |
+| switch shots | one hit a press, the slingshots and pops (0x2400) too |
+| spare switch and coil | 8:21 read as the shot twice; 10:1 fired, held 1 s and let go |
+| video mode | 15/15. The control 14/15: a Start added a player as it should, and the busy rig ran two Action presses into one |

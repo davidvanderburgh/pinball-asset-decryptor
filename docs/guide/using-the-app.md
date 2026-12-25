@@ -673,8 +673,8 @@ attract. Drag its entries and folders on the map, and set how long the menu
 waits before it closes. **Play** on the preview steps through the menu with its
 countdown running. The tab's **?** explains each control.
 
-- **On Spike 3**, some games can't take every part of this. AC/DC, Star Wars
-  (Elwin) and The Walking Dead keep their own menu. The tab says what is left out.
+- **On Spike 3**, some games can't take every part of this. Star Wars (Elwin)
+  and The Walking Dead keep their own menu. The tab says what is left out.
 
 - **Start plays, Action chooses.** Start on a closed folder plays its default,
   or what you pick in the folder's **Start** box. Action opens the folder.
@@ -687,6 +687,12 @@ countdown running. The tab's **?** explains each control.
   tournament as separate entries.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.
+
+### Practice menu (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
+
+- **Arrange the menu.** The **Start Menu** tab sets the order of the practice menu's lines, puts them in folders, renames them or leaves them off. It needs custom modes, with **Practice menu** ticked.
+- **Try it first.** The preview works like the menu on the machine, and nothing you do there is saved.
+- **Open it at the machine.** With no game on, hold both flipper buttons for about 1.5 seconds (1 second on Jersey Jack).
 
 ### Quiet hours (Stern Spike 2 and Spike 3)
 

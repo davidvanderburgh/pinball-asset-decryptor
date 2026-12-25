@@ -47,7 +47,7 @@ PHASE_ROW_BY_KEY = {
     "Extract": "extract", "Compare": "extract", "Mod Pack": "extract",
     "Write": "write", "Modes": "write", "Video Modes": None, "Attract": "write", "Expression Lights": "write", "Play Options": "write",
     "Service Menu": "write", "Service Menu JJP": None, "Service Menu Page": None,
-    "Play Options Title": None, "Start Menu": "write",
+    "Play Options Title": None, "Start Menu": "write", "Start Menu Title": None,
     "Emulate": "emulate", "Emulate JJP": "emulate",
     "Emulate Spike1": "emulate", "Emulate BoF": "emulate",
     "Emulate DP": "emulate",
@@ -614,6 +614,11 @@ class WebWindow:
             "Play Options Title": (g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes")
                                    or g("ap_modes") or g("dp_modes") or g("spike1_modes") or g("cgc_modes")
                                    or g("pedretti_modes")) and self.modes_preview_on(mfr),
+            # PAD-2372: the practice menu's lines, kept in the same file
+            "Start Menu Title": (g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes")
+                                 # parity: not spike1_modes, cgc_modes or pedretti_modes: the rules engine
+                                 # those games run has no practice menu
+                                 or g("ap_modes") or g("dp_modes")) and self.modes_preview_on(mfr),
             # PAD-1040: the expression light shows ride it too, and are no part of the mode maker
             # PAD-2139: and the JJP, Spooky, Pinball Brothers and Barrels of Fun titles', kept with the title's modes
             "Expression Lights": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes"),

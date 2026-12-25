@@ -37,7 +37,7 @@ def _project(folder, sidecar=None):
     ("pokemon_le-0.87", True, True, True), ("pokemon_pro-0.88", True, True, True),
     ("fallout_le-0.83", True, True, False), ("star_wars_2025_le-0.98", True, True, False),
     ("star_wars_2025_pro-0.98", True, True, False), ("transformers_mtmte_le-1.00", True, True, False),
-    ("ac_dc_remastered-0.87", False, True, False), ("star_wars_elg-1.10", False, True, False),
+    ("ac_dc_remastered-0.87", True, True, False), ("star_wars_elg-1.10", False, True, False),
     ("walking_dead_remastered_le-0.95", False, True, False),
     ("star_wars_2025_pro-0.84", False, False, False), ("transformers_mtmte_le-0.96", False, False, False)])
 def test_what_each_port_can_carry(name, menu, countdown, modes):
@@ -67,12 +67,12 @@ def _spike3(monkeypatch, on=(), changed=False):
 
 
 def test_left_out_says_only_what_was_asked_for(monkeypatch, tmp_path):
-    p, acdc = _project(tmp_path), _port("ac_dc_remastered-0.87")
+    p, elg = _project(tmp_path), _port("star_wars_elg-1.10")
     _spike3(monkeypatch)
-    assert SMn.left_out(p, acdc) == []
-    assert SMn.left_out(p, acdc, every=True) == [SMn.MENU_LEFT]
+    assert SMn.left_out(p, elg) == []
+    assert SMn.left_out(p, elg, every=True) == [SMn.MENU_LEFT]
     _spike3(monkeypatch, on=[SMn.COUNT_KEY], changed=True)
-    assert SMn.left_out(p, acdc) == [SMn.MENU_LEFT]                     # its countdown goes on
+    assert SMn.left_out(p, elg) == [SMn.MENU_LEFT]                     # its countdown goes on
     assert SMn.left_out(p, "") == [SMn.MENU_LEFT, SMn.COUNT_LEFT]
     assert SMn.left_out(p, _port("pokemon_le-0.87"), every=True) == []
 
@@ -101,7 +101,7 @@ def test_the_rows_ride_when_ticked(monkeypatch, tmp_path):
     rows = {r[0]: r for r in spike3_menu.start_rows(p)}
     assert set(rows) == {SMn.COUNT_KEY, SMn.MENUS_KEY}
     assert rows[SMn.COUNT_KEY][3]["low"] == SMn.COUNT_MIN and rows[SMn.MENUS_KEY][3]["onoff"]
-    monkeypatch.setattr(spike3_menu, "_port_text", lambda *_a: _port("ac_dc_remastered-0.87"))
+    monkeypatch.setattr(spike3_menu, "_port_text", lambda *_a: _port("star_wars_elg-1.10"))
     assert [r[0] for r in spike3_menu.start_rows(p, b"x")] == [SMn.COUNT_KEY]   # no menu of PAD's to switch off there
     monkeypatch.setattr(spike3_menu, "_port_text", lambda *_a: "")
     assert spike3_menu.start_rows(p, b"x") == []
@@ -126,16 +126,16 @@ def test_a_start_menu_alone_is_written(monkeypatch, tmp_path):
     p = _project(tmp_path)
     _spike3(monkeypatch, changed=True)
     assert _due(p, "pokemon_le-0.87") == (True, [])
-    due, said = _due(p, "ac_dc_remastered-0.87")
+    due, said = _due(p, "star_wars_elg-1.10")
     assert not due and len(said) == 1 and SMn.MENU_LEFT in said[0]
     _spike3(monkeypatch)
     assert _due(p, "pokemon_le-0.87") == (False, [])
-    assert _due(p, "ac_dc_remastered-0.87", rows={SMn.COUNT_KEY: 0x100})[0]
+    assert _due(p, "star_wars_elg-1.10", rows={SMn.COUNT_KEY: 0x100})[0]
 
 
 def test_startmenu_cfg_goes_on_with_its_rows(monkeypatch, tmp_path):
     p = _project(tmp_path / "p")
-    port = os.path.join(PORTS, "ac_dc_remastered-0.87.port")
+    port = os.path.join(PORTS, "star_wars_elg-1.10.port")
     msel, start = spike3_modes._start_menu_files(p, str(tmp_path / "w"), {}, {SMn.COUNT_KEY: 0x1234}, port, b"",
                                                  True, False, lambda *a: None)
     assert msel == ""

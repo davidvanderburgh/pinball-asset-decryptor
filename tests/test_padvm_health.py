@@ -164,7 +164,7 @@ def test_the_pinball_brothers_runtime_counts_before_any_video_mode_check():
     assert len(re.findall(r"ph_any_in\(fd, buf, r\);[^\n]*\n\s*if \(!C\.ok && !pm_io\(\)\) return r;", src)) == 2   # read, __read_chk
     assert re.search(r"ph_any_in\(fd, s, \(long\)strlen\(s\)\);\n\s*pm_fast_line\(s\);[^\n]*\n\s*if \(!C\.ok \|\| !C\.fast\) return r;", src)   # Predator's fgets
     w = src.index("ph_any_out(fd, buf, n);")
-    assert src.index("!C.ok || fd < 0", w) > w
+    assert src.index("(!C.ok && !gate) || fd < 0", w) > w
     assert 'if (role == 1) ph_init(getenv("PADVM_DIR"));' in src
 
 

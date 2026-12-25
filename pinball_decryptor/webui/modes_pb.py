@@ -362,6 +362,7 @@ class PbModesMixin(places("pb", lambda: PM)):
         PM.delete_mode(self._pb_label, self._pb_file)
         self._pb_file = ""
         self.pb_refresh()
+        return True
 
     @rpc
     def pb_set(self, key, value):

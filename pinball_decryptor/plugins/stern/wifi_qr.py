@@ -11,8 +11,7 @@ portwifi.py). The Play options tick (the project sidecar's ``wifi_qr: {"on": tru
 runtime so a card with no modes of its own carries it too. Off by default.
 
 PAD-2143: every Spike 3 title has the same scan (Scan WiFi QR Code, NetworkQrParser) and store; portwifi.lines_a64 reads
-it off the 64-bit program and mode64.so wraps it, on any title the app has a Spike 3 port of (AC/DC Remastered has
-none: no runtime feature reaches it)."""
+it off the 64-bit program and mode64.so wraps it, on any title the app has a Spike 3 port of."""
 
 #: the project sidecar's key: ``{"on": true}``
 STAGED_KEY = "wifi_qr"

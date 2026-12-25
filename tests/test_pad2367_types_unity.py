@@ -20,7 +20,10 @@ public class CMode { public string File, Name, Title; public Dictionary<string, 
     public string Get(string k, string d) { string v; return K.TryGetValue(k, out v) && v.Length > 0 ? v : d; } }
 public static class PadTime { public static float Now = 1f; }
 public static class Loader { public static void Log(string s) { Console.WriteLine("LOG " + s); } }
+public static class Mathf { public static int CeilToInt(float f) { return (int)Math.Ceiling(f); }
+    public static int Clamp(int v, int a, int b) { return v < a ? a : v > b ? b : v; } }
 public class PadRuntime { public List<CMode> All = new List<CMode>();
+    public static Dictionary<string, string> TitleKeys = new Dictionary<string, string>();
     public static bool Attract { get { return !Glue.HasPlayers(); } }
     public void StartMode(CMode m) { m.Running = true; m.Total = 0; m.RunPlayer = Glue.P; Console.WriteLine("STARTS " + m.Name); }
     public void Stop(CMode m, long total) { m.Running = false; m.Total = total; Types.Ran(m); } }
@@ -54,13 +57,28 @@ static class Main_ {
     static CMode M(string n, params string[] kv) { var m = new CMode { File = n + ".mode", Name = n };
         for (int i = 0; i < kv.Length; i += 2) m.K[kv[i]] = kv[i + 1]; r.All.Add(m); return m; }
     static void Menu(int steps) { Keys(true, true); PadTime.Now += 1.6f; Keys(true, true); Keys(false, false); for (int i = 0; i < steps; i++) Tap(false, true); }
+    // PAD-2372: tests/test_pad2372_types_and_folders.py's layout
+    static void Folders() {
+        r.All.Clear(); Types.All.Clear();
+        M("1_final", "title", "FINAL", "game_type", "FINAL BATTLE CHALLENGE", "game_over", "yes");
+        M("2_plain", "title", "PLAIN", "game_type", "PLAIN GAME");
+        PadRuntime.TitleKeys["practice_row"] = "0 type PLAIN GAME | PLAIN ONE\n0 folder | CHALLENGES\n1 type FINAL BATTLE CHALLENGE\n1 mode 1_final";
+        Types.Load(r, new Dictionary<string, string>(), ".");
+        Menu(0);
+        for (int i = 0; i < 4; i++) { Say(Panel.Now); Tap(false, true); }
+        Tap(false, true); Tap(false, true); Tap(true, true);
+        for (int i = 0; i < 3; i++) { Say(Panel.Now); Tap(false, true); }
+        Glue.Players = 1; Practice.GameStart(r);
+        Say("type " + (Types.Game == null ? "" : Types.Game.Name) + " practice " + (Practice.Game == null ? "" : Practice.Game.Name));
+    }
     static void Main(string[] a) {
         var final = M("final", "game_type", "FINAL BATTLE", "game_over", "yes", "score_table", "2", "score_table_seconds", "2", "score_table_picture", "t.png");
         var rush = M("rush", "game_type", "RUSH GAME", "score_table", "3", "score_table_seconds", "2");
         M("plain");
         var title = new Dictionary<string, string> { { "game_type_picture", "menu.png" } };
-        PadLevels.PrOn = a[1] == "practice";
+        PadLevels.PrOn = a[1] != "alone";
         Types.Load(r, title, a[0]);
+        if (a[1] == "folders") { Folders(); return; }
         Menu(1); Say("one " + Panel.Now);
         Tap(false, true); Say("two " + Panel.Now);
         Tap(false, true); Say("three " + Panel.Now);
@@ -107,7 +125,8 @@ def play(tmp_path_factory):
         pytest.skip("no mcs and mono here (apt install mono-mcs mono-runtime)")
     d = tmp_path_factory.mktemp("types")
     with open(os.path.join(UNITY, "PadModes.cs"), encoding="utf-8") as f:
-        menu = _class(f.read(), "Practice")
+        src = f.read()
+        menu = _class(src, "PadMenu") + "\n" + _class(src, "Practice")
     with open(os.path.join(UNITY, "PadTypes.cs"), encoding="utf-8") as f:
         types = f.read()
     (d / "t.cs").write_text("\n".join([STANDIN, menu, _class(types, "ScoreTable"), _class(types, "Types")]))
@@ -124,7 +143,7 @@ def play(tmp_path_factory):
 def test_a_challenge_game_from_the_menu_to_the_score_table(play, tmp_path):
     out = play(tmp_path, "alone")
     say = [x[4:] for x in out.splitlines() if x.startswith("SAY ")]
-    hint = " / FLIPPERS TO CHOOSE - START TO PLAY"
+    hint = " / FLIPPERS TO CHOOSE - START TO PLAY   30"
     assert say[:4] == ["one GAME TYPE  (2 of 3) / FINAL BATTLE" + hint, "two GAME TYPE  (3 of 3) / RUSH GAME" + hint,
                        "three GAME TYPE  (1 of 3) / NORMAL GAME" + hint, "back GAME TYPE  (2 of 3) / FINAL BATTLE" + hint], out
     assert say[4:10] == ["runs True draining False", "draining True", "draining False"] * 2, out
@@ -145,7 +164,7 @@ def test_a_challenge_game_from_the_menu_to_the_score_table(play, tmp_path):
 
 def test_practice_shares_the_menu(play, tmp_path):
     say = [x for x in play(tmp_path, "practice").splitlines() if x.startswith("SAY three")]
-    assert say == ["SAY three GAME TYPE  (4 of 6) / PRACTICE: FINAL / FLIPPERS TO CHOOSE - START TO PLAY"]
+    assert say == ["SAY three GAME TYPE  (4 of 6) / PRACTICE: FINAL / FLIPPERS TO CHOOSE - START TO PLAY   30"]
 
 
 @pytest.mark.parametrize("dll", sorted(glob.glob(os.path.join(UNITY, "prebuilt", "*", "PadModes.dll"))))

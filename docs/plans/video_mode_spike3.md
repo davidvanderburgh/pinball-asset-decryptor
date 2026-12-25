@@ -177,6 +177,7 @@ same on all (each imports the same presentation calls).
 | Pokemon LE 0.87 | the edge point's lines (0x6f63e4) and the screen game's (PAD-1722) | yes: 16/16, the control 16/16 and a flipper held across the start 16/16 |
 | Pokemon LE / Pro 0.88 | the edge point's lines and the screen game's, carried from 0.87 (PAD-2016) | yes: 16/16 each. The control 15/16 on both: a Start mid-ball 1 added no player. Pro 0.87 gives the same 15/16 today, so it is the control's timing, not 0.88 |
 | Walking Dead Remastered LE 0.95 | the screen game's lines, carried from 0.92 (PAD-2204) | yes: 16/16. The control 15/16, the same control timing as on Pokemon 0.88 |
+| AC/DC Remastered 0.87 | the screen game's lines (PAD-2378) | yes: 15/15. The control 14/15: a Start added its player, and the busy rig ran two Action presses into one |
 
 Where a port gains the edge point for its buttons (Pokemon LE 0.82 and 0.87, both Star Wars 2025), `value switch_edge_shots 0`
 keeps its shots on the switch_hit sites the rig proved (the runtime's PAD-645 switch; the buttons hook the edge point

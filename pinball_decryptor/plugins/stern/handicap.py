@@ -537,8 +537,13 @@ def cfg_text(game_elf, title_key="", setting=0, only=False, port=None, custom=No
         except (G.PortgenError, ValueError, IndexError):
             recs = {}                                   # the getter's answer is what plays
     start = start_button(game_elf)
+    first = ""
+    if ((port or {}).get("value") or {}).get("hand_pick_first"):   # PAD-2378: the game has a choice on these buttons
+        from .coop_play import action_button, shooter_lane
+        first = "".join("%s %d\n" % (k, v) for k, v in (("action", action_button(game_elf)),
+                                                        ("lane", shooter_lane(game_elf))) if v is not None)
     return (head + "left %d\nright %d\n" % tuple(buttons)
-            + ("start %d\n" % start if start else "")
+            + ("start %d\n" % start if start else "") + first
             + ("setting 0x%08x\n" % setting if setting else "") + ("only\n" if only else "")
             + "".join("record %d 0x%08x 0x%08x 0x%08x 0x%x\n" % ((i,) + recs[i])
                       for i in sorted(recs)[:MAX_RECORDS])

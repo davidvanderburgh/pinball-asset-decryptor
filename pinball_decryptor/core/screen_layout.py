@@ -29,6 +29,7 @@ _TEXT_TOP = {"title_at": 0.02, "value_at": 0.12, "timer_at": 0.07}
 _TIMER_IN, _TIMER_W = 0.05, 0.08
 #: draw_menu's numbers, fractions of the screen's height (the menu box scales them all alike)
 _MENU_BASE, _MENU_ROW = 0.24, 0.075
+_MENU_MOST = 0.96                 # taller than this, the whole menu shrinks to it
 _MENU_HEAD_MID, _MENU_HEAD_H = 0.055, 40.0 / 768      # the built-in font 5 times its 8 px
 _MENU_LINES_TOP, _MENU_LINES_IN = 0.118, 5.4
 _MENU_HINT_UP, _MENU_HINT_H = 0.065, 20.0 / 768        # 2.5 times its 8 px
@@ -238,7 +239,8 @@ def menu_defaults(n):
     """The menu's default box (% of the screen) and its heading, lines and hint (% of the menu box) for
     ``n`` lines (the normal game's and one per game type): draw_menu's places."""
     ph = _MENU_BASE + n * _MENU_ROW
-    menu = [22.0, (1 - ph) / 2 * 100, 56.0, ph * 100]
+    tall = min(ph, _MENU_MOST)
+    menu = [22.0, (1 - tall) / 2 * 100, 56.0, tall * 100]
     head = [0.0, (_MENU_HEAD_MID - _MENU_HEAD_H / 2) / ph * 100, 100.0, _MENU_HEAD_H / ph * 100]
     lines = [_MENU_LINES_IN, _MENU_LINES_TOP / ph * 100, 100 - 2 * _MENU_LINES_IN, n * _MENU_ROW / ph * 100]
     # the hint runs as wide as the lines and shrinks to fit there (PAD-2028)
@@ -265,7 +267,7 @@ def game_menu(title, types, folder="", defaults=None):
                     "name": pic})
     mb = parse_box(title.get("game_type_at"))
     # its bars are 0.6 % of the screen tall, scaled as the whole menu is into a box of its own
-    scale = mb[3] / 100 / (_MENU_BASE + len(rows) * _MENU_ROW) if mb else 1.0
+    scale = (mb or d["game_type_at"])[3] / 100 / (_MENU_BASE + len(rows) * _MENU_ROW)
     els.append({"key": "game_type_at", "kind": "panel", "label": "Menu", "parent": "", "set": bool(mb),
                 "where": "own" if mb else "", "box": mb or d["game_type_at"], "bar_h": round(0.6 * scale, 3),
                 "color": _rgba(title.get("game_type_panel_color"), defaults.get("game_type_panel_color")),

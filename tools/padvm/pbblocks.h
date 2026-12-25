@@ -1221,7 +1221,8 @@ static void pb_stmt(pb_x *x, int ex)
         long long f = pb_tok(x);
         if (!ex || !m->on) return;
         snprintf(m->music, sizeof m->music, "%s", f >= 0 && f < b->nfiles ? b->file[f] : b->music0);
-        if (m->music[0]) pm_music_play(i);
+        m->music_blk = f >= 0 && f < b->nfiles;                   /* PAD-2492 */
+        if (pm_music_file(m)[0]) pm_music_play(i);
         else if (PM.music_of == i) pm_music_next();
         return;
     }
@@ -1272,6 +1273,7 @@ static void pb_reset_run(int i)
     m->has_prog = 0;
     snprintf(m->title, sizeof m->title, "%s", b->title0);
     snprintf(m->music, sizeof m->music, "%s", b->music0);
+    m->music_blk = 0;                                             /* PAD-2492 */
     m->panel = b->panel0;
     if (b->lit) { b->lit = 0; pb_give(b, PB_OWN_LIT, 0, -1); }    /* started: no longer lit */
 }
@@ -1307,6 +1309,7 @@ static void pb_ended(int i)
     }
     b->award_until = 0;
     snprintf(m->music, sizeof m->music, "%s", b->music0);
+    m->music_blk = 0;                                             /* PAD-2492 */
     m->panel = b->panel0;
 }
 

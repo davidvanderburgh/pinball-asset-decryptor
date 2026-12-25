@@ -136,7 +136,13 @@ rewire_lamps() {
         sleep 2
         [ "$(jjp_game_count)" = "0" ] && break
         if python3 "$HERE/swdump.py" --out "$tmp" --quiet                 --devices-dir "$DEVICES_DIR"                 ${PF:+--pf "$PF"} 2>/dev/null                 && dump_ok "$tmp" && ! lamps_unwired "$tmp"; then
+            # The game may have changed its switches since the first read too: keep
+            # this map as the title's own, and clear what it changed (PAD-2518).
+            cp -f "$DUMP" "$DUMP.was" 2>/dev/null
             mv -f "$tmp" "$DUMP"
+            save_title_dump "$(jjp_title)"
+            python3 "$HERE/seed_rest.py" "$DUMP" --settle --was "$DUMP.was"
+            rm -f "$DUMP.was"
             echo "jjpsw_launch.sh: lamp channels read"
             break
         fi

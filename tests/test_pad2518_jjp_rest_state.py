@@ -150,6 +150,24 @@ def test_settle_leaves_the_frame_alone_without_this_titles_map(rig):
     assert not rig.seen
 
 
+def test_a_map_that_changes_later_clears_only_what_changed(rig, tmp_path, capsys):
+    """Guns N' Roses LE: an inverted beam in the first read is a plain unused switch in the next."""
+    early = dump("Godfather", [dict(s, inverted=True) if s["symbol"] == "switch_uturn_left_lo" else s
+                               for s in MINE["switches"]])
+    rig.put(early)
+    seed_rest.main(["--title", "Godfather"])
+    assert reads(rig) == ["switch_uturn_left_lo"]
+    rig.set_switch(9, 1, False)                          # a ball has left the trough
+    rig.set_switch(12, 0x04, True)                       # and rests in the scoop
+    rig.put(early, "was.json")
+    rig.put(MINE)
+    assert seed_rest.main(["--settle", "--was", str(tmp_path / "was.json")]) == 0
+    assert "cleared switch_uturn_left_lo" in capsys.readouterr().out
+    assert reads(rig) == ["switch_scoop"] and trough(rig) == [False, True, True]
+    seed_rest.main(["--settle", "--was", str(tmp_path / "was.json")])
+    assert "nothing to clear" in capsys.readouterr().out
+
+
 def test_no_dump_at_all_leaves_the_idle_frame(rig):
     assert seed_rest.main(["--title", "Godfather"]) == 0
     assert not rig.seen
@@ -164,6 +182,8 @@ def test_the_boot_passes_the_title_settles_a_hidden_run_and_keeps_a_copy_per_tit
     with open(os.path.join(RIG, "jjpsw_launch.sh"), encoding="utf-8") as f:
         launch = f.read()
     assert 'mv -f "$tmp" "$DUMP"\n        save_title_dump "$title"' in launch
+    late = launch[launch.index("rewire_lamps() {"):launch.index("rewire_lamps_later() {")]
+    assert 'save_title_dump "$(jjp_title)"' in late and '--settle --was "$DUMP.was"' in late
     assert jjpslot.saved_devices_json("X").endswith("/jjp_devices.X.json")
     assert '/jjp_devices.$1.json"' in launch
 

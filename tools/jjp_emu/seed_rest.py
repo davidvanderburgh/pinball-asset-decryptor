@@ -3,6 +3,7 @@
 
     seed_rest.py [DUMP] [--title TITLE]            before the game boots
     seed_rest.py [DUMP] [--title TITLE] --settle   once the game's own tables are read
+    seed_rest.py [DUMP] --settle --was OLDER       they were read again, and may have changed
 
 Why this runs before the game and not just in the UI: the game latches its ball
 count at power-up from what the trough reads on the very first frames.  The
@@ -20,6 +21,11 @@ So the map is chosen by title: the slot's dump when it is this title's, else
 the copy jjpsw_launch.sh saved the last time this title ran, else the slot's
 dump all the same - with no seed at all the trough reads jammed - and --settle
 puts the frame right once the game is up and its own tables are read.
+
+A game can still change its map after the first good read: Guns N' Roses LE first
+has the Coma lockup's inverted opto on an input that ends up as a plain unused
+switch.  --was clears just the inputs whose polarity changed between the two
+reads, and touches nothing else: a ball may be in play by then.
 
 If there is no dump at all (a brand-new title, first ever boot), we leave the
 shim idle frame alone; the dump that run writes settles it.
@@ -123,12 +129,27 @@ def active_names(shm, switches):
                   and shm.get_switch(*k))
 
 
+def settle_changed(shm, was, now):
+    """Clear the inputs that are inverted in one map and not in the other; returns their names."""
+    old = read_switches(was)[1]
+    switches, shm.inverted = read_switches(now)
+    trough = {k for _n, k in jjpball.find_trough(switches)[0]}
+    names = []
+    for k in sorted((old ^ shm.inverted) - trough):
+        if shm.get_switch(*k):
+            shm.set_switch(k[0], k[1], False)
+            names.append((switches.get(k) or {}).get('symbol') or '%d.%#04x' % k)
+    return names
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Lay the machine down at rest.')
     ap.add_argument('dump', nargs='?', default=None)
     ap.add_argument('--title', default='')
     ap.add_argument('--settle', action='store_true',
                     help="the game is up: correct the frame from the map just read")
+    ap.add_argument('--was', default='',
+                    help='with --settle: the map read before this one; clear only what changed')
     a = ap.parse_args(argv)
     devices, note = choose_dump(a.dump or jjpslot.devices_json(), a.title)
     if devices is None:
@@ -149,6 +170,12 @@ def main(argv=None):
 
     shm = jjpsw.SwitchShm()
     shm.inverted = inverted
+    if a.settle and a.was:
+        was = _load(a.was)
+        names = settle_changed(shm, was, devices) if was else []
+        print("seed_rest: the game's map was read again - %s"
+              % ('cleared ' + ', '.join(names) if names else 'nothing to clear'))
+        return 0
     if a.settle:
         wrong = active_names(shm, switches)
         n = lay(shm, frame)

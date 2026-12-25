@@ -271,14 +271,14 @@ def _says(game, **said):
 
 
 def _lov_status(game):
-    o = game.registered_modes["ScoreDisplay"] if "ScoreDisplay" in getattr(game, "registered_modes", ()) else game.base
+    o = game.score_display
     st, out = game.getPlayerState, []
     if o.menu_active or o.BattleRunning or st("BattleRunning"):
         out.append("Battle")
     for name, flag in (("Raid", o.RaidInProgress), ("BloodRage", o.RageInProgress), ("Rampage", o.RampageInProgress),
                        ("EscapeTheKraken", o.EscapeTheKrakenInProgress), ("VikingMultiball", o.viking_multiball),
                        ("WarAtSea", o.WarAtSea_multiball), ("VictoryLaps", o.victorylapsInProgress),
-                       ("WarOnLand", o.HurryupRunning), ("WarOfTheClans", st("WarOfTheClansIsRunning"))):
+                       ("WarOnLand", o.HurryupRunning is not False), ("WarOfTheClans", st("WarOfTheClansIsRunning"))):
         if flag:
             out.append(name)
     if st("WizardMode") in ("Ragnarok", "Valhalla"):
@@ -340,6 +340,78 @@ def _houdini_status(game):
     return out
 
 
+# ------------------------------------------------------------------------------------ The Big Lebowski
+def _dp(*path):
+    """The one *path* mode of the game (its modules keep it as <Class>.instance), None before it is made."""
+    o = sys.modules.get("game")
+    for n in ("modes",) + path:
+        o = getattr(o, n, None)
+    return getattr(o, "instance", None)
+
+
+def _dp_on(*path):
+    o = _dp(*path)
+    return o is not None and bool(o.is_active())
+
+
+def _tbl_status(game):
+    out = []
+    for name, paths in (("Multiball", (("Multiball",),)), ("NihilistShowdown", (("NihilistShowdown",),)),
+                        ("DudeAbides", (("DudeAbides",),)), ("RugMode", (("rug", "RugMode"),)),
+                        ("Bowling", (("bowling", "BowlingSelection"), ("bowling", "Bowling"))),
+                        ("CarMode", (("car", "CarSelection"), ("car", "CarMode")))):
+        if any(_dp_on(*q) for q in paths):
+            out.append(name)
+    c = _dp("character", "Characters")
+    if c is not None and (c.running or c.characters_start_layer.enabled):
+        out.append("Characters")
+    return out
+
+
+def _tbl_scoop(h, o, a):
+    return tuple(n for n, due in (
+        ("Mystery", _dp("Mystery").level and not o.scoop_mystery_awarded),
+        ("DudeAbides", _dp_on("DudeAbidesGoals") and _dp("DudeAbidesGoals").is_dude_abides_lit()),
+        ("NihilistShowdown", _dp("Nihilists").lit and not o.scoop_dont_start_nihilist_showdown)) if due)
+
+
+def _tbl_scoop_off(o, h):
+    if h.holder("Mystery") is not None:
+        yield o, "scoop_mystery_awarded", True
+    if h.holder("DudeAbides") is not None:
+        yield _dp("DudeAbidesGoals"), "is_dude_abides_lit", lambda: False
+    if h.holder("NihilistShowdown") is not None:
+        yield o, "scoop_dont_start_nihilist_showdown", True
+
+
+def _tbl_upper(h, o, a):
+    return tuple(n for n, due in (("Bowling", _dp("bowling", "BowlingStartup").bowling_lit),
+                                  ("CarMode", _dp("car", "CarStartup").lit)) if due)
+
+
+def _tbl_upper_off(o, h):
+    if h.holder("Bowling") is not None:
+        yield _dp("bowling", "BowlingStartup"), "bowling_lit", False
+    if h.holder("CarMode") is not None:
+        yield o, "mpfScoop_dont_start_car_mode", True
+
+
+def _tbl_saucer(h, o, a):
+    return tuple(n for n, due in (("Bowling", _dp("bowling", "BowlingStartup").bowling_lit),
+                                  ("Characters", len(_dp("character", "Characters").get_lit_characters()) > 0)) if due)
+
+
+def _tbl_saucer_off(o, h):
+    if h.holder("Bowling") is not None:
+        yield _dp("bowling", "BowlingStartup"), "bowling_lit", False
+    if h.holder("Characters") is not None:
+        yield o, "saucer_started_characters", True
+
+
+def _tbl_rug(h, o, a):          # the rug is all the way out: this hit starts its mode
+    return ("RugMode",) if o.is_active() and o.position >= 1.0 else ()
+
+
 GATES = {
     "alice_cooper": (
         ("roomControlMode", "sw_righMagnet_active", _monster_from("The Laboratory"), "skip"),
@@ -352,6 +424,15 @@ GATES = {
         ("flyMode", "startMode", ("flyMode",), "skip"),
         ("SlingMode", "startMode", ("SlingMode",), "skip"),
         ("mysteryAwardMode", "selectaward", ("mysteryAwardMode",), _ac_mystery),
+    ),
+    "big_lebowski": (
+        ("GeneralGameplay", "check_scoop", _tbl_scoop, _with(_tbl_scoop_off)),
+        ("GeneralGameplay", "check_mpf_scoop", _tbl_upper, _with(_tbl_upper_off)),
+        ("GeneralGameplay", "check_saucer", _tbl_saucer, _with(_tbl_saucer_off)),
+        ("RugStartup", "rug_listener", _tbl_rug, "skip"),
+        ("MultiballStartup", "start_multiball", ("Multiball",), "skip"),    # the locks stay made: the next one asks
+        ("DudeAbidesGoals", "start_dude_abides", ("DudeAbides",), "skip"),
+        ("Nihilists", "start_showdown", ("NihilistShowdown",), "skip"),
     ),
     "rick_and_morty": (
         ("Scoop", "process_scoop_shot", _rm_names, _with(_rm_scoop)),
@@ -439,10 +520,11 @@ def _bbq_starting(game):
 
 
 #: names that run now though the mode queue does not have them (yet)
-STATUS = {"alice_cooper": _ac_status, "bbq": _bbq_starting, "houdini": _houdini_status,
+STATUS = {"alice_cooper": _ac_status, "big_lebowski": _tbl_status, "bbq": _bbq_starting, "houdini": _houdini_status,
           "legends_of_valhalla": _lov_status}
 #: held names that sit in the mode queue all ball long: only STATUS says whether they run, and the queue never refuses
-RESIDENT = {"alice_cooper": tuple(_AC) + ("mysteryAwardMode",),
+RESIDENT = {"big_lebowski": ("Characters", "Mystery"),
+            "alice_cooper": tuple(_AC) + ("mysteryAwardMode",),
             "houdini": ("Seance", "TrunkMultiball", "SecretMissions", "JailEscape")}
 
 
@@ -639,7 +721,14 @@ def classes(name, meth):
 
 def rebind(cls, meth, orig, gate):
     """SkeletonGame keeps a mode's switch methods as bound methods from when the mode was made: those of *meth*
-    are pointed at the door."""
+    are pointed at the door.  Dutch Pinball's games keep a shot's listeners the same way."""
+    if meth.endswith("_listener"):
+        for o in gc.get_objects():
+            if type(o).__name__ == "EventListener":
+                f = getattr(o, "listener", None)
+                if isinstance(getattr(f, "__self__", None), cls) and getattr(f, "__name__", "") == meth:
+                    o.listener = getattr(f.__self__, meth)
+        return
     if not meth.startswith("sw_"):
         return
     for o in gc.get_objects():

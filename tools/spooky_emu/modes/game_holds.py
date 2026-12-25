@@ -32,6 +32,12 @@ HOLDS = {
         "modes": ("igorMode", "vampireMode", "wolfMode", "zombieMode", "pitcreatureMode", "aliceMode", "insectMode",
                   "bdbMode", "flyMode", "hurryupmmode", "SlingMode", "mysteryAwardMode"),
     },
+    # RugMode and CarMode are the families: whichever of the rug or car modes is next.  Characters is the ball the
+    # saucer adds for each character that is lit.
+    "big_lebowski": {
+        "multiballs": ("Multiball", "NihilistShowdown", "Characters"),
+        "modes": ("Bowling", "CarMode", "RugMode", "DudeAbides", "Mystery"),
+    },
     "rick_and_morty": {
         "multiballs": ("GromflomiteBattle", "MeeseeksMania"),
         "modes": ("AdventureBloodDome", "AdventureFart", "AdventureFlu", "AdventurePickleRick", "AdventurePinballRick",

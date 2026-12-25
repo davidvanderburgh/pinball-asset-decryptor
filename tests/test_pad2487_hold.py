@@ -323,7 +323,7 @@ def test_every_held_name_is_one_the_port_has():
             assert GH.why_not(port)
             continue
         seen.add(port["game"])
-        if port["game"] == "legends_of_valhalla":       # one class runs every mode: the names are its flags
+        if port["game"] in ("legends_of_valhalla", "big_lebowski"):     # the names are its flags, or families
             continue
         have = set(port.get("game_modes") or ())
         assert [n for n in GH.names(port) if n not in have and not n.startswith("Film")] == [], f

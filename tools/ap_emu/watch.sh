@@ -34,7 +34,7 @@ echo $$ > "$AP_ROOT/watch$AP_SLOT.pid"
 trap 'rm -f "$AP_ROOT/watch$AP_SLOT.pid"' EXIT
 
 echo "== Setup =="
-if [ ! -f "$AP_PY/.ready" ]; then
+if ! ap_ready; then
     echo "note: first start - setting up the emulator's Python (a download of about 1 GB, a few minutes; once)"
     bash "$HERE/setup.sh" || exit 7
 fi

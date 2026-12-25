@@ -1,0 +1,14 @@
+# Two Lane Race - a starter mode: both inlanes start a two-ball multiball, the slings score it for 30 seconds
+name = Two Lane Race
+title = TWO LANE RACE
+start = leftInlane rightInlane
+start_count = 2
+multiball = 2 10
+shots = leftSling rightSling
+points = 50000
+seconds = 30
+sound_start = start_race.sfx_race_start_fx
+sound_shot = track_mb_track1_build_hit
+font_title = hw_black
+font_value = hw_bold
+font_timer = hw

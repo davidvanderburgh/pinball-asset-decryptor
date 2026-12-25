@@ -53,7 +53,7 @@ MAKERS = {
     "jjp": ("jjp_modes", "pinball_decryptor.plugins.jjp.custom_modes"),
     "spooky": ("spooky_modes", "pinball_decryptor.plugins.spooky.custom_modes"),
     "pb": ("pb_modes", "pinball_decryptor.plugins.pb.custom_modes"),
-    # parity: AP's Houdini and DP's The Big Lebowski have no strips of cabinet or backbox lights
+    # parity: AP's games and DP's The Big Lebowski have no strips of cabinet or backbox lights
     "bof": ("bof_modes", "pinball_decryptor.plugins.bof.custom_modes"),
 }
 MAKER_NAMES = {"jjp": "JJP", "spooky": "Spooky", "pb": "Pinball Brothers", "bof": "Barrels of Fun"}

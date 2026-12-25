@@ -308,6 +308,10 @@ CANNOT = (                                       # parity: each row says what th
      "the game's own code fires its ejects and its launch, with no way for a mode to stop them"),
     (("music_duck",), lambda p: engine(p) == "pinheck",
      "the game's sound chip lowers the music by itself and does not tell a mode when a callout ends"),
+    (("music_duck",), lambda p: p.get("screen") == "apiav",
+     "the game's video player plays the sounds and does not tell a mode when a callout ends"),
+    (("video_mode",), lambda p: p.get("screen") == "apiav",
+     "a video mode draws every frame itself, and the game's video player only takes pictures, clips and text"),
     (("hud",), lambda p: engine(p) == "pinheck",
      "a mode there only writes its own lines of text and never covers the score"),
     (("hud",), lambda p: p.get("screen") in NO_MEDIA_SCREENS,
@@ -1310,6 +1314,7 @@ def pad_files(mode_dir, port, watch=None):
                ("padvideo_proc.py", os.path.join(PROC, "padvideo_proc.py"), 0o644),     # PAD-1675
                ("padblocks_proc.py", os.path.join(PROC, "padblocks_proc.py"), 0o644),   # PAD-2039: blocks
                ("padmix_proc.py", os.path.join(PROC, "padmix_proc.py"), 0o644),         # PAD-2367: sounds and balls
+               ("padapiav.py", os.path.join(PROC, "padapiav.py"), 0o644),               # PAD-2375: apiav's screen
                # PAD-1796: the health counts and crash record, the other makers' Python games' own
                ("padvm_proc.py", os.path.join(PADVM, "padvm_proc.py"), 0o644),
                ("padvm_py.so", os.path.join(PADVM, "padvm_py.so"), 0o755),

@@ -753,7 +753,9 @@ Runtimes:
   300 s, as the game has no service-menu signal. Not on pinHeck titles: their dot-matrix display is run
   by its own chip, with no files to show. Not on Alice Cooper: its screen is a separate player.
 - Barrels of Fun (PAD-2358): the Godot runtime Looney Tunes uses, `pad_modes.gd`: `png`, `jpg` and `ogv`.
-- American Pinball's Houdini (PAD-2358): the P-ROC runtime, `padmodes_proc.py`: `png`, `jpg` and `mp4`.
+- American Pinball (PAD-2358, PAD-2375): the P-ROC runtime, `padmodes_proc.py`: `png`, `jpg` and `mp4`. Hot Wheels,
+  Galactic Tank Force and BBQ Challenge draw through the maker's own player, apiav; `padapiav.py` sends it our screen.
+  `music_duck` and `video_mode` are refused there: the player does not say when a callout ends, and takes no drawn frames.
 - Dutch Pinball's The Big Lebowski (PAD-2358): `padmodes_dp.py`: `png`, and `cdmd`, the game's own clip format, which
   the app makes from any clip up to 120 seconds long.
 
@@ -1790,7 +1792,9 @@ Morty (P-ROC) loads each extra beside the clip at boot and the clip's key gives 
 Looney Tunes (Godot) swaps the player's stream when it joins and again each time it is hidden between showings
 (`pad_modes.gd`; the attract player joins once per boot). Barrels of Fun uses the same runtime, and its one long-lived
 player is watched as well (PAD-2358). The Big Lebowski (`padmodes_dp.py`) loads each extra at boot, cut or held to the
-length of the game's own clip, which its timing counts on. Houdini draws from pictures and has no clips. The pinHeck titles (Jetsons,
+length of the game's own clip, which its timing counts on. Houdini, Oktoberfest and Valhalla draw
+from pictures and play no clips; Hot Wheels, Galactic Tank Force and BBQ Challenge open each clip and sound in a
+separate player, so neither can be swapped there. The pinHeck titles (Jetsons,
 Domino's, Rob Zombie) and Alice Cooper (its screen is a separate Unity player) say why on the Video tab instead.
 
 ## Music modes and sounds (PAD-2134)

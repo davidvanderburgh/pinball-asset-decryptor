@@ -41,6 +41,9 @@ if [ -z "${AP_USER:-}" ]; then
     AP_USER=$(getent passwd | awk -F: '$3>=1000 && $3<60000 {print $1; exit}')
 fi
 
+# PAD-2375: setup.sh is done: Python 2.7, and the two an older setup did not make (Tank's Python 3, apiav's libraries).
+ap_ready() { [ -f "$AP_PY/.ready" ] && [ -x "$AP_PY3/bin/python3" ] && [ -d "$AP_AV/lib" ]; }
+
 ap_game_pid() { cat "$AP_RIG/game.pid" 2>/dev/null; }
 ap_game_alive() {
     local p; p=$(ap_game_pid)

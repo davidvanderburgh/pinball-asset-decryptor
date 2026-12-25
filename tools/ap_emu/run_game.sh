@@ -71,11 +71,19 @@ ADIR=$G/$LSUB
 if [ ! -d "$ADIR/assets" ]; then
     for d in "$G"/*/; do [ -d "$d/assets" ] && { ADIR=${d%/}; break; }; done
 fi
+# PAD-2375: ...unless the launcher moves there by itself (Tank before 26.07:
+# os.chdir("./tank")): then the game starts beside the launcher.
+CDIR=$ADIR
+grep -qE '^os\.chdir\(' "$G/$LAUNCHER" && CDIR=$G/$LSUB
 # An A/V-controller title's launcher sets USING_AVCONTROLLER to "1" (below);
 # Legends of Valhalla's sets it to "0" and draws itself.
 AVC=0; grep -qE "USING_AVCONTROLLER['\"]\] *= *['\"]1" "$G/$LAUNCHER" && AVC=1
 AP_AVC=$AVC AP_VISIBLE=$VISIBLE "$AP_PY/bin/python2" "$AP_TOOLS/py/mkconfig.py" "$G/$LSUB" \
     "$ADIR/../local_config/config.yaml" "$AP_PY/lib" "$ADIR" > "$AP_RIG/rig.log"
+# procgame is already read by the time such a launcher moves: the settings it finds from here are the same ones.
+if [ "$CDIR" != "$ADIR" ]; then
+    mkdir -p "$AP_RIG/local_config"; cp "$ADIR/../local_config/config.yaml" "$AP_RIG/local_config/config.yaml"
+fi
 mkfifo "$AP_RIG/input"
 echo "$BUILD" > "$AP_RIG/build"
 touch "$BUILD/used"                         # the Cache window's "Last played"
@@ -213,10 +221,10 @@ if [ -n "$AV" ]; then
         GST_REGISTRY=$AP_RIG/gst-registry.bin AP_FIFO=$AP_RIG/input $AV_PRELOAD $AV > "$AP_RIG/apiav.out" 2>&1 &
     sleep 2
 fi
-cd "$GM${ADIR#$G}" || exit 1
+cd "$GM${CDIR#$G}" || exit 1
 \$RUN PYTHONPATH="$PYP" PYSDL2_DLL_PATH="$AP_PY/lib" \\
     AP_FIFO="$AP_RIG/input" AP_PIDFILE="$AP_RIG/game.pid" $VM_ENV $MODES_ENV \\
-    "$GPY" -u "$AP_TOOLS/py/aprun.py" "$(realpath --relative-to="$ADIR" "$G/$LAUNCHER")" &
+    "$GPY" -u "$AP_TOOLS/py/aprun.py" "$(realpath --relative-to="$CDIR" "$G/$LAUNCHER")" &
 # The game and apiav go together: when either ends - the game's window X
 # (aprun.py quits on it), apiav's window closed, a crash - the other is
 # stopped, so no window of the run is left behind (PAD-292).

@@ -1,0 +1,14 @@
+# Twin Ravens - a starter mode: both inlanes start a two-ball multiball, the slings score it for 30 seconds
+name = Twin Ravens
+title = TWIN RAVENS
+start = leftReturnLane rightReturnLane
+start_count = 2
+multiball = 2 10
+shots = LeftSlingShot RightSlingShot
+points = 50000
+seconds = 30
+sound_start = DSGN_ThunderForFlashers-RampageStart
+sound_shot = broadaxe
+font_title = butchsundance100
+font_value = bebas180
+font_timer = bebas80

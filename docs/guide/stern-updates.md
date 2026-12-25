@@ -7,7 +7,40 @@ Stern's files over the card, and that removes the changes PAD made. This
 page explains what PAD does about that, and how to install Stern's update
 when you want it.
 
-It covers Spike 2 machines (Godzilla, for example).
+Holding an update back is for Spike 2 machines (Godzilla, for example).
+
+## Getting Stern's update with PAD
+
+**Is there a newer version for my machine?**
+
+Open **My machines** and press **Check now**. A machine that is on is asked
+which version it runs, and PAD reads which versions Stern has out. A machine
+with a newer one shows **1.17 is out**. Tick **Check for new game code once a
+day** to have it looked up daily.
+
+This works on Spike 2 and Spike 3 machines, also when the machine was only
+found on your network.
+
+**How do I install it from PAD?**
+
+Press **Get 1.17** and pick **Card image**. PAD downloads it from Stern and
+checks it. Then press one of these:
+
+- **Send to machine** puts it on the machine over your network. Settings,
+  audits and high scores stay. PAD changes on that card are replaced.
+- **Build / flash SD card** writes it to an SD card.
+- **Update to 1.17** shows when the machine has a project. It puts your PAD
+  changes onto the new version first.
+
+**Can I install it with a USB stick instead?**
+
+Yes, on a card without PAD changes. Press **Get 1.17**, pick **Update for a
+USB stick** and choose the stick. Then start the update from the machine's
+service menu.
+
+**Does PAD download anything by itself?**
+
+No. A download starts only when you press **Get** or **Update to**.
 
 ## Leaving it alone
 
@@ -43,7 +76,8 @@ what PAD did with it.
 **I want Stern's update. What is the best way?**
 
 Use **Update to** on the machine's row in **My machines**. It puts your
-PAD changes onto Stern's new version, so you get both. Then send it to the
+PAD changes onto Stern's new version, so you get both. PAD downloads the new
+version from Stern, or you pick a card image you have. Then send it to the
 machine.
 
 **I want Stern's own update, without my PAD changes. How?**

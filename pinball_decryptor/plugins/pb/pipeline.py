@@ -302,7 +302,7 @@ class WritePipeline(BasePipeline):
                     with open(path, "rb") as f:
                         progs[prog] = f.read()
             vm, upd = os.path.join(tmp, "vm"), os.path.join(tmp, "pbmodes.upd")
-            cfg = CM.stage(label, vm, folder=staged_modes.pack_folder(CM, label, tmp))
+            cfg = CM.stage(label, vm, folder=staged_modes.pack_folder(CM, label, tmp, log=self._log))
             CM.retarget(cfg, stock, progs.get("pinprog", stock))
             if CM.is_fast(label):
                 PV.write_fast_update(vm, self.original_upd, upd, progs=progs)
@@ -699,6 +699,21 @@ class WritePipeline(BasePipeline):
 # ---------------------------------------------------------------------------
 # Apply delta (overlay a delta .upd onto an extracted assets folder)
 # ---------------------------------------------------------------------------
+
+def is_patch(path, most=400, big=200 << 20):
+    """True when the update *path* is one of the factory's small ones (PAD-2364: ABBA 1.45 holds 25 entries, Queen 2.1G
+    57), not a whole game of thousands of files. Reads no further than *most* entries."""
+    if not path.lower().endswith(".upd") or os.path.getsize(path) > big:
+        return False
+    try:
+        with tarfile.open(path, "r:gz") as tar:
+            for n, _member in enumerate(tar):
+                if n >= most:
+                    return False
+    except (tarfile.TarError, OSError, EOFError):
+        return False
+    return True
+
 
 def apply_delta(assets_folder, delta_upd_path,
                 log_cb=None, progress_cb=None):

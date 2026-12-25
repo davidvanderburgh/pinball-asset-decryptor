@@ -204,6 +204,7 @@ class BOFManufacturer(Manufacturer):
         # inside.  The older games' .fun is one encrypted file
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
+        mod_transfer=True,
         # PAD-2125: the game's Godot screens as a Godot editor project (off
         # by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),
@@ -295,6 +296,10 @@ class BOFManufacturer(Manufacturer):
     # Godot project, which Extract writes only when its box is ticked
     text_empty_hint = ("Extract again with Godot project ticked: the "
                        "game's text is read from its scenes and scripts.")
+
+    def version_layout(self, assets_dir):
+        from .version_layout import EditableLayout
+        return EditableLayout(self.key)
 
     def game_words(self, assets_dir):
         from ..stern.godot_text import ScriptWords
@@ -397,6 +402,15 @@ class BOFManufacturer(Manufacturer):
                         out[rel] = paths[stem, hash6]
         return out
 
+    def sound_modes_offer(self, assets_dir, rels):
+        # PAD-2358: music modes and the sound options, kept with the title's modes (plugins/mode_extras.py)
+        from .. import mode_extras
+        return mode_extras.sounds_offer("bof", assets_dir, rels)
+
+    def video_variants_offer(self, assets_dir, rels):
+        from .. import mode_extras
+        return mode_extras.clips_offer("bof", assets_dir, rels)
+
     def image_slot_dirs(self, assets_dir):
         """The Images tab lists the editable folder's pictures only: the
         textures' copies Write re-imports (PAD-2158).  A project without
@@ -473,7 +487,8 @@ class BOFManufacturer(Manufacturer):
 
     def usb_update(self, output_path, original_path):
         key = detect_game(output_path) or detect_game(original_path or "")
-        if key == "bonjovi":
+        # Barrels of Fun's own file (the same path twice) installs; a rebuilt one is refused by the machine
+        if key == "bonjovi" and output_path != original_path:
             return UsbUpdate(output_path, why=BONJOVI_WHY)
         if key is None:
             return UsbUpdate(output_path, why="PAD can't tell which game this update is for. Pick the game's own "
@@ -507,3 +522,8 @@ _machines.register_kind(
 _code_watch.register_source(
     "bof", _machine_info.SUPPORT_PAGE, _machine_info.parse_code_page,
     pages=_machine_info.PAGES, page_words="Barrels of Fun's code-update pages")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("bof", _machine_info.parse_code_files,
+                          _machine_info.HOSTS, holds=".fun")

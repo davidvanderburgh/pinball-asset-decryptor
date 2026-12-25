@@ -286,7 +286,7 @@ def test_per_clip_conversion(tmp_path):
                    for t in log)
         multi = w.call("video.row_menu", ["video/intro.mp4",
                                           "video/attract.mp4"])
-        assert multi == {"multi": True, "rows": 2, "targets": 1, "csave": None,
+        assert multi == {"multi": True, "rows": 2, "targets": 1, "csave": None, "ff": None,
                          "sharp": multi["sharp"]}
 
 
@@ -1006,7 +1006,7 @@ def test_a_slot_that_cannot_vary_says_why(tmp_path, monkeypatch):
 
 def test_random_clips_are_not_offered_where_the_plugin_has_none(tmp_path):
     proj = _project(tmp_path)
-    with web_app(tmp_path, mfr="ap") as w:      # PAD-2135 gave JJP, Spooky and PB random clips
+    with web_app(tmp_path, mfr="cgc") as w:      # PAD-2135 gave JJP, Spooky and PB random clips, PAD-2358 BoF and DP (AP says why not)
         _scan(w, proj)
         assert w.call("video.row_menu", ["video/intro.mp4"])["variants"] is None
         assert w.call("video.add_variants", "video/intro.mp4") is False

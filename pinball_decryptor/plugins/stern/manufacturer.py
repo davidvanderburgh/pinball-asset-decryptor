@@ -104,12 +104,14 @@ def _sam_info(path):
     return [("Firmware", rows)]
 
 
-def _spike2_print(path):
-    """A Spike 2 card's fingerprint for project lineage (PAD-427); ``None``
-    for anything else."""
-    if _rom_file(path) or detect_spike1_game(path) is not None:
+def _card_print(path):
+    """A Stern card's fingerprint for project lineage (PAD-427); ``None``
+    for a file that isn't one (a Whitestar or SAM ROM)."""
+    if _rom_file(path):
         return None
-    from .stock_prints import card_print
+    from .stock_prints import card_print, spike1_card_print
+    if detect_spike1_game(path) is not None:
+        return spike1_card_print(path)  # parity: dispatch, a Spike 1 card keeps its game on another partition
     return card_print(path)
 
 
@@ -122,7 +124,7 @@ def _spike2_off_stock(assets_dir):
 
 
 from ...core import lineage as _lineage  # noqa: E402
-_lineage.register_printer(_spike2_print)
+_lineage.register_printer(_card_print)
 _lineage.register_off_stock(_spike2_off_stock)
 
 # the Select card tab's Existing extraction box checks a name-and-size match by content
@@ -147,8 +149,12 @@ from ...core import machines as _machines  # noqa: E402
 from .machine_info import short_version as _short_version  # noqa: E402
 _machines.register_kind(
     "stern", "Stern", _spike2_release, _short_version, "card image",
-    [("Stern card images", "*.raw *.img *.bin")],
-    "a Stern Spike 2 or Spike 3 card image (.raw or .img of the SD card)")
+    [("Stern card images", "*.raw *.img *.bin *.iso")],
+    "a Stern Spike 1, Spike 2 or Spike 3 card image (.raw, .img or .iso of the SD card)")
+
+# My machines' Get button (PAD-2443): Stern's two pages have a reader of their own (.stern_downloads)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("stern")
 
 _SPIKE2_GAMES = tuple(
     Game(key=k, display=info["display"], manufacturer_key="stern",
@@ -277,6 +283,7 @@ _SAM_CAPS = Capabilities(
     capture=True,
     write=True,
     modpack=True,
+    mod_transfer=True,
     replace_audio=True,
     replace_image=True,
     dmd_shades=True,
@@ -305,6 +312,7 @@ _SPIKE1_CAPS = Capabilities(
     # PAD-2162: custom modes, compiled into that same grown program (tools/padvm/s1)
     spike1_modes=True,  # parity: the Spike 1 era's own rules host; Spike 2 and 3 have their own mode makers
     modpack=True,
+    mod_transfer=True,
     replace_audio=True,
     audio_level_offset=True,
     # PAD-869: every word on the DMD is a string in the game program (the
@@ -631,6 +639,13 @@ class SternManufacturer(Manufacturer):
             "right-click a file to replace it with your own.",
         find=True,
     )
+
+    def version_layout(self, assets_dir):
+        # parity: dispatch, Spike 2 and 3 pair by what is inside the card (core.mod_transfer)
+        if self._era not in ("sam", "spike1"):
+            return None
+        from .spike1_adjustments import CardLayout
+        return CardLayout(numbered=r"(audio|images|animations)/")
 
     def open_partition_image(self, path):
         from .explorer import CardImage

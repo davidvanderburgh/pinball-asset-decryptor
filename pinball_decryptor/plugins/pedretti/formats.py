@@ -64,6 +64,18 @@ def pack_members(names):
             and n.lower().endswith(".pspack")]
 
 
+def is_patch(path):
+    """True for a kit update with no sound packs in it (``pinball-fh2-1010_1.code``, 2.8 MB): it goes on top of the
+    full one."""
+    if not is_code_update(path):
+        return False
+    try:
+        with tarfile.open(path, "r:gz") as tf:
+            return not any(pack_members([m.name]) for m in tf)
+    except (tarfile.TarError, OSError, EOFError):
+        return False
+
+
 def update_name_for(name):
     """*name* as a kit update file name: ``pinball-fh2-<name>.code``.
 

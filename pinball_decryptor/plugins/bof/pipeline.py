@@ -12,7 +12,7 @@ import threading
 import time
 import zipfile
 
-from ...core import space_keeper
+from ...core import pad_temp, space_keeper
 from ...core.checksums import generate_checksums
 from ...core.extract_feed import HasFeed
 from .games import (
@@ -828,7 +828,7 @@ class DecryptPipeline(_BasePipeline):
         try:
             self.executor.run(
                 f"cp -r {tmp_extract_wsl!r}/. {out_wsl!r}/ 2>&1",
-                timeout=120,
+                timeout=TAR_EXTRACT_TIMEOUT,
             )
         except CommandError as e:
             raise PipelineError("Extract", f"Copy to output failed:\n{e.output}")
@@ -1296,17 +1296,23 @@ class ModifyPipeline(_BasePipeline):
         """PAD-2359: the title's custom modes, checked, in a folder beside the update: this game takes modes only from
         a Multi-boot card.  -> the finish message's lines about them, or ""."""
         from ...core import staged_modes
+        from .. import mode_extras
         from . import custom_modes as CM
         label = staged_modes.label_for(CM, self.original_fun, self.assets_dir)
+        mode_extras.sync("bof", label, self.assets_dir, log=self._log)
         if not label or not staged_modes.anything(CM, label):
             return ""
         out = CM.default_out(label, os.path.dirname(os.path.abspath(self.output_fun_path)))
+        scratch = pad_temp.mkdtemp(prefix="pad_bof_modes_")
         try:
-            CM.build(label, out, lambda m, lv="info": self._log("  " + m, lv))
+            CM.build(label, out, lambda m, lv="info": self._log("  " + m, lv),
+                     folder=staged_modes.pack_folder(CM, label, scratch, log=self._log))
         except Exception as e:                          # noqa: BLE001 - the update itself is fine
             said = "Your custom modes were left out: %s" % e
             self._log(said, "warning")
             return "\n\n" + said
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
         return ("\n\nFor a Multi-boot card: %s, in this folder:\n%s\n"
                 "The update cannot carry them. Pick that folder as Custom modes on the Multi-boot tab and write "
                 "the card." % (staged_modes.carries(CM, label), out))

@@ -104,6 +104,8 @@ TAB_LABELS = {
     "Plugins": ("Plugins", "Plugins"),
     "Service Menu": ("Service Menu", "Modes"),
     "Service Menu JJP": ("Service Menu", "Modes"),
+    "Service Menu Page": ("Service Menu", "Modes"),
+    "Play Options Title": ("Play Options", "Modes"),
     "Expression Lights": ("Expression Lights", "Modes"),
     "Visual Pinball": ("Visual Pinball", "Visual Pinball"),
 }

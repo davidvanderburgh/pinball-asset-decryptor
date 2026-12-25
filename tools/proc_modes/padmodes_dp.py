@@ -28,6 +28,8 @@ the Multi-boot update's pad/vm (tools/dp_emu/mkdpmulti.py --modes), on the rig $
   The settings page, the practice menu, co-op's result, colour-blind inserts, spoken scores and competition are the
   shared runtime's own (PAD-2357): this file gives them the game's ball save, voice volume, high score entry and
   drawing. A folder with only a title.cfg that asks for one of them runs too.
+  Music modes and sounds, random clips and attract items (PAD-2358) are the shared runtime's files and picks too; the
+  section "sounds, clips, attract" below puts them into dp's SoundController, Sequence and layers.
   THE SCREEN'S PROCESS: nothing; it only shows what the rules' process drew.
 
 Log: PAD_MODES_LOG, else padmodes.log beside this file. PADMODES_PORT=<file>: the port report (switches, lamps, coils,
@@ -70,6 +72,11 @@ def install():
         return                  # the screen's process shows what the rules' process drew
     if not os.path.isdir(os.path.join(_HERE, "modes")) and not os.environ.get("PADMODES_PORT"):
         return
+    for what, hook in (("sounds", hook_sounds), ("random clips", hook_clips)):      # before the game loads its own
+        try:
+            hook()
+        except Exception:
+            log("%s: off, the game's own play: %s" % (what, traceback.format_exc()))
     import dp.main
     cls = dp.main.Main
     orig = cls.tick
@@ -222,6 +229,263 @@ def _tilt_mode():
     return getattr(getattr(t, "Tilt", None), "instance", None) if t is not None else None
 
 
+# ================================================================================================ sounds, clips, attract
+# PAD-2358: the Audio tab's music modes and sound options, the Video tab's random clips and the Attract tab's items.
+# The files, the picks, the operator's rows and when an item goes up are the shared runtime's (padmodes_proc.py);
+# this is how dp keeps and plays them.  SoundController.sounds is key -> [pygame Sound, ...]: play() shuffles the
+# list and plays its first, and the game stops, fades, queues and asks for a sound through that same first entry.  So
+# a key's list is changed in place, to the one sound picked, before each play, and everything after finds that sound.
+SOUNDS = {}         # key -> [(the game's Sound, its path), ...] in the order registered, for a key with sounds of ours
+OURS = {}           # id(Sound) -> Sound: the ones of ours
+OUR_FILES = {}      # our file -> its Sound
+
+
+def _our_sound(full):
+    if full not in OUR_FILES:
+        import pygame
+        s = pygame.mixer.Sound(full)
+        OUR_FILES[full] = s
+        OURS[id(s)] = s
+    return OUR_FILES[full]
+
+
+def _files_for(path):
+    """Every file of ours that may play in place of the game's sound at *path*."""
+    pm = _pm()
+    c, out = pm.SND["cfg"], []
+    out += [f for (_m, k), f in c["set"].items() if pm.sound_matches(k, path)]
+    for d in (c["turn"], c["mturn"]):
+        for k, files in d.items():
+            if pm.sound_matches(k[1] if isinstance(k, tuple) else k, path):
+                out += files
+    for pool, keys in c["jpool"].items():
+        if any(pm.sound_matches(k, path) for k in keys):
+            out += [f for p, _w, f in c["jsong"] if p == pool]
+    return [f for f in out if f]
+
+
+def pick_sound(sc, key):
+    """The game is about to play *key*: its list becomes the one sound to play now."""
+    ent = SOUNDS.get(key)
+    if not ent:
+        return
+    pm = _pm()
+    cur = sc.sounds[key][0]
+    new, path = ent[pm._snd_rand().randrange(len(ent))] if len(ent) > 1 else ent[0]
+    full, what = pm.sound_choice(path)
+    if full:
+        try:
+            new = _our_sound(full)
+            log("sounds: %s -> %s (music mode %d, %s)" % (key, os.path.basename(full), pm.SND["mode"], what))
+        except Exception as e:
+            log("sounds: %s would not load (%s); the game's own %s plays" % (os.path.basename(full), e, key))
+    if new is cur:
+        sc.sounds[key] = [new]
+        return
+    if key.startswith("music_") and cur.get_num_channels():
+        cur.stop()                          # the game stops a song by its key, and that names the new one from here on
+    sc.set_duck_music_sound(new, cur in sc.sounds_duck_music)
+    sc.sounds[key] = [new]
+
+
+def play_file(full, why):
+    """A shot's or a flipper button's sound, at the game's own effects volume."""
+    import dp
+    pm = _pm()
+    sc = dp.SoundController.instance
+    if sc is None or getattr(dp.Main.instance, "mute", False):
+        return
+    ch = _our_sound(full).play()
+    if ch is not None:
+        sc.set_channel_volume(ch, sc.get_sfx_volume())
+    log("sounds: %s -> %s (music mode %d)" % (why, os.path.basename(full), pm.SND["mode"]))
+
+
+def hook_sounds():
+    """Before the game loads its sounds (its Preloader): each registration of a sound that has files of ours is noted
+    and ours are loaded beside it, so nothing loads in play."""
+    pm = _pm()
+    if pm.SND["hooked"]:
+        return
+    pm.SND["hooked"] = True
+    pm.SND["cfg"] = pm.load_sounds(pm.MODE_DIR)
+    if pm.SND["cfg"] is None:
+        return
+    pm.SND["play_file"] = play_file
+    import dp.sound_controller
+    import dp.music_queue
+    cls, queue = dp.sound_controller.SoundController, dp.music_queue.MusicQueue
+    reg, play, vol, progress = cls.register_sound, cls.play, cls.set_channel_volume, queue.progress_queue
+
+    def register_sound(self, key, sound_path, *a, **k):
+        if key in SOUNDS:
+            self.sounds[key] = [s for s, _p in SOUNDS[key]]     # the game's own list again, to add to
+        had = len(self.sounds.get(key) or ())
+        r = reg(self, key, sound_path, *a, **k)
+        try:
+            path = os.path.abspath(sound_path)
+            got = self.sounds.get(key) or []
+            if len(got) > had:
+                if key in SOUNDS:
+                    SOUNDS[key].append((got[-1], path))
+                elif pm._snd_wanted(path):
+                    SOUNDS[key] = [(s, path if s is got[-1] else "") for s in got]
+                if pm._snd_wanted(path):
+                    for full in _files_for(path):
+                        _our_sound(full)
+        except Exception:
+            log("sounds: %s: %s" % (key, traceback.format_exc()))
+        return r
+
+    def play_(self, key, *a, **k):
+        try:
+            pick_sound(self, key)
+        except Exception:
+            log("sounds: %s plays the game's own: %s" % (key, traceback.format_exc()))
+        return play(self, key, *a, **k)
+
+    def set_channel_volume(self, channel, volume, *a, **k):
+        if channel is not None and id(channel.get_sound()) in OURS:
+            volume = min(1.0, volume * pm.snd_gain())
+        return vol(self, channel, volume, *a, **k)
+
+    def progress_queue(self):
+        """A queue hands its next song to the mixer without play(): picked here."""
+        try:
+            cur, i = self.get_current_item(), self.queue_index + 1
+            if self.channel and not (cur and cur.loops != 0) and i < len(self.queue):
+                nxt = self.queue[i].music
+                if cur is None or nxt is not cur.music:
+                    pick_sound(dp.SoundController.instance, "music_" + nxt.name)
+        except Exception:
+            log("sounds: the music queue plays the game's own: %s" % traceback.format_exc())
+        return progress(self)
+    cls.register_sound, cls.play, cls.set_channel_volume = register_sound, play_, set_channel_volume
+    queue.progress_queue = progress_queue
+
+
+def _same_length(anim, n):
+    """*anim* with *n* frames: cut, or its last frame held (the game drops a clip's empty last frames as it loads it,
+    and everything timed on the clip counts the frames that are left)."""
+    have = len(anim.frames)
+    if have < n:
+        anim.frames += [None] * (n - have)
+        anim.frame_addresses += [anim.frame_addresses[-1]] * (n - have)
+    else:
+        del anim.frames[n:]
+        del anim.frame_addresses[n:]
+    return anim
+
+
+def hook_clips():
+    """Random clips: a Sequence's extras load with it, and its first frame picks which one this play shows.  They all
+    have the game's own size and number of frames, so what the game times on the clip stays right."""
+    pm = _pm()
+    if pm.CLIPS["hooked"]:
+        return
+    pm.CLIPS["hooked"] = True
+    pm.CLIPS["slots"] = pm.load_clips(pm.MODE_DIR)
+    if not pm.CLIPS["slots"]:
+        return
+    import dp
+    import dp.sequence
+    cls = dp.sequence.Sequence
+    load, nxt = cls.load_animation, cls.next_frame
+
+    def load_animation(self):
+        r = load(self)
+        try:
+            hit = pm._clip_slot(self.path + self.anim_name) if self.has_anim and self.animation else None
+            if hit and getattr(self, "pad_clips", None) is None:
+                own, anims = self.animation, [self.animation]
+                for full in hit[1]:
+                    a = dp.Animation().load(full)
+                    if (a.width, a.height) != (own.width, own.height) or not a.frames:
+                        log("random clips: %s is %sx%s, not the game's %sx%s; left out" % (
+                            os.path.basename(full), a.width, a.height, own.width, own.height))
+                        continue
+                    a.mirror_x, a.mirror_y = own.mirror_x, own.mirror_y
+                    anims.append(_same_length(a, len(own.frames)))
+                self.pad_clips = (anims, pm.ClipBag(hit[0][1:], len(anims))) if len(anims) > 1 else ()
+        except Exception:
+            self.pad_clips = ()
+            log("random clips: %s stays the game's own: %s" % (self.name, traceback.format_exc()))
+        return r
+
+    def next_frame(self, *a, **k):
+        clips = getattr(self, "pad_clips", None)
+        if clips and int(round(self.frame_pointer)) == 0:
+            try:
+                self._animation = clips[0][clips[1].pick()]
+            except Exception:
+                log("random clips: %s" % traceback.format_exc())
+                self.pad_clips = ()
+        return nxt(self, *a, **k)
+    cls.load_animation, cls.next_frame = load_animation, next_frame
+
+
+def _text_fonts(want):
+    """The fonts a text card may take, the biggest first: the one title.cfg names, the panel's title font, then the
+    plain white ones."""
+    names = _fonts()
+    white = sorted((n for n in names if n.endswith("cambriabold_white")), key=_font_height, reverse=True)
+    out = [n for n in [want, TITLE_FONT] + white + [TEXT_FONT] if n in names]
+    return out or names[:1]
+
+
+def make_attract(g, at):
+    """The Attract tab's items over dp's Mode, drawn as dp layers."""
+    pm = _pm()
+
+    class DpAttract(pm._attract_class(_base())):
+        def make_layer(self, it):
+            import dp
+            import pygame
+            w, h = _display_size(_state["main"])
+            # the game asks a full-screen picture for its alpha channel, and dies on one without
+            black = pygame.Surface((w, h), pygame.SRCALPHA, 32)
+            black.fill((0, 0, 0, 255))
+            layers = [dp.FrameLayer(True, black)]
+            path = os.path.join(self.at["dir"], it["file"])
+            if it["kind"] == 2:
+                lines, name = it["lines"], None
+                for name in _text_fonts(self.at["font"]):
+                    f, tops = _font(self, name), _line_tops([name] * len(lines), h)
+                    inks = _font_ink(name)
+                    if tops[0] + inks[0] >= 0 and tops[-1] + inks[1] <= h and all(
+                            f.size(str(t))[0] <= w for t in lines if t):
+                        break
+                for text, y in zip(lines, _line_tops([name] * len(lines), h)):
+                    if text:
+                        t = dp.TextLayer(w // 2, y, _font(self, name), justify="center")
+                        t.set_text(str(text))
+                        layers.append(t)
+            elif it["kind"] == 1:
+                anim = dp.Animation().load(path)
+                top = dp.AnimatedLayer(anim)
+                top.hold = True
+                top.reset_last_frame()          # the constructor leaves it at 0: one frame, then black for good
+                top.set_target_position((w - anim.width) // 2, (h - anim.height) // 2)
+                self.clip = top
+                layers.append(top)
+            else:
+                pic = pygame.image.load(path)
+                pw, ph = pic.get_size()
+                k = min(float(w) / pw, float(h) / ph)
+                size = max(1, int(round(pw * k))), max(1, int(round(ph * k)))
+                if pic.get_bitsize() < 24:                      # smoothscale takes true colour only
+                    pic = pic.convert_alpha() if pygame.display.get_surface() else pic.convert(32)
+                black.blit(pygame.transform.smoothscale(pic, size), ((w - size[0]) // 2, (h - size[1]) // 2))
+            layer = dp.GroupedLayer(w, h, layers)
+            layer.opaque = True
+            return layer
+
+        def clip_over(self):
+            v = self.clip
+            return v is not None and v.frame_pointer >= len(v.animation.frames) - 1
+    return DpAttract(g, at)
+
+
 # ================================================================================================ the runtime
 def _base():
     import dp.mode
@@ -294,6 +558,11 @@ def _join(main):
     pm.load_comp(title)                             # PAD-2357: competition
     pm.load_idle(title)                             # PAD-2164: the Inactivity Pauses Timers row, before the runtime
     pm.load_practice(title)                         # PAD-2357: practice games
+    pm.load_sound_rows()                            # PAD-2358: music modes, the operator's saved rows
+    pm.AT_CLIPS = ("cdmd",)                         # PAD-2358: a clip is one of the game's own kind
+    at = pm.load_attract(title, pm.MODE_DIR)
+    cfg = pm.SND["cfg"]
+    extras = bool(at["items"] or cfg is not None or pm.CLIPS["slots"])
     pm.ACCESS["volume"] = _voice_volume
     pm._state["initials"] = _entering_initials
     try:
@@ -303,7 +572,7 @@ def _join(main):
     port = os.environ.get("PADMODES_PORT", "")
     fd = pm.make_feed(pm.MODE_DIR)
     page = pm.page_wanted()
-    if not modes and not port and fd is None and not page:
+    if not modes and not port and fd is None and not page and not extras:
         _state["rt"] = False
         log("no custom modes, no settings and no port report asked for: the game runs stock")
         return
@@ -315,6 +584,18 @@ def _join(main):
             _state["page"] = make_page(g)
         except Exception:
             log("settings page: FAIL - %s" % traceback.format_exc())
+    if cfg is not None:
+        log("sounds: %d of the game's sounds have music modes or sound options" % len(SOUNDS))
+        if cfg["shot"] or cfg["attract"]:
+            try:
+                _state["sounds"] = pm._sounds_class(_base())(g)
+            except Exception:
+                log("sounds: shot and attract sounds off: %s" % traceback.format_exc())
+    if at["items"]:
+        try:
+            _state["attract"] = make_attract(g, at)
+        except Exception:
+            log("attract items: off: %s" % traceback.format_exc())
     _hook_game(main, rt)
     main.modes.add(rt)
     log("PadModes joined %s: %d custom mode(s); PadRuntime (dp.mode.Mode, priority %d) beside %d game modes" % (
@@ -407,9 +688,9 @@ def _hook_game(main, rt):
     def back_in():
         if rt not in main.modes:
             main.modes.add(rt)
-        page = _state.get("page")
-        if page is not None and page not in main.modes:
-            main.modes.add(page)
+        for m in (_state.get("page"), _state.get("sounds"), _state.get("attract")):
+            if m is not None and m not in main.modes:
+                main.modes.add(m)
 
     def ball_over(tilted=False):
         """The ball ended, for the runtime and the page (spoken scores)."""

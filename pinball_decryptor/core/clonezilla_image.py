@@ -322,17 +322,17 @@ class BackupImage(PartitionImage):
     An ISO or a ZIP lists its backed-up partitions.  A plain disk image lists
     its own partitions first and then those backed up inside them.
     *read_only* is about the disk image's own partitions; the backed-up ones
-    are always :data:`READ_ONLY`."""
+    are always :data:`READ_ONLY`.  *fat* opens FAT partitions too."""
 
-    def __init__(self, source, logical=True, read_only=READ_ONLY):
+    def __init__(self, source, logical=True, read_only=READ_ONLY, fat=False):
         self._saved = {}            # partition index -> _Saved
         self._held = {}             # partition index -> cache key
         self._views = []
-        super().__init__(source, logical=logical, read_only=read_only)
+        super().__init__(source, logical=logical, read_only=read_only, fat=fat)
 
     def _reopen(self):
         return type(self)(self._source_path, logical=self._logical,
-                          read_only=self._read_only)
+                          read_only=self._read_only, fat=self._fat)
 
     # ---- partitions ---------------------------------------------------------
     def _scan_partitions(self):
@@ -354,7 +354,8 @@ class BackupImage(PartitionImage):
         nested = []
         for p in parts:
             reader = self._readers.get(p.index)
-            if reader is not None and self._source_path:
+            # a backup inside is looked for on ext only, which is how it is read
+            if reader is not None and self._source_path and p.kind == "ext":
                 nested += saved_partitions(_ExtFiles(
                     self._source_path, reader, p.offset, p.size))
         if nested:

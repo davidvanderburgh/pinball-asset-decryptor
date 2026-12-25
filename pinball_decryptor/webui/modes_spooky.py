@@ -201,23 +201,9 @@ class SpookyModesMixin:
 
     def _spk_video_state(self):
         """The open video mode: its document's title and phases, how it was last built, the cabinet's buttons."""
-        import json
         from ..plugins.spooky import video_modes as SV
         label = self._spk_label
-        slug = SM.read_mode(label, self._spk_file).get("video_mode", "")
-        out = {"slug": slug, "title": slug, "phases": 0, "built": None, "place": SV.place(label), "broken": ""}
-        try:
-            from ..core.video_mode import document as D
-            doc = D.load(SV.doc_path(label, slug))
-            out.update(title=doc.get("title") or slug, phases=len(doc.get("phases") or []))
-        except Exception as e:                              # noqa: BLE001 - said on the page
-            out["broken"] = str(e)[:300]
-        try:
-            with open(os.path.join(SV.doc_dir(label, slug), SV.STAMP_DIR, "build.json"), encoding="utf-8") as f:
-                out["built"] = json.load(f)
-        except (OSError, ValueError):
-            pass
-        return out
+        return SV.state(label, SM.read_mode(label, self._spk_file).get("video_mode", ""))
 
     def _spk_fields(self):
         out = {}

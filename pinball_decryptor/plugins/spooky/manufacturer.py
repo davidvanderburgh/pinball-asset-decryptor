@@ -43,7 +43,11 @@ class SpookyManufacturer(Manufacturer):
         # PAD-2426: the ISOs and most ZIPs are Clonezilla backups, and Rick and
         # Morty is a bare ext4 filesystem
         partition_explorer=True,
+        # PAD-2439: the pinHeck games run from a FAT SD card, which "Save card
+        # as image" copies and Extract then opens
+        read_card_image=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,
+        mod_transfer=True,
         # PAD-2125: Looney Tunes' Godot screens as a Godot editor project
         # (off by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),
@@ -107,8 +111,14 @@ class SpookyManufacturer(Manufacturer):
     input_spec = InputSpec(
         label="Spooky game files",
         extensions=(".pkg", ".ed", ".scooby", ".beetlejuice", ".looney",
-                    ".iso", ".zip"),
+                    ".iso", ".zip", ".img"),
     )
+    card_image_ext = ".img"
+    direct_medium_noun = "SD card"
+    direct_target_kind = "sd_card"
+    read_card_help = ("Copies the whole card into one .img file: a backup you can extract from or open in the "
+                      "Partition Explorer. For Rob Zombie, America's Most Haunted, Domino's and Jetsons, "
+                      "which run from an SD card. Nothing on the card changes.")
     partition_images = PartitionImages(
         extensions=(".iso", ".zip", ".img", ".raw"),
         noun="game file", label="Spooky game ISOs, ZIPs and disk images",
@@ -163,7 +173,14 @@ class SpookyManufacturer(Manufacturer):
 
     def open_partition_image(self, path):
         from ...core.clonezilla_image import BackupImage
-        return BackupImage(path, read_only="")
+        return BackupImage(path, read_only="", fat=True)
+
+    def write_name_for(self, original_path, name):
+        # PAD-2439: Write builds the game's update ZIP from a saved card too
+        stem, ext = os.path.splitext(name)
+        if (original_path or "").lower().endswith(".img") and ext.lower() == ".img":
+            return stem + ".zip"
+        return name
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import unity_text
@@ -366,8 +383,9 @@ class SpookyManufacturer(Manufacturer):
 
     def extract_input_help(self):
         return ("Extract a Spooky game file (.pkg, .ed, .scooby, "
-                ".beetlejuice, .looney) or a Clonezilla restore image "
-                "(.iso / .zip).")
+                ".beetlejuice, .looney), a Clonezilla restore image "
+                "(.iso / .zip), or a saved SD card (.img) of Rob Zombie, "
+                "America's Most Haunted, Domino's or Jetsons.")
 
     def write_install_help(self):
         return ("Most games:\n"
@@ -402,3 +420,8 @@ _machine_kinds.register(
     stock=_machine_info.STOCK, page=_machine_info.PAGE,
     parse=_machine_info.parse_code_page,
     page_words="Spooky's game-support page")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("spooky", _machine_info.parse_code_files,
+                          _machine_info.HOSTS)

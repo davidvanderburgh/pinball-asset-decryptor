@@ -48,6 +48,8 @@ export const WHAT = {
   modes: "Make your own modes.",
   playstats: "See which shots you make and miss, and how scores change, for each player.",
   jjpmenu: "Add your own rows to the game's settings menu.",
+  pagemenu: "Pick the rows on the machine's settings page.",
+  titleopts: "Handicaps, co-op, practice and more ways to play.",
   audio: "Replace sounds, music and call-outs.",
   video: "Replace videos.",
   images: "Replace pictures.",

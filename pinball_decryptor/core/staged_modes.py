@@ -29,12 +29,11 @@ CARD_ONLY = ("bof_modes", "dp_modes")
 #: files of a title's folder besides its modes that the runtime plays
 EXTRAS = ("clips.cfg", "sounds.cfg", "scorefeed.cfg", "lights.show", "pad_defaults.seed")
 _MODE_EXTS = (".mode", ".stock")
-#: the makers whose title.cfg holds something that plays with no mode at all: the Attract tab's items (PAD-2136), the
-#: colour-blind and spoken-score options (PAD-2138), and a JJP game's changed service menu rows (PAD-2019)
+#: the makers whose title.cfg holds something that plays with no mode at all: the Attract tab's items (PAD-2136,
+#: PAD-2358), the colour-blind and spoken-score options (PAD-2138, PAD-2357), and a JJP game's changed service menu
+#: rows (PAD-2019)
 # parity: the other makers' runtimes draw no attract items (plugins/jjp/maker_attract.py maker())
-TITLE_CFG = ("jjp_modes", "spooky_modes", "pb_modes")
-#: and those whose title.cfg holds only the colour-blind and spoken-score options (PAD-2357)
-ACCESS_CFG = ("bof_modes", "ap_modes", "dp_modes")
+TITLE_CFG = ("jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")
 _TITLE_KEYS = (b"attract_item", b"colour_blind", b"spoken_scores", b"stock_setting")
 
 
@@ -104,7 +103,7 @@ def title_extras(mod, label):
     "attract", "access" or "service". A Write of four attract clips and nothing else left them off without a word."""
     folder = mod.title_dir(label, seed=False) if label else ""
     raw = _read(os.path.join(folder, "title.cfg")) if folder else None
-    if not raw or not any(k in raw for k in _TITLE_KEYS) or not any(mod is module(c) for c in TITLE_CFG + ACCESS_CFG):
+    if not raw or not any(k in raw for k in _TITLE_KEYS) or not any(mod is module(c) for c in TITLE_CFG):
         return []
     from ..plugins.jjp import maker_attract
     checker = maker_attract.grammar(mod)
@@ -112,7 +111,7 @@ def title_extras(mod, label):
     last = dict(lines)
     out = []
     items = [v for k, v in lines if k == "attract_item"]
-    if items and any(mod is module(c) for c in TITLE_CFG) and not maker_attract.why_not(mod, label):
+    if items and not maker_attract.why_not(mod, label):
         exts = maker_attract.exts(mod, label)
         counts = {"clip": 0, "picture": 0, "text": 0, "": 0}
         for v in items:
@@ -142,11 +141,14 @@ def anything(mod, label):
         or bool(title_extras(mod, label))
 
 
-def pack_folder(mod, label, scratch):
+def pack_folder(mod, label, scratch, log=None):
     """The folder a Write packs for *label*. The title's own, or - when it holds no mode of the person's, only a
     random clip or a sound - a copy of it in *scratch* without the untouched example modes, so staging one clip does
-    not put the examples on the machine."""
+    not put the examples on the machine. PAD-2370: the spoken scores' words are made here too, as the Modes tab's own
+    build does: without them the machine's page has no Spoken Scores row, or one that says nothing."""
+    from ..plugins import mode_access
     folder = mod.title_dir(label, seed=False)
+    mode_access.sync(folder, log=log)
     if staged(mod, label):
         return folder
     names = [n for n in os.listdir(folder) if n.endswith(_MODE_EXTS)]
@@ -200,7 +202,7 @@ def pending(mfr, source, project):
 def pending_extras(mfr, source, project):
     """:func:`title_extras` of the title a Write of *project* is for."""
     cap = capability(mfr)
-    if cap not in TITLE_CFG + ACCESS_CFG:
+    if cap not in TITLE_CFG:
         return []
     mod = module(cap)
     return title_extras(mod, label_for(mod, source, project))

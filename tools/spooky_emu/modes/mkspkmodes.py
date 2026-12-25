@@ -528,6 +528,9 @@ NO_MEDIA_SCREENS = {
     # The Big Lebowski: PAD's runtime there (padmodes_dp.py) draws lines of text and nothing else
     "dp_display_controller": "a mode there puts only text on the screen",
 }
+#: screens whose attract items take other files than a mode's.  The Big Lebowski (padmodes_dp.py, PAD-2358): a
+#: picture through pygame, a clip in the game's own format, which the app makes
+ATTRACT_MEDIA = {"dp_display_controller": {"picture_file": ("png",), "video_file": ("cdmd",)}}
 
 
 def media_exts(port, kind):
@@ -542,6 +545,8 @@ def media_exts(port, kind):
 
 def attract_exts(port):
     """{picture_file, video_file: endings} this title's runtime shows as an attract item (PAD-2136)."""
+    if (port or {}).get("screen") in ATTRACT_MEDIA:
+        return dict(ATTRACT_MEDIA[port["screen"]])
     return {k: media_exts(port, k) for k in ("picture_file", "video_file")} if port is not None else None
 
 
@@ -827,6 +832,11 @@ def check_modes(mode_dir, port=None, blocks=True):
                 problems.append("%s: title %s" % (fn, tp))
         if m.get("video_mode"):                         # PAD-1675: what the runtime reads is there
             problems.extend("%s: %s" % (fn, p) for p in video_problems(mode_dir, m["video_mode"], port))
+            never = set((port or {}).get("video_mode_never") or ())     # PAD-2358: Dune's sand trap
+            for s in MJ._names(m.get("start") or "") + MJ._names(m.get("start_combo") or ""):
+                if s in never:
+                    problems.append("%s: %s cannot start a video mode: the game's coils wait while one plays, and "
+                                    "that part of the playfield needs its own to let the ball go" % (fn, s))
         complete = _int(m.get("complete") or "0") or 0
         if complete > 0 and not m.get("shots"):
             problems.append("%s: complete = %s but no shots = (nothing can score it)" % (fn, m["complete"]))
@@ -1035,6 +1045,8 @@ def pad_files(mode_dir, port, watch=None):
             out.append(("pad_video.gd", os.path.join(GODOT, "pad_video.gd"), 0o644))
         if any(m.get("_blocks") for m in modes):       # PAD-2039: the blocks interpreter, loaded beside a .blk
             out.append(("pad_blocks.gd", os.path.join(GODOT, "pad_blocks.gd"), 0o644))
+        if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):      # PAD-2358: light shows
+            out.append(("lightshow.gd", os.path.join(GODOT, "lightshow.gd"), 0o644))
     elif engine(port) == "proc":
         # a package: procgame's get_class imports pad.padmodes_proc from the game's folder
         out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644),

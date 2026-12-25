@@ -84,6 +84,8 @@ static unsigned short mask;
 static void put16(unsigned char *p, unsigned v) { p[0] = v & 255; p[1] = v >> 8; }
 static void put32(unsigned char *p, unsigned long v) { unsigned u = (unsigned)v; memcpy(p, &u, 4); }
 
+static int switch_held(unsigned id) { (void)id; return 0; }   /* PAD-2378: hand_hides asks it; no pick is up here */
+
 static void edge_at(unsigned id, unsigned level, unsigned lr)
 {
     unsigned r[6] = { id, 0, 0, 0, 0, lr };

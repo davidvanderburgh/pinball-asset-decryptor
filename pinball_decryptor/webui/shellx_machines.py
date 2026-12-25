@@ -88,6 +88,11 @@ class MachinesMixin:
         # Simon (2026-12-13): the Remote panel is a slide-out showing "details" or the "boot" screen of the card
         self._mach_remote_view = "boot"          # Simon (2026-12-13): "default to boot screen ... more relevant to a modder"
         self._mach_looked_once = False
+        self._mach_builds_read = set()  # PAD-2443: addresses whose running build was read since they came on
+        self._mach_reading = False
+        self._mach_check_after = False
+        self._mach_sends = 0
+        self._maker_get_init()
         if hasattr(self, "_netlook_init"):
             self._netlook_init()
         self.set(machines={"rows": [], "watch": False, "watch_text": "",
@@ -139,6 +144,7 @@ class MachinesMixin:
         if on:
             self._tell_newer(rows)
         rows, unlinked = link_network(rows, network)
+        rows = machine_runs(rows, network)
         # PAD-1627: which of a row's machines says where it is (the row offers to turn that on for one that
         # doesn't)
         says = {n["address"]: n["announces"] for n in network}
@@ -176,10 +182,10 @@ class MachinesMixin:
         rows = machine_waiting(rows, getattr(self, "_survey", {}))
         settings = self._mach_settings() or {}
         self.set(machines={"rows": rows, "watch": on,
-                           "watch_text": self._watch_text(rows, on),
+                           "watch_text": self._watch_text(rows, on, unlinked),
                            "checking": self._mach_checking,
                            "open": bool(self._mach_open), "network": unlinked,
-                           "newer_count": sum(1 for r in rows if r.get("newer")),
+                           "newer_count": sum(1 for r in rows + list(unlinked) if r.get("newer")),
                            "online": dict(self._mach_online),
                            "finding": bool(self._mach_finding), "find_pct": self._mach_find["pct"],
                            "find_note": self._mach_find["note"], "find_kind": self._mach_find["kind"],
@@ -250,6 +256,7 @@ class MachinesMixin:
     def _machines_probed(self, got):
         self._mach_probing = False
         self._mach_online = got
+        self._machines_read_builds()
         # PAD-1632: the one machine that is on has its Remote panel open when the page comes up (until the owner
         # opens or closes one, which is then kept)
         if self._mach_open and self._mach_remote is None and not os.environ.get("PAD_UI_CAPTURE"):
@@ -264,6 +271,46 @@ class MachinesMixin:
             known = {n["address"] for n in _network_machines() if n["known"]}
             if any(got.get(a) is False for a in known):
                 self._machines_find()
+
+    # -- PAD-2443: the build each machine on the network runs, asked of the machine itself ------------------------
+    def _machines_read_builds(self):
+        """Log in once to each machine that is on and lets this computer in, and keep the build it says it runs.
+        Asked again after a Send and after the machine was off."""
+        self._mach_builds_read -= {a for a, on in self._mach_online.items() if on is False}
+        sends = getattr(self.app, "_sends_ended", 0)
+        if sends != self._mach_sends:
+            self._mach_sends = sends
+            self._mach_builds_read.clear()
+        if self._mach_reading or os.environ.get("PAD_UI_CAPTURE") or getattr(self.app, "_send_active", False):
+            return False
+        from ..core import pad_ssh_key
+        ask = [m["address"] for m in pad_ssh_key.machines()
+               if self._mach_online.get(m["address"]) is True and m["address"] not in self._mach_builds_read
+               and (m["host_key"] or m["game"])]
+        if not ask:
+            return False
+        self._mach_reading = True
+        self._mach_builds_read |= set(ask)
+
+        def work():
+            from ..core import machine_scan
+            news = False
+            for a in ask:
+                try:
+                    news = pad_ssh_key.set_build(a, machine_scan.probe(a)["build"]) or news
+                except Exception:                       # noqa: BLE001 - asked again next time
+                    log.exception("the build %s runs", a)
+            self.ctx.loop.post(self._machines_builds_read, news)
+        threading.Thread(target=work, name="pad-machines-builds", daemon=True).start()
+        return True
+
+    def _machines_builds_read(self, news):
+        self._mach_reading = False
+        after, self._mach_check_after = self._mach_check_after, False
+        if self._machines_check(force=after):
+            return                              # it shows the rows again itself
+        if news:
+            self._machines_refresh()
 
     # -- PAD-1627: Find my machines, from the page ------------------------------------------------------------
     def _machines_find(self):
@@ -592,7 +639,8 @@ class MachinesMixin:
         self._mach_save()
 
     def _machine_row(self, m, folders):
-        from ..core import code_watch, machine_kinds, machines
+        from ..core import code_watch, machine_kinds, machines, maker_downloads
+        from .shellx_get import can_get
         info = self._release_info(m)
         mfr = m.get("manufacturer") or ""
         found = machines.projects_for(m, folders)
@@ -605,6 +653,8 @@ class MachinesMixin:
                "noun": machines.noun(mfr),
                "page_words": code_watch.page_words(mfr),
                "transfer": self._can_transfer(mfr),
+               # parity: Stern's new code is a card image, with words of its own; the others' is their own file
+               "shared_move": mfr != "stern",
                "title": (info or {}).get("title") or m.get("label") or "",
                "edition": (info or {}).get("edition") or "",
                "build": (info or {}).get("build") or "",
@@ -620,6 +670,10 @@ class MachinesMixin:
                "project_how": found[0][1][0] if found else "",
                "game_projects": [{"folder": f, "name": os.path.basename(f)} for f in same],
                "newer": "", "newer_url": "",
+               # PAD-2446: PAD can download the maker's newer build itself
+               "can_get": can_get(mfr, (info or {}).get("key") or ""),
+               # PAD-2449: its updates mostly hold only what changed: Get, not a project moved onto one
+               "patches": maker_downloads.patches(mfr),
                # PAD-2208: the card's build as numbers, to compare with an update the machine downloaded
                "version": list((info or {}).get("version") or []),
                # PAD-1585: the game it runs (to find it on the network) and the address remote access reaches it at
@@ -636,7 +690,19 @@ class MachinesMixin:
         row["art"] = _art(card) if row["games"] else []
         row.update(self._backup_fields(m))
         if info and code_watch.has_source(mfr):
-            newest = code_watch.newest(mfr, info["key"])
+            # PAD-2443: Stern numbers a title's Spike 3 builds apart from its Spike 2 ones
+            # parity: Stern is the only maker with one title on two boards
+            if mfr == "stern":
+                from ..plugins.stern.machine_info import watch_key
+                row["spike3"] = not row["card_missing"] and _is_spike3(card)
+                # parity: dispatch, a Spike 1 card has its own era and no network updater
+                row["spike1"] = not row["card_missing"] and _is_spike1(card)
+                # parity: PAD has no fingerprints of Spike 1 releases, so it can't say what an unmatched one is
+                if row["spike1"] and row["lineage"] == machines.card_words({}):
+                    row["lineage"] = ""
+                newest = code_watch.newest(mfr, watch_key(info["key"], row["spike3"]))
+            else:
+                newest = code_watch.newest(mfr, info["key"])
             # PAD-2128: like with like (a dated base image is no "1.21"), never for a build the card doesn't say
             if machine_kinds.newer(newest, info.get("version")):
                 row["newer"] = machines.version_words(mfr, newest)
@@ -674,28 +740,28 @@ class MachinesMixin:
             return None
 
     def _can_transfer(self, mfr_key):
-        """Whether the maker's Mod Pack tab carries mods onto new code
-        (Stern's); the others' Mod Pack only exports and imports."""
+        """Whether the maker's Mod Pack tab carries mods onto new code."""
         mfr = next((x for x in getattr(self.window, "manufacturers", ())
                     if x.key == mfr_key), None)
         caps = getattr(mfr, "capabilities", None)
         return bool(getattr(caps, "mod_transfer", False))
 
-    def _watch_text(self, rows, on):
+    def _watch_text(self, rows, on, network=()):
         """One line under the list: when each maker's page was read, and
         any that couldn't be."""
         from ..core import code_watch
-        mfrs = sorted({r["mfr"] for r in rows if code_watch.has_source(r["mfr"])})
+        mfrs = sorted({r["mfr"] for r in rows if code_watch.has_source(r["mfr"])}
+                      | ({"stern"} if any(n.get("key") for n in network) else set()))
         if not mfrs:
             return ""
         pages = _and([code_watch.page_words(k) for k in mfrs])
-        if not on:
-            return ("The check for new game code is off: PAD reads no "
-                    "maker's site. Tick it to have %s read once a day."
-                    % pages)
         if self._mach_checking:
             return "Checking %s…" % pages
         states = {k: code_watch.state(k) for k in mfrs}
+        each = "; once a day" if on else ""
+        if not on and not any(st.get("checked") for st in states.values()):
+            return ("Not checked yet. Check now reads %s once; tick the box "
+                    "to have it done every day." % pages)
         if not any(st.get("checked") for st in states.values()):
             return "%s: checked once a day." % _cap(pages)
         good, bad = [], []
@@ -706,15 +772,15 @@ class MachinesMixin:
             if st.get("ok"):
                 good.append((k, float(st["checked"])))
             else:
-                bad.append("Couldn't read %s at %s (%s); it is tried again "
-                           "later." % (code_watch.page_words(k),
-                                       _stamp(st["checked"]),
-                                       st.get("error") or "no answer"))
+                bad.append("Couldn't read %s at %s (%s)%s." % (
+                    code_watch.page_words(k), _stamp(st["checked"]),
+                    st.get("error") or "no answer",
+                    "; it is tried again later" if on else ""))
         out = []
         if good:
-            out.append("%s checked at %s; once a day." % (
+            out.append("%s checked at %s%s." % (
                 _cap(_and([code_watch.page_words(k) for k, _t in good])),
-                _stamp(max(t for _k, t in good))))
+                _stamp(max(t for _k, t in good)), each))
         return " ".join(out + bad)
 
     # -- the daily check -------------------------------------------------------
@@ -726,14 +792,17 @@ class MachinesMixin:
 
     def _machines_check(self, force=False):
         """Read each due manufacturer's page off the loop.  Only makes the
-        owner has a machine of, never with the check off."""
+        owner has a machine of.  With the daily check off, only when asked
+        (*force*: Check now)."""
         from ..core import code_watch, machines
         settings = self._mach_settings()
         if settings is None or self._mach_checking:
             return False
-        if not machines.watch_on(settings) or not code_watch.allowed():
+        if not (force or machines.watch_on(settings)) or not code_watch.allowed():
             return False
-        owned = {}
+        # PAD-2443: a Stern machine found on the network counts without a row
+        net = {n["key"] for n in _network_machines() if n["key"]}
+        owned = {"stern": set(net)} if net and code_watch.has_source("stern") else {}
         for m in machines.entries(settings):
             k = m.get("manufacturer")
             if not code_watch.has_source(k):
@@ -1110,12 +1179,27 @@ class MachinesMixin:
 
     @rpc
     def machines_check_now(self):
-        return self._machines_check(force=True)
+        """Look now, with the daily check on or off: the makers' pages, and which build each machine that is on
+        runs."""
+        self._mach_builds_read.clear()
+        reading = self._machines_read_builds()
+        if self._machines_check(force=True):
+            return True
+        self._mach_check_after = reading        # no build known yet: Stern's page is read once one is
+        if not reading:
+            self.window.toast("Nothing to check yet: no machine here has said which build it runs. Switch one on, or "
+                              "add the card image it runs.", "info")
+        return reading
 
     @rpc
     def machines_open_page(self, mid):
-        """The manufacturer's game-code page, in the browser."""
+        """The manufacturer's game-code page, in the browser (*mid* a row's, or the address of a machine found on
+        the network)."""
         from ..core import code_watch
+        net = next((n for n in self._mach_last[2] if n["address"] == mid), None)
+        if net and net.get("newer_url"):
+            self.open_link(net["newer_url"])
+            return True
         m = self._mach(mid)
         rel = self._release_info(m or {}) or {}
         url = code_watch.page_url((m or {}).get("manufacturer"), rel.get("key"))
@@ -1141,8 +1225,8 @@ class MachinesMixin:
 
     def _enter(self, mfr_key, card=""):
         """Switch to the machine's manufacturer as a click on its picker card
-        does, in the era of the machine's *card* (Spike 3 for a Spike 3 card,
-        else Spike 2).  False when it is not loaded or a run is on."""
+        does, in the era of the machine's *card* (Spike 3 or Spike 1 for such
+        a card, else Spike 2).  False when it is not loaded or a run is on."""
         if getattr(self, "_mach_open", False):          # PAD-1585: the working view, not the page over it
             self._mach_open = False
             self._machines_set()
@@ -1160,7 +1244,8 @@ class MachinesMixin:
         # PAD-2122: a Spike 3 machine's Update, Write, Extract and Transfer ran the Spike 2 pipelines (its card
         # "not a recognized Stern Spike card image"): the era is the card's own
         # parity: dispatch, only Stern cards have eras, each with its own pipeline
-        era = "spike3" if mfr_key == "stern" and _is_spike3(card) else "spike2"
+        era = "spike2" if mfr_key != "stern" else "spike3" if _is_spike3(card) \
+            else "spike1" if _is_spike1(card) else "spike2"
         if mfr_key == "stern" and getattr(mfr, "current_era", "spike2") != era:
             self.window.set_era(era)
         return True
@@ -1245,8 +1330,8 @@ class MachinesMixin:
             return False
         self.window.select_tab("modpack")
         if not r.get("transfer"):
-            # JJP, BoF: their Mod Pack exports and imports a pack; there is
-            # no transfer whose field 1 to fill
+            # a maker without the transfer: its Mod Pack only exports and
+            # imports, and there is no field 1 to fill
             return True
         src = getattr(self.window, "transfer_src_var", None)
         dst = getattr(self.window, "transfer_dst_var", None)
@@ -1259,11 +1344,12 @@ class MachinesMixin:
         return True
 
     @rpc
-    def machines_update(self, mid):
-        """PAD-1585: Update to <newer build> - this machine's project carried onto Stern's new card image by the
+    def machines_update(self, mid, raw=None):
+        """PAD-1585: Update to <newer build> - this machine's project carried onto the maker's new file by the
         app (app._start_machine_update), told first what can't be carried.  Built, the machine is shown on the
         update and the Write tab is set to put it on the machine: Send to machine (over the network, its
-        settings, audits and high scores stay) or Build / flash SD card."""
+        settings, audits and high scores stay) or Build / flash SD card.  *raw*: the maker's file already downloaded
+        (PAD-2443), else one is picked."""
         r = self._row(mid)
         if not r or not r.get("transfer") or r["card_missing"]:
             return False
@@ -1314,6 +1400,11 @@ class MachinesMixin:
             if made_only:
                 # PAD-2209: the new project only, no card yet: the machine keeps its card
                 w.select_tab("write")
+                if r.get("shared_move"):
+                    compat.messagebox.showinfo(
+                        "New project made",
+                        "The new project is made:\n    %s\n\nCheck it, then build it on the Write tab." % workspace)
+                    return
                 compat.messagebox.showinfo(
                     "New project made",
                     "The new project is made:\n    %s\n\nCheck it, then build the card from the Write "
@@ -1322,6 +1413,13 @@ class MachinesMixin:
             if os.path.isfile(build):
                 self.machines_rebind(mid, build)
             w.select_tab("write")
+            # parity: Spike 1 machines have no network updater, so nothing here says Send to machine
+            if r.get("shared_move") or r.get("spike1"):
+                compat.messagebox.showinfo(
+                    "Update built",
+                    "%s is built:\n    %s\n\nPut it on the machine the way you install any build of yours. The Write "
+                    "tab is set to it." % (r["name"] or "The update", build))
+                return
             compat.messagebox.showinfo(
                 "Update built",
                 "%s is built:\n    %s\n\nPut it on the machine from the Write tab: Send to machine sends only "
@@ -1330,7 +1428,7 @@ class MachinesMixin:
                 "when you write over the machine's card." % (r["name"] or "The update", build))
 
         return bool(self.app._start_machine_update(mid, r["project"], r["card"], on_built=built,
-                                                   on_multi=updated))
+                                                   on_multi=updated, raw=raw))
 
     @rpc
     def machines_write(self, mid):
@@ -1372,6 +1470,40 @@ def _network_machines():
                     "name": m.get("name") or "", "known": bool(game or m.get("host_key")),
                     # True once the machine has said where it is by itself (core/machine_announce.py)
                     "announces": bool(m.get("announces"))})
+        out[-1].update(_network_build(m.get("build")))
+    return out
+
+
+def _network_build(build):
+    """PAD-2443: what a machine said it runs (:mod:`..core.machine_build`), for the page: its build, and a newer
+    one Stern has out for it (as of the last look at Stern's page)."""
+    from ..core import code_watch, machine_build, machine_kinds
+    got = {"key": "", "build": "", "version": [], "newer": "", "newer_url": ""}
+    found = machine_build.split(build)
+    if found is None:
+        return got
+    from ..plugins.stern.machine_info import short_version, watch_key
+    key, version, spike3 = found
+    got.update(key=watch_key(key, spike3), build=short_version(version), version=list(version))
+    newest = code_watch.newest("stern", got["key"])
+    if machine_kinds.newer(newest, version):
+        got.update(newer=short_version(newest), newer_url=code_watch.page_url("stern", key))
+    return got
+
+
+def machine_runs(rows, network):
+    """PAD-2443: *rows* with ``runs``: the build the row's machine itself says it runs, when that is not the build
+    of the row's card file (updated from a USB stick, say); "" otherwise."""
+    by = {n["address"]: n for n in network}
+    out = []
+    for r in rows:
+        n = by.get(r.get("address") or "") or {}
+        other = (n.get("game") == r.get("game") and n.get("build") and r.get("version")
+                 and list(n["version"]) != list(r["version"]))
+        r = dict(r, runs=n["build"] if other else "")
+        if other and not r.get("project") and not r.get("multi") and not n["newer"] and list(n["version"]) > list(r["version"]):
+            r["newer"] = ""         # updated already; a project's changes would still have to go onto the new build
+        out.append(r)
     return out
 
 
@@ -1541,6 +1673,17 @@ def _is_spike3(card):
         from ..plugins.stern import spike3
         return bool(spike3.is_spike3_card(card))  # parity: dispatch, each era has its own card detection
     except Exception:                                   # noqa: BLE001 - no card, no plugin: Spike 2 as before
+        return False
+
+
+def _is_spike1(card):
+    """True for a Spike 1 card image at *card* (PAD-2446): its partition table read, never raises."""
+    if not card:
+        return False
+    try:
+        from ..plugins.stern.formats import detect_spike1_game
+        return detect_spike1_game(card) is not None
+    except Exception:                                   # noqa: BLE001 - unreadable: Spike 2 as before
         return False
 
 

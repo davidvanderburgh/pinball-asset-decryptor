@@ -2232,29 +2232,37 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if net is not None:
             net.refresh_subs()
 
+    #: PAD-2370: a maker whose modes and options live in the title's mode folder -> (this tab says its page is on,
+    #: its selected card, the label on its page, that page's refresh)
+    TITLE_STORES = {"jjp": ("_jjp_on", "_jjp_card", "_jjp_label", "jjp_refresh"),
+                    "spooky": ("_spk_on", "_spk_card", "_spk_label", "spk_refresh"),
+                    "pb": ("_pb_on", "_pb_card", "_pb_label", "pb_refresh"),
+                    "bof": ("_bof_on", "_bof_card", "_bof_label", "bof_refresh"),
+                    "ap": ("_proc_on", "_apm_card", "_apm_label", "apm_refresh"),
+                    "dp": ("_proc_on", "_dpm_card", "_dpm_label", "dpm_refresh"),
+                    "s1m": ("_proc_on", "_s1m_card", "_s1m_label", "s1m_refresh"),
+                    "cgm": ("_proc_on", "_cgm_card", "_cgm_label", "cgm_refresh"),
+                    "pgm": ("_proc_on", "_pgm_card", "_pgm_label", "pgm_refresh")}
+
+    def title_store(self):
+        """PAD-2370: ``(maker's key, its custom-modes module, title label, selected card)`` when the open game keeps
+        its options in its title's mode folder (label "" = no card, or one the app has no title for); else None."""
+        from ...plugins import title_store as _TS
+        for key, (on, card, _label, _refresh) in self.TITLE_STORES.items():
+            got = getattr(self, on)()
+            if not got or (on == "_proc_on" and card != "_%s_card" % got):
+                continue
+            SM, path = _TS.store(key), getattr(self, card)()
+            return key, SM, SM.label_for_card(path) or "", path
+        return None
+
     def mode_folders(self):
         """The open game's mode folders that sit beside the app's settings, not in the project
         (PAD-2430: the File locations window). Stern Spike 2's are in the project."""
-        from ...plugins import padrules_modes as _RM, proc_modes as _PM
-        if self._jjp_on():
-            from ...plugins.jjp import custom_modes as SM
-            label = SM.label_for_card(self._jjp_card())
-        elif self._spk_on():
-            from ...plugins.spooky import custom_modes as SM
-            label = SM.label_for_card(self._spk_card())
-        elif self._pb_on():
-            from ...plugins.pb import custom_modes as SM
-            label = SM.label_for_card(self._pb_card())
-        elif self._bof_on():
-            from ...plugins.bof import custom_modes as SM
-            label = SM.label_for_card(self._bof_card())
-        else:
-            proc = self._proc_on()
-            if not proc:
-                return []
-            key = {"apm": "ap", "dpm": "dp"}.get(proc, proc)
-            SM = (_RM if key in _RM.MAKERS else _PM).maker(key)
-            label = SM.label_for_card(getattr(self, "_%s_card" % proc)())
+        got = self.title_store()
+        if not got:
+            return []
+        SM, label = got[1:3]
         folder = SM.title_dir(label, seed=False) if label else ""
         return [folder] if folder and os.path.isdir(folder) else []
 
@@ -2326,10 +2334,11 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     def _title_feed_changed(self, label):
         self._publish_feed_title()
-        for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh"), ("_pb_label", "pb_refresh"),
-                              ("_bof_label", "bof_refresh"), ("_apm_label", "apm_refresh"),
-                              ("_dpm_label", "dpm_refresh"), ("_s1m_label", "s1m_refresh"),
-                              ("_cgm_label", "cgm_refresh"), ("_pgm_label", "pgm_refresh")):
+        self.title_changed(label)
+
+    def title_changed(self, label):
+        """Another tab wrote in title *label*'s mode folder: its page here reads it again (the Write list too)."""
+        for mine, refresh in [v[2:] for v in self.TITLE_STORES.values()]:
             if label and getattr(self, mine, None) == label:   # the Modes tab's build / stick read it too
                 try:
                     getattr(self, refresh)()

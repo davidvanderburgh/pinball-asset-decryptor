@@ -73,10 +73,10 @@ def test_every_stock_release_has_a_title():
         assert got["title"] and "_" not in got["title"], k
 
 
-def test_page_parse_newest_spike2_only():
+def test_page_parse_newest_of_each_board():
     got = mi.parse_game_code_page(STUB_PAGE)
     assert got["godzilla_le"] == (1, 17, 0)               # newest, not first
-    assert got["star_wars_elg"] == (1, 10, 0)             # the Spike 3 build skipped
+    assert got["star_wars_elg"] == (1, 10, 0)             # the Spike 3 build is its own
     assert got["ghostbusters_le"] == (1, 17, 0)           # capitals on the page
     assert got["beatles"] == (1, 29, 0)                   # .spk with no .zip
     assert got["rush_pro"] == (1, 19, 0)
@@ -119,7 +119,7 @@ def test_check_reads_once_with_the_app_user_agent(watch_cfg):
     # once a day
     assert not code_watch.due("stern", now=1000 + 23 * 3600)
     assert code_watch.due("stern", now=1000 + 24 * 3600)
-    assert not code_watch.due("pb", now=1000)             # no page for it (PAD-2128: the site refuses the app)
+    assert not code_watch.due("nobody", now=1000)         # no page for it
 
 
 def test_failed_read_keeps_the_last_answer_and_retries_sooner(watch_cfg):
@@ -300,10 +300,12 @@ def test_picker_calls_add_and_transfer(tmp_path, monkeypatch):
             _until(w, lambda: False, timeout=1.0)
             assert len([t for t in w.state("shell")["toasts"]
                         if "1.17 out" in t["text"]]) == 1
-            # switched off: the line says so and nothing more is read
+            # switched off: nothing is read by itself, and Check now still reads it (PAD-2443)
             assert w.call("shellx.machines_set_watch", False)
-            assert _until(w, lambda: "off" in w.state("shellx")["machines"]["watch_text"])
-            assert not w.call("shellx.machines_check_now")
+            assert _until(w, lambda: w.state("shellx")["machines"]["watch"] is False)
+            assert "once a day" not in w.state("shellx")["machines"]["watch_text"]
+            assert w.call("shellx.machines_check_now")
+            assert _until(w, lambda: not w.state("shellx")["machines"]["checking"])
             # Transfer Mods: Stern, the project open, Mod Pack, field 1 = it
             assert w.call("shellx.machines_transfer", mid)
             assert _until(w, lambda: w.state("shell").get("tab") == "modpack")

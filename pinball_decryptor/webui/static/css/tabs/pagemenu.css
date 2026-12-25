@@ -1,0 +1,26 @@
+/* Service menu of the makers with a settings page of ours (js/tabs/pagemenu.js, PAD-2370): the page as the machine
+   draws it, and the rows beside it. */
+.pm-screen { background: #000; border: 2px solid #3a3d4e; border-radius: 4px; color: #fff; aspect-ratio: 16 / 9;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; text-align: center;
+  overflow: hidden; padding: 12px; font-family: "Segoe UI", Arial, sans-serif; }
+.pm-head { font-size: 20px; font-weight: 700; color: #fff; }
+.pm-val { font-size: 34px; font-weight: 700; line-height: 1.2; color: #ffe11f; }
+.pm-screen.list { border-color: #40c0ff; }
+.pm-screen.list .pm-vals { align-self: stretch; }
+.pm-screen.list .pm-head { color: #40c0ff; }
+.pm-screen.list .pm-val { font-size: 18px; color: #fff; }
+.pm-screen.list .pm-val.on { color: #000; background: #40c0ff; }
+.pm-screen.list .pm-hint { color: #c9c9d4; }
+/* a dot-matrix display 128 dots wide and 32 high (Stern Spike 1): one amber, capitals */
+.pm-screen.dots { aspect-ratio: 4 / 1; padding: 6px 10px; color: #ff9a1f; text-transform: uppercase;
+  font-family: Consolas, "Courier New", monospace; }
+.pm-screen.dots .pm-head { font-size: 15px; color: #c9771a; }
+.pm-screen.dots .pm-val { font-size: 32px; line-height: 1.1; color: #ffb04a; }
+.pm-screen.dots .pm-hint { font-size: 13px; color: #a8621a; }
+.pm-hint { font-size: 13px; color: #fff; white-space: pre-wrap; }
+.pm-none { color: #9a9aab; max-width: 26em; }
+.pm-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.pm-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.pm-row:last-child { border-bottom: 0; }
+.pm-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0 0 26px; }
+.pm-p { margin: 0 0 8px; line-height: 1.45; }

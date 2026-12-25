@@ -78,7 +78,9 @@ def release(titles, words):
 
 def printer(mfr_key, tag, exts, identify, titles, words, stock=None):
     """The lineage printer for files ending in *exts* that *identify(path)*
-    names (``(key, version)`` or ``None``)."""
+    names (``(key, version)`` or ``None``).  A plugin that learned to read
+    more names gives a third item: the version the file's print was made with
+    before, so a print made then still matches (PAD-2449)."""
     exts = tuple(e.lower() for e in exts)
     stock = stock or {}
     rel = release(titles, words)
@@ -91,7 +93,8 @@ def printer(mfr_key, tag, exts, identify, titles, words, stock=None):
             return None
         key, version = got[0], tuple(got[1] or ())
         sidx = sidx_of(key, version)
-        pr = lineage.file_print(path, tag, sidx.encode())
+        seed = sidx_of(key, got[2]) if len(got) > 2 else sidx
+        pr = lineage.file_print(path, tag, seed.encode())
         known = stock.get(pr)
         if known:
             sidx = known
@@ -105,9 +108,10 @@ def printer(mfr_key, tag, exts, identify, titles, words, stock=None):
 
 def register(mfr_key, maker, identify, titles, words, noun, file_types,
              what, tag, stock=None, page=None, parse=None, pages=None,
-             page_words=""):
+             page_words="", build_of=None):
     """Join My machines (and, with *page* and *parse*, the daily code
-    check)."""
+    check).  *build_of(key, file name)* gives the build of a file that was
+    printed before its name could be read."""
     from . import code_watch, machines
     exts = sorted({p.lstrip("*").lower() for _l, pats in file_types
                    for p in pats.split()})
@@ -115,6 +119,11 @@ def register(mfr_key, maker, identify, titles, words, noun, file_types,
                                      words, stock))
     machines.register_kind(mfr_key, maker, release(titles, words), words,
                            noun, file_types, what)
+    if build_of:
+        def named(sidx, path):
+            version = build_of(sidx[:-1], os.path.basename(path))
+            return sidx_of(sidx[:-1], version)
+        lineage.register_named(mfr_key, named)
     if page and parse:
         code_watch.register_source(mfr_key, page, parse, pages=pages,
                                    page_words=page_words)

@@ -9,7 +9,7 @@ from .formats import (detect_game, detect_iso_game, is_iso_file, is_upd_file,
                       update_name_for)
 from .games import GAME_DB
 from .pipeline import (ExtractPipeline, IsoExtractPipeline, WritePipeline,
-                       apply_delta)
+                       apply_delta, is_patch)
 
 
 _GAMES = tuple(sorted(
@@ -27,6 +27,7 @@ class PBManufacturer(Manufacturer):
         # PAD-2426: the ISOs are Clonezilla backups of the game disk
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=True, iso=True,
+        mod_transfer=True,
         replace_audio=True,
         transcribe=True,  # PAD-2360: the words as each sound's comment
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
@@ -159,6 +160,9 @@ class PBManufacturer(Manufacturer):
             return name
         return update_name_for(name, detect_iso_game(original_path))
 
+    def patch_only(self, path, assets_dir=""):
+        return "an older version" if is_patch(path) else ""
+
     def apply_delta(self, assets_dir, delta_path,
                     log_cb=None, progress_cb=None):
         return apply_delta(assets_dir, delta_path,
@@ -195,11 +199,17 @@ class PBManufacturer(Manufacturer):
 
 
 # My machines (PAD-2128): a Pinball Brothers machine is the update or
-# installer it runs.  No code check: the maker's site refuses the app.
+# installer it runs.  PAD-2449: its newer code is on the maker's help desk.
 from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
 from . import machine_info as _machine_info  # noqa: E402
 _machine_kinds.register(
     "pb", "Pinball Brothers", _machine_info.identify, _machine_info.titles(),
     _machine_info.version_words, "update file",
     [("Pinball Brothers updates", "*.upd *.iso")],
-    "a Pinball Brothers .upd update or installer", "pb-file")
+    "a Pinball Brothers .upd update or installer", "pb-file",
+    page=_machine_info.DESK, parse=_machine_info.parse_code_page,
+    pages=_machine_info.PAGES, page_words="Pinball Brothers' help-desk pages",
+    build_of=_machine_info.name_version)
+_maker_downloads.register("pb", hosts=_machine_info.HOSTS,
+                          find=_machine_info.find, patches=True)

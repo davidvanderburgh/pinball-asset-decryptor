@@ -16,6 +16,7 @@
 
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, Twist, tip,
          call, mediaUrl, useEnter } from "../core/ui.js";
+import { Handicap, Difficulty, Coop, Competition, Practice, IdlePause, ColourBlind, SpokenScores } from "../core/title_options.js";
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
 import { NewScript, useModeProgram, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
@@ -284,91 +285,6 @@ function Lines({ k, kind, value }) {
 }
 
 // one key of a mode (or of title.cfg: prefix "title:")
-// PAD-2130: title.cfg handicap (off, on, or each player's level to start with) and difficulty (off, or on with
-// its default): rows in the game's operator menu that make our modes easier or harder
-const HANDICAP_LEVELS = ["-3", "-2", "-1", "0", "1", "2", "3"];
-const DIFFICULTIES = [["very_easy", "Very Easy"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"],
-                      ["extra_hard", "Extra Hard"]];
-function Handicap({ k, value }) {
-  const v = (value || "").trim().toLowerCase();
-  const on = !!v && v !== "off" && v !== "no";
-  const got = on && v !== "on" && v !== "yes" ? v.split(/[\s,]+/) : [];
-  const levels = [0, 1, 2, 3].map((i) => String(parseInt(got[i] || "0", 10) || 0));
-  const put = (ls) => {
-    let n = ls.slice();
-    while (n.length && n[n.length - 1] === "0") n = n.slice(0, -1);
-    set(k, n.length ? n.join(" ") : "on");
-  };
-  return html`<div class="jjpm-levels" style="display:flex;gap:6px;flex-wrap:wrap">
-    <${Select} sm value=${on ? "on" : ""} onChange=${(x) => set(k, x === "on" ? "on" : "")}
-      options=${[{ value: "", label: "Off (default)" }, { value: "on", label: "On: a row for each player" }]} />
-    ${on && levels.map((x, i) => html`<${Select} sm value=${x}
-      title=${`Player ${i + 1}'s handicap until the operator changes it. Plus is easier, minus is harder.`}
-      onChange=${(y) => { const n = levels.slice(); n[i] = y; put(n); }}
-      options=${HANDICAP_LEVELS.map((l) => ({ value: l, label: `Player ${i + 1}: ${l}` }))} />`)}
-  </div>`;
-}
-function Difficulty({ k, value }) {
-  const v = (value || "").trim().toLowerCase().replace(/ /g, "_");
-  const pick = !v || v === "off" || v === "no" ? "" : (v === "on" || v === "yes" ? "medium" : v);
-  return html`<${Select} sm value=${pick} onChange=${(x) => set(k, x === "medium" ? "on" : x)}
-    options=${[{ value: "", label: "Off (default)" }].concat(DIFFICULTIES.map(([key, name]) =>
-      ({ value: key, label: `On, ${name} by default` })))} />`;
-}
-
-// PAD-2137: title.cfg coop (off, or on with Co-op or Teams to start with): a row in the game's operator menu
-const COOP_PICKS = [{ value: "", label: "Off (default)" }, { value: "on", label: "On, Co-op by default" },
-                    { value: "teams", label: "On, Teams by default" }];
-function Coop({ k, value }) {
-  const v = (value || "").trim().toLowerCase();
-  const pick = !v || v === "off" || v === "no" ? "" : (v === "teams" || v === "team" ? "teams" : "on");
-  return html`<${Select} sm value=${pick} onChange=${(x) => set(k, x)} options=${COOP_PICKS}
-    title="Lets 2 to 4 players play one game as a team, or as two teams (players 1 and 3 against 2 and 4). They share custom mode progress, and the team's score shows at each ball." />`;
-}
-
-// PAD-2131: title.cfg competition (off or on): a Prolonged Competition row in the game's operator menu
-function Competition({ k, value }) {
-  const v = (value || "").trim().toLowerCase();
-  const pick = v === "on" || v === "yes" ? "on" : "";
-  return html`<${Select} sm value=${pick} onChange=${(x) => set(k, x)}
-    options=${[{ value: "", label: "Off (default)" }, { value: "on", label: "On" }]}
-    title="Adds a Prolonged Competition row to the operator menu, Off by default. On: every game is a fair competition game, with no handicap and no co-op, until the machine is switched off." />`;
-}
-
-// PAD-2132: title.cfg practice (off or on): a player picks one mode on the attract menu and plays only it
-function Practice({ k, value }) {
-  const v = (value || "").trim().toLowerCase();
-  const on = v === "on" || v === "yes";
-  return html`<${Select} sm value=${on ? "on" : ""} onChange=${(x) => set(k, x)}
-    options=${[{ value: "", label: "Off (default)" }, { value: "on", label: "On" }]}
-    title="Lets a player pick one mode on the attract menu (hold both flippers) and play just that mode, to practise it. The ball drains soon after the mode ends, and practice scores stay off the high score tables. Adds Practice Mode, Practice Ball Save and Practice Auto Quit rows to the operator menu." />`;
-}
-
-// PAD-2164: title.cfg idle_pause (off or on): an Inactivity Pauses Timers row in the game's operator menu
-function IdlePause({ k, value }) {
-  const v = (value || "").trim().toLowerCase();
-  const pick = v === "on" || v === "yes" ? "on" : "";
-  return html`<${Select} sm value=${pick} onChange=${(x) => set(k, x)}
-    options=${[{ value: "", label: "Off (default)" }, { value: "on", label: "On" }]}
-    title="Adds an Inactivity Pauses Timers row to the operator menu, On by default. On: when nobody hits a switch for 6 seconds, the game's timers and hurry-ups wait until the ball is played again." />`;
-}
-
-// PAD-2138: title.cfg colour_blind (off, red_green or blue_yellow) and spoken_scores (off or on)
-function ColourBlind({ k, value }) {
-  const v = (value || "").trim().toLowerCase().replace("-", "_");
-  return html`<${Select} sm value=${v === "red_green" || v === "blue_yellow" ? v : ""} onChange=${(x) => set(k, x)}
-    options=${[{ value: "", label: "Off (default)" }, { value: "red_green", label: "Red-green" }, { value: "blue_yellow", label: "Blue-yellow" }]}
-    title="Recolors the lit inserts, the game's and the custom modes', so players with red-green or blue-yellow color blindness can tell the shots apart. Adds a Color Blind row to the operator menu, set to this choice." />`;
-}
-
-function SpokenScores({ k, value }) {
-  const v = (value || "").trim().toLowerCase();
-  const on = v === "on" || v === "yes";
-  return html`<${Select} sm value=${on ? "on" : ""} onChange=${(x) => set(k, x)}
-    options=${[{ value: "", label: "Off (default)" }, { value: "on", label: "On" }]}
-    title="Says the player and their score at the end of each ball, in this computer's voice. Holding the left flipper for 2 seconds between games says the last scores again. Adds a Spoken Scores row to the operator menu, Off by default." />`;
-}
-
 function Row({ k, prefix = "", meta, value, j, have }) {
   // an empty key of a mode takes Every mode of this game's value, else the runtime's default
   const inherit = prefix ? "" : ((j.title_cfg || {})[k] || "");
@@ -389,14 +305,14 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "sound_file" || m.kind === "picture_file" || m.kind === "video_file") input = html`<${NamePick} k=${key} value=${value} names=${names[m.kind] || []} title="A file of yours in this game's mode folder (Open the mode folder, put it there, then pick it)" inherit=${inherit} />`;
   else if (m.kind === "font") input = html`<${NamePick} k=${key} value=${value} names=${names.font} title="The game's fonts" inherit=${inherit} />`;
   else if (m.kind === "rgb" || m.kind === "rgba") input = html`<${Colour} k=${key} value=${value} alpha=${m.kind === "rgba"} dflt=${inherit || m.default} />`;
-  else if (m.kind === "handicap") input = html`<${Handicap} k=${key} value=${value} />`;
-  else if (m.kind === "difficulty") input = html`<${Difficulty} k=${key} value=${value} />`;
-  else if (m.kind === "coop") input = html`<${Coop} k=${key} value=${value} />`;
-  else if (m.kind === "competition") input = html`<${Competition} k=${key} value=${value} />`;   // PAD-2131
-  else if (m.kind === "practice") input = html`<${Practice} k=${key} value=${value} />`;
-  else if (m.kind === "idle_pause") input = html`<${IdlePause} k=${key} value=${value} />`;   // PAD-2164
-  else if (m.kind === "colour_blind") input = html`<${ColourBlind} k=${key} value=${value} />`;
-  else if (m.kind === "spoken_scores") input = html`<${SpokenScores} k=${key} value=${value} />`;
+  else if (m.kind === "handicap") input = html`<${Handicap} value=${value} put=${(x) => set(key, x)} />`;
+  else if (m.kind === "difficulty") input = html`<${Difficulty} value=${value} put=${(x) => set(key, x)} />`;
+  else if (m.kind === "coop") input = html`<${Coop} value=${value} put=${(x) => set(key, x)} />`;
+  else if (m.kind === "competition") input = html`<${Competition} value=${value} put=${(x) => set(key, x)} />`;   // PAD-2131
+  else if (m.kind === "practice") input = html`<${Practice} value=${value} put=${(x) => set(key, x)} />`;
+  else if (m.kind === "idle_pause") input = html`<${IdlePause} value=${value} put=${(x) => set(key, x)} />`;   // PAD-2164
+  else if (m.kind === "colour_blind") input = html`<${ColourBlind} value=${value} put=${(x) => set(key, x)} />`;
+  else if (m.kind === "spoken_scores") input = html`<${SpokenScores} value=${value} put=${(x) => set(key, x)} />`;
   else if (m.kind === "choice") input = html`<${Select} sm value=${value || ""} onChange=${(v) => set(key, v)}
       options=${[{ value: "", label: inherit ? `(every mode: ${inherit})` : `(default: ${m.default})` }].concat(m.choices.map((c) => ({ value: c, label: c })))} />`;
   else input = html`<${Field} sm value=${value || ""} width=${m.kind === "int" ? 140 : 320} placeholder=${inherit ? "every mode: " + inherit : (m.default ? "default " + m.default : "")}
@@ -598,7 +514,7 @@ function ModeList({ j, onNew }) {
         <${Button} size="sm" disabled=${!j.open || full} onClick=${() => call(R("duplicate"))}>Duplicate<//>
         <${Button} size="sm" kind="ghost" disabled=${!j.open} onClick=${() => call(R("delete"))}>Delete<//>
       </div>
-      ${j.ns === "spk" || j.ns === "pb" ? html`<div class="row wrap" style="gap:6px;margin-top:6px"><${SpkNewVideo} j=${j} full=${full} /></div>` : null}
+      ${j.ns === "spk" || j.ns === "pb" || j.ns === "bof" ? html`<div class="row wrap" style="gap:6px;margin-top:6px"><${SpkNewVideo} j=${j} full=${full} /></div>` : null}
       <div style="margin-top:8px"><${Button} size="xs" kind="ghost" icon="folder" title=${j.folder} onClick=${() => call(R("reveal"), "folder")}>Open the mode folder<//></div>
       <${Packs} j=${j} full=${full} />
     </div>
@@ -729,7 +645,7 @@ function JjpVideo({ j }) {
       <div><span class="jjpm-lbl">Built</span><span>${b ? html`${b.pictures} pictures, ${b.sounds} sounds, ${b.clips} clips, ${Math.round((b.pack_bytes || 0) / 1024)} KB of game: goes on the game with ${spkLike(j.ns) ? "Build, Write or Try it" : j.ns === "pb" ? "the custom modes, in the same update" : "Build or the stick"}`
         : html`<span class="muted">not yet: Check builds it</span>`}</span></div>
       ${j.ns === "pb" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the game's own screen program, frame by frame, in place of its screen until the play ends</span></div>` : null}
-      ${j.ns === "spk" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the engine itself, frame by frame, over the game's screen (the same game the editor plays)</span></div>` : null}
+      ${j.ns === "spk" || j.ns === "bof" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the engine itself, frame by frame, over the game's screen (the same game the editor plays)</span></div>` : null}
     </div>
   </div>`;
 }

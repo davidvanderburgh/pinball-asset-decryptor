@@ -1012,7 +1012,7 @@ def _open_archive(src):
     if low.endswith(".zip"):
         z = zipfile.ZipFile(src)
         members = [i for i in z.infolist()
-                   if i.filename.lower().endswith(IMAGE_SUFFIXES)
+                   if i.filename.lower().endswith(IMAGE_SUFFIXES + (".iso",))
                    and not i.is_dir()]
         if len(members) != 1:
             z.close()

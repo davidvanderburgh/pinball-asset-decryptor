@@ -423,10 +423,11 @@ class Capabilities:
     # Mod-transfer path: surfaces a "Transfer Mods to New Version" section on the
     # (shared) Mod Pack tab that pulls a user's pending Replace edits from an OLD
     # extract folder onto the current new-version one, reconciling layout changes
-    # (see core.mod_transfer).  Set True only for plugins where a new firmware
-    # version ships a re-laid-out card and mods are worth carrying over — Stern
-    # Spike 2, whose audio is index-numbered (idxNNNN.wav) and must be matched by
-    # sound content, not index.  Off elsewhere (the section is hidden).
+    # (see core.mod_transfer), and "Update to <version>" on My machines.  Stern
+    # Spike 2 and 3 match sounds by content inside the card; every other maker
+    # goes by the extract's file names and stock checksums (PAD-2364,
+    # core.version_pairing, laid out by :meth:`Manufacturer.version_layout`).
+    # Off: the section is hidden.
     mod_transfer: bool = False
     # Partition-explorer path: surfaces the "Partition Explorer" tab, which
     # lists the partitions of a disk image, a backup or an update file, browses
@@ -585,6 +586,8 @@ class Manufacturer(ABC):
     read_card_phases: Tuple[str, ...] = ReadCardPipeline.PHASES
     # The file type a saved card gets: one this plugin's own Extract opens.
     card_image_ext: str = ".raw"
+    # The "Save card as image" tooltip, where the usual one doesn't fit; "" = usual.
+    read_card_help: str = ""
 
     # Runtime tools this plugin needs.  Probed on a worker thread when
     # the user picks this manufacturer in the GUI; results render as
@@ -992,6 +995,19 @@ class Manufacturer(ABC):
                             log_cb, phase_cb, progress_cb, done_cb):
         raise NotImplementedError(
             f"{self.display} does not implement a Write pipeline.")
+
+    def version_layout(self, assets_dir):
+        """How this maker's extract names its files, for moving a project's edits to a newer version of the game
+        (:class:`core.version_pairing.Layout`). None: the version is paired by what is inside the card
+        (:mod:`core.mod_transfer`, Stern Spike 2 and 3)."""
+        from .version_pairing import Layout
+        return Layout(self.key, bool(self.text_rows_linked))
+
+    def patch_only(self, path, assets_dir=""):
+        """What the update file *path* goes on top of ("version 1.10 or 1.11"), when it holds only the files that
+        changed since then and not the whole game; "" for a full one. No new project is made from a patch
+        (:func:`core.version_file.refuse`): :meth:`apply_delta` puts it on one, for the makers that have it."""
+        return ""
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         """Write ``text/strings.tsv`` for a project extracted before this

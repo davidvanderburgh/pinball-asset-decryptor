@@ -1,4 +1,4 @@
-"""Random clips kept in a title's mode folder (PAD-2135): Jersey Jack, Spooky and Pinball Brothers.
+"""Random clips kept in a title's mode folder (PAD-2135): every maker but Stern.
 
 Stern's random clips (:mod:`.stern.clip_variants`, PAD-446) on the makers whose games carry PAD's mode runtime: one of
 the game's clips plays one of several at random, the game's own among them, and none of them again until all have
@@ -13,14 +13,16 @@ the title's mode folder, so they go to the machine with the title's custom modes
 A project's path is the end of the game's own path on the machine (``graphics/Attract Mode/Drip_quick.webm`` is
 ``/jjpe/gen1/Godfather/edata/graphics/...``), so the runtime matches the path the game opens by its end.  The runtimes:
 ``tools/jjp_emu/padclips.h`` (JJP's ``jjpmodes.c``, Spooky's Unity ``padunity.c``, Pinball Brothers'
-``padvm_pbio.c``) and ``padmodes_proc.py``'s ``hook_clips`` (Spooky's P-ROC Rick and Morty)."""
+``padvm_pbio.c``), ``pad_modes.gd`` (Godot: Looney Tunes and Barrels of Fun), ``padmodes_proc.py``'s ``hook_clips``
+(Spooky's P-ROC Rick and Morty) and ``padmodes_dp.py`` (The Big Lebowski)."""
 import os
 import shutil
 
 CFG_NAME = "clips.cfg"
 DIR_NAME = "clips"
 #: what the runtimes can play in a clip's place (a clip of the game's, converted to its format)
-VIDEO_EXT = (".webm", ".mp4", ".ogv", ".mkv", ".avi", ".mov", ".m4v")
+VIDEO_EXT = (".webm", ".mp4", ".ogv", ".mkv", ".avi", ".mov", ".m4v",
+             ".cdmd")                                   # The Big Lebowski's own (PAD-2358)
 
 
 def cfg_path(mode_dir):
@@ -64,10 +66,11 @@ def clear(mode_dir):
     shutil.rmtree(os.path.join(mode_dir, DIR_NAME), ignore_errors=True)
 
 
-def sync(project, mode_dir, log=None, cancel=None, can=None):
+def sync(project, mode_dir, log=None, cancel=None, can=None, at=None):
     """Make *mode_dir*'s random clips the project's: each slot's extras converted (:func:`.stern.clip_variants.stage`)
     into ``clips/`` and listed in ``clips.cfg``; the files of slots gone taken out.  *can* (rel -> why not, or ``""``)
-    leaves out the slots the runtime cannot play.  Returns the number of clips that play one of several."""
+    leaves out the slots the runtime cannot play; *at* (rel -> the end of the game's own path) names each clip as the
+    game does where a project's path is not the end of it already.  Returns the number of clips that play one of several."""
     from .stern import clip_variants as CV
     log = log or (lambda *a, **k: None)
     variants = CV.load(project)
@@ -107,7 +110,7 @@ def sync(project, mode_dir, log=None, cancel=None, can=None):
             names.append(name)
             keep.add(name)
         if names:
-            lines.append("\t".join([rel] + names))
+            lines.append("\t".join([at(rel) if at else rel] + names))
     for fn in os.listdir(out):
         if fn not in keep:
             try:

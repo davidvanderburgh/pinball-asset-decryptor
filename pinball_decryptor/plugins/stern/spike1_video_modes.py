@@ -35,7 +35,9 @@ HOOKS = ("_ZL28display_pack_buffer_4_planesPhS_=pad_pack4",
          "_Z26auto_plunger_event_handlerhhh=pad_auto_plunger")
 #: PAD-2162: the game's ball start, end ball and tilt, turned into calls of ours when the card carries custom modes
 RULES_HOOKS = ("_Z33sys_game_do_ball_start_processingv=pad_ball_start",
-               "_Z30sys_game_do_endball_processingv=pad_endball", "_Z27sys_tilt_do_tilt_processingv=pad_tilt")
+               "_Z30sys_game_do_endball_processingv=pad_endball", "_Z27sys_tilt_do_tilt_processingv=pad_tilt",
+               # PAD-2450: the display thread's own write to the panel, for the settings page
+               "_ZL23sys_display_exec_threadPv:__libc_write=pad_panel_write")
 #: Ghostbusters LE's LED layer call takes a render callback of 3 arguments and no 5th (padrules_s1.h's S1_LED4)
 LED4 = "_Z19sys_led_layer_allocthjPFvP17led_render_data_sPK11led_layer_sxE"
 #: the game's own ball save with its seconds (WWE LE has only the no-argument one: no ball_save key there)

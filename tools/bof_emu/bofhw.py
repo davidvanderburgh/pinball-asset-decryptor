@@ -154,6 +154,10 @@ NUM_SWITCH_BYTES = 16       # SA: reply covers switches 0..127
 NAMED_POS = {"HOME": 0, "DOWN": 1, "FLUSH": 2, "UP": 3}
 
 
+#: BOFHW_COILS=1: the log names every coil command too (what a proof that no coil fired reads)
+COIL_LOG = os.environ.get("BOFHW_COILS", "") == "1"
+
+
 class Port:
     def __init__(self, name, spec):
         import tty      # Linux only; the tests load this module on Windows
@@ -381,7 +385,7 @@ class Emulator:
             self.status["watchdog"] += 1
             self.send(NET, "WD:P\r")
             return
-        if cmd not in ("SL", "DL", "TL"):
+        if cmd not in ("SL", "DL", "TL") or (cmd != "SL" and COIL_LOG):
             self.log("NET <- %s" % line)
         self.notify("on_net_line", line)
         if cmd == "ID":

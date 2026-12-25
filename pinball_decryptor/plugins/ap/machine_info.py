@@ -4,11 +4,14 @@ AP's updates page (PAD-2128, My machines).
 AP names every download ``<code>-gamecode_<YY.MM.DD>[letter].pkg``
 (``tank-gamecode_26.07.27B.pkg``: a second build that day).  The build is
 read from that name; the game from the package (:mod:`.formats`).  The page
-links the same names, and only those are read.  Nothing is downloaded.
+links the same names, and a file comes down only when the owner presses Get
+(:mod:`...core.maker_downloads`).
 """
 
 import os
 import re
+
+from ...core.maker_downloads import address_at, note, versions
 
 PAGE = "https://americanpinball.com/support/updates/"
 
@@ -64,13 +67,20 @@ def identify(path):
     return game.key, (_version(m) if m else ())
 
 
-def parse_code_page(text):
-    newest = {}
+#: AP's own file servers
+HOSTS = ("american-pinball-software.b-cdn.net", "ap-software-2.b-cdn.net")
+
+
+def parse_code_files(text):
+    """``{game key: (version, [addresses])}``: the newest build of each game
+    the page links."""
+    found = {}
     for m in _NAME.finditer(text or ""):
         key = CODES.get(m.group(1).lower())
-        if key is None:
-            continue
-        v = _version(m)
-        if v > newest.get(key, ()):
-            newest[key] = v
-    return newest
+        if key is not None:
+            note(found, key, _version(m), address_at(text, m.start(1)))
+    return found
+
+
+def parse_code_page(text):
+    return versions(parse_code_files(text))

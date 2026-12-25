@@ -194,6 +194,7 @@ class JJPManufacturer(Manufacturer):
         # PAD-2426: a game ISO is a Clonezilla backup of the game disk
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,
+        mod_transfer=True,
         # No Text tab (PAD-2159): the game program is a native ELF sealed by
         # Sentinel LDK, string literals included, so its words can't be
         # found or patched; edata holds pictures, clips, sounds and fonts,
@@ -399,6 +400,11 @@ class JJPManufacturer(Manufacturer):
                      install_hint="apt-get install ffmpeg (in WSL)"),
     )
 
+    def version_layout(self, assets_dir):
+        """Its settings are read from a boot of the game, not from a project folder: they go over by name."""
+        from ...core.version_pairing import Layout
+        return Layout()
+
     def open_partition_image(self, path):
         from ...core.clonezilla_image import BackupImage
         return BackupImage(path, read_only=(
@@ -457,8 +463,9 @@ class JJPManufacturer(Manufacturer):
             names = sorted(os.listdir(assets_dir))
         except OSError:
             return None
+        from ...core.checksums import NON_ASSET_DIRS     # PAD's own folders: merged and shared files, builds
         roots = [os.path.join(assets_dir, n) for n in names
-                 if not n.startswith(".") and n.lower() != "system"
+                 if not n.startswith(".") and n.lower() != "system" and n not in NON_ASSET_DIRS
                  and os.path.isdir(os.path.join(assets_dir, n))]
         return roots or None
 
@@ -632,3 +639,8 @@ _machines.register_kind(
 _code_watch.register_source(
     "jjp", _machine_info.SUPPORT_PAGE, _machine_info.parse_support_page,
     pages=_machine_info.PAGES, page_words="JJP's support pages")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("jjp", _machine_info.parse_code_files,
+                          _machine_info.HOSTS)

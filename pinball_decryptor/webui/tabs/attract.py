@@ -56,11 +56,13 @@ def _sound_of(it):
     return {"sound": it.sound, "sound_label": it.sound_label(),
             "sound_missing": bool(src) and it.sound != "own" and not os.path.isfile(src)}
 
-#: PAD-2136: the page on a JJP, Spooky or Pinball Brothers card
+#: PAD-2136: the page on the card of a maker whose games carry PAD's mode runtime
 MK_INTRO = ("Put your own photos, clips and text cards in the game's attract mode. Every so often the game shows "
             "them full screen, one after another, then goes back to its own attract.")
 MK_NONE = "Pick the game's card on the Select card tab first: its attract items are kept with that game's modes."
-MK_MAKERS = {".jjp.": "Jersey Jack Pinball", ".spooky.": "Spooky", ".pb.": "Pinball Brothers"}
+#: by the name of the maker's custom modes module (AP's and DP's are copies of Spooky's, so they come first)
+MK_MAKERS = {"._proc_ap": "American Pinball", "._proc_dp": "Dutch Pinball", ".bof.": "Barrels of Fun",
+             ".jjp.": "Jersey Jack Pinball", ".spooky.": "Spooky", ".pb.": "Pinball Brothers"}
 MK_ITEM_TYPES = [("Pictures and clips", "*.png *.jpg *.jpeg *.bmp *.gif *.webp *.tif *.tiff *.mp4 *.mov *.m4v *.mkv "
                   "*.avi *.webm *.wmv *.mpg *.mpeg *.ogv"), ("All files", "*.*")]
 MK_TEXT = "YOUR WORDS HERE"
@@ -97,7 +99,7 @@ class AttractTab(TabService):
 
     # -- PAD-2136: a JJP, Spooky or Pinball Brothers card -----------------------------------------------------------
     def _mk(self):
-        """(custom modes module, title label) of the picked card when it is a JJP, Spooky or PB game, else (None, "")."""
+        """(custom modes module, title label) of the picked card when its maker's games show attract items, else (None, "")."""
         from ...plugins.jjp import maker_attract as MA
         CM = MA.maker(getattr(self.window, "current_mfr", None))
         if CM is None:
@@ -114,7 +116,7 @@ class AttractTab(TabService):
         return CM, label or ""
 
     def _mk_publish(self, error=""):
-        """Paint the maker page; False when the card is not a JJP, Spooky or PB game."""
+        """Paint the maker page; False on a maker whose games do not show them (and on Stern)."""
         from ...plugins.jjp import maker_attract as MA
         CM, label = self._mk()
         if CM is None:
@@ -143,7 +145,7 @@ class AttractTab(TabService):
         from ...plugins.jjp import maker_attract as MA
         CM, label = self._mk()
         if CM is None or not label or MA.why_not(CM, label):
-            raise ValueError("no JJP, Spooky or Pinball Brothers card picked")
+            raise ValueError("no card of a game that shows attract items picked")
         return MA, CM, label, MA.read(CM, label)
 
     def _mk_save(self, MA, CM, label, got, what="", **kw):

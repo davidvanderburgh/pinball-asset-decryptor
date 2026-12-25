@@ -115,7 +115,10 @@ class BofModesMixin:
             # PAD-2221: the mode maker's own notes on it, beside it as <name>.notes.md
             st["notes"] = MN.read_notes(MN.notes_path(BM.title_dir(self._bof_label), self._bof_file)) if self._bof_file else ""
             st["blocks"] = self._bof_blocks_state(port) if st["kind"] == "blocks" else None
-            st["video_ok"], st["video_why"], st["video"] = False, "", None
+            from ..plugins.spooky import video_modes as SV            # PAD-2358: the same runtime plays them
+            st["video_ok"], st["video_why"] = SV.can_play(self._bof_label)
+            st["video_place"] = SV.place(self._bof_label)
+            st["video"] = self._bof_video_state() if st["kind"] == "video" else None
             st["title_cfg"] = dict(BM.read_title(self._bof_label))
             st["folder"] = BM.title_dir(self._bof_label)
             st["names"] = {k: BM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
@@ -144,6 +147,44 @@ class BofModesMixin:
         names["modes"] = [m["slug"] for m in choices["modes"]]
         return {"program": prog, "choices": choices, "cpp": "",
                 "problems": BM.ms().spk().problems(prog, names, port), "code": self._bof_file[:-5]}
+
+    # ------------------------------------------------------------------ video modes (PAD-2358)
+    @rpc
+    def bof_new_video_mode(self, name="My video mode", kind=None):
+        """New video mode: the document in the title's mode folder and the .mode that plays it, opened in the Video
+        modes editor."""
+        from ..plugins.spooky import video_modes as SV
+        label = self._bof_need()
+        slug, fn = SV.new_video_mode(label, (name or "").strip() or "My video mode", kind or None)
+        self._bof_file = fn
+        self.bof_refresh()
+        self._bof_open_editor(label, slug)
+        return fn
+
+    @rpc
+    def bof_open_video(self):
+        """The open mode's video mode, in the Video modes editor."""
+        label = self._bof_need()
+        slug = BM.read_mode(label, self._bof_file).get("video_mode", "") if self._bof_file else ""
+        if not slug:
+            raise ValueError("This mode plays no video mode")
+        return self._bof_open_editor(label, slug)
+
+    def _bof_open_editor(self, label, slug):
+        vm = self.window.service("vmodes")
+        if vm is None:
+            return False
+        vm.use_bof(label)
+        vm.refresh()
+        vm.select(slug)
+        self.window.select_tab("vmodes")
+        return True
+
+    def _bof_video_state(self):
+        """The open video mode: its document's title and phases, how it was last built, the cabinet's buttons."""
+        from ..plugins.spooky import video_modes as SV
+        label = self._bof_label
+        return SV.state(label, BM.read_mode(label, self._bof_file).get("video_mode", ""))
 
     def _bof_fields(self):
         out = {}

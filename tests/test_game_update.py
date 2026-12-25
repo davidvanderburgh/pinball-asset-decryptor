@@ -98,7 +98,7 @@ def test_the_gate_runs_after_the_plan_and_before_apply_and_a_no_skips_the_build(
 
     monkeypatch.setattr(mod_port, "run_ports", run_ports)
     q = []
-    app = SimpleNamespace(msg_queue=SimpleNamespace(put=q.append), _cancel_requested=False,
+    app = SimpleNamespace(_version_layout=lambda project: None, msg_queue=SimpleNamespace(put=q.append), _cancel_requested=False,
                           _report_news=lambda *a, **kw: None, _CARD_SIZE_ENV="PAD_STERN_CARD_SIZE",
                           _apply_card_size_env=lambda *a: None, _card_size_setting=lambda: "",
                           _port_sub_runner=lambda: (lambda *a, **k: None, None, None,
@@ -142,7 +142,7 @@ def test_machines_update_starts_the_update_and_hands_the_build_to_the_write_tab(
     w = SimpleNamespace(write_upd_var=_Var(), write_assets_var=_Var(), write_output_var=_Var(),
                         write_filename_var=_Var(), select_tab=tabs.append)
 
-    def start(mid, project, card, on_built=None, on_multi=None):
+    def start(mid, project, card, on_built=None, on_multi=None, raw=None):
         started.update(mid=mid, project=project, card=card)
         on_built(str(build), "ws_new", "new.raw")
         return True
@@ -161,12 +161,13 @@ def test_machines_update_starts_the_update_and_hands_the_build_to_the_write_tab(
 
 
 def test_the_row_offers_the_update_with_newer_code():
-    # PAD-2215: shown whenever there is newer code, greyed out with the reason when it can't run
+    # PAD-2215: shown whenever there is newer code, greyed out with the reason when it can't run (PAD-2449: not on a
+    # maker whose downloads hold only what changed)
     import re
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "pinball_decryptor" / "webui" / "static" / "js"
           / "shell.js").read_text(encoding="utf-8")
-    m = re.search(r'\$\{r\.newer && r\.transfer \? html`<\$\{Button\}[^`]*disabled=\$\{r\.card_missing \|\| !!r\.update_why\}'
+    m = re.search(r'\$\{r\.newer && r\.transfer && !r\.patches \? html`<\$\{Button\}[^`]*disabled=\$\{r\.card_missing \|\| !!r\.update_why\}'
                   r'[^`]*machines_update[^`]*Update to \$\{r\.newer\}', js)
     assert m, "the Update to <newer> button on the My machines row"
 
@@ -235,7 +236,7 @@ def test_the_gates_follow_up_runs_after_the_transfer_is_applied(monkeypatch):
         got["detail"] = transfer("ws")
         return [(jobs[0], "ok", got["detail"])]
     monkeypatch.setattr(mod_port, "run_ports", run_ports)
-    app = SimpleNamespace(msg_queue=SimpleNamespace(put=lambda m: None), _cancel_requested=False,
+    app = SimpleNamespace(_version_layout=lambda project: None, msg_queue=SimpleNamespace(put=lambda m: None), _cancel_requested=False,
                           _report_news=lambda *a, **kw: None, _CARD_SIZE_ENV="PAD_STERN_CARD_SIZE",
                           _apply_card_size_env=lambda *a: None, _card_size_setting=lambda: "",
                           _port_sub_runner=lambda: (lambda *a, **k: None, None, None,

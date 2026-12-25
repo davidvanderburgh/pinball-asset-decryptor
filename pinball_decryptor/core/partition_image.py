@@ -5,7 +5,8 @@ opens a disk image (MBR with its logical partitions, GPT, or one bare ext
 filesystem with no partition table), lists its partitions, walks the ext4
 ones, previews and extracts files, and replaces one.  It can also open a disk
 image kept as a file inside a partition (*images_inside*, PAD-2386) and list
-that one's partitions beside its own, read in place.
+that one's partitions beside its own, read in place.  With *fat* (PAD-2439) it
+walks FAT partitions too; without it they are listed and stay closed.
 
 What builds on it:
 
@@ -16,6 +17,8 @@ What builds on it:
 * ``plugins/bof/explorer.py``: EROFS partitions in a BoF update.
 * ``plugins/cgc/manufacturer.py``: the game's own disk image, a file on a
   Chicago Gaming installer card.
+* ``plugins/spooky/manufacturer.py``: the FAT card a pinHeck game runs from
+  (*fat*, PAD-2439).
 
 A partition is read through a *reader*, kept by partition index.  Anything
 with these members will do (:class:`.ext4_reader.Ext4Reader` is the model):
@@ -48,6 +51,7 @@ from typing import Optional
 
 from . import rawdevice
 from .ext4_reader import S_IFDIR, S_IFLNK, S_IFMT, S_IFREG, Ext4Reader
+from .fat_fs import FatReader, is_fat
 from .longpath import ext as _lp
 
 
@@ -333,6 +337,10 @@ class FileInPartition(io.RawIOBase):
 # the image
 # ---------------------------------------------------------------------------
 
+#: why a file on a FAT partition can't be replaced here
+FAT_READ_ONLY = ("Files on a FAT card can't be replaced here. Change them on the "
+                 "Replace tabs and use Write.")
+
 #: why a file of an image inside the image can't be replaced here
 INSIDE_READ_ONLY = ("These files are inside %s, so they can't be replaced here. "
                     "Change them on the Replace tabs and use Write.")
@@ -353,14 +361,19 @@ class PartitionImage:
     *images_inside* names files that may be a disk image themselves
     ("/emmc.img").  The partitions of each one found are listed after the
     image's own, read-only, and the largest one is the ``main`` one.
+
+    *fat* also opens the FAT partitions, read-only (:mod:`.fat_fs`), and a card
+    that is one FAT filesystem with no partition table.
     """
 
     #: the game keeps its own record of every file, which a replace refreshes
     #: (:meth:`_record_writes`)
     KEEPS_RECORD = False
 
-    def __init__(self, source, logical=True, read_only="", images_inside=()):
+    def __init__(self, source, logical=True, read_only="", images_inside=(),
+                 fat=False):
         self._logical = logical
+        self._fat = fat
         self._read_only = read_only
         self._images_inside = tuple(images_inside)
         self._readers = {}                 # partition index -> reader
@@ -410,6 +423,8 @@ class PartitionImage:
         """This image opened afresh (after its blocks moved)."""
         more = ({"images_inside": self._images_inside}
                 if self._images_inside else {})
+        if self._fat:
+            more["fat"] = True
         return type(self)(self._source_path, logical=self._logical, **more)
 
     def _record_writes(self, reader, rel, data=None, src_path=None, size=None):
@@ -436,6 +451,10 @@ class PartitionImage:
         gpt = gpt_partitions(self._f)
         if gpt:
             return self._scan_gpt(gpt)
+        # Before the partition table: a FAT boot sector carries a table's
+        # signature too, and its boot code can read as partitions.
+        if self._fat and is_fat(self._f, 0):
+            return self._scan_bare_fat()
         if not mbr_partitions(self._f, logical=False) and has_ext_magic(self._f, 0):
             return self._scan_bare()
         return self._scan_mbr(mbr_partitions(self._f, self._logical))
@@ -447,6 +466,22 @@ class PartitionImage:
         return [Partition(0, 0, 0, size // SECTOR, 0, size, "ext", True,
                           "Linux (ext4)", device="Whole file",
                           read_only=self._read_only)]
+
+    def _scan_bare_fat(self):
+        """One FAT filesystem that starts at byte 0, with no partition table."""
+        size = self._f.seek(0, 2)
+        browsable, label = self._open_fat(0, 0, size)
+        return [Partition(0, 0, 0, size // SECTOR, 0, size, "fat", browsable,
+                          label, device="Whole file", read_only=FAT_READ_ONLY)]
+
+    def _open_fat(self, index, offset, size):
+        """``(browsable, label)`` of a FAT partition, its reader kept when it
+        opens."""
+        try:
+            self._readers[index] = FatReader(self._f, offset, size)
+            return True, "FAT"
+        except Exception:                            # noqa: BLE001
+            return False, "FAT (unreadable)"
 
     def _scan_gpt(self, entries):
         parts = []
@@ -461,11 +496,14 @@ class PartitionImage:
             else:
                 browsable = False
                 kind, label = sniff_label(self._f, offset)
+                if self._fat and is_fat(self._f, offset):
+                    kind = "fat"
+                    browsable, label = self._open_fat(e.index, offset, size)
             if e.name:
                 label = "%s, %s" % (e.name, label)
             parts.append(Partition(e.index, 0, e.lba_start, e.sectors, offset,
                                    size, kind, browsable, label,
-                                   read_only=self._read_only))
+                                   read_only=self._why_read_only(kind)))
         return parts
 
     def _scan_mbr(self, entries):
@@ -482,14 +520,19 @@ class PartitionImage:
                     kind, browsable, label = "ext", False, "Linux (unreadable)"
             elif ptype in _FAT_TYPES:
                 kind, browsable, label = "fat", False, "FAT (boot)"
+                if self._fat:
+                    browsable, label = self._open_fat(index, offset, size)
             elif ptype in _EXTENDED_TYPES:
                 kind, browsable, label = "extended", False, "Extended"
             else:
                 kind, browsable, label = "other", False, "0x%02X" % ptype
             parts.append(Partition(index, ptype, lba, sectors, offset, size,
                                    kind, browsable, label,
-                                   read_only=self._read_only))
+                                   read_only=self._why_read_only(kind)))
         return parts
+
+    def _why_read_only(self, kind):
+        return FAT_READ_ONLY if self._fat and kind == "fat" else self._read_only
 
     def _scan_inside(self, outer):
         """The partitions of each disk image among *images_inside*, their

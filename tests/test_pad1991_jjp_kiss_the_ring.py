@@ -58,7 +58,7 @@ def test_the_log_counts_the_mode_sounds_that_ran_to_their_end():
 def test_install_hold_also_finds_the_games_award_functions():
     c = _src()
     hold = _body(c, "static void install_hold(void)")
-    assert hold.rstrip().endswith("award_install();")
+    assert "    award_install();\n" in hold
     inst = _body(c, "static void award_install(void)\n{")
     assert "walk_dynsym_type(STT_FUNC, cb_awards)" in inst
     cb = _body(c, "static void cb_awards(")

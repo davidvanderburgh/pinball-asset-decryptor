@@ -15270,5 +15270,6 @@
 "Make {} pictures": "Créer {} images",
 "Make {} more": "En créer {} de plus",
 "Painting picture {} of {}": "Peinture de l'image {} sur {}",
-"The first time downloads the picture maker once ({}). This PC does the work, and nothing is uploaded. Four pictures take one to a few minutes and need about {} GB of free memory.": "La première fois, le créateur d'images est téléchargé une seule fois ({}). C'est ce PC qui travaille, et rien n'est envoyé. Quatre images prennent d'une à quelques minutes et demandent environ {} Go de mémoire libre."
+"The first time downloads the picture maker once ({}). This PC does the work, and nothing is uploaded. Four pictures take one to a few minutes and need about {} GB of free memory.": "La première fois, le créateur d'images est téléchargé une seule fois ({}). C'est ce PC qui travaille, et rien n'est envoyé. Quatre images prennent d'une à quelques minutes et demandent environ {} Go de mémoire libre.",
+"Uses LCM Dreamshaper v7 and ONNX Runtime by Microsoft, both under the MIT license.": "Utilise LCM Dreamshaper v7 et ONNX Runtime de Microsoft, tous deux sous licence MIT."
 }

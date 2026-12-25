@@ -35,7 +35,7 @@ OPTIONS = (
 KEYS = tuple(o["key"] for o in OPTIONS)
 #: what ticking an option's row writes
 TICKED = {"colour_blind": "red_green"}
-#: a title whose runtime has no settings page (pinHeck): the option is fixed when the update is made
+#: a title whose runtime has no settings page (pinHeck, Chicago Gaming, Pedretti): the option is fixed when the update is made
 FIXED = {
     "handicap": "Makes custom modes easier or harder for each player. Plus is easier, minus is harder.",
     "coop": "Makes games of 2 to 4 players a team game: everyone together, or players 1 and 3 against 2 and 4.",

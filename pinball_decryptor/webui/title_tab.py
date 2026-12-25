@@ -9,6 +9,10 @@ from ..core import machine_page, title_options
 from ..plugins import title_store
 
 NONE_WHY = "Pick this game's file on the Select card tab first. These options are kept with that game's custom modes."
+#: the makers whose game is the open project, not a file picked on the Select card tab
+IN_PROJECT = ("cgm", "pgm")
+NONE_PROJECT = "Open this game's project first. These options are kept with that game's custom modes."
+NONE_TITLE = "The app can't add custom modes to this game yet, and these options go on the machine with them."
 #: the options that go on the machine with no custom mode (core/staged_modes.title_extras)
 ALONE = ("colour_blind", "spoken_scores")
 NEED_MODE = "Goes on the machine together with a custom mode of your own. Make or change one on the Modes tab."
@@ -41,23 +45,27 @@ class TitleTab(TabService):
 
     def publish(self, error=""):
         maker, SM, label, card = self.title()
-        got = {"options": [], "has_page": True, "modes": 0}
+        got = {"options": [], "has_page": True, "modes": 0, "until_card": False}
+        none = ("Not for this game yet", NONE_TITLE) if card else (
+            "No game picked", NONE_PROJECT if maker in IN_PROJECT else NONE_WHY)
         if label:
             try:
                 from ..core import staged_modes
                 cfg, MJ = SM.read_title(label), title_store.checker()
                 engine = title_store.engine(maker, label)
-                # parity: pinHeck's own board draws the screen, and its runtime has no settings page
+                # parity: no page on pinHeck (its own board draws the screen), nor on Chicago Gaming and Pedretti
+                # (our code cannot draw on their screen or read their flipper buttons)
                 has = maker == "jjp" or machine_page.has_page(engine)
                 got = {"options": title_options.offered(MJ, title_store.form(maker, label), cfg, has),
-                       "has_page": has, "modes": len(staged_modes.staged(
-                           SM, label, examples=maker + "_modes" in staged_modes.PACKS_EXAMPLES))}
+                       "has_page": has, "until_card": machine_page.until_card(engine), "modes": len(staged_modes.staged(
+                           SM, label, examples=title_store.cap(maker) in staged_modes.PACKS_EXAMPLES))}
                 for o in got["options"]:                    # a build with no mode in it carries only these two
                     o["note"] = "" if got["modes"] or not o["on"] or o["key"] in ALONE else NEED_MODE
                 got.update(self.extra(maker, SM, label, cfg, engine))
             except Exception as e:                          # noqa: BLE001 - the tab says it instead of staying blank
                 error = error or "Could not read this game's options: %s" % e
-        self.set(label=label, card_name=os.path.basename(card or ""), none_why=NONE_WHY, error=error, **got)
+        self.set(label=label, card_name=os.path.basename(card or ""), none_title=none[0], none_why=none[1],
+                 error=error, **got)
 
     def put_option(self, key, value):
         """One option set ("" = off) and saved at once; the Modes tab's page shows the same file."""

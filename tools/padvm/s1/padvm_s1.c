@@ -385,10 +385,9 @@ static uint8_t shades[VMD_W * VMD_H];
 
 #include "padrules_s1.h"          /* PAD-2162: custom modes */
 
-#if S1_PDI_PACK
 /* the DMD's 4 bit-planes of 128 x 32 (plane p: 512 bytes, a dot's bit 7 - x % 8 of byte x / 8 of its row), as the
  * display thread writes g_display_packed to /dev/dmd and tools/spike1_emu/s1dmd.py reads it back */
-static void own_pack4(const uint8_t *sh, uint8_t *dst)
+__attribute__((unused)) static void own_pack4(const uint8_t *sh, uint8_t *dst)
 {
     memset(dst, 0, 2048);
     for (int i = 0; i < VMD_W * VMD_H; i++)
@@ -396,6 +395,7 @@ static void own_pack4(const uint8_t *sh, uint8_t *dst)
             if (sh[i] >> p & 1) dst[p * 512 + (i >> 3)] |= (uint8_t)(0x80 >> (i & 7));
 }
 
+#if S1_PDI_PACK
 void pad_show_pdi(unsigned a, unsigned b)
 {
     static int ready;
@@ -439,6 +439,17 @@ void pad_pack4(unsigned char *src, unsigned char *dst)
 }
 #endif
 
+/* the display thread sending the packed picture to the panel, 60 times a second (its write alone, with custom modes in):
+ * the settings page goes out in the picture's place while it is open, and the game's own buffers are never touched */
+int pad_panel_write(int fd, const void *buf, unsigned n)
+{
+    static uint8_t sh[VMD_W * VMD_H], out[4096];
+    if (n < 2048 || n > sizeof out || !s1r_page(sh)) return g_write(fd, buf, n);
+    memcpy(out, buf, n);
+    own_pack4(sh, out);              /* not the game's packer: that one writes the game's stored picture whatever dst is */
+    return g_write(fd, out, n);
+}
+
 /* a node board's switch bytes: the play's levels and presses, its buttons handed on open while it runs */
 void pad_update_inputs(unsigned char node, const unsigned char *b)
 {
@@ -471,6 +482,7 @@ void pad_update_inputs(unsigned char node, const unsigned char *b)
             g_inputs(node, copy);
             return;
         }
+        if (s1r_keeps(node, b, copy)) { g_inputs(node, copy); return; }      /* PAD-2450: the settings page is open */
     }
     g_inputs(node, b);
 }

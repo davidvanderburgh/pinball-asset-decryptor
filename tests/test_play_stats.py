@@ -306,6 +306,22 @@ def test_names_the_owner_gives(store):
     assert not (store.dir / MH.PLAYERS).exists()
 
 
+def test_a_name_typed_on_the_phone_is_who_played(store):
+    """PAD-2467: a typed name is a person as it is, with initials of its own in every other game too; initials that went
+    with two people's names are nobody's."""
+    store(head() + game(1000, who(1010, 1, F.PLAYER_NAME, 'Ann') + up(1020, 1) + hit(MADE, 5000) + up(20000, 2)
+                        + who(20010, 2, F.PLAYER_NAME, 'Zo\u00eb') + hit(MADE, 25000), hi=61000)
+          + who(65000, 1, F.PLAYER_INITIALS, 'aqz') + who(66000, 2, F.PLAYER_INITIALS, 'zoe'))
+    names = lambda: [[n for _, n in g['who']] for g in P.page_state('id-test')['trend']]
+    assert names() == [['Ann', 'Zo\u00eb']]
+    store(head() + game(1000, hit(MADE, 5000), hi=61000) + who(65000, 1, F.PLAYER_INITIALS, 'AQZ'), start=START + 9000)
+    store(head() + game(1000, who(1010, 1, F.PLAYER_NAME, 'ANN') + hit(MADE, 5000), hi=61000), start=START + 18000)
+    assert sorted(n[0].casefold() for n in names()) == ['ann'] * 3
+    store(head() + game(1000, who(1010, 1, F.PLAYER_NAME, 'Ann') + hit(MADE, 5000), hi=61000)
+          + who(65000, 1, F.PLAYER_INITIALS, 'BOB'), start=START + 27000)
+    assert ['AQZ'] in names() and names()[0][0] == 'Ann'
+
+
 def test_a_login_without_initials_gets_a_number_and_an_old_game_no_name(store):
     store(head() + game(1000, who(1010, 1, F.PLAYER_LOGIN, LOGIN), hi=61000))
     store(head(start=START + 9000) + game(1000, b'', hi=61000, unix=START + 9001), start=START + 9000)

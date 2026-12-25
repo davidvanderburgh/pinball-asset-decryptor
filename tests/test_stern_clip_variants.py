@@ -96,8 +96,6 @@ def test_clips_cfg_is_one_tab_separated_line_per_slot():
 
 #: PAD-723: the shipped builds whose port gives the runtime no way to hook the game's ask for a clip
 NO_ROUTE = {"turtles_pro-1.58"}
-# PAD-2150: AC/DC Remastered's port carries its cabinet lights and song shows, no clip lines
-NO_ROUTE_A64 = {"ac_dc_remastered-0.87"}
 
 
 def test_every_build_with_a_route_offers_random_clips():
@@ -106,10 +104,6 @@ def test_every_build_with_a_route_offers_random_clips():
     seen = set()
     for prof in MP.profiles().values():
         key = CV.title_key(prof)
-        if prof.arch == "a64" and key in NO_ROUTE_A64:
-            assert CV.title_refusal(prof) == CV.NO_ROUTE % prof.label
-            seen.add(key)
-            continue
         if prof.arch == "a64":
             # PAD-1323: a Spike 3 port with the clip v2 lines (Star Wars ELG's, PAD-1284) has the surface
             # route with no string_new (the 64-bit runtime builds the name); PAD-1380: every drafted Spike 3 port
@@ -122,7 +116,7 @@ def test_every_build_with_a_route_offers_random_clips():
         else:
             assert CV.route_of(prof) in ("clip_play", "surface", "layer"), key
             assert CV.title_refusal(prof) == "", key
-    assert seen == NO_ROUTE | NO_ROUTE_A64
+    assert seen == NO_ROUTE
     assert CV.route_of(MP.profile_for_card("godzilla_pro", "1.16")) == "clip_play"
     assert CV.route_of(MP.profile_for_card("venom_pro", "1.07")) == "surface"
 

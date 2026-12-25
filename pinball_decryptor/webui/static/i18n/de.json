@@ -15429,5 +15429,7 @@
 "{} It is on the list all the same. Test it again when it is on.": "{} Es steht trotzdem auf der Liste. Testen Sie es erneut, wenn es an ist.",
 "{} answers: {} LEDs, WLED {}.": "{} antwortet: {} LEDs, WLED {}.",
 "{} is already on the list.": "{} steht schon auf der Liste.",
-"{} is not a full address. It has four numbers, like {}.": "{} ist keine vollständige Adresse. Sie besteht aus vier Zahlen, etwa {}."
+"{} is not a full address. It has four numbers, like {}.": "{} ist keine vollständige Adresse. Sie besteht aus vier Zahlen, etwa {}.",
+"**Minutes a day** is an option. Once that many minutes are played, a game needs the PIN until the next day. {} is no limit, and games started with the PIN don't count.": "**Minuten pro Tag** ist eine Option. Sind so viele Minuten gespielt, braucht ein Spiel bis zum nächsten Tag die PIN. {} heißt keine Grenze, und mit der PIN gestartete Spiele zählen nicht mit.",
+"**Play Times** sets the hours the machine can be played. Pick the two times and a PIN of four digits beside it, put it in the menu, then Write. On the machine, set **PLAY TIMES** to On in the operator menu (it is Off by default).": "**Play Times** legt fest, zu welchen Zeiten an der Maschine gespielt werden kann. Wählen Sie daneben die beiden Uhrzeiten und eine vierstellige PIN, nehmen Sie die Zeile ins Menü auf und klicken Sie auf Write. Stellen Sie dann an der Maschine im Betreibermenü **PLAY TIMES** auf On (standardmäßig Off)."
 }

@@ -25040,9 +25040,13 @@ static int sg_ball_waits(void)
 static pm_reg (*sg_add_game)(pm_reg, pm_reg, pm_reg, pm_reg);
 static pm_reg (*sg_launch_game)(pm_reg, pm_reg, pm_reg, pm_reg);
 
+static int lock_wanted(void);
+static int lock_holds_add(void);               /* PAD-2470: nor does a player join after closing time */
+
 static int sg_holds_add(void)
 {
     static unsigned said;
+    if (lock_holds_add()) return 1;
     if (og.owner && og.no_join && pm_in_game()) {           /* PAD-2200: the whole game's mode takes no more players */
         static unsigned nj;
         if (nj < 8 && ++nj) say("own game: %s - the game's add a player held back (a Start in its game)", og.who);
@@ -33007,15 +33011,21 @@ static int coop_wanted(void)
 }
 
 /* at the gate, after co-op's (which wraps the add itself when it is on) */
-static void sg_arm(void)
+static void sg_add_hook(void)
 {
-    struct site *a = site("coop_add_player"), *l = site("ball_launch");
-    int k, holds = 0, fires = 0;
-    if (!n_in) return;
-    if (a && a->ok && fn("coop_add_player") && !coop.on
+    struct site *a = site("coop_add_player");
+    if (a && a->ok && fn("coop_add_player") && !coop.on && !sg_add_game
         && !(sg_add_game = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(fn("coop_add_player"),
                                                                                          (void *)sg_add_wrap)))
         say("screen game: the game's add a player could not be wrapped - a Start may add one");
+}
+
+static void sg_arm(void)
+{
+    struct site *l = site("ball_launch");
+    int k, holds = 0, fires = 0;
+    if (n_in || lock_wanted()) sg_add_hook();  /* PAD-2470: no player joins after closing time */
+    if (!n_in) return;
     if (l && l->ok && fn("ball_launch")
         && !(sg_launch_game = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))hook_wrap(fn("ball_launch"),
                                                                                             (void *)sg_launch_wrap)))
@@ -48600,7 +48610,7 @@ static struct {
     volatile unsigned rev;                   /* the panel changed */
     unsigned drawn, day, used, saved;        /* rev on the glass; yyyymmdd, seconds used, seconds in the file */
     unsigned long looked, counted, over_ms;
-    int door_shut, said_draw;
+    int door_shut, said_draw, set, fnt;      /* the panel's pictures and font, while it is open */
     volatile unsigned char *volatile put;    /* an old drain's level byte to put back, and what it read */
     volatile unsigned char put_v;
     volatile unsigned put_id;
@@ -48648,6 +48658,61 @@ static int lock_refuses(void)
     if (!lock.edges || !lock.why || lock.pass) return 0;
     say("play times: a game start refused - %s", lock.why == LOCK_HOURS ? "outside the hours" : "today's minutes are used");
     return 1;
+}
+
+/* no player joins a running game while the machine is locked: some games hear Start from a cabinet button table of
+ * their own as well, past the switch drain (Godzilla's 0x366fdc) */
+static int lock_holds_add(void)
+{
+    static int said;
+    if (!lock.edges || !lock.why || lock.pass || !pm_in_game()) return 0;
+    if (said < 8 && ++said) say("play times: no player is added after closing time");
+    return 1;
+}
+
+/* A Start in a running game asks "may another player join?" first, then takes the credit, then adds the player
+ * (Godzilla LE 1.17: 0x3dd660, 0x3ec6f8, 0x3dd69c). Refusing only the last one costs the player a credit, so the
+ * question is what we answer. It has no site of its own: on all 53 Spike 2 and 9 Spike 3 builds read it is the short
+ * function 15 (64-bit: 16) words before `site coop_add_player`, and opens by reading the same "most players" setting
+ * through the same getter. All of that is checked here; anything else is left alone (sg_add_wrap still refuses). */
+static pm_reg (*lock_join_game)(pm_reg, pm_reg, pm_reg, pm_reg);
+
+static pm_reg lock_join_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
+{
+    return lock_holds_add() ? 0u : lock_join_game(r0, r1, r2, r3);
+}
+
+/* the words of the question's opening and of the add's (its second word from the port: the first may be hooked) */
+static int lock_join_is(const unsigned *q, const unsigned *add, unsigned add_w1, int wide)
+{
+    unsigned a, b;
+    if (wide) {                               /* mov w0, #id ; str x30, [sp, #-16]! ; bl get  ..  bl get at add + 5 */
+        if (q[0] != add_w1 || (q[0] & 0xFFE0001Fu) != 0x52800000u || q[1] != 0xF81F0FFEu) return 0;
+        if ((q[2] >> 26) != 0x25u || (add[5] >> 26) != 0x25u) return 0;
+        a = q[2] + (unsigned)(&q[2] - q);
+        b = add[5] + (unsigned)(&add[5] - q);
+        return !((a ^ b) & 0x03FFFFFFu);
+    }
+    if (q[0] != 0xE92D4008u || q[1] != add_w1 || (q[1] & 0xFFFFF000u) != 0xE3A00000u) return 0;
+    if ((q[2] >> 24) != 0xEBu || (add[2] >> 24) != 0xEBu) return 0;
+    a = q[2] + (unsigned)(&q[2] - q);         /* push {r3, lr} ; mov r0, #id ; bl get  ..  bl get at add + 2 */
+    b = add[2] + (unsigned)(&add[2] - q);
+    return !((a ^ b) & 0x00FFFFFFu);
+}
+
+static void lock_join_arm(void)
+{
+    struct site *a = site("coop_add_player");
+    int wide = sizeof(void *) == 8;
+    const unsigned *add, *q;
+    if (!lock.row || lock_join_game || !a || !a->ok) return;
+    add = (const unsigned *)(unsigned long)a->addr;
+    q = add - (wide ? 16 : 15);
+    if (lock_join_is(q, add, a->w1, wide))
+        lock_join_game = (pm_reg (*)(pm_reg, pm_reg, pm_reg, pm_reg))
+            hook_wrap(a->addr - (wide ? 64 : 60), (void *)lock_join_wrap);
+    say("play times: %s", lock_join_game ? "a Start in a game after closing time takes no credit"
+                                         : "the game's \"may a player join\" could not be wrapped");
 }
 
 static void lock_ask(int on, const char *why)
@@ -48721,7 +48786,7 @@ static void lock_time_text(char *out, unsigned cap, const char *a, int m, const 
 static void lock_draw(void)
 {
     char when[64], d[2] = { 0, 0 };
-    int set, fnt, k, at = lock.at, drew = 0;
+    int fnt, k, at = lock.at, drew = 0;
     float x;
     if (lock.why == LOCK_USED && lock.open == lock.close)
         str_copy(when, sizeof when, "You can play again tomorrow", sizeof when - 1);
@@ -48731,8 +48796,11 @@ static void lock_draw(void)
         lock_time_text(when, sizeof when, "You can play again at ", lock.open, "");
     lock_as(1);
     lock_live = 1;
-    set = pm_gfx_load(lock.gfx);
-    fnt = set ? pm_gfx_font(set, 0) : 0;
+    if (!lock.set) {                             /* once an opening: every load is another set held */
+        lock.set = pm_gfx_load(lock.gfx);
+        lock.fnt = lock.set ? pm_gfx_font(lock.set, 0) : 0;
+    }
+    fnt = lock.fnt;
     if (fnt && pm_gfx_begin()) {
         pm_gfx_box(240.0f, 170.0f, 880.0f, 440.0f, 0xffc828u, 1.0f, 0);
         pm_gfx_box(244.0f, 174.0f, 872.0f, 432.0f, 0x10141cu, 1.0f, 1);
@@ -48758,7 +48826,7 @@ static void lock_draw(void)
     }
     lock_as(0);
     if (!drew) {
-        lock_live = 0;
+        lock_live = lock.set = lock.fnt = 0;
         if (!lock.said_draw++) say("play times: the PIN panel cannot be drawn on this game - the PIN still works");
     }
 }
@@ -48866,7 +48934,7 @@ static void lock_tick(void)
             lock.rev++;
         }
     }
-    if (!lock.asking) { lock_live = 0; return; }
+    if (!lock.asking) { lock_live = lock.set = lock.fnt = 0; return; }
     if (lock.rev != lock.drawn || (lock_live && gfx_drawer != &lock_owner)) {
         lock.drawn = lock.rev;
         lock_draw();
@@ -49045,11 +49113,13 @@ static void pad_mode_start(void)
     icn_arm();                                /* PAD-2389: nor does saying that Insider Connected is off */
     quiet_arm();                              /* PAD-2339: nor do the quiet hours (after mset_arm: their row may be shared) */
     lock_arm();                               /* PAD-2470: nor do the play times (after mset_arm, as the quiet hours) */
+    lock_join_arm();                          /* before co-op wraps the add a player next to it */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
          || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()
          || quiet_cfg_only() || lock_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
+        if (lock_wanted()) sg_add_hook();     /* PAD-2470: no player joins after closing time */
         say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
@@ -49109,6 +49179,7 @@ static void pad_mode_start(void)
         return;
     }
     if (!insider_arm()) {                     /* no score gate, no modes: see insider_arm */
+        if (lock_wanted()) sg_add_hook();
         if ((dex_wanted() || icn.on || quiet_wanted() || lock_wanted()) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
                                                                 * the pools already pick, still get their names */
             say("species: none added or made catchable - the game's tick could not be hooked");

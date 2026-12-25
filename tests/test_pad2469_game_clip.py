@@ -405,3 +405,13 @@ def test_a_spooky_clip_keeps_sound_score_and_lights_and_leaves_nothing_behind():
         assert "PAD_TRACE_SCORES" in text and "[score] " in text, rel
     for rel in (("run_game.sh",), ("proc", "run_game.sh")):
         assert "SPK_CLIP" in _read(*rel) and "clip_sound " in _read(*rel)
+
+
+def test_the_video_calls_every_makers_game_by_its_name():
+    from types import SimpleNamespace as G
+    from pinball_decryptor.webui.emulate_jjp_replay import JJPReplayMixin
+    from pinball_decryptor.webui.emulate_replay import MachineReplayMixin, SpookyMachineReplayMixin
+    assert MachineReplayMixin._clip_name(G(title="godzilla_le")) == "Godzilla LE"
+    assert JJPReplayMixin._clip_name(G(title="GunsNRoses")) == "Guns N' Roses"
+    assert SpookyMachineReplayMixin._clip_name(G(title="bj")) == "Beetlejuice"
+    assert SpookyMachineReplayMixin._clip_name(G(title="ac")) == "Alice Cooper's Nightmare Castle"

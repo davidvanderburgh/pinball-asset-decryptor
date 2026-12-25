@@ -584,6 +584,11 @@ class SpookyMachineReplayMixin(MachineReplayMixin):
               (r"did not start", "The game did not start on the rig."),
               (r"no rig of its own", "No rig is free. Stop a run on another rig and try again."))
 
+    @staticmethod
+    def _clip_name(g):
+        from . import emulate_spooky_core as spk
+        return next((name for name, key, _files in spk.SUPPORTED if key == g.title), g.title)
+
     def _mr_ask(self):
         return self.window.ask_open("emulate_machine_logs", "Pick the logs from the machine's USB stick",
                                     [("USB stick logs", "info.txt pad_input_trace *.zip"), ("All files", "*.*")])

@@ -163,6 +163,10 @@ class JJPReplayMixin(ClipMixin):
     def mreplay_start(self):
         return False if self._clip_busy() else self._mr_begin()
 
+    @staticmethod
+    def _clip_name(g):
+        return CM.GAME_NAMES.get(g.title, g.title)
+
     def _clip_begin(self, cut):
         return self._mr_begin()
 

@@ -208,6 +208,10 @@ This works on Stern Spike 2, on Windows and Linux.
 - **Replay a machine game** takes a game played on the real machine and plays it again in the emulator. Pick the Grab logs zip, the game and the card, then press Start replay.
 - **It runs on a free rig, muted.** You can pause, change the speed, jump or stop while it plays.
 - **At the end it compares the two games.** It checks the mode logs and the score at each ball end and at game over, and names an extra ball end if there was one.
+- **Save a video** makes one .mp4 of the game, ready to share: the game's screen, its playfield lights, the score as it changes, and the sound. Pick the best ball, the whole game, one ball or a part you type in, then press Save a video. The best ball is the one that scored the most.
+- **The video plays the game again out of sight.** The app says about how long that takes, and you can stop it. If the replay scores differently from the machine, a note under the video says so.
+- **From a Game timeline**, press Save a video to open that game here.
+- This works on Stern Spike 2 and Spike 3, Jersey Jack and Spooky. A Jersey Jack game needs its USB key plugged in.
 
 ### Watch a recorded game
 

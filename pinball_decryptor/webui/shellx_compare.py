@@ -22,9 +22,9 @@ TITLE = "Compare projects"
 SETTING = "compare_projects"
 #: why Scenes and Themes cannot be ticked
 NO_SCENES = "This project has no scenes that can be compared."
-#: and the service menu and modes, on a game without them
-NO_MENU = "PAD can only compare these on Stern Spike 2 projects."
-NEEDS_SCENES = {"scenes": NO_SCENES, "themes": NO_SCENES, "service": NO_MENU, "modes": NO_MENU}
+STERN_SCENES = "PAD can only compare the scenes of Stern Spike 2 and Spike 3 projects."
+#: and modes
+SHARED_MODES = "PAD keeps one set of modes for this game. Every project of the game has the same ones."
 
 #: the window's fields -> what the folder picker is called
 FIELDS = {"there": "Project To Compare (B)",
@@ -84,6 +84,7 @@ class CompareMixin:
 
     _cmp = None
     _cmp_open = False
+    _cmp_maker = ""                                     # whose game the open project is of
     _cmp_undo = None                                    # the last merge, while its project stays open
     _cmp_tmp = None                                     # (pack file, its stamp, temporary folder, its opened folder)
 
@@ -92,19 +93,28 @@ class CompareMixin:
         self.set(compare=None)
 
     def _cmp_folders(self):
-        from ..core import project_registry
-        return [e["folder"] for e in project_registry.entries(self._settings())
-                if os.path.isdir(os.path.join(e["folder"], "images"))]
+        """The other projects of the open one's maker."""
+        from ..core import project_layout, project_registry
+        out, mine = [], self._cmp_maker
+        for e in project_registry.entries(self._settings()):
+            project_layout.remember(e["folder"], e.get("manufacturer"))
+            if project_layout.Layout(e["folder"]).maker == mine and os.path.isdir(e["folder"]):
+                out.append(e["folder"])
+        return out
 
     @rpc
     def compare_open(self):
         """The window's first look; None (and a box saying why) without a project."""
-        from ..core import project_compare as pc, project_pack
+        from ..core import project_compare as pc, project_layout, project_pack
         from ..plugins.stern import scene_edit
         here = os.path.normpath(self._active_folder() or "")
-        if here == "." or not os.path.isdir(os.path.join(here, "images")):
-            compat.messagebox.showinfo(TITLE, "This project has no extracted pictures or scenes to compare.")
+        if here != ".":
+            project_layout.remember(here, getattr(getattr(self.app, "_current_mfr", None), "key", ""))
+        layout = project_layout.Layout(here)
+        if here == "." or not off_loop(self.ctx, layout.comparable):
+            compat.messagebox.showinfo(TITLE, "This project has nothing extracted that can be compared.")
             return None
+        self._cmp_maker = layout.maker
         last = self._settings().get(SETTING)
         last = last if isinstance(last, dict) else {}
         folders = off_loop(self.ctx, self._cmp_folders)
@@ -112,15 +122,18 @@ class CompareMixin:
         if not (os.path.isdir(there) or project_pack.is_pack(there)) or os.path.normcase(there) == os.path.normcase(here):
             there = ""
         self._cmp, self._cmp_open = None, True
-        # Pictures compare on every maker's project. Scenes and themes are read from the scene list a Spike extract
-        # writes; the Godot scenes of BoF and Looney Tunes are another format.
-        # parity: scenes, themes, options and modes are read in the form a Spike 2 project keeps them
-        scenes = bool(off_loop(self.ctx, lambda: scene_edit.trees_of(here)))
+        # Pictures, text, videos, sounds and options compare on every maker's project.
+        no = {}
+        if not off_loop(self.ctx, lambda: scene_edit.trees_of(here)):
+            # parity: only a Stern extract writes the scene list these read; Godot and Unity scenes are another format
+            no["scenes"] = no["themes"] = NO_SCENES if layout.maker == project_layout.STERN else STERN_SCENES
+        # parity: the other makers' modes are kept per game in the app, so every project of a game has the same ones
+        if not layout.listed:
+            no["modes"] = SHARED_MODES
         self.set(compare={
             "here": here, "there": there, "stock_here": "", "stock_there": "",
             "recent": [f for f in folders if os.path.normcase(f) != os.path.normcase(here)][:12],
-            "kinds": [{"key": k, "label": label, "ready": ready and (scenes or k not in NEEDS_SCENES),
-                       "why": "" if scenes else NEEDS_SCENES.get(k, "")}
+            "kinds": [{"key": k, "label": label, "ready": ready and k not in no, "why": no.get(k, "")}
                       for k, label, ready in pc.KINDS],
             "result": None, "pack": None, "undo": self._cmp_undo_name(here)})
         self._cmp_stock(("here", "there"))
@@ -500,7 +513,7 @@ class CompareMixin:
                         for i, why in list(out["left"].items())[:8])))
                 if len(out["left"]) > 8:
                     said[-1] += "\nand %d more" % (len(out["left"]) - 8)
-            said.append("It goes on the card at the next Write.")
+            said.append("The next Write puts it in the game.")
             compat.messagebox.showinfo(TITLE, "\n\n".join(said))
 
         self._start_job(TITLE, "Merging into Project A...", work, done)

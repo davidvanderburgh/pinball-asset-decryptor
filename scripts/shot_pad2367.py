@@ -63,7 +63,7 @@ def shoot(out, prefix, maker, at, values, name):
             page.screenshot(path=os.path.join(out, "%s_%s_%s.png" % (prefix, name, maker)))
             if os.environ.get("PAD_SHOT_VIDEO"):         # PAD-2492: New video mode by its button, the row it makes, its page
                 page.get_by_text("New video mode", exact=True).click()
-                page.keyboard.type("Dive")
+                page.get_by_placeholder("Its name").fill("Dive")
                 page.keyboard.press("Enter")
                 time.sleep(6)
                 page.screenshot(path=os.path.join(out, "%s_%s_%s_editor.png" % (prefix, name, maker)))

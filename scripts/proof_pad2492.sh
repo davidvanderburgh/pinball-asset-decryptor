@@ -87,7 +87,8 @@ seed() {    # the operator's saved Music Mode row (musicmode or music_mode, by r
             printf 'musicmode = %s\nmusic_mode = %s\n' "$MM" "$MM" >> "$1/pad_settings.cfg"; chmod 666 "$1/pad_settings.cfg"; }
     for k in $(seq 1 2400); do
         case $KIND in
-            ap|rm|dp) g=$(game_dir); [ -n "$g" ] && [ -d "$g" ] && { [ -d "$g/config" ] && g=$g/config; put "$g"; } ;;
+            ap|rm|dp) g=$(game_dir)      # only a folder this run made: the last run's is being deleted
+                [ -n "$g" ] && [ "$(stat -c %W "$g" 2>/dev/null || echo 0)" -ge "$T0" ] && { [ -d "$g/config" ] && g=$g/config; put "$g"; } ;;
             pb) [ -d "$PB_RIG/vm" ] && put "$PB_RIG/vm" ;;
             unity|bof) [ -d "$STORE/$TK/game" ] && put "$STORE/$TK/game"      # Halloween keeps its settings in /game
                 while read -r d; do put "$d"; done < <(find "$STORE" -maxdepth 8 -type d \( -path "*/app_userdata/*" -o -path "*/unity3d/*/*" \) -prune 2>/dev/null) ;;

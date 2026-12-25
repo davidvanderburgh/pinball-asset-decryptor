@@ -51,8 +51,9 @@ function drawScores(game) {
   const box = $("scores");
   const live = !!(game && game.playing && game.scores.length);
   const scores = live ? game.scores : (game && game.last) || [];
+  const names = (game && game.names) || [];
   const minutes = game ? Math.floor(game.silent / 60) : 0;
-  const now = JSON.stringify([live, scores, game && game.player, game && game.ball, live && minutes >= 2 && minutes]);
+  const now = JSON.stringify([live, scores, names, game && game.player, game && game.ball, live && minutes >= 2 && minutes]);
   if (now === drawn) return;
   drawn = now;
   box.replaceChildren(node("h2", "", !scores.length || live ? t("Scores") : t("Last game")));
@@ -62,7 +63,7 @@ function drawScores(game) {
   scores.forEach((score, i) => {
     const up = live && game.player === i + 1;
     const row = node("div", up ? "player up" : "player");
-    const who = node("div", "who", t("Player {}", i + 1));
+    const who = node("div", "who", names[i] || t("Player {}", i + 1));
     if (up) who.append(node("small", "", game.ball ? t("Ball {}", game.ball) : t("Up now")));
     const moved = live && before[i] !== undefined && before[i] !== score;
     row.append(who, node("div", moved ? "score moved" : "score", digits(score)));
@@ -72,6 +73,51 @@ function drawScores(game) {
     box.append(node("p", "help", t("Last heard from the machine {} min ago", minutes)));
   }
   before = live ? scores : [];
+}
+
+// ---------------------------------------------------------------- who plays
+const boxes = [1, 2, 3, 4].map((n) => {
+  const label = node("label", "", t("Player {}", n)), box = node("input");
+  Object.assign(box, { type: "text", maxLength: 24, spellcheck: false, autocomplete: "off", enterKeyHint: n < 4 ? "next" : "done" });
+  box.setAttribute("autocapitalize", "words");
+  box.addEventListener("input", () => { typing = true; $("names-note").textContent = namesNote; });
+  box.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing || n === 4) return;
+    e.preventDefault();
+    boxes[n].focus();
+  });
+  label.append(box);
+  $("names-boxes").append(label);
+  return box;
+});
+let typing = false, saving = false, namesNote = "";
+
+function drawNames(names) {
+  const note = names.note || t("The machine shows and says each name when that player's turn starts.");
+  if (note !== namesNote) {
+    namesNote = note;
+    $("names-note").textContent = note;
+  }
+  // what is being typed here stays; else the boxes follow what another phone saved
+  if (!typing && !saving) boxes.forEach((box, i) => { if (box.value !== (names.names[i] || "")) box.value = names.names[i] || ""; });
+}
+
+async function saveNames() {
+  if (saving) return;
+  saving = true;
+  let text = t("The names could not be saved.");
+  const sent = boxes.map((box) => box.value);
+  try {
+    const got = await (await ask("/p/names", { names: sent })).json();
+    if (got.ok) {
+      // more was typed while this was on its way: that is not saved yet
+      typing = boxes.some((box, i) => box.value !== sent[i]);
+      if (!typing) boxes.forEach((box, i) => { box.value = got.names[i] || ""; });
+      text = t("Saved.") + " " + namesNote;
+    }
+  } catch { /* said below */ }
+  saving = false;
+  $("names-note").textContent = text;
 }
 
 // ---------------------------------------------------------------- the machine's screen
@@ -159,9 +205,11 @@ function draw(state) {
   const game = state.scores;
   say("modes", game && game.modes.join(", "));
   $("scores").hidden = !state.parts.scores;
+  $("names").hidden = !state.parts.scores;
   $("screen").hidden = !state.parts.screen;
   $("buttons").hidden = !state.parts.buttons;
   drawScores(game);
+  drawNames(state.names);
   drawButtons(state.parts.buttons ? state.buttons : []);
   if (!state.parts.screen && watching) screenOff("");
   say("note", state.note);
@@ -198,6 +246,11 @@ async function tick() {
   }
 }
 
+$("names-title").textContent = t("Player names");
+$("names-save").textContent = t("Save the names");
+$("names-clear").textContent = t("Clear");
+$("names-form").addEventListener("submit", (e) => { e.preventDefault(); document.activeElement.blur(); saveNames(); });
+$("names-clear").addEventListener("click", () => { boxes.forEach((box) => { box.value = ""; }); saveNames(); });
 $("screen-title").textContent = t("Machine screen");
 $("screen-button").textContent = t("Show the screen");
 $("screen-help").textContent = t("The screen takes much of the machine's Wi-Fi, so hide it during a game that matters.");

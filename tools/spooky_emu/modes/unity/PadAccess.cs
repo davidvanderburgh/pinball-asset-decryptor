@@ -220,6 +220,8 @@ public static class PadAccess {
         endP = player + 1; endS = score;
     }
 
+    public static bool Speaking { get { return q.Count > 0 || PadTime.Now < busyTo; } }      // PAD-2467
+
     static void Say(int p0, int p1, string why) {
         if (q.Count > 0) return;
         var w = new List<int>();

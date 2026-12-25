@@ -1502,6 +1502,7 @@ def feed_into(result, game_elf, scratch, url, only, online_setting=0, lights=Non
                                               else " (this game's Insider logins are not known: the reports name none)"))
     if live:                                        # PAD-1575
         result.lines.append("score feed: and while a game is played, its events (balls, players, scores, modes)")
+        _names_font(result, scratch)
     return result
 
 
@@ -1849,6 +1850,23 @@ def access_into(result, game_elf, scratch, access, only=False):
     return result
 
 
+def _names_font(result, scratch):
+    """PAD-2467: the letters the players' names are shown in at each turn (the captions' own), beside the runtime;
+    without them the names are only spoken."""
+    from . import captions as CAP
+    files = list(getattr(result, "asset_files", None) or ())
+    if any(n == CAP.FONT_NAME for n, _ in files):
+        return
+    font = os.path.join(scratch, CAP.FONT_NAME)
+    try:
+        CAP.write_font(font)
+    except Exception as e:                              # noqa: BLE001 - never fails a build
+        result.lines.append("player names: spoken only - %s" % str(e).rstrip("."))
+        return
+    result.asset_files = files + [(CAP.FONT_NAME, font)]
+    result.lines.append("player names: typed on the phone, shown and spoken at each turn")
+
+
 def _captions_into(result, scratch, rows, setting):
     """PAD-2337: ``captions.cfg`` and its letters beside the runtime; the rows, or ``{}`` when they could not be made
     (the card is written without captions, and a line says so)."""
@@ -1862,7 +1880,8 @@ def _captions_into(result, scratch, rows, setting):
     except Exception as e:                              # noqa: BLE001 - never fails a build
         result.lines.append("captions: left out - %s" % str(e).rstrip("."))
         return {}
-    result.asset_files = list(getattr(result, "asset_files", None) or ()) + [(CAP.CFG_NAME, cfg), (CAP.FONT_NAME, font)]
+    result.asset_files = [f for f in getattr(result, "asset_files", None) or () if f[0] != CAP.FONT_NAME] + [
+        (CAP.CFG_NAME, cfg), (CAP.FONT_NAME, font)]
     result.lines.append("captions: the words of %d recordings, %s" % (
         text.count("\n"), "switched in the service menu (CAPTIONS), Off by default" if setting
         else "always on (no CAPTIONS row in the service menu)"))

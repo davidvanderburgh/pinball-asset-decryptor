@@ -256,6 +256,7 @@ CORE_ROWS = [
     ("Mode boards", _mode_boards),
     ("Room lights", _core("room_lights")),      # PAD-2465 Stern Spike 2
     ("Phone page", _core("phone_page")),
+    ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("Music modes", _music_modes),
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB, PAD-2357 BoF, AP, DP

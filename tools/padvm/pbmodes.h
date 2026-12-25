@@ -153,6 +153,9 @@ typedef struct {
     struct { volatile int64_t v; char who[4]; } gt_row[10];
     volatile int32_t gt_ask;               /* a player types initials for this table + 1 */
     char gt_whose[48], gt_who[32];
+    /* PAD-2467, after the rest too: whose turn it is, by name (pb_names.h): the player, 0 none; how much of it is there */
+    volatile int32_t nm_player, nm_a;
+    char nm_name[100];
 } pm_shared_t;
 
 typedef struct { int kind; uintptr_t ops; int was, claimed; } pm_gm_t;  /* kind 't' timed mode, 'm' multiball;
@@ -515,6 +518,8 @@ static void pbl_id(const char *v);
 static void pbl_load(void);
 static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
+static int pbn_wanted(const char *dir);                           /* PAD-2467: the players' names (pb_names.h) */
+static void pbn_arm(const char *dir);
 static int feed_board_result(const char *name, size_t cap, int player, long long points, int won, long ms, const char *no);
 static int feed_count_name_ok(const char *s);                     /* PAD-2137: jjp_feed.c's, via pb_feed.h */
 static int pbs_wanted(const char *dir);                           /* PAD-2134: music modes and sounds (pbsounds.h) */
@@ -752,10 +757,11 @@ static void pm_init(void)
     free(ln);
     fclose(f);
     /* PAD-2120: the feed alone; PAD-2134: vidprog draws the settings page's Music Mode rows, so sounds keep it on */
-    if (!PM.n && (role == 2 ? !pbs_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d) && !own_wanted())) {
+    if (!PM.n && (role == 2 ? !pbs_wanted(d) && !pbn_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d) && !own_wanted())) {
         say("modes: %s has no modes", p);
         return;
     }
+    if (role == 1 && pbn_wanted(d)) PM.files = 1;                 /* PAD-2467: our mixer channel, for the names */
     for (int i = 0; i < PM.n; i++) {                              /* PAD-2130: each start scales from these */
         pm_mode_t *b = &PM.m[i];
         b->b_seconds = b->seconds; b->b_complete = b->complete; b->b_ball_save = b->ball_save;
@@ -870,6 +876,7 @@ static void pm_init(void)
     pm_place_hook();
     pm_saved_hook();                                              /* PAD-2366 */
     own_arm(bias);                                                /* PAD-2368 */
+    pbn_arm(d);
     pb_feed_arm(d);                                               /* PAD-2120: the score feed, when scorefeed.cfg asks */
     pbl_load();                                                   /* PAD-2139: the light shows, when lights.show is here */
     say("modes: %d mode%s for this game (%s board)%s", PM.n, PM.n == 1 ? "" : "s", PM.fast ? "a FAST" : "PB's I/O",
@@ -888,6 +895,7 @@ static long pm_player_score(int up)
 }
 
 #include "pb_feed.h"                                              /* PAD-2120: the score feed */
+static void pbn_tick(void), pbn_draw(SDL_Renderer *r, int W, int H);   /* PAD-2467 */
 #include "pb_lights.h"                                            /* PAD-2139: the light shows */
 
 static void pm_pay(long pts)
@@ -2986,6 +2994,7 @@ static void pm_tick(void)
     } else if (PM.sh && PM.sh->on == 2 && now >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
     ac_tick(g, !ball_end ? 0 : now_end ? up : PM.last_up, now_end ? bu : PM.last_ball);   /* PAD-2138 */
     pb_feed_tick(g, t, bo, up, bu, pf);                            /* PAD-2120: the score feed */
+    pbn_tick();                                                    /* PAD-2467 */
     co_tick(g, up);                                                /* PAD-2137 */
     /* PAD-2133: the game over ends a ball only when it reached play: Queen puts up a ball past the last (ball 6 of a
      * 5-ball game) as the game ends, and that one is never played */
@@ -3697,12 +3706,14 @@ static void pw_draw(SDL_Renderer *r, int W, int H)
     }
 }
 
+#include "pb_names.h"                                             /* PAD-2467: the players' names */
+
 static int pm_drew;                                              /* PAD-2367: the last frame had something of ours */
 
 /* PAD-2367: something of ours is on the screen, is due there, or has just left it (pb_repaint.h) */
 static int pm_up(void)
 {
-    return pm_drew || PM.sh->on || PM.sh->clip_on || PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on || PM.sh->board
+    return pm_drew || PM.sh->on || PM.sh->clip_on || PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on || PM.sh->board || PM.sh->nm_player
         || PM.sh->gt_table || PM.sh->gt_ask;
 }
 
@@ -3722,7 +3733,7 @@ static void pm_draw(SDL_Renderer *r)
     if (pm_vid[PM_MAX].pipe && !PM.sh->clip_on) pm_video_stop(PM_MAX);
     int lines = PM.sh->clip_on;
     for (int k = 0; k < 8; k++) if (PM.sh->line[k].mode && PM.sh->line[k].s[0]) lines = 1;
-    if (PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on) lines = 1;   /* PAD-2137: the co-op box */
+    if (PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on || PM.sh->nm_player) lines = 1;   /* PAD-2137: the co-op box */
     int panel = PM.sh->on && PM.sh->panel != 3;
     int board = PM.sh->board;                                     /* PAD-2367 */
     if (!media && !panel && !lines && !at_up && !board && !table && !ask) return;
@@ -3798,6 +3809,7 @@ static void pm_draw(SDL_Renderer *r)
         }
     }
     if (lines) pm_block_lines(r, W, H);
+    pbn_draw(r, W, H);                                            /* PAD-2467 */
     pt.SetDrawColor(r, c0, c1, c2, c3);
     pt.SetDrawBlend(r, blend);
     sdl.RenderSetScale(r, sx, sy);

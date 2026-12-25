@@ -237,6 +237,8 @@ public static class Time { public static float unscaledTime = 0f; }
 public static class PadTime { public static float Now { get { return Time.unscaledTime; } } }
 public static class Loader { public static void Log(string s) { lock (typeof(Loader)) Console.WriteLine(s); } }
 public static class Practice { public static object Game; }
+public class PlayerNames { public static PlayerNames On; public static void Make(string h, int p) {} public void GameStart() {}
+    public void BallStart(int p) {} public static string Json(int n) { return ""; } public void Answered(string e, int c, byte[] b) {} public bool Fetch() { return false; } }
 public static class Coop { public static int Game; public static bool CountNameOk(string n) { return true; } }
 public static class PadLevels { public static int CpGame, H, D = 2; public static void Of(int p, out int h, out int d) { h = H; d = D; } }
 public static class Glue { public static int P; public static long S; public static bool HasPlayers() { return true; }

@@ -2963,11 +2963,12 @@ class DecryptionPipeline(HasFeed):
         """Mount the kept game read-only.  ``noload`` leaves its journal
         alone too, so not a byte of it changes.  Another run or the emulator
         may have it mounted as well: nothing of theirs is let go here."""
+        kept = shlex.quote(self._kept_in_place)
         self.mount_point = f"{config.MOUNT_PREFIX}{uuid.uuid4().hex[:8]}"
         try:
             self.executor.run(f"mkdir -p {self.mount_point}", timeout=10)
             self.executor.run(
-                f"mount -o loop,ro,noload {shlex.quote(self._kept_in_place)} "
+                f"mount -o loop,ro,noload {kept} "
                 f"{self.mount_point}", timeout=config.MOUNT_TIMEOUT)
         except CommandError:
             try:

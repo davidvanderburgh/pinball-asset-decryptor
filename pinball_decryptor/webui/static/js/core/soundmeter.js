@@ -73,6 +73,7 @@ function fetchLevels(rpc, path, v) {
   }
   return p;
 }
+// -> the levels, null when there are none to read, undefined while the answer is on its way
 export function useLevels(rpc, path, v) {
   const key = path ? `${path}|${v}` : "";
   const [got, setGot] = useState({ key: "", data: null });
@@ -82,7 +83,7 @@ export function useLevels(rpc, path, v) {
     fetchLevels(rpc, path, v).then((data) => { if (live) setGot({ key, data }); });
     return () => { live = false; };
   }, [key]);
-  return got.key === key ? got.data : null;
+  return got.key === key ? got.data : undefined;
 }
 
 // ---- the parts ------------------------------------------------------------------------------------------------------

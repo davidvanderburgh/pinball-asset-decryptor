@@ -7509,10 +7509,6 @@ class App:
                 self._show_failed_prereqs(summary)
             except Exception:       # noqa: BLE001 - the strip is a courtesy
                 log.exception("could not show the failed prerequisites")
-        if success and not getattr(self, "_cancel_requested", False):
-            lamps = getattr(self.window, "lamps_ready", None)      # PAD-2296, every kind of run
-            if lamps is not None:
-                lamps()
         # Consume any armed build→flash chain up front: it only fires from
         # the successful-Build branch below, and clearing it here means a
         # failed / cancelled build (or any other run finishing) can never

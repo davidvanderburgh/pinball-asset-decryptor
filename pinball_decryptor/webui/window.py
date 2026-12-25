@@ -103,6 +103,8 @@ class WebWindow:
         self.current_mfr = None
         self._vars = {}                     # (ns, key) -> Var
         self._running = False
+        self._run_ended = 0.0
+        self._bar_after_task = None
         self._run_mode = None
         self._borrowed_row = None
         self._start_time = None
@@ -832,8 +834,6 @@ class WebWindow:
     def _set_footer(self, **kw):
         f = self._footer()
         f.update(kw)
-        if kw.get("pct") not in (None, 100) and "lamps_done" not in kw:
-            f["lamps_done"] = None      # the bar is something else's now (PAD-2296)
         self.ctx.store.set("shell", footer=f)
 
     def _row_for_tab(self):
@@ -928,16 +928,6 @@ class WebWindow:
         if card:
             self._set_footer(card=dict(card, phase="done") if ok else None)
 
-    def lamps_ready(self):
-        """PAD-2296: the run going is finished and well: every step's lamp lights and they flash once together.  Call it
-        while the run still holds the footer (before ``set_running(False)`` drops the steps).  A run that never said
-        which step it was in has no lamps, so nothing to flash."""
-        f = self._footer()
-        index = f.get("index")
-        n = f.get("step_of") or (len(f.get("phases") or ()) if index is not None and index >= 0 else 0)
-        if n:
-            self._set_footer(lamps_done={"n": int(n), "at": time.time()})
-
     def set_task(self, busy, status=None):
         """A background step that is not a run (Transfer mods' comparisons
         and copy): the footer shows it working, with its own elapsed clock,
@@ -945,18 +935,18 @@ class WebWindow:
         owns the footer, so this leaves it alone while one is going."""
         if self._running:
             return
-        # PAD-2296: the check of the card that follows an Extract by itself must not take the finished run's lamps (and
-        # their flash) with it; a task asked for later is its own thing
-        done = self._footer().get("lamps_done")
         if busy:
-            if done and time.time() - done["at"] > 5:
-                self._set_footer(lamps_done=None)
+            f = self._footer()
+            if not f.get("task"):
+                # the check of the card that follows an Extract by itself must give the finished run its full bar back
+                self._bar_after_task = 100 if f.get("pct") == 100 and time.time() - self._run_ended < 5 else None
             self._set_footer(task=True, busy=True, pct=None,
                              started=time.time(),
                              status=str(status or "Working…"))
         else:
-            self._set_footer(task=False, busy=False, pct=100 if done else None, started=None,
+            self._set_footer(task=False, busy=False, pct=self._bar_after_task, started=None,
                              status=str(status or "Ready"))
+            self._bar_after_task = None
 
     def set_cancelling(self):
         self.ctx.store.set("shell", cancelling=True)
@@ -970,10 +960,11 @@ class WebWindow:
             self._start_time = time.time()
             self.ctx.store.set("shell", running=True, run_mode=mode,
                                cancelling=False, back_enabled=False)
-            self._set_footer(status="Starting…", busy=True, pct=None, lamps_done=None,
+            self._set_footer(status="Starting…", busy=True, pct=None,
                              started=self._start_time, task=False, card=None,
                              step_no=None, step_of=None, step_label="", step_pct=None)
         else:
+            self._run_ended = time.time()
             self._start_time = None
             self._borrowed_row = None
             self.ctx.store.set("shell", running=False, run_mode=None,
@@ -1089,14 +1080,14 @@ class WebWindow:
             self._phase_index["multiboot"] = n
             self._set_footer(mode="multiboot",
                              phases=list(self._phases["multiboot"]),
-                             index=n, pct=100, lamps_done={"n": n, "at": time.time()})
+                             index=n, pct=100)
         else:
             span = max(1, total or n)
             i = min(int(index), n - 1)
             self._phase_index["multiboot"] = i
             self._set_footer(mode="multiboot",
                              phases=list(self._phases["multiboot"]),
-                             index=i, pct=min(100, int(100.0 * index / span)), lamps_done=None)
+                             index=i, pct=min(100, int(100.0 * index / span)))
         if status:
             self.set_status(status)
 

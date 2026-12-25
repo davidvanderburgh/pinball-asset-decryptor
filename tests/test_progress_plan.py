@@ -649,95 +649,23 @@ def test_a_step_counting_bytes_creeps_a_usual_count_on():
     p.close()
 
 
-# --- PAD-2296: a lamp per step, and one flash of them all when the run is done -----------------------------------------
-def _window():
-    from pinball_decryptor.webui import window as W
-
-    cls = next(v for v in vars(W).values() if isinstance(v, type) and hasattr(v, "set_step"))
-    win = cls.__new__(cls)
-    win.ctx = type("C", (), {"store": _Store()})()
-    win._running = False
-    win.cb = {}
-    win._phases = {"multiboot": ("Read", "Copy", "Check")}
-    win._phase_index = {}
-    return win, lambda: win.ctx.store.get("shell", "footer")
-
-
-def test_a_planned_run_that_is_done_lights_one_lamp_per_step():
-    win, foot = _window()
-    win.set_step(30, 30, "Putting the project on the card", 100)
-    win.lamps_ready()
-    assert foot()["lamps_done"]["n"] == 30
-
-
-def test_a_run_without_a_plan_has_a_lamp_per_step_chip():
-    win, foot = _window()
-    win._set_footer(phases=["Write image", "Verify card"], index=1)
-    win.lamps_ready()
-    assert foot()["lamps_done"]["n"] == 2
-
-
-def test_a_run_that_named_no_step_has_no_lamps():
-    win, foot = _window()
-    win._set_footer(phases=["Detect", "Extract"], index=-1)
-    win.lamps_ready()
-    assert not foot().get("lamps_done")
-
-
-def test_the_card_check_after_an_extract_leaves_the_finished_lamps():
-    win, foot = _window()
-    win.set_step(5, 5, "Checksums", 100)
-    win.lamps_ready()
-    win.set_progress(1, 1)
-    win.set_task(True, "Checking the card")
-    win.set_task(False, "Completed at 2:45 PM")
-    assert foot()["lamps_done"]["n"] == 5 and foot()["pct"] == 100
-
-
-def test_a_later_task_or_a_reset_bar_puts_the_lamps_out():
-    win, foot = _window()
-    for clear in (lambda: win.set_task(True, "Comparing"), lambda: win._set_footer(pct=0)):
-        win._set_footer(lamps_done={"n": 5, "at": 1.0})
-        clear()
-        assert foot()["lamps_done"] is None
-
-
-def test_multi_boot_lights_its_lamps_at_the_end_and_drops_them_on_the_next_build():
-    win, foot = _window()
-    win.set_multiboot_phase(1)
-    assert foot()["lamps_done"] is None
-    win.set_multiboot_phase(-1)
-    assert foot()["lamps_done"]["n"] == 3
-    win.set_multiboot_phase(0)
-    assert foot()["lamps_done"] is None
-
-
-def test_the_lamps_hold_still_under_reduced_motion():
-    import os
-    import re
-    css = open(os.path.join(os.path.dirname(PP.__file__), "..", "webui", "static", "css", "app.css"),
-               encoding="utf-8").read()
-    still = "".join(re.findall(r"@media \(prefers-reduced-motion: reduce\) \{(.*?)\n", css)) \
-        + "".join(re.findall(r"@media \(prefers-reduced-motion: reduce\) \{\n.*?\n\}", css, re.S))
-    for moving in (".bsteps.mini li.now i", ".bsteps.mini.jackpot li i", "html:has(.bsteps.jackpot) .scrim"):
-        assert re.search(re.escape(moving) + r"[^{}]*\{ animation: none; \}", still), moving
-
-
-def test_only_a_run_that_ended_well_flashes(tmp_path, monkeypatch):
-    import pinball_decryptor.app as app_mod
+# --- PAD-2481: the check of the card that follows an Extract emptied the finished bar ----------------------------------
+def test_a_check_right_after_a_finished_run_gives_the_full_bar_back(tmp_path):
     from tests.webui_harness import web_app
 
-    for name in ("showinfo", "showerror", "showwarning"):
-        monkeypatch.setattr(app_mod.messagebox, name, lambda *a, **k: None)
     with web_app(tmp_path, mfr="stern") as w:
-        def end(success, cancelled):
-            w.window.set_running(True, mode="extract")
-            assert w.window._footer().get("lamps_done") is None        # a new run starts dark
-            w.app._active_mode = "extract"
-            w.app._cancel_requested = cancelled
-            w.window.set_step(5, 5, "Checksums", 100)
-            w.app._on_done(success, "done")
-            return w.window._footer().get("lamps_done")
-        assert w.run(lambda: end(True, False))["n"] == 5
-        assert w.run(lambda: end(False, False)) is None
-        assert w.run(lambda: end(True, True)) is None
+        win = w.window
+
+        def bar(pct, ago=0):
+            win.set_running(True, mode="extract")
+            win.set_running(False)
+            win._run_ended -= ago
+            win._set_footer(pct=pct)
+            win.set_task(True, "Checking the card")
+            win.set_task(True, "Still checking the card")
+            assert win._footer()["pct"] is None
+            win.set_task(False, "Completed at 2:45 PM")
+            return win._footer()["pct"]
+        assert w.run(lambda: bar(100)) == 100
+        assert w.run(lambda: bar(40)) is None            # a run that stopped short has no full bar to give back
+        assert w.run(lambda: bar(100, ago=60)) is None   # a task asked for later is its own thing

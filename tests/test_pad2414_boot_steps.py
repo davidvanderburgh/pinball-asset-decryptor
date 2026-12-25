@@ -225,6 +225,7 @@ def test_the_tab_shows_and_fails_a_start(mfr, make, tmp_path, monkeypatch):
         assert b["failed"] and b["words"]
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="the rig's scripts run on Linux; a Mac's own bash is 3.2")
 def test_every_rig_script_parses():
     """An apostrophe inside ``"${NAME:-...}"`` kept Alice's Adventures in
     Wonderland from starting: nothing had read that script but its own run."""

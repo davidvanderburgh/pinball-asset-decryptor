@@ -394,7 +394,7 @@ int main(void)
     # the handicap: 0 at every new game, and its pick waits for the lane
     check = R._lift(src, "static void hand_game_check(void)\n{")
     assert check.index("for (k = 1; k <= 4; k++) hand.level[k] = 0;") > check.index("if (!fresh) return;")
-    assert "hand_may_open(ci_film_up()," in R._lift(src, "static void hand_tick(void)\n{")
+    assert "hand_may_open(ci_film_up()," in R._lift(src, "static void hand_pick_tick(void)\n{")
     # Regular at the menu is the stock game for every kind: no chooser hold on ball 1, its music under its film
     assert "    if (sty.preset == 1) {" in R._lift(src, "static void sty_begin(unsigned kind)\n{")
 

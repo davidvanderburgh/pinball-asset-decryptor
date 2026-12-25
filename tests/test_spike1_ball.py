@@ -12,8 +12,11 @@ import sys
 
 _RIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                     "tools", "spike1_emu")
-if _RIG not in sys.path:
-    sys.path.insert(0, _RIG)
+# first, even when an earlier test module added it: the Spike 2 rig has a
+# nodebus.py too, and whichever folder comes first is the one imported
+if _RIG in sys.path:
+    sys.path.remove(_RIG)
+sys.path.insert(0, _RIG)
 
 import s1ball  # noqa: E402
 from pinball_decryptor.plugins.stern.spike1_emulate import SwitchInput  # noqa: E402

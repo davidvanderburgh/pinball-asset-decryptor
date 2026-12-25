@@ -37,8 +37,9 @@ def test_the_mac_image_carries_every_tool_the_store_layout_asks_for():
     assert m, "the store layout's tool check moved"
     tools = re.findall(r'"([^"]+)"', m.group(1))
     assert "fuser" in tools
-    run = mbd.DOCKERFILE.split("install -y --no-install-recommends", 1)[1]
-    pkgs = set(re.findall(r"[a-z0-9][a-z0-9.+-]+", run.split("&&")[0]))
+    # the packages are spread over several RUN steps (PAD-2460)
+    pkgs = {p for run in mbd.DOCKERFILE.split("install -y --no-install-recommends")[1:]
+            for p in re.findall(r"[a-z0-9][a-z0-9.+-]+", run.split("&&")[0])}
     for t in tools:
         assert _PKG[t] in pkgs | _BASE, "%s (package %s) is not in the Mac image" % (t, _PKG[t])
 

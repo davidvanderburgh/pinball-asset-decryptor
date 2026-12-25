@@ -22,7 +22,7 @@ import webui_shot  # noqa: E402
 IMAGES = os.environ.get("PAD_SHOT_IMAGES") or r"E:\D-drive backup 2026-12-23\Pinball\images"
 MAKERS = {"spooky": ("spk", r"Spooky\code_H78.pkg"), "pb": ("pb", r"Pinball Brothers\pbq0210G.upd"),
           "bof": ("bof", r"BoF\lab.fun"), "ap": ("apm", r"AP\houdini-gamecode_21.10.25.pkg"),
-          "dp": ("dpm", r"Dutch Pinball\TBL-v1.15.zip")}
+          "dp": ("dpm", r"Dutch Pinball\TBL-v1.15.zip"), "jjp": ("jjp", r"JJP\GunsNRoses-v03.03.iso")}
 SCROLL = """(want) => { const all = [...document.querySelectorAll('*')].filter(x => x.children.length === 0);
     for (const w of want) { const e = all.find(x => x.textContent.trim() === w && x.offsetParent);
         if (e) { e.scrollIntoView({block: 'start'}); return w; } } return ''; }"""

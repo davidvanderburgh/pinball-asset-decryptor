@@ -79,6 +79,7 @@ sleep 3
 press $SH
 waitnew the clip at its end plays 40
 sleep 2
+mark
 press $C
 waitnew $END 5
 sleep 1

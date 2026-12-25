@@ -79,7 +79,7 @@ wl() { local i; for i in $(seq 1 $(($2 * 2))); do tail -n +$((M + 1)) "$LOG" 2>/
 ballend() {    # drains (tilting first where the ball save would serve it back) until the log has <regex>
     local k; for k in 1 2 3 4 5 6 7; do tail -n +$((M + 1)) "$LOG" | grep -a -q -E "$1" && return 0; sw drain; sleep 5; [ $k -gt 2 ] && { sw plunge; sleep 2; sw SHOT; sleep 1; }; done; wl "$1" 5; }
 
-game_dir() { case $KIND in ap) ls -d "$AP_RIG"/game/*/pad "$AP_RIG"/game/pad 2>/dev/null | head -1 | xargs -r dirname ;; dp) echo "$DP_RIG" ;; rm) dirname "$(dirname "$LOG")" ;; esac; }
+game_dir() { case $KIND in ap) ls -d "$AP_RIG"/game/*/pad "$AP_RIG"/game/pad 2>/dev/null | head -1 | xargs -r dirname ;; dp) [ -d "$DP_RIG/vm" ] && echo "$DP_RIG" ;; rm) dirname "$(dirname "$LOG")" ;; esac; }
 seed() {    # the operator's saved Music Mode row (musicmode or music_mode, by runtime), as soon as the rig has made its folder
     local g f k d
     put() { grep -q "^musicmode = $MM" "$1/pad_settings.cfg" 2>/dev/null && return
@@ -89,7 +89,8 @@ seed() {    # the operator's saved Music Mode row (musicmode or music_mode, by r
         case $KIND in
             ap|rm|dp) g=$(game_dir); [ -n "$g" ] && [ -d "$g" ] && { [ -d "$g/config" ] && g=$g/config; put "$g"; } ;;
             pb) [ -d "$PB_RIG/vm" ] && put "$PB_RIG/vm" ;;
-            unity|bof) while read -r d; do put "$d"; done < <(find "$STORE" -maxdepth 8 -type d \( -path "*/app_userdata/*" -o -path "*/unity3d/*/*" \) -prune 2>/dev/null) ;;
+            unity|bof) [ -d "$STORE/$TK/game" ] && put "$STORE/$TK/game"      # Halloween keeps its settings in /game
+                while read -r d; do put "$d"; done < <(find "$STORE" -maxdepth 8 -type d \( -path "*/app_userdata/*" -o -path "*/unity3d/*/*" \) -prune 2>/dev/null) ;;
         esac
         [ "$LOG" -nt "$A/names.sh" ] && [ "$(stat -c %Y "$LOG" 2>/dev/null || echo 0)" -ge "$T0" ] && grep -a -q "music mode" "$LOG" && return; sleep 0.1
     done; }

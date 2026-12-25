@@ -34,7 +34,11 @@
 # proven against v4.1 and a different criu would make every Mac failure a
 # question about which one it had. 24.04's gcc 13 is C17 by default, so
 # neither of getcriu.sh's C23 patches applies here.
-FROM ubuntu:24.04 AS criu
+# THE BASE IS PINNED BY ITS DIGEST (PAD-2460): Macs download this image ready-made,
+# and only the layers that changed, so a base that moved would be all of it again.
+# For the same reason a new package goes in a RUN of its own at the end, not into
+# the big list below.
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS criu
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential git ca-certificates pkg-config \
         libprotobuf-dev libprotobuf-c-dev protobuf-c-compiler \
@@ -45,7 +49,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && make -C /criu -j"$(nproc)" criu \
     && install -m 0755 /criu/criu/criu /usr/local/bin/criu
 
-FROM ubuntu:24.04
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 # qemu-user-static        runs the machine's 32-bit ARM game binary
 # gcc-arm-linux-gnueabihf builds the LD_PRELOAD hardware shim

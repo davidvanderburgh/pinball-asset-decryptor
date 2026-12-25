@@ -11,6 +11,9 @@ export const EASE_OUT = "cubic-bezier(.2,.75,.25,1)";
 // Overlays that leave with a fade.  An inline .mh-wrap is part of its page, not an overlay.
 export const OVERLAYS = ".scrim, .mach-drop, .mach-drop-scrim, .mh-wrap:not(.mh-inline), .jjpm-scrim, .pf-pop, .plg-big, "
   + ".pm-loz-pop, .vme-scrim, .vms-scrim";
+// Windows that float over a page and leave it usable (PAD-2471). They open and leave like a dialog, but aren't one: Escape's
+// "is a dialog open" (fan.js) asks for OVERLAYS only. The tool window leaves with the layer it stands in.
+export const FLOATS = ".sx-float, .x-float, .vid-qwin, .org-win, .toolwin-layer";
 const LEFT = ".leaving";
 
 // Nothing moves for a computer set to reduce motion, nor on a page a script drives (captures and tests want a settled
@@ -56,7 +59,7 @@ const scrolled = new WeakMap();          // overlay -> the parts of it that were
 
 function noteScroll(e) {
   const el = e.target;
-  const over = el && el.closest ? el.closest(OVERLAYS + ", .menu") : null;
+  const over = el && el.closest ? el.closest(OVERLAYS + ", " + FLOATS + ", .menu") : null;
   if (!over) return;
   if (!scrolled.has(over)) scrolled.set(over, new Map());
   scrolled.get(over).set(el, [el.scrollLeft, el.scrollTop]);
@@ -125,7 +128,7 @@ export function refill(records, root) {
   }
 }
 
-const isOverlay = (n) => n.nodeType === 1 && n.matches(OVERLAYS) && !n.classList.contains("leaving");
+const isOverlay = (n) => n.nodeType === 1 && n.matches(OVERLAYS + ", " + FLOATS) && !n.classList.contains("leaving");
 const kindOf = (n) => ["scrim", "vme-scrim", "vms-scrim", "jjpm-scrim", "mh-wrap", "mach-drop-scrim", "mach-drop"]
   .find((c) => n.classList.contains(c) || n.classList.contains(c + "-out")) || n.className;
 
@@ -140,6 +143,7 @@ export function onChange(records, doc = document) {
   }
   if (!gone.size && !come.length) return;
   for (const n of come) {
+    if (n.matches(FLOATS)) continue;               // two windows are side by side: one never stands in for the other
     const kind = kindOf(n);
     let swap = false;
     for (const old of [...gone.keys()]) if (kindOf(old) === kind) { gone.delete(old); swap = true; }

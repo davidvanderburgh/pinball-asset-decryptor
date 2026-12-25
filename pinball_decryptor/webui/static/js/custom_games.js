@@ -7,6 +7,7 @@
 // that came inside its image, else its title.
 
 import { html, useEffect, useRef, useState, Icon, Button, Check, Modal, cx, mediaUrl, tip } from "./core/ui.js";
+import { MoveList } from "./core/movelist.js";
 import { useNs } from "./core/store.js";
 import { call } from "./core/rpc.js";
 import { registerDialog, openDialog } from "./core/dialogs.js";
@@ -139,14 +140,14 @@ export function CustomGames({ useSheetClose }) {
     </div>
     ${cur ? html`<${Hero} key=${cur.id} g=${cur} listed=${listed} />` : null}
     <section><h2 class="h3">Your games</h2>
-      ${rows.length ? html`<div class="cg-grid">${rows.map((g) => html`<${Tile} key=${g.id} g=${g} on=${cur === g} pick=${choose} />`)}</div>`
+      ${rows.length ? html`<${MoveList} class="cg-grid">${rows.map((g) => html`<${Tile} key=${g.id} g=${g} on=${cur === g} pick=${choose} />`)}<//>`
         : html`<p class="muted cg-none">None yet. Open an image someone registered, or add its .padgame file.</p>`}
     </section>
     <section><div class="row" style="gap:10px"><h2 class="h3 grow">Shared by creators</h2>
         <${Button} kind="ghost" size="sm" icon="refresh" disabled=${!!s.reading} onClick=${() => call("shellx.games_refresh")}>${s.reading ? "Reading…" : "Refresh"}<//></div>
       <p class="small muted cg-none">Each one opens its creator's own web page. PAD does not host or download games, and lists one only when its creator asks.</p>
       ${s.note ? html`<p class="note">${s.note}</p>` : null}
-      ${shared.length ? html`<div class="cg-grid">${shared.map((g) => html`<${Tile} key=${g.id} g=${g} on=${cur === g} pick=${choose} />`)}</div>`
+      ${shared.length ? html`<${MoveList} class="cg-grid">${shared.map((g) => html`<${Tile} key=${g.id} g=${g} on=${cur === g} pick=${choose} />`)}<//>`
         : html`<div class="row wrap cg-none" style="gap:10px"><span class="muted">No games are listed yet. Made one? Register it, then share it on our Discord.</span>
             <${Button} size="sm" icon="discord" onClick=${() => call("shellx.open_discord_games")}
               title="Opens the custom-code-list channel in the Discord app, or in your browser if the app is not installed.">Open Discord<//></div>`}

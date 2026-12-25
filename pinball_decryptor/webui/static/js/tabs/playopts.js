@@ -12,6 +12,7 @@
 import { html, useState, PageHead, Card, Button, Check, Note, Empty, Select, Icon, Field, call, cx, tip, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { goTo } from "../core/goto.js";
+import { MoveList } from "../core/movelist.js";
 import { SubHead, SubTiles } from "../core/subpages.js";
 import { HandicapLevelsDialog, CoopAwardsDialog, CoopCharsDialog } from "./modes_dialogs.js";
 import { CaptionWordsDialog } from "./caption_words.js";
@@ -373,14 +374,14 @@ function InsiderPage({ p }) {
     <div class="po-col">
       <${Card} cls="po-opt" title="Home Team" extra=${html`<span class="chip sm">${team.length} / ${o.max || 8}</span>`}>
         <p class="po-does">${o.team_help}</p>
-        ${team.length ? html`<div class="col" style="gap:6px">${team.map((x, i) => html`<div class="row" style="gap:6px" key=${x.uuid || i}>
+        ${team.length ? html`<${MoveList} class="col" style="gap:6px">${team.map((x, i) => html`<div class="row" style="gap:6px" key=${x.uuid || i}>
           <${Field} value=${x.name} placeholder="Name" cls="grow" sm maxLength=${o.max_name || 16} disabled=${!o.on}
             onChange=${(v) => edit(i, "name", v)} />
           <${Field} value=${x.initials} placeholder="ABC" sm width=${70} maxLength=${3} disabled=${!o.on}
             onChange=${(v) => edit(i, "initials", v.toUpperCase())} />
           <${Button} size="sm" icon="trash" disabled=${!o.on} title="Take this player off the Home Team."
             onClick=${() => put(team.filter((_, j) => j !== i))} />
-        </div>`)}</div>` : html`<p class="hint">No players yet.</p>`}
+        </div>`)}<//>` : html`<p class="hint">No players yet.</p>`}
         <div class="row"><${Button} size="sm" icon="plus" disabled=${!o.on || team.length >= (o.max || 8)}
           onClick=${() => put([...team, { name: "Player " + (team.length + 1), initials: "" }])}>Add a player<//></div>
       <//>

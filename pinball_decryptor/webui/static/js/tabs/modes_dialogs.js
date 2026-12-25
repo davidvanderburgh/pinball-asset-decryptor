@@ -4,6 +4,7 @@
 
 import { html, useEffect, useState, Modal, Button, Field, Check, Radio, Select, Seg, Table, Note,
          Spinner, tip, cx, call, mediaUrl } from "../core/ui.js";
+import { MoveList } from "../core/movelist.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 
 const STOCK_TIP = "The timers, awards and shots of the modes the game shipped with. Pick a row, type a new value (or pick a shot) and press Set. Changes are saved with this project and put on the card by Write, like the Defaults tab. A timer that is an operator setting is the same number the Defaults tab shows (a machine still on the game's default takes the new one when it boots). A number the game works out in code, or one the game never uses in play, can't be changed here; the row says why. To rename a mode, edit its title on the Text tab.";
@@ -650,7 +651,7 @@ export function RecordsDialog({ s, onClose }) {
         onCancel=${() => setDraft(null)} onSave=${save} />`
       : html`<div class="small dim wrap">${rs.how}</div>
       ${rs.why ? html`<${Note} kind="info">${rs.why}<//>` : null}
-      ${rows.length ? html`<div class="modes-rec-rows">${rows.map((r) => html`<div class="modes-rec-row" key=${r.key}>
+      ${rows.length ? html`<${MoveList} class="modes-rec-rows">${rows.map((r) => html`<div class="modes-rec-row" key=${r.key}>
           <div class="modes-rec-main">
             <b class="mono">${r.name}</b>
             <span class="small">${r.what}${r.counts_words && r.counts_words.length ? ": " + r.counts_words.join(", ") : ""}</span>
@@ -660,7 +661,7 @@ export function RecordsDialog({ s, onClose }) {
           <${Button} size="sm" icon="edit" onClick=${() => setDraft({ ...REC_BLANK, ...r })}>Edit<//>
           <${Button} size="sm" kind="ghost" icon="trash" title="Take this record out of the project."
             onClick=${() => call("modes.record_delete", r.key)}>Delete<//>
-        </div>`)}</div>`
+        </div>`)}<//>`
         : html`<div class="small muted modes-rec-none">No records of your own yet. New record makes one.</div>`}`}
   <//>`;
 }

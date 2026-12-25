@@ -8,7 +8,11 @@ import { useNs, useLog, useConnected, useEvent, state } from "./core/store.js";
 import { call, onCallError } from "./core/rpc.js";
 import { DialogHost, openDialog } from "./core/dialogs.js";
 import { dismissPageBoot } from "./core/pageboot.js";
-import { dur, enterPage, keepLeaving } from "./core/motion.js";
+import { dur, enterPage, keepLeaving, EASE_OUT } from "./core/motion.js";
+import { applyTheme } from "./core/theme.js";
+import { places, glide } from "./core/listmove.js";
+import { MoveList } from "./core/movelist.js";
+import { useRailMark } from "./core/railmark.js";
 import { tabLock } from "./core/locks.js";
 import { setLanguage } from "./core/i18n.js";
 import { useNavHistory } from "./core/navhistory.js";
@@ -53,6 +57,10 @@ function setRailPref(p) {
 export function applyBreakpoints() {
   const w = window.innerWidth / currentZoom, h = window.innerHeight / currentZoom;
   const cl = document.documentElement.classList;
+  const folds = cl.contains("w-rail") !== (railPref ? !!railPref.min : w < 1180);
+  const nav = folds && zoomed ? document.querySelector("nav.rail") : null, was = nav && places(nav);
+  const ms = nav && !document.hidden ? dur("--dur-slow") : 0;
+  if (nav) cl.toggle("rail-moving", ms > 0);     // on before the width changes, or there is nothing to ease from
   cl.toggle("w-rail", railPref ? !!railPref.min : w < 1180);
   // PAD-2194: the width the user dragged the menu to (folded: w-rail's own)
   const rw = railPref && !railPref.min && railPref.w ? Math.max(RAIL_W_MIN, Math.min(RAIL_W_MAX, railPref.w)) : 0;
@@ -63,6 +71,16 @@ export function applyBreakpoints() {
   // the tab stylesheets' breakpoints (css/tabs/*.css "html.bp-N ...")
   for (const n of [640, 700, 720, 760, 860, 900, 1020, 1100, 1180, 1280]) cl.toggle("bp-" + n, w < n);
   for (const n of [700, 760, 900]) cl.toggle("bph-" + n, h < n);   // PAD-2065: 900, a laptop at 125%
+  if (ms) foldRail(nav, was, ms);
+}
+// PAD-2471: the menu folds to its icons and back (app.css html.rail-moving). Only the fold itself eases: a drag of the
+// menu's edge follows the pointer. The rows glide where a group's name gives way to a line.
+let zoomed = false;              // the page has its zoom: a fold before that is the page still being laid out
+let folding = 0;
+function foldRail(nav, was, ms) {
+  clearTimeout(folding);
+  glide(was, nav, { ms, easing: EASE_OUT });
+  folding = setTimeout(() => document.documentElement.classList.remove("rail-moving"), ms + 40);
 }
 window.addEventListener("resize", applyBreakpoints);
 export function applyZoom(z) {
@@ -70,6 +88,7 @@ export function applyZoom(z) {
   currentZoom = zoom;
   document.documentElement.style.zoom = String(zoom);
   applyBreakpoints();
+  zoomed = true;
 }
 const ZOOMS = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 // The step asked for last: the wheel can ask again before Python's answer
@@ -103,13 +122,6 @@ export function onZoomWheel(e) {
   if (Math.abs(wheelSum) < 50) return;
   stepZoom(wheelSum < 0 ? 1 : -1);
   wheelSum = 0;
-}
-
-// ---------------------------------------------------------------- theme
-function applyTheme(theme) {
-  let t = theme || "dark";
-  if (t === "system") t = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-  document.documentElement.classList.toggle("light", t === "light");
 }
 
 // ----------------------------------------------------------------- tabs
@@ -609,7 +621,9 @@ function Rail({ shell }) {
     const items = tabs.filter((t) => t.group === g);
     if (items.length) groups.push([g, items]);
   }
-  return html`<nav class="rail" aria-label="Tabs">
+  const nav = useRef(null);
+  useRailMark(nav);
+  return html`<nav class="rail" aria-label="Tabs" ref=${nav}>
     ${groups.map(([g, items], gi) => html`
       <div class="eyebrow group">${g}</div>${gi > 0 ? html`<hr class="gsep" />` : null}
       ${items.map((t) => {
@@ -643,6 +657,7 @@ function Rail({ shell }) {
           </button>`)}
         </div></div></div>` : null}`;
       })}`)}
+    <div class="rail-mark" aria-hidden="true"></div>
   </nav>`;
 }
 
@@ -1690,7 +1705,7 @@ function MyMachines({ shell }) {
       </div>
       ${findLine}
       <div class="mach-sub"><div class="mach-sub-h">${MACH.padHead}</div>
-        ${net.length ? html`<div class="mach-list">${found}</div>`
+        ${net.length ? html`<${MoveList} class="mach-list">${found}<//>`
           : html`<div class="row mach-none"><span class="muted small grow">${MACH.wayNetNone}</span>
               <${Button} size="sm" icon="globe" onClick=${() => call("shellx.machines_go_network")}>Network tab<//></div>`}</div>
       ${!rows.length && net.some((n) => n.known !== false) ? html`<div class="row wrap mach-opts">${watch}${note}</div>` : null}
@@ -1704,7 +1719,7 @@ function MyMachines({ shell }) {
     </div>
     ${rows.length ? html`<section class="mach">
       <div><h2 class="h2" style="margin:0">${MACH.mineHead}</h2><p class="dim small" style="margin:2px 0 0">${MACH.mineText}</p></div>
-      <div class="mach-list">${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} />`)}</div>
+      <${MoveList} class="mach-list">${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} />`)}<//>
       <div class="row wrap mach-opts">
         ${watch}
         <div class="row" style="gap:6px;align-items:center">

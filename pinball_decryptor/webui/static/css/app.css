@@ -79,7 +79,7 @@ a:hover { filter: brightness(1.12); }
 /* mixed from the text color, so it shows on every maker's tint */
 .topbar .sep { width: 1px; height: 20px; background: color-mix(in srgb, var(--ink) 38%, transparent); flex: 0 0 1px; }
 .body { flex: 1 1 auto; display: flex; min-height: 0; }
-.rail { width: var(--rail-w); flex: 0 0 var(--rail-w); background: var(--bg-2); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 8px 10px 12px; gap: 2px; overflow-y: auto; }
+.rail { position: relative; isolation: isolate; width: var(--rail-w); flex: 0 0 var(--rail-w); background: var(--bg-2); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 8px 10px 12px; gap: 2px; overflow-y: auto; }
 .rail .group { padding: 12px 10px 4px; }
 .rail .item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; color: var(--ink-2); text-decoration: none; font-family: var(--cond); font-size: 15px; font-weight: 500; min-height: 36px; border: 0; background: transparent; width: 100%; text-align: left; cursor: pointer; }
 .rail .item:hover { background: var(--panel); color: var(--ink); }
@@ -493,11 +493,15 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes pop-in { from { opacity: 0; transform: scale(.97); } }
 @keyframes pop-out { to { opacity: 0; transform: scale(.97); } }
+/* every bar that fills with a number (PAD-2471) */
+.prog i, .sx-bar i, .md-ishare i, .md-minibar i, .ps-bar i, .vmp-meter .bar i, .mb-bar .b-prog { transition: width var(--dur-slow) var(--ease-out); }
 @keyframes slide-out { to { opacity: 0; transform: translateX(24px); } }
 /* a menu moves by its margin: a transform would carry its open submenu along and clip it */
 @keyframes menu-in { from { opacity: 0; margin-top: -4px; } }
 .scrim, .jjpm-scrim, .vme-scrim, .vms-scrim, .plg-big, .pf-pop, .pm-loz-pop, .mh-wrap:not(.mh-inline) { animation: fade-in var(--dur) var(--ease-out); }
 .scrim > .modal, .jjpm-scrim > .jjpm-picker, .plg-big > figure { animation: pop-in var(--dur-slow) var(--ease-out); }
+/* a window that floats over the page (motion.js FLOATS): it stands by left/top or by translate, so the pop's transform is free */
+.sx-float, .x-float, .vid-qwin, .org-win, .toolwin { animation: pop-in var(--dur-slow) var(--ease-out); }
 /* one dialog giving way to the next keeps the backdrop; the disclaimer is the first thing there is to see */
 [data-swap], .scrim.sx-gate, .scrim.sx-gate > * { animation: none; }
 /* a picture that grows out of its thumbnail (core/morph.js) doesn't pop in too */
@@ -508,7 +512,24 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 .leaving * { animation: none !important; }
 .leaving { animation: fade-out var(--dur-fast) var(--ease-in) forwards !important; }
 .leaving > :is(.modal, .jjpm-picker, .vme-palette, figure) { animation: pop-out var(--dur-fast) var(--ease-in) forwards !important; }
+.leaving:is(.sx-float, .x-float, .vid-qwin, .org-win), .leaving > .toolwin { animation: pop-out var(--dur-fast) var(--ease-in) forwards !important; }
+.leaving.toolwin-layer { animation: none !important; }
 .leaving > .vms-sheet { animation: slide-out var(--dur-fast) var(--ease-in) forwards !important; }
+
+/* the left menu's marker on its way from one item to the next (js/core/railmark.js): the item's own is off meanwhile */
+.rail-mark { display: none; position: absolute; left: 0; top: 0; z-index: -1; border-radius: 6px; background: var(--accent-soft); pointer-events: none; }
+.rail-mark::before { content: ""; position: absolute; left: var(--bar-x); top: var(--bar-inset); bottom: var(--bar-inset); width: 2px;
+  border-radius: 2px; background: var(--accent); }
+.rail.gliding .rail-mark { display: block; }
+.rail.gliding .item.on, .rail.gliding .item.on:hover { background: transparent; box-shadow: none; }
+.rail.gliding .item.on::before { display: none; }
+/* the menu folding to its icons or back (shell.js foldRail): the icons stay where they are, the words fade in or out */
+html.rail-moving .rail { overflow-x: hidden; transition: width var(--dur-slow) var(--ease-out), flex-basis var(--dur-slow) var(--ease-out), padding var(--dur-slow) var(--ease-out); }
+html.rail-moving .rail :is(.item, .rail-sub) { transition: padding var(--dur-slow) var(--ease-out), margin var(--dur-slow) var(--ease-out); }
+html.rail-moving .rail .item { position: relative; }
+html.rail-moving .rail .item .lbl { text-overflow: clip; }
+html.rail-moving:not(.w-rail) .rail .item :is(.lbl, .n, .lk) { animation: fade-in var(--dur-slow) var(--ease-out); }
+html.w-rail.rail-moving .rail .item .lbl { display: block; position: absolute; left: 43px; animation: fade-out var(--dur-fast) var(--ease-in) forwards; }
 
 /* a toast slides in from the right while its row opens, so the ones above move up; leaving is the same backwards */
 .toast-slot { display: grid; grid-template: 1fr / minmax(0, 1fr); animation: toast-in var(--dur-slow) var(--ease-out); }
@@ -713,7 +734,7 @@ html.bp-1100 .mach-remote { grid-template-columns: minmax(0, 1fr); }
 html.w-rail { --rail-w: 60px; }
 html.w-rail .rail { padding: 8px 6px; align-items: stretch; }
 html.w-rail .rail .group { display: none; }
-html.w-rail .rail .item { justify-content: center; padding: 9px 0; gap: 0; }
+html.w-rail .rail .item { padding: 9px 0 9px 15px; gap: 0; }
 html.w-rail .rail .item .lbl, html.w-rail .rail .item .n, html.w-rail .rail .item .lk { display: none; }
 html.w-rail .rail hr.gsep { display: block; }
 .rail hr.gsep { display: none; border: 0; height: 1px; background: var(--line); margin: 6px 8px; }
@@ -887,6 +908,7 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
   box-shadow: inset 0 0 0 1.5px var(--line-2); }
 .rail .rail-sub .item .st.on { background: var(--ok); box-shadow: none; }
 html.w-rail .rail .rail-sub { margin: 2px 0 0; padding: 0; border-left: 0; }
+html.w-rail .rail .rail-sub .item { padding-left: 16.5px; }
 html.w-rail .rail .rail-sub .item .st { display: none; }
 /* a tab's own pages: the way back to it above a page's name, and its page's tiles (core/subpages.js) */
 .sub-crumbs { display: flex; align-items: center; gap: 6px; font-family: var(--cond); font-size: 13px; color: var(--ink-3); margin-bottom: 2px; }
@@ -909,7 +931,8 @@ html.bp-1100 .sub-tiles { grid-template-columns: 1fr; }
 
 /* PAD-2295: a thumbnail grows into its preview and a machine's card into its page (js/core/morph.js). Only the two
    named pieces are lifted off the page; a picture leaves the rest of the window live, a page (.morph-page) fades it. */
-:root:not(.morph-page) { view-transition-name: none; }
+/* PAD-2471: light and dark fade the whole page (.theme-fade, js/core/theme.js) */
+:root:not(.morph-page, .theme-fade) { view-transition-name: none; }
 ::view-transition { pointer-events: none; }
 ::view-transition-group(pad-morph), ::view-transition-old(pad-morph), ::view-transition-new(pad-morph),
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur-slow); animation-timing-function: var(--ease-out); }

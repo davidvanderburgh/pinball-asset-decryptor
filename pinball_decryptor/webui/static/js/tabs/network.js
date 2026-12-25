@@ -5,6 +5,7 @@
 import { html, useState, useEffect, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, Twist, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { SubHead, SubTiles } from "../core/subpages.js";
+import { MoveList } from "../core/movelist.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
 import { MachCloud } from "../core/machine_cloud.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
@@ -217,11 +218,11 @@ function ModeBoards({ n }) {
   return html`<${Card} cls="net-opt goto-mode-boards" title="Mode boards">
     <p class="net-does">Compares scores in one custom mode between machines. After every game, this machine posts its
       players' best run of the mode to the board. The board keeps each machine's best.</p>
-    ${b.joined.map((j) => html`<div class="net-oc-row net-board" key=${j.id}>
+    ${b.joined.length ? html`<${MoveList} class="net-boards">${b.joined.map((j) => html`<div class="net-oc-row net-board" key=${j.id}>
       <span class="grow"><b>${j.title}</b> <span class="small muted">as ${j.machine}, at <span class="mono">${j.url}</span></span>
         ${j.why ? html`<br /><span class="small err-ink">${j.why}</span>` : null}</span>
       <${Button} size="sm" title="Stops posting to this board" onClick=${() => call("network.boards_leave", j.id)}>Leave<//>
-    </div>`)}
+    </div>`)}<//>` : null}
     <div class="net-oc-row">
       <${Button} disabled=${b.joined.length >= b.max} title="Opens the invite file the board's owner sent you"
         onClick=${() => call("network.boards_join")}>Join a board…<//>

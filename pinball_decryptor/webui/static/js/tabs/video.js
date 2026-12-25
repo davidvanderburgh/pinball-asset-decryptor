@@ -928,7 +928,7 @@ function QualityWindow({ q, w = {} }) {
   function close() { call("video.quality_close"); }
   return html`<div class="modal wide vid-qwin" ref=${ref} role="dialog" aria-modal="false"
       aria-label=${w.q_win || "Check the videos on a card"} tabindex="-1" onKeyDown=${onKey}
-      style=${`transform:translate(calc(-50% + ${off.x}px), calc(-50% + ${off.y}px))`}>
+      style=${`translate:calc(-50% + ${off.x}px) calc(-50% + ${off.y}px)`}>
     <div class="hd vid-qwin-hd" onMouseDown=${startDrag}><${Icon} name="film" cls="lg" /><span class="h2">${w.q_win || "Check the videos on a card"}</span>
       <${Button} kind="ghost" size="sm" icon="x" title="Close" onClick=${close} /></div>
     <div class="bd">
@@ -1016,7 +1016,7 @@ function BestWindow({ b, w = {} }) {
   };
   return html`<div class="modal wide vid-qwin vid-bwin" ref=${ref} role="dialog" aria-modal="false"
       aria-label="Best quality" tabindex="-1" onKeyDown=${onKey}
-      style=${`transform:translate(calc(-50% + ${off.x}px), calc(-50% + ${off.y}px))`}>
+      style=${`translate:calc(-50% + ${off.x}px) calc(-50% + ${off.y}px)`}>
     <div class="hd vid-qwin-hd" onMouseDown=${startDrag}><${Icon} name="film" cls="lg" /><span class="h2">Best quality from your own files</span>
       <${Button} kind="ghost" size="sm" icon="x" title="Close" onClick=${close} /></div>
     <div class="bd">

@@ -38,7 +38,9 @@ Image 0's card, copied, with its games partition laid out as:
 | `conagent`, `data`, `spike3`, `spk` | `-> pad/img0/...`: what the boot splash and `conagent_monitor` look for before the menu has run |
 
 The builder writes beside the card the usual `.pad-build.json` with a fresh
-`build_id`, so the emulator's store never mistakes it for image 0's card.
+`build_id`, so the emulator's store never mistakes it for image 0's card. Next to it goes
+`.pad-check.json`: the sha256 of every piece the build wrote (PAD-2458). It is a help, not a part of the card:
+without it the check reads every file.
 
 A card holds as many images as fit in image 0's games partition (35.4 GB; Fallout
 LE is 11.2 GB, Pokemon LE 2.3 GB), up to nine. `plan` measures each card's used
@@ -188,6 +190,14 @@ too), so the row on the page is checked from the program (`menu_settings.check`)
   come along when its new card has other ones.
 - **`hashes.json`** in `/games/pad` (PAD-2408): the contents of every file on record. `verify` reads the whole card
   back against it, system partitions too, so it needs no source cards.
+- **a card fresh from a build is checked by its pieces** (PAD-2458): the build reads the finished card back against
+  `hashes.json` on the Linux side and records what it then writes to the Windows drive in `.pad-check.json`.
+  `verify` compares those pieces with the card. A card with another size, date or build, or a piece that differs,
+  gets the check of every file instead.
+- **Windows moves the bytes** (PAD-2458, `winbytes.py`): WSL reaches `/mnt/c` through one file server that all jobs
+  share, and more threads do not make it faster. A few Windows Python programs read, write and hash the card
+  instead, over pipes. PAD's own Python is used, else the PC's. `PAD_WINDOWS_PYTHON=off` turns it off; then, or
+  when a program ends early, the bytes go through `/mnt/c`.
 - **the build copies used blocks only** (PAD-2408), still encrypted for image 0's card. Times:
   `docs/plans/multiboot_speed.md`.
 - **mounts are private** (PAD-2408): another rig that starts during a build can't hold the card open, and what a

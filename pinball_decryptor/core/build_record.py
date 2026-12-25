@@ -15,6 +15,9 @@ from .longpath import ext as _lp
 
 #: Beside every card image a Build writes: what that build put on the card.
 BUILD_MANIFEST_SUFFIX = ".pad-build.json"
+
+#: What a Spike 3 multi-boot build wrote, for its check (tools/spike3_emu/mks3multi.py CHECK_SUFFIX).
+CHECK_RECORD_SUFFIX = ".pad-check.json"
 #: Bumped when the record's shape changes; an older record is not trusted.
 BUILD_MANIFEST_VERSION = 1
 

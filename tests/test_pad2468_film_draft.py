@@ -149,6 +149,14 @@ def test_the_credits_are_the_long_dark_run_at_the_end():
     assert fd.credits_at(times, np.zeros(len(times), bool), 400.0)[1] == pytest.approx(400, abs=3)
 
 
+def test_the_studio_logos_are_left_out_and_a_trailer_keeps_its_start():
+    times = np.arange(0, 7000, 5.0)
+    good = ~np.isin(times, (0, 35, 50, 55, 60, 900))            # black between the logos, and once later on
+    assert fd.logos_end(times, good, 7000.0) == 60
+    assert fd.logos_end(times, np.ones(len(times), bool), 7000.0) == 0
+    assert fd.logos_end(times[:24], good[:24], 120.0) == 0
+
+
 @needs_ffmpeg
 def test_a_real_film_is_read_once_and_the_part_is_cut_to_the_slot(tmp_path, film):
     clips = []

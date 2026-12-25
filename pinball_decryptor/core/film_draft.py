@@ -272,6 +272,13 @@ def credits_at(times, dark, seconds):
     return run(times, black, limit), seconds - run(seconds - times[::-1], black[::-1], limit)
 
 
+def logos_end(times, good, seconds):
+    """Where the studio logos before a film end: at its last black moment in the first two and a half minutes.  A short
+    film gets less of a look, so a trailer keeps its beginning."""
+    limit = min(150.0, seconds / 40.0)
+    return max((float(t) for t, g in zip(times, good) if t <= limit and not g), default=0.0)
+
+
 class _Eyes:
     """The picture model, fed from many threads and run by one."""
 
@@ -429,6 +436,7 @@ def _sample(path, eyes, stop, progress):
             raise DraftError("No pictures could be read from this movie.")
         times = np.array([r[0] for r in rows], np.float64)
         first, last = credits_at(times, [r[2] for r in rows], seconds)
+        first = max(first, logos_end(times, [r[1] for r in rows], seconds))
         return Film(path, seconds, size, box, hdr, times, np.stack([r[3] for r in rows]),
                     np.array([r[1] for r in rows], bool), first, last)
     return finish

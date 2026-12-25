@@ -275,6 +275,32 @@ class DutchPinballManufacturer(Manufacturer):
             input_path, output_dir, log_cb, phase_cb, progress_cb, done_cb,
             dmd=decode_dmd, deltas=deltas)
 
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """The clips alone, at the paths Extract gives them (PAD-2453): out
+        of The Big Lebowski's update ZIP, or out of the disk backup on
+        Alice's stick."""
+        from ...core import image_videos as iv
+        cbs = dict(log=log, progress=progress, cancel=cancel)
+        exts = self.video_slot_exts(out_dir)
+
+        def read():
+            if detect_game(image_path) == "aaiw":
+                return iv.extract_backup_videos(
+                    image_path, [(GAME_DB["aaiw"]["asset_subtree"], ".")],
+                    out_dir, exts=exts, **cbs)
+            import zipfile
+            with zipfile.ZipFile(image_path) as zf:
+                # a .cdmd plays for as long as the .wav beside it
+                return iv.extract_zip_videos(zf, out_dir, exts=exts,
+                                             beside=(".wav",), **cbs)
+
+        return iv.clips_or_extract(
+            read,
+            lambda: super(DutchPinballManufacturer, self).extract_videos(
+                image_path, out_dir, **cbs),
+            out_dir, log)
+
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):
         return TblWritePipeline(

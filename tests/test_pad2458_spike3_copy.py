@@ -152,3 +152,48 @@ def test_a_discarded_card_takes_its_records_along(tmp_path):
         Path(str(card) + end).write_text("{}")
     engine._discard_output(str(card))
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_stopped_copy_ends_and_leaves_nothing(card, tmp_path):
+    src, _data, pieces = card
+    out = str(tmp_path / "out.raw")
+    with pytest.raises(mk.Refused, match="does not read back"):
+        with mk.copied_out(src, out, pieces):
+            raise mk.Refused("does not read back")
+    assert not os.path.exists(out) and os.path.exists(src)
+    with mk.copied_out(src, out, pieces) as job:
+        pass
+    assert len(job.result()) == len(pieces) and os.path.exists(out)
+    stop = mk.threading.Event()
+    stop.set()
+    with pytest.raises(mk.Stopped):
+        mk._copy_image_file(src, out, pieces, None, False, stop)
+
+
+def test_the_next_cards_are_fetched_ahead(card, tmp_path, monkeypatch):
+    src, data, pieces = card
+    free = [10 ** 12]
+    monkeypatch.setattr(mk.shutil, "disk_usage", lambda _d: type("U", (), {"free": free[0]})())
+    monkeypatch.setattr(mk, "release_leftovers", lambda *a, **k: None)
+    c = type("C", (), {"path": src})()
+    here = type("C", (), {"path": str(tmp_path / "linux.raw")})()
+    part = str(tmp_path / "m.raw.part")
+    Path(part + ".src7").write_bytes(b"left by a killed run")
+    left = lambda: sorted(p.name for p in tmp_path.glob("*.src*"))                      # noqa: E731
+    with mk.Fetch([(1, c), (2, here), (3, c), (4, c)], {src: pieces}, part, 1000) as f:
+        assert f.path(1, c) == part + ".src1" and list(f.jobs) == [1, 3], "the next one is on its way"
+        got = Path(part + ".src1").read_bytes()
+        assert all(got[o:o + n] == data[o:o + n] for o, n in pieces)
+        f.drop(1)
+        assert f.path(2, here) == here.path, "a card on this side is read where it is"
+        free[0] = mk._bytes_of(pieces) + 999
+        assert f.path(3, c) == part + ".src3" and 4 not in f.jobs, "no room for a second copy"
+        f.drop(3)
+        free[0] = 10
+        assert f.path(4, c) == src, "no room at all: the card itself is read"
+    assert left() == []
+    free[0] = 10 ** 12
+    with pytest.raises(KeyboardInterrupt):
+        with mk.Fetch([(1, c)], {src: pieces}, part, 0):
+            raise KeyboardInterrupt
+    assert left() == []

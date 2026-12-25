@@ -90,6 +90,7 @@ import concurrent.futures
 import contextlib
 import datetime
 import errno
+import glob
 import hashlib
 import json
 import os
@@ -1028,13 +1029,34 @@ def _bytes_of(pieces):
 COPIERS = 8
 
 
-def _copy_image_file(src, dst, pieces, stage="copying image 0's card", sync=False):
+class Stopped(Exception):
+    """A copy ended because the work it was for has."""
+
+
+@contextlib.contextmanager
+def meanwhile(work):
+    """``work(stop)`` in a thread of its own beside the with block, which gets its future. When the block
+    fails or is cancelled *stop* is set, and nothing goes on before the thread has ended."""
+    stop = threading.Event()
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        job = pool.submit(work, stop)
+        try:
+            yield job
+            job.result()
+        except BaseException:
+            stop.set()
+            raise
+
+
+def _copy_image_file(src, dst, pieces, stage="copying image 0's card", sync=False, stop=None):
     """*pieces* (:func:`used_pieces`) of card file *src* into a new file *dst* of the same size, metered ->
     ``[[offset, length, sha256]]`` of them, the sha256 None for one that is all zeros. Those are not
     written: like what is left out, they are holes where the filesystem allows one. *sync*: *dst* is on
-    its disk when this returns."""
+    its disk when this returns. *stage* None: another step has the meter's words. *stop*: an Event that
+    ends the copy with :class:`Stopped`."""
     total = os.path.getsize(src)
-    PROGRESS.step(stage)
+    if stage:
+        PROGRESS.step(stage)
     with contextlib.suppress(FileNotFoundError):
         os.unlink(dst)                           # a new file: one a dead run still holds is let go
     free = shutil.disk_usage(os.path.dirname(os.path.abspath(dst))).free
@@ -1047,6 +1069,8 @@ def _copy_image_file(src, dst, pieces, stage="copying image 0's card", sync=Fals
         read, write, threads = _at_offsets(fi, fo)
 
         def one(piece):
+            if stop is not None and stop.is_set():
+                raise Stopped("copying %s" % os.path.basename(src))
             off, n = piece
             data = _read_piece(read, off, n)
             digest = None
@@ -1117,27 +1141,73 @@ def staging(cards, keyfile, wd, need):
     return out if out and max(map(_bytes_of, out.values())) <= room else {}
 
 
+class Fetch:
+    """The cards of *staged* (:func:`staging`) copied beside *part* in the background, one at a time in the
+    order of *cards* (``[(index, Card)]``): the first at once, each next one while the one before it is being
+    read, when *need* bytes and that card still fit. Leaving the with block stops and removes them."""
+
+    def __init__(self, cards, staged, part, need):
+        self.todo = [(i, c) for i, c in cards if c.path in staged]
+        self.staged, self.part, self.need = staged, part, need
+        self.stop, self.jobs = threading.Event(), {}
+        self.pool = concurrent.futures.ThreadPoolExecutor(1)
+
+    def __enter__(self):
+        for old in glob.glob(glob.escape(self.part) + ".src*"):       # a run that was killed
+            release_leftovers(old)
+            os.unlink(old)
+        self.ahead()
+        return self
+
+    def __exit__(self, *_exc):
+        self.stop.set()
+        self.pool.shutdown(wait=True)
+        for i in self.jobs:
+            self.drop(i)
+
+    def at(self, i):
+        return "%s.src%d" % (self.part, i)
+
+    def ahead(self, must=None):
+        """Start on the next card: *must* whatever the room (the copy itself refuses), else if there is room."""
+        if not self.todo or (must is not None and self.todo[0][0] != must):
+            return
+        i, c = self.todo[0]
+        pieces = self.staged[c.path]
+        if must is None and shutil.disk_usage(os.path.dirname(self.part)).free < _bytes_of(pieces) + self.need:
+            return
+        self.todo.pop(0)
+        self.jobs[i] = self.pool.submit(_copy_image_file, c.path, self.at(i), pieces, None, False, self.stop)
+
+    def path(self, i, c):
+        """Where image *i*'s card is read from: its copy, waited for, or *c* itself."""
+        self.ahead(must=i)
+        job = self.jobs.get(i)
+        if job is None:
+            return c.path
+        PROGRESS.step("reading image %d's card" % i)
+        try:
+            job.result()
+        except Refused:                          # the room went to something else meanwhile
+            self.drop(i)
+            return c.path
+        self.ahead()
+        return self.at(i)
+
+    def drop(self, i):
+        with contextlib.suppress(OSError):
+            os.unlink(self.at(i))
+
+
 @contextlib.contextmanager
-def source_mounted(c, i, staged, part, mnt):
-    """Image *i*'s games (:class:`Card` *c*) mounted read-only, from a copy beside *part* when *staged*
-    (:func:`staging`) has it; the copy is gone afterwards."""
-    pieces = staged.get(c.path)
-    here = part + ".src"
+def source_mounted(c, i, fetch, mnt):
+    """Image *i*'s games (:class:`Card` *c*) mounted read-only, from the copy *fetch* made of its card when
+    there is one; the copy is gone afterwards."""
     try:
-        if pieces:
-            release_leftovers(here)
-            try:
-                _copy_image_file(c.path, here, pieces, "reading image %d's card" % i)
-            except Refused:                      # the room went to something else meanwhile
-                pieces = None
-        if not pieces:
-            with contextlib.suppress(OSError):
-                os.unlink(here)
-        with games_mounted(c, here if pieces else c.path, False, mnt) as m:
+        with games_mounted(c, fetch.path(i, c), False, mnt) as m:
             yield m
     finally:
-        with contextlib.suppress(OSError):
-            os.unlink(here)
+        fetch.drop(i)
 
 
 # ============================================================================== PAD-2458: the record of a written card
@@ -1206,7 +1276,6 @@ def reads_back(card, part, tmp, trees, system):
     """What finished card *part* (still on the Linux side) holds otherwise than *trees* and *system* have
     it, through its own filesystem: ``[name]``. After this a digest of its blocks vouches for its files."""
     PROGRESS.step("checking the finished card")
-    drop_cache(part)
     bad = []
     with games_mounted(card, part, False, os.path.join(tmp, "back")) as m:
         for d, want in trees.items():
@@ -1214,6 +1283,20 @@ def reads_back(card, part, tmp, trees, system):
                 bad.append(d)
     got = system_digests(part, {k: [(o, n) for o, n, _d in v] for k, v in system.items()})
     return bad + [k for k in system if got[k] != [list(x) for x in system[k]]]
+
+
+@contextlib.contextmanager
+def copied_out(part, out, pieces):
+    """Finished card *part* copied to *out* on its Windows drive while the with block reads it back; what the
+    block raises stops the copy and removes it. The block gets the copy's future."""
+    drop_cache(part)
+    try:
+        with meanwhile(lambda stop: _copy_image_file(part, out, pieces, None, True, stop)) as job:
+            yield job
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(out)
+        raise
 
 
 def drop_cache(path):
@@ -1743,7 +1826,8 @@ def build_card(a):
         system = system_digests(cards[0].path, areas)
         trees = collections.OrderedDict()
         doc["system"] = system_record(cards[0])
-        with games_mounted(cards[0], part, True, os.path.join(tmp, "out")) as mo:
+        with Fetch(list(enumerate(cards))[1:], staged, part, need) as fetch, \
+                games_mounted(cards[0], part, True, os.path.join(tmp, "out")) as mo:
             _lay_out(mo, conf, a.selector_dir, media, a.media_dir, doc)
             _put_test_entry(os.path.join(mo, PAD), media, getattr(a, "test_entry", False))
             say("image 0 (%s) moved to /games/pad/img0" % cards[0].iid)
@@ -1758,7 +1842,7 @@ def build_card(a):
             for i, c in enumerate(cards[1:], 1):
                 dst = os.path.join(mo, PAD, "img%d" % i)
                 os.makedirs(dst)
-                with source_mounted(c, i, staged, part, os.path.join(tmp, "src%d" % i)) as ms:
+                with source_mounted(c, i, fetch, os.path.join(tmp, "src%d" % i)) as ms:
                     PROGRESS.step("copying image %d's games" % i)
                     say("image %d: copying %s's games tree (%s)" % (i, c.iid, _gb(c.used)))
                     trees["img%d" % i] = copy_tree(ms, dst, _moved)
@@ -1777,13 +1861,14 @@ def build_card(a):
             _link_top(mo)
             say("/games/game -> %s: the menu runs first at every power-up" % TOP_LINKS["game"])
         if on_windows:
-            wrong = reads_back(cards[0], part, tmp, trees, system)
-            if wrong:
-                raise Refused("the finished card does not read back as it was written (%s): check the disk "
-                              "%s is on, then build again" % (", ".join(wrong), wd))
             say("copying the finished card to %s" % out)
-            copied = _copy_image_file(part, out + ".part", used_pieces(part, ks), "copying the finished card",
-                                      sync=True)
+            with copied_out(part, out + ".part", used_pieces(part, ks)) as job:
+                wrong = reads_back(cards[0], part, tmp, trees, system)
+                if wrong:
+                    raise Refused("the finished card does not read back as it was written (%s): check the disk "
+                                  "%s is on, then build again" % (", ".join(wrong), wd))
+                PROGRESS.step("copying the finished card")
+            copied = job.result()
             os.unlink(part)
             part = out + ".part"
     except BaseException:
@@ -2790,7 +2875,8 @@ def update_card(a):
         _copy_image_file(card.path, work, pieces, "copying the card")
     tmp = tempfile.mkdtemp(prefix="pad_s3update_", dir="/var/tmp")
     try:
-        with games_mounted(card, work, True, os.path.join(tmp, "card")) as m:
+        with Fetch([(x["index"], cards[x["index"]]) for x in u["acts"] if x["base"] is None], staged, work,
+                   u["size"]) as fetch, games_mounted(card, work, True, os.path.join(tmp, "card")) as m:
             pad = os.path.join(m, PAD)
             if now["settle"]:
                 say("finishing what the last update had begun")
@@ -2848,7 +2934,7 @@ def update_card(a):
                     store.add(os.path.join(pad, x["dir"]))
             for x in todo:
                 i, c, dst = x["index"], cards[x["index"]], os.path.join(pad, x["dir"])
-                with source_mounted(c, i, staged, work, os.path.join(tmp, "src%d" % i)) as ms:
+                with source_mounted(c, i, fetch, os.path.join(tmp, "src%d" % i)) as ms:
                     want = dir_manifest(ms)
                     if x["base"] is None:
                         os.makedirs(dst, exist_ok=True)
@@ -2893,10 +2979,11 @@ def update_card(a):
             _write_build(m, doc)
             _step("done")
         if work != card.path:
-            wrong = reads_back(card, work, tmp, trees, system)
             say("copying the updated card back to %s" % card.path)
-            copied = _copy_image_file(work, card.path + ".part", used_pieces(work, ks), "copying the card back",
-                                      sync=True)
+            with copied_out(work, card.path + ".part", used_pieces(work, ks)) as job:
+                wrong = reads_back(card, work, tmp, trees, system)
+                PROGRESS.step("copying the card back")
+            copied = job.result()
             drop_check(card.path)
             os.replace(card.path + ".part", card.path)
             if not wrong:                        # else the check reads every file, and names what is wrong

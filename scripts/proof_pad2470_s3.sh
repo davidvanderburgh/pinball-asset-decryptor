@@ -23,12 +23,12 @@ tap() { local i; for i in $(seq 1 "$2"); do sw "$1" 130; sleep 0.4; done; }
 players() { mem read "$(sed -n 's/^data coop_players  *\(0x[0-9a-fA-F]*\).*/\1/p' "$STAGE/game.port")"; }
 S="START BUTTON" L="LEFT FLIPPER BUTTON" R="RIGHT FLIPPER BUTTON" SL="LEFT SLINGSHOT"
 # some titles write L / R for LEFT / RIGHT
-named() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); n=sys.argv[2]; s=n.replace("LEFT ","L ").replace("RIGHT ","R "); print(n if n in d else s if s in d else n)' "$SD/switches.json" "$1"; }
+named() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); n=sys.argv[2]; s=n.replace("LEFT ","L ").replace("RIGHT ","R "); print(next((x for x in [n, s] + sys.argv[3:] if x in d), n))' "$SD/switches.json" "$@"; }
 for i in $(seq 1 200); do grep -qaE "play times: (armed|off|no )" "$D/mode.log" 2>/dev/null && break; kill -0 $RUN 2>/dev/null || end "FAIL the run ended: $(tail -1 "$OUT/s3run.log")"; sleep 1; done
 grep -qa "play times: armed" "$D/mode.log" || end "FAIL not armed: $(grep -a 'play times' "$D/mode.log" | tail -1)"
 for p in $(pgrep -f game); do grep -q "slot$N/" "/proc/$p/mountinfo" 2>/dev/null && [ -e "/proc/$p/root/connectivity/dump/mode.log" ] && [ ! -e "/proc/$p/root/mnt/c" ] && G=$p; done
 [ -n "$G" ] || end "FAIL no game process"
-L=$(named "$L"); R=$(named "$R"); SL=$(named "$SL")
+L=$(named "$L"); R=$(named "$R"); SL=$(named "$SL" "RIGHT SLINGSHOT" "R SLINGSHOT"); TILT=$(named "TILT PENDULUM" "PLUMB BOB TILT" "TILT")
 say "armed, game process $G; $(mem hours 0 1)"
 for i in $(seq 1 60); do mem clock "$(cat "$STAGE/clockrec")" > /dev/null; [ "$(count 'outside the hours')" -gt 0 ] && break; sleep 2; done
 [ "$(count 'outside the hours')" -gt 0 ] || end "FAIL never outside the hours"
@@ -40,7 +40,8 @@ tap "$S" 3; sw_for "$S" 'opens (again: wrong PIN)' || end "FAIL a wrong PIN was 
 sleep 1.5; shot wrong; p0=$(players)
 tap "$R" 2; tap "$S" 1; tap "$R" 5; tap "$S" 1; tap "$L" 2; tap "$S" 1; sw_for "$S" 'the PIN is right' || end "FAIL the right PIN was not taken"
 sleep 12; shot game; say "PIN taken, players $p0 -> $(players)"
-over() { local n b; n=$1; for b in $(seq 1 14); do sw "ACTION BUTTON" 200; sleep 6; sw "$SL" 100; sleep 5; P drain "$N"
+over() { local n b; n=$1; for b in $(seq 1 14); do sw "ACTION BUTTON" 200; sleep 6; sw "$SL" 100; sleep 3
+    for _ in 1 2 3 4; do sw "$TILT" 120; sleep 2; done; sleep 3; P drain "$N"
     upto "$n" "the PIN's game is over" 24 && return 0; done; return 1; }
 over 0 || end "FAIL the PIN's game never ended"
 say "the PIN's game is over"; sleep 20

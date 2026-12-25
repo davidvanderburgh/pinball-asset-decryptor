@@ -23654,7 +23654,7 @@ static int switch_held(unsigned id);
 static int lock_on(void);                    /* PAD-2470: the play times, below */
 static void lock_edge(unsigned id, int press);
 #if !PM_A64
-static void lock_edge_before(unsigned id, volatile unsigned char *lv, unsigned active, int press);
+static int lock_edge_before(unsigned id, int press);
 #endif
 static int hand_hides(unsigned id)
 {
@@ -23812,7 +23812,7 @@ static void on_switch_edge(pm_reg *r)
 {
     static volatile int said, bad;
     unsigned id = r[0], lr = r[5], base, rec, st, level, desc, flags, pol, mask;
-    int hit, playing;
+    int hit, playing, took = 0;
     if (bad || lr <= edge.drain || lr > edge.drain_end) return;    /* not from the drain: not an edge */
     if (!id || id >= N_SWITCH_IDS || (edge.count && id >= *(const unsigned *)(unsigned long)edge.count)) return;
     base = *(const unsigned *)(unsigned long)edge.records;
@@ -23846,12 +23846,10 @@ static void on_switch_edge(pm_reg *r)
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
     lock_edge(id, (level & 1u) == ((pol & 4u) ? 1u : 0u));   /* PAD-2470: Start outside the play times, its PIN */
 #if !PM_A64
-    if (edge.level_before)
-        lock_edge_before(id, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at), (pol & 4u) ? 1u : 0u,
-                         (level & 1u) == ((pol & 4u) ? 1u : 0u));
+    took = edge.level_before && lock_edge_before(id, (level & 1u) == ((pol & 4u) ? 1u : 0u));
 #endif
-    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat
-        || lock_on())  /* PAD-1051: a press the game is not to see */
+    if (!took && (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on
+        || hand_hide.eat || lock_on()))  /* PAD-1051: a press the game is not to see */
         edge_hide_edge(id, base, desc, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at),
                        (pol & 4u) ? 1u : 0u, (level & 1u) == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -48611,10 +48609,8 @@ static struct {
     unsigned drawn, day, used, saved;        /* rev on the glass; yyyymmdd, seconds used, seconds in the file */
     unsigned long looked, counted, over_ms;
     int door_shut, said_draw, set, fnt;      /* the panel's pictures and font, while it is open */
-    volatile unsigned char *volatile put;    /* an old drain's level byte to put back, and what it read */
-    volatile unsigned char put_v;
-    volatile unsigned put_id;
-    volatile unsigned long put_ms;
+    unsigned char hid[N_SWITCH_IDS];         /* an old drain: this switch's press was hidden, its release is too */
+    volatile unsigned drop;                  /* the switch whose next post there is refused (0 none) */
 } lock;
 
 static int lock_wanted(void) { return lock.row != 0; }
@@ -48910,12 +48906,7 @@ static void lock_look(unsigned long now)
 static void lock_tick(void)
 {
     unsigned long now;
-    volatile unsigned char *lv;
     if (!lock.row) return;
-    if ((lv = lock.put) != 0 && pm_ms() - lock.put_ms >= 50u && pm_ms() > lock.put_ms) {   /* an old drain's edge that posts nothing: its level put back here */
-        *lv = lock.put_v;
-        lock.put = 0;
-    }
     now = pm_ms();
     if (!lock.looked || now - lock.looked >= 1000u) {
         if (!lock.looked) lock.counted = now;
@@ -48944,14 +48935,13 @@ static void lock_tick(void)
 #if !PM_A64
 /* The oldest drains (Batman 1.13's 0x345fa0, `switch_level_before`): bl switch_edge, then eight words on the new level
  * is stored, then `bl` posts the game's handler with r0 = the switch, whose 0 the drain takes for "not posted". So a
- * hidden press is let through to there, its level put back to released and its handler not posted. */
+ * hidden press, and its release, are only not posted. The stored level stays true: the drain compares the next edge
+ * with it, and took the release of a press put back to "released" for a second press. */
 static unsigned (*lock_post)(unsigned, unsigned, unsigned, unsigned, unsigned);
 static unsigned lock_post_wrap(unsigned id, unsigned r1, unsigned r2, unsigned r3, unsigned s0)
 {
-    volatile unsigned char *lv = lock.put;
-    if (lv && id == lock.put_id) {
-        *lv = lock.put_v;
-        lock.put = 0;
+    if (id && id == lock.drop) {
+        lock.drop = 0;
         return 0;
     }
     return lock_post(id, r1, r2, r3, s0);
@@ -48975,14 +48965,14 @@ static int lock_post_arm(unsigned edge_at)
     return lock_post != 0;
 }
 
-/* from on_switch_edge on such a drain: a press to hide */
-static void lock_edge_before(unsigned id, volatile unsigned char *lv, unsigned active, int press)
+/* from on_switch_edge on such a drain: 1 = the game's handler is not posted for this edge */
+static int lock_edge_before(unsigned id, int press)
 {
-    if (!lock_post || !press || !lock_hides(id)) return;
-    lock.put_v = (unsigned char)((*lv & ~1u) | (active ^ 1u));
-    lock.put_id = id;
-    lock.put_ms = pm_ms();
-    lock.put = lv;
+    int hide = press ? lock_post && lock_hides(id) : lock.hid[id];
+    lock.hid[id] = (unsigned char)(press && hide);
+    if (hide) lock.drop = id;
+    else if (lock.drop == id) lock.drop = 0;
+    return hide;
 }
 #endif
 

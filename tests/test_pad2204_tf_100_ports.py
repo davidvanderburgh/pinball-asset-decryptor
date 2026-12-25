@@ -30,7 +30,8 @@ SHA1 = "a7343255a4aee1da2ba4c94f8cd2b331e00025bb"
 #: the values 1.00 changed, and what they are now
 CHANGED = {"coop_ball_msg": 1258, "comp_menu_index_msg": 1923, "comp_menu_end_msg": 1918,
            "challenge_menu_frame_caption_msg": 1917, "challenge_menu_frame_name_msg": 1918,
-           "challenge_menu_caption": 1924, "ball_end_event": 0x36, "attract_count": 64}
+           "challenge_menu_caption": 1924, "ball_end_event": 0x36, "attract_count": 64,
+           "stock_field": 0x30}                       # PAD-2379: where a mode keeps its running state
 
 
 def _port(version):

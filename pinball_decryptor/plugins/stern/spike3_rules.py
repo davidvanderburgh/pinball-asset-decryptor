@@ -14,12 +14,16 @@ rule id. So the port names the table itself, read off THIS program:
 * ``rule <id> <vptr> <name>``      every mode the table holds, with the vtable pointer its object carries (the
                                    vtable + 16) - the runtime starts a mode only when the object holds that word
 
+PAD-2379: only Pokemon keeps that log line, so on the other titles START and the running test are found by the shape
+of START's own code (:func:`_slots_by_shape`). Fallout and Transformers have no rule table: each ``rule`` row
+names the mode's object itself (``rule <id> <vptr> @<object> <name>``).
+
 Read with :mod:`.stock_scan_cpp` (the C++ reader, 64-bit through :mod:`.stock_scan64`). A plain-C title (The
-Walking Dead, AC/DC) has no rule manager: :func:`read` returns None.
+Walking Dead, AC/DC, Star Wars ELG) has no rule manager: :func:`read` returns None (:mod:`.spike3_c_modes` reads it).
 """
 import re
 
-#: the log line the framework's plain mode prints from its START (Pokemon, Fallout, Star Wars, Transformers)
+#: the log line the framework's plain mode prints from its START (Pokemon keeps it; the other titles do not)
 START_LOG = b"cmode::Start() Starting mode"
 
 
@@ -86,6 +90,97 @@ def _running_slot(prog, model, start_slot):
     return None
 
 
+#: how far into a function the START shape is looked for, in instructions
+_START_REACH = 260
+
+
+def _imm(w, top, scale):
+    """``(rt, rn, byte offset)`` of an unsigned-immediate load or store whose top ten bits are *top*, else None."""
+    if (w & 0xFFC00000) != top:
+        return None
+    return w & 31, (w >> 5) & 31, ((w >> 10) & 0xFFF) * scale
+
+
+def _body(prog, f, reach):
+    """The words of the function at *f*, up to the next function start or *reach* of them."""
+    end = min(prog.next_start(f) or f + 4 * reach, f + 4 * reach)
+    out = []
+    for a in range(f, end, 4):
+        w = prog.word(a)
+        if w is None:
+            break
+        out.append((a, w))
+    return out
+
+
+def _reads_running(prog, f):
+    """The byte offset a RUNNING reader returns: a short function that works out the player up (one call, or the
+    same inlined), then loads one byte of the object and returns. None for anything else."""
+    body = _body(prog, f, 14)
+    n = next((i for i, (_a, w) in enumerate(body) if w == 0xD65F03C0), None)          # ret
+    if n is None or not 6 <= n <= 12:
+        return None
+    body = [w for _a, w in body[:n]]
+    if sum((w & 0xFC000000) == 0x94000000 for w in body) > 1 or any((w & 0xFC000000) == 0x14000000 for w in body):
+        return None
+    if any((w & 0xFFC00000) in (0x39000000, 0xB9000000, 0xF9000000) for w in body):   # it stores something
+        return None
+    got = [m for m in (_imm(w, 0x39400000, 1) for w in body) if m]
+    return got[-1][2] if got and got[-1][0] == 0 and got[-1][2] >= 0x10 else None
+
+
+def _start_shape(prog, f, memo):
+    """``(first slots loaded, byte offsets stored, functions called)`` of the function at *f*."""
+    if f not in memo:
+        slots, stores, calls = [], set(), []
+        for a, w in _body(prog, f, _START_REACH):
+            m = _imm(w, 0xF9400000, 8)
+            if m and m[1] != 31 and m[2] and len(slots) < 3:     # not a saved register, nor the vtable pointer
+                slots.append(m[2] // 8)
+            m = _imm(w, 0x39000000, 1)
+            if m:
+                stores.add(m[2])
+            if (w & 0x7C000000) == 0x14000000:                    # b, bl
+                d = w & 0x3FFFFFF
+                calls.append(a + 4 * (d - (1 << 26) if d >> 25 else d))
+        memo[f] = slots, stores, calls
+    return memo[f]
+
+
+def _slots_by_shape(prog, model, classes):
+    """``(start slot, running slot)`` where the program has no START log line (Fallout, Transformers, Star Wars).
+
+    In all of them the plain mode's START is one shape: ask the virtual before it (may the mode start?), ask whether
+    the mode runs for the player up, then set the very byte that second virtual reads. The slot most classes' own
+    bodies (or a function they call) match is START. A slot that only sets the byte asks neither, so it is never
+    picked. None when nothing matches."""
+    from collections import Counter
+    from . import stock_scan64 as S64
+    vs = [v for v in (S64.vslots(prog, model, c) for c in classes) if v]
+    if not vs:
+        return None
+    n = min(map(len, vs))
+    readers = {}
+    for k in range(n):
+        f = Counter(v[k] for v in vs).most_common(1)[0][0]
+        off = _reads_running(prog, f) if f else None
+        if off is not None:
+            readers[k] = off
+    memo, score = {}, Counter()
+    for k in range(1, n):
+        for v in vs:
+            if not v[k]:
+                continue
+            near = _start_shape(prog, v[k], memo)[2][:60]
+            far = [h for g in near[:8] for h in _start_shape(prog, g, memo)[2][:20]]     # Fallout: a base's base
+            for g in [v[k]] + near + far:
+                slots, stores, _calls = _start_shape(prog, g, memo)
+                if len(slots) > 1 and slots[0] == k - 1 and readers.get(slots[1]) in stores:
+                    score[k, slots[1]] += 1
+                    break
+    return score.most_common(1)[0][0] if score else None
+
+
 def _table(prog, objs):
     """``(va, count)``: the run of relocated pointers whose entry *id* is rule *id*'s object - the base most
     rules line up with, at least 9 in 10 of them (a rule the reader numbers past the table, Pokemon's 53, is
@@ -114,9 +209,39 @@ def _table(prog, objs):
     return best, n
 
 
+def _installed(prog, by_vptr, call):
+    """The class whose vtable the code after a constructor call puts in the object: an inlined subclass constructor
+    calls its base's, then stores its own vtable (Star Wars: eight Vader modes built on one constructor). None when
+    the next call comes first."""
+    page = {}
+    for i in range(1, 16):
+        va = call + 4 * i
+        w = prog.word(va)
+        if w is None or (w & 0xFC000000) == 0x94000000:          # bl
+            return None
+        if (w & 0x9F000000) == 0x90000000:                       # adrp Xd
+            imm = ((w >> 5 & 0x7FFFF) << 2) | (w >> 29 & 3)
+            page[w & 31] = (va & ~0xFFF) + (((imm ^ 0x100000) - 0x100000) << 12)
+            continue
+        base = page.get(w >> 5 & 31)
+        if base is None:
+            continue
+        if (w & 0xFFC00000) == 0xF9400000:                       # ldr Xt, [Xn, #imm]: the vtable from the GOT
+            vt = prog.ptrs.get(base + (w >> 10 & 0xFFF) * 8)
+        elif (w & 0xFFC00000) == 0x91000000:                     # add Xd, Xn, #imm: its address itself
+            vt = base + (w >> 10 & 0xFFF)
+        else:
+            continue
+        cls = by_vptr.get(vt) or by_vptr.get((vt or 0) + 16)
+        if cls:
+            return cls
+    return None
+
+
 def read(raw):
-    """``{"table", "count", "start_slot", "modes": [(id, vptr, name)]}`` from a Spike 3 game program's bytes,
-    else None (a plain-C title, or a program the reader cannot place)."""
+    """``{"table", "count", "start_slot", "running_slot", "modes": [(id, vptr, name)], "objs": {id: va}}`` from a
+    Spike 3 game program's bytes, else None (a plain-C title, or a program the reader cannot place). ``table`` and
+    ``count`` are None on a title with no rule table (Fallout, Transformers): its rows name each object instead."""
     from . import stock_scan64 as S64
     from . import stock_scan as S
     from . import stock_scan_cpp as C
@@ -128,13 +253,21 @@ def read(raw):
     objs = C.init_objects(prog, model, fam[0])
     tab = _table(prog, objs)
     slot = _start_slot(prog, model)
-    if tab is None or slot is None:
+    if slot is not None:
+        running = _running_slot(prog, model, slot)
+    else:
+        slot, running = _slots_by_shape(prog, model, sorted(
+            {o["class"] for o in objs if o.get("class") and S.derives(model, o["class"], "cmode")})) or (None, None)
+    if slot is None:
         return None
-    running = _running_slot(prog, model, slot)
     fw = set(C.FRAMEWORK)
+    by_vptr = {model[c]["vtable"] + 16: c for c in model
+               if (model[c] or {}).get("vtable") and S.derives(model, c, "cmode")}
     modes = []
     for o in objs:
         c = o.get("class")
+        if c and o.get("ctor_call"):
+            c = _installed(prog, by_vptr, o["ctor_call"]) or c
         if (o.get("id") is None or not o.get("obj") or not c or c in fw or c.endswith("_null")
                 or c == "cmode_generic"):            # the framework's fill-in, not a mode a player picks
             continue
@@ -143,26 +276,41 @@ def read(raw):
         vt = (model.get(c) or {}).get("vtable")
         if not vt:
             continue
-        modes.append((o["id"], vt + 16, mode_name(c)))
+        modes.append((o["id"], vt + 16, mode_name(c), o["obj"]))
     modes.sort()
-    return {"table": tab[0], "count": tab[1], "start_slot": slot, "running_slot": running, "modes": modes}
+    names = [m[2] for m in modes]
+    for i, (rid, vptr, name, obj) in enumerate(modes):            # two of one class: numbered
+        if names.count(name) > 1:
+            modes[i] = (rid, vptr, "%s %d" % (name, names[:i + 1].count(name)), obj)
+    return {"table": tab and tab[0], "count": tab and tab[1], "start_slot": slot, "running_slot": running,
+            "modes": [m[:3] for m in modes], "objs": {m[0]: m[3] for m in modes}}
 
 
 def mode_name(cls):
     """``cmode_story_bulbasaur_1`` -> ``Story Bulbasaur 1``: the class name as the player reads it."""
     s = re.sub(r"^cmode_", "", cls)
-    return " ".join(w if w.isdigit() else w.capitalize() for w in s.split("_") if w)
+    return " ".join(w.upper() if w in ("ii", "iii", "iv") else w if w.isdigit() else w.capitalize()
+                    for w in s.split("_") if w)
 
 
 def port_lines(found):
     """The port's section for *found* (:func:`read`)."""
     out = ["# PAD-2141: the game's own modes, for PRACTICE MODE's start (spike3_rules.port_lines, from the game",
-           "# program): the rule table, its length, the START virtual (Start(this)), then every mode",
-           "data  stock_rule_table  0x%08x" % found["table"],
-           "value stock_rule_count  %d" % found["count"],
-           "value stock_slot_start  %d" % found["start_slot"]]
+           "# program): the rule table, its length, the START virtual (Start(this)), then every mode"]
+    placed = found.get("table") is None
+    if not placed:
+        out += ["data  stock_rule_table  0x%08x" % found["table"],
+                "value stock_rule_count  %d" % found["count"]]
+    out += slot_lines(found)
+    for rid, vptr, name in found["modes"]:
+        at = " @0x%08x" % found["objs"][rid] if placed else ""
+        out.append("rule %-3d 0x%08x%s %s" % (rid, vptr, at, name))
+    return out
+
+
+def slot_lines(found):
+    """The two slots alone, for a port that already names its modes (``rule`` rows of the rule menu)."""
+    out = ["value stock_slot_start  %d" % found["start_slot"]]
     if found.get("running_slot") is not None:
         out.append("value stock_slot_running  %d" % found["running_slot"])
-    for rid, vptr, name in found["modes"]:
-        out.append("rule %-3d 0x%08x %s" % (rid, vptr, name))
     return out

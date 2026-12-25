@@ -151,7 +151,7 @@ def test_write_works_the_port_out_when_the_app_has_none(tmp_path, monkeypatch):
     said = []
     got = E._feed_for_build(p, False, lambda text, level="info": said.append((level, text)),
                             ext4_available=lambda: (True, ""))
-    assert got == ("PROF", "http://192.168.1.50:8080/scores") and asked == [p]
+    assert got == ("PROF", "http://192.168.1.50:8080/scores", None) and asked == [p]
     assert said[0][0] == "info" and "Godzilla Pro 1.17 is new to the app" in said[0][1]
 
 

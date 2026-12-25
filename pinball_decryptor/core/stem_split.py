@@ -667,11 +667,15 @@ class _Ort:
 
     VERSION = 23
     AT = {"message": 2, "env": 3, "session": 7, "bytes": 8, "run": 9, "options": 10,
-          "no_arena": 19, "threads": 24, "tensor": 49, "data": 51,
-          "memory": 69, "free_status": 93, "free_value": 96}
+          "no_pattern": 17, "no_arena": 19, "threads": 24, "tensor": 49, "data": 51,
+          "memory": 69, "free_status": 93, "free_session": 95, "free_value": 96}
+    #: The type numbers of ONNXTensorElementDataType.
+    KINDS = {"float32": 1, "int32": 6, "int64": 7}
 
     #: The model is the one :func:`ending_at` made.
     short = False
+    #: Keep freed memory for the next run: faster, and more of it is held.
+    arena = False
 
     def __init__(self, library, model, threads):
         """*model* is a path, or the file's bytes."""
@@ -690,7 +694,8 @@ class _Ort:
         self._call("env", (I, C.c_char_p, P), 3, b"pad", C.byref(self.env))
         self._call("options", (P,), C.byref(options))
         self._call("threads", (P, I), options, threads)
-        self._call("no_arena", (P,), options)
+        if not self.arena:
+            self._call("no_arena", (P,), options)
         self._prepare(options)
         if isinstance(model, bytes):
             self._call("bytes", (P, C.c_char_p, C.c_size_t, P, P), self.env,
@@ -707,6 +712,12 @@ class _Ort:
 
     def _prepare(self, options):
         """More settings for the session, before the model is opened."""
+
+    def close(self):
+        """Give the model's memory back.  Not usable afterwards."""
+        if self.session:
+            self._free("free_session", self.session)
+            self.session = self.C.c_void_p()
 
     def _call(self, name, types, *args):
         C = self.C
@@ -745,7 +756,7 @@ class _Ort:
         outs = (P * count)()
         try:
             for i, (_name, x) in enumerate(feeds):
-                kind = {"float32": 1, "int64": 7}[x.dtype.name]
+                kind = self.KINDS[x.dtype.name]
                 dims = (C.c_int64 * x.ndim)(*x.shape)
                 value = P()
                 self._call("tensor", (P, P, N, P, N, C.c_int, P), self.memory,

@@ -809,7 +809,7 @@ OPTIONS = {
     "game_history": "Game history", "boot_show": "Boot menu", "boot_timer": "Boot menu timer",
     "boot_flip": "Boot menu flipper", "editions": "Editions", "audio_profiles": "Audio profiles",
     "picture_settings": "Picture settings", "attract_items": "Attract screens", "online_coop": "Online co-op",
-    "score_feed": "Score feed", "idle_pause": "Idle pause", "mode_records": "Mode records",
+    "score_feed": "Score feed", "room_lights": "Room lights", "idle_pause": "Idle pause", "mode_records": "Mode records",
     "cab_shows": "Cabinet light shows", "settings": "Default settings", "high_scores": "Default high scores",
     "setting_ranges": "Setting ranges", "menu_expose_through": "Settings shown to the operator",
     "score_colors": "Score colors", "mode_select": "Practice Mode", "practice_save": "Practice ball save",

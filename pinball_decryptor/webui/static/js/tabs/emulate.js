@@ -4,7 +4,7 @@
 // the clicks back.
 
 import { html, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check,
-  Chip, Note, Table, Modal, InfoBadge, Icon, Spinner, tip, call, setField, cx } from "../core/ui.js";
+  Chip, Note, Table, Modal, InfoBadge, Icon, Spinner, Progress, tip, call, setField, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 import { SeeInGame } from "./emulate_jjp_shared.js";
@@ -378,6 +378,33 @@ const DISPLAY_MODES = [
   { value: "window", label: "Window" },
 ];
 
+// PAD-2526: the game's screen drawn at 1080p or 4K, with bigger copies of its
+// videos (webui/hd_videos_ui.py).
+const PICTURE_SIZES = [
+  { value: "0", label: "Off" },
+  { value: "1080", label: "1080p" },
+  { value: "2160", label: "4K" },
+];
+
+function SharperPicture({ v }) {
+  if (!v) return null;
+  return html`<div class="emu-hdv">
+    <div class="row wrap">
+      <label class="lbl small" for="emu-hdv-size">Sharper picture</label>
+      <${Select} id="emu-hdv-size" sm width=${100} value=${v.size} options=${PICTURE_SIZES} disabled=${v.busy}
+        onChange=${(x) => call("emulate.hdv_size", x)}
+        title="Draws the game's screen at 1080p or 4K. Lines, text and pictures get sharper, and so do the videos you have made sharper copies of. 4K needs a fast graphics card. Also works for VPX tables that run through this emulator. Off by default." />
+      ${v.busy
+        ? html`<${Button} size="sm" disabled=${v.stopping} onClick=${() => call("emulate.hdv_cancel")}
+            title="Stops now. The finished videos stay, and the next run goes on from there.">Stop<//>`
+        : v.size !== "0" ? html`<${Button} size="sm" disabled=${!v.can} onClick=${() => call("emulate.hdv_make")}
+            title="Makes a sharper copy of every video on this card with AI, on this computer's graphics card. They are only for the emulator: your card is not changed.">Make sharper videos…<//>` : null}
+    </div>
+    ${v.busy ? html`<${Progress} pct=${v.pct} busy=${v.pct == null} />` : null}
+    <span class="small muted">${v.text}${v.next ? " " + v.next : ""}</span>
+  </div>`;
+}
+
 function GameDisplay({ s }) {
   const d = s.gdisp;
   if (!d || s.platform !== "win32") return null;
@@ -398,6 +425,7 @@ function GameDisplay({ s }) {
     </div>
     ${d.mode === "window" ? html`<div class="row wrap">${num("rx", "X")}${num("ry", "Y")}${num("w", "Width")}${num("h", "Height")}</div>` : null}
     <span class="small muted">${(d.text || "").charAt(0).toUpperCase() + (d.text || "").slice(1)}. Changes apply at once, to a running game too.</span>
+    <${SharperPicture} v=${s.hdv} />
   <//>`;
 }
 

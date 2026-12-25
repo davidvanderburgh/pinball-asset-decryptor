@@ -113,6 +113,7 @@ static struct {                                  /* the runtime's own: the switc
     long board_at, bit_at;                       /* PAD-1813's recorder fields */
 } edge;
 static int coop_hides(unsigned id) { return 0; } /* no hider wants a switch here */
+static int switch_held(unsigned id) { (void)id; return 0; }   /* PAD-2378: hand_hides asks it; no pick is up here */
 static volatile int btn_hide_n, sg_hide;
 static struct { int live, hide; unsigned sw[3]; } acode;   /* PAD-1746's attract flipper code, not under test here */
 static volatile unsigned hl_sw;                          /* PAD-1789's health numbers, not under test here */

@@ -363,7 +363,7 @@ channel). Together they have to stay under about 2,180 MB.
   as its loudness is the same in each.
 - For lots of video and audio, build for a bigger SD card on the Write tab.
 
-### Sounds on shots in the game's modes (Stern Spike 2)
+### Sounds on shots in the game's modes (Stern Spike 2 and Spike 3)
 
 While one of the game's modes runs, a hit on a shot you pick plays a sound you pick: one of
 the game's own sounds (one it never plays, say) or a file of yours.
@@ -603,6 +603,42 @@ by Helsinki-NLP (CC BY 4.0). The voices are
 [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone
 (OpenRAIL-M).
 
+### Make a picture from a description
+
+On **Replace Images**, **Make a picture…** paints a picture from your words. It
+is beside **Choose…** and on the right-click menu, for every maker with that
+tab. You get a few at the slot's exact size and shape. Pick one and it becomes
+the replacement.
+
+- Say what is in the picture, then the style: "a haunted castle on a hill at
+  night, full moon, comic book art". English works best.
+- It is good at places, creatures and characters. A short word or two in quotes
+  often works; long texts, logos and exact shapes don't.
+- The first time, PAD asks to download the picture maker (about 6.4 GB with a
+  graphics card, 5.2 GB without, once). A
+  stopped download carries on where it was. After that it works without the
+  internet, and nothing is ever uploaded.
+- A graphics card with 4 GB of memory or more paints the pictures, four at a
+  time, usually in a few minutes. Close games first.
+- Without such a card the processor paints two at a time. That can take 10
+  minutes or more for each one, and needs about 6 GB of free memory.
+- If the graphics card fails, the processor takes over. **Use the graphics card
+  again** gives the card another try.
+- It needs 8 GB of memory, and Windows, a newer Linux such as Ubuntu 24.04, or a
+  Mac with an Apple chip and macOS 26.
+- **Keep the original's see-through shape** makes the new picture see-through
+  in the same places as the game's own. It is on by default.
+- The picture you use is saved in the project's **Made pictures** folder.
+- Sexual pictures are refused.
+
+The graphics card uses
+[Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) and the
+processor uses
+[FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B),
+both with [Qwen3](https://huggingface.co/Qwen/Qwen3-4B) (all Apache 2.0). They
+are run by [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)
+(MIT).
+
 ### Sharpen with AI (small clips and pictures)
 
 A clip or picture smaller than its slot has to be made bigger, and that can
@@ -747,6 +783,12 @@ countdown running. The tab's **?** explains each control.
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
+### Race your best (Stern Spike 2)
+
+- **See how you are doing against the machine's best game.** On the Service menu tab, put Race Your Best in the menu, then Write.
+- **Switch it on at the machine.** Set RACE YOUR BEST to On in the operator menu (Off by default). The first game played becomes the best game.
+- **Play.** A small line shows how far ahead or behind you are. It is shown larger at the end of each ball and at game over. A better game becomes the new best.
+
 ## Play statistics tab
 
 Shows what the games recorded on a Stern Spike 2 or Spike 3 machine add up to,
@@ -835,6 +877,10 @@ card image with every change since the extract, from every session.
   It has no key and can't change anything.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
+- **Room lights** (Network tab, Stern Spike 2) makes smart lights in the room follow the game.
+  They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
+  The machine tells a WLED light directly, and any other light through Home Assistant.
+- **Room lights setup:** add each light by its address, pick what each moment does, click **Try**, then Write the card.
 - **Building again** onto this app's own untouched build updates it in
   place, so only what changed is written. This works on Stern Spike 2 and
   Chicago Gaming cards; other games are always built from the original.

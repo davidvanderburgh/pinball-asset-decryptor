@@ -12,6 +12,7 @@ import { MachineHealth, HealthCard } from "./machine_health.js";
 import { MachineCheck } from "./machine_check.js";
 import { GameTimeline } from "./game_timeline.js";
 import { LeaguePage } from "./league.js";
+import { RoomLights } from "./room_lights.js";
 import { Said, ScanCode, LetIn, ScoresHere } from "./home_page.js";
 
 export const css = true;
@@ -783,6 +784,7 @@ function PhoneNeeds({ n, s, p }) {
 // page ... split into sub-menus like this"). webui/tabs/network.py _subs says which a maker has.
 const SUB_DOES = {
   feed: "Sends every game's scores to a server of yours. Joins online co-op campaigns and mode boards.",
+  lights: "Smart lights in the room dim, flash and pulse with the game.",
   wifi: "Joins your Wi-Fi at the first try, and on 5 GHz with the right adapter.",
   remote: "Lets this computer reach the machine over your network, and sends it your changes.",
   screen: "Shows what is on the machine's own screen right now.",
@@ -798,7 +800,7 @@ const CGC_DOES = {
   phone: "The machine's scores on a phone in your home, live during a game.",
   care: "How the machine is doing, and its logs.",
 };
-const SETTINGS = ["feed", "wifi"];          // saved and put on with the card; the rest is done over the network
+const SETTINGS = ["feed", "lights", "wifi"];          // saved and put on with the card; the rest is done over the network
 
 const settingsSub = (s) => s.feed_modes
   ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
@@ -811,6 +813,7 @@ const SUB_HEAD = {
   feed: ["Score feed", (n, s) => s.feed_modes
     ? "Where the machine sends its scores. Saved with this game's modes and put on the machine with them."
     : "Where the machine sends its scores. Saved with this project and put on the card when you write it."],
+  lights: ["Room lights", () => "Smart lights in the room follow the game. Saved with this project and put on the card when you write it."],
   wifi: ["Wi-Fi", () => "How the machine joins your Wi-Fi. Saved with this project and put on the card when you write it."],
   remote: ["Remote access", (n) => byInstall(n)
     ? "Reach the machine from this computer and send it your changes. Set it up once, with an install."
@@ -860,6 +863,7 @@ export default function NetworkTab() {
       : html`<${PageHead} title="Network" sub=${n.intro} />`}
     ${!head ? html`<${Overview} n=${n} s=${s} />` : html`<div class="net-cards" key=${sub}>
       ${sub === "feed" ? html`<${FeedPage} n=${n} s=${s} />`
+        : sub === "lights" ? html`<${RoomLights} n=${n} ways=${html`<${Ways} n=${n} panel="room_lights" />`} />`
         : sub === "wifi" ? html`<${WifiStartup} n=${n} />`
         : sub === "remote" ? html`<${RemoteAccess} n=${n} /><${SendToMachine} n=${n} />`
         : sub === "screen" ? html`<${MachineScreen} n=${n} />

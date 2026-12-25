@@ -66,6 +66,30 @@ def clear(mode_dir):
     shutil.rmtree(os.path.join(mode_dir, DIR_NAME), ignore_errors=True)
 
 
+def for_card(project):
+    """PAD-2482: the project's random clips as a card or update carries them: ``(values, [(rel, path)], lost)``, each
+    clip in the form the machine plays it (never the author's own file), under ``Restored files/``."""
+    import hashlib
+    from .stern import clip_variants as CV
+    picks, files, lost = {}, {}, 0
+    for rel, srcs in sorted(CV.load(project).items()):
+        for src in srcs:
+            try:
+                got = CV.stage(project, rel, [src], kept=[])[0]
+            except (CV.VariantError, OSError, IndexError):
+                lost += 1
+                continue
+            h = hashlib.sha256()
+            with open(got, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+            to = "Restored files/clip-%s%s" % (h.hexdigest()[:12],
+                                               (os.path.splitext(got)[1] or os.path.splitext(rel)[1]).lower())
+            files[to] = got
+            picks.setdefault(rel, []).append(os.path.join(project, *to.split("/")))
+    return {CV.STAGED_KEY: picks}, sorted(files.items()), lost
+
+
 def sync(project, mode_dir, log=None, cancel=None, can=None, at=None):
     """Make *mode_dir*'s random clips the project's: each slot's extras converted (:func:`.stern.clip_variants.stage`)
     into ``clips/`` and listed in ``clips.cfg``; the files of slots gone taken out.  *can* (rel -> why not, or ``""``)

@@ -154,6 +154,42 @@ PROJECT_FULL_SPIKE3 = (
     "Restoring it later needs the card image it was built from.\n"
     "Not for a public release: anyone who has the card gets your original files.\n"
     "It needs room on the card. When there is not enough, the card carries the settings only and the log says so.")
+#: PAD-2482: the other makers, whose Write makes an update file or (CGC) a whole card. Off Stern the original is
+#: never kept inside, so a whole project needs it again
+PROJECT_UPDATE_LABEL = "Put in the update for PAD"
+PROJECT_UPDATE_TIP = ("What PAD puts in the update beside the game, so that extracting the update later gives more "
+                      "back.\n"
+                      "Your file locations, your name and this computer's name are never included.")
+PROJECT_UPDATE_LEVELS = (
+    ("minimum", "Minimum",
+     "Only what the game needs.\n"
+     "Extracting the update later gives its pictures, videos and sounds back, but not its settings or custom modes."),
+    ("standard", "Standard",
+     "The project's settings and custom modes too, but not the files you picked.\n"
+     "Extracting the update later puts them back, so it can be changed and written again.\n"
+     "On by default."),
+    ("full", "Full",
+     "The whole project, for your own backup or your team: its settings, custom modes, edits and the files you "
+     "picked, as they were before PAD fitted them.\n"
+     "Restoring it later needs the original update it was built from.\n"
+     "Not for a public release: anyone who has the update gets your original files.\n"
+     "It makes the update bigger by the size of those files."),
+)
+PROJECT_OTHER_CARD_LEVELS = (
+    ("minimum", "Minimum",
+     "Only what the game needs.\n"
+     "Extracting the card later gives its pictures, videos and sounds back, but not its settings or custom modes."),
+    ("standard", "Standard",
+     "The project's settings and custom modes too, but not the files you picked.\n"
+     "Extracting the card later puts them back, so it can be changed and written again.\n"
+     "On by default."),
+    ("full", "Full",
+     "The whole project, for your own backup or your team: its settings, custom modes, edits and the files you "
+     "picked, as they were before PAD fitted them.\n"
+     "Restoring it later needs the original card image it was built from.\n"
+     "Not for a public release: anyone who has the card gets your original files.\n"
+     "It needs room on the card. When there is not enough, only the settings go on and the log says so."),
+)
 PROJECT_CHARS_LABEL = "With the co-op characters' pictures, clips and sounds"
 PROJECT_CHARS_TIP = ("Standard also carries the co-op characters' pictures, clips and sounds, as you picked them, so "
                     "co-op can be written again exactly.\n"
@@ -961,12 +997,16 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         self._refresh_card_size()
         self._maybe_rescan_write_preview()
 
+    #: the title the Original file is, once it is known
+    _write_game = ""
+
     def _update_write_badge(self):
         """main_window._set_badge(mode="write"), with the detection (it reads
         the image) off the loop."""
         self._badge_seq += 1
         seq = self._badge_seq
         self._suggested_mfr = None
+        self._write_game = ""
         path = (self.write_upd_var.get() or "").strip()
         mfr = self.mfr
         if not path or mfr is None or not os.path.isfile(path):
@@ -999,6 +1039,8 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         if seq != self._badge_seq or mfr is not self.mfr:
             return
         text, switch = "", False
+        self._write_game = getattr(game, "key", "") or ""
+        self._publish_project_card()                    # some titles cannot carry the project (PAD-2482)
         if game:
             caps = mfr.capabilities
             if getattr(game, "key", None) == "bonjovi":
@@ -2061,9 +2103,23 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         """Simon (2026-12-04/05): what goes on the card for PAD - Minimum / Standard / Full (Stern Spike 2 image builds;
         PAD-2146: Spike 3 too)."""
         mfr = self.mfr
+        from ...core import project_carrier as PC
         from ...plugins.stern import project_on_card as POC
-        if mfr is None or not POC.offered(mfr) or not self.cap("write") or self._is_direct():
+        if mfr is None or not PC.offered(mfr) or not self.cap("write") or self._is_direct():
             self.set(project_card_cap=False)
+            return
+        if not PC.is_stern(mfr):                        # PAD-2482
+            assets = self._info_assets_dir()
+            update = PC.where(mfr) == "update"
+            why = PC.cannot(mfr, self._write_game)
+            self.set(project_card_cap=True, project_card_media=False, project_card_off=bool(why),
+                     project_card_level="minimum" if why else PC.level(assets) if assets else PC.DEFAULT_LEVEL,
+                     project_card_note="Not for this game: %s." % why if why else "",
+                     project_card_label=PROJECT_UPDATE_LABEL if update else PROJECT_CARD_LABEL,
+                     project_card_tip=PROJECT_UPDATE_TIP if update else PROJECT_CARD_TIP,
+                     project_card_levels=[
+                         {"value": v, "label": label, "title": tip} for v, label, tip in
+                         (PROJECT_UPDATE_LEVELS if update else PROJECT_OTHER_CARD_LEVELS)])
             return
         era = getattr(mfr, "current_era", "spike2")
         assets = self._info_assets_dir()
@@ -2079,7 +2135,8 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         coop = bool(assets) and POC.coop_media(assets)
         from ...plugins.stern import split_battle as SB
         has_battle = bool(assets) and SB.is_on(assets)
-        self.set(project_card_cap=True, project_card_level=lvl, project_card_note=note,
+        self.set(project_card_cap=True, project_card_media=True, project_card_off=False,
+                 project_card_level=lvl, project_card_note=note,
                  project_card_chars=coop, project_card_chars_label=PROJECT_CHARS_LABEL,
                  project_card_chars_tip=PROJECT_CHARS_TIP,
                  # Simon (2026-12-21): shown greyed while the project has no battle
@@ -2096,12 +2153,13 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
     def set_project_level(self, lvl):
         """Simon (2026-12-05): Minimum / Standard / Full for this project."""
         from ...core import history_log
-        from ...plugins.stern import project_on_card as POC
+        from ...core import project_carrier as POC
         if self.window._running or lvl not in POC.LEVELS:
             return False
+        named = PROJECT_UPDATE_LABEL if POC.where(self.mfr) == "update" else PROJECT_CARD_LABEL
         assets = self._info_assets_dir()
         if not assets:
-            compat.messagebox.showinfo(PROJECT_CARD_LABEL, "Set the project folder on the Extract tab first.")
+            compat.messagebox.showinfo(named, "Set the project folder on the Extract tab first.")
             self._publish_project_card()
             return False
         was = POC.level(assets)
@@ -2109,7 +2167,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
         hist = history_log.diff_scalar("write  put on the card for PAD", was, lvl)
         history_log.record(assets, [hist] if hist else [])
         name = dict((v, label) for v, label, _t in PROJECT_LEVELS)[lvl]
-        self.log("Put on the card for PAD: %s." % name, "info")
+        self.log("%s: %s." % (named, name), "info")
         self._publish_project_card()
         return True
 

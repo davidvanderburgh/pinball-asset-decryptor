@@ -301,7 +301,7 @@ CORE_ROWS = [
     ("Copy an update to a USB stick", _usb_stick),   # PAD-2365
     ("Keep the unpacked game between builds", lambda m: _on(m, jjp=True)),      # PAD-2328
     ("Keep decoded sounds for the next extract", lambda m: _on(m, "spike2")),   # PAD-2326
-    ("Project on the card", _plugin("plugins.stern.project_on_card")),
+    ("Project on the card", _core("project_carrier")),
     ("Modes in a mod pack", _core("modpack", "packs_modes")),
     ("Transfer to a new version", _cap("mod_transfer")),
     ("Fast multi-boot build and update", lambda m: _on(m, "spike2")),           # PAD-2329

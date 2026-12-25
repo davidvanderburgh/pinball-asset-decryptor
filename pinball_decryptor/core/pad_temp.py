@@ -179,6 +179,7 @@ NAMES = (
     _n("pad_luks_", SHARED, "encrypted card staging"),
     _n("pad_pinned_", SHARED, "card grow check"),
     _n("pad_remove_", SHARED, "card files taken off"),
+    _n("pad_project_", SHARED, "the project a card or update carries, while it is made or read"),
     _n("pad_bundle_", SHARED, "the project for the card, a file at a time"),
     _n("pad_project_", STERN, "the project put on the card"),
     _n("pad_restore_", STERN, "the project read off a card"),

@@ -281,6 +281,20 @@ On a Mac the kept games sit in a Docker volume, `jjp-decryptor-games` (PAD-2452)
 Games not used for 30 days are dropped, and Settings has "Delete kept Jersey
 Jack games…" to drop them all at once.
 
+A Mac Write now also puts up to 32 changed files through its toolbox container
+in one trip, and the ciphers run in numpy. Measured on a PC running the Mac's
+Docker path, with a 17 GB test disk and 600 changed files (not timed on a Mac):
+
+| Step | First build | With the kept game |
+|---|---|---|
+| Extract | 83 s | 22 s |
+| Encrypt | 37 s | 51 s |
+| Convert | 39 s | 48 s |
+| Build ISO, with the Send record | 40 s | 52 s |
+
+The old code took 213 s in Encrypt for 28 of those files. The two discs hold
+the same bytes, owners and modes for those 28.
+
 ## The unpacked Barrels of Fun game (PAD-2409)
 
 Extract and Write both started by decrypting and unpacking the whole update.

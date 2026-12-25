@@ -1,0 +1,33 @@
+"""PAD-2461 emulator proof, first half: a card with RACE YOUR BEST ticked, written by the app's own code.
+
+    python scripts/proof_pad2461_card.py <out> <card image>
+
+A fresh project of the card with the Race Your Best row ticked and On and nothing else changed, Written
+by engine.write_image to <out>/pad2461_<out name>.raw (its own name: the rig keeps its copy under it). Boot that card on a rig (PAD_CARD, without PAD_MODE_SO) to play the games and walk the operator
+menu. Saved in <out>: write.log. The card is 8 to 16 GB: delete it afterwards."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+CARD_NAME = "pad2461_%s.raw"
+
+
+def main():
+    out, source = os.path.abspath(sys.argv[1]), sys.argv[2]
+    from pinball_decryptor.core.extract_source import write_extract_source
+    from pinball_decryptor.plugins.stern import engine, service_menu as SM
+    project = os.path.join(out, "proj")
+    os.makedirs(project, exist_ok=True)
+    write_extract_source(project, source)
+    SM.save(project, {"home": [], "machine": [SM.RACE_KEY], "pages": [], "on": [SM.RACE_KEY]})
+    with open(os.path.join(out, "write.log"), "w", encoding="utf-8") as f:
+        def log(msg, *a, **k):
+            f.write(str(msg) + "\n")
+        engine.write_image(source, project, os.path.join(out, CARD_NAME % os.path.basename(out)), log=log, update=False)
+    print("written")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -17,6 +17,7 @@ from .base import TabService, rpc
 from ...plugins.stern import boot_flip as BF
 from ...plugins.stern import game_history as GH
 from ...plugins.stern import quiet_hours as QH
+from ...plugins.stern import race_best as RB
 from ...plugins.stern import mode_select as MSel
 from ...plugins.stern import split_battle as SB
 
@@ -101,6 +102,7 @@ SETTINGS = (
     *((_k, SB.ROWS[_k][1], SB.ROWS[_k][7]) for _k in SB.ROW_KEYS),   # PAD-2169: the battle's other rows
     ("game_history", "Game History", GH.WHERE),                     # PAD-1790
     ("quiet_hours", "Quiet Hours", QH.WHERE),                       # PAD-2339
+    ("race_best", "Race Your Best", RB.WHERE),                      # PAD-2461
     ("mode_select", "Practice Mode", MSel.WHERE),                     # PAD-2004
     ("practice_save", "Practice Ball Save", MSel.SAVE_WHERE),         # PAD-2004 round 7
     ("practice_idle", "Practice Auto Quit", MSel.IDLE_WHERE),         # PAD-2069
@@ -284,6 +286,12 @@ class ServiceMenuTab(TabService):
             elif key == SM.FLIP_KEY and spike3:         # PAD-2141: Spike 3's way back is BACK held on the coin door
                 row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
                                 "menu.")
+            # parity: PAD-2461 ships on Spike 2 first; Spike 3's ball in play is not read yet
+            elif key == SM.RACE_KEY and spike3:         # PAD-2461
+                row.update(note="Spike 2 cards only.")
+            elif key == SM.RACE_KEY:                    # PAD-2461: needs nothing in the project; unticked to start with
+                on = key in ticked
+                row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.QUIET_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")

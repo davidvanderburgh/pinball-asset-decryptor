@@ -13312,6 +13312,8 @@ static void rec_tick(void);                    /* PAD-1280: the records section 
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
 static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
 static void quiet_tick(void);                  /* PAD-2339: QUIET HOURS, below */
+static void race_tick(void), race_arm(void);   /* PAD-2461: RACE YOUR BEST, below */
+static int race_wanted(void), race_cfg_only(void);
 static void trace_tick(void);                  /* PAD-1786: the input trace, below */
 static void rand_trace(unsigned ms, int start);  /* PAD-1824: the game's seed in the trace, with the clip variants */
 static void rand_arm(void);
@@ -13373,6 +13375,7 @@ static void on_tick(pm_reg *r)
     quiet_tick();                             /* PAD-2339: the quiet hours' start and end */
     EACH_MODE(m) if (m->tick) HL_CB(m, m->tick());
     current = 0;
+    race_tick();                              /* PAD-2461: after the modes', whose screens it keeps off */
     insider_tick();                           /* PAD-2422: after the modes', so a mode that ended is over */
     icn_tick();                               /* PAD-2389: before gfx_tick, which takes an ended notice down */
     gfx_tick();                               /* PAD-1655: a drawing mode's end takes its pictures off the glass */
@@ -33820,8 +33823,9 @@ static void on_hand_tick(pm_reg *r)
     lamps_tick();
     mgain_tick();                               /* PAD-1909: an "only" card's music mode loudness rows */
     quiet_tick();                               /* PAD-2339: an "only" card's quiet hours */
+    race_tick();                                /* PAD-2461: an "only" card's race against the best game */
     if (icn_wanted()) icn_tick();               /* PAD-2389: Offline Insider's power-up notice, before gfx_tick */
-    if (icn_wanted() || cap_live) gfx_tick();   /* PAD-2389, PAD-2337: the drawing of the notice and the captions */
+    if (icn_wanted() || cap_live || race_wanted()) gfx_tick();   /* PAD-2389, PAD-2337, PAD-2461: their drawing */
     hl_tick_end();
 }
 
@@ -35380,27 +35384,36 @@ static int feed_rank_of(int was, int set, int seen)
     return now > was ? now : was;
 }
 
-/* PAD-1344: read this game's type (on the tick, while in a game) */
-static void feed_type_sample(void)
+/* which kind of game is on, from `type` lines (the strongest first) and the port's challenge flag: its rank, 0 when no
+ * flag is on. *seen = a flag could be read; *type = its name (also RACE YOUR BEST's, PAD-2461) */
+static int game_type_now(const unsigned *flag, char (*names)[16], unsigned n, const char **type, int *seen)
 {
     long pf = pm_port_value("challenge_on_flag", 0);
-    int set = 0, seen = 0, on, k, n, was = feed.rank;
-    const char *name = 0, *type = 0;
-    char key[24];
-    for (k = 0; k < (int)feed.n_types; k++) {
-        on = game_flag(feed.type_flag[k]);
-        if (on >= 0) seen = 1;
+    int set = 0, on, k;
+    for (k = 0; k < (int)n; k++) {
+        on = game_flag(flag[k]);
+        if (on >= 0) *seen = 1;
         if (on == 1 && !set) {
-            set = str_eq(feed.type_name[k], "challenge") ? FEED_RANK_CHALLENGE : FEED_TYPES + 1 - k;
-            type = feed.type_name[k];
+            set = str_eq(names[k], "challenge") ? FEED_RANK_CHALLENGE : FEED_TYPES + 1 - k;
+            *type = names[k];
         }
     }
     if (set < FEED_RANK_CHALLENGE && pf > 0 && (on = game_flag((unsigned)pf)) >= 0) {   /* the port's challenge flag */
-        seen = 1;
-        if (on == 1) set = FEED_RANK_CHALLENGE, type = "challenge";
+        *seen = 1;
+        if (on == 1) set = FEED_RANK_CHALLENGE, *type = "challenge";
     }
+    if (chg_state() && chg.pick >= 0) set = FEED_RANK_CHALLENGE, *type = "challenge";   /* a mode of ours took the pick */
+    return set;
+}
+
+/* PAD-1344: read this game's type (on the tick, while in a game) */
+static void feed_type_sample(void)
+{
+    int seen = 0, n, k, was = feed.rank;
+    const char *name = 0, *type = 0;
+    char key[24];
+    int set = game_type_now(feed.type_flag, feed.type_name, feed.n_types, &type, &seen);
     if (chg_state() && chg.pick >= 0) {                 /* a mode of ours took the pick: the runtime cleared the game's */
-        set = FEED_RANK_CHALLENGE, type = "challenge";
         if (chg.pick >= CHALLENGE_OWN && chg.pick < CHALLENGE_OWN + N_OWN_CHALLENGE)
             name = own_challenge[chg.pick - CHALLENGE_OWN].name;
         else if (chg.pick < N_CHALLENGE && challenge_title[chg.pick][0]) name = challenge_title[chg.pick];
@@ -48411,12 +48424,13 @@ static void pad_mode_start(void)
     feed_arm();                               /* PAD-1204: nor does the score feed (it only reads the scores) */
     icn_arm();                                /* PAD-2389: nor does saying that Insider Connected is off */
     quiet_arm();                              /* PAD-2339: nor do the quiet hours (after mset_arm: their row may be shared) */
+    race_arm();                               /* PAD-2461: nor does racing the best game (it only reads the scores) */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
          || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()
-         || quiet_cfg_only())
+         || quiet_cfg_only() || race_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
-        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
             idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
@@ -48425,16 +48439,17 @@ static void pad_mode_start(void)
             feed_cfg_only() ? "score feed " : "", acc_cfg_only() ? "accessibility " : "",
             mset_cfg_only() ? "service menu settings " : "", smc_cfg_only() ? "start menu countdown " : "",
             icn_cfg_only() ? "Offline Insider's notice " : "", quiet_cfg_only() ? "quiet hours " : "",
+            race_cfg_only() ? "race your best " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
             : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
             : acc_cfg_only() ? "access.cfg" : mset_cfg_only() ? "settings.cfg" : smc_cfg_only() ? "startmenu.cfg"
-            : icn_cfg_only() ? "icnotice.cfg" : quiet_cfg_only() ? "quiet.cfg"
+            : icn_cfg_only() ? "icnotice.cfg" : quiet_cfg_only() ? "quiet.cfg" : race_cfg_only() ? "race.cfg"
             : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
-        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on || quiet_wanted())
+        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on || quiet_wanted() || race_wanted())
             && !hook(fn("tick"), on_hand_tick)) {
             if (dex_wanted()) say("species: none added or made catchable - the game's tick could not be hooked");
             hand.on = 0;
@@ -48443,8 +48458,8 @@ static void pad_mode_start(void)
             acc.on = 0;
             spk_live = 0;
             cap_live = 0;
-            say("handicap / expression lights / accessibility / music mode loudness / quiet hours: off - the game's tick "
-                "could not be hooked");
+            say("handicap / expression lights / accessibility / music mode loudness / quiet hours / race your best: off - "
+                "the game's tick could not be hooked");
         }
         if (acc.on && spk_live) {                 /* PAD-1589: the ball's end, for its score said */
             ball_end_hold_arm();
@@ -48473,7 +48488,7 @@ static void pad_mode_start(void)
         return;
     }
     if (!insider_arm()) {                     /* no score gate, no modes: see insider_arm */
-        if ((dex_wanted() || icn.on || quiet_wanted()) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
+        if ((dex_wanted() || icn.on || quiet_wanted() || race_wanted()) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
                                                                 * the pools already pick, still get their names */
             say("species: none added or made catchable - the game's tick could not be hooked");
         return;
@@ -48750,6 +48765,16 @@ static struct gfx_list *cap_take(void)            /* the renderer: the caption t
     if (cap_ready & GFX_FRESH) cap_front = __sync_lock_test_and_set(&cap_ready, cap_front) & 3u;
     return cap_list[cap_front].n_v > 6 ? &cap_list[cap_front] : 0;
 }
+/* PAD-2461: and RACE YOUR BEST's, the same way, under a caption */
+static struct gfx_list race_list[3];
+static volatile unsigned race_ready = 1;
+static unsigned race_back, race_front = 2;
+static struct gfx_list *race_take(void)
+{
+    if (race_ready & GFX_FRESH) race_front = __sync_lock_test_and_set(&race_ready, race_front) & 3u;
+    return race_list[race_front].n_v > 6 ? &race_list[race_front] : 0;
+}
+static int gfx_glass;                            /* the list handed over last has pictures, or covers the game's */
 
 /* the list being built: quads in call order, sorted by depth at pm_gfx_end */
 struct gfx_q { float depth; unsigned short seq, pic; unsigned char add; };
@@ -49537,8 +49562,8 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
     if (calls > gfx_calls_max) gfx_calls_max = calls;
 }
 
-/* L: the modes' list, drawn when `mine`; C: the caption's over it, or 0 */
-static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struct gfx_list *C)
+/* L: the modes' list, drawn when `mine`; over it R, the race's (PAD-2461), and C, the caption's, or 0 */
+static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struct gfx_list *R, struct gfx_list *C)
 {
     int prog, abuf, fb, vp[4], vao, unit, tex0, w = 0, h = 0;
 #if PM_A64
@@ -49547,7 +49572,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
     int bsr, bdr, bsa, bda, ber = GX_FUNC_ADD, bea = GX_FUNC_ADD;
     unsigned char cm[4] = { 1, 1, 1, 1 }, blend, cull, depth, sc, st, a2c, scov;
     unsigned long sent;
-    int draw = mine || C;
+    int draw = mine || R || C;
     gx.GetIntegerv(GX_CURRENT_PROGRAM, &prog);
     gx.GetIntegerv(GX_ARRAY_BUFFER_BINDING, &abuf);
     gx.GetIntegerv(GX_FRAMEBUFFER_BINDING, &fb);
@@ -49609,10 +49634,10 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
                 if (gx.BlendEquationSeparate) gx.BlendEquationSeparate(GX_FUNC_ADD, GX_FUNC_ADD);
                 gx.UseProgram(gx_prog);
                 if (mine) gfx_draw(L, w, h);
-                if (C) {                                      /* PAD-2337: with the blend a glowing quad may have left */
-                    if (mine) gx.BlendFuncSeparate(GX_ONE, GX_ONE_MINUS_SRC_ALPHA, GX_ZERO, GX_ONE);
-                    gfx_draw(C, w, h);
-                }
+                if (mine && (R || C))                         /* PAD-2337: a glowing quad may have left its blend */
+                    gx.BlendFuncSeparate(GX_ONE, GX_ONE_MINUS_SRC_ALPHA, GX_ZERO, GX_ONE);
+                if (R) gfx_draw(R, w, h);
+                if (C) gfx_draw(C, w, h);
             }
         }
     }
@@ -49642,7 +49667,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
 
 static unsigned gfx_swap(void *dpy, void *surf)
 {
-    struct gfx_list *L, *C;
+    struct gfx_list *L, *R, *C;
     int s, work = 0;
     gfx_swaps++;
     if (gfx_ready & GFX_FRESH) {                              /* the tick handed over a newer list: take it */
@@ -49650,17 +49675,18 @@ static unsigned gfx_swap(void *dpy, void *surf)
         gfx_lists_taken++;
     }
     L = &gfx_list[gfx_front];
+    R = race_take();
     C = cap_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
 #if PM_A64
     work |= gfx_streams_fresh();
 #endif
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || C)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
-        gfx_frame(dpy, surf, L, mine, C);
-        if (mine || C) {
-            unsigned q = (mine ? L->quads : 0) + (C ? C->quads : 0);
+        gfx_frame(dpy, surf, L, mine, R, C);
+        if (mine || R || C) {
+            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0);
             gfx_drawn++;
             gfx_quads_sum += q;
             if (q > gfx_quads_max) gfx_quads_max = q;
@@ -49827,7 +49853,7 @@ static void flip_forget(void)
 
 static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data)
 {
-    struct gfx_list *L, *C;
+    struct gfx_list *L, *R, *C;
     int s, work = 0, held = 0;
     flip_drm_fb *f;
     if (crtc != flip_main_crtc && fx.GetFB && (f = fx.GetFB(fd, fb))) {   /* which screen is the game's main one */
@@ -49852,10 +49878,11 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
         gfx_lists_taken++;
     }
     L = &gfx_list[gfx_front];
+    R = race_take();
     C = cap_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
     for (s = 0; s < FLIP_FBS; s++) held |= flip_fb[s].fb != 0;
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || C || held)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || held)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
         if (!fx.CurrentContext()) {
@@ -49864,9 +49891,9 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
         }
         flip_cur_fd = fd;
         flip_cur_fb = fb;
-        gfx_frame(0, 0, L, mine, C);
-        if (mine || C) {
-            unsigned q = (mine ? L->quads : 0) + (C ? C->quads : 0);
+        gfx_frame(0, 0, L, mine, R, C);
+        if (mine || R || C) {
+            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0);
             gfx_drawn++;
             gfx_quads_sum += q;
             if (q > gfx_quads_max) gfx_quads_max = q;
@@ -49888,6 +49915,7 @@ static void gfx_publish(unsigned n_v, unsigned n_b, unsigned quads)
     L->n_b = n_b;
     L->quads = quads;
     L->cover = gfx_cover_on;
+    gfx_glass = n_v > 6 || gfx_cover_on;
     L->cover_rgb = gfx_cover_rgb;
     L->stage_w = gfx_stage_w;
     L->stage_h = gfx_stage_h;
@@ -50940,6 +50968,655 @@ static void cap_arm(void)
     cap_live = 1;
     say("captions: the words of %d recording(s), %s", cap.n,
         acc.cap_setting ? "while the service menu's CAPTIONS is On" : "always on");
+}
+
+/* ---- PAD-2461: RACE YOUR BEST ----------------------------------------------------------------------------------------
+ * In a normal game a small line over the game's own screen says how far ahead of or behind the best game played on this
+ * machine the player is, and a panel says so as each ball ends and at the end of the game. It is not a mode: it only
+ * reads the scores, and it stays off the glass while anything of ours is on it. The operator's row (race_best.py) is
+ * Off / On, Off by default; Off draws and saves nothing.
+ *
+ * The two games are compared at the same ball and the same time played in it (the clock starts at the ball's first
+ * points and runs while the game is being played), so the line is fair in the middle of a ball. A game that beats the
+ * best takes its place at its end. Only standard games race: a challenge, competition, team or co-op game or a practice
+ * game does neither; a player with a handicap races, but never becomes the best.
+ *
+ * race.cfg (beside the runtime on a card, /dump on the rig; race_best.cfg_text):
+ *   only                       the card has no modes: nothing else is hooked
+ *   row <address>              where the row keeps its value
+ *   gfx race.padgfx            its font
+ *   title <key>                names the best game's file
+ *   players <player> <count>   the game's own bytes: who is up (the ball's number is the byte after it)
+ *   type <flag> <name>         the kinds of game (the score feed's lines)
+ *   start <switch>             the Start button, for a game left by holding it
+ */
+#if PM_A64
+static const char *const RACE_CFGS[] = { "/games/pad/padmode/race.cfg", "/dump/race.cfg" };
+#else
+static const char *const RACE_CFGS[] = { "/usr/local/padmode/race.cfg", "/dump/race.cfg" };
+#endif
+/* race: the pure part (tests/test_pad2461_race_best.py compiles from here to "race: end") */
+#define RACE_BALLS    10
+#define RACE_SAMPLES  240                      /* 20 minutes of one ball; past them the last one holds */
+#define RACE_STEP_MS  5000u
+#define RACE_FILE_MAX (28 + RACE_BALLS * (16 + RACE_SAMPLES * 8))
+struct race_ball { uint64_t end, at[RACE_SAMPLES]; unsigned ms, n; };       /* at[i]: the score i steps into the ball */
+struct race_run { uint64_t final; unsigned balls; struct race_ball b[RACE_BALLS]; };
+
+static void race_clear(struct race_run *r)
+{
+    unsigned i;
+    r->final = 0;
+    r->balls = 0;
+    for (i = 0; i < RACE_BALLS; i++) r->b[i].end = 0, r->b[i].ms = r->b[i].n = 0;
+}
+
+/* the score `ms` into ball `ball` (from 1). A ball the run never had is over at the score before it */
+static void race_note(struct race_run *r, unsigned ball, unsigned ms, uint64_t score)
+{
+    struct race_ball *b;
+    unsigned i = ms / RACE_STEP_MS;
+    if (ball < 1 || ball > RACE_BALLS) return;
+    while (r->balls < ball) {
+        b = &r->b[r->balls++];
+        b->end = r->final;
+        b->ms = b->n = 0;
+    }
+    b = &r->b[ball - 1];
+    while (b->n <= i && b->n < RACE_SAMPLES) b->at[b->n++] = score;
+    if (ms > b->ms) b->ms = ms;
+    b->end = score;
+    if (ball == r->balls) r->final = score;
+}
+
+/* what the best game had `ms` into ball `ball`: its ball's total once that ball was over, its final past its last */
+static uint64_t race_best_at(const struct race_run *best, unsigned ball, unsigned ms)
+{
+    const struct race_ball *b;
+    unsigned i = ms / RACE_STEP_MS;
+    if (ball < 1) return 0;
+    if (ball > best->balls) return best->final;
+    b = &best->b[ball - 1];
+    if (!b->n || ms >= b->ms) return ms || !b->n ? b->end : b->at[0];
+    return b->at[i < b->n ? i : b->n - 1];
+}
+
+/* and at the end of that ball */
+static uint64_t race_best_end(const struct race_run *best, unsigned ball)
+{
+    return ball < 1 ? 0 : ball >= best->balls ? best->final : best->b[ball - 1].end;
+}
+
+static unsigned race_sum(const unsigned char *p, unsigned n)               /* FNV-1a */
+{
+    unsigned h = 2166136261u;
+    while (n--) h = (h ^ *p++) * 16777619u;
+    return h;
+}
+
+static unsigned char *race_put(unsigned char *p, uint64_t v, unsigned n)
+{
+    while (n--) { *p++ = (unsigned char)v; v >>= 8; }
+    return p;
+}
+
+static uint64_t race_get(const unsigned char *p, unsigned n)
+{
+    uint64_t v = 0;
+    while (n--) v = v << 8 | p[n];
+    return v;
+}
+
+/* the best game's file: "PADRACE1", balls, 0, final, then each ball's end, ms, samples; a checksum last */
+static unsigned race_pack(const struct race_run *r, unsigned char *out)
+{
+    static const char magic[] = "PADRACE1";
+    unsigned char *p = out;
+    unsigned i, k;
+    for (i = 0; i < 8; i++) *p++ = (unsigned char)magic[i];
+    p = race_put(race_put(race_put(p, r->balls, 4), 0, 4), r->final, 8);
+    for (i = 0; i < r->balls; i++) {
+        const struct race_ball *b = &r->b[i];
+        p = race_put(race_put(race_put(p, b->end, 8), b->ms, 4), b->n, 4);
+        for (k = 0; k < b->n; k++) p = race_put(p, b->at[k], 8);
+    }
+    p = race_put(p, race_sum(out, (unsigned)(p - out)), 4);
+    return (unsigned)(p - out);
+}
+
+/* 1 read into r; 0 not a whole, undamaged file of ours (r is cleared) */
+static int race_unpack(const unsigned char *in, unsigned len, struct race_run *r)
+{
+    static const char magic[] = "PADRACE1";
+    unsigned at = 24, i, k, balls;
+    race_clear(r);
+    if (len < 28 || len > RACE_FILE_MAX || race_sum(in, len - 4) != (unsigned)race_get(in + len - 4, 4)) return 0;
+    for (i = 0; i < 8; i++) if (in[i] != (unsigned char)magic[i]) return 0;
+    len -= 4;
+    balls = (unsigned)race_get(in + 8, 4);
+    if (balls < 1 || balls > RACE_BALLS) return 0;
+    for (i = 0; i < balls; i++) {
+        struct race_ball *b = &r->b[i];
+        unsigned n;
+        if (at + 16 > len) break;
+        n = (unsigned)race_get(in + at + 12, 4);
+        if (n > RACE_SAMPLES || at + 16 + n * 8 > len) break;
+        b->end = race_get(in + at, 8);
+        b->ms = (unsigned)race_get(in + at + 8, 4);
+        b->n = n;
+        for (k = 0, at += 16; k < n; k++, at += 8) b->at[k] = race_get(in + at, 8);
+    }
+    r->final = race_get(in + 16, 8);
+    r->balls = balls;
+    if (i == balls && at == len && r->final) return 1;
+    race_clear(r);
+    return 0;
+}
+
+/* the ball that is up says a new game began: an earlier ball than the one before, or player 1's ball 1 with fewer
+ * points than it had */
+static int race_restarted(unsigned was_ball, unsigned p, unsigned ball, uint64_t had, uint64_t has)
+{
+    return ball < was_ball || (p == 1 && ball == 1 && was_ball == 1 && has < had);
+}
+
+/* whose score is the game's, when `skip` (a bit a player) may not become the best: 1..4, 0 nobody */
+static unsigned race_top(const uint64_t *score, unsigned players, unsigned skip)
+{
+    unsigned k, top = 0;
+    for (k = 1; k <= players && k <= 4; k++)
+        if (!(skip & 1u << k) && score[k - 1] && (!top || score[k - 1] > score[top - 1])) top = k;
+    return top;
+}
+/* race: end */
+
+#define RACE_SETTLE_MS  120ul                  /* a new player and ball are believed after this long */
+#define RACE_OVER_MS    3000ul                 /* a port with no game_over event: nobody up for this long */
+#define RACE_HELD_MS    800ul                  /* the Start button held: the game is being left */
+#define RACE_BALL_MS    4000ul                 /* a panel's time on the glass: a ball's */
+#define RACE_END_MS     6500ul                 /* and the game's */
+#define RACE_WAIT_MS    10000ul                /* a panel that cannot be shown for this long is not shown */
+#define RACE_SLIDE_MS   250ul
+#define RACE_LINE_MS    250ul                  /* the line's words change at most this often */
+#define RACE_AHEAD      0x54e36cu
+#define RACE_BEHIND     0xffb02eu
+#define RACE_WHITE      0xf4f4f4u
+#define RACE_X          24.0f                  /* the line and the panel hang from the left edge, under the top line */
+#define RACE_Y          96.0f
+static struct race_run race_run[4], race_best;
+static struct {
+    int armed, only, over_named, set, font, state, asked;       /* state: the font, as cap.state */
+    pm_addr row, player_at;
+    unsigned over_id, n_types, type_flag[FEED_TYPES], start;
+    char type_name[FEED_TYPES][16], gfx[64], title[48], path[96];
+    volatile unsigned overs;
+    unsigned overs_seen;
+    int have, on;                                               /* a best game; the row as it was */
+    /* the game being played */
+    int live, wait_new;                                         /* wait_new: it is over, the next has not begun */
+    unsigned p, ball, players, helped;                          /* helped: a bit a player with a handicap */
+    unsigned np, nball;                                         /* the player and ball seen, not believed yet */
+    unsigned long nsince, last, idle, start_down, start_held, type_ms, began;
+    unsigned ms;
+    uint64_t from, had[4];                                      /* the ball's first score; each player's last */
+    const char *no;                                             /* why this game does not race */
+    int no_said;
+    /* what is on the glass */
+    int panel, shown, over_panel;
+    unsigned long panel_ms, panel_at, line_ms;                  /* its time; when it was first drawn, or asked */
+    char top[48], big[64], low[48], line[64];
+    unsigned big_rgb, line_rgb;
+    unsigned sig;
+} race;
+
+static int race_wanted(void) { return race.armed; }
+static int race_cfg_only(void) { return race.armed && race.only; }
+
+static void on_race_dispatch(pm_reg *r)
+{
+    if (r[0] == race.over_id) __sync_fetch_and_add(&race.overs, 1u);
+}
+
+static void race_save(void)
+{
+    static unsigned char b[RACE_FILE_MAX];
+    char tmp[104];
+    unsigned n = race_pack(&race_best, b);
+    int fd, ok;
+    pm_snprintf(tmp, sizeof tmp, "%s.new", race.path);
+    unlink(tmp);
+    fd = open(tmp, O_WRONLY | O_CREAT, 0644);
+    ok = fd >= 0 && write(fd, b, n) == (long)n;
+    if (ok) fsync(fd);
+    if (fd >= 0) ok = close(fd) == 0 && ok;
+    if (!(ok && rename(tmp, race.path) == 0))
+        say("race your best: %s cannot be written - the best game is kept until the machine is turned off", race.path);
+}
+
+static void race_load(void)
+{
+    static unsigned char b[RACE_FILE_MAX + 1];
+    char num[32];
+    long n = pm_read_file(race.path, (char *)b, sizeof b);
+    race.have = n > 0 && race_unpack(b, (unsigned)n, &race_best);
+    if (race.have) {
+        pm_commas(num, sizeof num, race_best.final);
+        say("race your best: the best game is %s, %u ball(s)", num, race_best.balls);
+    } else say("race your best: %s", n > 0 ? "the best game's file is damaged - the next game sets a new one"
+               : "no best game yet - the next game sets it");
+}
+
+/* a difference as words: "12,340,000 AHEAD" */
+static unsigned race_diff(char *out, unsigned cap, uint64_t mine, uint64_t best, const char *level)
+{
+    char num[32];
+    if (mine == best) { pm_snprintf(out, cap, "%s", level); return RACE_WHITE; }
+    pm_commas(num, sizeof num, mine > best ? mine - best : best - mine);
+    pm_snprintf(out, cap, "%s %s", num, mine > best ? "AHEAD" : "BEHIND");
+    return mine > best ? RACE_AHEAD : RACE_BEHIND;
+}
+
+static void race_panel(unsigned long ms, int over)
+{
+    race.panel = 1;
+    race.shown = 0;
+    race.over_panel = over;
+    race.panel_ms = ms;
+    race.panel_at = pm_ms();
+}
+
+static void race_whose(char *out, unsigned cap, unsigned p, const char *what)
+{
+    if (race.players > 1) pm_snprintf(out, cap, "PLAYER %u  %s", p, what);
+    else pm_snprintf(out, cap, "%s", what);
+}
+
+/* a player's ball is over, its bonus in the score */
+static void race_ball_over(unsigned p, unsigned ball, unsigned ms, int panel)
+{
+    uint64_t now = pm_score(p), best;
+    char what[16], a[32], b[32];
+    if (now < race.had[p - 1]) now = race.had[p - 1];
+    race.had[p - 1] = now;
+    race_note(&race_run[p - 1], ball, ms, now);
+    if (!race.on || race.no) return;
+    pm_commas(a, sizeof a, now);
+    if (!race.have) {
+        say("race your best: player %u ball %u over at %s after %u s - no best game yet", p, ball, a, ms / 1000);
+        return;
+    }
+    best = race_best_end(&race_best, ball);
+    pm_commas(b, sizeof b, best);
+    race.big_rgb = race_diff(race.big, sizeof race.big, now, best, "LEVEL");
+    say("race your best: player %u ball %u over at %s after %u s, the best game had %s: %s", p, ball, a, ms / 1000, b,
+        race.big);
+    if (!panel) return;
+    pm_snprintf(what, sizeof what, "BALL %u", ball);
+    race_whose(race.top, sizeof race.top, p, what);
+    pm_snprintf(race.low, sizeof race.low, "%s", now > best ? "OF YOUR BEST GAME" : now < best ? "YOUR BEST GAME"
+                : "WITH YOUR BEST GAME");
+    race_panel(RACE_BALL_MS, 0);
+}
+
+static void race_drop(const char *why)
+{
+    if (race.live && race.on && !race.no) say("race your best: this game is not kept - %s", why);
+    race.live = 0;
+    race.panel = 0;
+}
+
+static void race_over(const char *how)
+{
+    unsigned top;
+    char a[32], b[32];
+    race.live = 0;
+    race.wait_new = 1;
+    race.idle = 0;
+    race.panel = 0;
+    if (race.start_held && pm_ms() - race.start_held < RACE_OVER_MS + 1000ul) {
+        race.live = 1;
+        race_drop("it was left with the Start button");
+        return;
+    }
+    race_ball_over(race.p, race.ball, race.ms, 0);
+    if (!race.on || race.no) return;
+    top = race_top(race.had, race.players, 0);
+    if (!top) return;
+    race_whose(race.top, sizeof race.top, top, "GAME OVER");
+    pm_commas(a, sizeof a, race.had[top - 1]);
+    if (!(race.helped & 1u << top) && race.had[top - 1] > (race.have ? race_best.final : 0)) {
+        pm_commas(b, sizeof b, race.have ? race_best.final : 0);
+        say("race your best: game over (%s) at %s - the new best game (it was %s)", how, a, race.have ? b : "none");
+        race_best = race_run[top - 1];
+        race.have = 1;
+        race_save();
+        pm_snprintf(race.big, sizeof race.big, "NEW BEST GAME");
+        pm_snprintf(race.low, sizeof race.low, "%s", a);
+        race.big_rgb = RACE_AHEAD;
+    } else if (race.have) {
+        unsigned free = race_top(race.had, race.players, race.helped);       /* the best of those who can be it */
+        pm_commas(b, sizeof b, race_best.final);
+        race.big_rgb = race_diff(race.big, sizeof race.big, race.had[top - 1], race_best.final, "LEVEL");
+        say("race your best: game over (%s) at %s, the best game is %s: %s%s", how, a, b, race.big,
+            race.helped & 1u << top ? " (with a handicap: not kept)" : "");
+        pm_snprintf(race.low, sizeof race.low, "%s", race.had[top - 1] > race_best.final ? "OF YOUR BEST GAME"
+                    : race.had[top - 1] < race_best.final ? "YOUR BEST GAME" : "WITH YOUR BEST GAME");
+        if (free && race.had[free - 1] > race_best.final) {
+            race_best = race_run[free - 1];
+            race_save();
+            say("race your best: player %u's game is the new best game", free);
+        }
+    } else return;                                              /* a handicapped first game: nothing to say */
+    race_panel(RACE_END_MS, 1);
+}
+
+static void race_ball_begin(unsigned p, unsigned ball)
+{
+    race.p = p;
+    race.ball = ball;
+    if (p > race.players) race.players = p;
+    race.from = race.had[p - 1] = pm_score(p);
+    race.ms = ball <= race_run[p - 1].balls ? race_run[p - 1].b[ball - 1].ms : 0;
+    race_note(&race_run[p - 1], ball, race.ms, race.from);
+}
+
+static void race_begin(void)
+{
+    unsigned k;
+    for (k = 0; k < 4; k++) race_clear(&race_run[k]), race.had[k] = 0;
+    race.live = 1;
+    race.wait_new = race.no_said = 0;
+    race.players = race.helped = 0;
+    race.no = 0;
+    race.panel = 0;
+    race.type_ms = race.start_held = 0;
+    race.asked = 0;
+    race.began = pm_ms();
+    race.line[0] = 0;
+    race_ball_begin(1, 1);
+}
+
+/* four times a second: may this game race? What it was once, it stays */
+static void race_kind(void)
+{
+    const char *type = 0;
+    int seen = 0, rank = game_type_now(race.type_flag, race.type_name, race.n_types, &type, &seen);
+    if (rank > FEED_RANK_STANDARD) race.no = type && str_eq(type, "challenge") ? "it is a challenge game"
+                                             : "it is not a standard game";
+    else if (coop_game_now()) race.no = "it is a co-op game";
+    else if (msel_practice_now()) race.no = "it is a practice game";
+    if (hand.on && !hand.nopick && hand_switched_on() && hand.level[race.p]) race.helped |= 1u << race.p;
+    if (race.no && !race.no_said) {
+        race.no_said = 1;
+        race.panel = 0;
+        if (race.on) say("race your best: this game does not race - %s", race.no);
+    }
+}
+
+/* the game: who is up, on which ball, for how long, and when it is over */
+static void race_track(unsigned long now)
+{
+    unsigned p = pm_player(), ball = *(volatile unsigned char *)(unsigned long)(race.player_at + 1);
+    unsigned overs = race.overs;
+    unsigned long step = race.last ? now - race.last : 0;
+    race.last = now;
+    if (race.start && prc_sw(race.start)) {
+        if (!race.start_down) race.start_down = now | 1;
+        else if (now - race.start_down >= RACE_HELD_MS) race.start_held = now | 1;
+    } else race.start_down = 0;
+    if (ball > 20) ball = 0;
+    if (!p) {
+        if (!race.idle) race.idle = now | 1;
+        race.wait_new = 0;
+        race.np = 0;
+    } else {
+        race.idle = 0;
+        if (race.wait_new && ball && ball < race.ball) race.wait_new = 0;
+    }
+    if (overs != race.overs_seen) {
+        race.overs_seen = overs;
+        if (race.live) race_over("the game's game_over");
+    } else if (race.live && !race.over_named && race.idle && now - race.idle >= RACE_OVER_MS)
+        race_over("nobody is up");
+    if (!p || !ball || race.wait_new) return;
+    if (!race.live) {
+        if (p == 1 && ball == 1 && pm_in_game()) race_begin();
+        return;
+    }
+    if (p != race.p || ball != race.ball || race_restarted(race.ball, p, ball, race.had[p - 1], pm_score(p))) {
+        if (p != race.np || ball != race.nball) { race.np = p; race.nball = ball; race.nsince = now; return; }
+        if (now - race.nsince < RACE_SETTLE_MS) return;
+        race.np = 0;
+        if (race_restarted(race.ball, p, ball, race.had[p - 1], pm_score(p))) {
+            race_drop("a new game began before it was over");
+            if (p == 1 && ball == 1) race_begin();
+            return;
+        }
+        race_ball_over(race.p, race.ball, race.ms, 1);
+        race_ball_begin(p, ball);
+        return;
+    }
+    race.np = 0;
+    if (!pm_in_game()) return;
+    {
+        uint64_t s = pm_score(p);
+        if (s != race.from && step < 1000) race.ms += (unsigned)step;
+        race.had[p - 1] = s;
+        race_note(&race_run[p - 1], ball, race.ms, s);
+    }
+    if (!race.type_ms || now - race.type_ms >= 250) {
+        race.type_ms = now | 1;
+        race_kind();
+    }
+}
+
+static int race_font_ready(void)
+{
+    const struct pm_mode *was = current;
+    if (race.state == 2) return 1;
+    if (race.state < 0) return 0;
+    current = &drawn_owner;
+    if (!race.set && pm_gfx_preload(race.gfx) != 1) {
+        race.set = pm_gfx_load(race.gfx);
+        race.font = race.set ? pm_gfx_font(race.set, "") : 0;
+        if (!race.font) {
+            say("race your best: nothing can be shown - its font %s could not be loaded", race.gfx);
+            race.state = -1;
+        }
+    }
+    if (race.state >= 0) race.state = race.set && pm_gfx_ready(race.set) ? 2 : 1;
+    current = was;
+    return race.state == 2;
+}
+
+static void race_publish(unsigned n_v, unsigned n_b)
+{
+    struct gfx_list *L = &race_list[race_back];
+    L->n_v = n_v;
+    L->n_b = n_b;
+    L->quads = (n_v - 6) / 6;
+    L->cover = 0;
+    L->stage_w = 1360;
+    L->stage_h = 768;
+    __sync_synchronize();
+    race_back = __sync_lock_test_and_set(&race_ready, race_back | GFX_FRESH) & 3u;
+}
+
+/* the line, or the panel `in` (0..1) of the way in. Words have a dark edge of a box behind them, never bare */
+static void race_draw(int panel, float in)
+{
+    const struct pm_mode *was = current;
+    unsigned n_v, n_b;
+    float w, v, x = RACE_X, y = RACE_Y;
+    current = &drawn_owner;
+    if (pm_gfx_begin()) {
+        if (panel) {
+            w = pm_gfx_text_width(race.font, race.big, 50.0f);
+            v = pm_gfx_text_width(race.font, race.top, 30.0f);
+            if (v > w) w = v;
+            v = pm_gfx_text_width(race.font, race.low, 30.0f);
+            if (v > w) w = v;
+            x -= (1.0f - in) * (w + 70.0f);
+            pm_gfx_box(x, y, w + 46.0f, 148.0f, 0x000000u, 0.80f * in, 0);
+            pm_gfx_box(x, y, 8.0f, 148.0f, race.big_rgb, in, 1);
+            pm_gfx_text(race.font, race.top, x + 28.0f, y + 10.0f, 30.0f, PM_ALIGN_LEFT, RACE_WHITE, in, 2);
+            pm_gfx_text(race.font, race.big, x + 28.0f, y + 42.0f, 50.0f, PM_ALIGN_LEFT, race.big_rgb, in, 2);
+            pm_gfx_text(race.font, race.low, x + 28.0f, y + 102.0f, 30.0f, PM_ALIGN_LEFT, RACE_WHITE, in, 2);
+        } else {
+            w = pm_gfx_text_width(race.font, race.line, 32.0f);
+            pm_gfx_box(x, y, w + 36.0f, 46.0f, 0x000000u, 0.72f, 0);
+            pm_gfx_box(x, y, 6.0f, 46.0f, race.line_rgb, 1.0f, 1);
+            pm_gfx_text(race.font, race.line, x + 20.0f, y + 4.0f, 32.0f, PM_ALIGN_LEFT, race.line_rgb, 1.0f, 2);
+        }
+        gfx_open = 0;
+        n_v = gfx_emit(&race_list[race_back], &n_b);
+        race_publish(n_v, n_b);
+    }
+    current = was;
+}
+
+static void race_off_glass(void)
+{
+    if (race.sig) race_publish(6, 0);
+    race.sig = 0;
+}
+
+/* is something of ours, or a screen of the game's that wants the whole glass, where the words would go? */
+static int race_covered(void)
+{
+    return any_ours() || sg_owner || gfx_glass || pm_display_covered();
+}
+
+static void race_show(unsigned long now)
+{
+    unsigned sig;
+    float in;
+    if (gfx_open) return;                                       /* a mode's list being built: the next tick */
+    if (!race.on || (!race.live && !(race.panel && race.over_panel)) || (race.live && race.no)) {
+        race_off_glass();
+        return;
+    }
+    if (!race_font_ready()) return;
+    if (race.live && !race.have && !race.asked && race.p == 1 && race.ball == 1 && race.type_ms
+        && now - race.began >= 2000) {
+        race.asked = 1;                                         /* once a game */
+        pm_snprintf(race.top, sizeof race.top, "RACE YOUR BEST");
+        pm_snprintf(race.big, sizeof race.big, "THIS GAME");
+        pm_snprintf(race.low, sizeof race.low, "SETS YOUR BEST");
+        race.big_rgb = RACE_AHEAD;
+        race_panel(RACE_BALL_MS, 0);
+    }
+    if (race_covered() || (race.live && !pm_in_game())) {
+        if (race.panel && !race.shown && now - race.panel_at > RACE_WAIT_MS) race.panel = 0;
+        if (race.panel && race.shown && now - race.panel_at > race.panel_ms) race.panel = 0;
+        race_off_glass();
+        return;
+    }
+    if (race.panel) {
+        unsigned long gone;
+        if (!race.shown) race.shown = 1, race.panel_at = now;
+        gone = now - race.panel_at;
+        if (gone < race.panel_ms) {
+            in = gone < RACE_SLIDE_MS ? (float)gone / (float)RACE_SLIDE_MS
+                 : race.panel_ms - gone < RACE_SLIDE_MS ? (float)(race.panel_ms - gone) / (float)RACE_SLIDE_MS : 1.0f;
+            in = 1.0f - (1.0f - in) * (1.0f - in);              /* quick at first, then it settles */
+            sig = 2u + (unsigned)(in * 1000.0f);
+            if (sig != race.sig) race_draw(1, in);
+            race.sig = sig;
+            return;
+        }
+        race.panel = 0;
+        race.line[0] = 0;
+    }
+    if (!race.live || !race.have) { race_off_glass(); return; }
+    if (race.sig != 1 || now - race.line_ms >= RACE_LINE_MS) {
+        char was[64];
+        str_copy(was, sizeof was, race.line, sizeof was);
+        race.line_ms = now;
+        race.line_rgb = race_diff(race.line, sizeof race.line, race.had[race.p - 1],
+                                  race_best_at(&race_best, race.ball, race.ms), "LEVEL WITH YOUR BEST");
+        if (race.sig != 1 || !str_eq(was, race.line)) race_draw(0, 1.0f);
+        race.sig = 1;
+    }
+}
+
+static void race_tick(void)
+{
+    unsigned long now;
+    int on;
+    if (!race.armed) return;
+    now = pm_ms();
+    on = *(volatile const unsigned *)(unsigned long)race.row == 1u;
+    if (on != race.on) say("race your best: %s", on ? "On" : "Off");
+    race.on = on;
+    race_track(now);
+    race_show(now);
+}
+
+static void race_arm(void)
+{
+    static char raw[2048];
+    struct site *bus = site("hook_dispatch");
+    long n = -1, i, start = 0;
+    unsigned k;
+    int over = event_bus_id("game_over");
+    pm_addr row = 0;
+    for (k = 0; k < sizeof RACE_CFGS / sizeof RACE_CFGS[0] && n < 0; k++)
+        n = pm_read_file(RACE_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    raw[n] = 0;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            const char *l = raw + start, *p;
+            int ok = 0;
+            unsigned m = 0;
+            raw[i] = 0;
+            start = i + 1;
+            if (str_eq(l, "only")) race.only = 1;
+            else if (str_starts(l, "row ")) {
+                p = l + 4;
+                row = (pm_addr)number(&p, &ok);
+                row = ok && row ? setting_addr(row) : 0;
+            } else if (str_starts(l, "gfx ")) word(l + 4, race.gfx, sizeof race.gfx);
+            else if (str_starts(l, "title ")) {
+                for (p = l + 6; *p && m + 1 < sizeof race.title; p++)
+                    if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_') race.title[m++] = *p;
+                race.title[m] = 0;
+            } else if (str_starts(l, "players ")) {
+                p = l + 8;
+                race.player_at = (pm_addr)number(&p, &ok);
+                race.player_at = ok && race.player_at ? race.player_at + (pm_addr)game_base : 0;
+            } else if (str_starts(l, "start ")) {
+                p = l + 6;
+                race.start = (unsigned)number(&p, &ok);
+                if (!ok) race.start = 0;
+            } else if (str_starts(l, "type ") && race.n_types < FEED_TYPES) {
+                p = l + 5;
+                race.type_flag[race.n_types] = (unsigned)number(&p, &ok);
+                if (ok && word(p, race.type_name[race.n_types], sizeof race.type_name[0])
+                    && race.type_name[race.n_types][0]) race.n_types++;
+            }
+        }
+    if (!row || !maps_has(row, sizeof(unsigned), MAP_R)) {
+        say("race your best: no RACE YOUR BEST row - off");
+        return;
+    }
+    if (!race.player_at || !maps_has(race.player_at, 2, MAP_R) || !data("cur_player") || !race.gfx[0] || !race.title[0]) {
+        say("race your best: off - race.cfg does not say where this game keeps its ball, its font or its title");
+        return;
+    }
+    if (!fn("tick")) { say("race your best: off - the port has no tick"); return; }
+    if (over >= 0 && bus && bus->ok && hook(bus->addr, on_race_dispatch)) {
+        race.over_id = (unsigned)over;
+        race.over_named = 1;
+    }
+    pm_snprintf(race.path, sizeof race.path, "/dump/pad_race_best_%s", race.title);
+    race.row = row;
+    race.armed = 1;
+    race.on = -1;                                               /* the first tick says which */
+    say("race your best: armed - a game is over %s", race.over_named ? "at the game's game_over"
+        : "when nobody has been up for 3 s");
+    race_load();
 }
 
 /* ---- PAD-2015: drawn screens -------------------------------------------------------------------------------------

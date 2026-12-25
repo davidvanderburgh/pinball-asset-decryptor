@@ -701,6 +701,12 @@ countdown running. The tab's **?** explains each control.
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
+### Race your best (Stern Spike 2)
+
+- **See how you are doing against the machine's best game.** On the Service menu tab, put Race Your Best in the menu, then Write.
+- **Switch it on at the machine.** Set RACE YOUR BEST to On in the operator menu (Off by default). The first game played becomes the best game.
+- **Play.** A small line shows how far ahead or behind you are. It is shown larger at the end of each ball and at game over. A better game becomes the new best.
+
 ## Play statistics tab
 
 Shows what the games recorded on a Stern Spike 2 or Spike 3 machine add up to,

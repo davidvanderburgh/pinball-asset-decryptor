@@ -665,6 +665,7 @@ class ModePlan:
     flip_file: str = ""
     history_file: str = ""                     # PAD-1790: history.cfg, GAME HISTORY's value word for the runtime
     quiet_file: str = ""                       # PAD-2339: quiet.cfg, the QUIET HOURS row, its times and volume
+    race_file: str = ""                        # PAD-2461: race.cfg, the RACE YOUR BEST row; race.padgfx is beside it
     startmenu_file: str = ""                   # Simon (2026-12-14): startmenu.cfg, the start menu's timing
     modeselect_file: str = ""                  # PAD-2004: modeselect.cfg, MODE SELECT's row and modes for the runtime
     #: image sets: ``scenes.cfg`` beside the mode files ("" = none) and the variants' own scene files with it
@@ -3304,6 +3305,12 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, QH.CFG_NAME)
             shutil.copyfile(result.quiet_file, dst)
             extras.append(dst)
+        if getattr(result, "race_file", ""):           # PAD-2461: race.cfg and its letters, the race for the runtime
+            from . import race_best as RB
+            for name in (RB.CFG_NAME, RB.FONT_NAME):
+                dst = os.path.join(out_dir, name)
+                shutil.copyfile(os.path.join(os.path.dirname(result.race_file), name), dst)
+                extras.append(dst)
         if getattr(result, "startmenu_file", ""):      # Simon (2026-12-14): startmenu.cfg, the start menu's timing
             from . import start_menu as SMn
             dst = os.path.join(out_dir, SMn.CFG_NAME)

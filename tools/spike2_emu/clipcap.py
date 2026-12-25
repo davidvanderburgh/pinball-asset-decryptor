@@ -20,6 +20,7 @@ What it leaves in DIR, for core/game_clip.py, every time in seconds since the fi
     clip_lamps.json   {"base": [w, h], "lamps": [[x, y], ...], "names": [...], "art": file or null}
     clip.json         {"fps", "w", "h", "marks": [[time, game ms], ...], "from", "to", "ok", "why"}
 """
+import glob
 import json
 import os
 import shutil
@@ -176,16 +177,23 @@ class X11Screen:
 
 
 class PcmSound:
-    """The raw file a game's sound goes to as it plays. Its length over time says when each part was played."""
+    """The raw file a game's sound goes to as it plays. Its length over time says when each part was played. A *path*
+    with a * names one file a sound card (Spike 3): the one that took the most sound in the stretch is the game's."""
 
     def __init__(self, path, fmt):
-        self.path, self.fmt, self.ticks = path, fmt, []
+        self.path, self.fmt, self.files = path, fmt, {}
+
+    @property
+    def ticks(self):
+        return max(self.files.values(), key=lambda t: t[-1][1] - t[0][1], default=[])
 
     def tick(self, mono):
-        try:
-            self.ticks.append((mono, os.path.getsize(self.path)))
-        except OSError:
-            pass
+        for p in glob.glob(self.path) if "*" in self.path else [self.path]:
+            try:
+                if p != self.fmt:
+                    self.files.setdefault(p, []).append((mono, os.path.getsize(p)))
+            except OSError:
+                pass
 
     def rate(self):
         text = self.fmt
@@ -214,7 +222,7 @@ class PcmSound:
         return True
 
     def _read(self, a, b):
-        with open(self.path, "rb") as f:
+        with open(next(p for p, t in self.files.items() if t is self.ticks), "rb") as f:
             f.seek(a)
             return f.read(b - a)
 
@@ -326,6 +334,19 @@ def main(argv):
         ask(ctl, "stop")
         return 1 if why else 0
 
+    # the playfield takes seconds to work out: before the stretch, not in it
+    lamps = layout = None
+    try:
+        if "--stage" in argv:
+            lamps = StageLamps(opt("--stage"))
+        elif "--lamps" in argv:
+            sys.path.insert(0, HERE)
+            lamps = __import__(opt("--lamps")).open_lamps()
+        layout = lamps.layout() if lamps else None
+    except Exception as e:                                   # noqa: BLE001 - a video without lights beats none
+        say("no lights in this one: %s: %s" % (type(e).__name__, e))
+        lamps = None
+
     # -- up to the stretch
     asked = False
     while True:
@@ -352,17 +373,6 @@ def main(argv):
         w, h = opt("--x11-size").split("x")
         screen = X11Screen(opt("--x11"), (int(w), int(h)), out, opt("--netns"))
     sound = PcmSound(opt("--pcm"), opt("--pcm-fmt", str, "48000 2")) if "--pcm" in argv else None
-    lamps = layout = None
-    try:
-        if "--stage" in argv:
-            lamps = StageLamps(opt("--stage"))
-        elif "--lamps" in argv:
-            sys.path.insert(0, HERE)
-            lamps = __import__(opt("--lamps")).open_lamps()
-        layout = lamps.layout() if lamps else None
-    except Exception as e:                                   # noqa: BLE001 - a video without lights beats none
-        say("no lights in this one: %s: %s" % (type(e).__name__, e))
-        lamps = None
     if sound:
         sound.tick(time.monotonic())
     try:

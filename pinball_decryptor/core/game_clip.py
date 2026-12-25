@@ -114,6 +114,8 @@ class Board:
 
     #: a ball stays up this long after its end: its bonus is still being counted
     HOLD_MS = 2500
+    #: a ball's bonus is counted by this long after its end; a game may only note it at the next ball's first hit
+    BONUS_MS = 6000
 
     def __init__(self, scores=(), ends=(), over=False):
         #: (ms, player, score) and (ms, player), in time order; *over*: the last end is the game's last
@@ -176,13 +178,28 @@ def board_from_flight(blobs, start_ms):
         for b in g["balls"]:
             if b["player"] >= 1 and not (ends and ends[-1][1] == b["player"] and b["ms"] + shift - ends[-1][0] < 500):
                 ends.append((b["ms"] + shift, b["player"]))
-        return Board(scores, ends, end is not None)
+        return Board(_bonus_when_counted(scores, ends), ends, end is not None)
     return None
+
+
+def _bonus_when_counted(scores, ends):
+    """*scores* with each ball's bonus no later than :attr:`Board.BONUS_MS` after the ball's end."""
+    out = sorted(scores)
+    for t, p in ends:
+        had = next((s for at, q, s in reversed(out) if q == p and at <= t + 100), 0)
+        i = next((i for i, (at, q, s) in enumerate(out) if q == p and at > t + 100 and s > had), None)
+        if i is not None and out[i][0] > t + Board.BONUS_MS:
+            out[i] = (t + Board.BONUS_MS,) + out[i][1:]
+    return sorted(out)
+
+
+#: the names a rig's replay leaves its own switch record under
+TRACES = ("clip_trace.txt", "pad_input_trace", "pad_input_trace.log")
 
 
 def board_of(spool, game):
     """The best board the folder *spool* holds: the replay's flight record, the replay's own trace, or the ball ends of
-    the recorded *game* itself."""
+    the recorded *game* itself. :class:`ClipError` when the replay kept a record and no game was played in it."""
     files = sorted(p for ext in ("rec", "part", "cut") for p in glob.glob(os.path.join(spool, "*." + ext)))
     blobs = []
     for p in files:
@@ -191,19 +208,21 @@ def board_of(spool, game):
     board = board_from_flight(blobs, game.start_ms) if blobs else None
     if board is not None and board.scores:
         return board
-    trace = os.path.join(spool, "clip_trace.txt")
-    if os.path.exists(trace):
+    trace = next((p for p in (os.path.join(spool, n) for n in TRACES) if os.path.exists(p)), "")
+    if trace:
         with open(trace, encoding="utf-8", errors="replace") as f:
             played = MR.games_in(f.read())
         if played:
             return board_from_lines(played[0], game.start_ms - played[0].start_ms)
-    return board_from_lines(game)
+    if board is None and (blobs or trace):
+        raise ClipError("The game did not start in the emulator, so there is nothing to make a video of.")
+    return board or board_from_lines(game)
 
 
 def parted(folder, game, cut):
     """Where the replay in *folder* scored another way than *game* did, up to the end of *cut*: (ball, the machine's
     score, the replay's), or None when each ball ended on the machine's score."""
-    board = board_of(folder, game)
+    board, each = board_of(folder, game), balls(game)
     for line in game.lines:
         m = MR.BALL.match(line)
         if not m:
@@ -214,7 +233,8 @@ def parted(folder, game, cut):
         near = {s for t, p, s in board.scores if p == player and abs(t - ms) <= 1500}
         near.add(next((s for t, p, s in reversed(board.scores) if p == player and t <= ms), 0))
         if scores[player - 1] not in near:
-            return int(m.group(2)), scores[player - 1], max(near)
+            own = next((c.ball for c in each if c.player == player and c.end_ms == ms), int(m.group(2)))
+            return own, scores[player - 1], max(near)
     return None
 
 

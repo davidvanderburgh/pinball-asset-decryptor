@@ -86,6 +86,28 @@ def test_a_replay_that_scored_another_way_is_said(tmp_path):
     assert GC.parted(str(tmp_path), g, GC.cuts(g)[0]) is None        # it parted after this ball
 
 
+def test_the_warning_names_the_players_own_ball(tmp_path):
+    """A machine that has played for years counts its balls on from game to game."""
+    text = START + "".join("[trace] %d ms ball_end %d player 1 scores %d 0 0 0\n" % (30000 * i, 20 + i, 1000 * i)
+                           for i in (1, 2, 3)) + "[trace] 91000 ms game 1 over scores 3000 0 0 0\n"
+    g = _game(text)
+    (tmp_path / "pad_input_trace").write_text(text.replace("22 player 1 scores 2000", "22 player 1 scores 1500"))
+    assert GC.parted(str(tmp_path), g, GC.cuts(g)[1]) == (2, 2000, 1500)
+
+
+def test_a_replay_that_never_started_the_game_makes_no_video(tmp_path):
+    (tmp_path / "pad_input_trace").write_text("[sw] 50 ms -9h\n")
+    with pytest.raises(GC.ClipError, match="did not start"):
+        GC.board_of(str(tmp_path), _game(TWO))
+
+
+def test_a_bonus_noted_late_is_shown_when_it_was_counted():
+    ends = [(10000, 1), (20000, 2)]
+    late = [(5000, 1, 100), (10000, 1, 100), (18000, 2, 50), (22000, 2, 70), (60000, 1, 900), (61000, 1, 950)]
+    assert GC._bonus_when_counted(late, ends) == [
+        (5000, 1, 100), (10000, 1, 100), (16000, 1, 900), (18000, 2, 50), (22000, 2, 70), (61000, 1, 950)]
+
+
 # ---- what the rig keeps ----------------------------------------------------------------------
 def test_sound_sits_where_it_was_played():
     rate, ch = 1000, 1
@@ -113,6 +135,17 @@ def test_a_game_that_never_said_its_sound_leaves_a_silent_video(tmp_path):
         raw.write_bytes(b"\1\0" * 100 * (i + 1))
         s.tick(10.0 + i)
     assert s.save(10.0, 3.0, str(tmp_path / "o.wav")) is False
+
+
+def test_the_sound_card_the_game_plays_on_is_the_one_kept(tmp_path):
+    s = clipcap.PcmSound(str(tmp_path / "card*.raw"), "100 1")
+    for i in range(1, 9):
+        (tmp_path / "card0.raw").write_bytes(b"\0\0" * 100)
+        (tmp_path / "card1.raw").write_bytes(b"\1\1" * 100 * i)
+        s.tick(10.0 + i)
+    assert s.save(12.0, 3.0, str(tmp_path / "o.wav"))
+    with wave.open(str(tmp_path / "o.wav")) as w:
+        assert set(w.readframes(300)) == {1}
 
 
 def test_held_switches_are_worked_out_for_an_emulator_game():

@@ -119,16 +119,37 @@ if m is not None:
 # what watch.sh says when the run is over before it began (PAD-1803 hit every one of them)
 DEAD='^\[watch\] REFUSING\|the game exited\|the game never started\|the renderer died'
 dead() { grep -aq "$DEAD" "$OUT/watch.out" && { ts "the run did not start"; tail -20 "$OUT/watch.out"; release; exit 1; }; }
+# the app's Stop, pressed while the game still boots (PAD-2469)
+BOOTCTL=""
+for ((i = 0; i + 1 < ${#XOPT[@]}; i++)); do [ "${XOPT[i]}" = --ctl ] && BOOTCTL=${XOPT[i + 1]}; done
+stopped() {
+    [ -n "$BOOTCTL" ] && grep -qx stop "$BOOTCTL" 2> /dev/null || return 0
+    ts "stopped before the record began"
+    bash "$RIG/killgame.sh" > /dev/null 2>&1
+    release
+    exit 5
+}
 touch "$OUT/watch.start"
 setsid bash "$RIG/watch.sh" 120 > "$OUT/watch.out" 2>&1 < /dev/null & disown
-for i in $(seq 1 600); do
+# A card the rig has no copy of is copied first, minutes on a busy disk (PAD-2469): 120 s with nothing new from the
+# run is the limit, not 120 s in all.
+QUIET=$(date +%s) SAID=""
+while [ $(( $(date +%s) - QUIET )) -lt 120 ]; do
+    N=$(stat -c %s "$OUT/watch.out" 2> /dev/null)
+    if [ "$N" != "$SAID" ]; then
+        if [ -n "$SAID" ] && [ -z "${COPYING:-}" ] && tail -c 200 "$OUT/watch.out" | grep -aq "\[card\] copying"; then
+            COPYING=1; ts "copying the card to the rig first"
+        fi
+        SAID=$N QUIET=$(date +%s)
+    fi
+    stopped
     [ -f "$ROOT/dump/padsw" ] && PAD_SW_FILE=$ROOT/dump/padsw python3 -c '
 import sys; sys.path.insert(0, sys.argv[1]); import padsw
 m = padsw.open_block(); sys.exit(0 if m is not None and padsw.guest_ms(m) is not None else 1)' "$RIG" > /dev/null 2>&1 && { UP=1; break; }
     dead
     sleep 0.2
 done
-[ -n "${UP:-}" ] || { ts "the game did not come up in 120 s - not feeding the record"; tail -20 "$OUT/watch.out"; release; exit 1; }
+[ -n "${UP:-}" ] || { ts "the game did not come up in 120 s - not feeding the record"; tail -20 "$OUT/watch.out"; bash "$RIG/killgame.sh" > /dev/null 2>&1; release; exit 1; }
 if [ -n "$MACHINE" ]; then
     ts "the game is up; waiting for attract, where the machine's record starts"
     # GUIDED SETUP. The machine's settings are /data/nv; the mark that its first-boot Guided Setup was done is not
@@ -146,18 +167,10 @@ if [ -n "$MACHINE" ]; then
     WALKED=
     walked() { WALKED=1; ts "left the first boot's Guided Setup by Save & Exit$([ -n "$CHIP" ] && echo " (the machine's NVRAM chip came with the record, and still it opened)")"; }
     UP0=$(date +%s) NEXT=30
-    # the app's Stop, pressed while the game still boots (PAD-2469)
-    BOOTCTL=""
-    for ((i = 0; i + 1 < ${#XOPT[@]}; i++)); do [ "${XOPT[i]}" = --ctl ] && BOOTCTL=${XOPT[i + 1]}; done
     while [ $(( $(date +%s) - UP0 )) -lt 600 ]; do
         bash "$RIG/status.sh" 2> /dev/null | grep -q '^state=attract' && { ATTRACT=1; break; }
         dead
-        if [ -n "$BOOTCTL" ] && grep -qx stop "$BOOTCTL" 2> /dev/null; then
-            ts "stopped before the record began"
-            bash "$RIG/killgame.sh" > /dev/null 2>&1
-            release
-            exit 5
-        fi
+        stopped
         if [ $(( $(date +%s) - UP0 )) -ge $NEXT ]; then
             NEXT=$(( $(date +%s) - UP0 + 20 ))
             job_guided_setup 2 && walked

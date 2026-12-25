@@ -402,7 +402,8 @@ class MachineReplayMixin(ClipMixin):
         return ("--clip", clip) if clip else ("--show",)
 
     #: replayrun.sh's step lines, in words for the card
-    _STEPS = ((r"waiting for attract", "Booting the card; the record starts once the game is in attract."),
+    _STEPS = ((r"copying the card to the rig", "Copying the card to the emulator first. This can take a few minutes."),
+              (r"waiting for attract", "Booting the card; the record starts once the game is in attract."),
               (r"handing the game the record", "Replaying the machine's switches."),
               (r"the glass at the end", "Replay over; stopping the game."),
               (r"done \(rig", "Done."),

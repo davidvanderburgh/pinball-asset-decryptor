@@ -2532,12 +2532,16 @@ class FlashImagePipeline(BasePipeline):
     Administrator/root and confirms the destructive write before reaching here."""
 
     def __init__(self, image_path, device_path,
-                 log_cb, phase_cb, progress_cb, done_cb, verify=True):
+                 log_cb, phase_cb, progress_cb, done_cb, verify=True,
+                 full_check=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.image_path = image_path
         self.device_path = device_path
         #: False = the dialog's "Skip verify" was ticked: no read-back
         self.verify = bool(verify)
+        #: "Check the whole card" (PAD-2457): read all of it back, not only
+        #: what was written
+        self.full_check = bool(full_check) and self.verify
 
     def _run(self):
         self._set_phase(0)  # Check card
@@ -2575,6 +2579,7 @@ class FlashImagePipeline(BasePipeline):
                 log=self._log, progress=self._progress,
                 cancel=lambda: self._cancelled, verify=self.verify,
                 on_verify_start=lambda: self._set_phase(2),  # Verify card
+                **({"full_check": True} if self.full_check else {}),
                 **card_kw(self._card_cb))
         except FlashCancelled:
             self._log("Flash canceled -- the card is incomplete and must be "

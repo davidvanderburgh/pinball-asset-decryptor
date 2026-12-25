@@ -245,6 +245,10 @@ export function FlashDialog({ f }) {
             label=${f.net_label} onChange=${(v) => set("keep_network", v)} />
           ${f.net_note ? html`<div class="small muted wr-ind">${f.net_note}</div>` : null}
         </div>` : null}
+        ${f.full_offered ? html`<div class="stack" style="gap:2px">
+          <${Check} checked=${f.full_check} disabled=${!f.full_enabled}
+            label=${f.full_label} onChange=${(v) => set("full_check", v)} />
+        </div>` : null}
         ${f.verify_offered ? html`<div class="stack" style="gap:2px">
           <${Check} checked=${f.skip_verify} disabled=${!f.skip_verify_enabled}
             label="Skip verify — about twice as fast, but the card is not checked after writing"

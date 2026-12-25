@@ -40,7 +40,7 @@ import sys
 import threading
 import time
 
-from . import ext4_used
+from . import card_mark, ext4_used
 from .card_map import THERE, CardMap
 
 # Open block devices in binary mode; O_BINARY only exists on Windows.
@@ -142,12 +142,15 @@ class _ReadAhead:
             self._thread = None
 
 
-def _file_reader(f, overlay=None):
+def _file_reader(f, overlay=None, marks=()):
     """``read(pos, n)`` on file object *f* for :class:`_ReadAhead`, with
-    *overlay* (:func:`_apply_overlay`) put in place."""
+    *overlay* (:func:`_apply_overlay`) put in place and any *marks*
+    (:func:`card_mark.find`) of a card it was copied from zeroed."""
     def read(pos, n):
         f.seek(pos)
         buf = f.read(n)
+        if marks and buf:
+            buf = card_mark.blank(buf, pos, marks)
         if overlay is not None and buf:
             buf = _apply_overlay(buf, pos, overlay)
         return buf
@@ -195,11 +198,16 @@ def _first_difference(got, exp):
 # for byte with the image, and only a chunk that is the same on the card is
 # left alone.  So the record only says where to look: what is skipped is
 # what the card was seen to hold, never what the record says it holds, and a
-# stale or wrong record costs time, never a wrong card.  The full verify
-# runs after it as always.
+# stale or wrong record costs time, never a wrong card.
+#
+# PAD-2457 goes one step further for a card that can prove nothing touched it
+# since: a chunk in a partition :mod:`card_mark` vouches for, that was read
+# back or compared last time, is left alone WITHOUT being read, and the verify
+# reads back only what this write wrote.  "Check the whole card" (*full_check*)
+# trusts nothing: every kept chunk is compared, and the whole card read back.
 
 #: Cards remembered (the newest first).  A record is a few dozen KB.
-_RECORD_KEEP = 6
+_RECORD_KEEP = 12
 
 
 def write_every_chunk():
@@ -239,8 +247,20 @@ def _load_card_records():
                       for p, n, d in r["chunks"]]
         except (KeyError, TypeError, ValueError):
             continue
-        if chunks:
-            out.append({"size": r.get("size"), "chunks": sorted(chunks)})
+        if not chunks:
+            continue
+        rec = {"size": r.get("size"), "chunks": sorted(chunks)}
+        try:
+            if r.get("mark"):               # PAD-2457; older records have none
+                rec.update(
+                    mark=bytes.fromhex(r["mark"]), at=int(r["at"]),
+                    layout=[[int(v) for v in p] for p in r["layout"]],
+                    witness={int(k): str(v) for k, v in r["witness"].items()},
+                    unsure={(int(p), int(n)) for p, n in r["unsure"]},
+                    checked=r.get("checked"))
+        except (AttributeError, KeyError, TypeError, ValueError):
+            rec = {"size": rec["size"], "chunks": rec["chunks"]}
+        out.append(rec)
     return out
 
 
@@ -251,17 +271,26 @@ def _save_card_records(recs):
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump([{"size": r["size"],
-                        "chunks": [[p, n, d.hex()] for p, n, d in r["chunks"]]}
-                       for r in recs[:_RECORD_KEEP]], f)
+            json.dump([_record_json(r) for r in recs[:_RECORD_KEEP]], f)
         os.replace(tmp, path)
     except OSError:
         pass                    # only a hint: a write never fails over it
 
 
+def _record_json(r):
+    out = {"size": r["size"],
+           "chunks": [[p, n, d.hex()] for p, n, d in r["chunks"]]}
+    if r.get("mark"):
+        out.update(mark=r["mark"].hex(), at=r["at"], layout=r["layout"],
+                   witness={str(k): v for k, v in r["witness"].items()},
+                   unsure=sorted(r["unsure"]), checked=r["checked"])
+    return out
+
+
 def _record_key(rec):
-    """What a record is told apart by: the card's size and its first chunk."""
-    return rec["size"], rec["chunks"][0]
+    """What a record is told apart by: the mark on its card (PAD-2457), or
+    the card's size and its first chunk when it has none."""
+    return rec.get("mark") or (rec["size"], rec["chunks"][0])
 
 
 class CardRecord:
@@ -269,18 +298,33 @@ class CardRecord:
     ``{(offset, length): digest}``.  :meth:`for_card` finds it by reading
     the card's first recorded chunk and checking its hash, so a card that
     was rewritten elsewhere, or another card of the same size, is not taken
-    for it."""
+    for it.
 
-    def __init__(self, rec):
+    A card found by the mark on it (:mod:`card_mark`, PAD-2457) also has
+    :attr:`safe` ``[(start, end)]``, the parts nothing has written to since;
+    :meth:`trusts` says which chunks need no look at all."""
+
+    def __init__(self, rec, safe=()):
         self._rec = rec
         self.chunks = {(p, n): d for p, n, d in rec["chunks"]}
+        self.safe = list(safe)
+        self.checked = rec.get("checked")
 
     @classmethod
     def for_card(cls, dev):
         """The record of the card open in *dev*, or None."""
         size = dev.size
         read = {}
-        for rec in _load_card_records():
+        try:
+            marks = card_mark.find(dev._aligned_read)
+        except OSError:
+            marks = []
+        recs = _load_card_records()
+        for rec in recs:
+            if (rec["size"] == size and rec.get("mark")
+                    and marks == [(rec["at"], rec["mark"])]):
+                return cls(rec, cls._safe(dev, rec))
+        for rec in recs:
             if rec["size"] != size:
                 continue
             pos, length, digest = rec["chunks"][0]
@@ -289,11 +333,39 @@ class CardRecord:
                     buf = dev._aligned_read(pos, length)
                 except OSError:
                     buf = b""
+                buf = card_mark.blank(buf, pos, marks)
                 read[pos, length] = (_chunk_digest(buf)
                                      if len(buf) == length else None)
             if read[pos, length] == digest:
                 return cls(rec)
         return None
+
+    @staticmethod
+    def _safe(dev, rec):
+        """The parts of the marked card in *dev* nothing has written to since
+        *rec*: each partition whose witness still matches, less its head."""
+        try:
+            parts = card_mark.layout(dev._aligned_read)
+            if parts != rec["layout"]:
+                return []
+            now = card_mark.witnesses(dev._aligned_read, parts)
+        except (OSError, struct.error):
+            return []
+        return [(off + card_mark.HEAD, off + length)
+                for _t, off, length in parts
+                if off in now and now[off] == rec["witness"].get(off)]
+
+    def _vouched(self, pos, length):
+        return ((pos, length) not in self._rec.get("unsure", ())
+                and any(lo <= pos and pos + length <= hi
+                        for lo, hi in self.safe))
+
+    def trusts(self, pos, length, digest):
+        """True when the card holds this chunk and need not be read to know
+        it (PAD-2457): it was checked, and nothing wrote there since."""
+        return (bool(self.safe) and digest is not None
+                and self.chunks.get((pos, length)) == digest
+                and self._vouched(pos, length))
 
     def says_changed(self, pos, length, digest):
         """True when the record has a different hash for this chunk: the
@@ -302,23 +374,35 @@ class CardRecord:
         return was is not None and was != digest
 
     @staticmethod
-    def remember(size, digests, old=None, written=None):
+    def remember(size, digests, old=None, written=None, seal=None,
+                 unsure=(), checked=None):
         """Remember *digests* ``[(offset, length, digest)]`` as what the card
         of *size* holds now, in place of the record *old* it had.  With
         *written* ``[(offset, length)]`` (a menu-only write) *digests* are
         only those ranges: the rest of *old* is kept, less its chunks they
-        overlap."""
+        overlap.
+
+        *seal* is what :func:`_seal_card` puts on the card with it: its mark,
+        and the layout and witnesses the next write goes by.  *unsure* are the
+        chunks ``(offset, length)`` nobody read back, and *checked* the day
+        the whole card was last read."""
         chunks = list(digests)
+        unsure = set(unsure)
         if written is not None:
             if old is None:
                 return
             def hit(p, n):
                 return any(p < o + w and o < p + n for o, w in written)
-            chunks += [(p, n, d) for (p, n), d in old.chunks.items()
-                       if not hit(p, n)]
+            kept = [(p, n, d) for (p, n), d in old.chunks.items()
+                    if not hit(p, n)]
+            chunks += kept
+            unsure.update((p, n) for p, n, _d in kept
+                          if not old._vouched(p, n))
         if not chunks:
             return
         rec = {"size": size, "chunks": sorted(chunks)}
+        if seal is not None:
+            rec.update(seal, unsure=unsure, checked=checked)
         drop = {_record_key(rec)}
         if old is not None:
             drop.add(_record_key(old._rec))
@@ -347,6 +431,121 @@ def _held_by_card(dev, pos, buf, digest, record):
         return dev._aligned_read(pos, len(buf)) == buf
     except OSError:
         return False
+
+
+def _merged(spans):
+    out = []
+    for off, length in sorted(spans):
+        if out and off <= out[-1][0] + out[-1][1]:
+            out[-1][1] = max(out[-1][1], off + length - out[-1][0])
+        else:
+            out.append([off, length])
+    return [tuple(s) for s in out]
+
+
+def _unmark_card(dev):
+    """Take this app's mark off the card open in *dev* before anything is
+    written to it (PAD-2457): a write that is killed halfway leaves a card
+    that is not trusted, only compared."""
+    marks = card_mark.find(dev._aligned_read)
+    for pos, mark in marks:
+        dev._put(pos, bytes(len(mark)))
+    if marks:
+        dev.flush()
+
+
+def _seal_card(dev, digests, old=None, written=None, unsure=(), checked=None):
+    """Remember what the card open in *dev* holds now
+    (:meth:`CardRecord.remember`) and, last of all, mark it (PAD-2457).  A
+    card there is no room to mark, or that fails to read here, is remembered
+    without: its next write compares every chunk."""
+    seal = None
+    try:
+        at = card_mark.place(dev._aligned_read)
+        if at is not None:
+            layout = card_mark.layout(dev._aligned_read)
+            seal = {"mark": card_mark.new_mark(), "at": at, "layout": layout,
+                    "witness": card_mark.witnesses(dev._aligned_read, layout)}
+    except (OSError, struct.error):
+        seal = None
+    CardRecord.remember(dev.size, digests, old=old, written=written,
+                        seal=seal, unsure=unsure, checked=checked)
+    if seal is not None:
+        with contextlib.suppress(OSError):
+            dev._put(seal["at"], seal["mark"])
+            dev.flush()
+
+
+def _remember_written(device_path, size, digests, fresh, *, old, verify,
+                      trusted=0, written=None):
+    """:func:`_seal_card` after a flash whose chunks *digests* are on the
+    card.  *fresh* are the ones it wrote, read back only with *verify*;
+    *trusted* is how many bytes were left without a look."""
+    unsure = () if verify else {(p, n) for p, n, _d in fresh}
+    # the day every byte was read: today, unless something was not
+    whole = not trusted and not unsure and written is None
+    checked = (time.strftime("%Y-%m-%d") if whole else
+               old.checked if old is not None else None)
+    try:
+        with RawDeviceFile(device_path, writable=True, flash=True) as dev:
+            _seal_card(dev, digests, old=old, written=written, unsure=unsure,
+                       checked=checked)
+    except OSError:                 # remembered without a mark
+        CardRecord.remember(size, digests, old=old, written=written)
+
+
+def _quick_note(record):
+    """What the log says when a card written before is written again."""
+    if record.safe:
+        return ("This card was written by this app before: only what changed "
+                "is written and read back.")
+    return ("This card was written from an image before: the parts it already "
+            "holds are checked on the card and left as they are.")
+
+
+def _checked_note(record, fresh, trusted):
+    """The log line after a verify that did not read the whole card."""
+    day = record.checked if record is not None else None
+    return ("Card checked: the %s just written matches the image. %s was not "
+            "read again, because nothing has changed it since %s. To read all "
+            "of it, tick 'Check the whole card' next time."
+            % (format_size(sum(n for _p, n, _d in fresh)),
+               format_size(trusted),
+               "the whole card was checked on %s" % day if day else
+               "it was last checked"))
+
+
+def _is_card(path):
+    """Whether writes through *path* go to a card a record may be kept of."""
+    return is_device_path(path)
+
+
+class _OtherWrites:
+    """Writes onto a card by anything but the flash (Direct SD, the Spike 3
+    files a send puts in place), PAD-2457.  A marked card's mark comes off
+    before the first one, and goes back on at the end with the chunks they
+    touched forgotten: everything else on the card is still as it was."""
+
+    _BLOCK = 1 << 20
+
+    def __init__(self, dev):
+        self.touched = set()
+        self.record = (CardRecord.for_card(dev)
+                       if card_mark.find(dev._aligned_read) else None)
+        _unmark_card(dev)
+
+    def note(self, start, length):
+        self.touched.update(range(start // self._BLOCK,
+                                  (start + length - 1) // self._BLOCK + 1))
+
+    def finish(self, dev):
+        if self.record is None or not self.record.safe:
+            return
+        with contextlib.suppress(OSError):
+            dev.flush()
+            _seal_card(dev, [], old=self.record, checked=self.record.checked,
+                       written=_merged((b * self._BLOCK, self._BLOCK)
+                                       for b in self.touched))
 
 
 class FlashError(Exception):
@@ -998,11 +1197,15 @@ class RawDeviceFile:
     ``writable=False`` opens read-only (Extract); ``writable=True`` opens
     read-write for the in-place size-neutral patch (Write).  ``sector`` may be
     forced (used by tests against a regular file); otherwise it is probed.
+    ``flash=True`` is for the flash itself, which keeps the card's record
+    (PAD-2457); every other writer's writes are noted in it here.
     """
 
-    def __init__(self, path, writable=False, sector=None):
+    def __init__(self, path, writable=False, sector=None, flash=False):
         self.path = path
         self.writable = writable
+        self._watch = writable and not flash and _is_card(path)
+        self._others = None
         self._io = _open_backend(path, writable)
         try:
             self.sector = sector or self._probe_sector()
@@ -1128,8 +1331,16 @@ class RawDeviceFile:
     def _write_aligned(self, start, data):
         """Write sector-aligned *data* at sector-aligned *start* straight
         through the backend, capped per write syscall."""
-        self._io.seek(start)
         mv = memoryview(data)
+        if self._watch and mv.nbytes:
+            if self._others is None:
+                self._watch = False         # the mark's own removal
+                try:
+                    self._others = _OtherWrites(self)
+                finally:
+                    self._watch = True
+            self._others.note(start, mv.nbytes)
+        self._io.seek(start)
         off = 0
         n = mv.nbytes
         while off < n:
@@ -1153,9 +1364,19 @@ class RawDeviceFile:
         region[lo:lo + length] = data
         self._write_aligned(a_start, region)
 
+    def _put(self, pos, data):
+        """:meth:`write` at *pos*, leaving the stream position alone."""
+        was = self._pos
+        try:
+            self._pos = pos
+            self.write(data)
+        finally:
+            self._pos = was
+
     def copy_image_onto(self, src, total, *, progress=None, cancel=None,
                         chunk=None, overlay=None, ranges=None, digests=None,
-                        record=None, card_map=None):
+                        record=None, card_map=None, fresh=None, own=None,
+                        marks=(), cuts=()):
         """Bulk-copy ``total`` bytes from file object *src* onto this device,
         starting at offset 0 (a dd-style flash).
 
@@ -1192,6 +1413,13 @@ class RawDeviceFile:
 
         *card_map* (:class:`core.card_map.CardMap`, PAD-2347) is told where
         each chunk went, for the picture beside the progress bar.
+
+        PAD-2457: a chunk the *record* trusts, or that lies in *own* ``(start,
+        end)`` (bytes just read off this very card), is left alone without a
+        look; :attr:`trusted` has the sum of the first kind.  *fresh*, a list,
+        gets the *digests* entries of the chunks written, and of *own*.  *marks* are zeroed
+        in what is read from *src*, and *cuts* are extra chunk borders
+        (:func:`card_mark.split`).
         """
         if not self.writable:
             raise OSError("device opened read-only")
@@ -1216,11 +1444,12 @@ class RawDeviceFile:
         # The image is read on a thread of its own, a few chunks ahead, while
         # this one writes (PAD-1577): the image's disk and the card work at
         # the same time.
-        read = _file_reader(src, overlay)
+        read = _file_reader(src, overlay, marks)
         hashes = {}
         if digests is not None or record is not None:
             read = _hashing_reader(read, hashes)
-        self.unchanged = 0
+        self.unchanged = self.trusted = 0
+        spans = card_mark.split(spans, step, cuts)
         with _ReadAhead(spans, read, step) as chunks:
             for pos, buf in chunks:
                 if cancel is not None and cancel():
@@ -1230,9 +1459,15 @@ class RawDeviceFile:
                 if not buf:
                     return written
                 digest = hashes.pop(pos, None)
-                held = _held_by_card(self, pos, buf, digest, record)
+                trusted = (record is not None
+                           and record.trusts(pos, len(buf), digest))
+                kept = (own is not None and own[0] <= pos
+                        and pos + len(buf) <= own[1])
+                held = (trusted or kept
+                        or _held_by_card(self, pos, buf, digest, record))
                 if held:
                     self.unchanged += len(buf)
+                    self.trusted += len(buf) if trusted else 0
                 elif len(buf) % sec == 0:
                     # Aligned fast path: write directly, capped per write
                     # syscall.
@@ -1249,6 +1484,8 @@ class RawDeviceFile:
                     self.write(buf)
                 if digests is not None:
                     digests.append((pos, len(buf), digest))
+                if fresh is not None and (kept or not held):
+                    fresh.append((pos, len(buf), digest))
                 written += len(buf)
                 if not held:
                     undrained += len(buf)
@@ -1257,7 +1494,7 @@ class RawDeviceFile:
                     self._io.fsync()
                     undrained = 0
                 if card_map is not None:
-                    card_map.wrote(pos, len(buf), held)
+                    card_map.wrote(pos, len(buf), held, unread=trusted)
                 if progress is not None:
                     progress(written, total, "Writing image to SD card…"
                              + _unchanged_note(self.unchanged)
@@ -1272,10 +1509,13 @@ class RawDeviceFile:
 
     def close(self):
         if self._io is not None:
+            others, self._others, self._watch = self._others, None, False
             try:
-                self._io.close()
+                if others is not None:
+                    others.finish(self)
             finally:
-                self._io = None
+                io, self._io = self._io, None
+                io.close()
 
     def reopen(self):
         """Swap in a fresh handle on the same device (PAD-1104: a read the
@@ -1734,7 +1974,7 @@ def _slow_card_watch(log, progress, menu_only=False):
 def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
                           cancel=None, verify=True, on_verify_start=None,
                           eject=True, keep_data=False, skip_free=True,
-                          on_card=None):
+                          on_card=None, full_check=False):
     """dd-style raw copy of *image_path* onto the physical *device_path*.
 
     Refuses (``FlashError``) when the image is larger than the target card — a
@@ -1744,10 +1984,12 @@ def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
     progress and honours ``cancel`` (a True return raises :class:`FlashCancelled`
     mid-write).  Returns the number of bytes written.
 
-    With *verify* (default True) the card is read back after the write and
-    compared byte-for-byte to the image; a mismatch raises :class:`FlashError`
-    so a silently-bad flash (flaky card/reader) is caught here instead of on
-    the machine.
+    With *verify* (default True) what was written is read back after the write
+    and compared byte-for-byte to the image; a mismatch raises
+    :class:`FlashError` so a silently-bad flash (flaky card/reader) is caught
+    here instead of on the machine.  What this app checked on this card before,
+    and nothing has touched since (:mod:`card_mark`, PAD-2457), is neither
+    written nor read; *full_check* reads the whole card back all the same.
 
     On Windows the disk is taken offline and its mounted volumes are
     locked + dismounted for the duration (a flash overwrites the mounted FAT
@@ -1795,21 +2037,26 @@ def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
     try:
         with _disk_offline_for_write(device_path, log), \
                 _locked_volumes(device_path, log):
-            with RawDeviceFile(device_path, writable=True) as dev:
+            with RawDeviceFile(device_path, writable=True, flash=True) as dev:
                 overlay = (card_data_overlay(dev, image_path, log=log)
                            if keep_data else None)
+                own = (None if overlay is None or write_every_chunk() else
+                       _own_overlay(dev, overlay))
                 if cancel is not None and cancel():
                     raise FlashCancelled("Canceled before anything was "
                                          "written.")
                 # What this card was last written with (PAD-1584): the
                 # chunks it already holds are read, compared and left alone.
-                record = None if write_every_chunk() else                     CardRecord.for_card(dev)
+                record = (None if write_every_chunk() else
+                          CardRecord.for_card(dev))
                 card_size = dev.size
-                if record is not None and log is not None:
-                    log("This card was written from an image before: the "
-                        "parts it already holds are checked on the card and "
-                        "left as they are.", "info")
+                if record is not None:
+                    if full_check:
+                        record.safe = []
+                    if log is not None:
+                        log(_quick_note(record), "info")
                 with open(image_path, "rb") as src:
+                    marks, cuts = _image_marks_and_cuts(src, dev.sector)
                     ranges = (_image_copy_ranges(src, img_size, dev.sector,
                                                  overlay, log)
                               if skip_free else None)
@@ -1820,11 +2067,12 @@ def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
                     # spinning disk) a second time.
                     # They are also what the card is remembered by for the
                     # next write onto it (PAD-1584).
-                    digests = []
+                    digests, fresh = [], []
                     if on_card is not None:
                         card_map = CardMap(img_size, ranges, on_card)
                         card_map.show()
                     try:
+                        _unmark_card(dev)
                         written = dev.copy_image_onto(
                             src, img_size,
                             progress=_slow_card_watch(
@@ -1832,12 +2080,13 @@ def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
                                 _has_menu_partition(image_path)),
                             cancel=cancel, overlay=overlay, ranges=ranges,
                             digests=digests, record=record,
-                            card_map=card_map)
+                            card_map=card_map, fresh=fresh, own=own,
+                            marks=marks, cuts=cuts)
                     except BaseException:
                         if record is not None:
                             record.forget()
                         raise
-                    unchanged = dev.unchanged
+                    unchanged, trusted = dev.unchanged, dev.trusted
                 dev.flush()
                 if unchanged and log is not None:
                     log("%s of it was already on the card and was left as "
@@ -1856,18 +2105,24 @@ def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
             if verify:
                 if on_verify_start is not None:
                     on_verify_start()
+                # What was written, not what was just compared on the card or
+                # is known to be on it already (PAD-2457).
+                due = digests if full_check else fresh
                 if card_map is not None:
-                    card_map.start_check()
+                    card_map.start_check([(p, n) for p, n, _d in due])
                 try:
                     _verify_flash_readback(
                         device_path, image_path, img_size, log=log,
                         progress=progress, cancel=cancel, overlay=overlay,
-                        ranges=ranges, digests=digests, card_map=card_map)
+                        ranges=ranges, digests=due, card_map=card_map,
+                        marks=marks, unread=trusted and _checked_note(
+                            record, fresh, trusted))
                 except BaseException:
                     if record is not None:
                         record.forget()
                     raise
-            CardRecord.remember(card_size, digests, old=record)
+            _remember_written(device_path, card_size, digests, fresh,
+                              old=record, verify=verify, trusted=trusted)
     except PermissionError as e:
         # Surface a denied device open (macOS TCC without Full Disk Access,
         # or a genuinely unelevated run) as a FlashError so the dialog shows
@@ -1891,6 +2146,27 @@ def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
     if eject:
         _eject_device(device_path, log)
     return written
+
+
+def _own_overlay(dev, overlay):
+    """``(start, end)`` of the *overlay* when it is the very bytes the card
+    has there (the image keeps /data where the card has it), else None: they
+    need no writing (PAD-2457)."""
+    card = data_partition(lambda lba: dev._aligned_read(lba * 512, 512)[:512])
+    if card is None or card[0] != overlay[0]:
+        return None
+    return overlay[0], overlay[0] + len(overlay[1])
+
+
+def _image_marks_and_cuts(src, sector):
+    """The marks in the open image *src* (one saved off a marked card by
+    another tool) and where its chunks are cut (:mod:`card_mark`)."""
+    read = _file_reader(src)
+    try:
+        return (card_mark.find(read),
+                card_mark.cuts(card_mark.layout(read), sector))
+    finally:
+        src.seek(0)
 
 
 def _unwritable_card_text(e, menu=False):
@@ -2065,7 +2341,9 @@ def read_device_to_image(device_path, image_path, *, log=None, progress=None,
                     raise FlashError(full_text)
             # The card is read on a thread of its own, a few chunks ahead,
             # while this one writes the file (PAD-1577).
-            with _ReadAhead(ranges or [(0, dev_size)], dev._aligned_read,
+            # This app's own mark on the card stays on the card (PAD-2457).
+            with _ReadAhead(ranges or [(0, dev_size)],
+                            card_mark.blanking(dev._aligned_read),
                             _VERIFY_CHUNK) as chunks:
                 for pos, buf in chunks:
                     if cancel is not None and cancel():
@@ -2412,6 +2690,8 @@ def _ranges_match(dev, src, ranges, log=None):
 
     Reads the DEVICE through the aligned reader, so a 4096-sector card is
     read the way it insists on being read."""
+    dev_marks = card_mark.find(dev._aligned_read)
+    src_marks = card_mark.find(_file_reader(src))
     for off, length, what, kind in ranges:
         want = _read_file_range(src, off, length)
         got = dev._aligned_read(off, len(want))[:len(want)]
@@ -2419,7 +2699,9 @@ def _ranges_match(dev, src, ranges, log=None):
             mine, theirs = _ext_identity(want), _ext_identity(got)
             same = mine is not None and mine == theirs
         else:
-            same = got == want
+            # the table's sector can hold this app's mark (PAD-2457)
+            same = (card_mark.blank(got, off, dev_marks)
+                    == card_mark.blank(want, off, src_marks))
         if not same:
             return False, what
         if log is not None:
@@ -2674,7 +2956,8 @@ def read_device_menu_to_image(device_path, image_path, *, log=None, progress=Non
                     % (device_path, format_size(total), format_size(dev_size)), "info")
             sparse_truncate(out, dev_size)
             spans = [(off, length) for off, length, _what in ranges]
-            with _ReadAhead(spans, dev._aligned_read, _VERIFY_CHUNK) as chunks:
+            with _ReadAhead(spans, card_mark.blanking(dev._aligned_read),
+                            _VERIFY_CHUNK) as chunks:
                 for pos, buf in chunks:
                     if cancel is not None and cancel():
                         raise FlashCancelled("Read canceled after %d of %d bytes." % (read, total))
@@ -2707,7 +2990,7 @@ def read_device_menu_to_image(device_path, image_path, *, log=None, progress=Non
 
 def flash_menu_to_device(image_path, device_path, *, log=None, progress=None,
                          cancel=None, verify=True, on_verify_start=None,
-                         on_card=None):
+                         on_card=None, full_check=False):
     """Write ONLY the menu partition of *image_path* onto *device_path*.
 
     For the card you already flashed from this image and have since changed
@@ -2724,7 +3007,8 @@ def flash_menu_to_device(image_path, device_path, *, log=None, progress=None,
 
     It also LEAVES /data AND /dump ALONE, which a whole-image flash cannot:
     the machine's settings, its NVRAM and its scores stay as the machine
-    left them.  Returns the bytes written.
+    left them.  Returns the bytes written.  With *full_check* (PAD-2457) the
+    whole menu partition is read back, not only the parts that changed.
     """
     if not os.path.isfile(image_path):
         raise FlashError("Image file not found: %s" % image_path)
@@ -2751,28 +3035,37 @@ def flash_menu_to_device(image_path, device_path, *, log=None, progress=None,
                            [(o, n) for o, n, _w in plan["write"]], on_card,
                            rest=THERE)
     try:
-        try:
-            digests = []
-            written = _flash_menu_plan(image_path, device_path, plan, log=log,
-                                       progress=progress, cancel=cancel,
-                                       digests=digests, card=card,
-                                       card_map=card_map)
-            if verify:
-                if on_verify_start is not None:
-                    on_verify_start()
-                if card_map is not None:
-                    card_map.start_check()
-                _verify_menu_readback(device_path, image_path, plan,
-                                      log=log, progress=progress,
-                                      cancel=cancel, digests=digests,
-                                      card_map=card_map)
-        except BaseException:
+        with _disk_offline_for_write(device_path, log), \
+                _locked_volumes(device_path, log):
+            digests, fresh = [], []
+            try:
+                written = _flash_menu_plan(
+                    image_path, device_path, plan, log=log, progress=progress,
+                    cancel=cancel, digests=digests, card=card,
+                    card_map=card_map, fresh=fresh, full_check=full_check)
+                if verify:
+                    if on_verify_start is not None:
+                        on_verify_start()
+                    due = digests if full_check else fresh
+                    if card_map is not None:
+                        card_map.start_check([(p, n) for p, n, _d in due])
+                    trusted = card.get("trusted", 0)
+                    _verify_menu_readback(
+                        device_path, image_path, plan, log=log,
+                        progress=progress, cancel=cancel, digests=due,
+                        card_map=card_map, unread=trusted and _checked_note(
+                            card.get("record"), fresh, trusted))
+            except BaseException:
+                if card.get("record") is not None:
+                    card["record"].forget()
+                raise
+            # The card's record now has the menu's new chunks (PAD-1584).
             if card.get("record") is not None:
-                card["record"].forget()
-            raise
-        # The card's record now has the menu's new chunks (PAD-1584).
-        CardRecord.remember(card.get("size"), digests, old=card.get("record"),
-                            written=[(o, n) for o, n, _w in plan["write"]])
+                _remember_written(
+                    device_path, card["size"], digests, fresh,
+                    old=card["record"],
+                    verify=verify, trusted=card.get("trusted", 0),
+                    written=[(o, n) for o, n, _w in plan["write"]])
     except PermissionError as e:
         raise FlashError(str(e)) from e
     except OSError as e:
@@ -2785,91 +3078,105 @@ def flash_menu_to_device(image_path, device_path, *, log=None, progress=None,
 
 def _flash_menu_plan(image_path, device_path, plan, *, log=None,
                      progress=None, cancel=None, digests=None, card=None,
-                     card_map=None):
+                     card_map=None, fresh=None, full_check=False):
     """The write half of :func:`flash_menu_to_device`: prove the card, then
     put the plan's ranges on it.  Returns the bytes written.  *digests*, a
     list, gets each written chunk's ``(offset, length, digest)``
     (PAD-1583).  *card*, a dict, gets the card's ``size`` and its
     :class:`CardRecord` as ``record`` (PAD-1584): a chunk the card already
-    holds is read, compared and left alone."""
+    holds is read, compared and left alone, and one the record trusts is not
+    read either (PAD-2457; ``trusted`` has the bytes, *fresh* the chunks that
+    were written)."""
     written = 0
-    with _disk_offline_for_write(device_path, log), \
-            _locked_volumes(device_path, log):
-        with open(image_path, "rb") as src:
-            with RawDeviceFile(device_path, writable=True) as dev:
-                ok, what = _ranges_match(dev, src, plan["prove"], log=log)
-                if not ok:
-                    raise FlashError(
-                        "This card does not hold the images in %s: %s does "
-                        "not match, so writing only the menu would leave a "
-                        "menu pointing at games that are not there. Nothing "
-                        "was written. Untick 'Only the boot menu' and write "
-                        "the whole image - or put in the card this image was "
-                        "flashed onto."
-                        % (os.path.basename(image_path), what))
-                if log is not None:
-                    log("This is that card. Writing the menu partition only "
-                        "- /data and /dump (the machine's settings and "
-                        "scores) are left as they are.", "info")
-                if cancel is not None and cancel():
-                    raise FlashCancelled("Canceled before anything was "
-                                         "written.")
-                total = sum(length for _o, length, _w in plan["write"])
-                rate = []
-                spans = [(off, length) for off, length, _w in plan["write"]]
-                record = None if write_every_chunk() else \
-                    CardRecord.for_card(dev)
-                if card is not None:
-                    card.update(size=dev.size, record=record)
-                if card_map is not None:
-                    card_map.show()
-                unchanged = 0
-                read, hashes = _file_reader(src), {}
-                if digests is not None or record is not None:
-                    read = _hashing_reader(read, hashes)
-                with _ReadAhead(spans, read, _FLASH_CHUNK) as chunks:
-                    for pos, buf in chunks:
-                        if cancel is not None and cancel():
-                            raise FlashCancelled(
-                                "Menu write canceled after %d of %d bytes - "
-                                "the card's menu is half written and must be "
-                                "written again." % (written, total))
-                        if not buf:
-                            continue
-                        digest = hashes.pop(pos, None)
-                        held = _held_by_card(dev, pos, buf, digest, record)
-                        if held:
-                            unchanged += len(buf)
-                        else:
-                            dev.seek(pos)
-                            dev.write(buf)
-                        if digests is not None:
-                            digests.append((pos, len(buf), digest))
-                        written += len(buf)
-                        if card_map is not None:
-                            card_map.wrote(pos, len(buf), held)
-                        if progress is not None:
-                            progress(written, total,
-                                     "Writing the boot menu onto the card\u2026"
-                                     + _unchanged_note(unchanged)
-                                     + _rate_note(rate, written, total))
-                dev.flush()
+    with open(image_path, "rb") as src:
+        with RawDeviceFile(device_path, writable=True, flash=True) as dev:
+            ok, what = _ranges_match(dev, src, plan["prove"], log=log)
+            if not ok:
+                raise FlashError(
+                    "This card does not hold the images in %s: %s does "
+                    "not match, so writing only the menu would leave a "
+                    "menu pointing at games that are not there. Nothing "
+                    "was written. Untick 'Only the boot menu' and write "
+                    "the whole image - or put in the card this image was "
+                    "flashed onto."
+                    % (os.path.basename(image_path), what))
+            if log is not None:
+                log("This is that card. Writing the menu partition only "
+                    "- /data and /dump (the machine's settings and "
+                    "scores) are left as they are.", "info")
+            if cancel is not None and cancel():
+                raise FlashCancelled("Canceled before anything was "
+                                     "written.")
+            total = sum(length for _o, length, _w in plan["write"])
+            rate = []
+            marks, cuts = _image_marks_and_cuts(src, dev.sector)
+            spans = card_mark.split([(off, length) for off, length, _w
+                                     in plan["write"]], _FLASH_CHUNK, cuts)
+            record = None if write_every_chunk() else \
+                CardRecord.for_card(dev)
+            if record is not None and full_check:
+                record.safe = []
+            if card is not None:
+                card.update(size=dev.size, record=record)
+            if card_map is not None:
+                card_map.show()
+            unchanged = trusted = 0
+            _unmark_card(dev)
+            read, hashes = _file_reader(src, marks=marks), {}
+            if digests is not None or record is not None:
+                read = _hashing_reader(read, hashes)
+            with _ReadAhead(spans, read, _FLASH_CHUNK) as chunks:
+                for pos, buf in chunks:
+                    if cancel is not None and cancel():
+                        raise FlashCancelled(
+                            "Menu write canceled after %d of %d bytes - "
+                            "the card's menu is half written and must be "
+                            "written again." % (written, total))
+                    if not buf:
+                        continue
+                    digest = hashes.pop(pos, None)
+                    known = (record is not None
+                             and record.trusts(pos, len(buf), digest))
+                    held = known or _held_by_card(dev, pos, buf, digest,
+                                                  record)
+                    if held:
+                        unchanged += len(buf)
+                        trusted += len(buf) if known else 0
+                    else:
+                        dev.seek(pos)
+                        dev.write(buf)
+                        if fresh is not None:
+                            fresh.append((pos, len(buf), digest))
+                    if digests is not None:
+                        digests.append((pos, len(buf), digest))
+                    written += len(buf)
+                    if card_map is not None:
+                        card_map.wrote(pos, len(buf), held, unread=known)
+                    if progress is not None:
+                        progress(written, total,
+                                 "Writing the boot menu onto the card\u2026"
+                                 + _unchanged_note(unchanged)
+                                 + _rate_note(rate, written, total))
+            dev.flush()
+            if card is not None:
+                card["trusted"] = trusted
     return written
 
 
 def _verify_menu_readback(device_path, image_path, plan, *, log=None,
                           progress=None, cancel=None, digests=None,
-                          card_map=None):
+                          card_map=None, unread=None):
     """Read the menu partition back and confirm it matches the image.
 
     The same reasoning as the whole-image verify: a raw write has no other
     integrity check, and a card whose menu half landed boots into nothing.
     With *digests* (the write's own chunk hashes, PAD-1583) only the card
-    is read."""
+    is read.  *unread* is what to say when that was not all of it."""
     if log is not None:
         log("Verifying the menu partition (reading it back)\u2026", "info")
     total = sum(length for _o, length, _w in plan["write"])
     if digests is not None:
+        total = sum(length for _p, length, _d in digests)
         _verify_card_digests(
             device_path, image_path, digests, total, progress=progress,
             cancel=cancel, desc="Verifying the boot menu\u2026",
@@ -2877,7 +3184,7 @@ def _verify_menu_readback(device_path, image_path, plan, *, log=None,
             card_map=card_map,
             mismatch=lambda pos, _off: FlashError(_menu_mismatch_text(pos)))
         if log is not None:
-            log("Menu verified: it matches the image byte-for-byte.",
+            log(unread or "Menu verified: it matches the image byte-for-byte.",
                 "success")
         return
     checked = 0
@@ -2975,7 +3282,8 @@ def _read_back(dev, at, length, total, what="the card", shown_at=None):
 
 def _verify_flash_readback(device_path, image_path, img_size, *, log=None,
                            progress=None, cancel=None, overlay=None,
-                           ranges=None, digests=None, card_map=None):
+                           ranges=None, digests=None, card_map=None,
+                           marks=(), unread=None):
     """Read the just-flashed card back and compare it to the source image.
 
     Raises :class:`FlashError` at the first mismatch (the card is bad -- a
@@ -2986,16 +3294,20 @@ def _verify_flash_readback(device_path, image_path, img_size, *, log=None,
     that were written (:func:`copy_ranges`) and so the only parts compared.
     *digests* are the write's own chunk hashes
     (:meth:`RawDeviceFile.copy_image_onto`, PAD-1583): with them only the
-    card is read, and the image only for a chunk that does not match.
+    card is read, and the image only for a chunk that does not match.  They
+    may be only some of the chunks (PAD-2457); *unread* is then what the log
+    says in place of "every block".
     """
     if log is not None:
         log("Verifying the flashed card (reading it back)…", "info")
     spans = [(0, img_size)] if ranges is None else ranges
     total = sum(length for _o, length in spans)
     if digests is not None:
+        total = sum(length for _p, length, _d in digests)
         _verify_card_digests(
             device_path, image_path, digests, total, progress=progress,
             cancel=cancel, desc="Verifying flashed card…", overlay=overlay,
+            marks=marks,
             shown_total=img_size, card_map=card_map,
             mismatch=lambda pos, off: FlashError(
                 _flash_mismatch_text(pos + off)))
@@ -3004,7 +3316,8 @@ def _verify_flash_readback(device_path, image_path, img_size, *, log=None,
                                img_size, progress=progress, cancel=cancel,
                                overlay=overlay, card_map=card_map)
     if log is not None:
-        log("Card verified: it matches the image byte-for-byte."
+        log(unread if unread else
+            "Card verified: it matches the image byte-for-byte."
             if ranges is None else
             "Card verified: every block in use matches the image.",
             "success")
@@ -3024,7 +3337,7 @@ def _flash_mismatch_text(at):
 def _verify_card_digests(device_path, image_path, digests, total, *,
                          progress=None, cancel=None, desc, mismatch,
                          overlay=None, what="the card", shown_total=None,
-                         shown_at_checked=False, card_map=None):
+                         shown_at_checked=False, card_map=None, marks=()):
     """Read back every chunk in *digests* ``[(offset, length, digest)]`` -
     what the write put on the card - and compare its hash (PAD-1583).
 
@@ -3056,7 +3369,7 @@ def _verify_card_digests(device_path, image_path, digests, total, *,
                     "Verify canceled after %d of %d bytes." % (checked, total))
             if len(got) != length or _chunk_digest(got) != digest:
                 with open(image_path, "rb") as src:
-                    exp = _file_reader(src, overlay)(pos, length)
+                    exp = _file_reader(src, overlay, marks)(pos, length)
                 off = _first_difference(got, exp)
                 if off >= min(len(got), len(exp)) and len(got) == len(exp):
                     # The card holds what the image holds NOW but not what

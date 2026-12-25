@@ -102,7 +102,8 @@ def _put_network(device, network, log, progress, cancel):
 def flash_image_with_privileges(image_path, device_path, *, log=None,
                                 progress=None, cancel=None, verify=True,
                                 on_verify_start=None, menu_only=False,
-                                keep_data=False, on_card=None, network=None):
+                                keep_data=False, on_card=None, network=None,
+                                full_check=False):
     """Flash *image_path* onto *device_path*, elevating only the write.
 
     Drop-in for :func:`core.rawdevice.flash_image_to_device` with the same
@@ -121,6 +122,9 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
     *network* (``network_keep.flash_job``, PAD-2380) goes onto the card once
     the image is written and checked, under the same prompt;
     :class:`NetworkNotKept` when only that part failed.
+
+    *full_check* (PAD-2457) reads the whole card back, not only what was
+    written.
     """
     # Elevation is only needed to write a *raw physical device*.  If we're
     # already Administrator/root, or the target is a plain file (backing-file
@@ -136,6 +140,8 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
     keep = {"keep_data": True} if keep_data and not menu_only else {}
     if network and not menu_only:
         keep["eject"] = False                   # PAD-2380: the settings still go on it
+    if full_check:
+        keep["full_check"] = True
     if is_admin() or not is_device_path(device_path):
         written = write(
             image_path, device_path, log=log, progress=progress,
@@ -155,7 +161,8 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
             json.dump({"image": image_path, "device": device_path,
                        "verify": bool(verify),
                        "menu_only": bool(menu_only),
-                       "keep_data": bool(keep),
+                       "keep_data": bool(keep.get("keep_data")),
+                       "full_check": bool(full_check),
                        "network": network if not menu_only else None}, f)
 
         run = _spawn_elevated_helper(ipc)
@@ -671,6 +678,8 @@ def run_helper_main(argv):
     menu_only = bool(job.get("menu_only"))
     keep = ({"keep_data": True} if job.get("keep_data") and not menu_only
             else {})
+    if job.get("full_check"):
+        keep["full_check"] = True
     cancel_path = os.path.join(ipc, _CANCEL)
     log_path = os.path.join(ipc, _LOG)
     prog_path = os.path.join(ipc, _PROGRESS)

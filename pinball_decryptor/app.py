@@ -2894,6 +2894,7 @@ class App:
 
     def _start_write(self, chain_flash_device=None, again=False,
                      chain_flash_verify=True, chain_flash_keep_data=False,
+                     chain_flash_full_check=False,
                      chain_send=None):
         """Dispatch a Build.  ``chain_flash_device`` (the Build / flash
         dialog with both sections ticked) makes a successful build chain
@@ -3176,7 +3177,8 @@ class App:
                 write_kwargs["update_from"] = update_from
         self._chain_flash_after_build = (
             (chain_flash_device, output_path, bool(chain_flash_verify))
-            + ((True,) if chain_flash_keep_data else ())
+            + ((bool(chain_flash_keep_data), True) if chain_flash_full_check
+               else (True,) if chain_flash_keep_data else ())
             if chain_flash_device else None)
         # PAD-1397: Send to machine - armed at dispatch, like the flash
         self._chain_send_after_build = ((chain_send, output_path)
@@ -3410,7 +3412,7 @@ class App:
             daemon=True).start()
 
     def _on_build_flash_request(self, build_path, device_path, verify=True,
-                                keep_data=False):
+                                keep_data=False, full_check=False):
         """The Build / flash dialog's build section was ticked: build to
         *build_path*, then (when *device_path* is set) chain a flash of the
         fresh build onto that card - read back afterwards unless *verify* is
@@ -3426,12 +3428,15 @@ class App:
         if name and getattr(self.window, "write_filename_var", None):
             self.window.write_filename_var.set(name)
         keep = {"chain_flash_keep_data": True} if keep_data else {}
+        if full_check:
+            keep["chain_flash_full_check"] = True
         self._start_write(chain_flash_device=device_path,
                           chain_flash_verify=verify, **keep)
 
     def _start_flash_image(self, image_path, device_path, menu_only=False,
                            target=None, disk_mode=None, image=None,
-                           from_iso=None, verify=True, keep_data=False, keep_network=False):
+                           from_iso=None, verify=True, keep_data=False, keep_network=False,
+                           full_check=False):
         """Flash a pre-built image onto a card (dd-style whole-image write).
 
         ``keep_network`` (PAD-1467) puts the project's network options (remote access, Wi-Fi, remote buttons) on
@@ -3531,6 +3536,9 @@ class App:
         if (keep_data and not menu_only
                 and getattr(mfr, "flash_keep_data", False)):
             extra["keep_data"] = True
+        if (full_check and verify and not to_disk
+                and getattr(mfr, "flash_full_check", "")):
+            extra["full_check"] = True
         if keep_network and not to_disk:
             extra["network_from"] = self.window.write_assets_var.get().strip()
         try:
@@ -7899,6 +7907,9 @@ class App:
                     # a 4th: keep the card's settings and scores (PAD-736)
                     keep = ({"keep_data": True} if chain_flash[3:4] == (True,)
                             else {})
+                    # a 5th: check the whole card (PAD-2457)
+                    if chain_flash[4:5] == (True,):
+                        keep["full_check"] = True
                     self.window.append_log(
                         "Build complete — writing the fresh image onto the "
                         "card...", "info")
@@ -7966,6 +7977,8 @@ class App:
         verify = chain_flash[2] if chain_flash else True
         keep = ({"chain_flash_keep_data": True}
                 if chain_flash and chain_flash[3:4] == (True,) else {})
+        if chain_flash and chain_flash[4:5] == (True,):
+            keep["chain_flash_full_check"] = True
         self.root.after(0, lambda: self._start_write(
             chain_flash_device=device, again=True,
             chain_flash_verify=verify, **keep))

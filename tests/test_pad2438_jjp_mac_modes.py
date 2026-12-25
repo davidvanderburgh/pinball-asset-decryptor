@@ -115,12 +115,13 @@ def test_no_toolbox_says_why(staged, ran, tmp_path, changed):
     assert "attract mode items (1 clip)" in said and "Docker is not running." in said
 
 
-def test_the_worker_has_a_var_tmp_volume_that_goes_with_it(ran, tmp_path):
+def test_the_worker_has_a_var_tmp_volume(ran, tmp_path):
     ex = _Docker(tmp_path)
     ex._container_running = False
     ex.start_container()
     start = next(a for a in ran if a[1] == "run")
-    assert "/var/tmp" in start and start[start.index("/var/tmp") - 1] == "-v"
+    vol = X._GAMES_VOLUME + ":/var/tmp"         # PAD-2452: a named one, so the unpacked games stay
+    assert vol in start and start[start.index(vol) - 1] == "-v"
     del ran[:]
     ex.stop_container()
     assert ["docker", "rm", "-f", "-v", X._DOCKER_CONTAINER] in ran

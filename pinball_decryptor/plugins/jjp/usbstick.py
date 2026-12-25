@@ -52,6 +52,7 @@ already-mounted ISO contents — the whole Check/Copy/Verify core then runs on
 plain folders with no privileges, devices or images involved.
 """
 
+import json
 import os
 import plistlib
 import re
@@ -280,6 +281,24 @@ NO_JOLIET_TEXT = (
     "machine's installer looks for the real names. ISOs built by older "
     "versions of this app have no Joliet directory — build yours again with "
     "this version, which writes one, then make the stick from the new ISO.")
+
+
+CUT_SHORT_TEXT = ("The last update of this multi-boot ISO was cut short, so a game is missing from it. Update "
+                  "it again on the Multi-boot tab, then prepare the stick. Nothing was written to the stick.")
+
+
+def iso_update_cut_short(path):
+    """Whether *path* is a multi-boot ISO an update left unfinished (PAD-2454: its build.json says so)."""
+    from ...core import iso9660
+    try:
+        with open(path, "rb") as f:
+            hit = next((x for x in iso9660.list_files(f) if x.path.strip("/") == "jjp/padselect/build.json"), None)
+            if hit is None:
+                return False
+            raw = iso9660.SegmentReader(f, hit.segments).read()
+        return bool(json.loads(raw.decode("utf-8")).get("updating"))
+    except (OSError, ValueError, AttributeError, LookupError, iso9660.IsoError):
+        return False
 
 
 def _tree_size(root):
@@ -793,6 +812,8 @@ class UsbStickPreparePipeline(BasePipeline):
                 PHASES[0], "ISO not found: %r" % self.iso_path)
         iso_size = (_tree_size(self.iso_path) if iso_is_dir
                     else os.path.getsize(self.iso_path))
+        if not iso_is_dir and iso_update_cut_short(self.iso_path):
+            raise PipelineError(PHASES[0], CUT_SHORT_TEXT)
         # Windows mounts the ISO to copy it, and without a Joliet tree it
         # shows names the installer cannot use (see iso_has_joliet).
         if (sys.platform == "win32" and not iso_is_dir

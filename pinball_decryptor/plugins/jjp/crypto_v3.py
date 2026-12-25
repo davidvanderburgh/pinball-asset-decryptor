@@ -37,7 +37,7 @@ the dongle-only routine, so dongle-free extraction detects the lead pad from
 the content signature (as it always has) and finds the content end
 structurally — see :func:`trim_trailing_filler`.
 
-This module also carries the non-latin-1 path handling the pinned JJP modules
+This module also carries the non-latin-1 path handling the scheme-2 modules
 lack (:func:`write_filelist` / :func:`read_filelist_text`) — Sonic ships asset
 names that ``crypto.py`` and ``filelist.py`` cannot encode at all.
 """
@@ -205,7 +205,8 @@ def decrypt_plaintext(encrypted_data, path, game_name):
     return xor_keystream(encrypted_data, prng)
 
 
-def decrypt_file(encrypted_data, filler_size, path, game_name, trim=True):
+def decrypt_file(encrypted_data, filler_size, path, game_name, trim=True,
+                 plain=None):
     """Decrypt one scheme-3 asset.
 
     Args:
@@ -215,11 +216,14 @@ def decrypt_file(encrypted_data, filler_size, path, game_name, trim=True):
         game_name: Game directory name, e.g. ``"Sonic"``.
         trim: Drop the trailing filler by finding the structural end of the
             content.  Off gives you everything to EOF.
+        plain: :func:`decrypt_plaintext` of the same bytes, if the caller
+            already has it.
 
     Returns:
         The decrypted content bytes.
     """
-    buf = bytearray(decrypt_plaintext(encrypted_data, path, game_name))
+    buf = bytearray(decrypt_plaintext(encrypted_data, path, game_name)
+                    if plain is None else plain)
     _unshuffle(buf, filler_size)
     content = bytes(buf[filler_size:])
     return trim_trailing_filler(content, path) if trim else content
@@ -555,7 +559,7 @@ class SizeMismatch(ValueError):
 
 
 def reencrypt_asset(original_encrypted, new_content, path, game_name,
-                    filler_size=None):
+                    filler_size=None, plain=None):
     """Rebuild a scheme-3 asset around *new_content*.
 
     Everything the game reads out of ``fl.dat`` is left untouched: the lead
@@ -598,6 +602,8 @@ def reencrypt_asset(original_encrypted, new_content, path, game_name,
         path: Absolute asset path (the crypto key).
         game_name: Game directory name, e.g. ``"Sonic"``.
         filler_size: Lead pad, if already known; detected otherwise.
+        plain: :func:`decrypt_plaintext` of *original_encrypted*, if the
+            caller already has it.
 
     Returns:
         Encrypted bytes to write back, same length as *original_encrypted*.
@@ -615,7 +621,8 @@ def reencrypt_asset(original_encrypted, new_content, path, game_name,
     if f1 < 4:
         raise ValueError("lead pad too small to carry the CRC forge")
 
-    plain = bytearray(decrypt_plaintext(original_encrypted, path, game_name))
+    plain = bytearray(decrypt_plaintext(original_encrypted, path, game_name)
+                      if plain is None else plain)
     _unshuffle(plain, f1)
     orig_content = trim_trailing_filler(bytes(plain[f1:]), path)
     if len(new_content) != len(orig_content):
@@ -648,10 +655,7 @@ def _forge_crc(buf, pos, target):
     """
     state_a = _crc32_partial(bytes(buf[:pos])) if pos else 0xFFFFFFFF
     state_b = _crc32_reverse(target ^ 0xFFFFFFFF, bytes(buf[pos + 4:]))
-    forged = _crc32_forge_4bytes(state_a, state_b)
-    if forged is None:
-        raise ValueError("CRC-32 forge failed for target %#010x" % target)
-    buf[pos:pos + 4] = forged
+    buf[pos:pos + 4] = _crc32_forge_4bytes(state_a, state_b)
 
 
 # ---------- writing back is not supported ----------
@@ -691,7 +695,7 @@ def detect_scheme(encrypted_data, path, game_name, max_filler=1024):
         fs = _legacy_detect_filler_size(encrypted_data, path,
                                         max_filler=max_filler)
     except UnicodeEncodeError:
-        # crypto.py is pinned byte-identical to upstream and encodes the key
+        # crypto.py (the scheme-2 cipher) encodes the key
         # path as latin-1, which raises on names outside it (Sonic ships a
         # U+2019 apostrophe).  Such a file cannot be scheme 2 anyway, so fall
         # through to scheme 3 rather than let one filename kill the run.

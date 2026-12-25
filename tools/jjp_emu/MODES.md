@@ -868,6 +868,8 @@ up to that switch and back to the flipper it came from.
 * `shoot <route>`: the ball on the route's flipper flies it, and the next step
   waits until it lands. `shoot <route> &` does not wait, so two balls can fly at
   once in a multiball.
+* `make <route> <regex>` (JJP): shoots the route, up to five times, until a new
+  line in the runtime log matches. The run fails if none does.
 * `plunge`: the ball in the shooter lane goes up the plunge path.
 * `drain`: a ball rolls down between the flippers into the trough
   (`drain 3` on Spike 2: three of them).

@@ -200,7 +200,7 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 
 | Game | Screen, clip, sounds | Countdown | Ball save | Lights | Also |
 |---|---|---|---|---|---|
-| AC/DC Remastered 0.87 (Spike 3) | no | no | no | no | never waits |
+| AC/DC Remastered 0.87 (Spike 3) | ✓ | no | ✓ | no | challenges, video modes, never waits |
 | Aerosmith 1.16 | ✓ | no | ✓ | shots | buttons, scoop, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Aerosmith LE 1.15 | ✓ | no | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
 | Aerosmith LE 1.16 | ✓ | no | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |

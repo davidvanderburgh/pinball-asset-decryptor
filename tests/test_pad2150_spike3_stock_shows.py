@@ -130,12 +130,10 @@ def test_the_page_and_the_app_give_each_light_the_runtimes_source(tmp_path):
 
 
 # ---- the title ------------------------------------------------------------------------------------------------------
-def test_ac_dc_remastered_takes_light_shows_but_not_co_op_or_handicaps():
+def test_ac_dc_remastered_takes_light_shows_and_since_pad_2378_co_op_and_handicaps():
     from pinball_decryptor.plugins.stern import coop_play as C, handicap as H, mode_project as MP, spike3_games as SG
     prof = MP.profile_from_port(PORT)
     assert (prof.key, prof.label) == ("ac_dc_remastered_0_87_spike3", "AC/DC Remastered 0.87 (Spike 3)")
     assert CS.title_refusal(prof) == "" and len(CS.layout_from_port(MP.read_port(PORT))) == 184
-    assert H.title_refusal(prof) and C.title_refusal(prof)
-    port = _read(PORT)
-    assert "coop_player" not in port and "coop_add_player" not in port
+    assert not H.title_refusal(prof) and not C.title_refusal(prof)
     assert SG.SPIKE3_DB["ac_dc_remastered"]["supported"]

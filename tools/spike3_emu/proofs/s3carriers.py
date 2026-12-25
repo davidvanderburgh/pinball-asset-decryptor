@@ -6,7 +6,8 @@ Spike 3 builds"):
 
     python s3carriers.py cands <card folder | game program> [image.bin] > cands.tsv
         requests of ONE sound id whose recording is mono, 1.5-2.6 s and named by no other request, longest first
-        (request 24, the framework's own, never): ``<request>\t<sound id>\t<record>\t<seconds>``
+        (request 24, the framework's own, never): ``<request>\t<sound id>\t<record>\t<seconds>\t<channels>``. A
+        build with too few of them (AC/DC Remastered, PAD-2378) gives its stereo ones after the mono
     python s3carriers.py pick cands.tsv <mode.log> [...]
         the candidates the census's sound log (``<ms> [pad] sound <request> <n>`` lines, s3soundcensus.sh) never
         heard, longest first; the first five are the build's carriers
@@ -23,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "..")))
 
 MIN_S, MAX_S = 1.5, 2.6
+WANTED = 5                        # a build's carriers
 NEVER = {24}                      # the framework's own 2.52 s request: Star Wars ELG's Spike 2 census heard it played
 SOUND_LINE = re.compile(r"\[pad\] sound (\d+) \d+")
 
@@ -49,7 +51,8 @@ def _takes_priority(prog, table, reg, req):
 
 
 def candidates(prog_path, image_path):
-    """``[(request, sid, record, seconds)]`` longest first."""
+    """``[(request, sid, record, seconds, channels)]``: the mono ones longest first, then, when they are fewer than
+    :data:`WANTED`, the stereo ones the same way (the words are written in their carrier's channels)."""
     from pinball_decryptor.plugins.stern import spike3_requests as Q
     from pinball_decryptor.plugins.stern.info import container_counts
     from pinball_decryptor.plugins.stern.spike3_sound import ImageSound
@@ -72,11 +75,12 @@ def candidates(prog_path, image_path):
             continue
         idx = (parts.get(sids[0]) or [None])[0]
         r = recs.get(idx)
-        if r is None or r.channels != 1 or not MIN_S <= r.duration_s <= MAX_S:
+        if r is None or r.channels not in (1, 2) or not MIN_S <= r.duration_s <= MAX_S:
             continue
-        out.append((req, sids[0], idx, r.duration_s))
-    out.sort(key=lambda c: (-c[3], c[0]))
-    return out
+        out.append((req, sids[0], idx, r.duration_s, r.channels))
+    out.sort(key=lambda c: (c[4], -c[3], c[0]))
+    mono = [c for c in out if c[4] == 1]
+    return mono if len(mono) >= WANTED else out
 
 
 def heard(logs):
@@ -93,7 +97,7 @@ def heard(logs):
 def main(argv):
     if len(argv) >= 2 and argv[0] == "cands":
         for c in candidates(*_paths(argv[1], argv[2] if len(argv) > 2 else None)):
-            print("%d\t%d\t%d\t%.3f" % c)
+            print("%d\t%d\t%d\t%.3f\t%d" % c)
         return 0
     if len(argv) >= 3 and argv[0] == "pick":
         cands = [tuple(l.split("\t")) for l in open(argv[1], encoding="utf-8").read().splitlines() if l.strip()]
@@ -104,8 +108,8 @@ def main(argv):
             " ".join(c[0] for c in cands if int(c[0]) in played) or "-"))
         for c in left:
             print("\t".join(c))
-        print("# carriers: (%s)" % ", ".join(c[0] for c in left[:5]))
-        return 0 if len(left) >= 5 else 1
+        print("# carriers: (%s)" % ", ".join(c[0] for c in left[:WANTED]))
+        return 0 if len(left) >= WANTED else 1
     print(__doc__)
     return 2
 

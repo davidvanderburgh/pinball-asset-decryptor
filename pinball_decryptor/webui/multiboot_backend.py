@@ -391,13 +391,12 @@ JJP = MultibootBackend(
                    ("built", "Built"), ("ready", "Ready for the stick")),
     max_cards=2, groups=False, compact=False, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
-    # parity: a JJP multi-boot is an install ISO: its games are gzipped partition images and an ISO is only ever
-    # written new, so nothing can be updated in place (the machine's disk has mkjjpmulti's install --image)
-    update=False, bypass=False, extract=False, read_card=False,
+    # PAD-2454: mkjjpmulti's update writes a changed game's pieces into the finished ISO, in place
+    update=True, bypass=False, extract=False, read_card=False,
     selector_default="/var/tmp/jjpselect",
     selector_suffix="/jjpe/gen1/padselect", selector_binary="jjpe/gen1/padselect/jjpselect",
     preview_native=True, conf_font="/var/tmp/jjpselect/jjpe/gen1/padselect/font.ttf",
-    root_steps=frozenset(("selector", "prepare", "build", "verify", "inject")),
+    root_steps=frozenset(("selector", "prepare", "build", "verify", "inject", "update")),
     tab_sub=("Two game installs on one USB install stick, with a boot menu the "
              "machine shows on power-up."))
 

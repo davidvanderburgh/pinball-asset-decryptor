@@ -18,7 +18,7 @@ import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Ch
          call, mediaUrl, useEnter } from "../core/ui.js";
 import { Handicap, Difficulty, Coop, Competition, Practice, IdlePause, ColourBlind, SpokenScores } from "../core/title_options.js";
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
-import { NewScript, useModeProgram, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar,
+import { NewScript, useModeProgram, keepFolds, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
 import { CEditor, CodeView } from "./modes_script.js";
 import { LightShowsView } from "./modes_lightshows.js";
@@ -521,7 +521,7 @@ function ModeList({ j, onNew }) {
         <${Button} size="sm" kind="primary" icon="plus" disabled=${full} title=${full ? "A game takes 24 custom modes" : spkLike(j.ns) ? (j.blocks_ok ? "Make a new mode: from blocks or with the form" : "Make a new mode") : j.ns === "pb" ? "Make a new mode: from blocks or with the form" : "Make a new mode: from blocks, in C++, or with the form"} onClick=${onNew}>New mode<//>
         <${NewFolderButton} disabled=${!modes.length} onClick=${() => dir.make()} />
         <${Button} size="sm" disabled=${!j.open || full} onClick=${() => call(R("duplicate"))}>Duplicate<//>
-        <${Button} size="sm" kind="ghost" disabled=${!j.open} onClick=${() => call(R("delete"))}>Delete<//>
+        <${Button} size="sm" kind="ghost" disabled=${!j.open} onClick=${() => { const place = NS + ":" + j.label, fn = j.open; Promise.resolve(call(R("delete"))).then((gone) => { if (gone) keepFolds(place, fn, []); }); }}>Delete<//>
       </div>
       ${j.ns === "spk" || j.ns === "pb" || j.ns === "bof" ? html`<div class="row wrap" style="gap:6px;margin-top:6px"><${SpkNewVideo} j=${j} full=${full} /></div>` : null}
       <div style="margin-top:8px"><${Button} size="xs" kind="ghost" icon="folder" title=${j.folder} onClick=${() => call(R("reveal"), "folder")}>Open the mode folder<//></div>
@@ -619,7 +619,7 @@ export function blocksPages(ns, j) {
 // PAD-2041: the Blocks page and every view, over one program: an edit on any of them is one step of its history
 function BlocksPages({ j, page }) {
   const b = j.blocks || {};
-  const pg = useModeProgram({ slug: j.open, blocks: b, save_rpc: R("blocks_save") });
+  const pg = useModeProgram({ slug: j.open, blocks: b, save_rpc: R("blocks_save") }, NS + ":" + j.label);
   const f = j.form || {};
   const used = [...usedShots(pg.prog)];
   const c = { slug: j.open, blocks: b, save_rpc: R("blocks_save"), playfield_rpc: R("blocks_playfield"),

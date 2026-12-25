@@ -2844,6 +2844,51 @@ def _place(ref, tgt, M, A, va):
     return x, "0x%x + 0x%x lined up in its pair 0x%x" % (f, va - f, b), s
 
 
+#: PAD-2378: the instructions read around a site when its function has no pair: before it, and from it on
+AROUND = (16, 32)
+#: (which instructions, the bits of them that say what they do and with which registers): a program's own addresses
+#: and offsets are left out, so the same framework code reads the same on two titles
+_AROUND_MASKS = ((0x7C000000, 0x14000000, 0xFC000000),      # b, bl
+                 (0x9F000000, 0x90000000, 0x9F00001F),      # adrp
+                 (0xFF000010, 0x54000000, 0xFF00001F),      # b.cond
+                 (0x7E000000, 0x34000000, 0xFF00001F),      # cbz, cbnz
+                 (0x7E000000, 0x36000000, 0xFFF8001F),      # tbz, tbnz
+                 (0x3B000000, 0x39000000, 0xFFC003FF),      # ldr / str at an offset
+                 (0x7F800000, 0x11000000, 0xFFC003FF),      # add at an offset
+                 (0x7F800000, 0x52800000, 0xFFE0001F))      # movz
+
+
+def _around_mask(w):
+    return next((m for of, is_, m in _AROUND_MASKS if w & of == is_), 0xFFFFFFFF)
+
+
+def place_around(ref, tgt, va):
+    """The one place in the target whose instructions, AROUND[0] before it and AROUND[1] from it on, are the
+    reference's around va give or take addresses and offsets; None when there is no such place, or more than one"""
+    k = (va - ref.tva) // 4 - AROUND[0]
+    pat = ref.words[k:k + sum(AROUND)] if k >= 0 else []
+    if len(pat) != sum(AROUND):
+        return None
+    pat = [(w & _around_mask(w), _around_mask(w)) for w in pat]
+    run = best = (0, 0)                                      # the longest stretch with nothing left out: sought first
+    for i, (_w, m) in enumerate(pat):
+        run = (run[0], i + 1) if m == 0xFFFFFFFF and run[1] == i else (i, i + 1) if m == 0xFFFFFFFF else (i + 1, i + 1)
+        best = max(best, run, key=lambda r: r[1] - r[0])
+    if best[1] == best[0]:
+        return None
+    if not hasattr(tgt, "word_bytes"):
+        tgt.word_bytes = struct.pack("<%dI" % len(tgt.words), *tgt.words)
+    want = struct.pack("<%dI" % (best[1] - best[0]), *[w for w, _m in pat[best[0]:best[1]]])
+    hits, at = [], tgt.word_bytes.find(want)
+    while at >= 0 and len(hits) < 2:
+        j = at // 4 - best[0]
+        if at % 4 == 0 and j >= 0 and j + len(pat) <= len(tgt.words) and all(
+                tgt.words[j + i] & m == w for i, (w, m) in enumerate(pat)):
+            hits.append(tgt.tva + 4 * (j + AROUND[0]))
+        at = tgt.word_bytes.find(want, at + 1)
+    return hits[0] if len(hits) == 1 else None
+
+
 def _data_votes(ref, tgt, M, A, addr):
     """Counter(target global) of every lined-up instruction that makes the reference global addr"""
     if not hasattr(ref, "made"):
@@ -2950,6 +2995,55 @@ def spike3_switches(tgt, ids=None, unseen=None):
     return out
 
 
+def program_lines(tgt, body, placed, missing, scenes=()):
+    """PAD-2378: the lines the app's own finders read off this program (co-op, the message table, the phone Wi-Fi scan,
+    the start menu, the lamps) and the reference's scenes this program names too, for whatever `body` lacks"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for p in (os.path.abspath(os.path.join(here, "..", "..")), here):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    from pinball_decryptor.plugins.stern import portcoop, portwifi
+    import s3menu
+    raw, found, why = bytes(tgt.b), [], []
+    player = placed.get("data:cur_player")
+    found += portcoop.lines_a64(raw, player) if player else []
+    found += portcoop.message_lines_a64(raw)
+    wifi, no = portwifi.lines_a64(raw)
+    found += wifi
+    if no:
+        why.append("# the phone Wi-Fi scan: %s" % no)
+    prog = s3menu.Program(raw)
+    got = s3menu.find(prog)
+    if got:
+        found += s3menu.lines(prog, got)
+        if got["head"]:
+            for name in ("comp_menu_frame", "challenge_menu_frame"):
+                found += ["site %s 0x%08x 0x%08x 0x%08x" % (name, got["head"], prog.word(got["head"]),
+                                                            prog.word(got["head"] + 4)),
+                          "value %s_buttons_reg %d" % (name, got["buttons"])]
+    found += ["scene %-20s %s" % (t[1], t[2]) for t in scenes if len(t) > 2 and t[2].encode() in raw]
+    have = {tuple(l.split()[:2]) for l in body if l and not l.startswith("#")}
+    out = []
+    for l in found:
+        key = tuple(l.split()[:2])
+        if key in have:
+            continue
+        have.add(key)
+        out.append(l)
+        gone = re.compile(r"# %s %s\s+NOT PLACED" % (key[0], re.escape(key[1])))
+        body[:] = [b for b in body if not gone.match(b)]
+        name = key[1] if key[0] == "site" else "%s:%s" % key
+        if name in missing:
+            missing.remove(name)
+        if key[0] in ("site", "data"):
+            placed.setdefault(name, int(l.split()[2], 16))
+    if out or why:
+        out = ["# ---- read off this program by the app's own finders (co-op, messages, phone Wi-Fi, start menu, "
+               "scenes) ----"] + out + why
+    lamps = [] if any(l.startswith("lamp ") for l in body) else lamp_lines_a64(tgt, placed)
+    return out + ([""] if out and lamps else []) + lamps
+
+
 def draft_spike3(ref, rport, tgt, game, version, switch_ids=None):
     """A Spike 3 port of `tgt` from `rport`, the proven port of the Spike 3 program `ref` (another title). Returns
     (text, matcher, core groups missing, sites not written)."""
@@ -2992,6 +3086,11 @@ def draft_spike3(ref, rport, tgt, game, version, switch_ids=None):
             continue
         b, how, sm = _place(ref, tgt, M, A, a)
         why = site_ok(tgt, b) if b else how
+        if not b or why:                                    # PAD-2378: its function has no pair, or not that place in it
+            near = place_around(ref, tgt, a)
+            if near and not site_ok(tgt, near):
+                b, why, sm = near, "", 1.0
+                how = "%d of %d instructions around it, found once" % (sum(AROUND), sum(AROUND))
         if not b or why:
             body.append("# site %-16s NOT PLACED: %s" % (name, why if b else how))
             missing.append(name)
@@ -3172,6 +3271,9 @@ def draft_spike3(ref, rport, tgt, game, version, switch_ids=None):
     cab = cabinet_lines_a64(tgt, placed)                                # PAD-1328
     if cab:
         body += [""] + cab
+    own = program_lines(tgt, body, placed, missing, [t for k, t, _s in proven if k == "scene"])
+    if own:
+        body += [""] + own
     if notes:
         body += ["", "# ---- checks ----"] + ["# " + n for n in notes]
     core_missing = [grp for grp in CORE if not any(n in placed for n in grp) and not

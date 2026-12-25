@@ -105,7 +105,7 @@ def test_a_level_holds_from_the_players_first_ball():
     up = R._lift(_src(), "static int hand_level_up(void)")
     assert "if (!(hand.picked & (1u << p))) {" in up and "if (hand_ball() != 1u || !pm_in_game()) return 0;" in up
     assert "!hand_switched_on()" in up
-    tick = R._lift(_src(), "static void hand_tick(void)\n{")
+    tick = R._lift(_src(), "static void hand_pick_tick(void)\n{")
     assert "hand_game_check();" in tick and "hand_game_check();" in up                  # a new game: afresh
     assert "hand.picked = hand.asked = 0;" in R._lift(_src(), "static void hand_game_check(void)")
     assert "if (ball != 1u || !pm_in_game()) return;" in tick                          # the pick: the first ball

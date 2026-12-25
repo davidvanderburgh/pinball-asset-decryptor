@@ -24,6 +24,16 @@ if sys.platform == "darwin":
 # Docker image/container names
 _DOCKER_IMAGE = "jjp-decryptor"
 _DOCKER_CONTAINER = "jjp-decryptor-worker"
+#: The container's /var/tmp (PAD-2452).  It outlives the container, with the unpacked games in it.
+_GAMES_VOLUME = "jjp-decryptor-games"
+#: Leaves the kept games (a folder with jjpstore.py's sidecar) used in the last 30 days, as
+#: core/space_keeper.UNUSED_SECS has it on Windows.
+_SWEEP = r"""cd /var/tmp && for f in * .[!.]*; do
+  [ -e "$f" ] || [ -L "$f" ] || continue
+  if [ -f "$f/sda3.id" ] && [ -f "$f/sda3.raw" ] && [ -n "$(find "$f" -maxdepth 1 -mtime -30 | head -n 1)" ]
+  then rm -rf "$f"/*.part.*; continue; fi
+  umount -l "$f" 2>/dev/null; mountpoint -q "$f" || rm -rf --one-file-system -- "$f"
+done; true"""
 #: PAD-2438: the one-shot container that puts custom modes into the image the worker unpacked
 _TOOLBOX_CONTAINER = "jjp-decryptor-toolbox"
 
@@ -81,6 +91,10 @@ class CommandExecutor:
         """
         import tempfile
         return tempfile.gettempdir()
+
+    #: True where a file in :meth:`host_tmp_dir` is the same file on both
+    #: sides, bytes and all, so nothing has to travel as base64 text.
+    shares_host_tmp = False
 
     def kill(self):
         """Kill the currently running streaming process (for cancellation)."""
@@ -493,6 +507,8 @@ class DockerExecutor(CommandExecutor):
     The container is started on demand and stopped during cleanup.
     """
 
+    shares_host_tmp = True
+
     def __init__(self):
         super().__init__()
         self._container_running = False
@@ -593,8 +609,10 @@ class DockerExecutor(CommandExecutor):
         mount_args = []
         cache_dir = self._cache_dir()
         mount_args.extend(["-v", f"{cache_dir}:/tmp"])
-        # PAD-2438: a volume of its own for the unpacked game image, so toolbox() can reach it too
-        mount_args.extend(["-v", "/var/tmp"])
+        # PAD-2438: a volume of its own for the unpacked game image, so toolbox() can reach it too.
+        # PAD-2452: a named one, which "rm -v" leaves alone: the unpacked games in it stay for the
+        # next run (tools/jjp_emu/jjpstore.py); _sweep_volume() takes everything else.
+        mount_args.extend(["-v", f"{_GAMES_VOLUME}:/var/tmp"])
 
         if host_paths:
             for hp in host_paths:
@@ -628,11 +646,49 @@ class DockerExecutor(CommandExecutor):
         except subprocess.TimeoutExpired as e:
             raise CommandError("docker run", -1,
                 "Container start timed out") from e
+        self._sweep_volume()
+
+    def _sweep_volume(self):
+        """Empty the container's /var/tmp but for the kept games (PAD-2452): what a run left there
+        is as big as the game.  Only this executor's containers use the volume, and a start or a stop
+        finds no other of them running."""
+        try:
+            self.run(_SWEEP, timeout=300)
+        except Exception:                               # noqa: BLE001 - only room is lost, the next start tries again
+            pass
+
+    def kept_games_bytes(self):
+        """What the kept games take, in bytes; None when there are none.  CommandError when Docker does not answer."""
+        if not self._docker("volume", "ls", "-q", "--filter", f"name=^{_GAMES_VOLUME}$").strip():
+            return None
+        self._ensure_image()
+        out = self._docker("run", "--rm", "-v", f"{_GAMES_VOLUME}:/games:ro", _DOCKER_IMAGE,
+                           "du", "-s", "-k", "/games", timeout=120)
+        size = int(out.split()[0]) * 1024
+        return size if size > 1024 * 1024 else None     # an empty volume
+
+    def delete_kept_games(self):
+        """Give the kept games' room back.  Not while a run is on: its container goes too."""
+        for name in (_TOOLBOX_CONTAINER, _DOCKER_CONTAINER):
+            subprocess.run([self._cli(), "rm", "-f", "-v", name],
+                           capture_output=True, timeout=60, env=self._env())
+        self._docker("volume", "rm", "-f", _GAMES_VOLUME, timeout=120)
+
+    def _docker(self, *args, timeout=30):
+        try:
+            r = subprocess.run([self._cli(), *args], capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=timeout, env=self._env())
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise CommandError("docker " + args[0], -1, str(e)) from e
+        if r.returncode != 0:
+            raise CommandError("docker " + args[0], r.returncode, (r.stderr or r.stdout or "").strip())
+        return r.stdout
 
     def stop_container(self):
         """Stop and remove the Docker container."""
         if not self._container_running:
             return
+        self._sweep_volume()
         try:
             subprocess.run(
                 [self._cli(), "rm", "-f", "-v", _DOCKER_CONTAINER],

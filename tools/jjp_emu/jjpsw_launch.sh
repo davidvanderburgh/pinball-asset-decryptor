@@ -136,7 +136,13 @@ rewire_lamps() {
         sleep 2
         [ "$(jjp_game_count)" = "0" ] && break
         if python3 "$HERE/swdump.py" --out "$tmp" --quiet                 --devices-dir "$DEVICES_DIR"                 ${PF:+--pf "$PF"} 2>/dev/null                 && dump_ok "$tmp" && ! lamps_unwired "$tmp"; then
+            # The game may have changed its switches since the first read too: keep
+            # this map as the title's own, and clear what it changed (PAD-2518).
+            cp -f "$DUMP" "$DUMP.was" 2>/dev/null
             mv -f "$tmp" "$DUMP"
+            save_title_dump "$(jjp_title)"
+            python3 "$HERE/seed_rest.py" "$DUMP" --settle --was "$DUMP.was"
+            rm -f "$DUMP.was"
             echo "jjpsw_launch.sh: lamp channels read"
             break
         fi
@@ -145,6 +151,16 @@ rewire_lamps() {
 }
 rewire_lamps_later() {
     setsid bash "$HERE/jjpsw_launch.sh" --rewire-lamps >>$JJP_LOG_DIR/jjp_ui.log 2>&1 </dev/null &
+}
+
+# Keep a copy of $DUMP under the title's own name, for every rig slot.  $DUMP is
+# whichever title ran LAST, and the rest seed before a boot needs this title's
+# (PAD-2518: seed_rest.py, jjpslot.saved_devices_json).
+save_title_dump() {
+    local to="${JJP_SAVED_DUMPS_DIR:-/var/tmp}/jjp_devices.$1.json"
+    dump_is_this_title "$DUMP" "$1" || return 0
+    cp -f "$DUMP" "$to.$$" 2>/dev/null && chmod 644 "$to.$$" && mv -f "$to.$$" "$to"
+    rm -f "$to.$$"
 }
 
 # Read the RUNNING game's tables into $DUMP.  0 = they are there (full, or
@@ -173,6 +189,7 @@ read_tables() {
     title=$(jjp_title)
     if [ "$ok" = "1" ]; then
         mv -f "$tmp" "$DUMP"
+        save_title_dump "$title"
         lamps_unwired "$DUMP" && rewire_lamps_later
         return 0
     fi

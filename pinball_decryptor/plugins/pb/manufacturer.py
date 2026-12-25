@@ -120,11 +120,22 @@ class PBManufacturer(Manufacturer):
 
     def extract_videos(self, image_path, out_dir, log=None, progress=None,
                        cancel=None):
-        """A .upd's clips only, at their tar paths (PAD-2127); an ISO goes
-        through the Extract itself, which copies only the game folder."""
+        """A .upd's clips only, at their tar paths (PAD-2127); an ISO's
+        read straight out of the backup inside it, under the folders its
+        Extract makes (PAD-2453)."""
         if image_path.lower().endswith(".iso"):
-            return super().extract_videos(image_path, out_dir, log=log,
-                                          progress=progress, cancel=cancel)
+            from ...core.image_videos import (clips_or_extract,
+                                              extract_backup_videos)
+            cbs = dict(log=log, progress=progress, cancel=cancel)
+            iso = (GAME_DB.get(detect_iso_game(image_path)) or {}).get("iso")
+            trees = (iso or {}).get("subtrees", ["/game", "/opt/game"])
+            return clips_or_extract(
+                lambda: extract_backup_videos(
+                    image_path, [(t, t.rsplit("/", 1)[-1]) for t in trees],
+                    out_dir, **cbs),
+                lambda: super(PBManufacturer, self)
+                .extract_videos(image_path, out_dir, **cbs),
+                out_dir, log)
         import tarfile
         from ...core.image_videos import extract_tar_videos
         with tarfile.open(image_path, "r|gz") as tf:

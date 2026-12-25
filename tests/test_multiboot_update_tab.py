@@ -300,7 +300,7 @@ def test_updatable_in_place_is_a_stern_file_card_with_a_record_the_tool_did_not_
     assert not upd(_tab(_card_device="PhysicalDrive3"))  # read off the reader
     assert not upd(_tab(_update_info={"refused": "no room"}))
     assert not upd(_tab(_loaded_card=""))
-    assert not upd(_tab(_backend=__import__("types").SimpleNamespace(key="jjp", update=False)))
+    assert not upd(_tab(_backend=__import__("types").SimpleNamespace(key="bof", update=False)))
     # PAD-2148: a Spike 3 card built with the record updates in place too
     assert upd(_tab(_backend=__import__("types").SimpleNamespace(key="s3", update=True)))
 

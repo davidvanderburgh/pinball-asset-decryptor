@@ -677,12 +677,15 @@ class PartitionImage:
         return node["size"]
 
     def extract_tree(self, part_index, path, out_dir, progress=None,
-                     max_depth=64, chunk_progress=None, top_name=None):
+                     max_depth=64, chunk_progress=None, top_name=None,
+                     wanted=None):
         """Extract *path* (a file or directory) under *out_dir*, mirroring the
         card's layout beneath a folder named after *path*'s basename —
         overridable via *top_name*, so a whole-partition extract can land in
         e.g. ``Partition 2`` instead of a generic ``root`` (two partitions
-        extracted into the same folder used to mix together there).
+        extracted into the same folder used to mix together there).  ``"."``
+        puts a folder's contents straight into *out_dir*.
+        *wanted(file name)* False leaves a folder's file out.
 
         Returns ``(n_files, n_bytes)``.  Only regular files are written
         (symlinks/devices are skipped).  *progress* is called
@@ -709,10 +712,14 @@ class PartitionImage:
             raise ValueError("not a file or directory: %s" % path)
 
         top = top_name or host_name(os.path.basename(base)) or "root"
+        if top == ".":
+            top = ""
         n_files = n_bytes = 0
         for rel_path, _fino, fnode in reader.iter_regular_files(
                 root_ino=ino, max_depth=max_depth, min_size=0):
             parts = [host_name(p) for p in rel_path.strip("/").split("/") if p]
+            if wanted is not None and not wanted(parts[-1]):
+                continue
             out = os.path.join(out_dir, top, *parts)
             parent = os.path.dirname(out)
             if parent:

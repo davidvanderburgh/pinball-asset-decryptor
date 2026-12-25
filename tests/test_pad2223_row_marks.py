@@ -46,15 +46,12 @@ def test_row_marks_tags_each_line_once_and_merges_by_text():
     assert got == [{"text": "a", "paths": [["x"], ["y"]]}]
 
 
-def test_stern_notes_name_their_rows_and_the_white_insert_one_says_black_clears_it():
+def test_stern_notes_name_their_rows():
     prog = _stern()
-    nm = BM.note_marks(prog, ["W"])
-    assert [m["text"] for m in nm] == BM.notes(prog) + BM.white_shot_notes(prog, ["W"])
+    nm = BM.note_marks(prog)
+    assert [m["text"] for m in nm] == BM.notes(prog)
     assert _paths(nm, "No block starts the mode yet") == [[]]           # about the whole mode: no row
     assert _paths(nm, "No block starts a timer") == [[["scripts", 1, "hat"]]]
-    white = [m for m in nm if m["text"].startswith("W is lit")]
-    assert white[0]["paths"] == [["scripts", 0, "do", 1]]               # the white row, not the black one
-    assert "set this light to black (off)" in white[0]["text"]
 
 
 def test_stern_problems_name_their_rows_inside_an_if_too():

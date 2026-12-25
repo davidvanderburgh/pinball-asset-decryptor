@@ -368,6 +368,7 @@ class SpookyModesMixin(places("spk", lambda: SM)):
         SM.delete_mode(self._spk_label, self._spk_file)
         self._spk_file = ""
         self.spk_refresh()
+        return True
 
     @rpc
     def spk_set(self, key, value):

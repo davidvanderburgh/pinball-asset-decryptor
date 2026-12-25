@@ -49,8 +49,6 @@ def test_every_spike3_title_with_rgb_inserts_takes_the_colour_blind_colours():
     for key, prof in profs.items():
         if key.startswith("star_wars_elg"):         # one-color inserts only: nothing to change
             assert AC.title_refusal(prof, "cvd") == AC.NO_RGB % prof.label
-        elif key.startswith(CABINET_ONLY):          # PAD-2150: its port carries the cabinet lights, no inserts
-            assert AC.title_refusal(prof, "cvd") == AC.NO_LAMPS % prof.label
         else:
             assert AC.title_refusal(prof, "cvd") == "", key
 
@@ -66,16 +64,13 @@ def test_a_title_of_one_color_inserts_refuses_them_on_spike2_too():
 def test_spoken_scores_go_on_the_spike3_titles_with_a_carrier():
     for key, prof in _spike3_profiles().items():
         why = AC.title_refusal(prof, "spoken")
-        if AC.carrier_calls(prof):
-            assert why == "", key
-        else:
-            assert why == AC.NO_CARRIER_A64 % prof.label, key
+        assert AC.carrier_calls(prof) and why == "", key
     elg = _spike3_profiles()["star_wars_elg_1_10_spike3"]
     assert AC.carrier_calls(elg) == (135, 202, 201, 74, 238)
     assert not hasattr(AC, "NO_SPIKE3")
 
 
-def test_the_spoken_carriers_of_the_census():
+def test_the_spoken_carriers_of_the_census(monkeypatch):
     """Every Spike 3 build with a card on the census PC has its carriers: ELG's are the modes' own (TITLES_A64), the
     rest SPEAK_CARRIERS_A64's, kept apart so the modes' own sounds stay off those builds; never the framework's 24."""
     from pinball_decryptor.plugins.stern import mode_sounds as MSo
@@ -85,19 +80,17 @@ def test_the_spoken_carriers_of_the_census():
         assert len(calls) == 5 and len(set(calls)) == 5 and 24 not in calls, key
         assert MSo.profile_carriers(key) is None, key
         assert AC.carrier_calls(profs[key]) == calls
-    missing = sorted(k for k, p in profs.items() if not AC.carrier_calls(p))
-    assert missing == ["ac_dc_remastered_0_87_spike3"]  # PAD-1727: Pokemon LE 0.87's census; PAD-2150's AC/DC has none
-    assert AC.title_refusal(profs[missing[0]], "spoken") == AC.NO_CARRIER_A64 % profs[missing[0]].label
+    assert not [k for k, p in profs.items() if not AC.carrier_calls(p)]   # PAD-2378: AC/DC Remastered was the last
+    new = profs["ac_dc_remastered_0_87_spike3"]                           # a build with none measured is told why
+    monkeypatch.setattr(MSo, "profile_carriers", lambda key: None)
+    assert AC.title_refusal(new, "spoken") == AC.NO_CARRIER_A64 % new.label
+    monkeypatch.undo()
     # PAD-1727: its census heard 468 and 466 (s3carriers.py pick), as Pro 0.87's: the same five carriers
     assert AC.SPEAK_CARRIERS_A64["pokemon_le_0_87_spike3"] == AC.SPEAK_CARRIERS_A64["pokemon_pro_0_87_spike3"]
     assert AC.carrier_calls(MP.profiles()["godzilla_le_1_16"]) == ()
 
 
-#: PAD-2150: AC/DC Remastered's port was shipped for the Expression Lights tab: its cabinet lights, none of the inserts
-CABINET_ONLY = ("ac_dc_remastered",)
-
-
-@pytest.mark.parametrize("name", sorted(n for n in os.listdir(PORTS3) if not n.startswith(CABINET_ONLY)))
+@pytest.mark.parametrize("name", sorted(os.listdir(PORTS3)))
 def test_every_spike3_port_names_its_inserts(name):
     port = MP.read_port(os.path.join(PORTS3, name))
     lamps = port.get("lamp") or []                      # [(name, light ids, shot mask)]
@@ -111,9 +104,6 @@ def test_the_derived_ports_lamp_blocks_say_how_they_were_read():
     for name in sorted(os.listdir(PORTS3)):
         if name.startswith("star_wars_elg"):
             continue                                    # carried by name from its Spike 2 port (PAD-1283)
-        if name.startswith(CABINET_ONLY):
-            assert "\nlamp " not in open(os.path.join(PORTS3, name), encoding="utf-8").read(), name
-            continue
         txt = open(os.path.join(PORTS3, name), encoding="utf-8").read()
         assert "# ---- lamps (PAD-1607): read off the 64-bit light table" in txt, name
 

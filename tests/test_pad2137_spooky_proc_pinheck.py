@@ -74,6 +74,7 @@ def test_report_json_carries_game_type_and_the_online_fields():
                                counts={"rescues": 2}, count_order=["rescues"])
     fd._time = lambda: "null"
     fd._scores = lambda: "[10,20]"
+    fd._names = lambda: ""
     fd.game_type = lambda: pm.Feed.game_type(fd)
     got = json.loads(pm.Feed.report_json(fd))
     assert got["game_type"] == "team" and got["campaign"] == "spring" and got["counts"] == {"rescues": 2}

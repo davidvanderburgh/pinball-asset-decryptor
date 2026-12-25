@@ -3,7 +3,7 @@ asks for. The Network tab owns one of these; its rpcs are thin calls into here. 
 the same server, which runs while either of the two is on.
 
 The server's threads call :meth:`state`, :meth:`press`, :meth:`watch`, :meth:`unwatch`, :meth:`frame`,
-:meth:`page_text`, :meth:`ticked`, :meth:`phone_on` and the ``league_`` ones; everything else runs on the UI loop."""
+:meth:`page_text`, :meth:`ticked`, :meth:`phone_on`, :meth:`type_names`, :meth:`names_for`, :meth:`voice` and the ``league_`` ones; everything else runs on the UI loop."""
 
 import json
 import os
@@ -13,7 +13,7 @@ import time
 
 from . import compat
 from .league_host import LeagueHost
-from ..core import config, machine_scan, phone_firewall, phone_page, qr, remote_buttons
+from ..core import config, machine_scan, phone_firewall, phone_page, player_names, qr, remote_buttons
 from ..core.atomic_file import write_json_atomic
 
 BUSY = "The app is working on your card or machine. Try again when it is done."
@@ -21,6 +21,12 @@ NO_MACHINE = "The app has no address for your machine yet. Find the machine on t
 NO_SCREEN = "This machine's screen can't be shown here."
 SLOW = "The app did not answer in time. Try again."
 NO_MAKER = "Pick your machine's maker in the app, and this page shows what it can do."
+#: under the names on the phone, while they can't reach the machine or be spoken
+NOT_HEARD = "No machine has sent anything to the app yet. The names show on the machine once it sends its scores here."
+NOT_TAKEN = ("This machine can't show names yet. In the app, choose Send scores here on the Phone page, then write the card "
+             "or send the modes again.")
+LEAGUE_NAMES = "League night filled in the names for this match."
+NOT_SPOKEN = "This computer has no voice for these names, so the machine only shows them."
 NO_NETWORK = "This computer is not on a home network right now, so no phone can open the page."
 PORT_TAKEN = ("The page can't start: another program on this computer uses its port (%d). If PAD is open twice, close "
               "one of them, then turn the page off and on.")
@@ -41,7 +47,8 @@ def _load():
         got = {}
     got = got if isinstance(got, dict) else {}
     key = got.get("key")
-    return {"on": got.get("on") is True, "address": got.get("address") if isinstance(got.get("address"), str) else "",
+    names = got.get("names")
+    return {"names": player_names.clean(names) if isinstance(names, list) else [], "on": got.get("on") is True, "address": got.get("address") if isinstance(got.get("address"), str) else "",
             "key": key if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_-]{16,64}", key) else ""}
 
 
@@ -60,6 +67,8 @@ class PhoneHost:
         self._looking = set()
         self._live, self._live_why = None, ""               # the live view the phones are watching
         self._snap, self._drawn = {}, ("", None)
+        self.book = player_names.Book(self.kept["names"])
+        self._over = frozenset()                            # the league's matches the phone's names were typed over
         self.league = LeagueHost(net, self)
         if self.serving():
             net.ctx.loop.after(1000, self._start)           # it was on when the app closed
@@ -282,11 +291,49 @@ class PhoneHost:
         return {"lang": self.net.ctx.store.get("shell", "lang") or "en",
                 "words": {t: say(t) for t in texts}}
 
+    # ---- the players' names
+    def _players(self, address, game):
+        """``(names, whether they are the league's)`` for the machine at *address*: the match it is about to play or
+        plays, unless names were typed on the phone since that match came up; else the phone's."""
+        match, names = self.league.match_names(address, game)
+        if names and match not in self._over:
+            return names, True
+        return (self.book.typed if self.kept["on"] else []), False
+
+    def names_for(self, address, game, plain=False):
+        names = self._players(address, game)[0]
+        return self.book.answer(names, plain) if names else None
+
+    def voice(self, rev, player):
+        return self.book.wav(rev, player)
+
+    def type_names(self, names):
+        names = self.book.type(names)
+        self._over = self.league.match_ids() if names else frozenset()
+        self.net.ctx.loop.post(self._keep_names)
+        return names
+
+    def _keep_names(self):
+        self.kept["names"] = self.book.typed
+        self._save()
+        self.league.publish()
+
+    def _names_state(self, game, say):
+        names, league = self._players(game["source"], game["game"]) if game else (self.book.typed, False)
+        note = (NOT_HEARD if game is None else NOT_TAKEN if not game["takes"] else LEAGUE_NAMES if league else
+                NOT_SPOKEN if names and self.book.said(names) is False else "")
+        return {"names": names, "note": say(note) if note else ""}
+
     def state(self):
         snap, say, server = self._snap, self._translate(), self.server
         game = server.board.view(snap["host"]) if server else None
+        who = self._names_state(game, say)
+        if game:
+            if game["playing"]:
+                game["names"] = who["names"]
+            del game["source"], game["takes"]
         return {"title": (game or {}).get("game") or snap["machine"] or say("Pinball machine"), "parts": snap["parts"],
-                "scores": game, "buttons": [[name, say(label)] for name, label in remote_buttons.LABELS],
+                "scores": game, "names": who, "buttons": [[name, say(label)] for name, label in remote_buttons.LABELS],
                 "note": "" if snap["maker"] else say(NO_MAKER)}
 
     def _ask(self, fn, undo):

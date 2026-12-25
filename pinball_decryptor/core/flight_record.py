@@ -226,7 +226,7 @@ def player_said(e: Event) -> str:
     """A :data:`MARK_PLAYER` record in words."""
     if e.a == PLAYER_LOGIN:
         return 'signed in to Insider Connected'
-    return ('initials entered: %s' if e.a == PLAYER_INITIALS else 'signed in as %s') % e.text
+    return ('initials entered: %s' if e.a == PLAYER_INITIALS else 'name typed on the phone: %s') % e.text
 
 
 def switch_ids(session: Session) -> dict:

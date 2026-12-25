@@ -38,7 +38,7 @@ class LeagueHost:
         self.net, self.phone = net, phone
         self.on, self.night = _load()
         self._saved, self._stale, self._drawn = self._dump(), False, ("", None)
-        self.shown_state = self.night.view()
+        self.shown_state, self._up = self.night.view(), self.night.up()
 
     def _dump(self):
         return json.dumps({"on": self.on, "night": self.night.keep()})
@@ -62,12 +62,22 @@ class LeagueHost:
 
     def publish(self):
         self._stale = False
-        self.shown_state = self.night.view()
+        self.shown_state, self._up = self.night.view(), self.night.up()
         link, phone = self.link(), self.phone
         if link != self._drawn[0]:
             self._drawn = link, qr.svg_path(link) if link else None
-        self.net.set(league=dict(self.night.full_view(), on=self.on, link=link, code=self._drawn[1],
+        listed = {p["name"].casefold() for p in self.night.players}
+        self.net.set(league=dict(self.night.full_view(), phone_names=[
+                                     n for n in phone.book.typed if n and n.casefold() not in listed], on=self.on, link=link, code=self._drawn[1],
                                  screens=phone._screens, why=phone.trouble() if self.on else ""))
+
+    # ---- who plays, for the machines (PAD-2467); on the server's threads
+    def match_names(self, address, game):
+        """``(match, its players in play order)`` that the machine at *address* plays next or now, or ``("", [])``."""
+        return self._up.get((address, league.title_of(game)), ("", [])) if self.on else ("", [])
+
+    def match_ids(self):
+        return frozenset(match for match, _names in self._up.values())
 
     def tick(self):
         """Once a second while the server runs: what the games being played changed."""
@@ -133,6 +143,14 @@ class LeagueHost:
             return False
         self.night.new_night()
 
+    def _phone_names(self):
+        """Everyone typed on the phone page joins the night."""
+        names = [n for n in self.phone.book.typed if n]
+        if not names:
+            raise league.LeagueError("No names are typed on the phone page yet.")
+        if not self.night.add_players(names):
+            raise league.LeagueError("Everyone typed on the phone page is on the list already.")
+
     def _copy(self):
         link = self.link()
         if link:
@@ -154,7 +172,7 @@ def _night(name):
 #: what the app's page may ask for
 DOES = {
     "turn": LeagueHost._turn, "start": LeagueHost._start, "finish": LeagueHost._finish, "new": LeagueHost._new,
-    "copy": LeagueHost._copy, "open": LeagueHost._open,
+    "copy": LeagueHost._copy, "phone_names": LeagueHost._phone_names, "open": LeagueHost._open,
 }
 DOES.update({name: _night(name) for name in (
     "set_name", "set_format", "set_rounds", "add_players", "rename_player", "remove_player", "return_player",

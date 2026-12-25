@@ -196,6 +196,15 @@ class Hub:
     def score_posted(self, address, doc):
         pass
 
+    def names_for(self, address, game, plain=False):
+        return None
+
+    def type_names(self, names):
+        return names
+
+    def voice(self, rev, player):
+        return b""
+
     def state(self):
         return {"title": "Godzilla"}
 

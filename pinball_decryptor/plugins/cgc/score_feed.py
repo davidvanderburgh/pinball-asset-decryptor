@@ -100,16 +100,19 @@ FIELDS = (
     ("scores", "array of integers", "each player's final score, player 1 first (one per player)"),
     ("insider", "null", "always null: a Chicago Gaming game has no player logins (the field is there so one "
      "server reads every maker's games alike)"),
+    ("names", "array of strings", "only when names were typed on the phone page: each player's, player 1 first "
+     "(\"\" for one without a name)"),
 )
 SAMPLE = {"source": "PAD score feed", "game": "Medieval Madness Remake", "port": "mm", "game_number": 3,
           "game_type": "standard", "challenge": None, "time": 1794510083, "players": 2,
-          "scores": [12345670, 9876540], "insider": None}
+          "scores": [12345670, 9876540], "insider": None,
+          "names": ["Ann", "Bob"]}
 LIVE_EVENTS_TEXT = tuple((n, w) for n, w in _SF.LIVE_EVENTS if n in LIVE_EVENTS)
 LIVE_FIELDS = tuple((n, t, "what happened: " + ", ".join(LIVE_EVENTS) if n == "event" else w)
                     for n, t, w in _SF.LIVE_FIELDS if n not in ("mode", "kind"))
 LIVE_SAMPLE = {"source": "PAD score feed", "event": "ball_start", "seq": 42, "game": "Medieval Madness Remake",
                "game_number": 3, "ms": 812345, "time": 1794510083, "players": 2, "player": 2, "ball": 1,
-               "scores": [1234560, 221050]}
+               "scores": [1234560, 221050], "names": ["Ann", "Bob"]}
 LIVE_ANSWER = ("Live events are posted one at a time, the same way, and never tried again: answer with a 2xx status "
                "within 1.5 s. One not taken is dropped and the next ones wait 5 s, so a slow or absent server never "
                "holds the game; seq shows the gap. A post without \"event\" is the game's report.")

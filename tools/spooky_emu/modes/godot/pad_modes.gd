@@ -4753,6 +4753,8 @@ func _feed_join() -> void:
 	_Ev.ball_started.connect(_feed_ball_start)
 	_Ev.ball_ending.connect(_feed_ball_end)
 	_Ev.game_ended.connect(_feed_game_end)
+	if feed_live:
+		_nm_join()      # PAD-2467
 	plog("score feed: armed - each game's scores to %s%s" % [feed_url, " (and the live events)" if feed_live else ""])
 	if feed_campaign != "":
 		plog('score feed: online co-op - campaign "%s", team "%s", machine "%s"%s' % [feed_campaign, feed_team,
@@ -4783,6 +4785,7 @@ func _feed_game_start() -> void:
 	feed_ball = 0
 	feed_counts = []      # PAD-2137: each game counts from nothing
 	feed_counts_full_said = false
+	nm_game_start()      # PAD-2467
 	_feed_live("game_start")
 
 
@@ -4796,6 +4799,7 @@ func _feed_ball_start(_shoot_again = null) -> void:
 	if was != 0 and feed_player != was:
 		_feed_live("player_change")
 	_feed_live("ball_start")
+	nm_turn(feed_player)      # PAD-2467
 
 
 func _feed_ball_end() -> void:
@@ -4843,9 +4847,9 @@ static func feed_game_type(coop: int, players: int) -> String:
 # PAD-2131: a competition game is "competition" (Stern's word), before co-op's words
 func _feed_report_json() -> String:
 	return _feed_online_json(('{"source":"PAD score feed","game":%s,"port":%s,"game_number":%d,"game_type":"%s",' +
-		'"challenge":null,"time":%s,"players":%d,"scores":%s,"insider":null}') % [JSON.stringify(feed_title),
+		'"challenge":null,"time":%s,"players":%d,"scores":%s%s,"insider":null}') % [JSON.stringify(feed_title),
 		JSON.stringify(feed_port), feed_games, ("competition" if cp_game else feed_game_type(co_game, maxi(1, feed_players))), _feed_time(),
-		maxi(1, feed_players), _feed_scores_json()])
+		maxi(1, feed_players), _feed_scores_json(), nm_json()])
 
 
 # PAD-2137: online co-op's fields after the report's own (jjp_feed.c feed_online_json): the campaign, team,
@@ -4887,9 +4891,9 @@ func _feed_live(event: String) -> void:
 		feed_score_at = Time.get_ticks_msec()
 	feed_seq += 1
 	_feed_put(["live", event, ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,' +
-		'"ms":%d,"time":%s,"players":%d,"player":%d,"ball":%d,"scores":%s}') % [event, feed_seq,
+		'"ms":%d,"time":%s,"players":%d,"player":%d,"ball":%d,"scores":%s%s}') % [event, feed_seq,
 		JSON.stringify(feed_title), feed_games, Time.get_ticks_msec(), _feed_time(), maxi(1, feed_players),
-		maxi(1, feed_player), feed_ball, _feed_scores_json()]])
+		maxi(1, feed_player), feed_ball, _feed_scores_json(), nm_json()]])
 
 
 func _feed_put(item: Array) -> void:
@@ -4909,6 +4913,8 @@ func _feed_put(item: Array) -> void:
 func _feed_tick() -> void:
 	if feed_in_game and _feed_read() and feed_live and Time.get_ticks_msec() - feed_score_at >= 1000:
 		_feed_live("score")
+	if nm_http != null:
+		nm_tick()      # PAD-2467
 	if feed_busy:
 		return
 	var now := Time.get_ticks_msec()
@@ -4917,21 +4923,25 @@ func _feed_tick() -> void:
 			return
 		var it: Array = feed_queue.pop_front()
 		if it[0] == "live" and now < feed_hold_until:
+			if it[1] == "game_start":
+				nm_forget("the app cannot be reached")      # PAD-2467
 			return
 		feed_item = [it[0], it[1], it[2], 0]
 		feed_retry_at = 0
 	if now < feed_retry_at:
 		return
 	feed_http.timeout = 1.5 if feed_item[0] == "live" else 5.0
-	var err := feed_http.request(feed_url, PackedStringArray(["Content-Type: application/json",
-		"User-Agent: PAD-score-feed"]), HTTPClient.METHOD_POST, feed_item[2])
+	var heads := PackedStringArray(["Content-Type: application/json", "User-Agent: PAD-score-feed"])
+	if feed_item[0] == "live":
+		heads.append("X-PAD-Names: 1")      # PAD-2467: the answer may carry the players' names
+	var err := feed_http.request(feed_url, heads, HTTPClient.METHOD_POST, feed_item[2])
 	if err == OK:
 		feed_busy = true
 	else:
 		_feed_done(-err, 0, PackedStringArray(), PackedByteArray())
 
 
-func _feed_done(result: int, code: int, _headers, _body) -> void:
+func _feed_done(result: int, code: int, _headers, body) -> void:
 	feed_busy = false
 	var it = feed_item
 	if it == null:
@@ -4943,6 +4953,7 @@ func _feed_done(result: int, code: int, _headers, _body) -> void:
 		if not ok:
 			feed_hold_until = Time.get_ticks_msec() + 5000
 			plog("score feed: a live event not taken - %s (the next ones wait 5 s)" % why)
+		nm_answered(it[1], ok, code, body)      # PAD-2467
 		return
 	it[3] += 1
 	if ok:
@@ -4955,6 +4966,270 @@ func _feed_done(result: int, code: int, _headers, _body) -> void:
 	else:
 		plog("score feed: game %d not taken on try %d of %d - %s" % [it[1], it[3], FEED_TRIES, why])
 		feed_retry_at = Time.get_ticks_msec() + 10000
+
+
+# ------------------------------------------------------------------ PAD-2467: the players' names
+# Typed on the app's phone page.  The answer to a live event carries them ({"rev":N,"names":[..],"show":[..],
+# "voice":"/names/voice/N/"}; 204: none are set), and each voice is a WAV fetched from the feed's own server at
+# <voice><player>.  At each turn the player's name is on the screen for 3.5 s and spoken once.  As pad_mode_runtime.c
+# (Spike 2 and 3) does it: an extra ball is not a new turn, a game whose start the app did not answer has no names,
+# and player 1's turn waits up to 4 s for that answer.
+const NM_TURN_MS := 4000
+const NM_BAN_MS := 3500
+var nm_http: HTTPRequest = null
+var nm_rev := 0
+var nm_names := []            # as typed, for the feed and the banner; "" for a player with none
+var nm_path := ""             # "" until they are spoken
+var nm_wavs := {}             # player -> AudioStreamWAV, or null: this one has none
+var nm_getting := 0           # the player whose voice is being fetched
+var nm_getting_rev := 0
+var nm_get_at := 0            # not before: after a fetch that failed
+var nm_start_at := 0          # the game_start still to be answered; 0: none
+var nm_last := 0              # whose turn it was
+var nm_turn_p := 0            # the turn being announced
+var nm_turn_at := 0
+var nm_shown := false
+var nm_ban_at := 0
+var nm_layer: CanvasLayer = null
+var nm_box: Panel = null
+var nm_who: Label = null
+var nm_name: Label = null
+var nm_player: AudioStreamPlayer = null
+
+
+func _nm_join() -> void:
+	nm_http = HTTPRequest.new()
+	nm_http.use_threads = true
+	nm_http.timeout = 5.0
+	nm_http.body_size_limit = 400000      # 3 s of 16-bit mono at 22050 Hz is 132 KB
+	add_child(nm_http)
+	nm_http.request_completed.connect(_nm_got)
+	plog("names: shown and spoken when the app has them")
+
+
+func nm_forget(why: String) -> void:
+	nm_start_at = 0
+	nm_turn_p = 0
+	if nm_rev != 0:
+		plog("names: gone - %s" % why)
+	nm_rev = 0
+	nm_names = []
+	nm_path = ""
+	nm_wavs = {}
+
+
+func nm_game_start() -> void:
+	nm_last = 0
+	nm_turn_p = 0
+	nm_start_at = maxi(1, Time.get_ticks_msec()) if nm_http != null else 0
+
+
+# The app's answer to one live event
+func nm_answered(event: String, ok: bool, code: int, body: PackedByteArray) -> void:
+	if nm_http == null:
+		return
+	if not ok:
+		if event == "game_start":
+			nm_forget("the app did not answer when the game started")
+		return
+	if event == "game_start":
+		nm_start_at = 0
+	var got = nm_read(body) if code == 200 else null
+	if got == null:
+		nm_forget("the app has none set")
+		return
+	if got["rev"] == nm_rev and got["voice"] == nm_path:
+		return
+	if got["rev"] != nm_rev:
+		nm_wavs = {}
+	nm_rev = got["rev"]
+	nm_names = got["names"]
+	nm_path = got["voice"]
+	nm_get_at = 0
+	plog("names: %s (revision %d%s)" % [", ".join(nm_names.map(func(n): return '"%s"' % n)), nm_rev,
+		", spoken" if nm_path != "" else ""])
+
+
+# The answer's body -> {rev, names, voice}, or null: anything that is not one is no names at all
+static func nm_read(body: PackedByteArray):
+	if body.size() < 2 or body.size() > 1500:
+		return null
+	var j := JSON.new()
+	if j.parse(body.get_string_from_utf8()) != OK or not (j.data is Dictionary):
+		return null
+	var d: Dictionary = j.data
+	if not (d.get("rev") is float or d.get("rev") is int) or not (d.get("names") is Array) or int(d["rev"]) <= 0:
+		return null
+	var names := []
+	var any := false
+	for n in d["names"].slice(0, 4):
+		var one: String = n.strip_edges().left(24) if n is String else ""
+		names.append(one)
+		any = any or one != ""
+	if not any:
+		return null
+	var re := RegEx.new()
+	re.compile("^/names/voice/[0-9]+/$")      # a path of the app's own, never another address
+	var v = d.get("voice", "")
+	return {"rev": int(d["rev"]), "names": names, "voice": v if v is String and re.search(v) != null else ""}
+
+
+# ,"names":[..] for the players of this game; "" when none of them has a name
+func nm_json() -> String:
+	var out := PackedStringArray()
+	var any := false
+	for n in range(maxi(1, feed_players)):
+		var one: String = nm_names[n] if n < nm_names.size() else ""
+		out.append(JSON.stringify(one))
+		any = any or one != ""
+	return ',"names":[%s]' % ",".join(out) if any else ""
+
+
+# The next voice still to be fetched, one at a time
+func _nm_fetch(now: int) -> void:
+	if nm_getting != 0 or nm_path == "" or now < nm_get_at:
+		return
+	for n in range(nm_names.size()):
+		if nm_names[n] == "" or nm_wavs.has(n + 1):
+			continue
+		var host := feed_url.substr(7).split("/")[0]
+		if nm_http.request("http://%s%s%d" % [host, nm_path, n + 1]) == OK:
+			nm_getting = n + 1
+			nm_getting_rev = nm_rev
+		else:
+			nm_get_at = now + 5000
+		return
+
+
+func _nm_got(result: int, code: int, _headers, body: PackedByteArray) -> void:
+	var p := nm_getting
+	nm_getting = 0
+	if nm_getting_rev != nm_rev:
+		return
+	if result == HTTPRequest.RESULT_SUCCESS and code == 404:
+		nm_wavs[p] = null
+		return
+	var w = nm_wave(body) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+	if w == null:
+		nm_get_at = Time.get_ticks_msec() + 5000
+		plog("names: player %d's voice did not come (HTTP %d, result %d) - again in 5 s" % [p, code, result])
+		return
+	nm_wavs[p] = w
+	plog("names: player %d's voice is here, %d ms" % [p, int(w.get_length() * 1000.0)])
+
+
+# 16-bit mono sound at most 3 s long out of a WAV file's bytes, or null
+static func nm_wave(b: PackedByteArray):
+	if b.size() < 44 or b.slice(0, 4).get_string_from_ascii() != "RIFF" or b.slice(8, 12).get_string_from_ascii() != "WAVE":
+		return null
+	var at := 12
+	var rate := 0
+	while at + 8 <= b.size():
+		var id := b.slice(at, at + 4).get_string_from_ascii()
+		var size := b.decode_u32(at + 4)
+		at += 8
+		if id == "fmt " and at + 16 <= b.size():
+			if b.decode_u16(at) != 1 or b.decode_u16(at + 2) != 1 or b.decode_u16(at + 14) != 16:
+				return null
+			rate = b.decode_u32(at + 4)
+		elif id == "data":
+			if rate < 8000 or rate > 48000:
+				return null
+			var end := mini(mini(at + size, b.size()), at + rate * 6)
+			if end - at < 2:
+				return null
+			var w := AudioStreamWAV.new()
+			w.format = AudioStreamWAV.FORMAT_16_BITS
+			w.mix_rate = rate
+			w.data = b.slice(at, at + ((end - at) & ~1))
+			return w
+		at += size + (size & 1)
+	return null
+
+
+func nm_turn(p: int) -> void:
+	if nm_http == null or p == nm_last or p < 1 or p > 4:
+		return
+	nm_last = p
+	nm_turn_p = p
+	nm_turn_at = Time.get_ticks_msec()
+	nm_shown = false
+
+
+func nm_tick() -> void:
+	var now := Time.get_ticks_msec()
+	if nm_start_at != 0 and now - nm_start_at > NM_TURN_MS:
+		nm_forget("the app did not answer when the game started")
+	_nm_fetch(now)
+	if nm_turn_p != 0 and now - nm_turn_at > NM_TURN_MS:
+		nm_turn_p = 0
+	if nm_turn_p != 0 and nm_start_at == 0:
+		var p := nm_turn_p
+		if p > nm_names.size() or nm_names[p - 1] == "":
+			nm_turn_p = 0
+		else:
+			if not nm_shown:
+				nm_shown = true
+				_nm_banner(p, nm_names[p - 1])
+				nm_ban_at = now
+				plog("names: player %d's turn, %s" % [p, nm_names[p - 1]])
+			var busy := ac_player != null and ac_player.playing      # not over a score being read out
+			if nm_wavs.has(p) and not busy:
+				nm_turn_p = 0
+				if nm_wavs[p] != null:
+					if nm_player == null:
+						nm_player = AudioStreamPlayer.new()
+						add_child(nm_player)
+					nm_player.bus = mx_bus("voice")
+					nm_player.stream = nm_wavs[p]
+					nm_player.play()
+					plog("names: player %d's name is spoken, %d ms after their turn came" % [p, now - nm_turn_at])
+	if nm_ban_at != 0:
+		var gone := now - nm_ban_at
+		if gone >= NM_BAN_MS:
+			nm_ban_at = 0
+			nm_layer.visible = false
+		else:
+			nm_box.modulate.a = clampf(minf((gone + 15.0) / 200.0, (NM_BAN_MS - gone) / 400.0), 0.0, 1.0)
+
+
+func _nm_label(y: float, h: float, w: float, rgba: String) -> Label:
+	var l := Label.new()
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.clip_text = true
+	nm_box.add_child(l)
+	_style(l, "", rgba, w, h, y, 0.34 if y == 0.04 else 0.58)
+	return l
+
+
+# "PLAYER 2" small above the name, over everything else the game shows.  Godot's own font: it has every accent
+func _nm_banner(p: int, words: String) -> void:
+	var view := _screen()
+	var w := view.x * 0.5
+	var h := view.y * 0.25
+	if nm_layer == null:
+		nm_layer = CanvasLayer.new()
+		nm_layer.name = "PadNames"
+		nm_layer.layer = 128
+		get_tree().root.add_child(nm_layer)
+		nm_box = Panel.new()
+		nm_layer.add_child(nm_box)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0, 0, 0, 0.94)
+		sb.border_color = colour("ffb000")
+		sb.border_width_top = maxi(2, int(view.y * 0.007))
+		sb.border_width_bottom = sb.border_width_top
+		nm_box.add_theme_stylebox_override("panel", sb)
+		nm_who = _nm_label(0.04, h, w, "ffb000")
+		nm_name = _nm_label(0.36, h, w, "ffffff")
+	nm_box.position = Vector2((view.x - w) / 2.0, view.y * 0.32)
+	nm_box.size = Vector2(w, h)
+	nm_who.text = "PLAYER %d" % p
+	nm_name.text = words
+	_fit(nm_who)
+	_fit(nm_name)
+	nm_layer.visible = true
 
 
 # ------------------------------------------------------------------ PAD-2137: co-op play and teams

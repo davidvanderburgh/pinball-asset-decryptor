@@ -55,6 +55,9 @@ def main():
             webui_shot.api(url, "ui.select_tab", "network")
             webui_shot.api(url, "network.open_sub", "")
             time.sleep(2)
+            hint = page.get_by_role("button", name="Got it")
+            if hint.count():
+                hint.first.click()
 
             def shot(name):
                 page.mouse.move(2, 2)
@@ -76,7 +79,6 @@ def main():
                 page.get_by_role("button", name="Add", exact=True).last.click()
                 time.sleep(6)
                 shot("room-lights")
-                page.screenshot(path=os.path.join(out, "%s_room-lights-full.png" % prefix), full_page=True)
                 print("lights", json.dumps(webui_shot.state(url)["network"]["lights"])[:1500])
                 page.get_by_role("button", name="Try").nth(2).click()
                 time.sleep(8)

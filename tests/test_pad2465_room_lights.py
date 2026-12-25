@@ -237,6 +237,7 @@ int main(int argc, char **argv)
     if (argc > 2 && !strcmp(argv[2], "words")) {
         while (fgets(raw, sizeof raw, f)) {
             raw[strcspn(raw, "\n")] = 0;
+            for (p = raw; *p; p++) if (*p == '|') *p = 10;
             printf("%d%d\n", rl_jackpot_words(raw, 1) != 0, rl_jackpot_words(raw, 0) != 0);
         }
         return 0;
@@ -349,10 +350,11 @@ def test_a_light_that_comes_on_mid_game_joins_in(machine):
 
 def test_the_words_of_a_jackpot(machine):
     lines = [("SHARK JACKPOT!", "11"), ("SUPER JACKPOT!\n1,000,000", "10"), ("SHOOT RAMP FOR JACKPOT!", "00"),
+             ("JACKPOT!\nMJOLNIR ATTACK IS LIT", "10"), ("MJOLNIR ATTACK JACKPOT!", "11"),
+             ("13 MORE FOR +1X DESTRUCTION JACKPOT", "00"), ("JACKPOT VALUE: 475,000", "00"), ("SHOOT RAMP\nFOR JACKPOT!", "00"),
              ("JACKPOT IS LIT", "00"), ("JACKPOT + 300,000 = 1,050,000", "00"), ("DRAGON JACKPOT", "01"),
              ("JACKPOT CHAMPION", "00"), ("PRESS START", "00"), ("JACKPOT VALUE", "00"), ("Mechagodzilla Jackpot!", "11")]
-    (machine.dir / "w").write_text("\n".join(t.replace("\n", " ") for t, _ in lines) + "\n", encoding="utf-8")
+    (machine.dir / "w").write_text("\n".join(t.replace("\n", "|") for t, _ in lines) + "\n", encoding="utf-8")
     r = subprocess.run([machine.exe, str(machine.dir / "w"), "words"], capture_output=True, text=True, timeout=20)
     got = dict(zip((t for t, _ in lines), r.stdout.split()))
-    assert got["SHARK JACKPOT!"] == "11" and {t: g for t, g in got.items() if t in dict(lines) and dict(lines)[t][0] != g[0]} == {}, got
-    assert {t: g for t, g in got.items() if dict(lines)[t][1] != g[1] and "SUPER" not in t} == {}, got
+    assert got == dict(lines)

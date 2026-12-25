@@ -35988,6 +35988,7 @@ static void live_send_step(void)
 #include "room_lights.h"
 #define JACKPOT_IDS    96
 #define JACKPOT_ONE_MS 400ul
+#define JACKPOT_GONE_MS 1000ul
 #define LIGHTS_MB_MS   500ul                    /* two balls for this long are a multiball, not a ball save's hand-over */
 #define LIGHTS_ONE_MS  300ul                    /* ... and one ball for this long is its end */
 #define LIGHTS_QUIET_MS 12000ul                 /* no game_over on the port: play stopped this long is the end */
@@ -36010,13 +36011,15 @@ static struct {
 
 /* set_text(text, const std::string &): the words are at the string's own pointer. A text is given its words again and
  * again (every frame, on some screens), so the jackpots on the screen are kept by their object, and one counts when it
- * comes: not while it stays, and not while only its value counts up. */
+ * comes: not while it stays, and not while only its value counts up. Some screens keep one text for all of them and give
+ * it the same words at the next one: words not given for JACKPOT_GONE_MS have been away. */
 static void on_jackpot_text(pm_reg *r)
 {
-    static struct { pm_addr text; unsigned words; } up[16];
+    static struct { pm_addr text; unsigned words; unsigned long ms; } up[16];
     static unsigned next;
+    unsigned long now;
     const char *w;
-    unsigned h, i, at = 16;
+    unsigned h, i, at = 16, gone;
     if (!r[0] || !r[1] || !(w = ((const char *const *)r[1])[0])) return;
     h = rl_jackpot_words(w, jp.text == 2);
     for (i = 0; i < 16; i++)
@@ -36025,8 +36028,12 @@ static void on_jackpot_text(pm_reg *r)
         if (at < 16) up[at].text = 0;
         return;
     }
-    if (at < 16 && up[at].words == h) return;
+    now = pm_ms();
+    gone = at == 16 || now - up[at].ms >= JACKPOT_GONE_MS;
+    if (at < 16) up[at].ms = now;
+    if (!gone && up[at].words == h) return;
     if (at == 16) at = next++ & 15u;
+    up[at].ms = now;
     up[at].text = (pm_addr)r[0];
     up[at].words = h;
     jp.by_text++;

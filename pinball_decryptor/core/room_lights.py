@@ -39,7 +39,7 @@ MOMENTS = (
     ("jackpot", "Jackpot", (NOTHING, FLASH, COLOR), {"look": FLASH, "level": 100, "color": "#ffffff"}),
     ("tilt", "Tilt", (NOTHING, FLASH, COLOR), {"look": COLOR, "level": 40, "color": "#ff0000"}),
 )
-LOOK_NAMES = {NOTHING: "Nothing", DIM: "Dim", COLOR: "Color", PULSE: "Pulse", FLASH: "Flash"}
+LOOK_NAMES = {NOTHING: "Nothing", DIM: "Dim", COLOR: "Color", PULSE: "Pulse", FLASH: "Bright flash"}
 #: how long a flash, and a color shown for a moment, stay (ms). A flash is one bright moment, never a strobe: the
 #: runtime also joins jackpots that come during one, so a light flashes at most twice a second.
 FLASH_MS, HOLD_MS = 700, 2500

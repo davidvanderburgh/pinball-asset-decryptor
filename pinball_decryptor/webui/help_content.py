@@ -1966,7 +1966,7 @@ HELP_CONTENT = {
             "Some games don't tell when a jackpot is scored. The page says so, and the other moments still work. The "
             "lights work on Stern Spike 2 games for now.",
             {"note": "If you switch the machine off during a game, the lights stay as they are. Flashing lights can trouble "
-                     "people with photosensitive epilepsy: pick **Color** instead of **Flash** for guests who are "
+                     "people with photosensitive epilepsy: pick **Color** instead of **Bright flash** for guests who are "
                      "sensitive to them.",
              "kind": "warn"},
         ]),

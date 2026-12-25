@@ -581,7 +581,8 @@ static void rl_tick(void)
 /* ---- the words on the screen -------------------------------------------------------------------------------------
  * 0, or a number for words that say a jackpot was awarded (its digits left out, so a value counting up is the same
  * words). shout: this game writes its awards "SHARK JACKPOT!", so only those count; a game that never does has them end
- * in the word. A line that offers one ("SHOOT THE RAMP FOR JACKPOT!"), or says it grew ("JACKPOT + 300,000 =
+ * in the word. "JACKPOT!" closing its line is one whatever the next line says (Avengers: "JACKPOT!" over "MJOLNIR ATTACK
+ * IS LIT"). A line that offers one ("SHOOT THE RAMP FOR JACKPOT!"), or says it grew ("JACKPOT + 300,000 =
  * 1,050,000"), is not one. */
 static unsigned rl_jackpot_words(const char *s, int shout)
 {
@@ -615,7 +616,7 @@ static unsigned rl_jackpot_words(const char *s, int shout)
             h = (h ^ ' ') * 16777619u;
         } else if (c && c != ' ' && c != '!' && c != '\n' && !shout) last = 0;      /* a value after it: a label */
         n = 0;
-        if (!c) break;
+        if (!c || (c == '\n' && got && shout)) break;
     }
     return got && (shout || last) ? h | 1u : 0;
 }

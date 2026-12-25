@@ -258,6 +258,7 @@ class HealthState:
         self.counts_from = None            # ms the counts run from
         self.counts_game = False
         self.events = collections.deque(maxlen=MAX_EVENTS)
+        self.n = 0                         # events and log lines so far. Each keeps its number: its time can move (Clock)
         self.lost = 0
         self.heard = None                  # this computer's time of the recorder's last word
         self.series = {k: collections.deque() for k in ('cpu', 'mem', 'temp', 'tick', 'load')}
@@ -288,7 +289,8 @@ class HealthState:
                 self._record(e, arrived)
 
     def _event(self, e, kind, name, what):
-        self.events.append((self.sessions, e.ms, kind, name, what))
+        self.n += 1
+        self.events.append((self.sessions, e.ms, kind, name, what, self.n))
 
     def _reset_counts(self, ms, game):
         self.hits.clear()
@@ -418,7 +420,8 @@ class HealthState:
             text = head[1] if len(head) > 1 else ''
         else:
             text = line
-        self.log.append((ms, arrived, text))
+        self.n += 1
+        self.log.append((ms, arrived, text, self.n))
 
     def _commit(self, s, t):
         from . import machine_care
@@ -472,15 +475,15 @@ class HealthState:
             coils = [{'node': n, 'idx': i, 'name': coil_names.get((n, i), ''), 'fires': self.fires.get((n, i), 0),
                       'ago': ago(self.coil_last.get((n, i)))} for n, i in sorted(ckeys)]
             evs = []
-            for sess, ms, kind, name, what in list(self.events)[-events:]:
+            for sess, ms, kind, name, what, n in list(self.events)[-events:]:
                 if sess != self.sessions:
                     continue
                 t = at(ms)
-                evs.append({'t': None if t is None else round(t, 3), 'k': kind, 'name': name, 'what': what})
+                evs.append({'n': n, 't': None if t is None else round(t, 3), 'k': kind, 'name': name, 'what': what})
             log = []
-            for ms, arrived, text in self.log:
+            for ms, arrived, text, n in self.log:
                 t = self.log_clock.at(ms) if ms is not None else arrived
-                log.append({'t': round(t if t is not None else arrived, 3), 'text': text})
+                log.append({'n': n, 't': round(t if t is not None else arrived, 3), 'text': text})
             series = {k: [[round(t, 1), v] for t, v in d] for k, d in self.series.items()}
             modes = sorted(({'name': n, 'series': [[round(t, 1), v] for t, v in d],
                              **self.mode_now.get(n, {'pct': None})} for n, d in self.modes.items()),

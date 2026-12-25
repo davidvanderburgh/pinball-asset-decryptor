@@ -1,7 +1,7 @@
 // PAD-1791: the Machine health page (core/machine_health.py, NetworkTab.open_health). While it is open, the
 // machine (or an emulator rig's game) streams what its flight recorder sees and a few numbers; closing it stops
 // the stream. David: "Machine health page: live switches, coils, boards and numbers".
-import { html, useState, useEffect, useMemo, Card, Button, Select, call, cx, tip } from "../core/ui.js";
+import { html, useState, useEffect, useMemo, useRef, Card, Button, Select, call, cx, tip } from "../core/ui.js";
 
 const KINDS = [
   ["switch", "Switches", "A switch closing or opening: a ball, a target, a button."],
@@ -48,6 +48,22 @@ function Spark({ label, pts, unit, now, help, max }) {
   </div>`;
 }
 
+// PAD-2474: which rows slide in: the ones that came since the last look at the same list. Not the rows a page opens
+// with, a filter brings back or Go on catches up on (`same` says which list this is), nor a burst: a wall of rows
+// sliding at once is noise. A row keeps its class while it is shown, so the slide is not cut short by the next look.
+const BURST = 8;
+function useArrivals(newest, same) {
+  const r = useRef({ same: null, newest: 0, slid: new Set() }).current;
+  if (r.same !== same || newest < r.newest) { r.same = same; r.slid.clear(); }
+  else if (newest > r.newest) {
+    for (const n of r.slid) if (n < newest - 400) r.slid.delete(n);
+    if (newest - r.newest <= BURST) for (let n = r.newest + 1; n <= newest; n++) r.slid.add(n);
+  }
+  r.newest = newest;
+  return (n) => r.slid.has(n);
+}
+const lastN = (rows) => (rows.length ? rows[rows.length - 1].n : 0);
+
 function Events({ h, paused }) {
   const [kinds, setKinds] = useState({ switch: true, coil: true, lamp: false, mark: true, board: true });
   const [name, setName] = useState("");
@@ -57,6 +73,7 @@ function Events({ h, paused }) {
   const f = find.trim().toLowerCase();
   const shown = evs.filter((e) => kinds[e.k] !== false && (!name || e.name === name)
     && (!f || (e.name + " " + e.what).toLowerCase().includes(f))).slice(-150).reverse();
+  const came = useArrivals(lastN(evs), [h.title, paused, name, f, ...KINDS.map(([k]) => kinds[k] !== false)].join("|"));
   return html`<${Card} cls="mh-card mh-events" title="What happens, live">
     <div class="row wrap mh-tools">
       ${KINDS.map(([k, label, help]) => html`<button type="button" key=${k} class=${cx("mh-chip", kinds[k] !== false && "on")}
@@ -71,7 +88,7 @@ function Events({ h, paused }) {
       ${paused ? html`<span class="mh-paused">Paused</span>` : null}
     </div>
     <div class="mh-list" role="log" aria-live="off">
-      ${shown.length ? shown.map((e, i) => html`<div class=${cx("mh-ev", "k-" + e.k)} key=${i}>
+      ${shown.length ? shown.map((e) => html`<div class=${cx("mh-ev", "k-" + e.k, came(e.n) && "came")} key=${e.n}>
           <span class="mono muted">${clock(e.t)}</span><span class="mh-k">${e.k === "lamp" ? "out" : e.k}</span>
           <span class="mh-n">${e.name}</span><span class="muted">${e.what}</span></div>`)
         : html`<p class="muted small">Nothing yet. Press a switch or start a game and it shows here.</p>`}
@@ -79,12 +96,13 @@ function Events({ h, paused }) {
   <//>`;
 }
 
-function ModeLog({ h, find }) {
+function ModeLog({ h, paused }) {
   const lines = (h.log || []).slice(-150).reverse();
+  const came = useArrivals(lastN(h.log || []), h.title + "|" + paused);
   return html`<${Card} cls="mh-card mh-log" title="Mode log">
     <span class="small muted">What the custom modes wrote, on the same clock as the list beside it.</span>
     <div class="mh-list">
-      ${lines.length ? lines.map((l, i) => html`<div class="mh-ev" key=${i}><span class="mono muted">${clock(l.t)}</span>
+      ${lines.length ? lines.map((l) => html`<div class=${cx("mh-ev", came(l.n) && "came")} key=${l.n}><span class="mono muted">${clock(l.t)}</span>
         <span class="mono mh-logtext">${l.text}</span></div>`)
         : html`<p class="muted small">No mode log on this machine. It has one when its card has custom modes.</p>`}
     </div>
@@ -218,7 +236,7 @@ export function MachineHealth({ n, inline }) {
       <p class="small muted mh-intro">Watch the machine's switches, coils and boards as the game plays. Nothing on the machine is changed, and it sends only while this page is open.</p>
       <div class="mh-grid">
         <${Events} h=${h} paused=${!!paused} />
-        <${ModeLog} h=${h} />
+        <${ModeLog} h=${h} paused=${!!paused} />
         <${Switches} h=${h} pf=${n.health_pf} />
         <div class="mh-side"><${Coils} h=${h} /><${Boards} h=${h} /></div>
         <${Numbers} h=${h} />

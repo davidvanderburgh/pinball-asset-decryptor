@@ -66,10 +66,15 @@
 .emu-grid { display: grid; gap: 3px; align-items: center; width: max-content; }
 .emu-grid .nl { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
 .emu-grid .cell { width: 20px; height: 20px; border-radius: 3px; border: 1px solid var(--emu-cell-line); background: var(--emu-sw-open); }
+/* the games these are came with bulbs: a lamp, and a coil after its pulse, dies away */
+.emu-grid .cell, .emu-sw, .emu-krow { transition: background-color var(--dur) var(--ease-out); }
+.emu-grid .cell.lamp { transition-duration: var(--dur-slow); }
+.emu-grid .cell.lamp[style] { transition-duration: var(--dur-fast); }
 .emu-grid .cell.sw { cursor: pointer; }
 .emu-grid .cell.sw.on { background: var(--emu-sw-closed); }
 .emu-grid .cell.coil { background: var(--emu-coil-off); }
-.emu-grid .cell.coil.on { background: var(--emu-coil-on); }
+.emu-grid .cell.coil.on { background: var(--emu-coil-on); transition-duration: 0s; animation: emu-fire var(--dur-slow) var(--ease-out); }
+@keyframes emu-fire { from { box-shadow: 0 0 0 5px var(--emu-coil-on); } to { box-shadow: 0 0 0 9px transparent; } }
 .emu-grid .cell.sw:hover { border-color: var(--accent-line); }
 
 .emu-keys { flex: 0 0 276px; width: 276px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;

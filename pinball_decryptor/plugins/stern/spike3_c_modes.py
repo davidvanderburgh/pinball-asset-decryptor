@@ -313,8 +313,9 @@ def _takes_tables(prog, f):
     return False
 
 
-def port_lines(modes, word):
-    """The port's rows for *modes*; *word(va)* reads the program (a ``site`` row carries its first two words)."""
+def port_lines(modes, word, lane=None):
+    """The port's rows for *modes*; *word(va)* reads the program (a ``site`` row carries its first two words). *lane*:
+    the shooter lane's switch, whose opening takes the mode picked while the first ball waits."""
     out = [BEGIN,
            "# gmode_start: starts it. It runs while its flag is up, its process is there, or its byte is set (gmode_on).",
            "# gmode_light / gmode_lit: what the start asks to be lit first. gmode_arg / gmode_obj: what it is called with",
@@ -330,10 +331,14 @@ def port_lines(modes, word):
         for k in ("on", "obj", "built", "lit", "left", "count"):
             if m.get(k) is not None:
                 out.append("data  gmode_%s_%d  0x%08x" % (k, n, m[k]))
+    if lane:
+        # the game's own "ball in the plunger" flag stays up past the launch (Star Wars ELG 1.10, emulator)
+        out += ["# the shooter lane's switch: the ball leaving it starts the mode picked on the BALL line",
+                "value shooter_lane_switch  %d" % lane]
     return out + [END]
 
 
-def apply(port_path, raw):
+def apply(port_path, raw, lane=None):
     """Write (or rewrite) the block into the port, in its own line ends; returns the modes."""
     from . import stock_scan64
     with open(port_path, "r", encoding="utf-8", newline="") as f:
@@ -347,7 +352,7 @@ def apply(port_path, raw):
         a = text.index(BEGIN)
         b = text.index(END, a) + len(END)
         text = text[:a].rstrip("\r\n") + nl + text[b:].lstrip("\r\n")
-    text = text.rstrip("\r\n") + nl + nl.join(port_lines(modes, prog.word)) + nl
+    text = text.rstrip("\r\n") + nl + nl.join(port_lines(modes, prog.word, lane)) + nl
     with open(port_path, "w", encoding="utf-8", newline="") as f:
         f.write(text)
     return modes

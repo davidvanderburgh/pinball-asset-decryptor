@@ -672,4 +672,6 @@ data  gmode_on_16  0x0086265c
 data  gmode_obj_16  0x00862610
 data  gmode_built_16  0x00862608
 data  gmode_lit_16  0x00862658
+# the shooter lane's switch: the ball leaving it starts the mode picked on the BALL line
+value shooter_lane_switch  34
 # PAD-2379 end

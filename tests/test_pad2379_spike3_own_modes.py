@@ -1,6 +1,7 @@
 """PAD-2379: every current Spike 3 title's port lists the game's own modes, and what each needs to start."""
 import glob
 import os
+import pathlib
 import re
 
 import pytest
@@ -192,3 +193,37 @@ def test_a_start_that_shows_a_moment_later_is_waited_for():
     body = src[src.index("static void on_startm_tick("):]
     body = body[:body.index("\n}\n")]
     assert "startm.pending = startm.called = 1;" in body and "STARTM_SEEN_MS" in body
+
+
+def test_a_plain_c_port_names_the_shooter_lane_so_the_launch_starts_the_pick():
+    """Star Wars ELG keeps its "ball in the plunger" flag up past the launch (emulator, run pelg3: the pick stayed on
+    the screen and no mode started), so the port names the lane's own switch."""
+    want = {"star_wars_elg-1.10": 53, "walking_dead_remastered_le-0.92": 34, "walking_dead_remastered_le-0.95": 34,
+            "ac_dc_remastered-0.87": 36}
+    got = {}
+    for p in map(pathlib.Path, PORTS):
+        text = p.read_text(encoding="utf-8")
+        if "gmode_name_1 " in text:
+            rows = re.findall(r"(?m)^value shooter_lane_switch\s+(\d+)", text)
+            assert len(rows) == 1, p.name
+            got[p.stem] = int(rows[0])
+    assert got == want
+
+
+def test_the_port_maker_takes_the_lane_and_not_the_upper_lane():
+    import sys
+    sys.path.insert(0, os.path.join(SDK, "..", "..", "..", "spike3_emu"))
+    import s3port
+    assert s3port.lane_switch({"UPPER SHOOTER LANE": 35, "SHOOTER LANE": 34}) == 34
+    assert s3port.lane_switch({"SHOOTER LANE OPTO": 53}) == 53
+    assert s3port.lane_switch({"UPPER SHOOTER LANE": 35}) is None
+    assert s3port.GAME_VALUE.match("shooter_lane_switch")          # never carried over from the game ported from
+
+
+def test_a_lane_switch_that_cannot_be_read_falls_back_to_the_games_own_flags():
+    """Walking Dead has no switch-name table: read as "no ball in the lane", its practice pick never opened."""
+    src = pathlib.Path(__file__).parent.parent.joinpath("tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c").read_text(encoding="utf-8")
+    body = src.split("static int msel_lane(void)\n{", 1)[1].split("\n}", 1)[0]
+    assert "edge64_rec[sw]) return edge64_held((unsigned)sw) > 0" in body
+    assert "(level = sw_level(sw)) >= 0) return level" in body
+    assert body.rstrip().endswith("return pm_ball_in_shooter_lane();")

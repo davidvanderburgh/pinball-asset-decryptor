@@ -218,7 +218,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                     "sw_struct": "0x007477e0", "sw_blocks": "0x00747a78",              # PAD-1329: spare inputs
                     "attract_table": "0x006a45c0",                                  # PAD-1328
                     "plunger_device": "0x007497c0"}                                 # PAD-1673: the screen game
-    values = {t[1]: t[2] for t in _lines("value") if not t[1].startswith(("sound_", "countdown_", "gmode_"))
+    values = {t[1]: t[2] for t in _lines("value") if not t[1].startswith(("sound_", "countdown_", "gmode_", "shooter_lane_switch"))
               and t[1] not in LIGHT_VALUES and not t[1].startswith("show_secs_") and t[1] not in SCENE_VALUES
               and t[1] not in PLAY_VALUES and not t[1].startswith(("switch_", "challenge_", "attract_"))}   # PAD-1322 / 1327 / 1328
     assert values == {"start_menu_secs_at": "536", "mode_mask_busy": "0x210", "ball_end_event": "0x34",

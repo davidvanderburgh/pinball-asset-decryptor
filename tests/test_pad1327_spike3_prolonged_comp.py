@@ -535,7 +535,7 @@ def test_every_spike3_port_names_the_64_bit_flag_layout():
 def test_the_64_bit_runtime_reads_the_bitmap_at_plus_0_when_a_port_is_silent():
     src = RUNTIME.read_text(encoding="utf-8")
     assert "#define GAME_FLAGS_AT (PM_A64 ? 0 : 4)" in src
-    assert 'pm_port_value("game_flags_at", 4)' not in src and src.count('pm_port_value("game_flags_at", GAME_FLAGS_AT)') == 4
+    assert 'pm_port_value("game_flags_at", 4)' not in src and src.count('pm_port_value("game_flags_at", GAME_FLAGS_AT)') == 5
 
 
 def test_s3port_carries_the_layout_from_a_spike3_reference():

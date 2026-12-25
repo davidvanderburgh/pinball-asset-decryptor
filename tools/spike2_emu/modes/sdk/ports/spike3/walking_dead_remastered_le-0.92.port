@@ -682,4 +682,6 @@ text  gmode_name_15  Last Man Standing
 site  gmode_start_15  0x002031f0 0xa9bd53f3 0x52800740
 value gmode_flag_15  59
 value gmode_light_15  58
+# the shooter lane's switch: the ball leaving it starts the mode picked on the BALL line
+value shooter_lane_switch  34
 # PAD-2379 end

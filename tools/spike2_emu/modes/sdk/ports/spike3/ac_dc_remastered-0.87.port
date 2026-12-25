@@ -638,44 +638,6 @@ site set_text         0x0064c7e0 0xa9bc7bfd 0x910003fd
 value text_words 0x100
 text hand_label PLAYER
 value hand_pick_first 1
-# PAD-2379: the game's own modes (spike3_c_modes, from the game program)
-# gmode_start: starts it. It runs while its flag is up, its process is there, or its byte is set (gmode_on).
-# gmode_light / gmode_lit: what the start asks to be lit first. gmode_arg / gmode_obj: what it is called with
-# gmode_left: how many the player still has to collect first (a byte per player, 0 lets it start)
-text  gmode_name_1  Super Combos
-site  gmode_start_1  0x0029f6a0 0x528004e0 0xa9bf7bf3
-value gmode_flag_1  39
-text  gmode_name_2  Super Lanes
-site  gmode_start_2  0x002a0c00 0x52800500 0xa9bf7bf3
-value gmode_flag_2  40
-text  gmode_name_3  Super Loops
-site  gmode_start_3  0x002a42b0 0x52800520 0xa9bf7bf3
-value gmode_flag_3  41
-text  gmode_name_4  Super Targets
-site  gmode_start_4  0x002a6b10 0x52800540 0xf81f0ffe
-value gmode_flag_4  42
-text  gmode_name_5  Oi Mania
-site  gmode_start_5  0x00297c50 0x90000001 0xa9be53f3
-value gmode_proc_5  220
-text  gmode_name_6  Thunder Ramps
-site  gmode_start_6  0x0029b970 0x90000001 0xa9be53f3
-value gmode_proc_6  225
-text  gmode_name_7  High Voltage
-site  gmode_start_7  0x002945c0 0xf0ffffe1 0xa9be53f3
-value gmode_proc_7  230
-text  gmode_name_8  Tour Multiball
-site  gmode_start_8  0x00237730 0xa9be53f3 0xf9000ffe
-value gmode_flag_8  51
-data  gmode_left_8  0x045eb018
-text  gmode_name_9  Jam Multiball
-site  gmode_start_9  0x00232980 0xa9be53f3 0xf9000ffe
-value gmode_flag_9  52
-data  gmode_left_9  0x045eaaa8
-text  gmode_name_10  Album Multiball
-site  gmode_start_10  0x0022b9a0 0xa9be53f3 0xf9000ffe
-value gmode_flag_10  53
-data  gmode_left_10  0x045ea558
-# PAD-2379 end
 # PAD-2379: AC/DC's songs (tools/spike3_emu/acdc_songs.py, from the game program)
 # gmode_start puts the record (gmode_song) in the player's word of gmode_pick and begins the picked
 # song; gmode_is: that song's own "am I running"
@@ -757,3 +719,45 @@ site  gmode_start_29  0x002ba200 0x90002e60 0xf9438800
 value gmode_song_29  18
 site  gmode_is_29  0x002af2f0 0x52801f00 0x1403314f
 # PAD-2379 songs end
+# PAD-2379: the game's own modes (spike3_c_modes, from the game program)
+# gmode_start: starts it. It runs while its flag is up, its process is there, or its byte is set (gmode_on).
+# gmode_light / gmode_lit: what the start asks to be lit first. gmode_arg / gmode_obj: what it is called with
+# gmode_tables: called with two tables, all five survivors collected and what each is worth
+# gmode_left: how many the player still has to collect first (a byte per player, 0 lets it start)
+# gmode_count: hits the player has made towards it, its start adding one (gmode_count_bytes each player)
+text  gmode_name_1  Super Combos
+site  gmode_start_1  0x0029f6a0 0x528004e0 0xa9bf7bf3
+value gmode_flag_1  39
+text  gmode_name_2  Super Lanes
+site  gmode_start_2  0x002a0c00 0x52800500 0xa9bf7bf3
+value gmode_flag_2  40
+text  gmode_name_3  Super Loops
+site  gmode_start_3  0x002a42b0 0x52800520 0xa9bf7bf3
+value gmode_flag_3  41
+text  gmode_name_4  Super Targets
+site  gmode_start_4  0x002a6b10 0x52800540 0xf81f0ffe
+value gmode_flag_4  42
+text  gmode_name_5  Oi Mania
+site  gmode_start_5  0x00297c50 0x90000001 0xa9be53f3
+value gmode_proc_5  220
+text  gmode_name_6  Thunder Ramps
+site  gmode_start_6  0x0029b970 0x90000001 0xa9be53f3
+value gmode_proc_6  225
+text  gmode_name_7  High Voltage
+site  gmode_start_7  0x002945c0 0xf0ffffe1 0xa9be53f3
+value gmode_proc_7  230
+text  gmode_name_8  Tour Multiball
+site  gmode_start_8  0x00237730 0xa9be53f3 0xf9000ffe
+value gmode_flag_8  51
+data  gmode_left_8  0x045eb018
+text  gmode_name_9  Jam Multiball
+site  gmode_start_9  0x00232980 0xa9be53f3 0xf9000ffe
+value gmode_flag_9  52
+data  gmode_left_9  0x045eaaa8
+text  gmode_name_10  Album Multiball
+site  gmode_start_10  0x0022b9a0 0xa9be53f3 0xf9000ffe
+value gmode_flag_10  53
+data  gmode_left_10  0x045ea558
+# the shooter lane's switch: the ball leaving it starts the mode picked on the BALL line
+value shooter_lane_switch  36
+# PAD-2379 end

@@ -582,6 +582,11 @@ def switch_ids(t):
     return out
 
 
+def lane_switch(ids):
+    """The shooter lane's switch id among *ids* (switch_ids), or None. "UPPER SHOOTER LANE" is another switch."""
+    return ids.get("SHOOTER LANE") or ids.get("SHOOTER LANE OPTO")
+
+
 # ---- the port ------------------------------------------------------------------------------------------
 def read_port(path):
     lines = []
@@ -2657,7 +2662,7 @@ GAME_SITE = re.compile(r"(show_\d+|block_start_\d+|gmode_\w+|stock_(slot|rule)_\
 #: lined-up instructions on Pokemon LE, but they are the flags of ELG's own modes)
 GAME_VALUE = re.compile(r"(show_(secs|name|kind|call)_\d+|show_proc|countdown_\w+|mode_flag_\d+|right_gate_\w+|"
                         r"magnet_proc|game_flags_at|block_\w+|place_flag_\w+|done_flag_\w+|done_audit_\d+|"
-                        r"challenge_\w+|comp_menu_\w+|gmode_\w+|stock_(slot|rule)_\w+)$")   # PAD-1327: a start menu's and the champion framework's numbers are measured per program
+                        r"challenge_\w+|comp_menu_\w+|gmode_\w+|shooter_lane_switch|stock_(slot|rule)_\w+)$")   # PAD-1327: a start menu's and the champion framework's numbers are measured per program
 #: sites only ever armed together: one placed without the other is written as a comment (PAD-1288: Fallout's
 #: coil_give lines up, its coil_take has no counterpart, and the runtime arms held coils on both or neither)
 SITE_PAIRS = (("coil_take", "coil_give"),)
@@ -3525,7 +3530,7 @@ def own_modes(port, elf):
             with open(port, "a", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join([""] + spike3_rules.port_lines(found)) + "\n")
             return "%d of the game's own modes written (rule rows)" % len(found["modes"])
-        return "%d of the game's own modes written (gmode rows)" % len(spike3_c_modes.apply(port, raw))
+        return "%d of the game's own modes written (gmode rows)" % len(spike3_c_modes.apply(port, raw, lane_switch(switch_ids(Elf(elf)))))
     except Exception as e:                          # noqa: BLE001 - the draft stands without them, and says why
         return "none of the game's own modes: %s" % e
 

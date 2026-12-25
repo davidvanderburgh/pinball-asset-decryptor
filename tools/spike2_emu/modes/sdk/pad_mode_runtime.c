@@ -46316,8 +46316,13 @@ static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned pola
 static int msel_lane(void)
 {
     long sw = dto_shooter_id();
+    int level;
+#if PM_A64
+    /* PAD-2379: its record, known from its first edge. Walking Dead has no switch-name table for sw_level to read */
+    if (sw > 0 && sw < N_SWITCH_IDS && edge64_rec[sw]) return edge64_held((unsigned)sw) > 0;
+#endif
     if (sw > 0 && sw < N_SWITCH_IDS && edge.records) return switch_held((unsigned)sw) > 0;
-    if (sw > 0) return sw_level(sw) > 0;
+    if (sw > 0 && (level = sw_level(sw)) >= 0) return level;
     return pm_ball_in_shooter_lane();
 }
 

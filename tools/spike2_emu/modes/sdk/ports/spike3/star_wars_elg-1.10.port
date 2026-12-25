@@ -569,4 +569,6 @@ text  gmode_name_7  Final Multiball
 site  gmode_start_7  0x00147e10 0xa9be53f3 0xaa0003f3
 value gmode_flag_7  78
 value gmode_arg_7  250000
+# the shooter lane's switch: the ball leaving it starts the mode picked on the BALL line
+value shooter_lane_switch  53
 # PAD-2379 end

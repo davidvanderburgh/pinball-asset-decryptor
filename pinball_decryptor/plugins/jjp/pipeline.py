@@ -1470,10 +1470,13 @@ def _encrypt_one(scheme, entry, content, game_name, read_original,
             note_pad = (f", pad %d from the image (the file list says %d — "
                         f"it is probably from a different release)"
                         % (f1, entry.filler_size))
-        from .crypto_v3 import SizeMismatch, decrypt_file as _d3
+        from .crypto_v3 import (SizeMismatch, decrypt_plaintext,
+                                decrypt_file as _d3)
+        # Decrypted once: the size check, the fit and the rebuild all use it.
+        plain = decrypt_plaintext(original, entry.path, game_name)
         try:
             out = reencrypt_asset(original, content, entry.path, game_name,
-                                  filler_size=f1)
+                                  filler_size=f1, plain=plain)
         except SizeMismatch as e:
             # A PNG can be padded to any length without changing a pixel, and
             # so can a clip: both formats carry an element that exists to be
@@ -1484,10 +1487,12 @@ def _encrypt_one(scheme, entry, content, game_name, read_original,
             if ext in (".png", ".jpg", ".jpeg"):
                 # PAD-1612: a Replace Images pick (or a hand edit) re-saved
                 # bigger than the slot is squeezed down, then padded on
-                target = len(_d3(original, f1, entry.path, game_name))
+                target = len(_d3(original, f1, entry.path, game_name,
+                                 plain=plain))
                 fitted = fit_picture_to_size(content, target, ext, log=log)
             elif ext in _PINNED_VIDEO_EXTS:
-                orig_content = _d3(original, f1, entry.path, game_name)
+                orig_content = _d3(original, f1, entry.path, game_name,
+                                   plain=plain)
                 fitted = fit_video_to_size(content, len(orig_content),
                                            entry.path, original=orig_content,
                                            log=log, cancel_cb=cancel_cb)
@@ -1504,7 +1509,7 @@ def _encrypt_one(scheme, entry, content, game_name, read_original,
                     ) from e
                 raise
             out = reencrypt_asset(original, fitted, entry.path, game_name,
-                                  filler_size=f1)
+                                  filler_size=f1, plain=plain)
             written = fitted
             note_pad += (f", refitted from {len(content)} to "
                          f"{len(fitted)} bytes to match the slot")
@@ -1981,6 +1986,15 @@ def _output_space_shortfall(image_path, out_dir, replaced=None):
         return None
     need = int(size * _OUTPUT_ROOM_MARGIN)
     return (need, free) if free < need else None
+
+
+def _engine_disk_free():
+    """Free bytes on the Mac drive Docker keeps its files on; None unknown."""
+    try:
+        from ...webui import multiboot_docker
+        return shutil.disk_usage(multiboot_docker.engine_disk_dir()).free
+    except Exception:                                       # noqa: BLE001
+        return None
 
 
 _XORRISO_NO_ROOM = re.compile(
@@ -2640,26 +2654,44 @@ class DecryptionPipeline(HasFeed):
 
     # --- The kept copy of the unpacked game (PAD-2328) ---
 
+    @property
+    def _in_container(self):
+        """The tools run in Docker on a Mac, which sees the Mac's files only
+        through the folders it was given."""
+        return getattr(self.executor, "shares_host_tmp", False)
+
     def _kept_game_cmd(self, verb, *more):
         """tools/jjp_emu/jjpstore.py's command line for this ISO, or None
         where nothing is kept."""
-        from .executor import DockerExecutor
-        # parity: on a Mac the toolbox container and its /var/tmp go when the
-        # app closes, so there is no place there that keeps a game.
-        if isinstance(self.executor, DockerExecutor) or not self._is_iso():
+        if not self._is_iso():
             return None
         tool = os.path.join(tools_dir(), "jjpstore.py")
         if not os.path.isfile(tool):
             return None
+        if self._in_container:       # the app's own folder is not in the container
+            shared = os.path.join(self.executor.host_tmp_dir(), "jjpstore.py")
+            shutil.copyfile(tool, shared)
+            tool = shared
         words = ["python3", self.executor.to_exec_path(tool), verb,
                  "--iso", self.executor.to_exec_path(self.image_path)]
         return " ".join(shlex.quote(str(w)) for w in words + list(more))
 
     def _kept_game_room(self):
-        """``--spare`` (and ``--room`` where Windows' own disk is the limit):
-        the free space a run must still have next to the kept game."""
-        room = space_keeper.wsl_room()
-        return (["--spare", str(space_keeper.FLOOR_BYTES)]
+        """``--spare`` (and ``--room`` where the computer's own disk is the
+        limit): the free space a run must still have next to the kept game."""
+        spare = space_keeper.FLOOR_BYTES
+        if self._in_container:
+            # On a Mac the working files, the kept game and usually the new
+            # ISO all grow the one drive (PAD-2452).
+            room = _engine_disk_free()
+            try:
+                spare += int(os.path.getsize(self.image_path)
+                             * _OUTPUT_ROOM_MARGIN)
+            except OSError:
+                pass
+        else:
+            room = space_keeper.wsl_room()
+        return (["--spare", str(spare)]
                 + (["--room", str(max(0, int(room)))] if room is not None else []))
 
     def _run_kept_game(self, verb, desc):
@@ -4397,6 +4429,90 @@ class DecryptionPipeline(HasFeed):
             timeout=timeout,
         )
 
+    def _debugfs_script_cmd(self, commands, writable=False):
+        """The shell command that runs several debugfs commands in ONE
+        debugfs, for where it runs through the executor.
+
+        Each trip into the container or WSL costs more than the debugfs work
+        itself, so a file's commands go together (PAD-2452)."""
+        lines = " ".join("'" + c.replace("'", "'\\''") + "'" for c in commands)
+        return (f"printf '%s\\n' {lines} | debugfs {'-w ' if writable else ''}"
+                f"-f - '{self._wsl_img}' 2>&1")
+
+    def _debugfs_replace_file(self, path, data, meta, name):
+        """Put *data* in place of the file *path* inside the image, with the
+        mode and owner in *meta* (see :meth:`_debugfs_inode_meta`).
+
+        *name* is this file's own scratch name.  Raises CommandError when the
+        file did not land whole: debugfs itself exits 0 on most failures, so
+        that is read off what it printed and the stat that follows.
+        """
+        perms, uid, gid = meta or (0o644, 0, 0)
+        staging = f"{self._debugfs_tmp}/{name}"
+        host_file = None
+        before = ""
+        native = getattr(self, '_native_debugfs_path', None)
+        if native:
+            with open(staging, "wb") as fh:
+                fh.write(data)
+        elif self._in_container:
+            fd, host_file = tempfile.mkstemp(
+                prefix="jjp_debugfs_", suffix=".bin",
+                dir=self.executor.host_tmp_dir())
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+            staging = self.executor.to_exec_path(host_file)
+        else:
+            import base64 as _b64
+            text = _b64.b64encode(data).decode()
+            if len(text) > 30000:
+                with tempfile.NamedTemporaryFile(
+                    mode='w', suffix='.b64', delete=False,
+                    dir=self.executor.host_tmp_dir(),
+                ) as tf:
+                    tf.write(text)
+                    host_file = tf.name
+                before = (f"base64 -d '{self.executor.to_exec_path(host_file)}'"
+                          f" > '{staging}' && ")
+            else:
+                before = f"echo '{text}' | base64 -d > '{staging}' && "
+
+        # debugfs builds a fresh inode from the staging file, so the
+        # original's mode (file-type bits included) and owner go back on it.
+        commands = [f'rm "{path}"', f'write "{staging}" "{path}"',
+                    f'sif "{path}" mode 0{0o100000 | perms:o}',
+                    f'sif "{path}" uid {uid}', f'sif "{path}" gid {gid}']
+        try:
+            if native:
+                for command in commands[:2]:
+                    out = self._debugfs_run(command, writable=True, timeout=120)
+                stat_out = self._debugfs_run(f'stat "{path}"', timeout=15)
+                self._debugfs_restore_inode_meta(
+                    path, meta, self._parse_inode_meta(stat_out))
+                out += stat_out
+            else:
+                script = self._debugfs_script_cmd(
+                    commands + [f'stat "{path}"'], writable=True)
+                out = self.executor.run(
+                    f"( {before}{script}; rc=$?; rm -f '{staging}'; exit $rc )",
+                    timeout=240)
+        finally:
+            for leftover in (staging if native else None, host_file):
+                try:
+                    if leftover:
+                        os.unlink(leftover)
+                except OSError:
+                    pass
+        self._original_memo = None
+
+        said = [line for line in out.splitlines() if line.startswith("write: ")]
+        size = re.search(r'Size:\s*(\d+)', out)
+        if said or not size or int(size.group(1)) != len(data):
+            why = (said[0] if said else
+                   "the file is not there after writing it" if not size else
+                   f"expected {len(data)} bytes, got {size.group(1)}")
+            raise CommandError(f'debugfs write "{path}"', 0, why)
+
     def _debugfs_inode_meta(self, path):
         """Read (permission bits, uid, gid) for a file inside the image.
 
@@ -4876,9 +4992,30 @@ class ModPipeline(DecryptionPipeline):
             replaced = os.path.join(self.assets_folder, f"{base}_modified.iso")
         short = _output_space_shortfall(self.image_path, self.assets_folder,
                                         replaced)
+        if short and self._in_container and self._free_kept_games():
+            short = _output_space_shortfall(self.image_path,
+                                            self.assets_folder, replaced)
         if short:
             raise PipelineError("Scan", _no_room_message(*short,
                                                          self.assets_folder))
+
+    def _free_kept_games(self):
+        """Delete the unpacked games kept on a Mac when the new image needs
+        their room (PAD-2452).  True when there were any."""
+        try:
+            if self.executor.kept_games_bytes() is None:
+                return False
+            before = _engine_disk_free()
+            self.executor.delete_kept_games()
+        except Exception:                                   # noqa: BLE001
+            return False
+        self.log("Deleted the unpacked games kept from earlier runs, to make "
+                 "room for the new image.", "info")
+        for _ in range(20):         # Docker hands the room back a little later
+            if self.cancelled or (_engine_disk_free() or 0) > (before or 0):
+                break
+            time.sleep(0.5)
+        return True
 
     # --- Phase 0: Scan ---
 
@@ -6931,24 +7068,58 @@ class StandaloneModPipeline(ModPipeline):
         """
         import base64 as _b64
 
+        return self._debugfs_read_file(image_file_path, timeout)[0]
+
+    def _debugfs_read_file(self, image_file_path, timeout=120):
+        """``(contents, stat output)`` of a file in the image, in one trip."""
+        import base64 as _b64
+
         dump_path = f"{self._debugfs_tmp}/dumped_file"
-        self._debugfs_run(
-            f'dump "{image_file_path}" "{dump_path}"',
-            timeout=timeout,
-        )
+        stat = f'stat "{image_file_path}"'
         if getattr(self, '_native_debugfs_path', None):
+            self._debugfs_run(f'dump "{image_file_path}" "{dump_path}"',
+                              timeout=timeout)
             try:
                 with open(dump_path, "rb") as fh:
-                    return fh.read()
+                    data = fh.read()
             finally:
                 try:
                     os.unlink(dump_path)
                 except OSError:
                     pass
-        enc_b64 = self.executor.run(
-            f"base64 '{dump_path}'", timeout=timeout).strip()
-        self.executor.run(f"rm -f '{dump_path}'", timeout=5)
-        return _b64.b64decode(enc_b64)
+            return data, self._debugfs_run(stat, timeout=15)
+
+        if self._in_container:
+            import uuid as _uuid
+            # A name of its own each time: the Mac's file sharing may still
+            # hold the last file read under a name used before.
+            host_file = os.path.join(
+                self.executor.host_tmp_dir(),
+                f"jjp_debugfs_{_uuid.uuid4().hex}.out")
+            dump_path = self.executor.to_exec_path(host_file)
+            try:
+                said = self.executor.run(self._debugfs_script_cmd(
+                    [f'dump "{image_file_path}" "{dump_path}"', stat]),
+                    timeout=timeout)
+                try:
+                    with open(host_file, "rb") as fh:
+                        return fh.read(), said
+                except FileNotFoundError as e:
+                    raise CommandError(f'debugfs dump "{image_file_path}"', 0,
+                                       said.strip()) from e
+            finally:
+                try:
+                    os.unlink(host_file)
+                except OSError:
+                    pass
+
+        script = self._debugfs_script_cmd(
+            [f'dump "{image_file_path}" "{dump_path}"', stat])
+        said, _, text = self.executor.run(
+            f"( {script}; echo; echo PAD-DUMPED; base64 '{dump_path}'; rc=$?; "
+            f"rm -f '{dump_path}'; exit $rc )",
+            timeout=timeout).partition("\nPAD-DUMPED\n")
+        return _b64.b64decode(text.strip()), said
 
     # ---- Phase 2: Prepare (was Mount) ----
 
@@ -7093,16 +7264,29 @@ class StandaloneModPipeline(ModPipeline):
         return content
 
     def _read_original_encrypted(self, entry, mp=None):
-        """The asset's bytes as they sit on the image, still encrypted."""
+        """The asset's bytes as they sit on the image, still encrypted.
+
+        The last one read is remembered until something is written: the
+        format check, the rebuild and the CRC check all ask for the same file.
+        """
         if hasattr(self, '_wsl_img') and self._wsl_img:
             # debugfs path — read directly from unmounted image
-            return self._debugfs_dump_file(entry.path, timeout=120)
+            return self._original_and_stat(entry.path)[0]
         # mounted path fallback
         import base64 as _b64
         orig_path = f"{mp}{entry.path}"
         enc_b64 = self.executor.run(
             f"base64 '{orig_path}'", timeout=120).strip()
         return _b64.b64decode(enc_b64)
+
+    def _original_and_stat(self, path):
+        """``(bytes, stat output)`` of a file in the image, remembered."""
+        key = (self._wsl_img, path)
+        memo = getattr(self, '_original_memo', None)
+        if memo is None or memo[0] != key:
+            memo = self._original_memo = (
+                key, self._debugfs_read_file(path, timeout=120))
+        return memo[1]
 
     def _decrypt_original(self, orig_enc, entry):
         """Decrypt an original asset with the cipher THIS image uses.
@@ -7794,9 +7978,14 @@ class StandaloneModPipeline(ModPipeline):
                     content, entry, None, rel_path)
 
             # Warn if file size differs from original (any file type)
+            orig_stat = ""
             try:
-                orig_stat = self._debugfs_run(
-                    f'stat "{entry.path}"', timeout=15)
+                # Scheme 3 rebuilds the file around the original, so that is
+                # read here, stat and all.  Scheme 2 only needs the stat.
+                orig_stat = (
+                    self._original_and_stat(entry.path)[1]
+                    if scheme == SCHEME_V3 else
+                    self._debugfs_run(f'stat "{entry.path}"', timeout=15))
                 m = _re.search(r'Size:\s*(\d+)', orig_stat)
                 if m:
                     orig_enc_size = int(m.group(1))
@@ -7878,93 +8067,12 @@ class StandaloneModPipeline(ModPipeline):
                 fail += 1
                 continue
 
-            # Stage encrypted file, then write into image via debugfs
             import hashlib as _hl
-            staging = f"{self._debugfs_tmp}/enc_{i:05d}.bin"
-            expected_size = len(encrypted)
-            _step = "init"
             try:
-                native = getattr(self, '_native_debugfs_path', None)
-                if native:
-                    # Native mode: write binary directly to local temp file
-                    _step = f"write binary to {staging}"
-                    with open(staging, "wb") as sf:
-                        sf.write(encrypted)
-                    actual_size = os.path.getsize(staging)
-                else:
-                    # Docker/WSL mode: stage via base64
-                    import base64 as _b64
-                    enc_b64 = _b64.b64encode(encrypted).decode()
-                    if len(enc_b64) > 30000:
-                        _tmp_dir = self.executor.host_tmp_dir()
-                        _step = f"tempfile in {_tmp_dir}"
-                        with tempfile.NamedTemporaryFile(
-                            mode='w', suffix='.b64', delete=False,
-                            dir=_tmp_dir,
-                        ) as tf:
-                            tf.write(enc_b64)
-                            tmp_win = tf.name
-                        wsl_tmp = self.executor.to_exec_path(tmp_win)
-                        _step = f"base64 decode {tmp_win} -> {staging}"
-                        try:
-                            self.executor.run(
-                                f"base64 -d '{wsl_tmp}' > '{staging}'",
-                                timeout=60)
-                        finally:
-                            os.unlink(tmp_win)
-                    else:
-                        _step = (f"echo base64 ({len(enc_b64)} chars) "
-                                 f"-> {staging}")
-                        self.executor.run(
-                            f"echo '{enc_b64}' | base64 -d > '{staging}'",
-                            timeout=30)
-
-                    # Verify staging file size
-                    _step = f"stat {staging}"
-                    actual_size = int(self.executor.run(
-                        f"stat -c%s '{staging}'", timeout=5).strip())
-
-                if actual_size != expected_size:
-                    self.log(
-                        f"[FAIL] {rel_path} (staging size mismatch: "
-                        f"expected {expected_size}, got {actual_size})",
-                        "error")
-                    fail += 1
-                    continue
-
-                # Remove old file from image, write new one via debugfs.
-                # debugfs builds a fresh inode from the staging file, so
-                # grab the original's mode/ownership first and put it back.
-                _step = f"debugfs stat {entry.path} (metadata)"
-                meta = self._debugfs_inode_meta(entry.path)
-                _step = f"debugfs rm {entry.path}"
-                self._debugfs_run(
-                    f'rm "{entry.path}"', writable=True, timeout=30)
-                _step = f"debugfs write {staging} -> {entry.path}"
-                self._debugfs_run(
-                    f'write "{staging}" "{entry.path}"',
-                    writable=True, timeout=120)
+                self._debugfs_replace_file(
+                    entry.path, encrypted, self._parse_inode_meta(orig_stat),
+                    f"enc_{i:05d}.bin")
                 self._note_sent(entry.path)  # PAD-1587: the build's Send record
-
-                # One stat serves both jobs: confirm the size landed, and
-                # tell the metadata restore which fields actually need
-                # touching (usually none).
-                _step = f"debugfs stat {entry.path}"
-                stat_out = self._debugfs_run(
-                    f'stat "{entry.path}"', timeout=15)
-                _step = f"debugfs sif {entry.path} (metadata)"
-                self._debugfs_restore_inode_meta(
-                    entry.path, meta, self._parse_inode_meta(stat_out))
-                m = _re.search(r'Size:\s*(\d+)', stat_out)
-                if m:
-                    disk_size = int(m.group(1))
-                    if disk_size != expected_size:
-                        self.log(
-                            f"[FAIL] {rel_path} (debugfs size mismatch: "
-                            f"expected {expected_size}, got {disk_size})",
-                            "error")
-                        fail += 1
-                        continue
 
                 self.log(f"[VERIFY OK] {rel_path}", "success")
                 if hasattr(self, '_file_tree_cb'):
@@ -7983,8 +8091,7 @@ class StandaloneModPipeline(ModPipeline):
                         'content_len': len(written),
                     }
             except (CommandError, OSError) as e:
-                self.log(f"[FAIL] {rel_path} (write failed at step "
-                         f"'{_step}': {e})", "error")
+                self.log(f"[FAIL] {rel_path} (write failed: {e})", "error")
                 fail += 1
 
             self.on_progress(i + 1, total, f"ok={ok} fail={fail}")
@@ -8016,7 +8123,6 @@ class StandaloneModPipeline(ModPipeline):
         filesystem and are not listed in fl.dat, so no CRC forgery is needed.
         """
         import os
-        import base64 as _b64
 
         total = len(system_files)
         self.log(f"Writing {total} system file(s) (no encryption)...", "info")
@@ -8035,46 +8141,14 @@ class StandaloneModPipeline(ModPipeline):
 
             self.log(f"  System file: {fs_path} ({len(content)} bytes)", "info")
 
-            # Stage file, then write via debugfs
-            staging = f"{self._debugfs_tmp}/sys_{i:05d}.bin"
             try:
-                native = getattr(self, '_native_debugfs_path', None)
-                if native:
-                    with open(staging, "wb") as sf:
-                        sf.write(content)
-                else:
-                    enc_b64 = _b64.b64encode(content).decode()
-                    if len(enc_b64) > 30000:
-                        with tempfile.NamedTemporaryFile(
-                            mode='w', suffix='.b64', delete=False,
-                            dir=self.executor.host_tmp_dir(),
-                        ) as tf:
-                            tf.write(enc_b64)
-                            tmp_win = tf.name
-                        wsl_tmp = self.executor.to_exec_path(tmp_win)
-                        try:
-                            self.executor.run(
-                                f"base64 -d '{wsl_tmp}' > '{staging}'",
-                                timeout=60)
-                        finally:
-                            os.unlink(tmp_win)
-                    else:
-                        self.executor.run(
-                            f"echo '{enc_b64}' | base64 -d > '{staging}'",
-                            timeout=30)
-
-                # Write into image via debugfs, keeping the original mode
-                # and ownership: these files are part of the OS, and one
-                # that comes back non-executable can stop the machine
-                # booting (see _debugfs_inode_meta).
+                # Keeping the original mode and ownership: these files are
+                # part of the OS, and one that comes back non-executable can
+                # stop the machine booting (see _debugfs_inode_meta).
                 meta = self._debugfs_inode_meta(fs_path)
-                self._debugfs_run(
-                    f'rm "{fs_path}"', writable=True, timeout=30)
-                self._debugfs_run(
-                    f'write "{staging}" "{fs_path}"',
-                    writable=True, timeout=120)
+                self._debugfs_replace_file(fs_path, content, meta,
+                                           f"sys_{i:05d}.bin")
                 self._note_sent(fs_path)  # PAD-1587: the build's Send record
-                self._debugfs_restore_inode_meta(fs_path, meta)
                 if meta:
                     perms, uid, gid = meta
                     self.log(f"    kept mode {perms:04o} owner {uid}:{gid}",
@@ -10760,11 +10834,15 @@ class DirectSSDModPipeline(StandaloneModPipeline):
         from .crypto_v3 import SCHEME_V3
         game_name = self.game_name or ""
 
+        last_read = [None, b""]          # the CRC check asks for it again
+
         def _read_original(entry):
             import base64 as _b64r
-            out = self.executor.run(
-                f"base64 -w0 '{mp}{entry.path}'", timeout=180)
-            return _b64r.b64decode(out.strip())
+            if last_read[0] != entry.path:
+                out = self.executor.run(
+                    f"base64 -w0 '{mp}{entry.path}'", timeout=180)
+                last_read[:] = [entry.path, _b64r.b64decode(out.strip())]
+            return last_read[1]
 
         scheme = _detect_write_scheme(entries, _read_original, game_name,
                                       self.log)

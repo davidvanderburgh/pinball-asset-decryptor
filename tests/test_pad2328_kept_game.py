@@ -350,9 +350,21 @@ def test_a_kept_game_that_will_not_mount_is_not_used_twice(monkeypatch):
     assert ex.did(" drop ") and not p._take_kept_game()
 
 
-def test_the_mac_toolbox_keeps_nothing(monkeypatch):
-    p = _write(monkeypatch, DockerExecutor.__new__(DockerExecutor))
-    assert p._kept_game_cmd("take") is None
+def test_the_mac_toolbox_keeps_the_game(monkeypatch, tmp_path):
+    """PAD-2452: the tool goes through the shared folder (the app's own is
+    not in the container), and the Mac's own drive is the limit."""
+    ex = DockerExecutor.__new__(DockerExecutor)
+    monkeypatch.setattr(ex, "_cache_dir", lambda: str(tmp_path), raising=False)
+    monkeypatch.setattr(ex, "to_exec_path", lambda f: "/x/" + os.path.basename(f), raising=False)
+    monkeypatch.setattr(P, "_engine_disk_free", lambda: 33 * GB)
+    p = _write(monkeypatch, ex)
+    iso = tmp_path / "Wonka.iso"
+    iso.write_bytes(b"x" * 1000)
+    p.image_path = str(iso)
+    cmd = p._kept_game_cmd("take", *p._kept_game_room())
+    assert cmd.startswith("python3 /x/jjpstore.py take --iso /x/Wonka.iso")
+    assert (tmp_path / "jjpstore.py").is_file()
+    assert cmd.endswith("--spare %d --room %d" % (sk.FLOOR_BYTES + 1010, 33 * GB))
 
 
 def test_the_changed_working_copy_goes_after_a_write(monkeypatch):

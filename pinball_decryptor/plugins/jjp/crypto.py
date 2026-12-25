@@ -138,22 +138,131 @@ class PRNG:
 
 # ---------- XOR encrypt/decrypt ----------
 
+#: Below this many bytes the plain loop is used: setting up the numpy lanes
+#: costs more than it saves.
+_FAST_MIN_BYTES = 32 * 1024
+
+#: Words each numpy lane makes.  A file is cut into lanes of this many words
+#: and every lane is stepped at once.
+_LANE_WORDS = 256
+
+#: s2 and s3 together are a multiply-with-carry generator: the 122-bit number
+#: t = (s2 << 64) | s3 goes to t * _MWC_A mod _MWC_P each step.
+_MWC_A = (1 << 58) + 1
+_MWC_P = (_MWC_A << 64) - 1
+
+_LANE_JUMP = None        # what moves a state on by _LANE_WORDS steps
+_NUMPY = None            # the module, False when there is none
+
+
+def _numpy():
+    """numpy, or None.  Optional: this file is also deployed flat into WSL."""
+    global _NUMPY
+    if _NUMPY is None:
+        try:
+            import numpy
+            _NUMPY = numpy
+        except Exception:
+            _NUMPY = False
+    return _NUMPY or None
+
+
+def _lane_jump():
+    """(LCG multiplier, LCG addend, xorshift byte tables, MWC multiplier),
+    each worth _LANE_WORDS steps of :meth:`PRNG.rand64`."""
+    global _LANE_JUMP
+    if _LANE_JUMP is None:
+        mult = pow(LCG_MULT, _LANE_WORDS, M)
+        add = 0
+        for _ in range(_LANE_WORDS):
+            add = (add * LCG_MULT + LCG_ADD) & M64
+        # Xorshift is linear over bits, so the jump of a value is the XOR of
+        # the jumps of its bits; one 256-entry table per byte of it.
+        basis = []
+        for bit in range(64):
+            v = 1 << bit
+            for _ in range(_LANE_WORDS):
+                v = _xorshift64(v)
+            basis.append(v)
+        tables = []
+        for byte in range(8):
+            t = [0] * 256
+            for v in range(1, 256):
+                low = v & -v
+                t[v] = t[v ^ low] ^ basis[8 * byte + low.bit_length() - 1]
+            tables.append(t)
+        _LANE_JUMP = (mult, add, tables, pow(_MWC_A, _LANE_WORDS, _MWC_P))
+    return _LANE_JUMP
+
+
+def _xor_keystream_numpy(data, prng, np):
+    """:func:`xor_keystream` with every lane of the keystream made at once."""
+    length = len(data)
+    n_words = (length + 7) >> 3
+    full, rest = divmod(n_words, _LANE_WORDS)
+    lanes = full + (1 if rest else 0)
+    mult, add, (t0, t1, t2, t3, t4, t5, t6, t7), mwc = _lane_jump()
+
+    s0, s1, t = prng.s0, prng.s1, (prng.s2 << 64) | prng.s3
+    a0, a1, a2, a3 = [], [], [], []
+    end = None
+    for lane in range(lanes + 1):
+        if lane == full:                 # where the last word leaves off
+            end = (s0, s1, t >> 64, t & M64)
+        if lane == lanes:
+            break
+        a0.append(s0)
+        a1.append(s1)
+        a2.append(t >> 64)
+        a3.append(t & M64)
+        s0 = (s0 * mult + add) & M64
+        s1 = (t0[s1 & 255] ^ t1[s1 >> 8 & 255] ^ t2[s1 >> 16 & 255]
+              ^ t3[s1 >> 24 & 255] ^ t4[s1 >> 32 & 255]
+              ^ t5[s1 >> 40 & 255] ^ t6[s1 >> 48 & 255] ^ t7[s1 >> 56])
+        t = t * mwc % _MWC_P
+
+    u64 = np.uint64
+    v0, v1, v2, v3 = (np.array(a, dtype=u64) for a in (a0, a1, a2, a3))
+    words = np.empty((_LANE_WORDS, lanes), dtype='<u8')
+    k58, k6, k13, k17, k43 = (u64(n) for n in (58, 6, 13, 17, 43))
+    lcg_mult, lcg_add = u64(LCG_MULT), u64(LCG_ADD)
+    for i in range(_LANE_WORDS):
+        # The same three updates as rand64, over whole arrays (uint64 wraps).
+        total = (v3 << k58) + v2 + v3
+        v2 = (v3 >> k6) + (total < v3)
+        v3 = total
+        v1 = v1 ^ (v1 << k13)
+        v1 ^= v1 >> k17
+        v1 ^= v1 << k43
+        v0 = v0 * lcg_mult + lcg_add
+        words[i] = v3 + v0 + v1
+    stream = words.T.reshape(-1).view(np.uint8)[:length]
+    out = np.bitwise_xor(np.frombuffer(data, dtype=np.uint8), stream)
+
+    prng.set_seeds(*end)
+    for _ in range(rest):
+        prng.rand64()
+    return out.tobytes()
+
+
 def xor_keystream(data, prng):
     """XOR data with PRNG keystream in little-endian byte order.
 
     This is symmetric: encrypt and decrypt are the same operation.
 
-    The keystream is generated 8 bytes (one rand64) at a time, packed in
-    one struct.pack call, then XORed against the whole buffer as a single
-    big integer.  This replaces a per-byte Python loop (which dominated
-    decrypt time on large graphics/audio files) with C-speed operations;
-    output is bit-for-bit identical.  rand64() itself is inherently serial,
-    so per-file parallelism (the decrypt pipeline) is the other half of the
-    speedup.
+    Anything past a few KB goes through numpy when it is there: each part of
+    the generator can be jumped ahead, so the keystream is cut into lanes that
+    are all stepped together (PAD-2452).  Otherwise it is made 8 bytes (one
+    rand64) at a time and XORed as a single big integer.  The bytes, and the
+    state *prng* is left in, are the same either way.
     """
     length = len(data)
     if length == 0:
         return b''
+    if length >= _FAST_MIN_BYTES and prng.s2 <= S2_MASK:
+        np = _numpy()
+        if np is not None:
+            return _xor_keystream_numpy(data, prng, np)
     n_words = (length + 7) >> 3
     rand64 = prng.rand64
     keystream = struct.pack('<%dQ' % n_words,
@@ -255,12 +364,7 @@ def crc32_buf(data):
 
 def _crc32_partial(data):
     """CRC32 internal state (NOT finalized with XOR)."""
-    _ensure_crc_tables()
-    crc = 0xFFFFFFFF
-    tab = _CRC32_TAB
-    for b in data:
-        crc = (crc >> 8) ^ tab[(crc ^ b) & 0xFF]
-    return crc
+    return zlib.crc32(data) ^ 0xFFFFFFFF
 
 
 def _crc32_unstep(state_after, byte):
@@ -270,64 +374,61 @@ def _crc32_unstep(state_after, byte):
     return ((state_after ^ _CRC32_TAB[idx]) << 8) | (idx ^ byte)
 
 
+#: _CRC32_BACK[k] takes the CRC state back over 2**k zero bytes: 32 columns,
+#: one per bit of the state.  Filled in as longer buffers need it.
+_CRC32_BACK = []
+
+
+def _crc32_apply(columns, state):
+    out = 0
+    while state:
+        low = state & -state
+        out ^= columns[low.bit_length() - 1]
+        state ^= low
+    return out
+
+
+def _crc32_back(k):
+    while len(_CRC32_BACK) <= k:
+        if not _CRC32_BACK:
+            _CRC32_BACK.append([_crc32_unstep(1 << i, 0) for i in range(32)])
+        else:
+            last = _CRC32_BACK[-1]
+            _CRC32_BACK.append([_crc32_apply(last, c) for c in last])
+    return _CRC32_BACK[k]
+
+
 def _crc32_reverse(state_after, data):
-    """Reverse CRC32 through a buffer (last byte to first)."""
-    _ensure_crc_tables()
-    sa = state_after
-    tab = _CRC32_TAB
-    rev = _CRC32_REV
-    for i in range(len(data) - 1, -1, -1):
-        idx = rev[sa >> 24]
-        sa = ((sa ^ tab[idx]) << 8) | (idx ^ data[i])
-    return sa
+    """The CRC32 internal state before *data*, given the one after it.
+
+    The state is linear: running *data* from state s gives (s carried over
+    len(data) zero bytes) XOR (*data* run from state 0).  So take the second
+    part out and carry the rest back, a power of two bytes at a time.
+    """
+    state = (state_after ^ zlib.crc32(data, 0xFFFFFFFF) ^ 0xFFFFFFFF)
+    n, k = len(data), 0
+    while n:
+        if n & 1:
+            state = _crc32_apply(_crc32_back(k), state)
+        n >>= 1
+        k += 1
+    return state
 
 
 def _crc32_forge_4bytes(start, target):
-    """Find 4 bytes that transform CRC32 internal state from start to target.
+    """The 4 bytes that take the CRC32 internal state from start to target.
 
-    Uses meet-in-the-middle: forward 2 bytes, backward 2 bytes, match.
-    Returns 4 bytes or None if not found.
+    There is always exactly one answer: the bytes are XORed into the state,
+    so it is what the state must be before 4 zero bytes, XOR *start*.
     """
-    _ensure_crc_tables()
-    tab = _CRC32_TAB
-    rev = _CRC32_REV
-
-    # Forward: enumerate (b0, b1) -> s2
-    forward = {}
-    for b0 in range(256):
-        s1 = (start >> 8) ^ tab[(start ^ b0) & 0xFF]
-        for b1 in range(256):
-            s2 = (s1 >> 8) ^ tab[(s1 ^ b1) & 0xFF]
-            forward[s2] = (b0, b1)
-
-    # Backward: reverse 2 steps from target
-    idx3 = rev[target >> 24]
-    s3_hi = (target ^ tab[idx3]) << 8
-
-    for s3lo in range(256):
-        s3 = (s3_hi | s3lo) & 0xFFFFFFFF
-        idx2 = rev[s3 >> 24]
-        s2_hi = (s3 ^ tab[idx2]) << 8
-
-        for s2lo in range(256):
-            s2 = (s2_hi | s2lo) & 0xFFFFFFFF
-            if s2 in forward:
-                b0, b1 = forward[s2]
-                b2 = s2lo ^ idx2
-                b3 = s3lo ^ idx3
-                return bytes([b0, b1, b2, b3])
-
-    return None
+    return (_crc32_reverse(target, bytes(4)) ^ start).to_bytes(4, 'little')
 
 
 def crc32_forge_suffix(content, target_crc):
     """Find 4 bytes to append to content so CRC32(content + 4bytes) = target_crc."""
     state = _crc32_partial(content)
     target_internal = target_crc ^ 0xFFFFFFFF
-    result = _crc32_forge_4bytes(state, target_internal)
-    if result is None:
-        raise ValueError(f"CRC32 forge failed for target {target_crc:#010x}")
-    return result
+    return _crc32_forge_4bytes(state, target_internal)
 
 
 # ---------- Filler size detection (dongle-free) ----------

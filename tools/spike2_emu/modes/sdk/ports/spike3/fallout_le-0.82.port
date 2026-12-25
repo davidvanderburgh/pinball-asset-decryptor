@@ -723,7 +723,6 @@ value stock_slot_lit      29
 value stock_field         0x30
 value stock_shot_arg      1
 value stock_factor_arg    2
-rule 0   0x01901aa8 @0x066b9308 Vault
 rule 1   0x018f7a48 @0x066b7930 Deathclaw Multiball 1
 rule 2   0x018f85f8 @0x066b79d8 Deathclaw Multiball 2
 rule 3   0x018f9190 @0x066b7a88 Deathclaw Multiball 3

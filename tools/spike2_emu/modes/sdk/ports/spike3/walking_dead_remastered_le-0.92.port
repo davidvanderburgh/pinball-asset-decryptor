@@ -628,6 +628,7 @@ value start_menu_secs_at       600
 # PAD-2379: the game's own modes (spike3_c_modes, from the game program)
 # gmode_start: starts it. It runs while its flag is up, its process is there, or its byte is set (gmode_on).
 # gmode_light / gmode_lit: what the start asks to be lit first. gmode_arg / gmode_obj: what it is called with
+# gmode_left: how many the player still has to collect first (a byte per player, 0 lets it start)
 text  gmode_name_1  Bicycle Girl
 site  gmode_start_1  0x001c09d0 0xa9bd53f3 0x528004e0
 value gmode_proc_1  194

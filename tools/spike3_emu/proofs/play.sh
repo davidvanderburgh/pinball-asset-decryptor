@@ -279,15 +279,25 @@ practice)   # PAD-2141 (MENU_FOLDER + MENU_PICK: one of the game's own modes und
   grep -aE "practice|start a mode|PRACTICE" $L | grep -av "row found\|armed\|waits in\|a pick is" | cut -c1-200 | tail -24 ;;
 startall)   # PAD-2379 (MODE_LIST="rule 1|gmode 4|...", s3shots.py writes it): every mode of the game's the port lists,
   # started one after another in this one game by its own start (startmode.go), SHOT_SW pressed before and in each
+  # MODE_RETRY=1: a mode turned away (a longer one still runs) is asked for once more in a new game
   ask() { local p; for p in $(pgrep -x game); do [ "$(readlink /proc/$p/root)" = "/var/tmp/pad-s3/slot$SLOT/root" ] || continue
       echo "$1" > "/tmp/startall.$SLOT"
       nsenter -t "$p" -m -- cp "/tmp/startall.$SLOT" "/var/tmp/pad-s3/slot$SLOT/root/connectivity/dump/startmode.go"; return; done; echo "[play] no game process"; }
   [ -n "${SHOT_SW:-}" ] && { echo "[play] $SHOT_SW before any mode"; $P sw "$SLOT" "$SHOT_SW"; sleep 3; grep -a "game mode shot sounds: switch" $L | tail -1; }
   IFS='|' read -r -a ml <<< "$MODE_LIST"; ok=0
-  for m in "${ml[@]}"; do
-    n0=$(grep -ac "start a mode: .* \(not \)\?started" $L); ask "$m"
+  start1() { local n0 k; n0=$(grep -ac "start a mode: .* \(not \)\?started" $L); ask "$1"
     for k in $(seq 1 24); do [ "$(grep -ac "start a mode: .* \(not \)\?started" $L)" -gt "$n0" ] && break; sleep 0.5; done
-    ln=$(grep -a "start a mode: .* \(not \)\?started" $L | tail -1); [ "$k" -lt 24 ] || ln="no answer"
+    ln=$(grep -a "start a mode: .* \(not \)\?started" $L | tail -1); [ "$k" -lt 24 ] || ln="no answer"; }
+  for m in "${ml[@]}"; do
+    start1 "$m"
+    if [ "${MODE_RETRY:-0}" = 1 ] && echo "$ln" | grep -q "not started"; then
+      over() { grep -a "in_game . -> ." $L | tail -1 | grep -q "$1"; }
+      for k in $(seq 1 6); do drain > /dev/null; sleep 9; over "1 -> 0" && break; plunge > /dev/null; sleep 3; done
+      for k in $(seq 1 8); do over "0 -> 1" && break
+        [ "$COINS" -gt 0 ] && $P coin "$SLOT" "$COINS" > /dev/null 2>&1; $P sw "$SLOT" "START BUTTON"; sleep 8
+        [ -n "$AFTER_START_SWS" ] && sws "$AFTER_START_SWS" 3; done
+      plunge > /dev/null; sleep 4; start1 "$m"; m="$m (new game)"
+    fi
     echo "[play] $m: ${ln#*start a mode: }" | cut -c1-200; echo "$ln" | grep -q " started (" && ok=$((ok+1))
     [ -n "${SHOT_SW:-}" ] && { sleep "${MODE_WAIT:-2}"; $P sw "$SLOT" "$SHOT_SW" > /dev/null; sleep 1; }
     pgrep -x game > /dev/null || { echo "[play] the game stopped"; break; }

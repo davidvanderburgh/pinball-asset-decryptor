@@ -38612,6 +38612,7 @@ static int s3rule_running(unsigned id)
  *   site  gmode_is_<n>      while this function (no arguments) says so
  *   value gmode_light_<n>   the game flag its start turns away without (the mode is lit), set first
  *   data  gmode_lit_<n>     the same as a byte per player
+ *   data  gmode_left_<n>    how many the player still has to collect first, a byte per player: 0 lets it start
  *   data  gmode_built_<n>   its object's construction guard (bit 0: built)
  *   value gmode_song_<n>    AC/DC: the song record its start plays, put in `data gmode_pick` (a word per player)
  * They are not `block_*` rows: block_arm hooks every start a port names there, to keep the mode from starting. */
@@ -38657,6 +38658,7 @@ static int gmode_start(unsigned n, const char **why)
         bits[id >> 3] |= (unsigned char)(1u << (id & 7));
     }
     if ((a = gmode_at("lit", n, 0)) != 0) *(volatile unsigned char *)(unsigned long)(a + p - 1) = 1;
+    if ((a = gmode_at("left", n, 0)) != 0) *(volatile unsigned char *)(unsigned long)(a + p - 1) = 0;
     if ((id = gmode_value("song", n)) >= 0) {
         if (!(a = data("gmode_pick"))) { *why = "this build's port does not say where the song is picked"; return 0; }
         ((volatile unsigned *)(unsigned long)a)[p - 1] = (unsigned)id;

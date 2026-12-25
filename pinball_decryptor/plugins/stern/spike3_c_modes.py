@@ -154,13 +154,32 @@ def _object(prog, start, calls_of):
     return dict(obj=obj, built=obj - 8, lit=lit, on=on) if lit and on else None
 
 
+def _left(prog, start):
+    """The address of player 1's "how many still to go" byte, when the first thing *start* asks is whether that count
+    is 0 (AC/DC's Album, Jam and Tour Multiball); else None."""
+    calls = _calls(prog, start)
+    if not calls:
+        return None
+    f = calls[0][1]
+    for va in range(f, min(prog.next_start(f), f + 60) - 24, 4):
+        page, add, less, at, load, test, no = (prog.word(va + 4 * i) or 0 for i in range(7))
+        if (page & 0x9F000000 == 0x90000000 and add & 0xFFC00000 == 0x91000000      # adrp + add: the object
+                and less == 0x51000400                                              # sub w0, w0, #1: the player
+                and at & 0xFFE0FC00 == 0x8B20C000                                   # add x0, xN, w0, sxtw
+                and load & 0xFFC003FF == 0x39400000                                 # ldrb w0, [x0, #n]
+                and test & 0xFF00001F == 0x34000000 and no == 0x52800000):          # cbz w0, on; else answer 0
+            obj = _const(prog, va + 8, add & 31)
+            return obj + ((load >> 10) & 0xFFF) if obj else None
+    return None
+
+
 def _is_code(prog, va):
     """Whether *va* is where a function begins (what a process maker is handed)."""
     return bool(va) and prog.in_text(va) and prog.func_start(va) == va
 
 
 def read(raw):
-    """``[mode]`` in the audits' order, each ``dict(key, name, start, flag|proc|on, light, arg, obj, built, lit)``.
+    """``[mode]`` in the audits' order, each ``dict(key, name, start, flag|proc|on, light, arg, obj, built, lit, left)``.
     Raises ValueError when the program is not a plain-C one."""
     from . import stock_scan64
     prog = stock_scan64.Program64(raw)
@@ -200,6 +219,9 @@ def read(raw):
             m.update(o)
         elif _takes_value(prog, f):
             m["arg"] = JACKPOT
+        left = _left(prog, f)
+        if left:
+            m["left"] = left
         out.append(m)
     return out
 
@@ -243,14 +265,15 @@ def port_lines(modes, word):
     """The port's rows for *modes*; *word(va)* reads the program (a ``site`` row carries its first two words)."""
     out = [BEGIN,
            "# gmode_start: starts it. It runs while its flag is up, its process is there, or its byte is set (gmode_on).",
-           "# gmode_light / gmode_lit: what the start asks to be lit first. gmode_arg / gmode_obj: what it is called with"]
+           "# gmode_light / gmode_lit: what the start asks to be lit first. gmode_arg / gmode_obj: what it is called with",
+           "# gmode_left: how many the player still has to collect first (a byte per player, 0 lets it start)"]
     for n, m in enumerate(modes, 1):
         out += ["text  gmode_name_%d  %s" % (n, m["name"]),
                 "site  gmode_start_%d  0x%08x 0x%08x 0x%08x" % (n, m["start"], word(m["start"]), word(m["start"] + 4))]
         for k in ("flag", "proc", "light", "arg"):
             if m.get(k) is not None:
                 out.append("value gmode_%s_%d  %d" % (k, n, m[k]))
-        for k in ("on", "obj", "built", "lit"):
+        for k in ("on", "obj", "built", "lit", "left"):
             if m.get(k) is not None:
                 out.append("data  gmode_%s_%d  0x%08x" % (k, n, m[k]))
     return out + [END]

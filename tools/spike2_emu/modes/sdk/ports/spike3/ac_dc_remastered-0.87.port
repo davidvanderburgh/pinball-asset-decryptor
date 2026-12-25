@@ -641,6 +641,7 @@ value hand_pick_first 1
 # PAD-2379: the game's own modes (spike3_c_modes, from the game program)
 # gmode_start: starts it. It runs while its flag is up, its process is there, or its byte is set (gmode_on).
 # gmode_light / gmode_lit: what the start asks to be lit first. gmode_arg / gmode_obj: what it is called with
+# gmode_left: how many the player still has to collect first (a byte per player, 0 lets it start)
 text  gmode_name_1  Super Combos
 site  gmode_start_1  0x0029f6a0 0x528004e0 0xa9bf7bf3
 value gmode_flag_1  39
@@ -665,12 +666,15 @@ value gmode_proc_7  230
 text  gmode_name_8  Tour Multiball
 site  gmode_start_8  0x00237730 0xa9be53f3 0xf9000ffe
 value gmode_flag_8  51
+data  gmode_left_8  0x045eb018
 text  gmode_name_9  Jam Multiball
 site  gmode_start_9  0x00232980 0xa9be53f3 0xf9000ffe
 value gmode_flag_9  52
+data  gmode_left_9  0x045eaaa8
 text  gmode_name_10  Album Multiball
 site  gmode_start_10  0x0022b9a0 0xa9be53f3 0xf9000ffe
 value gmode_flag_10  53
+data  gmode_left_10  0x045ea558
 # PAD-2379 end
 # PAD-2379: AC/DC's songs (tools/spike3_emu/acdc_songs.py, from the game program)
 # gmode_start puts the record (gmode_song) in the player's word of gmode_pick and begins the picked

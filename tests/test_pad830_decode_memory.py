@@ -60,7 +60,7 @@ def test_decode_workers_held_to_the_memory_there_is(monkeypatch):
     assert "3 sound decoder(s)" in lines[0]
     lines.clear()
     monkeypatch.setattr(P, "commit_room", lambda: None)     # Linux, macOS
-    assert E._decode_workers("img", lambda m, lvl="info": lines.append(m)) == 8
+    assert E._decode_workers("img", lambda m, lvl="info": lines.append(m)) == 14
     assert lines == []
 
 

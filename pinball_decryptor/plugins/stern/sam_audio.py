@@ -127,17 +127,86 @@ def _bank(data):
 
 
 def _write_pcm(path, pcm, rate):
-    """Write the WAV; returns its bytes."""
+    """Write *pcm* (an int16 array, or its bytes) as a WAV; returns the WAV's
+    bytes."""
     tmp, whole = path + ".part", io.BytesIO()
     with wave.open(whole, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(rate)
-        w.writeframes(pcm.tobytes())
+        w.writeframes(pcm if isinstance(pcm, bytes) else pcm.tobytes())
     with open(_lp(tmp), "wb") as f:
         f.write(whole.getbuffer())
     os.replace(_lp(tmp), _lp(path))
     return whole.getvalue()
+
+
+#: Processes a SAM extract decodes its sounds across, at most, and how many
+#: seconds of sound make starting them worth it (one core decodes about five
+#: minutes of it a second).
+DECODERS = 8
+WORTH_SHARING = 600.0
+_DECODER_COMMIT = 200 << 20     # what one of them takes of the memory
+
+
+def _parts(data, samples):
+    """*samples* cut out of the game file, for :func:`_decode_parts`."""
+    return [(s.kind, s.count, bytes(data[s.data_offset:s.data_offset + s.data_size]))
+            for s in samples]
+
+
+def _decode_parts(parts):
+    """The PCM of :func:`_parts`, joined.  Runs in a decoder process."""
+    return b"".join(raw if kind == 0 else
+                    sam_sound.decode_adpcm(raw, count).tobytes()
+                    for kind, count, raw in parts)
+
+
+def _decoders(seconds):
+    """How many processes to decode *seconds* of sound across (1: this one)."""
+    from .spike2.parallel import decode_cores, emulators_that_fit
+    if seconds < WORTH_SHARING:
+        return 1
+    return emulators_that_fit(_DECODER_COMMIT, min(decode_cores(), DECODERS))
+
+
+def _decoded(rels, parts, workers, check):
+    """``(rel, pcm)`` of each of *rels* as it is decoded (``parts(rel)``:
+    :func:`_parts`), across *workers* processes.  *rels* is only read a little
+    ahead, so a sound somebody asks for meanwhile still goes first.  Processes
+    that cannot start or that die leave the rest to this one."""
+    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+    from concurrent.futures.process import BrokenProcessPool
+    rels, going, again = iter(rels), {}, []
+    if workers > 1:
+        import multiprocessing as mp
+        pool = ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn"))
+        try:
+            while True:
+                while len(going) < 2 * workers:
+                    rel = next(rels, None)
+                    if rel is None:
+                        break
+                    again.append(rel)       # until it is known to be under way
+                    going[pool.submit(_decode_parts, parts(rel))] = rel
+                    again.pop()
+                if not going:
+                    return
+                if check():
+                    raise SamAudioCancelled("cancelled")
+                for f in wait(going, timeout=0.25,
+                              return_when=FIRST_COMPLETED).done:
+                    pcm = f.result()
+                    yield going.pop(f), pcm
+        except (BrokenProcessPool, OSError):
+            again += going.values()
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+    for some in (again, rels):
+        for rel in some:
+            if check():
+                raise SamAudioCancelled("cancelled")
+            yield rel, _decode_parts(parts(rel))
 
 
 def _write_wav(path, data, sample):
@@ -218,16 +287,14 @@ def extract_all(path, output_dir, log=None, progress=None, cancel=None,
     os.makedirs(os.path.join(output_dir, "audio"), exist_ok=True)
     if found:
         os.makedirs(os.path.join(output_dir, SONG_DIR), exist_ok=True)
-    #: {rel: (kept name, seconds, what writes it to a path and returns its bytes)}, the songs last
+    #: {rel: (kept name, seconds, the samples it is made of)}, the songs last
     jobs = {"audio/" + wav_name(i, s, duration_names):
-            ("s%d" % i, s.seconds, lambda to, s=s: _write_wav(to, data, s))
+            ("s%d" % i, s.seconds, [s])
             for i, s in enumerate(bank.samples)}
     for k, song in enumerate(found, 1):
         jobs[SONG_DIR + "/" + song_name(k, song)] = (
             "song%d" % k, song.seconds(bank),
-            lambda to, song=song: _write_pcm(
-                to, _song_pcm(data, bank, song),
-                bank.samples[song.pieces[0]].rate))
+            [bank.samples[p] for p in song.pieces])
     feed.begin()
     feed.expect("audio", [(rel, job[1], 0) for rel, job in jobs.items()])
     keep, through = SamSounds(data) if sound_store.enabled() else None, False
@@ -240,12 +307,15 @@ def extract_all(path, output_dir, log=None, progress=None, cancel=None,
             copied = _keep_first(keep, need, jobs, output_dir, log, progress,
                                  check, feed)
         left, total = [rel for rel in jobs if rel not in copied], len(jobs)
-        for i, rel in enumerate(feed.in_order(left, lambda rel: rel),
-                                len(copied) + 1):
+        for i, (rel, pcm) in enumerate(
+                _decoded(feed.in_order(left, lambda rel: rel),
+                         lambda rel: _parts(data, jobs[rel][2]),
+                         _decoders(sum(jobs[rel][1] for rel in left)), check),
+                len(copied) + 1):
             if check():
                 raise SamAudioCancelled("cancelled")
-            name, _secs, write = jobs[rel]
-            wav = write(_out(output_dir, rel))
+            name, _secs, samples = jobs[rel]
+            wav = _write_pcm(_out(output_dir, rel), pcm, samples[0].rate)
             if keep:
                 keep.add(name, wav)
             feed.landed(rel, final=True)

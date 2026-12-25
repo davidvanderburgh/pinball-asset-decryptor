@@ -98,6 +98,8 @@ The **?** in the top bar opens the tips for the tab you are on.
 - **Is it the right card?** For a Stern Spike 2 card the page shows what
   the machine shows as it starts: the game's loading screen, or a
   multi-boot card's menu.
+- **A multi-boot from any maker** shows its boot menu and names its games
+  here. The Multi-boot tab loads it, and My machines names the games on its row.
 - **Card details** lists firmware, edition, games, asset counts and
   partitions. **Copy** is for bug reports.
 - **Official release** (Stern Spike 2) says whether the card is Stern's

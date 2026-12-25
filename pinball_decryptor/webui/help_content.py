@@ -3747,6 +3747,15 @@ HELP_CONTENT = {
          "- That Linux ffmpeg is not the one this app puts on your PATH. Missing, "
          "everything else works but clips do not; the run checks first and names "
          "the package."),
+        ("Play with a game controller", [
+            "Plug in a controller, or turn on a Bluetooth one, and start the emulator. The **Game controller** "
+            "card says when it is found. It works whichever window is in front.\n\n"
+            "- **Triggers and bumpers** are the flippers, **A** launches the ball, **X** is the Action button.\n"
+            "- **Start** starts a game and **Back** inserts a coin.\n"
+            "- The **D-pad** hits the slingshots and a pop bumper, and drains the ball.\n"
+            "- **Change buttons…** lets every button do something else, from any shot this game has.\n"
+            "- **Rumble** shakes the controller when a coil fires and while the shaker motor runs. On Windows only "
+            "Xbox controllers, and ones that act as one, can rumble."]),
         ("The virtual playfield", [
             "A second window beside the game draws the machine's playfield, every "
             "insert lit live and every switch clickable: click one and the game reacts "

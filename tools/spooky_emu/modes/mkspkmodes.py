@@ -139,6 +139,7 @@ KEYS = collections.OrderedDict([
     ("sound_channel", ("fanfare", "fx", "speech", "music")),
     ("music", "sound_file"), ("picture", "picture_file"), ("picture_at", "box"),
     ("video", "video_file"), ("video_at", "box"), ("video_loop", ("yes", "no")),
+    ("video_end", "video_file"), ("video_end_at", "box"), ("sound_by_mode", "sound_by_mode"),   # PAD-2492
     # PAD-1508: Spike 2's rules (JJP's keys, MODES.md "Spike 2's rules"); penalty runs where the
     # game's own score call takes points away
     ("shot_points", "shot_points"), ("points_ladder", ("fixed", "rising")), ("end_shots", "switches"),
@@ -237,7 +238,7 @@ MEDIA = {
     "proc": {"sound_file": ("ogg", "wav"), "picture_file": ("png", "jpg", "jpeg"), "video_file": ("mp4",)},
     "freewpc": {"sound_file": ("ogg", "wav"), "picture_file": ("png", "jpg", "jpeg"), "video_file": ("mp4",)},
 }
-MEDIA_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music", "picture", "video")
+MEDIA_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music", "picture", "video", "video_end")
 #: title.cfg: every mode's defaults (the panel), and the title it is for; coil_holds = on lets the
 #: title's modes hold coils (after a look at it on the machine, as on JJP)
 TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "off")),
@@ -311,8 +312,10 @@ CANNOT = (                                       # parity: each row says what th
      "the game's sound chip lowers the music by itself and does not tell a mode when a callout ends"),
     (("music_duck",), lambda p: p.get("screen") == "apiav",
      "the game's video player plays the sounds and does not tell a mode when a callout ends"),
-    (("video_mode",), lambda p: p.get("screen") == "apiav",
-     "a video mode draws every frame itself, and the game's video player only takes pictures, clips and text"),
+    (("video_end", "video_end_at"), lambda p: engine(p) == "pinheck",
+     "its display is run by a chip of its own that plays only the clips on the card"),       # PAD-2492
+    (("video_end", "video_end_at"), lambda p: p.get("screen") in NO_MEDIA_SCREENS,
+     "its Unity player shows the game's own clips by name only"),
     (("hud",), lambda p: engine(p) == "pinheck",
      "a mode there only writes its own lines of text and never covers the score"),
     (("hud",), lambda p: p.get("screen") in NO_MEDIA_SCREENS,
@@ -788,6 +791,8 @@ def check_value(kind, v, port):
         if "." in v and v.rsplit(".", 1)[1].lower() in MJ.MEDIA_EXTS["sound_file"] + ("mp3",):
             return check_value("sound_file", v, port)
         return check_value("sound", v, port)
+    if kind == "sound_by_mode":                   # PAD-2492
+        return MJ.by_mode_value_problem(v, lambda k, s: check_value(k, s, port))
     if kind in ("sound_file", "picture_file", "video_file"):
         exts = media_exts(port, kind)
         what = {"sound_file": "sound", "picture_file": "picture", "video_file": "video"}[kind]
@@ -1153,7 +1158,7 @@ def check_modes(mode_dir, port=None, blocks=True):
             problems.append("%s: combo_seconds must be %d-60%s" % (fn, lo, " (0: no time limit)" if lo == 0 else ""))
         for k in MEDIA_KEYS:
             v = m.get(k, "")
-            if v and "." in v and "/" not in v and (k in ("music", "picture", "video") or
+            if v and "." in v and "/" not in v and (k in ("music", "picture", "video", "video_end") or
                                                    v.rsplit(".", 1)[1].lower() in ("ogg", "wav", "mp3")) \
                     and not os.path.isfile(os.path.join(mode_dir, v)):
                 problems.append("%s: %s = %s, but there is no %s in the mode folder" % (fn, k, v, v))
@@ -1439,7 +1444,8 @@ def pad_files(mode_dir, port, watch=None):
                 if n not in sent:
                     sent.add(n)
                     out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
-        for v in [m.get(k, "") for k in MEDIA_KEYS] + board_pictures(m):      # PAD-2367: the progress board's
+        for v in ([m.get(k, "") for k in MEDIA_KEYS] + board_pictures(m) +
+                  [s for _n, _k, s in MJ.by_mode_lines(m)]):      # PAD-2367: the progress board's
             if v and v not in sent and os.path.isfile(os.path.join(mode_dir, v)):
                 sent.add(v)
                 out.append(("modes/" + v, os.path.join(mode_dir, v), 0o644))

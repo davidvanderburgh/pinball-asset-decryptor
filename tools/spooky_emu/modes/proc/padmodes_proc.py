@@ -3199,7 +3199,7 @@ def _attract_class(base):
 # ============================================================================ the mode files
 #: keys a mode file may give on several lines (PAD-1508), newline-joined as mkjjpmodes.py reads them
 REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "penalty": 8, "attract_item": 16, "online": 8, "practice_row": 128,
-              "progress": 32, "setting": 16}                # online: PAD-2137; progress, setting: PAD-2367
+              "progress": 32, "setting": 16, "sound_by_mode": 16}   # online: PAD-2137; progress, setting: PAD-2367; the last: PAD-2492
 
 
 def parse(text, into=None):
@@ -3459,7 +3459,27 @@ def lamps_coils_balls(game, fn, m, cfg):
     m["picture_at"] = box(cfg.get("picture_at"))
     m["video_at"] = box(cfg.get("video_at"))
     m["video_loop"] = (cfg.get("video_loop") or "yes") != "no"
+    m["video_end"] = cfg.get("video_end", "")               # PAD-2492: the clip after the mode has ended
+    m["video_end_at"] = box(cfg.get("video_end_at") or cfg.get("video_at"))
+    m["by_mode"] = by_mode(fn, cfg)
     m.update(media_layers=None, music_on=False)
+
+
+BY_MODE_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music")
+END_CLIP_MAX = 30.0         # PAD-2492: the longest a clip after a mode stays up
+
+
+def by_mode(fn, cfg):
+    """PAD-2492: sound_by_mode, {music mode: {which sound: its file or game sound}}."""
+    out = {}
+    for ln in _lines(cfg, "sound_by_mode"):
+        w = ln.split(None, 2)
+        n = to_int(w[0], 0) if w else 0
+        if len(w) < 3 or not 2 <= n <= SND_MAX or w[1] not in BY_MODE_KEYS:
+            log("%s: sound_by_mode %s: not a music mode (2 to %d), a sound and its file; skipped" % (fn, ln, SND_MAX))
+            continue
+        out.setdefault(n, {})[w[1]] = w[2].strip()
+    return out
 
 
 SOUND_EXTS = ("ogg", "wav", "mp3")
@@ -3618,6 +3638,7 @@ def _runtime_class(base):
             self.layer = None
             self.feed = [0, 0.0]            # PAD-2375: balls still to serve for the plunger, since
             self.pad_video = None           # PAD-1675: the video mode playing, if one is
+            self.end_clip = None            # PAD-2492: the clip after a mode, (mode, its layer, when it goes)
             # PAD-1675: while a video mode plays, its three buttons are its own: the game never sees them (Start
             # would add a player, a flipper button changes the game's lanes)
             vb = []
@@ -4389,6 +4410,13 @@ def _runtime_class(base):
             m["left"] = float(m["seconds"])
             if m.get("blocks") is not None:        # PAD-2039: a run starts with its own title and music
                 m["title"], m["music"] = m["title0"], m["music0"]
+            self.pad_end_clip_off("a mode started")            # PAD-2492
+            if m.get("by_mode"):                               # PAD-2492: the music mode in use as it starts
+                m["by_now"] = m["by_mode"].get(SND["mode"], {}) if snd_rows_on() else {}
+                m["music"] = m["by_now"].get("music") or m["cfg"].get("music", "")
+                if m["by_now"]:
+                    log("%s: music mode %d: %s" % (m["name"], SND["mode"], ", ".join(
+                        "%s %s" % kv for kv in sorted(m["by_now"].items()))))
             m["run_player"], m["run_at"] = _player_index(self.game), time.time()     # PAD-2293
             log("%s: STARTED (%s)%s" % (m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends",
                                         (" for side %d, start %d this game" % (self.pad_side(), m["runs_game"]))
@@ -4552,6 +4580,7 @@ def _runtime_class(base):
             self.pad_lamps(m, False)
             self.pad_music(m, False)
             self.pad_media(m, False)
+            self.pad_end_clip(m)                   # PAD-2492
             self.pad_unhold(m)
             if m.get("ball_save") and not m.get("mb_balls"):
                 self.pad_ball_save_off(m)
@@ -4648,6 +4677,9 @@ def _runtime_class(base):
                     held = m.get("held")
                     if held and now >= held[1]:
                         self.pad_unhold(m)
+                if self.end_clip is not None and now >= self.end_clip[2]:    # PAD-2492: it has played
+                    self.pad_end_clip_off("it has played")
+                    self.pad_draw()
                 if self.co_banner_until and now >= self.co_banner_until:     # PAD-2137: the banner's 4 s are up
                     self.pad_draw()
                 if any(m.get("prog_until") for m in self.pad_modes):         # PAD-2367: a progress board comes or goes
@@ -4937,7 +4969,7 @@ def _runtime_class(base):
 
         # ------------------------------------------------------------ sounds
         def pad_sound(self, m, key, name=None):
-            name = m["cfg"].get(key, "") if name is None else name
+            name = ((m.get("by_now") or {}).get(key) or m["cfg"].get(key, "")) if name is None else name
             if not name:
                 return
             if is_file(name):
@@ -5062,9 +5094,7 @@ def _runtime_class(base):
                 log("%s: the game's score stays in view (hud): the screen's %d %d %d %d is the mode's" % ((m["name"],) + free))
             if m.get("video"):
                 try:
-                    v = dmd.MovieLayer(opaque=False, hold=True, repeat=m["video_loop"],
-                                       movie_file_path=os.path.join(m["dir"], m["video"]))
-                    out.append(self._pad_place(dmd, v, box(m["video_at"]), sw, sh, v.get_width(), v.get_height()))
+                    out.append(self._pad_movie(dmd, os.path.join(m["dir"], m["video"]), m["video_loop"], box(m["video_at"])))
                     log("%s: video %s on the screen at %s%s" % (m["name"], m["video"], m["video_at"],
                                                               ", looped" if m["video_loop"] else ", once"))
                 except Exception:
@@ -5080,6 +5110,35 @@ def _runtime_class(base):
                 except Exception:
                     log("%s: picture %s failed: %s" % (m["name"], m["picture"], traceback.format_exc()))
             m["media_layers"] = out or None
+
+        def _pad_movie(self, dmd, path, loop, at):
+            v = dmd.MovieLayer(opaque=False, hold=True, repeat=loop, movie_file_path=path)
+            sw, sh = _display_size(self.game)[0], _display_size(self.game)[1]
+            return self._pad_place(dmd, v, at, sw, sh, v.get_width(), v.get_height())
+
+        # PAD-2492: the clip a mode plays once it has ended, until it is over, END_CLIP_MAX, or another of ours starts
+        def pad_end_clip(self, m):
+            if not m.get("video_end") or unity_client(self.game) is not None:
+                return
+            self.pad_end_clip_off("another one starts")
+            path = os.path.join(m["dir"], m["video_end"])
+            try:
+                dmd = AV.dmd_of(self.game)
+                free = MX.hud_free(self.pad_title.get("hud_at")) if m.get("hud") else None
+                layer = self._pad_movie(dmd, path, False, MX.hud_box(m["video_end_at"], free) if free else m["video_end_at"])
+                secs = getattr(dmd, "movie_secs", lambda p: AV.movie_facts(p)[2])(path)
+            except Exception:
+                log("%s: video_end %s failed: %s" % (m["name"], m["video_end"], traceback.format_exc()))
+                return
+            secs = min(secs, END_CLIP_MAX) if secs > 0 else END_CLIP_MAX
+            self.end_clip = (m, layer, time.time() + secs)
+            log("%s: video %s on the screen after its end, %.1f s" % (m["name"], m["video_end"], secs))
+
+        def pad_end_clip_off(self, why):
+            if self.end_clip is None:
+                return
+            log("%s: the clip after its end is off the screen (%s)" % (self.end_clip[0]["name"], why))
+            self.end_clip = None
 
         def _pad_place(self, dmd, layer, at, sw, sh, w, h, frame=None):
             """Fitted in the box (x y w h, percent of the screen), its shape kept, centred."""
@@ -5134,6 +5193,12 @@ def _runtime_class(base):
                             self.layer = panel_layer(self.game, fake, -1)
                     return
                 self.co_banner_until, self.panel_key = 0.0, None
+            if self.end_clip is not None and (m is None or not m["running"]):     # PAD-2492
+                if self.panel_key != ("end", self.end_clip[0]["file"]):
+                    self.panel_key = ("end", self.end_clip[0]["file"])
+                    self.layer = AV.dmd_of(self.game).GroupedLayer(_display_size(self.game)[0], _display_size(self.game)[1],
+                                                                   [self.end_clip[1]], opaque=False)
+                return
             board = self.pad_board_up()                     # PAD-2367
             if board is not None:
                 key = ("board", board["file"], tuple(sorted(board["all_got"].get(self.pad_side_key(), ()))))

@@ -456,6 +456,136 @@ def _run_worker(src, tmp, library, model, progress, cancel):
                      % (proc.returncode, " " + tail[0] if tail else ""))
 
 
+# ----------------------------------------------- the model without its last step
+#: The model ends by turning a spectrum back into sound, done the slow way (a
+#: 4096-point transform as a plain multiplication, and thousands of small steps
+#: around it).  :func:`_to_sound` does the same with numpy (PAD-2334).  These
+#: two values are what goes into that step: the spectrum, and the sound of the
+#: model's other half, which is added to it.
+SPECTRUM = (b"/Reshape_8_output_0", (1, 4, 2, 2, 2048, 336))
+WAVE = (b"/Add_4_output_0", (1, 4, 2, SEGMENT))
+
+
+def _varint(b, i):
+    v = shift = 0
+    while True:
+        c = b[i]
+        i += 1
+        v |= (c & 127) << shift
+        if c < 128:
+            return v, i
+        shift += 7
+
+
+def _fields(b, i, end):
+    """``(number, start, body, end)`` of each field of a protobuf message."""
+    while i < end:
+        start = i
+        tag, i = _varint(b, i)
+        kind = tag & 7
+        if kind == 2:
+            n, body = _varint(b, i)
+            i = body + n
+        elif kind == 0:
+            body = i
+            _v, i = _varint(b, i)
+        elif kind in (1, 5):
+            body = i
+            i += 8 if kind == 1 else 4
+        else:
+            raise ValueError("not an ONNX file")
+        if i > end:
+            raise ValueError("cut short")
+        yield tag >> 3, start, body, i
+
+
+def _field(number, body):
+    def _enc(v):
+        out = bytearray()
+        while v > 127:
+            out.append(v & 127 | 128)
+            v >>= 7
+        return bytes(out + bytes([v]))
+    if isinstance(body, int):
+        return _enc(number << 3) + _enc(body)
+    return _enc(number << 3 | 2) + _enc(len(body)) + body
+
+
+def ending_at(model, outputs):
+    """The ONNX file *model* (bytes) as a smaller one that ends at *outputs*
+    (``(name, shape)``, float32), without the steps and weights only its old
+    outputs needed."""
+    b = memoryview(model)
+    # ModelProto.graph = 7; GraphProto: node 1, initializer 5, output 12,
+    # value_info 13; NodeProto: input 1, output 2; TensorProto.name = 8
+    graphs = [f for f in _fields(b, 0, len(b)) if f[0] == 7]
+    if len(graphs) != 1:
+        raise ValueError("not an ONNX file")
+    _n, start, body, end = graphs[0]
+    parts = list(_fields(b, body, end))
+    need = {name for name, _shape in outputs}
+    made, keep = set(), set()
+    for number, at, s, e in reversed(parts):    # a step follows its inputs
+        if number != 1:
+            continue
+        names = {1: set(), 2: set()}
+        for k, _a, ks, ke in _fields(b, s, e):
+            if k in names:
+                names[k].add(bytes(b[ks:ke]))
+        if names[2] & need:
+            keep.add(at)
+            made |= names[2]
+            need |= names[1]
+    if not all(name in made for name, _shape in outputs):
+        raise ValueError("a different model")
+    out = []
+    for number, at, s, e in parts:
+        if number in (12, 13) or number == 1 and at not in keep:
+            continue
+        if number == 5 and not any(
+                k == 8 and bytes(b[ks:ke]) in need
+                for k, _a, ks, ke in _fields(b, s, e)):
+            continue
+        out.append(b[at:e])
+    for name, shape in outputs:
+        dims = b"".join(_field(1, _field(1, d)) for d in shape)
+        kind = _field(1, _field(1, 1) + _field(2, dims))
+        out.append(_field(12, _field(1, name) + _field(2, kind)))
+    return b"".join([b[:start], _field(7, b"".join(out)), b[end:]])
+
+
+def _to_sound(z):
+    """The model's own last step: *z* (channels, real/imaginary, 2048, 336)
+    as sound, (channels, SEGMENT)."""
+    import numpy as np
+    size, hop, frames = 4096, 1024, 340
+    window = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(size) / size)
+    total = (frames - 1) * hop + size
+    s = np.zeros((len(z), frames, size // 2 + 1), np.complex64)
+    s[:, 2:338, :2048] = (z[:, 0] + 1j * z[:, 1]).swapaxes(1, 2)
+    parts = (np.fft.irfft(s, size) * (window * 64)).astype(np.float32)
+    y = np.zeros((len(z), total), np.float32)
+    weight = np.zeros(total)
+    for i in range(frames):
+        y[:, i * hop:i * hop + size] += parts[:, i]
+        weight[i * hop:i * hop + size] += window ** 2
+    a = 3 * hop + size // 8
+    return y[:, a:a + SEGMENT] / weight[a:a + SEGMENT].astype(np.float32)
+
+
+def _open_model(library, model):
+    """The model ready to run: without its slow last step, or as it is should
+    that not work."""
+    try:
+        with open(model, "rb") as f:
+            short = ending_at(f.read(), (SPECTRUM, WAVE))
+        ort = _Ort(library, short, _threads())
+        ort.short = True
+        return ort
+    except (OSError, ValueError, IndexError, RuntimeError):
+        return _Ort(library, model, _threads())
+
+
 # ------------------------------------------------------------------ the helper
 class _Ort:
     """The few onnxruntime calls a run needs, through its C interface.
@@ -464,11 +594,15 @@ class _Ort:
     are positions in it (onnxruntime_c_api.h, API version 23)."""
 
     VERSION = 23
-    AT = {"message": 2, "env": 3, "session": 7, "run": 9, "options": 10,
+    AT = {"message": 2, "env": 3, "session": 7, "bytes": 8, "run": 9, "options": 10,
           "no_arena": 19, "threads": 24, "tensor": 49, "data": 51,
           "memory": 69, "free_status": 93, "free_value": 96}
 
+    #: The model is the one :func:`ending_at` made.
+    short = False
+
     def __init__(self, library, model, threads):
+        """*model* is a path, or the file's bytes."""
         import ctypes as C
         self.C = C
         self.lib = C.CDLL(library)
@@ -485,12 +619,16 @@ class _Ort:
         self._call("options", (P,), C.byref(options))
         self._call("threads", (P, I), options, threads)
         self._call("no_arena", (P,), options)
-        if os.name == "nt":
-            path, kind = model, C.c_wchar_p
+        if isinstance(model, bytes):
+            self._call("bytes", (P, C.c_char_p, C.c_size_t, P, P), self.env,
+                       model, len(model), options, C.byref(self.session))
         else:
-            path, kind = os.fsencode(model), C.c_char_p
-        self._call("session", (P, kind, P, P), self.env, path, options,
-                   C.byref(self.session))
+            if os.name == "nt":
+                path, kind = model, C.c_wchar_p
+            else:
+                path, kind = os.fsencode(model), C.c_char_p
+            self._call("session", (P, kind, P, P), self.env, path, options,
+                       C.byref(self.session))
         # OrtDeviceAllocator, OrtMemTypeDefault
         self._call("memory", (I, I, P), 0, 0, C.byref(self.memory))
 
@@ -511,7 +649,12 @@ class _Ort:
     def infer(self, name, x, out, shape):
         """Run the model on *x* (float32 or int64) as input *name*; its
         output *out* as float32 of *shape*."""
+        return self.infer_all(name, x, [(out, shape)])[0]
+
+    def infer_all(self, name, x, wanted):
+        """:meth:`infer` for several outputs, ``(name, shape)`` each."""
         import numpy as np
+        count = len(wanted)
         C, P, N = self.C, self.C.c_void_p, self.C.c_size_t
         x = np.ascontiguousarray(x)
         kind = {"float32": 1, "int64": 7}[x.dtype.name]
@@ -520,26 +663,34 @@ class _Ort:
         self._call("tensor", (P, P, N, P, N, C.c_int, P), self.memory,
                    x.ctypes.data, x.nbytes, C.cast(dims, P), x.ndim, kind,
                    C.byref(value))
-        outs = (P * 1)()
+        outs = (P * count)()
         try:
             self._call("run", (P, P, P, P, N, P, N, P), self.session, None,
                        C.cast((C.c_char_p * 1)(name), P),
                        C.cast((P * 1)(value), P), 1,
-                       C.cast((C.c_char_p * 1)(out), P), 1,
+                       C.cast((C.c_char_p * count)(*[w[0] for w in wanted]),
+                              P), count,
                        C.cast(outs, P))
-            data = P()
-            self._call("data", (P, P), outs[0], C.byref(data))
-            return np.ctypeslib.as_array(
-                C.cast(data, C.POINTER(C.c_float)), shape).copy()
+            got = []
+            for value_out, (_name, shape) in zip(outs, wanted):
+                data = P()
+                self._call("data", (P, P), value_out, C.byref(data))
+                got.append(np.ctypeslib.as_array(
+                    C.cast(data, C.POINTER(C.c_float)), shape).copy())
+            return got
         finally:
             self._free("free_value", value)
-            if outs[0]:
-                self._free("free_value", outs[0])
+            for value_out in outs:
+                if value_out:
+                    self._free("free_value", value_out)
 
     def vocals(self, mix):
         """The vocals of one segment: float32 (2, SEGMENT) in and out."""
         import numpy as np
         x = np.ascontiguousarray(mix[None], np.float32)
+        if self.short:
+            z, wave_part = self.infer_all(b"mix", x, [SPECTRUM, WAVE])
+            return _to_sound(z[0, VOCALS]) + wave_part[0, VOCALS]
         return self.infer(b"mix", x, b"stems", (4, 2, x.shape[2]))[VOCALS]
 
 
@@ -703,7 +854,7 @@ def worker_main(argv):
         except OSError:
             pass
     try:
-        ort = _Ort(library, model, _threads())
+        ort = _open_model(library, model)
         _say({"at": 0})
         split_files(ort.vocals, src, tmp, _say)
     except SplitError as e:

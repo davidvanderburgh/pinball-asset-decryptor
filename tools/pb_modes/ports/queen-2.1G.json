@@ -3482,5 +3482,37 @@
   "explode_from_vuk": 88,
   "poster": 90,
   "one_vision_jackpot": 91
+ },
+ "stock": {
+  "modes": {
+   "album": {"points": ["42c362"]},
+   "autograph": {"points": ["42bc8c", "42bea6", "42c083"]},
+   "bottomlane": {"points": ["42abf2", "42ad78", "42ad95", "42adcc", "42ae08"], "shots_off": ["left_outlane", "right_outlane", "left_inlane", "right_inlane"]},
+   "championmb": {"points": ["43392e", "4339b3", "4339ff"]},
+   "combo": {"points": ["42a41e", "42a540", "42a5e9", "42a652"]},
+   "eb": {"points": ["43d080"], "shots_off": ["right_ramp_made", "captive_ball", "right_orbit_top", "left_ramp_made", "guitar_target_high", "right_pop_bumper", "left_pop_bumper", "guitar_target_middle", "guitar_target_low", "left_orbit_bottom", "bottom_pop_bumper", "right_standup", "bass_g", "bass_d", "bass_a", "bass_e", "piano_white_4", "piano_black_3", "piano_white_3", "piano_black_2", "piano_white_2", "piano_black_1", "piano_white_1", "left_inlane", "right_inlane"]},
+   "encore": {"points": ["43112d", "431180", "4311c4"], "shots_off": ["right_outlane"]},
+   "frenzy": {"points": ["42dcfb", "42dec6", "42e0d7"], "shots_off": ["right_standup"]},
+   "guitarlock": {"shots_off": ["guitar_lock_3", "guitar_lock_2", "guitar_lock_1", "right_orbit_bottom"]},
+   "hunter": {"points": ["432daa"]},
+   "instrument": {"points": ["42ce65", "42cec1", "42cf18", "42cf6f", "42d05e", "42d1a6", "42d214", "42d2a5", "42d30e", "42d322", "42d392", "42d453", "42d506", "42d5b3"], "shots_off": ["guitar_exit", "right_inlane"]},
+   "left_spinner": {"shots_off": ["left_spinner"]},
+   "magic": {"points": ["42b0ea"]},
+   "poster": {"points": ["42c58f"]},
+   "redmb": {"points": ["4325a8"], "shots_off": ["guitar_exit"]},
+   "roadie": {"points": ["431555", "4315ba"]},
+   "singledrop": {"points": ["427ab8"], "shots_off": ["center_drop_target", "left_drop_target", "right_drop_target"]},
+   "skill_shot": {"points": ["43ccd7"]},
+   "song": {"points": ["42eb1e", "42ef67", "42f3da", "42fdb2", "42fed2", "430264", "4302ef", "4307bd", "430816"], "shots_off": ["launch_lane_upper", "right_sling", "left_sling"]},
+   "special": {"points": ["41c002"]},
+   "stage_set": {"points": ["433311"]},
+   "super_pops": {"points": ["43b03b", "43b150"]},
+   "super_skill_shot": {"points": ["43cd50"]},
+   "super_spinner": {"points": ["42c7ee", "42c8d1", "42cc01"]},
+   "toplane": {"points": ["42a9b9", "42aa21", "42aa4e"], "shots_off": ["top_lane_1", "top_lane_2", "top_lane_3"]},
+   "upf": {"shots_off": ["captive_ball", "guitar_target_high", "guitar_target_middle", "right_orbit_middle", "guitar_target_low", "guitar_exit", "right_inlane"]},
+   "wembley": {"points": ["431ab4", "431c72"], "shots_off": ["right_ramp_made", "left_ramp_made"]}
+  },
+  "calls": {"last": "8b4cf1", "award_calls": ["407135", "407178", "40736a"], "set": {"piano_black_1": ["41c318"], "right_standup": ["41c54d"], "piano_white_4": ["41c57b"], "left_pop_bumper": ["41c6c8"], "guitar_target_low": ["41c741"], "guitar_target_high": ["41cb4a"], "right_ramp_made": ["41cc04"], "piano_black_3": ["41cd28"], "left_inlane": ["41cd40"], "left_ramp_made": ["41cdae"], "bass_e": ["41cddf"], "piano_black_2": ["41cdf6"], "bottom_pop_bumper": ["41cf6e"], "bass_a": ["41d0c3"], "bass_d": ["41d5e5"], "right_orbit_top": ["41d622"], "right_inlane": ["41d84b"], "piano_white_1": ["41da93"], "bass_g": ["41dd1b"], "left_orbit_bottom": ["41df9d"], "piano_white_3": ["41e709"], "piano_white_2": ["41e811"], "captive_ball": ["41ed35"], "right_pop_bumper": ["41f6d3"], "guitar_target_middle": ["41f6ea"]}, "direct": {"bottomlane": {"right_outlane": ["41e836"], "left_outlane": ["41f2c8"]}, "encore": {"right_outlane": ["41e844"]}, "guitarlock": {"guitar_lock_3": ["41c564"], "guitar_lock_2": ["41c6f6"], "guitar_lock_1": ["41cf9d"], "right_orbit_bottom": ["41cfc2"]}, "instrument": {"right_inlane": ["41d875"], "guitar_exit": ["41d8d7"]}, "left_spinner": {"left_spinner": ["41cd97"]}, "redmb": {"guitar_exit": ["41d8e5"]}, "singledrop": {"right_drop_target": ["41d338"], "center_drop_target": ["41f2df"], "left_drop_target": ["41f674"]}, "song": {"right_sling": ["41c5a1"], "launch_lane_upper": ["41d35e"], "left_sling": ["41dfc2"]}, "toplane": {"top_lane_3": ["41d079"], "top_lane_2": ["41d58c"], "top_lane_1": ["41e6e8"]}, "upf": {"right_orbit_middle": ["41c72a"], "guitar_target_low": ["41c74f"], "guitar_target_high": ["41cb58"], "right_inlane": ["41d867"], "guitar_exit": ["41d8c9"], "captive_ball": ["41ed43"], "guitar_target_middle": ["41f6f8"]}}, "gate": {"bottomlane": ["41d2bc", "41d5ce"], "eb": ["426f51"], "frenzy": ["41dd70", "41df2d"], "wembley": ["41cd65", "41f295"]}}
  }
 }

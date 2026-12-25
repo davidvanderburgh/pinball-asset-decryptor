@@ -345,7 +345,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, Li
         self._clear_preview()
         self._m_reset()
         self._u_reset()
-        from ...core import video_sizes
+        from ...core import film_draft, video_sizes
         try:
             note = (mfr.video_length_note() or "").strip()
         except Exception:                                   # noqa: BLE001
@@ -360,6 +360,7 @@ class VideoTab(FilmDraftMixin, ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, Li
             quality_report=bool(getattr(caps, "video_quality_report", False)),
             best_supported=bool(getattr(caps, "video_source_search", False)),
             best_size=video_sizes.frame_cost(mfr) is not None,         # PAD-2440
+            film_drafts=film_draft.offered(mfr),                       # PAD-2468
             full_frame=None,
             # parity: Video extras (scenes, modes, themes) read the Stern game program
             stern=getattr(mfr, "key", "") == "stern",

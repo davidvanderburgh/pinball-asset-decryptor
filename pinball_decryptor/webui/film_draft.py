@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ..core import clip_cut, film_draft, picture_search, song_draft, video
 from ..core.audio import detect_audio_info
 from ..core.video_slots import pristine_slot
-from . import video_helpers as vh
+from . import compat, video_helpers as vh
 from .tabs.base import rpc
 from .video_undo import undoable
 
@@ -69,9 +69,6 @@ class FilmDraftMixin:
     def _fd_show(self, **values):
         self.set(film_draft={**(self.get("film_draft") or {}), **values})
 
-    def _fd_offered(self):
-        return film_draft.offered(self.mfr) and self._video_theme() <= 1
-
     def _fd_blank(self):
         why = picture_search.problem()
         return {"open": True, "step": "pick", "film": None, "songs": [], "redo": False, "pct": 0, "text": "",
@@ -105,7 +102,13 @@ class FilmDraftMixin:
     @rpc
     def draft_open(self, fmt="mp4"):
         """The window, as it was left: True when it opened."""
-        if not self._slots or not self._fd_offered():
+        if not film_draft.offered(self.mfr):
+            return False
+        if self._video_theme() > 1:
+            compat.messagebox.showinfo("Draft from a movie", "Pick theme 1 first. A draft fills the project's own clips.")
+            return False
+        if not self._slots:
+            compat.messagebox.showinfo("Draft from a movie", "Open a project folder with clips in it first.")
             return False
         self.stop_all_preview_playback()
         d = self._fd_there()
@@ -334,7 +337,7 @@ class FilmDraftMixin:
         songs, tunes = [s for s in heard[:len(d.songs)] if s], [s for s in heard[len(d.songs):] if s]
         if not songs:
             raise film_draft.DraftError("None of the songs could be read.")
-        silent = {rel for _p, rel in slots} - {s.name for s in tunes}
+        silent = {rel for rel, _path in slots} - {s.name for s in tunes}
         left += [[SONG + rel, "blank"] for rel in sorted(silent)]
         return tunes, song_draft.propose(tunes, songs, stop.is_set, lambda v: tell(0.9 + 0.1 * v, "Matching the songs…"))
 

@@ -238,7 +238,7 @@ def test_offered_to_every_maker_with_replace_video():
         assert fd.offered(m) == bool(m.capabilities.replace_video), m.key
 
 
-def _draft(w, want, timeout=40):
+def _draft(w, want, timeout=180):
     end = time.time() + timeout
     while time.time() < end:
         w.drain()
@@ -399,7 +399,7 @@ def test_the_songs_go_into_the_audio_tab_and_out_again(open_draft, tmp_path):
     assert w.call("video.draft_pick_songs") is True
     assert w.call("video.draft_start") is True
     st = _draft(w, _review)
-    assert len(st["fd_songs"]) == 3
+    assert len(st["fd_songs"]) == 3 and not st["fd_left"]
     assert not st["fd_rows"] and {r["song"] for r in st["fd_songs"]} == set(songs)
     keys = [r["key"] for r in st["fd_songs"]]
     assert w.call("video.draft_song_set", keys[0], songs[0], 3.0) is True

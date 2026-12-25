@@ -168,6 +168,7 @@ every insert lit live and every switch clickable.
 - **Cabinet lights** (left of the playfield): the topper, the speaker
   lights and the expression-lighting blades, lit live. Untick **Expression
   lights** in the CABINET LIGHTS box to hide them.
+- **LEDs or Bulbs:** LEDs switch at once, and Bulbs warm up and fade out. Your pick is kept for each game, and Chicago Gaming remakes start on Bulbs.
 - **Insert colors:** an RGB insert shows the color the game gives it. A
   single-color insert is drawn white; set its color in the INSERT COLORS
   box.

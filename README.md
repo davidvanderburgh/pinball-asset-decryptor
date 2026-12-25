@@ -45,9 +45,9 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
   It keeps working, but gets no new tables, maps, platforms or fixes, and PAD
   does not answer VPX questions or requests. For help, tables and maps, go to
   the spike2-vpx and Unspike communities, which are not part of PAD.
-- **Multi-boot**: put several complete games on one Stern Spike 2 SD card
-  (or Jersey Jack install stick, or Barrels of Fun or Spooky update) and pick
-  one from a menu at power-up.
+- **Multi-boot**: put several complete games on one Stern Spike 1 or 2 SD card
+  (or a Chicago Gaming installer card, a Jersey Jack install stick, or a
+  Barrels of Fun or Spooky update) and pick one from a menu at power-up.
 
 <p>
   <a href="docs/screenshots/stern-extract.png"><img src="docs/screenshots/stern-extract.png" width="49%" alt="The Extract tab with a Stern Godzilla LE SD-card image detected and per-type extract checkboxes"></a>

@@ -212,7 +212,7 @@ per scene.
   Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
   Default Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video
   Modes, Network, Service Menu, Play Options, Visual Pinball
-- **Inside the tabs:** Apply Delta, Direct SSD, Auto-transcribe
+- **Inside the tabs:** Apply Delta, Direct SSD, Auto-transcribe, Music ID
 
 - **Unencrypted.** Both games ship plain files.
 - **The Big Lebowski:** give Extract a full image plus the deltas you need

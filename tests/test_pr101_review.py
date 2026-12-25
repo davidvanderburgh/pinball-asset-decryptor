@@ -146,6 +146,7 @@ def test_a_challenge_flag_left_by_the_menu_is_cleared(tmp_path):
 static unsigned long frame_ms, now_ms; static long frame_game_flag_set; static int frame_pick, own_pending = -1, unpicked;
 static struct { char name[4]; } own_challenge[1]; static struct { unsigned long ms; } fcoop;
 static int ver_resets, frame_on, frame_folder, frame_shows_folder, frame_shows_hold, frame_shows_coop, frame_help_now, frame_shows_back;
+static int fpick, fpick_seek, fpick_want, fpick_shown;
 static char frame_path[4];
 #define say(...) ((void)0)
 static unsigned long pm_ms(void) { return now_ms; }

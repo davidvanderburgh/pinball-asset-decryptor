@@ -38,14 +38,20 @@ The **?** in the top bar opens the tips for the tab you are on.
   manufacturer.
 - **My machines** (top bar) opens its own page: one row per Stern, JJP or
   BoF machine, with its card or file, its projects and the build it runs.
-  Add a machine by the card image it runs (a machine remote access found on
-  your network is offered there), and tick "Check for new game code once a
-  day" to hear when a newer build is out.
   Each row can open the project, extract, write, or change and rename the
   machine, or transfer its mods to a newer build.
+- **Adding a machine:** add one by the card image it runs (a machine remote access found on
+  your network is offered there), and tick "Check for new game code once a
+  day" to hear when a newer build is out. **Check now** looks right away,
+  with or without that box.
+- **Get 1.17** shows on a Stern machine when newer code is out, also on one
+  that was only found on your network. It downloads the card image, or the
+  update for a USB stick, from Stern into a folder you pick, and you then choose
+  **Send to machine**, **Build / flash SD card**, or **Update to** when the
+  machine has a project. A stopped download carries on where it was.
 - **Update to 1.17** shows on a Stern Spike 2 row when newer code is out:
-  pick the new card image you downloaded from Stern, and the app carries
-  the machine's whole project onto it: replacements, text, modes, add-ons
+  let the app download the new card image from Stern, or pick one you have,
+  and the app carries the machine's whole project onto it: replacements, text, modes, add-ons
   like co-op, split flipper and practice, the Service menu rows, settings,
   themes and changes to the game's own modes. The project's own files
   (random clips, music mode files, pictures) go into the new project too,
@@ -535,11 +541,13 @@ adds the artist and title. It needs internet. Only a fingerprint of the sound is
 not the sound itself.
 
 - **Stern** sounds are renamed to the artist and title.
-- **American Pinball, Chicago Gaming and Spooky** sounds keep their names. The artist and
+- **American Pinball, Chicago Gaming, Dutch Pinball and Spooky** sounds keep their names. The artist and
   title go in the sound's comment on **Replace Audio**. A song whose file name already
   says its title gets no comment.
 - Songs a game shortened are found too. Music made for the game is not in the
   database, so many games get few names or none.
+- **The Big Lebowski** keeps its songs on the machine's drive. The update `.zip` has only
+  short clips, so extract from the drive to get song names.
 
 ### Translate (Replace Text and Replace Audio)
 
@@ -651,6 +659,8 @@ countdown running. The tab's **?** explains each control.
 - **On Spike 3**, some games can't take every part of this. AC/DC, Star Wars
   (Elwin) and The Walking Dead keep their own menu. The tab says what is left out.
 
+- **Start plays, Action chooses.** Start on a closed folder plays its default,
+  or what you pick in the folder's **Start** box. Action opens the folder.
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.
 - **Try the example.** **Example layout** puts a sample menu on the map with
@@ -896,7 +906,9 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 **Project ▾ > Compare projects…** lists how the open project (A) differs from another project (B) of the same game.
 
 - **Compare:** pictures, scenes, themes, text, videos, sounds, music modes, service menu, options and modes side by side, with search, filters and a web page report. Comparing changes nothing in either project.
-- **Scenes, themes, service menu and modes:** these need a Stern Spike 2 project. On other projects pictures, text, videos and sounds are compared.
+- **Every maker:** pictures, text, videos, sounds, music modes, service menu, options and packs.
+- **Stern Spike 2 and Spike 3 only:** scenes and themes.
+- **Stern only:** modes. On other makers PAD keeps one set of modes for the game, so every project of it has the same ones.
 - **Options, layouts and modes:** one that is merged takes the place of the one in (A). The two are not mixed. Server addresses and passwords are never compared or copied.
 - **Videos and sounds:** a merge copies them into the folder **Merged files** in (A) and picks them on its tabs.
 - **Reference:** add an untouched extract of the original game to see who made each change.

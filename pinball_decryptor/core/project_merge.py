@@ -216,11 +216,11 @@ class _Pictures:
             return {"color": False, "profile": None}
         if getattr(self.sb.folder, "theme", 1) > 1:      # the theme's own, else the one it shares
             return {"color": True, "profile": cp._profile_dict(prof)}
-        return {"color": True, "profile": scene_share._profile_raw(self.data, "images/" + rel_b)}
+        return {"color": True, "profile": scene_share._profile_raw(self.data, self.sb.layout.key(rel_b))}
 
     def add(self, rel_a, rel_b):
         """(A)'s picture *rel_a* is to be (B)'s *rel_b*."""
-        key = "images/" + rel_a
+        key = self.sa.layout.key(rel_a)
         if key in self.take:
             return
         src = self.sb.file(rel_b)
@@ -229,12 +229,12 @@ class _Pictures:
             self.members[src] = "pictures/%d/%s" % (len(self.members), os.path.basename(src))
             self.z.write(src, self.members[src])
         mine = pick.get("path") and not pick.get("stock")
-        keep = bool(pick.get("keep")) if mine else self.sb.size(rel_b) != self.sa.sizes.get(rel_a)
+        keep = bool(pick.get("keep")) if mine else self.sb.size(rel_b) != self.sa.place_size(rel_a)
         if PC._font_of(rel_a):                           # a letter goes into its cell of the font's sheet
             keep = False
         self.take[key] = dict(self.color(rel_b), file=self.members[src], name=os.path.basename(src), keep=keep)
         if mine:
-            self.take[key]["place_own"] = "images/" + rel_b in self.placed
+            self.take[key]["place_own"] = self.sb.layout.key(rel_b) in self.placed
 
     def drawn(self, a, b, by_look):
         """What scene *a* of (A) draws otherwise than *b* of (B) and :func:`scene_edit.look_plan` does
@@ -800,7 +800,7 @@ def merge(cmp, ids, fits=None, progress=None, cancel=None, themes=None):
         raise PC.CompareError("Nothing that can be merged is ticked.")
     PC.check(cmp.a.folder, cmp.b.folder)
     meter.step(0, 1, "Reading the projects")
-    sa, sb = PC.Side(cmp.a.folder), PC.Side(cmp.b.folder)
+    sa, sb = (PC.Side(s.folder, maker=s.layout.maker) for s in (cmp.a, cmp.b))
     undo = Undo(sa.folder)
     try:
         report = _merge(cmp, sa, sb, rows, fits or (lambda _r, _new: True), meter, dict(themes or {}), undo)
@@ -818,7 +818,7 @@ def _merge(cmp, sa, sb, rows, fits, meter, themes, undo):
     out = {"pictures": 0, "scenes": 0, "with_scenes": 0, "themes": [], "left": {}, "missing": (), "took": {}}
     if looks:
         out.update(_merge_looks(cmp, sa, sb, looks, fits, meter, themes))
-    said = project_parts.merge(sa.folder, sb.folder, others, undo, meter) if others else {}
+    said = project_parts.merge(sa.folder, sb.folder, others, undo, meter, sa.layout.maker) if others else {}
     after = _after(cmp, sb, rows, out.pop("took"), out.pop("left"), out.pop("missing"), meter,
                    {t["b"]: t["n"] for t in out["themes"]}, said)
     return dict(out, **after, others=len(others))
@@ -861,11 +861,11 @@ def _after(cmp, sb, rows, took, left, missing, meter, into, said):
     """The comparison as it is now: every row the merge can have changed looked at again."""
     import copy
     new = copy.copy(cmp)
-    new.a, new.b, new._sides = PC.Side(cmp.a.folder), sb, {}
+    new.a, new.b, new._sides = PC.Side(cmp.a.folder, maker=cmp.a.layout.maker), sb, {}
     merged = {r["id"] for r in rows}
     still = {}
     if cmp.pictures:
-        rels = {k[7:] for k in took}
+        rels = {new.a.layout.rel(k) for k in took}
         out, same = [], cmp.pictures["same"]
         for i, r in enumerate(cmp.pictures["rows"]):
             if i % 50 == 0:
@@ -884,7 +884,7 @@ def _after(cmp, sb, rows, took, left, missing, meter, into, said):
                 r["letters"] = [(a, b) for a, b, _x in off]
             if r["id"] in merged:
                 still[r["id"]] = ["It could not be put in this project's place for it."
-                                  if any("images/" + a in missing for a, _b, _x in off) else "It still looks different."]
+                                  if any(new.a.layout.key(a) in missing for a, _b, _x in off) else "It still looks different."]
             out.append(r)
         new.pictures = dict(cmp.pictures, rows=out, same=same)
     if cmp.scenes:

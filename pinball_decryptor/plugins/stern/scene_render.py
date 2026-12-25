@@ -892,7 +892,7 @@ def _theme_pending_held(theme, n, bake, paths, identity):
     return out
 
 
-def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
+def pending_pictures(assets_dir, bake=True, paths=True, identity=False, prefix="images/"):
     """The Images tab's picks, as a scene render uses them: ``{picture rel: {"path":
     replacement file or None, "keep": keep its own size, "colour": the chosen-files profile
     baked into it, or None}}``.  A pick not built yet is drawn from its own file, so a
@@ -906,7 +906,8 @@ def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
     that wants only the colours (PAD-524: one look on disk per picture).  *identity*: a
     picture switched on whose profile is No change has it as its colour too, where it is
     otherwise ``None`` (PAD-528: the Scenes list's dots).  A theme's folder
-    (``scene_edit.ThemeDir``, PAD-2256): what that theme shows."""
+    (``scene_edit.ThemeDir``, PAD-2256): what that theme shows.  *prefix*: the folder the
+    pictures are named from ("" for a project of another maker, PAD-2429)."""
     n = getattr(assets_dir, "theme", 1)
     if n > 1:
         return _theme_pending(assets_dir, n, bake, paths, identity)
@@ -929,12 +930,12 @@ def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
         return resolve("images", rel) if resolve is not None else None
     out = {}
     for rel, src in (data.get("image") or {}).items():
-        if not isinstance(rel, str) or not rel.startswith("images/"):
+        if not isinstance(rel, str) or not rel.startswith(prefix):
             continue
         path = src if isinstance(src, str) and os.path.isfile(src) else None
         switch = bool(settings is not None and src
                       and colour_profile.asset_applies(settings, "images", rel))
-        out[rel[len("images/"):]] = {
+        out[rel[len(prefix):]] = {
             "path": path, "keep": rel in keep,
             "colour": prof_of(rel) if switch else None,
             "skip": bool(path and settings is not None and not switch)}
@@ -946,7 +947,7 @@ def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
         try:
             from ...core import staged_originals
             for rel in colour_profile.stock_image_rels(assets_dir, set(data.get("image") or ())):
-                out[rel[len("images/"):]] = {
+                out[rel[len(prefix):]] = {
                     "path": staged_originals.snapshot_path(assets_dir, rel) if paths else None,
                     "keep": False, "colour": prof_of(rel), "skip": False, "stock": True}
         except Exception:
@@ -957,7 +958,7 @@ def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
             for rel in colour_profile.built_image_on(assets_dir):
                 path = (colour_profile.uncorrected_path(assets_dir, rel)
                         or os.path.join(assets_dir, *rel.split("/")))
-                out[rel[len("images/"):]] = {
+                out[rel[len(prefix):]] = {
                     "path": path, "keep": True, "colour": prof_of(rel), "skip": False,
                     "built": True}
         except Exception:

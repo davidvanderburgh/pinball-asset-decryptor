@@ -25,87 +25,24 @@ Only ``.Release.`` builds are compared and archived. Custom cards
 import argparse
 import datetime
 import os
-import re
 import subprocess
 import sys
 import time
 import urllib.request
-from dataclasses import dataclass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from pinball_decryptor.core import sparse_card  # noqa: E402
+from pinball_decryptor.plugins.stern import stern_downloads  # noqa: E402
+from pinball_decryptor.plugins.stern.stern_downloads import (  # noqa: E402,F401
+    Build, card_name, card_urls as page_urls, parse_card as parse)
 
-SD_PAGE = "https://sternpinball.com/support/sd-cards/"
+SD_PAGE = stern_downloads.SD_CARD_PAGE
 DEFAULT_LIBRARY = r"D:\Pinball\images\Stern"
 ARCHIVE = "older versions"
 PLATFORMS = ("spike1", "spike2", "spike3")
-_MODEL = re.compile(r"_(le|pro|prem|premium|home|ce)$")
-
-_NAME = re.compile(
-    r"^(?P<game>[A-Za-z0-9_]+?)-(?P<ver>\d+(?:[_.]\d+)*)"
-    r"(?:_(?P<plat>spike[23]))?(?P<rest>\..*)$")
-
-
-@dataclass(frozen=True)
-class Build:
-    name: str           # file name in the library (no .zip)
-    game: str           # game and model, lower case: "fallout_le"
-    version: tuple      # (0, 83, 0)
-    platform: str       # spike1 / spike2 / spike3
-    release: bool       # a stock Stern Release build
-
-    @property
-    def title(self):
-        """The game without its model: "fallout_le" -> "fallout"."""
-        return _MODEL.sub("", self.game)
-
-    @property
-    def version_text(self):
-        v = list(self.version)
-        while len(v) > 2 and v[-1] == 0:
-            v.pop()
-        return ".".join(str(n) if i == 0 else "%02d" % n
-                        for i, n in enumerate(v))
-
-
-def card_name(name):
-    """The library name of a download: the zip wrapper dropped."""
-    base = os.path.basename(name)
-    return base[:-4] if base.lower().endswith(".zip") else base
-
-
-def parse(name):
-    """Build for a Stern card file name, or None if it is not one."""
-    base = card_name(name)
-    m = _NAME.match(base)
-    if not m:
-        return None
-    rest = m.group("rest").lower()
-    if rest.endswith(".iso"):
-        platform = "spike1"
-    elif m.group("plat") == "spike3" or "sdcard-secure" in rest:
-        platform = "spike3"
-    elif rest.endswith(".raw"):
-        platform = "spike2"
-    else:
-        return None
-    version = tuple(int(p) for p in re.split(r"[_.]", m.group("ver")))
-    release = (rest == ".iso" if platform == "spike1"
-               else rest.startswith(".release."))
-    return Build(base, m.group("game").lower(), version, platform, release)
-
-
-def page_urls(html):
-    """Every card download the SD-card page links, in page order."""
-    seen, out = set(), []
-    for url in re.findall(r'data-url="([^"]+)"', html):
-        url = url.replace("&amp;", "&")
-        if parse(url.rsplit("/", 1)[-1]) and url not in seen:
-            seen.add(url)
-            out.append(url)
-    return out
+_MODEL = stern_downloads._MODEL
 
 
 def fetch_page(url=SD_PAGE):

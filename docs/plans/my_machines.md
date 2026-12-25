@@ -44,7 +44,11 @@ Stern's own spelling (1.16).
   owner ticks it (PAD-787, David: a maker could take an unasked-for daily read of its site amiss); off, no maker's site
   is ever read and the line under the list says so. The answer is kept in
   `code_watch.json` beside settings.json. A failed read keeps the last answer.
-- **Link only**: the row's "1.17 is out" opens Stern's page in the browser. The app downloads nothing from it.
+- The row's "1.17 is out" opens Stern's page in the browser. **Get 1.17** beside it (PAD-2443) downloads the card image or
+  the USB update from Stern, only when pressed and never by itself: `plugins/stern/stern_downloads.py` picks the file,
+  `core/big_download.py` fetches it (resumes, checks its SHA-1), `webui/shellx_stern_get.py` is the page's side.
+- **Check now** reads the pages also with the daily box off, and asks each machine that is on which build it runs
+  (`core/machine_build.py`, kept in `remote_access/machines.json`), so a networked machine without a row is told too.
 - A newer build is told once per machine and build, wherever the owner is (the app opens into their last manufacturer,
   not the picker): a toast and a log line naming it (`machine_code_told`).
 - A server started for tests or captures (`PAD_UI_NO_UPDATE_CHECK`) never reads the real page; `PAD_CODE_WATCH_URL`

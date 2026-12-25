@@ -623,6 +623,11 @@ html.still .toast-time { display: none; }
 .mach-newer:hover { background: var(--panel-2); }
 .mach-newer .i { width: 13px; height: 13px; }
 .w-stack .mach-row { flex-wrap: wrap; }
+/* PAD-2443: Stern's newer build coming down, and what can be done with it */
+.mach-getting { border-color: var(--accent-line); }
+.mach-getting.done { border-color: var(--ok); }
+.mach-getting .mono { overflow-wrap: anywhere; }
+.mach-getting .prog { width: 100%; }
 /* PAD-1585: the page's empty state - what a machine is and the ways to add one */
 .sx-mach-page .inner { gap: 22px; }
 /* PAD-1632: My machines and Getting started are sheets over the app - a panel with an edge on a dimmed backdrop,

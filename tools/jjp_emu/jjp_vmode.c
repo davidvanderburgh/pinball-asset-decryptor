@@ -374,6 +374,141 @@ known:
     vm_nholders++;
 }
 
+/* ---- the holes give the ball back while a mode of ours holds the game off (PAD-2445) --------------------------------
+ * A ball device's own proc settles the ball (MultiballDevice::settle, about half a second), then asks prekick(int) and
+ * kicks.  A hole's class has a prekick of its own that waits for the game's shows, a proc_sleep(1) at a time, up to 16 s
+ * on Godfather and 60 s on Guns N' Roses: right in the game's play, dead time in ours.  So that prekick runs in a proc
+ * of its own here and the device's proc waits for it: as long as it takes in the game's own play, PK_CAP ticks at most
+ * once a mode of ours holds the game off.  Then it is killed and the kick goes.  The settle is the game's.  A ball a mode
+ * holds (hold_ball) or a video mode plays with stays: their gate is the kick's, after this one.
+ * The trough and the plungers wait for other things and are left alone.  Each ball's time in a hole is logged. */
+#define PK_CAP   112                   /* 0.9 s at 125 ticks a second: with the settle, about 1.5 s in the hole */
+#define PK_TENTHS ((PK_CAP * 10 + PROC_TICKS / 2) / PROC_TICKS)
+#define PK_PLAIN 50                    /* no proc could be made for it: no prekick, a short wait */
+#define PK_IDS   0x7e80                /* our modes' procs end at 0x7e48 */
+#define PK_N     8
+static void (*p_kill)(unsigned);
+static struct { uintptr_t *vt; int slot, sslot; uintptr_t orig, sorig; int plain; } pk_vts[VMJ_HOLDERS];
+static int pk_nvts;
+static struct { void *o; int n; uintptr_t f; volatile int done; } pkr[PK_N];
+static struct { void *o; long in, settled; int asked, capped, held, kept; } dwl[VMJ_HOLDERS];
+static int ndwl;
+static int dw_of(void *o)
+{
+    int k;
+    for (k = 0; k < ndwl && dwl[k].o != o; k++) {}
+    if (k == ndwl) { if (k >= VMJ_HOLDERS) return -1; dwl[k].o = o; ndwl++; }
+    return k;
+}
+static void pk_run(int k)
+{
+    ((long (*)(void *, int))pkr[k].f)(pkr[k].o, pkr[k].n);
+    pkr[k].done = 1;
+}
+#define PK(i) static void pk_run_##i(unsigned h) { (void)h; pk_run(i); }
+PK(0) PK(1) PK(2) PK(3) PK(4) PK(5) PK(6) PK(7)
+static void (*const pk_runs[PK_N])(unsigned) = { pk_run_0, pk_run_1, pk_run_2, pk_run_3, pk_run_4, pk_run_5, pk_run_6, pk_run_7 };
+
+/* 1: the wait was cut short */
+static int pk_wait(void *self, int n, uintptr_t f)
+{
+    int k = 0, ticks = 0, held = 0;
+    for (k = 0; k < PK_N && pkr[k].o && pkr[k].o != self; k++) {}
+    int can = k < PK_N && (p_cret || p_create) && p_kill && p_exists;
+    if (can) {
+        unsigned id = PK_IDS + (unsigned)k;
+        if (p_exists(id) & 0xff) p_kill(id);                       /* this device's last one: its proc was killed under it */
+        pkr[k].o = self; pkr[k].n = n; pkr[k].f = f; pkr[k].done = 0;
+        can = (p_cret ? p_cret(id, pk_runs[k], 0x7f) : p_create(id, pk_runs[k], 1, 0x7f)) != 0;
+        for (int w = 0; can && !pkr[k].done; w++) {
+            if (w > 1 && !(p_exists(id) & 0xff)) break;            /* the game killed it: nothing more to wait for */
+            p_sleep(1);
+            if (!held && holder(0)) held = 1;                      /* a mode may start from this very hole */
+            if (held && ++ticks >= PK_CAP && !pkr[k].done) { p_kill(id); return 1; }
+        }
+        if (can) return 0;
+    }
+    if (!holder(0)) { ((long (*)(void *, int))f)(self, n); return 0; }
+    p_sleep(PK_PLAIN);
+    return 1;
+}
+static long pk_gate(void *self, int n)
+{
+    uintptr_t *vt = *(uintptr_t **)self; int c;
+    for (c = 0; c < pk_nvts && pk_vts[c].vt != vt; c++) {}
+    if (c == pk_nvts || !pk_vts[c].orig) return 0;
+    int d = dw_of(self);
+    if (d >= 0) dwl[d].asked = 1;                                  /* there is a ball, and it is about to go */
+    if (pk_vts[c].plain || !p_sleep || !am_proc || !(am_proc() & 0xff)) return ((long (*)(void *, int))pk_vts[c].orig)(self, n);
+    int cut = pk_wait(self, n, pk_vts[c].orig);
+    if (d >= 0) dwl[d].capped = cut;
+    return 0;                                                      /* the device's proc does not read it */
+}
+static long settle_gate(void *self)
+{
+    uintptr_t *vt = *(uintptr_t **)self; int c, d = dw_of(self);
+    for (c = 0; c < pk_nvts && pk_vts[c].vt != vt; c++) {}
+    if (c == pk_nvts || !pk_vts[c].sorig) return 0;
+    if (d >= 0 && (!dwl[d].in || now_ms() - dwl[d].settled > 200)) {   /* not a second settle of the same ball */
+        dwl[d].in = now_ms(); dwl[d].asked = dwl[d].capped = dwl[d].held = dwl[d].kept = 0;
+    }
+    if (d >= 0 && holder(0)) dwl[d].held = 1;
+    long r = ((long (*)(void *))pk_vts[c].sorig)(self);
+    if (d >= 0) dwl[d].settled = now_ms();
+    return r;
+}
+/* the ball leaves: how long it sat, if a mode of ours held the game off meanwhile.  Without a prekick before it (`sure`:
+ * our own kick of a locked ball) it is the ball search firing an empty hole: no ball sat there. */
+static void dw_out(void *self, int sure)
+{
+    int d;
+    for (d = 0; d < ndwl && dwl[d].o != self; d++) {}
+    if (d == ndwl || !dwl[d].in) return;
+    if (!dwl[d].asked && !sure) return;
+    pm_t *m = holder(0);
+    long t = now_ms() - dwl[d].in;
+    if (m || dwl[d].held)
+        lg("\"%s\": %s gave the ball back after %ld.%02ld s%s%s", m ? m->name : "a mode of ours", hb_name(self), t / 1000, t % 1000 / 10,
+           dwl[d].capped ? " (the game was still waiting; let go at the cap)" : "", dwl[d].kept ? " (held by the mode)" : "");
+    dwl[d].in = 0;
+}
+static void dw_kept(void *self)
+{
+    for (int d = 0; d < ndwl; d++) if (dwl[d].o == self) dwl[d].kept = 1;
+}
+static void pk_install(void)
+{
+    if (!hold_wanted || pk_nvts) return;
+    int ps = byte_off_in("_ZTV15MultiballDevice", "_ZN15MultiballDevice7prekickEi");
+    int ss = byte_off_in("_ZTV15MultiballDevice", "_ZN15MultiballDevice6settleEv");
+    uintptr_t ti = (uintptr_t)sym("_ZTI15MultiballDevice");
+    if (ps < 0 || !ti) { lg("ball places: no MultiballDevice::prekick on this title: a hole kicks out when the game lets it"); return; }
+    uintptr_t skip[4] = { (uintptr_t)sym("_ZN15MultiballDevice7prekickEi"), (uintptr_t)sym("_ZN6Trough7prekickEi"),
+                          (uintptr_t)sym("_ZN9TroughJam7prekickEi"), (uintptr_t)sym("_ZN11Autoplunger7prekickEi") };
+    p_kill = (void (*)(unsigned))sym("_Z12proc_kill_idj");
+    if (!p_sleep || !p_exists) proc_api();
+    char l[400] = ""; size_t o = 0; int gated = 0;
+    for (int k = 0; k < vm_nkvts && pk_nvts < VMJ_HOLDERS; k++) {
+        uintptr_t vt = (uintptr_t)vm_kvts[k].vt;
+        const char *cn = class_name(vt);
+        if (!derives(vm_kvts[k].vt[-1], ti, 0) || strstr(cn, "lunger")) continue;
+        uintptr_t *s = (uintptr_t *)(vt + (size_t)ps), *z = ss >= 0 ? (uintptr_t *)(vt + (size_t)ss) : NULL;
+        if (*s == skip[1] || *s == skip[2] || *s == skip[3]) continue;
+        int c = pk_nvts++;
+        pk_vts[c].vt = vm_kvts[k].vt;
+        if (z) { pk_vts[c].sorig = *z; if (!store_slot(z, (uintptr_t)settle_gate)) pk_vts[c].sorig = 0; }
+        pk_vts[c].orig = *s;
+        pk_vts[c].plain = *s == skip[0];                           /* the engine's own waits for nothing: only noted */
+        if (!store_slot(s, (uintptr_t)pk_gate)) { pk_vts[c].orig = 0; continue; }
+        if (pk_vts[c].plain) continue;
+        gated++;
+        if (o < sizeof l - 70) o += (size_t)snprintf(l + o, sizeof l - o, " %s", cn);
+    }
+    lg("ball places: %d class(es) of hole kick out at most %d.%d s after the ball settles while a mode of ours holds the game%s%s%s", gated,
+       PK_TENTHS / 10, PK_TENTHS % 10, gated ? ":" : "", l,
+       p_kill && (p_cret || p_create) ? "" : " (no proc_create or proc_kill_id: the game's wait is skipped instead)");
+}
+
 /* every device's kick, while no play holds it: the game's own, as it was (kick(int): the argument is an int, so
  * only its low 32 bits mean anything) */
 static long vm_kick_gate(void *self, int n)
@@ -385,13 +520,14 @@ static long vm_kick_gate(void *self, int n)
         lg("\"%s\" multiball: the game asked %s to kick (%d)%s; %d ball(s) in play", mbw.name, hb_name(self), n,
            hb.on ? ", kept while the ball is held" : vmp.on && vmp.holder == self ? ", kept for the video mode's play" : "",
            balls_in_play ? balls_in_play() : -1);
-    if (hb.on && hb_keep(self, n)) return 1;            /* PAD-1971: no ball moves */
+    if (hb.on && hb_keep(self, n)) { dw_kept(self); return 1; }    /* PAD-1971: no ball moves */
     if (vmp.on && vmp.holder == self) {
         vmp.kicks_kept++;
         if (n > vmp.kick_n) vmp.kick_n = n;
         if (vmp.kicks_kept <= 4) lg("vm %s: the game asked %s to kick (%d): kept until the play ends", vmp.v->slug, vmp.holder_name, n);
         return 1;
     }
+    dw_out(self, 0);
     vm_kick_count(self);
     if (self == mbw.plunger) mbw.launched_at = now_ms();        /* PAD-2437: the game launched it itself */
     return orig ? ((long (*)(void *, int))orig)(self, n) : 0;
@@ -400,6 +536,7 @@ static void vm_kick_now(void *self, int n)
 {
     if (self == mbw.plunger) mbw.launched_at = now_ms();
     uintptr_t *vt = *(uintptr_t **)self;
+    dw_out(self, 1);
     vm_kick_count(self);
     for (int k = 0; k < vm_nkvts; k++)
         if (vm_kvts[k].vt == vt) { ((long (*)(void *, int))vm_kvts[k].orig)(self, n); return; }
@@ -425,6 +562,7 @@ static void hb_install(void)
                                   *vm_holders[i].sw ? vm_holders[i].sw : "no switch found", *vm_holders[i].coil ? vm_holders[i].coil : "no coil found");
     lg("ball places: %d, %d kick gate(s), ball search pause %s; the kickers: %s", vm_nholders, vm_nkvts,
        vm_search_pause ? "yes" : "MISSING", *hl ? hl : "none");
+    pk_install();                             /* PAD-2445 */
 }
 static void vm_install(void)
 {

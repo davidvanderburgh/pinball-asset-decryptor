@@ -50,6 +50,10 @@ class PedrettiManufacturer(Manufacturer):
         # PAD-2425: the words as each sound's comment.  Funhouse 2.0's Write
         # finds a sound by its path in the pack, so no file is renamed.
         transcribe=True,
+        # parity: no Auto-name music (PAD-2435).  Tried on both games: AcoustID
+        # knew none of Funhouse 2.0's 48 long sounds, and Arabian Nights' longest
+        # sound is 14 s, too short to look up.
+        music_id=False,
         # PAD-2159: the Text tab, for TOTAN Remake only.  Its words are C
         # strings in its aarch64 program update/pp, edited in place
         # (pp_text), so none may grow.  Funhouse 2.0's words are drawn from

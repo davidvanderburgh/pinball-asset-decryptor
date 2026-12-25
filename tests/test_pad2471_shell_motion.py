@@ -22,8 +22,9 @@ def run(names, script):
 
 def test_every_bar_eases():
     rule = re.search(r"([^{}]*)\{ transition: width var\(--dur-slow\) var\(--ease-out\); \}", APP)[1]
-    for bar in (".prog i", ".sx-bar i", ".md-ishare i", ".md-minibar i", ".ps-bar i", ".mb-bar .b-prog"):
+    for bar in (".prog i", ".sx-bar i", ".md-ishare i", ".md-minibar i", ".mb-bar .b-prog"):
         assert bar in rule, bar
+    assert ".ps-bar" not in rule                 # rows that change places: core/chartmotion.js useBars (PAD-2472)
 
 
 def test_every_floating_window_opens_and_closes():

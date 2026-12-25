@@ -4,6 +4,8 @@
 import { html, useState, useEffect, useRef, PageHead, Empty, Note, Field, Card, Button, Select, call, cx, tip } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { MoveList } from "../core/movelist.js";
+import { Roll } from "../core/roll.js";
+import { heightAt, useArrive, useBars, useFirst, useMorph } from "../core/chartmotion.js";
 import { TabSkeleton } from "../core/skeleton.js";
 import { GameTimeline } from "./game_timeline.js";
 
@@ -27,7 +29,7 @@ function short(v) {
 }
 
 function Tile({ label, value, sub }) {
-  return html`<div class="ps-tile"><span>${label}</span><b>${value}</b>${sub ? html`<em>${sub}</em>` : null}</div>`;
+  return html`<div class="ps-tile"><span>${label}</span><b><${Roll} fresh>${value}<//></b>${sub ? html`<em>${sub}</em>` : null}</div>`;
 }
 
 function Shots({ p }) {
@@ -37,25 +39,27 @@ function Shots({ p }) {
   const rows = all ? played : played.slice(0, FEW);
   const most = Math.max(1, ...played.map((s) => s.made + (s.missed || 0)));
   const spins = played.some((s) => s.spins);
+  const list = useRef(null), seen = useArrive(list);
+  useBars(list, seen, rows.map((s) => [s.name, s.made / most, (s.missed || 0) / most]), "--dur-slow", 2);
   return html`<${Card} cls="ps-card" title=${p.named ? "Shots" : "Switches hit"}>
     ${p.named ? html`<div class="ps-legend"><span><i class="ps-c1"></i>Made</span><span><i class="ps-c2"></i>Missed</span></div>`
       : html`<p class="small muted">This app doesn't know this game's switch names yet, so it can't tell its shots apart.
           Run the game once in the Emulate tab and they show here by name.</p>`}
-    ${played.length ? html`<table class="ps-shots">
+    <div ref=${list} class=${seen ? "" : "ps-wait"}>${played.length ? html`<table class="ps-shots">
       <thead><tr><th scope="col">${p.named ? "Shot" : "Switch"}</th><th></th><th class="num" scope="col">Made</th>
         ${p.named ? html`<th class="num" scope="col">Missed</th><th class="num" scope="col">Made of tries</th>` : null}
         ${spins ? html`<th class="num" scope="col">Spins</th>` : null}</tr></thead>
-      <tbody>${rows.map((s) => html`<tr key=${s.name}>
+      <${MoveList} as="tbody">${rows.map((s) => html`<tr key=${s.name}>
         <th scope="row" title=${s.reached ? "This shot only has a switch at its entrance: this is how often a ball reached it." : null}>${s.name}</th>
         <td class="ps-barcell"><div class="ps-bar" ...${tip(s.missed == null ? `${s.name}: ${num(s.made)}`
           : `${s.name}: ${num(s.made)} made, ${num(s.missed)} missed`)}>
-          ${s.made ? html`<i class="ps-c1" style=${`width:${100 * s.made / most}%`}></i>` : null}
-          ${s.missed ? html`<i class="ps-c2" style=${`width:${100 * s.missed / most}%`}></i>` : null}</div></td>
+          ${s.made ? html`<i key="made" data-bar=${`${s.name}\tmade`} class="ps-c1" style=${`width:${100 * s.made / most}%`}></i>` : null}
+          ${s.missed ? html`<i key="missed" data-bar=${`${s.name}\tmissed`} class="ps-c2" style=${`width:${100 * s.missed / most}%`}></i>` : null}</div></td>
         <td class="num">${num(s.made)}</td>
         ${p.named ? html`<td class=${cx("num", s.missed == null && "muted")} title=${s.missed == null ? NO_MISS : null}>${num(s.missed)}</td>
           <td class="num">${s.rate == null ? "" : `${s.rate}%`}</td>` : null}
-        ${spins ? html`<td class="num">${s.spins ? num(s.spins) : ""}</td>` : null}</tr>`)}</tbody>
-    </table>` : html`<p class="muted">No shot was hit in these games.</p>`}
+        ${spins ? html`<td class="num">${s.spins ? num(s.spins) : ""}</td>` : null}</tr>`)}<//>
+    </table>` : html`<p class="muted">No shot was hit in these games.</p>`}</div>
     ${played.filter((s) => s.dead).map((s) => html`<p key=${s.name} class="small warn-ink">${s.name}: a ball reached its
       entrance ${num(s.missed)} times and it was never made. The switch that counts it as made may not be working.</p>`)}
     ${played.length > FEW ? html`<div class="row"><${Button} size="sm" onClick=${() => setAll(!all)}>
@@ -95,11 +99,15 @@ function Trend({ title, rows, series, say, axis, time }) {
   const used = series.filter((s) => rows.some((r) => s.get(r) != null));
   const most = Math.max(1, ...used.flatMap((s) => rows.map((r) => s.get(r) || 0)));
   const ys = ticks(most, time), top = ys[ys.length - 1];
-  const x = (i) => (rows.length < 2 ? L + (w - L - R) / 2 : L + (w - L - R) * i / (rows.length - 1));
-  const y = (v) => T + (H - T - B) * (1 - v / top);
+  const over = (i) => (rows.length < 2 ? .5 : i / (rows.length - 1));                       // 0 at the left, 1 at the right
+  const px = (f) => L + (w - L - R) * f, py = (f) => T + (H - T - B) * (1 - f);
+  const x = (i) => px(over(i)), y = (v) => py(v / top);
+  const seen = useArrive(box), first = useFirst();
+  const drawn = useMorph(Object.fromEntries(used.map((s) => [s.cls,
+    rows.map((g, i) => [over(i), s.get(g)]).filter((q) => q[1] != null).map(([f, v]) => [f, v / top])])), "--dur-slow", 2);
   const near = (e) => {
-    const px = e.clientX - box.current.getBoundingClientRect().left;
-    return Math.min(rows.length - 1, Math.max(0, Math.round((px - L) / Math.max(1, w - L - R) * (rows.length - 1))));
+    const left = e.clientX - box.current.getBoundingClientRect().left;
+    return Math.min(rows.length - 1, Math.max(0, Math.round((left - L) / Math.max(1, w - L - R) * (rows.length - 1))));
   };
   const open = (i) => rows[i] && call("playstats.open_game", rows[i].file);
   const key = (e) => {
@@ -113,7 +121,7 @@ function Trend({ title, rows, series, say, axis, time }) {
   return html`<div class="ps-trend">
     <div class="ps-trend-hd"><h4>${title}</h4>
       ${used.length > 1 ? html`<div class="ps-legend">${used.map((s) => html`<span><i class=${s.cls}></i>${s.name}</span>`)}</div>` : null}</div>
-    <div class="ps-plot" ref=${box} tabindex="0" role="img" aria-label=${title}
+    <div class=${cx("ps-plot", !seen && "ps-wait")} ref=${box} tabindex="0" role="img" aria-label=${title}
       onPointerMove=${(e) => setAt(near(e))} onPointerLeave=${() => setAt(-1)} onBlur=${() => setAt(-1)}
       onKeyDown=${key} onClick=${(e) => open(near(e))}>
       <svg width=${w} height=${H} viewBox=${`0 0 ${w} ${H}`}>
@@ -123,11 +131,12 @@ function Trend({ title, rows, series, say, axis, time }) {
         ${rows.length > 1 ? html`<text class="ps-tick" x=${w - R} y=${H - 6} text-anchor="end">${rows[rows.length - 1].when.slice(0, 10)}</text>` : null}
         ${r ? html`<line class="ps-cross" x1=${x(at)} x2=${x(at)} y1=${T} y2=${H - B} />` : null}
         ${used.map((s) => {
-          const pts = rows.map((g, i) => [i, s.get(g)]).filter((q) => q[1] != null);
-          return html`<g class=${s.cls}>
-            <polyline class="ps-line" points=${pts.map(([i, v]) => `${x(i)},${y(v)}`).join(" ")} />
-            ${pts.map(([i, v]) => (pts.length <= 40 || i === at
-              ? html`<circle class="ps-pt" cx=${x(i)} cy=${y(v)} r=${i === at ? 5.5 : 4} />` : null))}</g>`;
+          const line = drawn[s.cls], pts = rows.map((_, i) => i).filter((i) => s.get(rows[i]) != null), few = pts.length <= 40;
+          return html`<g key=${s.cls} class=${s.cls}>
+            <polyline class="ps-line" pathLength="1" points=${line.map(([f, v]) => `${px(f)},${py(v)}`).join(" ")} />
+            ${pts.filter((i) => few || i === at).map((i) => html`<circle key=${i} class=${few ? "ps-pt ps-in" : "ps-pt"}
+              style=${few ? `--at:${first(s.cls + i, over(i).toFixed(3))}` : null}
+              cx=${x(i)} cy=${py(heightAt(line, over(i)))} r=${i === at ? 5.5 : 4} />`)}</g>`;
         })}
       </svg>
       ${r ? html`<div class=${cx("ps-say", x(at) > w / 2 && "left")} style=${`left:${x(at)}px`}>
@@ -169,14 +178,16 @@ function Trends({ p }) {
 
 function HeatMap({ p, pic }) {
   const most = Math.max(1, ...p.hits.map((h) => h.n));
-  const on = pic ? p.hits.filter((h) => pic.at[h.at]) : [];
+  // the most hit lie on top and land first.  They stay in one order on the page: a dot taken out and put back would jump
+  const on = (pic ? p.hits.filter((h) => pic.at[h.at]) : []).map((h, i) => ({ ...h, i })).sort((a, b) => (a.at < b.at ? -1 : 1));
+  const box = useRef(null), seen = useArrive(box), first = useFirst();
   return html`<${Card} cls="ps-card" title="Where the ball goes">
-    <div class="ps-heat">
+    <div class=${cx("ps-heat", !seen && "ps-wait")} ref=${box}>
       ${pic ? html`<div class="ps-pf"><img src=${pic.art} alt="" width=${pic.w} height=${pic.h} />
-        ${on.slice().reverse().map((h) => {
+        ${on.map((h) => {
           const f = Math.sqrt(h.n / most), d = 14 + 34 * f;
           return html`<i class="ps-dot" key=${h.at} style=${`left:${100 * pic.at[h.at][0] / pic.w}%;top:${100 * pic.at[h.at][1] / pic.h}%;`
-            + `width:${d}px;height:${d}px;--f:${Math.round(100 * f)}%`} ...${tip(`${h.name}: ${num(h.n)}`)}></i>`;
+            + `width:${d}px;height:${d}px;--f:${Math.round(100 * f)}%;z-index:${on.length - h.i};--i:${first(h.at, Math.min(24, h.i))}`} ...${tip(`${h.name}: ${num(h.n)}`)}></i>`;
         })}</div>` : null}
       <div class="ps-hits">
         ${pic ? null : html`<p class="small muted">There is no playfield picture for this game yet. Run the game once in

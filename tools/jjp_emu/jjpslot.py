@@ -36,6 +36,12 @@ def devices_json():
     return (_slot_dir() if slot() else "/var/tmp") + "/jjp_devices.json"
 
 
+def saved_devices_json(title):
+    """TITLE's own dump, kept from its last run on any slot (PAD-2518): devices_json() is
+    whichever title ran last."""
+    return "%s/jjp_devices.%s.json" % (os.environ.get("JJP_SAVED_DUMPS_DIR") or "/var/tmp", title)
+
+
 def jail():
     if os.environ.get("JJP_JAIL"):
         return os.environ["JJP_JAIL"]

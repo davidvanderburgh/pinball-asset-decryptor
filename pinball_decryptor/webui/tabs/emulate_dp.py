@@ -88,6 +88,7 @@ class EmulateDPTab(RigTabMixin, TabService):
         super().__init__(window)
         self.dp_emulate_img_var = self.var("img")
         self.dp_emulate_zip_var = self.var("zip")
+        self._whole_game = ""       # a disk image picked as a finished game: see use_game
         self._init_rig_state()
         self._starting = False
         self._cancelling = False
@@ -155,10 +156,22 @@ class EmulateDPTab(RigTabMixin, TabService):
         card = self._picked()
         return card if dp.is_image(card) else ""
 
+    def use_game(self, path):
+        """Pick the finished game *path* (the Showcase's Emulate): an update zip goes over the disk image already
+        picked, a disk image runs as it is - an update left from another game would undo what is on it."""
+        if dp.is_update(path):
+            self.dp_emulate_zip_var.set(path)
+            return
+        self._whole_game = path
+        self.dp_emulate_img_var.set(path)
+        self.dp_emulate_zip_var.set("")
+
     def zip_path(self):
         own = (self.dp_emulate_zip_var.get() or "").strip()
         if own:
             return own
+        if self._whole_game and self._whole_game == (self.dp_emulate_img_var.get() or "").strip():
+            return ""
         card = self._picked()
         return card if dp.is_update(card) else ""
 

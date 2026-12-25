@@ -120,7 +120,9 @@ def link(objs, game, base, out, entry=None, run=None, gnu=False, x=None):
     return {n: gsyms[n] for n in need}
 
 
-def grow(game, blob, hooks, out):
+def grow(game, blob, hooks, out, entry=None):
+    """``game`` with ``blob`` as a segment of its own and its calls turned into the blob's (``hooks``). ``entry``: a
+    symbol of the blob the program starts at, in place of its own ``_start`` (PAD-2514's boot menu)."""
     raw = bytearray(open(game, "rb").read())
     braw = open(blob, "rb").read()
     hs = phdrs(raw)
@@ -187,6 +189,8 @@ def grow(game, blob, hooks, out):
         done[theirs] = n
         if not n:
             raise SystemExit("s1grow: no call to %s in the program" % theirs)
+    if entry:
+        struct.pack_into("<I", raw, 24, bsyms[entry])                 # e_entry
     open(out, "wb").write(bytes(raw))
     os.chmod(out, 0o755)
     return {"base": lo, "size": len(image), "memsz": hi - lo, "file_off": seg_off, "calls": done}

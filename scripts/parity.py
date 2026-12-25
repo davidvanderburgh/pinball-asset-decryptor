@@ -215,9 +215,15 @@ def _random_clips(mfr):
 
 def _my_machines(mfr):
     from pinball_decryptor.core import machines
-    if mfr.key == "stern":                      # parity: My machines knows Stern's networked platforms
-        return mfr.current_era in ("spike2", "spike3")
+    if mfr.key == "stern":                      # parity: the older Stern machines run ROM files, not a card
+        return mfr.current_era in ("spike1", "spike2", "spike3")
     return mfr.key in machines.kinds()
+
+
+def _newer_code(mfr):
+    """Get <newer build> on My machines (PAD-2443, PAD-2446)."""
+    from pinball_decryptor.core import maker_downloads
+    return _my_machines(mfr) and maker_downloads.offered(mfr.key)
 
 
 def _mac_emulator(mfr):
@@ -289,6 +295,7 @@ CORE_ROWS = [
     ("Transfer to a new version", _cap("mod_transfer")),
     ("Fast multi-boot build and update", lambda m: _on(m, "spike2")),           # PAD-2329
     ("My machines", _my_machines),
+    ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
     # what a game gains
     ("Captions", _plugin("plugins.stern.captions")),
     ("Co-op play", _title_key("coop")),
@@ -363,6 +370,10 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Get the maker's newer code", {"PB"},
+     "Pinball Brothers' download pages turn PAD away (PAD-2446)"),
+    ("Get the maker's newer code", {"Pedretti"},
+     "Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
     ("Partition Explorer", {"AP"},

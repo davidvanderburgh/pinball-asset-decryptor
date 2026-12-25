@@ -15084,5 +15084,17 @@
 "the machine runs {}": "la machine utilise {}",
 "{} from Stern to this computer. You pick the card image, or the update for a USB stick.": "{} de Stern sur cet ordinateur. Vous choisissez l'image de carte ou la mise à jour pour clé USB.",
 "{} is downloaded. My machines (top bar) puts it on the machine.": "{} est téléchargé. Mes machines (barre du haut) l'installe sur la machine.",
-"{} is still downloading. Let it finish, or cancel it first.": "{} est encore en cours de téléchargement. Laissez-le finir ou annulez-le d'abord."
+"{} is still downloading. Let it finish, or cancel it first.": "{} est encore en cours de téléchargement. Laissez-le finir ou annulez-le d'abord.",
+"Moves this machine's sounds, pictures, clips, text, settings and modes onto {}'s {} and builds it. PAD downloads the new {} from {}, or you pick one you have.": "Transfère les sons, images, clips, textes, réglages et modes de cette machine vers la version de {} : {}, puis la génère. PAD télécharge le nouveau fichier ({}) chez {}, ou vous en choisissez un que vous avez.",
+"Download from {}": "Télécharger depuis {}",
+"Download {} from {}…": "Télécharger {} depuis {}…",
+"Downloads {} {} from {} into a folder you pick.": "Télécharge {} {} depuis {} dans un dossier de votre choix.",
+"Use a file I have…": "Utiliser un fichier que j'ai…",
+"Make USB install stick": "Créer une clé USB d'installation",
+"Puts this download on a USB stick under the name the machine looks for, and shows the steps at the machine.": "Copie ce téléchargement sur une clé USB sous le nom que la machine cherche, et montre les étapes à suivre sur la machine.",
+"Opens the stick writer with this download picked. The machine installs the new version from the stick.": "Ouvre l'écriture de la clé avec ce téléchargement choisi. La machine installe la nouvelle version depuis la clé.",
+"Asking {} what is out…": "Demande à {} ce qui est disponible…",
+"Pick a folder for the download": "Choisissez un dossier pour le téléchargement",
+"{}'s newest build of {} is {}, and the machine already has it.": "La version la plus récente de {} pour {} est {}, et la machine l'a déjà.",
+"{}'s page has no file of {} to download right now.": "La page de {} n'a pas de fichier de {} à télécharger pour l'instant."
 }

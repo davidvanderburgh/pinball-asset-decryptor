@@ -29,10 +29,10 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
 
 from ...core import partclone
 from ...core.executor import CommandError
+from ...core.seven_zip import find_7z
 from ...core.tar_utils import safe_member
 from .formats import find_ext_partition
 from .games import GAME_DB
@@ -46,20 +46,6 @@ _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 # ---------------------------------------------------------------------------
 # 7-Zip discovery + helpers
 # ---------------------------------------------------------------------------
-
-def find_7z():
-    """Return a 7-Zip executable path, or None."""
-    for name in ("7z", "7zz", "7za"):
-        path = shutil.which(name)
-        if path:
-            return path
-    if sys.platform == "win32":
-        for cand in (r"C:\Program Files\7-Zip\7z.exe",
-                     r"C:\Program Files (x86)\7-Zip\7z.exe"):
-            if os.path.isfile(cand):
-                return cand
-    return None
-
 
 def _run_7z(args, timeout=3600):
     """Run 7-Zip and return its CompletedProcess (no raising).

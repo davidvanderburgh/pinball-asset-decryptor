@@ -44,18 +44,28 @@ class UsbMixin:
 
     # the window ------------------------------------------------------------
     @rpc
-    def usb_open(self):
+    def usb_open(self, source=""):
+        """Open the window on the last build, or on *source*: a maker's own file My machines downloaded (PAD-2446)."""
         self._sync_usb()
-        if not self.get("usb_ready") or self.window._is_running() or self._usb is not None:
+        if self.window._is_running() or self._usb is not None:
             return False
-        source = self._target_write_path()
-        plan = self.mfr.usb_update(source, self.write_upd_var.get().strip())
+        if source:
+            if self.mfr is None or not os.path.isfile(source):
+                return False
+            # the same file as both: the maker's own, not a build
+            plan = self.mfr.usb_update(source, source)
+        else:
+            if not self.get("usb_ready"):
+                return False
+            plan = self.mfr.usb_update(self._target_write_path(), self.write_upd_var.get().strip())
+        own, source = bool(source), source or self._target_write_path()
         if plan is None:
             return False
         st = os.stat(source)
         self._usb = {"plan": plan, "sticks": [], "path": ""}
         self.set(usb_dlg={
-            "file": source, "built": "%s, built %s" % (usb_update.size_words(st.st_size), when(st.st_mtime)),
+            "file": source, "built": "%s, %s %s" % (
+                usb_update.size_words(st.st_size), "downloaded" if own else "built", when(st.st_mtime)),
             "place": plan.place if not plan.why else "", "unpacks": plan.unpack is not None,
             "in_folder": bool(plan.folder), "steps": list(plan.steps), "sticks": [], "stick": "", "notes": [],
             "can": False, "phase": "pick", "pct": 0, "message": ""})

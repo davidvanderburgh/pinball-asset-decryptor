@@ -36,19 +36,27 @@ The **?** in the top bar opens the tips for the tab you are on.
   struck-through game can't be decrypted yet (Spooky's Total Nuclear
   Annihilation: its key is unknown). Click a card to open that
   manufacturer.
-- **My machines** (top bar) opens its own page: one row per Stern, JJP or
-  BoF machine, with its card or file, its projects and the build it runs.
+- **My machines** (top bar) opens its own page: one row per machine
+  you own, with its card or file, its projects and the build it runs.
   Each row can open the project, extract, write, or change and rename the
   machine, or transfer its mods to a newer build.
 - **Adding a machine:** add one by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
   with or without that box.
-- **Get 1.17** shows on a Stern machine when newer code is out, also on one
-  that was only found on your network. It downloads the card image, or the
-  update for a USB stick, from Stern into a folder you pick, and you then choose
-  **Send to machine**, **Build / flash SD card**, or **Update to** when the
-  machine has a project. A stopped download carries on where it was.
+- **Get 1.17** shows on a machine when newer code is out. It downloads the
+  new version from the maker into a folder you pick, and a stopped download
+  carries on where it was. You then choose what to do with it:
+  - **Update to** moves your project onto it, when the machine has one.
+  - Stern: **Send to machine** or **Build / flash SD card**. You can also get
+    the update for a USB stick. A Stern machine that was only found on your
+    network has the button too.
+  - Jersey Jack: **Make USB install stick**.
+  - Spooky, Barrels of Fun, American Pinball and Dutch Pinball: **Copy to USB
+    stick**.
+  - Chicago Gaming: **Build / flash SD card**.
+  - Pinball Brothers and Pedretti have no **Get** button, and neither does
+    Alice's Adventures in Wonderland. Download those from the maker yourself.
 - **Update to 1.17** shows on a Stern Spike 2 row when newer code is out:
   let the app download the new card image from Stern, or pick one you have,
   and the app carries the machine's whole project onto it: replacements, text, modes, add-ons

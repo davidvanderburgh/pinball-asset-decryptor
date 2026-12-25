@@ -487,7 +487,8 @@ class BOFManufacturer(Manufacturer):
 
     def usb_update(self, output_path, original_path):
         key = detect_game(output_path) or detect_game(original_path or "")
-        if key == "bonjovi":
+        # Barrels of Fun's own file (the same path twice) installs; a rebuilt one is refused by the machine
+        if key == "bonjovi" and output_path != original_path:
             return UsbUpdate(output_path, why=BONJOVI_WHY)
         if key is None:
             return UsbUpdate(output_path, why="PAD can't tell which game this update is for. Pick the game's own "
@@ -521,3 +522,8 @@ _machines.register_kind(
 _code_watch.register_source(
     "bof", _machine_info.SUPPORT_PAGE, _machine_info.parse_code_page,
     pages=_machine_info.PAGES, page_words="Barrels of Fun's code-update pages")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("bof", _machine_info.parse_code_files,
+                          _machine_info.HOSTS, holds=".fun")

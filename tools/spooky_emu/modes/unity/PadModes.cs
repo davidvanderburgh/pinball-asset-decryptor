@@ -3978,7 +3978,7 @@ public class PlayerNames {
         sc.referenceResolution = new Vector2(1920, 1080);
         root = new GameObject("box");
         root.transform.SetParent(top.transform, false);
-        root.AddComponent<Image>().color = Panel.Colour("000000c8");
+        root.AddComponent<Image>().color = Panel.Colour("000000f0");
         fade = root.AddComponent<CanvasGroup>();
         var rt = root.GetComponent<RectTransform>();
         rt.anchorMin = new Vector2(0.24f, 0.40f);

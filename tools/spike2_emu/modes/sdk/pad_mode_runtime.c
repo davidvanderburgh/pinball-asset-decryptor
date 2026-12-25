@@ -53025,14 +53025,15 @@ static void nm_voice_tick(void)
 {
     static int heard;
     int st = nm_snd;
-    if (st == NM_SND_PLAYS && !heard) {
+    if ((st == NM_SND_PLAYS || st == NM_SND_OVER) && !heard) {        /* over already: a short voice in one write */
         heard = 1;
         say("names: player %u's name is spoken, %lu ms after it was asked for", nm.last_p, nm_v.first_ms - nm_v.ask_ms);
     } else if (st == NM_SND_LATE || st == NM_SND_CARD || (st == NM_SND_ASKED && pm_ms() - nm_v.ask_ms > 3000)) {
         say(st == NM_SND_CARD ? "names: not spoken - the sound card's format is not one the voice can be mixed into"
                               : "names: not spoken - the game played no sound for 3 s");
         __sync_bool_compare_and_swap(&nm_snd, st, NM_SND_NONE);
-    } else if (st == NM_SND_OVER) nm_snd = NM_SND_NONE;
+    }
+    if (st == NM_SND_OVER) nm_snd = NM_SND_NONE;
     if (st != NM_SND_PLAYS) heard = 0;
 }
 

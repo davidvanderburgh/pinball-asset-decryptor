@@ -1894,6 +1894,9 @@ HELP_CONTENT = {
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
+            "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
+            "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
+            "They stay until you change or clear them. The machine needs its score feed set to this computer.",
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
             "feed, and the standings show on a TV or a phone.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",

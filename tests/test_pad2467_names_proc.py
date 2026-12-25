@@ -4,6 +4,7 @@ import http.server
 import importlib.util
 import json
 import os
+import sys
 import struct
 import threading
 import time
@@ -136,6 +137,13 @@ def test_each_turn_shows_and_speaks_the_right_name(proc, tmp_path):
     assert all(h == "plain" for h, _b in app.posts[:-1])
 
 
+def test_the_name_is_larger_than_its_label_on_a_solid_box(proc):
+    cfg = proc.NAME_PANEL
+    title, value = proc.place(cfg, "title_at"), proc.place(cfg, "value_at")
+    assert value[3] >= 2 * title[3] and title[1] + title[3] <= value[1]
+    assert proc.colour(cfg["panel_color"]) == (0, 0, 0, 255)
+
+
 def test_no_names_and_an_app_that_is_away_show_nothing(proc, tmp_path):
     app = _App([])
     fd, g, rt = _start(proc, tmp_path, app)
@@ -169,3 +177,13 @@ def test_a_voice_only_from_the_feeds_own_server_and_only_a_voice(proc):
     for bad in (b"junk", _wav(100, 2), _wav(0)):
         with pytest.raises(Exception):
             proc.Names.keep(bad, 1)
+
+
+def test_a_voice_is_read_by_a_python_with_no_wave_module(proc, monkeypatch):
+    """Dutch Pinball's own Python has none: every voice failed there and no name was spoken."""
+    data = _wav(2205)
+    monkeypatch.setitem(sys.modules, "wave", None)
+    path, secs = proc.Names.keep(data, 2)
+    with open(path, "rb") as f:
+        assert f.read() == data and round(secs, 2) == 0.1
+    os.remove(path)

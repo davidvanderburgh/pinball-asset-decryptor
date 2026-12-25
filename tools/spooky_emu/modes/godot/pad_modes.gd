@@ -5213,7 +5213,7 @@ func _nm_banner(p: int, words: String) -> void:
 		nm_box = Panel.new()
 		nm_layer.add_child(nm_box)
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0, 0, 0, 0.8)
+		sb.bg_color = Color(0, 0, 0, 0.94)
 		sb.border_color = colour("ffb000")
 		sb.border_width_top = maxi(2, int(view.y * 0.007))
 		sb.border_width_bottom = sb.border_width_top

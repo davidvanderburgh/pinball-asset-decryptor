@@ -5143,7 +5143,7 @@ def _runtime_class(base):
                 if self.panel_key == ("name", p, name) and (tcp is None or now - self.unity_sent < UNITY_REFRESH):
                     return
                 self.panel_key = ("name", p, name)
-                fake = {"cfg": {"title_color": "ffb000", "value_color": "ffffff"}, "title": "PLAYER %d" % p, "total": name}
+                fake = {"cfg": NAME_PANEL, "title": "PLAYER %d" % p, "total": name}
                 if tcp is not None:
                     unity_panel(tcp, fake, -1)
                     self.unity_sent = now
@@ -5618,24 +5618,29 @@ class Names(object):
     @staticmethod
     def keep(wav, player):
         """The voice written out for the game's mixer, 3 s of it at most -> (its file, its seconds)."""
-        import io
+        import struct                       # not the wave module: Dutch Pinball's own Python has none
         import tempfile
-        import wave
-        r = wave.open(io.BytesIO(wav), "rb")
-        rate = r.getframerate()
-        if r.getnchannels() != 1 or r.getsampwidth() != 2 or not 8000 <= rate <= 48000:
+        fmt = frames = None
+        at = 12 if wav[:4] == b"RIFF" and wav[8:12] == b"WAVE" else len(wav)
+        while at + 8 <= len(wav) and frames is None:
+            kind, size = wav[at:at + 4], struct.unpack("<I", wav[at + 4:at + 8])[0]
+            if kind == b"fmt " and size >= 16:
+                fmt = struct.unpack("<HHIIHH", wav[at + 8:at + 24])
+            elif kind == b"data":
+                frames = wav[at + 8:at + 8 + size]
+            at += 8 + size + (size & 1)
+        if fmt is None or frames is None or fmt[0] != 1 or fmt[1] != 1 or fmt[5] != 16 or not 8000 <= fmt[2] <= 48000:
             raise ValueError("it is no voice")
-        frames = r.readframes(rate * 3)
+        rate = fmt[2]
+        frames = frames[:rate * 3 * 2]
+        frames = frames[:len(frames) & ~1]
         if not frames:
             raise ValueError("it is empty")
         fd, path = tempfile.mkstemp(".wav", "pad_name%d_" % player)
         with os.fdopen(fd, "wb") as f:
-            w = wave.open(f, "wb")
-            w.setnchannels(1)
-            w.setsampwidth(2)
-            w.setframerate(rate)
-            w.writeframes(frames)
-            w.close()
+            f.write(struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(frames), b"WAVE", b"fmt ", 16, 1, 1, rate,
+                                rate * 2, 2, 16, b"data", len(frames)))
+            f.write(frames)
         return path, len(frames) / 2.0 / rate
 
     # -------------------------------------------------------------- the game's thread
@@ -6330,6 +6335,11 @@ def blocks_rows(m, secs, scr):
         text, rgb = lines[k]
         rows.append(("line%d" % k, text, "%06x" % (rgb & 0xffffff)))
     return rows
+
+
+# PAD-2467: a turn's name: small "PLAYER 2" over the name, on a solid box so the game's own words do not show through
+NAME_PANEL = {"title_color": "ffb000", "value_color": "ffffff", "panel_color": "000000",
+              "panel_at": "22 36 56 27", "title_at": "4 9 92 22", "value_at": "4 36 92 54"}
 
 
 def panel_layer(game, m, secs, scr=None):

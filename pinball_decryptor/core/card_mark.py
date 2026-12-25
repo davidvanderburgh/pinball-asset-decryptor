@@ -131,10 +131,9 @@ def layout(read):
 def _ext_witness(read, off, sb):
     """The fields of an ext superblock a writable mount moves, and the block group descriptors (an offline edit moves
     their counts).  LEFT OUT because a boot check moves them on an unchanged filesystem (measured, e2fsck -p): the
-    write time (0x30) and the kilobytes written (0x178).  None when the journal waits to be replayed."""
+    write time (0x30) and the kilobytes written (0x178).  A journal waiting to be replayed is no reason to give up (Cactus Canyon's own image has
+    one): the flag is in the features, so a replay moves it, and a mount moves its time and count."""
     incompat = struct.unpack_from("<I", sb, 0x60)[0]
-    if incompat & 0x4:                                    # needs_recovery
-        return None
     blocks, first, log_bs = (struct.unpack_from("<I", sb, o)[0] for o in (0x04, 0x14, 0x18))
     per_group = struct.unpack_from("<I", sb, 0x20)[0]
     if not per_group or log_bs > 6 or blocks <= first:

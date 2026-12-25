@@ -268,6 +268,25 @@ def test_a_boot_check_alone_costs_nothing(case, monkeypatch):
     assert _same(img, card)
 
 
+@pytest.mark.parametrize("happened", [None, {"mounts": 2, "mtime": 5},
+                                      {"incompat": 0x2}],
+                         ids=["nothing", "mounted", "replayed"])
+def test_an_image_with_a_waiting_journal(case, monkeypatch, happened):
+    """Chicago Gaming's own images are shipped that way.  It is trusted like
+    any other, and a mount or a replay is still seen (measured on ext4)."""
+    img, card = case
+    _super(img, _P3, incompat=0x6)
+    _flash(img, card)
+    if happened is not None:
+        _super(card, _P3, **{"incompat": 0x6, **happened})
+        _poke(card, (_P3 + 700) * _SEC, b"MACHINE")
+    spy = _Spy(monkeypatch, card)
+    _flash(img, card)
+    read = (_P3 + 700) * _SEC // _CH in spy.chunks(spy.read)
+    assert read == (happened is not None)
+    assert _same(img, card)
+
+
 def test_a_card_not_read_back_is_not_trusted(case):
     """Skip verify: a chunk that landed wrong is found by the next write."""
     img, card = case

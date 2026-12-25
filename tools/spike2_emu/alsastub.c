@@ -116,9 +116,13 @@ int snd_pcm_nonblock(void *pcm, int on)
 { (void)on; alsa_call("snd_pcm_nonblock", &alsa_nonblock_n, pcm_index(pcm)); return 0; }
 
 unsigned long snd_pcm_hw_params_sizeof(void) { return sizeof params_obj; }
-int snd_pcm_hw_params_any(void *pcm, void *p) { (void)pcm; (void)p; return 0; }
-int snd_pcm_hw_params(void *pcm, void *p) { (void)pcm; (void)p; return 0; }
-int snd_pcm_hw_params_current(void *pcm, void *p) { (void)pcm; (void)p; return 0; }
+/* PAD-2467: which card a caller asked about last with hw_params_current, so the get_* below answer that card's own
+ * format; -1 while a card is being configured, when they answer the constants they always did. */
+static int asked_card = -1;
+int snd_pcm_hw_params_any(void *pcm, void *p) { (void)pcm; (void)p; asked_card = -1; return 0; }
+int snd_pcm_hw_params(void *pcm, void *p) { (void)pcm; (void)p; asked_card = -1; return 0; }
+int snd_pcm_hw_params_current(void *pcm, void *p) { (void)p; asked_card = pcm_index(pcm); return 0; }
+const char *snd_pcm_name(void *pcm) { return pcm_name[pcm_index(pcm)]; }
 
 /* The requested format used to be thrown away, so RATE/CHANNELS below were an
  * ASSUMPTION - and everything that reads the capture (pitch, duration, the
@@ -212,9 +216,9 @@ int snd_pcm_hw_params_set_buffer_size(void *pcm, void *p, unsigned long s)
 { (void)pcm; (void)p; (void)s; return 0; }
 
 int snd_pcm_hw_params_get_rate(const void *p, unsigned *v, int *d)
-{ (void)p; if (v) *v = RATE; if (d) *d = 0; return 0; }
+{ (void)p; if (v) *v = asked_card >= 0 && pcm_rate[asked_card] ? pcm_rate[asked_card] : RATE; if (d) *d = 0; return 0; }
 int snd_pcm_hw_params_get_channels(const void *p, unsigned *v)
-{ (void)p; if (v) *v = CHANNELS; return 0; }
+{ (void)p; if (v) *v = asked_card >= 0 && pcm_ch[asked_card] ? pcm_ch[asked_card] : CHANNELS; return 0; }
 int snd_pcm_hw_params_get_format(const void *p, int *v)
 { (void)p; if (v) *v = 2; return 0; }          /* SND_PCM_FORMAT_S16_LE */
 int snd_pcm_hw_params_get_period_size(const void *p, unsigned long *v, int *d)

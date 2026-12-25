@@ -26,7 +26,8 @@ MAIN = r"""
 #include <stdarg.h>
 #include <string.h>
 #define LIVE_QUEUE      24
-#define LIVE_JSON_MAX   640
+#define LIVE_JSON_MAX   1472
+#define NM_NAME_MAX     100
 @FNS@
 static struct live_queue q;
 
@@ -66,6 +67,21 @@ int main(void)
     e.mode = "a mode name of thirty-nine characters!!";
     printf("big %u\n", live_json(out, sizeof out, &e, "Godzilla Premium/LE 1.16 with a long name of sixty-three chars"));
     printf("small %u\n", live_json(out, 60, &e, "x"));
+    {                                        /* PAD-2467: the longest names there can be, then one of two players */
+        static char names[4][NM_NAME_MAX];
+        for (k = 0; k < 4 * 96; k++) names[k / 96][k % 96] = "\360\237\216\261"[k % 4];
+        e.names = (const char (*)[NM_NAME_MAX])names;
+        printf("bignames %u\n", live_json(out, sizeof out, &e, "Godzilla Premium/LE 1.16 with a long name of sixty-three chars"));
+        memset(names, 0, sizeof names);
+        strcpy(names[1], "Zo\303\253 \"Z\"");
+        e.players = 2;
+        printf("names %s\n", live_json(out, sizeof out, &e, "x") ? out : "-");
+        e.mode = 0;
+        printf("names2 %s\n", live_json(out, sizeof out, &e, "x") ? out : "-");
+        names[1][0] = 0;
+        printf("nonames %s\n", live_json(out, sizeof out, &e, "x") ? out : "-");
+        e.names = 0;
+    }
     /* the queue: a score update merges into the one waiting last; full, the oldest goes */
     memset(&q, 0, sizeof q);
     live_q_push(&q, "{a}", 3, 1, 0, 0);
@@ -105,6 +121,7 @@ def run(tmp_path_factory):
     fns = "\n".join([_struct(src, "live_event"), _struct(src, "live_queue")] + [R._lift(src, sig) for sig in (
         "static int feed_fmt(char *b, unsigned long cap, const char *f, ...)",
         "static unsigned feed_json_str(char *out, unsigned cap, const char *s)",
+        "static int nm_json(char *out, unsigned cap, const char name[4][NM_NAME_MAX], unsigned n)",
         "static unsigned live_json(char *out, unsigned cap, const struct live_event *e, const char *title)",
         "static int live_q_merges(const struct live_queue *q)",
         "static void live_q_push(struct live_queue *q, const char *body, unsigned len, unsigned seq, int score,")])
@@ -125,12 +142,18 @@ def test_an_event_is_json_with_the_whole_game(run):
                    "scores": [123450, 18446744073709551615]}
     mode = json.loads(_line(run, "mode"))
     assert mode["time"] is None and mode["mode"] == 'Ghidorah "Battle"' and mode["kind"] == "card"
-    assert list(mode) == [f[0] for f in SF.LIVE_FIELDS] == list(SF.LIVE_SAMPLE)     # the contract's own order
-    assert list(doc) == [f[0] for f in SF.LIVE_FIELDS][:-2]                          # mode and kind: mode events
+    named = json.loads(_line(run, "names"))                                         # PAD-2467
+    assert list(named) == [f[0] for f in SF.LIVE_FIELDS] == list(SF.LIVE_SAMPLE)     # the contract's own order
+    assert named["names"] == ["", 'Zoë "Z"']
+    fields = [f[0] for f in SF.LIVE_FIELDS if f[0] != "names"]                       # only once names are typed
+    assert list(mode) == list(json.loads(_line(run, "nonames"))) + ["mode", "kind"] == fields
+    assert list(doc) == fields[:-2]                                                  # mode and kind: mode events
+    assert list(json.loads(_line(run, "names2")))[-1] == "names"
 
 
 def test_the_biggest_event_fits_and_a_small_buffer_says_so(run):
     assert 0 < int(_line(run, "big")) < 640
+    assert 640 < int(_line(run, "bignames")) < 1472
     assert _line(run, "small") == "0"
 
 

@@ -135,7 +135,7 @@ def _struct(src, name):
 def _run(tmp_path):
     src = RUNTIME.read_text(encoding="utf-8")
     i = src.index("#define FEED_TYPES ")
-    fns = "\n".join([src[i:src.index("\n", src.index("#define FEED_RANK_CHALLENGE", i))], _struct(src, "feed_report")]
+    fns = "\n".join(["#define NM_NAME_MAX 100", src[i:src.index("\n", src.index("#define FEED_RANK_CHALLENGE", i))], _struct(src, "feed_report")]
                     + [R._lift(src, sig) for sig in (
         "static int str_eq(const char *a, const char *b)",
         "static int str_starts(const char *s, const char *prefix)\n{",
@@ -143,6 +143,7 @@ def _run(tmp_path):
         "static int feed_ipv4(const char *s, unsigned char out[4])",
         "static int feed_fmt(char *b, unsigned long cap, const char *f, ...)",
         "static unsigned feed_json_str(char *out, unsigned cap, const char *s)",
+        "static int nm_json(char *out, unsigned cap, const char name[4][NM_NAME_MAX], unsigned n)",
         "static unsigned feed_json(char *out, unsigned cap, const struct feed_report *r, const char *title,",
         "static int feed_count_name_ok(const char *s)",
         "static int feed_count_add(struct feed_report *r, const char *name, long long n)",
@@ -562,6 +563,7 @@ def test_the_api_contract_is_what_the_machine_sends():
     assert _json.loads(body) == SF.SAMPLE == _json.loads(c["body"])
     src = RUNTIME.read_text(encoding="utf-8")
     fmt = R._lift(src, "static unsigned feed_json(char *out, unsigned cap, const struct feed_report *r, const char *title,")
+    fmt = fmt.replace("nm_json(", '\\"names\\":')                       # PAD-2467: written by a function of its own
     keys = list(dict.fromkeys(re.findall(r'\\"([a-z_]+)\\":', fmt)))     # "time" twice: a number, or null
     assert keys == [f["name"] for f in c["fields"]] == list(SF.SAMPLE)
     assert SF.contract("https://bad/")["request"].startswith("POST /scores HTTP/1.0\nHost: 192.168.1.50:8080")

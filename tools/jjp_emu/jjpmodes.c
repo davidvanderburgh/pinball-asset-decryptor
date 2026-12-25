@@ -2122,7 +2122,7 @@ static void types_init(void)
     si_ti_vt = si ? si + 16 : 0; vmi_ti_vt = vmi ? vmi + 16 : 0;
 }
 
-static void award_install(void);
+static void award_install(void), ex_install(void);
 static void install_hold(void)
 {
     if (pr_on) hold_wanted = 1;               /* PAD-2437: a practice's end holds the game off too */
@@ -2146,6 +2146,7 @@ static void install_hold(void)
        ti_mbr ? "" : ", no MultiballRule on this title");
     fg_install();
     award_install();
+    ex_install();
 }
 
 /* ---- award gate (PAD-1991) --------------------------------------------------
@@ -2375,6 +2376,198 @@ static void lock_watch(void)
             lg("hold: %s was told to keep %d ball(s) while \"%s\" runs: back to %d, the ball goes back into play", object_name(lkd[i].o), n, m->name, lkd[i].n);
         }
     }
+}
+
+/* ---- exclusive gate (PAD-2447) -------------------------------------------------
+ * A lit multiball the start gate refuses stays lit: its lock lights call for a shot that cannot start it, and
+ * Godfather keeps the lift ramp up for Sicily, in the way of the left ramp.  The game's own wizard modes have
+ * a word for this: game_any_exclusive_modes_running(), which every multiball's rule asks before it lights a
+ * lock, counts a shot or raises a ramp.  While a mode of ours refuses the multiballs, that function answers
+ * "yes" to THEM, by who asks (the return address).  Everybody else gets the game's own answer: told "yes",
+ * Godfather's bad guy and narrow escape let their drop targets fall and stay down.
+ * light_locks() gets the real answer too: Turf War's, told "yes", plays "lock is lit", lights nothing, and the
+ * lock the player just earned is gone.
+ * Nothing of the multiballs' state is touched, so what was lit comes back when the mode ends. */
+#define EX_LEN 13                        /* endbr64; sub rsp, 8; mov edi, imm32: whole instructions, none of them relative */
+#define MAX_EX_CLS 64
+#define MAX_EX_OBJ 128
+typedef struct { uintptr_t a; short cls; } ex_fn_t;               /* one function of the game; cls: its multiball, or -1 */
+static struct { char name[64]; uintptr_t vt; } ex_cls[MAX_EX_CLS]; static int nex_cls;
+static struct { const char *name; short cls; } ex_obj[MAX_EX_OBJ]; static int nex_obj;
+static ex_fn_t *ex_fns; static int nex_fns, cap_ex_fns;
+static unsigned char *ex_f, *ex_tramp, ex_orig[12]; static size_t ex_sz;
+static void (*ex_update)(void);
+static int ex_on, ex_bad; static pm_t *ex_for;
+
+static int ex_class(const char *n, int len)
+{
+    for (int i = 0; i < nex_cls; i++) if ((int)strlen(ex_cls[i].name) == len && !strncmp(ex_cls[i].name, n, (size_t)len)) return i;
+    return -1;
+}
+static void ex_add_class(const char *n, int len)
+{
+    char vn[96];
+    if (len < 1 || len >= (int)sizeof ex_cls[0].name || nex_cls >= MAX_EX_CLS || ex_class(n, len) >= 0) return;
+    snprintf(vn, sizeof vn, "_ZTV%d%.*s", len, len, n);
+    uintptr_t v = (uintptr_t)sym(vn);
+    snprintf(ex_cls[nex_cls].name, sizeof ex_cls[0].name, "%.*s", len, n);
+    ex_cls[nex_cls++].vt = v ? v + 16 : 0;
+}
+/* "9TurfWarMB..." -> 9, *n at the T; 0 = no length there */
+static int ex_len(const char **n)
+{
+    int len = 0; const char *p = *n;
+    while (*p >= '0' && *p <= '9' && len < 1000) len = len * 10 + (*p++ - '0');
+    if (!len || (int)strlen(p) < len) return 0;
+    *n = p;
+    return len;
+}
+static void cb_ex_cls(const char *name, uintptr_t a, size_t sz)
+{
+    if (strncmp(name, "_ZTI", 4) || a == ti_mbr || (a & 7) || sz < 16) return;
+    const char *n = name + 4; int len = ex_len(&n);
+    if (len && !n[len] && derives(a, ti_mbr, 0)) ex_add_class(n, len);
+}
+static void cb_ex_obj(const char *name, uintptr_t a, size_t sz)
+{
+    if (sz < 16 || (a & 7) || !strncmp(name, "_Z", 2) || strlen(name) < 4 || nex_obj >= MAX_EX_OBJ) return;
+    for (int i = 0; i < nex_cls; i++)
+        if (ex_cls[i].vt && *(uintptr_t *)a == ex_cls[i].vt) { ex_obj[nex_obj].name = name; ex_obj[nex_obj++].cls = (short)i; return; }
+}
+/* Whose function it is, by its name: a method of a multiball's class, or a free function with the
+ * multiball's global in it (sicily_mb_lock_is_lit, hfb_sicily_mb_qualifying).  -1 = no multiball's. */
+static int ex_owner(const char *name)
+{
+    if (strncmp(name, "_Z", 2) || strstr(name, "light_lock")) return -1;
+    const char *n = name + 2;
+    if (*n == 'N') { n++; if (*n == 'K') n++; int len = ex_len(&n); return len ? ex_class(n, len) : -1; }
+    int len = ex_len(&n), best = -1; size_t bl = 0;
+    for (int i = 0; len && i < nex_obj; i++) {
+        size_t L = strlen(ex_obj[i].name);
+        if (L <= bl) continue;
+        for (int k = 0; k + (int)L < len; k++)
+            if ((!k || n[k - 1] == '_') && n[k + (int)L] == '_' && !strncmp(n + k, ex_obj[i].name, L)) { best = ex_obj[i].cls; bl = L; break; }
+    }
+    for (int i = 0; best < 0 && len && i < nex_obj; i++) {        /* Guns N' Roses: coma_qualifying_is_lit builds up coma_mb */
+        size_t L = strlen(ex_obj[i].name);
+        if (L > 3 && !strcmp(ex_obj[i].name + L - 3, "_mb") && !strncmp(n, ex_obj[i].name, L - 3) && !strncmp(n + L - 3, "_qualify", 8)) best = ex_obj[i].cls;
+    }
+    return best;
+}
+static void cb_ex_fn(const char *name, uintptr_t a, size_t sz)
+{
+    (void)sz;
+    if (nex_fns == cap_ex_fns) {
+        int c = cap_ex_fns ? cap_ex_fns * 2 : 8192;
+        ex_fn_t *p = realloc(ex_fns, (size_t)c * sizeof *p);
+        if (!p) return;
+        ex_fns = p; cap_ex_fns = c;
+    }
+    ex_fns[nex_fns].a = a; ex_fns[nex_fns++].cls = (short)ex_owner(name);
+}
+static int ex_cmp(const void *a, const void *b)
+{
+    uintptr_t x = ((const ex_fn_t *)a)->a, y = ((const ex_fn_t *)b)->a;
+    return x < y ? -1 : x > y;
+}
+/* The multiball that asks, by the address the answer goes back to.  A helper the compiler made has no name of its
+ * own; it stands behind the functions of the rule it was written with, so the nearest name before it is the owner. */
+static int ex_asker(uintptr_t ra)
+{
+    int lo = 0, hi = nex_fns;
+    while (lo < hi) { int mid = (lo + hi) / 2; if (ex_fns[mid].a <= ra) lo = mid + 1; else hi = mid; }
+    return lo && ra - ex_fns[lo - 1].a < 0x10000 ? ex_fns[lo - 1].cls : -1;      /* further off: not the game's program */
+}
+static int ex_allowed(pm_t *m, int c)
+{
+    if (!m->allow[0] || !m->allow[1]) return 0;
+    if (allow_has(m, ex_cls[c].name)) return 1;
+    for (int i = 0; i < nex_obj; i++) if (ex_obj[i].cls == c && allow_has(m, ex_obj[i].name)) return 1;
+    return 0;
+}
+static __attribute__((noinline)) long ex_gate(void)               /* the game asks: is one of my wizard modes running? */
+{
+    int c = ex_asker((uintptr_t)__builtin_return_address(0));
+    pm_t *m = c >= 0 ? holder(1) : NULL;
+    if (m && !ex_allowed(m, c)) return 1;
+    return ((long (*)(void))(uintptr_t)ex_tramp)();
+}
+static int ex_shape(const unsigned char *b)
+{
+    static const unsigned char want[9] = { 0xf3, 0x0f, 0x1e, 0xfa, 0x48, 0x83, 0xec, 0x08, 0xbf };
+    return !memcmp(b, want, sizeof want);
+}
+static int ex_shut(void)
+{
+    unsigned char b[12];
+    if (!ex_shape(ex_f)) ((long (*)(void))(uintptr_t)ex_f)();     /* only a question; the envelope decrypts it at its first call */
+    if (!ex_shape(ex_f)) {
+        char h[EX_LEN * 3 + 1]; h[0] = 0;
+        for (int i = 0; i < EX_LEN; i++) snprintf(h + i * 3, 4, "%02x ", ex_f[i]);
+        lg("hold: game_any_exclusive_modes_running does not start as expected (%s): the lock lights and ramps stay the game's", h);
+        return 0;
+    }
+    if (!ex_tramp) {
+        void *p = mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (p == MAP_FAILED) { lg("hold: no memory for the exclusive gate: the lock lights and ramps stay the game's"); return 0; }
+        ex_tramp = p;
+    }
+    uintptr_t back = (uintptr_t)ex_f + EX_LEN;
+    memcpy(ex_tramp, ex_f, EX_LEN);
+    memcpy(ex_tramp + EX_LEN, "\xff\x25\0\0\0\0", 6);             /* jmp *0(%rip): the rest of it, where it always was */
+    memcpy(ex_tramp + EX_LEN + 6, &back, 8);
+    __builtin___clear_cache((char *)ex_tramp, (char *)ex_tramp + EX_LEN + 14);
+    memcpy(ex_orig, ex_f, 12);
+    jump12(b, (uintptr_t)ex_gate);
+    if (!code12(ex_f, b, page_prot((uintptr_t)ex_f))) { lg("hold: could not write game_any_exclusive_modes_running"); return 0; }
+    return 1;
+}
+static void ex_install(void)
+{
+    ex_f = sym("_Z32game_any_exclusive_modes_runningv");
+    ex_update = (void (*)(void))sym("_Z15update_all_soonv");
+    if (!ex_f || !ex_update) {
+        ex_f = NULL;
+        lg("hold: this game has no game_any_exclusive_modes_running: its lock lights and ramps stay the game's while a mode of ours runs");
+        return;
+    }
+    if (ti_mbr) walk_dynsym(cb_ex_cls);
+    for (int i = 0; i < nawards; i++) if (awards[i].lock == 1) ex_add_class(awards[i].cls, (int)strlen(awards[i].cls));
+    walk_dynsym(cb_ex_obj);
+    walk_dynsym_type(STT_FUNC, cb_ex_fn);
+    qsort(ex_fns, (size_t)nex_fns, sizeof *ex_fns, ex_cmp);
+    int n = 0, w = 0; char list[900]; list[0] = 0;
+    for (int i = 0; i < nex_fns; i++) {
+        /* two names on one address: the multiball's counts */
+        if (i && ex_fns[i].a == ex_fns[i - 1].a) { if (ex_fns[i].cls < 0) ex_fns[i].cls = ex_fns[i - 1].cls; else ex_fns[i - 1].cls = ex_fns[i].cls; }
+        n += ex_fns[i].cls >= 0;
+    }
+    for (int i = 0; i < nex_cls && w < (int)sizeof list - 70; i++) w += snprintf(list + w, sizeof list - (size_t)w, " %s", ex_cls[i].name);
+    if (!n) { ex_f = NULL; lg("hold: no multiball rules found on this title: its lock lights and ramps stay the game's"); return; }
+    for (int i = 0; i < nex_fns; i++) if (ex_fns[i].a == (uintptr_t)ex_f && i + 1 < nex_fns) ex_sz = ex_fns[i + 1].a - ex_fns[i].a;
+    lg("hold: exclusive gate on %d function(s) of %d multiball(s), their lock lights and ramps off while a mode of ours refuses them:%s",
+       n, nex_cls, list);
+}
+/* On the proc thread, with mu held: shut or open it to match holder(), and have the game redo its lamps and
+ * devices (update_all_soon sets a flag its own update reads: the ramp moves by the game's own rule). */
+static void ex_sync(void)
+{
+    pm_t *h = holder(1);
+    if (!ex_f || ex_bad || (h != NULL) == ex_on) {
+        if (ex_on && h != ex_for) { ex_for = h; ex_update(); }    /* another mode of ours: it may allow others */
+        return;
+    }
+    void *fr[64]; int k = backtrace(fr, 64);
+    for (int j = 0; j < k; j++) if ((unsigned char *)fr[j] >= ex_f && (unsigned char *)fr[j] < ex_f + ex_sz) return;   /* next tick */
+    if (h) {
+        if (!ex_shut()) { ex_bad = 1; return; }
+        lg("hold: the game's multiballs told a wizard mode runs: lock lights off, ramps back, while \"%s\" holds the game off", h->name);
+    } else {
+        if (!code12(ex_f, ex_orig, page_prot((uintptr_t)ex_f))) return;
+        lg("hold: the game's multiballs have their lock lights and ramps back");
+    }
+    ex_on = h != NULL; ex_for = h;
+    ex_update();
 }
 
 /* ---- sound ----------------------------------------------------------------- */
@@ -4328,7 +4521,7 @@ static void mbw_start(pm_t *m), mbw_tick(void);   /* PAD-2070: the multiball wat
 static void mbw_stop(const char *why);
 static void drain_tick(void);
 static long drain_at;                         /* PAD-2437: when the balls of an ended challenge or practice began to drain */
-static void award_sync(void);
+static void award_sync(void), ex_sync(void);
 static int drain_no(const char *name, const char *what)
 {
     if (!ch_draining) return 0;
@@ -4346,6 +4539,7 @@ static void drain_begin(const char *who)
     snprintf(drain_pm.name, sizeof drain_pm.name, "%s", who);
     fg_sync();
     award_sync();                                    /* the game's awards shut first: its hooks run in the next line */
+    ex_sync();
     if (pf_force_valid) { pf_forcing = 1; pf_force_valid(); pf_forcing = 0; }   /* may start the game's own ball save */
     if (mb_kill_saver) mb_kill_saver();
     mbw_stop("the balls drain");
@@ -5605,6 +5799,7 @@ static void starts_tick(const char *via, int force)
     if (hold_wanted) award_sync();
     if (hold_wanted) fg_sync();               /* PAD-2445 */
     if (hold_wanted) lock_watch();            /* PAD-2437 */
+    if (hold_wanted) ex_sync();               /* PAD-2447 */
     ticking = 0;
     pthread_mutex_unlock(&mu);
 }

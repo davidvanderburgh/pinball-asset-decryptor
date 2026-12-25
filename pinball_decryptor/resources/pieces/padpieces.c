@@ -223,7 +223,12 @@ static void from_card(int fd, long long off, long long len)
 #endif
         fdatasync(fd);
     /* only whole memory pages are dropped: the file's last, short one goes with a length past its end */
+#ifdef POSIX_FADV_DONTNEED      /* a Mac, where the tests build this too, has none */
     posix_fadvise(fd, (off_t)off, (off_t)((len + 65535) & ~65535LL), POSIX_FADV_DONTNEED);
+#else
+    (void)off;
+    (void)len;
+#endif
 }
 
 static int do_check(size_t bs)

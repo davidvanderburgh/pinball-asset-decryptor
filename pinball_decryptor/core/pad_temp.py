@@ -238,6 +238,7 @@ NAMES = (
     _n("padpf-", TOOLS, "playfield view"),
     _n("spkinspect.", TOOLS, "Spooky multi-boot check"),
     _n("spkgpg.", TOOLS, "Spooky signing"),
+    _n("pad2368_", TOOLS, "pinHeck stock mode check"),
     _n("i420check", TOOLS, "video check", exact=True),
     _n("vidcheck_shm", TOOLS, "video check", exact=True),
     _n(OWNERS, APP, "who made each temp folder", exact=True, kept=True),

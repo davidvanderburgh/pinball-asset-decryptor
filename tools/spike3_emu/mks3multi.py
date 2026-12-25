@@ -74,6 +74,8 @@ build, and an update that writes a lot, work on a Linux-side copy that replaces
 the card at the end. PAD-2458: the finished card is read back there, and what is then written to the
 Windows drive is on record beside it (<card>.pad-check.json), so `verify` reads those blocks back and not
 every file through the encryption. A card changed since, or without that file, is checked file by file.
+Whole cards on a Windows drive are read, written and checked by Windows itself (winbytes.py), not through
+WSL's share of the drive, which is the slow part; the share is still used where no Windows Python runs.
 /data (p3) and /connectivity (p5) are the machine's own: an
 update never writes them. A release that lays its partitions out differently
 needs a fresh card.
@@ -108,12 +110,13 @@ import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-for _p in (ROOT, os.path.join(ROOT, "tools", "spike2_emu"), os.path.join(ROOT, "tools", "bof_emu")):
+for _p in (ROOT, HERE, os.path.join(ROOT, "tools", "spike2_emu"), os.path.join(ROOT, "tools", "bof_emu")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 import mkmulticard as mkc                                           # noqa: E402  the shared pure parts
 from mkmulticard import Refused, PROGRESS                           # noqa: E402
+import winbytes                                                      # noqa: E402  a file on a Windows drive
 import mkbofmulti as bof                                            # noqa: E402  the conf writer
 
 TOOL = "mks3multi"
@@ -1024,8 +1027,7 @@ def _bytes_of(pieces):
     return sum(n for _o, n in pieces)
 
 
-#: pieces of a card on their way at once, each read, hashed and written by one thread. Every trip to a
-#: Windows drive is a round trip (9p), so one at a time is most of a build (PAD-2458)
+#: pieces of a card on their way at once, each read, hashed and written by one thread (PAD-2458)
 COPIERS = 8
 
 
@@ -1064,9 +1066,18 @@ def _copy_image_file(src, dst, pieces, stage="copying image 0's card", sync=Fals
         raise Refused("%s has %s free; the card needs %s" % (os.path.dirname(os.path.abspath(dst)), _gb(free),
                                                             _gb(_bytes_of(pieces))))
     sparse = _windows_sparse_file(dst, total)
-    with open(src, "rb", buffering=0) as fi, open(dst, "r+b" if sparse else "wb", buffering=0) as fo:
+    with open(src, "rb", buffering=0) as fi, open(dst, "r+b" if sparse else "wb", buffering=0) as fo, \
+            contextlib.ExitStack() as over:
         fo.truncate(total)
         read, write, threads = _at_offsets(fi, fo)
+        # a card on a Windows drive: read and written by Windows, not through the share of it in WSL
+        win_src, win_dst = winbytes.open_file(src), winbytes.open_file(dst, write=True)
+        if win_src:
+            over.push(win_src)
+            read = _through(win_src.read, read)
+        if win_dst:
+            over.push(win_dst)
+            write = _through(win_dst.write, write)
 
         def one(piece):
             if stop is not None and stop.is_set():
@@ -1084,6 +1095,8 @@ def _copy_image_file(src, dst, pieces, stage="copying image 0's card", sync=Fals
             return [off, n, digest]
         out = _each(one, pieces, threads)
         if sync:
+            if win_dst:
+                _through(win_dst.sync, lambda: None)()
             os.fsync(fo.fileno())
     return out
 
@@ -1103,6 +1116,17 @@ def _at_offsets(fi, fo=None):
         fo.seek(off)
         return fo.write(data)
     return read, write, 1
+
+
+def _through(ask, instead):
+    """*ask* of a :class:`winbytes.WinFile`, a call whose Windows program has died answered by *instead*:
+    every call names its offset, so doing one again does no harm."""
+    def call(*a):
+        try:
+            return ask(*a)
+        except winbytes.Gone:
+            return instead(*a)
+    return call
 
 
 def _read_piece(read, off, n):
@@ -1258,13 +1282,20 @@ def good_check(path, build):
 
 def pieces_wrong(path, pieces):
     """How many of *pieces* (:func:`good_check`) card *path* does not hold as they were written."""
-    with open(path, "rb", buffering=0) as f:
+    with open(path, "rb", buffering=0) as f, contextlib.ExitStack() as over:
         read, _write, threads = _at_offsets(f)
+
+        def digest(off, n):
+            return hashlib.sha256(_read_piece(read, off, n)).hexdigest()
+        win = winbytes.open_file(path)
+        if win:                                  # hashed where it lies: only the digests cross over
+            over.push(win)
+            digest = _through(win.sha256, digest)
 
         def one(piece):
             off, n, want = piece
             try:
-                got = hashlib.sha256(_read_piece(read, off, n)).hexdigest()
+                got = digest(off, n)
             except (OSError, EOFError):          # it does not read at all
                 got = None
             _moved(n)

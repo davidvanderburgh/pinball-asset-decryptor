@@ -14,6 +14,7 @@ for _p in ("tools/spike3_emu", "tools/spike2_emu"):
         sys.path.insert(0, str(ROOT / _p))
 
 import mks3multi as mk                                                # noqa: E402
+import winbytes                                                        # noqa: E402
 
 MB = 1 << 20
 
@@ -197,3 +198,100 @@ def test_the_next_cards_are_fetched_ahead(card, tmp_path, monkeypatch):
         with mk.Fetch([(1, c)], {src: pieces}, part, 0):
             raise KeyboardInterrupt
     assert left() == []
+
+
+# --------------------------------------------------------------- a card on a Windows drive (winbytes.py)
+@pytest.fixture
+def by_windows(monkeypatch):
+    """Every file is served by programs of this Python, as Windows' own serves one under /mnt/c."""
+    opened = []
+
+    def open_file(path, write=False):
+        opened.append(winbytes.WinFile(sys.executable, winbytes.__file__, path, write, helpers=2))
+        return opened[-1]
+    monkeypatch.setattr(winbytes, "open_file", open_file)
+    return opened
+
+
+def test_windows_reads_writes_and_hashes_the_pieces(tmp_path):
+    p = tmp_path / "a card é.raw"
+    data = random.Random(1).randbytes(3 * MB + 5)
+    p.write_bytes(data)
+    with winbytes.WinFile(sys.executable, winbytes.__file__, str(p), write=True, helpers=2) as w:
+        assert bytes(w.read(MB, 2 * MB)) == data[MB:3 * MB]
+        assert len(w.read(3 * MB, 100)) == 5, "what there is, at the end of the file"
+        assert w.sha256(7, MB) == hashlib.sha256(data[7:7 + MB]).hexdigest()
+        assert w.sha256(3 * MB, 100) is None, "a card that ends early is not as it was written"
+        assert w.write(MB, b"new") == 3
+        w.sync()
+    assert p.read_bytes() == data[:MB] + b"new" + data[MB + 3:]
+    assert all(h.proc.returncode == 0 for h in w.all)
+    with pytest.raises(OSError):
+        winbytes.WinFile(sys.executable, winbytes.__file__, str(tmp_path / "none"))
+
+
+def test_a_card_copied_and_checked_by_windows(card, tmp_path, by_windows):
+    dst, got = _copy(card, tmp_path, sync=True)
+    _src, data, pieces = card
+    out = Path(dst).read_bytes()
+    assert len(by_windows) == 2 and all(out[o:o + n] == data[o:o + n] for o, n in pieces)
+    want = [(o, n, d or hashlib.sha256(bytes(n)).hexdigest()) for o, n, d in got]
+    assert mk.pieces_wrong(dst, want) == 0
+    with open(dst, "r+b") as f:
+        f.seek(MB + 12345)
+        f.write(bytes([data[MB + 12345] ^ 1]))
+    assert mk.pieces_wrong(dst, want) == 1, "one bit"
+    os.truncate(dst, 6 * MB + 10)
+    assert mk.pieces_wrong(dst, want) == 2, "and a card cut short"
+
+
+def test_the_share_takes_over_when_windows_goes(card, tmp_path, by_windows, monkeypatch):
+    serving = winbytes.open_file
+
+    def dying(path, write=False):
+        w = serving(path, write)
+        for h in w.all:
+            h.proc.kill()
+            h.proc.wait()
+        return w
+    monkeypatch.setattr(winbytes, "open_file", dying)
+    dst, got = _copy(card, tmp_path, sync=True)
+    _src, data, pieces = card
+    out = Path(dst).read_bytes()
+    assert all(out[o:o + n] == data[o:o + n] for o, n in pieces)
+    assert mk.pieces_wrong(dst, [(o, n, d) for o, n, d in got if d]) == 0
+
+
+def test_which_windows_python(monkeypatch, tmp_path):
+    assert winbytes.windows_path("/home/x/card.raw") is None or sys.platform == "win32"
+    if sys.platform != "win32":
+        assert winbytes.windows_path("/mnt/c/a b/card.raw") == "C:\\a b\\card.raw"
+        assert winbytes.windows_path("/mnt/wsl/cards/card.raw") is None
+    monkeypatch.setenv(winbytes.ENV, "off")
+    assert winbytes.pythons() == []
+    monkeypatch.delenv(winbytes.ENV)
+    app = tmp_path / "app"
+    own = app / "python" / "python.exe"
+    store = tmp_path / "WindowsApps" / "python.exe"
+    for p in (own, store):
+        p.parent.mkdir(parents=True)
+        p.write_bytes(b"")
+    monkeypatch.setattr(winbytes, "__file__", str(app / "tools" / "spike3_emu" / "winbytes.py"))
+    monkeypatch.setattr(winbytes.shutil, "which", lambda _n: str(store))
+    got = winbytes.pythons()
+    assert got[0] == str(own), "PAD's own first"
+    assert str(store) not in got, "the Store's stand-in never"
+
+
+def test_a_program_that_is_no_helper_is_passed_over(monkeypatch, tmp_path):
+    p = tmp_path / "x"
+    p.write_bytes(b"abc")
+    monkeypatch.setattr(winbytes, "windows_path", lambda q: q)
+    quits = tmp_path / "quits.py"
+    quits.write_text("raise SystemExit(3)\n")
+    monkeypatch.setattr(winbytes, "pythons", lambda: [str(tmp_path / "gone.exe"), sys.executable])
+    with winbytes.open_file(str(p)) as w:
+        assert bytes(w.read(0, 3)) == b"abc"
+    with pytest.raises(winbytes.Gone):
+        winbytes.WinFile(sys.executable, str(quits), str(p))
+    assert winbytes.open_file(str(tmp_path / "none")) is None

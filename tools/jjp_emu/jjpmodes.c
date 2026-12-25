@@ -799,8 +799,12 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "video_end_at")) { parse_box(v, m->vend_at); m->has_vend_at = 1; }
     else if (!strcmp(k, "sound_by_mode")) {
         static const char *const which[5] = { "sound_start", "sound_shot", "sound_end", "sound_complete", "music" };
-        int mm = 0, w = 0; char key[24] = "", snd[96] = "";
-        if (sscanf(v, "%d %23s %95[^\n]", &mm, key, snd) == 3) while (w < 5 && strcmp(which[w], key)) w++; else w = 5;
+        const char *k0 = v + strcspn(v, " \t"); k0 += strspn(k0, " \t");      /* no sscanf: the image's glibc lacks its C23 name */
+        size_t kl = strcspn(k0, " \t");
+        const char *snd = k0 + kl; snd += strspn(snd, " \t");
+        int mm = (int)num(v), w = 0;
+        while (w < 5 && (strlen(which[w]) != kl || strncmp(which[w], k0, kl))) w++;
+        if (!*snd) w = 5;
         if (w == 5 || mm < 2 || mm > 8 || m->nby >= MAX_BY) lg("%s: sound_by_mode %s: not a music mode (2 to 8), a sound and its file, or more than %d; skipped", m->file, v, MAX_BY);
         else {
             int n = m->nby++;

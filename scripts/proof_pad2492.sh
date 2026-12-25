@@ -130,8 +130,8 @@ mark "the ball lands in $N_HOLD: the video mode"; lvl 1; rec vm 16; wl "$VID.*be
 for k in $(seq 1 40); do tail -n +$((M + 1)) "$LOG" | grep -a -q -E "vm .*(END|ended|over)|$VID.*(END|ended|over for)" && break; tap l 0.4; tap r 0.6; [ $k = 3 ] && shot vm2; [ $k = 8 ] && shot vm3; done
 wl "$VID.*(ended|over)|Dash.*ended|DASH.*ended" 60; lvl 0; sleep 4; shot vmgone; got 24
 fi
-if want drain; then
-mark "DRAINER ends with its ball"; sw QUIET; wl "DRAINER.*(STARTED|start)" 5; sleep 1; sw SHOT; ballend "$END_ON"; sleep 1.5; shot drained; wl "$END_OFF" 40; sleep 1; shot drainedgone; got 8
+if want drain || want tilt; then
+want drain && { mark "DRAINER ends with its ball"; sw QUIET; wl "DRAINER.*(STARTED|start)" 5; sleep 1; sw SHOT; ballend "$END_ON"; sleep 1.5; shot drained; wl "$END_OFF" 40; sleep 1; shot drainedgone; got 8; }
 serve 7
 mark "DRAINER ends by the tilt"; sw QUIET; wl "DRAINER.*(STARTED|start)" 5; sleep 1; for k in 1 2 3 4 5; do sw tilt; sleep $([ $KIND = ap ] && echo 6 || echo 1.6); grep -q "DRAINER: ended (.*tilt" <(tail -n 12 "$LOG") && break; done; wl "$END_ON" 10; sleep 0.5; shot tilted; sw drain; wl "$END_OFF" 40; got 10
 serve 9

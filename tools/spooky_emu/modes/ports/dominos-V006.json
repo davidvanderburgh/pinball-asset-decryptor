@@ -708,7 +708,11 @@
   "picture_at",
   "video",
   "video_at",
-  "video_loop"
+  "video_loop",
+  "panel_at",
+  "title_at",
+  "value_at",
+  "timer_at"
  ],
  "update_name": "DOM_v6.zip",
  "update_size": 511955359,

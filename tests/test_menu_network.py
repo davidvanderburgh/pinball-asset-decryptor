@@ -199,6 +199,7 @@ def test_a_spike3_test_card_keeps_remote_access_and_the_menu_wifi(tmp_path, monk
     """PAD-2147: a Spike 3 test card gets remote access and the menu's Wi-Fi; extra room and Wi-Fi start-up are
     left off, and the log says why."""
     from pinball_decryptor.webui import multiboot_core as mbc
+    monkeypatch.setattr(mbc._mac, "enabled", lambda: False)     # on a Mac the steps would start Docker first (PAD-2321)
     from pinball_decryptor.core import card_extras as CE, ssh_card, wifi_card
     seen = []
 
@@ -266,6 +267,7 @@ def test_the_saved_store_takes_only_a_real_key(tmp_path):
 
 def test_the_build_adds_it_with_remote_access(tmp_path, monkeypatch):
     from pinball_decryptor.webui import multiboot_core as mbc
+    monkeypatch.setattr(mbc._mac, "enabled", lambda: False)     # on a Mac the steps would start Docker first (PAD-2321)
     from pinball_decryptor.core import card_extras, ssh_card
     seen = []
 

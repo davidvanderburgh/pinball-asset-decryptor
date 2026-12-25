@@ -234,6 +234,7 @@ using System; using System.Collections.Generic; using System.Globalization; usin
 using System.Text;
 public class CMode { public string Name; public long Total; public int RunPlayer; public float StartedAt; }
 public static class Time { public static float unscaledTime = 0f; }
+public static class PadTime { public static float Now { get { return Time.unscaledTime; } } }
 public static class Loader { public static void Log(string s) { lock (typeof(Loader)) Console.WriteLine(s); } }
 public static class Practice { public static object Game; }
 public static class Coop { public static int Game; public static bool CountNameOk(string n) { return true; } }

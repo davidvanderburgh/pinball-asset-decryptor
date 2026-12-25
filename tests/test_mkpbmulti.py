@@ -87,7 +87,7 @@ def test_the_makers_update_is_carried_byte_for_byte_after_the_menu(abba, sel, tm
     assert conf.splitlines()[1] == "gamedir=/game/abba"                     # what PAD's remote tools read
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the machine's own zcat and tar")
+@pytest.mark.skipif(sys.platform in ("win32", "darwin"), reason="the machine's own zcat and tar (Linux)")
 @pytest.mark.parametrize("zcat, tar", [("zcat", "tar"), ("busybox zcat", "busybox tar")])
 def test_the_machines_own_command_unpacks_it(abba, sel, tmp_path, zcat, tar):
     if not shutil.which(zcat.split()[0]):
@@ -200,8 +200,8 @@ def test_the_menus_switches_are_the_emulators_own():
 
 
 def test_the_launcher_script_on_a_stand_in_machine():
-    if sys.platform == "win32":
-        pytest.skip("runs under WSL and on Linux")
+    if sys.platform in ("win32", "darwin"):
+        pytest.skip("runs under WSL and on Linux: the machine's own dash, stat and md5sum")
     r = subprocess.run(["bash", os.path.join(ROOT, "tools/spike2_emu/codeselect/test/padselect_pb_test.sh")],
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stdout + r.stderr

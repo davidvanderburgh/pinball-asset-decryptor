@@ -128,7 +128,7 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     [ -n "$VM_ENV" ] || { rm -rf "$DP_RIG/vm"; mkdir -p "$DP_RIG/vm"; }
     _T="$DP_TOOLS/.."
     cp -f "$_T/padvm/padvm_proc.py" "$_T/proc_modes/padmodes_dp.py" "$_T/spooky_emu/modes/proc/padmodes_proc.py" \
-        "$_T/spooky_emu/modes/proc/padvideo_proc.py" "$_T/spooky_emu/modes/proc/padblocks_proc.py" "$DP_RIG/vm/"
+        "$_T/spooky_emu/modes/proc/padvideo_proc.py" "$_T/spooky_emu/modes/proc/padblocks_proc.py" "$_T/spooky_emu/modes/proc/padmix_proc.py" "$DP_RIG/vm/"
     rm -rf "$DP_RIG/vm/modes"; cp -r "$PADMODES_DIR" "$DP_RIG/vm/modes"
     rm -f "$DP_RIG/vm/padmodes.log" "$DP_RIG/vm/padmodes_port.json" "$DP_RIG/vm/padmodes_panel.json"
     chown -R "$DP_USER" "$DP_RIG/vm"

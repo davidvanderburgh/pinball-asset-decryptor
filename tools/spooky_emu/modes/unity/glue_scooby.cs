@@ -204,6 +204,7 @@ public static class Glue {
     public static string LastBall() { var p = Up(); if (p == null) return null; p.balls_remaining = 1; return "balls left 1"; }
     public static void LastBallUndo() { }
     public static int Player() { return HasPlayers() ? Mode.machine.game.current_player : 0; }
+    public static void NoExtra() { var p = Up(); if (p != null) p.extra_ball = 0; }      // PAD-2367
     public static int ExtraBallsLeft() { var p = Up(); return p == null ? 0 : p.extra_ball; }
     public static int ExtraBallsAwarded() { var p = Up(); return p == null ? -1 : p.extra_ball; }
     public static int BallsInPlay() { return HasPlayers() ? Mode.machine.game.balls_in_play : -1; }
@@ -329,6 +330,22 @@ public static class Glue {
         Mode.machine.enqueue_callout(clip);
         how = "(" + clip.name + ", " + clip.length.ToString("0.00") + " s) queued as a callout";
         return clip.name;
+    }
+
+    // PAD-2367: a coil's number on the board, and the game's own dip under callouts (Machine.music_duck: 40 % kept, then
+    // up again over half a second) at another depth
+    public static int CoilNumber(string c) { return CoilNum(c); }
+    static float dipLevel = 1f;
+    public static void Duck(float keep) {
+        var g = Mode.machine;
+        if (keep < 0f || g == null || g.voice_channel == null) { dipLevel = 1f; return; }
+        bool on = g.voice_channel.isPlaying || g.manual_duck;
+        if (!on && dipLevel >= 1f) return;
+        dipLevel = on ? keep : Mathf.MoveTowards(dipLevel, 1f, Time.unscaledDeltaTime * 2f);
+        var s = g.settings;
+        float full = (float)s.music_volume.current_value / s.music_volume.max *
+            Mathf.Pow((float)s.master_volume.current_value / s.master_volume.max, 3f);
+        g.music_channel.volume = g.precision_timing_channel.volume = full * dipLevel;
     }
 
     public static AudioSource VoiceChannel() { return Mode.machine.voice_channel; }

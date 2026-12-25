@@ -462,6 +462,7 @@ def test_nothing_is_asked_while_the_rig_saves_or_loads_its_boot(monkeypatch):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="runs tryit.sh with bash")
+@pytest.mark.skipif(sys.platform == "darwin", reason="tryit.sh is the rig's (WSL/Linux): it reads /proc")
 def test_startmode_is_refused_only_while_the_saved_boot_is_at_work(tmp_path):
     (tmp_path / "root" / "dump").mkdir(parents=True)
     rig = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu")

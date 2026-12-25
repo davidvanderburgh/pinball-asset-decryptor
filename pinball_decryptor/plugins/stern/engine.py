@@ -22839,8 +22839,8 @@ _AUDIO_ENCODER_REV = 1
 #: the bank a cached audio result stands for, digested whole by
 #: :func:`_audio_encoder_fingerprint` (``spike2.*`` and ``bank_build``).
 _AUDIO_ENCODER_MODULES = (
-    "spike2/__init__.py", "spike2/category.py", "spike2/codec.py",
-    "spike2/elf.py", "spike2/emulator.py", "spike2/locate.py",
+    "spike2/__init__.py", "spike2/batch.py", "spike2/category.py",
+    "spike2/codec.py", "spike2/elf.py", "spike2/emulator.py", "spike2/locate.py",
     "spike2/masterdir.py", "spike2/parallel.py", "spike2/rbtree.py",
     "spike2/soundbank.py", "bank_build.py")
 
@@ -23011,9 +23011,19 @@ def _audio_encoder_fingerprint():
 def _encoder_code(digests, mine):
     """The code bytes of :func:`_audio_encoder_fingerprint`: each module of
     :data:`_AUDIO_ENCODER_MODULES` and its code's sha1 (*digests*), then this
-    module's closure digest *mine*."""
-    return (b"".join(rel.encode() + b"\0" + digests[rel] for rel in _AUDIO_ENCODER_MODULES)
+    module's closure digest *mine*.  A module *digests* has not (an earlier
+    release's, before that module was written) is left out, as it was then."""
+    return (b"".join(rel.encode() + b"\0" + digests[rel] for rel in _AUDIO_ENCODER_MODULES
+                     if rel in digests)
             + mine.encode())
+
+
+def _files_carried(files, old):
+    """*files* (``{module: sha1}``) with the ones carry entry *old* names as they
+    were then; None there: that release had no such module (PAD-2451)."""
+    then = {**files, **old.get("files", {})}
+    return {r: bytes.fromhex(d) if isinstance(d, str) else d
+            for r, d in then.items() if d is not None}
 
 
 def _encoder_code_carried(digests, mine):
@@ -23031,7 +23041,7 @@ def _encoder_code_carried(digests, mine):
             # is the last one
             mine = old
             break
-        digests.update({r: bytes.fromhex(d) for r, d in old.get("files", {}).items()})
+        digests = _files_carried(digests, old)
         mine = old.get("mine", mine)
     return _encoder_code(digests, mine)
 
@@ -23120,7 +23130,7 @@ def _audio_chain_fingerprints():
                 carried.append("chain-" + c.hexdigest())
                 break
             # PAD-2063: a release before under this rule, its parts that differ
-            files = {**files, **{r: bytes.fromhex(d) for r, d in old.get("files", {}).items()}}
+            files = _files_carried(files, old)
             bank_digest = old.get("bank", bank_digest)
             me_digest = old.get("me", me_digest)
             c.update(_chain_code(files, bank_digest, me_digest))
@@ -23143,7 +23153,7 @@ def _chain_code(files, bank_digest, me_digest):
     """:func:`_audio_chain_code_part` of its parts: ``{spike2 module: sha1 of the
     code the chain reaches in it}``, the ``bank_build`` and this module's digests."""
     return (b"".join(rel.encode() + b"\1" + files[rel] for rel in _AUDIO_ENCODER_MODULES
-                     if rel.startswith("spike2/"))
+                     if rel in files)
             + bank_digest.encode() + me_digest.encode())
 
 
@@ -23183,7 +23193,7 @@ _AUDIO_CACHE_PLUMBING = frozenset((
     "_AUDIO_CACHE_PLUMBING",
     # PAD-2063: the carried keys followed entry after entry, and a level
     # reference's part of a key
-    "_encoder_code", "_encoder_code_carried", "_chain_code",
+    "_encoder_code", "_encoder_code_carried", "_chain_code", "_files_carried",
     "_audio_chain_code_parts", "_ref_key", "_key_part"))
 
 #: ``{sha1 of the encoder key's code part: this module's closure digest under
@@ -23236,6 +23246,21 @@ _ENCODER_KEY_CARRIED = {
             "spike2/soundbank.py": "f5c2bbd9f423d21effba48961f6a7131fe55a7f9",
             "bank_build.py": "73afa5d1244772c1eb3d67086452fa33c2c0c219"},
          "mine": "ac2f189317f029d6c4249e00bd2a1cfb"},
+    # PAD-2451: this release to v2.69.0, whose edits run the codec many blocks at a
+    # time: every encode is the same bytes.  spike2/batch.py is new here (None:
+    # that release had no such module).  3.12, then 3.14.
+    "e1fa29260274a718b71e2b8634dabc080d63591e":
+        {"files": {
+            "spike2/codec.py": "221423fa9f3edf71afe6f64c87131db03c37b9d9",
+            "spike2/emulator.py": "081e9122cdd81cff7354b97ec27bf3ee70a9c633",
+            "spike2/parallel.py": "31d8faca86a7708075809db2ce7ad8535af132f2",
+            "spike2/batch.py": None}},
+    "bfc6cb6220eec63e39df420aa464b6be75dbe783":
+        {"files": {
+            "spike2/codec.py": "232467ecd80577677051648c98a2800867738a6b",
+            "spike2/emulator.py": "0aa755fb209934b36e8689ae1b7d1393d0fc37c0",
+            "spike2/parallel.py": "674e1948084e7fd1a2721d0b3ea4aa63b7c0107a",
+            "spike2/batch.py": None}},
 }
 
 #: ``{sha1 of the chain key's code part: the code part of the key an earlier
@@ -23316,6 +23341,19 @@ _CHAIN_KEY_CARRIED = {
         {"files": {"spike2/parallel.py": "9bd333291b54dbc55794b6194d75430663125475"}},
     "bded518b80d8e3d86cbf73971596e34de1069ed4":
         {"files": {"spike2/parallel.py": "499b36e34bf28c49e2b928ab52ec496c31eb3973"}},
+    # PAD-2451: this release to v2.69.0 (see _ENCODER_KEY_CARRIED), 3.12 then 3.14
+    "eb9be74b6d58099ca6232ea581a42be1ce00af96":
+        {"files": {
+            "spike2/codec.py": "221423fa9f3edf71afe6f64c87131db03c37b9d9",
+            "spike2/emulator.py": "f8f0b43fb03ad6e2e2937981e08d46921a280da8",
+            "spike2/parallel.py": "4bceb4d7ef43b8d9c5274ba5c44a8c45fdf0867a",
+            "spike2/batch.py": None}},
+    "50e6ddcf5113b51459bee818cd7a901f613811ef":
+        {"files": {
+            "spike2/codec.py": "232467ecd80577677051648c98a2800867738a6b",
+            "spike2/emulator.py": "e77d4a8b3e9b354534fb045285eb7a3fefb97991",
+            "spike2/parallel.py": "98e794b1df3e00686d63eec4c313059d88044c2e",
+            "spike2/batch.py": None}},
 }
 
 

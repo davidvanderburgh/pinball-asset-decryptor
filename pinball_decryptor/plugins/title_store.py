@@ -80,6 +80,10 @@ def music_names(key, label):
         return []
 
 
+#: the game types a menu holds on every runtime but JJP's (GT_MAX)
+TYPES_MAX = 9
+
+
 def practice_menu(key, label, cfg):
     """What title *label*'s start menu can hold (PAD-2372): ``(why_not, candidates, group)``. *candidates* are
     core/practice_layout.py's, in the runtime's own order; *group*: the game's own modes are on the menu too, but only
@@ -103,14 +107,18 @@ def practice_menu(key, label, cfg):
         except Exception:                                   # noqa: BLE001 - a broken file never reaches the machine
             continue
         name = (m.get("title") or m.get("name") or fn[:-5]).strip().upper()
-        if key == "jjp":                                    # parity: only its runtime has game types and says PRACTICE:
-            if (m.get("game_type") or "").strip():
-                types.append(("type", m["game_type"].strip(), m["game_type"].strip()))
-            ours.append(("mode", fn[:-5], "PRACTICE: " + name[:21]))
+        kind = (m.get("game_type") or "").strip()
+        if kind and (key == "jjp" or len(types) < TYPES_MAX):   # parity: JJP's runtime takes any number of game types
+            types.append(("type", kind, kind))
+        if key == "jjp":                                    # parity: its menu was the game types' own, so no start_hold rule
+            ours.append(("mode", fn[:-5], name))
         elif key == "pb" or (m.get("start_hold") or "no").strip().lower() != "yes":    # parity: PB's has no such mode
-            ours.append(("mode", fn[:-5], name[:31]))
+            ours.append(("mode", fn[:-5], name))
+    # parity: JJP's menu says PRACTICE: always, the rest once a game type is on it
+    pre = "PRACTICE: " if types or key == "jjp" else ""
+    names = {c[2][:31] for c in ours}
+    ours = types + [(k, i, pre + n[:31 - len(pre)]) for k, i, n in ours]
     if key == "jjp":                                        # parity: dispatch, the names of a JJP game's modes are live
-        return "", types + ours, True
-    names = {c[2] for c in ours}
+        return "", ours, True
     game = [n.replace("_", " ").upper()[:31] for n in sorted(port.get("game_mode_addr") or {})]
-    return "", ours + [("game", n, n) for n in game if n not in names], False
+    return "", ours + [("game", n, pre + n[:31 - len(pre)]) for n in game if n not in names], False

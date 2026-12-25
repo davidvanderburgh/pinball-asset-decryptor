@@ -223,13 +223,14 @@ func _ready() -> void:
 	_board_join()      # PAD-2293: the mode boards, with a feed or without
 	_Ev.ball_ending.connect(pr_ball_end)      # PAD-2132: practice mode, the flippers back on
 	_Ev.ball_ended.connect(pr_ball_end)
+	_Ev.game_ended.connect(st_game_end)      # PAD-2367: the score tables, while the game type is still known
 	_Ev.game_ended.connect(pr_game_end)      # after the feed, which posts no practice game
 	_trace_join()
 	co_ready()         # PAD-2137: co-op's records
 	_Ev.game_ended.connect(co_game_end)
 	if lv_hc_on or lv_df_on or co_on or sv_on:     # PAD-2130: the operator's page, in attract
 		page_setup()
-	elif pr_on:                          # PAD-2132: practice mode alone
+	elif pr_on or not gt_items.is_empty():      # PAD-2132: practice mode alone; PAD-2367: game types alone
 		page_setup()
 	elif snd_rows_on():                   # PAD-2134: the music mode rows alone
 		page_setup()
@@ -237,7 +238,7 @@ func _ready() -> void:
 		page_setup()
 	elif ip_on:                           # PAD-2164: the Inactivity Pauses Timers row alone
 		page_setup()
-	elif ac_any():                        # PAD-2138: the accessibility rows alone
+	elif ac_any() or not settings.is_empty():     # PAD-2138: the accessibility rows alone; PAD-2367: the modes' own rows
 		page_setup()
 	if ip_on:
 		ip_join()
@@ -316,6 +317,7 @@ func load_modes() -> void:
 			names(m["start"]), m["start_count"], names(m["shots"]), m["points"],
 			("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends",
 			m["complete"], m["complete_points"]])
+	gt_load(title)      # PAD-2367
 	for m in all:
 		if m["inside"] == "":
 			continue
@@ -336,6 +338,7 @@ func load_modes() -> void:
 		if m["needs_mode"] == null:
 			plog("%s: start_needs %s: no other mode of ours has that name; it can never start" % [m["file"], m["needs"]])
 	plog("%d custom mode(s) from %s" % [all.size(), dir])
+	set_load(title)      # PAD-2367
 	if PadBlocks != null:
 		blocks = PadBlocks.new()
 		blocks.setup(self, all)
@@ -445,6 +448,7 @@ func _spike2_rules(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 			m["in_place"].append(place_key(w))
 	m["runs_game"] = 0
 	m["ended_at"] = 0.0
+	wz_rules(fn, m, cfg)      # PAD-2367
 	if not (m["shot_points"].is_empty() and m["end_shots"].is_empty() and m["start_also"].is_empty() \
 			and m["sound_at"].is_empty()) or m["rising"] or m["start_max"] > 0 or m["cooldown"] > 0 \
 			or m["needs"] != "" or m["shot_every"] > 0 or m["pattern"] != "":
@@ -471,6 +475,19 @@ func _lamps_coils_balls(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 	m["mb_balls"] = clampi(to_int(mb[0]), 0, 6) if mb.size() > 0 else 0
 	m["mb_save"] = clampi(to_int(mb[1]), 0, 120) if mb.size() > 1 else 10
 	m["mb_on"] = switches(fn, "multiball_on", cfg.get("multiball_on", ""))
+	m["mb_last"] = str(cfg.get("multiball_until", "")).strip_edges().to_lower() == "last_ball"      # PAD-2367
+	m["mb_told"] = false
+	m["start_at"] = switches(fn, "start_at", cfg.get("start_at", ""))
+	m["launch"] = m["mb_balls"] > 0 and str(cfg.get("auto_launch", "yes")).strip_edges().to_lower() != "no"      # PAD-2367
+	m["no_launch"] = m["mb_balls"] > 0 and not m["launch"]
+	m["hold"] = str(cfg.get("hold_ball", "no")).strip_edges().to_lower() == "yes"
+	m["heard"] = mx_heard(str(cfg.get("game_sounds", "all")))
+	m["duck"] = mx_share(str(cfg.get("music_duck", "game")))
+	m["mx_heard"] = m["heard"]      # what holds now: its blocks may change both while it runs
+	m["mx_duck"] = m["duck"]
+	m["hud"] = str(cfg.get("hud", "no")).strip_edges().to_lower() == "yes"
+	m["pending"] = ""      # an earned start waiting for a ball on start_at, and whose it is
+	m["pending_side"] = 0
 	var ab := _words(cfg.get("add_ball", ""))
 	m["add_times"] = 1
 	if ab.size() > 1 and ab[-1].is_valid_int():
@@ -589,10 +606,12 @@ func _sound_file(m: Dictionary, key: String, name: String) -> void:
 	var p := AudioStreamPlayer.new()
 	p.stream = st
 	var ch: String = m["sound_channel"]
-	p.bus = "voice" if ch == "speech" else ("music" if ch == "music" else "sfx")
+	p.bus = mx_bus("voice" if ch == "speech" else ("music" if ch == "music" else "sfx"))
 	add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
+	if ch == "speech":
+		mx_voices.append(p)
 	plog("%s: %s %s (a file of the mode's own) playing on the game's %s bus" % [m["name"], key, name, p.bus])
 
 
@@ -640,11 +659,25 @@ func _media(m: Dictionary, on: bool) -> void:
 	m["media"] = []
 	if not on or (m["picture"] == "" and m["video"] == ""):
 		return
+	var layer_in: Node = null      # what the picture and the video go in: the layer, or all of it but the score's strip
+	var off := Vector2.ZERO
 	if media_layer == null:
 		media_layer = CanvasLayer.new()
 		media_layer.layer = 127                      # under the panel (128), over the game
 		add_child(media_layer)
-	var size := get_viewport().get_visible_rect().size
+	var size := _screen()
+	layer_in = media_layer
+	if m["hud"] and hud_at.size() == 4:      # PAD-2367: the game's score stays in sight
+		var free := hud_free(hud_at)
+		var box := Control.new()
+		box.clip_contents = true
+		off = Vector2(size.x * free[0] / 100.0, size.y * free[1] / 100.0)
+		box.position = off
+		box.size = Vector2(size.x * free[2] / 100.0, size.y * free[3] / 100.0)
+		media_layer.add_child(box)
+		m["media"].append(box)
+		layer_in = box
+		plog("%s: the game's score at %s stays in sight (hud)" % [m["name"], hud_at])
 	if m["video"] != "":
 		var v := VideoStreamTheora.new()
 		v.file = dir.path_join(m["video"])
@@ -653,11 +686,12 @@ func _media(m: Dictionary, on: bool) -> void:
 		vp.expand = true
 		vp.loop = m["video_loop"]
 		vp.volume_db = -80.0                         # silent, as on JJP
-		media_layer.add_child(vp)
+		layer_in.add_child(vp)
 		vp.play()
 		var tex = vp.get_video_texture()
 		var ts := Vector2(tex.get_width(), tex.get_height()) if tex != null and tex.get_width() > 0 else Vector2(16, 9)
 		_place(vp, m["video_at"], size, ts)
+		vp.position -= off
 		m["media"].append(vp)
 		plog("%s: video %s on the screen at %s%s" % [m["name"], m["video"], m["video_at"], ", looped" if m["video_loop"] else ", once"])
 	if m["picture"] != "":
@@ -669,8 +703,9 @@ func _media(m: Dictionary, on: bool) -> void:
 			tr.texture = ImageTexture.create_from_image(img)
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			media_layer.add_child(tr)
+			layer_in.add_child(tr)
 			_place(tr, m["picture_at"], size, Vector2(img.get_width(), img.get_height()))
+			tr.position -= off
 			m["media"].append(tr)
 			plog("%s: picture %s (%dx%d) on the screen at %s" % [m["name"], m["picture"], img.get_width(), img.get_height(), m["picture_at"]])
 
@@ -712,7 +747,8 @@ static func _words(v: String) -> Array:
 
 
 # keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
-const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8, "practice_row": 128}     # online: PAD-2137
+const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8, "practice_row": 128,
+	"progress": 32, "setting": 16}     # online: PAD-2137; progress, setting: PAD-2367
 
 
 static func parse(text: String, into: Dictionary = {}) -> Dictionary:
@@ -781,6 +817,9 @@ func _on_game_started() -> void:
 		m["score_fired"] = {}
 		m["runs_game"] = 0
 		m["ended_at"] = 0.0
+		m["pending"] = ""      # PAD-2367
+		m["all_got"] = {}
+		m["prog_until"] = 0.0
 		for a in m["start_also"]:
 			a["got"] = 0
 	sv_check("a game start")      # PAD-2133: before the saved values are read
@@ -812,6 +851,7 @@ func _on_ball_started(shoot_again) -> void:
 			m["hits"] = 0
 			for a in m["start_also"]:
 				a["got"] = 0
+	wz_ball()      # PAD-2367
 	pr_ball_start()      # PAD-2132: the pick starts, and this ball is the last
 	_event("ball_start")
 	if _Game.ball == 1 and not shoot_again:
@@ -866,6 +906,7 @@ func _on_switch(sw) -> void:
 	if not valid_seen and _is_playfield(_Switches.items[sw].name):
 		valid_seen = true
 		_event("valid_playfield")
+	_ball_at(sw)      # PAD-2367: a start waiting for a ball here
 	var ran := {}      # PAD-2039: which modes ran before the switch
 	if blocks != null:
 		for m in all:
@@ -938,7 +979,7 @@ func _also_hit(m: Dictionary, sw) -> bool:
 
 # A start rule fired for m: one more toward its start_count.
 func _fire(m: Dictionary, why: String, is_switch := false, count := true) -> void:
-	if m["running"] or not playing():
+	if m["running"] or m["pending"] != "" or not playing():
 		return
 	var no := _blocked(m)
 	if no != "":
@@ -957,7 +998,38 @@ func _fire(m: Dictionary, why: String, is_switch := false, count := true) -> voi
 	if is_switch and waiting > 0:
 		plog("%s: start shots made - waiting for %d start_also line(s)" % [m["name"], waiting])
 		return
-	_start(m)
+	_earned(m, why)
+
+
+# PAD-2367: m's start is earned: it starts now, or with start_at when a ball next hits one of its switches.
+func _earned(m: Dictionary, why: String) -> void:
+	if m["start_at"].is_empty():
+		_start(m)
+		return
+	if m["pending"] != "":
+		return
+	m["pending"] = why
+	m["pending_side"] = co_side(_Game.current_player_index)
+	m["hits"] = 0
+	for a in m["start_also"]:
+		a["got"] = 0
+	plog("%s: start (%s) waits for a ball on %s" % [m["name"], why, names(m["start_at"])])
+
+
+# PAD-2367: a switch hit: the starts waiting for a ball there. One is only for the player (or team) who earned it.
+func _ball_at(sw) -> void:
+	for m in all:
+		if m["pending"] == "" or m["running"] or not (sw in m["start_at"]):
+			continue
+		var why: String = m["pending"]
+		var side := co_side(_Game.current_player_index)
+		m["pending"] = ""
+		if m["pending_side"] != side:
+			var who := "side" if co_game != 0 else "player"
+			plog("%s: start (%s) dropped: %s %d earned it, %s %d is up" % [m["name"], why, who, m["pending_side"], who, side])
+			continue
+		plog("%s: a ball on %s - it starts here" % [m["name"], _Switches.items[sw].name])
+		_start(m)
 
 
 # start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
@@ -1065,9 +1137,11 @@ func _rules() -> void:
 	for m in all:
 		if not m["start_after"].is_empty():
 			want = true
-	if not want:
+	if not want and not wz_any:
 		return
 	var running := _running_modes()
+	if wz_any:
+		wz_look(running)      # PAD-2367
 	if last_running != null:
 		for ended in last_running:
 			if ended in running:
@@ -1224,6 +1298,10 @@ func _balls_tick(m: Dictionary, now: float) -> void:
 			m["mb_seen"] = true
 			m["mb_at"] = now
 			plog("%s: the balls are in play" % m["name"])
+		elif now - m["mb_at"] > 20.0 and m["mb_last"]:      # PAD-2367
+			if not m["mb_told"]:
+				m["mb_told"] = true
+				plog("%s: FAULT - no second ball was served; it plays on with one ball (multiball_until = last_ball)" % m["name"])
 		elif now - m["mb_at"] > 20.0:
 			_stop(m, "the multiball's balls never came")
 		return
@@ -1232,6 +1310,10 @@ func _balls_tick(m: Dictionary, now: float) -> void:
 	if _balls_in_play() <= 1:
 		if m["one_since"] == 0.0:
 			m["one_since"] = now
+		elif now - m["one_since"] >= 2.0 and m["mb_last"]:      # PAD-2367
+			if not m["mb_told"]:
+				m["mb_told"] = true
+				plog("%s: one ball left: it plays on to the last ball (multiball_until = last_ball)" % m["name"])
 		elif now - m["one_since"] >= 2.0:
 			_stop(m, "one ball left")
 	else:
@@ -1246,6 +1328,10 @@ func _start(m: Dictionary) -> void:
 	m["combo_at"] = 0
 	m["ran_ball"] = true
 	m["ran_game"] = true
+	m["pending"] = ""      # PAD-2367
+	m["mb_told"] = false
+	if not m["all"].is_empty() and wz_got(m).size() >= m["all_need"]:      # PAD-2367: its modes count again from none
+		m["all_got"].erase(co_side(_Game.current_player_index))
 	m["runs_game"] += 1
 	for a in m["start_also"]:
 		a["got"] = 0
@@ -1254,6 +1340,12 @@ func _start(m: Dictionary) -> void:
 	m["running"] = true
 	m["made"] = 0
 	m["total"] = 0
+	m["mx_heard"] = m["heard"]
+	m["mx_duck"] = m["duck"]
+	m["started_at"] = now_ms() / 1000.0
+	if m["hold"]:      # PAD-2367: before anything of the mode's asks for a ball
+		hb_hold(m)
+	mx_tick(0.0)      # the game's sounds go down before the mode's first one plays
 	_levels(m)      # PAD-2130: the player up's handicap and the difficulty
 	m["left"] = float(m["seconds"])
 	_online(m, 0, -1)      # PAD-2137: online start
@@ -1336,6 +1428,9 @@ func _stop(m: Dictionary, why: String) -> void:
 		video = null
 		p.finish(why if why != "" else "the mode ended", not (why in ["won", "lost"]))
 	m["running"] = false
+	st_ran(m)           # PAD-2367
+	if hb_by == m:
+		hb_release("the mode ended")
 	m["ended_at"] = now_ms() / 1000.0     # cooldown (PAD-1508)
 	# PAD-2137: online won (completed, its end shot, a video mode won, or its clock run out when it has neither an
 	# end shot nor shots to finish), then online end
@@ -1413,8 +1508,10 @@ func _process(delta: float) -> void:
 	if page_ready:      # PAD-2130: the operator's page, in attract
 		page_tick()
 		chooser_tick()
-		if pr_on:
+		if pr_on or not gt_items.is_empty():
 			pr_tick()      # PAD-2132
+	if not st_tables.is_empty():
+		st_tick()          # PAD-2367
 	if co_in_game or co_until > 0.0:      # PAD-2137
 		co_tick()
 	if ac_cvd_on or ac_sp_on:      # PAD-2138
@@ -1435,10 +1532,18 @@ func _process(delta: float) -> void:
 		_watch_voices()
 	if not all.is_empty():
 		_rules()
+		mx_tick(delta)      # PAD-2367
+		al_tick()
+		if hb_by != null:
+			hb_tick()
+	if wz_any or gt_pics:
+		wz_draw()      # PAD-2367
 	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
 		_b_tick()
 		blocks.tick()
-	if all.is_empty() or _Game.timers_paused or ip_paused:      # PAD-2164: ours wait with the game's
+	# PAD-2164: ours wait with the game's. PAD-2367: not while one of ours holds the ball: a game that stops its timers
+	# for a ball in a hole (Winchester) would stop the clock that lets it go
+	if all.is_empty() or (_Game.timers_paused and hb_by == null) or ip_paused:
 		return
 	var now := now_ms() / 1000.0
 	if blocks != null and not blocks.watched.is_empty():      # PAD-2392: no jump after a pause
@@ -1619,6 +1724,7 @@ func _hc_text() -> String:
 
 # The levels title.cfg asks for, then the operator's saved choices over them
 func load_levels(title: Dictionary) -> void:
+	hud_at = hud_parse(str(title.get("hud_at", "")))      # PAD-2367
 	var hc = parse_handicap(str(title.get("handicap", "")))
 	if hc == null:
 		plog("title.cfg handicap = %s: not -3 to 3 for up to 4 players; no handicap" % title.get("handicap"))
@@ -1698,6 +1804,8 @@ func save_levels() -> String:
 		text += "competition = %s\n" % ("on" if cp else "off")      # PAD-2131
 	if ip_on:
 		text += "idle_pause = %s\n" % ("on" if ip else "off")      # PAD-2164
+	for r in settings:
+		text += "set.%s = %d\n" % [r["id"], r["idx"]]      # PAD-2367
 	text += snd_settings_text()      # PAD-2134
 	text += ac_settings_text()      # PAD-2138
 	if sv_on:
@@ -1823,6 +1931,11 @@ func ip_resume(why: String) -> void:
 
 func ip_tick() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
+	if hb_by != null:      # PAD-2367: a mode holds the ball, so no switch can come
+		ip_last = now
+		if ip_paused:
+			ip_resume("a mode holds the ball")
+		return
 	if ip_paused:
 		if ip == 0 or not playing():
 			ip_resume("the row is Off" if ip == 0 else "no ball in play")
@@ -1906,12 +2019,15 @@ func page_rows() -> Array:
 		rows.append(["Practice Mode", ["Off", "On"], pr_en, -5])
 		rows.append(["Practice Ball Save", pr_secs(PR_SAVES), maxi(0, PR_SAVES.find(pr_save)), -6])
 		rows.append(["Practice Auto Quit", pr_secs(PR_QUITS), maxi(0, PR_QUITS.find(pr_quit)), -7])
+	rows += set_rows()      # PAD-2367
 	rows += ac_rows()      # PAD-2138
 	return rows + snd_rows()      # PAD-2134
 
 
 func page_put(row: Array, i: int) -> void:
-	if row[3] == AC_CVD_ID or row[3] == AC_SP_ID:      # PAD-2138
+	if row[3] >= SET_ID:      # PAD-2367
+		settings[row[3] - SET_ID]["idx"] = i
+	elif row[3] == AC_CVD_ID or row[3] == AC_SP_ID:      # PAD-2138
 		ac_put(row, i)
 	elif row[3] == IP_ID:      # PAD-2164: before the music rows, which take -10 and below
 		ip = i
@@ -2027,7 +2143,7 @@ func page_tick() -> void:
 		if not page_holding:
 			page_holding = true
 			page_held_at = now
-		elif now - page_held_at >= PAGE_HOLD:
+		elif now - page_held_at >= PAGE_HOLD and not page_rows().is_empty():      # PAD-2367: game types alone have no row
 			page_show()
 	else:
 		page_holding = false
@@ -2041,7 +2157,7 @@ func page_tick() -> void:
 # away the way it does it itself: its own countdown run out, which is also what
 # puts the game back to its standard one.
 func chooser_tick() -> void:
-	if not (page_open or pr_open) or game_on:
+	if not (page_open or pr_open or st_new != []) or game_on:
 		return
 	var delays = get_tree().root.get_node_or_null("Delays")
 	if delays == null:
@@ -2106,8 +2222,251 @@ func page_draw() -> void:
 	_fit(labels["title"])
 	_fit(labels["value"])
 	_fit(labels["timer"])
-	_draw_lines(cfg, at[0], at[1], at[2], [])
+	var help: String = settings[r[3] - SET_ID]["help"] if r[3] >= SET_ID else ""      # PAD-2367: a mode's own row says what it does
+	_draw_lines(cfg, at[0], at[1], at[2], [[help.to_upper(), 0xffffff]] if help != "" else [])
 
+
+
+# ------------------------------------------------------------------ the modes' own rows (PAD-2367)
+# A mode's `setting = key | Label | values | default | help` lines (JJP's operator menu rows) are rows of the settings
+# page; blocks read them.  Saved as "set.<mode file>.<key> = <place>"; a line of title.cfg is one row all modes share.
+const SET_ID := 1000      # a row's id: this and its place in settings
+var settings := []
+
+
+# one line -> its row, or null (mkjjpmodes.parse_setting is the check's)
+static func set_parse(line: String):
+	var f := []
+	for x in line.split("|", true, 4):
+		f.append(x.strip_edges())
+	if f.size() < 3 or f[0] == "" or f[1] == "" or f[2] == "":
+		return null
+	var vals := []
+	var re := RegEx.create_from_string("^(-?\\d+)\\s*-\\s*(-?\\d+)(?:\\s+by\\s+(\\d+))?$")
+	var r := re.search(f[2])
+	if r != null:
+		var st := maxi(1, r.get_string(3).to_int())
+		var v := r.get_string(1).to_int()
+		while v <= r.get_string(2).to_int() and vals.size() < 64:
+			vals.append(str(v))
+			v += st
+	else:
+		for x in f[2].split(","):
+			if x.strip_edges() != "" and vals.size() < 64:
+				vals.append(x.strip_edges())
+	if vals.is_empty():
+		return null
+	var at := 0
+	for i in range(vals.size()):
+		if f.size() > 3 and vals[i].to_lower() == f[3].to_lower():
+			at = i
+			break
+	return {"key": f[0], "label": f[1], "values": vals, "idx": at, "help": f[4] if f.size() > 4 else "", "numeric": r != null}
+
+
+func set_load(title: Dictionary) -> void:
+	settings = []
+	var shared := _lines(title, "setting")
+	var got := {}
+	if all.any(func(m): return str(m["cfg"].get("setting", "")) != "") and FileAccess.file_exists(settings_path):
+		got = parse(FileAccess.get_file_as_string(settings_path))
+	var by := {}
+	for m in all:
+		m["settings"] = {}
+		for ln in _lines(m["cfg"], "setting"):
+			var row = set_parse(ln)
+			if row == null:
+				plog("%s: setting %s: cannot be read; skipped" % [m["file"], ln])
+				continue
+			row["id"] = "%s.%s" % ["title" if ln in shared else str(m["file"]).get_basename(), row["key"]]
+			if not by.has(row["id"]):
+				var v := str(got.get("set." + row["id"], "")).strip_edges()
+				if v.is_valid_int() and v.to_int() >= 0 and v.to_int() < row["values"].size():
+					row["idx"] = v.to_int()
+				by[row["id"]] = row
+				settings.append(row)
+				plog("setting %s: %s = %s" % [row["id"], row["label"], row["values"][row["idx"]]])
+			m["settings"][row["key"]] = by[row["id"]]
+
+
+func set_rows() -> Array:
+	var out := []
+	for i in range(settings.size()):
+		out.append([settings[i]["label"], settings[i]["values"].duplicate(), settings[i]["idx"], SET_ID + i])
+	return out
+
+
+# what a mode reads: a number row's number, else the choice's place (0: the first)
+func b_setting(m: Dictionary, key) -> int:
+	var r = m.get("settings", {}).get(key)
+	if r == null:
+		return 0
+	return r["values"][r["idx"]].to_int() if r["numeric"] else r["idx"]
+
+
+# ------------------------------------------------------------------ wizard modes (PAD-2367)
+# start_all and its progress board, JJP's keys (tools/jjp_emu/MODES.md): a game mode counts for the player up when it
+# starts with a ball in play, one the game starts with the ball too.  When one ends, and at a ball's start, the board
+# shows which are played, as long as no mode of ours and none of the counted ones runs.
+var wz_any := false
+var wz_running = null      # the game's modes at the last look, [] at a ball's start
+var wz_nodes := []         # the board's pictures on the screen
+var wz_key := ""
+
+
+func wz_rules(fn: String, m: Dictionary, cfg: Dictionary) -> void:
+	m["all"] = []
+	for part in str(cfg.get("start_all", "")).split(","):
+		var k := place_key(part)
+		if k != "" and not (k in m["all"]):
+			m["all"].append(k)
+	var n := to_int(cfg.get("start_all_count", "0"))
+	m["all_need"] = mini(n, m["all"].size()) if n > 0 else m["all"].size()
+	m["all_got"] = {}      # player (or side) -> the modes they played
+	m["progress"] = []
+	m["prog_pic"] = str(cfg.get("progress_picture", ""))
+	var whole := _box(cfg["progress_at"] if str(cfg.get("progress_at", "")) != "" else "0 0 100 100")
+	m["prog_at"] = whole
+	m["prog_secs"] = maxi(1, to_int(cfg.get("progress_seconds", "5")))
+	m["prog_until"] = 0.0
+	m["prog_lit"] = ""
+	for ln in _lines(cfg, "progress"):
+		var w := Array(ln.split(" ", false))
+		var at := whole
+		if w.size() >= 6 and w.slice(-4).all(func(x): return x.trim_suffix("%").is_valid_float()):
+			at = _box(" ".join(PackedStringArray(w.slice(-4))))
+			w = w.slice(0, -4)
+		if w.size() < 2 or w.size() > 3 or not (place_key(w[0]) in m["all"]):
+			plog("%s: progress %s: not <a start_all mode> <picture> [<unlit picture>] [x y w h]; skipped" % [fn, ln])
+			continue
+		m["progress"].append([place_key(w[0]), w[1], w[2] if w.size() > 2 else "", at])
+	if m["all"].is_empty():
+		return
+	wz_any = true
+	plog("mode %s start_all: %d of %s; progress board: %s" % [fn, m["all_need"], " ".join(PackedStringArray(m["all"])),
+		("%d picture(s), %d s" % [m["progress"].size() + (1 if m["prog_pic"] != "" else 0), m["prog_secs"]])
+		if not m["progress"].is_empty() or m["prog_pic"] != "" else "none"])
+
+
+# the start_all modes the player up (or their side) has played
+func wz_got(m: Dictionary) -> Array:
+	return m["all_got"].get(co_side(_Game.current_player_index), [])
+
+
+func b_all_played(m: Dictionary) -> int:
+	return wz_got(m).size()
+
+
+func wz_look(names_now: Array) -> void:
+	var running := []
+	for k in names_now:
+		running.append(place_key(k))
+	var was = wz_running
+	wz_running = running
+	if was == null:
+		return
+	for k in was:
+		if k in running:
+			continue
+		for m in all:
+			if m["prog_lit"] == k:
+				m["prog_lit"] = ""
+				wz_show(m, "%s ended" % k)
+	var side := co_side(_Game.current_player_index)
+	for k in running:
+		if k in was:
+			continue
+		for m in all:
+			if not (k in m["all"]) or k in m["all_got"].get(side, []):
+				continue
+			if not m["all_got"].has(side):
+				m["all_got"][side] = []
+			m["all_got"][side].append(k)
+			plog("%s: %s %d played %s - %d of %d (start_all)" % [m["name"], "side" if co_game != 0 else "player",
+				side, k, m["all_got"][side].size(), m["all_need"]])
+			if m["progress"].any(func(p): return p[0] == k):
+				m["prog_lit"] = k
+			wz_check(m)
+
+
+func wz_check(m: Dictionary) -> void:
+	if m["all"].is_empty() or m["running"] or m["pending"] != "" or wz_got(m).size() < m["all_need"]:
+		return
+	var no := _blocked(m)
+	if no != "":
+		plog("%s: its start_all modes are played - not started (%s)" % [m["name"], no])
+		return
+	_earned(m, "%d of its %d start_all modes played" % [wz_got(m).size(), m["all"].size()])
+
+
+# A ball starts: the board of a player who has some of the modes, and a wizard mode still owed.
+func wz_ball() -> void:
+	wz_running = []
+	for m in all:
+		m["prog_lit"] = ""
+		m["prog_until"] = 0.0
+		if not m["all"].is_empty() and not wz_got(m).is_empty():
+			wz_show(m, "ball start")
+			wz_check(m)
+
+
+func wz_show(m: Dictionary, why: String) -> void:
+	if (m["progress"].is_empty() and m["prog_pic"] == "") or m["running"]:
+		return
+	m["prog_until"] = now_ms() / 1000.0 + m["prog_secs"]
+	plog("%s: progress board for %d s (%s): %d of %d" % [m["name"], m["prog_secs"], why, wz_got(m).size(), m["all_need"]])
+
+
+# the mode whose board is on the screen now, or null
+func wz_up() -> Variant:
+	if not ball_live or all.any(func(m): return m["running"]):
+		return null
+	for m in all:
+		if m["prog_until"] > now_ms() / 1000.0 \
+				and not m["all"].any(func(k): return wz_running != null and k in wz_running):
+			return m
+	return null
+
+
+# progress_picture, then each mode's lit or unlit picture over it; only when what is up changes
+func wz_draw() -> void:
+	var m: Variant = wz_up()
+	var key := "" if m == null else "%s %s" % [m["file"], wz_got(m)]
+	var under := gt_under()      # the game type menu's picture, or a score table's
+	if not under.is_empty():
+		m = {"name": under[0], "prog_pic": under[1], "prog_at": under[2], "progress": []}
+		key = "under " + str(under)
+	if key == wz_key:
+		return
+	wz_key = key
+	for n in wz_nodes:
+		if is_instance_valid(n):
+			n.queue_free()
+	wz_nodes = []
+	if m == null:
+		return
+	var want := [[m["prog_pic"], m["prog_at"]]] if m["prog_pic"] != "" else []
+	for p in m["progress"]:
+		var pic: String = p[1] if p[0] in wz_got(m) else p[2]
+		if pic != "":
+			want.append([pic, p[3]])
+	if media_layer == null:
+		media_layer = CanvasLayer.new()
+		media_layer.layer = 127                      # under the panel (128), over the game
+		add_child(media_layer)
+	var size := _screen()
+	for x in want:
+		var img := Image.load_from_file(dir.path_join(x[0]))
+		if img == null:
+			plog("%s: progress picture %s could not be read" % [m["name"], x[0]])
+			continue
+		var tr := TextureRect.new()
+		tr.texture = ImageTexture.create_from_image(img)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		media_layer.add_child(tr)
+		_place(tr, x[1], size, Vector2(img.get_width(), img.get_height()))
+		wz_nodes.append(tr)
 
 
 # ------------------------------------------------------------------ practice mode (PAD-2132)
@@ -2280,15 +2639,22 @@ class PrMenu:
 			opened = items[opened]["parent"]
 			sel = page().find(was) + 1
 
+	func chosen():      # the line Start plays: {kind, ref}, or null for a normal game
+		var h = here()
+		return h if h != null and h["kind"] != "folder" else null
+
+	func plays() -> int:      # the lines that start something, on every page
+		return items.filter(func(i): return i["kind"] != "folder").size()
+
 	func pick():      # what Start plays, or null for a normal game
 		var h = here()
 		return h["ref"] if h != null and h["kind"] != "folder" else null
 
-	func go_to(what) -> void:
+	func go_to(what, kind := "") -> void:
 		opened = -1
 		sel = 0
 		for n in items.size():
-			if items[n]["kind"] != "folder" and is_same(items[n]["ref"], what):
+			if items[n]["kind"] != "folder" and (kind == "" or items[n]["kind"] == kind) and is_same(items[n]["ref"], what):
 				opened = items[n]["parent"]
 				sel = page().find(n) + 1
 				return
@@ -2321,9 +2687,14 @@ func pr_name() -> String:
 	return pr_menu.label(pr_menu.sel)
 
 
+# the menu's lines: a normal game, the game types (PAD-2367), then practice on each mode, laid out as title.cfg says
 func pr_lay_out() -> void:
+	var types := not gt_items.is_empty()
 	if pr_menu == null:
 		pr_menu = PrMenu.new()
+		if types:
+			pr_menu.heading = gt_text("game_type_title", "GAME TYPE")
+			pr_menu.normal = gt_text("game_type_normal", "NORMAL GAME")
 		var words := str(pr_title.get("practice_title", "")).strip_edges()
 		if words != "":
 			pr_menu.heading = words
@@ -2337,8 +2708,12 @@ func pr_lay_out() -> void:
 		if words.is_valid_int():
 			pr_idle = clampf(words.to_int(), 10, 120)
 	pr_menu.clear()
-	for m in all:
-		pr_menu.offer("mode", m, str(m["file"]).get_basename(), pr_label(m))
+	for m in gt_items:
+		var called := str(m["cfg"]["game_type"]).strip_edges()
+		pr_menu.offer("type", m, called, called)
+	if pr_active():
+		for m in all:
+			pr_menu.offer("mode", m, str(m["file"]).get_basename(), ("PRACTICE: " if types else "") + pr_label(m))
 	pr_menu.build()
 
 
@@ -2354,14 +2729,20 @@ func pr_tick() -> void:
 	if pr_game != null and game_on:
 		pr_play(now, l_edge or r_edge)
 		return
-	if not pr_active():
+	if gt_over and game_on:      # PAD-2367
+		pr_play(now, true)
+		return
+	if not pr_active() and gt_items.is_empty():
 		if pr_open:
 			pr_close("Practice Mode is Off")
+		return
+	if st_new != []:      # PAD-2367: the flippers pick a player's initials
+		pr_held_at = -1.0
 		return
 	if page_open or game_on or ball_live or video != null:
 		if pr_open:
 			if game_on:
-				pr_armed = pr_menu.pick()
+				pr_armed = pr_menu.chosen()
 			pr_close("the settings page opened" if page_open else "a game started")
 		pr_held_at = -1.0
 		return
@@ -2413,11 +2794,11 @@ func pr_secs_left() -> int:
 func pr_show(on, why: String) -> void:
 	pr_lay_out()
 	if on != null:
-		pr_menu.go_to(on)
+		pr_menu.go_to(on, "mode")
 	pr_armed = null
 	pr_open = true
 	pr_last = b_now()
-	plog("practice: menu OPEN (%s), %d of ours: %s" % [why, all.size(), pr_name()])
+	plog("practice: menu OPEN (%s), %d of ours: %s" % [why, pr_menu.plays(), pr_name()])
 	pr_draw()
 
 
@@ -2431,12 +2812,15 @@ func pr_close(why: String) -> void:
 
 # The settings page's labels: the title, the line, the hint
 func pr_draw() -> void:
-	var cfg := {"panel_color": "000000"}
+	var cfg := {"panel_color": "000000"} if gt_items.is_empty() else gt_look
 	var at := _panel_box(cfg)
 	labels["title"].text = "%s  (%d of %d)" % [pr_menu.title(), pr_menu.sel + 1, pr_menu.count()]
 	labels["value"].text = pr_name()
 	pr_left = pr_secs_left()
-	labels["timer"].text = "FLIPPERS: CHOOSE%s   START: PLAY   %d" % ["   BOTH: OPEN" if pr_menu.folders() else "", pr_left]
+	var hint := "FLIPPERS: CHOOSE%s   START: PLAY" % ("   BOTH: OPEN" if pr_menu.folders() else "")
+	if not gt_items.is_empty():
+		hint = gt_text("game_type_hint", hint if pr_menu.folders() else "FLIPPERS TO CHOOSE - START TO PLAY")
+	labels["timer"].text = "" if hint.to_lower() == "none" else "%s   %d" % [hint, pr_left]
 	labels["timer"].set_meta("secs", -2)
 	_fit(labels["title"])
 	_fit(labels["value"])
@@ -2453,18 +2837,35 @@ func pr_game_start() -> void:
 	pr_ball_at = -1.0
 	pr_end_at = -1.0
 	pr_balls_old = -1
-	if pr_active():
-		pr_game = pr_menu.pick() if pr_open else pr_armed
+	gt_game = null
+	gt_over = false
+	st_best = {}
+	st_game_start()
+	var pick = pr_menu.chosen() if pr_open else pr_armed
 	pr_armed = null
+	if pick != null and pick["kind"] == "mode" and pr_active():
+		pr_game = pick["ref"]
+	elif pick != null and pick["kind"] == "type":      # PAD-2367
+		gt_game = pick["ref"]
+		gt_over = gt_game["cfg"].get("game_over", "no").strip_edges().to_lower() == "yes"
+		plog("game type: \"%s\" picked%s" % [str(gt_game["cfg"]["game_type"]).strip_edges(), " - each player has one ball at it" if gt_over else ""])
 	if pr_open:
-		pr_close("a practice game" if pr_game != null else "a normal game")
+		pr_close("a practice game" if pr_game != null else "a normal game" if gt_game == null else "a game type")
 	if pr_game != null:
 		plog("practice: \"%s\" picked - a practice game (ball save %d s, auto quit %d s)" % [pr_label(pr_game), pr_save, pr_quit])
 
 
 func pr_ball_start() -> void:
-	if pr_game == null:
+	if gt_game != null and not gt_over:      # PAD-2367: the game type's mode starts on each player's first ball
+		if _Game.ball == 1 and not (int(_Game.current_player_index) in gt_had) and not gt_game["running"]:
+			gt_had.append(int(_Game.current_player_index))
+			_start(gt_game)
 		return
+	var plays = gt_game if gt_over else pr_game
+	if plays == null:
+		return
+	if gt_over:
+		gt_no_extra()
 	pr_ball_at = b_now()
 	pr_flip_at = pr_ball_at
 	pr_end_at = -1.0
@@ -2473,9 +2874,9 @@ func pr_ball_start() -> void:
 		pr_balls_old = _Game.balls_per_game
 	_Game.balls_per_game = _Game.ball
 	plog("practice: the player's last ball (ball %s of %s)" % [_Game.ball, _Game.balls_per_game])
-	if not pr_game["running"]:
-		_start(pr_game)
-	if pr_save > 0:
+	if not plays["running"]:
+		_start(plays)
+	if pr_save > 0 and pr_game != null:
 		_save(pr_game, pr_save)
 
 
@@ -2484,21 +2885,27 @@ func pr_play(now: float, edge: bool) -> void:
 		pr_flip_at = now
 	if pr_ball_at < 0.0 or pr_flip_off:
 		return
-	if pr_game["running"]:
+	var plays = gt_game if gt_over else pr_game
+	if plays["running"]:
 		pr_started = true
-	if pr_end_at < 0.0 and ((pr_started and not pr_game["running"]) or (not pr_started and now - pr_ball_at >= PR_START_WAIT)):
+	if pr_end_at < 0.0 and ((pr_started and not plays["running"]) or (not pr_started and now - pr_ball_at >= PR_START_WAIT)):
 		pr_end_at = now
-		plog("practice: %s %s - the flippers go off in %s s" % [pr_label(pr_game), "is over" if pr_started else "did not start", PR_END_QUIET])
+		plog("practice: %s %s - the flippers go off in %s s" % [pr_label(plays), "is over" if pr_started else "did not start", PR_END_QUIET])
 	var why := ""
 	if pr_end_at > 0.0 and now - pr_end_at >= PR_END_QUIET:
 		why = "the mode is over"
-	elif pr_quit > 0 and now - pr_flip_at >= pr_quit:
+	elif pr_game != null and pr_quit > 0 and now - pr_flip_at >= pr_quit:
 		why = "no flipper for %d s" % pr_quit
 	if why == "":
 		return
 	pr_flip_off = true
 	if _Flippers != null:
 		_Flippers.disable()
+	if gt_over:      # PAD-2367: nothing brings the ball back, and no more balls are owed
+		gt_no_extra()
+		var t = _trough()
+		if t != null and t.get("ball_save_active") == true and t.has_method("disable_ball_save"):
+			t.disable_ball_save()
 	plog("practice: %s - the flippers are off, the ball drains" % why)
 
 
@@ -2513,15 +2920,385 @@ func pr_ball_end() -> void:
 
 # after the feed's game end (it posts nothing while pr_game is set)
 func pr_game_end() -> void:
-	if pr_game == null:
+	if pr_game == null and not gt_over:
+		gt_game = null
 		return
 	pr_ball_end()
 	if pr_balls_old >= 0:
 		_Game.balls_per_game = pr_balls_old
 		pr_balls_old = -1
+	if gt_over:      # PAD-2367
+		plog("game type: \"%s\" is over" % gt_game["name"])
+		gt_game = null
+		gt_over = false
+		return
 	plog("practice: the practice game is over (not posted)")
 	pr_again = pr_game
 	pr_again_at = b_now() + PR_AGAIN_AFTER
+
+
+# ------------------------------------------------------------------ game types and their score tables (PAD-2367)
+# A mode with a game_type line is a line of its own on the menu practice mode uses (both flippers held in attract).  A
+# game started on it starts the mode on each player's first ball; with game_over = yes that ball is the player's last, as
+# in a practice game, but its scores count.  score_table keeps the best mode totals of those games in a file beside the
+# settings, takes a new place's initials after the game, and shows the table in attract.
+const GT_MAX := 9
+const ST_IDLE := 20.0       # no press for this long: the initials are taken as they are
+const ST_FIRST := 15.0      # the first table, this long into attract
+const ST_REPEAT := 0.6      # a flipper held this long runs through the letters
+const ST_LETTERS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <"      # < takes the last letter back
+var gt_items := []          # the modes with a game_type, in file order
+var gt_title := {}          # title.cfg
+var gt_look := {}           # the menu's panel
+var gt_pics := false
+var gt_game = null          # this game's game type
+var gt_over := false        # and it ends with the mode
+var gt_had := []            # the players whose first ball started it
+var st_tables := []         # [{m, places, rows: [[total, initials]], path, every, secs, next}], best first
+var st_best := {}           # player -> best total this game
+var st_new := []            # places made and not entered yet: [[table, player, total]]
+var st_typed := ""
+var st_at := 0              # the letter being picked
+var st_last := 0.0
+var st_l := -1.0            # since when each flipper is down (-1: up)
+var st_r := -1.0
+var st_both := false
+var st_step := 0.0
+var st_drawn := ""
+var st_cur = null           # the table on the screen
+var st_lit := -1
+var st_until := 0.0
+var st_in := false          # in attract
+
+
+func gt_text(key: String, stock: String) -> String:
+	var v := str(gt_title.get(key, "")).strip_edges()
+	return v if v != "" else stock
+
+
+# after the modes are read
+func gt_load(title: Dictionary) -> void:
+	gt_title = title
+	gt_items = []
+	st_tables = []
+	gt_pics = false
+	for m in all:
+		var cfg: Dictionary = m["cfg"]
+		if str(cfg.get("game_type", "")).strip_edges() == "" or gt_items.size() >= GT_MAX:
+			continue
+		gt_items.append(m)
+		var places := clampi(str(cfg.get("score_table", "0")).to_int(), 0, 10)
+		if places <= 0:
+			continue
+		var every := str(cfg.get("score_table_every", "45")).to_int()
+		var secs := str(cfg.get("score_table_seconds", "8")).to_int()
+		var t := {"m": m, "places": places, "rows": [], "every": maxi(5, every), "secs": maxi(2, secs), "next": 0.0,
+			"path": settings_path.get_base_dir().path_join("pad_scores_%s.txt" % str(m["file"]).get_basename())}
+		if FileAccess.file_exists(t["path"]):
+			t["rows"] = st_parse(FileAccess.get_file_as_string(t["path"]), places)
+		gt_pics = gt_pics or str(cfg.get("score_table_picture", "")) != ""
+		st_tables.append(t)
+	if gt_items.is_empty():
+		return
+	gt_pics = gt_pics or str(title.get("game_type_picture", "")) != ""
+	gt_look = {"panel_color": gt_text("game_type_panel_color", "000000e0"), "panel_at": title.get("game_type_at", ""),
+		"title_color": gt_text("game_type_title_color", "ffdc00"), "value_color": gt_text("game_type_pick_color", "ffffff"),
+		"timer_color": gt_text("game_type_hint_color", "c8c8c8"), "font_title": title.get("game_type_font_title", ""),
+		"font_value": title.get("game_type_font_item", ""), "font_timer": title.get("game_type_font_hint", ""),
+		"title_at": title.get("game_type_title_at", ""), "value_at": title.get("game_type_lines_at", ""),
+		"timer_at": title.get("game_type_hint_at", "")}
+	plog("game types: %d on the menu, %d with a score table" % [gt_items.size(), st_tables.size()])
+
+
+# no extra ball is played in a challenge game
+func gt_no_extra() -> void:
+	var p = _Game.current_player
+	if p != null and int(p.data.get("extra_balls_pending", 0)) > 0:
+		p.data["extra_balls_pending"] = 0
+
+
+# the picture that goes under the menu or a score table -> [name, file, box], or []
+func gt_under() -> Array:
+	if st_cur != null:
+		var cfg: Dictionary = st_cur["m"]["cfg"]
+		var pic := str(cfg.get("score_table_picture", "")).strip_edges()
+		if pic != "":
+			return [st_cur["m"]["name"], pic, _box(cfg.get("score_table_picture_at", "0 0 100 100"))]
+	elif pr_open and not gt_items.is_empty() and gt_text("game_type_picture", "") != "":
+		return ["the game type menu", gt_text("game_type_picture", ""), _box(gt_text("game_type_picture_at", "0 0 100 100"))]
+	return []
+
+
+# "<total> <initials>" a line -> [[total, initials]], best first
+static func st_parse(text: String, places: int) -> Array:
+	var out := []
+	for raw in text.split("\n"):
+		var s := raw.strip_edges()
+		var sp := s.find(" ")
+		var n := s if sp < 0 else s.substr(0, sp)
+		if n.is_valid_int() and n.to_int() > 0:
+			st_put(out, n.to_int(), "" if sp < 0 else s.substr(sp + 1).strip_edges().left(3), places)
+	return out
+
+
+# a total into the rows; the older of two equal ones stays above -> its place from 0, or -1
+static func st_put(rows: Array, total: int, who: String, places: int) -> int:
+	var i := 0
+	while i < rows.size() and rows[i][0] >= total:
+		i += 1
+	if total <= 0 or i >= places:
+		return -1
+	rows.insert(i, [total, who])
+	if rows.size() > places:
+		rows.resize(places)
+	return i
+
+
+func st_save(t: Dictionary) -> void:
+	var text: String = "# PAD score table of %s: a total and its initials a line, best first\n" % t["m"]["name"]
+	for r in t["rows"]:
+		text += "%d %s\n" % [r[0], r[1]]
+	var tmp: String = t["path"] + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		plog("score table: NOT saved (%s)" % error_string(FileAccess.get_open_error()))
+		return
+	f.store_string(text)
+	f.close()
+	var err := DirAccess.rename_absolute(tmp, t["path"])
+	plog("score table: %s" % ("saved to " + ProjectSettings.globalize_path(t["path"]) if err == OK
+			else "NOT saved (%s)" % error_string(err)))
+
+
+# a run of a mode ended: the game type's counts for its player
+func st_ran(m: Dictionary) -> void:
+	if gt_game != null and is_same(m, gt_game):
+		var p := int(m.get("run_player", 0))
+		st_best[p] = maxi(int(st_best.get(p, 0)), int(m["total"]))
+
+
+func st_game_start() -> void:
+	while st_new != []:      # Start was pressed before the initials were in: kept as they are
+		st_enter("a new game started")
+	st_hide()
+	gt_had = []
+
+
+func st_game_end() -> void:
+	if gt_game == null:
+		return
+	for t in st_tables:
+		if not is_same(t["m"], gt_game):
+			continue
+		var who: Array = st_best.keys()
+		who.sort()
+		for p in who:
+			var i := st_put(t["rows"].duplicate(), st_best[p], "", t["places"])
+			plog("score table: player %d's %d %s" % [p + 1, st_best[p],
+				"makes place %d of \"%s\"" % [i + 1, t["m"]["name"]] if i >= 0 else "makes no place"])
+			if i >= 0:
+				st_new.append([t, p, st_best[p]])
+	st_best = {}
+	st_begin()
+
+
+func st_begin() -> void:
+	st_typed = ""
+	st_at = 0
+	st_drawn = ""
+	st_l = -1.0
+	st_r = -1.0
+	st_both = false
+	st_last = b_now()
+
+
+# the first place made goes into its table, as typed so far
+func st_enter(why: String) -> void:
+	var x: Array = st_new.pop_front()
+	var t: Dictionary = x[0]
+	var name3 := st_typed.strip_edges() if st_typed.strip_edges() != "" else "---"
+	var i := st_put(t["rows"], x[2], name3, t["places"])
+	if i >= 0:
+		plog("score table: player %d's %d entered as \"%s\": place %d (%s)" % [x[1] + 1, x[2], name3, i + 1, why])
+		st_save(t)
+	st_begin()
+	if st_new == []:
+		st_show(t, i)
+
+
+func st_up() -> bool:
+	return st_new != [] or st_cur != null
+
+
+func st_show(t: Dictionary, lit: int) -> void:
+	if t["rows"] == []:
+		return
+	st_cur = t
+	st_lit = lit
+	st_until = b_now() + t["secs"]
+	plog("score table: \"%s\" shown (%d places)" % [t["m"]["name"], t["rows"].size()])
+	st_draw()
+
+
+func st_hide() -> void:
+	if st_cur == null:
+		return
+	st_cur["next"] = b_now() + st_cur["every"]
+	st_cur = null
+	if lines_label != null:
+		lines_label.visible = false
+	draw()
+
+
+# once a frame
+func st_tick() -> void:
+	var now := b_now()
+	var free: bool = _attract() and not page_open and not pr_open and co_until <= 0.0 and video == null
+	if not free:
+		if st_cur != null:
+			st_hide()
+		st_in = st_in and _attract()
+		st_drawn = ""
+		st_last = now
+		return
+	if not st_in:
+		st_in = true
+		for t in st_tables:
+			t["next"] = now + ST_FIRST
+	if st_new != []:
+		if at_cur >= 0:
+			at_stop("a player's initials")
+		st_pick(now)
+		return
+	if st_cur != null:
+		if now >= st_until:
+			st_hide()
+		return
+	if at_cur >= 0:
+		return
+	for t in st_tables:
+		if now >= t["next"] and not attract_plain():
+			t["next"] = now + t["every"]
+			st_show(t, -1)
+			if st_cur != null:
+				return
+
+
+# title.cfg attract_champions = off: a table shows only when a place was just made
+func attract_plain() -> bool:
+	return gt_text("attract_champions", "on").to_lower() in ["off", "no"]
+
+
+# the initials: left and right flipper step through the letters, both together take one
+func st_pick(now: float) -> void:
+	if not page_ready:
+		st_enter("no flipper buttons")
+		return
+	var l := _page_held(page_left)
+	var r := _page_held(page_right)
+	var step := 0
+	if l and r:
+		st_both = true
+	if l and st_l < 0.0 or r and st_r < 0.0:
+		st_last = now
+		st_step = now + ST_REPEAT
+	elif not st_both and l != r and now >= st_step:
+		st_step = now + 0.12
+		st_last = now
+		step = 1 if r else -1
+	if not l and not r and (st_l >= 0.0 or st_r >= 0.0):
+		if st_both:
+			st_both = false
+			st_take()
+			if st_new == [] or st_drawn == "":
+				return
+		elif now - maxf(st_l, st_r) < ST_REPEAT:
+			step = 1 if st_r >= 0.0 else -1
+	st_l = (st_l if st_l >= 0.0 else now) if l else -1.0
+	st_r = (st_r if st_r >= 0.0 else now) if r else -1.0
+	if step != 0:
+		st_at = posmod(st_at + step, ST_LETTERS.length())
+	if now - st_last >= ST_IDLE:
+		st_enter("%d s with no press" % int(ST_IDLE))
+		return
+	st_pick_draw()
+
+
+func st_take() -> void:
+	var c := ST_LETTERS[st_at]
+	if c == "<":
+		st_typed = st_typed.left(-1) if st_typed != "" else ""
+	else:
+		st_typed += c
+	if st_typed.length() >= 3:
+		st_enter("all three letters")
+
+
+func st_pick_draw() -> void:
+	var x: Array = st_new[0]
+	var c := ST_LETTERS[st_at]
+	var key := "%s|%s|%s" % [x[1], st_typed, c]
+	if key == st_drawn:
+		return
+	st_drawn = key
+	var m: Dictionary = x[0]["m"]
+	var cfg: Dictionary = m["cfg"].duplicate()
+	for k in ["panel_at", "title_at", "value_at", "timer_at"]:
+		cfg.erase(k)
+	cfg["panel"] = "middle"
+	var at := _panel_box(cfg)
+	var out := []
+	for i in 3:
+		out.append(st_typed[i] if i < st_typed.length() else "[%s]" % ("_" if c == " " else c) if i == st_typed.length() else "-")
+	var i := st_put(x[0]["rows"].duplicate(), x[2], "", x[0]["places"])
+	labels["title"].text = "PLAYER %d - PLACE %d" % [x[1] + 1, i + 1]
+	labels["value"].text = "  ".join(PackedStringArray(out))
+	labels["timer"].text = "FLIPPERS: CHOOSE   BOTH: TAKE IT"
+	labels["timer"].set_meta("secs", -2)
+	for k in labels:
+		_fit(labels[k])
+	_draw_lines(cfg, at[0], at[1], at[2], [])
+
+
+# the table: its heading in the top fifth of its panel, a row a place under it
+func st_draw() -> void:
+	var cfg: Dictionary = st_cur["m"]["cfg"]
+	var tint := str(cfg.get("score_table_title_color", cfg.get("title_color", "ffffff")))
+	var line := str(cfg.get("score_table_line_color", cfg.get("value_color", "ffdc00")))
+	var view := _screen()
+	var where := str(cfg.get("score_table_at", "")).strip_edges()
+	if where == "":
+		where = "20 8 60 84"
+	var look := {"panel_at": where, "panel_color": cfg.get("score_table_panel_color", "000000c8"),
+		"title_at": "4 3 92 14", "title_color": tint, "font_title": cfg.get("score_table_font_title", cfg.get("font_title", "")),
+		"font_value": cfg.get("score_table_font_line", cfg.get("font_value", ""))}
+	var at := _panel_box(look)
+	var h: float = at[2]
+	var w: float = at[1]
+	labels["title"].text = str(cfg.get("score_table_title", "")).strip_edges() if str(cfg.get("score_table_title", "")).strip_edges() != "" \
+			else st_cur["m"]["name"].to_upper() + " HIGH SCORES"
+	labels["value"].text = ""
+	labels["timer"].text = ""
+	labels["timer"].set_meta("secs", -2)
+	_fit(labels["title"])
+	_draw_lines(look, at[0], w, h, [["", 0]])
+	var row: float = h * 0.76 / st_cur["places"]
+	var size := int(minf(minf(row * 0.68, h * 0.12), w * 0.055))
+	lines_label.position = Vector2(box.position.x + w * 0.05, box.position.y + h * 0.20)
+	lines_label.size = Vector2(w * 0.90, h * 0.78)
+	lines_label.add_theme_font_size_override("normal_font_size", size)
+	lines_label.add_theme_constant_override("table_h_separation", int(w * 0.04))
+	lines_label.add_theme_constant_override("table_v_separation", 0)
+	var out := ""
+	for i in st_cur["rows"].size():
+		var r: Array = st_cur["rows"][i]
+		var col := colour(line)
+		if i == st_lit:
+			col = Color.WHITE if col != Color.WHITE else Color("ffdc00")
+		var hex := col.to_html(false)
+		out += "[cell expand=1][color=#%s]%d.[/color][/cell][cell expand=2][color=#%s]%s[/color][/cell][cell expand=5][right][color=#%s]%s[/color][/right][/cell]" % [
+			hex, i + 1, hex, str(r[1]).replace("[", "[lb]"), hex, commas(r[0])]
+	lines_label.text = "[table=3]" + out + "[/table]"
 
 
 # ------------------------------------------------------------------ the game's scoring
@@ -2543,6 +3320,8 @@ func _sound(m: Dictionary, key: String, which: String = "") -> void:
 		return
 	if name == "":
 		return
+	if mx_own_way(m, key, name):      # PAD-2367: that channel of the game's is down: ours plays beside it
+		return
 	if _Audio.voice_lines.has(name):
 		_voice_poll()
 		var busy = _Audio.active_voice_key if _Audio.voice_player != null and _Audio.voice_player.playing else null
@@ -2556,6 +3335,396 @@ func _sound(m: Dictionary, key: String, which: String = "") -> void:
 		plog("%s: %s %s queued as a sound effect (Audio.play_sfx)" % [m["name"], key, name])
 	else:
 		plog("%s: %s %s: no such sound in this game" % [m["name"], key, name])
+
+
+# ------------------------------------------------------------------ the ball and the game's sound (PAD-2367)
+# game_sounds: the channels a mode refuses are taken down over MX_FADE seconds and then muted on the game's own buses, so
+# a game waiting for a callout to end still sees it end.  music_duck: these games dip their music with compressors on the
+# music bus, driven by the voice and effect buses; while a mode asks for another depth those are off and our own level at
+# the end of that bus follows the callouts.
+const MX_FADE := 0.3
+const MX_BUSES := {"voice": "speech", "topper": "speech", "sfx": "fx", "heavy_sfx": "fx"}
+var mx_down := {}          # bus -> [seconds its fade has run, its volume before]
+var mx_gain = null         # our level on the music bus, once one was needed
+var mx_level := 1.0
+var mx_low := 1.0
+var mx_ducking := false
+var mx_voices := []        # our own players on the speech channel
+var hud_at := []           # title.cfg hud_at: where the game keeps its score, x y w h in % of the screen
+
+
+# game_sounds: null = all, else the channels heard. These games play fanfares as effects, so both words are one channel.
+static func mx_heard(v: String) -> Variant:
+	var w := _words(v.to_lower())
+	if w.is_empty() or "all" in w:
+		return null
+	var out := []
+	if "speech" in w:
+		out.append("speech")
+	if "fx" in w or "fanfare" in w:
+		out.append("fx")
+	return out
+
+
+# music_duck: -1 the game's own dip, else the share of the music kept under a callout
+static func mx_share(v: String) -> float:
+	var s := v.strip_edges().to_lower()
+	if s == "light":
+		return 0.708
+	if s == "none":
+		return 1.0
+	return clampf(int(s) / 100.0, 0.0, 1.0) if s.is_valid_int() else -1.0
+
+
+# the running mode that started last and asks for something of its own; null = the game's own ways
+func mx_asked(key: String, stock) -> Variant:
+	var best = null
+	for m in all:
+		if m["running"] and m[key] != stock and (best == null or m["started_at"] >= best["started_at"]):
+			best = m
+	return best
+
+
+func mx_refused(kind: String) -> bool:
+	var m = mx_asked("mx_heard", null)
+	return m != null and not (kind in m["mx_heard"])
+
+
+# The bus one of ours plays on: the game's, or while that one is down one of our own at the same level
+func mx_bus(bus: String) -> String:
+	if not (MX_BUSES.has(bus) and mx_refused(MX_BUSES[bus])):
+		return bus
+	var ours := "pad_" + bus
+	var i := AudioServer.get_bus_index(ours)
+	if i < 0:
+		AudioServer.add_bus()
+		i = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(i, ours)
+	var g := AudioServer.get_bus_index(bus)
+	AudioServer.set_bus_send(i, AudioServer.get_bus_send(g))
+	AudioServer.set_bus_volume_db(i, mx_down[bus][1] if mx_down.has(bus) else AudioServer.get_bus_volume_db(g))
+	return ours
+
+
+# A sound of the game's that the mode itself plays, while the game's channel for it is down: true when played here
+func mx_own_way(m: Dictionary, key: String, name: String) -> bool:
+	var speech: bool = _Audio.voice_lines.has(name)
+	if not (speech or _Audio.sfx.has(name)) or not mx_refused("speech" if speech else "fx"):
+		return false
+	var st = _Audio.voice_lines[name] if speech else _Audio.sfx[name]
+	if st is String or st is StringName:
+		st = load(str(st))
+	if not st is AudioStream:
+		plog("%s: %s %s: not a sound that can play beside the game's (%s)" % [m["name"], key, name, st])
+		return false
+	var p := AudioStreamPlayer.new()
+	p.stream = st
+	p.bus = mx_bus("voice" if speech else "sfx")
+	add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+	if speech:
+		mx_voices.append(p)
+	plog("%s: %s %s played beside the game's own (game_sounds)" % [m["name"], key, name])
+	return true
+
+
+func mx_talking() -> bool:
+	var keep := []
+	for p in mx_voices:
+		if is_instance_valid(p) and p.playing:
+			keep.append(p)
+	mx_voices = keep
+	if not keep.is_empty():
+		return true
+	if mx_refused("speech"):
+		return false
+	for n in ["voice_player", "topper_player"]:
+		var p = _Audio.get(n)
+		if p != null and p is AudioStreamPlayer and p.playing:
+			return true
+	return false
+
+
+func mx_tick(delta: float) -> void:
+	for bus in MX_BUSES:
+		var i := AudioServer.get_bus_index(bus)
+		if i < 0:
+			continue
+		if mx_refused(MX_BUSES[bus]):
+			if not mx_down.has(bus):
+				mx_down[bus] = [0.0, AudioServer.get_bus_volume_db(i)]
+				plog("the game's %s sounds are down (game_sounds)" % bus)
+			var d: Array = mx_down[bus]
+			d[0] += delta
+			if d[0] < MX_FADE:
+				AudioServer.set_bus_volume_db(i, d[1] + linear_to_db(maxf(0.001, 1.0 - d[0] / MX_FADE)))
+			elif not AudioServer.is_bus_mute(i):
+				AudioServer.set_bus_mute(i, true)
+				AudioServer.set_bus_volume_db(i, d[1])
+		elif mx_down.has(bus):
+			AudioServer.set_bus_volume_db(i, mx_down[bus][1])
+			AudioServer.set_bus_mute(i, false)
+			mx_down.erase(bus)
+			plog("the game's %s sounds are back" % bus)
+	mx_duck_tick(delta)
+
+
+func mx_duck_tick(delta: float) -> void:
+	var m = mx_asked("mx_duck", -1.0)
+	var bus := AudioServer.get_bus_index("music")
+	if bus < 0 or (m == null and not mx_ducking):
+		return
+	if (m != null) != mx_ducking:
+		mx_ducking = m != null
+		if mx_ducking:
+			mx_low = 1.0
+			plog("%s: %d%% of the music is kept under a callout (music_duck)" % [m["name"], roundi(m["mx_duck"] * 100)])
+		else:
+			plog("the game's own dip under callouts is back (the music went down to %d%%)" % roundi(mx_low * 100))
+		for i in AudioServer.get_bus_effect_count(bus):
+			var e = AudioServer.get_bus_effect(bus, i)
+			if e is AudioEffectCompressor and str(e.sidechain) != "":
+				AudioServer.set_bus_effect_enabled(bus, i, not mx_ducking)
+	if mx_gain == null:
+		mx_gain = AudioEffectAmplify.new()
+		AudioServer.add_bus_effect(bus, mx_gain)
+	var want: float = m["mx_duck"] if m != null and mx_talking() else 1.0
+	mx_level = move_toward(mx_level, want, delta / (0.15 if want < mx_level else 0.5))
+	mx_low = minf(mx_low, mx_level)
+	mx_gain.volume_db = linear_to_db(maxf(0.0001, mx_level))
+
+
+# hud: "x y w h" -> [x, y, w, h], or [] when there is none
+static func hud_parse(v: String) -> Array:
+	var out := []
+	for x in v.split(" ", false):
+		if x.is_valid_float():
+			out.append(float(x))
+	return out if out.size() == 4 and out[2] > 0 and out[3] > 0 else []
+
+
+# The biggest part of the screen beside the score's strip, x y w h in %
+static func hud_free(at: Array) -> Array:
+	var best := [0.0, 0.0, 100.0, 100.0]
+	var most := -1.0
+	for r in [[0.0, 0.0, 100.0, at[1]], [0.0, at[1] + at[3], 100.0, 100.0 - at[1] - at[3]],
+			[0.0, 0.0, at[0], 100.0], [at[0] + at[2], 0.0, 100.0 - at[0] - at[2], 100.0]]:
+		if r[2] > 0 and r[3] > 0 and r[2] * r[3] > most:
+			most = r[2] * r[3]
+			best = r
+	return best
+
+
+# auto_launch: while a multiball mode runs, a ball that lies half a second in the shooter lane is launched, whatever put
+# it there: again after AL_AGAIN seconds, and only every AL_SLOW once four tries did not move it.
+const AL_REST := 0.5
+const AL_AGAIN := 2.5
+const AL_SLOW := 10.0
+var al_since := 0.0
+var al_next := 0.0
+var al_tries := 0
+var al_was = null          # the game's own auto_launch_allowed, while a mode with auto_launch = no holds it
+
+
+func al_lane() -> int:
+	var t = _trough()
+	var n = t.get("shooter_switch") if t != null else null
+	if n is int and n >= 0:
+		return n
+	for w in ["shooter_lane", "shooter", "plunger_lane"]:
+		var i := find_switch(w)
+		if i >= 0:
+			return i
+	return -1
+
+
+func al_closed(n: int) -> bool:
+	if _Switches.has_method("is_active"):
+		return bool(_Switches.is_active(n))
+	var st = _Hw.get("switch_states")
+	return st is Array and n < st.size() and int(st[n]) == 1
+
+
+func al_coil() -> int:
+	var c: Dictionary = own_consts(_Coils)
+	for w in ["AUTOPLUNGER", "AUTO_PLUNGER", "AUTOLAUNCH", "AUTO_LAUNCH", "PLUNGER", "LAUNCH"]:
+		if c.has(w) and c[w] is int:
+			return c[w]
+	for k in c:
+		var n := str(k).to_lower()
+		if c[k] is int and ("plunge" in n or "launch" in n):
+			return c[k]
+	return -1
+
+
+func al_tick() -> void:
+	var by = null
+	var no = false
+	for m in all:
+		if m["running"] and m["launch"]:
+			by = m
+		no = no or (m["running"] and m["no_launch"])
+	if by == null and gt_over and pr_flip_off:      # a challenge game that is over: a ball in the lane goes too, to drain
+		by = gt_game
+	var t = _trough()
+	if t != null and t.get("auto_launch_allowed") is bool and (no and by == null) != (al_was != null):
+		if al_was == null:
+			al_was = t.auto_launch_allowed
+			t.auto_launch_allowed = false
+			plog("the balls wait for the plunge (auto_launch = no)")
+		else:
+			t.auto_launch_allowed = al_was
+			al_was = null
+	if by == null or not playing() or hb_by != null:
+		al_since = 0.0
+		return
+	var lane := al_lane()
+	if lane < 0:
+		return
+	var now := now_ms() / 1000.0
+	if not al_closed(lane):
+		if al_tries > 0 and al_since > 0.0:
+			plog("%s: the ball left the shooter lane" % by["name"])
+		al_since = 0.0
+		al_tries = 0
+		return
+	if al_since == 0.0:
+		al_since = now
+		al_next = now + AL_REST
+	if now < al_next:
+		return
+	al_tries += 1
+	al_next = now + (AL_AGAIN if al_tries < 4 else AL_SLOW)
+	var how := ""
+	if t != null and t.has_method("actually_launch"):
+		t.actually_launch()
+		how = "trough.actually_launch"
+	else:
+		var c := al_coil()
+		if c < 0:
+			if al_tries == 1:
+				plog("%s: auto_launch: this game's launch coil was not found" % by["name"])
+			return
+		_coil_pulse(c, 0)
+		how = "coil %d" % c
+	if al_tries <= 4:
+		plog("%s: a ball in the shooter lane launched (%s, try %d)" % [by["name"], how, al_tries])
+
+
+# hold_ball: every eject the game asks for is kept, the last one per coil, and sent when the ball is let go: by the mode,
+# at its end, or after HB_MAX seconds.  The flippers, slingshots, bumpers and what only makes a noise or a light work on.
+const HB_MAX := 60.0
+const HB_PASS := ["flip", "sling", "pop", "bumper", "shaker", "knocker", "bell", "motor", "light", "lamp", "flash", "gi",
+	"led", "topper"]
+const HB_FIRES := [0x84, 0x85, 0x94, 0x95, 0xA6, 0x81, 0xBA, 0xBB, 0xBF]
+var hb_by = null           # the mode holding the balls
+var hb_at := 0.0
+var hb_kept := {}          # coil -> the call (Barrels of Fun) or the message (Looney Tunes), in the order asked for
+var hb_names := {}         # coil -> its name in the game's Coils
+
+
+func hb_passes(c: int) -> bool:
+	if hb_names.is_empty():
+		var consts: Dictionary = own_consts(_Coils)
+		for k in consts:
+			if consts[k] is int:
+				hb_names[consts[k]] = str(k).to_lower()
+	var n: String = hb_names.get(c, "")
+	for w in HB_PASS:
+		if (w == "gi" and n == "gi") or (w != "gi" and w in n):
+			return true
+	return c == al_coil()      # the launch button is dead meanwhile: its shot is not kept either
+
+
+func hb_hold(m: Dictionary) -> void:
+	if hb_by != null or video != null:
+		return
+	if host == "cooper" and not vm_hook_coils(self):
+		plog("%s: hold_ball: this game's coil calls cannot be held" % m["name"])
+		return
+	hb_by = m
+	hb_at = now_ms() / 1000.0
+	hb_kept = {}
+	plog("%s: every ball is held: the game's ejects wait (hold_ball)" % m["name"])
+
+
+# Barrels of Fun: Coils asks before each call (vm_hook_coils); true = held back
+func coil_ask(what: String, args: Array) -> bool:
+	if hb_by == null or args.is_empty():
+		return false
+	var c := int(args[0])
+	if what in ["turn_off", "release_hold", "manual_disable", "disable_coil"]:
+		if hb_kept.has(c) and hb_kept[c][0] in ["turn_on", "hold", "endless_hold"]:
+			hb_kept.erase(c)      # the game let go of it itself
+		return false
+	if c == al_coil():
+		return true
+	if hb_passes(c):
+		return false
+	hb_kept.erase(c)
+	hb_kept[c] = [what, args]
+	return true
+
+
+func hb_tick() -> void:
+	if not playing():
+		hb_release("the ball is over")
+		return
+	if now_ms() / 1000.0 - hb_at > HB_MAX:
+		hb_release("%d s is the longest" % int(HB_MAX))
+		return
+	if host == "cooper":
+		return
+	var keep := []
+	var al := al_coil()
+	for msg in _Hw.outbound_message_queue:
+		var fires: bool = msg is Array and msg.size() >= 3 and int(msg[0]) == _Hw.TX and (int(msg[1]) in HB_FIRES \
+			or (int(msg[1]) == 0x83 and msg.size() >= 4 and int(msg[3]) != 0))
+		if fires and int(msg[2]) == al:
+			continue
+		if fires and not hb_passes(int(msg[2])):
+			hb_kept.erase(int(msg[2]))
+			hb_kept[int(msg[2])] = msg
+		else:
+			keep.append(msg)
+	if keep.size() != _Hw.outbound_message_queue.size():
+		_Hw.outbound_message_queue = keep
+
+
+func hb_release(why: String) -> void:
+	if hb_by == null:
+		return
+	var m: Dictionary = hb_by
+	hb_by = null
+	var kept := hb_kept
+	hb_kept = {}
+	if host == "cooper":
+		vm_hook_coils(null)
+	for c in kept:
+		if host == "cooper":
+			_Coils.callv(kept[c][0], kept[c][1])
+		else:
+			_Hw.outbound_message_queue.append(kept[c])
+	plog("%s: the balls are let go after %.1f s (%s); ejects sent now: %s" % [m["name"], now_ms() / 1000.0 - hb_at, why,
+		kept.keys()])
+
+
+# the blocks' three: hold_ball, game_sounds, music_duck
+func b_hold(m: Dictionary, on: bool) -> void:
+	if not on:
+		if hb_by == m:
+			hb_release("its blocks let them go")
+	elif m["running"]:
+		hb_hold(m)
+
+
+func b_heard(m: Dictionary, every: bool) -> void:
+	m["mx_heard"] = null if every else []
+
+
+func b_duck(m: Dictionary, keep: int) -> void:
+	m["mx_duck"] = clampi(keep, 0, 100) / 100.0
 
 
 # ------------------------------------------------------------------ the panel
@@ -2626,15 +3795,31 @@ func draw() -> void:
 	_draw_lines(cfg, view, w, h)
 
 
+# The size of the game's main screen, at the window's top left.  A BoF game draws both of its screens into one window:
+# Dune and Labyrinth 1280x720 with a 1280x390 one under it, Winchester 1366x768 with a 1920x720 one to its right.
+func _screen() -> Vector2:
+	var all := get_viewport().get_visible_rect().size
+	if all.x > all.y * 2.4:
+		return Vector2(round(all.y * 16.0 / 9.0), all.y)
+	if all.x < all.y * 1.3:
+		return Vector2(all.x, round(all.x * 9.0 / 16.0))
+	return all
+
+
 # The panel shown and laid out for cfg (a mode's, or the settings page's) -> [view size, width, height]
 func _panel_box(cfg: Dictionary) -> Array:
 	if panel == null:
 		_make_panel()
 	panel.visible = true
-	var view := get_viewport().get_visible_rect().size
+	var view := _screen()
 	var w := view.x * 0.56
 	var h := view.y * 0.27
 	box.position = Vector2(view.x * 0.22, view.y * PLACES.get(cfg.get("panel", "middle"), 0.36))
+	if str(cfg.get("panel_at", "")).strip_edges() != "":      # PAD-2367: the panel's own box, percent of the screen
+		var at := _box(cfg["panel_at"])
+		box.position = Vector2(view.x * at[0], view.y * at[1]) / 100.0
+		w = view.x * at[2] / 100.0
+		h = view.y * at[3] / 100.0
 	box.size = Vector2(w, h)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = colour(cfg.get("panel_color", "000000b0"))
@@ -2644,6 +3829,17 @@ func _panel_box(cfg: Dictionary) -> Array:
 	_style(labels["title"], cfg.get("font_title", ""), cfg.get("title_color", "ffffff"), w, h, 0.0, 0.45)
 	_style(labels["value"], cfg.get("font_value", ""), cfg.get("value_color", "ffdc00"), w, h, 0.42, 0.36)
 	_style(labels["timer"], cfg.get("font_timer", ""), cfg.get("timer_color", "ffffff"), w, h, 0.76, 0.24)
+	var own := {"title": cfg.get("title_at", ""), "value": cfg.get("value_at", ""), "timer": cfg.get("timer_at", "")}
+	for k in labels:      # PAD-2367: a text's own box, percent of the panel
+		labels[k].set_meta("high", 0.0)
+		if str(own[k]).strip_edges() != "":
+			var b := _box(own[k])
+			labels[k].add_theme_font_size_override("font_size", 10)      # a label is never lower than its font: fit, then size
+			labels[k].set_meta("box", Rect2(w * b[0] / 100.0, h * b[1] / 100.0, w * b[2] / 100.0, h * b[3] / 100.0))
+			labels[k].position = labels[k].get_meta("box").position
+			labels[k].size = labels[k].get_meta("box").size
+			labels[k].set_meta("max", maxi(10, int(h * b[3] / 100.0)))
+			labels[k].set_meta("high", h * b[3] / 100.0)
 	return [view, w, h]
 
 
@@ -2666,6 +3862,8 @@ func _draw_lines(cfg: Dictionary, view: Vector2, w: float, h: float, lines = nul
 	lines_label.visible = true
 	var lh := view.y * 0.22
 	var below: bool = cfg.get("panel", "middle") != "bottom"
+	if str(cfg.get("panel_at", "")).strip_edges() != "":      # PAD-2367: over a placed panel that leaves no room under it
+		below = box.position.y + h + view.y * 0.01 + lh <= view.y or box.position.y < lh
 	lines_label.position = Vector2(box.position.x, box.position.y + h + view.y * 0.01 if below else box.position.y - lh - view.y * 0.01)
 	lines_label.size = Vector2(w, lh)
 	var f := font(cfg.get("font_value", ""))
@@ -2695,9 +3893,17 @@ func _fit(l: Label) -> void:
 	# shrink the text to the row's width (Label has no auto-size in Godot 4.1)
 	var f: Font = l.get_theme_font("font")
 	var size: int = l.get_meta("max")
-	while size > 10 and f.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > l.size.x:
+	var high: float = l.get_meta("high", 0.0)      # PAD-2367: a placed text also keeps to its box's height
+	var wide: float = l.get_meta("box").size.x if high > 0.0 else l.size.x
+	while size > 10:
+		var s := f.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
+		if s.x <= wide and (high <= 0.0 or s.y <= high):
+			break
 		size -= 2
 	l.add_theme_font_size_override("font_size", size)
+	if high > 0.0:
+		l.position = l.get_meta("box").position
+		l.size = l.get_meta("box").size
 
 
 func _timer(m: Dictionary) -> void:
@@ -2707,6 +3913,8 @@ func _timer(m: Dictionary) -> void:
 		return
 	l.set_meta("secs", secs)
 	l.text = "" if secs < 0 else str(secs)
+	if l.get_meta("high", 0.0) > 0.0:      # PAD-2367
+		_fit(l)
 
 
 # ------------------------------------------------------------------ PAD-2039: what a mode made of blocks asks of the game
@@ -2742,7 +3950,7 @@ func b_can_start(m: Dictionary) -> bool:
 
 func b_start(m: Dictionary, why: String) -> void:
 	plog("%s: started by %s" % [m["name"], why])
-	_start(m)
+	_earned(m, why)
 
 
 func b_stop(m: Dictionary, why: String) -> void:
@@ -3171,7 +4379,7 @@ func place_hold(name) -> bool:
 			plog("%s: the game's %s started as it always does - ours not started (%s)" % [m["name"], key, no])
 			return false
 		plog("%s: the game's %s held off - ours starts in its place" % [m["name"], key])
-		_start(m)
+		_earned(m, "in the place of %s" % key)
 		return true
 	if blocks == null:
 		return false
@@ -4105,11 +5313,11 @@ func at_begin(i: int, t: float) -> bool:
 		at_layer = CanvasLayer.new()
 		at_layer.layer = 127                     # over the game's attract, as a mode's picture is
 		add_child(at_layer)
-	var size := get_viewport().get_visible_rect().size
+	var size := _screen()
 	at_root = ColorRect.new()
 	at_root.color = Color.BLACK                  # the game's attract never shows through
 	at_root.position = Vector2.ZERO
-	at_root.size = size
+	at_root.size = get_viewport().get_visible_rect().size
 	at_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	at_layer.add_child(at_root)
 	at_ended = false
@@ -4188,7 +5396,7 @@ func at_tick() -> void:
 			nxt += 1
 		at_next = t + at_every
 		return
-	if t < at_next or co_until > 0.0:      # PAD-2137: co-op's result and records first
+	if t < at_next or co_until > 0.0 or st_up() or pr_open:      # PAD-2367: a score table or the menu is up; PAD-2137: co-op's result and records first
 		return
 	for i in at_items.size():
 		if at_begin(i, t):
@@ -5301,7 +6509,7 @@ func ac_tick() -> void:
 			scores[end[0] - 1] = end[1]
 			ac_say(end[0], end[0], scores, "the ball ended")
 	var held := on and page_ready and _page_held(page_left) and not _page_held(page_right) and not page_open \
-			and not pr_open and _attract()
+			and not pr_open and st_new == [] and _attract()
 	if not held:
 		ac_holding = false
 		ac_hold_said = false

@@ -53,16 +53,21 @@ class StartMenuTitleTab(TitleTab):
         for n, r in enumerate(shown):
             r["empty"] = r["kind"] == "folder" and (n + 1 == len(shown) or shown[n + 1]["depth"] <= r["depth"])
         items = PL.preview(rows, cands, group)
-        # parity: JJP's menu began as its game types' own, and keeps their words
-        title, normal = (("GAME TYPE", "NORMAL GAME") if maker == "jjp" else (MJ.PRACTICE_HEADING, "NORMAL GAME"))
-        title, normal = cfg.get("game_type_title") or title, cfg.get("game_type_normal") or normal
+        # parity: JJP's menu began as its game types' own, and keeps their words; the rest take them with a game type on it
+        types = maker == "jjp" or any(c[0] == "type" for c in cands)
+        title, normal = "GAME TYPE" if types else MJ.PRACTICE_HEADING, "NORMAL GAME"
+        if types:
+            title, normal = cfg.get("game_type_title") or title, cfg.get("game_type_normal") or normal
+        folders = any(i["kind"] == "folder" for i in items)
+        hint = (cfg.get("game_type_hint") or "").strip() if types else ""
+        hint = "" if hint.lower() == "none" else hint or (PL.HINT_FOLDERS if folders else PL.HINT)
         return {"why": "", "rows": shown, "unused": [r for r in rows if r["hide"]], "items": items,
                 "on": (cfg.get("practice") or "").strip().lower() in ("on", "yes", "1", "true"),
                 "title": cfg.get("practice_title") or title, "title_own": cfg.get("practice_title") or "",
                 "normal": cfg.get("practice_normal") or normal, "normal_own": cfg.get("practice_normal") or "",
                 "title_default": title, "normal_default": normal,
                 "count": MJ.practice_count(cfg.get("practice_count") or ""), "count_range": list(MJ.PRACTICE_COUNT),
-                "hint": PL.HINT_FOLDERS if any(i["kind"] == "folder" for i in items) else PL.HINT,
+                "hint": hint,
                 "back": PL.BACK, "group": group, "list": LISTS.get(maker, 0), "maker": maker, "name_max": MJ.PRACTICE_NAME,
                 "hold": HOLD.get(maker, "1.5 seconds"), "edited": any((cfg.get(k) or "").strip() for k in PL.KEYS),
                 "own": sum(c[0] != "game" for c in cands)}

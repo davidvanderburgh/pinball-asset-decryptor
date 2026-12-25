@@ -106,7 +106,7 @@ def pytest_sessionfinish(session):
 
 # ---------------------------------------------------------------------------
 # PAD-2197: PAD_TEST_SHARD=k/n runs only the k-th of n parts of the suite.
-# The macOS CI leg runs as two jobs side by side: on its 3-core runner the
+# The macOS CI leg runs as three jobs side by side: on its 3-core runner the
 # whole suite took 87 minutes and kept outgrowing its time cap.  A test file
 # stays whole in one part, picked by a hash of its path, so adding a file
 # never moves the others.  Every xdist worker computes the same split.

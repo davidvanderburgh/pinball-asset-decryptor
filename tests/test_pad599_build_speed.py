@@ -330,12 +330,18 @@ class _Mem:
         return self.b[sl]
 
 
+def _no_batch(self, p):
+    """No firmware codec here to run a batch of blocks on (PAD-2451)."""
+    from pinball_decryptor.plugins.stern.spike2.batch import BatchError
+    raise BatchError("a stub")
+
+
 def _stub_mono(np):
     """A GenRecover whose keystream is a function of the position alone, as
     the firmware's is: enough to show where each block's words land."""
     from pinball_decryptor.plugins.stern.spike2 import codec
     gr = object.__new__(codec.GenRecover)
-    gr.emu = type("E", (), {"mm": _Mem(1 << 22)})()
+    gr.emu = type("E", (), {"mm": _Mem(1 << 22), "recover_entry": _no_batch})()
     gr.qmul = 3
     gr._calibrate = lambda p: (0, 0, -1)
 
@@ -381,7 +387,8 @@ def test_a_stereo_sound_from_workers_is_the_same_bytes_and_shares_the_probe_rule
     pytest.importorskip("unicorn")
     from pinball_decryptor.plugins.stern.spike2 import codec
     sr = object.__new__(codec.StereoRecover)
-    sr.emu = type("E", (), {"mm": _Mem(1 << 23)})()
+    sr.emu = type("E", (), {"mm": _Mem(1 << 23), "recover_entry": lambda self, p: 0})()
+    sr._comps_for, sr._lr = (lambda entry: []), None      # no sites: no batches (PAD-2451)
     sr.qmul = 5
     sr._three_probe = {}
     sr._calibrate = lambda p: 0

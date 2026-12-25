@@ -160,11 +160,26 @@ public class CMode : IBMode {
     public HashSet<string> InPlace = new HashSet<string>();   // in_place_of (PAD-2042): the game's modes it starts in place of
     public float EndsAt, ComboTime;
     public HashSet<int> ScoreFired = new HashSet<int>();
+    public bool MbLast, MbTold;                  // PAD-2367: multiball_until = last_ball, and said so this run
+    public List<string> AllOf = new List<string>();              // PAD-2367: start_all, how many of them, and per side the ones played
+    public int AllNeed, BoardSecs = 5;
+    public Dictionary<int, List<string>> AllGot = new Dictionary<int, List<string>>();
+    public List<BoardPic> Board = new List<BoardPic>();          // the progress board: its pictures, the lit mode, until when
+    public string BoardLit = "";
+    public float BoardUntil;
+    public Dictionary<string, ModeSetting> Settings = new Dictionary<string, ModeSetting>();
+    // PAD-2367, PadMix.cs: what the file asks (..0) and what holds now (its blocks may change it): the game's channels heard
+    // (null = all) and the share of the music kept under a callout (-1 = the game's own dip)
+    public HashSet<string> Heard0, Heard;
+    public float Duck0 = -1f, Duck = -1f;
+    public bool HoldBall, Launch, NoLaunch;
+    public string Pending;                       // PAD-2367: an earned start waiting for a ball on start_at, and whose
+    public int PendingSide;
     // lamps, coils, balls (PAD-1424)
     public List<string> Lamps = new List<string>();
     public Color32 LampColor = new Color32(255, 255, 255, 255);
     public int LampBlink = 4, MbBalls, MbSave = 10, AddTimes = 1, BallSave, Added;
-    public List<int> MbOn = new List<int>(), AddBall = new List<int>(), HoldOn = new List<int>();
+    public List<int> MbOn = new List<int>(), StartAt = new List<int>(), AddBall = new List<int>(), HoldOn = new List<int>();
     public string HoldWhen = "shots", HoldCoil;
     public int HoldMs = 1000, HoldPower = 8;
     public bool HoldsOk, MbServed, MbSeen, Held;
@@ -224,8 +239,10 @@ public class SideState { public int Hits, RunsGame; public bool RanThisGame; pub
 public class PadRuntime {
     // keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
     static readonly Dictionary<string, int> Repeatable = new Dictionary<string, int> {
-        { "shot_points", 8 }, { "start_also", 3 }, { "sound_at", 8 }, { "attract_item", 16 }, { "online", 8 }, { "practice_row", 128 } };   // online: PAD-2137
+        { "shot_points", 8 }, { "start_also", 3 }, { "sound_at", 8 }, { "attract_item", 16 }, { "online", 8 }, { "practice_row", 128 },
+        { "progress", 32 }, { "setting", 16 } };   // online: PAD-2137
     public const int ModeId = 9001;
+    internal Wizard Wiz;                         // PAD-2367
     public string Dir;
     public List<CMode> All = new List<CMode>();
     public Dictionary<string, string> Title = new Dictionary<string, string>();
@@ -293,6 +310,7 @@ public class PadRuntime {
             m.Challenge = m.Get("start_hold", "no").ToLowerInvariant() == "yes";
             LampsCoilsBalls(m);
             Spike2Rules(m);
+            Mix.Read(m);                          // PAD-2367
             // PAD-2130: the values as written; each start scales them for the player up
             m.Seconds0 = m.Seconds; m.Complete0 = m.Complete; m.BallSave0 = m.BallSave; m.MbSave0 = m.MbSave;
             m.HcOff = m.Get("use_handicap", "yes").Trim().ToLowerInvariant() == "no";
@@ -337,11 +355,14 @@ public class PadRuntime {
         bhost = new BlocksHost(this);
         Blocks = new BPlayer(bhost, All.Cast<IBMode>());
         Coop.Ready();                                // PAD-2137: co-op's records
+        Wiz = new Wizard(this);                      // PAD-2367: start_all and its board
+        ModeSetting.Load(All, Title, Dir);           // PAD-2367: the modes' own rows, before anything saves the page
+        try { Types.Load(this, Title, Dir); } catch (Exception e) { Loader.Log("game types: FAIL - " + e); }        // PAD-2367
         PadLevels.Saved(Title, Dir, All.Any(m => m.Blk != null && m.Blk.SKey.Count > 0));   // PAD-2133
         PadLevels.CompBoot();                        // PAD-2131: a power on: the row Off
         Blocks.Store = PadLevels.Store;
         Blocks.PlayerUp = () => Glue.HasPlayers() ? Glue.Player() + 1 : 0;
-        if (PadLevels.IpOn || PadLevels.CpOn || PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadSounds.Rowed || PadAccess.Any) {      // PAD-2130, PAD-2131, PAD-2132, PAD-2164, PAD-2138: the operator's page, in attract
+        if (Types.Any || PadLevels.IpOn || PadLevels.CpOn || PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadSounds.Rowed || PadAccess.Any || ModeSetting.All.Count > 0) {      // PAD-2130, PAD-2131, PAD-2132, PAD-2164, PAD-2138: the operator's page, in attract
             try { PadPage.Ready(Title); } catch (Exception e) { Loader.Log("settings page: FAIL - " + e); }
         }
         try { PadAttract.Ready(Title, Dir); } catch (Exception e) { Loader.Log("attract items: FAIL - " + e); }   // PAD-2136
@@ -372,7 +393,7 @@ public class PadRuntime {
         public bool Playing() { return r.Playing(); }
         public bool InGame() { return r.Playing(); }
         public bool CanStart(IBMode m) { return r.Playing() && r.Blocked((CMode)m) == null; }
-        public void Start(IBMode m, string why) { Loader.Log(m.BName + ": started by " + why); r.StartMode((CMode)m); }
+        public void Start(IBMode m, string why) { Loader.Log(m.BName + ": started by " + why); r.Earned((CMode)m, why); }
         public void Stop(IBMode m, string why) { r.Stop((CMode)m, why); }
         public long Award(long points) { return r.Score(points); }
         public int Balls() { return Glue.BallsInPlay(); }
@@ -438,6 +459,14 @@ public class PadRuntime {
         }
 
         public ICollection<string> GameModes() { return new HashSet<string>(Glue.RunningModes()); }
+        public long Setting(IBMode m, string key) {      // PAD-2367
+            ModeSetting s;
+            return key != null && ((CMode)m).Settings.TryGetValue(key, out s) ? s.Read() : 0;
+        }
+        public void Hold(IBMode m, bool on) { Mix.BHold(r, (CMode)m, on); }
+        public void Heard(IBMode m, bool on) { Mix.BHeard((CMode)m, on); }
+        public void Duck(IBMode m, int keep) { Mix.BDuck((CMode)m, keep); }
+        public long AllPlayed(IBMode m) { return Wizard.Got((CMode)m).Count; }
         public void Redraw() { r.Draw(); }
     }
 
@@ -505,6 +534,8 @@ public class PadRuntime {
         m.MbBalls = mb.Length > 0 ? Math.Max(0, Math.Min(6, Int(mb[0]))) : 0;
         m.MbSave = mb.Length > 1 ? Math.Max(0, Math.Min(120, Int(mb[1]))) : 10;
         m.MbOn = SwitchList(m, "multiball_on");
+        m.MbLast = m.Get("multiball_until", "").Trim().ToLowerInvariant() == "last_ball";       // PAD-2367
+        m.StartAt = SwitchList(m, "start_at");
         var ab = Words(m.Get("add_ball", "")).ToList();
         int t;
         if (ab.Count > 1 && int.TryParse(ab[ab.Count - 1], out t)) { m.AddTimes = Math.Max(1, Math.Min(6, t)); ab.RemoveAt(ab.Count - 1); }
@@ -595,6 +626,8 @@ public class PadRuntime {
     // ------------------------------------------------------------------ the game's messages
     // PAD-2164: the game is over, though Beetlejuice and Scooby-Doo keep their players in attract
     public static bool GameIsOver;
+    // PAD-2367: no game is being played (the menu, the score tables, our initials entry and the page may show)
+    public static bool Attract { get { return !Glue.HasPlayers() || GameIsOver; } }
 
     public void OnNewGame() {
         GameIsOver = false;
@@ -607,10 +640,11 @@ public class PadRuntime {
         foreach (var m in All) {
             Stop(m, null);
             m.Hits = 0; m.ComboAt = 0; m.RanThisGame = false; m.ScoreFired.Clear();
-            m.RunsGame = 0; m.EndedAt = 0f;
+            m.RunsGame = 0; m.EndedAt = 0f; m.Pending = null;
             foreach (var a in m.StartAlso) a.Got = 0;
             m.Sides.Clear();
         }
+        if (Wiz != null) Wiz.NewGame();          // PAD-2367
         extraSeen = -1;
         PadLevels.SavedCheck("a game start");    // PAD-2133: before the saved values are read
         if (HasBlocks) Blocks.GameStart();
@@ -642,6 +676,7 @@ public class PadRuntime {
             StartMode(Challenge);
         }
         Practice.BallStart(this);                // PAD-2132: the pick starts, and this ball is the last
+        if (Wiz != null) Wiz.BallStart();        // PAD-2367
         GameEvent("ball_start");
         if (ball == 1) GameEvent("first_ball");
         if (ball > 0 && of > 0 && ball >= of && Glue.ExtraBallsLeft() <= 0) GameEvent("last_ball");
@@ -683,7 +718,7 @@ public class PadRuntime {
                 return false;
             }
             Loader.Log(m.Name + ": the game's " + names[0] + " held off - ours starts in its place");
-            StartMode(m);
+            Earned(m, "in the place of " + names[0]);
             return true;
         }
         return Blocks != null && Blocks.Place(names, go);
@@ -717,7 +752,7 @@ public class PadRuntime {
 
     // Why m may not start (or count toward a start) now, or null: start_once, and Spike 2's
     // start_max, cooldown and start_needs (PAD-1508).
-    string Blocked(CMode m) {
+    internal string Blocked(CMode m) {
         if (Challenge != null && m != Challenge) return "this is " + Challenge.Name + "'s challenge game: only it plays";
         if (Challenge == null && m.Challenge) return "a start-hold challenge: it plays only in its own game (hold Start)";
         if (m.Once == "ball" && m.RanThisBall) return "already ran this ball (start_once)";
@@ -756,7 +791,7 @@ public class PadRuntime {
 
     // A start rule fired for m: one more toward its start_count.
     void Fire(CMode m, string why, bool isSwitch = false, bool count = true) {
-        if (m.Running || !Playing()) return;
+        if (m.Running || m.Pending != null || !Playing()) return;
         string no = Blocked(m);
         if (no != null) { Loader.Log(m.Name + ": " + why + " - not counted (" + no + ")"); return; }
         int need = Need(m);                      // PAD-2130: the start count for the player up
@@ -767,7 +802,34 @@ public class PadRuntime {
         if (m.Hits < need) return;
         int waiting = m.StartAlso.Count(a => a.Got < a.Count);
         if (isSwitch && waiting > 0) { Loader.Log(m.Name + ": start shots made - waiting for " + waiting + " start_also line(s)"); return; }
-        StartMode(m);
+        Earned(m, why);
+    }
+
+    // PAD-2367: m's start is earned: it starts now, or with start_at when a ball next hits one of its switches.
+    internal void Earned(CMode m, string why) {
+        if (m.StartAt.Count == 0) { StartMode(m); return; }
+        if (m.Pending != null) return;
+        m.Pending = why;
+        m.PendingSide = Coop.Side(Glue.Player());
+        m.Hits = 0;
+        foreach (var a in m.StartAlso) a.Got = 0;
+        Loader.Log(m.Name + ": start (" + why + ") waits for a ball on " + Names(m.StartAt));
+    }
+
+    // PAD-2367: a switch hit: the starts waiting for a ball there. One is only for the player (or team) who earned it.
+    void BallAt(int sw) {
+        foreach (var m in All) {
+            if (m.Pending == null || m.Running || !m.StartAt.Contains(sw)) continue;
+            string why = m.Pending, who = Coop.Game != 0 ? "side " : "player ";
+            int side = Coop.Side(Glue.Player());
+            m.Pending = null;
+            if (m.PendingSide != side) {
+                Loader.Log(m.Name + ": start (" + why + ") dropped: " + who + m.PendingSide + " earned it, " + who + side + " is up");
+                continue;
+            }
+            Loader.Log(m.Name + ": a ball on " + Names(new List<int> { sw }) + " - it starts here");
+            StartMode(m);
+        }
     }
 
     // start_on: ball_start, first_ball, last_ball, valid_playfield, ball_saved, extra_ball, multiball_end
@@ -831,6 +893,7 @@ public class PadRuntime {
             mbSince = 0f;
             if (mbWas && inPlay >= 0) { mbWas = false; GameEvent("multiball_end"); }
         }
+        if (Wiz != null) Wiz.Look();             // PAD-2367
         if (!All.Any(m => m.StartAfter.Count > 0)) return;
         var running = new HashSet<string>(Glue.RunningModes().Select(x => x.ToLowerInvariant()));
         if (lastRunning != null)
@@ -896,6 +959,7 @@ public class PadRuntime {
         try { PadSounds.Shot(sw); } catch (Exception e) { Loader.Log("sounds: " + e); }        // PAD-2134: sounds on shots
         try { IdlePause.Saw(sw); } catch (Exception e) { Loader.Log("idle_pause: " + e); }    // PAD-2164: play
         if (PadVideo.Any()) return;          // PAD-1675: the ball is held; the buttons are the video mode's
+        BallAt(sw);                              // PAD-2367: a start waiting for a ball here
         float now = PadTime.Now;
         if (!validSeen && IsPlayfield(sw)) { validSeen = true; GameEvent("valid_playfield"); }
         var ran = HasBlocks ? new HashSet<IBMode>(All.Where(x => x.Running).Cast<IBMode>()) : null;
@@ -920,6 +984,8 @@ public class PadRuntime {
         m.ComboAt = 0;
         m.RanThisBall = m.RanThisGame = true;
         m.RunsGame++;
+        m.Pending = null; m.MbTold = false;      // PAD-2367
+        Wizard.Started(m);
         foreach (var a in m.StartAlso) a.Got = 0;
         foreach (var a in m.SoundAt) a.Done = false;
         m.Running = true;
@@ -930,8 +996,9 @@ public class PadRuntime {
         m.EndsAt = m.Seconds > 0 ? PadTime.Now + m.Seconds : 0f;
         if (m.Blk != null) { m.Title = m.Title0; m.K["music"] = m.Music0; }    // PAD-2039: a run starts with its own
         Loader.Log(m.Name + ": STARTED (" + (m.Seconds > 0 ? m.Seconds + " s" : "until the ball ends") + ")");
-        Sound(m, "sound_start");
         m.StartedAt = PadTime.Now;
+        Mix.Started(this, m);                    // PAD-2367
+        Sound(m, "sound_start");
         m.RunPlayer = Glue.Player();             // PAD-2293
         m.MbServed = false; m.OneSince = 0f; m.Added = 0; m.LampPhase = -1;
         try { Files.Music(this, m, true); Files.Show(this, m, true); } catch (Exception e) { Loader.Log(m.Name + ": files: " + e); }
@@ -1030,6 +1097,8 @@ public class PadRuntime {
             bhost.Release(m);
         }
         if (Boards.On != null) Boards.On.Result(m, won);      // PAD-2293: with its end blocks' points
+        Types.Ran(m);                            // PAD-2367
+        Mix.Ended(m);                            // PAD-2367
         try {
             Files.Music(this, m, false);
             Files.Show(this, m, false);
@@ -1048,6 +1117,7 @@ public class PadRuntime {
         try { Practice.Tick(this); } catch (Exception e) { Loader.Log("practice: " + e); }    // PAD-2132
         try { IdlePause.Tick(this, Playing()); } catch (Exception e) { Loader.Log("idle_pause: " + e); }   // PAD-2164
         try { Coop.Tick(); } catch (Exception e) { Loader.Log("co-op: " + e); }               // PAD-2137
+        try { Types.Tick(); } catch (Exception e) { Loader.Log("game types: " + e); }           // PAD-2367
         try { PadAttract.Tick(); } catch (Exception e) { Loader.Log("attract items: " + e); }   // PAD-2136
         try { PadSounds.Tick(); } catch (Exception e) { Loader.Log("sounds: " + e); }           // PAD-2134
         if (PadAccess.Any) try { PadAccess.Tick(this); } catch (Exception e) { Loader.Log("accessibility: " + e); }   // PAD-2138
@@ -1060,7 +1130,9 @@ public class PadRuntime {
         // multiplier in its own ball-started event, after the ball number this saw change
         if (ballLive && now - ballAt > 2f) Port.Measure(this);
         Rules(now);
+        if (Wiz != null) try { Wiz.Draw(Playing()); } catch (Exception e) { Loader.Log("progress board: " + e.Message); }   // PAD-2367
         Files.Poll();
+        try { Mix.Tick(this, Playing()); } catch (Exception e) { Loader.Log("the ball and the game's sound: " + e); }   // PAD-2367
         foreach (var m in All) {
             if (!m.Running) continue;
             if (m.MbServed && m.MbOn.Count > 0) m.EndsAt = 0f;      // the balls came: the clock stops
@@ -1174,13 +1246,19 @@ public class PadRuntime {
         if (!m.MbServed) return;
         if (!m.MbSeen) {
             if (Glue.BallsInPlay() > 1) { m.MbSeen = true; m.MbAt = now; Loader.Log(m.Name + ": the balls are in play"); }
-            else if (now - m.MbAt > 20f) Stop(m, "the multiball's balls never came");
+            else if (now - m.MbAt > 20f && m.MbLast) {       // PAD-2367
+                if (!m.MbTold) Loader.Log(m.Name + ": FAULT - no second ball was served; it plays on with one ball (multiball_until = last_ball)");
+                m.MbTold = true;
+            } else if (now - m.MbAt > 20f) Stop(m, "the multiball's balls never came");
             return;
         }
         if (now - m.MbAt < m.MbSave + 3) return;
         if (Glue.BallsInPlay() <= 1) {
             if (m.OneSince == 0f) m.OneSince = now;
-            else if (now - m.OneSince >= 2f) Stop(m, "one ball left");
+            else if (now - m.OneSince >= 2f && m.MbLast) {   // PAD-2367
+                if (!m.MbTold) Loader.Log(m.Name + ": one ball left: it plays on to the last ball (multiball_until = last_ball)");
+                m.MbTold = true;
+            } else if (now - m.OneSince >= 2f) Stop(m, "one ball left");
         } else m.OneSince = 0f;
     }
 
@@ -1199,6 +1277,7 @@ public class PadRuntime {
         string how;
         string watch = Glue.Voice(name, out how);
         if (how == null) { Loader.Log(m.Name + ": " + key + " " + name + ": no such callout in this game"); return; }
+        Mix.Mine(watch);                          // PAD-2367: heard though the game's own are not
         if (!string.IsNullOrEmpty(watch)) queued.Add(watch);
         Loader.Log(m.Name + ": " + key + " " + name + " " + how);
     }
@@ -1440,6 +1519,7 @@ public static class PadLevels {
         if (IpOn) sb.Append("idle_pause = " + (Ip != 0 ? "on" : "off") + "\n");    // PAD-2164
         PadSounds.SaveLines(sb);                                       // PAD-2134
         PadAccess.SaveLines(sb);                                       // PAD-2138
+        ModeSetting.SaveLines(sb);                                     // PAD-2367
         if (SvOn) sb.Append("saved_progress = " + SvKeys[Sv] + "\n");  // PAD-2133
         if (PrOn) sb.Append("practice = " + (PrEn == 1 ? "on" : "off") + "\nprsave = " + PrSave + "\nprquit = " + PrQuit + "\n");  // PAD-2132
         string tmp = SavePath + ".tmp";
@@ -1453,7 +1533,13 @@ public static class PadLevels {
     }
 
     // The page's rows: label, value texts, the value now, and what picking value i does
-    public class Row { public string Label; public string[] Values; public int At; public Action<int> Put; }
+    public class Row { public string Label; public string[] Values; public int At; public Action<int> Put; public string Help = ""; }
+
+    // PAD-2367: where the page saves, known even when title.cfg switches on no row of ours
+    public static string SettingsPath(string modeDir) {
+        if (SavePath == null) SavePath = Path.Combine(Folder(modeDir), SettingsFile);
+        return SavePath;
+    }
 
     public static List<Row> Rows() {
         var rows = new List<Row>();
@@ -1476,6 +1562,7 @@ public static class PadLevels {
         }
         PadSounds.AddRows(rows);                                       // PAD-2134: Music Mode, Mode n Loudness
         PadAccess.AddRows(rows);                                       // PAD-2138: Color Blind, Spoken Scores
+        ModeSetting.AddRows(rows);                                     // PAD-2367: the modes' own
         return rows;
     }
 
@@ -1528,6 +1615,215 @@ public static class PadLevels {
         Sv = 0;
         try { Save(); } catch (Exception e) { Loader.Log("settings: " + SavePath + " NOT saved: " + e.Message); }
         Loader.Log("saved progress: cleared (SAVED PROGRESS read Clear, " + when + "); the row is Keep again");
+    }
+}
+
+// PAD-2367: a mode's `setting = key | Label | values | default | help` lines (JJP's operator menu rows) are rows of the
+// settings page; blocks read them.  Saved as "set.<mode file>.<key> = <place>"; a title.cfg line is one row all share.
+public class ModeSetting {
+    public string Id, Key, Label, Help = "";
+    public string[] Values;
+    public int At;
+    public bool Numeric;
+    // what a mode reads: a number row's number, else the choice's place (0: the first)
+    public long Read() { return Numeric ? long.Parse(Values[At], CultureInfo.InvariantCulture) : At; }
+
+    public static List<ModeSetting> All = new List<ModeSetting>();
+
+    // one line -> its row, or null (mkjjpmodes.parse_setting is the check's)
+    public static ModeSetting Parse(string line) {
+        var f = line.Split(new[] { '|' }, 5).Select(x => x.Trim()).ToArray();
+        if (f.Length < 3 || f[0] == "" || f[1] == "" || f[2] == "") return null;
+        var vals = new List<string>();
+        var r = System.Text.RegularExpressions.Regex.Match(f[2], @"^(-?\d{1,9})\s*-\s*(-?\d{1,9})(?:\s+by\s+(\d{1,9}))?$");
+        if (r.Success) {
+            long st = r.Groups[3].Success ? Math.Max(1, long.Parse(r.Groups[3].Value)) : 1, hi = long.Parse(r.Groups[2].Value);
+            for (long v = long.Parse(r.Groups[1].Value); v <= hi && vals.Count < 64; v += st) vals.Add(v.ToString(CultureInfo.InvariantCulture));
+        } else vals = f[2].Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).Take(64).ToList();
+        if (vals.Count == 0) return null;
+        int at = f.Length > 3 ? vals.FindIndex(x => string.Equals(x, f[3], StringComparison.OrdinalIgnoreCase)) : 0;
+        return new ModeSetting { Key = f[0], Label = f[1], Values = vals.ToArray(), At = Math.Max(0, at),
+                                 Help = f.Length > 4 ? f[4] : "", Numeric = r.Success };
+    }
+
+    static IEnumerable<string> Lines(string v) { return (v ?? "").Split('\n').Where(x => x.Trim().Length > 0); }
+
+    // every mode's rows, with what the operator saved
+    public static void Load(List<CMode> modes, Dictionary<string, string> title, string modeDir) {
+        All = new List<ModeSetting>();
+        if (!modes.Any(m => m.Get("setting", "").Length > 0)) return;
+        string path = PadLevels.SettingsPath(modeDir);
+        var got = new Dictionary<string, string>();
+        try { if (File.Exists(path)) got = PadRuntime.Parse(File.ReadAllText(path)); }
+        catch (Exception) { Loader.Log("settings: " + path + " cannot be read; the modes' own defaults"); }
+        var shared = new HashSet<string>(Lines(PadRuntime.Get(title, "setting", "")));
+        foreach (var m in modes)
+            foreach (var ln in Lines(m.Get("setting", ""))) {
+                var row = Parse(ln);
+                if (row == null) { Loader.Log(m.File + ": setting " + ln + ": cannot be read; skipped"); continue; }
+                row.Id = (shared.Contains(ln) ? "title" : Path.GetFileNameWithoutExtension(m.File)) + "." + row.Key;
+                var had = All.FirstOrDefault(x => x.Id == row.Id);
+                if (had == null) {
+                    string s;
+                    int at;
+                    if (got.TryGetValue("set." + row.Id.ToLowerInvariant(), out s) &&
+                        int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out at) && at < row.Values.Length) row.At = at;
+                    All.Add(had = row);
+                    Loader.Log("setting " + row.Id + ": " + row.Label + " = " + row.Values[row.At]);
+                }
+                m.Settings[row.Key] = had;
+            }
+    }
+
+    public static void AddRows(List<PadLevels.Row> rows) {
+        foreach (var x in All) {
+            var y = x;
+            rows.Add(new PadLevels.Row { Label = y.Label, Values = (string[])y.Values.Clone(), At = y.At, Put = i => y.At = i, Help = y.Help });
+        }
+    }
+
+    public static void SaveLines(System.Text.StringBuilder sb) {
+        foreach (var x in All) sb.Append("set." + x.Id + " = " + x.At + "\n");
+    }
+}
+
+// PAD-2367: a picture line of start_all's progress board
+public class BoardPic {
+    public string Mode = "", Lit = "", Unlit = "";
+    public int[] At;
+}
+
+// PAD-2367: start_all and its progress board, JJP's keys (tools/jjp_emu/MODES.md): a game mode counts for the player up
+// when it starts with a ball in play, one the game starts with the ball too.  When one ends, and at a ball's start, the
+// board shows which are played, as long as no mode of ours and none of the counted ones runs.
+public class Wizard {
+    readonly PadRuntime r;
+    readonly bool any;
+    HashSet<string> running;            // the game's modes at the last look, none at a ball's start
+    string key = "";                    // what is on the screen now
+
+    public Wizard(PadRuntime r) {
+        this.r = r;
+        foreach (var m in r.All) Read(m);
+        any = r.All.Any(m => m.AllOf.Count > 0);
+    }
+
+    static string[] Words(string s) { return s.Split((char[])null, StringSplitOptions.RemoveEmptyEntries); }
+    static bool Number(string s) { double d; return double.TryParse(s.TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out d); }
+
+    static void Read(CMode m) {
+        foreach (var part in m.Get("start_all", "").Split(',')) {
+            string k = PadRuntime.PlaceKey(part);
+            if (k.Length > 0 && !m.AllOf.Contains(k)) m.AllOf.Add(k);
+        }
+        int n;
+        int.TryParse(m.Get("start_all_count", "0"), out n);
+        m.AllNeed = n > 0 ? Math.Min(n, m.AllOf.Count) : m.AllOf.Count;
+        if (m.AllOf.Count == 0) return;
+        var whole = Files.Box(m.Get("progress_at", "0 0 100 100"));
+        int.TryParse(m.Get("progress_seconds", "5"), out n);
+        m.BoardSecs = Math.Max(1, n);
+        if (m.Get("progress_picture", "").Length > 0) m.Board.Add(new BoardPic { Lit = m.Get("progress_picture", ""), At = whole });
+        foreach (var ln in m.Get("progress", "").Split('\n')) {
+            var w = Words(ln).ToList();
+            if (w.Count == 0) continue;
+            var at = whole;
+            if (w.Count >= 6 && w.Skip(w.Count - 4).All(Number)) {
+                at = Files.Box(string.Join(" ", w.Skip(w.Count - 4).ToArray()));
+                w = w.Take(w.Count - 4).ToList();
+            }
+            if (w.Count < 2 || w.Count > 3 || !m.AllOf.Contains(PadRuntime.PlaceKey(w[0]))) {
+                Loader.Log(m.File + ": progress " + ln + ": not <a start_all mode> <picture> [<unlit picture>] [x y w h]; skipped");
+                continue;
+            }
+            m.Board.Add(new BoardPic { Mode = PadRuntime.PlaceKey(w[0]), Lit = w[1], Unlit = w.Count > 2 ? w[2] : "", At = at });
+        }
+        Loader.Log("mode " + m.File + " start_all: " + m.AllNeed + " of " + string.Join(" ", m.AllOf.ToArray()) + "; progress board: " +
+            (m.Board.Count > 0 ? m.Board.Count + " picture(s), " + m.BoardSecs + " s" : "none"));
+    }
+
+    // the start_all modes the player up (or their side) has played
+    public static List<string> Got(CMode m) {
+        List<string> l;
+        return m.AllGot.TryGetValue(Coop.Side(Glue.Player()), out l) ? l : new List<string>();
+    }
+
+    public void NewGame() {
+        foreach (var m in r.All) { m.AllGot.Clear(); m.BoardLit = ""; m.BoardUntil = 0f; }
+        running = null;
+    }
+
+    // our mode starts: with its count met, that count is used
+    public static void Started(CMode m) {
+        m.BoardUntil = 0f; m.BoardLit = "";
+        if (m.AllOf.Count > 0 && Got(m).Count >= m.AllNeed) m.AllGot.Remove(Coop.Side(Glue.Player()));
+    }
+
+    public void BallStart() {
+        if (!any) return;
+        running = new HashSet<string>();
+        foreach (var m in r.All) {
+            m.BoardLit = ""; m.BoardUntil = 0f;
+            if (m.AllOf.Count == 0 || Got(m).Count == 0) continue;
+            Up(m, "ball start");
+            Check(m);
+        }
+    }
+
+    // ten times a second with a ball in play
+    public void Look() {
+        if (!any) return;
+        var now = new HashSet<string>(Glue.RunningModes().Select(PadRuntime.PlaceKey));
+        var was = running;
+        running = now;
+        if (was == null) return;
+        foreach (var m in r.All)
+            if (m.BoardLit.Length > 0 && was.Contains(m.BoardLit) && !now.Contains(m.BoardLit)) {
+                string k = m.BoardLit;
+                m.BoardLit = "";
+                Up(m, k + " ended");
+            }
+        int side = Coop.Side(Glue.Player());
+        foreach (var k in now) {
+            if (was.Contains(k)) continue;
+            foreach (var m in r.All) {
+                if (!m.AllOf.Contains(k) || Got(m).Contains(k)) continue;
+                if (!m.AllGot.ContainsKey(side)) m.AllGot[side] = new List<string>();
+                m.AllGot[side].Add(k);
+                Loader.Log(m.Name + ": " + (Coop.Game != 0 ? "side " : "player ") + side + " played " + k + " - " +
+                    m.AllGot[side].Count + " of " + m.AllNeed + " (start_all)");
+                if (m.Board.Any(b => b.Mode == k)) m.BoardLit = k;
+                Check(m);
+            }
+        }
+    }
+
+    void Check(CMode m) {
+        if (m.Running || m.Pending != null || Got(m).Count < m.AllNeed) return;
+        string no = r.Blocked(m);
+        if (no != null) { Loader.Log(m.Name + ": its start_all modes are played - not started (" + no + ")"); return; }
+        r.Earned(m, Got(m).Count + " of its " + m.AllOf.Count + " start_all modes played");
+    }
+
+    void Up(CMode m, string why) {
+        if (m.Board.Count == 0 || m.Running) return;
+        m.BoardUntil = PadTime.Now + m.BoardSecs;
+        Loader.Log(m.Name + ": progress board for " + m.BoardSecs + " s (" + why + "): " + Got(m).Count + " of " + m.AllNeed);
+    }
+
+    // once a frame: the board that is up now, drawn again only when it changes
+    public void Draw(bool live) {
+        if (!any) return;
+        CMode up = null;
+        if (live && !r.All.Any(x => x.Running))
+            up = r.All.FirstOrDefault(x => x.BoardUntil > PadTime.Now && (running == null || !x.AllOf.Any(running.Contains)));
+        var got = up == null ? null : Got(up);
+        string k = up == null ? "" : up.File + " " + string.Join(" ", got.ToArray());
+        if (k == key) return;
+        key = k;
+        Files.Board(r, up, up == null ? null : up.Board
+            .Select(b => new KeyValuePair<string, int[]>(b.Mode.Length == 0 || got.Contains(b.Mode) ? b.Lit : b.Unlit, b.At))
+            .Where(x => x.Key.Length > 0).ToList());
     }
 }
 
@@ -1594,13 +1890,14 @@ public static class PadPage {
         if (!r && rDown) Up(false);
         float now = PadTime.Now;
         if (open) {
-            if (now - last >= Idle && !(lDown || rDown)) Close((int)Idle + " s with no press");
+            if (!PadRuntime.Attract) Close("a game started");
+            else if (now - last >= Idle && !(lDown || rDown)) Close((int)Idle + " s with no press");
             return;
         }
-        if (lDown && rDown && (!Glue.HasPlayers() || PadRuntime.GameIsOver) && !PadVideo.Any()) {
+        if (lDown && rDown && PadRuntime.Attract && !PadVideo.Any()) {
             Coop.Hide();                         // PAD-2137: the page over co-op's result
             if (heldAt < 0f) heldAt = now;
-            else if (now - heldAt >= Hold) Open();
+            else if (now - heldAt >= Hold && PadLevels.Rows().Count > 0) Open();      // PAD-2367: game types alone have no row
         } else heldAt = -1f;
     }
 
@@ -1653,7 +1950,7 @@ public static class PadPage {
             var x = rows[row];
             if (panel == null) panel = new Panel();
             style.Title = x.Label.ToUpperInvariant() + "  (" + (row + 1) + " of " + rows.Count + ")";
-            panel.Page(style, x.Values[x.At], "LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE\nBOTH FLIPPERS: SAVE AND CLOSE");
+            panel.Page(style, x.Values[x.At], "LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE\nBOTH FLIPPERS: SAVE AND CLOSE", x.Help.ToUpperInvariant());
         } catch (Exception e) { Loader.Log("settings page: drawing failed: " + e); }
     }
 }
@@ -1698,8 +1995,8 @@ public static class IdlePause {
         was = now;
         if (!PadLevels.IpOn) return;
         bool multi = playing && Glue.BallsInPlay() > 1;
-        if (!playing || PadLevels.Ip == 0 || multi) {
-            if (held) Hold(false, !playing ? "the ball is over" : multi ? "multiball" : "the row is Off");
+        if (!playing || PadLevels.Ip == 0 || multi || Mix.Holding) {      // PAD-2367: a mode holds the ball, so no switch can come
+            if (held) Hold(false, !playing ? "the ball is over" : Mix.Holding ? "a mode holds the ball" : multi ? "multiball" : "the row is Off");
             last = now;                                     // the count starts again from here
             return;
         }
@@ -1845,29 +2142,44 @@ public static class Practice {
     static float heldAt = -1f, last, againAt = -1f, ballAt = -1f, endAt = -1f, flipAt;
     static int shownLeft;
     static float idle = 30f;                          // title.cfg practice_count
-    static CMode again, armed;
+    static CMode again;
+    static int armed = -1;                            // Items' number, -1 for a normal game
     static PadMenu menu;                              // PAD-2372
     static Panel panel;
 
     public static bool IsOpen { get { return open; } }
     static bool On { get { return PadLevels.PrOn && PadLevels.PrEn == 1 && PadPage.IsReady; } }
+    static bool Menu { get { return On || (Types.Any && PadPage.IsReady); } }
+    // the mode that is the whole game: the practice pick, or a game type with game_over (PAD-2367)
+    static CMode Plays { get { return Game ?? (Types.Over ? Types.Game : null); } }
+    // ... once its flippers are off: a ball left in the shooter lane is launched, so it can drain
+    public static CMode Draining { get { return flipOff ? Plays : null; } }
     static List<CMode> Picks(PadRuntime r) { return r.All.Where(m => !m.Challenge).ToList(); }
     static string Label(CMode m) { return (m.Get("title", m.Name) ?? m.Name).ToUpperInvariant(); }
     static string Name() { return menu.Label(menu.Sel); }
-    static CMode Picked(PadRuntime r) { var p = Picks(r); int i = menu == null ? -1 : menu.Pick; return i >= 0 && i < p.Count ? p[i] : null; }
     static string TitleKey(string k, string def) { string v; return PadRuntime.TitleKeys.TryGetValue(k, out v) && v.Trim().Length > 0 ? v.Trim() : def; }
+
+    // what the menu can start: the game types (PAD-2367), then practice on each mode.  A line's number is its place here
+    static List<CMode> Items(PadRuntime r) { return On ? Types.All.Concat(Picks(r)).ToList() : Types.All.ToList(); }
+    // Items' number the menu is on, -1 for a normal game
+    static int Picked { get { return menu == null ? -1 : menu.Pick; } }
 
     static void LayOut(PadRuntime r) {
         if (menu == null) {
-            menu = new PadMenu { Title = TitleKey("practice_title", "PRACTICE"), Normal = TitleKey("practice_normal", "NORMAL GAME") };
+            menu = new PadMenu { Title = TitleKey("practice_title", Types.Any ? Types.Heading : "PRACTICE"),
+                                 Normal = TitleKey("practice_normal", Types.Any ? Types.Normal : "NORMAL GAME") };
             foreach (var row in TitleKey("practice_row", "").Split('\n'))
                 if (row.Trim().Length > 0 && !menu.AddRow(row)) Loader.Log("title.cfg: practice_row = " + row + ": not used");
             int s;
             if (int.TryParse(TitleKey("practice_count", ""), out s)) idle = Mathf.Clamp(s, 10, 120);
         }
         menu.Clear();
-        var p = Picks(r);
-        for (int i = 0; i < p.Count; i++) menu.Offer("mode", i, p[i].File.Substring(0, p[i].File.Length - 5), Label(p[i]));
+        var p = Items(r);
+        for (int i = 0; i < p.Count; i++) {
+            string type = p[i].Get("game_type", "").Trim();
+            if (i < Types.All.Count) menu.Offer("type", i, type, type);
+            else menu.Offer("mode", i, p[i].File.Substring(0, p[i].File.Length - 5), (Types.Any ? "PRACTICE: " : "") + Label(p[i]));
+        }
         menu.Build();
     }
 
@@ -1877,12 +2189,12 @@ public static class Practice {
         bool l = PadPage.IsReady && Glue.SwitchHeld(PadPage.LeftSw), rt = PadPage.IsReady && Glue.SwitchHeld(PadPage.RightSw);
         bool lEdge = l != lWas, rEdge = rt != rWas;
         lWas = l; rWas = rt;
-        if (Game != null && Glue.HasPlayers()) { Play(now, lEdge || rEdge); return; }
-        if (!On) { if (open) Close("Practice Mode is Off"); return; }
-        if (PadPage.IsOpen || Glue.HasPlayers() || PadVideo.Any()) {
+        if (Plays != null && !PadRuntime.Attract) { Play(now, lEdge || rEdge); return; }
+        if (!Menu) { if (open) Close("Practice Mode is Off"); return; }
+        if (PadPage.IsOpen || !PadRuntime.Attract || PadVideo.Any() || Types.Entering) {
             if (open) {
-                if (Glue.HasPlayers()) armed = Picked(r);          // the game's start may come before its message
-                Close(PadPage.IsOpen ? "the settings page opened" : Glue.HasPlayers() ? "a game started" : "a video");
+                if (!PadRuntime.Attract) armed = Picked;       // the game's start may come before its message
+                Close(PadPage.IsOpen ? "the settings page opened" : !PadRuntime.Attract ? "a game started" : "a video");
             }
             heldAt = -1f;
             return;
@@ -1924,65 +2236,79 @@ public static class Practice {
 
     static int Left(float now) { return Math.Max(0, Mathf.CeilToInt(idle - (now - last))); }
 
+    // on: the practice mode to open on, null for the first line
     static void Open(PadRuntime r, CMode on, string why) {
         LayOut(r);
-        int i = on == null ? -1 : Picks(r).IndexOf(on);
-        if (i >= 0) menu.Goto(i);
-        open = true; last = PadTime.Now; armed = null;
-        Loader.Log("practice: menu OPEN (" + why + "), " + Picks(r).Count + " of ours: " + Name());
+        int i = on == null || !On ? -1 : Picks(r).IndexOf(on);
+        if (i >= 0) menu.Goto(Types.All.Count + i);
+        open = true; last = PadTime.Now; armed = -1;
+        Loader.Log("practice: menu OPEN (" + why + "), " + Items(r).Count + " of ours: " + Name());
+        Types.Under(true);
         Draw(r);
     }
 
     static void Close(string why) {
         open = chord = opening = false;
         try { if (panel != null) panel.Show(false); } catch (Exception) { }
+        Types.Under(false);
         Loader.Log("practice: menu closed (" + why + ")");
     }
 
     static void Draw(PadRuntime r) {
         try {
             if (panel == null) panel = new Panel();
-            var st = PadPage.Style;
+            var st = Types.Any ? Types.Look() : PadPage.Style;
             st.Title = menu.Heading + "  (" + (menu.Sel + 1) + " of " + menu.Count + ")";
             shownLeft = Left(PadTime.Now);
-            panel.Page(st, Name(), "FLIPPERS: CHOOSE" + (menu.Folders ? "   BOTH: OPEN" : "") + "   START: PLAY   " + shownLeft);
+            string hint = "FLIPPERS: CHOOSE" + (menu.Folders ? "   BOTH: OPEN" : "") + "   START: PLAY";
+            if (Types.Any && (!menu.Folders || TitleKey("game_type_hint", "") != "")) hint = Types.Hint;
+            panel.Page(st, Name(), hint == "" ? "" : hint + "   " + shownLeft);
         } catch (Exception e) { Loader.Log("practice: drawing failed: " + e); }
     }
 
     // the game's start: a practice game when the menu was on a mode
     public static void GameStart(PadRuntime r) {
-        var pick = open ? Picked(r) : armed;
-        armed = null; againAt = -1f; Game = null;
+        int pick = open ? Picked : armed;
+        armed = -1; againAt = -1f; Game = null;
         flipOff = started = false; ballAt = endAt = -1f;
-        if (On) Game = pick;
-        if (open) Close(Game != null ? "a practice game" : "a normal game");
+        CMode type = null;
+        var p = Items(r);
+        if (Menu && pick >= 0 && pick < p.Count) { if (pick < Types.All.Count) type = p[pick]; else Game = p[pick]; }
+        if (open) Close(Game != null ? "a practice game" : type != null ? "a game type" : "a normal game");
+        Types.GameStart(type);                   // PAD-2367
         if (Game != null) Loader.Log("practice: \"" + Label(Game) + "\" picked - each ball plays it and is the player's last");
     }
 
     public static void BallStart(PadRuntime r) {
-        if (Game == null) return;
+        Types.BallStart(r);                      // PAD-2367
+        if (Plays == null) return;
+        if (Types.Over) Types.NoExtra();
         ballAt = flipAt = PadTime.Now; endAt = -1f; started = false;
         string lb;
         try { lb = Glue.LastBall() ?? "no player"; } catch (Exception e) { lb = "FAILED: " + e.Message; }
         Loader.Log("practice: the player's last ball (" + lb + ")");
-        if (!Game.Running) r.StartMode(Game);
-        if (PadLevels.PrSave > 0) Loader.Log("practice: ball save " + PadLevels.PrSave + " s: " + Glue.BallSave(PadLevels.PrSave, 1));
+        if (!Plays.Running) r.StartMode(Plays);
+        if (Game != null && PadLevels.PrSave > 0) Loader.Log("practice: ball save " + PadLevels.PrSave + " s: " + Glue.BallSave(PadLevels.PrSave, 1));
     }
 
     static void Play(float now, bool edge) {
         if (edge) flipAt = now;
         if (ballAt < 0f || flipOff) return;
-        if (Game.Running) started = true;
-        if (endAt < 0f && ((started && !Game.Running) || (!started && now - ballAt >= StartWait))) {
+        if (Plays.Running) started = true;
+        if (endAt < 0f && ((started && !Plays.Running) || (!started && now - ballAt >= StartWait))) {
             endAt = now;
-            Loader.Log("practice: " + Label(Game) + (started ? " is over" : " did not start") + " - flippers off in " + EndQuiet + " s");
+            Loader.Log("practice: " + Label(Plays) + (started ? " is over" : " did not start") + " - flippers off in " + EndQuiet + " s");
         }
         string why = null;
         if (endAt > 0f && now - endAt >= EndQuiet) why = "the mode is over";
-        else if (PadLevels.PrQuit > 0 && now - flipAt >= PadLevels.PrQuit) why = "no flipper for " + PadLevels.PrQuit + " s";
+        else if (Game != null && PadLevels.PrQuit > 0 && now - flipAt >= PadLevels.PrQuit) why = "no flipper for " + PadLevels.PrQuit + " s";
         if (why == null) return;
         flipOff = true;
         try { Glue.FlippersOff(); } catch (Exception e) { Loader.Log("practice: flippers off FAILED: " + e.Message); }
+        if (Types.Over) {
+            Types.NoExtra();
+            try { Glue.BallSaveOff(0); } catch (Exception e) { Loader.Log("game type: ball save off: " + e.Message); }
+        }
         Loader.Log("practice: " + why + " - flippers off, the ball drains and the game ends");
     }
 
@@ -1995,9 +2321,12 @@ public static class Practice {
 
     // after the feed's game end (it posts nothing while Game is set)
     public static void GameEnd() {
+        if (Plays != null) {
+            BallEnd();
+            try { Glue.LastBallUndo(); } catch (Exception) { }
+        }
+        Types.GameEnd();                         // PAD-2367: the places made
         if (Game == null) return;
-        BallEnd();
-        try { Glue.LastBallUndo(); } catch (Exception) { }
         Loader.Log("practice: the practice game is over (not posted)");
         again = Game;
         againAt = PadTime.Now + AgainAfter;
@@ -2029,6 +2358,7 @@ public static class PadAttract {
     static GameObject root;
 
     public static bool Up { get { return cur >= 0; } }
+    public static void Drop(string why) { if (cur >= 0) Stop(why); }      // PAD-2367
 
     static string Get(Dictionary<string, string> d, string k, string def) { string v; return d.TryGetValue(k, out v) && v.Length > 0 ? v : def; }
 
@@ -2184,7 +2514,7 @@ public static class PadAttract {
             } else if (!h) doorDown.Remove(d);
         }
         bool doorNow = t - doorAt < DoorWait;
-        if (Glue.HasPlayers() || PadVideo.Any() || PadPage.IsOpen || doorNow) {
+        if (!PadRuntime.Attract || PadVideo.Any() || PadPage.IsOpen || doorNow) {
             if (cur >= 0) Stop(PadPage.IsOpen ? "the settings page opened" : doorNow ? "a coin-door button" :
                 PadVideo.Any() ? "a video mode started" : "the game left attract");
             inside = false;
@@ -2200,6 +2530,7 @@ public static class PadAttract {
             nextAt = t + every;
             return;
         }
+        if (Practice.IsOpen || Types.Up) { nextAt = Math.Max(nextAt, t + 5f); return; }     // PAD-2367
         if (t < nextAt || Coop.Up) return;          // PAD-2137: co-op's result and records first
         for (int i = 0; i < items.Count; i++) if (Begin(i, t)) return;
         nextAt = t + every;
@@ -2286,6 +2617,9 @@ public static class Files {
         });
     }
 
+    static float musicVolume = 1f, musicLevel = 1f;       // PAD-2367: the level it started at, and its dip under a callout
+    public static void MusicLevel(float level) { musicLevel = level; if (music != null) music.volume = musicVolume * level; }
+
     public static void Music(PadRuntime r, CMode m, bool on) {
         string name = m.Get("music", "");
         if (name.Length == 0) return;
@@ -2295,7 +2629,8 @@ public static class Files {
             Clip(r, name, c => {
                 if (c == null || !m.MusicOn) return;
                 var game = Glue.MusicSources().Where(s => s != null).ToList();
-                if (game.Count > 0) { music.outputAudioMixerGroup = game[0].outputAudioMixerGroup; music.volume = Math.Max(game.Max(s => s.volume), 0.2f); }
+                if (game.Count > 0) { music.outputAudioMixerGroup = game[0].outputAudioMixerGroup; musicVolume = Math.Max(game.Max(s => s.volume), 0.2f); }
+                music.volume = musicVolume * musicLevel;
                 music.clip = c; music.loop = true; music.Play();
                 muted = game;
                 foreach (var s in game) s.mute = true;
@@ -2318,19 +2653,18 @@ public static class Files {
         if (!on) return;
         string pic = m.Get("picture", ""), vid = m.Get("video", "");
         if (pic.Length == 0 && vid.Length == 0) return;
-        if (canvas == null) {
-            var go = new GameObject("PadModesMedia");
-            UnityEngine.Object.DontDestroyOnLoad(go);
-            canvas = go.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 29999;                 // under the panel (30000), over the game
-            var sc = go.AddComponent<CanvasScaler>();
-            sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            sc.referenceResolution = new Vector2(1920, 1080);
+        CanvasUp();
+        float[] free = null;
+        Transform on_ = canvas.transform;
+        if (m.Get("hud", "no").Trim().ToLowerInvariant() == "yes" && (free = Free(PadRuntime.TitleKeys)) != null) {
+            on_ = Window(free);                                // PAD-2367: the game's score stays in sight
+            m.Media.Add(on_.gameObject);
+            Loader.Log(m.Name + ": the game's score stays in sight, the picture and video keep to " +
+                string.Join(" ", free.Select(x => x.ToString("0.#")).ToArray()) + " (hud)");
         }
         if (vid.Length > 0) {
             var g = new GameObject("video");
-            g.transform.SetParent(canvas.transform, false);
+            g.transform.SetParent(on_, false);
             var img = g.AddComponent<RawImage>();
             var vp = g.AddComponent<VideoPlayer>();
             vp.playOnAwake = false;
@@ -2344,41 +2678,110 @@ public static class Files {
                 var rt = new RenderTexture((int)Math.Max(16, p.width), (int)Math.Max(16, p.height), 0);
                 p.targetTexture = rt;
                 img.texture = rt;
-                Place(img.rectTransform, box, p.width, p.height);
+                Place(img.rectTransform, box, p.width, p.height, free);
                 p.Play();
                 Loader.Log(m.Name + ": video " + vid + " (" + p.width + "x" + p.height + ") playing at " + string.Join(" ", box.Select(x => x.ToString()).ToArray()));
             };
             vp.errorReceived += (p, e) => Loader.Log(m.Name + ": video " + vid + ": " + e);
-            Place(img.rectTransform, box, 16, 9);
+            Place(img.rectTransform, box, 16, 9, free);
             img.color = new Color(0, 0, 0, 0);
             vp.prepareCompleted += p => img.color = Color.white;
             vp.Prepare();
             m.Media.Add(g);
         }
         if (pic.Length > 0) {
-            var tex = new Texture2D(2, 2);
-            byte[] bytes = null;
-            try { bytes = File.ReadAllBytes(PathOf(r, pic)); } catch (Exception e) { Loader.Log(m.Name + ": picture " + pic + ": " + e.Message); }
-            if (bytes != null && ImageConversion.LoadImage(tex, bytes)) {
-                var g = new GameObject("picture");
-                g.transform.SetParent(canvas.transform, false);
-                var img = g.AddComponent<RawImage>();
-                img.texture = tex;
-                var box = Box(m.Get("picture_at", ""));
-                Place(img.rectTransform, box, tex.width, tex.height);
-                m.Media.Add(g);
-                Loader.Log(m.Name + ": picture " + pic + " (" + tex.width + "x" + tex.height + ") on the screen at " + string.Join(" ", box.Select(x => x.ToString()).ToArray()));
-            } else if (bytes != null) Loader.Log(m.Name + ": picture " + pic + " could not be read");
+            var g = Picture(r, m, pic, Box(m.Get("picture_at", "")), "picture ", on_, free);
+            if (g != null) m.Media.Add(g);
         }
     }
 
-    static int[] Box(string v) {
+    static void CanvasUp() {
+        if (canvas == null) {
+            var go = new GameObject("PadModesMedia");
+            UnityEngine.Object.DontDestroyOnLoad(go);
+            canvas = go.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 29999;                 // under the panel (30000), over the game
+            var sc = go.AddComponent<CanvasScaler>();
+            sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            sc.referenceResolution = new Vector2(1920, 1080);
+        }
+    }
+
+    static GameObject Picture(PadRuntime r, CMode m, string pic, int[] box, string what, Transform on = null, float[] free = null) {
+        var tex = new Texture2D(2, 2);
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(PathOf(r, pic)); }
+        catch (Exception e) { Loader.Log(m.Name + ": " + what + pic + ": " + e.Message); return null; }
+        if (!ImageConversion.LoadImage(tex, bytes)) { Loader.Log(m.Name + ": " + what + pic + " could not be read"); return null; }
+        var g = new GameObject("picture");
+        g.transform.SetParent(on ?? canvas.transform, false);
+        var img = g.AddComponent<RawImage>();
+        img.texture = tex;
+        Place(img.rectTransform, box, tex.width, tex.height, free);
+        Loader.Log(m.Name + ": " + what + pic + " (" + tex.width + "x" + tex.height + ") on the screen at " + string.Join(" ", box.Select(x => x.ToString()).ToArray()));
+        return g;
+    }
+
+    // PAD-2367: the progress board's pictures, in their order (null: the board is taken off)
+    static readonly List<GameObject> board = new List<GameObject>();
+    public static void Board(PadRuntime r, CMode m, List<KeyValuePair<string, int[]>> pics) {
+        foreach (var g in board) if (g != null) UnityEngine.Object.Destroy(g);
+        if (board.Count > 0) Loader.Log("progress board taken off the screen");
+        board.Clear();
+        if (pics == null || pics.Count == 0) return;
+        CanvasUp();
+        foreach (var p in pics) {
+            var g = Picture(r, m, p.Key, p.Value, "progress picture ");
+            if (g != null) board.Add(g);
+        }
+    }
+
+    internal static int[] Box(string v) {
         var w = (v ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(x => { int n; return int.TryParse(x, out n) ? n : -1; }).ToArray();
         return w.Length == 4 && w.Min() >= 0 && w[2] > 0 && w[3] > 0 ? w : new[] { 0, 0, 100, 100 };
     }
 
-    // fitted in the box (x y w h, percent of the screen), its shape kept, centred
-    internal static void Place(RectTransform rt, int[] b, double w, double h) {
+    // PAD-2367: title.cfg hud_at (x y w h, percent; four more for a second place) -> the biggest part of the screen beside
+    // the game's score; null = no hud_at
+    static float[] Free(Dictionary<string, string> title) {
+        string v;
+        if (!title.TryGetValue("hud_at", out v)) return null;
+        var at = new List<float>();
+        foreach (var w in v.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) {
+            float f;
+            if (float.TryParse(w, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) at.Add(f);
+        }
+        if (at.Count == 0 || at.Count % 4 != 0) return null;
+        var free = new[] { 0f, 0f, 100f, 100f };
+        for (int i = 0; i < at.Count && free != null; i += 4) {
+            if (at[i + 2] <= 0f || at[i + 3] <= 0f) return null;
+            float l = free[0], t = free[1], r = l + free[2], b = t + free[3];
+            float l2 = Math.Max(l, at[i]), t2 = Math.Max(t, at[i + 1]);
+            float r2 = Math.Min(r, at[i] + at[i + 2]), b2 = Math.Min(b, at[i + 1] + at[i + 3]);
+            if (l2 >= r2 || t2 >= b2) continue;            // this place is outside what is left already
+            free = new[] {
+                new[] { l, t, r - l, t2 - t }, new[] { l, b2, r - l, b - b2 },
+                new[] { l, t, l2 - l, b - t }, new[] { r2, t, r - r2, b - t }
+            }.Where(x => x[2] > 0f && x[3] > 0f).OrderByDescending(x => x[2] * x[3]).FirstOrDefault();
+        }
+        return free;
+    }
+
+    // a part of the screen nothing in it is drawn outside of
+    static Transform Window(float[] a) {
+        var g = new GameObject("beside the score");
+        g.transform.SetParent(canvas.transform, false);
+        var rt = g.AddComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
+        rt.sizeDelta = new Vector2(19.2f * a[2], 10.8f * a[3]);
+        rt.anchoredPosition = new Vector2(19.2f * a[0], -10.8f * a[1]);
+        g.AddComponent<RectMask2D>();
+        return g.transform;
+    }
+
+    // fitted in the box (x y w h, percent of the screen), its shape kept, centred; `free`: it hangs in that Window
+    internal static void Place(RectTransform rt, int[] b, double w, double h, float[] free = null) {
         float sw = 1920f, sh = 1080f;
         float bw = sw * b[2] / 100f, bh = sh * b[3] / 100f;
         float k = Math.Min(bw / (float)Math.Max(w, 1), bh / (float)Math.Max(h, 1));
@@ -2387,7 +2790,7 @@ public static class Files {
         rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
         rt.pivot = new Vector2(0.5f, 0.5f);
         rt.sizeDelta = new Vector2(nw, nh);
-        rt.anchoredPosition = new Vector2(cx, -cy);
+        rt.anchoredPosition = free == null ? new Vector2(cx, -cy) : new Vector2(cx - 19.2f * free[0], 10.8f * free[1] - cy);
     }
 }
 
@@ -2442,21 +2845,47 @@ public class Panel {
         return t;
     }
 
+    // PAD-2367: a text's own box (x y w h, percent of the panel), or its row of the panel when it has none
+    static void Row(TMPro.TextMeshProUGUI t, string at, float y0, float y1) {
+        var rt = t.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.04f, y0);
+        rt.anchorMax = new Vector2(0.96f, y1);
+        t.fontSizeMax = 200;
+        if (at.Trim().Length == 0) return;
+        var b = Files.Box(at);
+        rt.anchorMin = new Vector2(b[0] / 100f, 1f - (b[1] + b[3]) / 100f);
+        rt.anchorMax = new Vector2((b[0] + b[2]) / 100f, 1f - b[1] / 100f);
+        t.fontSizeMax = 600;                                   // autosized to the box: its height is what bounds it
+    }
+
     public void Show(bool on) { if (root.activeSelf != on) root.SetActive(on); }
 
     public void Set(CMode m) {
         Show(true);
         string p = m.Get("panel", "middle");
-        if (p != place) {
-            place = p;
+        string pa = m.Get("panel_at", ""), key = p + "|" + pa + "|" + m.Get("title_at", "") + "|" + m.Get("value_at", "") + "|" + m.Get("timer_at", "");
+        if (key != place) {
+            place = key;
             var rt = box.GetComponent<RectTransform>();
             float y0 = p == "top" ? 0.70f : p == "bottom" ? 0.03f : 0.36f;
             rt.anchorMin = new Vector2(0.22f, y0);
             rt.anchorMax = new Vector2(0.78f, y0 + 0.27f);
+            bool over = p == "bottom";
+            float high = 0.86f;                                // the lines' room, in panel heights
+            if (pa.Trim().Length > 0) {                        // PAD-2367: the panel's own box, percent of the screen
+                var b = Files.Box(pa);
+                rt.anchorMin = new Vector2(b[0] / 100f, 1f - (b[1] + b[3]) / 100f);
+                rt.anchorMax = new Vector2((b[0] + b[2]) / 100f, 1f - b[1] / 100f);
+                high = 0.23f / (b[3] / 100f);
+                over = b[1] + b[3] + 24 > 100 && b[1] >= 24;
+            }
+            Row(title, m.Get("title_at", ""), 0.55f, 1.0f);
+            Row(value, m.Get("value_at", ""), 0.22f, 0.58f);
+            Row(timer, m.Get("timer_at", ""), 0.0f, 0.24f);
             rt.offsetMin = rt.offsetMax = Vector2.zero;
             var lr = lines.GetComponent<RectTransform>();      // under the panel; over it at the bottom
-            lr.anchorMin = new Vector2(0.04f, p == "bottom" ? 1.04f : -0.9f);
-            lr.anchorMax = new Vector2(0.96f, p == "bottom" ? 1.9f : -0.04f);
+            lr.anchorMin = new Vector2(0.04f, over ? 1.04f : -0.04f - high);
+            lr.anchorMax = new Vector2(0.96f, over ? 1.04f + high : -0.04f);
         }
         back.color = Colour(m.Get("panel_color", "000000b0"));
         Style(title, m.Get("font_title", ""), m.Get("title_color", "ffffff"));
@@ -2472,11 +2901,11 @@ public class Panel {
     }
 
     // PAD-2130: the settings page: the title and fonts as m has them, our value and the two lines of help
-    public void Page(CMode m, string val, string help) {
+    public void Page(CMode m, string val, string help, string note = "") {
         Set(m);
         value.text = "<noparse>" + val + "</noparse>";
         timer.text = "<noparse>" + help + "</noparse>";
-        lines.text = "";
+        lines.text = note.Length > 0 ? "<noparse>" + note + "</noparse>" : "";      // PAD-2367: what a mode's own row does
     }
 
     public void Timer(CMode m) {

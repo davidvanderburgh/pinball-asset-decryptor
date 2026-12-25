@@ -5466,6 +5466,19 @@ JJP_MODES_HELP = [
 ]
 
 
+#: PAD-2367: said on the Modes help of every maker whose modes run beside the game's own
+MODES_MORE_HELP = ("Screen, multiballs and challenge games", [
+    "**The text panel** and its title, total and time can each have a place of their own on the screen.",
+    "**Multiball mode ends at** says whether a mode with its own multiball ends when one ball is left, or plays on "
+    "until the last ball drains. A ball the mode adds is launched for the player unless you turn that off.",
+    "**A wizard mode** starts once the player has played the game modes you name. A picture board can show which "
+    "ones are done.",
+    "**A challenge game** is a mode the player picks before a game: hold both flippers for 1.5 seconds while the "
+    "game waits for a player. It can end the game when it ends, and keep its own high score table.",
+    "The form shows only what the selected game can do.",
+])
+
+
 def _spooky_modes_games():
     """The Spooky titles custom modes run on, read off their port reports now."""
     from ..plugins.spooky import custom_modes as SM
@@ -5504,6 +5517,7 @@ PB_MODES_HELP = [
         "shot, or when the mode is completed.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    MODES_MORE_HELP,
     ("Trying and building", [
         "**Try it** starts the stock update in the Emulate PB tab with your modes in it. Start a game there and "
         "make a mode's start shots.",
@@ -5571,6 +5585,7 @@ def _proc_modes_help(key):
             "seconds while the game is in attract. Left moves to the next setting, right changes it, and both "
             "together save and close. The choice is kept from then on.",
         ]),
+        MODES_MORE_HELP,
         ("Trying and installing", [
             "**Try it** starts the stock update in the Emulate tab with your modes in it, without building "
             "anything. Start a game there and make a mode's start shots.",
@@ -5611,6 +5626,7 @@ BOF_MODES_HELP = [
         "diverter on is off until **Coil holds on this title** in Every mode of this game is on.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    MODES_MORE_HELP,
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
         "a mode's start shots.",
@@ -5679,6 +5695,7 @@ SPOOKY_MODES_HELP = [
         "Zombie, whose coil test numbers its coils without saying what they are. Sounds are the "
         "game's own from its card, with no files of your own.",
     ]),
+    MODES_MORE_HELP,
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate tab with your modes in it, from the stock "
         "update, without building anything. Start a game there and make a mode's start shots.",

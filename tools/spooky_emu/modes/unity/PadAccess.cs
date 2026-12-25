@@ -255,7 +255,7 @@ public static class PadAccess {
             }
         }
         bool held = on && PadPage.IsReady && Glue.SwitchHeld(PadPage.LeftSw) && !Glue.SwitchHeld(PadPage.RightSw) &&
-                    !PadPage.IsOpen && !Practice.IsOpen && !Glue.HasPlayers();
+                    !PadPage.IsOpen && !Practice.IsOpen && PadRuntime.Attract;
         if (!held) { holding = false; holdSaid = false; }
         else if (!holding) { holding = true; holdT0 = now; }
         else if (!holdSaid && now - holdT0 >= Hold) { holdSaid = true; Say(1, 4, "the left flipper button held in attract"); }

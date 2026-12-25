@@ -102,7 +102,7 @@ def test_title_cfg_then_the_saved_choices(src):
     assert 'GetType("staticVars", false)' in folder and '"safe_location"' in folder
     assert folder.index("safe_location") < folder.index("Application.persistentDataPath")
     # the P-ROC runtime's file, written beside and renamed over
-    save = _body(src, "public static void Save() {", 1200)   # PAD-2131+2132: both rows saved first
+    save = _body(src, "public static void Save() {", 1400)   # PAD-2131+2132: both rows saved first
     assert '"# PAD custom mode settings, changed on the machine (PAD-2130)\\n"' in save
     assert '"hcap" + (p + 1) + " = "' in save and '"difficulty = " + DfKeys[Df]' in save
     assert 'string tmp = SavePath + ".tmp";' in save and "rename(tmp, SavePath)" in save
@@ -112,7 +112,7 @@ def test_the_settings_page(src):
     page = _body(src, "public static class PadPage {", 9000)
     assert "public const float Hold = 5f, Idle = 20f;" in page
     # attract only: no players, no video mode playing
-    assert "lDown && rDown && (!Glue.HasPlayers() || PadRuntime.GameIsOver) && !PadVideo.Any()" in page
+    assert "lDown && rDown && PadRuntime.Attract && !PadVideo.Any()" in page
     assert "bool l = Glue.SwitchHeld(left), r = Glue.SwitchHeld(right);" in page
     for name in ("left_flipper_button", "leftFlipper", "right_flipper_button", "rightFlipper"):
         assert '"%s"' % name in page
@@ -134,6 +134,9 @@ def test_the_settings_page(src):
 def test_the_checker_keys_are_read_with_levels_on_unity(src, monkeypatch):
     """With unity among mkspkmodes.LEVEL_ENGINES, every key the check takes is still one PadModes.cs reads
     (the test_spooky_modes key test, with the level keys let in)."""
+    for more in ("PadMix.cs", "PadTypes.cs"):       # PAD-2367: the ball's, the sounds' and the game types' keys
+        with open(os.path.join(os.path.dirname(CS), more), encoding="utf-8") as f:
+            src += f.read()
     mk = SM.mk()
     monkeypatch.setattr(mk, "LEVEL_ENGINES", tuple(mk.LEVEL_ENGINES) + ("unity",))
     read = set(re.findall(r'(?:Get\(|SwitchList\(m, |Sound\(m, |Coil\(m, |Lines\(m, )"([a-z_]+)"', src))

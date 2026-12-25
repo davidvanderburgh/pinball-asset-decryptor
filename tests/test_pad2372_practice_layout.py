@@ -294,7 +294,7 @@ def test_the_godot_runtime(tmp_path):
 def test_jersey_jack_menu_never_taller_than_the_screen():
     """Twelve lines at their own size are 114 % of the screen: the heading and the button line ran off it."""
     from pathlib import Path
-    from pinball_decryptor.plugins.jjp import screen_layout as sl
+    from pinball_decryptor.core import screen_layout as sl
     c = (Path(__file__).resolve().parent.parent / "tools" / "jjp_emu" / "jjpmodes.c").read_text(encoding="utf-8")
     assert "ph > H * %.2ff" % sl._MENU_MOST in c and "s = H * %.2ff / ph" % sl._MENU_MOST in c
     for n in range(1, 13):

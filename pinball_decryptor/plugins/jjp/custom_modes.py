@@ -1003,7 +1003,7 @@ def screens_args(iso, runtime, label, to_linux, open_mode=""):
     into the mode folder's .layout/ for the layout editor), as root from the checkout root, run by bash.
     The attract game type menu is opened too when a mode has a game type, and ``open_mode`` (a .mode
     file) is started when it has start switches: each grabbed with ours drawn, the true look."""
-    from . import screen_layout as SL
+    from ...core import screen_layout as SL
     folder = title_dir(label)
     argv = ["tools/jjp_emu/jjpscreens.sh", "--iso", to_linux(iso), "--so", to_linux(runtime),
             "--modes", to_linux(folder), "--out", to_linux(os.path.join(folder, SL.FRAMES_DIR))]

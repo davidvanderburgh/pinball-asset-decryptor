@@ -54,7 +54,7 @@ def test_the_settings_page_gets_music_mode_and_loudness_rows():
     assert '"music_mode = "' in s and '"mode" + m + "_loudness = "' in s
     assert "PadSounds.Read(modeDir);" in m and "if (!(HcOn || DfOn || CoOn || CpOn || IpOn || PrOn || PadSounds.Rowed || PadAccess.Any)) return;" in m  # PAD-2131, PAD-2164, PAD-2132, PAD-2138 rows
     assert "PadSounds.Saved(got);" in m and "PadSounds.SaveLines(sb);" in m and "PadSounds.AddRows(rows);" in m
-    assert "PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadSounds.Rowed || PadAccess.Any) {" in m  # PAD-2132, PAD-2138
+    assert "PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadSounds.Rowed || PadAccess.Any || ModeSetting.All.Count > 0) {" in m  # PAD-2132, PAD-2138, PAD-2367
     # the page shows the label in capitals, the value under it; the value fits a line
     for label in ("Music Mode", "Mode 8 Loudness"):
         assert len(label.upper()) <= 63
@@ -94,7 +94,7 @@ def test_attract_flipper_sounds_wait_agap():
     s = _src("PadSounds.cs")
     assert 'PadPage.Flipper("left")' in s and 'PadPage.Flipper("right")' in s
     assert "if (now - attractAt < agap) return;" in s
-    assert "Glue.HasPlayers() || PadPage.IsOpen || PadVideo.Any()" in s
+    assert "!PadRuntime.Attract || PadPage.IsOpen || PadVideo.Any()" in s
 
 
 def test_files_read_mp3_too():

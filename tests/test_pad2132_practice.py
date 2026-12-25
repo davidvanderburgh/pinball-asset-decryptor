@@ -106,7 +106,7 @@ def test_modes_md_documents_it():
 
 @pytest.mark.parametrize("path,keys", [
     (("tools", "spooky_emu", "modes", "godot", "pad_modes.gd"),
-     ('"Practice Auto Quit"', '"FLIPPERS: CHOOSE%s   START: PLAY   %d"', "_Game.balls_per_game = _Game.ball",
+     ('"Practice Auto Quit"', '"FLIPPERS: CHOOSE%s   START: PLAY"', "_Game.balls_per_game = _Game.ball",
       "_Game.balls_per_game = pr_balls_old", "was a practice game - not posted")),
     (("tools", "spooky_emu", "modes", "proc", "padmodes_proc.py"),
      ('"Practice Auto Quit"', '"FLIPPERS: CHOOSE   START: PLAY"', "self.game.enable_flippers(False)",

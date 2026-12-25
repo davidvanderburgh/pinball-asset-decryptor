@@ -20,14 +20,13 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
-import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from . import asset_origin, pad_temp, retheme_map as RM, staged_changes, staged_originals
 from .checksums import md5_file
+from .video_paint import PaintError, font as _font, write_mp4
 
 log = logging.getLogger(__name__)
 
@@ -648,42 +647,6 @@ def _write_wav(path, x):
 
 
 # ------------------------------------------------------------------------------------------------------- the pictures
-def _system_faces():
-    """Fonts of the system with the letters the app's own face lacks."""
-    win = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
-    return [os.path.join(win, n) for n in ("segoeuib.ttf", "YuGothB.ttc", "meiryob.ttc", "msgothic.ttc", "msyhbd.ttc",
-                                           "malgunbd.ttf")] + [
-        "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc",
-        "/System/Library/Fonts/Helvetica.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-        "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
-
-
-def _missing(font, text):
-    """How many letters of *text* the *font* draws as its empty box."""
-    def shape(ch):
-        m = font.getmask(ch)
-        return m.size, bytes(m)
-    box = shape("\uffff")
-    return sum(1 for ch in set(text) if not ch.isspace() and shape(ch) == box)
-
-
-def _font(size, text=""):
-    from PIL import ImageFont
-    from .video_mode.fonts import STAND_IN_FACE
-    best = None
-    for face in [STAND_IN_FACE] + _system_faces():
-        try:
-            font = ImageFont.truetype(face, size)
-            lost = _missing(font, text)
-        except (OSError, ValueError):
-            continue
-        if not lost:
-            return font
-        if best is None or lost < best[0]:
-            best = (lost, font)
-    return best[1] if best else ImageFont.load_default(size)
-
-
 def _wrap(draw, text, font, width):
     lines, line = [], ""
     for word in text.split():
@@ -909,63 +872,36 @@ def frames(reel):
 def render(reel, out, cancel=None, progress=None):
     """Draw *reel* into the .mp4 *out*: H.264 and AAC a browser plays while it loads.  *out* is only replaced by a
     finished video; a cancel or a fault leaves it as it was."""
-    from .audio import _CREATE_FLAGS, find_ffmpeg
-
     def check():
         if cancel is not None and cancel():
             raise Cancelled()
 
     say = progress or (lambda frac, text: None)
     say(0.0, "Mixing the sound...")
-    folder = os.path.dirname(os.path.abspath(out))
-    fd, tmp = tempfile.mkstemp(prefix=".share-reel-", suffix=".mp4", dir=folder)
-    os.close(fd)
     work = pad_temp.mkdtemp(prefix="pad_reel_")
-    proc = None
-    tail = bytearray()
+    total = max(1, int(reel.seconds * FPS))
+
+    def each(i):
+        check()
+        if i >= 0 and i % 10 == 0:
+            say(min(1.0, i / total), "Drawing the video...")
+
+    def pictures():
+        it = frames(reel)
+        try:
+            for frame in it:
+                yield frame.tobytes()
+        finally:
+            it.close()
+
     try:
         wav = os.path.join(work, "sound.wav")
         _write_wav(wav, _mix(reel, check))
-        cmd = [find_ffmpeg(), "-y", "-hide_banner", "-loglevel", "error",
-               "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (WIDTH, HEIGHT), "-r", str(FPS), "-i", "-",
-               "-i", wav, "-map", "0:v", "-map", "1:a",
-               "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-               "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-pix_fmt", "yuv420p",
-               "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
-               "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4", tmp]
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                creationflags=_CREATE_FLAGS)
-        drain = threading.Thread(target=lambda: tail.extend(proc.stderr.read()), daemon=True)
-        drain.start()
-        total = max(1, int(reel.seconds * FPS))
-        it = frames(reel)
-        try:
-            for i, frame in enumerate(it):
-                check()
-                proc.stdin.write(frame.tobytes())
-                if i % 10 == 0:
-                    say(min(1.0, i / total), "Drawing the video...")
-            proc.stdin.close()
-        except OSError:                                 # ffmpeg went away: its own words say why
-            pass
-        finally:
-            it.close()
-        code = proc.wait(timeout=120)
-        drain.join(5)
-        if code:
-            raise ReelError("ffmpeg could not write the video:\n%s"
-                            % (tail.decode("utf-8", "replace").strip()[-600:] or "error %d" % code))
-        check()
-        os.replace(tmp, out)
+        write_mp4(out, (WIDTH, HEIGHT), FPS, pictures(), wav, each=each)
+    except PaintError as e:
+        raise ReelError(str(e))
     finally:
-        if proc is not None and proc.poll() is None:
-            proc.kill()
-            proc.wait()
         shutil.rmtree(work, ignore_errors=True)
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
     say(1.0, "Drawing the video...")
     return out
 

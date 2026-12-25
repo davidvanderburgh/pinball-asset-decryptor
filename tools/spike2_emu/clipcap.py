@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+"""clipcap.py - keeps the picture, the sound and the lights of one stretch of a replay (PAD-2469).
+
+    clipcap.py --out DIR --state FILE --from MS --to MS [--ctl FILE] SCREEN SOUND LAMPS
+
+It runs beside a replay's feeder and reads the feeder's state file, so it knows where in the recorded game the replay
+is. With --ctl it asks the feeder to go fast up to a few seconds before the stretch. It records at normal speed only,
+from LEAD_MS before the stretch to TAIL_MS after it, and then ends the replay.
+
+    SCREEN  --ring DIR        padglhost's ring directory (Spike 2 and Spike 3): glstream.req, see padglhost.c
+            --x11 DISPLAY     an X display (JJP, Spooky), --x11-size WxH, --netns PID to look from inside one
+    SOUND   --pcm FILE        raw s16le the game writes as it plays, --pcm-fmt FILE "<rate> <channels>" (or "48000 2")
+    LAMPS   --stage TITLE     playfield.py's lamps and positions (PAD_ROOT / PAD_TABLES / PAD_SLOT say whose)
+            --lamps MODULE    another rig's: a module here with open_lamps() -> the same shape (see StageLamps)
+
+What it leaves in DIR, for core/game_clip.py, every time in seconds since the first picture:
+    clip_screen.mkv   the picture, CLIP_FPS constant, no sound
+    clip_sound.wav    the sound, starting with the first picture
+    clip_lamps.bin    every tick: float32 time, then r g b alpha radius (u8, radius in 1/8) per lamp
+    clip_lamps.json   {"base": [w, h], "lamps": [[x, y], ...], "names": [...], "art": file or null}
+    clip.json         {"fps", "w", "h", "marks": [[time, game ms], ...], "from", "to", "ok", "why"}
+"""
+import json
+import os
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import threading
+import time
+import wave
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CLIP_FPS = 30
+JUMP_MS = 5000      # the fast part ends this long before the stretch, so the game has settled
+LEAD_MS = 1500      # recorded before the stretch and after it: the cut itself is made later, to the frame
+TAIL_MS = 1500
+#: sound further from its time than this is moved: a game that wrote nothing for a while, or a burst
+SOUND_SLIP_S = 0.12
+
+
+def say(text):
+    print("[clip] %s" % text, flush=True)
+
+
+def read_state(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+class GameClock:
+    """Where in the recorded game the replay is, from the feeder's state file. Between two looks, and after the
+    feeder's last switch, the game runs on at the speed last seen."""
+
+    def __init__(self, path):
+        self.path, self.last, self.marks = path, None, []
+
+    def look(self):
+        s = read_state(self.path)
+        if s and s.get("mono") is not None and (self.last is None or s["mono"] != self.last["mono"]):
+            self.last = s
+            if not s.get("done"):
+                self.marks.append((s["mono"], s["at"], s.get("speed", 1.0)))
+        return self.last
+
+    def at(self, mono):
+        s = self.last
+        if s is None:
+            return None
+        speed = 0.0 if s.get("paused") else s.get("speed", 1.0)
+        return s["at"] + (mono - s["mono"]) * 1000.0 * speed
+
+
+class RingScreen:
+    """The renderer's own picture, down a FIFO to the encoder."""
+
+    def __init__(self, ring, out):
+        self.ring, self.out = ring, os.path.join(out, "clip_screen.mkv")
+        self.req = os.path.join(ring, "glstream.req")
+        self.info = os.path.join(ring, "glstream.json")
+        self.fifo = os.path.join(ring, "glstream.fifo")
+        self.t0 = self.size = self.enc = None
+
+    def start(self):
+        for p in (self.fifo, self.info, self.req):
+            if os.path.lexists(p):
+                os.unlink(p)
+        os.mkfifo(self.fifo)
+        os.chmod(self.fifo, 0o666)          # the renderer may be the desktop user, this root
+        with open(self.req + ".new", "w") as f:
+            f.write("%s %d\n" % (self.fifo, CLIP_FPS))
+        os.chmod(self.req + ".new", 0o644)
+        os.replace(self.req + ".new", self.req)
+        i = self._info(10, lambda i: True)
+        if i is None:
+            raise RuntimeError("the game's renderer did not start sending its picture")
+        self.size = (i["w"], i["h"])
+        self.enc = subprocess.Popen(
+            ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "%dx%d" % self.size,
+             "-r", str(CLIP_FPS), "-i", self.fifo, "-vf", "vflip,crop=trunc(iw/2)*2:trunc(ih/2)*2",
+             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p", self.out],
+            stdin=subprocess.DEVNULL)
+        i = self._info(10, lambda i: i["t0"] > 0)
+        if i is None:
+            raise RuntimeError("the picture never reached the encoder")
+        self.t0 = i["t0"]
+
+    def _info(self, secs, good):
+        end = time.monotonic() + secs
+        while time.monotonic() < end:
+            i = read_state(self.info)
+            if i and good(i):
+                return i
+            time.sleep(0.02)
+        return None
+
+    def stop(self):
+        for p in (self.req,):
+            if os.path.exists(p):
+                os.unlink(p)
+        if self.enc is not None:
+            try:
+                self.enc.wait(20)
+            except subprocess.TimeoutExpired:
+                self.enc.terminate()
+                self.enc.wait()
+        if os.path.exists(self.fifo):
+            os.unlink(self.fifo)
+
+
+class X11Screen:
+    """A hidden game's own X display."""
+
+    def __init__(self, display, size, out, netns=None):
+        self.display, self.size, self.netns = display, size, netns
+        self.out, self.t0, self.enc = os.path.join(out, "clip_screen.mkv"), None, None
+        self.log = os.path.join(out, "clip_screen.log")
+
+    def start(self):
+        cmd = ["ffmpeg", "-v", "error", "-progress", "pipe:1", "-stats_period", "0.1", "-y",
+               "-f", "x11grab", "-draw_mouse", "0", "-framerate", str(CLIP_FPS), "-video_size", "%dx%d" % self.size,
+               "-i", self.display, "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-fps_mode", "cfr",
+               "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "14",
+               "-pix_fmt", "yuv420p", self.out]
+        if self.netns:
+            cmd = ["nsenter", "-t", str(self.netns), "-n"] + cmd
+        self.enc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=open(self.log, "w"), text=True)
+        seen = []
+
+        def follow():
+            for line in self.enc.stdout:
+                k, _, v = line.strip().partition("=")
+                if k == "frame" and v.isdigit() and int(v) > 0 and not seen:
+                    seen.append(time.monotonic() - (int(v) - 1) / CLIP_FPS)
+        threading.Thread(target=follow, daemon=True).start()
+        end = time.monotonic() + 15
+        while not seen and self.enc.poll() is None and time.monotonic() < end:
+            time.sleep(0.005)
+        if not seen:
+            raise RuntimeError("the game's display could not be recorded")
+        self.t0 = seen[0]
+
+    def stop(self):
+        if self.enc is not None and self.enc.poll() is None:
+            self.enc.send_signal(signal.SIGINT)
+            try:
+                self.enc.wait(20)
+            except subprocess.TimeoutExpired:
+                self.enc.kill()
+                self.enc.wait()
+
+
+class PcmSound:
+    """The raw file a game's sound goes to as it plays. Its length over time says when each part was played."""
+
+    def __init__(self, path, fmt):
+        self.path, self.fmt, self.ticks = path, fmt, []
+
+    def tick(self, mono):
+        try:
+            self.ticks.append((mono, os.path.getsize(self.path)))
+        except OSError:
+            pass
+
+    def rate(self):
+        text = self.fmt
+        if os.path.exists(text):
+            with open(text) as f:
+                text = f.read()
+        a = text.split()
+        return int(a[0]), int(a[1])
+
+    def save(self, t0, secs, out):
+        """The *secs* from *t0* on as a wav. False with no sound to keep."""
+        ticks = [t for t in self.ticks if t0 - 1 <= t[0] <= t0 + secs + 1]
+        if len(ticks) < 2 or ticks[-1][1] == ticks[0][1]:
+            return False
+        try:
+            rate, ch = self.rate()
+        except (OSError, ValueError, IndexError):
+            say("nothing says what the game's sound is (%s), so the video has none" % self.fmt)
+            return False
+        data = lay_sound(ticks, t0, secs, rate, ch, self._read)
+        with wave.open(out, "wb") as w:
+            w.setnchannels(ch)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(data)
+        return True
+
+    def _read(self, a, b):
+        with open(self.path, "rb") as f:
+            f.seek(a)
+            return f.read(b - a)
+
+
+def lay_sound(ticks, t0, secs, rate, ch, read):
+    """The sound file's bytes on the picture's clock. *ticks* are (time, file size); the file is copied through in one
+    piece as long as it keeps time, and placed anew only where it slips by more than SOUND_SLIP_S."""
+    frame = 2 * ch
+    out = bytearray(int(secs * rate) * frame)
+    # one steady run: the size line's own offset, so a buffer's worth of jitter in one look does not matter
+    i = 0
+    while i < len(ticks) - 1:
+        base = ticks[i][1] / frame - ticks[i][0] * rate     # file frame at time 0, by this look
+        lo = hi = base
+        j = i + 1
+        while j < len(ticks):
+            b = ticks[j][1] / frame - ticks[j][0] * rate
+            if max(hi, b) - min(lo, b) > 2 * SOUND_SLIP_S * rate:
+                break
+            lo, hi = min(lo, b), max(hi, b)
+            j += 1
+        mid = (lo + hi) / 2
+        a, b = ticks[i][1] // frame, ticks[j - 1][1] // frame
+        if b > a:
+            at = int(round(a - mid - t0 * rate))            # where file frame a goes in the output
+            data = read(a * frame, b * frame)
+            if at < 0:
+                data, at = data[-at * frame:], 0
+            room = len(out) - at * frame
+            if room > 0 and data:
+                data = data[:room]
+                out[at * frame:at * frame + len(data)] = data
+        i = max(j - 1, i + 1)
+    return bytes(out)
+
+
+class StageLamps:
+    """The virtual playfield's own lamps, worked out as its window does, with no window."""
+
+    def __init__(self, title):
+        argv, sys.argv = sys.argv, [sys.argv[0], title]
+        sys.path.insert(0, HERE)
+        try:
+            import playfield
+        finally:
+            sys.argv = argv
+        self.pf, self.field = playfield, None
+        if playfield.layout_is_usable():
+            self.field = playfield.Field(None)
+
+    def layout(self):
+        if self.field is None:
+            return None
+        f = self.field
+        return {"base": list(f.base), "art": f.art, "names": [F["name"] for F in f.fixtures],
+                "lamps": [[round(F["x"], 2), round(F["y"], 2)] for F in f.fixtures],
+                "radius": self.pf.LED_R, "glow": self.pf.LED_GLOW_R}
+
+    def tick(self):
+        """[(r, g, b, alpha, radius), ...] now, or None before the first light."""
+        f, now = self.field, time.perf_counter()
+        raw, d = f.read_leds()
+        f.last = d
+        if d is None:
+            return None
+        f._take_fades(d, now)
+        f.draw_fixtures(d, now)
+        f.animate_fixtures(now, {})
+        return [F["vis"] for F in f.fixtures]
+
+
+def pack_lamps(t, vis):
+    b = bytearray(struct.pack("<f", t))
+    for r, g, bl, a, rad in vis:
+        b += bytes((min(255, max(0, int(r))), min(255, max(0, int(g))), min(255, max(0, int(bl))),
+                    min(255, max(0, int(round(a * 255)))), min(255, max(0, int(round(rad * 8))))))
+    return bytes(b)
+
+
+def ask(ctl, line):
+    if ctl:
+        with open(ctl, "a") as f:
+            f.write(line + "\n")
+
+
+def main(argv):
+    def opt(name, conv=str, default=None):
+        return conv(argv[argv.index(name) + 1]) if name in argv else default
+    out, ctl = opt("--out"), opt("--ctl")
+    lo, hi = opt("--from", int), opt("--to", int)
+    os.makedirs(out, exist_ok=True)
+    clock = GameClock(opt("--state"))
+    for n in ("clip.json", "clip_screen.mkv", "clip_sound.wav", "clip_lamps.bin", "clip_lamps.json"):
+        if os.path.exists(os.path.join(out, n)):
+            os.unlink(os.path.join(out, n))
+    ended = []
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, lambda *a: ended.append(1))
+
+    info = {"fps": CLIP_FPS, "from": lo, "to": hi, "ok": False, "why": ""}
+
+    def finish(why=""):
+        info["why"], info["ok"] = why, not why
+        tmp = os.path.join(out, "clip.json.tmp")
+        with open(tmp, "w") as f:
+            json.dump(info, f)
+        os.replace(tmp, os.path.join(out, "clip.json"))
+        say(why or "recorded")
+        ask(ctl, "stop")
+        return 1 if why else 0
+
+    # -- up to the stretch
+    asked = False
+    while True:
+        if ended:
+            return finish("stopped before the part to record")
+        s = clock.look()
+        if s:
+            if s.get("done") and clock.at(time.monotonic()) < lo - LEAD_MS and s.get("stopped"):
+                return finish("the replay ended before the part to record")
+            if not asked and ctl and s["at"] >= s["first"] - 60000:
+                asked = True
+                if "--jump" in argv and s["at"] < lo - JUMP_MS - 3000:
+                    ask(ctl, "jump %d" % (lo - JUMP_MS))
+                    say("playing up to the part to record")
+            if s.get("jump") is None and s.get("speed", 1.0) == 1.0 and not s.get("paused") \
+                    and clock.at(time.monotonic()) >= lo - LEAD_MS:
+                break
+        time.sleep(0.02)
+
+    # -- the stretch
+    if "--ring" in argv:
+        screen = RingScreen(opt("--ring"), out)
+    else:
+        w, h = opt("--x11-size").split("x")
+        screen = X11Screen(opt("--x11"), (int(w), int(h)), out, opt("--netns"))
+    sound = PcmSound(opt("--pcm"), opt("--pcm-fmt", str, "48000 2")) if "--pcm" in argv else None
+    lamps = layout = None
+    try:
+        if "--stage" in argv:
+            lamps = StageLamps(opt("--stage"))
+        elif "--lamps" in argv:
+            sys.path.insert(0, HERE)
+            lamps = __import__(opt("--lamps")).open_lamps()
+        layout = lamps.layout() if lamps else None
+    except Exception as e:                                   # noqa: BLE001 - a video without lights beats none
+        say("no lights in this one: %s: %s" % (type(e).__name__, e))
+        lamps = None
+    if sound:
+        sound.tick(time.monotonic())
+    try:
+        screen.start()
+    except (RuntimeError, OSError) as e:
+        screen.stop()
+        return finish(str(e))
+    say("recording")
+    blob = open(os.path.join(out, "clip_lamps.bin"), "wb") if layout else None
+    marks0, n, why = len(clock.marks), 0, ""
+    if clock.last:
+        clock.marks.append((time.monotonic(), clock.at(time.monotonic()), 1.0))
+    while True:
+        now = time.monotonic()
+        s = clock.look()
+        if ended:
+            why = "stopped while recording"
+            break
+        if screen.enc.poll() is not None:
+            why = "the picture stopped"
+            break
+        if clock.at(now) >= hi + TAIL_MS:
+            break
+        if blob:
+            vis = lamps.tick()
+            if vis is not None:
+                blob.write(pack_lamps(now - screen.t0, vis))
+        if sound:
+            sound.tick(now)
+        n += 1
+        wait = screen.t0 + n / CLIP_FPS - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        else:
+            n = int((time.monotonic() - screen.t0) * CLIP_FPS)      # behind: the next tick, not a burst
+    clock.marks.append((time.monotonic(), clock.at(time.monotonic()), 1.0))
+    secs = time.monotonic() - screen.t0
+    screen.stop()
+    if blob:
+        blob.close()
+        art = layout.get("art")
+        if art and os.path.exists(art):
+            shutil.copyfile(art, os.path.join(out, "clip_art.png"))
+        layout["art"] = "clip_art.png" if art and os.path.exists(art) else None
+        with open(os.path.join(out, "clip_lamps.json"), "w") as f:
+            json.dump(layout, f)
+    if sound:
+        info["sound"] = sound.save(screen.t0, secs, os.path.join(out, "clip_sound.wav"))
+        if not info["sound"]:
+            say("the game wrote no sound")
+    info.update(w=screen.size[0], h=screen.size[1], secs=round(secs, 3),
+                marks=[[round(m - screen.t0, 3), int(a)] for m, a, _k in clock.marks[marks0:]])
+    return finish(why)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

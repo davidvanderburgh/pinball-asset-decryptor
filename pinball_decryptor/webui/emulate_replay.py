@@ -31,6 +31,7 @@ import time
 from ..core import machine_replay as MRP
 from ..plugins.stern import mode_runtime as MRT
 from ..plugins.stern import mode_tryit as MT
+from .emulate_clip import ClipMixin
 from .tabs.base import rpc
 
 #: the speeds the card offers (a Spike 2 or Spike 3 game's replay; PAD-2151 brought them to Spike 3)
@@ -217,7 +218,7 @@ def speeds_offered(mfr):
     return offered(mfr) and getattr(mfr, "key", "") == "stern"
 
 
-class MachineReplayMixin:
+class MachineReplayMixin(ClipMixin):
     """The card's RPCs. Needs the Emulate tab's ``set``, ``window``, ``_post``, ``_thread``, ``_popen``,
     ``_cmd_root``, ``_after`` and ``_card``."""
 
@@ -229,6 +230,7 @@ class MachineReplayMixin:
         self._mr_proc = None
         self._mr_paths = None
         self._mr_live = None
+        self._clip_init()
         self._mr_push()
 
     #: a Spooky game's card: no speeds, no jump (SpookyMachineReplayMixin)
@@ -256,7 +258,7 @@ class MachineReplayMixin:
         if not path:
             return ""
         path = os.path.normpath(path)
-        self._mr_push(zip=path, games=[], sel=None, platform="spike2", why="Reading the logs…", cards=[], card="",
+        self._mr_push(zip=path, games=[], sel=None, clip=None, platform="spike2", why="Reading the logs…", cards=[], card="",
                       report=None,
                       busy=True)
 
@@ -319,6 +321,7 @@ class MachineReplayMixin:
         if g is None:
             return False
         cards = MRP.card_candidates(self._mr_logs, g, self._mr_also(g))
+        self._clip_offer(g)
         self._mr_push(cards=cards, card=cards[0] if cards else "", why="" if cards else self._mr_no_card(g),
                       platform=MRP.platform_of(g))
         return True
@@ -334,6 +337,15 @@ class MachineReplayMixin:
 
     @rpc
     def mreplay_start(self):
+        return False if self._clip_busy() else self._mr_begin()
+
+    def _clip_begin(self, cut):
+        return self._mr_begin()
+
+    def _clip_halt(self):
+        self._mr_ctl("stop")
+
+    def _mr_begin(self):
         g = self._mr_game()
         if g is None or not self._mr["card"] or self._mr_running():
             return False
@@ -381,8 +393,13 @@ class MachineReplayMixin:
     def _mr_command(self, rec, out, ctl, state, g):
         # parity: dispatch, Spike 3 and Spike 2 rigs each have their own replay runner
         script = S3_REPLAY if MRP.platform_of(g) == "spike3" else "replayrun.sh"
-        return self._cmd_root(script, _wsl(rec), "--show", "--after", "8", "--out", _wsl(out),
+        return self._cmd_root(script, _wsl(rec), *self._mr_mode(), "--after", "8", "--out", _wsl(out),
                               "--who", "PAD-replay", "--", "--ctl", _wsl(ctl), "--state", _wsl(state))
+
+    def _mr_mode(self):
+        """A window to watch, or no window and the stretch a video is made of."""
+        clip = self._clip_arg()
+        return ("--clip", clip) if clip else ("--show",)
 
     #: replayrun.sh's step lines, in words for the card
     _STEPS = ((r"waiting for attract", "Booting the card; the record starts once the game is in attract."),
@@ -419,7 +436,8 @@ class MachineReplayMixin:
             run.update(at=max(0, (int(st.get("at", 0)) - self._mr_paths["start_ms"]) // 1000),
                        speed=st.get("speed", 1.0), paused=bool(st.get("paused")), fed=st.get("fed", 0),
                        total=st.get("total", run["total"]))
-            self._mr_push(run=run, **self._mr_live_view(st))
+            self._mr_push(run=run, **({} if self._clip_arg() else self._mr_live_view(st)))
+            self._clip_at(run["at"])
         if proc.poll() is None:
             self._after(POLL_MS, self._mr_poll, proc)
 
@@ -445,6 +463,10 @@ class MachineReplayMixin:
         if not ok and not said.startswith(("The game did not start", "No rig is free")):
             run["line"] = "The replay ended early (code %s). Its log is in %s." % (proc.returncode,
                                                                                     self._mr_paths["out"])
+        if self._clip_arg():                                 # PAD-2469: this one was for a video
+            self._mr_push(run=None)
+            self._clip_replayed(ok, self._mr_paths["out"], run["line"])
+            return
         self._mr_push(run=run)
         paths = self._mr_paths
 
@@ -589,7 +611,7 @@ class SpookyMachineReplayMixin(MachineReplayMixin):
 
     def _mr_command(self, rec, out, ctl, state, g):
         from . import emulate_spooky_core as spk
-        return spk.rig_cmd_root("spkreplayrun.sh", _wsl(rec), "--show", "--after", "8", "--out", _wsl(out),
+        return spk.rig_cmd_root("spkreplayrun.sh", _wsl(rec), *self._mr_mode(), "--after", "8", "--out", _wsl(out),
                                 "--who", "PAD-replay", "--", "--ctl", _wsl(ctl), "--state", _wsl(state))
 
     def _after(self, ms, fn, *args):

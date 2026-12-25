@@ -28,6 +28,8 @@
 #include <sys/stat.h>
 #include <signal.h>
 #include <dirent.h>
+#include <errno.h>
+#include <pthread.h>
 
 #include "padgl.h"
 #include "padvid.h"
@@ -4932,6 +4934,200 @@ static int jgl_replay(const char *path)
  * is briefly empty mid-frame and a shot taken there is a partial picture. */
 static unsigned char jgl_in_frame;
 
+/* ---- PAD-2469: a steady picture stream for a video of the game ----
+ *
+ * clipcap.py writes `glstream.req` beside the ring: one line, "<fifo> <fps>".
+ * While that file is there, the guest screen goes down the FIFO as raw RGBA,
+ * bottom row first, at a CONSTANT rate: a still screen repeats its last frame,
+ * so frame N is always N/fps seconds after the `t0` in `glstream.json`
+ * (CLOCK_MONOTONIC). Taking the request away ends the stream.
+ *
+ * Two threads on purpose. The GL thread only reads the pixels back, once per
+ * tick at most (gs_want). The writer owns the clock and the pipe, so an encoder
+ * that falls behind costs repeated frames and never stalls the game. Three
+ * buffers, swapped by pointer, so neither side copies or waits for the other. */
+static pthread_mutex_t gs_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t gs_thread;
+static int gs_on, gs_stop, gs_want, gs_fresh, gs_have, gs_dead;
+static int gs_w, gs_h, gs_fps;
+static unsigned char *gs_back, *gs_mid, *gs_front;
+static char gs_fifo[420], gs_json[560];
+static double gs_read_us, gs_read_max;
+static long gs_reads;
+
+static void gs_info(double t0)
+{
+    char tmp[580];
+    FILE *f;
+    snprintf(tmp, sizeof tmp, "%s.tmp", gs_json);
+    f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "{\"w\": %d, \"h\": %d, \"fps\": %d, \"t0\": %.6f}\n",
+            gs_w, gs_h, gs_fps, t0);
+    fclose(f);
+    chmod(tmp, 0666);
+    rename(tmp, gs_json);
+}
+
+static int gs_stopping(void) { return __atomic_load_n(&gs_stop, __ATOMIC_ACQUIRE); }
+
+static void *gs_writer(void *arg)
+{
+    sigset_t no;
+    int fd = -1;
+    size_t size = (size_t)gs_w * gs_h * 4;
+    long sent = 0, repeats = 0;
+    double t0;
+    (void)arg;
+    sigemptyset(&no);
+    sigaddset(&no, SIGPIPE);                    /* a dead encoder is EPIPE, not a dead renderer */
+    pthread_sigmask(SIG_BLOCK, &no, NULL);
+    gs_info(0.0);                               /* the size, so the encoder can be started */
+    while (!gs_stopping()) {                    /* non-blocking open: a stop must always get through */
+        fd = open(gs_fifo, O_WRONLY | O_NONBLOCK);
+        if (fd >= 0) break;
+        usleep(20000);
+    }
+    if (fd < 0) goto out;
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+    fcntl(fd, 1031 /* F_SETPIPE_SZ */, 1 << 20);
+    t0 = now_s();
+    gs_info(t0);
+    while (!gs_stopping()) {
+        long due = (long)((now_s() - t0) * gs_fps) + 1;
+        int fresh;
+        if (sent >= due) {
+            double wait = t0 + (double)sent / gs_fps - now_s();
+            if (wait > 0) usleep((useconds_t)(wait * 1e6) + 1);
+            continue;
+        }
+        pthread_mutex_lock(&gs_mu);
+        fresh = gs_fresh;
+        if (fresh) {
+            unsigned char *t = gs_front;
+            gs_front = gs_mid; gs_mid = t;
+            gs_fresh = 0;
+        }
+        pthread_mutex_unlock(&gs_mu);
+        __atomic_store_n(&gs_want, 1, __ATOMIC_RELEASE);
+        if (!fresh) repeats++;
+        {
+            size_t at = 0;
+            while (at < size) {
+                ssize_t n = write(fd, gs_front + at, size - at);
+                if (n < 0 && errno == EINTR) continue;
+                if (n <= 0) {
+                    fprintf(stderr, "[padglhost] stream: the encoder went away "
+                            "(%s)\n", strerror(errno));
+                    goto done;
+                }
+                at += (size_t)n;
+            }
+        }
+        sent++;
+    }
+done:
+    close(fd);
+    fprintf(stderr, "[padglhost] stream: %ld frames at %d fps (%ld repeated), "
+            "%ld read back in %.2f ms each, worst %.2f ms\n", sent, gs_fps, repeats,
+            gs_reads, gs_reads ? gs_read_us / gs_reads / 1000.0 : 0.0, gs_read_max / 1000.0);
+out:
+    __atomic_store_n(&gs_dead, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+/* GL thread: hand the finished screen over when the writer has asked for one. */
+static void gs_frame(void)
+{
+    int prev = 0;
+    double t, us;
+    unsigned char *b;
+    if (!gs_on || gs_stopping() || !__atomic_load_n(&gs_want, __ATOMIC_ACQUIRE)) return;
+    if (gs_w != fb_w || gs_h != fb_h) return;   /* resized under us: the last frame stands */
+    t = now_s();
+    p_glGetIntegerv(0x8CA6, &prev);
+    p_glBindFramebuffer(0x8D40u, fbo_screen);
+    p_glReadPixels(0, 0, gs_w, gs_h, 0x1908, 0x1401, gs_back);
+    p_glBindFramebuffer(0x8D40u, (unsigned)prev);
+    us = (now_s() - t) * 1e6;
+    gs_read_us += us; gs_reads++;
+    if (us > gs_read_max) gs_read_max = us;
+    pthread_mutex_lock(&gs_mu);
+    b = gs_mid; gs_mid = gs_back; gs_back = b;
+    gs_fresh = 1;
+    pthread_mutex_unlock(&gs_mu);
+    __atomic_store_n(&gs_want, 0, __ATOMIC_RELEASE);
+    if (!gs_have) {
+        gs_have = 1;
+        if (pthread_create(&gs_thread, NULL, gs_writer, NULL)) {
+            fprintf(stderr, "[padglhost] stream: no writer thread\n");
+            gs_have = 0;
+            gs_dead = 1;
+        }
+    }
+}
+
+static void gs_end(void)
+{
+    __atomic_store_n(&gs_stop, 1, __ATOMIC_RELEASE);
+    if (gs_have) pthread_join(gs_thread, NULL);
+    free(gs_back); free(gs_mid); free(gs_front);
+    gs_back = gs_mid = gs_front = NULL;
+    gs_on = gs_have = gs_want = 0;
+    unlink(gs_json);
+}
+
+/* Look at the request about ten times a second. `between` = no frame is half drawn. */
+static void gs_poll(int between)
+{
+    static double next;
+    static int spent;                           /* the encoder died: wait for the request to go */
+    char req[560];
+    double now = now_s();
+    if (!jdir[0]) return;
+    if (gs_on && !gs_have && between) gs_frame();   /* a screen that was already still */
+    if (now < next) return;
+    next = now + 0.1;
+    snprintf(req, sizeof req, "%s/glstream.req", jdir);
+    if (access(req, F_OK) != 0) {
+        spent = 0;
+        if (gs_on) gs_end();
+        return;
+    }
+    if (gs_on) {
+        if (__atomic_load_n(&gs_dead, __ATOMIC_ACQUIRE)) { gs_end(); spent = 1; }
+        return;
+    }
+    if (!spent) {
+        FILE *f = fopen(req, "r");
+        int n;
+        size_t size;
+        if (!f) return;
+        n = fscanf(f, "%419s %d", gs_fifo, &gs_fps);
+        fclose(f);
+        if (n != 2 || gs_fps < 1 || gs_fps > 120) {
+            fprintf(stderr, "[padglhost] stream: cannot read %s\n", req);
+            spent = 1;
+            return;
+        }
+        gs_w = fb_w; gs_h = fb_h;
+        size = (size_t)gs_w * gs_h * 4;
+        gs_back = malloc(size); gs_mid = malloc(size); gs_front = malloc(size);
+        if (!gs_back || !gs_mid || !gs_front) {
+            free(gs_back); free(gs_mid); free(gs_front);
+            gs_back = gs_mid = gs_front = NULL;
+            spent = 1;
+            return;
+        }
+        snprintf(gs_json, sizeof gs_json, "%s/glstream.json", jdir);
+        gs_stop = gs_dead = gs_have = gs_fresh = 0;
+        gs_read_us = gs_read_max = 0; gs_reads = 0;
+        gs_want = gs_on = 1;
+        fprintf(stderr, "[padglhost] stream: %dx%d at %d fps to %s\n",
+                gs_w, gs_h, gs_fps, gs_fifo);
+    }
+}
+
 /* The request files, polled beside the ring.  `idle` means the ring is
  * drained.  A REPLAY is only honoured then, because restorestate.sh issues
  * it with the guest DEAD (the drain finishes first by construction), and a
@@ -4953,6 +5149,7 @@ static void jgl_poll(int idle, int quiet)
 {
     char req[560], out[560], tmp[560];
     if (!jdir[0]) return;
+    gs_poll(!idle || !jgl_in_frame);
     snprintf(req, sizeof req, "%s/glshot.req", jdir);
     if (access(req, F_OK) == 0 && (!idle || !jgl_in_frame || quiet)) {
         /* The picture oracle: the guest screen FBO, on demand, as PNG.
@@ -5288,6 +5485,7 @@ static void present(void)
      * The dump path bails out on !dump_dir, on dump_every and on dump_max, so
      * anything placed further down would render only every Nth frame and then
      * stop forever - which for a live window means a picture that freezes. */
+    gs_frame();                 /* PAD-2469: before the window has a say in it */
     win_present();
     /* AFTER the present, so what is measured is the frame that just went to the
      * window rather than one being built. See the oracle's header. */
@@ -6984,7 +7182,8 @@ int main(int argc, char **argv)
              * slot's whole world before the game even boots. */
             static const char *stale[] = { "glstate.req", "glstate.bin",
                 "glstate.bin.tmp", "glreplay.req", "glreplay.bin",
-                "glreplay.ok", "glshot.req" };
+                "glreplay.ok", "glshot.req",
+                "glstream.req", "glstream.json" };
             char p[560]; unsigned si;
             for (si = 0; si < sizeof stale / sizeof stale[0]; si++) {
                 snprintf(p, sizeof p, "%s/%s", jdir, stale[si]);

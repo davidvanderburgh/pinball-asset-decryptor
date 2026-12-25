@@ -1,0 +1,524 @@
+"""A video of a recorded game: its screen, its playfield lights and the score, with its sound (PAD-2469).
+
+:func:`cuts` offers the stretches of a recorded game worth keeping, the best ball first. A rig plays the record back and
+keeps the picture, the sound and the lights of one stretch in a folder (``tools/spike2_emu/clipcap.py`` writes it, for
+every maker's rig); :func:`compose` draws that folder into one .mp4. This module knows no maker.
+"""
+from __future__ import annotations
+
+import bisect
+import glob
+import json
+import os
+import shutil
+import struct
+import subprocess
+import wave
+from dataclasses import dataclass, field
+
+from . import flight_record as FR, machine_replay as MR, pad_temp
+from .video_paint import PaintError, font, write_mp4
+
+WIDTH, HEIGHT, GAP = 1920, 1080, 24
+#: the bar under the screen is never lower than this
+BAR = 200
+#: the shortest and the longest stretch a video is made of, seconds
+SHORTEST, LONGEST = 3, 60 * 60
+_BG, _PANEL, _INK, _MUTED, _ACCENT = (11, 12, 18), (22, 24, 34), (245, 245, 248), (150, 155, 172), (255, 138, 38)
+
+
+class Cancelled(Exception):
+    pass
+
+
+class ClipError(Exception):
+    """Why there is no video, in words for the user."""
+
+
+# --------------------------------------------------------------------------------------------------- which stretch
+@dataclass
+class Cut:
+    """A stretch of a recorded game. *kind*: best, game, ball or part; *points*: what the ball scored, None when the
+    record does not say."""
+    kind: str
+    start_ms: int
+    end_ms: int
+    ball: int = 0
+    player: int = 0
+    points: int | None = None
+
+    @property
+    def key(self):
+        return "%s%s" % (self.kind, "-%d-%d" % (self.player, self.ball) if self.kind == "ball" else "")
+
+    @property
+    def seconds(self):
+        return max(0, self.end_ms - self.start_ms) / 1000.0
+
+
+def balls(game):
+    """Every ball of *game* (a :class:`.machine_replay.Game`) as a :class:`Cut`, in order. A ball number is the player's
+    own count, so an extra ball is one more. A game that was cut short ends with the ball it was on, its points not
+    known."""
+    out, at, seen, before, last = [], game.start_ms, set(), {}, None
+    for line in game.lines:
+        m = MR.BALL.match(line)
+        if not m:
+            continue
+        ms, number, player = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        scores = [int(s) for s in m.group(4).split()]
+        # some records say each ball's end twice
+        if ms < at or (number, player, tuple(scores)) in seen or not 1 <= player <= max(1, len(scores)):
+            continue
+        seen.add((number, player, tuple(scores)))
+        score = scores[player - 1] if scores else 0
+        out.append(Cut("ball", at, ms, 1 + sum(1 for c in out if c.player == player), player,
+                       max(0, score - before.get(player, 0))))
+        before[player], at, last = score, ms, player
+    if not game.complete and game.end_ms - at >= SHORTEST * 1000:
+        out.append(Cut("ball", at, game.end_ms, 1 + sum(1 for c in out if c.player == 1) if game.players == 1 else 0,
+                       1 if game.players == 1 else 0, None))
+    elif game.complete and last and last <= len(game.scores) and out:
+        out[-1].points += max(0, game.scores[last - 1] - before[last])      # the last ball's bonus comes after it
+    return out
+
+
+def best_ball(all_balls):
+    """The ball that scored the most, or None when none scored."""
+    scored = [c for c in all_balls if c.points and c.seconds >= SHORTEST]
+    return max(scored, key=lambda c: c.points) if scored else None
+
+
+def cuts(game):
+    """What to offer for *game*: the best ball first, then the whole game, then every ball."""
+    each = balls(game)
+    best = best_ball(each)
+    out = [Cut("best", best.start_ms, best.end_ms, best.ball, best.player, best.points)] if best else []
+    out.append(Cut("game", game.start_ms, game.end_ms))
+    return out + [c for c in each if c.seconds >= SHORTEST]
+
+
+def part(game, start_s, end_s):
+    """The stretch from *start_s* to *end_s* seconds into *game*, held to the game. :class:`ClipError` when there is
+    nothing to show in it."""
+    a = game.start_ms + int(max(0, start_s) * 1000)
+    b = min(game.end_ms, game.start_ms + int(end_s * 1000))
+    if b - a < SHORTEST * 1000:
+        raise ClipError("Pick a part of at least %d seconds that is inside the game." % SHORTEST)
+    return Cut("part", a, b)
+
+
+# --------------------------------------------------------------------------------------------------- the score
+class Board:
+    """Who is playing, which ball it is and what the score is at any moment, on the record's clock."""
+
+    #: a ball stays up this long after its end: its bonus is still being counted
+    HOLD_MS = 2500
+
+    def __init__(self, scores=(), ends=(), over=False):
+        #: (ms, player, score) and (ms, player), in time order; *over*: the last end is the game's last
+        self.scores, self.ends, self.over = sorted(scores), sorted(set(ends)), over
+        self._times = [s[0] for s in self.scores]
+
+    def at(self, ms):
+        """(player, ball, score)"""
+        i = bisect.bisect_right(self._times, ms)
+        then = ms - self.HOLD_MS
+        player = next((p for t, p in self.ends if t > then), None)
+        if player is None:                              # the ball after the last end, or the time after the game
+            player = (self.ends[-1][1] if self.over and self.ends else
+                      self.scores[i - 1][1] if i else 1)
+        done = sum(1 for t, p in self.ends if p == player and t <= then)
+        if self.over and done and done == sum(1 for _t, p in self.ends if p == player):
+            done -= 1
+        return player, done + 1, next((s for _t, p, s in reversed(self.scores[:i]) if p == player), 0)
+
+    @property
+    def players(self):
+        return len({p for _t, p, s in self.scores if s} | {p for _t, p in self.ends}) or 1
+
+
+def board_from_lines(game, shift=0):
+    """The board from a game's own lines: the score moves at each ball's end."""
+    scores, ends = [], []
+    for line in game.lines:
+        m = MR.BALL.match(line) or MR.OVER.match(line)
+        if m and m.re is MR.BALL:
+            p = int(m.group(3))
+            if p >= 1:
+                ends.append((int(m.group(1)) + shift, p))
+        if m:
+            scores += [(int(m.group(1)) + shift, i + 1, int(s)) for i, s in enumerate(m.group(4).split()) if int(s)]
+    # an end said twice is one end
+    kept = []
+    for t, p in sorted(ends):
+        if not kept or kept[-1][1] != p or t - kept[-1][0] > 500:
+            kept.append((t, p))
+    return Board(scores, kept, game.complete)
+
+
+def board_from_flight(blobs, start_ms):
+    """The board from a replay's own flight record (*blobs*: its files' bytes): every change of the score. *start_ms*:
+    when the recorded game began, on the record's clock. None when no game was played in it."""
+    try:
+        sessions = FR.read_files(blobs)
+    except (FR.FormatError, struct.error):
+        return None
+    for s in reversed(sessions):
+        games = FR.games(s)
+        if not games:
+            continue
+        g = games[0]
+        shift, end = start_ms - g["start_ms"], g["end_ms"]
+        scores = [(e.ms + shift, e.node, e.a | e.b << 32) for e in s.events
+                  if e.kind == FR.SCORE and e.ms >= g["start_ms"] - 100 and (end is None or e.ms <= end + 60000)]
+        ends = []
+        for b in g["balls"]:
+            if b["player"] >= 1 and not (ends and ends[-1][1] == b["player"] and b["ms"] + shift - ends[-1][0] < 500):
+                ends.append((b["ms"] + shift, b["player"]))
+        return Board(scores, ends, end is not None)
+    return None
+
+
+def board_of(spool, game):
+    """The best board the folder *spool* holds: the replay's flight record, the replay's own trace, or the ball ends of
+    the recorded *game* itself."""
+    files = sorted(p for ext in ("rec", "part", "cut") for p in glob.glob(os.path.join(spool, "*." + ext)))
+    blobs = []
+    for p in files:
+        with open(p, "rb") as f:
+            blobs.append(f.read())
+    board = board_from_flight(blobs, game.start_ms) if blobs else None
+    if board is not None and board.scores:
+        return board
+    trace = os.path.join(spool, "clip_trace.txt")
+    if os.path.exists(trace):
+        with open(trace, encoding="utf-8", errors="replace") as f:
+            played = MR.games_in(f.read())
+        if played:
+            return board_from_lines(played[0], game.start_ms - played[0].start_ms)
+    return board_from_lines(game)
+
+
+def parted(folder, game, cut):
+    """Where the replay in *folder* scored another way than *game* did, up to the end of *cut*: (ball, the machine's
+    score, the replay's), or None when each ball ended on the machine's score."""
+    board = board_of(folder, game)
+    for line in game.lines:
+        m = MR.BALL.match(line)
+        if not m:
+            continue
+        ms, player, scores = int(m.group(1)), int(m.group(3)), [int(s) for s in m.group(4).split()]
+        if ms > cut.end_ms + 100 or not 1 <= player <= len(scores):
+            continue
+        near = {s for t, p, s in board.scores if p == player and abs(t - ms) <= 1500}
+        near.add(next((s for t, p, s in reversed(board.scores) if p == player and t <= ms), 0))
+        if scores[player - 1] not in near:
+            return int(m.group(2)), scores[player - 1], max(near)
+    return None
+
+
+# --------------------------------------------------------------------------------------------------- what was kept
+@dataclass
+class Spool:
+    """A folder clipcap.py wrote."""
+    folder: str
+    fps: int
+    size: tuple
+    seconds: float
+    marks: list
+    screen: str
+    sound: str = ""
+    lamps: list = field(default_factory=list)          # (x, y) per light, in *base*'s pixels; [] without places
+    times: list = field(default_factory=list)          # the second of each state in *states*
+    states: object = None                              # numpy, ticks x lights x 5 (r, g, b, alpha, radius * 8)
+    base: tuple = (0, 0)
+    radius: float = 5.5
+    glow: float = 11.0
+    art: str = ""
+
+    def game_ms(self, t):
+        """The record's clock at second *t* of the picture."""
+        ms = self.marks
+        if not ms:
+            return int(t * 1000)
+        i = max(0, bisect.bisect_right([m[0] for m in ms], t) - 1)
+        if i + 1 < len(ms) and ms[i + 1][0] > ms[i][0]:
+            (t0, a0), (t1, a1) = ms[i][:2], ms[i + 1][:2]
+            return int(a0 + (a1 - a0) * (t - t0) / (t1 - t0))
+        return int(ms[i][1] + (t - ms[i][0]) * 1000)
+
+
+def read_spool(folder):
+    import numpy as np
+    try:
+        with open(os.path.join(folder, "clip.json"), encoding="utf-8") as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        raise ClipError("The replay ended before the part to record was played.")
+    screen = os.path.join(folder, "clip_screen.mkv")
+    if not info.get("ok") or not os.path.exists(screen):
+        raise ClipError("The replay could not be recorded: %s." % (info.get("why") or "it kept no picture"))
+    sp = Spool(folder, int(info["fps"]), (info["w"], info["h"]), float(info["secs"]), info.get("marks") or [], screen)
+    wav = os.path.join(folder, "clip_sound.wav")
+    sp.sound = wav if info.get("sound") and os.path.exists(wav) else ""
+    try:
+        with open(os.path.join(folder, "clip_lamps.json"), encoding="utf-8") as f:
+            lay = json.load(f)
+        with open(os.path.join(folder, "clip_lamps.bin"), "rb") as f:
+            raw = f.read()
+    except (OSError, ValueError):
+        return sp
+    n = len(lay.get("names") or lay.get("lamps") or ())
+    row = 4 + 5 * n
+    ticks = len(raw) // row if n else 0
+    if ticks:
+        a = np.frombuffer(raw[:ticks * row], np.uint8).reshape(ticks, row)
+        sp.times = a[:, :4].copy().view("<f4").ravel().tolist()
+        sp.states = a[:, 4:].reshape(ticks, n, 5)
+        sp.lamps = [tuple(p) for p in lay.get("lamps") or ()]
+        sp.base = tuple(lay.get("base") or (0, 0))
+        sp.radius, sp.glow = float(lay.get("radius") or 5.5), float(lay.get("glow") or 11)
+        art = os.path.join(folder, lay["art"]) if lay.get("art") else ""
+        sp.art = art if art and os.path.exists(art) else ""
+    return sp
+
+
+# --------------------------------------------------------------------------------------------------- the picture
+def layout(size, base):
+    """Where things go for a screen of *size* and a playfield of *base* (w, h; 0 without one):
+    (screen box, playfield box or None, bar box), each x, y, w, h."""
+    pf = None
+    room = WIDTH - 2 * GAP
+    if base and base[0] and base[1]:
+        ph = HEIGHT - 2 * GAP
+        pw = min(int(ph * base[0] / base[1]), WIDTH // 2)
+        ph = int(pw * base[1] / base[0])
+        pf = (WIDTH - GAP - pw, (HEIGHT - ph) // 2, pw, ph)
+        room -= pw + GAP
+    k = min(room / size[0], (HEIGHT - 3 * GAP - BAR) / size[1])
+    w, h = int(size[0] * k) // 2 * 2, int(size[1] * k) // 2 * 2
+    top = GAP
+    bar_y = top + h + GAP
+    return (GAP + (room - w) // 2, top, w, h), pf, (GAP, bar_y, room, HEIGHT - GAP - bar_y)
+
+
+def _sprite(radius):
+    """How bright a light is at each pixel around it, 0 to 1: a core and the glow around it."""
+    import numpy as np
+    r = max(2, int(round(radius)))
+    y, x = np.mgrid[-r:r + 1, -r:r + 1].astype(np.float32)
+    d = np.sqrt(x * x + y * y) / r
+    glow = np.interp(d, [0, 0.45, 1.0], [0.9, 0.45, 0.0])
+    core = np.clip((0.36 - d) / 0.06, 0, 1)
+    return np.maximum(glow, core).astype(np.float32)[..., None]
+
+
+class LightPanel:
+    """The playfield with its lights, or a row of lights when nothing says where they are."""
+
+    def __init__(self, spool, box, places=None):
+        import numpy as np
+        from PIL import Image, ImageOps
+        self.np, self.box, self.states = np, box, spool.states
+        _x, _y, w, h = box
+        self.back = np.empty((h, w, 3), np.float32)
+        self.back[:] = _PANEL
+        k = 1.0
+        if places is None:
+            k = w / spool.base[0]
+            places = [(px * k, py * k) for px, py in spool.lamps]
+            if spool.art:
+                art = Image.open(spool.art).convert("RGB").resize((w, h), Image.LANCZOS)
+                if np.asarray(art.convert("L")).mean() > 140:       # line art on white: light lines on dark
+                    art = ImageOps.invert(art)
+                self.back += np.asarray(art, np.float32) * 0.38
+        self.places, self.k = places, k
+        self.scale = spool.glow * 1.6 / max(0.1, spool.radius)
+        self.sprites = {}
+        self.last, self.pic = None, self.back.astype(np.uint8)
+
+    def draw(self, tick):
+        np = self.np
+        row = self.states[tick]
+        if self.last is not None and np.array_equal(row, self.last):
+            return self.pic
+        self.last = row
+        pic, h, w = self.back.copy(), self.back.shape[0], self.back.shape[1]
+        for i in np.nonzero(row[:, 3])[0]:
+            if i >= len(self.places):
+                break
+            r, g, b, a, rad = (int(v) for v in row[i])
+            size = max(3, int(round(max(8, rad) / 8.0 * self.scale * self.k)))
+            sp = self.sprites.get(size)
+            if sp is None:
+                sp = self.sprites[size] = _sprite(size)
+            s = sp.shape[0] // 2
+            cx, cy = int(round(self.places[i][0])), int(round(self.places[i][1]))
+            x0, x1, y0, y1 = max(0, cx - s), min(w, cx + s + 1), max(0, cy - s), min(h, cy + s + 1)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            m = sp[y0 - cy + s:y1 - cy + s, x0 - cx + s:x1 - cx + s] * (a / 255.0)
+            pic[y0:y1, x0:x1] = pic[y0:y1, x0:x1] * (1 - 0.6 * m) + m * np.array((r, g, b), np.float32)
+        self.pic = np.clip(pic, 0, 255).astype(np.uint8)
+        return self.pic
+
+
+def grid(count, w, h):
+    """Places for *count* lights in rows that fill *w* x *h*, in the order the boards name them."""
+    if not count:
+        return []
+    cols = max(1, min(count, int(round((count * w / max(1, h)) ** 0.5))))
+    rows = -(-count // cols)
+    return [((i % cols + 0.5) * w / cols, (i // cols + 0.5) * h / rows) for i in range(count)]
+
+
+def _clock(s):
+    return "%d:%02d" % divmod(max(0, int(s)), 60)
+
+
+class Bar:
+    """What is written under the screen: the game, the player and the ball, the score, the time into the game."""
+
+    def __init__(self, box, title, words, players):
+        self.box, self.title, self.words, self.players = box, title, words, players
+        self.last, self.pic, self.fonts = None, None, {}
+
+    def _font(self, size, text):
+        key = (size, "" if text.isascii() else text)
+        if key not in self.fonts:
+            self.fonts[key] = font(size, "" if text.isascii() else text)
+        return self.fonts[key]
+
+    def _fit(self, d, text, size, width):
+        while size > 18 and d.textlength(text, font=self._font(size, text)) > width:
+            size -= 4
+        return self._font(size, text)
+
+    def draw(self, player, ball, score, secs):
+        import numpy as np
+        from PIL import Image, ImageDraw
+        now = (player, ball, score, int(secs))
+        if now == self.last:
+            return self.pic
+        self.last = now
+        _x, _y, w, h = self.box
+        im = Image.new("RGB", (w, h), _BG)
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((0, 0, w - 1, h - 1), 18, fill=_PANEL)
+        d.rounded_rectangle((0, 0, 9, h - 1), 4, fill=_ACCENT)
+        pad, half = 40, int(w * 0.46)
+        top, low = int(h * 0.33), int(h * 0.72)
+        d.text((pad, top), self.title, font=self._fit(d, self.title, 46, half - pad), fill=_INK, anchor="lm")
+        who = "%s %d" % (self.words["ball"], ball)
+        if self.players > 1:
+            who = "%s %d  ·  %s" % (self.words["player"], player, who)
+        f = self._fit(d, who, 36, half - pad - 130)
+        d.text((pad, low), who, font=f, fill=_ACCENT, anchor="lm")
+        d.text((pad + d.textlength(who, font=f) + 28, low), _clock(secs), font=self._font(36, ""), fill=_MUTED,
+               anchor="lm")
+        text = "{:,}".format(score)
+        d.text((w - pad, h // 2), text, font=self._fit(d, text, 104, w - half - pad), fill=_INK, anchor="rm")
+        self.pic = np.asarray(im)
+        return self.pic
+
+
+def _level(src, dst):
+    """*src*'s sound at a loudness that suits a video, faded at both ends. False when it is silent."""
+    import numpy as np
+    with wave.open(src, "rb") as w:
+        ch, rate = w.getnchannels(), w.getframerate()
+        x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32).reshape(-1, ch) / 32768.0
+    peak = float(np.abs(x).max()) if len(x) else 0.0
+    if peak < 0.001:
+        return False
+    x = x * min(0.89 / peak, 6.0)
+    n = min(len(x) // 4, int(0.4 * rate))
+    if n:
+        ramp = np.linspace(0, 1, n, dtype=np.float32)[:, None]
+        x[:n] *= ramp
+        x[-n:] *= ramp[::-1]
+    with wave.open(dst, "wb") as w:
+        w.setnchannels(ch), w.setsampwidth(2), w.setframerate(rate)
+        w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+    return True
+
+
+def _pictures(sp, board, title, words, start_ms):
+    import numpy as np
+    from .audio import _CREATE_FLAGS, find_ffmpeg
+    placed = bool(sp.lamps and sp.base[0] and sp.states is not None)
+    screen, pf, bar_box = layout(sp.size, sp.base if placed else None)
+    canvas = np.empty((HEIGHT, WIDTH, 3), np.uint8)
+    canvas[:] = _BG
+    panel = None
+    if placed:
+        panel = LightPanel(sp, pf)
+    elif sp.states is not None:
+        x, y, w, h = bar_box                            # nothing says where the lights are: rows of them by the score
+        gw = int(w * 0.34)
+        bar_box, pf = (x, y, w - gw - GAP, h), (x + w - gw, y, gw, h)
+        panel = LightPanel(sp, pf, grid(sp.states.shape[1], gw, h))
+        panel.k = min(1.0, (gw * h / max(1, sp.states.shape[1])) ** 0.5 / 2 / (sp.radius * panel.scale) * 1.3)
+    bar = Bar(bar_box, title, words, board.players)
+    x, y, w, h = screen
+    cmd = [find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-i", sp.screen, "-vf",
+           "scale=%d:%d:flags=lanczos:in_color_matrix=bt709" % (w, h), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                            creationflags=_CREATE_FLAGS)
+    n, tick = 0, 0
+    try:
+        while True:
+            raw = proc.stdout.read(w * h * 3)
+            if len(raw) < w * h * 3:
+                break
+            t = n / sp.fps
+            canvas[y:y + h, x:x + w] = np.frombuffer(raw, np.uint8).reshape(h, w, 3)
+            if panel is not None:
+                while tick + 1 < len(sp.times) and sp.times[tick + 1] <= t:
+                    tick += 1
+                px, py, pw, ph = pf
+                canvas[py:py + ph, px:px + pw] = panel.draw(tick)
+            ms = sp.game_ms(t)
+            bx, by, bw, bh = bar.box
+            canvas[by:by + bh, bx:bx + bw] = bar.draw(*board.at(ms), (ms - start_ms) / 1000.0)
+            yield canvas
+            n += 1
+    finally:
+        proc.stdout.close()
+        proc.kill()
+        proc.wait()
+    if not n:
+        raise ClipError("The recorded picture could not be read.")
+
+
+#: what the bar says; the app hands its own language's
+WORDS = {"ball": "Ball", "player": "Player"}
+
+
+def compose(folder, game, out, title, words=None, cancel=None, progress=None):
+    """Draw the folder *folder* clipcap.py kept of a replay of *game* into the .mp4 *out*. *out* is only replaced by a
+    finished video. Returns {"seconds", "sound", "lights"}."""
+    say = progress or (lambda frac: None)
+    sp = read_spool(folder)
+    total = max(1, int(sp.seconds * sp.fps))
+
+    def each(i):
+        if cancel is not None and cancel():
+            raise Cancelled()
+        if i >= 0 and i % 15 == 0:
+            say(min(1.0, i / total))
+
+    work = pad_temp.mkdtemp(prefix="pad_clip_")
+    try:
+        wav = os.path.join(work, "sound.wav")
+        wav = wav if sp.sound and _level(sp.sound, wav) else ""
+        write_mp4(out, (WIDTH, HEIGHT), sp.fps,
+                  _pictures(sp, board_of(folder, game), title, dict(WORDS, **(words or {})), game.start_ms), wav,
+                  crf=19, each=each)
+    except PaintError as e:
+        raise ClipError(str(e))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    say(1.0)
+    return {"seconds": sp.seconds, "sound": bool(wav), "lights": sp.states is not None}

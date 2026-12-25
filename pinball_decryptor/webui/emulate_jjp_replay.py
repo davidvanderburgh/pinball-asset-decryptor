@@ -24,6 +24,7 @@ from ..core import rigslot
 from ..plugins.jjp import custom_modes as CM
 from . import emulate_jjp_core as jjp
 from . import rig as _rig
+from .emulate_clip import ClipMixin
 from .emulate_replay import SHOW_LINES, report
 from .tabs.base import rpc
 
@@ -76,7 +77,7 @@ def jjp_report(rec, out):
     return report(rec, out, trace_name="pad_input_trace.log", mode_name="jjpmodes.log", convert=MRP.jjp_mode_log)
 
 
-class JJPReplayMixin:
+class JJPReplayMixin(ClipMixin):
     """The card's RPCs on the Emulate JJP tab. Needs its ``set``, ``window``, ``_post``, ``_log``, ``_busy``,
     ``_last_up``, ``iso_path``, ``_attach_dongle``, ``_set_go`` and ``_release``."""
 
@@ -86,6 +87,7 @@ class JJPReplayMixin:
         self._mr_proc = None
         self._mr_paths = None
         self._mr_stop = False
+        self._clip_init()
         self._mr_push()
 
     def _mr_push(self, **kw):
@@ -100,7 +102,7 @@ class JJPReplayMixin:
         if not path:
             return ""
         path = os.path.normpath(path)
-        self._mr_push(zip=path, games=[], sel=None, why="Reading the logs…", isos=[], iso="", report=None,
+        self._mr_push(zip=path, games=[], sel=None, clip=None, why="Reading the logs…", isos=[], iso="", report=None,
                       busy=True)
 
         def work():
@@ -137,6 +139,7 @@ class JJPReplayMixin:
         g = self._mr_game()
         if g is None:
             return False
+        self._clip_offer(g)
         isos = MRP.jjp_iso_candidates(self._mr_logs, g, iso_folders(self.iso_path()))
         why = "" if isos else ("Pick the %s %s ISO under Game ISO first. The replay runs the game the machine ran."
                                % (g.title, g.version))
@@ -156,6 +159,16 @@ class JJPReplayMixin:
 
     @rpc
     def mreplay_start(self):
+        return False if self._clip_busy() else self._mr_begin()
+
+    def _clip_begin(self, cut):
+        return self._mr_begin()
+
+    def _clip_halt(self):
+        self._mr_stop = True
+        self._mr_ctl("stop")
+
+    def _mr_begin(self):
         g = self._mr_game()
         iso = self._mr["iso"]
         if g is None or not iso or self._mr_running():
@@ -217,7 +230,7 @@ class JJPReplayMixin:
             folder = mode_folder(iso)
             MRP.build_jjp_recording(self._mr_logs, g, paths["rec"], _rig.wsl_path(iso),
                                     modes=(_rig.wsl_path(runtime), _rig.wsl_path(folder) if folder else ""))
-            if self._mr_stop:
+            if self._mr_stop or self._clip_cancel.is_set():
                 rc = 5
                 return
             self._mr_line("Attaching the security key…")
@@ -246,6 +259,7 @@ class JJPReplayMixin:
     def _mr_popen(self, paths):
         """jjpreplayrun.sh as root on the rig, its output piped."""
         cmd = jjp.rig_cmd_root("jjpreplayrun.sh", _rig.wsl_path(paths["rec"]), _rig.wsl_path(paths["out"]),
+                               *(["--clip", self._clip_arg()] if self._clip_arg() else []),
                                env=["PAD_LABEL=PAD-replay"] + rigslot.board_env() + rigslot.quiet_env())
         return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 creationflags=_rig.CREATE_FLAGS)
@@ -267,6 +281,8 @@ class JJPReplayMixin:
         if phase == "feeding":
             kw["state"] = "running"
         self._mr_line(PHASES.get(phase, phase or "Starting…"), **kw)
+        if phase == "feeding":
+            self._post(lambda: self._clip_at(kw["at"]))
 
     def _mr_ended(self, rc, why, paths):
         self._busy = False
@@ -278,6 +294,10 @@ class JJPReplayMixin:
             run["line"] = why
         elif rc is not None and rc != 0:
             run["line"] = ENDS.get(rc, "The replay ended early (code %s). Its log is in %s." % (rc, paths["out"]))
+        if self._clip_arg():                                 # PAD-2469: this one was for a video
+            self._mr_push(run=None)
+            self._clip_replayed(ok, paths["out"], run["line"])
+            return
         self._mr_push(run=run)
         if rc not in (0, 5) and not os.path.isfile(os.path.join(paths["out"], "pad_input_trace.log")):
             return

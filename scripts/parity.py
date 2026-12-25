@@ -350,7 +350,6 @@ NOT_YET = []
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [
     ("Modes", _OTHERS, "PAD-2369", "some of the blocks of the Blocks editor"),
-    ("Modes", ["AP"], "PAD-2375", "Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge"),
     ("Practice mode", ["Spike 3"], "PAD-2379", "it is not on every title yet"),
     ("Play Statistics", ["Spike 2", "Spike 3"], "PAD-2394", "numbers for each player"),
     ("Share reel", _OTHERS + ["Pedretti", "Spike 3"], "PAD-2407", "a check on real games of these makers"),
@@ -383,9 +382,10 @@ CANT = [
     ("Save card as image", {"BoF", "PB"},
      "the game is on a drive built into the machine's computer, not on a card you can pull and copy"),
     ("Expression Lights", {"AP", "DP"},
-     "Houdini and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
+     "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
     ("Random clips", {"AP"},
-     "Houdini draws its animations from pictures, so there is no clip to swap"),
+     "Houdini, Oktoberfest and Valhalla draw their animations from pictures, and the newer games play clips in a "
+     "separate video player that opens each file by itself (PAD-2375)"),
     ("Save card as image", {"AP", "Pedretti"},
      "the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy"),
     ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},

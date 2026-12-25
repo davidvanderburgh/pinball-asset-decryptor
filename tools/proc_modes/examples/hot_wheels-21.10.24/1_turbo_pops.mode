@@ -1,0 +1,15 @@
+# Turbo Pops - a starter mode: the left spinner starts it, the three pops score it
+name = Turbo Pops
+title = TURBO POPS
+start = leftSpinner
+shots = leftPop rightPop bottomPop
+points = 25000
+seconds = 20
+complete = 3
+complete_points = 250000
+sound_start = gorilla_intro_fanfare
+sound_shot = cobra_shot_made.1.fx
+sound_complete = legend_super_jackpot_fanfare
+font_title = hw_black
+font_value = hw_bold
+font_timer = hw

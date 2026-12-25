@@ -12,7 +12,7 @@
 # The P-ROC module is ours (py/pinproc.py), not pypinproc.
 set -eu
 . "$(dirname "$0")/appath.sh"
-[ -f "$AP_PY/.ready" ] && { echo "setup.sh: $AP_PY ready"; exit 0; }
+ap_ready && { echo "setup.sh: $AP_PY ready"; exit 0; }
 mkdir -p "$AP_ROOT"
 MM=$AP_ROOT/bin/micromamba
 if [ ! -x "$MM" ]; then

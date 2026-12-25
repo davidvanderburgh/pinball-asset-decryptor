@@ -124,14 +124,15 @@ def test_port_and_starter_modes(mk):
     assert problems == [] and [m["name"] for m in modes] == ["Pop Rush", "Sling Spell"]
 
 
-def test_apiav_titles_refuse_screen_keys(mk, tmp_path):
+def test_apiav_titles_take_a_font_and_refuse_a_duck(mk, tmp_path):
     port = dict(mk.load_port(LABEL), screen="apiav")
     d = tmp_path / "m"
     d.mkdir()
     (d / "title.cfg").write_text("game = houdini\n")
-    (d / "1_a.mode").write_text("name = A\nstart = spinner\nshots = leftPop\npoints = 1000\nfont_title = medhd\n")
+    (d / "1_a.mode").write_text("name = A\nstart = spinner\nshots = leftPop\npoints = 1000\nfont_title = medhd\n"
+                               "music_duck = 50\n")
     _m, problems = mk.check(str(d), port)
-    assert any("font_title" in p for p in problems)
+    assert any("music_duck" in p for p in problems) and not any("font_title" in p for p in problems)
 
 
 def _stock(tmp_path, mk):

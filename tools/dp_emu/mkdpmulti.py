@@ -54,7 +54,8 @@ MODES_RUNTIME = (("padvm_proc.py", "padvm/padvm_proc.py"), ("padmodes_dp.py", "p
                  ("padmodes_proc.py", "spooky_emu/modes/proc/padmodes_proc.py"),
                  ("padvideo_proc.py", "spooky_emu/modes/proc/padvideo_proc.py"),
                  ("padblocks_proc.py", "spooky_emu/modes/proc/padblocks_proc.py"),
-                 ("padmix_proc.py", "spooky_emu/modes/proc/padmix_proc.py"))
+                 ("padmix_proc.py", "spooky_emu/modes/proc/padmix_proc.py"),
+                 ("padapiav.py", "spooky_emu/modes/proc/padapiav.py"))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 SPIKE2_EMU = os.path.join(REPO_ROOT, "tools", "spike2_emu")
 BOF_EMU = os.path.join(REPO_ROOT, "tools", "bof_emu")

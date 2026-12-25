@@ -181,6 +181,8 @@ class Mix(object):
         if sc is self.sc:
             return self.back
         self.sc, self.back, self.dip, self.owner, self.down = sc, None, None, {}, {}
+        if getattr(snd, "pad_apiav", False) or type(sc).__module__ == "ApiLib.avController":
+            return None             # PAD-2375: apiav plays the sounds, and padapiav.py holds the game's back
         mod = sys.modules.get(type(sc).__module__)
         if hasattr(mod, "Mix_Volume") and hasattr(sc, "channels"):
             self.back = _Sdl(mod, sc)
@@ -415,6 +417,8 @@ class Mix(object):
             t = getattr(self.rt.game, "trough", None)
             n = getattr(t, "plunge_coilname", None)
             self.lane_coil = self._named("coils", (n,)) if n else None
+            if self.lane_coil is None and hasattr(getattr(t, "autolaunch_coil", None), "pulse"):
+                self.lane_coil = t.autolaunch_coil          # PAD-2375: ApiLib's TroughController ("autoFire")
             if self.lane_coil is None:
                 try:
                     items = list(getattr(self.rt.game, "coils", None) or ())

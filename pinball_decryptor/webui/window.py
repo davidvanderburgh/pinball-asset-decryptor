@@ -103,6 +103,8 @@ class WebWindow:
         self.current_mfr = None
         self._vars = {}                     # (ns, key) -> Var
         self._running = False
+        self._run_ended = 0.0
+        self._bar_after_task = None
         self._run_mode = None
         self._borrowed_row = None
         self._start_time = None
@@ -938,12 +940,17 @@ class WebWindow:
         if self._running:
             return
         if busy:
+            f = self._footer()
+            if not f.get("task"):
+                # the check of the card that follows an Extract by itself must give the finished run its full bar back
+                self._bar_after_task = 100 if f.get("pct") == 100 and time.time() - self._run_ended < 5 else None
             self._set_footer(task=True, busy=True, pct=None,
                              started=time.time(),
                              status=str(status or "Working…"))
         else:
-            self._set_footer(task=False, busy=False, pct=None, started=None,
+            self._set_footer(task=False, busy=False, pct=self._bar_after_task, started=None,
                              status=str(status or "Ready"))
+            self._bar_after_task = None
 
     def set_cancelling(self):
         self.ctx.store.set("shell", cancelling=True)
@@ -961,6 +968,7 @@ class WebWindow:
                              started=self._start_time, task=False, card=None,
                              step_no=None, step_of=None, step_label="", step_pct=None)
         else:
+            self._run_ended = time.time()
             self._start_time = None
             self._borrowed_row = None
             self.ctx.store.set("shell", running=False, run_mode=None,

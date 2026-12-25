@@ -426,7 +426,7 @@ class TblWritePipeline(BasePipeline):
         out = os.path.splitext(self.output_zip)[0] + " modes"
         scratch = pad_temp.mkdtemp(prefix="pad_dp_modes_")
         try:
-            mod.mk().build(self.original_zip, staged_modes.pack_folder(mod, label, scratch), out, mod.load_port(label),
+            mod.mk().build(self.original_zip, staged_modes.pack_folder(mod, label, scratch, log=self._log), out, mod.load_port(label),
                            lambda m: self._log("  " + m, "info"))
         except Exception as e:                          # noqa: BLE001 - the update itself is fine
             said = "Your custom modes were left out. Open the Modes tab and fix this first: %s" % e

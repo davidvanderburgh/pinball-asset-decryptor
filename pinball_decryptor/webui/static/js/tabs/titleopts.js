@@ -1,0 +1,38 @@
+// Play options (PAD-2370) for the makers whose modes live in the title's mode folder: Jersey Jack, Spooky, Pinball
+// Brothers, Barrels of Fun, American Pinball and Dutch Pinball. One card an option: what it does, its tick, and what
+// it starts at. Python half: webui/tabs/titleopts.py (core/title_options.py holds the options). Stern's is playopts.js.
+import { html, PageHead, Card, Check, Note, Empty, call } from "../core/ui.js";
+import { useNs } from "../core/store.js";
+import { Starting, hasStarting } from "../core/title_options.js";
+
+export const css = true;
+
+function Option({ o }) {
+  const put = (v) => call("titleopts.set_option", o.key, v);
+  return html`<${Card} cls="to-opt" title=${o.name}>
+    <p class="to-does">${o.does}</p>
+    <${Check} checked=${o.on} wrap label=${o.name} onChange=${(v) => put(v ? o.ticked : "")} />
+    ${o.on && hasStarting(o.key) ? html`<div class="to-start"><span class="lbl">${o.rows ? "Starts at" : "Set to"}</span>
+      <${Starting} k=${o.key} value=${o.value} put=${put} /></div>` : null}
+    ${o.rows ? html`<span class="small muted">On the machine's settings page: ${o.rows}.${o.starts ? ` ${o.starts} by default.` : ""}</span>` : null}
+    ${o.note ? html`<span class="small err-ink">${o.note}</span>` : null}
+    ${o.problem ? html`<span class="small err-ink">title.cfg says "${o.value}": ${o.problem}. Pick a value here to fix it.</span>` : null}
+  <//>`;
+}
+
+export default function TitleOptions() {
+  const s = useNs("titleopts");
+  if (!s.label) {
+    return html`<div class="page to-page"><${PageHead} title="Play options" sub=${s.intro} />
+      <${Empty} icon="gear" title="No game picked">${s.none_why}<//>
+      ${s.error ? html`<${Note} kind="error">${s.error}<//>` : null}</div>`;
+  }
+  return html`<div class="page to-page">
+    <${PageHead} title="Play options" sub=${s.intro} />
+    ${s.error ? html`<${Note} kind="error">${s.error}<//>` : null}
+    <${Note}>${s.has_page
+      ? "The operator can change these at the machine. A value saved there stays, even if you change where it starts here."
+      : "This game has no settings page for them, so they stay as you set them here until you update the machine again."}<//>
+    <div class="to-grid">${(s.options || []).map((o) => html`<${Option} key=${o.key} o=${o} />`)}</div>
+  </div>`;
+}

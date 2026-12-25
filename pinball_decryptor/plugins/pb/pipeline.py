@@ -302,7 +302,7 @@ class WritePipeline(BasePipeline):
                     with open(path, "rb") as f:
                         progs[prog] = f.read()
             vm, upd = os.path.join(tmp, "vm"), os.path.join(tmp, "pbmodes.upd")
-            cfg = CM.stage(label, vm, folder=staged_modes.pack_folder(CM, label, tmp))
+            cfg = CM.stage(label, vm, folder=staged_modes.pack_folder(CM, label, tmp, log=self._log))
             CM.retarget(cfg, stock, progs.get("pinprog", stock))
             if CM.is_fast(label):
                 PV.write_fast_update(vm, self.original_upd, upd, progs=progs)

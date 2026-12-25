@@ -2067,6 +2067,38 @@ HELP_CONTENT = {
             "declares are shown too, and are changed in its code.",
         ]),
     ],
+    # PAD-2370: the same two tabs on the makers whose modes live in the title's mode folder
+    "Service Menu Page": [
+        ("What it's for", [
+            "Picks the rows on the settings page your custom modes add to the machine. The game's own service menu "
+            "stays as it is.",
+            "To open the page at the machine, hold both flipper buttons for 5 seconds with no game on. The left "
+            "flipper goes to the next row, the right flipper changes it, and both together save and close. It also "
+            "closes after 20 seconds with no button pressed.",
+        ]),
+        ("The preview", [
+            "Shows the page as this game draws it, one row at a time. **Left flipper** and **Right flipper** work it "
+            "like the real buttons. Nothing you do on the preview is saved.",
+        ]),
+        ("The rows", [
+            "Tick a row to put it on the page and pick what it starts at. A value the operator has saved at the "
+            "machine stays, even if you change where the row starts.",
+            "**Saved Progress** and **Music Mode** appear by themselves when your modes use them.",
+        ]),
+    ],
+    "Play Options Title": [
+        ("What it's for", [
+            "Ways to play that go on the machine with your custom modes: handicaps, custom mode difficulty, co-op, "
+            "competition games, practice, timers that wait, color blind inserts and spoken scores. Each game shows "
+            "the ones it can do. All are off until you tick them.",
+        ]),
+        ("What the operator sees", [
+            "Each option you tick adds its rows to the machine's settings page, so the operator can change it later. "
+            "A value saved at the machine stays, even if you change where it starts here.",
+            "Spooky's Rob Zombie, Jetsons and Domino's have no settings page. Their options stay as you set them "
+            "here.",
+        ]),
+    ],
     # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)
     "Start Menu": [
         ("Play", [

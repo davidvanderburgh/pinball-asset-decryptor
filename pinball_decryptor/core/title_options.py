@@ -1,0 +1,85 @@
+"""The play options a title's ``title.cfg`` holds, as data (PAD-2370): one entry an option, for the Play options and
+Service menu tabs of every maker that keeps its modes in a title's mode folder.
+
+Each option puts rows on the machine's own menu page and is read by the maker's mode runtime. An empty value is off:
+the key is left out of the file. The values' grammar is tools/jjp_emu/mkjjpmodes.py's (its ``parse_*``), handed in as
+*MJ*; nothing here reads them a second way."""
+
+#: key -> name, what it does, what the operator's row starts at ("" = the option's own value sets it), its rows
+OPTIONS = (
+    {"key": "handicap", "name": "Handicap", "rows": "Player 1 to 4 Handicap",
+     "does": "Makes custom modes easier or harder for each player, so players of different skill can compete. "
+             "Plus is easier, minus is harder."},
+    {"key": "difficulty", "name": "Custom mode difficulty", "rows": "Custom Mode Difficulty",
+     "does": "Makes every custom mode easier or harder for all players: more or less time, and fewer or more shots "
+             "to finish."},
+    {"key": "coop", "name": "Co-op play", "rows": "Co-op Play",
+     "does": "Lets 2 to 4 players play one game as a team, or as two teams (players 1 and 3 against 2 and 4). They "
+             "share custom mode progress, and the team's score shows at each ball."},
+    {"key": "competition", "name": "Prolonged Competition", "rows": "Prolonged Competition", "starts": "Off",
+     "does": "Makes every game a fair competition game, with no handicap and no co-op. The operator turns it on at "
+             "the machine, and it lasts until the machine is switched off."},
+    {"key": "practice", "name": "Practice mode",
+     "rows": "Practice Mode, Practice Ball Save and Practice Auto Quit", "starts": "On",
+     "does": "Lets a player pick one mode before a game (hold both flippers) and play just that mode. Practice "
+             "scores stay off the high score tables."},
+    {"key": "idle_pause", "name": "Inactivity pauses timers", "rows": "Inactivity Pauses Timers", "starts": "On",
+     "does": "Holds the game's timers and hurry-ups when nobody hits a switch for 6 seconds. They run again when the "
+             "ball is played."},
+    {"key": "colour_blind", "name": "Color blind inserts", "rows": "Color Blind",
+     "does": "Recolors the lit inserts so players with red-green or blue-yellow color blindness can tell the shots "
+             "apart."},
+    {"key": "spoken_scores", "name": "Spoken scores", "rows": "Spoken Scores", "starts": "Off",
+     "does": "Says the player and their score at the end of each ball, in this computer's voice."},
+)
+KEYS = tuple(o["key"] for o in OPTIONS)
+#: what ticking an option's row writes
+TICKED = {"colour_blind": "red_green"}
+#: a title whose runtime has no settings page (pinHeck): the option is fixed when the update is made
+FIXED = {
+    "handicap": "Makes custom modes easier or harder for each player. Plus is easier, minus is harder.",
+    "coop": "Makes games of 2 to 4 players a team game: everyone together, or players 1 and 3 against 2 and 4.",
+}
+
+
+def problem(MJ, key, value):
+    """Why *value* is not one *key* takes, or "". The runtime's own reader decides."""
+    parse = {"handicap": MJ.parse_handicap, "difficulty": MJ.parse_difficulty, "coop": MJ.parse_coop,
+             "colour_blind": MJ.parse_colour_blind, "spoken_scores": MJ.parse_spoken}.get(key, MJ.parse_practice)
+    return parse(value or "")[0] or ""
+
+
+def is_on(MJ, key, value):
+    """Whether *value* turns *key* on (a value the runtime refuses does not)."""
+    if problem(MJ, key, value):
+        return False
+    return str(value or "").strip().lower() not in ("", "off", "no")
+
+
+def offered(MJ, form, title_cfg, page=True):
+    """The options a title takes, in this file's order: ``[{key, name, does, rows, starts, value, on, problem,
+    ticked}]``. *form*: the title.cfg keys its maker's runtime reads; *page*: whether its machine has the page."""
+    out = []
+    for o in OPTIONS:
+        k = o["key"]
+        if k not in form:
+            continue
+        v = str(title_cfg.get(k) or "").strip()
+        out.append({"key": k, "name": o["name"], "does": o["does"] if page else FIXED.get(k, o["does"]),
+                    "rows": o["rows"] if page else "", "starts": o.get("starts", ""), "value": v,
+                    "on": is_on(MJ, k, v), "problem": problem(MJ, k, v), "ticked": TICKED.get(k, "on")})
+    return out
+
+
+def put(MJ, form, title_cfg, key, value):
+    """*title_cfg* with *key* set to *value* ("" = off). ValueError for a key the title does not take or a value the
+    runtime refuses, so a bad one never reaches the file."""
+    if key not in KEYS or key not in form:
+        raise ValueError("this game does not take %s" % key)
+    value = str(value or "").strip()
+    bad = problem(MJ, key, value)
+    if bad:
+        raise ValueError("%s %s" % (key, bad))
+    out = dict(title_cfg)
+    out[key] = value if is_on(MJ, key, value) else ""
+    return out

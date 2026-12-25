@@ -336,8 +336,6 @@ _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside 
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
     "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],
-    "Service Menu": [("PAD-2370", ["Spooky", "PB"] + _PROC)],
-    "Play Options": [("PAD-2370", _OTHERS)],
     "Start Menu": [("PAD-2372", ["JJP", "Spooky", "PB"])],
     "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],

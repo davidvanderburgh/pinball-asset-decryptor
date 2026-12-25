@@ -69,8 +69,8 @@ def test_amh_entries_have_every_link_key(stem):
     for k in H.LINK_KEYS:
         assert k in t, k
         if t[k] is None:
-            # only AMH's text has nothing to show or hide
-            assert (k, t["text_abi"]) == ("text_show", "amh")
+            # AMH's text has nothing to show or hide, and Rob Zombie has no operator's plunger strength (PAD-2367)
+            assert (k, t["text_abi"]) == ("text_show", "amh") or (k, stem) == ("plunge_power", "RZO_V026")
     assert t["video_abi"] == t["text_abi"] == "amh"
     assert t["free_flash"] % 0x10000 == 0 and t["free_flash"] >= H.FLASH + t["size"]
     assert H.FLASH + t["size"] <= t["free_flash"] < H.FLASH + H.FLASH_SIZE

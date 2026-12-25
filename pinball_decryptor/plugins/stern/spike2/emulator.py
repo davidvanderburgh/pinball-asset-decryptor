@@ -1779,10 +1779,16 @@ class Spike2Emu:
             self.extra[self.FIND_BL] = at_find
         self.extra[self.BANDLOOP] = at_bl
         self.extra[self.BANDOBJ] = at_bd
+        # PAD-2451: the last record's build returns to call()'s sentinel, and
+        # nothing stopped it there: it ran on through four million empty words,
+        # a page fault every 1024 of them (33 s of a 33.4 s bank walk).
+        self.extra[RET_SENTINEL] = lambda eng: eng.mu.emu_stop()
         try:
             mu.emu_start(self.BANDLOOP, 0, count=limit)
         except UcError:
             pass
+        finally:
+            self.extra.pop(RET_SENTINEL, None)
         if find_skip:
             self.extra.pop(self.FIND_BL, None)
         self.extra.pop(self.BANDLOOP, None)

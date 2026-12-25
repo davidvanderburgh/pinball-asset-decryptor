@@ -299,7 +299,7 @@ CORE_ROWS = [
     ("Longer replacement sounds", _longer_sounds),
     # pictures and videos
     ("Before and after wipe", _cap("replace_image", "replace_video")),
-    ("Animated pictures", _cap("scenes")),
+    ("Animated pictures", _cap("animated_pictures")),
     ("Video quality report", _cap("video_quality_report")),
     ("Video source search", _cap("video_source_search")),
     ("Random clips", _random_clips),

@@ -74,7 +74,7 @@ def extra(page, url, ns, maker, out):
     film = os.environ.get("PAD_SHOT_FILM")
     if film:
         webui_shot.api(url, "modes.%s_film_open" % ns, "sound" if maker == "dp" else "clip")
-        webui_shot.api(url, "modes.film_probe", {"film": film, "start": "0:01", "length": "4"})
+        webui_shot.api(url, "modes.film_probe", dict(webui_shot.state(url)["modes"]["film"], film=film, start="0:01", length="4"))
         page.wait_for_timeout(1500)
         page.get_by_role("button", name="Preview the start").click()
         page.wait_for_timeout(2500)
@@ -83,7 +83,7 @@ def extra(page, url, ns, maker, out):
         page.wait_for_timeout(500)
     webui_shot.api(url, "modes.%s_copy_open" % ns)
     shot("copy-pick")
-    games = webui_shot.api(url, "modes.%s_copy_games" % ns) or []
+    games = webui_shot.state(url)["modes"]["share"]["copy"]["games"]
     to = next((g["value"] for g in games if g["value"].startswith("spooky_modes/" if maker != "spooky" else "jjp_modes/")), "")
     webui_shot.api(url, "modes.%s_copy_to" % ns, to)
     page.wait_for_selector("[data-share-result]", timeout=60000)

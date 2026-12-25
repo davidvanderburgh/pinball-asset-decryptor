@@ -1784,6 +1784,7 @@ static void pl_tick(int in_game)
                 if (PL.opening) PL.opening = 0;
                 else pl_close("both flippers");
                 PL.chord = 0;
+                break;                                            /* both let go in one tick: the second is no press */
             }
             continue;
         }
@@ -1996,6 +1997,7 @@ static void pr_menu_tick(int in_game)
                     say("modes: practice: both flippers: %s, on %s", ml_heading("PRACTICE"), ml_label(PR.sel, "NORMAL GAME"));
                     pr_show();
                 }
+                break;                                            /* both let go in one tick: the second is no press */
             }
             continue;
         }

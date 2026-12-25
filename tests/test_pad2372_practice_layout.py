@@ -124,6 +124,32 @@ def test_the_c_runtimes(tmp_path):
 
 
 # ---------------------------------------------------------------- the P-ROC runtime (also Python 2.7 on the machines)
+def test_pinball_brothers_whole_runtime(tmp_path):
+    """The PB runtime itself, its flipper switches on a made-up clock: the walk, the countdown, and both flippers let
+    go in one tick, which must not count as a press as well."""
+    cc = shutil.which("gcc")
+    if not cc or not sys.platform.startswith("linux"):
+        pytest.skip("no gcc here (runs under WSL)")
+    exe = str(tmp_path / "pb")
+    vm = tmp_path / "vm"
+    vm.mkdir()
+    (vm / "padmodes.cfg").write_text("\n".join([
+        "pbuttons 77 78", "practice 1", "pcount 45", "prgame m 460d60 ENCORE", "prgame m 460d70 HUNTER",
+        "prow 0 game HUNTER | LAST SHALL BE FIRST", "prow 0 folder | MY FOLDER", "prow 1 game ENCORE", "prow 0 hide mode 1_quiet",
+        "mode", "file 1_quiet", "title QUIET"]) + "\n")
+    eng = os.path.join(ROOT, "pinball_decryptor", "core", "video_mode", "engine")
+    subprocess.run([cc, "-O1", "-w", "-I", eng, "-o", exe, os.path.join(ROOT, "scripts", "proof_pad2372_pb.c"),
+                    os.path.join(eng, "vm_engine.c"), os.path.join(eng, "vm_host.c"), "-ldl", "-lpthread", "-lm"],
+                   check=True)
+    out = subprocess.run([exe], env=dict(os.environ, PADVM_DIR=str(vm)), cwd=str(tmp_path), check=True,
+                         stdout=subprocess.PIPE, universal_newlines=True, timeout=60).stdout.splitlines()
+    assert "closed after 45 s" in out, out
+    seen = [x.split("|")[-1].strip() for x in out if x.startswith("root")]
+    assert seen == ["NORMAL GAME", "LAST SHALL BE FIRST", "MY FOLDER >"]
+    assert [x.split("|")[-1].strip() for x in out if x.startswith("both")] == ["ENCORE", "MY FOLDER >"], out
+    assert out[-1] == "Start plays: ENCORE"
+
+
 def test_the_proc_runtime():
     sys.path.insert(0, os.path.join(ROOT, "tools", "spooky_emu", "modes", "proc"))
     import padmodes_proc as PM

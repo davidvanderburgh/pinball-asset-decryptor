@@ -632,7 +632,7 @@ is the usual one.
 `depth` is 0 to 4: a line belongs to the nearest folder above it with a smaller depth. The kinds:
 
 - `folder`: a folder. It needs a name.
-- `mode <id>`: one of our modes. The id is its .mode file's name without the number in front.
+- `mode <id>`: one of our modes. The id is its .mode file's name, without `.mode`.
 - `type <id>`: one of a Jersey Jack game's game types.
 - `game <name>`: one of the game's own modes, by the name the machine's menu shows.
 - `games`: all of the game's own modes that have no line of their own.
@@ -642,10 +642,10 @@ characters, without `#` or `|`. The menu reads up to 128 rows.
 
 ```
 practice_count = 45
-practice_row = 0 mode kaiju_rush | Kaiju Rush
+practice_row = 0 mode 1_kaiju_rush | Kaiju Rush
 practice_row = 0 folder | Multiballs
-practice_row = 1 mode big_multiball
-practice_row = 0 hide mode test_shots
+practice_row = 1 mode 2_big_multiball
+practice_row = 0 hide mode 3_test_shots
 practice_row = 0 games
 ```
 

@@ -147,6 +147,16 @@ rewire_lamps_later() {
     setsid bash "$HERE/jjpsw_launch.sh" --rewire-lamps >>$JJP_LOG_DIR/jjp_ui.log 2>&1 </dev/null &
 }
 
+# Keep a copy of $DUMP under the title's own name, for every rig slot.  $DUMP is
+# whichever title ran LAST, and the rest seed before a boot needs this title's
+# (PAD-2518: seed_rest.py, jjpslot.saved_devices_json).
+save_title_dump() {
+    local to="${JJP_SAVED_DUMPS_DIR:-/var/tmp}/jjp_devices.$1.json"
+    dump_is_this_title "$DUMP" "$1" || return 0
+    cp -f "$DUMP" "$to.$$" 2>/dev/null && chmod 644 "$to.$$" && mv -f "$to.$$" "$to"
+    rm -f "$to.$$"
+}
+
 # Read the RUNNING game's tables into $DUMP.  0 = they are there (full, or
 # sparse but this title's); otherwise the reason is printed and returned.
 read_tables() {
@@ -173,6 +183,7 @@ read_tables() {
     title=$(jjp_title)
     if [ "$ok" = "1" ]; then
         mv -f "$tmp" "$DUMP"
+        save_title_dump "$title"
         lamps_unwired "$DUMP" && rewire_lamps_later
         return 0
     fi

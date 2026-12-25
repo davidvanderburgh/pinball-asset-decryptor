@@ -149,11 +149,10 @@ PYEOF
 # Lay the machine down at rest BEFORE the game reads its first frame.  The game
 # latches its ball count at power-up and the trough is inverted optos, so a bare
 # idle frame reads as an empty/jammed trough and the game never starts.  Uses
-# the cached device dump for the inverted set (a first-ever boot has none and is
-# a no-op; the dump that run writes makes the next boot correct).  See
-# seed_rest.py.
+# this title's cached device dump for the inverted set; the slot's own dump can
+# be another title's (PAD-2518).  See seed_rest.py.
 step "seed rest state"
-python3 "$HERE/seed_rest.py" "${JJP_DEVICES_JSON:-/var/tmp/jjp_devices.json}" \
+python3 "$HERE/seed_rest.py" "${JJP_DEVICES_JSON:-/var/tmp/jjp_devices.json}" --title "$(jjp_title)" \
     || echo "watch.sh: rest seed skipped"
 
 # A MULTI-BOOT image shows its boot menu before any game exists, and the menu is
@@ -244,7 +243,15 @@ fi
 # the next boot's rest seed and jjppoke.py both read it (PAD-1335).
 if [ "${PAD_HIDDEN:-0}" = "1" ]; then
     step "device tables (hidden run)"
-    bash "$HERE/jjpsw_launch.sh" --dump-only || echo "watch.sh: device tables not refreshed"
+    if bash "$HERE/jjpsw_launch.sh" --dump-only; then
+        # The boot's rest seed may have come from another title's map, which
+        # leaves beams reading "ball there" (PAD-2518).  No ball is in play yet;
+        # a visible run's page does this itself when it opens.
+        python3 "$HERE/seed_rest.py" "${JJP_DEVICES_JSON:-/var/tmp/jjp_devices.json}" \
+            --title "$(jjp_title)" --settle || echo "watch.sh: rest state not settled"
+    else
+        echo "watch.sh: device tables not refreshed"
+    fi
 elif [ "${JJP_NO_MATRIX:-0}" != "1" ]; then
     step "switch matrix"
     bash "$HERE/jjpsw_launch.sh" || echo "watch.sh: switch matrix did not open"

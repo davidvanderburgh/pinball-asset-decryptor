@@ -15350,5 +15350,17 @@
 "Windows gives rumble to Xbox controllers only, so this one plays without it.": "Windows solo da vibración a los mandos de Xbox, así que este funciona sin ella.",
 "X (Square)": "X (Cuadrado)",
 "Xbox controller": "Mando de Xbox",
-"Y (Triangle)": "Y (Triángulo)"
+"Y (Triangle)": "Y (Triángulo)",
+"Player names": "Nombres de los jugadores",
+"Save the names": "Guardar los nombres",
+"The names could not be saved.": "No se pudieron guardar los nombres.",
+"The machine shows and says each name when that player's turn starts.": "La máquina muestra y dice cada nombre cuando empieza el turno de ese jugador.",
+"No names are typed on the phone page yet.": "Todavía no hay nombres escritos en la página del móvil.",
+"Everyone typed on the phone page is on the list already.": "Todos los nombres escritos en la página del móvil ya están en la lista.",
+"No machine has sent anything to the app yet. The names show on the machine once it sends its scores here.": "Ninguna máquina ha enviado nada a la aplicación todavía. Los nombres aparecen en la máquina cuando envía aquí sus puntuaciones.",
+"This machine can't show names yet. In the app, choose Send scores here on the Phone page, then write the card or send the modes again.": "Esta máquina todavía no puede mostrar nombres. En la aplicación, elige Enviar las puntuaciones aquí en la Página del móvil y luego vuelve a escribir la tarjeta o a enviar los modos.",
+"League night filled in the names for this match.": "La noche de liga puso los nombres de esta partida.",
+"This computer has no voice for these names, so the machine only shows them.": "Este ordenador no tiene voz para estos nombres, así que la máquina solo los muestra.",
+"Add the names from the phone": "Añadir los nombres del móvil",
+"Adds {}.": "Añade {}."
 }

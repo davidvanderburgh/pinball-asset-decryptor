@@ -35,10 +35,12 @@ function AddLine({ label, hint, title, onAdd }) {
 }
 
 function Players({ g }) {
-  const setup = g.state === "setup", players = g.players || [];
+  const setup = g.state === "setup", players = g.players || [], phoneNames = g.phone_names || [];
   return html`<${Card} cls="net-opt" title="Players" extra=${html`<span class="muted small">${count(players.filter((p) => !p.out).length, "1 player", "{} players")}</span>`}>
     ${setup || g.format === "groups" ? html`<${AddLine} label="A player's name" hint="Name, or several with commas"
       onAdd=${(text) => go("add_players", text.split(","))} />` : null}
+    ${setup && phoneNames.length ? html`<${Button} size="sm" onClick=${() => go("phone_names")}
+      title=${`Adds ${phoneNames.join(", ")}.`}>Add the names from the phone<//>` : null}
     ${players.length ? html`<${MoveList} as="ul" class="lg-list">${players.map((p) => html`<li key=${p.id} class=${cx(p.out && "lg-out")}>
         <${Field} sm cls="grow lg-name" value=${p.name} maxLength="24"
           onCommit=${(v) => v.trim() && v !== p.name && go("rename_player", p.id, v)} />

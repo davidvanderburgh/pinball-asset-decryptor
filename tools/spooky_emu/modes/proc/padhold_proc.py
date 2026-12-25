@@ -346,14 +346,13 @@ GATES = {
         ("SteinSlinging", "is_stein_slinging_allowed", ("SteinSlinging",), "no"),
         ("DuckDerby", "is_duck_derby_allowed", ("DuckDerby",), "no"),
         ("OktoberfestMystery", "is_mystery_collectable", ("OktoberfestMystery",), "no"),
-        ("TentController", "is_tent_feature_startable", _tent, "no"),
         ("TentServices", "is_tent_feature_startable", _tent, "no"),
         ("FoodStand", "is_food_stand_startable", ("CalorieComa", "Uber"), "no"),
     ),
 }
 
 #: a part of the game in its mode queue that is choosing a mode: it counts as running, and is never refused
-CHOOSERS = {"oktoberfest": ("TentController",)}
+CHOOSERS = {"oktoberfest": ("TentSelector",)}
 
 
 def _bbq_starting(game):

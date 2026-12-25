@@ -265,6 +265,8 @@ class ExtractPipeline(_BasePipeline):
 
         self.log("Extracting tar.gz archive...")
         try:
+            if not self.videos_only:
+                self._stash_project(temp_tar)
             files = extract_tar_gz(
                 temp_tar, self.output_dir,
                 progress_cb=lambda d, t, n: self.progress(d, t, n),
@@ -272,6 +274,12 @@ class ExtractPipeline(_BasePipeline):
             self.log(f"Extracted {len(files)} files", "success")
         finally:
             os.remove(temp_tar)
+
+    def _stash_project(self, archive):
+        """PAD-2482: the project PAD put in this update, kept aside: only the decrypted archive shows it."""
+        from ...core import project_carrier
+        from .manufacturer import SpookyManufacturer
+        project_carrier.stash(SpookyManufacturer, archive, self.output_dir, self.log)
 
     def _extract_tar_gz(self):
         self.log("No encryption - extracting archive directly...")
@@ -304,6 +312,8 @@ class ExtractPipeline(_BasePipeline):
 
         self.log("Extracting tar.gz archive...")
         try:
+            if not self.videos_only:
+                self._stash_project(temp_tar)
             files = extract_tar_gz(
                 temp_tar, self.output_dir,
                 progress_cb=lambda d, t, n: self.progress(d, t, n),
@@ -792,6 +802,7 @@ class WritePipeline(_BasePipeline):
             return
         if self._remote is not None:
             from . import remote_access as spooky_remote
+            game_key = next((k for k, v in GAME_DB.items() if v["display"] == game_name), "")
             spooky_remote.write_send_record(self.output_path, self.assets_dir, game_key, changed + added,
                                             self._remote, self.pad_modes, meta.get("source", ""), self.log)
 
@@ -841,6 +852,8 @@ class WritePipeline(_BasePipeline):
                           progress_cb=lambda d, t, n: self.progress(d, t, n),
                           pad_modes=self.pad_modes,
                           swaps=self.programs, extras=self.pad_extras)
+            if self.carry is not None:
+                self.carry.tail(out)
             self.log(f"Archive created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -850,6 +863,8 @@ class WritePipeline(_BasePipeline):
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
                        pad_modes=self._modes_beside_defaults(),
                        replace=self._baked, swaps=self.programs, extras=self.pad_extras)
+            if self.carry is not None:
+                self.carry.tail(out)
             self.log(f"Archive created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -858,6 +873,8 @@ class WritePipeline(_BasePipeline):
             create_zip(self.assets_dir, out,
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
                        pad_modes=self.pad_modes, extras=self.pad_extras)
+            if self.carry is not None:
+                self.carry.member(out)
             self.log(f"ZIP created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -930,6 +947,8 @@ class WritePipeline(_BasePipeline):
                      "success")
             if self.cancelled:
                 return False
+            if self.carry is not None:
+                self.carry.member(temp_zip)
             self.log("Encrypting with AES-256-CBC...")
             encrypt_aes_pkg(temp_zip, self.output_path, key,
                             progress_cb=lambda d, t: self.progress(d, t,
@@ -955,6 +974,8 @@ class WritePipeline(_BasePipeline):
                      "success")
             if self.cancelled:
                 return False
+            if self.carry is not None:
+                self.carry.tail(temp_tar)
             self.log("Encrypting with GPG symmetric (AES-256)...")
             encrypt_gpg_symmetric(temp_tar, self.output_path, passphrase,
                                   progress_cb=lambda d, t: self.progress(d, t,
@@ -979,6 +1000,8 @@ class WritePipeline(_BasePipeline):
                      "success")
             if self.cancelled:
                 return False
+            if self.carry is not None:
+                self.carry.tail(temp_tar)
             self.log("Wrapping in GPG signed message...")
             self.log("Note: signed with throwaway key - machine will show "
                      "signature warning (operator clicks AGREE to proceed)",

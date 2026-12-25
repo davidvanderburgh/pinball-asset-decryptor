@@ -609,6 +609,8 @@ NO_FEED = NoFeed()
 class HasFeed:
     """A pipeline that can tell a feed about its files."""
     feed = NO_FEED
+    #: PAD-2482: the project this Write carries for PAD (core/project_carrier.Carrier), None for none
+    carry = None
 
     def set_feed(self, feed):
         """Wire the run's :class:`ExtractFeed`."""

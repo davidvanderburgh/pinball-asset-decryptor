@@ -315,6 +315,38 @@ class _BasePipeline(HasFeed):
                   "success")
         return True
 
+    def _stash_project(self, tar, folder):
+        """PAD-2482: the project PAD put after the end of the decrypted archive *tar*, into the unpacked game's
+        ``.from_card``: a dot-entry travels with the kept game and to the project, and never into an update."""
+        from ...core import project_carrier as PC
+        try:
+            seen = self.executor.run("tail -c %d %r | head -c 16 | od -An -v -tx1" % (PC.GZ_MARK, tar), timeout=30)
+            size = PC.gz_tail_size(bytes.fromhex("".join(seen.split())))
+            if not size:
+                return
+            to = "%s/%s" % (folder, PC.STASH_DIR)
+            self.executor.run("mkdir -p %r && tail -c %d %r | gzip -dc > %r"
+                              % (to, size, tar, to + "/" + PC.NAME), timeout=TAR_EXTRACT_TIMEOUT)
+        except (CommandError, ValueError) as e:
+            self._log("The project in this update could not be read: %s" % e, "warning")
+
+    def _carry_project(self, tar):
+        """PAD-2482: the project put after the end of the repacked archive *tar*, where the machine's own unpacking
+        has stopped reading."""
+        from ...core import project_carrier as PC
+        got = self.carry.packed() if self.carry is not None else None
+        if not got:
+            return
+        with open(got + ".tail", "wb") as out:
+            PC.write_tail(got, out, True)
+        try:
+            self.executor.run("cat %r >> %r" % (self.executor.to_exec_path(got + ".tail"), tar),
+                              timeout=TAR_PACK_TIMEOUT)
+        except CommandError as e:
+            raise PipelineError("Repack", f"Putting the project in the update failed:\n{e.output}")
+        finally:
+            os.remove(got + ".tail")
+
     def _keep_game(self, fun, folder, *more):
         """Keep the game just unpacked in *folder*, before anything changes
         it."""
@@ -808,6 +840,7 @@ class DecryptPipeline(_BasePipeline):
                 )
         except CommandError as e:
             raise PipelineError("Extract", f"Archive extraction failed:\n{e.output}")
+        self._stash_project(tmp_tar_wsl, tmp_extract_wsl)
 
         # List extracted contents
         try:
@@ -2110,6 +2143,7 @@ class ModifyPipeline(_BasePipeline):
         except CommandError as e:
             raise PipelineError("Decrypt",
                 f"tar extract failed:\n{e.output}")
+        self._stash_project(tmp_tar_wsl, tmp_dir_wsl)
         self._bp(100, 100, "Original extracted.")
         self._log("Original extracted to temp dir.", "success")
         self._check_cancel()
@@ -2494,6 +2528,7 @@ class ModifyPipeline(_BasePipeline):
             )
         except CommandError as e:
             raise PipelineError("Repack", f"tar repack failed:\n{e.output}")
+        self._carry_project(repack_tar_wsl)
         self._bp(100, 100, "Archive created.")
 
         # Get tar size for encrypt progress

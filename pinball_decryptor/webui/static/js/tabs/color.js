@@ -35,10 +35,11 @@
 // through the screen too.  Make your own: the test card as a PNG to put in a
 // scene, a profile template for an AI, and Load for the file it makes.
 
-import { html, useState, useEffect, useRef, useCallback, PageHead, Card, Button, Field, Select, Seg, Note, Check,
+import { html, useState, useEffect, useLayoutEffect, useRef, useCallback, PageHead, Card, Button, Field, Select, Seg, Note, Check,
          Icon, tip, call, cx, mediaUrl } from "../core/ui.js";
 import { useWipe, WipeLine } from "../core/wipe.js";
 import { useNs } from "../core/store.js";
+import { sameLook, betweenLooks, mixLines, lookMs, lookClock } from "../core/lookease.js";
 
 export const css = true;
 
@@ -173,6 +174,15 @@ function curveTables(p) {
   });
 }
 
+// PAD-2480: the lines Curves and the curve editor draw for a look (core/lookease.js mixLines)
+function lines(p) {
+  const out = tables(p), ct = curveTables(p), cv = p.curves || {}, ch = {};
+  for (const k of Object.keys(cv)) if (!sameCurve(cv[k])) ch[k] = curveTable(cv[k]);
+  return { out: ct ? out.map((t, c) => t.map((v) => ct[c][v])) : out, ch };
+}
+// a look standing still, for a control not told of any easing
+const settled = (p) => ({ v: p, lines: null, t: 1, n: 0 });
+
 // how much of a range reaches the hue *h* (degrees), greys aside
 function hueWeight(range, h) {
   const [hue, width, soft] = range;
@@ -201,9 +211,14 @@ function rangePixel(r, g, b, ranges) {
 }
 
 // ------------------------------------------------------------- the preview
-function Preview({ s, p, screen, after = [] }) {
+const NO_AFTER = [];                      // one array: a new one each time would draw the picture again
+
+// PAD-2480: a new look fades in: cp-fade holds the picture as it was, over the new one.  Working the picture out again for
+// every step between would be far too slow.
+function Preview({ s, p, shown, screen, after = NO_AFTER }) {
   const beforeRef = useRef(null);
   const afterRef = useRef(null);
+  const fadeRef = useRef(null);
   const srcData = useRef(null);
   const frame = useRef(0);
   const wipe = useWipe("Compare your picture with the corrected one");
@@ -220,6 +235,23 @@ function Preview({ s, p, screen, after = [] }) {
     for (const q of after) correct(out, out, q);
     ctx.putImageData(out, 0, 0);
   }, [p, after]);
+  const latest = useRef(draw), drawn = useRef(null), faded = useRef(0);
+  latest.current = draw;
+  const old = shown.t < 1 ? 1 - shown.t : 0;       // how much of the picture as it was still shows
+
+  useLayoutEffect(() => {
+    const cv = afterRef.current, fade = fadeRef.current;
+    if (shown.t >= 1 || !srcData.current || !fade) return;
+    const ctx = fade.getContext("2d");
+    if (!faded.current) ctx.clearRect(0, 0, fade.width, fade.height);
+    ctx.globalAlpha = 1 - faded.current;            // partway through a fade: the blend that is on screen
+    ctx.drawImage(cv, 0, 0);
+    ctx.globalAlpha = 1;
+    cancelAnimationFrame(frame.current);
+    draw();
+    drawn.current = draw;
+  }, [shown.n]);
+  useLayoutEffect(() => { faded.current = old; });
 
   useEffect(() => {
     if (!url) return undefined;
@@ -230,7 +262,7 @@ function Preview({ s, p, screen, after = [] }) {
       const scale = Math.min(1, 1100 / img.naturalWidth, 760 / img.naturalHeight);
       const w = Math.max(1, Math.round(img.naturalWidth * scale));
       const h = Math.max(1, Math.round(img.naturalHeight * scale));
-      for (const cv of [beforeRef.current, afterRef.current]) { if (cv) { cv.width = w; cv.height = h; } }
+      for (const cv of [beforeRef.current, fadeRef.current, afterRef.current]) { if (cv) { cv.width = w; cv.height = h; } }
       const bctx = beforeRef.current.getContext("2d");
       bctx.clearRect(0, 0, w, h);
       bctx.drawImage(img, 0, 0, w, h);
@@ -241,7 +273,7 @@ function Preview({ s, p, screen, after = [] }) {
         srcData.current = null;
         setFailed(true);
       }
-      draw();
+      latest.current();
     };
     img.onerror = () => { if (live) setFailed(true); };
     img.src = url;
@@ -249,6 +281,7 @@ function Preview({ s, p, screen, after = [] }) {
   }, [url]);
 
   useEffect(() => {
+    if (drawn.current === draw) return undefined;
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame.current);
@@ -257,6 +290,7 @@ function Preview({ s, p, screen, after = [] }) {
   return html`<div class="cp-stage">
     <div class="cp-wipe" style=${wipe.style} ...${wipe.props}>
       <canvas class="cp-after" ref=${afterRef}></canvas>
+      <canvas class="cp-fade" ref=${fadeRef} style=${`opacity:${old}`} aria-hidden="true"></canvas>
       <canvas class="cp-before wipe-before" ref=${beforeRef}></canvas>
       <${WipeLine} left="Your picture"
         right=${screen ? "On the machine's screen" : after.length ? "On the machine" : "Written to the card"} />
@@ -295,10 +329,8 @@ function screenWords(p) {
 }
 
 // -------------------------------------------------------------- the curves
-function Curves({ p, screen }) {
-  const t = tables(p);
-  const ct = curveTables(p);             // PAD-343: every mode has curves
-  if (ct) for (let c = 0; c < 3; c++) t[c] = t[c].map((v) => ct[c][v]);
+function Curves({ p, shown, screen }) {
+  const t = (shown.lines || lines(p)).out;      // PAD-343: every mode has curves
   const W = 120;
   const path = (tab) => {
     let d = "";
@@ -331,7 +363,8 @@ function Curves({ p, screen }) {
 // PAD-354: what is typed shows only while the box has the focus, and a move made
 // elsewhere (the slider, a starting point, Undo) drops it, so the box always says what
 // the slider does even when the focus left it without a blur (DragonRR saw 2.81 stay).
-function NumBox({ value, min, max, step, onInput, label }) {
+// PAD-2480: `at` is the number on show while a new look eases in; `value` stays the real one, the only one typed over or saved.
+function NumBox({ value, at = value, min, max, step, onInput, label }) {
   const places = String(step).includes(".") ? String(step).split(".")[1].length : 0;
   const fmt = (v) => Number(v).toFixed(places);
   const [draft, setDraft] = useState(null);
@@ -341,7 +374,7 @@ function NumBox({ value, min, max, step, onInput, label }) {
     if (value !== was.current && draft != null && Number(draft) !== value) setDraft(null);
     was.current = value;
   }, [value]);
-  const typing = draft != null && typeof document !== "undefined" && box.current === document.activeElement;
+  const inBox = typeof document !== "undefined" && !!box.current && box.current === document.activeElement;
   const commit = (txt) => {
     const v = Number(txt);
     if (undo.current) { undo.current = false; setDraft(null); if (start.current !== value) onInput(start.current); return; }
@@ -352,7 +385,7 @@ function NumBox({ value, min, max, step, onInput, label }) {
     setDraft(null);
   };
   return html`<span class="field sm cp-sl-num"><input type="number" min=${min} max=${max} step=${step}
-    ref=${box} value=${typing ? draft : fmt(value)} aria-label=${label + " value"}
+    ref=${box} value=${inBox ? (draft != null ? draft : fmt(value)) : fmt(at)} aria-label=${label + " value"}
     onFocus=${(e) => { start.current = value; setDraft(fmt(value)); e.target.select(); }}
     onInput=${(e) => {
       const txt = e.target.value, v = Number(txt);
@@ -370,10 +403,11 @@ function NumBox({ value, min, max, step, onInput, label }) {
 // val: number to track position and back, with the track's own min, max, step).
 // PAD-354: on such a track the arrow keys step the number itself (a track step can round
 // back to the same number, and the key did nothing).
-function Slider({ label, value, min, max, step, show, onInput, hint, cls, left, right, scale }) {
+function Slider({ label, value, at = value, min, max, step, show, onInput, hint, cls, left, right, scale }) {
   const sc = scale || { pos: (v) => v, val: (x) => x, min, max, step };
   const places = String(step).includes(".") ? String(step).split(".")[1].length : 0;
   const arrow = (e) => {
+    if (at !== value) e.target.value = sc.pos(value);      // a key steps from the real number, not one on its way
     const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
     if (!scale || !d) return;
     e.preventDefault();
@@ -383,10 +417,10 @@ function Slider({ label, value, min, max, step, show, onInput, hint, cls, left, 
   return html`<div class=${cx("cp-slider", cls)}>
     <div class="cp-sl-hd">
       <span class="cp-sl-name" ...${tip(hint)}>${label}</span>
-      <span class="cp-sl-val mono">${show(value)}</span>
-      <${NumBox} value=${value} min=${min} max=${max} step=${step} onInput=${onInput} label=${label} />
+      <span class="cp-sl-val mono">${show(at)}</span>
+      <${NumBox} value=${value} at=${at} min=${min} max=${max} step=${step} onInput=${onInput} label=${label} />
     </div>
-    <input type="range" min=${sc.min} max=${sc.max} step=${sc.step} value=${sc.pos(value)} aria-label=${label}
+    <input type="range" min=${sc.min} max=${sc.max} step=${sc.step} value=${sc.pos(at)} aria-label=${label}
       onInput=${(e) => onInput(sc.val(Number(e.target.value)))} onKeyDown=${arrow} />
     ${left || right ? html`<div class="cp-sl-ends small muted"><span>${left}</span><span>${right}</span></div>` : null}
   </div>`;
@@ -396,7 +430,8 @@ const darker = (g) => (Math.abs(g - 1) < 0.005 ? "unchanged"
   : g > 1 ? `${Math.round((g - 1) * 100)}% darker` : `${Math.round((1 - g) * 100)}% brighter`);
 const pct = (v) => `${Math.round(v * 100)}%`;
 
-export function Controls({ s, p, update }) {
+export function Controls({ s, p, update, shown = settled(p) }) {
+  const now = shown.v;                   // the numbers on show
   const screen = s.per_file && s.mode === "screen";
   const lim = s.limits || {};
   const [glo, ghi] = lim.gamma || [0.1, 5];
@@ -442,14 +477,14 @@ export function Controls({ s, p, update }) {
       <label class="lbl" for="cp-name">Profile name</label>
       <${Field} id="cp-name" value=${p.name} onChange=${(v) => update({ name: v })} placeholder="e.g. Godzilla, my machine" />
     </div>
-    <${Curves} p=${p} screen=${s.per_file && s.mode === "screen"} />
+    <${Curves} p=${p} shown=${shown} screen=${s.per_file && s.mode === "screen"} />
 
     <div class="cp-group">
       <div class="cp-group-hd"><span class="h3">Middle shades</span>
         <span class="small muted">${screen
           ? "How bright this screen shows each color's middle shades. Scenes not blue enough? Turn blue brighter."
           : "The machine shows a color's middle shades too bright? Darken them here."}</span></div>
-      ${CH.map((c) => html`<${Slider} cls=${c.cls} label=${c.name} value=${inv(p.gamma[c.key])} min=${inv(ghi)} max=${inv(glo)} step="0.01"
+      ${CH.map((c) => html`<${Slider} cls=${c.cls} label=${c.name} value=${inv(p.gamma[c.key])} at=${shown.t < 1 ? 1 / now.gamma[c.key] : undefined} min=${inv(ghi)} max=${inv(glo)} step="0.01"
           scale=${mids} show=${(v) => darker(1 / v)} onInput=${(v) => setCh("gamma", c.key, 1 / v)} left="darker" right="brighter"
           hint=${"How bright the middle shades of " + c.name.toLowerCase() + " come out. Black and full " + c.name.toLowerCase() + " stay where they are."} />`)}
     </div>
@@ -459,27 +494,27 @@ export function Controls({ s, p, update }) {
         <span class="small muted">${screen
           ? "A tint this screen puts on everything, even white."
           : "A tint everywhere, even in white? Turn that color down."}</span></div>
-      ${CH.map((c) => html`<${Slider} cls=${c.cls} label=${c.name} value=${p.gain[c.key]} min=${klo} max=${khi} step="0.01"
+      ${CH.map((c) => html`<${Slider} cls=${c.cls} label=${c.name} value=${p.gain[c.key]} at=${now.gain[c.key]} min=${klo} max=${khi} step="0.01"
           show=${pct} onInput=${(v) => setCh("gain", c.key, v)} left="less" right="more"
           hint=${"Turns " + c.name.toLowerCase() + " down or up in every shade, white included."} />`)}
     </div>
 
     <div class="cp-group">
       <div class="cp-group-hd"><span class="h3">Whole picture</span></div>
-      <${Slider} label="Brightness" value=${p.brightness} min=${blo} max=${bhi} step="0.01" show=${pct}
+      <${Slider} label="Brightness" value=${p.brightness} at=${now.brightness} min=${blo} max=${bhi} step="0.01" show=${pct}
         onInput=${(v) => update({ brightness: v })} left="darker" right="brighter"
         hint=${screen ? "How bright this screen shows everything." : "Every shade darker or brighter. Above 100% the brightest shades turn white."} />
-      <${Slider} label="Contrast" value=${p.contrast} min=${clo} max=${chi} step="0.01" show=${pct}
+      <${Slider} label="Contrast" value=${p.contrast} at=${now.contrast} min=${clo} max=${chi} step="0.01" show=${pct}
         onInput=${(v) => update({ contrast: v })} left="flatter" right="punchier"
         hint=${screen ? "How far apart this screen pulls dark and bright shades." : "Above 100% pulls dark shades darker and bright shades brighter; below 100% brings them closer. A middle gray stays where it is."} />
       <${Check} checked=${p.saturation === 0} label="Black and white"
         title=${screen ? "A screen that shows everything in grays, the game's own art too. Untick for full color."
           : "Every replaced picture and video in grays, for a black-and-white playfield. Your other settings still apply on top. Untick for full color."}
-        onChange=${(v) => update({ saturation: v ? 0 : 1 })} />
-      <${Slider} label="Color strength" value=${p.saturation} min=${slo} max=${shi} step="0.01" show=${pct}
+        onChange=${(v) => update({ saturation: v ? 0 : 1 }, { glide: true })} />
+      <${Slider} label="Color strength" value=${p.saturation} at=${now.saturation} min=${slo} max=${shi} step="0.01" show=${pct}
         onInput=${(v) => update({ saturation: v })} left="gray" right="vivid"
         hint="Below 100% calms colors that glow too much on the machine; above makes them stronger." />
-      <${Slider} label="Lift the darkest shades" value=${p.lift} min=${llo} max=${lhi} step="0.005"
+      <${Slider} label="Lift the darkest shades" value=${p.lift} at=${now.lift} min=${llo} max=${lhi} step="0.005"
         show=${(v) => (v < 0.002 ? "off" : `black becomes ${Math.round(v * 255)} of 255`)}
         onInput=${(v) => update({ lift: v })} left="off" right="more"
         hint="Raises the darkest shades so detail doesn't vanish into the machine's black. Black itself turns dark gray." />
@@ -510,7 +545,7 @@ function RangeBand({ r }) {
     style=${`background: linear-gradient(to right, ${stops.join(", ")}), linear-gradient(to right, ${hues.join(", ")})`}></div>`;
 }
 
-export function Ranges({ s, p, update }) {
+export function Ranges({ s, p, update, shown = settled(p) }) {
   const lim = s.range_limits || {};
   const nw = s.range_new || { width: 60, soft: 30, shift: 0, saturation: 1, brightness: 1, protect: 0.15 };
   const ranges = p.ranges || [];
@@ -522,10 +557,11 @@ export function Ranges({ s, p, update }) {
   };
   const add = (hue) => update({ ranges: [...ranges.map((r) => r.slice()),
     [hue, nw.width, nw.soft, nw.shift, nw.saturation, nw.brightness, nw.protect]] });
-  const neutral = (i) => update({ ranges: ranges.map((r, j) => (j === i ? [r[0], r[1], r[2], 0, 1, 1, r[6]] : r.slice())) });
-  const drop = (i) => update({ ranges: ranges.filter((_r, j) => j !== i).map((r) => r.slice()) });
+  const neutral = (i) => update({ ranges: ranges.map((r, j) => (j === i ? [r[0], r[1], r[2], 0, 1, 1, r[6]] : r.slice())) }, { glide: true });
+  const drop = (i) => update({ ranges: ranges.filter((_r, j) => j !== i).map((r) => r.slice()) }, { glide: true });
   const L = (k, d) => lim[k] || d;
-  const extra = html`<${Button} size="sm" icon="undo" disabled=${!ranges.length} onClick=${() => update({ ranges: [] })}
+  const on = (i) => (shown.v.ranges || [])[i] || ranges[i];
+  const extra = html`<${Button} size="sm" icon="undo" disabled=${!ranges.length} onClick=${() => update({ ranges: [] }, { glide: true })}
     title="Remove every color range">Reset all<//>`;
   return html`<${Card} title="Color ranges" cls="cp-ranges" extra=${extra}>
     <p class="small muted cp-note">Change one band of colors and leave the rest alone, e.g. a sea that comes out too teal. Grays and near-grays are protected, so portraits and metal keep their gray. Applied after the sliders under Adjust.</p>
@@ -542,21 +578,21 @@ export function Ranges({ s, p, update }) {
           title="Hue shift, saturation and brightness back to unchanged; the range keeps its place">Reset<//>
         <${Button} size="sm" icon="trash" onClick=${() => drop(i)} title="Remove this range">Remove<//>
       </div>
-      <${RangeBand} r=${r} />
-      <${Slider} label="Hue" value=${r[0]} min=${L("hue", [0, 360])[0]} max=${L("hue", [0, 360])[1]} step="1" show=${deg}
+      <${RangeBand} r=${on(i)} />
+      <${Slider} label="Hue" value=${r[0]} at=${on(i)[0]} min=${L("hue", [0, 360])[0]} max=${L("hue", [0, 360])[1]} step="1" show=${deg}
         onInput=${(v) => setR(i, "hue", v)} hint="The center of the range on the color wheel: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta." />
-      <${Slider} label="Width" value=${r[1]} min=${L("width", [0, 360])[0]} max=${L("width", [0, 360])[1]} step="1" show=${deg}
+      <${Slider} label="Width" value=${r[1]} at=${on(i)[1]} min=${L("width", [0, 360])[0]} max=${L("width", [0, 360])[1]} step="1" show=${deg}
         onInput=${(v) => setR(i, "width", v)} hint="How many degrees of hue are fully in the range." />
-      <${Slider} label="Soft edge" value=${r[2]} min=${L("soft", [0, 180])[0]} max=${L("soft", [0, 180])[1]} step="1" show=${deg}
+      <${Slider} label="Soft edge" value=${r[2]} at=${on(i)[2]} min=${L("soft", [0, 180])[0]} max=${L("soft", [0, 180])[1]} step="1" show=${deg}
         onInput=${(v) => setR(i, "soft", v)} hint="How gently the range fades out on each side, so there is no hard edge between colors." />
-      <${Slider} label="Hue shift" value=${r[3]} min=${L("shift", [-180, 180])[0]} max=${L("shift", [-180, 180])[1]} step="1" show=${signedDeg}
+      <${Slider} label="Hue shift" value=${r[3]} at=${on(i)[3]} min=${L("shift", [-180, 180])[0]} max=${L("shift", [-180, 180])[1]} step="1" show=${signedDeg}
         onInput=${(v) => setR(i, "shift", v)} left="−180°" right="+180°"
         hint="Turns the colors in the range around the color wheel. A teal sea moves toward blue with a positive shift." />
-      <${Slider} label="Saturation" value=${r[4]} min=${L("saturation", [0, 4])[0]} max=${L("saturation", [0, 4])[1]} step="0.01" show=${pct}
+      <${Slider} label="Saturation" value=${r[4]} at=${on(i)[4]} min=${L("saturation", [0, 4])[0]} max=${L("saturation", [0, 4])[1]} step="0.01" show=${pct}
         onInput=${(v) => setR(i, "saturation", v)} left="gray" right="vivid" hint="How strong the colors in the range are." />
-      <${Slider} label="Brightness" value=${r[5]} min=${L("brightness", [0, 4])[0]} max=${L("brightness", [0, 4])[1]} step="0.01" show=${pct}
+      <${Slider} label="Brightness" value=${r[5]} at=${on(i)[5]} min=${L("brightness", [0, 4])[0]} max=${L("brightness", [0, 4])[1]} step="0.01" show=${pct}
         onInput=${(v) => setR(i, "brightness", v)} left="darker" right="brighter" hint="How bright the colors in the range are." />
-      <${Slider} label="Protect grays" value=${r[6]} min=${L("protect", [0, 1])[0]} max=${L("protect", [0, 1])[1]} step="0.01" show=${pct}
+      <${Slider} label="Protect grays" value=${r[6]} at=${on(i)[6]} min=${L("protect", [0, 1])[0]} max=${L("protect", [0, 1])[1]} step="0.01" show=${pct}
         onInput=${(v) => setR(i, "protect", v)} left="off" right="more"
         hint="How much color a pixel needs before the range touches it fully. Grays and pixels with less color than this are left alone or only partly changed." />
     </div>`)}
@@ -570,7 +606,7 @@ const CURVE_CH = [
 ];
 const CURVE_CLS = { rgb: "w", r: "r", g: "g", b: "b" };
 
-export function CurveEditor({ s, p, update }) {
+export function CurveEditor({ s, p, update, shown = settled(p) }) {
   const [ch, setCh] = useState("rgb");
   const svgRef = useRef(null);
   const drag = useRef(-1);
@@ -578,12 +614,12 @@ export function CurveEditor({ s, p, update }) {
   const pts = (curves[ch] || IDENT).map((q) => q.slice());
   const maxPts = s.max_points || 16;
   const name = CURVE_CH.find((c) => c.value === ch).label;
-  const put = (next) => {
+  const put = (next, how) => {
     const c = {};
     for (const k of Object.keys(curves)) c[k] = curves[k].map((q) => q.slice());
     next = next.slice().sort((a, b) => a[0] - b[0]);
     if (sameCurve(next)) delete c[ch]; else c[ch] = next;
-    update({ curves: c });
+    update({ curves: c }, how);
   };
   const setPt = (i, x, y) => {
     const lo = i > 0 ? pts[i - 1][0] + 1 : 0, hi = i < pts.length - 1 ? pts[i + 1][0] - 1 : 255;
@@ -633,9 +669,12 @@ export function CurveEditor({ s, p, update }) {
     for (let v = 0; v < 256; v += 3) d += (d ? "L" : "M") + v + " " + (255 - tab[v]);
     return d + "L255 " + (255 - tab[255]);
   };
-  const others = CURVE_CH.filter((c) => c.value !== ch && curves[c.value] && !sameCurve(curves[c.value]));
+  const bent = (shown.lines || lines(p)).ch;                // the curves on show, easing or not
+  const main = bent[ch] || curveTable(pts);
+  const yAt = (q) => (shown.lines ? main[q[0]] : q[1]);     // a point rides its line
+  const others = CURVE_CH.filter((c) => c.value !== ch && bent[c.value]);
   const anyCurve = Object.values(curves).some((q) => !sameCurve(q));
-  const extra = html`<${Button} size="sm" icon="undo" disabled=${!anyCurve} onClick=${() => update({ curves: {} })}
+  const extra = html`<${Button} size="sm" icon="undo" disabled=${!anyCurve} onClick=${() => update({ curves: {} }, { glide: true })}
     title="Every curve back to a straight line">Reset all<//>`;
   return html`<${Card} title="Curves" cls="cp-curve-ed" extra=${extra}>
     <p class="small muted cp-note">Bend the shades with points of your own: RGB moves all three colors, then Red, Green and Blue each move their own. Lower a point to darken those shades. Applied last, after the color ranges.</p>
@@ -644,7 +683,7 @@ export function CurveEditor({ s, p, update }) {
       <span class="sp"></span>
       <${Button} size="sm" icon="plus" disabled=${pts.length >= maxPts} onClick=${addPoint}
         title="A new point in the widest gap, on the curve as it is">Add point<//>
-      <${Button} size="sm" icon="undo" disabled=${sameCurve(pts)} onClick=${() => put(IDENT)}
+      <${Button} size="sm" icon="undo" disabled=${sameCurve(pts)} onClick=${() => put(IDENT, { glide: true })}
         title=${`The ${name} curve back to a straight line`}>${"Reset " + name}<//>
     </div>
     <div class="cp-curve-body">
@@ -654,9 +693,9 @@ export function CurveEditor({ s, p, update }) {
         <rect x="0" y="0" width="255" height="255" class="cp-grid" />
         <path d="M64 0V255M128 0V255M191 0V255M0 64H255M0 128H255M0 191H255" class="cp-grid-line" />
         <path d="M0 255L255 0" class="cp-diag" />
-        ${others.map((c) => html`<path d=${path(curveTable(curves[c.value]))} class=${"cp-curve faint " + CURVE_CLS[c.value]} />`)}
-        <path d=${path(curveTable(pts))} class=${"cp-curve " + CURVE_CLS[ch]} />
-        ${pts.map((q) => html`<circle cx=${q[0]} cy=${255 - q[1]} r="5" class=${"cp-pt " + CURVE_CLS[ch]} />`)}
+        ${others.map((c) => html`<path d=${path(bent[c.value])} class=${"cp-curve faint " + CURVE_CLS[c.value]} />`)}
+        <path d=${path(main)} class=${"cp-curve " + CURVE_CLS[ch]} />
+        ${pts.map((q) => html`<circle cx=${q[0]} cy=${255 - yAt(q)} r="5" class=${"cp-pt " + CURVE_CLS[ch]} />`)}
       </svg>
       <div class="cp-pts">
         <div class="cp-pts-hd small muted"><span></span><span>Input</span><span>Output</span><span></span></div>
@@ -664,7 +703,7 @@ export function CurveEditor({ s, p, update }) {
           <span class="small muted">${"Point " + (i + 1)}</span>
           <${NumBox} value=${q[0]} min=${i > 0 ? pts[i - 1][0] + 1 : 0} max=${i < pts.length - 1 ? pts[i + 1][0] - 1 : 255} step="1"
             onInput=${(v) => setPt(i, v, q[1])} label=${`Point ${i + 1} input`} />
-          <${NumBox} value=${q[1]} min="0" max="255" step="1" onInput=${(v) => setPt(i, q[0], v)} label=${`Point ${i + 1} output`} />
+          <${NumBox} value=${q[1]} at=${yAt(q)} min="0" max="255" step="1" onInput=${(v) => setPt(i, q[0], v)} label=${`Point ${i + 1} output`} />
           <${Button} size="sm" icon="x" disabled=${pts.length <= 2} onClick=${() => removeAt(i)} title="Remove this point" />
         </div>`)}
       </div>
@@ -829,6 +868,9 @@ function Explainer({ s }) {
 // drawn from them), Python is told *delay* ms after the last move.  A preset, a Load or a
 // re-read file bumps rev and the sliders take its numbers.  PAD-350: the Scenes tab's pop-out
 // bar uses it too, with a shorter delay, so the scene is drawn again sooner.
+// PAD-2480: the numbers p are always the real ones.  *shown* is what to draw: {v: the numbers, lines: Curves' lines or null
+// for p's own, t: 0..1 of the way, n: which easing}.  A preset, Undo, Redo, a Load and update(change, {glide: true}) ease
+// from what is on screen; a slider, a typed number and another profile coming on show do not.
 export function useProfile(s, delay = 250) {
   const fromStore = () => ({
     name: s.name || "", gamma: (s.gamma || [1, 1, 1]).slice(), gain: (s.gain || [1, 1, 1]).slice(),
@@ -837,10 +879,43 @@ export function useProfile(s, delay = 250) {
     ranges: (s.ranges || []).map((r) => r.slice()),
     curves: Object.fromEntries(Object.entries(s.curves || {}).map(([k, v]) => [k, v.map((q) => q.slice())])),
   });
-  const [p, setP] = useState(fromStore);
+  // which profile this is: another one is put on show at once
+  const key = JSON.stringify([s.project, s.per_file, s.mode, s.theme_look,
+    s.file ? [s.file.kind, s.file.rel, s.file.count] : null]);
+  const look = useRef(null);
+  if (!look.current) look.current = { p: fromStore(), key, run: null, n: 0 };
+  const me = look.current;
+  const [, again] = useState(0);
+  const redraw = () => again((x) => x + 1);
+  const stop = () => { if (me.run) { me.run.cancel(); me.run = null; } };
+  const easeTo = (next) => {
+    const was = me.p, run = me.run;
+    me.p = next;
+    if (!sameLook(was, next)) {                 // (the same numbers again: an easing to them goes on)
+      const ms = lookMs();
+      const from = !ms ? null : run ? { v: betweenLooks(run.from.v, was, run.t), lines: mixLines(run.from.lines, run.lines, run.t) }
+        : { v: was, lines: lines(was) };
+      stop();
+      if (ms) { me.n += 1; me.run = { ms, from, lines: lines(next), t: 0, cancel() {} }; }
+    }
+    redraw();
+  };
+  // the clock starts once the new picture is drawn (Preview's own layout effect comes first)
+  useLayoutEffect(() => {
+    const run = me.run;
+    if (run) run.cancel = lookClock(run.ms, (t) => { run.t = t; redraw(); }, () => { me.run = null; redraw(); });
+  }, [me.n]);
+  useEffect(() => stop, []);
   const pending = useRef({});
   const timer = useRef(0);
-  useEffect(() => { setP(fromStore()); }, [s.rev]);
+  useEffect(() => {
+    const same = me.key === key;
+    me.key = key;
+    if (same) { easeTo(fromStore()); return; }
+    stop();
+    me.p = fromStore();
+    redraw();
+  }, [s.rev]);
 
   const send = () => {
     clearTimeout(timer.current);
@@ -848,8 +923,14 @@ export function useProfile(s, delay = 250) {
     pending.current = {};
     return Object.keys(change).length ? call("color.set_params", change) : Promise.resolve(true);
   };
-  const update = (change) => {
-    setP((cur) => ({ ...cur, ...change }));
+  const update = (change, how) => {
+    const next = { ...me.p, ...change };
+    if (how && how.glide) easeTo(next);
+    else {
+      if (!("name" in change)) stop();
+      me.p = next;
+      redraw();
+    }
     Object.assign(pending.current, change);
     clearTimeout(timer.current);
     timer.current = setTimeout(send, delay);
@@ -857,7 +938,10 @@ export function useProfile(s, delay = 250) {
   // a move still waiting is saved before the mode changes, so it lands on the profile it was
   // made on
   const setMode = async (mode) => { await send(); return call("color.set_mode", mode); };
-  return [p, update, setMode, send];
+  const run = me.run;
+  const shown = run ? { v: betweenLooks(run.from.v, me.p, run.t), lines: mixLines(run.from.lines, run.lines, run.t), t: run.t, n: me.n }
+    : { v: me.p, lines: null, t: 1, n: me.n };
+  return [me.p, update, setMode, send, shown];
 }
 
 // PAD-354: Undo / Redo the last changes to the profile on show (each profile keeps its own;
@@ -1001,7 +1085,7 @@ export function gameOwnWords(u) {
 
 export default function ColorTab() {
   const s = useNs("color");
-  const [p, update, setMode, flush] = useProfile(s);
+  const [p, update, setMode, flush, shown] = useProfile(s);
   const flushRef = useRef(flush);
   flushRef.current = flush;
   useEffect(() => {
@@ -1016,7 +1100,7 @@ export default function ColorTab() {
   const overlay = s.per_file && s.mode === "display";
   const nFiles = Object.values(s.asset_counts || {}).reduce((a, b) => a + (b || 0), 0);
   const note = statusNote(s);
-  const after = s.per_file && s.screen_look && !screen ? s.after || [] : [];
+  const after = s.per_file && s.screen_look && !screen ? s.after || NO_AFTER : NO_AFTER;
   return html`<div class="page cp-page">
     <${PageHead} title="Color profile" sub=${INTRO}>
       <${UndoRedo} s=${s} flush=${flush} />
@@ -1055,15 +1139,15 @@ export default function ColorTab() {
             <${Select} sm value=${s.sample || "card"} options=${samples} width=${260}
               onChange=${(v) => call("color.pick_sample", v)} title="The picture to try the profile on" />
           </div>`}>
-          <${Preview} s=${s} p=${p} screen=${screen} after=${after} />
+          <${Preview} s=${s} p=${p} shown=${shown} screen=${screen} after=${after} />
         <//>
-        <${Ranges} s=${s} p=${p} update=${update} />
-        <${CurveEditor} s=${s} p=${p} update=${update} />
+        <${Ranges} s=${s} p=${p} shown=${shown} update=${update} />
+        <${CurveEditor} s=${s} p=${p} shown=${shown} update=${update} />
         <${Explainer} s=${s} />
       </div>
       <div class="cp-side">
         ${assets ? html`<${WhichFiles} s=${s} />` : null}
-        <${Controls} s=${s} p=${p} update=${update} />
+        <${Controls} s=${s} p=${p} shown=${shown} update=${update} />
         <${MakeOwn} />
       </div>
     </div>

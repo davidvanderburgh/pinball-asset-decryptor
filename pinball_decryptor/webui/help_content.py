@@ -2238,6 +2238,18 @@ HELP_CONTENT = {
             "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
             "normal volume.",
         ]),
+        ("Play times and a PIN", [
+            "**Play Times** sets the hours the machine can be played. Pick the two times and a PIN of four digits "
+            "beside it, put it in the menu, then Write. On the machine, set **PLAY TIMES** to On in the operator menu (it "
+            "is Off by default).\n\n"
+            "Outside the hours, pressing Start asks for the PIN on the screen. The flippers change a digit and Start "
+            "takes it. The right PIN starts one game. A game already going when the hours end plays on, but nobody can "
+            "join it.\n\n"
+            "**Minutes a day** is an option. Once that many minutes are played, a game needs the PIN until the next "
+            "day. 0 is no limit, and games started with the PIN don't count.\n\n"
+            "It goes by the machine's own clock and time zone. If the clock was never set, games start as usual. "
+            "Forgot the PIN? Turn PLAY TIMES Off in the operator menu.",
+        ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
         ]),

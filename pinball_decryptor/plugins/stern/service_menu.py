@@ -108,6 +108,8 @@ def wanted(project, honour_off=True):
         jobs.append(E._GameHistoryMenu(log))
     if QUIET_KEY in on_keys(project):                   # PAD-2339: QUIET HOURS
         jobs.append(E._QuietHoursMenu(log))
+    if PLAY_KEY in on_keys(project):                    # PAD-2470: PLAY TIMES
+        jobs.append(E._PlayTimesMenu(log))
     if MSEL_KEY in on_keys(project):                    # PAD-2004: MODE SELECT
         jobs.append(E._ModeSelectMenu(log))
         if PSAVE_KEY in on_keys(project):               # round 7: PRACTICE BALL SAVE, with Practice Mode only
@@ -131,7 +133,7 @@ def wanted(project, honour_off=True):
 #: the engine's order of the rows (engine.py's ``_menu_list``), before the owner's own order
 ENGINE_ORDER = ("music_mode",) + MS.MUSIC_GAINS + (
                 "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "difficulty", "handicap", "themes", "image_set", "saved_progress", "video_modes", "battle_idle", "battle_menu", "battle_rounds", "battle_combo", "battle_power", "battle_allies", "battle_tourney", "battle_simple", "battle_helper", "colour_blind", "spoken_scores", "captions", *MS.CAPTION_LOOKS,
-                "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "quiet_hours", "mode_select", "practice_save", "practice_idle", "coop_awards", "coop_pick_time",
+                "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "quiet_hours", "play_times", "mode_select", "practice_save", "practice_idle", "coop_awards", "coop_pick_time",
                 "prolonged_comp", "menu_countdown", "custom_menus")
 
 
@@ -247,6 +249,8 @@ ONLINE_KEY = "online_coop"
 HISTORY_KEY = "game_history"
 #: PAD-2339: QUIET HOURS (:mod:`.quiet_hours`), ticked here only, with its times and volume
 QUIET_KEY = "quiet_hours"
+#: PAD-2470: PLAY TIMES (:mod:`.play_times`), ticked here only, with its times, PIN and minutes a day
+PLAY_KEY = "play_times"
 #: PAD-2004: MODE SELECT (:mod:`.mode_select`), ticked here only: it needs nothing in the project (Spike 2)
 MSEL_KEY = "mode_select"
 #: PAD-2004 round 7: PRACTICE BALL SAVE, ticked here; on the card only beside PRACTICE MODE
@@ -264,7 +268,7 @@ GAIN_KEYS = MS.MUSIC_GAINS
 #: Simon (2026-12-14): MENU COUNTDOWN (:mod:`.start_menu`), ticked here only: it needs nothing in the project (it
 #: starts at the Play options page's value)
 SMENU_KEYS = ("menu_countdown", "custom_menus")   # Simon (2026-12-17): CUSTOM START MENUS too
-TICK_KEYS = (OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY, QUIET_KEY, MSEL_KEY, PSAVE_KEY, PIDLE_KEY) + ALT_SUB_KEYS + EXTRA_KEYS
+TICK_KEYS = (OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY, QUIET_KEY, PLAY_KEY, MSEL_KEY, PSAVE_KEY, PIDLE_KEY) + ALT_SUB_KEYS + EXTRA_KEYS
              + GAIN_KEYS + SMENU_KEYS)
 #: the rows that need nothing in the project (the boot menu's)
 BOOT_KEYS = (FLIP_KEY, SHOW_KEY, TIMER_KEY)
@@ -315,7 +319,7 @@ DEFAULT_FOLDERS = (
                                                                                          "coop_awards")))),
     ("Accessibility", ("colour_blind", "spoken_scores", "captions", *MS.CAPTION_LOOKS), ()),
     ("Boot Menu", ("boot_show", "boot_timer"), (("Flipper", ("boot_flip",)),)),
-    ("Extras", ("video_modes", "game_history", "quiet_hours", "mode_select", "practice_save", "practice_idle"),
+    ("Extras", ("video_modes", "game_history", "quiet_hours", "play_times", "mode_select", "practice_save", "practice_idle"),
      (("Split Flipper Battle", ("battle_menu", "battle_rounds", "battle_combo", "battle_power", "battle_allies", "battle_tourney", "battle_simple", "battle_helper", "battle_idle")),)),
     ("Start Menu", ("custom_menus", "menu_countdown"), ()),                                    # Simon (2026-12-14)
 )
@@ -342,7 +346,7 @@ EXAMPLE_LAYOUT = {
          "in": "x_cc"},
         {"id": "x_boot", "name": "Boot Menu", "keys": ["boot_show", "boot_timer", "boot_flip"], "under": "machine",
          "in": "x_cc"},
-        {"id": "x_extras", "name": "Extras", "keys": ["game_history", "quiet_hours"], "under": "machine", "in": "x_cc"},
+        {"id": "x_extras", "name": "Extras", "keys": ["game_history", "quiet_hours", "play_times"], "under": "machine", "in": "x_cc"},
         {"id": "x_start", "name": "Start Menu", "keys": ["custom_menus", "menu_countdown"], "under": "machine",
          "in": "x_cc"},                                                         # Simon (2026-12-14)
         {"id": "x_alto", "name": "Alt. Mode Options", "keys": ["alt_avail", "alt_pick", "alt_style"], "under": "machine",

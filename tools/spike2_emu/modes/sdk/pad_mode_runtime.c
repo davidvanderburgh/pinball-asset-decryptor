@@ -1164,9 +1164,13 @@ static int ftq_live;
 /* PAD-2389: the power-up notice that Insider Connected is off (section "THE INSIDER NOTICE"), while it shows */
 static const struct pm_mode icn_owner = { "insider notice", 0, 0, 0, 0, 0 };
 static int icn_live;
+/* PAD-2470: the play times' PIN panel, while it shows */
+static const struct pm_mode lock_owner = { "play times", 0, 0, 0, 0, 0 };
+static int lock_live;
 static int runs_now(const struct pm_mode *m)
 {
     return m && (m == running || m == &drawn_owner || (m == &ftq_owner && ftq_live) || (m == &icn_owner && icn_live)
+                 || (m == &lock_owner && lock_live)
                  || layer_of(m) >= 0);
 }
 /* any mode of ours is running */
@@ -13327,6 +13331,7 @@ static void dex_slots(void);                    /* PAD-2177: catchable species (
 static int dex_pools_on;                         /* PAD-2422: the encounter pools are the card's */
 static int dex_wanted(void);                    /* PAD-2177: dex.cfg has species for the first tick */
 static void insider_tick(void);                 /* PAD-2422: the Insider Connected gate */
+static void lock_tick(void);                    /* PAD-2470: PLAY TIMES and its PIN, below */
 static void icn_tick(void);                     /* PAD-2389: the power-up notice that Insider Connected is off */
 
 static void on_tick(pm_reg *r)
@@ -13375,6 +13380,7 @@ static void on_tick(pm_reg *r)
     current = 0;
     insider_tick();                           /* PAD-2422: after the modes', so a mode that ended is over */
     icn_tick();                               /* PAD-2389: before gfx_tick, which takes an ended notice down */
+    lock_tick();                              /* PAD-2470: the play times and their PIN panel, the same */
     gfx_tick();                               /* PAD-1655: a drawing mode's end takes its pictures off the glass */
     flist_stale();                            /* Simon (2026-12-13): the practice list's held BACK and its end */
     own_text_stale();                         /* Simon (2026-12-15): the game's own entries' words back */
@@ -23637,7 +23643,7 @@ static void btn_edge(unsigned id, unsigned level, unsigned polarity);
 static struct { pm_addr mask; long reg, id_at, level_at, desc_via, flags_at, polarity_at, bit_at, board_at; } edge64;
 static volatile pm_addr edge64_rec[N_SWITCH_IDS];   /* each switch's record, as its edges passed */
 #endif
-#define EDGE_HIDES 4
+#define EDGE_HIDES 8
 static struct { volatile unsigned id; pm_addr at; unsigned short bits; volatile unsigned char held; } edge_hid[EDGE_HIDES];
 static volatile int edge_hid_n;              /* the slots in use so far (a free one's id is 0) */
 /* PAD-2378: a title whose ball starts with a choice of its own on the flippers and Action (AC/DC Remastered's songs;
@@ -23645,6 +23651,11 @@ static volatile int edge_hid_n;              /* the slots in use so far (a free 
  * button whose press closed it or was held through its close: hidden until let go, so the game never sees half of it */
 static struct { volatile int on; volatile unsigned eat; unsigned id[3], start; } hand_hide;
 static int switch_held(unsigned id);
+static int lock_on(void);                    /* PAD-2470: the play times, below */
+static void lock_edge(unsigned id, int press);
+#if !PM_A64
+static void lock_edge_before(unsigned id, volatile unsigned char *lv, unsigned active, int press);
+#endif
 static int hand_hides(unsigned id)
 {
     unsigned k;
@@ -23833,7 +23844,14 @@ static void on_switch_edge(pm_reg *r)
     else frame_edge_alone(id, level, flags, pol);          /* PAD-2078: a folder of MODE CHALLENGE, no co-op */
     if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat)  /* PAD-1051: a press the game is not to see */
+    lock_edge(id, (level & 1u) == ((pol & 4u) ? 1u : 0u));   /* PAD-2470: Start outside the play times, its PIN */
+#if !PM_A64
+    if (edge.level_before)
+        lock_edge_before(id, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at), (pol & 4u) ? 1u : 0u,
+                         (level & 1u) == ((pol & 4u) ? 1u : 0u));
+#endif
+    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat
+        || lock_on())  /* PAD-1051: a press the game is not to see */
         edge_hide_edge(id, base, desc, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at),
                        (pol & 4u) ? 1u : 0u, (level & 1u) == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -23948,7 +23966,9 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     else frame_edge_alone(id, level, flags, pol);          /* PAD-2078: a folder of MODE CHALLENGE, no co-op */
     if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat)  /* PAD-1673: Spike 2's hider, 64-bit */
+    lock_edge(id, level == ((pol & 4u) ? 1u : 0u));   /* PAD-2470: Start outside the play times, its PIN */
+    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide || hand_hide.on || hand_hide.eat
+        || lock_on())  /* PAD-1673: Spike 2's hider, 64-bit */
         edge_hide_edge(id, 0, desc, (volatile unsigned char *)(rec + (pm_addr)edge64.level_at), (pol & 4u) ? 1u : 0u,
                        level == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -28862,9 +28882,12 @@ static int coop_unserved(void)
 }
 
 static int sty_menu_owns_action(void);   /* PAD-1449 round 4, above */
+static int lock_hides(unsigned id);           /* PAD-2470 */
+static int lock_refuses(void);
 static int coop_hides(unsigned id)
 {
     int w;
+    if (lock_hides(id)) return 1;               /* PAD-2470: no game now, or the PIN panel has the buttons */
     if (id && id == frame_eat_id) return 1;     /* PAD-1715: a folder of MODE CHALLENGE took it */
     if (id && id == coop_action && sty_menu_owns_action()) return 1;   /* PAD-1449 round 4: the start menu's Action is
                                                                      * the style step's */
@@ -32511,6 +32534,7 @@ static unsigned coop_start_game_wrap(unsigned r0, unsigned r1, unsigned r2, unsi
     if (!frame_go_holds(~0ul, frame_go_ms ? pm_ms() - (frame_go_ms & ~1ul) : ~0ul, 0ul))   /* 2026-12-24: begun on the
                                                                * menu, a login between - its pick is this game's */
     challenge_frame_stale();                                  /* PAD-1715: no pick left behind */
+    if (lock_refuses()) return 0;                             /* PAD-2470: outside the play times */
     if (sty_menu_held()) return 0;                            /* PAD-1449 round 4: the menu's Action is the step's */
     sty_menu_begin();                                         /* PAD-1449 round 4: the menu's pick, no wait */
     lb.a[0] = r0; lb.a[1] = r1; lb.a[2] = r2; lb.a[3] = r3;
@@ -33801,6 +33825,7 @@ static void hand_tick(void)
 }
 
 static int icn_wanted(void);                    /* PAD-2389 */
+static int lock_wanted(void);                   /* PAD-2470 */
 
 /* the tick of a card of handicaps and nothing else (on_tick calls hand_tick on any other) */
 static void on_hand_tick(pm_reg *r)
@@ -33821,7 +33846,8 @@ static void on_hand_tick(pm_reg *r)
     mgain_tick();                               /* PAD-1909: an "only" card's music mode loudness rows */
     quiet_tick();                               /* PAD-2339: an "only" card's quiet hours */
     if (icn_wanted()) icn_tick();               /* PAD-2389: Offline Insider's power-up notice, before gfx_tick */
-    if (icn_wanted() || cap_live) gfx_tick();   /* PAD-2389, PAD-2337: the drawing of the notice and the captions */
+    lock_tick();                                /* PAD-2470: an "only" card's play times, before gfx_tick */
+    if (icn_wanted() || lock_wanted() || cap_live) gfx_tick();   /* PAD-2389, PAD-2337: the drawing of the notice and the captions */
     hl_tick_end();
 }
 
@@ -48533,6 +48559,431 @@ static void icn_tick(void)
     say("insider notice: over (%s), %lu ms on the glass", why, icn.seen);
 }
 
+/* ---- PAD-2470: PLAY TIMES - the hours the machine can be played, and a PIN to start a game outside them ------------
+ * The service menu's PLAY TIMES row (Off / On, Off by default; menu_settings.PLAY_TIMES). On, a game can be started
+ * from `open` up to `close` by the machine's own clock (they may pass midnight; the same time twice = all day), and for
+ * no more than `minutes` a day in all (0 = no such limit). Outside that a Start press in attract is kept from the game
+ * and a panel asks for the PIN: the flippers change a digit, Start takes it. The Start press that takes the last digit
+ * of the right PIN is the game's again, so it begins the game.
+ *   - Only starting is locked. A game in play goes on to its end, but Start is kept from it meanwhile (held, it would
+ *     begin the next game).
+ *   - A game begun with the PIN does not use up the day's minutes. The PIN counts for that one game, or LOCK_PASS_MS.
+ *   - A machine whose clock was never set is never locked.
+ *   - Where the port knows the game's start (`site coop_start_game`), that refuses too, whichever button asked.
+ * Which edges are hidden: coop_hides (lock_hides), as every hider's. The oldest drains (switch_level_before) take the
+ * new level and post the game's handler after our hook, so there the post is wrapped (lock_post_arm).
+ *
+ * playtimes.cfg beside the runtime (plugins/stern/play_times.py): row, open, close (minutes after midnight), pin,
+ * minutes, clock (the game's local time), gfx <font set>, sw_start / sw_left / sw_right / sw_action / sw_door, only.
+ * The minutes used today are kept in LOCK_FILE: "<yyyymmdd> <seconds>". */
+#define LOCK_FILE     "/dump/pad_play_time"
+#define LOCK_IDLE_MS  15000ul                /* no button for this long closes the panel */
+#define LOCK_PASS_MS  120000ul               /* the right PIN waits this long for its game */
+#define LOCK_WRONG_MS 2500ul
+#define LOCK_SAVE_S   60u
+#if PM_A64
+static const char *const LOCK_CFGS[] = { "/games/pad/padmode/playtimes.cfg", "/dump/playtimes.cfg" };
+#else
+static const char *const LOCK_CFGS[] = { "/usr/local/padmode/playtimes.cfg", "/dump/playtimes.cfg" };
+#endif
+enum { LOCK_NO, LOCK_HOURS, LOCK_USED };     /* why a game cannot be started now */
+static struct {
+    pm_addr row;
+    int only, edges, open, close, pin, minutes, told_clock;
+    int (*clock)(void *, int);
+    unsigned sw_start, sw_left, sw_right, sw_action, sw_door;
+    char gfx[64];
+    volatile int why;                        /* LOCK_*, looked at once a second */
+    volatile int pass, played;               /* the PIN was right; its game has begun */
+    volatile int asking, at, digit[4], wrong;
+    volatile unsigned long pass_ms, press_ms, wrong_ms;
+    volatile unsigned rev;                   /* the panel changed */
+    unsigned drawn, day, used, saved;        /* rev on the glass; yyyymmdd, seconds used, seconds in the file */
+    unsigned long looked, counted, over_ms;
+    int door_shut, said_draw;
+    volatile unsigned char *volatile put;    /* an old drain's level byte to put back, and what it read */
+    volatile unsigned char put_v;
+    volatile unsigned put_id;
+    volatile unsigned long put_ms;
+} lock;
+
+static int lock_wanted(void) { return lock.row != 0; }
+static int lock_cfg_only(void) { return lock.row && lock.only; }
+static int lock_on(void) { return lock.edges && ((lock.why && !lock.pass) || lock.asking); }
+
+/* why no game can be started at minute `m` of the day with `used` seconds played (tests lift it verbatim) */
+static int lock_why(int m, int open, int close, unsigned used, int minutes)
+{
+    int in = open == close || (open < close ? m >= open && m < close : m >= open || m < close);
+    if (!in) return LOCK_HOURS;
+    return minutes > 0 && used >= (unsigned)minutes * 60u ? LOCK_USED : LOCK_NO;
+}
+
+/* a digit one down or up, round the ends (tests lift it verbatim) */
+static int lock_step(int digit, int by) { return (digit + 10 + by) % 10; }
+
+/* 1 in attract, 2 while a game ends (its initials, its match), 0 else */
+static int lock_attract(void)
+{
+    pm_addr a = data("mode_mask");
+    unsigned mask = a ? *(volatile const unsigned short *)(unsigned long)a : 0u;
+    if (mask & (unsigned)pm_port_value("mode_mask_game_end", 0x88)) return 2;
+    return (mask & (unsigned)pm_port_value("mode_mask_attract", 0x10)) && !pm_in_game();
+}
+
+static int lock_hides(unsigned id)
+{
+    int at;
+    if (!id || !lock_on()) return 0;
+    if (lock.asking && (id == lock.sw_start || id == lock.sw_left || id == lock.sw_right || id == lock.sw_action))
+        return 1;
+    if (lock.pass || !lock.why || (id != lock.sw_start && id != lock.sw_action)) return 0;
+    at = lock_attract();
+    return at == 1 || (id == lock.sw_start && at == 0);
+}
+
+/* the game's own start, refused (coop_start_game_wrap) */
+static int lock_refuses(void)
+{
+    if (!lock.edges || !lock.why || lock.pass) return 0;
+    say("play times: a game start refused - %s", lock.why == LOCK_HOURS ? "outside the hours" : "today's minutes are used");
+    return 1;
+}
+
+static void lock_ask(int on, const char *why)
+{
+    int k;
+    for (k = 0; k < 4; k++) lock.digit[k] = 0;
+    lock.at = 0;
+    lock.wrong = 0;
+    lock.asking = on;
+    lock.rev++;
+    say("play times: the PIN panel %s (%s)", on ? "opens" : "closes", why);
+}
+
+/* an edge of the drain's, before the hiders look at it: `press` to its pressed level */
+static void lock_edge(unsigned id, int press)
+{
+    unsigned long now;
+    int k, v = 0;
+    if (!press || !id || !lock.edges) return;
+    if (id != lock.sw_start && id != lock.sw_left && id != lock.sw_right && id != lock.sw_action) return;
+    now = pm_ms();
+    if (!lock.asking) {
+        if ((id == lock.sw_start || id == lock.sw_action) && lock.why && !lock.pass && lock_attract() == 1
+            && !(lock.door_shut && lock.sw_door && !switch_held(lock.sw_door))) {
+            lock.press_ms = now;
+            lock_ask(1, id == lock.sw_start ? "Start" : "Action");
+        }
+        return;
+    }
+    lock.press_ms = now;
+    if (id == lock.sw_action) return;
+    lock.wrong = 0;
+    lock.rev++;
+    if (id != lock.sw_start) {
+        lock.digit[lock.at] = lock_step(lock.digit[lock.at], id == lock.sw_left ? -1 : 1);
+        return;
+    }
+    if (lock.at < 3) { lock.at++; return; }
+    for (k = 0; k < 4; k++) v = v * 10 + lock.digit[k];
+    if (v == lock.pin) {
+        lock.played = 0;
+        lock.pass_ms = now;
+        lock.pass = 1;                       /* before the hiders: this very press is the game's Start */
+        lock_ask(0, "the PIN is right: one game");
+        return;
+    }
+    lock_ask(1, "again: wrong PIN");
+    lock.wrong = 1;
+    lock.wrong_ms = now;
+}
+
+static void lock_as(int on)
+{
+    static const struct pm_mode *was;
+    if (on) { was = current; current = &lock_owner; }
+    else current = was;
+}
+
+static unsigned lock_len(const char *s) { unsigned n = 0; while (s[n]) n++; return n; }
+
+static void lock_time_text(char *out, unsigned cap, const char *a, int m, const char *b)
+{
+    char t[6];
+    t[0] = (char)('0' + m / 600); t[1] = (char)('0' + m / 60 % 10); t[2] = ':';
+    t[3] = (char)('0' + m % 60 / 10); t[4] = (char)('0' + m % 10); t[5] = 0;
+    str_copy(out, cap, a, cap - 1);
+    str_copy(out + lock_len(out), cap - lock_len(out), t, cap - lock_len(out) - 1);
+    str_copy(out + lock_len(out), cap - lock_len(out), b, cap - lock_len(out) - 1);
+}
+
+static void lock_draw(void)
+{
+    char when[64], d[2] = { 0, 0 };
+    int set, fnt, k, at = lock.at, drew = 0;
+    float x;
+    if (lock.why == LOCK_USED && lock.open == lock.close)
+        str_copy(when, sizeof when, "You can play again tomorrow", sizeof when - 1);
+    else if (lock.why == LOCK_USED)
+        lock_time_text(when, sizeof when, "You can play again tomorrow at ", lock.open, "");
+    else
+        lock_time_text(when, sizeof when, "You can play again at ", lock.open, "");
+    lock_as(1);
+    lock_live = 1;
+    set = pm_gfx_load(lock.gfx);
+    fnt = set ? pm_gfx_font(set, 0) : 0;
+    if (fnt && pm_gfx_begin()) {
+        pm_gfx_box(240.0f, 170.0f, 880.0f, 440.0f, 0xffc828u, 1.0f, 0);
+        pm_gfx_box(244.0f, 174.0f, 872.0f, 432.0f, 0x10141cu, 1.0f, 1);
+        pm_gfx_text(fnt, lock.why == LOCK_USED ? "Today's play time is used up" : "Play time is over", 680.0f, 196.0f, 56.0f,
+                    PM_ALIGN_CENTER, 0xffc828u, 1.0f, 2);
+        pm_gfx_text(fnt, when, 680.0f, 270.0f, 34.0f, PM_ALIGN_CENTER, 0xffffffu, 1.0f, 2);
+        pm_gfx_text(fnt, lock.wrong ? "Wrong PIN. Try again." : "Enter the PIN to play now", 680.0f, 326.0f, 34.0f,
+                    PM_ALIGN_CENTER, lock.wrong ? 0xff6050u : 0xb8d8ffu, 1.0f, 2);
+        for (k = 0; k < 4; k++) {
+            x = 680.0f + ((float)k - 1.5f) * 120.0f;
+            pm_gfx_box(x - 48.0f, 388.0f, 96.0f, 120.0f, k == at ? 0xffc828u : 0x4a566au, 1.0f, 2);
+            pm_gfx_box(x - 43.0f, 393.0f, 86.0f, 110.0f, 0x1c2432u, 1.0f, 3);
+            if (k == at) {
+                d[0] = (char)('0' + lock.digit[k]);
+                pm_gfx_text(fnt, d, x, 404.0f, 80.0f, PM_ALIGN_CENTER, 0xffffffu, 1.0f, 4);
+            } else if (k < at)
+                pm_gfx_box(x - 11.0f, 437.0f, 22.0f, 22.0f, 0xffffffu, 1.0f, 4);
+        }
+        pm_gfx_text(fnt, at < 3 ? "Flippers: change the number     Start: next" : "Flippers: change the number     Start: play",
+                    680.0f, 544.0f, 30.0f, PM_ALIGN_CENTER, 0xb8d8ffu, 1.0f, 2);
+        pm_gfx_end();
+        drew = 1;
+    }
+    lock_as(0);
+    if (!drew) {
+        lock_live = 0;
+        if (!lock.said_draw++) say("play times: the PIN panel cannot be drawn on this game - the PIN still works");
+    }
+}
+
+static void lock_save(void)
+{
+    static const char tmp[] = LOCK_FILE ".new";
+    char s[32], r[12];
+    unsigned v[2], n = 0, i, k;
+    int fd, ok;
+    v[0] = lock.day; v[1] = lock.used;
+    for (i = 0; i < 2; i++) {
+        unsigned x = v[i];
+        for (k = 0; k == 0 || x; x /= 10) r[k++] = (char)('0' + x % 10);
+        while (k) s[n++] = r[--k];
+        s[n++] = i ? '\n' : ' ';
+    }
+    lock.saved = lock.used;
+    unlink(tmp);
+    fd = open(tmp, O_WRONLY | O_CREAT, 0644);
+    ok = fd >= 0 && write(fd, s, n) == (long)n;
+    if (fd >= 0) ok = close(fd) == 0 && ok;
+    if (!(ok && rename(tmp, LOCK_FILE) == 0)) say("play times: %s cannot be written", LOCK_FILE);
+}
+
+static void lock_read(void)
+{
+    char s[40];
+    const char *p = s;
+    int ok = 0;
+    long n = pm_read_file(LOCK_FILE, s, sizeof s - 1);
+    if (n <= 0) return;
+    s[n] = 0;
+    lock.day = (unsigned)number(&p, &ok);
+    if (ok) lock.used = lock.saved = (unsigned)number(&p, &ok);
+    if (!ok) lock.day = lock.used = lock.saved = 0;
+}
+
+/* once a second: the row, the clock, the day's minutes; what the PIN gave ends with its game */
+static void lock_look(unsigned long now)
+{
+    unsigned char t[16] = { 0 };             /* u16 year, wday, month, day, hour, minute, second */
+    int on = *(volatile const unsigned *)(unsigned long)lock.row == 1, at = lock_attract(), m, why = LOCK_NO;
+    int playing = !at && pm_player() > 0;
+    unsigned day;
+    unsigned long ms = now - lock.counted;
+    lock.counted = now;
+    if (lock.pass) {
+        if (playing) lock.played = 1;
+        if (lock.played ? at != 0 : at == 1 && now - lock.pass_ms >= LOCK_PASS_MS) {
+            lock.pass = 0;
+            say("play times: the PIN's %s", lock.played ? "game is over" : "time is up, no game was started");
+        }
+    }
+    if (on && lock.clock(t, 0) && t[5] <= 23 && t[6] <= 59) {
+        m = t[5] * 60 + t[6];
+        day = ((unsigned)t[0] | (unsigned)t[1] << 8) * 10000u + t[3] * 100u + t[4];
+        if (day != lock.day) { lock.day = day; lock.used = lock.saved = 0; lock.over_ms = 0; }
+        if (lock.minutes > 0) {
+            if (playing && !lock.pass) {
+                lock.over_ms += ms > 3000u ? 1000u : ms;
+                lock.used += (unsigned)(lock.over_ms / 1000u);
+                lock.over_ms %= 1000u;
+            }
+            if (lock.used != lock.saved && (!playing || lock.used - lock.saved >= LOCK_SAVE_S)) lock_save();
+        }
+        why = lock_why(m, lock.open, lock.close, lock.used, lock.minutes);
+    } else if (on && !lock.told_clock) {
+        lock.told_clock = 1;
+        say("play times: the machine's clock is not set - games start as usual");
+    }
+    if (why != lock.why) {
+        lock.why = why;
+        lock.rev++;
+        say("play times: %s", why == LOCK_HOURS ? "outside the hours - a game needs the PIN"
+            : why == LOCK_USED ? "today's minutes are used - a game needs the PIN" : "games start as usual");
+    }
+}
+
+/* every tick, before gfx_tick (which takes the closed panel down) */
+static void lock_tick(void)
+{
+    unsigned long now;
+    volatile unsigned char *lv;
+    if (!lock.row) return;
+    if ((lv = lock.put) != 0 && pm_ms() - lock.put_ms >= 50u && pm_ms() > lock.put_ms) {   /* an old drain's edge that posts nothing: its level put back here */
+        *lv = lock.put_v;
+        lock.put = 0;
+    }
+    now = pm_ms();
+    if (!lock.looked || now - lock.looked >= 1000u) {
+        if (!lock.looked) lock.counted = now;
+        lock.looked = now | 1u;
+        lock_look(now);
+    }
+    if (lock.sw_door) {
+        if (switch_held(lock.sw_door)) lock.door_shut = 1;
+        else if (lock.door_shut && lock.asking) lock_ask(0, "the coin door is open");
+    }
+    if (lock.asking) {
+        if (!lock.why) lock_ask(0, "games start as usual now");
+        else if (now - lock.press_ms >= LOCK_IDLE_MS && (long)(now - lock.press_ms) > 0) lock_ask(0, "no button");
+        else if (lock.wrong && now - lock.wrong_ms >= LOCK_WRONG_MS && (long)(now - lock.wrong_ms) > 0) {
+            lock.wrong = 0;
+            lock.rev++;
+        }
+    }
+    if (!lock.asking) { lock_live = 0; return; }
+    if (lock.rev != lock.drawn || (lock_live && gfx_drawer != &lock_owner)) {
+        lock.drawn = lock.rev;
+        lock_draw();
+    }
+}
+
+#if !PM_A64
+/* The oldest drains (Batman 1.13's 0x345fa0, `switch_level_before`): bl switch_edge, then eight words on the new level
+ * is stored, then `bl` posts the game's handler with r0 = the switch, whose 0 the drain takes for "not posted". So a
+ * hidden press is let through to there, its level put back to released and its handler not posted. */
+static unsigned (*lock_post)(unsigned, unsigned, unsigned, unsigned, unsigned);
+static unsigned lock_post_wrap(unsigned id, unsigned r1, unsigned r2, unsigned r3, unsigned s0)
+{
+    volatile unsigned char *lv = lock.put;
+    if (lv && id == lock.put_id) {
+        *lv = lock.put_v;
+        lock.put = 0;
+        return 0;
+    }
+    return lock_post(id, r1, r2, r3, s0);
+}
+
+static int lock_post_arm(unsigned edge_at)
+{
+    unsigned a, at = 0;
+    if (lock_post) return 1;
+    for (a = edge.drain; a + 48u <= edge.drain_end; a += 4) {
+        const unsigned *w = (const unsigned *)(unsigned long)a;
+        if ((w[0] & 0xff000000u) != 0xeb000000u || bl_target(a, w[0]) != edge_at) continue;
+        if ((w[8] & 0xfff00fffu) != (0xe5c00000u | (unsigned)edge.level_at)) continue;      /* strb rX, [rY, #level_at] */
+        if ((w[10] & 0xff000000u) != 0xeb000000u || w[11] != 0xe3500000u) continue;         /* bl post; cmp r0, #0 */
+        if (at) return 0;
+        at = a + 40u;
+    }
+    if (!at) return 0;
+    lock_post = (unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)hook_call(
+        at, (void *)lock_post_wrap);
+    return lock_post != 0;
+}
+
+/* from on_switch_edge on such a drain: a press to hide */
+static void lock_edge_before(unsigned id, volatile unsigned char *lv, unsigned active, int press)
+{
+    if (!lock_post || !press || !lock_hides(id)) return;
+    lock.put_v = (unsigned char)((*lv & ~1u) | (active ^ 1u));
+    lock.put_id = id;
+    lock.put_ms = pm_ms();
+    lock.put = lv;
+}
+#endif
+
+static void lock_arm(void)
+{
+    char raw[1024];
+    long n = -1, i, start = 0;
+    unsigned k;
+    struct site *e = site("switch_edge");
+    const char *why = 0;
+    pm_addr row = 0;
+    lock.open = lock.close = lock.pin = -1;
+    for (k = 0; k < sizeof LOCK_CFGS / sizeof LOCK_CFGS[0] && n < 0; k++)
+        n = pm_read_file(LOCK_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            const char *l = raw + start, *p = l;
+            int ok = 0;
+            unsigned long v;
+            raw[i] = 0;
+            start = i + 1;
+            if (str_eq(l, "only")) { lock.only = 1; continue; }
+            if (str_starts(l, "gfx ")) { str_copy(lock.gfx, sizeof lock.gfx, l + 4, sizeof lock.gfx - 1); continue; }
+            while (*p && *p != ' ' && *p != '\t') p++;
+            v = (unsigned long)number(&p, &ok);
+            if (!ok) continue;
+            if (str_starts(l, "row ") || str_starts(l, "row\t")) row = v ? setting_addr((pm_addr)v) : 0;
+            else if (str_starts(l, "open ")) lock.open = (int)v;
+            else if (str_starts(l, "close ")) lock.close = (int)v;
+            else if (str_starts(l, "pin ")) lock.pin = (int)v;
+            else if (str_starts(l, "minutes ")) lock.minutes = (int)v;
+            else if (str_starts(l, "clock ")) lock.clock = v ? (int (*)(void *, int))(v + game_base) : 0;
+            else if (str_starts(l, "sw_start ")) lock.sw_start = (unsigned)v;
+            else if (str_starts(l, "sw_left ")) lock.sw_left = (unsigned)v;
+            else if (str_starts(l, "sw_right ")) lock.sw_right = (unsigned)v;
+            else if (str_starts(l, "sw_action ")) lock.sw_action = (unsigned)v;
+            else if (str_starts(l, "sw_door ")) lock.sw_door = (unsigned)v;
+        }
+    if (!row || !maps_has(row, sizeof(unsigned), MAP_R)) {
+        say("play times: no PLAY TIMES row - games start as usual");
+        return;
+    }
+    if (lock.open < 0 || lock.open > 1439 || lock.close < 0 || lock.close > 1439 || lock.pin < 0 || lock.pin > 9999
+        || lock.minutes < 0 || lock.minutes > 1440 || !lock.sw_start || !lock.sw_left || !lock.sw_right || !lock.gfx[0]
+        || !lock.clock || !maps_has((unsigned long)lock.clock, 8, MAP_R)) {
+        say("play times: playtimes.cfg has no usable times, PIN, buttons or clock - games start as usual");
+        return;
+    }
+    if (!e || !e->ok || !edge_arm(&why) || !edge_hook(e)) {
+        say("play times: off (%s) - games start as usual", why ? why : "the switch drain cannot be hooked");
+        return;
+    }
+#if !PM_A64
+    if (edge.level_before && !lock_post_arm(e->addr)) {
+        say("play times: off (this game's switch drain is not the one known) - games start as usual");
+        return;
+    }
+    if (sg_hook()) say("play times: the game's own start is refused too while the machine is locked");
+#endif
+    lock.edges = 1;
+    lock_read();
+    lock.row = row;
+    say("play times: armed - %02d:%02d to %02d:%02d, %d minutes a day (0 = no limit, %u s used on %u), buttons %u / %u / %u, "
+        "Action %u, coin door %u, when the service menu's PLAY TIMES is On", lock.open / 60, lock.open % 60,
+        lock.close / 60, lock.close % 60, lock.minutes, lock.used, lock.day, lock.sw_left, lock.sw_right, lock.sw_start,
+        lock.sw_action, lock.sw_door);
+}
+
 /* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The
  * runtime deletes it first (so a crash in that game still leaves the next start with PAD's modes) and hooks
  * nothing in that run of the game. */
@@ -48593,12 +49044,13 @@ static void pad_mode_start(void)
     feed_arm();                               /* PAD-1204: nor does the score feed (it only reads the scores) */
     icn_arm();                                /* PAD-2389: nor does saying that Insider Connected is off */
     quiet_arm();                              /* PAD-2339: nor do the quiet hours (after mset_arm: their row may be shared) */
+    lock_arm();                               /* PAD-2470: nor do the play times (after mset_arm, as the quiet hours) */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
          || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()
-         || quiet_cfg_only())
+         || quiet_cfg_only() || lock_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
-        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
             idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
@@ -48607,16 +49059,18 @@ static void pad_mode_start(void)
             feed_cfg_only() ? "score feed " : "", acc_cfg_only() ? "accessibility " : "",
             mset_cfg_only() ? "service menu settings " : "", smc_cfg_only() ? "start menu countdown " : "",
             icn_cfg_only() ? "Offline Insider's notice " : "", quiet_cfg_only() ? "quiet hours " : "",
+            lock_cfg_only() ? "play times " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
             : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
             : acc_cfg_only() ? "access.cfg" : mset_cfg_only() ? "settings.cfg" : smc_cfg_only() ? "startmenu.cfg"
             : icn_cfg_only() ? "icnotice.cfg" : quiet_cfg_only() ? "quiet.cfg"
+            : lock_cfg_only() ? "playtimes.cfg"
             : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
-        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on || quiet_wanted())
+        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on || quiet_wanted() || lock_wanted())
             && !hook(fn("tick"), on_hand_tick)) {
             if (dex_wanted()) say("species: none added or made catchable - the game's tick could not be hooked");
             hand.on = 0;
@@ -48655,7 +49109,7 @@ static void pad_mode_start(void)
         return;
     }
     if (!insider_arm()) {                     /* no score gate, no modes: see insider_arm */
-        if ((dex_wanted() || icn.on || quiet_wanted()) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
+        if ((dex_wanted() || icn.on || quiet_wanted() || lock_wanted()) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
                                                                 * the pools already pick, still get their names */
             say("species: none added or made catchable - the game's tick could not be hooked");
         return;

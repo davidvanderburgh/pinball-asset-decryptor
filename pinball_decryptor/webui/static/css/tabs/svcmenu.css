@@ -202,6 +202,8 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-quiet .mm-val { margin-left: 0; }
 .mm-quiet-vol { white-space: nowrap; }
 .mm-quiet-vol .mm-val { width: 48px; }
+.mm-play-pin { white-space: nowrap; }                     /* PAD-2470: Play Times' PIN */
+.mm-play-pin .mm-val { width: 44px; text-align: center; }
 .mm-quiet-same { flex-basis: 100%; color: #e8862a; }
 .mm-goto { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-left: 4px; padding: 0; background: transparent; border: 1px solid transparent; border-radius: 4px; color: #e8862a; cursor: pointer; }
 .mm-goto:hover:not(.off) { border-color: #e8862a; background: rgba(232, 134, 42, .15); }

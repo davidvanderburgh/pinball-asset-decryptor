@@ -113,6 +113,7 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                                                   "battleallies.cfg", "battletourney.cfg",
                                                   "battlesimple.cfg", "battlehelper.cfg")),
                ("history.cfg", 0o100644), ("quiet.cfg", 0o100644),
+               ("playtimes.cfg", 0o100644), ("playtimes.padgfx", 0o100644),   # PAD-2470
                ("modeselect.cfg", 0o100644), ("practice.padgfx", 0o100644), ("makers", 0o100644),
                ("dex.cfg", 0o100644), ("flipper.padgfx", 0o100644), ("startmenu.cfg", 0o100644),
                # PAD-2389: the power-up notice that Insider Connected is off, and its font set; alone on a card
@@ -140,7 +141,7 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
 #: PAD-1790: history.cfg, where the service menu's GAME HISTORY row keeps its value (pad_mode_runtime.c "GAME
 #: HISTORY"); a whole install too (a row of its own needs nothing else).
 #: PAD-2339: quiet.cfg, the QUIET HOURS row with its times and volume (pad_mode_runtime.c "quiet hours"); a whole
-#: install too.
+#: install too. PAD-2470: playtimes.cfg, the PLAY TIMES row with its times and PIN, and its letters; the same.
 #: PAD-2004: modeselect.cfg, the service menu's MODE SELECT row and the game's modes its start menu lists
 #: (pad_mode_runtime.c "MODE SELECT"); a whole install too.
 #: PAD-2059: practice.padgfx, the font set the practice menu is drawn with (mode_select.GFX_NAME, pm_gfx_load beside
@@ -158,7 +159,7 @@ CLIPS_FILE = "clips.cfg"
 STANDALONE_FILES = (CLIPS_FILE, "sounds.cfg", "picture.cfg", "attract.cfg", "coop.cfg", "idle.cfg", "wifiqr.cfg",
                     "handicap.cfg",
                     "access.cfg", "cabshow.cfg", "comp.cfg", "scorefeed.cfg", "records.cfg", "scenes.cfg", "padmenu.cfg",
-                    "history.cfg", "quiet.cfg", "modeselect.cfg",
+                    "history.cfg", "quiet.cfg", "playtimes.cfg", "modeselect.cfg",
                     # Simon (2026-12-09): a fresh project's Write put its service menu (the Example layout's
                     # stand-in rows) on the card with "[error] Modes: the mode runtime could not be put on the
                     # card's system partition" - settings.cfg alone was refused, so the rows went on with no

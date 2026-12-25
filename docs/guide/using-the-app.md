@@ -725,6 +725,12 @@ countdown running. The tab's **?** explains each control.
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
 - **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
+### Play times and a PIN (Stern Spike 2 and Spike 3)
+
+- **Set the hours the machine can be played.** On the Service menu tab, put Play Times in the menu and pick two times and a PIN of four digits. Then Write.
+- **Switch it on at the machine.** Set PLAY TIMES to On in the operator menu (Off by default). Outside the hours, Start asks for the PIN: the flippers change a digit, Start takes it.
+- **Limit the minutes a day.** Once they are played, a game needs the PIN until the next day. 0 is no limit.
+
 ## Play statistics tab
 
 Shows what the games recorded on a Stern Spike 2 or Spike 3 machine add up to,

@@ -525,6 +525,7 @@ SETTINGS_CARRY = frozenset({
 SETTINGS_PART = {
     "video_color_slots": lambda k: isinstance(k, str) and k.startswith("@") and k.endswith(":theme video"),
     "video_color_profiles": lambda k: isinstance(k, str) and k.startswith("@") and k.endswith(":theme video"),
+    "play_times": lambda k: k != "pin",         # PAD-2470: the owner's PIN stays private
 }
 #: Simon (2026-12-21: "a test that fails whenever a new setting is added without saying whether a Standard card
 #: carries it"): every project setting a settings bundle does NOT carry, and why. tests/test_standard_carry.py fails

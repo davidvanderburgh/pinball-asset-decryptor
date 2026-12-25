@@ -5523,6 +5523,14 @@ PB_MODES_HELP = [
         "shot, or when the mode is completed.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    ("Changing the game's own modes", [
+        "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
+        "to add one. Its `mode =` line names the game's mode, and the other lines say what changes. "
+        "**Check** lists the names it can be when the one in the file is wrong.",
+        "`points_x = 2` doubles what that mode scores (1.5 and 0.5 work too). `points = 5000` makes each of its "
+        "awards 5,000 points. The player gets that number: the game does not multiply it again. Awards come out in whole tens.",
+        "`shots_off =` names switches that no longer count for that mode. The game's other modes still get them.",
+    ]),
     MODES_MORE_HELP,
     ("Trying and building", [
         "**Try it** starts the stock update in the Emulate PB tab with your modes in it. Start a game there and "
@@ -5632,6 +5640,14 @@ BOF_MODES_HELP = [
         "diverter on is off until **Coil holds on this title** in Every mode of this game is on.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    ("Changing the game's own modes", [
+        "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
+        "to add one. Its `mode =` line names the game's mode, and the other lines say what changes. "
+        "**Check** lists the names it can be when the one in the file is wrong.",
+        "`points_x = 2` doubles what that mode scores (1.5 and 0.5 work too). `points = 5000` makes each of its "
+        "awards 5,000 points. The game's own multipliers still apply.",
+        "`shots_off =` names switches that no longer count for that mode. The game's other modes still get them.",
+    ]),
     MODES_MORE_HELP,
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
@@ -5668,6 +5684,14 @@ SPOOKY_MODES_HELP = [
         "own awards). On Looney Tunes the game's playfield multiplier counts for a mode's "
         "points, as for its own awards.",
         "**Check** runs after every change and lists anything the game would not take.",
+    ]),
+    ("Changing the game's own modes", [
+        "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
+        "to add one. Its `mode =` line names the game's mode, and the other lines say what changes. "
+        "**Check** lists the names it can be when the one in the file is wrong.",
+        "`points_x = 2` doubles what that mode scores (1.5 and 0.5 work too). `points = 5000` makes each of its "
+        "awards 5,000 points. The game's own multipliers still apply. Domino's pays a fixed number as it is.",
+        "`shots_off =` names switches that no longer count for that mode. The game's other modes still get them. Domino's, Rob Zombie and Jetsons take the points lines only.",
     ]),
     ("Starts, lamps, balls, coils and your own files", [
         "**Starts** begins a mode on a game event (a ball starting, the first or last ball, the "

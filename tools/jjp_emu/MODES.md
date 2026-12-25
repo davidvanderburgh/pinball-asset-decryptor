@@ -1670,6 +1670,40 @@ and the shot names (`jjpstock.py live`), both of which the runtime learns by its
 the machine. The CHAKA GnR LE image is a custom Guns N' Roses build and takes GnR's
 files.
 
+### On Spooky, Barrels of Fun and Pinball Brothers games (PAD-2368)
+
+The same file with the keys `mode`, `points`, `points_x` and `shots_off`. `seconds` and `shots_add` are Jersey Jack
+only, and Check says so. The names of the modes, and what each can take, are the port's `stock` block
+(`"modes": {name: {"points": ..., "shots_off": [switches] or "*"}}`). Check lists them when a name is wrong, refuses a
+line a mode cannot take, and refuses every `.stock` file on a game whose port has no such block. An `off` file in the
+folder turns the changes off with the modes.
+
+```
+# barn.stock - Evil Dead: `mode = cabin`     Dune: `mode = arena`       Queen: `mode = album`
+#              Looney Tunes: `mode = anvil`  Jetsons: `mode = spell_george` (no shots_off)
+mode = cabin
+points_x = 2
+```
+
+| Runtime | Games | Where the award is changed | `shots_off` |
+|---|---|---|---|
+| Unity | Beetlejuice, Evil Dead, Halloween, Scooby-Doo, Texas Chainsaw, Ultraman | as the mode asks for it, before the game's multipliers | the mode's own switch handler is not called |
+| Godot | Looney Tunes, Dune, Labyrinth, Winchester | as the mode asks for it, before the game's multipliers | the mode's own switch handler is not called |
+| Pinball Brothers | ABBA, Alien, Predator, Queen | after the game's own multipliers, in whole tens (10 at the least) | the mode's own call for that switch is skipped; what the switch pays by itself stays |
+| pinHeck | Domino's, Rob Zombie, Jetsons | in the mode's own award call, in whole tens (10 at the least); an award of 0 stays 0 | no |
+| P-ROC | Rick and Morty, Alice Cooper | as on the other P-ROC games | as on the other P-ROC games |
+
+**pinHeck** (`pinheck/phstock.py`): the program names no mode, but each award is its own call of AddScore in the code of
+the mode that gives it, and that code plays the mode's clips. `SITES` lists the calls, named from those clips. Build
+points the changed mode's calls at a few instructions in the free flash that work out the new award and go on to
+AddScore. `points_x` is 200 at the most and `points` 2,000,000,000, so an award always fits. On Domino's, AddScore
+takes a flag that makes the score ten times the award; `points` drops it, so the player gets the number in the file.
+`shots_off` is left out because those handlers also move the ball on: a switch hidden from one could strand a ball.
+
+**Proof** (hidden, muted, in the emulators): each game was played with its modes doubled and every award compared with
+the player's score, then with shots taken away. `tools/pb_modes/proof_pad2368_pb.py` does it on Pinball Brothers' games
+and `tools/spooky_emu/modes/pinheck/proof_pad2368.py` on the pinHeck ones.
+
 ## In the place of one of the game's own modes (PAD-2042)
 
 A Blocks script can start with **When the game starts one of its modes** and

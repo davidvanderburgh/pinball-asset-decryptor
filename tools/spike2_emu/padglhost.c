@@ -28,9 +28,11 @@
 #include <sys/stat.h>
 #include <signal.h>
 #include <dirent.h>
+#include <math.h>
 
 #include "padgl.h"
 #include "padvid.h"
+#include "padvidhd.h"
 
 typedef void *EGLDisplay, *EGLConfig, *EGLContext, *EGLSurface;
 typedef int EGLint;
@@ -280,6 +282,15 @@ static padgl_hdr *hdr;
 static unsigned char *ring;
 static unsigned int ring_bytes;
 static int fb_w = 1920, fb_h = 1080;
+/* PAD-2526: PAD_GL_SCALE - the game's screen DRAWN bigger than the game thinks
+ * it is, so that a 1080p or 4K copy of its videos (padvidhd.h) keeps its
+ * detail. The guest is told fb_w x fb_h as ever and goes on naming viewports
+ * and scissors in those pixels; what it draws lands in a target of
+ * drw_w x drw_h, with those two scaled on the way in (guest_view). Everything
+ * that reads the screen back reads drw_w x drw_h. At 1, the default, they are
+ * the same numbers and nothing here does anything. */
+static int drw_w = 1920, drw_h = 1080;
+static double drw_scale = 1.0;
 static unsigned fbo_screen, tex_screen;
 static volatile int stop_now;
 static long frames_done;
@@ -320,6 +331,10 @@ static long swap2_nodraw, swap2_total;
  * target switch knows whether guest FBO 0 is live and must be rebound to
  * the new display's texture right now. */
 static unsigned cur_guest_fbo;
+static int guest_vp[4], guest_sc[4];    /* PAD-2526, as the guest named them */
+static unsigned guest_vp_set, guest_sc_set;
+static unsigned short fbo_tex[256];     /* guest fbo -> its colour texture   */
+static unsigned char tex_scaled[MAXNAME];   /* drawn drw_scale times bigger  */
 static int gl_tick;             /* PAD_GL_TICK=1: draw the per-swap counter */
 static double now_s(void);
 static const char *dump_dir;
@@ -365,6 +380,7 @@ static unsigned short min_filter_val[MAXNAME];
 static const unsigned char *vid_ring;
 static const struct padvid_shm *vid_hdr;
 static long vid_texdirect, vid_dropped;
+static long vid_hdshown;                /* PAD-2526: uploads that used the bigger copy */
 /* PAD-358's GPU conversion pass - see yuv_to_bound_tex(). */
 static int vid_cpuconv;              /* PAD_VID_CPUCONV=1                  */
 static int vid_gpucheck;             /* PAD_VID_GPUCHECK=<frames>          */
@@ -4790,6 +4806,9 @@ static void jgl_reset_world(void)
      * frozen on its pre-restore frame. The window itself stays; only the
      * routing resets. */
     cur_tgt = 0; cur_guest_fbo = 0;
+    guest_vp_set = guest_sc_set = 0;                          /* PAD-2526 */
+    memset(fbo_tex, 0, sizeof fbo_tex);
+    memset(tex_scaled, 0, sizeof tex_scaled);
     /* item 51: the world's textures were just deleted, so no guest texture
      * has storage until the replay re-defines it - stale flags here would
      * skip the FBOTEX storage heal on the replayed stream. */
@@ -4960,16 +4979,16 @@ static void jgl_poll(int idle, int quiet)
          * windows; reading the pixels HERE is the one place they must
          * exist.  Save and restore the FBO binding - the guest's own
          * binding must survive the shot. */
-        unsigned char *px = malloc((size_t)fb_w * fb_h * 4);
+        unsigned char *px = malloc((size_t)drw_w * drw_h * 4);
         int prev = 0;
         if (px) {
             p_glGetIntegerv(0x8CA6, &prev);
             snprintf(out, sizeof out, "%s/glshot.png", jdir);
             p_glBindFramebuffer(0x8D40u, fbo_screen);
             p_glFinish();
-            p_glReadPixels(0, 0, fb_w, fb_h, 0x1908, 0x1401, px);
+            p_glReadPixels(0, 0, drw_w, drw_h, 0x1908, 0x1401, px);
             p_glBindFramebuffer(0x8D40u, (unsigned)prev);
-            write_png(out, px, fb_w, fb_h);
+            write_png(out, px, drw_w, drw_h);
             free(px);
             fprintf(stderr, "[padglhost] wrote %s (on request)\n", out);
         }
@@ -5081,13 +5100,13 @@ static long fbo_nonblack_px(unsigned fbo, int w, int h)
 
 static long screen_nonblack_px(void)
 {
-    return fbo_nonblack_px(fbo_screen, fb_w, fb_h);
+    return fbo_nonblack_px(fbo_screen, drw_w, drw_h);
 }
 
 static void pic_check(void)
 {
     double now;
-    long lit, n = (long)fb_w * fb_h;
+    long lit, n = (long)drw_w * drw_h;
     if (pic_every <= 0.0) return;
     now = now_s();
     if (now < pic_next) return;
@@ -5295,12 +5314,12 @@ static void present(void)
     /* "the draws arrived with correct state" and "the target has pixels in it"
      * are separate claims. Check the second directly. */
     if (dbg && frames_done <= 400 && (frames_done % 40) == 0) {
-        unsigned char *px = malloc((size_t)fb_w * fb_h * 4);
+        unsigned char *px = malloc((size_t)drw_w * drw_h * 4);
         if (px) {
-            long i, n = (long)fb_w * fb_h, lit = 0;
+            long i, n = (long)drw_w * drw_h, lit = 0;
             p_glBindFramebuffer(0x8D40, fbo_screen);
             p_glFinish();
-            p_glReadPixels(0, 0, fb_w, fb_h, 0x1908, 0x1401, px);
+            p_glReadPixels(0, 0, drw_w, drw_h, 0x1908, 0x1401, px);
             for (i = 0; i < n; i++)
                 if (px[i*4] | px[i*4+1] | px[i*4+2]) lit++;
             fprintf(stderr, "[padglhost] frame %ld: screen fbo %ld%% non-black (err 0x%x)\n",
@@ -5322,13 +5341,13 @@ static void present(void)
 do_dump:;
     dumped++;
     {
-        unsigned char *px = malloc((size_t)fb_w * fb_h * 4);
+        unsigned char *px = malloc((size_t)drw_w * drw_h * 4);
         char path[600];
         if (!px) return;
         p_glBindFramebuffer(0x8D40, fbo_screen);
-        p_glReadPixels(0, 0, fb_w, fb_h, 0x1908, 0x1401, px);
+        p_glReadPixels(0, 0, drw_w, drw_h, 0x1908, 0x1401, px);
         snprintf(path, sizeof path, "%s/frame_%04ld.png", dump_dir, frames_done);
-        write_png(path, px, fb_w, fb_h);
+        write_png(path, px, drw_w, drw_h);
         free(px);
         fprintf(stderr, "[padglhost] wrote %s\n", path);
     }
@@ -5782,6 +5801,81 @@ static int yuv_to_bound_tex(const unsigned char *yuv, unsigned w, unsigned h, un
     return 1;
 }
 
+/* PAD-2526: is what the guest draws into right now the bigger target? The main
+ * screen, or a framebuffer of its own whose picture was made bigger with it. */
+static int target_scaled(void)
+{
+    if (drw_scale <= 1.0) return 0;
+    if (!cur_guest_fbo) return map_fbo[0] == fbo_screen;
+    return cur_guest_fbo < 256 && tex_scaled[fbo_tex[cur_guest_fbo] & (MAXNAME-1)];
+}
+
+/* A guest rectangle in the target's own pixels. EDGES are scaled, not sizes,
+ * so two rectangles that touched still touch, and the whole screen is exactly
+ * the whole target. */
+static void scale_rect(const int *g, int *o)
+{
+    double sx = (double)drw_w / fb_w, sy = (double)drw_h / fb_h;
+    int x1 = (int)floor((g[0] + (double)g[2]) * sx + 0.5);
+    int y1 = (int)floor((g[1] + (double)g[3]) * sy + 0.5);
+    o[0] = (int)floor(g[0] * sx + 0.5);
+    o[1] = (int)floor(g[1] * sy + 0.5);
+    o[2] = x1 - o[0]; o[3] = y1 - o[1];
+}
+
+/* The guest's viewport and scissor, on the target it is drawing into. Called
+ * when it names one, and when the target under them changes. */
+static void guest_view(int vp, int sc)
+{
+    int o[4];
+    int big = target_scaled();
+    if (vp && guest_vp_set) {
+        if (big) scale_rect(guest_vp, o); else memcpy(o, guest_vp, sizeof o);
+        p_glViewport(o[0], o[1], o[2], o[3]);
+    }
+    if (sc && guest_sc_set) {
+        if (big) scale_rect(guest_sc, o); else memcpy(o, guest_sc, sizeof o);
+        p_glScissor(o[0], o[1], o[2], o[3]);
+    }
+}
+
+/* The bigger copy of the ring frame at `off`, or 0 when this frame has none
+ * ready (padvidhd.h). */
+static const unsigned char *vid_hd(unsigned off, unsigned *w, unsigned *h)
+{
+    static const volatile struct padvidhd_shm *hd;
+    static int tries;
+    unsigned ch = off / (PADVID_SLOTS * PADVID_SLOT_BYTES);
+    unsigned slot = off / PADVID_SLOT_BYTES % PADVID_SLOTS, id;
+    if (drw_scale <= 1.0 || ch >= PADVID_CHANNELS) return 0;
+    if (!hd) {
+        const char *path = getenv("PAD_VID_HD_SHM");
+        struct stat st;
+        void *p;
+        int fd;
+        if (!path || !*path || tries > 600 || tries++ % 60) return 0;
+        fd = open(path, O_RDONLY);
+        if (fd < 0) return 0;
+        p = fstat(fd, &st) || (unsigned long)st.st_size < PADVIDHD_BYTES ? MAP_FAILED
+            : mmap(0, PADVIDHD_BYTES, PROT_READ, MAP_SHARED, fd, 0);
+        close(fd);
+        if (p == MAP_FAILED) return 0;
+        if (((struct padvidhd_shm *)p)->magic != PADVIDHD_MAGIC ||
+            ((struct padvidhd_shm *)p)->version != PADVIDHD_VERSION) {
+            munmap(p, PADVIDHD_BYTES);
+            return 0;
+        }
+        hd = p;
+        fprintf(stderr, "[padglhost] sharper videos: frames attached: %s\n", path);
+    }
+    id = hd->nat[ch][slot];
+    if (!id || hd->hd[ch][slot] != id) return 0;
+    *w = hd->w[ch][slot]; *h = hd->h[ch][slot];
+    if (!*w || !*h || *w > PADVIDHD_MAX_W || *h > PADVIDHD_MAX_H || ((*w | *h) & 1)) return 0;
+    return (const unsigned char *)hd + PADVIDHD_HDR +
+           ((unsigned long)ch * PADVID_SLOTS + slot) * PADVIDHD_SLOT_BYTES;
+}
+
 static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
 {
     const unsigned *u = (const unsigned *)pl;
@@ -5874,7 +5968,7 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
          * main screen in the main window. */
         int d = len >= 16 ? (int)u[3] : 0;
         unsigned dst = fbo_screen;
-        int dw = fb_w, dh = fb_h;
+        int dw = drw_w, dh = drw_h;
         if (d) {
             if (tgt2_disp < 0) disp2_setup(d);
             dst = fbo_screen2; dw = fb2_w; dh = fb2_h;
@@ -6082,10 +6176,13 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
          * immediately - the next draws are the other scene's. */
         if (cur_guest_fbo == 0)
             p_glBindFramebuffer(0x8D40, map_fbo[0]);
+        if (drw_scale > 1.0) guest_view(1, 1);               /* PAD-2526 */
         break;
     }
-    case PADGL_VIEWPORT:        p_glViewport((int)u[0],(int)u[1],(int)u[2],(int)u[3]); break;
-    case PADGL_SCISSOR:         p_glScissor((int)u[0],(int)u[1],(int)u[2],(int)u[3]); break;
+    case PADGL_VIEWPORT:        memcpy(guest_vp, u, sizeof guest_vp); guest_vp_set = 1;
+                                guest_view(1, 0); break;
+    case PADGL_SCISSOR:         memcpy(guest_sc, u, sizeof guest_sc); guest_sc_set = 1;
+                                guest_view(0, 1); break;
     case PADGL_CLEARCOLOR:
         /* PADGL_DEBUG=2 forces a loud clear colour. If the readback then shows
          * blue, the render target and the readback are fine and the problem is
@@ -6264,6 +6361,18 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
              * when it then gives up), so the CPU path's record of this
              * texture's shape is stale - its next frame here re-specifies. */
             texd_obj[cur_tex_unit_binding & (MAXNAME-1)] = 0;
+            {   /* PAD-2526: the same frame, bigger, when there is one */
+                unsigned bw = 0, bh = 0;
+                const unsigned char *big = src == PADGL_SRC_VIDSHM
+                                         ? vid_hd(u[4], &bw, &bh) : 0;
+                if (big && yuv_to_bound_tex(big, bw, bh, cur_tex_unit_binding)) {
+                    vid_hdshown++;
+                    up_us += (now_s() - t) * 1e6;
+                    vid_texdirect++;
+                    vid_geom_note(w, h, fmt, min_filter_val[cur_tex_unit_binding & (MAXNAME-1)]);
+                    goto direct_filters;
+                }
+            }
             if (yuv_to_bound_tex(yuv, w, h, cur_tex_unit_binding)) {
                 up_us += (now_s() - t) * 1e6;
                 vid_texdirect++;
@@ -6615,7 +6724,9 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
                                  * TARGET switch knows whether FBO 0 is live */
                                 if (u[0] == 0x8D40u || u[0] == 0x8CA9u)
                                     cur_guest_fbo = u[1];
-                                p_glBindFramebuffer(u[0], u[1] < 256 ? map_fbo[u[1]] : 0); break;
+                                p_glBindFramebuffer(u[0], u[1] < 256 ? map_fbo[u[1]] : 0);
+                                if (drw_scale > 1.0) guest_view(1, 1);  /* PAD-2526 */
+                                break;
     case PADGL_FBOTEX: {
         /* ★ ITEM 51: an attachment the game only ever defined through the
          * Vivante map path has no host storage - the FBO would be
@@ -6644,6 +6755,15 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
                     "is complete\n", g, fb_w, fb_h);
         }
         p_glFramebufferTexture2D(u[0],u[1],u[2], g < MAXNAME ? map_tex[g] : 0,(int)u[4]);
+        if (u[1] == 0x8CE0 && cur_guest_fbo < 256 && drw_scale > 1.0) {   /* PAD-2526 */
+            unsigned b = g & (MAXNAME - 1);
+            fbo_tex[cur_guest_fbo] = (unsigned short)b;
+            {   static int said;
+                if (said++ < 12)
+                    fprintf(stderr, "[padglhost] guest fbo %u draws into tex %u, %ux%u\n",
+                            cur_guest_fbo, g, d2t_w[b], d2t_h[b]); }
+            guest_view(1, 1);
+        }
         {   /* the verdict, once per guest fbo: the game cannot see this */
             static unsigned long long said;
             unsigned f = cur_guest_fbo;
@@ -6782,6 +6902,9 @@ int main(int argc, char **argv)
 
     if (getenv("PAD_GL_W")) fb_w = atoi(getenv("PAD_GL_W"));
     if (getenv("PAD_GL_H")) fb_h = atoi(getenv("PAD_GL_H"));
+    drw_w = fb_w; drw_h = fb_h;
+    if (getenv("PAD_GL_SCALE")) drw_scale = atof(getenv("PAD_GL_SCALE"));
+    if (!(drw_scale > 1.0 && drw_scale <= 8.0)) drw_scale = 1.0;
     dump_dir = getenv("PAD_GL_DUMP");
     if (dump_dir && !dump_dir[0]) dump_dir = 0;   /* empty means unset, not "/" */
     if (getenv("PAD_GL_FRAME_EVERY")) dump_every = atoi(getenv("PAD_GL_FRAME_EVERY"));
@@ -6946,7 +7069,16 @@ int main(int argc, char **argv)
     /* Guest FBO 0 = the screen; give it a real texture-backed target. */
     p_glGenTextures(1, &tex_screen);
     p_glBindTexture(0x0DE1, tex_screen);
-    p_glTexImage2D(0x0DE1, 0, 0x1908, fb_w, fb_h, 0, 0x1908, 0x1401, 0);
+    if (drw_scale > 1.0) {                                    /* PAD-2526 */
+        int most = 0, big = fb_w > fb_h ? fb_w : fb_h;
+        p_glGetIntegerv(0x0D33, &most);                /* MAX_TEXTURE_SIZE */
+        if (most > 0 && big * drw_scale > most) drw_scale = (double)most / big;
+        drw_w = (int)(fb_w * drw_scale / 2.0 + 0.5) * 2;
+        drw_h = (int)(fb_h * drw_scale / 2.0 + 0.5) * 2;
+        fprintf(stderr, "[padglhost] sharper videos: the game's %dx%d screen is "
+                "drawn at %dx%d\n", fb_w, fb_h, drw_w, drw_h);
+    }
+    p_glTexImage2D(0x0DE1, 0, 0x1908, drw_w, drw_h, 0, 0x1908, 0x1401, 0);
     p_glTexParameteri(0x0DE1, 0x2801, 0x2601);
     p_glTexParameteri(0x0DE1, 0x2800, 0x2601);
     p_glGenFramebuffers(1, &fbo_screen);
@@ -7090,6 +7222,14 @@ int main(int argc, char **argv)
                         fprintf(stderr, "[padglhost] display 2: %.1f fps (%ld frames total)\n",
                                 (frames2_done - last_f2) / dt, frames2_done);
                     last_f2 = frames2_done;
+                }
+                if (drw_scale > 1.0) {                       /* PAD-2526 */
+                    static long last_hd, last_all;
+                    if (vid_texdirect != last_all)
+                        fprintf(stderr, "[padglhost] sharper videos: %ld of %ld "
+                                "uploads used the bigger copy\n",
+                                vid_hdshown - last_hd, vid_texdirect - last_all);
+                    last_hd = vid_hdshown; last_all = vid_texdirect;
                 }
                 last_up = vid_uploads; last_dist = vid_distinct;
                 conv_us = up_us = swap_us = 0;

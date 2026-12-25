@@ -45,8 +45,8 @@ NOT_HERE = (
     "score_table_picture", "score_table_picture_at", "score_table_at", "score_table_panel_color",
     "score_table_title_color", "score_table_line_color", "score_table_font_title", "score_table_font_line",
     "score_table_every", "score_table_seconds",
-    # parity: rows of ours cannot go in these games' own menus (Spike 1's page has handicap, difficulty and co-op only),
-    # and the core has no practice, competition or saved values for a row to switch
+    # parity: rows of ours cannot go in these games' own menus (Spike 1's page has handicap, difficulty and co-op only)
+    # parity: and the core has no practice, competition or saved values for a row to switch
     "setting", "competition", "practice", "saved_progress", "musicmode",
     # parity: no score feed, attract items or online play reach these games' programs
     "online", "attract_item", "attract_every", "attract_champions",

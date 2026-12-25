@@ -10,7 +10,7 @@ import pytest
 
 from pinball_decryptor.core import big_download, code_watch, machine_build, machine_survey, pad_ssh_key
 from pinball_decryptor.plugins.stern import stern_downloads as sd
-from pinball_decryptor.webui import shellx_machines, shellx_stern_get
+from pinball_decryptor.webui import shellx_machines, shellx_get
 from tests.test_pad2443_stern_downloads import CARD, stern  # noqa: F401 - the stand-in for Stern
 
 IP = "192.168.1.41"
@@ -64,13 +64,13 @@ def test_the_row_follows_what_the_machine_runs():
 ])
 def test_why_there_is_nothing_to_get(card, spk, kind, have, says):
     offer = {k: {"version": v} for k, v in (("card", card), ("spk", spk)) if v}
-    no = shellx_stern_get.refusal(offer, kind, have, "Godzilla LE")
+    no = shellx_get.refusal(offer, kind, have, "Godzilla LE")
     assert (says in no) if says else no == ""
 
 
 def test_pace_says_how_long_is_left():
     now = [0.0]
-    p = shellx_stern_get.Pace(lambda: now[0])
+    p = shellx_get.Pace(lambda: now[0])
     p.words("download", 0, 1000 << 20)
     now[0] = 5.0
     said = p.words("download", 50 << 20, 1000 << 20)
@@ -100,7 +100,7 @@ def app(tmp_path, stern, monkeypatch):  # noqa: F811
 
 
 def _get(w):
-    return w.state("shellx").get("stern_get") or {}
+    return w.state("shellx").get("maker_get") or {}
 
 
 def test_get_the_card_for_a_networked_machine(app, stern, tmp_path, monkeypatch):  # noqa: F811
@@ -121,7 +121,7 @@ def test_get_the_card_for_a_networked_machine(app, stern, tmp_path, monkeypatch)
     assert g["can"] == ["send", "flash"] and g["newer"] == "1.17"
     assert (tmp_path / "down" / CARD).read_bytes() == stern.image
     saved = json.loads((tmp_path / "cfg" / "settings.json").read_text(encoding="utf-8"))
-    assert os.path.normcase(saved[shellx_stern_get.DIR_KEY]) == os.path.normcase(str(tmp_path / "down"))
+    assert os.path.normcase(saved[shellx_get.DIR_KEY]) == os.path.normcase(str(tmp_path / "down"))
     # Send to machine: the Network tab's send, with this file and this machine
     sent = []
     from pinball_decryptor.webui.tabs.network import NetworkTab
@@ -153,6 +153,7 @@ def test_get_the_stick_and_cancel(app, stern, tmp_path, monkeypatch):  # noqa: F
     w = app
     stick = tmp_path / "stick"
     stick.mkdir()
+    assert _until(w, lambda: w.state("shellx")["machines"]["network"])     # the page lists its machines first
     w.answers.append(str(stick))
     assert w.call("shellx.machines_get", IP, "stick")
     assert _until(w, lambda: _get(w).get("step") in ("done", "failed"))

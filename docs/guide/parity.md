@@ -50,7 +50,7 @@ The last row is how much of what could apply each platform has.
 | Apply Delta | · | · | · | · | · | ✓ | · | · | ✓ | · | · | · | · | · | · | · | · |
 | Direct card access |  |  | · |  | · | ✓ | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Flash |  |  | · | ✓ | · |  | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
-| Save card as image | · |  | · | ✓ | · | · | · | · |  | · |  | ✓ | ✓ | ✓ | · | · | · |
+| Save card as image | · | · | · | ✓ | · | · | · | · | · | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Auto-transcribe | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | Music ID | ✓ | · |  | ✓ |  | ✓ | · | · | · |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Compare projects | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
@@ -101,7 +101,8 @@ The last row is how much of what could apply each platform has.
 | Modes in a mod pack | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Transfer to a new version | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Fast multi-boot build and update |  |  | · |  | · |  | PAD-2408 |  |  | · |  | PAD-2408 | ✓ |  | · | · | · |
-| My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| My machines | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Get the maker's newer code | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Captions |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Co-op play | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Handicap | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
@@ -112,11 +113,11 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 78% | 76% | 31% | 62% | 17% | 80% | 84% | 47% | 77% | 17% | 79% | 98% | 100% | 56% | 86% | 17% | 38% |
+| **Share of what applies** | 78% | 77% | 31% | 62% | 17% | 80% | 84% | 47% | 78% | 17% | 80% | 98% | 100% | 58% | 86% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 
-- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Animated pictures, Attract, Before and after wipe, Build queue, Callouts by voice, Captions, Change the game's own modes, Co-op play, Color Profile, Compare projects, Competition, Direct card access, Emulate on a Mac, Emulator boot shown as steps, Emulator save states, Emulator starts without a boot after an edit, Expression Lights, Fast multi-boot build and update, Flash, Go back to an earlier state, Handicap, Inactivity pauses timers, Keep decoded sounds for the next extract, Keep the unpacked game between builds, League night, Longer replacement sounds, Mode boards, Modes, Modes in a mod pack, Multi-boot, Music modes, My machines, Network, Partition Explorer, Phone page, Play Options, Play Statistics, Practice mode, Project on the card, Quiet hours, Random clips, Remote access, Remote buttons, Replace Video, Replay a machine's game, Replay speed and jump, Retheme Map, Save card as image, Saved progress, Scenes, Score feed, Search by content, See it in the game, Service Menu, Share reel, Sharpen with AI, Split a song, Start Menu, Theme video look and music, Themes, Transfer to a new version, Translate, Use part of a clip, Use part of a song, Video Modes, Video quality report, Video source search, Voice studio, Watch a Blocks mode run, Write list shows settings, clips and modes.
+- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Animated pictures, Attract, Before and after wipe, Build queue, Callouts by voice, Captions, Change the game's own modes, Co-op play, Color Profile, Compare projects, Competition, Direct card access, Emulate on a Mac, Emulator boot shown as steps, Emulator save states, Emulator starts without a boot after an edit, Expression Lights, Fast multi-boot build and update, Flash, Get the maker's newer code, Go back to an earlier state, Handicap, Inactivity pauses timers, Keep decoded sounds for the next extract, Keep the unpacked game between builds, League night, Longer replacement sounds, Mode boards, Modes, Modes in a mod pack, Multi-boot, Music modes, My machines, Network, Partition Explorer, Phone page, Play Options, Play Statistics, Practice mode, Project on the card, Quiet hours, Random clips, Remote access, Remote buttons, Replace Video, Replay a machine's game, Replay speed and jump, Retheme Map, Save card as image, Saved progress, Scenes, Score feed, Search by content, See it in the game, Service Menu, Share reel, Sharpen with AI, Split a song, Start Menu, Theme video look and music, Themes, Transfer to a new version, Translate, Use part of a clip, Use part of a song, Video Modes, Video quality report, Video source search, Voice studio, Watch a Blocks mode run, Write list shows settings, clips and modes.
 - **Key Server**: only JJP games have a USB key for it to share.
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.
@@ -127,10 +128,13 @@ Why a cell is · (can't apply there):
 - **Bluetooth**: it is another developer's plugin, which only knows Stern's Spike 2 and Spike 3 games.
 - **Plugins**: they are made by another developer for Stern's Spike 2 and Spike 3 games.
 - **Wi-Fi options**: they fix Spike 2's own system and its USB Wi-Fi drivers; no other machine has been measured.
+- **Get the maker's newer code** (PB): Pinball Brothers' download pages turn PAD away (PAD-2446).
+- **Get the maker's newer code** (Pedretti): Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446).
 - **Watch a Blocks mode run** (CGC, Pedretti, Spike 1): their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427).
 - **Partition Explorer** (AP): an American Pinball update is a set of loose files, with no disk image to look inside.
 - **Partition Explorer** (Pedretti): a Funhouse 2.0 update is a plain zip, with no disk image to look inside.
 - **Save card as image** (DP, JJP): the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy.
+- **Save card as image** (BoF, PB): the game is on a drive built into the machine's computer, not on a card you can pull and copy.
 - **Expression Lights** (AP, DP): Houdini and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint.
 - **Random clips** (AP): Houdini draws its animations from pictures, so there is no clip to swap.
 - **Save card as image** (AP, Pedretti): the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy.

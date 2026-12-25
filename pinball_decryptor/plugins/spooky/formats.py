@@ -11,7 +11,9 @@ import zipfile
 
 from ...core.checksums import NON_ASSET_DIRS
 from ...core.extract_feed import NO_FEED
-from .games import (GAME_DB, KNOWN_GAMES, PKG_FILENAME_PATTERNS,
+from ...core.fat_fs import FatError, is_system_file
+from ...core.longpath import ext as _lp
+from .games import (CARD_PROGRAMS, GAME_DB, KNOWN_GAMES, PKG_FILENAME_PATTERNS,
                     ZIP_GAME_PATTERNS)
 
 # Folders the app writes into a project that were never in the game archive:
@@ -55,6 +57,10 @@ def generated_at_root(source_dir):
 class GameFile:
     """Detected game file metadata."""
 
+    #: PAD-2439: the file is a copy of the game's whole SD card.  Its format is
+    #: the game's update ZIP all the same, as that is what Write builds from it.
+    card_image = False
+
     def __init__(self, path, game_key, game_name, format_type, ext):
         self.path = path
         self.game_key = game_key
@@ -90,7 +96,74 @@ def detect_game(path):
     if ext == ".iso":
         return GameFile(path, None, "Restore Image", "clonezilla", ext)
 
+    # 5. .img files — a copy of a pinHeck game's SD card (PAD-2439)
+    if ext == ".img":
+        return _detect_card(path)
+
     return None
+
+
+def _open_card(path):
+    from ...core.partition_image import PartitionImage
+    return PartitionImage(path, fat=True)
+
+
+def _card_game(reader, folder=1, deeper=True):
+    """The game key of the pinHeck card whose files are in *folder* or, as on
+    a card The Jetsons' update was copied to whole, one folder down."""
+    files, folders = [], {}
+    for name, ino, kind in reader._iter_dir(reader.read_inode(folder)):
+        if is_system_file(name):
+            continue
+        if kind == 2:
+            folders[name.upper()] = ino
+        else:
+            files.append(name.upper())
+    programs = [n for n in files if n.endswith(".PRG")]
+    for prefix, key in CARD_PROGRAMS:
+        if any(n.startswith(prefix) for n in programs):
+            return key
+    if not programs and "DMD" in folders:
+        # America's Most Haunted keeps its program inside the board, so the
+        # card is known by the display program beside its pictures
+        dmd = reader.read_inode(folders["DMD"])
+        if any(n.upper().startswith("PROP_") and n.upper().endswith(".BIN")
+               for n, _i, _k in reader._iter_dir(dmd)):
+            return "americas_most_haunted"
+    if deeper:
+        for ino in folders.values():
+            key = _card_game(reader, ino, deeper=False)
+            if key:
+                return key
+    return None
+
+
+def _game_partition(image):
+    """``(partition index, game key)`` of the game on an open card image, or
+    ``None``."""
+    for p in image.partitions():
+        if p.kind == "fat" and p.browsable:
+            try:
+                key = _card_game(image.reader(p.index))
+            except (FatError, OSError):
+                continue
+            if key:
+                return p.index, key
+    return None
+
+
+def _detect_card(path):
+    try:
+        with _open_card(path) as image:
+            found = _game_partition(image)
+    except Exception:                                # noqa: BLE001
+        return None
+    if found is None:
+        return None
+    key = found[1]
+    game = GameFile(path, key, GAME_DB[key]["display"], "plain_zip", ".zip")
+    game.card_image = True
+    return game
 
 
 def _detect_pkg(path, basename):
@@ -193,6 +266,50 @@ def extract_zip(zip_path, output_dir, progress_cb=None, only=None,
             extracted.append(member)
             if progress_cb:
                 progress_cb(i + 1, total, member)
+    return extracted
+
+
+def extract_card(path, output_dir, progress_cb=None, only=None, feed=NO_FEED,
+                 cancelled=None):
+    """Copy a pinHeck game's files off an image of its SD card (PAD-2439), as
+    :func:`extract_zip` does its update ZIP.  What Windows and macOS leave on
+    a card stays out.  *cancelled()* stops it between pieces of a file."""
+    from ...core.partition_image import host_name
+
+    class Stop(Exception):
+        pass
+
+    def step(*_a):
+        if cancelled is not None and cancelled():
+            raise Stop
+
+    with _open_card(path) as image:
+        found = _game_partition(image)
+        if found is None:
+            raise FatError("No game was found on this card image.")
+        reader = image.reader(found[0])
+        nodes = {}
+        for rel, _ino, node in reader.iter_regular_files(max_depth=64, min_size=0):
+            if is_system_file(rel):
+                continue
+            rel = "/".join(host_name(p) for p in rel.strip("/").split("/"))
+            if only is None or only(rel):
+                nodes[rel] = node
+        names = sorted(nodes)
+        feed.plan((n, nodes[n]["size"]) for n in names)
+        extracted = []
+        try:
+            for i, rel in enumerate(feed.in_order(names, rel=str)):
+                step()
+                out = os.path.join(output_dir, *rel.split("/"))
+                os.makedirs(_lp(os.path.dirname(out)), exist_ok=True)
+                reader.extract_file(nodes[rel], _lp(out), progress=step)
+                feed.landed(rel, final=True)
+                extracted.append(rel)
+                if progress_cb:
+                    progress_cb(i + 1, len(names), rel)
+        except Stop:
+            pass
     return extracted
 
 

@@ -811,6 +811,7 @@ class ModesMixin:
         self._slots.sort(key=lambda s: s.rel_path.lower())
         del self._m_virtual[rel]
         self._m_copy[rel] = dict(rec)
+        self._ff_inherit(rel, rec)
         self._m_history("video  %s gets a clip of its own (%s) instead of %s"
                         % (label, rec["name"], rec["clip"]))
         self.log("%s gets a clip of its own (%s) instead of sharing %s: the next image build "

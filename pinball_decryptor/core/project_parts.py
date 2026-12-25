@@ -348,7 +348,7 @@ def _variants(side, rel):
 
 
 #: what a slot of these tabs has besides its file
-_VIDEO_SET = ("video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_color_slots", "video_color_profiles",
+_VIDEO_SET = ("video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots", "video_color_slots", "video_color_profiles",
               "video_sharpen")
 _AUDIO_SET = ("audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole", "audio_cut_rels")
 

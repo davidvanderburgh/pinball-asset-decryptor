@@ -813,9 +813,11 @@ HELP_CONTENT = {
          "- Needs an image build, not a direct SD write."),
         ("Full frame (Spike 2)",
          "Some games, Godzilla among them, zoom in on many in-game clips and cut off the edges. "
-         "Tick **Full frame** to show the whole picture of every in-game clip, the game's own too. "
+         "Tick **Full frame for all clips** to show the whole picture of every in-game clip, the game's own too. "
          "Score panels still cover part of the screen. Off by default, and the tick appears only when "
-         "the game on the card zooms its clips."),
+         "the game on the card zooms its clips.\n\n"
+         "- On Godzilla, the **Full frame** column does the same for one clip at a time. Right-click to set several at once.\n"
+         "- **More** > **Export zoom list (CSV)…** saves how far the game zooms each clip. \"Not known\" marks a zoom the app couldn't work out."),
         ("Clip length",
          "Right-click > **This clip's length**: follow the **Trim / pad** box (default), "
          "match the stock clip, loop your file to it, speed your file to it, keep your "

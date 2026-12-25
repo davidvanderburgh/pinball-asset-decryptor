@@ -143,13 +143,12 @@ def look(path, kind):
         if kind != "video":
             with Image.open(path) as im:
                 return [prepare(im)]
-        from .video import extract_frame_png, probe_video_duration
+        from .video import extract_frames_png, probe_video_duration
         out = []
-        for at in frame_times(probe_video_duration(path)):
-            png = extract_frame_png(path, at, SIZE, SIZE)
-            if png:
-                with Image.open(io.BytesIO(png)) as im:
-                    out.append(prepare(im))
+        for png in extract_frames_png(
+                path, frame_times(probe_video_duration(path)), SIZE, SIZE):
+            with Image.open(io.BytesIO(png)) as im:
+                out.append(prepare(im))
         return out
     except Exception:                                       # noqa: BLE001
         return []       # a damaged or foreign file: it is only found by name
@@ -564,8 +563,8 @@ def worker_main(argv):
             ready[name] = make()
         return ready[name]
 
-    def _model(path):
-        return stem_split._Ort(library, path, stem_split._threads())
+    def _model(path, threads=0):
+        return stem_split._Ort(library, path, threads or stem_split._threads())
 
     while True:
         line = asks.readline()
@@ -580,18 +579,22 @@ def worker_main(argv):
                     return 0
                 x = np.frombuffer(raw, np.uint8).reshape(n, SIZE, SIZE, 3)
                 x = (x.astype(np.float32) / 127.5 - 1).transpose(0, 3, 1, 2)
-                model = _get("vision", lambda: _model(vision))
+                model = _get("vision", lambda: _model(vision, 1))
                 name = b"pixel_values"
             else:
                 tok = _get("tokenizer", lambda: Tokenizer(tokenizer))
                 x = np.array([tok.row(t) for t in ask["words"]], np.int64)
                 model = _get("text", lambda: _model(text))
                 name = b"input_ids"
-            # one at a time: the small model rounds a batch as a whole, so a
-            # picture's numbers would depend on its neighbours
-            got = np.concatenate([model.infer(
-                name, x[i:i + 1], b"pooler_output", (1, DIM))
-                for i in range(len(x))])
+            # each on its own: the small model rounds a batch as a whole, so a
+            # picture's numbers would depend on its neighbours.  Several side
+            # by side, a thread each, take half the time of one after another
+            # on all threads, and give the same numbers (PAD-2334).
+            with ThreadPoolExecutor(stem_split._threads()) as pool:
+                got = np.concatenate(list(pool.map(
+                    lambda one: model.infer(name, one, b"pooler_output",
+                                            (1, DIM)),
+                    [x[i:i + 1] for i in range(len(x))])))
             got /= np.maximum(np.linalg.norm(got, axis=1, keepdims=True), 1e-9)
             if not np.isfinite(got).all():
                 raise RuntimeError("the model gave no usable result")

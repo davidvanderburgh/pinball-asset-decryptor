@@ -19,6 +19,8 @@ os.environ.setdefault("PAD_SPACE_KEEPER", "0")
 # PAD-2279: "Use graphics card" is on by default for Spike 2. A test's clips
 # are made by libx264 on every PC, unless the test asks for the card.
 os.environ.setdefault("PAD_BUILD_ENCODER", "x264")
+# PAD-2334: no test splits a song on this computer's graphics card.
+os.environ["PAD_SPLIT_CARD"] = "0"
 
 
 def _settings_out_of_reach():

@@ -75,6 +75,8 @@ class SplitError(RuntimeError):
 
 class Cancelled(Exception):
     """The user stopped it; nothing is left behind."""
+    #: How long the helper had said nothing by then, seconds.
+    silent = 0
 
 
 # ---------------------------------------------------------------- the download
@@ -144,14 +146,20 @@ def _missing(key):
 
 def download_size():
     """Bytes a split would download first; 0 once everything is here."""
+    from . import stem_card
     key = platform_key()
-    return sum(p.size for p in _missing(key)) if key else 0
+    if not key:
+        return 0
+    return sum(p.size for p in _missing(key)) + stem_card.download_size()
 
 
 def _unpack(archive, key, what="song splitter"):
     """Take the one library out of the pinned *archive*, checked."""
-    member, size, sha = LIBRARIES[key]
-    dest = library_path(key)
+    return unpack_member(archive, *LIBRARIES[key], library_path(key), what)
+
+
+def unpack_member(archive, member, size, sha, dest, what):
+    """The file *member* of *archive* as *dest*, checked."""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     part = dest + ".part"
     try:
@@ -180,14 +188,29 @@ def _unpack(archive, key, what="song splitter"):
 
 def ensure(progress=None, cancel=None, log=None):
     """``(library, model)`` on disk, exactly the pinned files, downloading
-    what is missing.  *progress(done, total)* counts bytes over both."""
+    what is missing.  *progress(done, total)* counts bytes over both, and
+    over what a graphics card needs when this PC has one that can help."""
+    from . import stem_card
     key = platform_key()
     if key is None:
         raise SplitError(problem())
     if not download_size() and progress:
         progress(1, 1)
-    lib, paths = fetch([_payloads(key)[0]], key, "song splitter", progress,
+    extra = stem_card.download_size()
+    seen = [0]
+
+    def _step(done, total):
+        seen[0] = total
+        if progress:
+            progress(done, total + (extra if total > 1 else 0))
+
+    def _card_step(done, _total):
+        if progress:
+            progress(seen[0] + done, seen[0] + extra)
+    lib, paths = fetch([_payloads(key)[0]], key, "song splitter", _step,
                        cancel, log)
+    if extra:
+        stem_card.fetch(_card_step, cancel, log)
     return lib, paths[0]
 
 
@@ -340,7 +363,8 @@ def _sweep(folder):
             pass
 
 
-def split(src, project, library, model, progress=None, cancel=None):
+def split(src, project, library, model, progress=None, cancel=None,
+          log=None):
     """Split *src* into two WAV files in the project's "Split songs" folder.
 
     Returns what :func:`find_parts` does.  *progress(fraction)* goes 0 to 1.
@@ -360,7 +384,10 @@ def split(src, project, library, model, progress=None, cancel=None):
         raise SplitError("The project folder cannot be written: %s" % e) from e
     ok = False
     try:
-        info = _run_worker(src, tmp, library, model, progress, cancel)
+        from . import stem_card
+        info = stem_card.split(src, tmp, model, progress, cancel, log)
+        if info is None:
+            info = _run_worker(src, tmp, library, model, progress, cancel)
         names = _part_names(folder, src)
         from .audio_slots import replace_with_retry
         try:
@@ -388,7 +415,21 @@ def split(src, project, library, model, progress=None, cancel=None):
                 pass
 
 
-def _run_worker(src, tmp, library, model, progress, cancel):
+class CardFailed(Exception):
+    """The graphics card could not do it; the processor still can."""
+
+    def __init__(self, why, again=False):
+        """*again*: it was not the card's fault."""
+        super().__init__(why)
+        self.again = again
+
+
+def _run_worker(src, tmp, library, model, progress, cancel, card=None,
+                patience=None):
+    """Run the helper to its end.  With *card* (its number) the work is done
+    on that graphics card, and what goes wrong there is a
+    :class:`CardFailed`, as is no word from the helper for *patience*
+    seconds."""
     cmd, cwd = _worker_command()
     flags = 0
     if sys.platform == "win32":
@@ -398,7 +439,8 @@ def _run_worker(src, tmp, library, model, progress, cancel):
     with open(os.path.join(tmp, "errors.txt"), "wb") as err:
         try:
             proc = subprocess.Popen(
-                cmd + [library, model, os.path.abspath(src), tmp],
+                cmd + [library, model, os.path.abspath(src), tmp]
+                + ([] if card is None else [str(card)]),
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
                 cwd=cwd, creationflags=flags)
         except OSError as e:
@@ -410,14 +452,23 @@ def _run_worker(src, tmp, library, model, progress, cancel):
             lines.put(None)
         threading.Thread(target=_read, daemon=True,
                          name="pad-split-read").start()
+        gone = False
+        heard = time.monotonic()
         try:
             while True:
                 if cancel and cancel():
-                    raise Cancelled()
+                    gone = True
+                    stopped = Cancelled()
+                    stopped.silent = time.monotonic() - heard
+                    raise stopped
                 try:
                     line = lines.get(timeout=0.1)
                 except queue.Empty:
+                    if patience and time.monotonic() - heard > patience:
+                        gone = True
+                        raise CardFailed("no answer for %d seconds" % patience)
                     continue
+                heard = time.monotonic()
                 if line is None:
                     break
                 try:
@@ -426,6 +477,8 @@ def _run_worker(src, tmp, library, model, progress, cancel):
                     continue            # a library's own chatter
                 if not isinstance(msg, dict):
                     continue
+                if "card" in msg:
+                    raise CardFailed(msg["card"], bool(msg.get("again")))
                 if "error" in msg:
                     raise SplitError(msg["error"])
                 if "done" in msg:
@@ -435,7 +488,7 @@ def _run_worker(src, tmp, library, model, progress, cancel):
         finally:
             if proc.poll() is None:
                 try:
-                    proc.wait(timeout=0 if cancel and cancel() else 2)
+                    proc.wait(timeout=0 if gone else 2)
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
@@ -451,9 +504,158 @@ def _run_worker(src, tmp, library, model, progress, cancel):
             tail = f.read().strip().splitlines()[-1:]
     except OSError:
         pass
+    if card is not None:
+        raise CardFailed("the helper stopped (exit %s)" % proc.returncode)
     raise SplitError("The song splitter stopped before it was done (exit %s). "
                      "This PC may be short of memory.%s"
                      % (proc.returncode, " " + tail[0] if tail else ""))
+
+
+# ----------------------------------------------- the model without its last step
+#: The model ends by turning a spectrum back into sound, done the slow way (a
+#: 4096-point transform as a plain multiplication, and thousands of small steps
+#: around it).  :func:`_to_sound` does the same with numpy (PAD-2334).  These
+#: two values are what goes into that step: the spectrum, and the sound of the
+#: model's other half, which is added to it.
+SPECTRUM = (b"/Reshape_8_output_0", (1, 4, 2, 2, 2048, 336))
+WAVE = (b"/Add_4_output_0", (1, 4, 2, SEGMENT))
+
+
+def _varint(b, i):
+    v = shift = 0
+    while True:
+        c = b[i]
+        i += 1
+        v |= (c & 127) << shift
+        if c < 128:
+            return v, i
+        shift += 7
+
+
+def _fields(b, i, end):
+    """``(number, start, body, end)`` of each field of a protobuf message."""
+    while i < end:
+        start = i
+        tag, i = _varint(b, i)
+        kind = tag & 7
+        if kind == 2:
+            n, body = _varint(b, i)
+            i = body + n
+        elif kind == 0:
+            body = i
+            _v, i = _varint(b, i)
+        elif kind in (1, 5):
+            body = i
+            i += 8 if kind == 1 else 4
+        else:
+            raise ValueError("not an ONNX file")
+        if i > end:
+            raise ValueError("cut short")
+        yield tag >> 3, start, body, i
+
+
+def _field(number, body):
+    def _enc(v):
+        out = bytearray()
+        while v > 127:
+            out.append(v & 127 | 128)
+            v >>= 7
+        return bytes(out + bytes([v]))
+    if isinstance(body, int):
+        return _enc(number << 3) + _enc(body)
+    return _enc(number << 3 | 2) + _enc(len(body)) + body
+
+
+def ending_at(model, outputs):
+    """The ONNX file *model* (bytes) as a smaller one that ends at *outputs*
+    (``(name, shape)``, float32), without the steps and weights only its old
+    outputs needed."""
+    return cut(model, outputs)[0]
+
+
+def cut(model, outputs, known=None):
+    """:func:`ending_at`, and starting later too: *known* ({name: shape}) are
+    values the caller has already.  Returns the smaller file and the names of
+    the known values it takes in."""
+    b = memoryview(model)
+    # ModelProto.graph = 7; GraphProto: node 1, initializer 5, input 11,
+    # output 12, value_info 13; NodeProto: input 1, output 2; TensorProto.name = 8
+    graphs = [f for f in _fields(b, 0, len(b)) if f[0] == 7]
+    if len(graphs) != 1:
+        raise ValueError("not an ONNX file")
+    _n, start, body, end = graphs[0]
+    parts = list(_fields(b, body, end))
+    need = {name for name, _shape in outputs}
+    made, keep, used = set(), set(), set()
+    for number, at, s, e in reversed(parts):    # a step follows its inputs
+        if number != 1:
+            continue
+        names = {1: set(), 2: set()}
+        for k, _a, ks, ke in _fields(b, s, e):
+            if k in names:
+                names[k].add(bytes(b[ks:ke]))
+        if names[2] & need:
+            keep.add(at)
+            made |= names[2]
+            used |= names[1] & set(known or ())
+            need |= names[1] - used
+    if not all(name in made for name, _shape in outputs):
+        raise ValueError("a different model")
+    out = []
+    for number, at, s, e in parts:
+        if number in (12, 13) or number == 1 and at not in keep \
+                or number == 11 and known:
+            continue
+        if number == 5 and not any(
+                k == 8 and bytes(b[ks:ke]) in need
+                for k, _a, ks, ke in _fields(b, s, e)):
+            continue
+        out.append(b[at:e])
+    used = sorted(used)
+    for number, ends in ((11, [(n, known[n]) for n in used]), (12, outputs)):
+        for name, shape in ends:
+            dims = b"".join(_field(1, _field(1, d)) for d in shape)
+            kind = _field(1, _field(1, 1) + _field(2, dims))
+            out.append(_field(number, _field(1, name) + _field(2, kind)))
+    return b"".join([b[:start], _field(7, b"".join(out)), b[end:]]), used
+
+
+def _to_sound(z):
+    """The model's own last step: *z* (channels, real/imaginary, 2048, 336)
+    as sound, (channels, SEGMENT)."""
+    import numpy as np
+    size, hop, frames = 4096, 1024, 340
+    window = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(size) / size)
+    total = (frames - 1) * hop + size
+    s = np.zeros((len(z), frames, size // 2 + 1), np.complex64)
+    s[:, 2:338, :2048] = (z[:, 0] + 1j * z[:, 1]).swapaxes(1, 2)
+    parts = (np.fft.irfft(s, size) * (window * 64)).astype(np.float32)
+    y = np.zeros((len(z), total), np.float32)
+    weight = np.zeros(total)
+    for i in range(frames):
+        y[:, i * hop:i * hop + size] += parts[:, i]
+        weight[i * hop:i * hop + size] += window ** 2
+    a = 3 * hop + size // 8
+    return y[:, a:a + SEGMENT] / weight[a:a + SEGMENT].astype(np.float32)
+
+
+def joined(z, wave_part):
+    """The vocals, (2, SEGMENT), of the values :data:`SPECTRUM` and
+    :data:`WAVE`."""
+    return _to_sound(z[0, VOCALS]) + wave_part[0, VOCALS]
+
+
+def _open_model(library, model):
+    """The model ready to run: without its slow last step, or as it is should
+    that not work."""
+    try:
+        with open(model, "rb") as f:
+            short = ending_at(f.read(), (SPECTRUM, WAVE))
+        ort = _Ort(library, short, _threads())
+        ort.short = True
+        return ort
+    except (OSError, ValueError, IndexError, RuntimeError):
+        return _Ort(library, model, _threads())
 
 
 # ------------------------------------------------------------------ the helper
@@ -464,11 +666,15 @@ class _Ort:
     are positions in it (onnxruntime_c_api.h, API version 23)."""
 
     VERSION = 23
-    AT = {"message": 2, "env": 3, "session": 7, "run": 9, "options": 10,
+    AT = {"message": 2, "env": 3, "session": 7, "bytes": 8, "run": 9, "options": 10,
           "no_arena": 19, "threads": 24, "tensor": 49, "data": 51,
           "memory": 69, "free_status": 93, "free_value": 96}
 
+    #: The model is the one :func:`ending_at` made.
+    short = False
+
     def __init__(self, library, model, threads):
+        """*model* is a path, or the file's bytes."""
         import ctypes as C
         self.C = C
         self.lib = C.CDLL(library)
@@ -485,18 +691,30 @@ class _Ort:
         self._call("options", (P,), C.byref(options))
         self._call("threads", (P, I), options, threads)
         self._call("no_arena", (P,), options)
-        if os.name == "nt":
-            path, kind = model, C.c_wchar_p
+        self._prepare(options)
+        if isinstance(model, bytes):
+            self._call("bytes", (P, C.c_char_p, C.c_size_t, P, P), self.env,
+                       model, len(model), options, C.byref(self.session))
         else:
-            path, kind = os.fsencode(model), C.c_char_p
-        self._call("session", (P, kind, P, P), self.env, path, options,
-                   C.byref(self.session))
+            if os.name == "nt":
+                path, kind = model, C.c_wchar_p
+            else:
+                path, kind = os.fsencode(model), C.c_char_p
+            self._call("session", (P, kind, P, P), self.env, path, options,
+                       C.byref(self.session))
         # OrtDeviceAllocator, OrtMemTypeDefault
         self._call("memory", (I, I, P), 0, 0, C.byref(self.memory))
 
+    def _prepare(self, options):
+        """More settings for the session, before the model is opened."""
+
     def _call(self, name, types, *args):
         C = self.C
-        status = C.CFUNCTYPE(C.c_void_p, *types)(self.api[self.AT[name]])(*args)
+        self._check(
+            C.CFUNCTYPE(C.c_void_p, *types)(self.api[self.AT[name]])(*args))
+
+    def _check(self, status):
+        C = self.C
         if status:
             text = C.CFUNCTYPE(C.c_char_p, C.c_void_p)(
                 self.api[self.AT["message"]])(status)
@@ -511,35 +729,54 @@ class _Ort:
     def infer(self, name, x, out, shape):
         """Run the model on *x* (float32 or int64) as input *name*; its
         output *out* as float32 of *shape*."""
+        return self.infer_all(name, x, [(out, shape)])[0]
+
+    def infer_all(self, name, x, wanted):
+        """:meth:`infer` for several outputs, ``(name, shape)`` each."""
+        return self.run([(name, x)], wanted)
+
+    def run(self, feeds, wanted):
+        """:meth:`infer_all` for several inputs, ``(name, array)`` each."""
         import numpy as np
+        count = len(wanted)
         C, P, N = self.C, self.C.c_void_p, self.C.c_size_t
-        x = np.ascontiguousarray(x)
-        kind = {"float32": 1, "int64": 7}[x.dtype.name]
-        dims = (C.c_int64 * x.ndim)(*x.shape)
-        value = P()
-        self._call("tensor", (P, P, N, P, N, C.c_int, P), self.memory,
-                   x.ctypes.data, x.nbytes, C.cast(dims, P), x.ndim, kind,
-                   C.byref(value))
-        outs = (P * 1)()
+        feeds = [(n, np.ascontiguousarray(x)) for n, x in feeds]
+        values = (P * len(feeds))()
+        outs = (P * count)()
         try:
+            for i, (_name, x) in enumerate(feeds):
+                kind = {"float32": 1, "int64": 7}[x.dtype.name]
+                dims = (C.c_int64 * x.ndim)(*x.shape)
+                value = P()
+                self._call("tensor", (P, P, N, P, N, C.c_int, P), self.memory,
+                           x.ctypes.data, x.nbytes, C.cast(dims, P), x.ndim,
+                           kind, C.byref(value))
+                values[i] = value.value
             self._call("run", (P, P, P, P, N, P, N, P), self.session, None,
-                       C.cast((C.c_char_p * 1)(name), P),
-                       C.cast((P * 1)(value), P), 1,
-                       C.cast((C.c_char_p * 1)(out), P), 1,
+                       C.cast((C.c_char_p * len(feeds))(
+                           *[f[0] for f in feeds]), P),
+                       C.cast(values, P), len(feeds),
+                       C.cast((C.c_char_p * count)(*[w[0] for w in wanted]),
+                              P), count,
                        C.cast(outs, P))
-            data = P()
-            self._call("data", (P, P), outs[0], C.byref(data))
-            return np.ctypeslib.as_array(
-                C.cast(data, C.POINTER(C.c_float)), shape).copy()
+            got = []
+            for value_out, (_name, shape) in zip(outs, wanted):
+                data = P()
+                self._call("data", (P, P), value_out, C.byref(data))
+                got.append(np.ctypeslib.as_array(
+                    C.cast(data, C.POINTER(C.c_float)), shape).copy())
+            return got
         finally:
-            self._free("free_value", value)
-            if outs[0]:
-                self._free("free_value", outs[0])
+            for value in list(values) + list(outs):
+                if value:
+                    self._free("free_value", value)
 
     def vocals(self, mix):
         """The vocals of one segment: float32 (2, SEGMENT) in and out."""
         import numpy as np
         x = np.ascontiguousarray(mix[None], np.float32)
+        if self.short:
+            return joined(*self.infer_all(b"mix", x, [SPECTRUM, WAVE]))
         return self.infer(b"mix", x, b"stems", (4, 2, x.shape[2]))[VOCALS]
 
 
@@ -684,9 +921,18 @@ def _wait_for_app():
         time.sleep(0.5)
 
 
+def _worker_error(e):
+    if isinstance(e, MemoryError):
+        return {"error": "This PC does not have enough free memory to split a "
+                         "song."}
+    return {"error": "The song could not be split: %s" % e}
+
+
 def worker_main(argv):
-    """The helper process: ``library model source tmpdir``."""
-    library, model, src, tmp = argv
+    """The helper process: ``library model source tmpdir``, and the graphics
+    card's number when one does the work."""
+    library, model, src, tmp = argv[:4]
+    card = int(argv[4]) if len(argv) > 4 else None
     out = sys.stdout
 
     def _say(msg):
@@ -695,6 +941,9 @@ def worker_main(argv):
 
     def _watch():
         _wait_for_app()
+        if card is not None:            # the app was closed: no fault of the card
+            from . import stem_card
+            stem_card.finished()
         os._exit(3)
     threading.Thread(target=_watch, daemon=True).start()
     if hasattr(os, "nice"):
@@ -703,16 +952,22 @@ def worker_main(argv):
         except OSError:
             pass
     try:
-        ort = _Ort(library, model, _threads())
+        if card is None:
+            ort = _open_model(library, model)
+        else:
+            from . import stem_card
+            ort = stem_card.open_model(library, model, tmp, card)
         _say({"at": 0})
         split_files(ort.vocals, src, tmp, _say)
     except SplitError as e:
         _say({"error": str(e)})
-    except MemoryError:
-        _say({"error": "This PC does not have enough free memory to split a "
-                       "song."})
     except Exception as e:                              # noqa: BLE001
-        _say({"error": "The song could not be split: %s" % e})
+        if card is None:
+            _say(_worker_error(e))
+        else:
+            from . import stem_card
+            _say({"card": str(e) or type(e).__name__,
+                  "again": stem_card.worth_another_try(e)})
     # not a normal exit: the watcher thread is still waiting
     out.flush()
     os._exit(0)

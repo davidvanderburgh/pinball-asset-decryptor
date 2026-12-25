@@ -869,6 +869,59 @@ def extract_frame_png(path, pos, width, height):
     return None
 
 
+def extract_frames_png(path, positions, width, height):
+    """:func:`extract_frame_png` at each of *positions*, as a list without the
+    frames that could not be read.
+
+    One ffmpeg reads them all, each through a seek of its own, which saves
+    starting one per frame; the pictures are the same (PAD-2334).  Anything
+    but a full set of frames is read again one by one."""
+    positions = list(positions)
+    ffmpeg = find_ffmpeg()
+    if len(positions) > 1 and ffmpeg and backend_for(path) is None \
+            and path and os.path.isfile(path):
+        got = _frames_at_once(ffmpeg, path, positions, width, height)
+        if len(got) == len(positions):
+            return got
+    one_by_one = (extract_frame_png(path, at, width, height)
+                  for at in positions)
+    return [png for png in one_by_one if png]
+
+
+def _frames_at_once(ffmpeg, path, positions, width, height):
+    """The PNGs one ffmpeg makes of *positions*; [] when it fails."""
+    scale = (f"scale={max(16, int(width))}:{max(16, int(height))}"
+             ":force_original_aspect_ratio=decrease")
+    cmd = [ffmpeg, "-v", "error", "-nostdin"]
+    graph = []
+    for i, pos in enumerate(positions):
+        cmd += ["-threads", "1"]
+        if pos and pos > 0.05:
+            cmd += ["-ss", f"{pos:.3f}"]
+        cmd += ["-i", path]
+        graph.append(f"[{i}:v:0]trim=end_frame=1,setpts=0,{scale}[v{i}]")
+    graph.append("".join(f"[v{i}]" for i in range(len(positions)))
+                 + f"concat=n={len(positions)}:v=1:a=0")
+    cmd += ["-filter_complex", ";".join(graph), "-vsync", "passthrough",
+            "-f", "image2pipe", "-vcodec", "png", "-threads", "1", "-"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=60,
+                           creationflags=_CREATE_FLAGS)
+    except (subprocess.TimeoutExpired, OSError):
+        return []
+    if r.returncode:
+        return []
+    start, end = b"\x89PNG\r\n\x1a\n", b"IEND\xaeB`\x82"
+    out, at = [], 0
+    while r.stdout.startswith(start, at):
+        stop = r.stdout.find(end, at)
+        if stop < 0:
+            return []
+        out.append(r.stdout[at:stop + len(end)])
+        at = stop + len(end)
+    return out
+
+
 def open_raw_stream(path, width, height, fps, start=0.0):
     """Open an ffmpeg process emitting raw ``rgb24`` frames of *width* x
     *height* at *fps*, beginning at *start* seconds.

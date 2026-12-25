@@ -653,6 +653,29 @@ public static class Glue {
         return clip.name;
     }
 
+    // PAD-2367: a coil's number on the board, and the depth of the game's own dip under callouts (its settings stay)
+#if TCM
+    public static int CoilNumber(string c) { var k = CoilOf(c); return k == null ? -1 : k.getIndex(); }
+    static float dipWas = -1f;
+    static bool dipOn;
+    public static void Duck(float keep) {
+        var sm = audioHelper.manager;
+        if (sm == null) return;
+        if (keep >= 0f) {
+            if (dipWas < 0f) { dipWas = sm.duckLevel; dipOn = sm.duckEnabled; }
+            sm.duckEnabled = true; sm.duckLevel = keep;
+        } else if (dipWas >= 0f) { sm.duckEnabled = dipOn; sm.duckLevel = dipWas; dipWas = -1f; }
+    }
+#else
+    public static int CoilNumber(string c) { var k = CoilOf(c); return k == null ? -1 : k.num; }
+    public static void Duck(float keep) {                    // it fades to a tenth: that fade gets our depth
+        var sm = audioHelper.manager;
+        if (sm == null || keep < 0f || sm.last_music_volume <= 0f) return;
+        if (Mathf.Abs(sm.targetMusicVolume - sm.last_music_volume * 0.1f) < 0.0005f)
+            sm.targetMusicVolume = sm.last_music_volume * Mathf.Clamp(keep, 0.001f, 1f);
+    }
+#endif
+
     public static AudioSource VoiceChannel() { var g = G; return g != null && g.soundmanager != null ? g.soundmanager.voice_channel : null; }
 
     // PAD-2138: the game's colour writes to its LED boards, remapped for the operator's Color Blind row (Unity's

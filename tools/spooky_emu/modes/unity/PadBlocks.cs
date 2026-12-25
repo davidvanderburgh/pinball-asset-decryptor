@@ -47,6 +47,9 @@ public interface IBlocksHost {
     void Paint(string lamp, int rgb);   // 0xRRGGBB, or -1: handed back to the game
     ICollection<string> GameModes();    // the game's modes running now
     long Setting(IBMode m, string key); // PAD-2367: a setting row of the mode's: its number, or the choice's place
+    void Hold(IBMode m, bool on);       // PAD-2367: hold_ball, game_sounds (all or none), music_duck in %
+    void Heard(IBMode m, bool on);
+    void Duck(IBMode m, int keep);
     long AllPlayed(IBMode m);           // PAD-2367: how many of its start_all modes the player has played
     void Redraw();
 }
@@ -253,7 +256,8 @@ public class BProgram {
         "startn", "endn",                                   // PAD-2240
         "logn",                                             // PAD-2413
         "at",                                               // PAD-2392: Try it: this block runs now
-        "st", "ap" };                                       // PAD-2367: a setting row of the mode's, its start_all modes played
+        "st", "ap",
+        "hold", "hear", "duck" };                                       // PAD-2367: a setting row of the mode's, its start_all modes played
 
     public BProgram(string text, string name) {
         Name = name;
@@ -376,6 +380,7 @@ public class BProgram {
             case "at": s.I = new long[] { x.Int() }; return s;                 // PAD-2392: block N runs now
             case "mb": case "coil": s.I = new long[] { x.Int(), x.Int() }; return s;
             case "tstop": case "showoff": case "save": case "gsnd": case "lampoff": case "panel": case "snd": case "music":
+            case "hold": case "hear": case "duck":           // PAD-2367
                 s.I = new long[] { x.Int() }; return s;
             case "set": case "chg": case "sethits": case "tstart": s.I = new long[] { x.Int() }; s.V = Val(x); return s;
             case "if": s.C = Cond(x); s.Then = Body(x); s.Else = Body(x); return s;
@@ -870,6 +875,9 @@ public class BPlayer {
                 h.Redraw();
                 break;
             case "coil": { var n = b.NameOf("bcoil", s.I[0]); if (n != null) h.Coil(m, n, (int)s.I[1]); break; }
+            case "hold": h.Hold(m, s.I[0] != 0); break;      // PAD-2367
+            case "hear": h.Heard(m, s.I[0] != 0); break;
+            case "duck": h.Duck(m, (int)s.I[0]); break;
             case "log": h.Log(m.BName + " says: " + s.T); break;
             case "logn": h.Log(m.BName + " says: " + s.T + " = " + Val(m, s.V)); break;
         }

@@ -331,6 +331,22 @@ public static class Glue {
         return clip.name;
     }
 
+    // PAD-2367: a coil's number on the board, and the game's own dip under callouts (Machine.music_duck: 40 % kept, then
+    // up again over half a second) at another depth
+    public static int CoilNumber(string c) { return CoilNum(c); }
+    static float dipLevel = 1f;
+    public static void Duck(float keep) {
+        var g = Mode.machine;
+        if (keep < 0f || g == null || g.voice_channel == null) { dipLevel = 1f; return; }
+        bool on = g.voice_channel.isPlaying || g.manual_duck;
+        if (!on && dipLevel >= 1f) return;
+        dipLevel = on ? keep : Mathf.MoveTowards(dipLevel, 1f, Time.unscaledDeltaTime * 2f);
+        var s = g.settings;
+        float full = (float)s.music_volume.current_value / s.music_volume.max *
+            Mathf.Pow((float)s.master_volume.current_value / s.master_volume.max, 3f);
+        g.music_channel.volume = g.precision_timing_channel.volume = full * dipLevel;
+    }
+
     public static AudioSource VoiceChannel() { return Mode.machine.voice_channel; }
 
     // PAD-2138: the game's colour writes to its LED boards, remapped for the operator's Color Blind row.  The

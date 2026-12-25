@@ -1,6 +1,7 @@
 #!/bin/bash
 # PAD-2367: rebuild the six prebuilt PadModes.dll (Ubuntu, as root).  Each title's Managed/ comes straight out of its
-# update file (only that folder is unpacked).  padunity.so is not copied: its C did not change.
+# update file (only that folder is unpacked).  The two native
+# libraries come out the same for every title; they are installed from Beetlejuice's build.
 #   build_pad2367_unity.sh <folder of Spooky update files> [title]   (put them on a quick disk)
 set -u
 UPD=$1
@@ -33,6 +34,9 @@ one() {   # <prebuilt title> <update file> <framework>
     rm -rf "$O/$1"
     if bash "$U/build.sh" "$man" "$O/$1" "$3" >"$O.$1.log" 2>&1 && [ -s "$O/$1/PadModes.dll" ]; then
         install -m 644 "$O/$1/PadModes.dll" "$U/prebuilt/$1/PadModes.dll"
+        if [ "$1" = beetlejuice ]; then
+            install -m 644 "$O/$1/padunity.so" "$O/$1/padunity_dllmap.so" "$U/prebuilt/"
+        fi
         echo "built $1 from $man"
     else
         echo "FAILED $1:"; tail -5 "$O.$1.log"

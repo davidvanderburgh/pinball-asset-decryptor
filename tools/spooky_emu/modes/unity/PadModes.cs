@@ -168,6 +168,11 @@ public class CMode : IBMode {
     public string BoardLit = "";
     public float BoardUntil;
     public Dictionary<string, ModeSetting> Settings = new Dictionary<string, ModeSetting>();
+    // PAD-2367, PadMix.cs: what the file asks (..0) and what holds now (its blocks may change it): the game's channels heard
+    // (null = all) and the share of the music kept under a callout (-1 = the game's own dip)
+    public HashSet<string> Heard0, Heard;
+    public float Duck0 = -1f, Duck = -1f;
+    public bool HoldBall, Launch, NoLaunch;
     public string Pending;                       // PAD-2367: an earned start waiting for a ball on start_at, and whose
     public int PendingSide;
     // lamps, coils, balls (PAD-1424)
@@ -305,6 +310,7 @@ public class PadRuntime {
             m.Challenge = m.Get("start_hold", "no").ToLowerInvariant() == "yes";
             LampsCoilsBalls(m);
             Spike2Rules(m);
+            Mix.Read(m);                          // PAD-2367
             // PAD-2130: the values as written; each start scales them for the player up
             m.Seconds0 = m.Seconds; m.Complete0 = m.Complete; m.BallSave0 = m.BallSave; m.MbSave0 = m.MbSave;
             m.HcOff = m.Get("use_handicap", "yes").Trim().ToLowerInvariant() == "no";
@@ -456,6 +462,9 @@ public class PadRuntime {
             ModeSetting s;
             return key != null && ((CMode)m).Settings.TryGetValue(key, out s) ? s.Read() : 0;
         }
+        public void Hold(IBMode m, bool on) { Mix.BHold(r, (CMode)m, on); }
+        public void Heard(IBMode m, bool on) { Mix.BHeard((CMode)m, on); }
+        public void Duck(IBMode m, int keep) { Mix.BDuck((CMode)m, keep); }
         public long AllPlayed(IBMode m) { return Wizard.Got((CMode)m).Count; }
         public void Redraw() { r.Draw(); }
     }
@@ -984,8 +993,9 @@ public class PadRuntime {
         m.EndsAt = m.Seconds > 0 ? PadTime.Now + m.Seconds : 0f;
         if (m.Blk != null) { m.Title = m.Title0; m.K["music"] = m.Music0; }    // PAD-2039: a run starts with its own
         Loader.Log(m.Name + ": STARTED (" + (m.Seconds > 0 ? m.Seconds + " s" : "until the ball ends") + ")");
-        Sound(m, "sound_start");
         m.StartedAt = PadTime.Now;
+        Mix.Started(this, m);                    // PAD-2367
+        Sound(m, "sound_start");
         m.RunPlayer = Glue.Player();             // PAD-2293
         m.MbServed = false; m.OneSince = 0f; m.Added = 0; m.LampPhase = -1;
         try { Files.Music(this, m, true); Files.Show(this, m, true); } catch (Exception e) { Loader.Log(m.Name + ": files: " + e); }
@@ -1084,6 +1094,7 @@ public class PadRuntime {
             bhost.Release(m);
         }
         if (Boards.On != null) Boards.On.Result(m, won);      // PAD-2293: with its end blocks' points
+        Mix.Ended(m);                            // PAD-2367
         try {
             Files.Music(this, m, false);
             Files.Show(this, m, false);
@@ -1116,6 +1127,7 @@ public class PadRuntime {
         Rules(now);
         if (Wiz != null) try { Wiz.Draw(Playing()); } catch (Exception e) { Loader.Log("progress board: " + e.Message); }   // PAD-2367
         Files.Poll();
+        try { Mix.Tick(this, Playing()); } catch (Exception e) { Loader.Log("the ball and the game's sound: " + e); }   // PAD-2367
         foreach (var m in All) {
             if (!m.Running) continue;
             if (m.MbServed && m.MbOn.Count > 0) m.EndsAt = 0f;      // the balls came: the clock stops
@@ -1260,6 +1272,7 @@ public class PadRuntime {
         string how;
         string watch = Glue.Voice(name, out how);
         if (how == null) { Loader.Log(m.Name + ": " + key + " " + name + ": no such callout in this game"); return; }
+        Mix.Mine(watch);                          // PAD-2367: heard though the game's own are not
         if (!string.IsNullOrEmpty(watch)) queued.Add(watch);
         Loader.Log(m.Name + ": " + key + " " + name + " " + how);
     }
@@ -2418,6 +2431,9 @@ public static class Files {
         });
     }
 
+    static float musicVolume = 1f, musicLevel = 1f;       // PAD-2367: the level it started at, and its dip under a callout
+    public static void MusicLevel(float level) { musicLevel = level; if (music != null) music.volume = musicVolume * level; }
+
     public static void Music(PadRuntime r, CMode m, bool on) {
         string name = m.Get("music", "");
         if (name.Length == 0) return;
@@ -2427,7 +2443,8 @@ public static class Files {
             Clip(r, name, c => {
                 if (c == null || !m.MusicOn) return;
                 var game = Glue.MusicSources().Where(s => s != null).ToList();
-                if (game.Count > 0) { music.outputAudioMixerGroup = game[0].outputAudioMixerGroup; music.volume = Math.Max(game.Max(s => s.volume), 0.2f); }
+                if (game.Count > 0) { music.outputAudioMixerGroup = game[0].outputAudioMixerGroup; musicVolume = Math.Max(game.Max(s => s.volume), 0.2f); }
+                music.volume = musicVolume * musicLevel;
                 music.clip = c; music.loop = true; music.Play();
                 muted = game;
                 foreach (var s in game) s.mute = true;
@@ -2451,9 +2468,17 @@ public static class Files {
         string pic = m.Get("picture", ""), vid = m.Get("video", "");
         if (pic.Length == 0 && vid.Length == 0) return;
         CanvasUp();
+        float[] free = null;
+        Transform on_ = canvas.transform;
+        if (m.Get("hud", "no").Trim().ToLowerInvariant() == "yes" && (free = Free(PadRuntime.TitleKeys)) != null) {
+            on_ = Window(free);                                // PAD-2367: the game's score stays in sight
+            m.Media.Add(on_.gameObject);
+            Loader.Log(m.Name + ": the game's score stays in sight, the picture and video keep to " +
+                string.Join(" ", free.Select(x => x.ToString("0.#")).ToArray()) + " (hud)");
+        }
         if (vid.Length > 0) {
             var g = new GameObject("video");
-            g.transform.SetParent(canvas.transform, false);
+            g.transform.SetParent(on_, false);
             var img = g.AddComponent<RawImage>();
             var vp = g.AddComponent<VideoPlayer>();
             vp.playOnAwake = false;
@@ -2467,19 +2492,19 @@ public static class Files {
                 var rt = new RenderTexture((int)Math.Max(16, p.width), (int)Math.Max(16, p.height), 0);
                 p.targetTexture = rt;
                 img.texture = rt;
-                Place(img.rectTransform, box, p.width, p.height);
+                Place(img.rectTransform, box, p.width, p.height, free);
                 p.Play();
                 Loader.Log(m.Name + ": video " + vid + " (" + p.width + "x" + p.height + ") playing at " + string.Join(" ", box.Select(x => x.ToString()).ToArray()));
             };
             vp.errorReceived += (p, e) => Loader.Log(m.Name + ": video " + vid + ": " + e);
-            Place(img.rectTransform, box, 16, 9);
+            Place(img.rectTransform, box, 16, 9, free);
             img.color = new Color(0, 0, 0, 0);
             vp.prepareCompleted += p => img.color = Color.white;
             vp.Prepare();
             m.Media.Add(g);
         }
         if (pic.Length > 0) {
-            var g = Picture(r, m, pic, Box(m.Get("picture_at", "")), "picture ");
+            var g = Picture(r, m, pic, Box(m.Get("picture_at", "")), "picture ", on_, free);
             if (g != null) m.Media.Add(g);
         }
     }
@@ -2497,14 +2522,14 @@ public static class Files {
         }
     }
 
-    static GameObject Picture(PadRuntime r, CMode m, string pic, int[] box, string what) {
+    static GameObject Picture(PadRuntime r, CMode m, string pic, int[] box, string what, Transform on = null, float[] free = null) {
         var tex = new Texture2D(2, 2);
         byte[] bytes;
         try { bytes = File.ReadAllBytes(PathOf(r, pic)); }
         catch (Exception e) { Loader.Log(m.Name + ": " + what + pic + ": " + e.Message); return null; }
         if (!ImageConversion.LoadImage(tex, bytes)) { Loader.Log(m.Name + ": " + what + pic + " could not be read"); return null; }
         var g = new GameObject("picture");
-        g.transform.SetParent(canvas.transform, false);
+        g.transform.SetParent(on ?? canvas.transform, false);
         var img = g.AddComponent<RawImage>();
         img.texture = tex;
         Place(img.rectTransform, box, tex.width, tex.height);
@@ -2531,8 +2556,36 @@ public static class Files {
         return w.Length == 4 && w.Min() >= 0 && w[2] > 0 && w[3] > 0 ? w : new[] { 0, 0, 100, 100 };
     }
 
-    // fitted in the box (x y w h, percent of the screen), its shape kept, centred
-    internal static void Place(RectTransform rt, int[] b, double w, double h) {
+    // PAD-2367: title.cfg hud_at (x y w h, percent) -> the biggest part of the screen beside the game's score; null = no hud_at
+    static float[] Free(Dictionary<string, string> title) {
+        string v;
+        if (!title.TryGetValue("hud_at", out v)) return null;
+        var at = new List<float>();
+        foreach (var w in v.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) {
+            float f;
+            if (float.TryParse(w, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) at.Add(f);
+        }
+        if (at.Count != 4 || at[2] <= 0f || at[3] <= 0f) return null;
+        return new[] {
+            new[] { 0f, 0f, 100f, at[1] }, new[] { 0f, at[1] + at[3], 100f, 100f - at[1] - at[3] },
+            new[] { 0f, 0f, at[0], 100f }, new[] { at[0] + at[2], 0f, 100f - at[0] - at[2], 100f }
+        }.Where(x => x[2] > 0f && x[3] > 0f).OrderByDescending(x => x[2] * x[3]).FirstOrDefault();
+    }
+
+    // a part of the screen nothing in it is drawn outside of
+    static Transform Window(float[] a) {
+        var g = new GameObject("beside the score");
+        g.transform.SetParent(canvas.transform, false);
+        var rt = g.AddComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
+        rt.sizeDelta = new Vector2(19.2f * a[2], 10.8f * a[3]);
+        rt.anchoredPosition = new Vector2(19.2f * a[0], -10.8f * a[1]);
+        g.AddComponent<RectMask2D>();
+        return g.transform;
+    }
+
+    // fitted in the box (x y w h, percent of the screen), its shape kept, centred; `free`: it hangs in that Window
+    internal static void Place(RectTransform rt, int[] b, double w, double h, float[] free = null) {
         float sw = 1920f, sh = 1080f;
         float bw = sw * b[2] / 100f, bh = sh * b[3] / 100f;
         float k = Math.Min(bw / (float)Math.Max(w, 1), bh / (float)Math.Max(h, 1));
@@ -2541,7 +2594,7 @@ public static class Files {
         rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
         rt.pivot = new Vector2(0.5f, 0.5f);
         rt.sizeDelta = new Vector2(nw, nh);
-        rt.anchoredPosition = new Vector2(cx, -cy);
+        rt.anchoredPosition = free == null ? new Vector2(cx, -cy) : new Vector2(cx - 19.2f * free[0], 10.8f * free[1] - cy);
     }
 }
 

@@ -71,6 +71,9 @@ class StandIn : IBlocksHost {
     public ICollection<string> GameModes() { return GameModesOn; }
     public void Redraw() { }
     public long Setting(IBMode m, string key) { return 0; }     // PAD-2367
+    public void Hold(IBMode m, bool on) { Log(m.BName + ": the ball is " + (on ? "held" : "let go")); }
+    public void Heard(IBMode m, bool on) { Log(m.BName + ": the game's sounds " + (on ? "on" : "off")); }
+    public void Duck(IBMode m, int keep) { Log(m.BName + ": music dips to " + keep + "%"); }
     public long AllPlayed(IBMode m) { return 0; }
 
     public void StartMode(SMode m) {

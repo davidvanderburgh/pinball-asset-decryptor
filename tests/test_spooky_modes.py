@@ -66,6 +66,8 @@ def test_every_key_the_checker_takes_is_one_the_runtime_reads(mk):
     """A key the check accepts but PadModes.cs never reads would be silently ignored."""
     with open(CS, encoding="utf-8") as f:
         src = f.read()
+    with open(os.path.join(os.path.dirname(CS), "PadMix.cs"), encoding="utf-8") as f:
+        src += f.read()                    # PAD-2367: the ball's and the sounds' keys
     read = set(re.findall(r'(?:Get\(|SwitchList\(m, |Sound\(m, |Coil\(m, |Lines\(m, )"([a-z_]+)"', src))
     # PAD-1508: keys the check refuses on every Unity title (penalty, in_place_of) are not read
     refused = mk.keys_not_here({"engine": "unity"})

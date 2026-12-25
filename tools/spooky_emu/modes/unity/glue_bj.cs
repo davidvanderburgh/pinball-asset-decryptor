@@ -306,6 +306,11 @@ public static class Glue {
         return clip.name;
     }
 
+    // PAD-2367: a coil's number on the board, and the game's own dip under callouts at another depth (its ducking factor
+    // runs to its own depth by itself; -1 leaves it to that)
+    public static int CoilNumber(string c) { var k = CoilOf(c); return k == null ? -1 : (int)k.number; }
+    public static void Duck(float keep) { if (keep >= 0f && Media.Duck) Media.system_ducking_factor = keep; }
+
     public static AudioSource VoiceChannel() { return Media.voice_channel; }
 
     // PAD-2138: the game's colour writes to its LED boards, remapped for the operator's Color Blind row.  The

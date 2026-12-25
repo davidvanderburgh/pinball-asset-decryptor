@@ -276,6 +276,16 @@ public static class Glue {
         return clip.name;
     }
 
+    // PAD-2367: a coil's number on the board, and the depth of the game's own dip under callouts (its setting stays)
+    public static int CoilNumber(string c) { var k = CoilOf(c); return k == null ? -1 : k.getIndex(); }
+    static float dipWas = -1f;
+    public static void Duck(float keep) {
+        var sm = soundMaster.Instance;
+        if (sm == null) return;
+        if (keep >= 0f) { if (dipWas < 0f) dipWas = sm.musicDuckScaler; sm.musicDuckScaler = keep; }
+        else if (dipWas >= 0f) { sm.musicDuckScaler = dipWas; dipWas = -1f; }
+    }
+
     public static AudioSource VoiceChannel() { return audio.getVoiceChannel(); }
 
     // PAD-2138: the game's colour writes to its LED boards, remapped for the operator's Color Blind row (warden's

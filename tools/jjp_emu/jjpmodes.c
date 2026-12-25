@@ -2448,6 +2448,10 @@ static int ex_owner(const char *name)
         for (int k = 0; k + (int)L < len; k++)
             if ((!k || n[k - 1] == '_') && n[k + (int)L] == '_' && !strncmp(n + k, ex_obj[i].name, L)) { best = ex_obj[i].cls; bl = L; break; }
     }
+    for (int i = 0; best < 0 && len && i < nex_obj; i++) {        /* Guns N' Roses: coma_qualifying_is_lit builds up coma_mb */
+        size_t L = strlen(ex_obj[i].name);
+        if (L > 3 && !strcmp(ex_obj[i].name + L - 3, "_mb") && !strncmp(n, ex_obj[i].name, L - 3) && !strncmp(n + L - 3, "_qualify", 8)) best = ex_obj[i].cls;
+    }
     return best;
 }
 static void cb_ex_fn(const char *name, uintptr_t a, size_t sz)

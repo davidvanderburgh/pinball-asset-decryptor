@@ -2,7 +2,6 @@
 wizard mode runs, so their lock lights go off and Godfather's lift ramp comes down. Everybody else gets the game's
 own answer, so the drop targets still come back up."""
 import os
-import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -60,8 +59,9 @@ int main(void) { game(); unsigned char was[64]; memcpy(was, pg, 64); ex_install(
 FNS = ["_ZN9TurfWarMB12lock_is_litEv", "_ZNK9TurfWarMB12is_availableEv", "_ZN9TurfWarMB11light_locksEi",
        "_Z36sicily_mb_qualifying_lift_ramp_checkRi", "", "_Z24hfb_sicily_mb_qualifyingv",
        "_Z24wonkavator_mb_light_lockv", "_ZN6BadGuy26wants_bad_guy_drop_controlEv",
-       "_Z32narrow_escape_wants_drop_controlv", "_Z16not_sicily_mblerv"]
-TOLD = [FNS[0], FNS[1], FNS[3], FNS[5]]
+       "_Z32narrow_escape_wants_drop_controlv", "_Z16not_sicily_mblerv",
+       "_Z26turf_war_qualifying_is_litv", "_Z25bad_guy_qualifying_is_litv"]
+TOLD = [FNS[0], FNS[1], FNS[10], FNS[3], FNS[5]]
 REAL = [n for n in FNS if n and n not in TOLD]
 
 
@@ -83,7 +83,7 @@ def test_the_refused_multiballs_hear_a_wizard_mode_and_nobody_else(tmp_path):
     CHECK(((int (*)(void))(uintptr_t)AT(4))() == 1);           /* no name of its own: the one before it is Sicily's */
     CHECK(((int (*)(void))(uintptr_t)pg)() == 0);              /* asked from outside the game's program */
     ex_sync(); CHECK(updates == 1);""")
-    assert "exclusive gate on 4 function(s) of 2 multiball(s)" in out
+    assert "exclusive gate on 5 function(s) of 2 multiball(s)" in out
     assert "lock lights off, ramps back" in out
 
 
@@ -98,7 +98,7 @@ def test_it_opens_again_byte_for_byte(tmp_path):
 
 
 def test_a_multiball_the_mode_allows_keeps_its_lights(tmp_path):
-    turf, sicily = TOLD[:2], TOLD[2:]
+    turf, sicily = TOLD[:3], TOLD[3:]
     _go(tmp_path, '    H = &M; strcpy(M.allow, " TurfWarMB "); ex_sync();\n' + _each(turf, 0) + "\n" + _each(sicily, 1)
         # another mode of ours takes over, with a list of its own: the game looks at its lamps again
         + "\n    H = &M2; ex_sync(); CHECK(updates == 2);\n" + _each(turf, 1) + "\n" + _each(sicily, 0))
@@ -126,5 +126,6 @@ def test_it_is_hooked_in():
     inst = _between(c, "static void install_hold(void)", "\n}")
     assert inst.index("award_install();") < inst.index("ex_install();")
     assert "if (hold_wanted) ex_sync();" in c
-    assert re.search(r"award_sync\(\);\s*ex_sync\(\);", _between(c, "static void drain_begin(const char *who)\n{", "\n}"))
+    drain = _between(c, "static void drain_begin(const char *who)\n{", "\n}")
+    assert drain.index("award_sync();") < drain.index("ex_sync();") < drain.index("mb_kill_saver();")
     assert "coil_lift_ramp" not in GATE.split("*/", 1)[1]           # the ramp moves by the game's own rule

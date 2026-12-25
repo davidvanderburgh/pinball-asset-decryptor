@@ -736,5 +736,79 @@
   "extra_ball",
   "multiball_end"
  ],
- "balls": 3
+ "balls": 3,
+ "stock": {
+  "modes": {
+   "noid_battle": {
+    "points": [
+     "9D011978",
+     "9D0119F0",
+     "9D011BE0",
+     "9D011BF0",
+     "9D011C70",
+     "9D011D20",
+     "9D011E00",
+     "9D011E58",
+     "9D011E70",
+     "9D011E88",
+     "9D011F0C",
+     "9D012098",
+     "9D02233C"
+    ]
+   },
+   "make_the_pizzas": {
+    "points": [
+     "9D0205E4",
+     "9D02069C",
+     "9D0206F0",
+     "9D020708",
+     "9D02077C",
+     "9D020794",
+     "9D02084C",
+     "9D020854"
+    ]
+   },
+   "lost_topping": {
+    "points": [
+     "9D0233BC",
+     "9D023A38"
+    ]
+   },
+   "pizza_dispatch": {
+    "points": [
+     "9D01CDF8"
+    ]
+   },
+   "multiball_jackpot": {
+    "points": [
+     "9D025AB4"
+    ]
+   },
+   "skill_shot": {
+    "points": [
+     "9D01E258",
+     "9D01E478"
+    ]
+   },
+   "mystery_award": {
+    "points": [
+     "9D0217C0"
+    ]
+   },
+   "extra_ball": {
+    "points": [
+     "9D027BBC",
+     "9D027BE4",
+     "9D027C0C"
+    ]
+   },
+   "end_of_ball_bonus": {
+    "points": [
+     "9D014494"
+    ]
+   }
+  },
+  "points_max": 2000000000,
+  "points_x_max": 200
+ }
 }

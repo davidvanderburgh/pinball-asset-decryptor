@@ -114,7 +114,7 @@ EXPECTED = {
     "Handicap": _FORMS,
     "Competition": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Saved progress": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
-    "Change the game's own modes": "AP,DP,JJP," + _S23,
+    "Change the game's own modes": "AP,BoF,DP,JJP,PB,Spooky," + _S23,
     "Emulate on a Mac": "Spooky," + _S23,
     "Emulator save states": _S23 + ",Spike 1",
     "Replay a machine's game": "JJP,Spooky," + _S23,
@@ -123,7 +123,7 @@ EXPECTED = {
 
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
-SURVEY = {2368, 2369, 2373,
+SURVEY = {2369, 2373,
           2376, 2379}
 
 

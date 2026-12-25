@@ -30,6 +30,7 @@ def _load_path(name, path):
 
 
 H = _load("hooks")
+S = _load("phstock")
 PREBUILT = os.path.join(HERE, "prebuilt")
 MAX_MODES = 24
 TITLE_MAX = 16
@@ -532,12 +533,13 @@ def silences(m):
     return (m.get("game_sounds") or "").strip().lower() == "none" or bool(re.search(r"\bhear\b", m.get("_blk") or ""))
 
 
-def build_prg(stock, modes, port, off=False, title=None, sounds=None):
+def build_prg(stock, modes, port, off=False, title=None, sounds=None, own=()):
     """The stock PRG with the runtime, the modes and the tick patch: bytes, or Refused.  *title*: title.cfg's keys
     (the handicap and difficulty, PAD-2130); None takes the ones mkspkmodes.check_modes left on the modes.
     *sounds*: sounds.cfg's text (PAD-2134): then every call of the game's link_send goes through the runtime's
     pad_link_send, which plays the person's sounds in place of the game's. A mode that silences the game's sounds
-    needs those calls too (PAD-2367)."""
+    needs those calls too (PAD-2367).
+    *own*: [(mode, points or None, points_x or None)], the game's own modes a .stock file changes (PAD-2368)."""
     stem = port.get("prg") or ""
     try:
         t = H.check(stock, stem)
@@ -566,6 +568,12 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None):
             raise Refused("%s: no call of the game's link_send found" % stem)
         for a, op in sites:
             struct.pack_into("<I", out, a - H.FLASH, _jump(op, head["link_send"]))
+    try:
+        S.apply(out, own, stem, t["add_score"])
+    except ValueError as e:
+        raise Refused(str(e))
+    if len(out) > H.FLASH_SIZE:
+        raise Refused("the runtime does not fit in %s's free flash" % stem)
     return bytes(out)
 
 
@@ -786,7 +794,7 @@ def stock_of(prg):
             if ver >= 2 and link:                       # PAD-2134: the link_send calls put back
                 for a, op in _jumps_to(s, t["size"], link):
                     struct.pack_into("<I", s, a - H.FLASH, _jump(op, t["link_send"]))
-            return bytes(s)
+            return bytes(S.restore(s, stem, t["add_score"]))
     return prg
 
 
@@ -839,5 +847,6 @@ def make_port(stem, card, game, version, defaults=None):
         start_events=list(EVENTS), balls=t.get("balls"),
         sounds=card_sounds(card), voice_lines=0, game_modes=[], fonts=[],
         dmd=list(t["dmd"]), defaults=defaults or {},
+        stock=S.block(stem),
         keys_not_here=KEYS_NOT_HERE + (PLACE_KEYS if t.get("text_abi") == "amh" else []),
     )

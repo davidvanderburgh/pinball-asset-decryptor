@@ -108,12 +108,12 @@ The last row is how much of what could apply each platform has.
 | Handicap | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Competition | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Saved progress | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Change the game's own modes | ✓ | PAD-2368 | · |  | · | ✓ | ✓ |  | PAD-2368 | · | PAD-2368 | ✓ | ✓ |  | · | · | · |
+| Change the game's own modes | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Emulate on a Mac |  |  | · |  | · |  |  |  |  | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 79% | 79% | 31% | 66% | 17% | 82% | 85% | 50% | 79% | 17% | 81% | 98% | 100% | 62% | 86% | 17% | 38% |
+| **Share of what applies** | 79% | 80% | 31% | 66% | 17% | 82% | 85% | 50% | 80% | 17% | 83% | 98% | 100% | 62% | 86% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 

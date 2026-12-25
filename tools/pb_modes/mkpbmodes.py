@@ -1824,7 +1824,42 @@ def build_cfg(mode_dir, port, out_dir, watch=None):
         if os.path.isfile(shows):                   # PAD-2139: each show light's lamp number (pb_lights.h)
             f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
         f.write("".join(ln + "\n" for ln in sound_lines(mode_dir, port, modes, title)))   # PAD-2134
+        f.write("".join(ln + "\n" for ln in stock_lines(mode_dir, port)))                 # PAD-2368
     return p, modes
+
+
+def stock_lines(mode_dir, port):
+    """PAD-2368: what tools/padvm/pb_stock.h needs for the folder's .stock files: the modes they change, and the game's
+    calls to go through PAD for it (the port's "stock" block, made by pbstock.py). Nothing without .stock files."""
+    out, tail, sets = [], [], {}
+    stock = port.get("stock") or {}
+    can, calls, ids = stock.get("modes") or {}, stock.get("calls") or {}, port.get("switch_ids") or {}
+    award = False
+    for fn in ms().stock_files(mode_dir, port):
+        with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
+            row = {k: v.strip() for _n, k, v in ms().MJ.parse_cfg(f.read())}
+        name = row.get("mode")
+        if name not in can:
+            continue
+        i = len(out)
+        pts = int(re.sub(r"[,_]", "", row["points"])) if "points" in row else -1
+        out.append("own %d %d %d %s" % (i, pts, round(float(row.get("points_x", 0)) * 1000), name))
+        if ("points" in row or "points_x" in row) and can[name].get("points"):
+            tail.append("own_call %d %s" % (i, " ".join(can[name]["points"])))
+            award = True
+        off = [w for w in row.get("shots_off", "").replace(",", " ").split() if w in (can[name].get("shots_off") or ())]
+        direct, gate = calls.get("direct", {}).get(name, {}), calls.get("gate", {}).get(name)
+        for w in off:
+            tail.append("own_off %d %d %s" % (i, ids[w], w))
+            if w in direct:
+                tail.append("own_gate %d %d %s" % (i, ids[w], " ".join(direct[w])))
+            if gate and w in calls.get("set", {}):
+                sets[w] = calls["set"][w]
+        if gate and sets.keys() & set(off):
+            tail.append("own_gate %d -1 %s" % (i, " ".join(gate)))
+    if award:
+        tail.append("own_award %s %s" % (calls["last"], " ".join(calls["award_calls"])))
+    return out + tail + ["own_set %d %s" % (ids[w], " ".join(s)) for w, s in sorted(sets.items())]
 
 
 def sound_lines(mode_dir, port, modes=(), title=None):

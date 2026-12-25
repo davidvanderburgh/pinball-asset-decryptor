@@ -229,3 +229,12 @@ def test_the_shared_record_is_the_c_one():
     for n in ("START", "STOP", "DONE", "SCORE", "SLUG", "ALIVE"):
         hit = [k for k, v in off.items() if v == ns[n]]
         assert hit, (n, ns[n], off)
+
+
+def test_the_page_offers_new_video_mode_where_the_runtime_plays_one():
+    """The button is drawn for every maker whose custom modes start a video mode (it was missing on AP and DP)."""
+    js = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                      "pinball_decryptor", "webui", "static", "js", "tabs", "modes_jjp.js")
+    with open(js, encoding="utf-8") as f:
+        line = next(x for x in f if "<${SpkNewVideo}" in x)
+    assert all('"%s"' % ns in line for ns in ("spk", "pb", "bof", "apm", "dpm"))

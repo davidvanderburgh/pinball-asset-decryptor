@@ -466,7 +466,7 @@ function NewJjpMode({ j, onClose, kinds = JJP_KINDS }) {
       : ["It starts from this game's starter picks.", "Fill in the boxes: every name is picked from the game's own."],
     video: ["It opens on the Video modes tab: add phases, pictures and sounds there, and play it with the keyboard.",
             "It starts when a ball goes into " + (((j.video_place || {}).holders || [])[0] || "a VUK or scoop") + ", held there while it plays; its Settings page changes what starts it.",
-            "Its third button is this cabinet's " + ((j.video_place || {}).button === "START" ? "Start button (there is no Action button)" : "Action button") + ", and its prompts say so."],
+            "Its third button is this cabinet's " + ({ START: "Start button (there is no Action button)", LAUNCH: "Launch button" }[(j.video_place || {}).button] || "Action button") + ", and its prompts say so."],
   }[kind] || [];
   const footer = !k ? html`<span class="grow"></span><${Button} onClick=${onClose}>Cancel<//>`
     : html`<${Button} kind="ghost" icon="left" onClick=${() => setKind("")}>Back<//><span class="grow"></span>
@@ -504,7 +504,7 @@ function SpkNewVideo({ j, full }) {
   if (!open) {
     return html`<${Button} size="sm" icon="play" disabled=${full}
       title=${full ? "A game takes 24 custom modes" : "A short video game on the screen, played with the flipper buttons and " +
-        ((j.video_place || {}).button === "START" ? "Start" : "Action") + " while the ball is held"}
+        ({ START: "Start", LAUNCH: "Launch" }[(j.video_place || {}).button] || "Action") + " while the ball is held"}
       onClick=${() => setOpen(true)}>New video mode<//>`;
   }
   return html`<div class="row nw" style="gap:6px;width:100%">
@@ -561,7 +561,7 @@ function ModeList({ j, onNew }) {
         <${Button} size="sm" disabled=${!j.open || full} onClick=${() => call(R("duplicate"))}>Duplicate<//>
         <${Button} size="sm" kind="ghost" disabled=${!j.open} onClick=${() => { const place = NS + ":" + j.label, fn = j.open; Promise.resolve(call(R("delete"))).then((gone) => { if (gone) keepFolds(place, fn, []); }); }}>Delete<//>
       </div>
-      ${j.ns === "spk" || j.ns === "pb" || j.ns === "bof" ? html`<div class="row wrap" style="gap:6px;margin-top:6px"><${SpkNewVideo} j=${j} full=${full} /></div>` : null}
+      ${["spk", "pb", "bof", "apm", "dpm"].includes(j.ns) ? html`<div class="row wrap" style="gap:6px;margin-top:6px"><${SpkNewVideo} j=${j} full=${full} /></div>` : null}
       <div style="margin-top:8px"><${Button} size="xs" kind="ghost" icon="folder" title=${j.folder} onClick=${() => call(R("reveal"), "folder")}>Open the mode folder<//></div>
       <${Packs} j=${j} full=${full} />
     </div>
@@ -685,14 +685,14 @@ function JjpVideo({ j }) {
     </div>
     <div class="jjpm-vm-facts">
       <div><span class="jjpm-lbl">Buttons</span><span>Left flipper, right flipper and ${pl.button === "START"
-        ? html`<b>Start</b> <span class="muted">(this cabinet has no Action button: the prompts say START)</span>` : html`<b>Action</b>`}</span></div>
+        ? html`<b>Start</b> <span class="muted">(this cabinet has no Action button: the prompts say START)</span>` : html`<b>${pl.button === "LAUNCH" ? "Launch" : "Action"}</b>`}</span></div>
       <div><span class="jjpm-lbl">The ball</span><span>Held where it went in (${(j.form || {}).start || "its start switch"}), the flippers off, until the game is won or lost${(j.form || {}).video_hold
         ? html` <span class="muted">(held in ${j.form.video_hold})</span>` : null}</span></div>
       <div><span class="jjpm-lbl">Screens</span><span>Made on 1360×768; drawn on ${screens || "the game's screen"} at one scale, centered</span></div>
       <div><span class="jjpm-lbl">Built</span><span>${b ? html`${b.pictures} pictures, ${b.sounds} sounds, ${b.clips} clips, ${Math.round((b.pack_bytes || 0) / 1024)} KB of game: goes on the game with ${spkLike(j.ns) ? "Build, Write or Try it" : j.ns === "pb" ? "the custom modes, in the same update" : "Build or the stick"}`
         : html`<span class="muted">not yet: Check builds it</span>`}</span></div>
       ${j.ns === "pb" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the game's own screen program, frame by frame, in place of its screen until the play ends</span></div>` : null}
-      ${j.ns === "spk" || j.ns === "bof" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the engine itself, frame by frame, over the game's screen (the same game the editor plays)</span></div>` : null}
+      ${["spk", "bof", "apm", "dpm"].includes(j.ns) ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the engine itself, frame by frame, over the game's screen (the same game the editor plays)</span></div>` : null}
     </div>
   </div>`;
 }

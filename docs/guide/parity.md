@@ -101,7 +101,7 @@ The last row is how much of what could apply each platform has.
 | Copy an update to a USB stick | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | · | · | · |  | · | · |
 | Keep the unpacked game between builds |  | PAD-2409 | · | · | · |  | ✓ |  |  | · |  | · | · | · | · | · | · |
 | Keep decoded sounds for the next extract | · | · | · | · | · | · | · | · | · | · | · | PAD-2390 | ✓ | · | PAD-2390 | · | · |
-| Project on the card |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Project on the card | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Modes in a mod pack | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Transfer to a new version | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Fast multi-boot build and update |  |  | · |  | · |  | PAD-2408 |  |  | · |  | PAD-2408 | ✓ |  | · | · | · |
@@ -117,7 +117,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 78% | 78% | 31% | 65% | 17% | 80% | 84% | 50% | 79% | 17% | 81% | 96% | 100% | 61% | 87% | 17% | 38% |
+| **Share of what applies** | 79% | 80% | 31% | 67% | 17% | 81% | 85% | 51% | 80% | 17% | 82% | 96% | 100% | 61% | 87% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 

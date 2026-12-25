@@ -1,0 +1,84 @@
+"""PAD-2482 proof shots: the Write tab's "Put on the card for PAD" on makers other than Stern.
+
+    python scripts/shot_pad2482.py <repo to run> <out dir> --prefix before|after
+
+Serves <repo> on scratch settings with one scratch project per maker and shoots the Write tab for Jersey Jack (a
+card) and American Pinball (an update). Nothing is built and nothing talks to a machine.
+"""
+import json
+import os
+import site
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import webui_shot  # noqa: E402
+
+W, H = 1400, 1000
+MAKERS = ("jjp", "ap")
+LAUNCHER = r'''
+import sys
+sys.path.insert(0, %r)
+from pinball_decryptor.webui import host
+sys.argv = ["host"] + sys.argv[1:]
+sys.exit(host.main())
+'''
+
+
+def main():
+    repo, out = (os.path.abspath(a) for a in sys.argv[1:3])
+    prefix = sys.argv[sys.argv.index("--prefix") + 1] if "--prefix" in sys.argv else "after"
+    os.makedirs(out, exist_ok=True)
+    scratch = tempfile.mkdtemp(prefix="pad2482-")
+    makers = {}
+    for m in MAKERS:
+        project = os.path.join(scratch, m)
+        os.makedirs(os.path.join(project, "images"))
+        with open(os.path.join(project, ".staged_changes.json"), "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        makers[m] = {"extract_output": project, "write_assets": project}
+    launcher = os.path.join(scratch, "launch.py")
+    with open(launcher, "w", encoding="utf-8") as f:
+        f.write(LAUNCHER % repo)
+    settings = os.path.join(scratch, "settings.json")
+    with open(settings, "w", encoding="utf-8") as f:
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": "jjp", "manufacturers": makers}, f)
+    proc, url = webui_shot.start_server(
+        settings, scratch, app_cmd=[sys.executable, launcher],
+        extra_env={"PYTHONPATH": site.getusersitepackages(), "PAD_UI_NO_RIG": "1"})
+    api = lambda m, *a: webui_shot.api(url, m, *a)                  # noqa: E731
+    from playwright.sync_api import sync_playwright
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="msedge")
+            page = browser.new_page(viewport={"width": W, "height": H})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.add_init_script("try { localStorage.setItem('pad.log.open', '0');"
+                                 " localStorage.setItem('pad.colorbar.open', '0'); } catch (e) {}")
+            page.goto(url)
+            page.wait_for_function("window.__padReady === true", timeout=60000)
+            for m in MAKERS:
+                api("ui.pick_manufacturer", m)
+                time.sleep(2)
+                api("ui.select_tab", "write")
+                time.sleep(3)
+                el = page.locator(".goto-project-card")
+                if el.count():
+                    el.first.scroll_into_view_if_needed()
+                    time.sleep(0.5)
+                page.screenshot(path=os.path.join(out, "%s_write_%s.png" % (prefix, m)))
+                st = webui_shot.state(url).get("write") or {}
+                print(m, {k: v for k, v in st.items() if k.startswith("project_") and k != "project_card_levels"},
+                      flush=True)
+            print("page errors:", errors, flush=True)
+            browser.close()
+    finally:
+        proc.terminate()
+    print("shots in", out, flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -279,6 +279,8 @@ class TotanWritePipeline(BasePipeline):
             tmp = self.output_zip + ".part"
             try:
                 self._write_zip(root, new, tmp)
+                if self.carry is not None:
+                    self.carry.member(tmp)              # beside update/, which is all the machine takes
                 os.replace(tmp, self.output_zip)
             except (zipfile.BadZipFile, OSError, EOFError) as e:
                 raise PipelineError("Repack", f"Repack failed: {e}")

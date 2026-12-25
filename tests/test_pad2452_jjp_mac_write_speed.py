@@ -130,6 +130,62 @@ def _pipe(ex):
 STAT = "Inode: 12   Type: regular    Mode:  0755\nUser:  1000   Group:    44   Size: %d\n"
 
 
+def _debugfs(files, broken=()):
+    """debugfs -f: repeats each command, then prints what it says to it."""
+    def answer(shell, cmd):
+        out, bad = "", False
+        for c in re.findall(r"'((?:rm|write|sif|stat|dump) [^']*)'", cmd):
+            out += "debugfs: " + c + "\n"
+            names = re.findall(r'"([^"]*)"', c)
+            if c.startswith("write"):
+                if names[1] in broken:
+                    bad = True
+                else:
+                    with open(os.path.join(shell.tmp, os.path.basename(names[0])), "rb") as f:
+                        files[names[1]] = f.read()
+            elif c.startswith("dump") and names[0] in files:
+                with open(os.path.join(shell.tmp, os.path.basename(names[1])), "wb") as f:
+                    f.write(files[names[0]])
+            elif c.startswith("stat") and names[0] in files:
+                out += STAT % len(files[names[0]])
+        # stderr is not buffered, so it can land ahead of everything
+        return ("write: Could not allocate block in ext2 filesystem\n" if bad else "") + out
+    return answer
+
+
+def test_many_files_go_in_and_come_out_with_one_call_each_way(tmp_path):
+    old = {f"/jjpe/a b{i}.webm": bytes([i]) * (i + 1) for i in range(20)}
+    files = dict(old)
+    ex = Shell(tmp_path, _debugfs(files))
+    p = _pipe(ex)
+    p._read_originals_ahead(list(old) + ["/jjpe/gone.webm"])
+    assert {k: p._original_and_stat(k)[0] for k in old} == old and len(ex.ran) == 1
+    jobs = [(k, v + b"new", (0o755, 0, 0), "n") for k, v in old.items()]
+    assert p._debugfs_replace_many(jobs) == [None] * 20
+    assert len(ex.ran) == 2 and files == {k: v + b"new" for k, v in old.items()}
+    assert not p._originals and not os.listdir(tmp_path)
+
+
+def test_a_file_that_fails_in_a_batch_is_the_only_one_reported(tmp_path):
+    files = {}
+    ex = Shell(tmp_path, _debugfs(files, broken=("/jjpe/2.webm",)))
+    errors = _pipe(ex)._debugfs_replace_many(
+        [(f"/jjpe/{i}.webm", b"x" * i, None, "n") for i in range(1, 5)])
+    assert [e is None for e in errors] == [True, False, True, True]
+    assert "allocate block" in errors[1].output and len(files) == 3
+
+
+def test_a_trip_is_limited_by_count_and_by_size_and_is_one_file_elsewhere(tmp_path):
+    (tmp_path / "f").write_bytes(b"x" * 100)
+    files = [(str(i), str(tmp_path / "f")) for i in range(70)]
+    p = _pipe(Shell(tmp_path, None))
+    assert [len(t) for t in p._trips(files)] == [32, 32, 6]
+    p._TRIP_BYTES = 250
+    assert {len(t) for t in p._trips(files)} == {2}
+    p.executor = SimpleNamespace(shares_host_tmp=False)
+    assert {len(t) for t in p._trips(files)} == {1} and p._trips([]) is not None
+
+
 def test_a_file_goes_in_with_one_call(tmp_path):
     ex = Shell(tmp_path, lambda s, c: "Allocated inode: 12\n" + STAT % 5)
     _pipe(ex)._debugfs_replace_file("/jjpe/a b\u2019s.webm", b"12345", (0o755, 1000, 44), "n")

@@ -4447,7 +4447,6 @@ class DecryptionPipeline(HasFeed):
         file did not land whole: debugfs itself exits 0 on most failures, so
         that is read off what it printed and the stat that follows.
         """
-        perms, uid, gid = meta or (0o644, 0, 0)
         staging = f"{self._debugfs_tmp}/{name}"
         host_file = None
         before = ""
@@ -4477,11 +4476,7 @@ class DecryptionPipeline(HasFeed):
             else:
                 before = f"echo '{text}' | base64 -d > '{staging}' && "
 
-        # debugfs builds a fresh inode from the staging file, so the
-        # original's mode (file-type bits included) and owner go back on it.
-        commands = [f'rm "{path}"', f'write "{staging}" "{path}"',
-                    f'sif "{path}" mode 0{0o100000 | perms:o}',
-                    f'sif "{path}" uid {uid}', f'sif "{path}" gid {gid}']
+        commands = self._replace_commands(path, staging, meta)
         try:
             if native:
                 for command in commands[:2]:
@@ -4491,8 +4486,7 @@ class DecryptionPipeline(HasFeed):
                     path, meta, self._parse_inode_meta(stat_out))
                 out += stat_out
             else:
-                script = self._debugfs_script_cmd(
-                    commands + [f'stat "{path}"'], writable=True)
+                script = self._debugfs_script_cmd(commands, writable=True)
                 out = self.executor.run(
                     f"( {before}{script}; rc=$?; rm -f '{staging}'; exit $rc )",
                     timeout=240)
@@ -4503,7 +4497,7 @@ class DecryptionPipeline(HasFeed):
                         os.unlink(leftover)
                 except OSError:
                     pass
-        self._original_memo = None
+        self._originals = {}
 
         said = [line for line in out.splitlines() if line.startswith("write: ")]
         size = re.search(r'Size:\s*(\d+)', out)
@@ -4512,6 +4506,113 @@ class DecryptionPipeline(HasFeed):
                    "the file is not there after writing it" if not size else
                    f"expected {len(data)} bytes, got {size.group(1)}")
             raise CommandError(f'debugfs write "{path}"', 0, why)
+
+    #: How much goes in one trip into the Mac's toolbox container.
+    _TRIP_FILES = 32
+    _TRIP_BYTES = 64 * 1024 * 1024
+    #: Files read from the image and not written since: ``(bytes, stat)``.
+    _originals = {}
+
+    def _trips(self, files):
+        """Split ``(rel path, local path)`` pairs into one container trip each.
+
+        Starting a command in the container costs a tenth to a quarter of a
+        second whatever it does, which is most of a small file's time
+        (PAD-2452).  Anywhere else each file goes on its own.
+        """
+        trip, size = [], 0
+        for pair in files:
+            try:
+                n = os.path.getsize(pair[1])
+            except OSError:
+                n = 0
+            if trip and (not self._in_container
+                         or len(trip) >= self._TRIP_FILES
+                         or size + n > self._TRIP_BYTES):
+                yield trip
+                trip, size = [], 0
+            trip.append(pair)
+            size += n
+        if trip:
+            yield trip
+
+    @staticmethod
+    def _stats_by_path(out):
+        """What each ``stat`` of a debugfs script printed, by its path.
+
+        debugfs repeats every command it takes from a script, on a line of
+        its own, ahead of what it prints for it."""
+        stats, path = {}, None
+        for line in out.splitlines():
+            if line.startswith("debugfs: "):
+                m = re.match(r'debugfs: stat "(.*)"\s*$', line)
+                path = m.group(1) if m else None
+                if path is not None:
+                    stats[path] = ""
+            elif path is not None:
+                stats[path] += line + "\n"
+        return stats
+
+    def _debugfs_replace_many(self, jobs):
+        """Replace several files; *jobs* is a list of the arguments of
+        :meth:`_debugfs_replace_file`.  Returns the error, or None, of each.
+
+        One trip into the container writes them all.  When anything about it
+        looks wrong the files go in again one at a time, so that an error
+        names the file it belongs to.
+        """
+        if self._in_container and len(jobs) > 1:
+            commands, scratch = [], []
+            try:
+                for path, data, meta, _name in jobs:
+                    fd, host_file = tempfile.mkstemp(
+                        prefix="jjp_debugfs_", suffix=".bin",
+                        dir=self.executor.host_tmp_dir())
+                    scratch.append(host_file)
+                    with os.fdopen(fd, "wb") as fh:
+                        fh.write(data)
+                    commands += self._replace_commands(
+                        path, self.executor.to_exec_path(host_file), meta)
+                out = self.executor.run(
+                    self._debugfs_script_cmd(commands, writable=True),
+                    timeout=600)
+                stats = self._stats_by_path(out)
+                sizes = [re.search(r'Size:\s*(\d+)', stats.get(j[0], ""))
+                         for j in jobs]
+                if (not re.search(r'^write: ', out, re.M) and all(
+                        s and int(s.group(1)) == len(j[1])
+                        for s, j in zip(sizes, jobs))):
+                    self._originals = {}
+                    return [None] * len(jobs)
+            except (CommandError, OSError):
+                pass
+            finally:
+                for host_file in scratch:
+                    try:
+                        os.unlink(host_file)
+                    except OSError:
+                        pass
+        errors = []
+        for job in jobs:
+            self._check_cancel()
+            try:
+                self._debugfs_replace_file(*job)
+                errors.append(None)
+            except (CommandError, OSError) as e:
+                errors.append(e)
+        return errors
+
+    @staticmethod
+    def _replace_commands(path, staging, meta):
+        """The debugfs commands that put the file *staging* at *path*.
+
+        debugfs builds a fresh inode from the staging file, so the original's
+        mode (file-type bits included) and owner go back on it."""
+        perms, uid, gid = meta or (0o644, 0, 0)
+        return [f'rm "{path}"', f'write "{staging}" "{path}"',
+                f'sif "{path}" mode 0{0o100000 | perms:o}',
+                f'sif "{path}" uid {uid}', f'sif "{path}" gid {gid}',
+                f'stat "{path}"']
 
     def _debugfs_inode_meta(self, path):
         """Read (permission bits, uid, gid) for a file inside the image.
@@ -7266,7 +7367,7 @@ class StandaloneModPipeline(ModPipeline):
     def _read_original_encrypted(self, entry, mp=None):
         """The asset's bytes as they sit on the image, still encrypted.
 
-        The last one read is remembered until something is written: the
+        What was read is remembered until something is written: the
         format check, the rebuild and the CRC check all ask for the same file.
         """
         if hasattr(self, '_wsl_img') and self._wsl_img:
@@ -7282,11 +7383,47 @@ class StandaloneModPipeline(ModPipeline):
     def _original_and_stat(self, path):
         """``(bytes, stat output)`` of a file in the image, remembered."""
         key = (self._wsl_img, path)
-        memo = getattr(self, '_original_memo', None)
-        if memo is None or memo[0] != key:
-            memo = self._original_memo = (
-                key, self._debugfs_read_file(path, timeout=120))
-        return memo[1]
+        if key not in self._originals:
+            self._originals = {key: self._debugfs_read_file(path, timeout=120)}
+        return self._originals[key]
+
+    def _read_originals_ahead(self, paths):
+        """Fetch several originals in one trip into the container.
+
+        A file that does not come out is left for :meth:`_original_and_stat`
+        to ask for by itself, which reports why."""
+        self._originals = {}
+        if not self._in_container or len(paths) < 2:
+            return
+        import uuid as _uuid
+        tag = _uuid.uuid4().hex
+        host = {p: os.path.join(self.executor.host_tmp_dir(),
+                                f"jjp_debugfs_{tag}_{i}.out")
+                for i, p in enumerate(paths)}
+        commands = []
+        for p, f in host.items():
+            commands += [f'dump "{p}" "{self.executor.to_exec_path(f)}"',
+                         f'stat "{p}"']
+        try:
+            stats = self._stats_by_path(self.executor.run(
+                self._debugfs_script_cmd(commands), timeout=600))
+            for p, f in host.items():
+                size = re.search(r'Size:\s*(\d+)', stats.get(p, ""))
+                try:
+                    with open(f, "rb") as fh:
+                        data = fh.read()
+                except OSError:
+                    continue
+                if size and int(size.group(1)) == len(data):
+                    self._originals[(self._wsl_img, p)] = (data, stats[p])
+        except CommandError:
+            pass
+        finally:
+            for f in host.values():
+                try:
+                    os.unlink(f)
+                except OSError:
+                    pass
 
     def _decrypt_original(self, orig_enc, entry):
         """Decrypt an original asset with the cipher THIS image uses.
@@ -7951,8 +8088,56 @@ class StandaloneModPipeline(ModPipeline):
         self.on_progress(0, total, "Encrypting...")
         self.log(f"TOTAL_FILES={total}", "info")
 
+        import hashlib as _hl
+        ready = []      # rebuilt, not in the image yet
+
+        def _land():
+            """Put what is ready into the image and tick each file off."""
+            nonlocal ok, fail
+            jobs, ready[:] = ready[:], []
+            if not jobs:
+                return
+            errors = self._debugfs_replace_many(
+                [(path, data, meta, name)
+                 for _rel, path, data, meta, name, _written in jobs])
+            for (rel, path, data, _m, _n, written), e in zip(jobs, errors):
+                if e is not None:
+                    self.log(f"[FAIL] {rel} (write failed: {e})", "error")
+                    fail += 1
+                    continue
+                self._note_sent(path)  # PAD-1587: the build's Send record
+
+                self.log(f"[VERIFY OK] {rel}", "success")
+                if hasattr(self, '_file_tree_cb'):
+                    self._file_tree_cb(rel, "Encrypted OK")
+                ok += 1
+                # Save expected MD5 + size for the post-write spot-check.
+                # Hash `written`, never the file the user picked: a refit
+                # rewrites the container's size field, so the clip on disk is
+                # not a prefix of theirs and the check would fail a write it
+                # had just confirmed byte-for-byte.
+                if not hasattr(self, '_expected_spot'):
+                    self._expected_spot = {
+                        'md5': _hl.md5(data).hexdigest(),
+                        'size': len(data),
+                        'content_md5': _hl.md5(written).hexdigest(),
+                        'content_len': len(written),
+                    }
+
+        # Which files share a trip into the Mac's container, by the first one.
+        trips, at = {}, 0
+        for trip in self._trips(edata_files):
+            trips[at] = trip
+            at += len(trip)
+
         for i, (rel_path, win_path) in enumerate(edata_files):
             self._check_cancel()
+            if i in trips:
+                _land()
+                paths = (ecoredata.image_path_for_rel(r, edata_prefix)
+                         for r, _p in trips[i])
+                self._read_originals_ahead(
+                    [p for p in paths if p in entry_map])
 
             # Find fl.dat entry
             full_path = ecoredata.image_path_for_rel(rel_path, edata_prefix)
@@ -7984,7 +8169,7 @@ class StandaloneModPipeline(ModPipeline):
                 # read here, stat and all.  Scheme 2 only needs the stat.
                 orig_stat = (
                     self._original_and_stat(entry.path)[1]
-                    if scheme == SCHEME_V3 else
+                    if scheme == SCHEME_V3 or self._in_container else
                     self._debugfs_run(f'stat "{entry.path}"', timeout=15))
                 m = _re.search(r'Size:\s*(\d+)', orig_stat)
                 if m:
@@ -8067,35 +8252,15 @@ class StandaloneModPipeline(ModPipeline):
                 fail += 1
                 continue
 
-            import hashlib as _hl
-            try:
-                self._debugfs_replace_file(
-                    entry.path, encrypted, self._parse_inode_meta(orig_stat),
-                    f"enc_{i:05d}.bin")
-                self._note_sent(entry.path)  # PAD-1587: the build's Send record
-
-                self.log(f"[VERIFY OK] {rel_path}", "success")
-                if hasattr(self, '_file_tree_cb'):
-                    self._file_tree_cb(rel_path, "Encrypted OK")
-                ok += 1
-                # Save expected MD5 + size for the post-write spot-check.
-                # Hash `written`, never the file the user picked: a refit
-                # rewrites the container's size field, so the clip on disk is
-                # not a prefix of theirs and the check would fail a write it
-                # had just confirmed byte-for-byte.
-                if not hasattr(self, '_expected_spot'):
-                    self._expected_spot = {
-                        'md5': _hl.md5(encrypted).hexdigest(),
-                        'size': len(encrypted),
-                        'content_md5': _hl.md5(written).hexdigest(),
-                        'content_len': len(written),
-                    }
-            except (CommandError, OSError) as e:
-                self.log(f"[FAIL] {rel_path} (write failed: {e})", "error")
-                fail += 1
+            ready.append((rel_path, entry.path, encrypted,
+                          self._parse_inode_meta(orig_stat),
+                          f"enc_{i:05d}.bin", written))
+            if not self._in_container:
+                _land()
 
             self.on_progress(i + 1, total, f"ok={ok} fail={fail}")
 
+        _land()
         self.on_progress(total, total, "Complete")
         summary = f"{ok}/{total} files replaced and verified"
         if fail > 0:

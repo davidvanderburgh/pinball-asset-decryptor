@@ -277,7 +277,9 @@ The result is the same. A Modes build from a kept game has the same 65,733
 files, byte for byte, except the build time written in `padmodes/build.json`.
 A Write differs in 28 bytes, all clock times in the disk's own bookkeeping.
 
-On a Mac, Extract and Write work as before: nothing is kept there yet.
+On a Mac the kept games sit in a Docker volume, `jjp-decryptor-games` (PAD-2452).
+Games not used for 30 days are dropped, and Settings has "Delete kept Jersey
+Jack games…" to drop them all at once.
 
 ## The unpacked Barrels of Fun game (PAD-2409)
 

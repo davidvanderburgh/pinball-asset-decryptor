@@ -2581,6 +2581,8 @@ HELP_CONTENT = {
             "2) reads the card's data partition first and puts it back after the "
             "image, so the machine starts where it left off.\n"
             "- The dialog remembers your last ticks per manufacturer.",
+            "- Writing a card again skips the parts it has checked before and that "
+            "have not changed. Tick **Check the whole card** to read all of it.",
             {"note": "Flashing **erases the whole card**.", "kind": "warn"},
         ]),
         ("Code mods (CGC)", [
@@ -2608,6 +2610,8 @@ HELP_CONTENT = {
             "On Jersey Jack the button is **Build / make USB install stick…**: it "
             "formats the stick FAT32 and copies the ISO's files on, the only stick a "
             "JJP machine reads.",
+            "Writing a stick again copies only the files that changed when it can. "
+            "Tick **Write the whole stick again** to format it and copy everything.",
             {"note": "balenaEtcher, dd or Rufus' DD mode sticks fail with 'Failed to "
                      "mount USB stick'.", "kind": "warn"},
             "1. Plug it into the backbox computer. (The front slot works, but can be "

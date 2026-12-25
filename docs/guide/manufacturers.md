@@ -174,9 +174,10 @@ encryption. The app opens all three; you get the game's asset tree.
 - **Write checks its own build:** it filesystem-checks the game partition
   and verifies the repacked payload byte for byte before handing you an
   image.
-- **Build / flash SD card** reads the whole card back after flashing and
-  compares it with the image. **Skip verify** leaves that out for one
-  flash.
+- **Build / flash SD card** reads back what it wrote and compares it with
+  the image. **Skip verify** leaves that out for one flash.
+- **Writing a card again** skips the parts it has checked before and that
+  have not changed. Tick **Check the whole card** to read all of it.
 - **Keep the SD card's settings, audits and high scores** (Spike 2) reads
   the card's data partition first and puts it back after the image. A
   card with none (a new one) is refused before anything is written.
@@ -283,6 +284,8 @@ per scene.
 - **Build / make USB install stick…** formats a stick FAT32 and copies the
   ISO's files on: the only stick a JJP machine reads. An Etcher or `dd`
   stick fails with *Failed to mount USB stick*.
+- **Writing a stick again** copies only the files that changed when it can.
+  Tick **Write the whole stick again** to format it and copy everything.
 - **Leave the purple key in** while it installs, or the installer stops on
   *Security key not found*.
 - **Onto the game's SSD:** the same dialog can write the install straight

@@ -160,8 +160,9 @@ def film_spike1(page, url):
     webui_shot.api(url, "ui.shot_state", "emulate_spike1", {"view_open": True, "view_popout": False, "view_mode": "dmd", "sw": {
         "cols": 16, "names": [], "key_rows": [], "svc": [], "readout": ""}})
     page.wait_for_selector(".emu-grid")
-    page.locator(".emu-grid").last.scroll_into_view_if_needed()
-    time.sleep(1.5)
+    time.sleep(2.5)                                  # the log pane under it opens late, and takes its height
+    page.locator(".emu-grid").last.evaluate("(e) => e.scrollIntoView({ block: 'end' })")
+    time.sleep(0.6)
     b = page.locator(".emu-grid-wrap").first.bounding_box()
     top = max(64, b["y"] - 10)                       # under the app's own top bar
     f = M.Film(page, {"x": max(0, b["x"] - 10), "y": top, "width": min(b["width"] + 20, 520), "height": min(b["y"] + b["height"] + 10, 810) - top})

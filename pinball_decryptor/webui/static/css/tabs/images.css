@@ -207,3 +207,19 @@ html.bp-1020 .icm-grid.n2, html.bp-1020 .icm-grid.n3, html.bp-1020 .icm-grid.n4 
 .pxe-map-list li.on { color: #ffe08a; }
 .pxe-size.ok { color: var(--ok, #4ade80); }
 .pxe-size.err { color: var(--err, #f87171); }
+
+/* "Make a picture" (PAD-2463) */
+.mkpic textarea { width: 100%; resize: vertical; }
+.mkpic-p { margin: 0; line-height: 1.5; }
+.mkpic-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 10px; max-height: 56vh; overflow-y: auto; padding: 3px; }
+.mkpic-cell { position: relative; aspect-ratio: var(--ar); min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: pointer;
+  background-color: #999;
+  background-image: linear-gradient(45deg, #ccc 25%, transparent 25%), linear-gradient(-45deg, #ccc 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #ccc 75%), linear-gradient(-45deg, transparent 75%, #ccc 75%);
+  background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0; }
+.mkpic-cell img { display: block; width: 100%; height: 100%; object-fit: fill; animation: mkpic-in var(--dur-slow) var(--ease-out); }
+.mkpic-cell:hover { border-color: var(--accent-line); }
+.mkpic-cell.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.mkpic-cell.wait { display: flex; align-items: center; justify-content: center; cursor: default; background: var(--panel-2); border-style: dashed; }
+.mkpic-tick { position: absolute; top: 6px; right: 6px; display: flex; padding: 3px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); }
+@keyframes mkpic-in { from { opacity: 0; } }

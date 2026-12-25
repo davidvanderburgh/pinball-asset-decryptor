@@ -180,7 +180,7 @@ def _leading_words(shell):
     for tok in re.split(r'\|\||&&|[|;&\n(]', shell):
         tok = re.sub(r'^(?:sudo\s+|env\s+|[A-Z_][A-Z0-9_]*=\S*\s+)+', '',
                      tok.strip())
-        word = re.match(r'^([a-z][a-z0-9_.+-]{1,24})\b', tok)
+        word = re.match(r'^([a-z][a-z0-9_.+-]{1,24})\b(?!=)', tok)    # `rc=0` sets a variable
         if word:
             out.add(word.group(1))
     return out

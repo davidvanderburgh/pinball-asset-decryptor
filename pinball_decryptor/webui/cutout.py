@@ -12,10 +12,9 @@ import base64
 import io
 import os
 import shutil
-import tempfile
 import threading
 
-from ..core import cutout, video
+from ..core import cutout, pad_temp, video
 from ..core.video_slots import pristine_slot
 from . import compat
 from . import video_helpers as vh
@@ -233,7 +232,7 @@ class CutoutMixin:
         """What the page draws: the picture, the same with the background off its soft edges, and the mask."""
         import numpy as np
         from PIL import Image
-        folder = job["dir"] = tempfile.mkdtemp(prefix="pad-cutout-")
+        folder = job["dir"] = pad_temp.mkdtemp(prefix="pad-cutout-")
         front = cutout.cleaned(im, mask).convert("RGBA")
         front.putalpha(im.getchannel("A"))
         level = Image.fromarray(np.rint(mask * 255).astype(np.uint8))

@@ -93,7 +93,7 @@ def test_hello_counts_then_coil_fires_and_game_start_resets():
 def test_a_mode_mark_carries_its_name_and_faults_count():
     s = state()
     s.records(hello() + text('M', 'KAIJU RUSH') + rec(1500, fr.MARK, 8, 0))
-    assert s.snapshot()['events'][-1] == {'t': s.snapshot()['events'][-1]['t'], 'k': 'mark', 'name': 'KAIJU RUSH',
+    assert s.snapshot()['events'][-1] == {'n': 1, 't': s.snapshot()['events'][-1]['t'], 'k': 'mark', 'name': 'KAIJU RUSH',
                                           'what': 'mode start'}
     s.records(rec(1600, fr.FAULT, 10, 0x80, 1, 0) + rec(1700, fr.FAULTS, 10, 1, 4))
     b = s.snapshot()['boards']

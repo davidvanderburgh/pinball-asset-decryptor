@@ -4,6 +4,7 @@ ballpath.py is the shared model (JJP's jjpdrive/jjppf and Spike 2's balldrive/pl
 pin its timing, its presses, holds, the feeder it follows, the plan file a page reads, and the
 Spike 2 driver's steps, all on a fake clock.
 """
+import glob
 import json
 import math
 import os
@@ -360,13 +361,13 @@ def test_balldrive_names_a_route_switch_the_game_lacks(gz_tables):
 @pytest.mark.parametrize("path", sorted(__import__("glob").glob(os.path.join(ROOT, "tools", "*", "routes", "*.json"))),
                          ids=os.path.basename)
 def test_every_bat_is_a_bats_length_and_hangs_down(path):
-    """PAD-1983: a bat runs about 2.5 inches from its pivot to its tip's centre (shorter up the
-    table), with its tip below the pivot at rest and higher when flipped."""
+    """A bat runs about 2.2 inches from its pivot to its tip's centre (Jaws and Iron Maiden have
+    1.5 inch ones up the table), with its tip below the pivot at rest and higher when flipped."""
     with open(path) as f:
         data = json.load(f)
     ppi = data["px_per_inch"]
     for side, b in data["flippers"].items():
-        assert 1.5 <= math.dist(b["pivot"], b["tip"]) / ppi <= 2.8, side
+        assert 1.4 <= math.dist(b["pivot"], b["tip"]) / ppi <= 2.4, side
         assert b["tip"][1] > b["pivot"][1] and b["up"][1] < b["tip"][1], side
 
 
@@ -378,6 +379,113 @@ def test_the_page_draws_each_bat_wide_at_the_pivot_and_narrow_at_the_tip():
         assert rb > rt > 0 and rb < 0.4 * 16.0
     pf = open(os.path.join(ROOT, "tools", "spike2_emu", "pfpage", "pf.js"), encoding="utf-8").read()
     assert "for (const [name, pv, tip, up, w, rb0, rt0] of sp.flippers" in pf
+
+
+# ---------------------------------------------------------------------------- PAD-2474: the bats sit on the picture's
+DRAWN = {"left": ((99.3, 180.6), (128.1, 200.4)), "right": ((194.4, 180.2), (165.7, 200.3)),
+         "upper_left": ((51.4, 60.2), (63.2, 92.9))}
+PPI = 15.457
+
+
+def drawing(path=None, covered=()):
+    """A service drawing of DRAWN's bats: each a dark outline and its rubber's round it."""
+    from PIL import Image, ImageDraw
+    k = 8
+    im = Image.new("L", (300 * k, 260 * k), 255)
+    d = ImageDraw.Draw(im)
+
+    def cone(a, b, ra, rb, fill):
+        h = math.dist(a, b)
+        t, w = math.atan2(b[1] - a[1], b[0] - a[0]), math.acos((ra - rb) / h)
+        pts = [(p[0] + q * math.cos(t + s * w), p[1] + q * math.sin(t + s * w))
+               for p, q, s in ((a, ra, 1), (b, rb, 1), (b, rb, -1), (a, ra, -1))]
+        d.polygon([(x * k + k / 2, y * k + k / 2) for x, y in pts], fill=fill)
+        for p, q in ((a, ra), (b, rb)):
+            x, y = p[0] * k + k / 2, p[1] * k + k / 2
+            d.ellipse([x - q * k, y - q * k, x + q * k, y + q * k], fill=fill)
+    for side, (a, b) in DRAWN.items():
+        for grow, fill in ((4.0, 0), (2.6, 255), (1.4, 0), (0, 255)):
+            cone(a, b, 0.22 * PPI + grow, 0.09 * PPI + grow, fill)
+        if side in covered:                    # a ramp's rails printed over the pivot
+            for o in (-3, 0, 3):
+                d.line([((a[0] - 20) * k, (a[1] + o) * k), ((a[0] + 20) * k, (a[1] + o + 6) * k)], fill=0, width=8)
+    im = im.resize((300, 260), Image.BOX)
+    if path:
+        im.save(path)
+    return im
+
+
+def test_a_bat_is_measured_from_the_picture_to_a_fraction_of_a_pixel():
+    pytest.importorskip("PIL")
+    import flipperfit
+    im = drawing()
+    for side, (pivot, tip) in DRAWN.items():
+        got = flipperfit.measure(im, PPI, (pivot[0] + 5, pivot[1] - 4))     # the coil's place, a bit off
+        assert math.dist(got["pivot"], pivot) < 0.4 and math.dist(got["tip"], tip) < 0.4, (side, got)
+        assert got["base_r"] > got["tip_r"]
+    assert flipperfit.measure(im, PPI, (250, 60)) is None                   # nothing drawn there
+
+
+def test_a_tip_that_prints_grey_is_still_measured_to_its_end(monkeypatch):
+    """In a small picture the last pixels of the narrow end are grey, not white."""
+    pytest.importorskip("PIL")
+    import flipperfit
+    pivot, tip = DRAWN["right"]
+    im = drawing()
+    for x in range(int(tip[0]) - 6, int(tip[0]) + 7):
+        for y in range(int(tip[1]) - 6, int(tip[1]) + 7):
+            if math.dist((x, y), tip) < 5 and im.getpixel((x, y)) > 110:
+                im.putpixel((x, y), 110)
+
+    def off():
+        got = flipperfit.measure(im, PPI, pivot)
+        return abs(math.dist(got["pivot"], got["tip"]) - math.dist(pivot, tip)) if got else 99
+    assert off() < 1.0
+    monkeypatch.setattr(flipperfit, "LIGHTS", (128,))
+    assert off() > 2.0
+
+
+def test_every_games_two_lower_bats_are_the_same_length():
+    for path in sorted(glob.glob(os.path.join(RIG, "routes", "*.json"))):
+        with open(path, encoding="utf-8") as fh:
+            bats = json.load(fh)["flippers"]
+        a, b = (math.dist(bats[s]["pivot"], bats[s]["tip"]) for s in ("left", "right"))
+        assert abs(a - b) < 0.04 * max(a, b), (os.path.basename(path), a, b)
+
+
+def test_a_draft_puts_the_bats_where_the_picture_shows_them():
+    pytest.importorskip("PIL")
+    coils = {"coil_left_flipper": (104, 178), "coil_right_flipper": (190, 178), "coil_up_left_flip": (52, 60)}
+    im = drawing(covered=("upper_left",))
+    fl = ballpath.draft({}, coils, (300, 260), PPI, picture=im)["flippers"]
+    for side in ("left", "right"):
+        assert math.dist(fl[side]["pivot"], DRAWN[side][0]) < 0.4 and math.dist(fl[side]["tip"], DRAWN[side][1]) < 0.4
+    assert fl["upper_left"]["pivot"] == [52, 60]          # hidden: its coil, which sits on the pivot
+
+
+def test_remeasuring_moves_the_bats_and_keeps_swing_and_buttons(tmp_path):
+    pytest.importorskip("PIL")
+    data = {"px_per_inch": PPI, "flippers": {
+        "left": {"pivot": [90.0, 170.0], "tip": [120.0, 170.0], "up": [90.0, 140.0], "button": "b1"},
+        "upper_left": {"pivot": [50.0, 50.0], "tip": [50.0, 80.0], "up": [80.0, 50.0], "button": "b2"}}}
+    coils = {"coil_left_flipper": (99, 181), "coil_right_flipper": (194, 181), "coil_up_left_flip": (52, 60)}
+    done = ballpath.remeasure(data, coils, {"right": "b3"}, drawing(covered=("upper_left",)))
+    fl = data["flippers"]
+    assert done == {"left": True, "right": True, "upper_left": False}
+    assert math.dist(fl["left"]["pivot"], DRAWN["left"][0]) < 0.4 and fl["left"]["button"] == "b1"
+    a, b = ([fl["left"][k][i] - fl["left"]["pivot"][i] for i in (0, 1)] for k in ("tip", "up"))
+    assert abs(a[0] * b[0] + a[1] * b[1]) < 0.02 * math.hypot(*a) * math.hypot(*b)      # still a 90 degree swing
+    assert fl["right"]["button"] == "b3"                                               # one it lacked
+    assert fl["upper_left"]["pivot"] == [52, 60] and fl["upper_left"]["tip"] == [52, 90]
+
+
+@pytest.mark.parametrize("image, placed", [("playfield", True), ("Test/batman_playfield", True),
+                                           ("TestMode/Rope_PRO-X7_TOP_rotated_cropped", True),
+                                           ("backpanel", False), ("-", False)])
+def test_coils_are_read_whatever_the_title_calls_its_picture(tmp_path, image, placed):
+    (tmp_path / "device_xy.txt").write_text(
+        "coil      LEFT FLIPPER       104   575   20   20    6     5  -      %s\n" % image)
+    assert ballpath.spike2_tables(str(tmp_path))["coils"] == ({"coil_left_flipper": (104.0, 575.0)} if placed else {})
 
 
 #: Godfather's switches on both ramps' ways, as its device tables place them on the picture.

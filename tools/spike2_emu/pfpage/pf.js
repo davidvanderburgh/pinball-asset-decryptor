@@ -113,6 +113,87 @@ const PF_LED_R = 5.5;
 // plain field): a disc this big at the view's scale, within reason
 const pfSpotR = (scale) => Math.max(9, Math.min(15, 10.5 * scale));
 
+// ---------------------------------------------------------------- motion (PAD-2474)
+// The servers send what IS (a lamp's level, a coil on, a flipper up); these say how it is SHOWN getting there. PURE, so
+// Node can test them; the page skips them all, landing at once, when the computer asks for less motion.
+const PF_WARM = 45, PF_COOL = 110;     // a bulb's filament, ms: it lights quicker than it goes out
+const PF_BAT_UP = 50, PF_BAT_DOWN = 90, PF_COIL_RING = 220;
+const PF_LONG = 250;                   // a gap this long (a hidden window) is not played back: land on the target
+
+// 0..1 walking to 1 (on) or 0 (off), `up` or `down` ms for the whole way
+function ramp(pos, on, dt, up, down) {
+  const ms = on ? up : down;
+  if (!(ms > 0) || dt >= PF_LONG) return on ? 1 : 0;
+  return on ? Math.min(1, pos + dt / ms) : Math.max(0, pos - dt / ms);
+}
+
+// A bulb on its way from `v` to another light: [r,g,b,a,rad] or null for dark. `c` is the colour times the level, so a
+// change of colour crosses straight over; `dark` is how much of the unlit insert shows through; `top` is the level the
+// cooling started from.
+function bulbFrom(v, to) {
+  const s = v || to;
+  if (!s) return null;
+  const a = v ? v[3] : 0;
+  return { c: [s[0] * a, s[1] * a, s[2] * a], a, rad: s[4], dark: v ? 0 : 1, top: a };
+}
+
+// One step of dt ms towards `to`. Null when it has arrived: `to` itself is then what to draw.
+function bulbStep(b, to, dt) {
+  if (!b || dt >= PF_LONG) return null;
+  const at = to ? to[3] : 0;
+  const k = 1 - Math.exp(-dt / (at >= b.a ? PF_WARM : PF_COOL));
+  const go = (x, y) => x + (y - x) * k;
+  const want = to ? [to[0] * at, to[1] * at, to[2] * at] : [0, 0, 0];
+  const n = { c: b.c.map((x, i) => go(x, want[i])), a: go(b.a, at), rad: to ? go(b.rad, to[4]) : b.rad,
+    dark: go(b.dark, to ? 0 : 1), top: at >= b.a ? at : b.top };
+  if (Math.abs(n.a - at) < 0.012 && Math.abs(n.dark - (to ? 0 : 1)) < 0.02
+    && n.c.every((x, i) => Math.abs(x - want[i]) < 3)) return null;
+  return n;
+}
+
+// What a bulb on its way looks like, as a server's own [r,g,b,a,rad]. A cooling filament goes orange before it goes out.
+function bulbLook(b, to) {
+  const at = to ? to[3] : 0, a = Math.max(b.a, 1e-4);
+  const cold = b.top > at ? Math.max(0, Math.min(1, (b.top - b.a) / b.top)) * Math.max(0, (b.a - at) / a) : 0;
+  const hue = (i, k) => Math.max(0, Math.min(255, Math.round(b.c[i] / a * (1 - k * cold))));
+  return [hue(0, 0), hue(1, 0.45), hue(2, 0.8), Math.min(1, b.a), b.rad];
+}
+
+// Where a bat's tip is, `pos` of the way up: it turns round its pivot the short way, it does not slide across
+function batTip(pivot, tip, up, pos) {
+  if (pos <= 0) return tip;
+  if (pos >= 1) return up;
+  const a0 = Math.atan2(tip[1] - pivot[1], tip[0] - pivot[0]), a1 = Math.atan2(up[1] - pivot[1], up[0] - pivot[0]);
+  const d0 = Math.hypot(tip[0] - pivot[0], tip[1] - pivot[1]), d1 = Math.hypot(up[0] - pivot[0], up[1] - pivot[1]);
+  let turn = a1 - a0;
+  if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
+  const a = a0 + turn * pos, d = d0 + (d1 - d0) * pos;
+  return [pivot[0] + Math.cos(a) * d, pivot[1] + Math.sin(a) * d];
+}
+
+// The ring a coil throws as it fires: how far out (0..1) and how strong, or null once it is spent
+function coilPulse(age) {
+  if (!(age >= 0) || age >= PF_COIL_RING) return null;
+  const t = age / PF_COIL_RING;
+  return { out: 1 - (1 - t) * (1 - t), a: 1 - t };
+}
+
+// The lamps on their way, by key. `was` is what each showed when its new value came.
+function bulbSet() {
+  const on = {};
+  return {
+    set(k, was, to) { if (!on[k]) { const b = bulbFrom(was, to); if (b) on[k] = b; } },
+    step(all, dt) {
+      let n = 0;
+      for (const k in on) { const b = bulbStep(on[k], all[k], dt); if (b) { on[k] = b; n++; } else delete on[k]; }
+      return n > 0;
+    },
+    // [what to draw, how much of the unlit insert is under it]
+    look(k, v) { const b = on[k]; return b ? [bulbLook(b, v), b.dark] : [v, v ? 0 : 1]; },
+    clear() { for (const k in on) delete on[k]; },
+  };
+}
+
 // Tk's hit test, kept: the topmost marker whose SHAPE overlaps a 6 px box
 // round the pointer - an unfilled ring or square is hit on its outline
 // only, a lit or dark insert on its disc - with switches over coils over
@@ -286,6 +367,33 @@ if (typeof document !== "undefined") {
 // ============================================================ the main page
 function startMain() {
   let S = null;              // the snapshot
+  // PAD-2474: read as it is asked, so a change of the computer's setting takes at once
+  const stillness = matchMedia("(prefers-reduced-motion: reduce)");
+  const still = () => stillness.matches;
+  // The lights as LEDs (at once) or as bulbs (warming up, fading); pfweb.py keeps the pick for each game
+  let bulbs = false;
+  let onLamps = [];          // what a change of it repaints
+  function lampPicker() {
+    const box = el("div", "pf-look pf-lamplook"), pick = {};
+    const shown = () => { for (const k in pick) pick[k].classList.toggle("on", (k === "bulb") === bulbs); };
+    for (const [k, label, words] of [
+      ["led", "LEDs", "Lights go on and off at once, like LEDs. Kept for this game."],
+      ["bulb", "Bulbs", "Lights warm up and fade out, like the bulbs in an older game. Kept for this game."],
+    ]) {
+      pick[k] = btn(label, () => {
+        pick[k].blur();                 // never keep the keyboard: the space bar is the Action Button
+        if ((k === "bulb") === bulbs) return;
+        bulbs = k === "bulb";
+        shown();
+        for (const f of onLamps) f();
+        api("lamp_look", k);
+      });
+      pick[k].title = words;
+      box.append(pick[k]);
+    }
+    shown();
+    return box;
+  }
   let view = null;           // the drawn view's live parts
   // PAD-424: the artwork jiggles while the shaker runs, unless that is unticked
   let shakeArt = true;
@@ -337,6 +445,8 @@ function startMain() {
     if (run.stop) status.prepend(run.stop);
     status.append(run.el);
     let v;
+    bulbs = S.lamp_look === "bulb";
+    onLamps = [];
     if (S.kind === "field") v = fieldView(main);
     else if (S.kind === "schematic") v = schematicView(main);
     else v = waitingView(main);
@@ -977,7 +1087,13 @@ function startMain() {
     const cv = el("canvas");
     stage.append(cv);
     if (lookBox && !V.photo) stage.append(lookBox);
-    if (!V.photo && (V.art || V.fixtures.length)) stage.append(insBox);
+    const hasIns = !V.photo && (V.art || V.fixtures.length);
+    if (hasIns) stage.append(insBox);
+    if (V.fixtures.length || V.cab) {
+      const box = lampPicker();
+      if (hasIns) box.classList.add("low");      // under the inserts' own switch
+      stage.append(box);
+    }
     if (picTools) { stage.append(picTools); stage.append(picHint); }
     // the ball controls before the key panel comes: in the side panel, never
     // over the picture (PAD-668)
@@ -1002,6 +1118,39 @@ function startMain() {
     let ripping = null;
     let shakeLvl = D.shaker ? D.shaker[0] : 0, jiggled = false;
     let scale = 1, dirty = true;
+    // PAD-2474: what is still on its way. fx, coilHot, made and steel.f stay what the game says - the hit test and the
+    // tips read those - and these are only how it is drawn.
+    const warm = bulbSet(), fired = {}, coilLit = {}, swLit = {}, bats = {};
+    let moving = false, clock = performance.now();
+    for (const k in coilHot) coilLit[k] = coilHot[k] ? 1 : 0;
+    for (const k in made) swLit[k] = made[k] ? 1 : 0;
+    onLamps.push(() => { warm.clear(); dirty = true; });
+    // one frame's worth of motion; true while there is more to come
+    function move(now) {
+      const dt = still() ? Infinity : now - clock;
+      clock = now;
+      if (!dirty && !moving) return;
+      moving = warm.step(fx, dt);
+      const walk = (all, on, up, down) => {
+        for (const k in on) {
+          const p = all[k] || 0, q = ramp(p, on[k], dt, up, down);
+          all[k] = q;
+          if (q !== (on[k] ? 1 : 0)) moving = true;
+        }
+      };
+      walk(coilLit, coilHot, 0, 140);
+      walk(swLit, made, 60, 140);
+      for (const [name] of steel.spec ? steel.spec.flippers || [] : []) {
+        const up = steel.f.includes(name);
+        bats[name] = name in bats ? ramp(bats[name], up, dt, PF_BAT_UP, PF_BAT_DOWN) : up ? 1 : 0;
+        if (bats[name] !== (up ? 1 : 0)) moving = true;
+      }
+      for (const k in fired) {
+        if (dt >= PF_LONG || now - fired[k] >= PF_COIL_RING) delete fired[k];
+        else moving = true;
+      }
+      dirty = true;                    // the last frame is the settled one
+    }
     // PAD-1975: the balls on the playfield and the flippers that shoot them
     const steel = { spec: V.balls || null, b: [], f: [], trail: {} };
     function steelFrame(d) {
@@ -1039,7 +1188,8 @@ function startMain() {
     new ResizeObserver(fit).observe(wrap);
 
     const LED_R = PF_LED_R, GLOW_R = 11;
-    function draw() {
+    function draw(now) {
+      move(now);
       if (!dirty) return;
       dirty = false;
       const dpr = window.devicePixelRatio || 1;
@@ -1053,7 +1203,7 @@ function startMain() {
       // as it does in the editor. The glow was half the colour at half opacity,
       // which left a show's dim steps as dark smudges on the X-ray.
       for (const [fid, x, y] of V.fixtures) {
-        const v = fx[fid];
+        const [v] = warm.look(fid, fx[fid]);
         if (!v) continue;
         const [r, gg, b, a, rad] = v;
         const cx = x * scale, cy = y * scale, gr = GLOW_R * (rad / LED_R);
@@ -1065,16 +1215,20 @@ function startMain() {
         g.beginPath(); g.arc(cx, cy, gr * 1.4, 0, Math.PI * 2); g.fill();
       }
       for (const [fid, x, y] of V.fixtures) {
-        const v = fx[fid];
+        const [v, unlit] = warm.look(fid, fx[fid]);
         const cx = x * scale, cy = y * scale;
-        g.beginPath();
-        if (!v) {
+        if (unlit > 0) {
           // a dark insert: the drawing's own dark grey, ringed light on the X-ray's dark ground
+          g.beginPath();
+          g.globalAlpha = unlit;
           g.arc(cx, cy, LED_R, 0, Math.PI * 2);
           g.fillStyle = "#1a1a1a"; g.fill();
           g.lineWidth = 1; g.strokeStyle = look === "xray" ? "#6d7680" : "#3a3a3a"; g.stroke();
-        } else {
+          g.globalAlpha = 1;
+        }
+        if (v) {
           const [r, gg, b, a, rad] = v;
+          g.beginPath();
           g.arc(cx, cy, rad, 0, Math.PI * 2);
           g.save();                     // the preview's drop-shadows, 5 px and 10 px of the colour
           g.fillStyle = `rgba(${r},${gg},${b},${a})`;
@@ -1082,7 +1236,7 @@ function startMain() {
           g.shadowBlur = 10 * dpr; g.fill();
           g.shadowBlur = 5 * dpr; g.fill();
           g.restore();
-          g.lineWidth = 1; g.strokeStyle = "rgba(0,0,0,.4)"; g.stroke();
+          g.lineWidth = 1; g.strokeStyle = `rgba(0,0,0,${0.4 * (1 - unlit)})`; g.stroke();
         }
       }
       if (marked) {
@@ -1098,7 +1252,14 @@ function startMain() {
         const cx = x * scale, cy = y * scale, h = 7;
         const hot = !!coilHot[key];
         const isHeld = held && held[0] === "coil" && held[1] === k;
-        if (hot) { g.fillStyle = "#ff00c0"; g.fillRect(cx - h, cy - h, 2 * h, 2 * h); }
+        const lit = coilLit[key] || 0;
+        if (lit) { g.globalAlpha = lit; g.fillStyle = "#ff00c0"; g.fillRect(cx - h, cy - h, 2 * h, 2 * h); g.globalAlpha = 1; }
+        const ring = key in fired ? coilPulse(now - fired[key]) : null;
+        if (ring) {
+          const o = h + 13 * ring.out;
+          g.lineWidth = 2.5; g.strokeStyle = `rgba(255,128,255,${ring.a})`;
+          g.strokeRect(cx - o, cy - o, 2 * o, 2 * o);
+        }
         g.lineWidth = isHeld || hot ? 3 : 2;
         g.strokeStyle = isHeld ? "#ffd400" : hot ? "#ff80ff" : "#ff4040";
         g.strokeRect(cx - h, cy - h, 2 * h, 2 * h);
@@ -1116,10 +1277,11 @@ function startMain() {
         if (spot != null && spotsHidden()) {
           // hidden: nothing over the picture's own button, unless it is made
           // (a green ring), held, or under the mouse (a faint ring)
-          const on = !!made[String(id)];
-          if (!(on || isHeld || isRip || hoverSw === k)) continue;
+          const on = !!made[String(id)], p = swLit[String(id)] || 0;
+          if (!(on || p || isHeld || isRip || hoverSw === k)) continue;
           g.beginPath(); g.arc(cx, cy, spotR, 0, Math.PI * 2);
-          if (on) { g.fillStyle = "rgba(0,200,83,.28)"; g.fill(); }
+          if (p) { g.fillStyle = `rgba(0,200,83,${0.28 * p})`; g.fill(); }
+          if (!(on || isHeld || isRip || hoverSw === k)) continue;
           g.lineWidth = on || isHeld || isRip ? 3 : 1.5;
           g.strokeStyle = isHeld ? "#ffd400" : isRip ? "#ff9500" : on ? "#00e676" : "rgba(255,255,255,.85)";
           g.stroke();
@@ -1127,9 +1289,10 @@ function startMain() {
         }
         if (spot != null) {
           // the manual's numbered spot: orange as on its photo, green when made
-          const on = !!made[String(id)];
+          const on = !!made[String(id)], p = swLit[String(id)] || 0;
           g.beginPath(); g.arc(cx, cy, spotR, 0, Math.PI * 2);
-          g.fillStyle = on ? "#00c853" : "#e8761c"; g.fill();
+          if (p < 1) { g.fillStyle = "#e8761c"; g.fill(); }
+          if (p) { g.globalAlpha = p; g.fillStyle = "#00c853"; g.fill(); g.globalAlpha = 1; }
           g.lineWidth = isHeld || isRip ? 3 : 1.5;
           g.strokeStyle = isHeld ? "#ffd400" : isRip ? "#ff9500" : on ? "#b9f6ca" : "#fff3e0";
           g.stroke();
@@ -1144,8 +1307,9 @@ function startMain() {
         g.lineWidth = isHeld || isRip ? 3 : 2;
         g.strokeStyle = isHeld ? "#ffd400" : isRip ? "#ff9500" : "#2a8cff";
         g.stroke();
-        if (made[String(id)]) {
-          g.beginPath(); g.arc(cx, cy, 3, 0, Math.PI * 2);
+        const p = swLit[String(id)] || 0;
+        if (p) {
+          g.beginPath(); g.arc(cx, cy, 3 * p, 0, Math.PI * 2);
           g.fillStyle = "#00c853"; g.fill();
         }
       }
@@ -1160,7 +1324,7 @@ function startMain() {
       // PAD-1983: a bat's shape, wide and round at the pivot, narrowing to a round tip, in a
       // rubber ring (a film recorded before then has only the width: radii from that)
       for (const [name, pv, tip, up, w, rb0, rt0] of sp.flippers || []) {
-        const lit = steel.f.includes(name), end = lit ? up : tip;
+        const lit = steel.f.includes(name), end = batTip(pv, tip, up, bats[name] || 0);
         const px = pv[0] * scale, py = pv[1] * scale, tx = end[0] * scale, ty = end[1] * scale;
         const rb = Math.max(3, (rb0 || w * 1.2) * scale), rt = Math.max(2, (rt0 || w * 0.7) * scale);
         const d = Math.hypot(tx - px, ty - py) || 1, a = Math.atan2(ty - py, tx - px);
@@ -1213,7 +1377,11 @@ function startMain() {
         jiggled = false;
       }
     }
-    (function loop() { draw(); jiggle(); if (cab) cab.draw(); requestAnimationFrame(loop); })();
+    (function loop() {
+      const now = performance.now();
+      draw(now); jiggle(); if (cab) cab.draw(now);
+      requestAnimationFrame(loop);
+    })();
 
     if (picOn) {
       // which spot is under the mouse, for the hidden spots' hover ring
@@ -1301,9 +1469,16 @@ function startMain() {
 
     return {
       frame(f) {
-        if (f.fx) { for (const k in f.fx) fx[k] = f.fx[k]; dirty = true; }
+        if (f.fx) {
+          for (const k in f.fx) { if (bulbs) warm.set(k, fx[k], f.fx[k]); fx[k] = f.fx[k]; }
+          dirty = true;
+        }
         if (f.cab && cab) cab.update(f.cab);
-        if (f.coil) { Object.assign(coilHot, f.coil); dirty = true; }
+        if (f.coil) {
+          for (const k in f.coil) if (f.coil[k] && !coilHot[k]) fired[k] = performance.now();
+          Object.assign(coilHot, f.coil);
+          dirty = true;
+        }
         if (f.shaker) shakeLvl = f.shaker[0];
         if (f.sw) { Object.assign(made, f.sw); dirty = true; if (cab) cab.touch(); }
         if (f.balls) steelFrame(f.balls);
@@ -1356,6 +1531,9 @@ function startMain() {
     made = made || {};
     let W = 0, H = 0, L = { marks: [], labels: [], switches: [] }, dirty = true;
     let held = null, ripping = null;     // the back-panel switch row down (PAD-1179)
+    const warm = bulbSet();              // PAD-2474: the lights on their way, as the playfield's
+    let moving = false, clock = performance.now();
+    onLamps.push(() => { warm.clear(); dirty = true; });
     function fit(w, h) {
       W = w; H = h;
       box.style.width = w + "px";
@@ -1375,9 +1553,12 @@ function startMain() {
       while (t.length > 1 && g.measureText(t).width > max) t = t.slice(0, -2) + "…";
       return t;
     }
-    function draw() {
-      if (!dirty || !W) return;
+    function draw(now) {
+      const dt = still() ? Infinity : now - clock;
+      clock = now;
+      if ((!dirty && !moving) || !W) return;
       dirty = false;
+      moving = warm.step(px, dt);
       const dpr = window.devicePixelRatio || 1;
       const g = cv.getContext("2d");
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1393,21 +1574,27 @@ function startMain() {
         g.fillText(fitText(g, lb.sub, "@px " + cs.getPropertyValue("--mono"), 10, max), lb.x, lb.y + 14);
       }
       for (const m of L.marks) {
-        const v = px[m.cid];
+        const [v, unlit] = warm.look(m.cid, px[m.cid]);
         g.shadowBlur = 0;
+        const spot = () => {
+          g.beginPath();
+          if (m.w) g.rect(m.x - m.w / 2, m.y - m.h / 2, m.w, m.h);
+          else g.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+          g.fill();
+        };
+        if (unlit > 0) {
+          g.globalAlpha = unlit;
+          g.fillStyle = "#1a1a1a"; spot();
+          g.lineWidth = 1; g.strokeStyle = "#333"; g.stroke();
+          g.globalAlpha = 1;
+        }
         if (v) {
           const [r, gg, b, a] = v;
           g.fillStyle = `rgba(${r},${gg},${b},${a})`;
           g.shadowColor = `rgba(${r},${gg},${b},${a * 0.7})`;
           g.shadowBlur = m.w ? 5 : 4;
-        } else {
-          g.fillStyle = "#1a1a1a";
+          spot();
         }
-        g.beginPath();
-        if (m.w) g.rect(m.x - m.w / 2, m.y - m.h / 2, m.w, m.h);
-        else g.arc(m.x, m.y, m.r, 0, Math.PI * 2);
-        g.fill();
-        if (!v) { g.shadowBlur = 0; g.lineWidth = 1; g.strokeStyle = "#333"; g.stroke(); }
       }
       g.shadowBlur = 0;
       // the back panel's switches: the playfield's ring, its green dot when
@@ -1458,7 +1645,10 @@ function startMain() {
           () => { ripping = null; dirty = true; api("rip", s.id, false); });
       }
     });
-    return { el: box, fit, draw, update(c) { for (const k in c) px[k] = c[k]; dirty = true; },
+    return { el: box, fit, draw, update(c) {
+      for (const k in c) { if (bulbs) warm.set(k, px[k], c[k]); px[k] = c[k]; }
+      dirty = true;
+    },
       touch() { dirty = true; } };
   }
 
@@ -1572,7 +1762,12 @@ function startMain() {
     const gridData = Object.assign({}, data || {});
     if (!blocks.length) {
       grid.append(el("div", "note", "LEDs\n\nwaiting for the first\nLED write from the game"));
+    } else {
+      grid.append(lampPicker());
     }
+    const asBulbs = () => grid.classList.toggle("bulbs", bulbs);   // pf.css fades the cells
+    asBulbs();
+    onLamps.push(asBulbs);
     for (const blk of blocks) {
       const b = el("div", "blk");
       b.append(el("div", "hdr", "node " + blk.node + "  (" + blk.cells.length + ")"));
@@ -1607,6 +1802,7 @@ function startMain() {
     const paintCell = (k) => {
       const d = cells[k], v = gridData[k];
       if (!d) return;
+      d.classList.toggle("lit", !!v);
       if (!v) { d.style.background = ""; d.style.borderColor = ""; return; }
       const [r, g, b, a] = v;
       d.style.background = `rgba(${r},${g},${b},${a})`;
@@ -2143,4 +2339,4 @@ function startLcd() {
 }
 
 // Node (the tests) takes the pure part; a browser has no `module`.
-if (typeof module !== "undefined") module.exports = { pfHit, cabLayout, cabHit, cabSwHit, gridRing, gridBars };
+if (typeof module !== "undefined") module.exports = { pfHit, ramp, bulbFrom, bulbStep, bulbLook, bulbSet, batTip, coilPulse, cabLayout, cabHit, cabSwHit, gridRing, gridBars };

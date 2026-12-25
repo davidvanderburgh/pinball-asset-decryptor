@@ -4,11 +4,13 @@
   "picture": [336, 710],
   "px_per_inch": 16.593,
   "flippers": {
-    "left": {"pivot": [100.8, 560.9], "tip": [137.4, 580.4], "up": [137.4, 541.4], "button": "switch_left_flipper_button"},
-    "right": {"pivot": [235.2, 560.9], "tip": [198.6, 580.4], "up": [198.6, 541.4], "button": "switch_right_flipper_button"}
+    "left": {"pivot": [104.3, 558.4], "tip": [134.9, 577.0], "up": [136.8, 543.4], "button": "switch_left_flipper_button"},
+    "right": {"pivot": [205.1, 558.3], "tip": [174.6, 577.0], "up": [172.6, 543.4], "button": "switch_right_flipper_button"},
+    "upper_left": {"pivot": [58.5, 301.5], "tip": [78.7, 331.1], "up": [94.3, 301.9], "button": "switch_left_flipper_button"},
+    "upper_right": {"pivot": [251.2, 372.7], "tip": [233.2, 403.7], "up": [215.5, 375.7], "button": "switch_right_flipper_button"}
   },
   "places": {
-    "drain": [168.0, 610.8],
+    "drain": [154.7, 603.5],
     "trough": [272.0, 606.0],
     "lane": [297.0, 602.0],
     "lane_top": [297.0, 71.0]
@@ -18,7 +20,7 @@
     "v": 40
   },
   "plunge": {
-    "path": ["@lane", "@lane_top", [208.3, 21.3], [127.7, 28.4], [159.7, 319.5], [80.9, 519.4]],
+    "path": ["@lane", "@lane_top", [208.3, 21.3], [127.7, 28.4], [146.4, 319.5], [84.4, 516.9]],
     "v": 110,
     "to": "left"
   },
@@ -26,10 +28,10 @@
     "path": ["@drain", "@trough"]
   },
   "routes": {
-    "left_orbit": {"from": "right", "v": 80, "path": ["switch_left_orbit_opto", [238.0, 101.0], [255.1, 519.4]], "to": "right"},
-    "left_orbit_target": {"from": "right", "v": 80, "path": ["switch_left_orbit_target", [264.0, 204.0], [255.1, 519.4]], "to": "right"},
-    "right_orbit": {"from": "left", "v": 80, "path": ["switch_right_orbit_opto", [66.0, 131.0], [80.9, 519.4]], "to": "left"},
-    "right_orbit_target": {"from": "left", "v": 80, "path": ["switch_right_orbit_target", [82.0, 272.0], [80.9, 519.4]], "to": "left"},
-    "spinner_right_orbit": {"from": "left", "v": 80, "path": ["switch_spinner_right_orbit", [64.0, 296.0], [80.9, 519.4]], "to": "left"}
+    "left_orbit": {"from": "right", "v": 80, "path": ["switch_left_orbit_opto", [238.0, 101.0], [225.0, 516.8]], "to": "right"},
+    "left_orbit_target": {"from": "right", "v": 80, "path": ["switch_left_orbit_target", [264.0, 204.0], [225.0, 516.8]], "to": "right"},
+    "right_orbit": {"from": "left", "v": 80, "path": ["switch_right_orbit_opto", [66.0, 131.0], [84.4, 516.9]], "to": "left"},
+    "right_orbit_target": {"from": "left", "v": 80, "path": ["switch_right_orbit_target", [82.0, 272.0], [84.4, 516.9]], "to": "left"},
+    "spinner_right_orbit": {"from": "left", "v": 80, "path": ["switch_spinner_right_orbit", [64.0, 296.0], [84.4, 516.9]], "to": "left"}
   }
 }

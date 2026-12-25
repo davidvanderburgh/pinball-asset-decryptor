@@ -136,3 +136,17 @@ King Kong LE and Pro had two faults of their own once the store was back:
   that comes back to a flipper would need physics this model does not have.
 * Spike 2 starts the game itself because the rig needs no coins from the player; JJP does not,
   because a JJP game takes credits the operator sets up.
+
+## Flippers sit on the picture's own (PAD-2474)
+
+`flipperfit.py` finds each bat's outline in a Stern service drawing and fits a teardrop to it, so
+the pivot and the tip are right to a fraction of a pixel. `ballpath.py draft` uses it, and
+
+    python ballpath.py flippers routes/<game>.json --tables <title's tables>
+
+re-measures a route file that already exists, adds a bat for a flipper coil it has none for, and
+keeps each bat's swing and button. It says which bats it could not measure: one with a ramp
+printed over it keeps its angle and moves to its coil, because the tables place a flipper's coil
+on its pivot. Check those by eye. Iron Maiden's and King Kong's upper bats and Avengers' upper
+left were set that way. Godfather and Wonka have a photo, not a drawing, so theirs were read off
+the photo (Godfather's shows only the holes the bats turn in).

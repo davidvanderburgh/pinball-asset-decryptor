@@ -4,11 +4,11 @@
   "picture": [330, 710],
   "px_per_inch": 16.296,
   "flippers": {
-    "right": {"pivot": [200.0, 575.0], "tip": [164.0, 594.1], "up": [164.0, 555.9], "button": "switch_right_flipper_button"},
-    "left": {"pivot": [104.0, 575.0], "tip": [140.0, 594.1], "up": [140.0, 555.9], "button": "switch_left_flipper_button"}
+    "right": {"pivot": [199.3, 574.8], "tip": [170.5, 595.2], "up": [166.3, 562.4], "button": "switch_right_flipper_button"},
+    "left": {"pivot": [103.6, 574.8], "tip": [132.5, 595.1], "up": [136.6, 562.3], "button": "switch_left_flipper_button"}
   },
   "places": {
-    "drain": [152.0, 624.1],
+    "drain": [151.5, 621.7],
     "trough": [264.0, 603.0],
     "lane": [292.0, 598.0],
     "lane_top": [292.0, 71.0]
@@ -18,7 +18,7 @@
     "v": 40
   },
   "plunge": {
-    "path": ["@lane", "@lane_top", [204.6, 21.3], [125.4, 28.4], [143.9, 319.5], [84.4, 534.3]],
+    "path": ["@lane", "@lane_top", [204.6, 21.3], [125.4, 28.4], [143.4, 319.5], [84.1, 534.1]],
     "v": 110,
     "to": "left"
   },
@@ -26,11 +26,11 @@
     "path": ["@drain", "@trough"]
   },
   "routes": {
-    "inner_loop": {"from": "right", "v": 88, "path": [{"at": "switch_inner_loop", "lift": 6.0, "v": 40.0}, [84.4, 534.3]], "to": "left"},
-    "left_orbit": {"from": "right", "v": 80, "path": ["switch_left_orbit", [292.0, 144.0], [219.6, 534.3]], "to": "right"},
-    "left_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_left_ramp_opto", "lift": 6.0, "v": 40.0}, [84.4, 534.3]], "to": "left"},
-    "right_orbit": {"from": "left", "v": 80, "path": ["switch_right_orbit", [38.0, 134.0], [84.4, 534.3]], "to": "left"},
-    "top_left_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_top_l_ramp_opto", "lift": 6.0, "v": 40.0}, [84.4, 534.3]], "to": "left"},
-    "up_down_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_up_down_ramp", "lift": 6.0, "v": 40.0}, [219.6, 534.3]], "to": "right"}
+    "inner_loop": {"from": "right", "v": 88, "path": [{"at": "switch_inner_loop", "lift": 6.0, "v": 40.0}, [84.1, 534.1]], "to": "left"},
+    "left_orbit": {"from": "right", "v": 80, "path": ["switch_left_orbit", [292.0, 144.0], [218.9, 534.1]], "to": "right"},
+    "left_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_left_ramp_opto", "lift": 6.0, "v": 40.0}, [84.1, 534.1]], "to": "left"},
+    "right_orbit": {"from": "left", "v": 80, "path": ["switch_right_orbit", [38.0, 134.0], [84.1, 534.1]], "to": "left"},
+    "top_left_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_top_l_ramp_opto", "lift": 6.0, "v": 40.0}, [84.1, 534.1]], "to": "left"},
+    "up_down_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_up_down_ramp", "lift": 6.0, "v": 40.0}, [218.9, 534.1]], "to": "right"}
   }
 }

@@ -180,7 +180,7 @@ def stills(p, w, out, prefix, tag="", **kw):
 def region(page, sel, height):
     b = page.locator(sel).first.bounding_box()
     y = max(0, b["y"] - 12)
-    return {"x": max(0, b["x"] - 12), "y": y, "width": min(1280 - b["x"], b["width"]) + 12, "height": min(height, 1000 - y)}
+    return {"x": max(0, b["x"] - 12), "y": y, "width": min(1280 - b["x"], b["width"]) + 12, "height": min(height, 1240 - y)}
 
 
 def no_log(page):
@@ -191,7 +191,7 @@ def no_log(page):
 def film_port(page, w):
     no_log(page)
     look(page, ".mp-route .mp-arow")
-    f = M.Film(page, region(page, ".mp-route .mp-arow", 560), 0.85)
+    f = M.Film(page, region(page, ".mp-route .mp-arow", 440), 0.85)
     f.start()
     put(w.hold, b"")
     button = page.get_by_role("button", name="Port + build")
@@ -246,7 +246,7 @@ def main():
                 try:
                     if name:
                         page = page_on(p, w)
-                        page.set_viewport_size({"width": 1280, "height": 1000})
+                        page.set_viewport_size({"width": 1280, "height": 1240})
                         FILMS[name](page, w).save(os.path.join(a.out, "%s_%s-motion.gif" % (a.prefix, name)), False)
                         page.close()
                     elif what == "narrow":

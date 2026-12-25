@@ -85,7 +85,7 @@ def test_contract_is_sterns_shape():
     c = KF.contract("http://192.168.1.50:8080/scores")
     assert c["request"].startswith("POST /scores HTTP/1.0") and '"insider":null' in c["request"]
     assert [f["name"] for f in c["fields"]] == [f[0] for f in KF.FIELDS]
-    assert [f[0] for f in KF.FIELDS] == [f[0] for f in SF.FIELDS][:10]          # Stern's, less what Spooky lacks
+    assert [f[0] for f in KF.FIELDS] == [f[0] for f in SF.FIELDS][:10] + ["names"]          # Stern's, less what Spooky lacks
     assert {e["name"] for e in c["live"]["events"]} == set(KF.LIVE_EVENTS)
     for text in (KF.TIP, KF.LIVE_TIP, KF.NOTE, c["answer"], c["live"]["answer"]):
         assert "Stern" not in text and "Insider" not in text

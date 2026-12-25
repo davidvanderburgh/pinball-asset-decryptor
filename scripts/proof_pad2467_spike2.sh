@@ -39,7 +39,8 @@ more_players 4; job_sleep 6; touch "$JOB_OUT/shot"; keep
 film() {                                     # a ball ended at a fifth of the speed: every step of the next turn's banner
     local i was; was=$(turns)
     for i in 1 2 3 4; do job_press "$TILT" 120; job_sleep 2.5; done
-    job_sleep 3; python3 "$RIG/plunge.py" drain > /dev/null 2>&1 < /dev/null
+    job_sleep 3
+    python3 "$RIG/plunge.py" drain > /dev/null 2>&1 < /dev/null & sleep 0.6   # slow before the turn is over
     python3 "$RIG/padspeed.py" 0.2 > /dev/null 2>&1 < /dev/null
     for i in $(seq 100 340); do
         bash "$RIG/glshot.sh" "$JOB_OUT/film_$i.png" > /dev/null 2>&1 < /dev/null

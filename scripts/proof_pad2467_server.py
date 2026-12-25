@@ -1,9 +1,10 @@
 """PAD-2467 emulator proof, the app's side: the real phone page's server, names book and voice answers, for a rig.
 
-    python3 scripts/proof_pad2467_server.py <port> <voices dir> <out dir>
+    python3 scripts/proof_pad2467_server.py <port> <voices dir> <out dir> [name ...]
 
 <voices dir>: <name>.wav, made beforehand with player_names.speak on the PC (the voice is Windows' own). <out dir> gets
-server.jsonl: each post with its answer, each voice handed out. The key in the phone's link is "proof" and 20 z's."""
+server.jsonl: each post with its answer, each voice handed out. The key in the phone's link is "proof" and 20 z's.
+Names given are typed at once, for a rig with no phone page beside it."""
 import json
 import os
 import sys
@@ -86,6 +87,8 @@ class Hub:
 
 os.makedirs(OUT, exist_ok=True)
 hub = Hub()
+if sys.argv[4:]:
+    hub.type_names(sys.argv[4:])
 phone_page.PhoneServer.handle_error = lambda *a: traceback.print_exc()          # say it in server.out
 server = phone_page.PhoneServer(hub, port=PORT, bind="127.0.0.1").start()
 print("up", flush=True)

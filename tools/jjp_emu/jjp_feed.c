@@ -303,6 +303,8 @@ static size_t feed_live_json(char *o, size_t cap, const char *event, unsigned se
     return n > 0 && (size_t)n < cap ? (size_t)n : 0;
 }
 
+#include "pad_names.h"                  /* PAD-2467: the players' names */
+
 /* ---- the queue ---------------------------------------------------------------------------------------------- */
 static void feed_push_to(int board, const char *body, int report, unsigned number)
 {
@@ -333,34 +335,16 @@ static void feed_push(const char *body, int report, unsigned number) { feed_push
 /* ---- the send (the feed's own thread) ------------------------------------------------------------------------ */
 static long feed_left(long until) { long l = until - now_ms(); return l > 0 ? l : 0; }
 
-/* One POST of body to the feed's address (board 0) or, signed, to a mode board's (1 up, PAD-2293); the HTTP status
- * (2xx: taken), 0 with *why when it went wrong. */
-static int feed_post(int board, const char *body, long timeout_ms, const char **why)
+/* One request sent to an address and its answer read into resp (NUL-terminated, *rl bytes): until its first line, or with
+ * `whole` until all of it that nm_whole waits for.  The HTTP status, 0 with *why when it went wrong. */
+static int feed_talk(const struct sockaddr_in *sa, const char *req, size_t m, long until, char *resp, size_t cap, size_t *rl,
+                     int whole, const char **why)
 {
-    char req[FEED_BODY + 768], resp[64], sign[96] = "";
-    const struct mb_board *b = board ? &mb.b[board - 1] : NULL;
-    const char *host = b ? b->host : feed.host, *path = b ? b->path : feed.path;
-    unsigned port = b ? b->port : feed.port;
-    long until = now_ms() + timeout_ms;
-    size_t blen = strlen(body);
-    int m = port == 80 ? snprintf(req, sizeof req, "POST %s HTTP/1.0\r\nHost: %s\r\n", path, host)
-                       : snprintf(req, sizeof req, "POST %s HTTP/1.0\r\nHost: %s:%u\r\n", path, host, port);
-    if (b) {
-        char hex[65];
-        mb_sign((unsigned)board - 1, body, blen, hex);
-        snprintf(sign, sizeof sign, "X-PAD-Sign: %s\r\n", hex);
-    }
-    m += snprintf(req + m, sizeof req - (size_t)m, "User-Agent: PAD-score-feed\r\n%sContent-Type: application/json\r\n"
-                  "Content-Length: %zu\r\nConnection: close\r\n\r\n%s", sign, blen, body);
-    if (m <= 0 || (size_t)m >= sizeof req) { *why = "the report did not fit"; return 0; }
     int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (fd < 0) { *why = "no socket"; return 0; }
-    struct sockaddr_in sa;
-    memset(&sa, 0, sizeof sa);
-    sa.sin_family = AF_INET; sa.sin_port = htons((unsigned short)port); sa.sin_addr = feed.ip;
-    if (b) memcpy(&sa.sin_addr, b->ip, 4);
     struct pollfd pf = { fd, POLLOUT, 0 };
-    if (connect(fd, (struct sockaddr *)&sa, sizeof sa) != 0) {
+    *rl = 0;
+    if (connect(fd, (const struct sockaddr *)sa, sizeof *sa) != 0) {
         if (errno != EINPROGRESS) {
             *why = errno == ECONNREFUSED ? "the server refused the connection (nothing listens on that port)"
                  : errno == EHOSTUNREACH || errno == ENETUNREACH ? "no way to the server's address"
@@ -377,31 +361,83 @@ static int feed_post(int board, const char *body, long timeout_ms, const char **
         }
     }
     size_t sent = 0;
-    while (sent < (size_t)m) {
-        ssize_t got = send(fd, req + sent, (size_t)m - sent, MSG_NOSIGNAL | MSG_DONTWAIT);
+    while (sent < m) {
+        ssize_t got = send(fd, req + sent, m - sent, MSG_NOSIGNAL | MSG_DONTWAIT);
         if (got > 0) { sent += (size_t)got; continue; }
         if (got < 0 && (errno == EAGAIN || errno == EINTR) && feed_left(until)) {
             pf.events = POLLOUT; poll(&pf, 1, (int)feed_left(until)); continue;
         }
         *why = "the server hung up while it was sent"; close(fd); return 0;
     }
-    size_t rl = 0;
-    while (rl < 12) {
+    while (whole ? !nm_whole(resp, (unsigned)*rl, (unsigned)cap) : *rl < 12) {
+        if (*rl + 1 >= cap) break;
         pf.events = POLLIN;
         if (poll(&pf, 1, (int)feed_left(until)) <= 0) break;
-        ssize_t got = read(fd, resp + rl, sizeof resp - 1 - rl);
+        ssize_t got = read(fd, resp + *rl, cap - 1 - *rl);
         if (got <= 0) break;
-        rl += (size_t)got;
+        *rl += (size_t)got;
     }
     close(fd);
-    resp[rl] = 0;
-    if (rl < 12 || strncmp(resp, "HTTP/1.", 7) || resp[8] != ' ') {
-        *why = rl ? "the server's answer is not HTTP" : "the server sent no answer";
+    resp[*rl] = 0;
+    if (*rl < 12 || strncmp(resp, "HTTP/1.", 7) || resp[8] != ' ') {
+        *why = *rl ? "the server's answer is not HTTP" : "the server sent no answer";
         return 0;
     }
     int st = (resp[9] - '0') * 100 + (resp[10] - '0') * 10 + (resp[11] - '0');
     if (st < 200 || st > 299) *why = "the server refused it";
     return st;
+}
+
+/* One POST of body to the feed's address (board 0) or, signed, to a mode board's (1 up, PAD-2293); the HTTP status
+ * (2xx: taken), 0 with *why when it went wrong.  answer (NM_ANSWER bytes): ask for the players' names, and the answer
+ * whole (PAD-2467); NULL: the status is enough. */
+static int feed_post(int board, const char *body, long timeout_ms, char *answer, size_t *alen, const char **why)
+{
+    char req[FEED_BODY + 768], resp[64], sign[96] = "";
+    const struct mb_board *b = board ? &mb.b[board - 1] : NULL;
+    const char *host = b ? b->host : feed.host, *path = b ? b->path : feed.path;
+    unsigned port = b ? b->port : feed.port;
+    long until = now_ms() + timeout_ms;
+    size_t blen = strlen(body), rl;
+    int m = port == 80 ? snprintf(req, sizeof req, "POST %s HTTP/1.0\r\nHost: %s\r\n", path, host)
+                       : snprintf(req, sizeof req, "POST %s HTTP/1.0\r\nHost: %s:%u\r\n", path, host, port);
+    if (b) {
+        char hex[65];
+        mb_sign((unsigned)board - 1, body, blen, hex);
+        snprintf(sign, sizeof sign, "X-PAD-Sign: %s\r\n", hex);
+    } else if (answer) snprintf(sign, sizeof sign, "X-PAD-Names: %s\r\n", names.ask);
+    m += snprintf(req + m, sizeof req - (size_t)m, "User-Agent: PAD-score-feed\r\n%sContent-Type: application/json\r\n"
+                  "Content-Length: %zu\r\nConnection: close\r\n\r\n%s", sign, blen, body);
+    if (m <= 0 || (size_t)m >= sizeof req) { *why = "the report did not fit"; return 0; }
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET; sa.sin_port = htons((unsigned short)port); sa.sin_addr = feed.ip;
+    if (b) memcpy(&sa.sin_addr, b->ip, 4);
+    if (answer) return feed_talk(&sa, req, (size_t)m, until, answer, NM_ANSWER, alen, 1, why);
+    return feed_talk(&sa, req, (size_t)m, until, resp, sizeof resp, &rl, 0, why);
+}
+
+/* PAD-2467: one player's voice fetched, when there is one to fetch (the feed's thread, with nothing to send).  How long
+ * till there may be one to try again, 0 when there is not. */
+static long feed_voice(void)
+{
+    static char resp[NM_WAV_MAX];
+    char path[NM_VOICE_MAX + 4], req[256];
+    const char *why = NULL;
+    unsigned rev = 0;
+    long wait;
+    size_t rl = 0;
+    int p = names_want(path, sizeof path, &rev, &wait);
+    if (!p) return wait;
+    int m = snprintf(req, sizeof req, "GET %s HTTP/1.0\r\nHost: %s:%u\r\nUser-Agent: PAD-score-feed\r\n"
+                     "Connection: close\r\n\r\n", path, feed.host, feed.port);
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET; sa.sin_port = htons((unsigned short)feed.port); sa.sin_addr = feed.ip;
+    int st = m > 0 && (size_t)m < sizeof req
+           ? feed_talk(&sa, req, (size_t)m, now_ms() + FEED_LIVE_MS, resp, sizeof resp, &rl, 1, &why) : 0;
+    names_voice(p, rev, resp, (unsigned)rl, st, why);
+    return 1;
 }
 
 /* PAD-2293: a mode board's post, up to 3 tries: a server that said no is not asked again, one that is not there is */
@@ -410,7 +446,7 @@ static void feed_board_send(const feed_item *it)
     const struct mb_board *b = &mb.b[it->board - 1];
     for (int t = 1; t <= FEED_TRIES; t++) {
         const char *why = NULL;
-        int st = feed_post(it->board, it->body, FEED_TIMEOUT_MS, &why);
+        int st = feed_post(it->board, it->body, FEED_TIMEOUT_MS, NULL, NULL, &why);
         if (st >= 200 && st <= 299) {
             lg("mode boards: game %u posted to the board of %s at http://%s:%u (HTTP %d): %s", it->number, b->mode, b->host,
                b->port, st, it->body);
@@ -430,15 +466,36 @@ static void *feed_thread(void *arg)
     for (;;) {
         feed_item it;
         pthread_mutex_lock(&feed_qmu);
-        while (feed.tail == feed.head) pthread_cond_wait(&feed_qcv, &feed_qmu);
+        while (feed.tail == feed.head) {
+            pthread_mutex_unlock(&feed_qmu);
+            long wait = feed_voice();                                 /* PAD-2467: nothing to send: a voice to fetch? */
+            pthread_mutex_lock(&feed_qmu);
+            if (feed.tail != feed.head) break;
+            if (wait > 0) {
+                struct timespec ts;
+                clock_gettime(CLOCK_REALTIME, &ts);
+                ts.tv_nsec += (wait % 1000) * 1000000L;
+                ts.tv_sec += wait / 1000 + ts.tv_nsec / 1000000000L;
+                ts.tv_nsec %= 1000000000L;
+                pthread_cond_timedwait(&feed_qcv, &feed_qmu, &ts);
+            } else pthread_cond_wait(&feed_qcv, &feed_qmu);
+        }
         it = feed.q[feed.tail % FEED_QUEUE];
         feed.tail++;
         pthread_mutex_unlock(&feed_qmu);
         const char *why = NULL;
         if (it.board) { feed_board_send(&it); continue; }             /* PAD-2293 */
         if (!it.report) {
-            if (now_ms() < feed.live_hold_until) continue;            /* the server missed one: give it room */
-            int st = feed_post(0, it.body, FEED_LIVE_MS, &why);
+            static char answer[NM_ANSWER];
+            size_t alen = 0;
+            unsigned start = strstr(it.body, "\"event\":\"game_start\"") ? it.number : 0;     /* PAD-2467 */
+            if (now_ms() < feed.live_hold_until) {                    /* the server missed one: give it room */
+                names_no_answer(start);
+                continue;
+            }
+            int st = feed_post(0, it.body, FEED_LIVE_MS, names.ask ? answer : NULL, &alen, &why);
+            if (st >= 200 && st <= 299) names_answer(answer, (unsigned)alen, st, start);
+            else names_no_answer(start);
             if (st < 200 || st > 299) {
                 feed.live_hold_until = now_ms() + FEED_LIVE_HOLD;
                 lg("score feed: a live event not taken - %s%s", why ? why : "?", " (the next ones wait 5 s)");
@@ -447,7 +504,7 @@ static void *feed_thread(void *arg)
         }
         for (int t = 1; t <= FEED_TRIES; t++) {
             why = NULL;
-            int st = feed_post(0, it.body, FEED_TIMEOUT_MS, &why);
+            int st = feed_post(0, it.body, FEED_TIMEOUT_MS, NULL, NULL, &why);
             if (st >= 200 && st <= 299) {
                 lg("score feed: game %u posted to %s (HTTP %d): %s", it.number, feed.url, st, it.body);
                 break;
@@ -481,9 +538,12 @@ static void feed_live(const char *event)
     char body[FEED_BODY];
     if (!feed.live) return;
     int pl = feed.players < 1 ? 1 : feed.players;
-    if (feed_live_json(body, sizeof body, event, ++feed.seq, feed.title, feed.games, now_ms(), feed_unix(), pl,
-                       feed.in_game ? feed.player : 0, feed.player >= 1 ? feed.ball[feed.player] : 0, feed.scores))
+    size_t n = feed_live_json(body, sizeof body, event, ++feed.seq, feed.title, feed.games, now_ms(), feed_unix(), pl,
+                              feed.in_game ? feed.player : 0, feed.player >= 1 ? feed.ball[feed.player] : 0, feed.scores);
+    if (n) {
+        names_json(body, n, sizeof body, pl);                 /* PAD-2467 */
         feed_push(body, 0, feed.games);
+    }
     memcpy(feed.sent_scores, feed.scores, sizeof feed.scores);
     if (!strcmp(event, "score")) feed.score_ms = now_ms();   /* the once-a-second limit is the score events' own */
 }
@@ -569,6 +629,7 @@ static void feed_game_end(const char *how)
                                 feed.scores);
     if (n) n = feed_online_json(body, n, sizeof body, feed.campaign, feed.team, feed.machine, feed.key, feed.n_counts,
                                 (const char (*)[FEED_NAME_MAX])feed.count_name, feed.count_val);   /* PAD-2137 */
+    if (n) n = names_json(body, n, sizeof body, pl);          /* PAD-2467 */
     if (n) {
         if (feed.n_counts) lg("score feed: game %u online counts: %d", feed.games, feed.n_counts);
         feed_push(body, 1, feed.games);
@@ -595,6 +656,7 @@ static int feed_hk_game_start(void *a)
     feed.n_counts = 0; feed.counts_full_said = 0;               /* PAD-2137: each game counts from nothing */
     mb_new_game();                                              /* PAD-2293: and so do its runs */
     lg("score feed: game %u started", feed.games);
+    names_game_start(feed.games, feed.live);                    /* PAD-2467: whose names hold is in the answer to this */
     feed_live("game_start");
     pthread_mutex_unlock(&feed_mu);
     return 0;
@@ -614,6 +676,7 @@ static int feed_hk_ball_start(void *a)
         feed.ball[p]++;
         if (was && p != was) feed_live("player_change");
         feed_live("ball_start");
+        names_ball_start(p);                                    /* PAD-2467 */
     }
     pthread_mutex_unlock(&feed_mu);
     return 0;

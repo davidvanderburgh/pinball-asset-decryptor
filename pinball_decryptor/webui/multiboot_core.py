@@ -6367,6 +6367,10 @@ def card_path_state(field, facts, rows=(), loaded_card="", menu=(),
             return ("loaded", "The image list changed (%s). %s writes only the changed game and the menu into %s."
                     % ("; ".join(rebuild), backend_for(platform).build_flash_text,
                        os.path.basename(loaded_card) or loaded_card), "fg", True)
+        if platform == "jjp" and menu and not rebuild:
+            return ("loaded", "The menu changed (%s). %s writes it into %s."
+                    % (", ".join(menu), backend_for(platform).build_flash_text,
+                       os.path.basename(loaded_card) or loaded_card), "fg", True)
         return ("loaded", edit_status_text(loaded_card, menu, rebuild,
                                            updatable),
                 "error" if (rebuild and not updatable) else "fg", True)

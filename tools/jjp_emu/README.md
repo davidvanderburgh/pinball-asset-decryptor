@@ -516,6 +516,7 @@ wsl -u root -- python3 tools/jjp_emu/mkjjpmulti.py build   --primary GNR.iso --e
 wsl -u root -- python3 tools/jjp_emu/mkjjpmulti.py verify  --iso /var/tmp/GNR.multi.iso --primary GNR.iso --extra CHAKA.iso
 wsl -e         python3 tools/jjp_emu/mkjjpmulti.py inspect --iso /var/tmp/GNR.multi.iso [--json] [--media-out DIR]
 wsl -u root -- python3 tools/jjp_emu/mkjjpmulti.py inject  --iso /var/tmp/GNR.multi.iso --selector-dir SEL --titles "A;B"
+wsl -u root -- python3 tools/jjp_emu/mkjjpmulti.py update  --iso /var/tmp/GNR.multi.iso --primary GNR.iso --extra CHAKA2.iso --selector-dir SEL [--dry-run]
 wsl -u root -- python3 tools/jjp_emu/mkjjpmulti.py install --iso /var/tmp/GNR.multi.iso --disk /dev/sdX [--yes]
 wsl -u root -- python3 tools/jjp_emu/mkjjpmulti.py install --iso /var/tmp/GNR.multi.iso --disk /dev/sdX --menu-only
 wsl -u root -- python3 tools/jjp_emu/mkjjpmulti.py install --iso /var/tmp/GNR.multi.iso --disk /dev/sdX --image 1 --from CHAKA2.iso
@@ -549,7 +550,8 @@ Measured on the Guns N' Roses pair (stock 3.03 + the Chaka retheme, 2026-09-13):
 5.80 GB + 6.52 GB of root pieces plus 0.64 GB of installer make a 12.97 GB ISO,
 so a 16 GB FAT32 stick; the build took 4 min 38 s with the stock root already
 in the cache (copy, stage, re-partclone, write) and the full verify 5 min 54 s
-for its 33 checks. Two traps paid: Clonezilla evals `ocs_live_run`, so the
+for its 33 checks. Since PAD-2454 a build takes 137 s with nothing cached, and `update`
+changes one game of a finished ISO in under two minutes (MULTIBOOT.md). Two traps paid: Clonezilla evals `ocs_live_run`, so the
 cfg line is `bash /lib/live/mount/medium/jjp/pad_install.sh` and no exec bit is
 needed on a FAT copy; and a global `sync()` under WSL2 waits on the virtiofs
 Windows drives and never came back, so the tool only ever `syncfs`es the one

@@ -39,7 +39,6 @@ def on_shown(self, *a, **k):
         self._loaded_info, self._loaded_trees = {}, SPEC["trees"]
         if SPEC["change"] == "images":
             self._loaded_form.images[1].path = SPEC["isos"][0]
-            self._update_info = mt.parse_update(SPEC["dry"])
         else:
             self._loaded_form.heading = "ANOTHER HEADING"
         self._schedule_probe(refresh=True)
@@ -48,7 +47,17 @@ def on_shown(self, *a, **k):
     return r
 
 
-mt.MultibootPanel._maybe_plan = lambda self: False     # the ISOs are empty stand-ins: nothing to measure
+plan = mp.WebMultibootPanel._write_plan
+
+
+def write_plan(self):
+    if SPEC["change"] == "images" and self._loaded_card:
+        self._update_info = mt.parse_update(SPEC["dry"])
+    return plan(self)
+
+
+mp.WebMultibootPanel._write_plan = write_plan
+mp.WebMultibootPanel._maybe_plan = lambda self: False     # the ISOs are empty stand-ins: nothing to measure
 mp.WebMultibootPanel.on_shown = on_shown
 sys.exit(host.main(sys.argv[2:]))
 '''

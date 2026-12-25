@@ -381,6 +381,7 @@ Measured on the GNR pair, nothing cached, read-back included (2026-12-25):
 | first game | about 340 s | 115 s |
 | menu only | several minutes | 17 s |
 | an ISO built before PAD-2454, first update (both roots written) | about 340 s | 130 s |
+| a whole new ISO (12.96 GB, without the verify) | 585 s; 278 s with the first root cached | 137 s |
 
 - **Root A is packed in many small gzip members** (`rootpieces.py`). To JJP's installer it is still one
   gzip stream. A menu change packs only the members it touched.

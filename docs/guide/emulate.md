@@ -253,6 +253,9 @@ black, so restarting WSL won't help.
 
 - The game runs in a container (Docker Desktop, OrbStack, Rancher Desktop,
   Colima or Podman). Nothing has to be added to Docker's file sharing.
+- The first Start downloads the container (about 570 MB for Stern, 320 MB for
+  Spooky). It happens once, and an app update downloads only the parts that
+  changed. If the download doesn't work, it is built on your Mac instead.
 - The picture opens in macOS **Screen Sharing** once the game is up (VNC
   password `pinball`). Click a window there to give it the keyboard.
 - Sound plays through `ffplay`, part of the ffmpeg the app already needs.

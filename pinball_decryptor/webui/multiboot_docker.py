@@ -44,6 +44,13 @@ On an Apple-silicon Mac that is emulated (Rosetta, or Docker Desktop's
 QEMU), which costs time and buys the only architecture that works; on an
 Intel Mac it is native and changes nothing.
 
+IT COMES READY-MADE (PAD-2460).  ``docker build`` on the user's Mac ran every
+apt-get of it emulated, minutes of it, and again after each update that
+changed the list.  .github/workflows/toolbox.yml builds the same Dockerfile
+once and publishes it (:func:`remote_image`); :func:`ensure_image` downloads
+that, and the engine fetches only the layers it has not got.  Building here is
+what is left when the download fails.
+
 NOT TESTED ON A MAC.  There is no Mac on the machine this was written on, so
 the toolchain reasoning above is read off the Makefile and the package list
 rather than observed, and Docker Desktop's own behaviour (its file sharing
@@ -69,7 +76,13 @@ import time
 #: image inspect`` succeeds on a stale image built from an older Dockerfile,
 #: so a new package list that kept the old tag would never reach anybody who
 #: had already built one.
-IMAGE = "pad-multiboot:8"
+IMAGE = "pad-multiboot:9"
+
+#: Where the ready-made images are published (.github/workflows/toolbox.yml).
+#: The environment variable is for a test against a registry of one's own;
+#: padbox.sh and spkbox.sh read the same one.
+REGISTRY = "ghcr.io/davidvanderburgh"
+REMOTE_NAME = "pad-toolbox"
 CONTAINER = "pad-multiboot-worker"
 
 #: Named volume mounted at ``/root`` in the container so the unpacked Stern
@@ -143,13 +156,22 @@ ARCH = "amd64"
 #: every Mac (Dustin's: "Exec format error"), so this is the route that is.
 #: Only the one binary is kept; the arm64 architecture is dropped again so
 #: no later apt run in the image goes looking for arm64 package lists.
+#:
+#: THE ORDER IS WHAT MAKES AN UPDATE SMALL (PAD-2460).  Each RUN is one layer,
+#: and a Mac downloads a changed layer and every one after it.  So the big
+#: things that never change come first, and A NEW PACKAGE GOES IN A NEW RUN AT
+#: THE END, never into a list that is already here.  The base is pinned by its
+#: digest for the same reason: a moved base is a whole new image.
 DOCKERFILE = """\
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 RUN apt-get update && apt-get install -y --no-install-recommends \\
-        partclone e2fsprogs xorriso pigz gzip coreutils util-linux \\
-        python3 bash make gcc g++ libc6-dev procps \\
-        gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user-static \\
-        fonts-dejavu-core ffmpeg gnupg psmisc \\
+        python3 bash make gcc g++ libc6-dev \\
+        gcc-arm-linux-gnueabihf libc6-dev-armhf-cross \\
+    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \\
+    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \\
+        qemu-user-static \\
     && rm -rf /var/lib/apt/lists/*
 RUN dpkg --add-architecture arm64 && apt-get update \\
     && cd /tmp && apt-get download qemu-user-static:arm64 \\
@@ -159,9 +181,23 @@ RUN dpkg --add-architecture arm64 && apt-get update \\
     && chmod 755 /usr/local/lib/qemu-arm-static.arm64 \\
     && rm -f qemu-user-static_*_arm64.deb && rm -rf /var/lib/apt/lists/* \\
     && dpkg --remove-architecture arm64
+RUN apt-get update && apt-get install -y --no-install-recommends \\
+        partclone e2fsprogs xorriso pigz gzip coreutils util-linux \\
+        procps fonts-dejavu-core gnupg psmisc \\
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /tmp
 CMD ["bash"]
 """
+
+
+def remote_image():
+    """The published copy of :data:`IMAGE`.  The tag carries the Dockerfile's
+    own checksum, so a Dockerfile can never be given an image that was made
+    from another one."""
+    return "%s/%s:%s-%s" % (
+        os.environ.get("PAD_TOOLBOX_REGISTRY") or REGISTRY, REMOTE_NAME,
+        IMAGE.rsplit(":", 1)[1],
+        hashlib.sha256(DOCKERFILE.encode("utf-8")).hexdigest()[:12])
 
 #: Rigs staged into the cache so the container can run them.  The app bundle
 #: itself is NOT bind-mounted: /Applications is not one of the directories
@@ -507,10 +543,10 @@ def unavailable_reason():
     return ""
 
 
-def _image_field(field):
-    """One ``docker image inspect`` field of :data:`IMAGE`, or "" when the
-    image is not on this machine."""
-    r = _docker(["image", "inspect", "-f", "{{%s}}" % field, IMAGE],
+def _image_field(field, image=""):
+    """One ``docker image inspect`` field of *image* (:data:`IMAGE`), or ""
+    when the image is not on this machine."""
+    r = _docker(["image", "inspect", "-f", "{{%s}}" % field, image or IMAGE],
                 timeout=20)
     if r.returncode != 0:
         return ""
@@ -518,8 +554,8 @@ def _image_field(field):
 
 
 def image_ready():
-    """Whether the toolbox image is built already.  Never raises: a page that
-    only draws a picture asks this so it never starts a build of minutes."""
+    """Whether the toolbox image is here already.  Never raises: a page that
+    only draws a picture asks this so it never starts a wait of minutes."""
     try:
         return _image_field(".Architecture") == ARCH
     except Exception:                                   # noqa: BLE001
@@ -531,11 +567,18 @@ def image_ready():
 #: 60 MB qemu-user-static alone a minute or more.
 BUILD_TIMEOUT = 3600
 
-#: How often a build that is still going says so in the Log.
+#: ...and the download of the ready-made one, before it is built here instead.
+#: An overall limit and no "it has gone quiet" one: piped, a pull prints
+#: nothing at all while one big layer comes in.
+PULL_TIMEOUT = 1800
+
+#: How often a download or a build that is still going says so in the Log.
 BUILD_HEARTBEAT = 30
 
-#: The ``docker build`` in flight, so :func:`cancel_build` can stop it.
-_BUILD = {"proc": None}
+#: The ``docker pull`` / ``docker build`` in flight, so :func:`cancel_build`
+#: can stop it.  ``busy`` counts the :func:`ensure_image` calls at work and
+#: ``cancel`` tells them to stop: a killed download must not go on to build.
+_BUILD = {"proc": None, "busy": 0, "cancel": False}
 
 
 def _docker_build(args, on_line, timeout):
@@ -552,6 +595,8 @@ def _docker_build(args, on_line, timeout):
                             encoding="utf-8", errors="replace",
                             env=_docker_env())
     _BUILD["proc"] = proc
+    if _BUILD["cancel"]:            # canceled while this was being started
+        proc.kill()
     timer = threading.Timer(timeout, proc.kill)
     timer.daemon = True
     timer.start()
@@ -571,15 +616,17 @@ def _docker_build(args, on_line, timeout):
 
 
 def cancel_build():
-    """Stop the image build in flight, if there is one.  True when there
-    was."""
+    """Stop the image download or build in flight, if there is one.  True
+    when there was."""
     proc = _BUILD["proc"]
-    if proc is None:
+    if proc is None and not _BUILD["busy"]:
         return False
-    try:
-        proc.kill()
-    except Exception:                                   # noqa: BLE001
-        pass
+    _BUILD["cancel"] = True
+    if proc is not None:
+        try:
+            proc.kill()
+        except Exception:                               # noqa: BLE001
+            pass
     return True
 
 
@@ -588,25 +635,108 @@ def _minutes(secs):
     return "%dm %02ds" % (m, s) if m else "%ds" % s
 
 
+def _stop_if_cancelled():
+    if _BUILD["cancel"]:
+        raise Cancelled("getting the Linux toolbox was canceled")
+
+
 def ensure_image(log=None):
-    """Build :data:`IMAGE` if this machine has not got a usable one yet.
+    """Get :data:`IMAGE` if this machine has not got a usable one yet: the
+    ready-made one, or one built here when that cannot be downloaded.
 
     "Usable" is architecture AND tag: an image left over from before
     :data:`PLATFORM` was named is an arm64 Debian under the right tag, and
-    inspecting it succeeds.  Building over it re-points the tag, so nothing
+    inspecting it succeeds.  Tagging over it re-points the tag, so nothing
     is left behind but dangling layers.
 
-    A WORKER THREAD'S JOB (PAD-911).  It is minutes - on Apple silicon
-    every apt-get in it runs emulated - and run on the app's main thread it
-    froze the window for all of them: the Log said nothing, macOS called
-    the app not responding, and quitting it cancelled the build ("failed
-    to solve: Canceled: context canceled"), so the next Build started from
-    nothing again.  So it says it is still going every
-    :data:`BUILD_HEARTBEAT` seconds, with the step it is on, and
-    :func:`cancel_build` stops it.
+    A WORKER THREAD'S JOB (PAD-911).  It is minutes, and run on the app's
+    main thread it froze the window for all of them: the Log said nothing,
+    macOS called the app not responding, and quitting it cancelled the build
+    ("failed to solve: Canceled: context canceled"), so the next Build
+    started from nothing again.  So it says it is still going every
+    :data:`BUILD_HEARTBEAT` seconds, and :func:`cancel_build` stops it.
     """
     if _image_field(".Architecture") == ARCH:
         return
+    if not _BUILD["busy"]:
+        _BUILD["cancel"] = False
+    _BUILD["busy"] += 1
+    try:
+        if not _pull_image(log):
+            _stop_if_cancelled()
+            _build_image(log)
+    except Exception:
+        _stop_if_cancelled()
+        raise
+    finally:
+        _BUILD["busy"] -= 1
+    _drop_old_images()
+
+
+def _pull_image(log):
+    """Download the ready-made image and tag it :data:`IMAGE`.  False, with
+    the reason in the Log, when that did not work; never raises, because
+    building here is always there to fall back on."""
+    remote = remote_image()
+    if log:
+        log("downloading the Linux toolbox. This is once per app update that "
+            "changes it, and only the parts this Mac does not have yet; the "
+            "app stays usable and Cancel stops it.")
+    start = time.monotonic()
+    parts = {}
+
+    def on_line(line):
+        # "0f3a...: Pulling fs layer" / "Already exists" / "Pull complete"
+        layer, _, what = line.strip().partition(": ")
+        if what == "Pulling fs layer":
+            parts.setdefault(layer, False)
+        elif what in ("Already exists", "Pull complete"):
+            parts[layer] = True
+    done = threading.Event()
+
+    def beat():
+        # its own thread: a pull is silent for as long as a big layer takes
+        while not done.wait(BUILD_HEARTBEAT):
+            log("still downloading the Linux toolbox (%s)%s"
+                % (_minutes(time.monotonic() - start),
+                   ": %d of %d parts done" % (sum(parts.values()), len(parts))
+                   if parts else ""))
+    if log:
+        threading.Thread(target=beat, daemon=True).start()
+    try:
+        rc, tail = _docker_build(["pull", "--platform", PLATFORM, remote],
+                                 on_line, PULL_TIMEOUT)
+        why = "" if rc == 0 else (tail.strip().splitlines() or [""])[-1]
+        if rc == 0:
+            arch = _image_field(".Architecture", remote)
+            if arch != ARCH:
+                rc, why = 1, "it is for %s" % (arch or "another processor")
+        if rc == 0:
+            r = _docker(["tag", remote, IMAGE], timeout=60)
+            rc, why = r.returncode, (r.stderr or "").strip()
+        if rc == 0:
+            # one name is enough; the layers stay under IMAGE
+            _docker(["rmi", remote], timeout=60)
+    except Exception as exc:                            # noqa: BLE001
+        rc, why = 1, str(exc)
+    finally:
+        done.set()
+    if rc == 0:
+        if log:
+            log("the Linux toolbox is ready (%s)."
+                % _minutes(time.monotonic() - start))
+        return True
+    if len(why) > 200:
+        why = "…" + why[-200:]
+    if log and not _BUILD["cancel"]:
+        log("the ready-made Linux toolbox could not be downloaded%s. "
+            "Building it on this Mac instead."
+            % (" (%s)" % why.rstrip(". ") if why else ""))
+    return False
+
+
+def _build_image(log):
+    """Build :data:`IMAGE` on this machine.  RuntimeError when it fails."""
     if log:
         log("building the Linux toolbox image. This is once "
             "per app update that changes it, and takes a few minutes (10 "
@@ -636,6 +766,26 @@ def ensure_image(log=None):
     if log:
         log("the Linux toolbox image is built (%s)."
             % _minutes(time.monotonic() - start))
+
+
+def _drop_old_images():
+    """Remove the toolbox images earlier app versions left (1 GB or so each).
+
+    Only once the new one is here: the layers the two share are what makes an
+    update a small download.  Without -f, so one a container is still made
+    from stays, and goes the next time a container is started."""
+    repo = IMAGE.rsplit(":", 1)[0]
+    try:
+        r = _docker(["images", repo, "--format", "{{.Repository}}:{{.Tag}}"],
+                    timeout=20)
+        for name in (r.stdout or "").split():
+            # Podman says localhost/pad-multiboot:9
+            local = name.rsplit("/", 1)[-1]
+            if (local.startswith(repo + ":") and local != IMAGE
+                    and not name.endswith("<none>")):
+                _docker(["rmi", name], timeout=60)
+    except Exception:                                   # noqa: BLE001
+        pass
 
 
 def _running_state():
@@ -1284,6 +1434,7 @@ def _start_container(want):
             raise Unshared(refused)
         raise RuntimeError("could not start the Linux toolbox container:\n"
                            + err[-2000:])
+    _drop_old_images()      # the container before this one held its image
 
 
 def _run_container(folders):

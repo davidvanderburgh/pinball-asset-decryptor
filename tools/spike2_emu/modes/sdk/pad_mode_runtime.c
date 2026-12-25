@@ -12000,7 +12000,7 @@ static pm_addr stock_object(struct stock_rule *x, int say_why)
     if (x->obj) return x->obj;
     if (x->at) {                                 /* PAD-2153: the port's object; a vtable word of 0 = not built yet */
         obj = x->at;
-        if (!*(volatile const pm_addr *)(unsigned long)obj) return 0;
+        if (!maps_has(obj, 8, MAP_R) || !*(volatile const pm_addr *)(unsigned long)obj) return 0;
     } else {
         if (!get || !mgr || !*(const unsigned *)(unsigned long)mgr) return 0;       /* not built yet */
         obj = (pm_addr)(unsigned long)((void *(*)(void *, unsigned))(unsigned long)get)((void *)(unsigned long)mgr, x->id);
@@ -13312,6 +13312,8 @@ static void rec_tick(void);                    /* PAD-1280: the records section 
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
 static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
 static void quiet_tick(void);                  /* PAD-2339: QUIET HOURS, below */
+static void race_tick(void), race_arm(void);   /* PAD-2461: RACE YOUR BEST, below */
+static int race_wanted(void), race_cfg_only(void);
 static void trace_tick(void);                  /* PAD-1786: the input trace, below */
 static void rand_trace(unsigned ms, int start);  /* PAD-1824: the game's seed in the trace, with the clip variants */
 static void rand_arm(void);
@@ -13373,6 +13375,7 @@ static void on_tick(pm_reg *r)
     quiet_tick();                             /* PAD-2339: the quiet hours' start and end */
     EACH_MODE(m) if (m->tick) HL_CB(m, m->tick());
     current = 0;
+    race_tick();                              /* PAD-2461: after the modes', whose screens it keeps off */
     insider_tick();                           /* PAD-2422: after the modes', so a mode that ended is over */
     icn_tick();                               /* PAD-2389: before gfx_tick, which takes an ended notice down */
     gfx_tick();                               /* PAD-1655: a drawing mode's end takes its pictures off the glass */
@@ -22298,14 +22301,16 @@ static int dto_trough_level(void)
 
 static long dto_shooter_id(void)
 {
-    static long cached = -2;
+    static long cached = -2, said = -2;
     long sw = pm_port_value("shooter_lane_switch", -1);
     if (sw > 0) return sw;
     if (cached == -2 || cached < 0) {
         cached = sw_by_name("SHOOTER LANE");
         if (cached < 0) cached = sw_by_name("SHOOTER LANE OPTO");
-        say("drain to one: the shooter lane is switch %ld, by the game's own name (trough switches active: %d)", cached,
-            dto_trough_level());
+        if (cached != said)
+            say("drain to one: the shooter lane is switch %ld, by the game's own name (trough switches active: %d)",
+                cached, dto_trough_level());
+        said = cached;
     }
     return cached;
 }
@@ -33820,8 +33825,9 @@ static void on_hand_tick(pm_reg *r)
     lamps_tick();
     mgain_tick();                               /* PAD-1909: an "only" card's music mode loudness rows */
     quiet_tick();                               /* PAD-2339: an "only" card's quiet hours */
+    race_tick();                                /* PAD-2461: an "only" card's race against the best game */
     if (icn_wanted()) icn_tick();               /* PAD-2389: Offline Insider's power-up notice, before gfx_tick */
-    if (icn_wanted() || cap_live) gfx_tick();   /* PAD-2389, PAD-2337: the drawing of the notice and the captions */
+    if (icn_wanted() || cap_live || race_wanted()) gfx_tick();   /* PAD-2389, PAD-2337, PAD-2461: their drawing */
     hl_tick_end();
 }
 
@@ -35384,27 +35390,36 @@ static int feed_rank_of(int was, int set, int seen)
     return now > was ? now : was;
 }
 
-/* PAD-1344: read this game's type (on the tick, while in a game) */
-static void feed_type_sample(void)
+/* which kind of game is on, from `type` lines (the strongest first) and the port's challenge flag: its rank, 0 when no
+ * flag is on. *seen = a flag could be read; *type = its name (also RACE YOUR BEST's, PAD-2461) */
+static int game_type_now(const unsigned *flag, char (*names)[16], unsigned n, const char **type, int *seen)
 {
     long pf = pm_port_value("challenge_on_flag", 0);
-    int set = 0, seen = 0, on, k, n, was = feed.rank;
-    const char *name = 0, *type = 0;
-    char key[24];
-    for (k = 0; k < (int)feed.n_types; k++) {
-        on = game_flag(feed.type_flag[k]);
-        if (on >= 0) seen = 1;
+    int set = 0, on, k;
+    for (k = 0; k < (int)n; k++) {
+        on = game_flag(flag[k]);
+        if (on >= 0) *seen = 1;
         if (on == 1 && !set) {
-            set = str_eq(feed.type_name[k], "challenge") ? FEED_RANK_CHALLENGE : FEED_TYPES + 1 - k;
-            type = feed.type_name[k];
+            set = str_eq(names[k], "challenge") ? FEED_RANK_CHALLENGE : FEED_TYPES + 1 - k;
+            *type = names[k];
         }
     }
     if (set < FEED_RANK_CHALLENGE && pf > 0 && (on = game_flag((unsigned)pf)) >= 0) {   /* the port's challenge flag */
-        seen = 1;
-        if (on == 1) set = FEED_RANK_CHALLENGE, type = "challenge";
+        *seen = 1;
+        if (on == 1) set = FEED_RANK_CHALLENGE, *type = "challenge";
     }
+    if (chg_state() && chg.pick >= 0) set = FEED_RANK_CHALLENGE, *type = "challenge";   /* a mode of ours took the pick */
+    return set;
+}
+
+/* PAD-1344: read this game's type (on the tick, while in a game) */
+static void feed_type_sample(void)
+{
+    int seen = 0, n, k, was = feed.rank;
+    const char *name = 0, *type = 0;
+    char key[24];
+    int set = game_type_now(feed.type_flag, feed.type_name, feed.n_types, &type, &seen);
     if (chg_state() && chg.pick >= 0) {                 /* a mode of ours took the pick: the runtime cleared the game's */
-        set = FEED_RANK_CHALLENGE, type = "challenge";
         if (chg.pick >= CHALLENGE_OWN && chg.pick < CHALLENGE_OWN + N_OWN_CHALLENGE)
             name = own_challenge[chg.pick - CHALLENGE_OWN].name;
         else if (chg.pick < N_CHALLENGE && challenge_title[chg.pick][0]) name = challenge_title[chg.pick];
@@ -38741,6 +38756,163 @@ static void att_arm(void)
     if (att.gap_ms) say("attract flipper sounds: at most one every %u ms (agap)", att.gap_ms);
 }
 
+#if PM_A64
+/* PAD-2141: rule `id`'s object on Spike 3: entry `id` of the port's rule table (`data stock_rule_table`, `value
+ * stock_rule_count` entries of 8 bytes), taken only while it is mapped and holds the vtable pointer the port's `rule`
+ * row names (a program address, moved by game_base); 0 with `why` said, else */
+static pm_addr s3rule_obj(unsigned id, const char **why)
+{
+    struct stock_rule *x = stock_rule(id);
+    pm_addr t = data("stock_rule_table"), obj;
+    long n = pm_port_value("stock_rule_count", 0);
+    if (!x || !t || (long)id >= n) {
+        *why = "this build's port cannot fetch that mode";
+        return 0;
+    }
+    if (!maps_has(t + 8ul * id, 8, MAP_R) || !(obj = *(const pm_addr *)(unsigned long)(t + 8ul * id))) {
+        *why = "the game's rule table has no object for it yet";
+        return 0;
+    }
+    if (!maps_has(obj, 8, MAP_R) || *(const pm_addr *)(unsigned long)obj != x->vt) {   /* rule_line moved it by game_base */
+        *why = "its object is not the mode the port names (another build?)";
+        return 0;
+    }
+    return obj;
+}
+
+/* the object's virtual `slot` (8-byte slots), mapped in the game's code, else 0 */
+static pm_addr s3rule_fn(pm_addr obj, long slot)
+{
+    pm_addr vt = *(const pm_addr *)(unsigned long)obj, f;
+    if (slot < 0 || slot > 255 || !maps_has(vt + 8ul * (unsigned long)slot, 8, MAP_R)) return 0;
+    f = ((const pm_addr *)(unsigned long)vt)[slot];
+    return f && maps_has(f, 4, MAP_R | MAP_X | MAP_GAME) ? f : 0;
+}
+
+/* the mode runs for the player up: its running virtual (`value stock_slot_running`), 1 or 0; -1 cannot tell */
+static int s3rule_running(unsigned id)
+{
+    const char *why;
+    pm_addr obj = s3rule_obj(id, &why), f = obj ? s3rule_fn(obj, pm_port_value("stock_slot_running", -1)) : 0;
+    if (!f) return -1;
+    return (((unsigned (*)(pm_addr))(unsigned long)f)(obj) & 1u) != 0;
+}
+
+/* PAD-2379: a plain-C Spike 3 title's modes (Star Wars the Comic Edition, The Walking Dead, AC/DC), the port's
+ * `gmode_*_<n>` rows (plugins/stern/spike3_c_modes.py reads them from the game program):
+ *   site  gmode_start_<n>   the mode's start function, called with
+ *   data  gmode_obj_<n>     its one object, or
+ *   value gmode_arg_<n>     a number (the jackpot it begins with), else 0
+ *   value gmode_tables_<n>  called with two tables: what each of five has collected, and this for what each is worth
+ *   value gmode_flag_<n>    it runs while this game flag is up; or
+ *   value gmode_proc_<n>    while this process is there; or
+ *   data  gmode_on_<n>      while this byte is not 0; or
+ *   site  gmode_is_<n>      while this function (no arguments) says so
+ *   value gmode_light_<n>   the game flag its start turns away without (the mode is lit), set first
+ *   data  gmode_lit_<n>     the same as a byte per player
+ *   data  gmode_left_<n>    how many the player still has to collect first, a byte per player: 0 lets it start
+ *   data  gmode_count_<n>   the hits the player has made towards it (value gmode_count_bytes_<n> each player): its
+ *                           start adds one and goes on only at a figure of its own, so it is filled up first
+ *   data  gmode_built_<n>   its object's construction guard (bit 0: built)
+ *   value gmode_song_<n>    AC/DC: the song record its start plays, put in `data gmode_pick` (a word per player)
+ * They are not `block_*` rows: block_arm hooks every start a port names there, to keep the mode from starting. */
+static long gmode_value(const char *what, unsigned n)
+{
+    char key[32];
+    pm_snprintf(key, sizeof key, "gmode_%s_%u", what, n);
+    return pm_port_value(key, -1);
+}
+
+static pm_addr gmode_at(const char *what, unsigned n, int code)
+{
+    char key[32];
+    pm_snprintf(key, sizeof key, "gmode_%s_%u", what, n);
+    return code ? fn(key) : data(key);
+}
+
+/* mode n runs: 1 or 0; -1 = the port does not say how it shows */
+static int gmode_running(unsigned n)
+{
+    long id;
+    pm_addr a;
+    if ((id = gmode_value("flag", n)) >= 0) return game_flag((unsigned)id);
+    if ((id = gmode_value("proc", n)) >= 0) return fn("proc_exists") ? proc_alive((unsigned)id) != 0 : -1;
+    if ((a = gmode_at("on", n, 0)) != 0) return *(volatile const unsigned char *)(unsigned long)a != 0;
+    if ((a = gmode_at("is", n, 1)) != 0) return (((unsigned (*)(void))(unsigned long)a)() & 1u) != 0;
+    return -1;
+}
+
+/* the game's own start of mode n: 1 = called and it runs (or the port cannot say), 2 = called and not seen running yet
+ * (Star Wars ELG's starts launch a process that raises the flag a moment later: on_startm_tick watches), 0 with `why` */
+static int gmode_start(unsigned n, const char **why)
+{
+    pm_addr f = gmode_at("start", n, 1), o = gmode_at("obj", n, 0), g = gmode_at("built", n, 0), a;
+    unsigned p = (unsigned)pm_player(), was = 0, full = 0;
+    long id, arg = gmode_value("arg", n), wide = gmode_value("count_bytes", n);
+    if (!f) { *why = "this build's port names no start for it"; return 0; }
+    if (!p || p > 4) { *why = "no player is up"; return 0; }
+    if (gmode_running(n) == 1) { *why = "it is running already"; return 0; }
+    if (g && !(*(volatile const unsigned *)(unsigned long)g & 1u)) { *why = "the game has not built it yet"; return 0; }
+    if ((id = gmode_value("light", n)) >= 0 && game_flag((unsigned)id) == 0) {
+        unsigned char *bits = *(unsigned char **)(unsigned long)(data("game_flags") +
+                                                                 (unsigned)pm_port_value("game_flags_at", GAME_FLAGS_AT));
+        bits[id >> 3] |= (unsigned char)(1u << (id & 7));
+    }
+    if ((a = gmode_at("lit", n, 0)) != 0) *(volatile unsigned char *)(unsigned long)(a + p - 1) = 1;
+    if ((a = gmode_at("left", n, 0)) != 0) *(volatile unsigned char *)(unsigned long)(a + p - 1) = 0;
+    if ((id = gmode_value("song", n)) >= 0) {
+        if (!(a = data("gmode_pick"))) { *why = "this build's port does not say where the song is picked"; return 0; }
+        ((volatile unsigned *)(unsigned long)a)[p - 1] = (unsigned)id;
+    }
+    a = gmode_at("count", n, 0);
+    if (a && wide == 1) {
+        a += p - 1, was = *(volatile unsigned char *)(unsigned long)a, full = 100;
+        *(volatile unsigned char *)(unsigned long)a = (unsigned char)full;
+    } else if (a && wide == 2) {
+        a += 2 * (p - 1), was = *(volatile unsigned short *)(unsigned long)a, full = 1000;
+        *(volatile unsigned short *)(unsigned long)a = (unsigned short)full;
+    }
+    if ((id = gmode_value("tables", n)) >= 0) {
+        /* Walking Dead's Terminus reads what each of the five survivors has collected (five bits each) and what each
+         * is worth: a number in their place is an address it cannot read, and the game stops */
+        static unsigned got[8];
+        static unsigned long long worth[8];
+        int i;
+        for (i = 0; i < 8; i++) got[i] = 0x1fu, worth[i] = (unsigned long long)id;
+        ((void (*)(pm_addr, pm_addr))(unsigned long)f)((pm_addr)(unsigned long)got, (pm_addr)(unsigned long)worth);
+    } else
+        ((void (*)(pm_addr, pm_addr))(unsigned long)f)(o ? o : arg >= 0 ? (pm_addr)arg : 0, 0);
+    /* a start that turned away, or that leaves its count for later: the player's own hits again */
+    if (full && wide == 1 && *(volatile unsigned char *)(unsigned long)a >= full)
+        *(volatile unsigned char *)(unsigned long)a = (unsigned char)was;
+    if (full && wide == 2 && *(volatile unsigned short *)(unsigned long)a >= full)
+        *(volatile unsigned short *)(unsigned long)a = (unsigned short)was;
+    return gmode_running(n) == 0 ? 2 : 1;
+}
+
+/* a mode of the game's by its id - a `rule` row's, else a gmode number - runs for the player up: 1, 0, -1 cannot tell */
+static int s3mode_running(unsigned id)
+{
+    struct stock_rule *x = stock_rule(id);
+    pm_addr obj, f;
+    if (!x) return gmode_running(id);
+    if (data("stock_rule_table")) return s3rule_running(id);
+    if (!(obj = stock_object(x, 0))) return -1;
+    if ((f = s3rule_fn(obj, pm_port_value("stock_slot_running", -1))) != 0)
+        return (((unsigned (*)(pm_addr))(unsigned long)f)(obj) & 1u) != 0;
+    return stock_active(x);
+}
+
+/* the port says how to tell that mode `id` runs (asked at arm: the objects are built later) */
+static int s3mode_known(unsigned id)
+{
+    if (stock_rule(id))
+        return pm_port_value("stock_slot_running", -1) >= 0 || pm_port_value("stock_slot_active", -1) >= 0;
+    return gmode_value("flag", id) >= 0 || (gmode_value("proc", id) >= 0 && fn("proc_exists")) ||
+           gmode_at("on", id, 0) || gmode_at("is", id, 1);
+}
+#endif
+
 /* ---- the game's own modes: a sound on a shot (PAD-945) ----------------------------------------------
  * A tester on Venom LE 1.07 asked to "use unused game's sounds on shots that don't have sound requests
  * for now" in one of the game's OWN modes (Grendel Mode). The game's code plays a sound only where its
@@ -39083,7 +39255,13 @@ static const char *gms_name(unsigned id)
 {
     char key[24];
     const char *t;
+#if PM_A64                                      /* PAD-2379: a rule row's label, else a plain-C title's mode */
+    struct stock_rule *x = stock_rule(id);
+    if (x) return x->label;
+    pm_snprintf(key, sizeof key, "gmode_name_%u", id);
+#else
     pm_snprintf(key, sizeof key, "block_name_%u", id);
+#endif
     t = pm_port_text(key);
     return t && t[0] ? t : "one of the game's modes";
 }
@@ -39108,6 +39286,13 @@ static int gms_lookup(pm_reg *r)
 static int gms_active(int k)
 {
     static int said;
+#if PM_A64
+    int on = s3mode_running(gms.mode[k]);       /* PAD-2379: the running test Practice uses */
+    if (on < 0 && !said++)
+        say("game mode shot sounds: cannot tell yet whether %s (mode %u) runs - its sounds do not play",
+            gms_name(gms.mode[k]), gms.mode[k]);
+    return on > 0;
+#else
     unsigned obj = gms.obj[k], act = place_vfn_at(obj, gms.slot);
     if (!act) {
         if (!said++)
@@ -39116,6 +39301,7 @@ static int gms_active(int k)
         return 0;
     }
     return (((unsigned (*)(unsigned))(unsigned long)act)(obj) & 0xffu) != 0;
+#endif
 }
 
 /* round 2: the colour class of an rgb as the game shows it (tests lift it verbatim): GMS_ANY when the insert is
@@ -39243,7 +39429,9 @@ static void gms_arm(void)
 {
     struct site *e = site("switch_edge");
     const char *why = 0;
+#if !PM_A64
     char key[24];
+#endif
     unsigned k;
     if (gms_bad) say("game mode shot sounds: %d line(s) of sounds.cfg not read", gms_bad);
     if (!gms.request || !gms.n) return;
@@ -39253,6 +39441,7 @@ static void gms_arm(void)
         say("game mode shot sounds: off - the port has no sound_play or sound_lookup for this build");
         return;
     }
+#if !PM_A64
     gms.slot = pm_port_value("mode_slot_active", -1);
     if (gms.slot < 0) gms.slot = pm_port_value("stock_slot_active", -1);
     if (gms.slot < 0) gms.slot = mode_query_slot(0);
@@ -39260,6 +39449,7 @@ static void gms_arm(void)
         say("game mode shot sounds: off - the port does not say which virtual tells that one of the game's modes runs");
         return;
     }
+#endif
     for (k = 0; k < gms.n; k++) {                        /* round 2: a lit row's shot's inserts */
         uint64_t mask = 0;
         int i, n = 0;
@@ -39274,6 +39464,13 @@ static void gms_arm(void)
                 "never plays", k + 1, gms.sw[k], GMS_CLASS_NAMES[gms.lit[k]]);
     }
     for (k = 0; k < gms.n; k++) {
+#if PM_A64                                      /* PAD-2379: by the mode's own running test, whatever its kind */
+        if (!s3mode_known(gms.mode[k])) {
+            say("game mode shot sounds: off - the port does not say when the game's mode %u runs (file %u)",
+                gms.mode[k], k + 1);
+            return;
+        }
+#else
         pm_snprintf(key, sizeof key, "block_obj_%u", gms.mode[k]);
         gms.obj[k] = data(key);
         if (!gms.obj[k]) {
@@ -39281,6 +39478,7 @@ static void gms_arm(void)
                 k + 1);
             return;
         }
+#endif
     }
     if (!e || !e->ok || !edge_arm(&why)) {
         say("game mode shot sounds: off - %s", !e ? "the port has no switch_edge" : !e->ok
@@ -45346,6 +45544,7 @@ static void see_tick(void)
  *   go <n>        a plain-C title's mini-wizard start function (`site wizard_go_<n>`, r0 `value wizard_arg_<n>`)
  *   block <id>    a named mode's start (`site block_start_<id>`) with its object (`data block_obj_<id>`); never one
  *                 without an object (a plain-C start's arguments are its own)
+ *   gmode <n>     PAD-2379: a plain-C Spike 3 title's mode (`gmode_*_<n>`, gmode_start)
  *   sound / clip  PAD-2289, above
  * A request with no player up waits up to STARTM_WAIT_MS for one: the app puts a game in play when it sees the wait.
  * Every outcome is one "start a mode:" line in mode.log, which the tab shows.
@@ -45353,8 +45552,9 @@ static void see_tick(void)
  * virtual the 64-bit compiler inlined into its callers, so the table it reads is named instead. */
 #define STARTM_WAIT_MS 90000u
 #define STARTM_POLL_TICKS 8u
+#define STARTM_SEEN_MS 10000u              /* PAD-2379: how long a gmode's start may take to show as running */
 /* PAD-2004: `after` - a start-menu pick's start waits this long after its ball starts (the game's own ball start first) */
-static struct { int on, pending, waited; char route[8]; unsigned n; unsigned long at, after; unsigned ticks;
+static struct { int on, pending, waited, called; char route[8]; unsigned n; unsigned long at, after; unsigned ticks;
                 char text[96]; } startm;              /* PAD-2289: `text` - a clip's name, a sound's record key */
 
 static const char *startm_name(const char *route, unsigned n, char *buf, unsigned cap)
@@ -45370,6 +45570,9 @@ static const char *startm_name(const char *route, unsigned n, char *buf, unsigne
     } else if (str_eq(route, "block")) {
         pm_snprintf(key, sizeof key, "block_name_%u", n);
         t = pm_port_text(key);
+    } else if (str_eq(route, "gmode")) {                     /* PAD-2379 */
+        pm_snprintf(key, sizeof key, "gmode_name_%u", n);
+        t = pm_port_text(key);
     }
     if (t && *t) return t;
     pm_snprintf(buf, cap, "%s %u", route, n);
@@ -45377,49 +45580,6 @@ static const char *startm_name(const char *route, unsigned n, char *buf, unsigne
 }
 
 /* the start itself: 1 called, 0 refused (why says why) */
-#if PM_A64
-/* PAD-2141: rule `id`'s object on Spike 3: entry `id` of the port's rule table (`data stock_rule_table`, `value
- * stock_rule_count` entries of 8 bytes), taken only while it is mapped and holds the vtable pointer the port's `rule`
- * row names (a program address, moved by game_base); 0 with `why` said, else */
-static pm_addr s3rule_obj(unsigned id, const char **why)
-{
-    struct stock_rule *x = stock_rule(id);
-    pm_addr t = data("stock_rule_table"), obj;
-    long n = pm_port_value("stock_rule_count", 0);
-    if (!x || !t || (long)id >= n) {
-        *why = "this build's port cannot fetch that mode";
-        return 0;
-    }
-    if (!maps_has(t + 8ul * id, 8, MAP_R) || !(obj = *(const pm_addr *)(unsigned long)(t + 8ul * id))) {
-        *why = "the game's rule table has no object for it yet";
-        return 0;
-    }
-    if (!maps_has(obj, 8, MAP_R) || *(const pm_addr *)(unsigned long)obj != x->vt) {   /* rule_line moved it by game_base */
-        *why = "its object is not the mode the port names (another build?)";
-        return 0;
-    }
-    return obj;
-}
-
-/* the object's virtual `slot` (8-byte slots), mapped in the game's code, else 0 */
-static pm_addr s3rule_fn(pm_addr obj, long slot)
-{
-    pm_addr vt = *(const pm_addr *)(unsigned long)obj, f;
-    if (slot < 0 || slot > 255 || !maps_has(vt + 8ul * (unsigned long)slot, 8, MAP_R)) return 0;
-    f = ((const pm_addr *)(unsigned long)vt)[slot];
-    return f && maps_has(f, 4, MAP_R | MAP_X | MAP_GAME) ? f : 0;
-}
-
-/* the mode runs for the player up: its running virtual (`value stock_slot_running`), 1 or 0; -1 cannot tell */
-static int s3rule_running(unsigned id)
-{
-    const char *why;
-    pm_addr obj = s3rule_obj(id, &why), f = obj ? s3rule_fn(obj, pm_port_value("stock_slot_running", -1)) : 0;
-    if (!f) return -1;
-    return (((unsigned (*)(pm_addr))(unsigned long)f)(obj) & 1u) != 0;
-}
-#endif
-
 static int startm_call(const char *route, unsigned n, const char **why)
 {
     char key[32];
@@ -45435,6 +45595,7 @@ static int startm_call(const char *route, unsigned n, const char **why)
         ((void (*)(pm_addr))(unsigned long)f)(obj);          /* Start(this) */
         return 1;
     }
+    if (str_eq(route, "gmode")) return gmode_start(n, why);  /* PAD-2379: a plain-C title's */
 #endif
     if (str_eq(route, "rule")) {
         struct stock_rule *x = stock_rule(n);
@@ -45522,6 +45683,7 @@ static void on_startm_tick(pm_reg *regs)
         for (i = 0; a[i] && i + 1 < sizeof startm.text; i++) startm.text[i] = a[i];
         startm.text[i] = 0;
         startm.pending = ok && startm.route[0];
+        startm.called = 0;
         if (!startm.pending) say("start a mode: the request \"%s\" was not understood", b);
         startm.waited = 0;
         startm.at = pm_ms();
@@ -45531,6 +45693,20 @@ static void on_startm_tick(pm_reg *regs)
     prc_tick();                                               /* PAD-2004 round 2: the practice game's turns */
     ftq_tick();                                               /* Simon (2026-12-12): FLIPPER TECHNIQUES */
     if (!startm.pending) return;
+#if PM_A64
+    if (startm.called) {                                      /* PAD-2379: called, not seen running yet */
+        if (gmode_running(startm.n) == 1)
+            say("start a mode: %s started (the game's own start, %s %u, player %u)",
+                startm_name(startm.route, startm.n, nm, sizeof nm), startm.route, startm.n, pm_player());
+        else if (pm_ms() - startm.at > STARTM_SEEN_MS)
+            say("start a mode: %s not started - the game's own rules said not now (another mode running?)",
+                startm_name(startm.route, startm.n, nm, sizeof nm));
+        else
+            return;
+        startm.pending = startm.called = 0;
+        return;
+    }
+#endif
     if (startm.after && pm_ms() - startm.at < startm.after) return;   /* PAD-2004 */
     if (!pm_player() || !pm_in_game()) {
         if (!startm.waited) {
@@ -45552,7 +45728,13 @@ static void on_startm_tick(pm_reg *regs)
             say("start a mode: %s not started - %s", startm_name(startm.route, startm.n, nm, sizeof nm), why);
         return;
     }
-    if (startm_call(startm.route, startm.n, &why))
+    ok = startm_call(startm.route, startm.n, &why);
+    if (ok == 2) {                                            /* PAD-2379: a gmode, watched above */
+        startm.pending = startm.called = 1;
+        startm.at = pm_ms();
+        return;
+    }
+    if (ok)
         say("start a mode: %s started (the game's own start, %s %u, player %u)", startm_name(startm.route, startm.n, nm, sizeof nm),
             startm.route, startm.n, pm_player());
     else
@@ -45587,6 +45769,7 @@ static void startm_queue(const char *route, unsigned n, unsigned long after)
     startm.route[i] = 0;
     startm.n = n;
     startm.pending = 1;
+    startm.called = 0;
     startm.waited = 0;
     startm.at = pm_ms();
     startm.after = after;
@@ -46279,12 +46462,18 @@ static int msel_step(int at, int walk, int n)
     return at < 0 ? at + m : at;
 }
 
+/* PAD-2379: a plain-C Spike 3 title (gmode rows) does not show its BALL %d line while the first ball waits (emulator,
+ * Walking Dead 0.95: its corner says BALL 1 all along), so there the pick is drawn too, in the practice menu's font.
+ * 0: taken down */
+static void msel_pick_draw(const char *w);
+
 static void msel_pick_say(void)
 {
     char w[48];
     if (!mpk.at) str_copy(w, sizeof w, "PICK A MODE", 12);
     else str_copy(w, sizeof w, msel_mode[mpk.at - 1].name, sizeof msel_mode[0].name);
     ball_line_borrow(MSEL_MSG_ID, w);
+    msel_pick_draw(w);
     mpk.shown = mpk.at;
     say("practice mode: the BALL line shows %s (%d of %d)", w, mpk.at, msel.n);
 }
@@ -46294,6 +46483,7 @@ static void msel_pick_close(const char *how)
     int i = mpk.at - 1;
     mpk.open = 0;
     pm_message_restore(MSEL_MSG_ID);
+    msel_pick_draw(0);
     if (i < 0 || i >= msel.n) {
         say("practice mode: PICK A MODE %s - the game plays as it is", how);
         return;
@@ -46321,8 +46511,13 @@ static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned pola
 static int msel_lane(void)
 {
     long sw = dto_shooter_id();
+    int level;
+#if PM_A64
+    /* PAD-2379: its record, known from its first edge. Walking Dead has no switch-name table for sw_level to read */
+    if (sw > 0 && sw < N_SWITCH_IDS && edge64_rec[sw]) return edge64_held((unsigned)sw) > 0;
+#endif
     if (sw > 0 && sw < N_SWITCH_IDS && edge.records) return switch_held((unsigned)sw) > 0;
-    if (sw > 0) return sw_level(sw) > 0;
+    if (sw > 0 && (level = sw_level(sw)) >= 0) return level;
     return pm_ball_in_shooter_lane();
 }
 
@@ -46421,13 +46616,15 @@ static int prc_running(int i)
     int k = -1;
     if (str_eq(r, "rule")) {
 #if PM_A64
-        if (data("stock_rule_table")) k = s3rule_running(n);   /* PAD-2141: the mode's own running virtual */
-        else
+        k = s3mode_running(n);                      /* PAD-2141: the mode's own running virtual; PAD-2379: placed too */
+#else
+        struct pm_stock_rule *x = pm_stock_rule(n);
+        k = x ? pm_stock_active(x) : -1;
 #endif
-        {
-            struct pm_stock_rule *x = pm_stock_rule(n);
-            k = x ? pm_stock_active(x) : -1;
-        }
+#if PM_A64
+    } else if (str_eq(r, "gmode")) {
+        k = gmode_running(n);
+#endif
     } else if (str_eq(r, "wizard")) {
         const unsigned *o = wizm_obj((int)n, 0);
         k = o ? wizm_active(o) : -1;
@@ -46937,6 +47134,38 @@ static void prc_item(const char *w, float y, int on, float size)
     if (on) pm_gfx_box(680.0f - wd / 2 - 36.0f, y - 12.0f, wd + 72.0f, size + 24.0f, 0x1c46c8u, 0.92f, 0);
     pm_gfx_text(prc_gfx_fnt, w, 680.0f, y, size, PM_ALIGN_CENTER, on ? 0xffffffu : 0x9aa2b4u, 1.0f, 0);
 }
+
+#if PM_A64
+static int msel_drawn;
+static void msel_pick_draw(const char *w)
+{
+    const struct pm_mode *was = current;
+    if (w ? !gmode_at("start", 1, 1) : !msel_drawn) return;
+    current = &drawn_owner;
+    if (!w) {
+        pm_gfx_clear();
+        msel_drawn = 0;
+    } else {
+        if (prc_gfx_file[0] && !prc_gfx_set) {
+            prc_gfx_set = pm_gfx_load(prc_gfx_file);
+            prc_gfx_fnt = prc_gfx_set ? pm_gfx_font(prc_gfx_set, 0) : 0;
+        }
+        if (prc_gfx_fnt && pm_gfx_begin()) {
+            pm_gfx_box(0, 250.0f, 1360.0f, 230.0f, 0x000000u, 0.75f, 0);
+            pm_gfx_text(prc_gfx_fnt, "PRACTICE", 680.0f, 262.0f, 40.0f, PM_ALIGN_CENTER, 0xffc828u, 1.0f, 0);
+            prc_item(w, 330.0f, mpk.at > 0, 64.0f);
+            pm_gfx_text(prc_gfx_fnt, "FLIPPERS: CHOOSE     LAUNCH: START", 680.0f, 428.0f, 34.0f, PM_ALIGN_CENTER,
+                        0xb8bccau, 1.0f, 0);
+            pm_gfx_end();
+            if (!msel_drawn) say("practice mode: the pick is drawn on the screen too");
+            msel_drawn = 1;
+        }
+    }
+    current = was;
+}
+#else
+static void msel_pick_draw(const char *w) { (void)w; }
+#endif
 
 /* the menu drawn: level 0 REPLAY <mode> / NEW MODE / START MENU, level 1 the modes around the pick */
 static void prc_draw(int level, int at)
@@ -48593,12 +48822,13 @@ static void pad_mode_start(void)
     feed_arm();                               /* PAD-1204: nor does the score feed (it only reads the scores) */
     icn_arm();                                /* PAD-2389: nor does saying that Insider Connected is off */
     quiet_arm();                              /* PAD-2339: nor do the quiet hours (after mset_arm: their row may be shared) */
+    race_arm();                               /* PAD-2461: nor does racing the best game (it only reads the scores) */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
          || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only()
-         || quiet_cfg_only())
+         || quiet_cfg_only() || race_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
-        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
             idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
@@ -48607,16 +48837,17 @@ static void pad_mode_start(void)
             feed_cfg_only() ? "score feed " : "", acc_cfg_only() ? "accessibility " : "",
             mset_cfg_only() ? "service menu settings " : "", smc_cfg_only() ? "start menu countdown " : "",
             icn_cfg_only() ? "Offline Insider's notice " : "", quiet_cfg_only() ? "quiet hours " : "",
+            race_cfg_only() ? "race your best " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
             : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
             : acc_cfg_only() ? "access.cfg" : mset_cfg_only() ? "settings.cfg" : smc_cfg_only() ? "startmenu.cfg"
-            : icn_cfg_only() ? "icnotice.cfg" : quiet_cfg_only() ? "quiet.cfg"
+            : icn_cfg_only() ? "icnotice.cfg" : quiet_cfg_only() ? "quiet.cfg" : race_cfg_only() ? "race.cfg"
             : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
-        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on || quiet_wanted())
+        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on || quiet_wanted() || race_wanted())
             && !hook(fn("tick"), on_hand_tick)) {
             if (dex_wanted()) say("species: none added or made catchable - the game's tick could not be hooked");
             hand.on = 0;
@@ -48625,8 +48856,8 @@ static void pad_mode_start(void)
             acc.on = 0;
             spk_live = 0;
             cap_live = 0;
-            say("handicap / expression lights / accessibility / music mode loudness / quiet hours: off - the game's tick "
-                "could not be hooked");
+            say("handicap / expression lights / accessibility / music mode loudness / quiet hours / race your best: off - "
+                "the game's tick could not be hooked");
         }
         if (acc.on && spk_live) {                 /* PAD-1589: the ball's end, for its score said */
             ball_end_hold_arm();
@@ -48655,7 +48886,7 @@ static void pad_mode_start(void)
         return;
     }
     if (!insider_arm()) {                     /* no score gate, no modes: see insider_arm */
-        if ((dex_wanted() || icn.on || quiet_wanted()) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
+        if ((dex_wanted() || icn.on || quiet_wanted() || race_wanted()) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
                                                                 * the pools already pick, still get their names */
             say("species: none added or made catchable - the game's tick could not be hooked");
         return;
@@ -48932,6 +49163,16 @@ static struct gfx_list *cap_take(void)            /* the renderer: the caption t
     if (cap_ready & GFX_FRESH) cap_front = __sync_lock_test_and_set(&cap_ready, cap_front) & 3u;
     return cap_list[cap_front].n_v > 6 ? &cap_list[cap_front] : 0;
 }
+/* PAD-2461: and RACE YOUR BEST's, the same way, under a caption */
+static struct gfx_list race_list[3];
+static volatile unsigned race_ready = 1;
+static unsigned race_back, race_front = 2;
+static struct gfx_list *race_take(void)
+{
+    if (race_ready & GFX_FRESH) race_front = __sync_lock_test_and_set(&race_ready, race_front) & 3u;
+    return race_list[race_front].n_v > 6 ? &race_list[race_front] : 0;
+}
+static int gfx_glass;                            /* the list handed over last has pictures, or covers the game's */
 
 /* the list being built: quads in call order, sorted by depth at pm_gfx_end */
 struct gfx_q { float depth; unsigned short seq, pic; unsigned char add; };
@@ -49719,8 +49960,8 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
     if (calls > gfx_calls_max) gfx_calls_max = calls;
 }
 
-/* L: the modes' list, drawn when `mine`; C: the caption's over it, or 0 */
-static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struct gfx_list *C)
+/* L: the modes' list, drawn when `mine`; over it R, the race's (PAD-2461), and C, the caption's, or 0 */
+static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struct gfx_list *R, struct gfx_list *C)
 {
     int prog, abuf, fb, vp[4], vao, unit, tex0, w = 0, h = 0;
 #if PM_A64
@@ -49729,7 +49970,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
     int bsr, bdr, bsa, bda, ber = GX_FUNC_ADD, bea = GX_FUNC_ADD;
     unsigned char cm[4] = { 1, 1, 1, 1 }, blend, cull, depth, sc, st, a2c, scov;
     unsigned long sent;
-    int draw = mine || C;
+    int draw = mine || R || C;
     gx.GetIntegerv(GX_CURRENT_PROGRAM, &prog);
     gx.GetIntegerv(GX_ARRAY_BUFFER_BINDING, &abuf);
     gx.GetIntegerv(GX_FRAMEBUFFER_BINDING, &fb);
@@ -49791,10 +50032,10 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
                 if (gx.BlendEquationSeparate) gx.BlendEquationSeparate(GX_FUNC_ADD, GX_FUNC_ADD);
                 gx.UseProgram(gx_prog);
                 if (mine) gfx_draw(L, w, h);
-                if (C) {                                      /* PAD-2337: with the blend a glowing quad may have left */
-                    if (mine) gx.BlendFuncSeparate(GX_ONE, GX_ONE_MINUS_SRC_ALPHA, GX_ZERO, GX_ONE);
-                    gfx_draw(C, w, h);
-                }
+                if (mine && (R || C))                         /* PAD-2337: a glowing quad may have left its blend */
+                    gx.BlendFuncSeparate(GX_ONE, GX_ONE_MINUS_SRC_ALPHA, GX_ZERO, GX_ONE);
+                if (R) gfx_draw(R, w, h);
+                if (C) gfx_draw(C, w, h);
             }
         }
     }
@@ -49824,7 +50065,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
 
 static unsigned gfx_swap(void *dpy, void *surf)
 {
-    struct gfx_list *L, *C;
+    struct gfx_list *L, *R, *C;
     int s, work = 0;
     gfx_swaps++;
     if (gfx_ready & GFX_FRESH) {                              /* the tick handed over a newer list: take it */
@@ -49832,17 +50073,18 @@ static unsigned gfx_swap(void *dpy, void *surf)
         gfx_lists_taken++;
     }
     L = &gfx_list[gfx_front];
+    R = race_take();
     C = cap_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
 #if PM_A64
     work |= gfx_streams_fresh();
 #endif
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || C)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
-        gfx_frame(dpy, surf, L, mine, C);
-        if (mine || C) {
-            unsigned q = (mine ? L->quads : 0) + (C ? C->quads : 0);
+        gfx_frame(dpy, surf, L, mine, R, C);
+        if (mine || R || C) {
+            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0);
             gfx_drawn++;
             gfx_quads_sum += q;
             if (q > gfx_quads_max) gfx_quads_max = q;
@@ -50009,7 +50251,7 @@ static void flip_forget(void)
 
 static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data)
 {
-    struct gfx_list *L, *C;
+    struct gfx_list *L, *R, *C;
     int s, work = 0, held = 0;
     flip_drm_fb *f;
     if (crtc != flip_main_crtc && fx.GetFB && (f = fx.GetFB(fd, fb))) {   /* which screen is the game's main one */
@@ -50034,10 +50276,11 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
         gfx_lists_taken++;
     }
     L = &gfx_list[gfx_front];
+    R = race_take();
     C = cap_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
     for (s = 0; s < FLIP_FBS; s++) held |= flip_fb[s].fb != 0;
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || C || held)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || held)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
         if (!fx.CurrentContext()) {
@@ -50046,9 +50289,9 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
         }
         flip_cur_fd = fd;
         flip_cur_fb = fb;
-        gfx_frame(0, 0, L, mine, C);
-        if (mine || C) {
-            unsigned q = (mine ? L->quads : 0) + (C ? C->quads : 0);
+        gfx_frame(0, 0, L, mine, R, C);
+        if (mine || R || C) {
+            unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0);
             gfx_drawn++;
             gfx_quads_sum += q;
             if (q > gfx_quads_max) gfx_quads_max = q;
@@ -50070,6 +50313,7 @@ static void gfx_publish(unsigned n_v, unsigned n_b, unsigned quads)
     L->n_b = n_b;
     L->quads = quads;
     L->cover = gfx_cover_on;
+    gfx_glass = n_v > 6 || gfx_cover_on;
     L->cover_rgb = gfx_cover_rgb;
     L->stage_w = gfx_stage_w;
     L->stage_h = gfx_stage_h;
@@ -51122,6 +51366,669 @@ static void cap_arm(void)
     cap_live = 1;
     say("captions: the words of %d recording(s), %s", cap.n,
         acc.cap_setting ? "while the service menu's CAPTIONS is On" : "always on");
+}
+
+/* ---- PAD-2461: RACE YOUR BEST ----------------------------------------------------------------------------------------
+ * In a normal game a small line over the game's own screen says how far ahead of or behind the best game played on this
+ * machine the player is, and a panel says so as each ball ends and at the end of the game. It is not a mode: it only
+ * reads the scores, and it stays off the glass while anything of ours is on it. The operator's row (race_best.py) is
+ * Off / On, Off by default; Off draws and saves nothing.
+ *
+ * The two games are compared at the same ball and the same time played in it (the clock starts at the ball's first
+ * points and runs while the game is being played), so the line is fair in the middle of a ball. A game that beats the
+ * best takes its place at its end. Only standard games race: a challenge, competition, team or co-op game or a practice
+ * game does neither; a player with a handicap races, but never becomes the best.
+ *
+ * race.cfg (beside the runtime on a card, /dump on the rig; race_best.cfg_text):
+ *   only                       the card has no modes: nothing else is hooked
+ *   row <address>              where the row keeps its value
+ *   gfx race.padgfx            its font
+ *   title <key>                names the best game's file
+ *   players <player> <count>   the game's own bytes: who is up (the ball's number is the byte after it)
+ *   type <flag> <name>         the kinds of game (the score feed's lines)
+ *   start <switch>             the Start button, for a game left by holding it
+ */
+#if PM_A64
+static const char *const RACE_CFGS[] = { "/games/pad/padmode/race.cfg", "/dump/race.cfg" };
+#else
+static const char *const RACE_CFGS[] = { "/usr/local/padmode/race.cfg", "/dump/race.cfg" };
+#endif
+/* race: the pure part (tests/test_pad2461_race_best.py compiles from here to "race: end") */
+#define RACE_BALLS    10
+#define RACE_SAMPLES  240                      /* 20 minutes of one ball; past them the last one holds */
+#define RACE_STEP_MS  5000u
+#define RACE_FILE_MAX (28 + RACE_BALLS * (16 + RACE_SAMPLES * 8))
+struct race_ball { uint64_t end, at[RACE_SAMPLES]; unsigned ms, n; };       /* at[i]: the score i steps into the ball */
+struct race_run { uint64_t final; unsigned balls; struct race_ball b[RACE_BALLS]; };
+
+static void race_clear(struct race_run *r)
+{
+    unsigned i;
+    r->final = 0;
+    r->balls = 0;
+    for (i = 0; i < RACE_BALLS; i++) r->b[i].end = 0, r->b[i].ms = r->b[i].n = 0;
+}
+
+/* the score `ms` into ball `ball` (from 1). A ball the run never had is over at the score before it */
+static void race_note(struct race_run *r, unsigned ball, unsigned ms, uint64_t score)
+{
+    struct race_ball *b;
+    unsigned i = ms / RACE_STEP_MS;
+    if (ball < 1 || ball > RACE_BALLS) return;
+    while (r->balls < ball) {
+        b = &r->b[r->balls++];
+        b->end = r->final;
+        b->ms = b->n = 0;
+    }
+    b = &r->b[ball - 1];
+    while (b->n <= i && b->n < RACE_SAMPLES) b->at[b->n++] = score;
+    if (ms > b->ms) b->ms = ms;
+    b->end = score;
+    if (ball == r->balls) r->final = score;
+}
+
+/* what the best game had `ms` into ball `ball`: its ball's total once that ball was over, its final past its last */
+static uint64_t race_best_at(const struct race_run *best, unsigned ball, unsigned ms)
+{
+    const struct race_ball *b;
+    unsigned i = ms / RACE_STEP_MS;
+    if (ball < 1) return 0;
+    if (ball > best->balls) return best->final;
+    b = &best->b[ball - 1];
+    if (!b->n || ms >= b->ms) return ms || !b->n ? b->end : b->at[0];
+    return b->at[i < b->n ? i : b->n - 1];
+}
+
+/* and at the end of that ball */
+static uint64_t race_best_end(const struct race_run *best, unsigned ball)
+{
+    return ball < 1 ? 0 : ball >= best->balls ? best->final : best->b[ball - 1].end;
+}
+
+static unsigned race_sum(const unsigned char *p, unsigned n)               /* FNV-1a */
+{
+    unsigned h = 2166136261u;
+    while (n--) h = (h ^ *p++) * 16777619u;
+    return h;
+}
+
+static unsigned char *race_put(unsigned char *p, uint64_t v, unsigned n)
+{
+    while (n--) { *p++ = (unsigned char)v; v >>= 8; }
+    return p;
+}
+
+static uint64_t race_get(const unsigned char *p, unsigned n)
+{
+    uint64_t v = 0;
+    while (n--) v = v << 8 | p[n];
+    return v;
+}
+
+/* the best game's file: "PADRACE1", balls, 0, final, then each ball's end, ms, samples; a checksum last */
+static unsigned race_pack(const struct race_run *r, unsigned char *out)
+{
+    static const char magic[] = "PADRACE1";
+    unsigned char *p = out;
+    unsigned i, k;
+    for (i = 0; i < 8; i++) *p++ = (unsigned char)magic[i];
+    p = race_put(race_put(race_put(p, r->balls, 4), 0, 4), r->final, 8);
+    for (i = 0; i < r->balls; i++) {
+        const struct race_ball *b = &r->b[i];
+        p = race_put(race_put(race_put(p, b->end, 8), b->ms, 4), b->n, 4);
+        for (k = 0; k < b->n; k++) p = race_put(p, b->at[k], 8);
+    }
+    p = race_put(p, race_sum(out, (unsigned)(p - out)), 4);
+    return (unsigned)(p - out);
+}
+
+/* 1 read into r; 0 not a whole, undamaged file of ours (r is cleared) */
+static int race_unpack(const unsigned char *in, unsigned len, struct race_run *r)
+{
+    static const char magic[] = "PADRACE1";
+    unsigned at = 24, i, k, balls;
+    race_clear(r);
+    if (len < 28 || len > RACE_FILE_MAX || race_sum(in, len - 4) != (unsigned)race_get(in + len - 4, 4)) return 0;
+    for (i = 0; i < 8; i++) if (in[i] != (unsigned char)magic[i]) return 0;
+    len -= 4;
+    balls = (unsigned)race_get(in + 8, 4);
+    if (balls < 1 || balls > RACE_BALLS) return 0;
+    for (i = 0; i < balls; i++) {
+        struct race_ball *b = &r->b[i];
+        unsigned n;
+        if (at + 16 > len) break;
+        n = (unsigned)race_get(in + at + 12, 4);
+        if (n > RACE_SAMPLES || at + 16 + n * 8 > len) break;
+        b->end = race_get(in + at, 8);
+        b->ms = (unsigned)race_get(in + at + 8, 4);
+        b->n = n;
+        for (k = 0, at += 16; k < n; k++, at += 8) b->at[k] = race_get(in + at, 8);
+    }
+    r->final = race_get(in + 16, 8);
+    r->balls = balls;
+    if (i == balls && at == len && r->final) return 1;
+    race_clear(r);
+    return 0;
+}
+
+/* the ball that is up says a new game began: an earlier ball than the one before, or player 1's ball 1 with fewer
+ * points than it had */
+static int race_restarted(unsigned was_ball, unsigned p, unsigned ball, uint64_t had, uint64_t has)
+{
+    return ball < was_ball || (p == 1 && ball == 1 && was_ball == 1 && has < had);
+}
+
+/* whose score is the game's, when `skip` (a bit a player) may not become the best: 1..4, 0 nobody */
+static unsigned race_top(const uint64_t *score, unsigned players, unsigned skip)
+{
+    unsigned k, top = 0;
+    for (k = 1; k <= players && k <= 4; k++)
+        if (!(skip & 1u << k) && score[k - 1] && (!top || score[k - 1] > score[top - 1])) top = k;
+    return top;
+}
+/* is nobody playing? 0 somebody is, else how long (ms) that must last before the game is over. Most titles put the player back to 0. Elvira 3 leaves "player 1, ball 3" standing all through
+ * attract and only its mode mask tells: 0x10 from the game's end to the next Start (0x200 is a tilt, still a game) */
+#define RACE_MASK_OVER  0x10u
+#define RACE_OVER_MS    3000u                  /* the player is 0: some titles do that for a moment between balls */
+#define RACE_BIT_MS     500u                   /* the game says it is over: a quick Start must not beat this */
+static unsigned race_idle(unsigned p, unsigned mask, unsigned busy)
+{
+    if (mask & busy & RACE_MASK_OVER) return RACE_BIT_MS;
+    return p ? 0 : RACE_OVER_MS;
+}
+/* race: end */
+
+#define RACE_SETTLE_MS  120ul                  /* a new player and ball are believed after this long */
+#define RACE_HELD_MS    800ul                  /* the Start button held: the game is being left */
+#define RACE_BALL_MS    4000ul                 /* a panel's time on the glass: a ball's */
+#define RACE_END_MS     6500ul                 /* and the game's */
+#define RACE_WAIT_MS    10000ul                /* a panel that cannot be shown for this long is not shown */
+#define RACE_SLIDE_MS   250ul
+#define RACE_LINE_MS    250ul                  /* the line's words change at most this often */
+#define RACE_AHEAD      0x54e36cu
+#define RACE_BEHIND     0xffb02eu
+#define RACE_WHITE      0xf4f4f4u
+#define RACE_X          24.0f                  /* the line and the panel hang from the left edge, under the top line */
+#define RACE_Y          96.0f
+#define RACE_OVER_Y     236.0f                 /* the game's panel, under the MATCH title some games put top left (Godzilla) */
+static struct race_run race_run[4], race_best;
+static struct {
+    int armed, only, over_named, set, font, state, asked;       /* state: the font, as cap.state */
+    pm_addr row, player_at;
+    unsigned over_id, n_types, type_flag[FEED_TYPES], start;
+    char type_name[FEED_TYPES][16], gfx[64], title[48], path[96];
+    volatile unsigned overs;
+    unsigned overs_seen;
+    int have, on;                                               /* a best game; the row as it was */
+    /* the game being played */
+    int live, wait_new;                                         /* wait_new: it is over, the next has not begun */
+    unsigned p, ball, players, helped;                          /* helped: a bit a player with a handicap */
+    unsigned np, nball;                                         /* the player and ball seen, not believed yet */
+    unsigned long nsince, last, idle, start_down, start_held, type_ms, began;
+    unsigned ms;
+    uint64_t from, had[4];                                      /* the ball's first score; each player's last */
+    const char *no;                                             /* why this game does not race */
+    int no_said;
+    /* what is on the glass */
+    int panel, shown, over_panel;
+    unsigned long panel_ms, panel_at, line_ms;                  /* its time; when it was first drawn, or asked */
+    char top[48], big[64], low[48], line[64];
+    unsigned big_rgb, line_rgb;
+    unsigned sig;
+} race;
+
+static int race_wanted(void) { return race.armed; }
+static int race_cfg_only(void) { return race.armed && race.only; }
+
+static void on_race_dispatch(pm_reg *r)
+{
+    if (r[0] == race.over_id) __sync_fetch_and_add(&race.overs, 1u);
+}
+
+static void race_save(void)
+{
+    static unsigned char b[RACE_FILE_MAX];
+    char tmp[104];
+    unsigned n = race_pack(&race_best, b);
+    int fd, ok;
+    pm_snprintf(tmp, sizeof tmp, "%s.new", race.path);
+    unlink(tmp);
+    fd = open(tmp, O_WRONLY | O_CREAT, 0644);
+    ok = fd >= 0 && write(fd, b, n) == (long)n;
+    if (ok) fsync(fd);
+    if (fd >= 0) ok = close(fd) == 0 && ok;
+    if (!(ok && rename(tmp, race.path) == 0))
+        say("race your best: %s cannot be written - the best game is kept until the machine is turned off", race.path);
+}
+
+static void race_load(void)
+{
+    static unsigned char b[RACE_FILE_MAX + 1];
+    char num[32];
+    long n = pm_read_file(race.path, (char *)b, sizeof b);
+    race.have = n > 0 && race_unpack(b, (unsigned)n, &race_best);
+    if (race.have) {
+        pm_commas(num, sizeof num, race_best.final);
+        say("race your best: the best game is %s, %u ball(s)", num, race_best.balls);
+    } else say("race your best: %s", n > 0 ? "the best game's file is damaged - the next game sets a new one"
+               : "no best game yet - the next game sets it");
+}
+
+/* a difference as words: "12,340,000 AHEAD" */
+static unsigned race_diff(char *out, unsigned cap, uint64_t mine, uint64_t best, const char *level)
+{
+    char num[32];
+    if (mine == best) { pm_snprintf(out, cap, "%s", level); return RACE_WHITE; }
+    pm_commas(num, sizeof num, mine > best ? mine - best : best - mine);
+    pm_snprintf(out, cap, "%s %s", num, mine > best ? "AHEAD" : "BEHIND");
+    return mine > best ? RACE_AHEAD : RACE_BEHIND;
+}
+
+static void race_panel(unsigned long ms, int over)
+{
+    race.panel = 1;
+    race.shown = 0;
+    race.over_panel = over;
+    race.panel_ms = ms;
+    race.panel_at = pm_ms();
+}
+
+static void race_whose(char *out, unsigned cap, unsigned p, const char *what)
+{
+    if (race.players > 1) pm_snprintf(out, cap, "PLAYER %u  %s", p, what);
+    else pm_snprintf(out, cap, "%s", what);
+}
+
+/* a player's ball is over, its bonus in the score */
+static void race_ball_over(unsigned p, unsigned ball, unsigned ms, int panel)
+{
+    uint64_t now = pm_score(p), best;
+    char what[16], a[32], b[32];
+    if (now < race.had[p - 1]) now = race.had[p - 1];
+    race.had[p - 1] = now;
+    race_note(&race_run[p - 1], ball, ms, now);
+    if (!race.on || race.no) return;
+    pm_commas(a, sizeof a, now);
+    if (!race.have) {
+        say("race your best: player %u ball %u over at %s after %u s - no best game yet", p, ball, a, ms / 1000);
+        return;
+    }
+    best = race_best_end(&race_best, ball);
+    pm_commas(b, sizeof b, best);
+    race.big_rgb = race_diff(race.big, sizeof race.big, now, best, "LEVEL");
+    say("race your best: player %u ball %u over at %s after %u s, the best game had %s: %s", p, ball, a, ms / 1000, b,
+        race.big);
+    if (!panel) return;
+    pm_snprintf(what, sizeof what, "BALL %u", ball);
+    race_whose(race.top, sizeof race.top, p, what);
+    pm_snprintf(race.low, sizeof race.low, "%s", now > best ? "OF YOUR BEST GAME" : now < best ? "YOUR BEST GAME"
+                : "WITH YOUR BEST GAME");
+    race_panel(RACE_BALL_MS, 0);
+}
+
+static void race_drop(const char *why)
+{
+    if (race.live && race.on && !race.no) say("race your best: this game is not kept - %s", why);
+    race.live = 0;
+    race.panel = 0;
+}
+
+static void race_over(const char *how)
+{
+    unsigned top;
+    char a[32], b[32];
+    race.live = 0;
+    race.wait_new = 1;
+    race.idle = 0;
+    race.panel = 0;
+    if (race.start_held && pm_ms() - race.start_held < RACE_OVER_MS + 1000u) {
+        race.live = 1;
+        race_drop("it was left with the Start button");
+        return;
+    }
+    race_ball_over(race.p, race.ball, race.ms, 0);
+    if (!race.on || race.no) return;
+    top = race_top(race.had, race.players, 0);
+    if (!top) return;
+    race_whose(race.top, sizeof race.top, top, "GAME OVER");
+    pm_commas(a, sizeof a, race.had[top - 1]);
+    if (!(race.helped & 1u << top) && race.had[top - 1] > (race.have ? race_best.final : 0)) {
+        pm_commas(b, sizeof b, race.have ? race_best.final : 0);
+        say("race your best: game over (%s) at %s - the new best game (it was %s)", how, a, race.have ? b : "none");
+        race_best = race_run[top - 1];
+        race.have = 1;
+        race_save();
+        pm_snprintf(race.big, sizeof race.big, "NEW BEST GAME");
+        pm_snprintf(race.low, sizeof race.low, "%s", a);
+        race.big_rgb = RACE_AHEAD;
+    } else if (race.have) {
+        unsigned free = race_top(race.had, race.players, race.helped);       /* the best of those who can be it */
+        pm_commas(b, sizeof b, race_best.final);
+        race.big_rgb = race_diff(race.big, sizeof race.big, race.had[top - 1], race_best.final, "LEVEL");
+        say("race your best: game over (%s) at %s, the best game is %s: %s%s", how, a, b, race.big,
+            race.helped & 1u << top ? " (with a handicap: not kept)" : "");
+        pm_snprintf(race.low, sizeof race.low, "%s", race.had[top - 1] > race_best.final ? "OF YOUR BEST GAME"
+                    : race.had[top - 1] < race_best.final ? "YOUR BEST GAME" : "WITH YOUR BEST GAME");
+        if (free && race.had[free - 1] > race_best.final) {
+            race_best = race_run[free - 1];
+            race_save();
+            say("race your best: player %u's game is the new best game", free);
+        }
+    } else return;                                              /* a handicapped first game: nothing to say */
+    race_panel(RACE_END_MS, 1);
+}
+
+static void race_ball_begin(unsigned p, unsigned ball)
+{
+    race.p = p;
+    race.ball = ball;
+    if (p > race.players) race.players = p;
+    race.from = race.had[p - 1] = pm_score(p);
+    race.ms = ball <= race_run[p - 1].balls ? race_run[p - 1].b[ball - 1].ms : 0;
+    race_note(&race_run[p - 1], ball, race.ms, race.from);
+}
+
+static void race_begin(void)
+{
+    unsigned k;
+    for (k = 0; k < 4; k++) race_clear(&race_run[k]), race.had[k] = 0;
+    race.live = 1;
+    race.wait_new = race.no_said = 0;
+    race.players = race.helped = 0;
+    race.no = 0;
+    race.panel = 0;
+    race.type_ms = race.start_held = 0;
+    race.asked = 0;
+    race.began = pm_ms();
+    race.line[0] = 0;
+    race_ball_begin(1, 1);
+}
+
+/* four times a second: may this game race? What it was once, it stays */
+static void race_kind(void)
+{
+    const char *type = 0;
+    int seen = 0, rank = game_type_now(race.type_flag, race.type_name, race.n_types, &type, &seen);
+    if (rank > FEED_RANK_STANDARD) race.no = type && str_eq(type, "challenge") ? "it is a challenge game"
+                                             : "it is not a standard game";
+    else if (coop_game_now()) race.no = "it is a co-op game";
+    else if (msel_practice_now()) race.no = "it is a practice game";
+    if (hand.on && !hand.nopick && hand_switched_on() && hand.level[race.p]) race.helped |= 1u << race.p;
+    if (race.no && !race.no_said) {
+        race.no_said = 1;
+        race.panel = 0;
+        if (race.on) say("race your best: this game does not race - %s", race.no);
+    }
+}
+
+/* the game: who is up, on which ball, for how long, and when it is over */
+static void race_track(unsigned long now)
+{
+    unsigned p = pm_player(), ball = *(volatile unsigned char *)(unsigned long)(race.player_at + 1);
+    unsigned overs = race.overs, idle;
+    unsigned long step = race.last ? now - race.last : 0;
+    race.last = now;
+    if (race.start && prc_sw(race.start)) {
+        if (!race.start_down) race.start_down = now | 1;
+        else if (now - race.start_down >= RACE_HELD_MS) race.start_held = now | 1;
+    } else race.start_down = 0;
+    if (ball > 20) ball = 0;
+    idle = race_idle(p, data("mode_mask") ? *(volatile unsigned short *)(unsigned long)data("mode_mask") : 0,
+                     (unsigned)pm_port_value("mode_mask_busy", 0));
+    if (idle) {
+        p = 0;
+        if (!race.idle) race.idle = now | 1;
+        race.wait_new = 0;
+        race.np = 0;
+    } else {
+        race.idle = 0;
+        if (race.wait_new && ball && ball < race.ball) race.wait_new = 0;
+    }
+    if (overs != race.overs_seen) {
+        race.overs_seen = overs;
+        if (race.live) race_over("the game's game_over");
+    } else if (race.live && !race.over_named && race.idle && now - race.idle >= idle)
+        race_over("nobody is playing");
+    if (!p || !ball || race.wait_new) return;
+    if (!race.live) {
+        if (p == 1 && ball == 1 && pm_in_game()) race_begin();
+        return;
+    }
+    if (p != race.p || ball != race.ball || race_restarted(race.ball, p, ball, race.had[p - 1], pm_score(p))) {
+        if (p != race.np || ball != race.nball) { race.np = p; race.nball = ball; race.nsince = now; return; }
+        if (now - race.nsince < RACE_SETTLE_MS) return;
+        race.np = 0;
+        if (race_restarted(race.ball, p, ball, race.had[p - 1], pm_score(p))) {
+            race_drop("a new game began before it was over");
+            if (p == 1 && ball == 1) race_begin();
+            return;
+        }
+        race_ball_over(race.p, race.ball, race.ms, 1);
+        race_ball_begin(p, ball);
+        return;
+    }
+    race.np = 0;
+    if (!pm_in_game()) return;
+    {
+        uint64_t s = pm_score(p);
+        if (s != race.from && step < 1000) race.ms += (unsigned)step;
+        race.had[p - 1] = s;
+        race_note(&race_run[p - 1], ball, race.ms, s);
+    }
+    if (!race.type_ms || now - race.type_ms >= 250) {
+        race.type_ms = now | 1;
+        race_kind();
+    }
+}
+
+static int race_font_ready(void)
+{
+    const struct pm_mode *was = current;
+    if (race.state == 2) return 1;
+    if (race.state < 0) return 0;
+    current = &drawn_owner;
+    if (!race.set && pm_gfx_preload(race.gfx) != 1) {
+        race.set = pm_gfx_load(race.gfx);
+        race.font = race.set ? pm_gfx_font(race.set, "") : 0;
+        if (!race.font) {
+            say("race your best: nothing can be shown - its font %s could not be loaded", race.gfx);
+            race.state = -1;
+        }
+    }
+    if (race.state >= 0) race.state = race.set && pm_gfx_ready(race.set) ? 2 : 1;
+    current = was;
+    return race.state == 2;
+}
+
+static void race_publish(unsigned n_v, unsigned n_b)
+{
+    struct gfx_list *L = &race_list[race_back];
+    L->n_v = n_v;
+    L->n_b = n_b;
+    L->quads = (n_v - 6) / 6;
+    L->cover = 0;
+    L->stage_w = 1360;
+    L->stage_h = 768;
+    __sync_synchronize();
+    race_back = __sync_lock_test_and_set(&race_ready, race_back | GFX_FRESH) & 3u;
+}
+
+/* the line, or the panel `in` (0..1) of the way in. Words have a dark edge of a box behind them, never bare */
+static void race_draw(int panel, float in)
+{
+    const struct pm_mode *was = current;
+    unsigned n_v, n_b;
+    float w, v, x = RACE_X, y = RACE_Y;
+    current = &drawn_owner;
+    if (pm_gfx_begin()) {
+        if (panel) {
+            w = pm_gfx_text_width(race.font, race.big, 50.0f);
+            v = pm_gfx_text_width(race.font, race.top, 30.0f);
+            if (v > w) w = v;
+            v = pm_gfx_text_width(race.font, race.low, 30.0f);
+            if (v > w) w = v;
+            x -= (1.0f - in) * (w + 70.0f);
+            if (race.over_panel) y = RACE_OVER_Y;
+            pm_gfx_box(x, y, w + 46.0f, 148.0f, 0x000000u, 0.80f * in, 0);
+            pm_gfx_box(x, y, 8.0f, 148.0f, race.big_rgb, in, 1);
+            pm_gfx_text(race.font, race.top, x + 28.0f, y + 10.0f, 30.0f, PM_ALIGN_LEFT, RACE_WHITE, in, 2);
+            pm_gfx_text(race.font, race.big, x + 28.0f, y + 42.0f, 50.0f, PM_ALIGN_LEFT, race.big_rgb, in, 2);
+            pm_gfx_text(race.font, race.low, x + 28.0f, y + 102.0f, 30.0f, PM_ALIGN_LEFT, RACE_WHITE, in, 2);
+        } else {
+            w = pm_gfx_text_width(race.font, race.line, 32.0f);
+            pm_gfx_box(x, y, w + 36.0f, 46.0f, 0x000000u, 0.72f, 0);
+            pm_gfx_box(x, y, 6.0f, 46.0f, race.line_rgb, 1.0f, 1);
+            pm_gfx_text(race.font, race.line, x + 20.0f, y + 4.0f, 32.0f, PM_ALIGN_LEFT, race.line_rgb, 1.0f, 2);
+        }
+        gfx_open = 0;
+        n_v = gfx_emit(&race_list[race_back], &n_b);
+        race_publish(n_v, n_b);
+    }
+    current = was;
+}
+
+static void race_off_glass(void)
+{
+    if (race.sig) race_publish(6, 0);
+    race.sig = 0;
+}
+
+/* is something of ours, or a screen of the game's that wants the whole glass, where the words would go? */
+static int race_covered(void)
+{
+    return any_ours() || sg_owner || gfx_glass || pm_display_covered();
+}
+
+static void race_show(unsigned long now)
+{
+    unsigned sig;
+    float in;
+    if (gfx_open) return;                                       /* a mode's list being built: the next tick */
+    if (!race.on || (!race.live && !(race.panel && race.over_panel)) || (race.live && race.no)) {
+        race_off_glass();
+        return;
+    }
+    if (!race_font_ready()) return;
+    if (race.live && !race.have && !race.asked && race.p == 1 && race.ball == 1 && race.type_ms
+        && now - race.began >= 2000) {
+        race.asked = 1;                                         /* once a game */
+        pm_snprintf(race.top, sizeof race.top, "RACE YOUR BEST");
+        pm_snprintf(race.big, sizeof race.big, "THIS GAME");
+        pm_snprintf(race.low, sizeof race.low, "SETS YOUR BEST");
+        race.big_rgb = RACE_AHEAD;
+        race_panel(RACE_BALL_MS, 0);
+    }
+    if (race_covered() || (race.live && !pm_in_game())) {
+        if (race.panel && !race.shown && now - race.panel_at > RACE_WAIT_MS) race.panel = 0;
+        if (race.panel && race.shown && now - race.panel_at > race.panel_ms) race.panel = 0;
+        race_off_glass();
+        return;
+    }
+    if (race.panel) {
+        unsigned long gone;
+        if (!race.shown) race.shown = 1, race.panel_at = now;
+        gone = now - race.panel_at;
+        if (gone < race.panel_ms) {
+            in = gone < RACE_SLIDE_MS ? (float)gone / (float)RACE_SLIDE_MS
+                 : race.panel_ms - gone < RACE_SLIDE_MS ? (float)(race.panel_ms - gone) / (float)RACE_SLIDE_MS : 1.0f;
+            in = 1.0f - (1.0f - in) * (1.0f - in);              /* quick at first, then it settles */
+            sig = 2u + (unsigned)(in * 1000.0f);
+            if (sig != race.sig) race_draw(1, in);
+            race.sig = sig;
+            return;
+        }
+        race.panel = 0;
+        race.line[0] = 0;
+    }
+    if (!race.live || !race.have) { race_off_glass(); return; }
+    if (race.sig != 1 || now - race.line_ms >= RACE_LINE_MS) {
+        char was[64];
+        str_copy(was, sizeof was, race.line, sizeof was);
+        race.line_ms = now;
+        race.line_rgb = race_diff(race.line, sizeof race.line, race.had[race.p - 1],
+                                  race_best_at(&race_best, race.ball, race.ms), "LEVEL WITH YOUR BEST");
+        if (race.sig != 1 || !str_eq(was, race.line)) race_draw(0, 1.0f);
+        race.sig = 1;
+    }
+}
+
+static void race_tick(void)
+{
+    unsigned long now;
+    int on;
+    if (!race.armed) return;
+    now = pm_ms();
+    on = *(volatile const unsigned *)(unsigned long)race.row == 1u;
+    if (on != race.on) say("race your best: %s", on ? "On" : "Off");
+    race.on = on;
+    race_track(now);
+    race_show(now);
+}
+
+static void race_arm(void)
+{
+    static char raw[2048];
+    struct site *bus = site("hook_dispatch");
+    long n = -1, i, start = 0;
+    unsigned k;
+    int over = event_bus_id("game_over");
+    pm_addr row = 0;
+    for (k = 0; k < sizeof RACE_CFGS / sizeof RACE_CFGS[0] && n < 0; k++)
+        n = pm_read_file(RACE_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    raw[n] = 0;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            const char *l = raw + start, *p;
+            int ok = 0;
+            unsigned m = 0;
+            raw[i] = 0;
+            start = i + 1;
+            if (str_eq(l, "only")) race.only = 1;
+            else if (str_starts(l, "row ")) {
+                p = l + 4;
+                row = (pm_addr)number(&p, &ok);
+                row = ok && row ? setting_addr(row) : 0;
+            } else if (str_starts(l, "gfx ")) word(l + 4, race.gfx, sizeof race.gfx);
+            else if (str_starts(l, "title ")) {
+                for (p = l + 6; *p && m + 1 < sizeof race.title; p++)
+                    if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_') race.title[m++] = *p;
+                race.title[m] = 0;
+            } else if (str_starts(l, "players ")) {
+                p = l + 8;
+                race.player_at = (pm_addr)number(&p, &ok);
+                race.player_at = ok && race.player_at ? race.player_at + (pm_addr)game_base : 0;
+            } else if (str_starts(l, "start ")) {
+                p = l + 6;
+                race.start = (unsigned)number(&p, &ok);
+                if (!ok) race.start = 0;
+            } else if (str_starts(l, "type ") && race.n_types < FEED_TYPES) {
+                p = l + 5;
+                race.type_flag[race.n_types] = (unsigned)number(&p, &ok);
+                if (ok && word(p, race.type_name[race.n_types], sizeof race.type_name[0])
+                    && race.type_name[race.n_types][0]) race.n_types++;
+            }
+        }
+    if (!row || !maps_has(row, sizeof(unsigned), MAP_R)) {
+        say("race your best: no RACE YOUR BEST row - off");
+        return;
+    }
+    if (!race.player_at || !maps_has(race.player_at, 2, MAP_R) || !data("cur_player") || !race.gfx[0] || !race.title[0]) {
+        say("race your best: off - race.cfg does not say where this game keeps its ball, its font or its title");
+        return;
+    }
+    if (!fn("tick")) { say("race your best: off - the port has no tick"); return; }
+    if (over >= 0 && bus && bus->ok && hook(bus->addr, on_race_dispatch)) {
+        race.over_id = (unsigned)over;
+        race.over_named = 1;
+    }
+    pm_snprintf(race.path, sizeof race.path, "/dump/pad_race_best_%s", race.title);
+    race.row = row;
+    race.armed = 1;
+    race.on = -1;                                               /* the first tick says which */
+    say("race your best: armed - a game is over %s", race.over_named ? "at the game's game_over"
+        : "when the game says so, or nobody has been up for 3 s");
+    race_load();
 }
 
 /* ---- PAD-2015: drawn screens -------------------------------------------------------------------------------------

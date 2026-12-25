@@ -157,6 +157,11 @@ def _warm_start(mfr):
     return warm_start.offered(mfr)
 
 
+def _race_best(mfr):
+    from pinball_decryptor.plugins.stern import race_best
+    return race_best.offered(mfr)
+
+
 def _boot_steps(mfr):
     from pinball_decryptor.core import boot_steps
     return boot_steps.offered(mfr)
@@ -264,6 +269,7 @@ CORE_ROWS = [
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2, PAD-2381 Spike 3
+    ("Sharper picture in the emulator", lambda m: _on(m, "spike2")),         # PAD-2526
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
@@ -274,6 +280,7 @@ CORE_ROWS = [
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
     ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
     ("Quiet hours", _core("quiet_hours")),       # PAD-2339 Stern Spike 2, PAD-2415 Spike 3
+    ("Race your best", _race_best),              # PAD-2461 Stern Spike 2 first
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
@@ -314,6 +321,7 @@ CORE_ROWS = [
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3")),
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
+    ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it
 ]
 
 #: rows that belong to one platform by nature: (row, platforms it is for, why)
@@ -343,6 +351,7 @@ PORTS = {
     "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
+    "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],
@@ -354,7 +363,6 @@ NOT_YET = [("Room lights", ["Spike 3", "Spike 1", "SAM", "Whitestar"])]     # PA
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [
     ("Modes", _OTHERS, "PAD-2369", "some of the blocks of the Blocks editor"),
-    ("Practice mode", ["Spike 3"], "PAD-2379", "it is not on every title yet"),
     ("Play Statistics", ["Spike 2", "Spike 3"], "PAD-2394", "numbers for each player"),
     ("Share reel", _OTHERS + ["Pedretti", "Spike 3"], "PAD-2407", "a check on real games of these makers"),
     ("League night", _OTHERS + ["Spike 3"], "PAD-2412", "a check on real games of these makers"),

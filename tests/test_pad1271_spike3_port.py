@@ -183,7 +183,7 @@ PLAY_VALUES = {"magnet_proc", "right_gate_ctl", "right_gate_devoff", "right_gate
 
 
 def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
-    sites = {t[1]: t for t in _lines("site")}
+    sites = {t[1]: t for t in _lines("site") if not t[1].startswith("gmode_")}   # PAD-2379: its own modes
     assert set(sites) == {"tick", "hook_dispatch", "score_add", "switch_hit", "switch_hit2", "switch_edge",  # PAD-1322
                           "agent_header", "agent_begin",
                           "coop_player_change", "coop_add_player",                  # PAD-1326: co-op play
@@ -204,7 +204,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
     assert sites["tick"][2:] == ["0x00247940", "0xd2800001", "0x528006e0"]
     assert sites["hook_dispatch"][2] == "0x002274e0" and sites["hook_dispatch"][4] == "0x71033c1f"   # cmp w0, #0xcf
     assert sites["agent_header"][3] == "0xb40002a0"                                                 # cbz x0
-    data = {t[1]: t[2] for t in _lines("data")}
+    data = {t[1]: t[2] for t in _lines("data") if not t[1].startswith("gmode_")}
     assert data == {"cur_player": "0x006b1a1a", "scores": "0x007122c0", "score_mult": "0x006a7f30",
                     "mode_mask": "0x0079206c", "sound_channels": "0x00733340", "sound_requests": "0x006fd360",
                     "sound_request_count": "0x005a38c8",                         # the sound ones: PAD-1282
@@ -218,7 +218,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                     "sw_struct": "0x007477e0", "sw_blocks": "0x00747a78",              # PAD-1329: spare inputs
                     "attract_table": "0x006a45c0",                                  # PAD-1328
                     "plunger_device": "0x007497c0"}                                 # PAD-1673: the screen game
-    values = {t[1]: t[2] for t in _lines("value") if not t[1].startswith(("sound_", "countdown_"))
+    values = {t[1]: t[2] for t in _lines("value") if not t[1].startswith(("sound_", "countdown_", "gmode_", "shooter_lane_switch"))
               and t[1] not in LIGHT_VALUES and not t[1].startswith("show_secs_") and t[1] not in SCENE_VALUES
               and t[1] not in PLAY_VALUES and not t[1].startswith(("switch_", "challenge_", "attract_"))}   # PAD-1322 / 1327 / 1328
     assert values == {"start_menu_secs_at": "536", "mode_mask_busy": "0x210", "ball_end_event": "0x34",

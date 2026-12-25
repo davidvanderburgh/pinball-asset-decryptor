@@ -369,7 +369,7 @@ HELP_CONTENT = {
          "It opens where you left it; a double-click on the title bar puts it back.\n"
          "- Needs an image build, not a direct SD write."),
         ("Sounds on shots",
-         "Stern Spike 2. While one of the game's modes runs, a hit on a shot you pick "
+         "Stern Spike 2 and Spike 3. While one of the game's modes runs, a hit on a shot you pick "
          "plays a sound you pick: one of the game's own sounds (one it never plays, say) or a "
          "file of yours.\n\n"
          "- Right-click a sound > **Play on a shot in one of the game's modes…** opens the "
@@ -2263,6 +2263,15 @@ HELP_CONTENT = {
             "It goes by the machine's own clock and time zone. If the clock was never set, the machine plays at its "
             "normal volume.",
         ]),
+        ("Race your best (Stern Spike 2)", [
+            "**Race Your Best** shows how far ahead of or behind the machine's best game you are. Put it in the menu, then "
+            "Write. On the machine, set **RACE YOUR BEST** to On in the operator menu (it is Off by default).\n\n"
+            "The first game played with it On becomes the best game. In later games a small line on the screen compares you "
+            "with that game at the same ball and the same time into it. The result is shown larger at the end of each "
+            "ball and at game over. A better game, by any player, becomes the new best.\n\n"
+            "Only standard games count: not a challenge, a competition, co-op, teams or practice. A player with a "
+            "handicap can race the best game but does not replace it. The line is hidden while one of your modes is running.",
+        ]),
         ("The game's other pages", [
             "Below, **The game's other pages** shows the rest of the menu, read-only: nothing on them is changed.",
         ]),
@@ -3941,6 +3950,22 @@ HELP_CONTENT = {
          "is back.\n"
          "- The Visual Pinball tab's window layouts set this too, for the game's "
          "screen in a cabinet."),
+        ("Sharper picture",
+         "Draws a Spike 2 game's screen at 1080p or 4K instead of the machine's own "
+         "1360 x 768. It is on the **Game display** card, on Windows. Off by default, "
+         "and a change counts from the next Start.\n\n"
+         "- Lines, text and pictures get sharper by themselves.\n"
+         "- **Make sharper videos…** makes a bigger copy of every video on the card "
+         "with AI, on this computer's graphics card. It first says how many there are "
+         "and how much disk space they need. A whole card can take many hours.\n"
+         "- **Stop** keeps the finished videos, and the next run goes on from there.\n"
+         "- A video without a copy plays at its own size.\n"
+         "- It also works for VPX tables that run through this emulator.\n"
+         "- Your card is not changed. A real machine only plays videos at their own "
+         "size.\n"
+         "- 4K needs a fast graphics card. If the game stutters, pick 1080p.\n"
+         "- **Manage disk space** (⚙ settings menu) shows how much room the copies "
+         "take and can delete them."),
         ("Black game window",
          "On Windows the usual cause is a WSL that logs in as **root**: the renderer "
          "cannot reach WSLg's shared memory and draws nothing, while sound, switches "

@@ -1,7 +1,7 @@
 // Pieces the Replay a machine game cards share: the Stern Emulate tab's
 // (PAD-1786, emulate.js) and the Jersey Jack one's (PAD-1805, emulate_jjp.js).
 
-import { html, useEffect, useRef, cx } from "../core/ui.js";
+import { html, useEffect, useRef, useState, cx, call, Button, Field, Note, Progress, Select } from "../core/ui.js";
 
 export function clock(sec) {
   const s = Math.max(0, Math.round(sec || 0));
@@ -29,5 +29,49 @@ export function LogSide({ head, rows, mark, follow }) {
         <span class="dim">${(t / 1000).toFixed(1)}</span> ${text}</div>`)}
       ${(rows || []).length ? null : html`<div class="muted">Nothing logged.</div>`}
     </div>
+  </div>`;
+}
+
+function seconds(text) {
+  const m = /^\s*(?:(?:(\d+):)?(\d+):)?(\d+(?:\.\d+)?)\s*$/.exec(String(text || ""));
+  return m ? Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3]) : null;
+}
+
+// Save a video (PAD-2469, webui/emulate_clip.py): the best ball, the whole game, one ball or a part of the
+// picked game as one .mp4. ready: the card has all a replay needs; busy: a replay is on.
+export function ClipPart({ c, ns, ready, busy }) {
+  const cuts = c.cuts || [];
+  const [pick, setPick] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const key = pick === "part" || cuts.some((x) => x.key === pick) ? pick : (cuts[0] || {}).key || "part";
+  const cut = cuts.find((x) => x.key === key);
+  const a = cut ? cut.at : seconds(from), b = cut ? cut.at + cut.secs : seconds(to);
+  const good = a !== null && b !== null && b > a;
+  const mins = good ? Math.max(1, Math.round((c.boot + a / c.lead + (b - a) * 1.3) / 60)) : 0;
+  const working = c.state === "replay" || c.state === "draw";
+  const options = cuts.map((x) => ({ value: x.key, label: x.label })).concat([{ value: "part", label: "Part of the game" }]);
+  return html`<div class="stack mr-clip">
+    <strong>Save a video</strong>
+    <span class="small muted">Plays the game again out of sight and saves it as a video, with the game's screen, its playfield lights, the score and the sound.</span>
+    <div class="row wrap">
+      <${Select} sm value=${key} options=${options} disabled=${working} onChange=${setPick} />
+      ${cut ? null : html`<span class="small">From</span>
+        <${Field} sm width="64px" value=${from} placeholder="m:ss" disabled=${working} onChange=${setFrom} />
+        <span class="small">to</span>
+        <${Field} sm width="64px" value=${to} placeholder=${clock(c.length)} disabled=${working} onChange=${setTo} />`}
+      ${working ? html`<${Button} size="sm" onClick=${() => call(`${ns}.mreplay_clip_stop`)}
+          title="Stops without saving a video.">Stop<//>`
+        : html`<${Button} size="sm" kind="primary" icon="video" disabled=${!ready || busy || !good}
+          onClick=${() => call(`${ns}.mreplay_clip`, key, from, to)}>Save a video…<//>`}
+      ${good && !working ? html`<span class="small muted">Takes about ${mins} minute${mins === 1 ? "" : "s"}.</span>` : null}
+    </div>
+    ${working ? html`<${Progress} busy=${c.frac == null} pct=${(c.frac || 0) * 100} />` : null}
+    ${c.line ? html`<${Note} kind=${c.state === "failed" ? "warn" : c.state === "done" ? "ok" : ""}>${c.line}<//>` : null}
+    ${c.state === "done" && c.warn ? html`<${Note} kind="warn">${c.warn}<//>` : null}
+    ${c.state === "done" ? html`<div class="row">
+      <${Button} size="sm" kind="primary" icon="play" onClick=${() => call(`${ns}.mreplay_clip_open`)}>Open video<//>
+      <${Button} size="sm" onClick=${() => call(`${ns}.mreplay_clip_folder`)}>Show in folder<//>
+    </div>` : null}
   </div>`;
 }

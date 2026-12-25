@@ -35,7 +35,8 @@ CHANGED = {"coop_ball_msg": 1256, "comp_menu_frame_list_at": 440, "comp_menu_fra
            "comp_menu_index_msg": 1921, "comp_menu_end_msg": 1916, "attract_count": 192, "challenge_on_flag": 18,
            "challenge_menu_frame_list_at": 440, "challenge_menu_frame_cap": 12,
            "challenge_menu_frame_caption_msg": 1915, "challenge_menu_frame_name_msg": 1916,
-           "challenge_menu_caption": 1922}
+           "challenge_menu_caption": 1922,
+           "stock_rule_count": 78}                    # PAD-2379: 0.98 has one more mode of its own
 
 
 def _port(version):

@@ -518,7 +518,7 @@ _PR_WHY = (
     (("multiball", "multiball_until", "multiball_on", "auto_launch", "add_ball", "hold_ball"),
      "the game's own program runs its balls, so a mode cannot add, hold or serve one"),
     (("penalty",), "a mode can only add points"),
-    (("music", "music_files", "sound_files", "sound_channel", "sound_like", "music_like", "game_sounds",
+    (("music", "music_files", "sound_files", "sound_by_mode", "sound_channel", "sound_like", "music_like", "game_sounds",
       "music_duck"), "a mode plays the game's own sounds by number, with no sound files or music of its own"),
     (("setting", "competition", "practice", "saved_progress", "musicmode"),
      "the game's operator menu has no rows of PAD's, so the modes take title.cfg's values as written"),
@@ -650,12 +650,10 @@ def _coil(name, port, hold):
 #: screens that show the game's own pictures and videos and none of a mode's own -> why
 NO_MEDIA_SCREENS = {
     "unity_player": "its Unity player shows the game's own by name only",
-    # The Big Lebowski: PAD's runtime there (padmodes_dp.py) draws lines of text and nothing else
-    "dp_display_controller": "a mode there puts only text on the screen",
 }
-#: screens whose attract items take other files than a mode's.  The Big Lebowski (padmodes_dp.py, PAD-2358): a
+#: screens that take other files than their engine's.  The Big Lebowski (padmodes_dp.py, PAD-2358, PAD-2492): a
 #: picture through pygame, a clip in the game's own format, which the app makes
-ATTRACT_MEDIA = {"dp_display_controller": {"picture_file": ("png",), "video_file": ("cdmd",)}}
+SCREEN_MEDIA = {"dp_display_controller": {"picture_file": ("png",), "video_file": ("cdmd",)}}
 
 
 def media_exts(port, kind):
@@ -665,13 +663,14 @@ def media_exts(port, kind):
         return ()
     if engine(port or {}) == "pinheck":
         return ()
+    own = SCREEN_MEDIA.get((port or {}).get("screen")) or {}
+    if kind in own:
+        return own[kind]
     return MEDIA.get(engine(port or {}), MEDIA["unity"]).get(kind, ())
 
 
 def attract_exts(port):
     """{picture_file, video_file: endings} this title's runtime shows as an attract item (PAD-2136)."""
-    if (port or {}).get("screen") in ATTRACT_MEDIA:
-        return dict(ATTRACT_MEDIA[port["screen"]])
     return {k: media_exts(port, k) for k in ("picture_file", "video_file")} if port is not None else None
 
 

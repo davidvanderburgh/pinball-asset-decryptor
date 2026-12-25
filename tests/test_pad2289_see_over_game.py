@@ -140,17 +140,17 @@ def test_the_jersey_jack_part_is_built_once_by_the_command_itself(monkeypatch, t
         m.stage("d", "o", {}, "w.iso", lambda argv: (1, "x\nrefused: no key\n"))
 
 
-def test_the_big_lebowski_takes_a_sound_but_no_picture_or_clip():
-    """Its screen program draws a mode's text only: a file it would leave out is refused, not "playing now"."""
+def test_the_big_lebowski_takes_a_sound_a_picture_and_a_clip():
+    """PAD-2492: its screen draws a mode's picture and plays a clip in the game's own .cdmd format."""
     from pinball_decryptor.plugins import proc_modes
     cm = proc_modes.maker("dp")
     port = cm.mk().load_port("big_lebowski-1.15")
     maker = SOG._Proc("dp")
     assert maker.exts(port, "sound_file")
-    assert not maker.exts(port, "picture_file") and not maker.exts(port, "video_file")
-    why = cm.mk().ms().check_value("picture_file", "a.png", port)
-    assert "Big Lebowski" in why and "only text" in why
-    assert {"picture", "video", "picture_at", "video_at", "video_loop"} <= cm.screen_keys_out(port)
+    assert maker.exts(port, "picture_file") == ("png",)
+    assert maker.exts(port, "video_file") == ("cdmd",)
+    assert not cm.mk().ms().check_value("picture_file", "a.png", port)
+    assert not {"picture", "video", "picture_at", "video_at", "video_loop"} & cm.screen_keys_out(port)
 
 
 def test_dutch_pinball_asks_for_the_disk_image_first():

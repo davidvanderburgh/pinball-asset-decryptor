@@ -22,6 +22,7 @@ from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.pb import custom_modes as PM
 from . import emulate_pb_core as pbc
+from ..plugins import mode_sounds as MSND
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
 from .modes_places import places   # PAD-2367
@@ -122,6 +123,7 @@ class PbModesMixin(places("pb", lambda: PM)):
             st["video_place"] = PV.place(self._pb_label)
             st["video"] = self._pb_video_state() if st["kind"] == "video" else None
             st["title_cfg"] = dict(PM.read_title(self._pb_label))
+            st["music_modes"] = MSND.names_on_form(self)          # PAD-2492: sound_by_mode
             st["folder"] = PM.title_dir(self._pb_label)
             st["names"] = {k: PM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
                                                                            "coil_pulse", "coil_hold", "events",

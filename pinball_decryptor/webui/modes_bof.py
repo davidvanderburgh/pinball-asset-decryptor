@@ -22,6 +22,7 @@ from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.bof import custom_modes as BM
 from . import emulate_bof_core as bof
+from ..plugins import mode_sounds as MSND
 from . import modes_maker_views as MV
 from .modes_blockwatch import rig_helper
 from .modes_places import places   # PAD-2367
@@ -121,6 +122,7 @@ class BofModesMixin(places("bof", lambda: BM)):
             st["video_place"] = SV.place(self._bof_label)
             st["video"] = self._bof_video_state() if st["kind"] == "video" else None
             st["title_cfg"] = dict(BM.read_title(self._bof_label))
+            st["music_modes"] = MSND.names_on_form(self)          # PAD-2492: sound_by_mode
             st["folder"] = BM.title_dir(self._bof_label)
             st["names"] = {k: BM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
                                                                            "coil_pulse", "coil_hold", "events",

@@ -44,6 +44,8 @@ import traceback
 _HERE = os.path.dirname(os.path.abspath(__file__))
 #: above the game's modes (its own go up to a few thousand), below a video mode of padvm's (100000)
 PRIORITY = 90000
+#: the game draws its display this many times a second, a clip's frame each time (its files say no speed)
+CLIP_FPS = 30.0
 _state = {"pid": None, "pm": None, "rt": None, "failed": False, "proto": None, "main": None}
 
 
@@ -141,6 +143,14 @@ class DpGame(object):
 
     def __setattr__(self, name, value):
         setattr(self.main, name, value)
+
+    @property
+    def display_width(self):
+        return _display_size(self.main)[0]
+
+    @property
+    def display_height(self):
+        return _display_size(self.main)[1]
 
     def current_player(self):
         return self.main.current_player()
@@ -453,6 +463,81 @@ def _text_fonts(want):
     return out or names[:1]
 
 
+def _load_picture(path):
+    """A picture file as a true-colour surface (smoothscale takes nothing less)."""
+    import pygame
+    pic = pygame.image.load(path)
+    if pic.get_bitsize() < 24:
+        pic = pic.convert_alpha() if pygame.display.get_surface() else pic.convert(32)
+    return pic
+
+
+# PAD-2492: the parts of procgame.dmd that padmodes_proc.py draws a mode's pictures and clips with, over dp's layers.
+# dp scales a layer itself (scale_x, scale_y) and its frames are pygame surfaces.
+class DpFrame(object):
+    """A picture, with procgame's names; scaled once, before it is shown."""
+
+    def __init__(self, picture):
+        import pygame
+        self.width, self.height = picture.get_size()
+        # the game asks a full-screen picture for its alpha channel, and dies on one without
+        self.surface, self.layer = pygame.Surface((self.width, self.height), pygame.SRCALPHA, 32), None
+        self.surface.blit(picture, (0, 0))
+
+    def scale(self, _new, w, h):
+        import pygame
+        self.surface = pygame.transform.smoothscale(self.surface, (int(w), int(h)))
+        self.width, self.height = int(w), int(h)
+        if self.layer is not None:
+            self.layer.frame = self.surface
+
+
+class DpAnimation(object):
+    """procgame's Animation, for the one thing asked of it: a picture file as its first frame."""
+
+    def load(self, path):
+        self.frames = [DpFrame(_load_picture(path))]
+        return self
+
+
+class DpDmd(object):
+    Animation = DpAnimation
+
+    @staticmethod
+    def FrameLayer(opaque=False, frame=None):
+        import dp
+        frame.layer = dp.FrameLayer(opaque, frame.surface)
+        return frame.layer
+
+    @staticmethod
+    def GroupedLayer(w, h, layers=None, opaque=False):
+        import dp
+        g = dp.GroupedLayer(w, h, list(layers or ()))
+        g.opaque = opaque
+        return g
+
+    @staticmethod
+    def MovieLayer(opaque=False, hold=True, repeat=False, movie_file_path=""):
+        import dp
+        anim = dp.Animation().load(movie_file_path)
+        v = dp.AnimatedLayer(anim)
+        v.hold, v.repeat = hold and not repeat, repeat
+        v.reset_last_frame()            # the constructor leaves it at 0: one frame, then black for good
+        v.get_width, v.get_height = (lambda: anim.width), (lambda: anim.height)
+        return v
+
+    @staticmethod
+    def fit_layer(v, w, h):
+        a = v.animation
+        v.scale_x, v.scale_y = float(w) / a.width, float(h) / a.height
+        return v
+
+    @staticmethod
+    def movie_secs(path):
+        import dp
+        return len(dp.Animation().load(path).frames) / CLIP_FPS
+
+
 def make_attract(g, at):
     """The Attract tab's items over dp's Mode, drawn as dp layers."""
     pm = _pm()
@@ -489,12 +574,10 @@ def make_attract(g, at):
                 self.clip = top
                 layers.append(top)
             else:
-                pic = pygame.image.load(path)
+                pic = _load_picture(path)
                 pw, ph = pic.get_size()
                 k = min(float(w) / pw, float(h) / ph)
                 size = max(1, int(round(pw * k))), max(1, int(round(ph * k)))
-                if pic.get_bitsize() < 24:                      # smoothscale takes true colour only
-                    pic = pic.convert_alpha() if pygame.display.get_surface() else pic.convert(32)
                 black.blit(pygame.transform.smoothscale(pic, size), ((w - size[0]) // 2, (h - size[1]) // 2))
             layer = dp.GroupedLayer(w, h, layers)
             layer.opaque = True
@@ -525,7 +608,7 @@ def make_runtime(game, modes, title, port=""):
 
     class DpRuntime(pm._runtime_class(_base())):
         def __init__(self, *a, **k):
-            self.dp_panel = None
+            self.dp_panel = self.dp_group = None
             super(DpRuntime, self).__init__(*a, **k)
 
         def mode_started(self):
@@ -536,10 +619,32 @@ def make_runtime(game, modes, title, port=""):
 
         def pad_draw(self, timer_only=False):
             try:
-                self.layer = dp_panel(self)
+                self.layer = self.dp_layer()
             except Exception:
                 log("panel failed: %s" % traceback.format_exc())
                 self.layer = None
+
+        def dp_layer(self):
+            """What of ours is on the display now (PAD-2492: pictures and clips too), or None.  The same layers are the
+            same group, as a new one each time would have to be composed again."""
+            m = self.shown
+            up = m is not None and m["running"]
+            if up:
+                parts = list(m.get("media_layers") or ()) + [dp_panel(self)]
+            elif self.end_clip is not None:
+                parts = [self.end_clip[1]]
+            else:
+                dp_panel(self)
+                board = self.pad_board_up()
+                parts = [self.pad_board_layer(board)] if board is not None else []
+            parts = [p for p in parts if p is not None]
+            if len(parts) < 2:
+                self.dp_group = None
+                return parts[0] if parts else None
+            if self.dp_group is None or self.dp_group[0] != parts:
+                w, h = _display_size(_state["main"])
+                self.dp_group = (parts, DpDmd.GroupedLayer(w, h, parts))
+            return self.dp_group[1]
 
         def pr_flippers_on(self):
             """Nothing: the game turns its flippers on itself as a ball starts, and leaves them as they are when a
@@ -566,6 +671,7 @@ def _join(main):
     _state["main"] = main
     g = DpGame(main)
     pm._state["game"] = g
+    pm.AV.USE = DpDmd                               # PAD-2492
     modes, title = pm.load_modes(g, pm.MODE_DIR)
     try:
         _stock(g, main)
@@ -694,7 +800,9 @@ def make_page(g):
                 y, h = 21 + 77 * i / n, 77 / n * 0.92
                 texts += [((">%d." if i == lit else "%d.") % (i + 1), look["font_value"], (2, y, 14, h)),
                           (who, look["font_value"], (18, y, 26, h)), (pm.commas(total), look["font_value"], (46, y, 52, h))]
-            self.layer = dp_boxes(self, pm.place(look, "panel_at"), texts)
+            self.layer = self.pad_under(dp_boxes(self, pm.place(look, "panel_at"), texts), t["m"].get("dir") or
+                                        pm.TYPES["dir"], t["m"]["cfg"].get("score_table_picture"),
+                                        t["m"]["cfg"].get("score_table_picture_at"))
 
         def pad_clear(self):
             self.layer = None

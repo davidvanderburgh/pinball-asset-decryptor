@@ -293,6 +293,40 @@ function Lines({ k, kind, value }) {
     onBlur=${(e) => { if (e.target.value !== (value || "")) set(k, e.target.value); }}>${value || ""}</textarea>`;
 }
 
+// sound_by_mode (PAD-2492): <music mode> <which sound> <sound or file>, one a line; music mode 1 is the rows above
+const BY_MODE = [["sound_start", "Start sound"], ["sound_shot", "Shot sound"], ["sound_complete", "Completed sound"],
+  ["sound_end", "End sound"], ["music", "Music"]];
+function ByMode({ k, value, j, have }) {
+  const names = j.names || {}, modes = j.music_modes || [];
+  const saved = (value || "").split("\n").map((l) => { const w = words(l); return [w[0] || "", w[1] || "", w.slice(2).join(" ")]; }).filter((r) => r[0]);
+  const [fresh, setFresh] = useState(null);        // the row being added: a line needs its sound before it counts
+  useEffect(() => setFresh(null), [j.open]);
+  const save = (rows) => set(k, rows.map((r) => r.join(" ")).join("\n"));
+  const put = (i, r) => {
+    if (i < saved.length) { save(r ? saved.map((x, n) => (n === i ? r : x)) : saved.filter((_x, n) => n !== i)); return; }
+    if (r && r[2]) { setFresh(null); save(saved.concat([r])); } else setFresh(r);
+  };
+  const top = Math.max(modes.length, 2, ...saved.map((r) => parseInt(r[0], 10) || 0));
+  const modeOpts = Array.from({ length: top - 1 }, (_x, n) => ({ value: String(n + 2), label: modes[n + 1] || "Music mode " + (n + 2) }));
+  const add = () => {
+    const taken = new Set(saved.map((r) => r[0] + " " + r[1]));
+    for (const m of modeOpts) for (const [s] of BY_MODE) if (!taken.has(m.value + " " + s)) { setFresh([m.value, s, ""]); return; }
+  };
+  return html`<div class="col jjpm-bymode" style="gap:6px">
+    ${saved.concat(fresh ? [fresh] : []).map((r, i) => html`<div class="row wrap jjpm-parts" key=${i}>
+      <${Select} sm value=${r[0]} options=${modeOpts} onChange=${(v) => put(i, [v, r[1], r[2]])} />
+      <${Select} sm value=${r[1]} options=${BY_MODE.map(([v, label]) => ({ value: v, label }))}
+        onChange=${(v) => put(i, [r[0], v, v === "music" && !(names.sound_file || []).includes(r[2]) ? "" : r[2]])} />
+      <${NamePick} k=${k} value=${r[2]} names=${r[1] === "music" ? names.sound_file : names.sound_or_file} sound have=${have}
+        title=${r[1] === "music" ? "The sound files of yours in this game's mode folder" : "The game's sounds, or a sound file of yours in this game's mode folder"}
+        onSet=${(v) => put(i, v ? [r[0], r[1], v] : null)} />
+      ${r[2] ? null : html`<button type="button" class="jjpm-x" ...${tip("Take it out")} onClick=${() => put(i, null)}>×</button>`}
+    </div>`)}
+    <div><${Button} size="xs" disabled=${!!fresh || saved.length >= 16} title="Give this mode another sound or song in one of your music modes. The rows above play in every other one."
+      onClick=${add}>Add a sound<//></div>
+  </div>`;
+}
+
 // one key of a mode (or of title.cfg: prefix "title:")
 function Row({ k, prefix = "", meta, value, j, have }) {
   // an empty key of a mode takes Every mode of this game's value, else the runtime's default
@@ -302,7 +336,11 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   const names = j.names || {};
   let input;
   if (BALL_COIL.has(m.kind)) input = html`<${BallCoil} k=${key} kind=${m.kind} value=${value} j=${j} />`;
-  else if (LINES[m.kind]) input = html`<${Lines} k=${key} kind=${m.kind} value=${value} />`;
+  else if (m.kind === "sound_by_mode") {
+    // only a project with music modes of its own has another one to give a sound to
+    if (!value && (j.music_modes || []).length < 2) return null;
+    input = html`<${ByMode} k=${key} value=${value} j=${j} have=${have} />`;
+  } else if (LINES[m.kind]) input = html`<${Lines} k=${key} kind=${m.kind} value=${value} />`;
   else if (m.kind === "switches") input = html`<${NamePick} k=${key} value=${value} names=${names.switches} multi title="The game's switches" />`;
   else if (m.kind === "lamps") input = html`<${NamePick} k=${key} value=${value} names=${names.lamps} multi title="The game's lamps (lp_) and lamp groups (ls_)" />`;
   else if (m.kind === "events") input = html`<${NamePick} k=${key} value=${value} names=${names.events || []} multi title="The game's own events (its hook lists)" />`;
@@ -532,7 +570,7 @@ function ModeList({ j, onNew }) {
 }
 
 // PAD-1515: the places the layout editor sets are not form rows: the editor shows their numbers
-const MODE_PLACES = new Set(["panel", "panel_at", "title_at", "value_at", "timer_at", "picture_at", "video_at", "progress_at"]);
+const MODE_PLACES = new Set(["panel", "panel_at", "title_at", "value_at", "timer_at", "picture_at", "video_at", "video_end_at", "progress_at"]);
 const TITLE_PLACES = new Set(["panel", "panel_at", "title_at", "value_at", "timer_at", "game_type_at", "game_type_picture_at",
   "game_type_title_at", "game_type_lines_at", "game_type_hint_at", "screen_move", "screen_hide"]);
 

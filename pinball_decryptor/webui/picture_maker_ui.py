@@ -1,0 +1,282 @@
+"""The Replace Images tab's "Make a picture" window (PAD-2463).
+
+One go runs at a time.  It belongs to the project and the slot it was started
+on, not to the window: closing the window leaves it running, and the button
+opens it again with what it made.  :mod:`core.picture_maker` does the work."""
+
+import os
+import random
+import shutil
+import tempfile
+import threading
+
+from . import compat
+from ..core import pad_temp
+from .rpc import rpc
+
+_CLOSED = {"open": False}
+TITLE = "Make a picture"
+
+
+def _left(seconds):
+    if seconds is None:
+        return ""
+    if seconds < 50:
+        return "less than a minute left"
+    return "about %d min left" % max(1, round(seconds / 60))
+
+
+class PictureMakerMixin:
+    """State: the ``mkpic`` key.  ``state`` is ask, work or error; ``pics``
+    are the pictures made for the slot so far."""
+
+    _mp_job = None              # {"stop", "thread"} while one runs
+    _mp_now = None              # what the window is for: {"rel", "project", "size", "orig", "pics"}
+    _mp_dir = None              # where the offered pictures are
+
+    def _mp_set(self, **kw):
+        self.set(mkpic=dict(self.get("mkpic") or _CLOSED, **kw))
+
+    def _mp_offered(self, rel):
+        """Whether *rel* is one picture whose size is known."""
+        slot = self._by_rel.get(rel) if rel else None
+        if slot is None or isinstance(self._assignments.get(rel),
+                                      (list, tuple, dict)):
+            return False
+        return not slot.probed or bool(slot.info and slot.info.width)
+
+    def _mp_same(self, now, rel):
+        return bool(now) and now["rel"] == rel \
+            and self._norm_dir(now["project"]) == self._norm_dir(self._scan_dir)
+
+    @staticmethod
+    def _norm_dir(path):
+        return os.path.normcase(os.path.abspath(path)) if path else ""
+
+    @rpc
+    def mp_open(self, rel):
+        from ..core import picture_maker
+        from ..core.image import open_picture
+        now = self._mp_now
+        if self._mp_job or self._mp_same(now, rel):
+            if not self._mp_job:
+                self._mp_set(**self._mp_engine())
+            self._mp_set(open=True)         # the one at work, whoever asks
+            return True
+        if not self._mp_offered(rel):
+            return False
+        if self._is_waiting(rel):           # PAD-2280: half a file or none
+            compat.messagebox.showinfo(
+                TITLE, "Extract has not reached this picture yet. Try again "
+                "once its row fills in.")
+            return False
+        if not self._set_takes(rel, self._image_set()):
+            return False
+        orig = self._pixel_orig_path(rel)
+        try:
+            with open_picture(orig) as im:
+                size = im.size
+        except Exception as e:                      # noqa: BLE001 - said to the user
+            compat.messagebox.showinfo(
+                TITLE, "This slot's own picture could not be read: %s" % e)
+            return False
+        self._mp_clear()
+        cut = picture_maker.see_through(orig)
+        self._mp_now = {"rel": rel, "project": self._scan_dir, "size": size,
+                        "orig": orig if cut else None, "pics": []}
+        why = picture_maker.problem()
+        self.set(mkpic={
+            "open": True, "state": "error" if why else "ask", "error": why,
+            "blocked": bool(why), "name": os.path.basename(rel),
+            "w": size[0], "h": size[1], "cut": cut, "text": "",
+            **self._mp_engine(),
+            "said": "", "left": "", "pct": 0, "stopping": False, "pics": [],
+            "coming": 0})
+        return True
+
+    @classmethod
+    def _mp_engine(cls):
+        """What does the work: the graphics card or the processor, how many
+        pictures it makes, and what there is to download first."""
+        from ..core import picture_maker
+        how = picture_maker.engine()
+        return {"card": how is picture_maker.CARD, "count": how.count,
+                "given_up": picture_maker.card_given_up(),
+                "size": cls._mp_download()}
+
+    @rpc
+    def mp_card_again(self):
+        """Give a card that failed before another try."""
+        from ..core import picture_maker
+        if self._mp_job or not self._mp_now:
+            return False
+        picture_maker.try_card_again()
+        self._mp_set(state="ask", error="", **self._mp_engine())
+        return True
+
+    @staticmethod
+    def _mp_download():
+        from ..core import picture_maker
+        n = picture_maker.download_size()
+        return "%.1f GB" % (n / 1e9) if n >= 1e9 \
+            else "%d MB" % max(1, round(n / 1e6)) if n else ""
+
+    @rpc
+    def mp_start(self, text):
+        """Download what is missing, then paint the description *text*."""
+        from ..core import picture_maker as maker
+        now = self._mp_now
+        text = " ".join(str(text or "").split())
+        if self._mp_job or not now or (self.get("mkpic") or {}).get("blocked"):
+            return False
+        why = maker.refusal(text) if text else "Describe the picture first."
+        if why:
+            self._mp_set(state="error", error=why, text=text)
+            return False
+        job = self._mp_job = {"stop": threading.Event(), "had": len(now["pics"])}
+        name = os.path.basename(now["rel"])
+        job["count"] = maker.engine().count
+        self._mp_set(state="work", error="", text=text, pct=0, left="",
+                     stopping=False, said="Getting ready…",
+                     coming=job["count"])
+        self.log("Making %d pictures for %s: %s" % (job["count"], name, text),
+                 "info")
+
+        def _say(said, share, left=""):
+            pct = max(0, min(100, int(share * 100)))
+            if job.get("said") != (said, pct, left):
+                job["said"] = (said, pct, left)
+                self.ctx.loop.post(lambda: self._mp_job is job and self._mp_set(
+                    said=said, pct=pct, left=left))
+
+        def _fetched(done, total):
+            _say("Downloading the picture maker: %.1f of %.1f GB"
+                 % (done / 1e9, total / 1e9), done / total)
+
+        def _picture(_n, path, cut):
+            self.ctx.loop.post(lambda: self._mp_add(job, now, path, cut))
+            job["made"] = job.get("made", 0) + 1
+
+        def _painting(share, left):
+            _say("Painting picture %d of %d"
+                 % (min(job["count"], job.get("made", 0) + 1), job["count"])
+                 if share or left is not None else "Getting ready…",
+                 share, _left(left))
+
+        def _work():
+            err = None
+            try:
+                files = maker.ensure(_fetched, job["stop"].is_set,
+                                     self._mp_log)
+                how = maker.CARD if files.card else maker.PROCESSOR
+                if how.count != job["count"]:       # the card cannot do it
+                    job["count"] = how.count
+                    self.ctx.loop.post(lambda: self._mp_job is job
+                                       and self._mp_set(coming=how.count))
+                _say("Opening the picture maker…", 0)
+                self._mp_log("The %s paints."
+                             % ("graphics card, %s," % files.card[1]
+                                if files.card else "processor"))
+                if self._mp_dir is None:
+                    self._mp_dir = pad_temp.mkdtemp(prefix="pad-made-")
+                folder = tempfile.mkdtemp(dir=self._mp_dir)
+                maker.make(text, now["size"], folder, files,
+                           random.randrange(1 << 31), outline=now["orig"],
+                           on_picture=_picture, progress=_painting,
+                           cancel=job["stop"].is_set)
+            except maker.Cancelled:
+                pass
+            except Exception as e:                  # noqa: BLE001 - said in the window
+                err = str(e) or type(e).__name__
+            self.ctx.loop.post(lambda: self._mp_end(job, now, err))
+        job["thread"] = threading.Thread(target=_work, daemon=True,
+                                         name="pad-make-picture")
+        job["thread"].start()
+        return True
+
+    def _mp_log(self, text, level="info"):
+        self.ctx.loop.post(lambda: self.log(text, level))
+
+    def _mp_add(self, job, now, path, cut):
+        if self._mp_job is not job:
+            return
+        text = (self.get("mkpic") or {}).get("text") or ""
+        now["pics"].append({"path": path, "cut": cut, "text": text})
+        self._mp_set(pics=[{"path": p["path"], "cut": p["cut"] or ""}
+                           for p in now["pics"]],
+                     coming=max(0, self.get("mkpic")["coming"] - 1))
+
+    def _mp_end(self, job, now, err):
+        if self._mp_job is not job:
+            return
+        self._mp_job = None
+        name = os.path.basename(now["rel"])
+        made = len(now["pics"]) - job["had"]
+        self._mp_set(state="error" if err else "ask", error=err or "",
+                     coming=0, stopping=False, pct=0, said="", left="",
+                     **self._mp_engine())
+        if err:
+            self.log("Making pictures for %s: %s" % (name, err), "error")
+        elif job["stop"].is_set():
+            self.log("Stopped making pictures for %s." % name, "info")
+        else:
+            self.log("Made %d pictures for %s. Pick one in the Make a picture "
+                     "window." % (made, name), "success")
+
+    @rpc
+    def mp_cancel(self):
+        if not self._mp_job:
+            return False
+        self._mp_job["stop"].set()
+        self._mp_set(stopping=True)
+        return True
+
+    @rpc
+    def mp_close(self):
+        """The window closes; a go at work carries on, and what was made is
+        there when it opens again."""
+        self._mp_set(open=False)
+        return True
+
+    @rpc
+    def mp_use(self, index, cut=False):
+        """Make picture *index* the replacement of the slot the window is
+        for; *cut* takes the one with the original's outline."""
+        from ..core import picture_maker
+        now = self._mp_now
+        if not now or not isinstance(index, int) \
+                or not 0 <= index < len(now["pics"]):
+            return False
+        rel, pic = now["rel"], now["pics"][index]
+        if not self._mp_same(now, rel) or rel not in self._by_rel:
+            compat.messagebox.showinfo(
+                TITLE, "The project this picture was made for is no longer "
+                "open. Open it again to use the picture.")
+            return False
+        n = self._image_set()
+        if not self._set_takes(rel, n):
+            return False
+        try:
+            path = picture_maker.keep((cut and pic["cut"]) or pic["path"],
+                                      now["project"], pic["text"])
+        except OSError as e:
+            compat.messagebox.showerror(
+                TITLE, "The picture could not be saved: %s" % e)
+            return False
+        self.assign(rel, path)
+        self._mp_set(open=False)
+        return True
+
+    def _mp_clear(self):
+        """The offered pictures go."""
+        self._mp_now = None
+        folder, self._mp_dir = self._mp_dir, None
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def _mp_quit(self):
+        job = self._mp_job
+        if job:
+            job["stop"].set()
+            job["thread"].join(3)
+        self._mp_clear()

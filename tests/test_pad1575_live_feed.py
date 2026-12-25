@@ -233,7 +233,7 @@ def test_the_bus_events_and_the_modes_it_follows():
 def test_every_event_the_contract_names_is_sent():
     from pinball_decryptor.plugins.stern import score_feed as SF
     src = RUNTIME.read_text(encoding="utf-8")
-    sent = set(re.findall(r'live_emit(?:_as)?\("([a-z_]+)"', _section(src)))
+    sent = set(re.findall(r'live_emit(?:_as)?\("([a-z_]+)"', src))      # the jackpot's is in on_feed_tick (PAD-2465)
     assert sent == {n for n, _ in SF.LIVE_EVENTS}
 
 

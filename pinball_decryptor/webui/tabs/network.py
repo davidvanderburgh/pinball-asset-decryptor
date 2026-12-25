@@ -20,6 +20,7 @@ import time
 
 from .base import TabService, rpc
 from .network_boards import BoardsCard
+from .network_lights import LightsPage
 from .. import compat
 from ..phone_host import PhoneHost
 from ...core import card_extras, pad_ssh_key, remote_buttons, ssh_card, wifi_card
@@ -76,7 +77,7 @@ NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey J
 
 #: PAD-2273: the tab's pages, listed under it in the left menu as Play options' are: key, label, icon. Which of them
 #: a maker has is :meth:`NetworkTab._subs`; static/js/tabs/network.js draws them.
-SUBS = (('feed', 'Score feed', 'upload'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
+SUBS = (('feed', 'Score feed', 'upload'), ('lights', 'Room lights', 'bulb'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
         ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'),
         ('league', 'League night', 'trophy'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
@@ -246,7 +247,7 @@ def _careful_note(count):
             "more slowly, at the %d addresses that didn't answer (%s)..." % (count, when))
 
 
-class NetworkTab(BoardsCard, TabService):
+class NetworkTab(BoardsCard, LightsPage, TabService):
     ns = 'network'
     key = 'Network'
     label = 'Network'
@@ -264,6 +265,7 @@ class NetworkTab(BoardsCard, TabService):
                  cards=[], cards_state='', card='', setup_busy=False, setup_note='', setup_kind='', setup_pct=0,
                  scanning=False, scan_pct=0, scan_note='', scan_kind='', found=[],
                  machine_game=_game_name(pad_ssh_key.machine()['game']), machines=_machines_state())
+        self.set(lights=None, lights_busy='')                   # PAD-2465
         self._card_seq = 0
         self._scan_cancel = False
         self._found = {}
@@ -394,6 +396,11 @@ class NetworkTab(BoardsCard, TabService):
                 row['on'] = feed and bool(st('feed_on') or co_op or (self.get('boards') or {}).get('joined'))
                 if by_modes:
                     row['note'] = ''
+            elif key == 'lights':                           # PAD-2465
+                lights = self.get('lights')
+                if not lights:
+                    continue
+                row['on'] = bool(lights['on'] and lights['lights'] and not lights['missing'])
             elif key == 'wifi':
                 if not wifi_card.offered(self.mfr):
                     continue
@@ -465,6 +472,7 @@ class NetworkTab(BoardsCard, TabService):
             self._publish_feed()
             self._publish_online(project)                   # PAD-1479
             self._publish_boards()                          # PAD-2293
+            self._publish_lights()                          # PAD-2465
         info = self._inspect()
         # PAD-1531: the key box starts empty for a project that never saved one, never with the card's own keys:
         # those may be another person's computer (an image they built with remote access on), and the first tick
@@ -587,6 +595,7 @@ class NetworkTab(BoardsCard, TabService):
             self._publish_feed()
             self._publish_online(project)
             self._publish_boards()
+            self._publish_lights()
             self._publish_subs()
 
     def _title_online(self):

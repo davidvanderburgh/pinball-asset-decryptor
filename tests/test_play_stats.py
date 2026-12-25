@@ -309,6 +309,7 @@ def test_names_the_owner_gives(store):
 def test_a_name_typed_on_the_phone_is_who_played(store):
     """PAD-2467: a typed name is a person as it is, with initials of its own in every other game too; initials that went
     with two people's names are nobody's."""
+    up = lambda ms, p: rec(ms, F.MARK, F.MARK_PLAYER_UP, p, 0, ms)              # noqa: E731
     store(head() + game(1000, who(1010, 1, F.PLAYER_NAME, 'Ann') + up(1020, 1) + hit(MADE, 5000) + up(20000, 2)
                         + who(20010, 2, F.PLAYER_NAME, 'Zo\u00eb') + hit(MADE, 25000), hi=61000)
           + who(65000, 1, F.PLAYER_INITIALS, 'aqz') + who(66000, 2, F.PLAYER_INITIALS, 'zoe'))

@@ -7933,6 +7933,25 @@ panel showed them, both marker ids in player order; game 2 with the server down:
 apart, dropped, and the machine played on; game 3, server back: posted as game_number 3.
 Elvira 3 1.13 (its port names no game_over), one player, three balls: after the last drain nothing was pressed, and 30 s later `game 1 over (play stopped with no new ball)` posted 2,269,300, the score the game's own end-of-game screen showed; one report, none between balls. An earlier run whose job pressed Start inside the 30 s sent the finished game's 500,100 at the next game's first ball (`the next game started`).
 
+### Room lights (PAD-2465)
+
+The Network tab's **Room lights** page puts these lines in `scorefeed.cfg`, and they work with no `feed` line. The
+machine tells the lights itself (`room_lights.h`), at most 4 of them:
+
+    light <n> <wled|post> http://<a.b.c.d>[:port]/<path>
+    look <n> <over|playing|multiball|jackpot|tilt|save|normal> <ms> <JSON>
+    jackpot audit <id> [<id> ...]
+    jackpot text [!]
+
+A `wled` light is read before the game's first look and put back from that at the end. A `post` light (Home Assistant's
+webhook) is told to remember itself. Nothing is queued: each tick asks what a light should show now, so a lost post
+never leaves a room dark. One non-blocking socket per light, one step a tick.
+
+**A jackpot** is on no game's event bus. The build writes the ids of the game's own audits that count one (their names
+hold JACKPOT), and for a game with none it follows the words on the screen (`rl_jackpot_words`: "JACKPOT!" with
+`text !`, a line ending in JACKPOT with `text`; "JACKPOT +100,000" is a growing jackpot, not one scored). Sword of Rage
+has neither. The live feed sends the same moment as `jackpot`.
+
 ### Live events during a game (PAD-1575)
 
 David (idea 9): "a live event feed for streaming ... score, ball and mode events over the network to an OBS overlay or

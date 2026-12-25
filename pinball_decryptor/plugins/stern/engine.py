@@ -10088,8 +10088,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     comp_prof = _comp_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     _comp_on = comp_prof is not None
     # PAD-1204: the score feed - scorefeed.cfg beside the runtime (the modes' delivery)
-    feed_prof, feed_url = _feed_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
-    _feed_on = bool(feed_url)
+    feed_prof, feed_url, feed_lights = _feed_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
+    _feed_on = bool(feed_url or feed_lights)
     # PAD-1280: the owner's records on the game's high scores - records.cfg beside the runtime (the modes' delivery)
     rec_prof, rec_list = _records_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     _rec_on = bool(rec_list)
@@ -10137,7 +10137,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # whether they go on)
         acc_prof, acc_preset, _acc_spoken, _acc_captions, _acc_on = None, "", False, False, False
         cabs_prof, cabs_shows, _cabs_on = None, [], False
-        feed_prof, feed_url, _feed_on = None, "", False
+        if feed_lights:     # PAD-2465
+            log("Room lights: left out of this build: they are for Spike 2 games for now.", "warning")
+        feed_prof, feed_url, feed_lights, _feed_on = None, "", None, False
         stime_lines, stime_prof, _stime_on = [], None, False
         rec_prof, rec_list, _rec_on = None, [], False
 
@@ -11672,6 +11674,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # parity: dispatch, Spike 3's quiet hours row is written by spike3_write
         quiet_menu = (_quiet_hours_job(reader, cancel, log)
                       if not _is_spike3(disk_f) and _SvM_f.QUIET_KEY in _SvM_f.on_keys(assets_dir) else None)
+        # PAD-2461: RACE YOUR BEST, when ticked and the game's scores and ball can be read
+        # parity: PAD-2461 ships on Spike 2 first; Spike 3's ball in play is not read yet
+        race_menu = (_race_best_job(reader, assets_dir, cancel, log)
+                     if not _is_spike3(disk_f) and _SvM_f.RACE_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked
         # parity: dispatch, Spike 3 mode select row is written by spike3_write
         msel_menu = (_ModeSelectMenu(log) if not _is_spike3(disk_f) and _SvM_f.MSEL_KEY in _SvM_f.on_keys(assets_dir)
@@ -11698,7 +11704,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           saved_menu,
                                                                           video_menu, bidle_menu, *battle_menus,
                                                                           flip_menu, show_menu,
-                                                                          timer_menu, hist_menu, quiet_menu, msel_menu, psave_menu, pidle_menu)
+                                                                          timer_menu, hist_menu, quiet_menu, race_menu, msel_menu, psave_menu, pidle_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
                     online_menu = _ph
@@ -11722,7 +11728,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                               diff_menu, hand_menu,
                                               theme_menu, image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
                                               cvd_menu, spk_menu, cap_menu, *look_menus, flip_menu,
-                                              show_menu, timer_menu, online_menu, hist_menu, quiet_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
+                                              show_menu, timer_menu, online_menu, hist_menu, quiet_menu, race_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *smenu_menus, *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
@@ -11743,6 +11749,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         flip_cfg = ""
         hist_cfg = ""
         quiet_cfg = ""                          # PAD-2339: QUIET HOURS' quiet.cfg
+        race_cfg = ""                           # PAD-2461: RACE YOUR BEST's race.cfg
         smenu_cfg = ""                          # Simon (2026-12-14): the start menu's startmenu.cfg
         msel_cfg = ""                           # PAD-2004: MODE SELECT's modeselect.cfg
         if (text_edits or shader_prof is not None or clip_job is not None
@@ -11797,6 +11804,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 hist_cfg = _game_history_cfg(hist_menu, grow_work)
             if quiet_menu is not None and quiet_menu.ok:
                 quiet_cfg = _quiet_hours_cfg(quiet_menu, grow_work, assets_dir)   # PAD-2339
+            if race_menu is not None and race_menu.ok:
+                race_cfg = _race_best_cfg(race_menu, grow_work, log)              # PAD-2461
             if msel_menu is not None and msel_menu.ok:
                 # PAD-2004: MODE SELECT's value word; its modes are added once the card's port is known (below)
                 msel_cfg = _mode_select_cfg(msel_menu, grow_work, save_menu=psave_menu, idle_menu=pidle_menu)
@@ -12188,6 +12197,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 else "Expression lights" if _cabs_on
                 else "Prolonged Competition" if _comp_on
                 else "High score records" if _rec_on and not _feed_on and not _stime_on   # PAD-1280
+                else "Room lights" if feed_lights and not feed_url and not _stime_on   # PAD-2465
                 else "Score feed" if _feed_on and not _stime_on
                 else "Image sets" if _scenes_on and not _stime_on
                 else "Screen times" if _stime_on
@@ -12197,7 +12207,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (bank_plan is not None and bank_plan.retired
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
                          or _attract_on or _coop_on or _idle_on or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on
-                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg
+                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg or race_cfg
                          or msel_cfg or smenu_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
             # banks this build took the place of
@@ -12210,7 +12220,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
                 or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
                 or _scenes_on
-                or flip_cfg or hist_cfg or quiet_cfg or msel_cfg or smenu_cfg):
+                or flip_cfg or hist_cfg or quiet_cfg or race_cfg or msel_cfg or smenu_cfg):
             t0 = time.monotonic()
             if progress:
                 _step("features")
@@ -12229,7 +12239,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                          if _acc_on else "Adding the expression light shows..."
                          if _cabs_on else "Adding Prolonged Competition..."
                          if _comp_on else "Adding the records on the high scores..."
-                         if _rec_on and not _feed_on and not _stime_on else "Adding the score feed..."
+                         if _rec_on and not _feed_on and not _stime_on else "Adding the room lights..."
+                         if feed_lights and not feed_url and not _stime_on else "Adding the score feed..."
                          if _feed_on and not _stime_on else "Adding the screen times..."
                          if _stime_on else "Adding the service menu settings...")
             grow_work = grow_work or _work_dir(label, base="spike2_grow_")
@@ -12237,7 +12248,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # BOOT MENU FLIPPER (or shared rows) with no other feature: none of the features names the
                 # game, so the card's own title does (the first Write of the row alone stopped here)
                 _menu_prof = None
-                if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
+                if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or race_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
                     from .clip_variants import project_title as _CV_pt
                     _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
@@ -12330,6 +12341,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     comp_setting=comp_setting,                         # Simon (2026-12-03): PROLONGED COMPETITION
                     screen_times=stime_lines, screen_prof=stime_prof,  # PAD-1115
                     score_feed=feed_url, score_feed_prof=feed_prof,   # PAD-1204
+                    room_lights=feed_lights,                           # PAD-2465
                     online_setting=online_setting,                     # Simon: ONLINE CO-OP
                     records=rec_list, records_prof=rec_prof,          # PAD-1280
                     saved=bool(_saved_modes), saved_setting=saved_setting,   # PAD-1402
@@ -12337,7 +12349,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     battle_idle_setting=bidle_setting,                 # PAD-2078 round 6: BATTLE AUTO QUIT
                     battle_row_settings=battle_row_settings,           # PAD-2169: the battle's other rows
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
-                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
+                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or race_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
                     # PAD-723: a random clip in another of the title's bank scenes
                     read_card=lambda _rel: (lambda _n: bytes(reader.read_file_bytes(_n))
@@ -12360,6 +12372,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     with open(_lp(quiet_cfg), "a", encoding="utf-8", newline="\n") as _sf:
                         _sf.write("only\n")
                 mode_plan.quiet_file = quiet_cfg
+                if race_cfg and not (mode_list or code_list):
+                    # PAD-2461: and so does a card whose only change of ours is the race against the best game
+                    with open(_lp(race_cfg), "a", encoding="utf-8", newline="\n") as _sf:
+                        _sf.write("only\n")
+                mode_plan.race_file = race_cfg
                 if smenu_cfg and not (mode_list or code_list):
                     # Simon (2026-12-14): a card whose start menu countdown is its only change of ours keeps Insider
                     # Connected, as the service menu's rows alone do
@@ -12475,6 +12492,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                               else "adding Prolonged Competition" if _comp_on
                               else "adding the records on the high scores"
                               if _rec_on and not _feed_on and not _stime_on
+                              else "adding the room lights" if feed_lights and not feed_url and not _stime_on
                               else "adding the score feed" if _feed_on and not _stime_on
                               else "adding the screen times"), t0)
 
@@ -12830,12 +12848,14 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "comp": bool(getattr(mode_plan, "comp_file", "")),
                 # PAD-1204: the score feed (the address the reports go to)
                 "score_feed": (feed_url if getattr(mode_plan, "scorefeed_file", "") else ""),
+                # PAD-2465: the lights in the room the machine tells what to do (how many)
+                "room_lights": (len(feed_lights["lights"]) if feed_lights and getattr(mode_plan, "scorefeed_file", "") else 0),
                 # PAD-1280: the owner's records on the game's high scores (their names)
                 "records": ([r["name"] for r in rec_list] if getattr(mode_plan, "records_file", "") else []),
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
                 # Simon (2026-12-09): the service menu's own settings (settings.cfg: sub-pages, MORE SETTINGS)
                 # PAD-2339: and the quiet hours' and the start menu countdown's rows, which keep Insider Connected too
-                "service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "startmenu_file")),
+                "service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "race_file", "startmenu_file")),
                 # (Simon, 2026-12-16: and the themes with a video look or music of their own)
                 "themes": ([scenes_sets["names"][n - 1] for n in sorted(
                     {n for per in (scenes_sets.get("scenes") or {}).values() for n in per}
@@ -14490,17 +14510,26 @@ def _build_mode_profile(mode_list, code_list, assets_dir, feature_profs):
 
 
 def _feed_for_build(assets_dir, dest_is_device, log, ext4_available=None):
-    """PAD-1204: ``(profile, address)`` of the card the score feed goes on, or ``(None, "")`` when the project does not
-    ask for it or it is left out (one warning says why). The modes' gate, as inactivity pausing the timers'."""
+    """PAD-1204: ``(profile, address, lights)`` of the card the score feed goes on, or ``(None, "", None)`` when the
+    project asks for neither it nor the room lights (PAD-2465: the same program tells them, from the same file), or it is
+    left out (one warning says why). The modes' gate, as inactivity pausing the timers'."""
+    from . import room_lights as _RL
     from . import score_feed as _SF
     from . import mode_write as _MW
     on, url = _SF.load(assets_dir)
-    if not on:
-        return None, ""
-    why = _SF.url_problem(url)
-    if not why and dest_is_device:
+    lights = _RL.wanted(assets_dir)
+    if on:
+        why = _SF.url_problem(url)
+        if why:
+            log("Score feed: left out of this build: %s." % why.rstrip("."), "warning")
+            on = False
+    if not on and not lights:
+        return None, "", None
+    what = " and ".join(w for w, there in (("Score feed", on), ("Room lights" if not on else "room lights", lights)) if there)
+    why = ""
+    if dest_is_device:
         why = "a direct-SD write cannot add files to the card; build an image file to carry it"
-    elif not why:
+    else:
         why = _MW.host_refusal()
         if not why:
             if ext4_available is None:
@@ -14514,15 +14543,18 @@ def _feed_for_build(assets_dir, dest_is_device, log, ext4_available=None):
         prof = _SF.project_title(assets_dir, probe=True)
         if prof is None:                                # PAD-2185: a build the app has no port for yet
             prof = _SF.derive_title(assets_dir, say=lambda label: log(
-                "Score feed: %s is new to the app, so it first works out how the game plays. The first time takes "
-                "a few minutes." % label, "info"))
+                "%s: %s is new to the app, so it first works out how the game plays. The first time takes "
+                "a few minutes." % (what, label), "info"))
         why = _SF.title_refusal(prof)
     if why:
-        log("Score feed: left out of this build: %s." % why.rstrip("."), "warning")
-        return None, ""
-    url = url.strip()
-    log("Score feed: %s." % (_SF.HOW % url), "info")
-    return prof, url
+        log("%s: left out of this build: %s." % (what, why.rstrip(".")), "warning")
+        return None, "", None
+    url = url.strip() if on else ""
+    if on:
+        log("Score feed: %s." % (_SF.HOW % url), "info")
+    if lights:
+        log("Room lights: %s." % _RL.how(lights), "info")
+    return prof, url, lights
 
 
 def _spoken_in(sounds_cfg):
@@ -15501,6 +15533,51 @@ def _quiet_hours_job(reader, cancel, log):
         return None
 
 
+class _RaceBestMenu(_MusicModeMenu):
+    """PAD-2461: RACE YOUR BEST Off / On in the game's own service menu (:mod:`.race_best`), ticked on the Service menu
+    tab. On, each game shows how far ahead of or behind the machine's best game it is. Off to start with."""
+
+    KEY = "race_best"
+
+    def __init__(self, log, facts=None):
+        from . import race_best as _RB
+        super().__init__(_RB.MENU_VALUES, _RB.MENU_NAMES, log)
+        self.facts = facts                       # (the title's key, race.cfg's lines about the game program)
+
+    def wanted(self):
+        from . import race_best as _RB
+        return self.KEY, self.count, (), {"default": _RB.MENU_DEFAULT, "help_text": _RB.MENU_HELP,
+                                          "onoff": True}         # stored 0 / 1, shown Off / On
+
+    def done(self):
+        self.ok = True
+        self.log("Race your best: RACE YOUR BEST is in the operator menu (%s), %s by default. On: each ball's end and "
+                 "game over show how far ahead of or behind the machine's best game you are."
+                 % (self.setting.where, "On" if self.setting.default else "Off"),
+                 "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Race your best: RACE YOUR BEST could not be added to the operator menu (%s), so this card has no race "
+                 "against the best game." % self.why, "warning")
+
+
+def _race_best_job(reader, project, cancel, log):
+    """PAD-2461: the RACE YOUR BEST row's job, or None (said in the log) for a game whose scores cannot be followed."""
+    from . import race_best as _RB
+    from . import score_feed as _SF
+    _path, node = _game_program_path(reader, cancel)
+    try:
+        if node is None:
+            raise ValueError("the game's program was not found on this card")
+        return _RaceBestMenu(log, _RB.facts(bytes(reader.read_file_bytes(node)), _SF.project_title(project, probe=True)))
+    except ValueError as exc:
+        _RaceBestMenu(log).fail(exc)
+        return None
+
+
 class _ExtraRowMenu(_MusicModeMenu):
     """Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS,
     CHARACTER PICK TIME (:data:`.coop_play.EXTRA_KEYS`, coop.cfg ``awards_row`` / ``pick_row``) and PROLONGED
@@ -15959,6 +16036,22 @@ def _quiet_hours_cfg(menu, work, project):
     path = os.path.join(work, _QH.CFG_NAME)
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
         f.write(_QH.cfg_text(menu.setting.live, _Q.load(project), *menu.facts))
+    return path
+
+
+def _race_best_cfg(menu, work, log):
+    """PAD-2461: RACE YOUR BEST's ``race.cfg`` in *work* (:func:`.race_best.cfg_text`) with its letters beside it: its
+    path, or "" (said in the log) when the letters could not be made."""
+    from . import race_best as _RB
+    os.makedirs(_lp(work), exist_ok=True)
+    try:
+        _RB.write_font(_lp(os.path.join(work, _RB.FONT_NAME)))
+    except RuntimeError as exc:
+        log("Race your best: left out, so the RACE YOUR BEST row does nothing on this card (%s)." % exc, "warning")
+        return ""
+    path = os.path.join(work, _RB.CFG_NAME)
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write(_RB.cfg_text(menu.setting.live, *menu.facts))
     return path
 
 
@@ -18447,7 +18540,7 @@ def _attract_entries(cfg):
 _P2_CARRIES = (("names", "modes"), ("variants", "random clips"), ("music_modes", "music modes"),
                ("picture", "picture settings"), ("attract", "attract items"), ("coop", "co-op play"),
                ("idle", "inactivity pausing the timers"), ("wifi_qr", "phone Wi-Fi QR codes"),
-               ("handicap", "handicaps"), ("difficulty", "the game difficulty"), ("comp", "Prolonged Competition"), ("score_feed", "score feed"),
+               ("handicap", "handicaps"), ("difficulty", "the game difficulty"), ("comp", "Prolonged Competition"), ("score_feed", "score feed"), ("room_lights", "room lights"),
                ("records", "high score records"), ("service_menu", "service menu settings"),
                ("offline_notice", "Offline Insider's power-up notice"))
 
@@ -18481,7 +18574,8 @@ def _install_modes(output_path, modes, landed, planned, log):
                                                  or modes.get("wifi_qr")
                                                  or modes.get("handicap") or modes.get("difficulty")
                                                  or modes.get("comp")
-                                                 or modes.get("score_feed") or modes.get("records")
+                                                 or modes.get("score_feed") or modes.get("room_lights")
+                                                 or modes.get("records")
                                                  or modes.get("service_menu") or modes.get("offline_notice"))
            else "Random clips" if modes.get("variants") else "Music modes"
            if modes.get("music_modes") else "Picture settings" if modes.get("picture")
@@ -18493,6 +18587,7 @@ def _install_modes(output_path, modes, landed, planned, log):
            else "Game difficulty" if modes.get("difficulty")   # PAD-2061
            else "Prolonged Competition" if modes.get("comp")   # PAD-1041
            else "Score feed" if modes.get("score_feed")   # PAD-1204
+           else "Room lights" if modes.get("room_lights")   # PAD-2465
            else "High score records" if modes.get("records")   # PAD-1280
            else "Offline Insider's power-up notice"
            if modes.get("offline_notice") and not modes.get("service_menu")   # PAD-2389
@@ -18611,11 +18706,16 @@ def _install_modes(output_path, modes, landed, planned, log):
         from . import score_feed as _SF
         log("Score feed on the card: %s. It changes no score: on its own it keeps the card on Insider Connected."
             % (_SF.HOW % modes["score_feed"]), "success")
+    if modes.get("room_lights"):              # PAD-2465
+        log("Room lights on the card: while a game is played, the machine tells %d light%s what to do. They change no "
+            "score: on their own they keep the card on Insider Connected."
+            % (modes["room_lights"], "" if modes["room_lights"] == 1 else "s"), "success")
     if modes.get("names") or not (modes.get("variants") or modes.get("music_modes")
                                   or modes.get("picture") or modes.get("attract") or modes.get("coop")
                                   or modes.get("idle") or modes.get("wifi_qr") or modes.get("handicap")
                                   or modes.get("difficulty") or modes.get("comp")
-                                  or modes.get("score_feed") or modes.get("records")
+                                  or modes.get("score_feed") or modes.get("room_lights")
+                                  or modes.get("records")
                                   or modes.get("themes")       # PAD-1462: a themes-only card is no "0 mode(s)"
                                   or modes.get("offline_notice")   # PAD-2389
                                   or modes.get("service_menu")):   # nor is a service-menu-only one

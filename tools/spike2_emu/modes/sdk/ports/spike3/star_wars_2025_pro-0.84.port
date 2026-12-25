@@ -582,3 +582,56 @@ data plunger_device      0x0080c162
 
 # ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
 site wifi_qr_store  0x00411a10 0xf00019a3 0xf9467863
+
+# PAD-2379: the game's own modes, for PRACTICE MODE's start (spike3_rules.port_lines, from the game
+# program): the rule table, its length, the START virtual (Start(this)), then every mode
+data  stock_rule_table  0x007557a0
+value stock_rule_count  65
+value stock_slot_start  28
+value stock_slot_running  33
+rule 7   0x007366b0 Hyperspace Loops
+rule 9   0x00738e68 Death Star Victory
+rule 10  0x00738bc8 Death Star Multiball
+rule 11  0x00739120 Hoth Multiball
+rule 12  0x00736950 Mynock Multiball
+rule 13  0x00734f88 Character Mission Yoda 1
+rule 14  0x007352d8 Character Mission Yoda 2
+rule 15  0x00735628 Character Mission Yoda 3
+rule 16  0x00733ba8 Character Mission Luke 1
+rule 17  0x00733ef8 Character Mission Luke 2
+rule 18  0x00734248 Character Mission Luke 3
+rule 19  0x007313e8 Character Mission Droids 1
+rule 20  0x00731738 Character Mission Droids 2
+rule 21  0x00731a88 Character Mission Droids 3
+rule 22  0x007327c8 Character Mission Lando 1
+rule 23  0x00732b18 Character Mission Lando 2
+rule 24  0x00732e68 Character Mission Lando 3
+rule 25  0x00731dd8 Character Mission Han 1
+rule 26  0x00732128 Character Mission Han 2
+rule 27  0x00732478 Character Mission Han 3
+rule 28  0x007309f8 Character Mission Chewbacca 1
+rule 29  0x00730d48 Character Mission Chewbacca 2
+rule 30  0x00731098 Character Mission Chewbacca 3
+rule 31  0x007331b8 Character Mission Leia 1
+rule 32  0x00733508 Character Mission Leia 2
+rule 33  0x00733858 Character Mission Leia 3
+rule 34  0x00734598 Character Mission Obi Wan 1
+rule 35  0x007348e8 Character Mission Obi Wan 2
+rule 36  0x00734c38 Character Mission Obi Wan 3
+rule 38  0x00735978 Falcon Cloud City
+rule 39  0x00735c18 Falcon Dogfight
+rule 40  0x00735ed0 Falcon Lightspeed
+rule 41  0x00736158 Falcon Lightspeed Multiball
+rule 42  0x00736410 Falcon Thats No Moon
+rule 43  0x00737148 Sarlacc Pit Multiball
+rule 44  0x00737400 Sarlacc Rancor
+rule 45  0x00736c08 Sarlacc Jabbas Palace
+rule 46  0x00736ea8 Sarlacc Lukes Gift
+rule 47  0x00737958 Vader Bounty Hunters
+rule 48  0x00738708 Vader Emperors Guidance
+rule 49  0x00738950 Vader Emperors Orders
+rule 50  0x007384c0 Vader Family Reunion
+rule 51  0x00737de8 Vader Grand Moff Tarkin
+rule 52  0x00738278 Vader Lack Of Faith
+rule 53  0x00737ba0 Vader Lord Vader Arrives
+rule 54  0x00738030 Vader Death Star II Plans

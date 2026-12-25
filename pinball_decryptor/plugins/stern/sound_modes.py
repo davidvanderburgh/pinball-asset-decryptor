@@ -1436,6 +1436,9 @@ def game_modes(prof):
     if prof is None:
         return []
     try:
+        # parity: dispatch, a Spike 3 port lists its modes as rule or gmode rows
+        if getattr(prof, "arch", "arm") == "a64":
+            return game_modes_a64(MP.port_path(prof))
         port = MP.read_port(MP.port_path(prof))
     except OSError:
         return []
@@ -1452,6 +1455,46 @@ def game_modes(prof):
     return sorted(out)
 
 
+def game_modes_a64(port_path):
+    """PAD-2379: :func:`game_modes` of a Spike 3 port: the modes it can start (:func:`.game_mode_start.modes`) that
+    it can also tell are running (the runtime's ``s3mode_known``): its rule rows, or a plain-C title's ``gmode_``
+    ones."""
+    from . import game_mode_start as GMS
+    from . import mode_project as MP
+    port = MP.read_port(port_path)
+    values, datas, sites = port.get("value", {}), port.get("data", {}), port["site"]
+    rules = "stock_slot_running" in values or "stock_slot_active" in values
+
+    def known(route, n):
+        if route == "rule":
+            return rules
+        return (route == "gmode" and (
+            "gmode_flag_%d" % n in values or "gmode_on_%d" % n in datas or "gmode_is_%d" % n in sites
+            or ("gmode_proc_%d" % n in values and "proc_exists" in sites)))
+    return sorted((m["n"], " ".join(m["label"].split())) for m in GMS.modes_for_port(port_path)
+                  if known(m["route"], m["n"]))
+
+
+def shot_refusal_a64(prof):
+    """PAD-2379: :func:`shot_refusal` of a Spike 3 build: its port's switch edges, lookup and play, a request the game
+    never plays, and modes the port can tell are running."""
+    from . import mode_project as MP
+    from . import accessibility as AC
+    try:
+        port = MP.read_port(MP.port_path(prof))
+    except OSError:
+        return NO_SHOTS % (prof.label, "the app has no map of its game program")
+    if any(x not in port["site"] for x in ATTRACT_SITES_A64) or any(
+            x not in port.get("value", {}) for x in ATTRACT_VALUES_A64):
+        return NO_SHOTS % (prof.label, "the app has not found where its game program reads the "
+                           "switches or looks its sounds up")
+    if not AC.carrier_calls(prof):
+        return NO_SHOTS % (prof.label, "the app has not found a sound of it the game never plays")
+    if not game_modes(prof):
+        return NO_SHOTS % (prof.label, "the app cannot tell when one of its modes runs")
+    return ""
+
+
 def shot_refusal(prof):
     """PAD-945: why ``prof``'s build cannot play sounds on the shots of the game's modes, or
     ``""``: the port needs the switch drain, the record lookup and the sound play (as PAD-641's),
@@ -1459,9 +1502,9 @@ def shot_refusal(prof):
     (C++ rule titles; a plain-C title's modes have none)."""
     if prof is None:
         return NO_TITLE_SHOTS
-    # parity: gap, not ported yet: sounds on the shots of a Spike 3 game's modes
-    if getattr(prof, "arch", "arm") == "a64":             # PAD-2145: no Spike 3 port names the game's mode objects
-        return NO_SHOTS % (prof.label, "the app cannot yet tell when one of its modes runs")
+    # parity: dispatch, a Spike 3 port names other sites and tells its modes another way
+    if getattr(prof, "arch", "arm") == "a64":
+        return shot_refusal_a64(prof)
     if title_key(prof) in ATTRACT_NO_KEYS:
         return NO_SHOTS % (prof.label, "the app cannot tell which of its sound records each of its "
                            "sounds plays")
@@ -1548,6 +1591,9 @@ def shot_switches(game_elf):
     a flipper's end of stroke or a mechanism's position). ``[]`` when its switch table cannot be read."""
     from . import portgen as G
     from . import portswitch as PS
+    from .adjustments import is_wide
+    if is_wide(bytes(game_elf[:0x40])):                 # PAD-2379: a Spike 3 program
+        return []                                       # the port's measured `switch` lines name them
     try:
         got = PS.shot_switches(PS.switches(G.Elf(bytes(game_elf))))
     except (G.PortgenError, ValueError, struct.error, IndexError):

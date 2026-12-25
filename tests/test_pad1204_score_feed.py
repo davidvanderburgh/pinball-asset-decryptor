@@ -400,18 +400,18 @@ def test_the_build_leaves_it_out_with_one_warning(tmp_path, monkeypatch):
     said = []
     log = lambda text, level="info": said.append((level, text))   # noqa: E731
     p = str(tmp_path)
-    assert E._feed_for_build(p, False, log) == (None, "")
+    assert E._feed_for_build(p, False, log) == (None, "", None)
     assert said == []                                                 # not asked for: not a word
     SF.save(p, True, "https://10.0.0.7/")
-    assert E._feed_for_build(p, False, log) == (None, "")
+    assert E._feed_for_build(p, False, log) == (None, "", None)
     assert said[-1][0] == "warning" and "https://" in said[-1][1]
     SF.save(p, True, "http://10.0.0.7:9000/s")
-    assert E._feed_for_build(p, True, log) == (None, "")
+    assert E._feed_for_build(p, True, log) == (None, "", None)
     assert "direct-SD" in said[-1][1]
     monkeypatch.setattr(SF, "project_title", lambda project, probe=False: "PROF")
     monkeypatch.setattr(SF, "title_refusal", lambda prof: "")
     monkeypatch.setattr("pinball_decryptor.plugins.stern.mode_write.host_refusal", lambda: "")
-    assert E._feed_for_build(p, False, log, ext4_available=lambda: (True, "")) == ("PROF", "http://10.0.0.7:9000/s")
+    assert E._feed_for_build(p, False, log, ext4_available=lambda: (True, "")) == ("PROF", "http://10.0.0.7:9000/s", None)
     assert said[-1] == ("info", "Score feed: %s." % (SF.HOW % "http://10.0.0.7:9000/s"))
 
 
@@ -490,7 +490,7 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
         "What it's for", "Handicap per player", "Game difficulty", "Prolonged Competition", "Inactivity pauses timers",
         "Phone Wi-Fi QR codes"]   # PAD-1894
     assert [t for t, _b in HD.sections_for("Network")] == [
-        "What it's for", "Score feed", "Mode boards", "Remote access (SSH)", "Building and changing remote access",
+        "What it's for", "Score feed", "Mode boards", "Room lights", "Remote access (SSH)", "Building and changing remote access",
         "Wi-Fi start-up", "5 GHz", "How fast Send to machine is"]                # PAD-1480: the Wi-Fi notes
 
 

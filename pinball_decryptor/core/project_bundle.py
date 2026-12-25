@@ -58,7 +58,7 @@ SKIP_FILES = frozenset({".history.log", ".hashcache.json", ".probecache.json", "
                         ".gitignore", ".gitattributes", ".hgignore", ".p4ignore"})
 SKIP_EXTS = frozenset({".img", ".raw", ".part", ".tmp", ".stage"})
 # sidecar keys that never travel: the SSH keys and remote-access settings
-SIDECAR_DROP = frozenset({"extras", "mode_boards"})
+SIDECAR_DROP = frozenset({"extras", "mode_boards", "room_lights"})
 # connection details inside a sidecar record: dropped, the rest of the record kept
 CONNECTION_KEYS = frozenset({"url", "key", "token", "machine", "secret", "password", "campaign", "team", "host",
                              "address", "user", "email", "server", "join_key"})
@@ -548,6 +548,7 @@ SETTINGS_LEFT = {
     "project_on_card_battle": "the Write's own choice of what goes on the card",
     "extras": "private: remote access and its keys",
     "wifi_qr": "private: the Wi-Fi's name and password",
+    "room_lights": "private: the addresses of the owner's lights, and the id Home Assistant takes them by",
     "mode_boards": "private: the boards this machine joined, with the secret each one takes its scores by",
     "pokemon_pools": "written into the game program itself; not proven safe to write a second time over a card "
                      "already written with them",

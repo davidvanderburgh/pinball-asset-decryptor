@@ -234,5 +234,5 @@ def test_request_shift_reads_the_ids_both_builds_pass_to_the_callout():
 def test_s3run_keeps_the_pcm_muted_for_a_proof():
     s = S3RUN.read_text(encoding="utf-8")
     i = s.index('if [ "${PAD_S3_AUDIO_OUT:-0}" = 1 ] && [ -n "$PRELOAD" ]; then')
-    assert 'PRELOAD="$PRELOAD PAD_S3_AUDIO_OUT=/connectivity/dump/pcm"' in s[i:i + 400]
+    assert 'PRELOAD="$PRELOAD PAD_S3_AUDIO_OUT=/connectivity/dump/pcm ' in s[i:i + 400]
     assert "PAD_S3_AUDIO_PLAY" not in s[i:i + 400]                   # no player: nobody hears it

@@ -28,12 +28,12 @@ import tempfile
 import zipfile
 import zlib
 
-from . import pad_temp, project_bundle as PB
+from . import checksums, pad_temp, project_bundle as PB
 
 #: the bundle's one file name in every container: no leading dot, some updaters copy with a plain ``*``
 NAME = "pad_project.zip"
 #: under the project while an Extract that had to decrypt first is asked about; a dot-entry, never an asset
-STASH_DIR = ".from_card"
+STASH_DIR = checksums.FROM_CARD_DIR
 
 SWITCH_KEY = "project_on_card"
 #: "minimum": nothing beside the game; "standard": the settings and the title's modes; "full": the whole project
@@ -451,6 +451,8 @@ def open_bundle(mfr, path):
                     from ..plugins.ap.crypto import AesPkgReader
                     r = AesPkgReader(path, key)
                     held.append(r)
+                    if r.size > os.path.getsize(path):
+                        continue                        # no such header: another maker's or an OpenPGP file
                     if zipfile.is_zipfile(r):
                         segs, src = _in_zip(r), r
                         break

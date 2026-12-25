@@ -11,11 +11,10 @@ import zipfile
 import pytest
 
 from pinball_decryptor.core import project_bundle as PB, project_carrier as PC, staged_changes, title_modes as TM
-from pinball_decryptor.core.checksums import read_baseline_any
+from pinball_decryptor.core.checksums import generate_checksums, read_baseline_any
 from pinball_decryptor.plugins.cgc import pipeline as CGC
 from tests import synthetic
 from tests._runner import run_pipeline_sync
-from tests.test_bof_e2e import _SKIP_REASON as NO_GPG
 from tests.test_cgc_mac_portable import _HAVE as CGC_HAVE, _build_installer, _extract as _cgc_extract, _run as _cgc_run
 from tests.test_pad2220_cgc_direct_card import _build_direct_card
 from tests.test_pad2363_title_modes import CAPS, MINE, pcs, storm  # noqa: F401
@@ -35,10 +34,8 @@ MAKERS = {
     "spooky-pkg": ("spooky", lambda d: synthetic.make_spooky_aes_pkg(d / "rm-gamecode-test.pkg"), "rm-gamecode-2.pkg"),
     "fh2": ("pedretti", lambda d: synthetic.make_fh2_code(d / "pinball-fh2-10.code"), "pinball-fh2-11.code"),
     "totan": ("pedretti", lambda d: synthetic.make_totan_zip(d / "totan.zip"), "totan_out.zip"),
-    "bof": ("bof", lambda d: synthetic.make_bof_fun(d / "lab.fun"), "lab.fun"),
 }
-needs = {"bof": pytest.mark.skipif(bool(NO_GPG), reason=NO_GPG or "")}
-every = pytest.mark.parametrize("which", [pytest.param(k, marks=needs.get(k, ())) for k in MAKERS])
+every = pytest.mark.parametrize("which", list(MAKERS))
 
 
 class Maker:
@@ -352,3 +349,23 @@ def test_cgc_card_round_trip(kind, tmp_path, monkeypatch, manufacturers_by_key):
     PC.set_level(str(two), "minimum")
     clean, logs = write(again, two, "w3", 3)
     assert PC.peek(mfr, str(clean)) is None, logs
+
+
+@pytest.mark.parametrize("key", ["spooky", "bof"])
+def test_an_openpgp_update_is_unknown_and_never_an_error(key, tmp_path, manufacturers_by_key):
+    """Read as an AP-key package, an OpenPGP message states a nonsense size: Halloween's H78 update crashed on it."""
+    f = tmp_path / "code_H78.pkg"
+    f.write_bytes(bytes.fromhex("8c0d040903087131081ff94e") + b"\x91" * 400000)
+    mfr = manufacturers_by_key[key]
+    assert PC.peek(mfr, str(f)) == PC.UNKNOWN
+    with PC.open_bundle(mfr, str(f)) as got:
+        assert got == PC.UNKNOWN
+
+
+def test_the_set_aside_project_is_never_a_project_file(tmp_path):
+    (tmp_path / "a.png").write_bytes(b"a")
+    kept = tmp_path / PC.STASH_DIR
+    kept.mkdir()
+    (kept / PC.NAME).write_bytes(b"zip")
+    generate_checksums(str(tmp_path))
+    assert set(read_baseline_any(str(tmp_path))) == {"a.png"}

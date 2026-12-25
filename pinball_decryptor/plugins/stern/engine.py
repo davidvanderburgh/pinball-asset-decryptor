@@ -23237,6 +23237,16 @@ _ENCODER_KEY_CARRIED = {
             "spike2/soundbank.py": "f5c2bbd9f423d21effba48961f6a7131fe55a7f9",
             "bank_build.py": "73afa5d1244772c1eb3d67086452fa33c2c0c219"},
          "mine": "ac2f189317f029d6c4249e00bd2a1cfb"},
+    # PAD-2455: this release to v2.69.1, 3.12 then 3.14.  A decoded block runs
+    # without the instruction limit; every encode is as it was.
+    "8709e9488baf462bc160d0c7cb9a9fce9cb2f955":
+        {"files": {"spike2/category.py": "a405de4faa11fb23cf9e3929aacacb3ff2d0c8a0",
+                   "spike2/emulator.py": "081e9122cdd81cff7354b97ec27bf3ee70a9c633",
+                   "spike2/parallel.py": "31d8faca86a7708075809db2ce7ad8535af132f2"}},
+    "84c7b917b71d1f34f5f6a9dcec46d762a131012f":
+        {"files": {"spike2/category.py": "0b8c4f7e0ce5aef9533d1cd375e2cbc1af0066bb",
+                   "spike2/emulator.py": "0aa755fb209934b36e8689ae1b7d1393d0fc37c0",
+                   "spike2/parallel.py": "674e1948084e7fd1a2721d0b3ea4aa63b7c0107a"}},
 }
 
 #: ``{sha1 of the chain key's code part: the code part of the key an earlier
@@ -23317,6 +23327,13 @@ _CHAIN_KEY_CARRIED = {
         {"files": {"spike2/parallel.py": "9bd333291b54dbc55794b6194d75430663125475"}},
     "bded518b80d8e3d86cbf73971596e34de1069ed4":
         {"files": {"spike2/parallel.py": "499b36e34bf28c49e2b928ab52ec496c31eb3973"}},
+    # PAD-2455: this release to v2.69.1 (see _ENCODER_KEY_CARRIED), 3.12 then 3.14
+    "abcd1d4fa371fe6dbcbce0e61a37c31239be2912":
+        {"files": {"spike2/category.py": "0d3fa4c14bccc3005e0efe6da60c8f0ac1a85f31",
+                   "spike2/emulator.py": "f8f0b43fb03ad6e2e2937981e08d46921a280da8"}},
+    "a89cb6f37bf52ed7a91ddb727d9a1b87f9aa3702":
+        {"files": {"spike2/category.py": "f2fbd3aa6b1e9bb4ac6b0b8175ade0602677a4a2",
+                   "spike2/emulator.py": "e77d4a8b3e9b354534fb045285eb7a3fefb97991"}},
 }
 
 

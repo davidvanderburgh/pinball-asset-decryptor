@@ -53,6 +53,7 @@ NETWORK SHAPE, and every part of it is a decision:
 """
 
 import contextlib
+import errno
 import hashlib
 import os
 import re
@@ -126,6 +127,9 @@ class Payload:
     #: A full download URL, for a payload someone ELSE publishes (PAD-1606:
     #: mjrgh's DCSExplorer release).  Empty = this repo's release_tag asset.
     url: str = ""
+    #: Too big to start over (PAD-2463): a stopped or broken download keeps
+    #: its .part and the next one carries on from there.
+    resume: bool = False
 
 
 #: THE PINNED SET.  A new entry is added by the payload workflow
@@ -507,6 +511,44 @@ register_host(Payload(
         "onnxruntime_directml-1.23.0-cp312-cp312-win_amd64.whl",
 ))
 
+# PAD-2463: "Make a picture" (core.picture_maker) paints a described picture on
+# this PC.  Upstream files, fetched on first use and run by the onnxruntime
+# library above; the biggest is 3.4 GB, so they carry on where they stopped.
+for _key, _name, _file, _size, _sha, _what in (
+        ("picture-maker-words", "words.onnx",
+         "text_encoder/model.onnx", 492588002,
+         "767d3fad6f9d5c0067f420f7227cb2b9816b6237216d35dcad006bcad9a1f65c",
+         "reads the description of a picture to make"),
+        ("picture-maker-painter", "painter.onnx",
+         "unet/model.onnx", 1951153,
+         "01c5869bc7cbf3fef1ec4a40415b1798860bb4bff4798bbef3c53e2f681471dd",
+         "the plan of the part that paints a described picture"),
+        ("picture-maker-painter-data", "painter.onnx_data",
+         "unet/model.onnx_data", 3438411520,
+         "ef99ccc336de0e79f247fcb3d1398b3f3d1a02796916b88a351d7a83f570a31a",
+         "the part that paints a described picture"),
+        ("picture-maker-decoder", "decoder.onnx",
+         "vae_decoder/model.onnx", 198093688,
+         "0ea3df9f76ff9de5cea29106f246bf9b71297d418b013404f91dae5a0ddba98e",
+         "turns the painted picture into pixels"),
+        ("picture-maker-merges", "merges.txt",
+         "tokenizer/merges.txt", 524619,
+         "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+         "cuts a description into the words the model knows"),
+        ("picture-maker-vocab", "vocab.json",
+         "tokenizer/vocab.json", 1059962,
+         "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
+         "numbers the words the model knows"),
+):
+    register_host(Payload(
+        key=_key, filename="lcm_dreamshaper_v7_" + _name,
+        release_tag="SimianLuo/LCM_Dreamshaper_v7 a85df6a8",
+        sha256=_sha, size=_size,
+        version="LCM Dreamshaper v7 (MIT)", what=_what, dest="", resume=True,
+        url="https://huggingface.co/SimianLuo/LCM_Dreamshaper_v7/resolve/"
+            "a85df6a8bd976cdd08b4fd8f3b73f229c9e54df5/" + _file))
+
+
 
 _ESRGAN = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
 
@@ -634,10 +676,88 @@ def download(payload: Payload, dest: Optional[str] = None,
                          cancel)
 
 
+#: How often a resumable download picks up again without getting anywhere.
+_RESUME_TRIES = 3
+_RESUME_WAIT = 2.0
+
+
+def part_size(payload: Payload) -> int:
+    """Bytes of *payload* an earlier, stopped download already holds."""
+    if not payload.resume:
+        return 0
+    try:
+        have = os.path.getsize(cache_path(payload) + ".part")
+    except OSError:
+        return 0
+    return have if have <= payload.size else 0
+
+
+def _resume(payload, part, url, progress, do_open, cancel):
+    """Fill *part*, from where it stands, over as many connections as it
+    takes.  The caller checks the hash, so a wrong join cannot get through."""
+    tries = 0
+    while True:
+        have = os.path.getsize(part) if os.path.exists(part) else 0
+        if have == payload.size:
+            return
+        if have > payload.size:
+            _unlink(part)
+            have = 0
+        done = have
+        headers = {"User-Agent": "pad-payloads"}
+        if have:
+            headers["Range"] = "bytes=%d-" % have
+        try:
+            with do_open(urllib.request.Request(url, headers=headers),
+                         timeout=DOWNLOAD_TIMEOUT) as resp:
+                joins = have and getattr(resp, "status", 200) == 206 \
+                    and (resp.headers.get("Content-Range") or "").startswith(
+                        "bytes %d-" % have)
+                if not joins:
+                    done = 0            # the whole file again
+                with open(part, "ab" if joins else "wb") as out:
+                    while True:
+                        if cancel and cancel():
+                            raise DownloadCancelled(payload.filename)
+                        block = resp.read(_CHUNK)
+                        if not block:
+                            break
+                        out.write(block)
+                        done += len(block)
+                        if done > payload.size:
+                            return      # not our file: verify says so
+                        if progress:
+                            progress(done, payload.size)
+            if done == payload.size:
+                return
+            raise ConnectionError("the connection was cut")
+        except DownloadCancelled:
+            raise
+        except Exception as exc:                               # noqa: BLE001
+            code = getattr(exc, "code", None)
+            if code == 416 and have:
+                _unlink(part)
+            elif code in (401, 403, 404, 410) \
+                    or getattr(exc, "errno", None) == errno.ENOSPC:
+                raise
+            tries = 0 if done > have else tries + 1
+            if tries >= _RESUME_TRIES:
+                raise
+            until = time.monotonic() + _RESUME_WAIT
+            while time.monotonic() < until:
+                if cancel and cancel():
+                    raise DownloadCancelled(payload.filename) from None
+                time.sleep(0.05)
+
+
 def _download(payload, dest, part, url, log, progress, opener,
               cancel=None) -> str:
     do_open = opener or net.urlopen
+    drop = (lambda _p: None) if payload.resume else _unlink
     try:
+        if payload.resume:
+            _resume(payload, part, url, progress, do_open, cancel)
+            return _finish(payload, dest, part, log)
         req = urllib.request.Request(url, headers={"User-Agent": "pad-payloads"})
         with do_open(req, timeout=DOWNLOAD_TIMEOUT) as resp, \
                 open(part, "wb") as out:
@@ -652,11 +772,11 @@ def _download(payload, dest, part, url, log, progress, opener,
                 done += len(block)
                 if progress:
                     progress(done, payload.size)
-    except DownloadCancelled:
-        _unlink(part)
+    except (DownloadCancelled, _NotOurs):
+        drop(part)
         raise
     except Exception as exc:                                   # noqa: BLE001
-        _unlink(part)
+        drop(part)
         host = urllib.parse.urlsplit(url).hostname or "github.com"
         if host != "github.com":        # a file its own makers publish: there is no "Install from file" for these
             raise RuntimeError(
@@ -669,11 +789,18 @@ def _download(payload, dest, part, url, log, progress, opener,
             "objects.githubusercontent.com need to be reachable on 443 — or "
             "download the file on another machine and use \"Install from "
             "file\"." % (payload.filename, exc, host)) from exc
+    return _finish(payload, dest, part, log)
 
+
+class _NotOurs(RuntimeError):
+    """What arrived is not the pinned file."""
+
+
+def _finish(payload, dest, part, log) -> str:
     ok, why = verify(part, payload)
     if not ok:
         _unlink(part)
-        raise RuntimeError(
+        raise _NotOurs(
             "%s downloaded but %s. Antivirus or a proxy may have altered it; "
             "try again, or download it on another machine and use \"Install "
             "from file\"." % (payload.filename, why))

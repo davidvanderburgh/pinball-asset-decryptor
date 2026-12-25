@@ -262,6 +262,7 @@ CORE_ROWS = [
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2, PAD-2381 Spike 3
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
+    ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2, PAD-2402 every maker with Text or Audio

@@ -40,6 +40,10 @@ if __name__ == "__main__":
         from pinball_decryptor.core.picture_search import worker_main
         sys.exit(worker_main(sys.argv[2:]))
 
+    if sys.argv[1:2] == ["--picture-maker"]:            # PAD-2463: Make a picture
+        from pinball_decryptor.core.picture_maker import worker_main
+        sys.exit(worker_main(sys.argv[2:]))
+
     if sys.argv[1:2] == ["--voice-worker"]:             # PAD-2284: the Voice studio's voice
         from pinball_decryptor.core.voice_tts import worker_main
         sys.exit(worker_main(sys.argv[2:]))

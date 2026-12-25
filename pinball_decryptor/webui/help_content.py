@@ -1250,6 +1250,24 @@ HELP_CONTENT = {
             "losslessly at the slot's exact size, with no byte limit.",
         ]),
         # PAD-2290
+        ("Make a picture from a description",
+         "**Make a picture…**, beside **Choose…** and on the right-click menu, paints a picture from your "
+         "words. You get four at the slot's exact size and shape. Pick one and it becomes the replacement.\n\n"
+         "- Say what is in the picture, then the style: \"a haunted castle on a hill at night, full moon, comic "
+         "book art\". English works best.\n"
+         "- It is good at places, creatures and characters. It is poor at lettering, logos and exact shapes.\n"
+         "- The first time, PAD asks to download the picture maker (4.1 GB, once). A stopped download carries on "
+         "where it was. After that it works without the internet, and nothing is ever uploaded.\n"
+         "- The computer's processor does the work, not the graphics card. Four pictures take one to a few "
+         "minutes and need about 6 GB of free memory. The computer needs 8 GB of memory or more.\n"
+         "- You can close the window while it paints. **Make a picture…** opens it again.\n"
+         "- **Keep the original's see-through shape** makes the new picture see-through in the same places as "
+         "the game's own. It shows only where the original has see-through parts, and is on by default.\n"
+         "- **Make 4 more** adds four different ones from the same words, or from new ones.\n"
+         "- The picture you use is saved in the project's **Made pictures** folder.\n"
+         "- A slot much bigger than about 700 pixels gets a softer picture, because it is painted smaller and "
+         "made bigger.\n"
+         "- Sexual pictures are refused."),
         ("Sharpen with AI (small pictures)",
          "A picture smaller than its slot is made bigger, and can look soft on the machine. "
          "**Sharpen with AI**, under the preview, redraws it with sharper edges first.\n\n"

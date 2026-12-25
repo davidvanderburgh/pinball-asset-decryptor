@@ -23,7 +23,6 @@ from pinball_decryptor.plugins.stern import spike3_write as W
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNTIME = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c")
 LIBRARY = r"D:\Pinball\images\Stern\spike3"
-NO_CARRIER = {"ac_dc_remastered_0_87_spike3"}   # no sound of it the game never plays is known
 SPIKE3 = sorted(k for k, p in MP.profiles().items() if getattr(p, "arch", "arm") == "a64")
 
 
@@ -43,18 +42,14 @@ def test_every_spike3_port_is_listed():
 def test_sounds_in_turn_and_attract_are_offered_on_every_spike3_port(key):
     prof = _prof(key)
     assert SMo.title_refusal(prof, turns=True) == ""
-    if key in NO_CARRIER:                       # sounds in turn need no carrier; the attract sounds do
-        assert "the app has not found a sound of it the game never plays" in SMo.attract_refusal(prof)
-    else:
-        assert SMo.attract_refusal(prof) == ""
+    assert SMo.attract_refusal(prof) == ""
 
 
-def test_ac_dc_has_no_carrier_yet():
-    """AC/DC Remastered 0.87: every request of one sound named by no other is stereo, so no measured carrier (mono,
-    1.5-2.6 s, s3carriers.py) exists for its attract flipper sounds (or its spoken scores)."""
+def test_ac_dc_rides_the_stereo_sounds_its_modes_use():
+    """AC/DC Remastered 0.87 (PAD-2378): every request of one sound named by no other is stereo, so its attract flipper
+    sounds and spoken scores ride the five stereo ones a mode's own sounds do."""
     from pinball_decryptor.plugins.stern import accessibility as ACC
-    for key in NO_CARRIER:
-        assert ACC.carrier_calls(_prof(key)) == ()
+    assert ACC.carrier_calls(_prof("ac_dc_remastered_0_87_spike3")) == (324, 332, 423, 355, 385)
 
 
 @pytest.mark.parametrize("key", SPIKE3)

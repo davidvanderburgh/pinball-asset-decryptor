@@ -6,7 +6,7 @@ that a Spike 3 Write dropped with a log line. Where each one stands now:
 | part | Spike 3 | titles |
 |---|---|---|
 | sounds in turn, sounds at random | **goes on** | all twelve ported programs: AC/DC Remastered 0.87, Fallout LE 0.82, Pokemon LE 0.82 / 0.87 / 0.88, Pokemon Pro 0.87 / 0.88, Star Wars 2025 LE 0.96 / Pro 0.84, Star Wars ELG 1.10, Transformers LE 0.96, Walking Dead Remastered LE 0.92 |
-| attract flipper sounds | **goes on** | the same, but AC/DC Remastered 0.87: no request of it can carry them (every one of a single sound named by no other is stereo; `s3carriers.py cands` finds none), so it says so |
+| attract flipper sounds | **goes on** | the same. AC/DC Remastered 0.87 since PAD-2378: its free requests of one sound are all stereo, so it rides stereo ones |
 | a music mode's own files in turn | **goes on** | the titles that take music modes (`spike3_music.PROVEN`) |
 | sounds on shots | left out | none: no Spike 3 port names the game's mode objects (`block_obj_`, `mode_slot_active`), and the runtime's "is this mode running" call (`gms_active`) is a 32-bit virtual call |
 | jukebox | as on Spike 2 | Beatles 1.29 only (`jukebox.TITLES`); every Spike 3 title gets the same "not offered" sentence other titles get |

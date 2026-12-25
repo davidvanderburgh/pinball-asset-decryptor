@@ -53,11 +53,11 @@ PROGRAM_NAME = "game.pad"
 #: (0.87's menu, the same spare setting). Walking Dead Remastered LE 0.95 by PAD-2204 (0.92's menu had no spare
 #: setting; 0.95's has one). Transformers LE 1.00 by PAD-2204 (0.96's menu). Star Wars LE 0.98 by PAD-2204
 #: (0.96's menu had no spare setting; 0.98's has one). Star Wars Pro 0.98 by PAD-2204 (the LE 0.98's menu; Pro 0.84's
-#: had no spare setting).
+#: had no spare setting). AC/DC Remastered 0.87 by PAD-2378 (its menu has the spare setting).
 PROVEN = frozenset({"star_wars_elg-1.10", "fallout_le-0.82", "transformers_mtmte_le-0.96", "pokemon_le-0.87",
                     "pokemon_pro-0.87", "pokemon_le-0.88", "pokemon_pro-0.88", "walking_dead_remastered_le-0.95",
                     "transformers_mtmte_le-1.00", "fallout_le-0.83",
-                    "star_wars_2025_le-0.98", "star_wars_2025_pro-0.98"})
+                    "star_wars_2025_le-0.98", "star_wars_2025_pro-0.98", "ac_dc_remastered-0.87"})
 #: the Spike 3 builds with a port whose menu has no setting the game stopped using
 #: (:func:`.menu_settings.offered` refuses them: the siblings of ELG's DEPRECATED rows are live)
 NO_ROW = frozenset({"pokemon_le-0.82", "star_wars_2025_le-0.96", "star_wars_2025_pro-0.84",

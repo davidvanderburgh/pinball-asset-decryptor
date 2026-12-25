@@ -350,7 +350,6 @@ PARTLY = [
     ("Modes", ["Spooky", "PB", "BoF", "AP", "DP"], "PAD-2367", "placing things on the screen, and rules for multiballs"),
     ("Modes", _OTHERS, "PAD-2369", "some of the blocks of the Blocks editor"),
     ("Modes", ["AP"], "PAD-2375", "Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge"),
-    ("Modes", ["Spike 3"], "PAD-2378", "AC/DC Remastered"),
     ("Practice mode", ["Spike 3"], "PAD-2379", "it is not on every title yet"),
     ("Play Statistics", ["Spike 2", "Spike 3"], "PAD-2394", "numbers for each player"),
     ("Share reel", _OTHERS + ["Pedretti", "Spike 3"], "PAD-2407", "a check on real games of these makers"),

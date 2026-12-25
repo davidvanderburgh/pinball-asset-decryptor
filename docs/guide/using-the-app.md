@@ -641,8 +641,8 @@ attract. Drag its entries and folders on the map, and set how long the menu
 waits before it closes. **Play** on the preview steps through the menu with its
 countdown running. The tab's **?** explains each control.
 
-- **On Spike 3**, some games can't take every part of this. AC/DC, Star Wars
-  (Elwin) and The Walking Dead keep their own menu. The tab says what is left out.
+- **On Spike 3**, some games can't take every part of this. Star Wars (Elwin)
+  and The Walking Dead keep their own menu. The tab says what is left out.
 
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.

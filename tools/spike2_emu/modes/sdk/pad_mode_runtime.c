@@ -4345,8 +4345,8 @@ static int sv_call(void *surf, void *name)
     return ((int (*)(void *, void *, int))(unsigned long)fn("surface_set_video"))(surf, name, 0);
 }
 
-/* PAD-2378: a title whose clip surface shows a film the game asks for again every few seconds all ball (AC/DC
- * Remastered: the song's concert film, about every 3 s), `value film_reask 1`: a clip of ours was off the glass at the
+/* PAD-2378: a title whose clip surface shows a film the game asks for again and again all ball (AC/DC
+ * Remastered: the song's concert film, 47 times in one 4 s clip), `value film_reask 1`: a clip of ours was off the glass at the
  * next ask. While ours plays, the game's asks go to the attract bank's surface instead, which has no such clip (the
  * setter returns 0 and changes nothing), and the film last asked for is put back as ours ends. */
 static char film_last[80];
@@ -4362,6 +4362,33 @@ static void film_ask(pm_reg *r)
     if (!clip.on || (other = clipv_scene_surface("attract_bank")) == 0 || other == clip2_surf) return;
     r[0] = (pm_reg)(unsigned long)other;
     if (!film_kept++) say("clip: the game asked for its film \"%.60s\" again - ours keeps the surface to its end", name);
+}
+
+/* the game's film request is a stop, a set and a play of the surface, one after the other: `film_stop_call` and
+ * `film_play_call` are its two calls round the set. Turning only the set away left the stop, which ended ours (state 0
+ * 805 ms in on the rig), so all three leave the surface alone while ours plays. */
+static int film_ours(const void *surf)
+{
+    return clip.on && !clip2_attract && surf && surf == clip2_surf;
+}
+
+static int film_stop_wrap(void *surf)
+{
+    return film_ours(surf) ? 1 : ((int (*)(void *))(unsigned long)fn("surface_stop"))(surf);
+}
+
+static int film_play_wrap(void *surf, int loop, int count)
+{
+    return film_ours(surf) ? 1 : ((int (*)(void *, int, int))(unsigned long)fn("surface_play"))(surf, loop, count);
+}
+
+static void film_calls(void)
+{
+    if (!site("film_stop_call") || !site("film_play_call")) return;
+    if (!fn("film_stop_call") || !fn("film_play_call")
+        || !hook_call(fn("film_stop_call"), (void *)film_stop_wrap)
+        || !hook_call(fn("film_play_call"), (void *)film_play_wrap))
+        say("clip: the game's film request is not where the port says - its next film may end a clip of ours early");
 }
 
 static int clip2_start(void *surf, const char *name);
@@ -4856,6 +4883,19 @@ static void clip_tick(void)
     clip_watch();
 }
 
+/* PAD-2378: `film_reask` titles - the surface was playing the game's film as ours was put on it, so it reads playing
+ * for a tick, then not while ours loads (AC/DC). Ours is over once the surface has
+ * stood still for 400 ms, 1.5 s in its first 2.5 s. */
+static unsigned long clip2_idle_ms;
+static int clip2_loading(unsigned long now)
+{
+    if (!pm_port_value("film_reask", 0)) return 0;
+    if (!clip2_idle_ms) clip2_idle_ms = now;
+    if (now - clip2_idle_ms < (now - clip.started < 2500 ? 1500u : 400u)) return 1;
+    clip2_idle_ms = 0;
+    return 0;
+}
+
 /* the clip of ours that plays, each tick: drawn where the hand-over is not hooked, watched, and over. PAD-2289: the
  * stock-card runs call it too, for a clip the Video tab asked for (see_tick) */
 static void clip_watch(void)
@@ -4883,7 +4923,8 @@ static void clip_watch(void)
     if (clip_v2) {                            /* the game draws it: only watch the surface */
         surface = clip2_surface();
         state = surface ? ((int (*)(void *))(unsigned long)fn("surface_state"))(surface) : -1;
-        if (state == playing) clip.seen = 1;
+        if (state == playing) { clip.seen = 1; clip2_idle_ms = 0; }
+        else if (clip2_loading(now)) ;
         else if (clip.seen || now - clip.started > 3000) { clip.on = 0; clip2_show(0); film_back(); }
         clip.last = now;
         return;
@@ -4996,7 +5037,7 @@ static void clip_can_arm(void)
              && (pm_scene_id("video_bank") || site("video_surface"))) {
         can |= PM_CAN_CLIPS;          /* item 164: clip v2, the surface itself */
         clip_v2 = 1;
-        if (pm_port_value("film_reask", 0) && pm_scene_id("attract_bank")) sv_film = sv_hook();   /* PAD-2378 */
+        if (pm_port_value("film_reask", 0) && pm_scene_id("attract_bank") && (sv_film = sv_hook())) film_calls();   /* PAD-2378 */
     }
 }
 

@@ -634,6 +634,8 @@ MULTIBALL_PROVEN = frozenset({
     # PAD-2204 2026-12-18, 0.95 (Spike 3 rig slot 6, hidden, muted, s3proof.sh PROOF=mb CFG=mb_wdr.cfg): MB TEST on three
     # Tower target hits had 3 balls in play, scored 3 shots, ran its 40 s, counted 3 -> 2 -> 1, "ours is over"
     "walking_dead_remastered_le-0.95/spike3",
+    # PAD-2378 2026-12-24 (Spike 3 rig, hidden, muted, s3proof.sh PROOF=mb TITLE=ac_dc_remastered): MB TEST passed
+    "ac_dc_remastered-0.87/spike3",
     # PAD-1288 2026-11-15 (Spike 3 rig slot 66, hidden, muted, s3proof.sh PROOF=mb TITLE=fallout_le): MB TEST on three
     # Junk target hits served 3 through the game's serve, scored 3 shots, ran its 40 s, drains 3-2-1, "ours is over"
     "fallout_le-0.82/spike3",
@@ -803,6 +805,9 @@ BALL_SAVE_PROVEN = frozenset({
     # PAD-2204 2026-12-18, 0.95 (slot 6, save_wdr.cfg / savectl_wdr.cfg): the drain inside the 15 s save served back
     # (eject + auto plunger), 3 shots scored 6,000,000, the drain after it ended the ball; the control ended on its first
     "walking_dead_remastered_le-0.95/spike3",
+    # PAD-2378 2026-12-24 (Spike 3 rig, hidden, muted, s3proof.sh PROOF=ballsave TITLE=ac_dc_remastered): SAVE TEST's
+    # drain inside the save was served back, and the control without a save ended its ball on the first drain
+    "ac_dc_remastered-0.87/spike3",
     # PAD-1293 2026-11-16, Transformers LE 0.96 (Spike 3 rig slots 161/162, hidden, muted, s3proof.sh PROOF=ballsave
     # TITLE=transformers_mtmte_le): SAVE TEST's 15 s save taken, the drain inside it served back (trough eject + auto
     # plunger), 3 shots scored 6,000,000 on that ball, the drain after the save ended it; SAVE CONTROL (no ball_save)
@@ -1171,6 +1176,7 @@ CHALLENGE_MENU_PROVEN = {
     "star_wars_elg-1.10/spike3": 2,   # PAD-1330 2026-11-16 (Spike 3 rig slot 230, hidden, muted, the set spike3_modes.plan built from the library card): PAD CHALLENGE after the game's STANDARD and DJ MIXER (kinds 0 6 256), picked: START (challenge pick) as the ball started, the ball launched for the player 2 s in, the mode's clock ended the ball (0x322180 from the game's bus call), the dead ball drained: the balls read said 1, the extra-ball test refused, GAME OVER, the game's own "Player 1 - Enter Initials / PAD CHALLENGE", the champion shown in attract. Control (the port's balls sites taken out): the same game served BALL 2
     "walking_dead_remastered_le-0.92/spike3": 2,   # PAD-1369 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): PAD CHALLENGE after the game's STANDARD and DJ MIXER (kinds 0 2 256), picked: START (challenge pick) as the ball started, launched for the player, the drain ended the ball with the mode, the extra-ball test refused, the balls read said 1, GAME OVER, PAD CHALLENGE's own high score filed
     "walking_dead_remastered_le-0.95/spike3": 2,   # PAD-2204 2026-12-18 (Spike 3 rig, hidden, muted; MENU_OPEN=flippers MENU_STAGGER=1): 3 entries (kinds 0 2 256), PAD CHALLENGE picked, START as the ball started, launched, its 30 s clock ended the ball, one ball, the extra ball refused, its own high score filed and shown in attract
+    "ac_dc_remastered-0.87/spike3": 3,   # PAD-2378 2026-12-24 (Spike 3 rig, hidden, muted): MODE CHALLENGE, entry 4 of 4, picked with the flippers: the mode started, and its high score was saved
     "stranger_things-1.13": 6,        # PAD-619 2026-10-19 rig sweep: PAD CHALLENGE after the game's 6, picked: START (challenge pick) at the ball's start (its handler hands it over), one ball, GAME OVER
     "stranger_things_le-1.12": 6,     # PAD-619 2026-10-19 rig sweep: the same on the stock LE 1.12 card
     "stranger_things_le-1.13": 6,     # PAD-619 2026-10-19 rig sweep: the same on the stock LE 1.13 card
@@ -2237,6 +2243,7 @@ VIDEO_PROVEN_SPIKE3 = frozenset((
     "walking_dead_remastered_le-0.95/spike3",    # PAD-2204: 16/16 (slot 7)
     "pokemon_le-0.82/spike3",                    # PAD-1673: 16/16
     "pokemon_pro-0.87/spike3",                   # PAD-1673: 16/16
+    "ac_dc_remastered-0.87/spike3",              # PAD-2378: 15/15; the control 14/15 (the busy rig ran two presses together)
     "fallout_le-0.82/spike3",                    # PAD-1673: 15/15, and begun with the ball in play 15/15
     "fallout_le-0.83/spike3",                    # PAD-2204: 15/15 begun with the ball in play, the control 15/15
                                                  # (a coin first: the game is not on free play)
@@ -2870,6 +2877,7 @@ BUS_IDS = 208
 #: star_wars_2025_pro-0.98/spike3: PAD-2204 2026-12-19: the census gave 0.84's ids for all 27 lines; CLOCK TEST
 #: scored 6 shots (+21,000,000) before its clock ran out.
 SWITCH_SHOTS_PROVEN = frozenset({"beatles-1.29", "star_wars_elg-1.10/spike3", "walking_dead_remastered_le-0.92/spike3",
+                                 "ac_dc_remastered-0.87/spike3",   # PAD-2378: started on the Detonator target, scored on the orbits
                                  "walking_dead_remastered_le-0.95/spike3",
                                  "pokemon_le-0.82/spike3", "pokemon_le-0.87/spike3", "pokemon_pro-0.87/spike3",
                                  "pokemon_le-0.88/spike3", "pokemon_pro-0.88/spike3",
@@ -2911,6 +2919,7 @@ SWITCH_EDGE_PROVEN = frozenset({"beatles-1.29", "star_wars_elg-1.10", "batman-1.
                                 "star_wars_elg-1.10/spike3", "walking_dead_remastered_le-0.92/spike3",
                                 "walking_dead_remastered_le-0.95/spike3",   # PAD-2204: the slingshots and pops (0x2400) came as edges
                                 "transformers_mtmte_le-0.96/spike3",
+                                "ac_dc_remastered-0.87/spike3",   # PAD-2378 2026-12-24: one hit a press, slingshots and pops too
                                 "transformers_mtmte_le-1.00/spike3"})   # PAD-2204: the census, all 37 switch lines as edges
 
 #: PAD-1403: builds whose cabinet button shots (cabinet_buttons.py: presses, releases, holds, combos, from buttons.cfg)
@@ -3000,6 +3009,8 @@ COUNTDOWN_NO_NUMBERS = frozenset({"aerosmith_le-1.15", "john_wick_le-1.01", "elv
 TITLE_SCENES = {
     # PAD-1555: Stern's November 2026 builds - each scene.radium's md5 read off the card (read-only); proven once our
     # screen and clip are seen on the glass (newbuild/mediajob.sh)
+    # PAD-2378 2026-12-24 (Spike 3 rig, hidden, muted, clipproof.sh): a clip over the concert film, which came back after
+    "ac_dc_remastered-0.87/spike3": dict(bank="19cdebd90a3fc254f51ac65038fbae2b", clip_proven=True),
     "king_kong_le-1.00": dict(screen_proven=True, hud="4f934c4419b2e9a771b0deb8ffd11bc7", bank="87f625eac25ca72dc73696167bcbc01b", clip_proven=True),   # PAD-1555 2026-11-24 newbuild/mediajob.sh + mediacheck.py (stock card + its Try it set, hidden, muted): clip "played", own screen "found"; magenta 61.9% clip, 8.9% screen, 0.0% before and after
     "king_kong_le-1.01": dict(screen_proven=True, hud="6552d9a4d023ccc7b23225c5dc8504ac", bank="87f625eac25ca72dc73696167bcbc01b", clip_proven=True),   # PAD-1555 2026-11-24 newbuild/mediajob.sh + mediacheck.py (stock card + its Try it set, hidden, muted): clip "played", own screen "found"; magenta 61.7% clip, 8.9% screen, 0.0% before and after
     "king_kong_pro-1.01": dict(screen_proven=True, hud="80f43b73ad1de7f7aca4988c03f61a01", bank="87f625eac25ca72dc73696167bcbc01b", clip_proven=True),   # PAD-1555 2026-11-24 newbuild/mediajob.sh + mediacheck.py (stock card + its Try it set, hidden, muted): clip "played", own screen "found"; magenta 61.9% clip, 8.9% screen, 0.0% before and after
@@ -3707,6 +3718,7 @@ SPARE_IO_PROVEN = frozenset({
     "transformers_mtmte_le-1.00/spike3",   # PAD-2204: 96 switches; 9:14; output 9:0
     "fallout_le-0.83/spike3",      # PAD-2204: 110 switches; 8:15 -> shot twice; 9:1 as n9 40 01 c8 03, the held .. 3c 2c 01, OFF n9 4d 01
     "walking_dead_remastered_le-0.92/spike3",   # 90 switches; 8:12; output 1:1
+    "ac_dc_remastered-0.87/spike3",   # PAD-2378 2026-12-24: 101 switches; 8:21 -> shot twice; output 10:1 fired, held and let go
     "walking_dead_remastered_le-0.95/spike3",   # PAD-2204: 90 switches; 8:12; output 9:1
 })
 

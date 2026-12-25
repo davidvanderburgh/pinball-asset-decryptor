@@ -512,43 +512,70 @@ register_host(Payload(
 ))
 
 # PAD-2463: "Make a picture" (core.picture_maker) paints a described picture on
-# this PC.  Upstream files, fetched on first use and run by the onnxruntime
-# library above; the biggest is 3.4 GB, so they carry on where they stopped.
-for _key, _name, _file, _size, _sha, _what in (
-        ("picture-maker-words", "words.onnx",
-         "text_encoder/model.onnx", 492588002,
-         "767d3fad6f9d5c0067f420f7227cb2b9816b6237216d35dcad006bcad9a1f65c",
+# this PC.  All upstream files, fetched on first use: one of the programs, the
+# part that reads the description, and a painter with its decoder.  Which
+# painter depends on whether a graphics card does the work.  They are big, so
+# a download carries on where it stopped.
+_HF = "https://huggingface.co/"
+_SD = "https://github.com/leejet/stable-diffusion.cpp/releases/download/" \
+      "master-1307-0a45f1e/sd-master-0a45f1e-bin-"
+for _key, _name, _url, _size, _sha, _version, _what in (
+        ("program-win-x64", "program-win-x64.zip", _SD + "win-vulkan-x64.zip",
+         32977078,
+         "c5243240d92027d2b59e835e8e863d83bfad5494b2ba551707189767ef56b8f8",
+         "stable-diffusion.cpp master-1307 (leejet, MIT)",
+         "runs the parts that paint a described picture"),
+        ("program-linux-x64", "program-linux-x64.zip",
+         _SD + "Linux-Ubuntu-24.04-x86_64-vulkan.zip", 48913075,
+         "1ad5020b26750e9002e33926f6bcf2f9b94e9c5c3c0e83c04da697ddec0c31e8",
+         "stable-diffusion.cpp master-1307 (leejet, MIT)",
+         "runs the parts that paint a described picture"),
+        ("program-mac-arm64", "program-mac-arm64.zip",
+         _SD + "Darwin-macOS-26.7.3-arm64.zip", 48843882,
+         "01c76ce533a1b1071a6e9c790de6a48f0cbdf254b19f039948e4b94caa6b3b11",
+         "stable-diffusion.cpp master-1307 (leejet, MIT)",
+         "runs the parts that paint a described picture"),
+        ("words", "words.gguf",
+         _HF + "unsloth/Qwen3-4B-GGUF/resolve/"
+         "22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf",
+         2497281312,
+         "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a",
+         "Qwen3-4B Q4_K_M (Qwen, Apache-2.0)",
          "reads the description of a picture to make"),
-        ("picture-maker-painter", "painter.onnx",
-         "unet/model.onnx", 1951153,
-         "01c5869bc7cbf3fef1ec4a40415b1798860bb4bff4798bbef3c53e2f681471dd",
-         "the plan of the part that paints a described picture"),
-        ("picture-maker-painter-data", "painter.onnx_data",
-         "unet/model.onnx_data", 3438411520,
-         "ef99ccc336de0e79f247fcb3d1398b3f3d1a02796916b88a351d7a83f570a31a",
-         "the part that paints a described picture"),
-        ("picture-maker-decoder", "decoder.onnx",
-         "vae_decoder/model.onnx", 198093688,
-         "0ea3df9f76ff9de5cea29106f246bf9b71297d418b013404f91dae5a0ddba98e",
-         "turns the painted picture into pixels"),
-        ("picture-maker-merges", "merges.txt",
-         "tokenizer/merges.txt", 524619,
-         "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
-         "cuts a description into the words the model knows"),
-        ("picture-maker-vocab", "vocab.json",
-         "tokenizer/vocab.json", 1059962,
-         "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
-         "numbers the words the model knows"),
-):
+        ("painter", "painter.gguf",
+         _HF + "leejet/Z-Image-Turbo-GGUF/resolve/"
+         "c61c0e422dc8b541b7548cf33a4ef8302b0f8085/z_image_turbo-Q4_0.gguf",
+         3683370944,
+         "2bc57986874c84f7ec6d02d9d7070a53b0029954a0e38a6e1342eb91095572f5",
+         "Z-Image-Turbo Q4_0 (Tongyi-MAI, Apache-2.0)",
+         "paints a described picture on the graphics card"),
+        ("decoder", "decoder.safetensors",
+         _HF + "Tongyi-MAI/Z-Image-Turbo/resolve/"
+         "f332072aa78be7aecdf3ee76d5c247082da564a6/vae/"
+         "diffusion_pytorch_model.safetensors", 167666902,
+         "f5b59a26851551b67ae1fe58d32e76486e1e812def4696a4bea97f16604d40a3",
+         "Z-Image-Turbo (Tongyi-MAI, Apache-2.0)",
+         "turns the graphics card's painting into pixels"),
+        ("small-painter", "small-painter.gguf",
+         _HF + "leejet/FLUX.2-klein-4B-GGUF/resolve/"
+         "3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf",
+         2460378560,
+         "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4",
+         "FLUX.2 klein 4B Q4_0 (Black Forest Labs, Apache-2.0)",
+         "paints a described picture on the processor"),
+        ("small-decoder", "small-decoder.safetensors",
+         _HF + "black-forest-labs/FLUX.2-klein-4B/resolve/"
+         "e7b7dc27f91deacad38e78976d1f2b499d76a294/vae/"
+         "diffusion_pytorch_model.safetensors", 168120878,
+         "ca70d2202afe6415bdbcb8793ba8cd99fd159cfe6192381504d6c4d3036e0f04",
+         "FLUX.2 klein 4B (Black Forest Labs, Apache-2.0)",
+         "turns the processor's painting into pixels")):
     register_host(Payload(
-        key=_key, filename="lcm_dreamshaper_v7_" + _name,
-        release_tag="SimianLuo/LCM_Dreamshaper_v7 a85df6a8",
-        sha256=_sha, size=_size,
-        version="LCM Dreamshaper v7 (MIT)", what=_what, dest="", resume=True,
-        url="https://huggingface.co/SimianLuo/LCM_Dreamshaper_v7/resolve/"
-            "a85df6a8bd976cdd08b4fd8f3b73f229c9e54df5/" + _file))
-
-
+        key="picture-maker-" + _key,
+        filename="picture_maker_" + _name,
+        release_tag=_version.split(" (")[0],
+        sha256=_sha, size=_size, version=_version, what=_what, dest="",
+        resume=True, url=_url))
 
 _ESRGAN = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
 

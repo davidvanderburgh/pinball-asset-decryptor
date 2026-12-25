@@ -1,16 +1,24 @@
 """Paint a described picture on this PC, at a slot's size (PAD-2463).
 
-The model is LCM Dreamshaper v7 (MIT), run by the processor through the same
-onnxruntime library :mod:`core.stem_split` uses.  The files are fetched once,
+stable-diffusion.cpp (MIT) does the painting, as a program of its own.  With a
+graphics card it runs Z-Image-Turbo; without one the processor runs FLUX.2
+klein 4B, which takes half the steps.  Both read the description with the same
+Qwen3 file, and all three are under Apache 2.0.  The files are fetched once,
 on first use; after that nothing goes over the network, and the description
 never does.
 
-The model runs in a process of its own: it takes 5 GB or more, a stop has to
-work in the middle of a step, and ending a process gives all of it back."""
+Each picture is one run of the program: it takes gigabytes, a stop has to work
+in the middle of a step, and ending a process gives all of it back.
 
+A card that fails is not used again until the user says so.  A note on disk
+says that a card is at work: one still there afterwards means the PC went down
+with it."""
+
+import atexit
 import collections
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -19,28 +27,33 @@ import tempfile
 import threading
 import time
 import unicodedata
+import zipfile
 
-from . import payloads, stem_split
+from . import payloads, sharpen, stem_card, stem_split
 from .checksums import MADE_PICTURES_DIR
 
-COUNT = 4               # pictures per go
-STEPS = 4
-GUIDANCE = 8.0
-SCALE = 0.18215         # of the model's own picture space
-AREA = 512 * 512        # what the model was taught on
-WORDS = 77
-START, END = 49406, 49407
-#: Decoding a picture takes about as long as this many steps.
-DECODE = 2
+#: One way to paint.  ``least`` and ``most`` are pixels painted, ``side`` the
+#: longest side, ``count`` the pictures per go.
+Engine = collections.namedtuple(
+    "Engine", "painter decoder steps count least most side")
+CARD = Engine("painter", "decoder", 8, 4, 500_000, 1_050_000, 2048)
+PROCESSOR = Engine("small-painter", "small-decoder", 4, 2, 260_000, 350_000,
+                   1024)
 
-#: Bytes.  Below LEAST the PC cannot hold the model; with ROOMY free it keeps
-#: its working memory between steps, which is nearly twice as fast.
+#: Bytes.  Below LEAST the PC cannot hold the model.
 LEAST = 7.5e9
-ROOMY = 11e9
-
-MODELS = ("picture-maker-words", "picture-maker-painter",
-          "picture-maker-painter-data", "picture-maker-decoder",
-          "picture-maker-merges", "picture-maker-vocab")
+#: How a picture's time splits: opening and reading the description, then the
+#: steps; the rest is turning the painting into pixels.
+READ, STEPS_DONE = 0.1, 0.9
+#: No word from the program for this long: the card hangs, seconds.  The first
+#: run on a card builds its programs, which took 40 s on a fast one.
+PATIENCE = 420
+#: The systems the makers' own builds run on.
+MAC_MIN = (26, 0)
+GLIBC_MIN = (2, 38)
+#: What the Windows program needs from Microsoft's Visual C++ runtime.
+RUNTIME = ("msvcp140.dll", "msvcp140_codecvt_ids.dll", "vcruntime140.dll",
+           "vcruntime140_1.dll")
 
 
 class MakeError(RuntimeError):
@@ -51,8 +64,16 @@ class Cancelled(Exception):
     pass
 
 
-Files = collections.namedtuple(
-    "Files", "library words painter decoder merges vocab")
+class _CardFailed(Exception):
+    """The card did not paint; *final* when it is not to be tried again."""
+
+    def __init__(self, why, final=False):
+        super().__init__(why)
+        self.final = final
+
+
+#: ``card`` is ``(device, name)``, or None for the processor.
+Files = collections.namedtuple("Files", "program words painter decoder card")
 
 
 def offered(mfr):
@@ -83,19 +104,174 @@ def _memory():
     return None, free
 
 
+def _system():
+    """Which program this PC runs, or None."""
+    key = stem_split.platform_key()
+    # parity: the makers publish no build for Intel Macs or ARM Linux
+    return key if key in ("win-x64", "linux-x64", "mac-arm64") else None
+
+
+def _version(text):
+    return tuple(int(n) for n in re.findall(r"\d+", text)[:2])
+
+
 def problem():
     """Why this PC cannot do it, or ""."""
-    key = stem_split.platform_key()
+    key = _system()
     if key is None:
+        if sys.platform == "darwin":
+            return "Making pictures needs a Mac with an Apple chip."
         return "Making pictures does not work on this kind of computer."
-    if key.startswith("mac") and stem_split.mac_too_old():
-        return "Making pictures needs macOS %d.%d or newer." \
-            % stem_split.MAC_MIN
+    if key == "mac-arm64":
+        have = _version(platform.mac_ver()[0])
+        if have and have < MAC_MIN:
+            return "Making pictures needs macOS %d or newer." % MAC_MIN[0]
+    if key == "linux-x64":
+        name, have = platform.libc_ver()
+        if name != "glibc" or _version(have) < GLIBC_MIN:
+            return "Making pictures needs a newer Linux, such as Ubuntu " \
+                   "24.04."
+    if key == "win-x64" and _runtime_dir() is None:
+        return "Making pictures needs Microsoft's Visual C++ 2015-2022 " \
+               "Redistributable (x64), and it is not on this PC."
     total = _memory()[0]
     if total and total < LEAST:
         return "Making pictures needs a computer with 8 GB of memory or " \
                "more. This one has %.0f GB." % (total / 1024 ** 3)
     return ""
+
+
+def _runtime_dir():
+    """The folder with all of :data:`RUNTIME`: Windows' own or this app's."""
+    system = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                          "System32")
+    for d in (system, os.path.dirname(sys.executable)):
+        if all(os.path.isfile(os.path.join(d, n)) for n in RUNTIME):
+            return d
+    return None
+
+
+# ---------------------------------------------------------- the graphics card
+def _linux_card():
+    """Whether a card with memory of its own is in this Linux PC."""
+    root = "/sys/class/drm"
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return False
+    for n in names:
+        if not re.fullmatch(r"card\d+", n):
+            continue
+        at = os.path.join(root, n, "device")
+        try:
+            with open(os.path.join(at, "vendor"), encoding="ascii") as f:
+                if f.read().strip() == "0x10de":            # NVIDIA
+                    return True
+            with open(os.path.join(at, "mem_info_vram_total"),
+                      encoding="ascii") as f:               # AMD
+                if int(f.read()) >= stem_card.MEMORY_MIN:
+                    return True
+        except (OSError, ValueError):
+            pass
+    return False
+
+
+def _guess():
+    """Whether this PC seems to have a card that can paint.  Only asks the
+    system; :func:`_find_card` asks the program once that is here."""
+    key = _system()
+    if key is None or os.environ.get("PAD_PICTURE_CARD") == "0":
+        return False
+    # dispatch, each system has its own way to ask
+    if key == "win-x64":
+        return bool(_big_cards())
+    return key == "mac-arm64" or _linux_card()
+
+
+def _big_cards():
+    """Names of the cards with enough memory of their own, biggest first."""
+    try:
+        able = [c for c in stem_card.cards() if c[3] >= stem_card.MEMORY_MIN]
+    except (OSError, AttributeError, ValueError):
+        return []
+    return [c[1] for c in sorted(able, key=lambda c: -c[3])]
+
+
+def _note_path():
+    return os.path.join(_folder(), "card.json")
+
+
+def _note():
+    try:
+        with open(_note_path(), encoding="utf-8") as f:
+            got = json.load(f)
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write(path, what):
+    part = "%s.%d.part" % (path, os.getpid())
+    with open(part, "w", encoding="utf-8") as f:
+        json.dump(what, f)
+    os.replace(part, path)
+
+
+def _set_note(**kw):
+    try:
+        os.makedirs(_folder(), exist_ok=True)
+        _write(_note_path(), dict(_note(), **kw))
+    except OSError:
+        pass
+
+
+def card_given_up():
+    """Whether a card that is here is left alone because it failed before."""
+    note = _note()
+    down = False
+    if note.get("trying"):
+        # written before this PC started: it went down in the middle.  A
+        # younger one is another window at work, or a PAD that was ended.
+        try:
+            down = os.path.getmtime(_note_path()) \
+                < time.time() - time.monotonic()
+        except OSError:
+            pass
+    return bool((note.get("failed") or down) and _guess())
+
+
+def try_card_again():
+    _set_note(trying=False, failed="", strikes=0)
+
+
+def engine():
+    """:data:`CARD` or :data:`PROCESSOR`, whichever this PC paints with."""
+    return CARD if _guess() and not card_given_up() else PROCESSOR
+
+
+def _find_card(program):
+    """``(device, name)`` of the card the program should use, or None."""
+    try:
+        said = subprocess.run(
+            [program, "--list-devices"], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120,
+            env=_env(), creationflags=sharpen._FLAGS).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    said = said.decode("utf-8", "replace")
+    found = re.findall(r"(?m)^((?:Vulkan|MTL|Metal)\d*)\t(.+?)\s*$", said)
+    if _system() == "mac-arm64":
+        return found[0] if found else None
+    # memory shared with the processor: a chip built into it, no faster
+    shared = {"Vulkan" + n for n in re.findall(
+        r"(?m)^ggml_vulkan: (\d+) = .*\| uma: 1 ", said)}
+    found = [f for f in found if f[0] not in shared]
+    big = _big_cards() if _system() == "win-x64" else []
+    for name in big:
+        for f in found:
+            if f[1] == name:
+                return f
+    return None if big or not found else found[0]
 
 
 # ------------------------------------------------------------- the description
@@ -119,86 +295,23 @@ def refusal(description):
     return ""
 
 
-class Tokenizer:
-    """The model's own word cutter: CLIP's byte pairs."""
-
-    def __init__(self, merges, vocab):
-        with open(vocab, encoding="utf-8") as f:
-            self.numbers = json.load(f)
-        with open(merges, encoding="utf-8") as f:
-            lines = f.read().split("\n")[1:49152 - 256 - 2 + 1]
-        self.rank = {tuple(x.split()): i for i, x in enumerate(lines)}
-        # every byte as a letter that can be seen
-        seen = list(range(33, 127)) + list(range(161, 173)) \
-            + list(range(174, 256))
-        self.letters = {b: chr(b) for b in seen}
-        for b in range(256):
-            if b not in self.letters:
-                self.letters[b] = chr(256 + len(self.letters) - len(seen))
-
-    @staticmethod
-    def cut(text):
-        """The words, single digits and runs of signs of *text*."""
-        s = " ".join(unicodedata.normalize("NFC", text).split()).lower()
-        out, i = [], 0
-
-        def kind(c):
-            k = unicodedata.category(c)[0]
-            return k if k in "LN" else " " if c.isspace() else "."
-        while i < len(s):
-            tail = next((t for t in ("'s", "'t", "'re", "'ve", "'m", "'ll",
-                                     "'d") if s.startswith(t, i)), None)
-            k = kind(s[i])
-            j = i + (len(tail) if tail else 1)
-            if not tail and k in "L.":
-                while j < len(s) and kind(s[j]) == k:
-                    j += 1
-            if k != " ":
-                out.append(s[i:j])
-            i = j
-        return out
-
-    def _pairs(self, word):
-        bits = [self.letters[b] for b in word.encode("utf-8")]
-        bits[-1] += "</w>"
-        while len(bits) > 1:
-            at = min(zip(bits, bits[1:]),
-                     key=lambda p: self.rank.get(p, 1 << 30))
-            if at not in self.rank:
-                break
-            out, i = [], 0
-            while i < len(bits):
-                if tuple(bits[i:i + 2]) == at:
-                    out.append(bits[i] + bits[i + 1])
-                    i += 2
-                else:
-                    out.append(bits[i])
-                    i += 1
-            bits = out
-        return bits
-
-    def ids(self, text):
-        return [self.numbers.get(b, END) for w in self.cut(text)
-                for b in self._pairs(w)]
-
-    def row(self, text):
-        ids = [START] + self.ids(text)[:WORDS - 2]
-        return ids + [END] * (WORDS - len(ids))
-
-
 # -------------------------------------------------------------------- the size
-def plan_size(w, h):
-    """What to paint for a *w* x *h* slot: about :data:`AREA`, in 64s, as near
-    the slot's shape as the model can."""
-    shape = max(1, w) / max(1, h)
+def plan_size(w, h, how):
+    """What engine *how* paints for a *w* x *h* slot, in 16s: the slot's own
+    size where it can, else as near its shape as it can."""
+    w, h = max(1, w), max(1, h)
+    shape, area = w / h, min(max(w * h, how.least), how.most)
     best = None
-    for pw in range(256, 1025, 64):
-        for ph in range(256, 1025, 64):
-            size = pw * ph / AREA
-            if not 0.7 <= size <= 1.35:
+    for pw in range(256, how.side + 1, 16):
+        # the height of that shape and the ones that keep the size in range
+        for ph in {round(pw / shape / 16) * 16, round(area / pw / 16) * 16}:
+            if not 256 <= ph <= how.side:
                 continue
-            cut = 1 - min(pw / ph / shape, shape * ph / pw)
-            score = (cut + 0.15 * abs(size - 1), pw, ph)
+            size = pw * ph / area
+            if not 0.7 <= size <= 1.1:
+                continue
+            lost = 1 - min(pw / ph / shape, shape * ph / pw)
+            score = (lost + 0.15 * abs(size - 1), pw, ph)
             if best is None or score < best:
                 best = score
     return best[1], best[2]
@@ -239,26 +352,40 @@ def see_through(path):
 
 
 # ---------------------------------------------------------------- the download
-def _rows():
-    return [payloads.HOST_PAYLOADS[k] for k in MODELS]
+def _pin(name):
+    return payloads.HOST_PAYLOADS["picture-maker-" + name]
+
+
+def _rows(how):
+    return [_pin(n) for n in ("words", how.painter, how.decoder)]
+
+
+def _folder():
+    """Where the program is unpacked, with our notes beside it."""
+    return os.path.join(payloads.cache_root(), "picture_maker-"
+                        + _pin("program-" + (_system() or "win-x64"))
+                        .sha256[:12])
+
+
+def _program():
+    return os.path.join(_folder(), "program", "sd-cli"
+                        + (".exe" if sys.platform == "win32" else ""))
+
+
+def _to_come(p):
+    return p.size - payloads.part_size(p)
 
 
 def download_size():
     """Bytes still to download; 0 once everything is here."""
-    key = stem_split.platform_key()
+    key = _system()
     if key is None:
         return 0
-    size = sum(p.size - payloads.part_size(p) for p in _rows()
+    size = sum(_to_come(p) for p in _rows(engine())
                if not stem_split._sized(payloads.cache_path(p), p.size))
-    if not stem_split._sized(stem_split.library_path(key),
-                             stem_split.LIBRARIES[key][1]):
-        size += payloads.HOST_PAYLOADS["onnxruntime-" + key].size
+    if not os.path.isfile(_program()):
+        size += _to_come(_pin("program-" + key))
     return size
-
-
-def _folder():
-    return os.path.join(payloads.cache_root(), "picture_maker-"
-                        + payloads.HOST_PAYLOADS[MODELS[2]].sha256[:12])
 
 
 def _stamp(path):
@@ -268,7 +395,7 @@ def _stamp(path):
 
 def _checked():
     """The files that passed the full check before: ``{name: stamp}``.
-    Reading 4 GB again at every go would take longer than a picture."""
+    Reading 6 GB again at every go would take longer than a picture."""
     try:
         with open(os.path.join(_folder(), "checked.json"),
                   encoding="utf-8") as f:
@@ -286,179 +413,267 @@ def _good(p, checked):
         return False
 
 
-def _beside(src, name):
-    """*src* under the name the model file asks for, in our own folder."""
-    dst = os.path.join(_folder(), name)
+def _unpack(zip_path):
+    """The program and its libraries, all in one folder; not the server."""
+    folder = os.path.dirname(_program())
+    tmp = tempfile.mkdtemp(prefix="new-", dir=_folder())
     try:
-        if os.path.samefile(src, dst):
-            return dst
-    except OSError:
-        pass
-    try:
-        if _stamp(src) == _stamp(dst):          # a copy, made below
-            return dst
-    except OSError:
-        pass
-    part = "%s.%d.part" % (dst, os.getpid())
-    try:
-        os.link(src, part)
-    except OSError:
-        shutil.copy2(src, part)
-    os.replace(part, dst)
-    return dst
+        with zipfile.ZipFile(zip_path) as z:
+            for m in z.infolist():
+                name = m.filename.replace("\\", "/").rsplit("/", 1)[-1]
+                if m.is_dir() or not re.fullmatch(
+                        r"sd-cli(\.exe)?|[\w.+-]+\.(dll|dylib|txt)"
+                        r"|[\w.+-]+\.so[\d.]*", name):
+                    continue
+                out = os.path.join(tmp, name)
+                with z.open(m) as src, open(out, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                os.chmod(out, 0o755)            # zipfile drops the exec bit
+        if not os.path.isfile(os.path.join(tmp, os.path.basename(_program()))):
+            raise MakeError("The picture maker's download has no program in "
+                            "it.")
+        shutil.rmtree(folder, ignore_errors=True)
+        os.replace(tmp, folder)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def ensure(progress=None, cancel=None, log=None):
     """The :data:`Files`, exactly the pinned ones, downloading what is
     missing.  *progress* gets ``(done, total)`` bytes."""
-    key = stem_split.platform_key()
+    key = _system()
     if key is None:
         raise MakeError(problem())
-    rows, checked = _rows(), _checked()
-    todo = [p for p in rows if not _good(p, checked)]
     need = download_size()
     root = payloads.cache_root()
-    os.makedirs(_folder(), exist_ok=True)
-    free = shutil.disk_usage(root).free
-    if need and free < need + 5e8:
-        raise MakeError(
-            "The picture maker needs %.1f GB of free space for its download, "
-            "and the drive with %s has %.1f GB free."
-            % ((need + 5e8) / 1e9, root, free / 1e9))
-    # what a stopped download left counts as arrived already
-    held = sum(payloads.part_size(p) for p in todo
-               if not os.path.exists(payloads.cache_path(p)))
-
-    def _step(done, total):
-        if progress and total > held:
-            progress(max(0, done - held), total - held)
     try:
-        lib, _paths = stem_split.fetch(todo, key, "picture maker",
-                                       _step, cancel, log)
-        paths = [payloads.cache_path(p) for p in rows]
-        if todo:
-            now = {os.path.basename(p): _stamp(p) for p in paths}
-            name = os.path.join(_folder(), "checked.json")
-            part = "%s.%d.part" % (name, os.getpid())
-            with open(part, "w", encoding="utf-8") as f:
-                json.dump(now, f)
-            os.replace(part, name)
-        words, painter, data, decoder, merges, vocab = paths
-        painter = _beside(painter, "model.onnx")
-        _beside(data, "model.onnx_data")        # the name painter looks for
-    except stem_split.Cancelled:
+        os.makedirs(_folder(), exist_ok=True)
+        free = shutil.disk_usage(root).free
+        if need and free < need + 1e9:
+            raise MakeError(
+                "The picture maker needs %.1f GB of free space for its "
+                "download, and the drive with %s has %.1f GB free."
+                % ((need + 1e9) / 1e9, root, free / 1e9))
+        if need and os.environ.get("PAD_NO_TOOL_DOWNLOAD"):
+            raise MakeError("The picture maker is not on this PC, and "
+                            "downloads are switched off "
+                            "(PAD_NO_TOOL_DOWNLOAD).")
+        come = 0
+
+        def _get(p):
+            """*p* in the cache, its download told as part of the whole."""
+            nonlocal come
+            held, mine = payloads.part_size(p), 0
+
+            def _step(done, _size):
+                nonlocal mine
+                mine = max(0, done - held)      # what was left counts as here
+                if progress and need:
+                    progress(min(need, come + mine), need)
+            path = payloads.ensure_cached(p, log=log, progress=_step,
+                                          cancel=cancel)
+            come += mine
+            return path
+        program = _program()
+        if not os.path.isfile(program):
+            path = _get(_pin("program-" + key))
+            _unpack(path)
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        card = _find_card(program) if engine() is CARD else None
+        if card is None and engine() is CARD:
+            # the system has one, but its driver cannot do this
+            _set_note(failed="the program does not see it")
+        how, checked = CARD if card else PROCESSOR, _checked()
+        if how is PROCESSOR:
+            need = come + download_size()
+        for p in _rows(how):
+            if not _good(p, checked):
+                path = _get(p)
+                checked[os.path.basename(path)] = _stamp(path)
+                _write(os.path.join(_folder(), "checked.json"), checked)
+    except payloads.DownloadCancelled:
         raise Cancelled() from None
-    except stem_split.SplitError as e:
-        raise MakeError(str(e)) from e
-    except OSError as e:
+    except (OSError, zipfile.BadZipFile) as e:
         raise MakeError("The picture maker could not be saved: %s" % e) from e
-    return Files(lib, words, painter, decoder, merges, vocab)
+    except MakeError:
+        raise
+    except RuntimeError as e:
+        raise MakeError(str(e)) from e
+    return Files(program, *(payloads.cache_path(p) for p in _rows(how)), card)
 
 
 # ----------------------------------------------------------------- the painting
-def schedule(steps=STEPS):
-    """``(alphas, times)``: how much picture is left in the noise at each of
-    the 1000 times the model knows, and the ones to stop at."""
-    import numpy as np
-    betas = np.linspace(.00085 ** .5, .012 ** .5, 1000) ** 2
-    times = (np.arange(1, 51) * 20 - 1)[::-(50 // steps)][:steps]
-    return np.cumprod(1 - betas), [int(t) for t in times]
+def _env(card=None):
+    env = dict(os.environ)
+    if sys.platform == "win32":
+        d = _runtime_dir()
+        if d:
+            env["PATH"] = d + os.pathsep + env.get("PATH", "")
+    if card and card[0].startswith("Vulkan"):
+        env["GGML_VK_VISIBLE_DEVICES"] = card[0][6:]    # this card only
+    return env
 
 
-def guidance_row(scale=GUIDANCE):
-    import numpy as np
-    e = np.exp(np.arange(128) * -(np.log(10000) / 127)) * scale * 1000
-    return np.concatenate([np.sin(e), np.cos(e)])[None].astype(np.float32)
+def _command(files, description, size, seed, out):
+    how = CARD if files.card else PROCESSOR
+    # <...> would load an add-on file, and a dash first would be an option
+    text = re.sub(r"[<>]", " ", description).strip().lstrip("-").strip()
+    cmd = [files.program, "--diffusion-model", files.painter,
+           "--vae", files.decoder, "--llm", files.words,
+           "--cfg-scale", "1.0", "--steps", str(how.steps),
+           "--attn-type", "off,diffusion=flash",
+           "-W", str(size[0]), "-H", str(size[1]), "-s", str(seed),
+           "-p", text or "picture", "-v", "-o", out]
+    if files.card is None:
+        return cmd + ["--backend", "cpu", "-t", str(stem_split._threads())]
+    dev = files.card[0]
+    # with only one card to be seen, it is the first; 1 GB stays free
+    return cmd + ["--backend", "Vulkan0" if dev.startswith("Vulkan") else dev,
+                  "--max-vram", "-1"]
 
 
-def paint(guess, w, h, seed, step=None):
-    """One picture in the model's own space, float32 (1, 4, h/8, w/8).
-    *guess* is ``f(noisy, time) -> noise``, *step* is called after each."""
-    import numpy as np
-    left, times = schedule()
-    rng = np.random.default_rng(seed)
-    x = rng.standard_normal((1, 4, h // 8, w // 8)).astype(np.float32)
-    clean = x
-    for n, t in enumerate(times):
-        noise = guess(x, t)
-        s = t / .1
-        skip, out = .25 / (s * s + .25), s / np.sqrt(s * s + .25)
-        clean = skip * x + out * (x - np.sqrt(1 - left[t]) * noise) \
-            / np.sqrt(left[t])
-        if n + 1 < len(times):
-            a = left[times[n + 1]]
-            x = (np.sqrt(a) * clean + np.sqrt(1 - a)
-                 * rng.standard_normal(x.shape)).astype(np.float32)
-        if step:
-            step()
-    return clean.astype(np.float32)
+def _lines(stream):
+    """What the program says, by line; its step counter ends in \\r."""
+    rest = b""
+    while True:
+        got = stream.read1(65536)
+        if not got:
+            break
+        *whole, rest = re.split(rb"[\r\n]+", rest + got)
+        yield from whole
+    if rest:
+        yield rest
 
 
-class _Model(stem_split._Ort):
-    def __init__(self, library, model, roomy):
-        self.arena = roomy
-        super().__init__(library, model, stem_split._threads())
-
-    def _prepare(self, options):
-        import ctypes as C
-        if not self.arena:
-            self._call("no_pattern", (C.c_void_p,), options)
-
-
-def run_job(job, say):
-    """Paint what *job* asks for, telling *say* about every step and file."""
-    import numpy as np
-    from PIL import Image
-    f = Files(*job["files"])
-    w, h = job["paint"]
-    row = Tokenizer(f.merges, f.vocab).row(job["description"])
-    model = _Model(f.library, f.words, False)
-    words = model.infer(b"input_ids", np.array([row], np.int32),
-                        b"last_hidden_state", (1, WORDS, 768))
-    model.close()
-    strong = guidance_row()
-    painter = _Model(f.library, f.painter, job["roomy"])
-    decoder = _Model(f.library, f.decoder, job["roomy"])
-    say({"at": 0})
-    at = 0
-
-    def guess(x, t):
-        return painter.run(
-            [(b"sample", x), (b"timestep", np.array([t], np.int64)),
-             (b"encoder_hidden_states", words), (b"timestep_cond", strong)],
-            [(b"out_sample", x.shape)])[0]
-
-    def step():
-        nonlocal at
-        at += 1
-        say({"at": at})
-    for n in range(job["count"]):
-        x = paint(guess, w, h, job["seed"] + n, step)
-        im = decoder.infer(b"latent_sample", x / np.float32(SCALE), b"sample",
-                           (1, 3, h, w))[0]
-        im = (im.transpose(1, 2, 0) / 2 + .5).clip(0, 1) * 255
-        path = os.path.join(job["out"], "painted-%d.png" % (n + 1))
-        Image.fromarray(im.round().astype(np.uint8)).save(path)
-        at += DECODE
-        say({"at": at, "picture": n, "path": path})
+def _share(line, steps, was):
+    """How much of a picture is done once the program has said *line*."""
+    if b"sampling started" in line:
+        return max(was, READ)
+    if b"sample completed" in line:
+        return max(was, STEPS_DONE)
+    m = re.search(rb"\| *(\d+)/(\d+) - ", line)
+    # opening the files counts up too, before the painting starts
+    if m and was >= READ and int(m[2]) == steps:
+        return max(was, READ + (STEPS_DONE - READ) * int(m[1]) / steps)
+    return was
 
 
-def _worker_command():
-    exe = sys.executable
-    if getattr(sys, "frozen", False):
-        return [exe, "--picture-maker"], None
-    if os.path.basename(exe).lower() == "pythonw.exe":
-        exe = os.path.join(os.path.dirname(exe), "python.exe")
-    root = os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))))
-    return [exe, "-m", "pinball_decryptor.core.picture_maker"], root
+def _paint(files, description, size, seed, out, moved, cancel):
+    """One picture into the file *out*.  *moved* gets its share done."""
+    steps = (CARD if files.card else PROCESSOR).steps
+    flags = 0
+    if sys.platform == "win32":
+        flags = (subprocess.CREATE_NO_WINDOW
+                 | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+    try:
+        proc = subprocess.Popen(
+            _command(files, description, size, seed, out),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, env=_env(files.card),
+            creationflags=flags)
+    except OSError as e:
+        raise MakeError("The picture maker did not start: %s" % e) from e
+    atexit.register(proc.kill)                      # it goes when PAD goes
+    over, heard, hung = threading.Event(), [time.monotonic()], []
+
+    def _watch():
+        while not over.wait(0.1):
+            if cancel and cancel():
+                break
+            if files.card and time.monotonic() - heard[0] > PATIENCE:
+                hung.append(True)
+                break
+        else:
+            return
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    threading.Thread(target=_watch, daemon=True).start()
+    said, share = collections.deque(maxlen=60), 0
+    try:
+        for line in _lines(proc.stdout):
+            heard[0] = time.monotonic()
+            said.append(line)
+            now = _share(line, steps, share)
+            if now != share:
+                share = now
+                moved(share)
+        code = proc.wait()
+    finally:
+        over.set()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+        atexit.unregister(proc.kill)
+    if cancel and cancel():
+        raise Cancelled()
+    text = b"\n".join(said).decode("utf-8", "replace")
+    if hung:
+        raise _CardFailed("it stopped answering", final=True)
+    if code == 0 and os.path.isfile(out):
+        return
+    low = text.lower()
+    if files.card:
+        raise _CardFailed(_reason(text) or "exit code %s" % code,
+                          final="devicelost" in low.replace(" ", ""))
+    if "alloc" in low or "out of memory" in low or code < 0 or not text:
+        raise MakeError(_SHORT)
+    raise MakeError("The pictures could not be made: %s"
+                    % (_reason(text) or "exit code %s" % code))
+
+
+def _reason(text):
+    """The program's last complaint, without its own place marks."""
+    bad = re.findall(r"(?m)^\[E\]\s*(.+?)(?:\s+--- \S+)?\s*$", text)
+    return bad[-1][:200] if bad else ""
 
 
 _SHORT = "The picture maker stopped before it was done. This PC may be " \
          "short of memory: close other programs and try again."
 
 
-def make(description, size, folder, files, seed, count=COUNT, outline=None,
+def _blank(path):
+    """Whether *path* is one flat colour: what a failing card hands back."""
+    from PIL import Image
+    with Image.open(path) as im:
+        return all(hi - lo <= 2 for lo, hi in im.convert("RGB").getextrema())
+
+
+def _on_card(paint, out, cancel):
+    """Run *paint* on the card, with the note on disk that it is at work."""
+    try:
+        with sharpen._the_gpu(cancel):
+            _set_note(trying=True)
+            try:
+                paint()
+                if _blank(out):
+                    raise _CardFailed("the picture came out empty")
+            finally:
+                _set_note(trying=False)
+    except sharpen.Cancelled:
+        raise Cancelled() from None
+    except _CardFailed as e:
+        strikes = _note().get("strikes", 0) + 1
+        final = e.final or strikes >= 2
+        _set_note(strikes=strikes, failed=str(e) if final else "")
+        if final:
+            raise MakeError(
+                "The graphics card could not paint this picture (%s). Make "
+                "pictures again and the processor does it, which takes "
+                "longer." % e) from e
+        raise MakeError(
+            "The graphics card could not paint this picture (%s). Close games "
+            "and other programs that use it, and try again." % e) from e
+    if _note().get("strikes"):
+        _set_note(strikes=0)
+
+
+def make(description, size, folder, files, seed, count=None, outline=None,
          on_picture=None, progress=None, cancel=None):
     """Paint *count* pictures of *description* for a slot of *size* ``(w,
     h)`` into *folder*.  ``on_picture(n, path, cut path or None)`` comes as
@@ -477,74 +692,42 @@ def make(description, size, folder, files, seed, count=COUNT, outline=None,
     if outline:
         with open_picture(outline) as im:
             shape = im.convert("RGBA")
-    free = _memory()[1]
-    job = {"files": list(files), "description": description,
-           "paint": plan_size(*size), "count": count, "seed": seed,
-           "out": folder, "roomy": bool(free and free >= ROOMY)}
-    note = os.path.join(folder, "job.json")
-    with open(note, "w", encoding="utf-8") as f:
-        json.dump(job, f)
-    cmd, cwd = _worker_command()
-    flags = 0
-    if sys.platform == "win32":
-        flags = (subprocess.CREATE_NO_WINDOW
-                 | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
-    with tempfile.TemporaryFile() as err:
-        try:
-            proc = subprocess.Popen(
-                cmd + [note], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=err, cwd=cwd, creationflags=flags)
-        except OSError as e:
-            raise MakeError("The picture maker did not start: %s" % e) from e
-        over = threading.Event()
+    how = CARD if files.card else PROCESSOR
+    count = count or how.count
+    paint_size, began = plan_size(*size, how), time.monotonic()
+    if progress:
+        progress(0, None)
+    for n in range(count):
+        out = os.path.join(folder, "painted-%d.png" % (n + 1))
 
-        def _watch():
-            while not over.wait(0.1):
-                if cancel and cancel():
-                    proc.kill()
-                    return
-        threading.Thread(target=_watch, daemon=True).start()
-        total, began, made = count * (STEPS + DECODE), None, 0
+        def _moved(share, n=n):
+            if progress:
+                at = (n + share) / count
+                # opening the files says nothing yet about the painting
+                left = (time.monotonic() - began) / at * (1 - at)
+                progress(at, left if n or share > 0.3 else None)
+
+        def _go(n=n, out=out):
+            _paint(files, description, paint_size, (seed + n) % (1 << 31), out,
+                   _moved, cancel)
+        if files.card:
+            _on_card(_go, out, cancel)
+        else:
+            _go()
         try:
-            for line in proc.stdout:
-                if not line.startswith(b"{"):       # a library said hello
-                    continue
-                msg = json.loads(line)
-                if "error" in msg:
-                    raise MakeError(msg["error"])
-                now, at = time.monotonic(), msg["at"]
-                began = began or now
-                if "picture" in msg:
-                    n = msg["picture"]
-                    with Image.open(msg["path"]) as im:
-                        plain = os.path.join(folder, "picture-%d.png" % (n + 1))
-                        fit(im, *size).save(plain)
-                        cut = None
-                        if shape is not None:
-                            cut = os.path.join(folder,
-                                               "picture-%d-cut.png" % (n + 1))
-                            fit(im, *size, outline=shape).save(cut)
-                    os.remove(msg["path"])
-                    made += 1
-                    if on_picture:
-                        on_picture(n, plain, cut)
-                if progress:
-                    progress(at / total, (now - began) / at * (total - at)
-                             if at else None)
-            if made < count and not (cancel and cancel()):
-                raise MakeError(_SHORT)
-        except (ValueError, KeyError, OSError) as e:
-            if not (cancel and cancel()):
-                raise MakeError("The pictures could not be made: %s" % e) \
-                    from e
-        finally:
-            over.set()
-            proc.kill()
-            proc.wait()
-            proc.stdin.close()
-            proc.stdout.close()
-    if cancel and cancel():
-        raise Cancelled()
+            with Image.open(out) as im:
+                plain = os.path.join(folder, "picture-%d.png" % (n + 1))
+                fit(im, *size).save(plain)
+                cut = None
+                if shape is not None:
+                    cut = os.path.join(folder, "picture-%d-cut.png" % (n + 1))
+                    fit(im, *size, outline=shape).save(cut)
+            os.remove(out)
+        except (OSError, ValueError) as e:
+            raise MakeError("The pictures could not be made: %s" % e) from e
+        if on_picture:
+            on_picture(n, plain, cut)
+        _moved(1)
 
 
 def keep(path, project, description):
@@ -568,42 +751,3 @@ def keep(path, project, description):
             return out
         except FileExistsError:
             n += 1
-
-
-def worker_main(argv):
-    """The helper process: the path of a job file."""
-    out = os.fdopen(os.dup(1), "wb")
-    os.dup2(2, 1)                       # whatever a library prints
-
-    def _say(msg):
-        out.write(json.dumps(msg).encode("ascii") + b"\n")
-        out.flush()
-
-    def _watch():
-        stem_split._wait_for_app()
-        os._exit(3)
-    threading.Thread(target=_watch, daemon=True).start()
-    if hasattr(os, "nice"):
-        try:
-            os.nice(5)
-        except OSError:
-            pass
-    try:
-        with open(argv[0], encoding="utf-8") as f:
-            job = json.load(f)
-        run_job(job, _say)
-    except MemoryError:
-        _say({"error": "This PC does not have enough free memory to make "
-                       "pictures. Close other programs and try again."})
-    except Exception as e:                              # noqa: BLE001
-        said = str(e)
-        if "alloc" in said.lower():
-            _say({"error": _SHORT})
-        else:
-            _say({"error": "The pictures could not be made: %s"
-                           % (said or type(e).__name__)})
-    os._exit(0)                 # the watcher thread is still waiting
-
-
-if __name__ == "__main__":
-    worker_main(sys.argv[1:])

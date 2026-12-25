@@ -3,9 +3,10 @@
     python scripts/shot_pad2463.py <repo to run> <out dir> --prefix before|after [--payloads DIR]
 
 Serves <repo> on scratch settings with a scratch project of drawn pictures.  Before: the pane and the right-click
-menu.  After: the same two, then the window from the first use to the picked picture, for real, on the processor,
-and <out>/after_make-window-motion.gif, the window's pictures arriving.  --payloads is a download folder that already
-holds the model (4 GB); without it the first use downloads it.
+menu.  After: the same two, then the window from the first use to the picked picture, for real, on this PC's
+graphics card (PAD_PICTURE_CARD=0: on the processor), and <out>/after_make-window-motion.gif, the window's pictures
+arriving.  Then Stop, and the window after the card has failed.  --payloads is a download folder that already holds the
+models (6 GB); without it the first use downloads them.
 """
 import io
 import json
@@ -126,6 +127,11 @@ def after(page, out, shot, row, open_tab, url, project):
     box.fill(ROUND_WORDS)
     time.sleep(0.5)
     shot("make-window-ask")
+    if "--lang" in sys.argv:                            # the window in that language, and nothing painted
+        webui_shot.api(url, "ui.set_language", sys.argv[sys.argv.index("--lang") + 1])
+        time.sleep(2)
+        shot("make-window-lang")
+        return
     page.keyboard.press("Escape")
     # the wide one, filmed: a driven page stands still without motion=1
     open_tab(("&" if "?" in url else "?") + "motion=1")
@@ -167,6 +173,33 @@ def after(page, out, shot, row, open_tab, url, project):
     gif(frames, os.path.join(out, "after_make-window-motion.gif"))
     with open(os.path.join(project, ".staged_changes.json"), encoding="utf-8") as f:
         print(json.dumps(json.load(f).get("image"), indent=1))
+    stop_and_failed(page, shot, row)
+
+
+def stop_and_failed(page, shot, row):
+    """Stop ends the painting at once; a card noted as failed is left out until it is asked for again."""
+    from pinball_decryptor.core import picture_maker
+    row("score_panel.png")
+    page.get_by_role("button", name="Make a picture…").click()
+    page.locator(".mkpic textarea").fill("red velvet curtain")
+    page.get_by_role("button", name="Make 4 pictures").click()
+    page.get_by_text("Painting picture").wait_for(timeout=60000)
+    t = time.time()
+    page.get_by_role("button", name="Stop").click()
+    page.get_by_role("button", name="Make 4").wait_for(timeout=20000)
+    print("stopped in %.1f s" % (time.time() - t))
+    page.keyboard.press("Escape")
+    os.environ["PAD_PAYLOAD_DIR"] = sys.argv[sys.argv.index("--payloads") + 1]
+    picture_maker._set_note(failed="proof")
+    row(WIDE)
+    row("score_panel.png")
+    page.get_by_role("button", name="Make a picture…").click()
+    page.get_by_role("button", name="Use the graphics card again").wait_for()
+    time.sleep(0.5)
+    shot("make-window-card-failed")
+    page.get_by_role("button", name="Use the graphics card again").click()
+    page.get_by_role("button", name="Make 4").wait_for()
+    print("card taken back")
 
 
 def gif(frames, path):

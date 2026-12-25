@@ -1,91 +1,105 @@
 """PAD-2463: "Make a picture" paints a described picture for an Images slot,
-on this PC.  The model is swapped for a tiny stand-in; nothing is downloaded."""
+on this PC.  The program is swapped for a tiny stand-in; nothing is downloaded."""
 
 import dataclasses
 import hashlib
 import io
-import json
 import os
 import sys
 import time
 import urllib.error
+import zipfile
 
 import pytest
 from PIL import Image
 
-from pinball_decryptor.core import (checksums, payloads, picture_maker as maker,
-                                    stem_split)
+from pinball_decryptor.core import (checksums, payloads, picture_maker as maker)
 from tests.test_webui_images import _set_folder, _settled, _wait
 from tests.webui_harness import web_app
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-#: The helper with its models swapped.  The "library" says how it behaves.
-HELPER = """
-import json, os, sys, time
-sys.path.insert(0, %r)
-import numpy as np
-from pinball_decryptor.core import picture_maker as m
-how = json.load(open(sys.argv[1], encoding="utf-8"))["files"][0]
-class Model:
-    def __init__(self, library, model, roomy):
-        if how == "refuse":
-            raise RuntimeError("no such model")
-        if how == "memory":
-            raise RuntimeError("bad allocation")
-    def close(self):
-        pass
-    def infer(self, name, x, out, shape):
-        if out == b"sample":            # red on the left, blue on the right
-            im = np.full(shape, -1, np.float32)
-            half = shape[3] // 2
-            im[:, 0, :, :half] = 1
-            im[:, 2, :, half:] = 1
-            return im
-        assert x.shape == (1, 77) and x.dtype == np.int32
-        return np.zeros(shape, np.float32)
-    def run(self, feeds, wanted):
-        if how == "slow":
-            time.sleep(60)
-        if how == "die":
-            os._exit(9)
-        return [np.zeros(wanted[0][1], np.float32)]
-m._Model = Model
-print("a library chatting on stdout", flush=True)
-m.worker_main(sys.argv[1:])
-""" % ROOT
+#: A stand-in for the painting program.  The words file says how it behaves.
+PROGRAM = """
+import os, sys, time
+from PIL import Image
+a = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+how = a["--llm"]
+print("[V] loading | 4/8 - 9it/s", end="\\r")
+print("[I] sampling started: method=euler, steps=8", flush=True)
+if how == "slow":
+    time.sleep(60)
+if how == "lost":
+    print("[E] vk::Queue::submit: ErrorDeviceLost --- vulkan.cpp:12")
+    sys.exit(1)
+if how == "refuse":
+    print("[E] no such model --- main.cpp:3")
+    sys.exit(1)
+if how == "memory":
+    print("[E] failed to allocate buffer --- alloc.cpp:3")
+    sys.exit(1)
+if how == "die":
+    os._exit(9)
+n = int(a["--steps"])
+for i in range(n):
+    print("  |==> | %d/%d - 1.0s/it" % (i + 1, n), end="\\r", flush=True)
+print("\\n[I] sample completed in 1 s", flush=True)
+w, h = int(a["-W"]), int(a["-H"])
+im = Image.new("RGB", (w, h), "red")        # red on the left, blue on the right
+if how != "blank":
+    im.paste((0, 0, 255), (w // 2, 0, w, h))
+im.save(a["-o"])
+"""
 
-MERGES = "#version\na b\nab c</w>\n"
+
+@pytest.fixture(autouse=True)
+def own_cache(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAD_PAYLOAD_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(maker, "_guess", lambda: False)
 
 
 @pytest.fixture
 def files(tmp_path, monkeypatch):
-    """``f(how)`` gives the files of a helper that behaves like that."""
-    script = tmp_path / "helper.py"
-    script.write_text(HELPER, encoding="utf-8")
-    monkeypatch.setattr(maker, "_worker_command",
-                        lambda: ([sys.executable, str(script)], None))
-    (tmp_path / "merges.txt").write_text(MERGES, encoding="utf-8")
-    (tmp_path / "vocab.json").write_text('{"abc</w>": 5}', encoding="utf-8")
-    return lambda how="ok": maker.Files(
-        how, "w", "p", "d", str(tmp_path / "merges.txt"),
-        str(tmp_path / "vocab.json"))
+    """``f(how, card)`` gives the files of a program that behaves like that."""
+    script = tmp_path / "program.py"
+    script.write_text(PROGRAM, encoding="utf-8")
+    real = maker._command
+
+    def command(files, *a):
+        cmd = real(files, *a)
+        # pairs only, for the stand-in to read
+        return [sys.executable, str(script)] + [c for c in cmd[1:] if c != "-v"]
+    monkeypatch.setattr(maker, "_command", command)
+    return lambda how="ok", card=None: maker.Files("p", how, "m", "d", card)
+
+
+CARD = ("Vulkan0", "A card")
 
 
 # ------------------------------------------------------------------ the words
-def test_the_word_cutter(tmp_path):
-    cut = maker.Tokenizer.cut
-    assert cut("It's  a CAT,\n12 bats!!") == [
-        "it", "'s", "a", "cat", ",", "1", "2", "bats", "!!"]
-    assert cut("L\u00f6we \u2013 \u65e5\u672c") == ["l\u00f6we", "\u2013", "\u65e5\u672c"]
-    (tmp_path / "m").write_text(MERGES, encoding="utf-8")
-    (tmp_path / "v").write_text('{"abc</w>": 5, "ab": 6, "a</w>": 7}',
-                                encoding="utf-8")
-    t = maker.Tokenizer(str(tmp_path / "m"), str(tmp_path / "v"))
-    assert t.ids("abc a") == [5, 7]
-    row = t.row("abc " * 200)
-    assert len(row) == 77 and row[0] == maker.START and row[-1] == maker.END
-    assert t.row("") == [maker.START] + [maker.END] * 76
+def test_what_the_program_is_told(monkeypatch):
+    monkeypatch.setattr(maker.stem_split, "_threads", lambda: 6)
+    f = maker.Files("sd", "w", "p", "d", None)
+    cmd = maker._command(f, "--steps <lora:x:1> été", (512, 256), 7, "o.png")
+    assert cmd[cmd.index("-p") + 1] == "steps  lora:x:1  été"
+    assert cmd[cmd.index("--steps") + 1] == "4"
+    assert cmd[-4:] == ["--backend", "cpu", "-t", "6"]
+    f = f._replace(card=("Vulkan1", "B"))
+    cmd = maker._command(f, "x", (512, 256), 7, "o.png")
+    assert cmd[cmd.index("--steps") + 1] == "8"
+    # the one card is all the program sees, so there it is the first
+    assert cmd[cmd.index("--backend") + 1] == "Vulkan0"
+    assert maker._env(f.card)["GGML_VK_VISIBLE_DEVICES"] == "1"
+    assert maker._command(f, "<>", (1, 1), 7, "o")[cmd.index("-p") + 1] == "picture"
+
+
+def test_the_step_counter():
+    s = maker._share(b"  |==> | 8/8 - 45it/s", 8, 0)
+    assert s == 0                                   # still opening the files
+    s = maker._share(b"[I] sampling started: steps=8", 8, s)
+    assert s == maker.READ
+    assert maker._share(b"|=> | 38/45 - 1it/s", 8, s) == s
+    assert maker._share(b"|=> | 4/8 -   1.07s/it - ETA", 8, s) == pytest.approx(.5)
 
 
 @pytest.mark.parametrize("text", [
@@ -108,11 +122,12 @@ def test_other_descriptions_are_not(text):
 @pytest.mark.parametrize("w,h", [
     (800, 450), (400, 400), (320, 96), (96, 320), (1360, 768), (128, 32),
     (1920, 100), (1, 1), (37, 901)])
-def test_what_is_painted_suits_the_slot(w, h):
-    pw, ph = maker.plan_size(w, h)
-    assert pw % 64 == ph % 64 == 0
-    assert 256 <= min(pw, ph) and max(pw, ph) <= 1024
-    assert pw * ph <= 1.35 * maker.AREA
+@pytest.mark.parametrize("how", [maker.CARD, maker.PROCESSOR])
+def test_what_is_painted_suits_the_slot(w, h, how):
+    pw, ph = maker.plan_size(w, h, how)
+    assert pw % 16 == ph % 16 == 0
+    assert 256 <= min(pw, ph) and max(pw, ph) <= how.side
+    assert 0.7 * how.least <= pw * ph <= 1.1 * how.most
     if 0.3 < w / h < 3:
         assert 0.9 < (pw / ph) / (w / h) < 1.1
     im = maker.fit(Image.new("RGB", (pw, ph), "red"), w, h)
@@ -126,22 +141,8 @@ def test_the_outline_goes_on_the_picture():
     assert im.getpixel((0, 0))[3] == 0 and im.getpixel((20, 10)) == (255, 0, 0, 255)
 
 
-def test_the_sampler():
-    """The published numbers of the schedule, and that a model which knows
-    the answer gets it back."""
-    import numpy as np
-    left, times = maker.schedule()
-    assert times == [999, 759, 519, 279]
-    assert left[0] == pytest.approx(0.99915) and left[999] == pytest.approx(0.00466, abs=1e-5)
-    assert maker.guidance_row().shape == (1, 256)
-    want = np.linspace(-1, 1, 4 * 32 * 48).reshape(1, 4, 32, 48)
-    seen = []
-
-    def guess(x, t):
-        seen.append(t)
-        return (x - np.sqrt(left[t]) * want) / np.sqrt(1 - left[t])
-    got = maker.paint(guess, 384, 256, 3)
-    assert seen == times and np.abs(got - want).max() < 1e-2
+def test_a_screen_is_painted_at_its_own_size():
+    assert maker.plan_size(1360, 768, maker.CARD) == (1360, 768)
 
 
 # ------------------------------------------------------------------- the making
@@ -154,11 +155,12 @@ def _make(files, out, **kw):
     return got, shares
 
 
-def test_four_pictures_one_by_one(tmp_path, files):
+@pytest.mark.parametrize("card,count", [(CARD, 4), (None, 2)])
+def test_pictures_one_by_one(tmp_path, files, card, count):
     orig = tmp_path / "orig.png"
     Image.new("RGBA", (80, 40), (1, 2, 3, 0)).save(orig)
-    got, shares = _make(files(), tmp_path / "out", outline=str(orig))
-    assert [g[0] for g in got] == [0, 1, 2, 3]
+    got, shares = _make(files(card=card), tmp_path / "out", outline=str(orig))
+    assert [g[0] for g in got] == list(range(count))
     for _n, plain, cut in got:
         with Image.open(plain) as im:
             assert im.size == (80, 40) and im.mode == "RGB"
@@ -172,10 +174,63 @@ def test_four_pictures_one_by_one(tmp_path, files):
 
 @pytest.mark.parametrize("how,says", [
     ("refuse", "no such model"), ("memory", "short of memory"),
-    ("die", "short of memory")])
+    ("die", "code 9|short of memory")])
 def test_a_failure_is_said(tmp_path, files, how, says):
     with pytest.raises(maker.MakeError, match=says):
         _make(files(how), tmp_path / "out")
+
+
+@pytest.mark.parametrize("how,tries", [("lost", 1), ("blank", 2), ("die", 2)])
+def test_a_card_that_fails_is_left_alone(tmp_path, files, monkeypatch, how, tries):
+    monkeypatch.setattr(maker, "_guess", lambda: True)
+    for n in range(tries):
+        assert maker.engine() is maker.CARD
+        with pytest.raises(maker.MakeError, match="graphics card") as e:
+            _make(files(how, CARD), tmp_path / ("out%d" % n))
+        assert ("the processor does it" in str(e.value)) == (n == tries - 1)
+    assert maker.card_given_up() and maker.engine() is maker.PROCESSOR
+    maker.try_card_again()
+    assert maker.engine() is maker.CARD
+    _make(files("ok", CARD), tmp_path / "good")
+    assert maker.engine() is maker.CARD
+
+
+def test_a_card_that_took_the_pc_down_is_left_alone(monkeypatch):
+    monkeypatch.setattr(maker, "_guess", lambda: True)
+    maker._set_note(trying=True)
+    assert maker.engine() is maker.CARD         # another window at work
+    boot = time.time() - time.monotonic()
+    os.utime(maker._note_path(), (boot - 60, boot - 60))
+    assert maker.engine() is maker.PROCESSOR
+    maker.try_card_again()
+    assert maker.engine() is maker.CARD
+
+
+def test_a_card_that_hangs_is_ended(tmp_path, files, monkeypatch):
+    monkeypatch.setattr(maker, "PATIENCE", 3)
+    with pytest.raises(maker.MakeError, match="stopped answering"):
+        _make(files("slow", CARD), tmp_path / "out")
+
+
+@pytest.mark.parametrize("system,big,said,want", [
+    ("win-x64", ["Big", "Small"], "a", ("Vulkan1", "Big")),
+    ("win-x64", ["Other"], "a", None),
+    ("linux-x64", [], "a", ("Vulkan1", "Big")),
+    ("linux-x64", [], "none", None),
+    ("mac-arm64", [], "mac", ("MTL0", "Apple M4"))])
+def test_which_card_paints(monkeypatch, system, big, said, want):
+    out = {"a": "ggml_vulkan: 0 = Chip (X) | uma: 1 | fp16: 1\n"
+                "ggml_vulkan: 1 = Big (X) | uma: 0 | fp16: 1\n"
+                "Vulkan0\tChip\nVulkan1\tBig\nCPU\tA processor\n",
+           "none": "CPU\tA processor\n",
+           "mac": "MTL0\tApple M4\nCPU\tApple M4\n"}[said]
+    monkeypatch.setattr(maker, "_system", lambda: system)
+    monkeypatch.setattr(maker, "_big_cards", lambda: big)
+
+    class Done:
+        stdout = out.encode()
+    monkeypatch.setattr(maker.subprocess, "run", lambda *_a, **_k: Done)
+    assert maker._find_card("sd") == want
 
 
 def test_stop_ends_the_helper_at_once(tmp_path, files):
@@ -222,7 +277,7 @@ def big(tmp_path, monkeypatch):
     monkeypatch.setattr(payloads, "_RESUME_WAIT", 0)
     monkeypatch.setattr(payloads, "_CHUNK", 1000)
     return dataclasses.replace(
-        payloads.HOST_PAYLOADS[maker.MODELS[2]], filename="big.bin",
+        payloads.HOST_PAYLOADS["picture-maker-painter"], filename="big.bin",
         size=len(BODY), sha256=hashlib.sha256(BODY).hexdigest())
 
 
@@ -291,18 +346,19 @@ def test_no_connection_is_said_and_the_part_stays(big):
 @pytest.fixture
 def pinned(tmp_path, monkeypatch):
     """Tiny stand-ins for every file, served from memory."""
-    monkeypatch.setenv("PAD_PAYLOAD_DIR", str(tmp_path / "cache"))
     monkeypatch.delenv("PAD_NO_TOOL_DOWNLOAD", raising=False)
     monkeypatch.setattr(payloads, "_RESUME_WAIT", 0)
-    monkeypatch.setattr(stem_split, "platform_key", lambda: "win-x64")
-    lib = tmp_path / "ort.dll"
-    lib.write_bytes(b"lib")
-    monkeypatch.setattr(stem_split, "library_path", lambda _k: str(lib))
-    monkeypatch.setattr(stem_split, "LIBRARIES", {
-        "win-x64": ("", 3, hashlib.sha256(b"lib").hexdigest())})
+    monkeypatch.setattr(maker, "_system", lambda: "win-x64")
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("build/" + os.path.basename(maker._program()), b"program")
+        f.writestr("build/ggml.dll", b"library")
+        f.writestr("build/sd-server.exe", b"server")
     bodies = {}
-    for i, k in enumerate(maker.MODELS):
-        body = bytes([65 + i]) * (1000 + i)
+    for i, k in enumerate(["program-win-x64", "words", "painter", "decoder",
+                           "small-painter", "small-decoder"]):
+        body = z.getvalue() if not i else bytes([65 + i]) * (1000 + i)
+        k = "picture-maker-" + k
         p = dataclasses.replace(payloads.HOST_PAYLOADS[k], size=len(body),
                                 sha256=hashlib.sha256(body).hexdigest())
         monkeypatch.setitem(payloads.HOST_PAYLOADS, k, p)
@@ -313,33 +369,47 @@ def pinned(tmp_path, monkeypatch):
         asked.append(req.full_url)
         return _Reply(bodies[req.full_url], 200, {})
     monkeypatch.setattr(payloads.net, "urlopen", opener)
-    return asked
+    return asked, len(z.getvalue())
 
 
-def test_the_first_use_downloads_once(pinned, monkeypatch):
-    total = sum(1000 + i for i in range(6))
+@pytest.mark.parametrize("card,models", [(CARD, 1001 + 1002 + 1003),
+                                         (None, 1001 + 1004 + 1005)])
+def test_the_first_use_downloads_once(pinned, monkeypatch, card, models):
+    asked, program = pinned
+    monkeypatch.setattr(maker, "_guess", lambda: bool(card))
+    monkeypatch.setattr(maker, "_find_card", lambda _p: card)
+    total = program + models
     assert maker.download_size() == total
     seen = []
     files = maker.ensure(lambda d, t: seen.append((d, t)))
-    assert seen[-1] == (total, total) and len(pinned) == 6
-    assert maker.download_size() == 0
-    # the painter finds its weights under the name it asks for
-    beside = os.path.join(os.path.dirname(files.painter), "model.onnx_data")
-    assert os.path.basename(files.painter) == "model.onnx"
-    assert open(beside, "rb").read() == b"C" * 1002
+    assert seen[-1] == (total, total) and len(asked) == 4
+    assert files.card == card and maker.download_size() == 0
+    assert sorted(os.listdir(os.path.dirname(files.program))) \
+        == sorted(["ggml.dll", os.path.basename(files.program)])
     # the second time nothing is read or fetched again
     monkeypatch.setattr(payloads, "verify", None)
-    assert maker.ensure() == files and len(pinned) == 6
-    assert os.path.exists(files.words)
+    assert maker.ensure() == files and len(asked) == 4
+
+
+def test_a_card_the_program_cannot_use(pinned, monkeypatch):
+    """The system says there is one, its driver says no: the processor's
+    files are what comes."""
+    monkeypatch.setattr(maker, "_guess", lambda: True)
+    monkeypatch.setattr(maker, "_find_card", lambda _p: None)
+    seen = []
+    files = maker.ensure(lambda d, t: seen.append((d, t)))
+    assert files.card is None and "small-painter" in files.painter
+    assert seen[-1] == (pinned[1] + 3010,) * 2
+    assert maker.engine() is maker.PROCESSOR and maker.download_size() == 0
 
 
 def test_a_changed_file_is_noticed(pinned):
     files = maker.ensure()
     with open(files.words, "wb") as f:
-        f.write(b"z" * 1000)
+        f.write(b"z" * 1001)
     os.utime(files.words, (1, 1))
     maker.ensure()
-    assert open(files.words, "rb").read() == b"A" * 1000 and len(pinned) == 7
+    assert open(files.words, "rb").read() == b"B" * 1001 and len(pinned[0]) == 5
 
 
 def test_a_full_drive_is_said_first(pinned, monkeypatch):
@@ -348,22 +418,42 @@ def test_a_full_drive_is_said_first(pinned, monkeypatch):
     monkeypatch.setattr(maker.shutil, "disk_usage", lambda _p: Usage(9, 9, 1000))
     with pytest.raises(maker.MakeError, match="free space"):
         maker.ensure()
-    assert pinned == []
+    assert pinned[0] == []
 
 
-def test_a_small_computer_is_told(monkeypatch):
-    monkeypatch.setattr(maker, "_memory", lambda: (4 * 1024 ** 3, None))
-    monkeypatch.setattr(stem_split, "platform_key", lambda: "win-x64")
-    assert "8 GB" in maker.problem()
-    monkeypatch.setattr(maker, "_memory", lambda: (8 * 1024 ** 3, None))
-    assert maker.problem() == ""
+def test_a_computer_that_cannot_is_told(monkeypatch):
+    have = {"gb": 8, "libc": ("glibc", "2.39"), "mac": "26.1", "dir": "x"}
+    monkeypatch.setattr(maker, "_memory", lambda: (have["gb"] * 1024 ** 3, None))
+    monkeypatch.setattr(maker, "_runtime_dir", lambda: have["dir"])
+    monkeypatch.setattr(maker.platform, "libc_ver", lambda: have["libc"])
+    monkeypatch.setattr(maker.platform, "mac_ver", lambda: (have["mac"],))
+    for system, key, bad, says in (
+            ("win-x64", "gb", 4, "8 GB"), ("win-x64", "dir", None, "Visual C"),
+            ("linux-x64", "libc", ("glibc", "2.35"), "newer Linux"),
+            ("linux-x64", "libc", ("", ""), "newer Linux"),
+            ("mac-arm64", "mac", "15.6", "macOS 26")):
+        monkeypatch.setattr(maker, "_system", lambda s=system: s)
+        assert maker.problem() == ""
+        good, have[key] = have[key], bad
+        assert says in maker.problem()
+        have[key] = good
+    monkeypatch.setattr(maker, "_system", lambda: None)
+    assert maker.problem()
 
 
 def test_the_pins_are_whole():
-    for k in maker.MODELS:
-        p = payloads.HOST_PAYLOADS[k]
-        assert p.resume and len(p.sha256) == 64 and "/resolve/a85df6a8" in p.url
-    assert len({payloads.HOST_PAYLOADS[k].filename for k in maker.MODELS}) == 6
+    rows = [p for k, p in payloads.HOST_PAYLOADS.items()
+            if k.startswith("picture-maker-")]
+    assert len(rows) == 8 == len({p.filename for p in rows})
+    for p in rows:
+        assert p.resume and len(p.sha256) == 64 and p.size > 1e7
+        assert "/resolve/main" not in p.url and "/latest" not in p.url
+
+
+def test_the_installer_ships_the_runtime_the_program_needs():
+    with open(os.path.join(ROOT, "installer", "build.ps1"), encoding="utf-8") as f:
+        text = f.read()
+    assert all('"%s"' % n in text for n in maker.RUNTIME)
 
 
 # ------------------------------------------------------------------ the window
@@ -399,7 +489,7 @@ def _tab(w, proj):
     return svc
 
 
-def _until(w, svc, cond, timeout=15):
+def _until(w, svc, cond, timeout=60):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         w.drain()
@@ -433,8 +523,8 @@ def test_describe_pick_use(tmp_path, ready, mfr, era):
         d = _mk(svc)
         assert (d["open"], d["state"], d["w"], d["h"], d["cut"]) == (True, "ask", 60, 60, True)
         assert w.call("images.mp_start", "  abc \n castle ")
-        assert _until(w, svc, lambda d: len(d["pics"]) == 4 and d["state"] == "ask")
-        assert w.call("images.mp_use", 2, True)
+        assert _until(w, svc, lambda d: len(d["pics"]) == 2 and d["state"] == "ask")
+        assert w.call("images.mp_use", 1, True)
         path = svc._assignments[SEAL]
         assert os.path.dirname(path) == os.path.join(str(proj), "Made pictures")
         assert os.path.basename(path) == "abc castle.png"
@@ -446,15 +536,31 @@ def test_describe_pick_use(tmp_path, ready, mfr, era):
         w.call("images.scan")
         _wait(w, _settled)
         assert not [r for r in svc._by_rel if r.startswith("Made pictures")]
-        # what was made is still there, and four more join it
-        assert w.call("images.mp_open", SEAL) and len(_mk(svc)["pics"]) == 4
+        # what was made is still there, and two more join it
+        assert w.call("images.mp_open", SEAL) and len(_mk(svc)["pics"]) == 2
         w.call("images.mp_start", "abc")
-        assert _until(w, svc, lambda d: len(d["pics"]) == 8 and d["state"] == "ask")
+        assert _until(w, svc, lambda d: len(d["pics"]) == 4 and d["state"] == "ask")
         # another slot starts empty, without the tick when it is solid
         folder = svc._mp_dir
         assert w.call("images.mp_open", WIDE)
         assert _mk(svc)["pics"] == [] and _mk(svc)["cut"] is False
         assert not os.path.exists(folder)
+
+
+def test_the_window_says_what_paints(tmp_path, ready, monkeypatch):
+    monkeypatch.setattr(maker, "_guess", lambda: True)
+    maker._set_note(failed="x")
+    with web_app(tmp_path, mfr="jjp") as w:
+        svc = _tab(w, _open(tmp_path))
+        w.call("images.mp_open", WIDE)
+        d = _mk(svc)
+        assert (d["card"], d["given_up"], d["count"]) == (False, True, 2)
+        assert w.call("images.mp_card_again")
+        d = _mk(svc)
+        assert (d["card"], d["given_up"], d["count"]) == (True, False, 4)
+        # the card turns out not to work: the processor makes its own number
+        assert w.call("images.mp_start", "abc")
+        assert _until(w, svc, lambda d: d["state"] == "ask" and len(d["pics"]) == 2)
 
 
 def test_stop_refuse_and_error(tmp_path, ready):
@@ -509,11 +615,6 @@ def test_a_theme_takes_it_only_inside_a_scene(tmp_path, ready, monkeypatch):
         assert not w.call("images.mp_open", SEAL) and "not inside a scene" in said[0]
         w.call("images.mp_open", WIDE)
         w.call("images.mp_start", "abc")
-        assert _until(w, svc, lambda d: len(d["pics"]) == 4)
+        assert _until(w, svc, lambda d: len(d["pics"]) == 2)
         assert w.call("images.mp_use", 0, False)
         assert put[0][1:3] == (2, WIDE) and WIDE not in svc._assignments
-
-
-def test_the_frozen_app_starts_the_helper():
-    with open(os.path.join(ROOT, "installer", "pyinstaller_entry.py"), encoding="utf-8") as f:
-        assert '"--picture-maker"' in f.read()

@@ -1,11 +1,12 @@
 // "Make a picture" (PAD-2463): describe what a slot should show, this PC
-// paints four at its size, the picked one becomes the replacement.  The rules
+// paints a few at its size, the picked one becomes the replacement.  The rules
 // live in webui/picture_maker_ui.py; this is the window.
 
 import { html, useEffect, useRef, useState, Button, Check, Icon, Modal, Note, Spinner, tip, call, cx, thumbUrl } from "../core/ui.js";
 
 const T = {
-  go: "Paints four pictures from your description. You can also press Ctrl+Enter.",
+  go: "Paints pictures from your description. You can also press Ctrl+Enter.",
+  again: "Lets the graphics card paint again. It was left out because it failed before.",
   stop: "Stops painting. The pictures that are already done stay here.",
   close: "Closes this window. The painting carries on, and Make a picture… opens it again.",
   use: "Makes the picked picture this slot's replacement and saves it in your project's Made pictures folder.",
@@ -20,7 +21,7 @@ export function MakePicture({ d }) {
   const box = useRef(null), grid = useRef(null);
   const pics = d.pics || [], work = d.state === "work", masked = d.cut && cut;
   useEffect(() => { if (box.current && !work) box.current.focus(); }, []);
-  useEffect(() => {                                   // a further four start below the first ones
+  useEffect(() => {                                   // further ones start below the first ones
     if (work && pics.length && grid.current) grid.current.scrollTop = grid.current.scrollHeight;
   }, [work]);
   const close = () => call("images.mp_close");
@@ -45,9 +46,11 @@ export function MakePicture({ d }) {
         onInput=${(e) => setText(e.target.value)}
         onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); go(); } }}></textarea>
       ${d.state === "error" ? html`<${Note} kind="err">${d.error}<//>` : null}
-      ${!pics.length && !work && !d.blocked ? html`<p class="mkpic-p muted">Say what is in the picture, then the style. English works best. It is good at places, creatures and characters, and poor at lettering, logos and exact shapes.</p>
-        <p class="mkpic-p muted">${d.size ? `The first time downloads the picture maker once (${d.size}). ` : ""}This PC does the work, and nothing is uploaded. Four pictures take one to a few minutes and need about 6 GB of free memory.</p>
-        <p class="mkpic-p muted small">Uses LCM Dreamshaper v7 and ONNX Runtime by Microsoft, both under the MIT license.</p>` : null}
+      ${!pics.length && !work && !d.blocked ? html`<p class="mkpic-p muted">Say what is in the picture, then the style. English works best. It is good at places, creatures and characters. A short word or two in quotes often works; long texts, logos and exact shapes don't.</p>
+        <p class="mkpic-p muted">${d.size ? `The first time downloads the picture maker once (${d.size}). ` : ""}This PC does the work, and nothing is uploaded. ${d.card ? "Your graphics card paints the pictures, usually in a few minutes. Close games first." : "The processor paints the pictures. That can take 10 minutes or more for each one, and needs about 6 GB of free memory."}</p>
+        ${d.given_up ? null : html`<p class="mkpic-p muted small">${d.card ? "Uses Z-Image-Turbo and Qwen3 (Apache 2.0), run by stable-diffusion.cpp (MIT)." : "Uses FLUX.2 klein 4B and Qwen3 (Apache 2.0), run by stable-diffusion.cpp (MIT)."}</p>`}` : null}
+      ${d.given_up && !work && !d.blocked ? html`<div class="row" style="gap:10px"><span class="small muted grow">The graphics card failed before, so the processor paints now.</span>
+        <${Button} title=${T.again} onClick=${() => call("images.mp_card_again")}>Use the graphics card again<//></div>` : null}
       ${work ? html`<div class="stack" style="gap:6px"><div class=${cx("pbar", d.pct ? "live" : "busy")} role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${d.pct}>
           <i style=${d.pct ? `width:${d.pct}%` : ""}></i></div>
         <div class="row small muted"><span>${d.stopping ? "Stopping…" : d.said}</span><span class="grow"></span><span>${d.stopping ? "" : d.left}</span></div></div>` : null}

@@ -59,7 +59,7 @@ class PictureMakerMixin:
         now = self._mp_now
         if self._mp_job or self._mp_same(now, rel):
             if not self._mp_job:
-                self._mp_set(size=self._mp_download())
+                self._mp_set(**self._mp_engine())
             self._mp_set(open=True)         # the one at work, whoever asks
             return True
         if not self._mp_offered(rel):
@@ -88,9 +88,29 @@ class PictureMakerMixin:
             "open": True, "state": "error" if why else "ask", "error": why,
             "blocked": bool(why), "name": os.path.basename(rel),
             "w": size[0], "h": size[1], "cut": cut, "text": "",
-            "size": "" if why else self._mp_download(), "count": picture_maker.COUNT,
+            **self._mp_engine(),
             "said": "", "left": "", "pct": 0, "stopping": False, "pics": [],
             "coming": 0})
+        return True
+
+    @classmethod
+    def _mp_engine(cls):
+        """What does the work: the graphics card or the processor, how many
+        pictures it makes, and what there is to download first."""
+        from ..core import picture_maker
+        how = picture_maker.engine()
+        return {"card": how is picture_maker.CARD, "count": how.count,
+                "given_up": picture_maker.card_given_up(),
+                "size": cls._mp_download()}
+
+    @rpc
+    def mp_card_again(self):
+        """Give a card that failed before another try."""
+        from ..core import picture_maker
+        if self._mp_job or not self._mp_now:
+            return False
+        picture_maker.try_card_again()
+        self._mp_set(state="ask", error="", **self._mp_engine())
         return True
 
     @staticmethod
@@ -114,9 +134,11 @@ class PictureMakerMixin:
             return False
         job = self._mp_job = {"stop": threading.Event(), "had": len(now["pics"])}
         name = os.path.basename(now["rel"])
+        job["count"] = maker.engine().count
         self._mp_set(state="work", error="", text=text, pct=0, left="",
-                     stopping=False, said="Getting ready…", coming=maker.COUNT)
-        self.log("Making %d pictures for %s: %s" % (maker.COUNT, name, text),
+                     stopping=False, said="Getting ready…",
+                     coming=job["count"])
+        self.log("Making %d pictures for %s: %s" % (job["count"], name, text),
                  "info")
 
         def _say(said, share, left=""):
@@ -136,7 +158,7 @@ class PictureMakerMixin:
 
         def _painting(share, left):
             _say("Painting picture %d of %d"
-                 % (min(maker.COUNT, job.get("made", 0) + 1), maker.COUNT)
+                 % (min(job["count"], job.get("made", 0) + 1), job["count"])
                  if share or left is not None else "Getting ready…",
                  share, _left(left))
 
@@ -145,7 +167,15 @@ class PictureMakerMixin:
             try:
                 files = maker.ensure(_fetched, job["stop"].is_set,
                                      self._mp_log)
+                how = maker.CARD if files.card else maker.PROCESSOR
+                if how.count != job["count"]:       # the card cannot do it
+                    job["count"] = how.count
+                    self.ctx.loop.post(lambda: self._mp_job is job
+                                       and self._mp_set(coming=how.count))
                 _say("Opening the picture maker…", 0)
+                self._mp_log("The %s paints."
+                             % ("graphics card, %s," % files.card[1]
+                                if files.card else "processor"))
                 if self._mp_dir is None:
                     self._mp_dir = tempfile.mkdtemp(prefix="pad-made-")
                 folder = tempfile.mkdtemp(dir=self._mp_dir)
@@ -183,7 +213,7 @@ class PictureMakerMixin:
         made = len(now["pics"]) - job["had"]
         self._mp_set(state="error" if err else "ask", error=err or "",
                      coming=0, stopping=False, pct=0, said="", left="",
-                     size=self._mp_download())
+                     **self._mp_engine())
         if err:
             self.log("Making pictures for %s: %s" % (name, err), "error")
         elif job["stop"].is_set():

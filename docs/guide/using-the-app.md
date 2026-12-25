@@ -605,26 +605,37 @@ by Helsinki-NLP (CC BY 4.0). The voices are
 
 On **Replace Images**, **Make a picture…** paints a picture from your words. It
 is beside **Choose…** and on the right-click menu, for every maker with that
-tab. You get four at the slot's exact size and shape. Pick one and it becomes
+tab. You get a few at the slot's exact size and shape. Pick one and it becomes
 the replacement.
 
 - Say what is in the picture, then the style: "a haunted castle on a hill at
   night, full moon, comic book art". English works best.
-- It is good at places, creatures and characters. It is poor at lettering,
-  logos and exact shapes.
-- The first time, PAD asks to download the picture maker (4.1 GB, once). A
+- It is good at places, creatures and characters. A short word or two in quotes
+  often works; long texts, logos and exact shapes don't.
+- The first time, PAD asks to download the picture maker (about 6.4 GB with a
+  graphics card, 5.2 GB without, once). A
   stopped download carries on where it was. After that it works without the
   internet, and nothing is ever uploaded.
-- The computer's processor does the work, not the graphics card. Four pictures
-  take one to a few minutes and need about 6 GB of free memory. The computer
-  needs 8 GB of memory or more.
+- A graphics card with 4 GB of memory or more paints the pictures, four at a
+  time, usually in a few minutes. Close games first.
+- Without such a card the processor paints two at a time. That can take 10
+  minutes or more for each one, and needs about 6 GB of free memory.
+- If the graphics card fails, the processor takes over. **Use the graphics card
+  again** gives the card another try.
+- It needs 8 GB of memory, and Windows, a newer Linux such as Ubuntu 24.04, or a
+  Mac with an Apple chip and macOS 26.
 - **Keep the original's see-through shape** makes the new picture see-through
   in the same places as the game's own. It is on by default.
 - The picture you use is saved in the project's **Made pictures** folder.
 - Sexual pictures are refused.
 
-It uses [LCM Dreamshaper v7](https://huggingface.co/SimianLuo/LCM_Dreamshaper_v7)
-and [ONNX Runtime](https://onnxruntime.ai), both under the MIT license.
+The graphics card uses
+[Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) and the
+processor uses
+[FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B),
+both with [Qwen3](https://huggingface.co/Qwen/Qwen3-4B) (all Apache 2.0). They
+are run by [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)
+(MIT).
 
 ### Sharpen with AI (small clips and pictures)
 

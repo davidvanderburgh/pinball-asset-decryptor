@@ -49,7 +49,8 @@ Stern's own spelling (1.16).
   (`plugins/stern/stern_downloads.py`); JJP, Spooky, BoF, AP, DP and CGC have one file per game
   (`core/maker_downloads.py`, PAD-2446: each plugin's `machine_info.parse_code_files` reads its maker's page).
   `core/big_download.py` fetches it (resumes, checks Stern's SHA-1), `webui/shellx_get.py` is the page's side.
-  Pinball Brothers' site turns PAD away and Pedretti links no file, so those two have no Get.
+  Pinball Brothers' updates go on in order, so its plugin follows the help desk's articles instead and offers the build
+  the machine needs next (`machine_info.find`, PAD-2449). Pedretti links no file, so it has no Get.
 - **Check now** reads the pages also with the daily box off, and asks each machine that is on which build it runs
   (`core/machine_build.py`, kept in `remote_access/machines.json`), so a networked machine without a row is told too.
 - A newer build is told once per machine and build, wherever the owner is (the app opens into their last manufacturer,

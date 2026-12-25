@@ -140,6 +140,23 @@ def file_print(path, tag, extra=b""):
     return h.hexdigest()[:32]
 
 
+_named = {}
+
+
+def register_named(mfr_key, fn):
+    """*fn(sidx, path)* gives the release key of a file printed when its name
+    told no build yet (``"abba-"``), now that the plugin reads it."""
+    _named[mfr_key] = fn
+
+
+def with_build(mfr_key, sidx, path):
+    """*sidx*, with the build *path*'s name says when it has none."""
+    fn = _named.get(mfr_key)
+    if fn is None or not path or not (sidx or "").endswith("-"):
+        return sidx
+    return fn(sidx, path)
+
+
 def card_print(card_path, measure=False):
     """The card's fingerprint answer (see :func:`register_printer`), or
     ``None``.  From the cache while the file's size and mtime are unchanged;
@@ -153,7 +170,8 @@ def card_print(card_path, measure=False):
     hit = _load_cache().get(_key(card_path))
     if hit and (hit.get("size"), hit.get("mtime_ns")) == stamp \
             and hit.get("print"):
-        return hit
+        return dict(hit, sidx=with_build(hit.get("manufacturer"),
+                                         hit.get("sidx"), card_path))
     if not measure:
         return None
     for fn in list(_printers):

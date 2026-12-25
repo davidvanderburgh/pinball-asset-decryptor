@@ -1218,8 +1218,8 @@ function addMenu(ed, path) {
 
 // ------------------------------------------------------------------ folding (PAD-2268)
 // The groups of the palette and the sections above the scripts fold away; which are shut is kept for good, for every
-// mode and game (a group this game lacks stays shut for the one that has it). Scripts fold too, kept in the page while
-// the mode is open (useModeProgram's folds): nothing here touches the program.
+// mode and game (a group this game lacks stays shut for the one that has it). Scripts fold too, kept for
+// good for each project's mode (SCRIPT_FOLDS): nothing here touches the program.
 const PAL_FOLDS = "pad.blocks.palette_shut";
 const SEC_FOLDS = "pad.blocks.sections_shut";
 export function readShut(text) {
@@ -1236,6 +1236,35 @@ function useFolds(key) {
       setShut(next);
       try { localStorage.setItem(key, JSON.stringify(next)); } catch (e) { /* private window */ }
     } };
+}
+
+// PAD-2522 (Ben): a mode's scripts stay folded when another mode is opened, and over a restart. The list holds
+// [project, mode, [[a folded script's place, its hat's kind], ...]], the newest change last.
+const SCRIPT_FOLDS = "pad.blocks.scripts_shut";
+const FOLDS_MAX = 400, FOLDS_CHARS = 48000;                      // ui_prefs keeps at most 64 KB a key
+const hatKind = (sc) => ((sc || {}).hat || {}).kind || "";
+export function readScriptFolds(text) {
+  try {
+    const v = JSON.parse(text || "[]");
+    return Array.isArray(v) ? v.filter((x) => Array.isArray(x) && x.length === 3 && typeof x[0] === "string"
+      && typeof x[1] === "string" && Array.isArray(x[2]) && x[2].every((r) => Array.isArray(r) && r.length === 2)) : [];
+  } catch (e) { return []; }
+}
+// The list with a mode's folded scripts put in place of what it had (none = the mode taken out); the oldest go when full.
+export function putScriptFolds(list, place, slug, rows) {
+  const next = list.filter((x) => !(x[0] === place && x[1] === slug));
+  if (rows.length) next.push([place, slug, rows]);
+  while (next.length > FOLDS_MAX || JSON.stringify(next).length > FOLDS_CHARS) next.shift();
+  return next;
+}
+// The folded scripts of a program, to keep; and the ids of the kept ones that are still there.
+export const foldRows = (prog, ids, shut) => (prog.scripts || []).map((sc, i) => [i, hatKind(sc)]).filter(([i]) => shut.includes(ids[i]));
+export const foldIds = (prog, ids, rows) => (rows || []).filter(([i, kind]) => (prog.scripts || [])[i] && hatKind(prog.scripts[i]) === kind).map(([i]) => ids[i]);
+const keptFolds = () => { try { return readScriptFolds(localStorage.getItem(SCRIPT_FOLDS)); } catch (e) { return []; } };
+const foldsOf = (place, slug) => (keptFolds().find((x) => x[0] === place && x[1] === slug) || [])[2] || [];
+export function keepFolds(place, slug, rows) {
+  if (JSON.stringify(foldsOf(place, slug)) === JSON.stringify(rows)) return;
+  try { localStorage.setItem(SCRIPT_FOLDS, JSON.stringify(putScriptFolds(keptFolds(), place, slug, rows))); } catch (e) { /* private window */ }
 }
 
 // ------------------------------------------------------------------ hidden notes (PAD-2304)
@@ -1322,13 +1351,24 @@ export function countBlocks(list) {
   return (list || []).reduce((n, b) => n + 1 + countBlocks(b.then) + countBlocks(b.else), 0);
 }
 
-// ids for a program's scripts, following each through an edit: the edit's own copy still holds the same script objects
+// ids for a program's scripts, following each through an edit: the edit's own copy still holds the same script objects.
+// The Script view puts in a whole new program (PAD-2522): a script there is the old one that reads the same, or else the
+// one of its kind that was in its place.
 let scriptIds = 0;
 export const newIds = (prog) => (prog.scripts || []).map(() => ++scriptIds);
 export function keepIds(draft, ids, fn) {
-  const by = new Map((draft.scripts || []).map((x, i) => [x, ids[i]]));
+  const was = (draft.scripts || []).map((x, i) => ({ x, id: ids[i], kind: hatKind(x), text: JSON.stringify(x) }));
+  const by = new Map(was.map((w) => [w.x, w.id]));
   fn(draft);
-  return (draft.scripts || []).map((x) => by.get(x) || ++scriptIds);
+  const now = draft.scripts || [];
+  const out = now.map((x) => by.get(x));
+  const left = was.map((w) => (out.includes(w.id) ? null : w));      // the scripts gone from it, by their old places
+  const take = (i, at) => { if (at >= 0 && left[at]) { out[i] = left[at].id; left[at] = null; } };
+  if (left.some(Boolean)) {
+    now.forEach((x, i) => { if (!out[i]) { const t = JSON.stringify(x); take(i, left.findIndex((w) => w && w.text === t)); } });
+    now.forEach((x, i) => { if (!out[i] && left[i] && left[i].kind === hatKind(x)) take(i, i); });
+  }
+  return out.map((id) => id || ++scriptIds);
 }
 
 // A folded script's blocks: one line saying how many. A press opens it; a block dropped on it goes at its end, and a
@@ -2112,7 +2152,8 @@ function OwnMedia({ prog, ed, s, folder }) {
 // PAD-612: the one program every view of a mode edits (David, 2026-10-18: "switch visualizations at any point"), with
 // its one history and its saving. A view is a tab over it: an edit in any tab is a step here, Undo in another tab
 // takes it back, and the next tab opened draws what is here.
-export function useModeProgram(c) {
+// place: the project (or game) the mode is in, which its folded scripts are kept by
+export function useModeProgram(c, place = "") {
   const b = c.blocks || {};
   const [prog, setProg] = useState(() => clone(b.program || {}));
   const [saving, setSaving] = useState(false);
@@ -2124,7 +2165,11 @@ export function useModeProgram(c) {
   // PAD-2268: the scripts folded away. By an id that follows a script through edits, moves and undo; never in the program
   const ids = useRef(new WeakMap());
   const idsOf = (p) => { if (!ids.current.has(p)) ids.current.set(p, newIds(p)); return ids.current.get(p); };
-  const [shut, setShut] = useState([]);
+  const kept = (p) => foldIds(p, idsOf(p), foldsOf(place, c.slug));
+  const [shut, setShut] = useState(() => kept(prog));
+  // PAD-2522: kept as they change, and as an edit moves them. Above the effect that takes another mode's program, so
+  // slugRef is still the mode these are of
+  useEffect(() => keepFolds(place, slugRef.current, foldRows(prog, idsOf(prog), shut)), [shut, prog]);
   const folds = {
     isOpen: (si) => !shut.includes(idsOf(prog)[si]),
     // by the program as it is now, so a script an edit just made or moved is the one meant
@@ -2140,6 +2185,7 @@ export function useModeProgram(c) {
     progRef.current = clone(b.program || {});
     hist.current = { past: [], future: [], key: null, when: 0 };
     setProg(progRef.current);
+    setShut(kept(progRef.current));
   }, [c.slug]);
   // PAD-2411: the save that waits, sent at once by any other call (rpc.js) and when the editor closes
   const waiting = useRef(null);

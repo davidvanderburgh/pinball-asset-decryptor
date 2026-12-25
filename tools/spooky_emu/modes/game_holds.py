@@ -27,6 +27,17 @@ HOLDS = {
                   "SecretMissionWizard", "MasterMagician", "EscapeDeath", "ReturnFromBeyond", "MovieWizard",
                   "FilmBeyond", "FilmGrim", "FilmHaldane", "FilmMasterMystery", "FilmTerror"),
     },
+    "alice_cooper": {
+        "multiballs": ("FrankMode", "cryptMode", "ethylMode"),
+        "modes": ("igorMode", "vampireMode", "wolfMode", "zombieMode", "pitcreatureMode", "aliceMode", "insectMode",
+                  "bdbMode", "flyMode", "hurryupmmode", "SlingMode", "mysteryAwardMode"),
+    },
+    "rick_and_morty": {
+        "multiballs": ("GromflomiteBattle", "MeeseeksMania"),
+        "modes": ("AdventureBloodDome", "AdventureFart", "AdventureFlu", "AdventurePickleRick", "AdventurePinballRick",
+                  "AdventurePirates", "AdventurePurge", "AdventureRoy", "AdventureScaryTerry", "AdventureSchwifty",
+                  "AdventureTotalRickall", "AdventureWhirlyDirly", "AdventureSelector", "Mystery"),
+    },
     # not TankBattles, NeutronBomb and MissileStrike: they run all game long beside everything else
     "galactic_tank_force": {
         "multiballs": ("AirStrikeMultiball", "CowABongo", "IceCreamSocial"),

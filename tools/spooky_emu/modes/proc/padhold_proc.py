@@ -151,6 +151,102 @@ def _scoop(o, h):
         yield o, "seance_status", 0
 
 
+def _adventure(h, o, a):        # Rick and Morty: the adventure that is due, by the class that plays it
+    adv = o.game.adventure
+    due = []
+    if adv.adv_start:
+        try:
+            due.append(type(adv.adv_list[adv.adv_selected]).__name__)
+        except (KeyError, TypeError):
+            due += [n for n in h.by_norm.values() if n.startswith("Adventure") and n != "AdventureSelector"]
+    return tuple(due)
+
+
+def _rm_names(h, o, a):
+    g = o.game
+    due = list(_adventure(h, o, a))
+    if o.mystery:
+        due.append("Mystery")
+    if g.getPlayerState("adv_player_select") and False not in g.adventure.adv_qualify:
+        due.append("AdventureSelector")
+    if g.ship.state == "RELEASE_READY":
+        due.append("GromflomiteBattle")
+    return tuple(due)
+
+
+def _rm_scoop(o, h):            # what is due looks not due for this one shot, so the scoop just kicks the ball out
+    want = [n for n in _rm_names(h, o, ()) if h.holder(n) is not None]
+    if "Mystery" in want:
+        yield o, "mystery", False
+    if "AdventureSelector" in want:
+        yield o.game.adventure, "adv_qualify", [False]
+    if any(n.startswith("Adventure") and n != "AdventureSelector" for n in want):
+        yield o.game.adventure, "adv_start", False
+
+
+#: Alice Cooper: every mode sits in the queue all game long with a modeStarted of its own
+_AC = {"ethylMode": "ethyl_mode", "igorMode": "igor_mode", "vampireMode": "vampire_mode", "wolfMode": "wolf_mode",
+       "zombieMode": "zombie_mode", "pitcreatureMode": "pitcreature_mode", "aliceMode": "alice_mode",
+       "insectMode": "insect_mode", "bdbMode": "bdb_mode", "FrankMode": "frank_mode", "cryptMode": "crypt_mode",
+       "flyMode": "fly_mode", "hurryupmmode": "hurryup_mode", "SlingMode": "sling_mode"}
+
+
+def _monster(h, o, a):
+    return ("%sMode" % o.game.getPlayerState("currentmonster"),)
+
+
+def _monster_from(room):
+    """The orbit that goes from *room* into the monster's: held, the ball just runs round it."""
+    def names(h, o, a):
+        g = o.game
+        return _monster(h, o, a) if g.getPlayerState("currentroom") == room or g.forceball3gimme == 1 else ()
+    return names
+
+
+def _monster_late(h, o, run, a, k, name):
+    # past the orbits (a monster given at the plunge): back to the room before it, so the next orbit starts it
+    g = o.game
+    g.forceball3gimme = 0
+    g.do_not_start_mode = g.mode_about_to_start = False
+    g.setPlayerState("currentroom", "The Laboratory")
+    g.currentRoom = "The Laboratory"
+
+
+def _frank(h, o, run, a, k, name):
+    # the second castle ball: both come out, counted as the game counts them when Frank starts
+    g = o.game
+    if g.switches.target3.is_closed() is False or g.isMonsterModeStarted() > 0:
+        return run(*a, **k)
+    g.base_game_mode.setServo(g.riserMax, "riser")
+    g.trough.num_balls_in_play += 1
+    g.frank_mode.resetServoState(force=True)
+
+
+def _crypt(h, o, run, a, k, name):
+    # the ball in the crypt is let out by the drop target; the game counts it so when it starts Ethyl
+    g = o.game
+    if not o.is_crypt_lock_ready() or g._tilting:
+        return run(*a, **k)
+    g.trough.num_balls_locked -= 1
+    g.trough.num_balls_in_play += 1
+    o.reset_crypt_mode()
+
+
+def _ac_mystery(h, o, run, a, k, name):
+    o.mysteryActive = True          # still lit, for the next ball in the scoop
+
+
+def _ac_status(game):
+    out = [n for n, at in _AC.items() if (getattr(getattr(game, at), "modeStarted", 0) or 0) > 0]
+    if game.bdb_mode.about_to_start_bdb or game.bdb_mode.mode_state == 1:
+        out.append("bdbMode")
+    if game.rightLockedGLOBAL == 1:                 # Frank's intro
+        out.append("FrankMode")
+    if game.room_monster_mode.introPlaying:
+        out.extend(_monster(None, game.room_monster_mode, ()))
+    return out
+
+
 def _films(h, o, a):
     return tuple(n for n in h.by_norm.values() if n.startswith("Film")) + ("MovieWizard",)
 
@@ -186,6 +282,24 @@ def _houdini_status(game):
 
 
 GATES = {
+    "alice_cooper": (
+        ("roomControlMode", "sw_righMagnet_active", _monster_from("The Laboratory"), "skip"),
+        ("roomControlMode", "sw_leftMagnet_active", _monster_from("The Dungeon"), "skip"),
+        ("roomMonsterMode", "playIntro", _monster, "skip"),
+        ("roomMonsterMode", "startMonster", _monster, _monster_late),
+        ("castleMode", "setRightLock", ("FrankMode",), _frank),
+        ("LowerDropTargetsMode", "test_crypt", ("cryptMode",), _crypt),
+        ("bdbMode", "check_for_start_condition", ("bdbMode",), "skip"),
+        ("flyMode", "startMode", ("flyMode",), "skip"),
+        ("SlingMode", "startMode", ("SlingMode",), "skip"),
+        ("mysteryAwardMode", "selectaward", ("mysteryAwardMode",), _ac_mystery),
+    ),
+    "rick_and_morty": (
+        ("Scoop", "process_scoop_shot", _rm_names, _with(_rm_scoop)),
+        ("Portal", "sw_subway_active", _adventure, _with(lambda o, h: [(o.game.adventure, "adv_start", False)])),
+        ("Ship", "start_multiball", ("GromflomiteBattle",), "skip"),        # the locks stay full; the scoop asks again
+        ("MeeseeksBox", "check_mania_status", ("MeeseeksMania",), "no"),
+    ),
     "houdini": (
         ("Stage", "stage_entered", _illusion, _stage),
         ("Seance", "sw_lowerVuk_active_for_1s", _scoop_names, _with(_scoop)),
@@ -222,8 +336,6 @@ GATES = {
         ("HeroCars", "is_legend_multiball_allowed", ("LegendMultiball",), "no"),
         ("CarChaos", "is_car_chaos_allowed", ("CarChaos",), "no"),
         ("MysteryAwards", "is_mystery_collectable", ("MysteryAwards",), "no"),
-        ("NemesisChallenges", "is_challenge_startable", ("Triceratops",), "no"),
-        ("NemesisChallenges", "start_challenge", ("Triceratops",), "intro"),
         ("TrackMultiballQualifying", "is_multiball_allowed", ("TrackMultiball",), "no"),
         ("LoopMultiballQualifying", "is_loop_multiball_ready", ("LoopMultiball",), "no"),
         ("LoopMultiballQualifying", "is_loop_multiball_qualifying_allowed", ("LoopMultiball",), _loops),
@@ -250,9 +362,10 @@ def _bbq_starting(game):
 
 
 #: names that run now though the mode queue does not have them (yet)
-STATUS = {"bbq": _bbq_starting, "houdini": _houdini_status}
+STATUS = {"alice_cooper": _ac_status, "bbq": _bbq_starting, "houdini": _houdini_status}
 #: held names that sit in the mode queue all ball long: only STATUS says whether they run, and the queue never refuses
-RESIDENT = {"houdini": ("Seance", "TrunkMultiball", "SecretMissions", "JailEscape")}
+RESIDENT = {"alice_cooper": tuple(_AC) + ("mysteryAwardMode",),
+            "houdini": ("Seance", "TrunkMultiball", "SecretMissions", "JailEscape")}
 
 
 class Holds(object):

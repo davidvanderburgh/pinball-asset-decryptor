@@ -586,6 +586,8 @@ class Manufacturer(ABC):
     read_card_phases: Tuple[str, ...] = ReadCardPipeline.PHASES
     # The file type a saved card gets: one this plugin's own Extract opens.
     card_image_ext: str = ".raw"
+    # The "Save card as image" tooltip, where the usual one doesn't fit; "" = usual.
+    read_card_help: str = ""
 
     # Runtime tools this plugin needs.  Probed on a worker thread when
     # the user picks this manufacturer in the GUI; results render as

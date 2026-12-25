@@ -50,7 +50,7 @@ The last row is how much of what could apply each platform has.
 | Apply Delta | · | · | · | · | · | ✓ | · | · | ✓ | · | · | · | · | · | · | · | · |
 | Direct card access |  |  | · |  | · | ✓ | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Flash |  |  | · | ✓ | · |  | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
-| Save card as image | · |  | · | ✓ | · | · | · | · |  | · |  | ✓ | ✓ | ✓ | · | · | · |
+| Save card as image | · | · | · | ✓ | · | · | · | · | · | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Auto-transcribe | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | Music ID | ✓ | · |  | ✓ |  | ✓ | · | · | · |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Compare projects | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
@@ -113,7 +113,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 75% | 74% | 31% | 62% | 17% | 78% | 83% | 47% | 74% | 17% | 77% | 98% | 100% | 58% | 86% | 17% | 38% |
+| **Share of what applies** | 75% | 75% | 31% | 62% | 17% | 78% | 83% | 47% | 75% | 17% | 78% | 98% | 100% | 58% | 86% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 
@@ -134,6 +134,7 @@ Why a cell is · (can't apply there):
 - **Partition Explorer** (AP): an American Pinball update is a set of loose files, with no disk image to look inside.
 - **Partition Explorer** (Pedretti): a Funhouse 2.0 update is a plain zip, with no disk image to look inside.
 - **Save card as image** (DP, JJP): the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy.
+- **Save card as image** (BoF, PB): the game is on a drive built into the machine's computer, not on a card you can pull and copy.
 - **Expression Lights** (AP, DP): Houdini and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint.
 - **Random clips** (AP): Houdini draws its animations from pictures, so there is no clip to swap.
 - **Save card as image** (AP, Pedretti): the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy.

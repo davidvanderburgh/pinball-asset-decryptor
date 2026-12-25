@@ -112,6 +112,10 @@ Compressed Data (tag 8, algo 1 = raw DEFLATE) wrapping:
 
 No crypto. `.ed`/`.scooby`/TCM are plain tar.gz; `.looney` is a plain (uncompressed) tar; P3 update ZIPs are plain ZIP. Archive helpers in [formats.py:135-227](../../pinball_decryptor/plugins/spooky/formats.py#L135) — tar extraction has path-traversal guards ([formats.py:157-160](../../pinball_decryptor/plugins/spooky/formats.py#L157)); ZIP create uses `ZIP_DEFLATED`.
 
+### SD card images (`.img`, PAD-2439)
+
+Rob Zombie, America's Most Haunted, Domino's and Jetsons run from a FAT SD card. **Save card as image** copies it to an `.img`, and `detect_game` knows the game by the files on it (`RZO_*.PRG`, `DOM_*.PRG`, `JET_*.PRG`; `DMD/PROP_*.BIN` with no program for America's Most Haunted), at the root or one folder down. Extract copies the files off it with [`core/fat_fs.py`](../../pinball_decryptor/core/fat_fs.py), leaving out what Windows and macOS put there, and Write builds the game's update ZIP. The other Spooky games run from storage inside the machine.
+
 ### Clonezilla restore images (`clonezilla`)
 
 `.iso` (always), or `.zip`/`.iso` whose archive contains `partimag`/`ptcl-img` members ([formats.py:120-128](../../pinball_decryptor/plugins/spooky/formats.py#L120)). These hold `partclone` partition images (gzip- or zstd-compressed), or a bare ext4 filesystem for the R&M autoflash ISO. Partition layouts per game/hardware-variant in [clonezilla.py:35-172](../../pinball_decryptor/plugins/spooky/clonezilla.py#L35) (`PARTITION_MAP`). Checked 2026-09-29: every current factory restore image name picks the right layout — `bj_production_base_image_2026.04.10.zip`, `ED_clonezilla_base_image_2025_02_27.iso`, `LT_AK3V_CLONEZILLA_A.zip` / `_B.zip`, `LT_clonezilla_kamrui.zip`, `H78_*108a*.zip`, `UM_*108a*.zip`, `clonezilla-live-tcm_prod_base_image_2024_02_10.zip`, `clonezilla-live-scooby_base.zip`, `ACNC_image.zip` (detection only; extraction of these was not run); see [Extract pipeline → Clonezilla](#clonezilla-path).

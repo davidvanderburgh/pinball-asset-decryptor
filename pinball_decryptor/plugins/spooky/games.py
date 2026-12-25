@@ -154,6 +154,14 @@ ZIP_GAME_PATTERNS = [
     ("Jetsons",  "jetsons",               "plain_zip"),
 ]
 
+#: PAD-2439: what the program file on a pinHeck game's SD card is called.
+#: America's Most Haunted has none there (formats._card_game).
+CARD_PROGRAMS = (
+    ("RZO_", "rob_zombie"),
+    ("DOM_", "dominos"),
+    ("JET_", "jetsons"),
+)
+
 
 # ---------------------------------------------------------------------------
 # Per-engine routing (drives loose-asset extraction after decompression)

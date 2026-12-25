@@ -16,7 +16,8 @@ from ...core.pipeline_base import BasePipeline as _CoreBasePipeline
 from ...core.pipeline_base import PipelineError  # re-exported for callers
 from .crypto import AES_KEYS, decrypt_aes_pkg, encrypt_aes_pkg
 from .formats import (GENERATED_DIRS, GameFile, create_tar, create_tar_gz, create_zip,
-                      detect_game, extract_tar_gz, extract_zip)
+                      detect_game, extract_card, extract_tar_gz,
+                      extract_zip)
 from .games import (GAME_DB, GODOT_GAMES, GPG_PASSPHRASES, P3_GAMES,
                     PINHECK_INSTALL, UNITY_GAMES, USB_NAMING,
                     USB_NAMING_BY_FORMAT)
@@ -95,6 +96,11 @@ class ExtractPipeline(_BasePipeline):
         self.game_file = detect_game(self.input_path)
         if not self.game_file:
             ext = os.path.splitext(self.input_path)[1]
+            if ext.lower() == ".img":
+                self.done(False, "This card image holds no game the app knows. "
+                                 "It opens the SD cards of Rob Zombie, America's "
+                                 "Most Haunted, Domino's and Jetsons.")
+                return
             self.done(False, f"Unrecognized file format: {ext}")
             return
 
@@ -103,8 +109,10 @@ class ExtractPipeline(_BasePipeline):
             return self._run_clonezilla()
 
         self.log(f"Detected: {self.game_file.game_name} "
-                 f"({self.game_file.ext})", "success")
-        self.log(f"Format: {fmt}")
+                 f"({'SD card image' if self.game_file.card_image else self.game_file.ext})",
+                 "success")
+        if not self.game_file.card_image:
+            self.log(f"Format: {fmt}")
         try:
             file_size = os.path.getsize(self.input_path)
             self.log(f"File size: {file_size / (1024**3):.2f} GB")
@@ -305,6 +313,15 @@ class ExtractPipeline(_BasePipeline):
             os.remove(temp_tar)
 
     def _extract_plain_zip(self):
+        if self.game_file.card_image:
+            self.log("Copying the game's files off the card image...")
+            files = extract_card(
+                self.input_path, self.output_dir,
+                progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only, feed=self._archive_feed(),
+                cancelled=lambda: self.cancelled)
+            self.log(f"Extracted {len(files)} files", "success")
+            return
         self.log("No encryption - extracting ZIP directly...")
         if self.cancelled:
             self.done(False, "Canceled")

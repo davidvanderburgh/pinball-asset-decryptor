@@ -366,6 +366,30 @@ on the GNR pair: selector 17 s, build 585 s (12.97 GB to `D:\Pinball\multi`),
 verify 33/33, "Card built and verified". The stick and the emulator launch
 from the tab wait on a USB stick and a tab-driven run with the GNR key.
 
+## Changing a finished ISO in place (PAD-2454)
+
+`mkjjpmulti.py update --iso OUT.iso --primary ISO0 --extra ISO1 --selector-dir DIR [conf flags]` rewrites
+only the game whose ISO is another one now, and the menu. The new pieces go over the old ones in the
+finished ISO, the directory records follow (`isoedit.py`), and everything written is read back. `inject`
+is the same for the menu alone. `--dry-run` says what would be written.
+
+Measured on the GNR pair, nothing cached, read-back included (2026-12-25):
+
+| Change | Before (new ISO + verify) | Now |
+|---|---|---|
+| second game | about 340 s | 103 s |
+| first game | about 340 s | 115 s |
+| menu only | several minutes | 17 s |
+| an ISO built before PAD-2454, first update (both roots written) | about 340 s | 130 s |
+
+- **Root A is packed in many small gzip members** (`rootpieces.py`). To JJP's installer it is still one
+  gzip stream. A menu change packs only the members it touched.
+- **`source_id` in build.json** says which ISO each game came from. An ISO built before PAD-2454 has none,
+  so its first update writes the first game too.
+- **A cut update.** `updating` is set in build.json before the first old byte is written over and cleared
+  last. Until then `install`, `verify` and the stick maker refuse the ISO; the same update again carries on.
+- **Room.** The old game's space is used again. The ISO grows only when the new game is bigger.
+
 ## Straight onto the SSD (item 123)
 
 `mkjjpmulti.py install --iso X.iso --disk /dev/sdX [--yes]` writes an install ISO onto a

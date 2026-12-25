@@ -432,6 +432,7 @@ class IsoEdit:
         if self.copy_at:
             self.fixed.append((COPY_AT, self.first_free - 16))
         self.boot = []
+        self.catalog = boot
         if boot is not None:
             self.boot = self._boot_images(boot)
             self.fixed += [(boot, 1)] + self.boot
@@ -487,6 +488,10 @@ class IsoEdit:
         """Whether *path* is one of the files the machine boots from (never moved)."""
         r = self.trees[0].find(path)
         return r is not None and any(lba <= r.lba < lba + n for lba, n in self.boot)
+
+    def catalog_path(self):
+        """The boot catalog's own file, when the ISO shows it as one: it says where this ISO's boot files are."""
+        return next((p for p, r in self.trees[0].root.walk() if r.node is None and r.lba == self.catalog), None)
 
     # ---- space
     def _used(self):

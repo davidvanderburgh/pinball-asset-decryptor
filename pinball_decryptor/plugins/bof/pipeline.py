@@ -1306,7 +1306,7 @@ class ModifyPipeline(_BasePipeline):
         scratch = pad_temp.mkdtemp(prefix="pad_bof_modes_")
         try:
             CM.build(label, out, lambda m, lv="info": self._log("  " + m, lv),
-                     folder=staged_modes.pack_folder(CM, label, scratch))
+                     folder=staged_modes.pack_folder(CM, label, scratch, log=self._log))
         except Exception as e:                          # noqa: BLE001 - the update itself is fine
             said = "Your custom modes were left out: %s" % e
             self._log(said, "warning")

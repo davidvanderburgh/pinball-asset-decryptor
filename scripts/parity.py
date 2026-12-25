@@ -215,9 +215,15 @@ def _random_clips(mfr):
 
 def _my_machines(mfr):
     from pinball_decryptor.core import machines
-    if mfr.key == "stern":                      # parity: My machines knows Stern's networked platforms
-        return mfr.current_era in ("spike2", "spike3")
+    if mfr.key == "stern":                      # parity: the older Stern machines run ROM files, not a card
+        return mfr.current_era in ("spike1", "spike2", "spike3")
     return mfr.key in machines.kinds()
+
+
+def _newer_code(mfr):
+    """Get <newer build> on My machines (PAD-2443, PAD-2446)."""
+    from pinball_decryptor.core import maker_downloads
+    return _my_machines(mfr) and maker_downloads.offered(mfr.key)
 
 
 def _mac_emulator(mfr):
@@ -236,6 +242,7 @@ def _mac_emulator(mfr):
 
 
 CORE_ROWS = [
+    ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
     ("Wi-Fi options", _core("wifi_card")),
@@ -288,6 +295,7 @@ CORE_ROWS = [
     ("Transfer to a new version", _cap("mod_transfer")),
     ("Fast multi-boot build and update", lambda m: _on(m, "spike2")),           # PAD-2329
     ("My machines", _my_machines),
+    ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
     # what a game gains
     ("Captions", _plugin("plugins.stern.captions")),
     ("Co-op play", _title_key("coop")),
@@ -328,8 +336,6 @@ _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside 
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
     "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],
-    "Service Menu": [("PAD-2370", ["Spooky", "PB"] + _PROC)],
-    "Play Options": [("PAD-2370", _OTHERS)],
     "Start Menu": [("PAD-2372", ["JJP", "Spooky", "PB"])],
     "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
@@ -361,14 +367,21 @@ _DOT_MATRIX = "Spike 1 games have a dot matrix display, with no videos, layouts 
 _PATCHED = "Stern and Chicago Gaming cards are changed where they are, so nothing is unpacked"
 _PLAIN = "the other makers' sounds take no slow decoding, so there is nothing to keep"
 CANT = [
+    ("Get the maker's newer code", {"Pedretti"},
+     "Pedretti's update page is written steps, with no file PAD could fetch (PAD-2446)"),
     ("Watch a Blocks mode run", {"CGC", "Pedretti", "Spike 1"},
      "their modes are made from a form, not from blocks, so there are no blocks to light up (PAD-2427)"),
+    ("Service Menu", {"CGC", "Pedretti"},
+     "our modes can't draw on the display or see the flipper buttons there, so a page to change "
+     "settings on the machine isn't possible; the Play options tab sets them before a Write (PAD-2450)"),
     ("Partition Explorer", {"AP"},
      "an American Pinball update is a set of loose files, with no disk image to look inside"),
     ("Partition Explorer", {"Pedretti"},
      "a Funhouse 2.0 update is a plain zip, with no disk image to look inside"),
     ("Save card as image", {"JJP", "DP"},
      "the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy"),
+    ("Save card as image", {"BoF", "PB"},
+     "the game is on a drive built into the machine's computer, not on a card you can pull and copy"),
     ("Expression Lights", {"AP", "DP"},
      "Houdini and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
     ("Random clips", {"AP"},
@@ -394,11 +407,9 @@ CANT = [
     ("Inactivity pauses timers", {"Spike 3"}, "Spike 3 games have a setting of their own for this"),
     ("Music ID", {"JJP", "PB", "BoF"},
      "these games already name each song in its file name"),
-    ("Music ID", {"DP"},
-     "The Big Lebowski, Bride of Pinbot 2.0 and Alice's Adventures in Wonderland play short loops "
-     "and original music, and the online song database knew none of it"),
     ("Music ID", {"Pedretti"},
-     "Funhouse 2.0 plays its own original music, and the online song database knew none of it"),
+     "the online song database knew none of Funhouse 2.0's music, and Tales of the Arabian Nights "
+     "has no sound long enough to look up"),
     ("Longer replacement sounds", {"SAM"}, "a SAM game file has a fixed size"),
     ("Keep the unpacked game between builds", {"Spike 1", "Spike 2", "Spike 3", "CGC"}, _PATCHED),
     ("Keep decoded sounds for the next extract",

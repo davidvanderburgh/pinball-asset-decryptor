@@ -463,8 +463,9 @@ class JJPManufacturer(Manufacturer):
             names = sorted(os.listdir(assets_dir))
         except OSError:
             return None
+        from ...core.checksums import NON_ASSET_DIRS     # PAD's own folders: merged and shared files, builds
         roots = [os.path.join(assets_dir, n) for n in names
-                 if not n.startswith(".") and n.lower() != "system"
+                 if not n.startswith(".") and n.lower() != "system" and n not in NON_ASSET_DIRS
                  and os.path.isdir(os.path.join(assets_dir, n))]
         return roots or None
 
@@ -638,3 +639,8 @@ _machines.register_kind(
 _code_watch.register_source(
     "jjp", _machine_info.SUPPORT_PAGE, _machine_info.parse_support_page,
     pages=_machine_info.PAGES, page_words="JJP's support pages")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("jjp", _machine_info.parse_code_files,
+                          _machine_info.HOSTS)

@@ -262,7 +262,7 @@ class ExtractTab(TabService):
                  direct=False, ssd=False, iso_label="From ISO",
                  ssd_label="From SSD", drive_label="Game SSD",
                  identify=False, read_card=False,
-                 image_ext=".raw", drives=[],
+                 image_ext=".raw", read_card_help="", compare_cap=False, drives=[],
                  drives_state="idle", card_line="",
                  safety=H.DEFAULT_SAFETY_TEXT, admin_panel=False,
                  admin_body=H.admin_body_text(None),
@@ -326,6 +326,8 @@ class ExtractTab(TabService):
             read_card=bool(getattr(caps, "read_card_image", False)
                            and self.window.cb.get("on_read_card")),
             image_ext=getattr(mfr, "card_image_ext", ".raw"),
+            read_card_help=getattr(mfr, "read_card_help", "") or "",
+            compare_cap=bool(getattr(caps, "compare", False)),
             asset_filters=bool(getattr(caps, "asset_filters", False)),
             dongle_cap=bool(getattr(caps, "dongle_extract", False)),
             capture_cap=bool(getattr(caps, "capture", False)),

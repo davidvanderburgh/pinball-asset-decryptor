@@ -31,6 +31,10 @@ class DutchPinballManufacturer(Manufacturer):
         decode_dmd=True, chain_deltas=True, direct_ssd=True,
         replace_audio=True,
         transcribe=True,  # PAD-2360: the words as each sound's comment
+        # PAD-2435: Auto-name music.  A Big Lebowski machine's drive holds
+        # whole released songs; its update .zip has only short clips of the
+        # game's own, and Bride of Pinbot 2.0's and Alice's music is original.
+        music_id=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # AAIW ships loose .mp4 / .mov (ProRes 4444 with alpha) that the
         # Direct-SSD write repacks in place.  TBL's videos are .cdmd with no
@@ -198,8 +202,9 @@ class DutchPinballManufacturer(Manufacturer):
             from .pipeline import DECODED_DIR
         except ImportError:
             DECODED_DIR = "_DECODED VIDEOS"
+        from ...core.checksums import NON_ASSET_DIRS     # PAD's own folders: merged and shared files, builds
         roots = [os.path.join(assets_dir, d) for d in os.listdir(assets_dir)
-                 if d != DECODED_DIR
+                 if d != DECODED_DIR and d not in NON_ASSET_DIRS
                  and os.path.isdir(os.path.join(assets_dir, d))]
         return roots or None
 
@@ -333,3 +338,10 @@ _machine_kinds.register(
     stock=_machine_info.STOCK,
     page=_machine_info.HUB, parse=_machine_info.parse_code_page,
     pages=_machine_info.PAGES, page_words="Dutch Pinball's game pages")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("dp", _machine_info.parse_code_files,
+                          _machine_info.HOSTS,
+                          none={"aaiw": "Dutch Pinball shares this file on another site's web page, "
+                                        "so PAD can't download it."})

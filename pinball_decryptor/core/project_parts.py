@@ -22,6 +22,7 @@ import wave
 
 from . import mod_transfer as MT
 from . import staged_changes
+from .project_layout import KINDS
 
 #: where the files a merge brings in are kept in the project (checksums.NON_ASSET_DIRS)
 from .checksums import MERGED_FILES_DIR as FILES_DIR
@@ -108,9 +109,19 @@ def _heard(a, b):
             if w.getsampwidth() != 2:
                 raise wave.Error("not 16 bit")
             return np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32), (w.getnchannels(), w.getframerate())
+
+    def decode(path):
+        from .original_match import SOUND_RATE, decode_sound
+        got = decode_sound(path)
+        if not got:
+            raise wave.Error("not a sound")
+        return got[0] * 32768.0, (1, SOUND_RATE)
     try:
-        (x, fx), (y, fy) = read(a), read(b)
-    except (OSError, EOFError, wave.Error):
+        try:
+            (x, fx), (y, fy) = read(a), read(b)
+        except (EOFError, wave.Error):                   # an Ogg, an MP3: by what they play
+            (x, fx), (y, fy) = decode(a), decode(b)
+    except (OSError, EOFError, RuntimeError, wave.Error):
         return "Another sound"
     n = min(len(x), len(y))
     if fx != fy or not n:
@@ -142,7 +153,13 @@ def _sound_words(path):
         with wave.open(path, "rb") as w:
             return "%.1f s" % (w.getnframes() / float(w.getframerate() or 1))
     except Exception:                                    # noqa: BLE001 - not a plain WAV
-        return _mb(path)
+        pass
+    from .audio_slots import detect_audio_info
+    try:
+        length = detect_audio_info(path).duration
+    except Exception:                                    # noqa: BLE001
+        length = 0
+    return "%.1f s" % length if length else _mb(path)
 
 
 def _clip_words(path):
@@ -158,8 +175,10 @@ def _clip_words(path):
 class _Side:
     """One project's settings and the files behind its slots."""
 
-    def __init__(self, folder, as_extracted=False):
+    def __init__(self, folder, as_extracted=False, maker=""):
+        from .project_layout import Layout
         self.folder = os.path.normpath(str(folder))
+        self.layout = Layout(self.folder, maker)
         self.side = {} if as_extracted else staged_changes.load(self.folder) or {}
         self.as_extracted = as_extracted
 
@@ -175,17 +194,21 @@ class _Side:
 class Pair:
     """Both projects, the references with them, and what pairs their slots."""
 
-    def __init__(self, here, there, stock_here="", stock_there=""):
+    def __init__(self, here, there, stock_here="", stock_there="", maker=""):
         from . import project_compare as PC, project_pack
-        self.a, self.b = _Side(here), _Side(there)
+        from .project_layout import of_pair
+        maker = maker or of_pair(here, there)[0].maker
+        self.a, self.b = _Side(here, maker=maker), _Side(there, maker=maker)
+        #: whether the projects list where the card keeps each file; else a slot is the file at the same place
+        self.listed = self.a.layout.listed and self.b.layout.listed
         # a reference of another version numbers its sounds another way
-        self.stock = [_Side(f, True) if f and PC.same_game(f, s.folder) else None
+        self.stock = [_Side(f, True, maker) if f and PC.same_game(f, s.folder) else None
                       for f, s in ((stock_here, self.a), (stock_there, self.b))]
         self.same_version = PC.same_game(here, there) or (
-            not PC.version_of(here) and not PC.version_of(there) and MT._game_folder(here) == MT._game_folder(there))
+            self.listed and not PC.version_of(here) and not PC.version_of(there) and MT._game_folder(here) == MT._game_folder(there))
         self.to_here = MT._model_remap(self.b.folder, self.a.folder)
         self.pack = project_pack.pairs_of(self.b.folder)   # None: a whole project
-        self.sure = (self.pack or {}).get("%s %s" % (MT._game_folder(self.a.folder), PC.version_of(self.a.folder)), {})
+        self.sure = (self.pack or {}).get("%s %s" % (PC.game_of(self.a.folder), PC.version_of(self.a.folder)), {})
 
     def who(self, kind, a, b):
         """Who changed the file of a slot, by that side's own reference."""
@@ -279,7 +302,8 @@ def _text(pair, meter, only, label_of, fits):
                     mine[a].get("replacement") or theirs[b].get("replacement")):
                 lone += 1                                # the next program's own words, and code that reads as words
                 continue
-            where = ((label_of(card) if label_of else "") or PC._short(card)) if scene else "Game program"
+            where = ((label_of(card) if label_of else "") or PC._short(card)) if scene else (
+                "Game program" if pair.listed else os.path.basename(card) or "Text")
             _row("text", rows, "line", (other, b), _bare(x).replace("\n", " / ") or "(empty)", [_said(x), _said(y)],
                  [_d(where, "%s \u2192 %s" % (_said(x), _said(y)))], who=who, at=(path, a), to=y,
                  what=_said(y), where="%s%s" % (where, ", mode " + part.replace("cmode_", "").replace("_", " ") if part else ""),
@@ -309,7 +333,10 @@ def _pack_text(side, keys, files, out):
 
 
 # ------------------------------------------------------------------ videos
-def _clips(root):
+def _clips(side):
+    if not side.layout.listed:
+        return list(side.layout.files("video"))
+    root = side.folder
     listed = set(MT._video_card_paths(root).values())
     return [r for r in MT._walk_rels(root, "video") if not _VARIANT.search(r) and (not listed or r in listed)
             and os.path.splitext(r)[1].lower() not in (".txt", ".json", ".tsv")]
@@ -321,16 +348,19 @@ def _variants(side, rel):
 
 
 #: what a slot of these tabs has besides its file
-_VIDEO_SET = ("video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_color_slots", "video_color_profiles",
+_VIDEO_SET = ("video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_full_frame_slots", "video_color_slots", "video_color_profiles",
               "video_sharpen")
 _AUDIO_SET = ("audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole", "audio_cut_rels")
 
 
 def _match_clips(pair, only):
     """``{(B)'s clip: (A)'s}``"""
-    mine, theirs = _clips(pair.a.folder), _clips(pair.b.folder)
+    mine, theirs = _clips(pair.a), _clips(pair.b)
     if only is not None:
         theirs = [r for r in theirs if r in only]
+    if not pair.listed:
+        names = set(mine)
+        return {r: r if r in names else None for r in theirs}, mine
     if pair.same_version:
         cards = MT._video_card_paths(pair.b.folder)
         ours, at = MT._video_card_paths(pair.a.folder), {r: c for c, r in cards.items()}
@@ -395,7 +425,7 @@ def _video(pair, meter, only, label_of, fits):
 
 def _slot(ref, rel):
     """The untouched project's file for a slot: its name can carry another title."""
-    if os.path.isfile(os.path.join(ref.folder, *rel.split("/"))) or not rel.startswith("audio/"):
+    if not ref.layout.listed or os.path.isfile(os.path.join(ref.folder, *rel.split("/"))) or not rel.startswith("audio/"):
         return rel
     if not hasattr(ref, "by_key"):
         ref.by_key = MT._audio_by_slot_key(ref.folder)
@@ -465,8 +495,11 @@ def _pack_video(side, keys, files, out):
 # ------------------------------------------------------------------ sounds and music modes
 def _sounds(side):
     """``{slot key: rel}`` of every sound, those only the music modes name too (a pack has no files of them)."""
+    in_modes = (staged_changes.sound_modes_of(side.side) or {}).get("slots") or {}
+    if not side.layout.listed:                           # two folders can hold sounds of one name
+        return {rel: rel for rel in list(side.layout.files("audio")) + list(in_modes)}
     out = MT._audio_by_slot_key(side.folder)
-    for rel in (staged_changes.sound_modes_of(side.side) or {}).get("slots") or {}:
+    for rel in in_modes:
         out.setdefault(MT.audio_slot_key(os.path.basename(rel)), rel)
     return out
 
@@ -474,7 +507,7 @@ def _sounds(side):
 def _match_sounds(pair):
     """``{(B)'s sound: (A)'s}`` for every sound that has a sure partner."""
     mine, theirs = _sounds(pair.a), _sounds(pair.b)
-    if pair.same_version:
+    if pair.same_version or not pair.listed:
         return {rel: mine[k] for k, rel in theirs.items() if k in mine}
     if pair.pack is not None:
         sure = {rel: MT.audio_slot_key(os.path.basename(a)) for rel, a in (pair.sure.get("audio") or {}).items()}
@@ -532,12 +565,12 @@ def _mode_names(rec):
 
 
 def _title(rel):
-    return re.sub(r"\.wav$", "", os.path.basename(rel), flags=re.IGNORECASE)
+    return re.sub(r"\.(wav|ogg|mp3|flac|m4a|aac|opus)$", "", os.path.basename(rel), flags=re.IGNORECASE)
 
 
 def _audio(pair, meter, only, label_of, fits):
     match = _match_sounds(pair)
-    keyed = {MT.audio_slot_key(os.path.basename(b)): a for b, a in match.items()}
+    keyed = {MT.audio_slot_key(os.path.basename(b)): a for b, a in match.items()} if pair.listed else {}
 
     def partner(rel):
         return match.get(rel) or keyed.get(MT.audio_slot_key(os.path.basename(rel)))
@@ -673,10 +706,11 @@ def _merge_audio(pair, rows, ctx):
         if r["kind"] == "sound":
             a, b = r["a"], r["b"]
             _pick(ctx, "audio", a, b, _AUDIO_SET)
-            own = ctx.own_sounds()
-            own.pop(a, None)
-            if not pair.b.pick("audio", b):              # as its card plays it: no second loudness match
-                own[a] = SM._md5_of(data["audio"][a])
+            if pair.listed:
+                own = ctx.own_sounds()
+                own.pop(a, None)
+                if not pair.b.pick("audio", b):          # as its card plays it: no second loudness match
+                    own[a] = SM._md5_of(data["audio"][a])
             turns = [k for k in there["slots"].get(b) or {} if re.match(r"^t\d+$", k)]
             if turns or any(re.match(r"^t\d+$", k) for k in here["slots"].get(a) or {}):
                 touched = True
@@ -1066,7 +1100,7 @@ class _Merging:
     def __init__(self, pair, undo):
         self.pair, self.undo, self.after = pair, undo, []
         self.data = staged_changes.load(pair.a.folder) or {}
-        self.brought, self._own = {}, None
+        self.brought, self._own, self._slots = {}, None, None
 
     def bring(self, path):
         """*path* copied into the project; the copy's full name."""
@@ -1087,9 +1121,19 @@ class _Merging:
 
     def _from_card(self, path):
         """A file of the project's extraction goes as it is."""
+        if self._is_slot(path):
+            return True
         rel = os.path.relpath(path, self.pair.b.folder).replace("\\", "/") if os.path.splitdrive(path)[0].lower() == \
             os.path.splitdrive(self.pair.b.folder)[0].lower() else ".."
         return rel.split("/")[0] in ("audio", "video", "images", "Music mode files", "Random clip files")
+
+    def _is_slot(self, path):
+        """Whether *path* is one of (B)'s own slots, where no list says so: a file at the same place in both projects."""
+        layout = self.pair.b.layout
+        if self._slots is None:
+            self._slots = set() if layout.listed else {
+                os.path.normcase(os.path.join(layout.folder, *r.split("/"))) for k in KINDS for r in layout.files(k)}
+        return os.path.normcase(os.path.normpath(path)) in self._slots
 
     def place(self, path, rel):
         """*path* at its own place *rel* in the project; what was there comes back with Undo."""
@@ -1111,6 +1155,8 @@ class _Merging:
             return [self.files_of(x) for x in v]
         if isinstance(v, str):
             path = _own_path(self.pair.b.folder, v)
+            if path and not os.path.isabs(v) and self._is_slot(path):
+                return v                                 # the name of a slot, which each project has a file for
             if path and os.path.isabs(v):
                 return self.bring(path)
             if path:
@@ -1147,13 +1193,13 @@ def size_of(rows):
     return sum(os.path.getsize(p) for p in paths if os.path.isfile(p))
 
 
-def merge(here, there, rows, undo, meter):
+def merge(here, there, rows, undo, meter, maker=""):
     """Bring *rows* (of these parts) from the project *there* into *here*; ``{row id: [why something was left]}``."""
     from . import project_compare as PC
     need = size_of(rows)
     if need > shutil.disk_usage(here).free - (256 << 20):
         raise PC.CompareError("There is not enough free space for these videos and sounds. They need %.1f GB." % (need / 1e9))
-    pair = Pair(here, there)
+    pair = Pair(here, there, maker=maker)
     ctx, left = _Merging(pair, undo), {}
     for part in KEYS:
         mine = [r for r in rows if part_of(r["id"]) == part]
@@ -1166,10 +1212,10 @@ def merge(here, there, rows, undo, meter):
     return left
 
 
-def pack(folder, only, files, out):
+def pack(folder, only, files, out, maker=""):
     """What *only* (``{part: [key]}``) of the project *folder* needs in a pack: its files into *files*, its lists into the
     folder *out*; returns the settings that go with it."""
-    side, keep = _Side(folder), {}
+    side, keep = _Side(folder, maker=maker), {}
     for part in KEYS:
         if only.get(part):
             keep.update({k: v for k, v in (_PACK[part](side, [tuple(k) if isinstance(k, list) else k for k in only[part]],

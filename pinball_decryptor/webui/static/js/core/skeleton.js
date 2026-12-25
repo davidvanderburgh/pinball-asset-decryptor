@@ -137,6 +137,8 @@ export const SHAPES = {
   attractmenu: { body: STACK(1, 2, 1, 3) },
   svcmenu: MENU,
   jjpmenu: MENU,
+  pagemenu: MENU,
+  titleopts: { body: () => html`<${SkCard}><${Lines} n=${2} /><//><${Cards} n=${8} cols=${2} />` },
   attract: { head: [110, 150], body: () => html`<div class="skel-split skel-fill" style="--skel-split:minmax(0, 7fr) minmax(0, 5fr)">
     <${SkCard} title=${140}><${List} n=${10} /><//><${SkCard} title=${120}><${Pic} h=${200} /><${Form} n=${4} /><//></div>` },
   lights: { head: [110, 150], body: () => html`<div class="skel-split skel-fill" style="--skel-split:minmax(180px, 240px) minmax(200px, 300px) minmax(0, 1fr)">

@@ -283,7 +283,7 @@ def test_the_runtime_swaps_phrases_and_reads_folder_words():
     assert "phrase_now(item >= 0 ? own_challenge[own[item]].folder : frame_path, name)" in src
     for k in ("PW_HINT_OPEN", "PW_HINT_BACK", "PW_HINT_HOLD", "PW_HINT_PLAY", "PW_HELP_FOLDER", "PW_HELP_ENTRY"):
         assert "pw_word_at(%s" % k in src
-    assert '"hint_play", "alt_open" }' in src
+    assert '"hint_play", "alt_open",' in src and '"hint_picked" }' in src
 
 
 def test_the_page_has_the_phrase_times_and_helper_text():
@@ -415,8 +415,8 @@ def test_the_runtime_puts_help_on_a_step_screens_hint_line():
                encoding="utf-8").read()
     text = src[src.index("static const char *challenge_frame_hint_text(int kind)\n{"):][:900]
     # cut to the line, never in the List (4), nor over a version entry's own hint (6, PAD-2078 round 20)
-    assert "kind != 4 && kind != 6 && frame_help_now" in text and "FRAME_HELP_HINT" in text
-    assert "pw_owner(PW_HINT_PLAY) || (frame_help_now && frame_help_now[0]) ? 5 : 0" in src   # Action stays the game's
+    assert "kind != 4 && kind != 6 && !(kind == 1 && fpick_shown) && frame_help_now" in text and "FRAME_HELP_HINT" in text
+    assert "pw_owner(PW_HINT_PLAY) || (fact_pick && frame_path[0]) || (frame_help_now && frame_help_now[0]) ? 5 : 0" in src   # Action stays the game's
     assert "frame_help_now = listing || back_row ? 0" in src
     assert 'str_starts(p, "coophint ")' in src and "coop_hint[tm.kind][0]" in src
 

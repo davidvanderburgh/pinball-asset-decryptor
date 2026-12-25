@@ -8,13 +8,15 @@ a base image's ``..._2024_02_10``) or a number (``tcm-1_21.pkg``,
 file's name; several of Spooky's own downloads carry none (``code_H78.pkg``),
 and those are known by their print (:data:`STOCK`).
 
-The page has one ``<h2>`` per game and its download links below it; only
-the links' names and folders are read.  Nothing is downloaded.
+The page has one ``<h2>`` per game and its download links below it.  A file
+comes down only when the owner presses Get (:mod:`...core.maker_downloads`).
 """
 
 import html
 import os
 import re
+
+from ...core.maker_downloads import versions
 
 PAGE = "https://www.spookypinball.com/game-support/"
 
@@ -107,10 +109,17 @@ def link_version(url):
     return tuple(int(x) for x in m.group(1).split(".")) if m else ()
 
 
-def parse_code_page(text):
-    """``{game key: version}``: the newest build each game's section links."""
+HOSTS = ("spookypinball.s3.us-east-2.amazonaws.com",
+         "spookypinball.s3.amazonaws.com")
+#: a whole-disk image, not an update the machine takes
+_WHOLE = re.compile(r"image|clonezilla|restore|\.(?:iso|img|7z)$", re.I)
+
+
+def parse_code_files(text):
+    """``{game key: (version, [addresses])}``: the newest build each game's
+    section links, its code update before a whole-disk image."""
     table = titles()
-    newest = {}
+    found = {}
     parts = re.split(r"<h2[^>]*>(.*?)</h2>", text or "", flags=re.S)
     for i in range(1, len(parts), 2):
         title = html.unescape(re.sub(r"<[^>]+>", "", parts[i])).strip()
@@ -124,10 +133,19 @@ def parse_code_page(text):
             v = link_version(url)
             if not v:
                 continue
-            have = newest.get(key)
+            have = found.get(key, (None,))[0]
             # one series per game: a numbered code update outranks a dated
             # base image (the machine's file says which series it is on)
             if have is None or (v[0] >= 1900) == (have[0] >= 1900) and v > have \
                     or have[0] >= 1900 > v[0]:
-                newest[key] = v
-    return newest
+                found[key] = (v, [url])
+            elif v == have:
+                found[key][1].append(url)
+    for _v, urls in found.values():
+        urls.sort(key=lambda u: bool(_WHOLE.search(u.split("?")[0]
+                                                   .rsplit("/", 1)[-1])))
+    return found
+
+
+def parse_code_page(text):
+    return versions(parse_code_files(text))

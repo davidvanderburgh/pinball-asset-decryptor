@@ -325,7 +325,8 @@ MAX_AWARDS = 48
 def award_name(mangled):
     """PAD-1991, jjpmodes.c cb_awards' rule: a free function named *_award_func, or a
     *ModeManager's award() (not ExtraBall's or a RedemptionTask's: those pay, they start
-    no mode), or (PAD-2437) a multiball's award_lock() / award_locks(). -> the name the runtime logs, or None."""
+    no mode), or (PAD-2437) a multiball's award_lock() / award_locks(), or (PAD-2445) the mystery
+    award's collect. -> the name the runtime logs, or None."""
     m = re.match(r"_Z(N?)([1-9]\d*)", mangled)
     if not m:
         return None
@@ -339,7 +340,7 @@ def award_name(mangled):
             if rest[n:].startswith("%d%sE" % (len(f), f)):
                 return "%s::%s" % (name, f)
         return name + "::award" if name.endswith("ModeManager") and rest[n:].startswith("5awardE") else None
-    return name if name.endswith("_award_func") else None
+    return name if name.endswith(("_award_func", "mystery_shot_collect")) else None
 
 
 def award_functions(e):
@@ -351,6 +352,12 @@ def award_functions(e):
             n = award_name(mangled)
             if n:
                 out.append(n)
+    if not any(n.endswith("mystery_shot_collect") for n in out):      # collected inside its dispatch (Guns N' Roses)
+        for mangled, (a, s) in e.syms.items():
+            m = re.match(r"_Z([1-9]\d*)", mangled)
+            name = mangled[m.end():m.end() + int(m.group(1))] if m else ""
+            if a and s >= 16 and name.endswith("mystery_shot_dispatch") and mangled in getattr(e, "funcs", e.syms):
+                out.append(name)
     return out
 
 

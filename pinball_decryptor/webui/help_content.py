@@ -813,9 +813,11 @@ HELP_CONTENT = {
          "- Needs an image build, not a direct SD write."),
         ("Full frame (Spike 2)",
          "Some games, Godzilla among them, zoom in on many in-game clips and cut off the edges. "
-         "Tick **Full frame** to show the whole picture of every in-game clip, the game's own too. "
+         "Tick **Full frame for all clips** to show the whole picture of every in-game clip, the game's own too. "
          "Score panels still cover part of the screen. Off by default, and the tick appears only when "
-         "the game on the card zooms its clips."),
+         "the game on the card zooms its clips.\n\n"
+         "- On Godzilla, the **Full frame** column does the same for one clip at a time. Right-click to set several at once.\n"
+         "- **More** > **Export zoom list (CSV)…** saves how far the game zooms each clip. \"Not known\" marks a zoom the app couldn't work out."),
         ("Clip length",
          "Right-click > **This clip's length**: follow the **Trim / pad** box (default), "
          "match the stock clip, loop your file to it, speed your file to it, keep your "
@@ -2065,6 +2067,42 @@ HELP_CONTENT = {
             "declares are shown too, and are changed in its code.",
         ]),
     ],
+    # PAD-2370: the same two tabs on the makers whose modes live in the title's mode folder
+    "Service Menu Page": [
+        ("What it's for", [
+            "Picks the rows on the settings page your custom modes add to the machine. The game's own service menu "
+            "stays as it is.",
+            "To open the page at the machine, hold both flipper buttons for 5 seconds with no game on. The left "
+            "flipper goes to the next row, the right flipper changes it, and both together save and close. It also "
+            "closes after 20 seconds with no button pressed.",
+        ]),
+        ("The preview", [
+            "Shows the page as this game draws it, one row at a time. **Left flipper** and **Right flipper** work it "
+            "like the real buttons. Nothing you do on the preview is saved.",
+        ]),
+        ("The rows", [
+            "Tick a row to put it on the page and pick what it starts at. A value the operator has saved at the "
+            "machine stays, even if you change where the row starts.",
+            "On a Stern Spike 1 game a change counts from the next game, and saved values last until you write the card "
+            "again.",
+            "**Saved Progress** and **Music Mode** appear by themselves when your modes use them, on the games that have "
+            "them.",
+        ]),
+    ],
+    "Play Options Title": [
+        ("What it's for", [
+            "Ways to play that go on the machine with your custom modes: handicaps, custom mode difficulty, co-op, "
+            "competition games, practice, timers that wait, color blind inserts and spoken scores. Each game shows "
+            "the ones it can do. All are off until you tick them.",
+        ]),
+        ("What the operator sees", [
+            "Each option you tick adds its rows to the machine's settings page, so the operator can change it later. "
+            "A value saved at the machine stays, even if you change where it starts here.",
+            "On a Stern Spike 1 game a saved value lasts until you write the card again.",
+            "Chicago Gaming and Pedretti games, and Spooky's Rob Zombie, Jetsons and Domino's, have no settings page. "
+            "Their options stay as you set them here until you update the machine again.",
+        ]),
+    ],
     # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)
     "Start Menu": [
         ("Play", [
@@ -2082,6 +2120,11 @@ HELP_CONTENT = {
             "it onto the map to use it.",
             "A box whose setting is off can be placed early. It shows dimmed, and the card leaves it out until you "
             "switch the setting on.",
+        ]),
+        ("Start and Action", [
+            "**Start** plays the game shown. On a closed folder it plays what the folder's **Start** box says.",
+            "**Action** opens a folder. On an entry inside one it chooses it, and **Start** then begins it. Set "
+            "**Action button** in the Buttons box to **Also starts games** to have Action start games too.",
         ]),
         ("Countdown", [
             "The menu closes on its own after a few seconds (10 on Godzilla). Pick from 10 to 60 seconds. The count "
@@ -4605,7 +4648,7 @@ PREVIEW_HELP = {
                 "1. Hold both flipper buttons in attract to open the start menu, step to **CO-OP PLAY** "
                 "and press **Start**. The top of the screen says **START ADDS PLAYERS**: each Start in the "
                 "first ball adds a teammate, up to 4. The menu always has the TEAM PLAY games too. With "
-                "characters (below), a game picked on the menu first asks how to play it (see **The start "
+                "characters (below), a game on the menu can be played more than one way (see **The start "
                 "menu's games**): NORMAL, CHARACTERS or ENHANCED. No service menu setting is needed: they are on "
                 "every card with co-op play.\n"
                 "2. On the few builds whose start menu PAD cannot add CO-OP PLAY to, start a game as usual and "
@@ -4731,15 +4774,15 @@ PREVIEW_HELP = {
                 "**The start menu's games.** Hold both flipper buttons in attract to open the game's start "
                 "menu. Besides the game's own entries it always offers these (no service menu setting):\n\n"
                 "- **How to play it.** With characters, any game picked on the menu (CO-OP PLAY, a TEAM PLAY "
-                "game, the game's own STANDARD or one of its challenges; not Competition) first asks how to play "
-                "it, on the menu itself before the game starts. On Godzilla, Jaws, John Wick, King Kong, "
+                "game, the game's own STANDARD or one of its challenges; not Competition) can be played more than one "
+                "way, chosen on the menu itself before the game starts. On Godzilla, Jaws, John Wick, King Kong, "
                 "Metallica and X-Men: step to the entry (its line says **ACTION TO CHOOSE** in turn with its name) "
                 "and press the **Action** button. The line then shows the game and **NORMAL** (no characters: the "
                 "game as it is), **CHARACTERS** (each player picks a character at their first ball, with no "
                 "special abilities) or **ENHANCED** (each character's ability holds while its player is up), then "
                 "what it does; the flipper buttons step through them and **Action** takes one. The line then says "
                 "the game and the one taken, and **START TO PLAY**: **Start** starts the game, with no question "
-                "after its intro. **Start** without choosing plays it NORMAL. Leaving the entry forgets the choice, "
+                "after its intro. **Start** without choosing plays the default version set in the service menu. Leaving the entry forgets the choice, "
                 "and a menu that times out goes back to attract as the game's always does (no game starts), every "
                 "step over the next time it opens. CO-OP PLAY shows under a **CO-OP** heading and the three team "
                 "games are one **TEAM PLAY** entry under a **TEAMS** heading: **Action** on it shows **TEAMS 2 VS "
@@ -4749,9 +4792,8 @@ PREVIEW_HELP = {
                 "the character pick; a co-op or team game at CHARACTERS or ENHANCED plays the co-op intro (with "
                 "the language select), then the pick; at NORMAL it is the game's own start. The ball comes to the "
                 "shooter lane only once the character is picked, and a handicap (when switched on) is asked after "
-                "the pick. On other games the choice comes up once the game's start film is over, the flipper "
-                "buttons stepping and the Action button taking one. A plain Start without the menu never asks: it "
-                "is the game's own game.\n"
+                "the pick. The CHOOSE HOW TO PLAY card never comes up after **Start** on this menu. A plain Start "
+                "without the menu never asks: it is the game's own game.\n"
                 "- **CO-OP PLAY:** step to it and press **Start**; each Start in the first ball then adds a "
                 "teammate (or teammates join with the right flipper button held, as above).\n"
                 "- **TEAM PLAY 2 VS 2:** players 1 and 3 play against players 2 and 4, picked the way Stern's "

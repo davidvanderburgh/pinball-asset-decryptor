@@ -127,10 +127,10 @@ import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 from jjpelf import GameElf                                       # noqa: E402
 
 #: Where the game binary lives inside the jail, MINUS the title.
-JAIL_GAMES = '/var/tmp/jjp_run/jjpe/gen1'
+GAMES_DIR = 'jjpe/gen1'
 
 
-def default_elf(base=JAIL_GAMES):
+def default_elf(base=None):
     """The mounted title's game binary, found rather than assumed.
 
     This used to be the literal path ``.../gen1/Wonka/game``, which is the one
@@ -144,7 +144,12 @@ def default_elf(base=JAIL_GAMES):
 
     The same discovery jjp_title() and pfimage.find_game_dir() use: the title
     directory is the one with an executable ``game`` in it.
+
+    Looked for in THIS rig slot's jail, like find_pid (PAD-2445): the base
+    rig's was read whatever the slot, so a Godfather on slot 1 was read with
+    the tables of the Guns N' Roses still mounted on the base.
     """
+    base = base or os.path.join(jjpslot.jail(), GAMES_DIR)
     try:
         for name in sorted(os.listdir(base)):
             cand = os.path.join(base, name, 'game')

@@ -17,6 +17,7 @@ spells builds as decimals: ``00.95`` is newer than ``00.926``.
 import re
 
 from ...core import lineage
+from ...core.maker_downloads import address_at, note, versions
 
 #: JJP's support hub: the link a row shows when its title has no page here.
 SUPPORT_PAGE = "https://jerseyjackpinball.com/pages/support"
@@ -55,7 +56,7 @@ STOCK = {
 
 _PVD_AT = 16 * 2048
 _VOLUME_ID = re.compile(r"^([A-Za-z0-9]+)-v(\d+)\.(\d+)$")
-_ISO_LINK = re.compile(r"/([a-z0-9]+)-v(\d+)\.(\d+)\.iso\b")
+_ISO_LINK = re.compile(r"/([a-z0-9]+)-v(\d+)\.(\d+)\.iso\b", re.I)
 
 
 def read_volume_id(path):
@@ -131,12 +132,23 @@ def iso_print(path):
             "official": bool(stock) and stock == pr, "manufacturer": "jjp"}
 
 
+#: JJP's own servers, in the United States and in Europe
+HOSTS = ("marketing.jerseyjackpinball.com",
+         "downloadseu.jerseyjackpinball.com")
+
+
+def parse_code_files(text):
+    """``{key: (version, [addresses])}``: the newest full-install ISO of every
+    title a JJP support page links, the American server's before the
+    European one's (both have the same file)."""
+    found = {}
+    for m in _ISO_LINK.finditer(text or ""):
+        note(found, m.group(1).lower(), version_of(m.group(2), m.group(3)),
+             address_at(text, m.start(1)))
+    for _v, urls in found.values():
+        urls.sort(key=lambda u: "//downloadseu." in u.lower())
+    return found
+
+
 def parse_support_page(text):
-    """``{key: version}``: the newest full-install ISO of every title a JJP
-    support page links (both mirrors name the same file)."""
-    newest = {}
-    for m in _ISO_LINK.finditer((text or "").lower()):
-        v = version_of(m.group(2), m.group(3))
-        if v > newest.get(m.group(1), ()):
-            newest[m.group(1)] = v
-    return newest
+    return versions(parse_code_files(text))

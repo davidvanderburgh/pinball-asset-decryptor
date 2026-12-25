@@ -107,7 +107,8 @@ EXPECTED = {
     "Modes in a mod pack": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 1," + _S23,       # PAD-2363
     "Transfer to a new version": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,SAM,Spike 1," + _S23,       # PAD-2364
     "Fast multi-boot build and update": "Spike 2",
-    "My machines": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky," + _S23,
+    "My machines": "AP,BoF,CGC,DP,JJP,Pedretti,PB,Spooky,Spike 1," + _S23,
+    "Get the maker's newer code": "AP,BoF,CGC,DP,JJP,PB,Spooky,Spike 1," + _S23,       # PAD-2446, PAD-2449
     "Captions": _S23,
     "Co-op play": _FORMS,
     "Handicap": _FORMS,
@@ -122,7 +123,7 @@ EXPECTED = {
 
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
-SURVEY = {2368, 2369, 2370, 2372, 2373,
+SURVEY = {2368, 2369, 2372, 2373,
           2375, 2376, 2378, 2379}
 
 

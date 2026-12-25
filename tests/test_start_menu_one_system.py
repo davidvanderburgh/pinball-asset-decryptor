@@ -98,10 +98,10 @@ def test_the_map_refuses_the_battle_nothing():
 
 
 def test_the_previews_action_button_plays_an_entry_as_the_machine_does():
-    """Simon (2026-12-23: "ACTION is greyed out on the preview window"): it was, on every entry, though Action plays one
-    on the machine unless the owner turned that off."""
+    """Simon (2026-12-23: "ACTION is greyed out on the preview window"): it was, on every entry, though the machine's does
+    something: it chooses the entry of a folder (2026-12-24), or starts it where the owner has it so."""
     js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
-    assert 'opts.action !== "none"' in js and "else if (actPlays) start();" in js
+    assert 'opts.action !== "start"' in js and "else if (actPlays) start();" in js
     assert "disabled=${!opens && !actPlays &&" in js and "Action opens folders only" not in js
 
 
@@ -195,3 +195,12 @@ def test_an_example_on_the_preview_never_reaches_the_layout():
     css = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "css", "tabs", "playopts.css"))
     assert "if (made) return;" in js and "if (!made && onShow" in js and "${demo ? null : moving ?" in js
     assert ".pm-demo .pm-screen, .pm-demo .pm-pad { pointer-events: none; }" in css
+
+
+def test_the_preview_steps_through_what_is_switched_off_too():
+    """Simon (2026-12-24, on SPLIT FLIPPER: "I should be able to press action and it offer the sub options in the
+    preview. It doesn't ... the rule is the user can build everything it just won't work in game if it isn't enabled")."""
+    js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
+    level = js[js.index("const levelOf = (folders) => {"):][:500]
+    assert "filter(previewed)" in level and "listed(" not in level
+    assert 'notOnTip(cur, m)' in js                     # ... and says the card leaves it out

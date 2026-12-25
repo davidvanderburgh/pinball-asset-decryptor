@@ -45,10 +45,10 @@ TABS = (
     # PAD-1554: optional add-ons made by other people, pulled from their author's own project (the first:
     # Bluetooth headphones for Stern Spike 2)
     ("plugins", "plugins", "Plugins", "Plugins", "Make", "blocks"),
+    ("titlemenu", "titlemenu", "Start Menu Title", "Start menu", "Make", "list"),   # PAD-2372: JJP and the makers after it
     # Simon (2026-12-14): the menu both flipper buttons open in attract - its countdown and PRACTICE folders. Simon
     # (2026-12-16): "we rename ours to Start Menu" (David's Attract tab is the attract screens)
     ("attractmenu", "attractmenu", "Start Menu", "Start menu", "Make", "list"),
-    ("titlemenu", "titlemenu", "Start Menu Title", "Start menu", "Make", "list"),   # PAD-2372: JJP and the makers after it
     # PAD-1382: the game's service menu as the card will show it, with the app's rows in it (Stern Spike 2)
     ("svcmenu", "svcmenu", "Service Menu", "Service menu", "Make", "list"),
     # PAD-2019: a JJP game's CUSTOM CODE page as the machine will show it, its rows edited

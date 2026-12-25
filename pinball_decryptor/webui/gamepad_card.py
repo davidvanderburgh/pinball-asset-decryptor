@@ -86,8 +86,9 @@ class GamepadCardMixin:
         elif self._pad_reader is not None:
             reader, self._pad_reader = self._pad_reader, None
             reader.stop()
-        # only once there is a controller: most people have none, and it is a process beside the game
-        if ok and up and self._pad_name:
+        # only once there is a controller: most people have none, and it is a process beside the game.  Then it
+        # stays for the game: a pad that slept or came unplugged plays again the moment it is back
+        if ok and up and (self._pad_name or self._pad_proc is not None):
             self._pad_connect()
         else:
             self._pad_disconnect()

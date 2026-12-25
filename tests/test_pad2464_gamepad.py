@@ -494,3 +494,47 @@ def test_defaults_name_real_controls_and_actions():
     known = {a for a, _t in C.ACTIONS}
     assert set(C.DEFAULTS) == set(GP.NAMES) and set(C.DEFAULTS.values()) - {""} <= known
     assert known == set(padjoy.HOLDS) | set(padjoy.BALL) | {"pause"}
+
+
+def test_the_helper_waits_out_a_long_card_copy_and_ends_when_the_app_hangs_up(monkeypatch, tmp_path):
+    """A first start copies the card for minutes before the game has switches: no giving up, no alarm in the log."""
+    import padjoy
+
+    class Never:
+        def __init__(self, *_a): pass
+        def open(self): return False
+        def close(self): pass
+
+    class Looks:
+        eof, n = False, 0
+
+        def get(self, _s):
+            self.n += 1
+            self.eof = self.n > 5000            # far past any old limit: only the app ends the wait
+            return []
+    monkeypatch.setattr(padjoy.padlink, "Block", Never)
+    looks = Looks()
+    assert padjoy.open_blocks(looks) is None and looks.n == 5001
+
+
+def test_a_pad_that_comes_back_plays_at_once(card):
+    """Unplugged with a flipper held: the flipper is let go, and the helper stays for the pad's return."""
+    c = card
+    _up(c)
+    _wait(c.w, lambda: c.made)
+    h = c.made[0][1]
+    h.say("HELLO padjoy 1")
+    _wait(c.w, lambda: c.s()["live"])
+    c.pad.held = {"lt"}
+    _wait(c.w, lambda: h.sent == ["do left 1\n"])
+    c.pad.there = False
+    _wait(c.w, lambda: c.s()["name"] == "")
+    assert h.sent == ["do left 1\n", "do left 0\n"] and not h.closed
+    c.pad.held = set()
+    c.pad.there = True
+    _wait(c.w, lambda: c.s()["name"])
+    c.pad.held = {"rt"}
+    _wait(c.w, lambda: h.sent[-1] == "do right 1\n")
+    assert len(c.made) == 1
+    _up(c, False)
+    assert h.closed

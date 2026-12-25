@@ -73,10 +73,11 @@ def main():
     api = lambda m, *x: webui_shot.api(url, m, *x)                                   # noqa: E731
     state = lambda: webui_shot.state(url).get("emulate") or {}                       # noqa: E731
     rig = wsl(os.path.join(a.tree, "tools", "spike2_emu"))
-    run = ["wsl", "-d", "PAD-Runtime", "--", "env", "PAD_SLOT=" + a.rig, "PAD_LABEL=PAD-2464"]
+    # as the app starts a run in its own Linux (the "wsl.exe -d PAD-Runtime" line in its log)
+    run = ["wsl", "-d", "PAD-Runtime", "-u", "root", "--", "env", "HOME=/home/pad", "PAD_PIVOT=1",
+           "PAD_HOME=/mnt/wsl/paddata/spike2", "PAD_SLOT=" + a.rig, "PAD_LABEL=PAD-2464"]
     seen, pong, clock = [], threading.Event(), [0.0]
-    side = subprocess.Popen(run + ["bash", "-c", '. "%s/padpath.sh"; exec python3 -u "%s" "%s"' % (rig, wsl(a.sampler), rig)],
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    side = None
 
     def listen():
         for raw in side.stdout:
@@ -87,12 +88,21 @@ def main():
                 pong.set()
             else:
                 seen.append(ln)
-    threading.Thread(target=listen, daemon=True).start()
 
     def shot(name):
-        subprocess.run(run + ["bash", rig + "/glshot.sh", wsl(os.path.join(out, "game_%s.png" % name))],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        r = subprocess.run(run + ["bash", rig + "/glshot.sh", wsl(os.path.join(out, "game_%s.png" % name))],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        if r.returncode:
+            note("NO PICTURE", r.stdout.decode("utf-8", "replace").strip()[-200:])
         note("PICTURE", name)
+
+    booted, started = threading.Event(), False
+
+    def keep():
+        """A slot nobody uses for five minutes goes back to the pool, and a card copy can take longer."""
+        while not booted.wait(60):
+            subprocess.run(run + ["bash", rig + "/riglock.sh", "note", a.rig, "controller proof (card copy)"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=50)
 
     from playwright.sync_api import sync_playwright
     frames = []
@@ -108,9 +118,16 @@ def main():
             page.wait_for_function("window.__padReady === true", timeout=60000)
             api("ui.select_tab", "emulate")
             page.wait_for_timeout(4000)
+            end = time.time() + 90                 # a rig handed over a moment ago: its last run has to be gone,
+            while state().get("up"):               # or the one Start / Stop button would mean Stop
+                if time.time() > end:
+                    raise SystemExit("rig %s never came clean" % a.rig)
+                page.wait_for_timeout(1000)
             note("CARD", (state().get("pad") or {}).get("text"))
+            started = True
             api("emulate.toggle")
-            end = time.time() + 420
+            threading.Thread(target=keep, daemon=True).start()
+            end = time.time() + 1500               # the card may have to be copied in first, behind other copies
             while time.time() < end:
                 s = state()
                 if (s.get("boot") or {}).get("done") and (s.get("pad") or {}).get("live"):
@@ -120,7 +137,12 @@ def main():
                 page.wait_for_timeout(500)
             else:
                 raise SystemExit("never ready: boot %s pad %s" % (s.get("boot"), (s.get("pad") or {}).get("text")))
+            booted.set()
             note("BOOTED", s["pad"]["name"], s["pad"]["text"])
+            # only now: before the boot there are the last run's blocks to read, and it would sit on those
+            side = subprocess.Popen(run + ["bash", "-c", '. "%s/padpath.sh"; exec python3 -u "%s" "%s"' % (rig, wsl(a.sampler), rig)],
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            threading.Thread(target=listen, daemon=True).start()
             page.wait_for_timeout(25000)                       # the attract show has to be up before Start
             box = page.locator(".gpad")
             box.get_by_text("Change buttons").click()
@@ -179,7 +201,10 @@ def main():
                     held.clear()
                     on[0] = 1
                     pad()
-                    page.wait_for_timeout(3500)
+                    while not (state().get("pad") or {}).get("name"):
+                        page.wait_for_timeout(20)
+                    note("PLAYING AGAIN")
+                    page.wait_for_timeout(300)
                     for _ in range(12):
                         press("lt", for_ms=90, then=110)
                 for c in ("left", "right", "up", "left"):
@@ -196,10 +221,14 @@ def main():
             page.wait_for_timeout(9000)
             browser.close()
     finally:
-        try:
+        booted.set()
+        if side is not None:
             side.stdin.close()
-        except OSError:
-            pass
+        if started:                                 # refused by the rig itself when the slot is no longer ours
+            subprocess.run(run + ["bash", rig + "/killgame.sh"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=120)
+        if side is not None:
+            side.kill()
         with open(rumble) as f:
             lines = [(int(x.split()[0]), "  RUMBLE low %3d%% high %3d%%" % tuple(int(v) * 100 // 65535 for v in x.split()[1:]))
                      for x in f if x.strip()]

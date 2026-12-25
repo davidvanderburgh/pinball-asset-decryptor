@@ -64,7 +64,6 @@ padsw.set_source("j")   # joypad; PAD_SW_SRC overrides
 
 LOOK_S = 0.002
 TABLES_S = 1.0          # how often the title's tables are looked at for a change
-BLOCKS_S = 90.0         # a first boot stages its card before the blocks exist
 AGAIN_S = 0.08          # one hit seen twice: the rule's switch, then the counter
 HELD_S = 0.4            # a coil the game keeps re-firing to hold it is one hit
 
@@ -338,11 +337,11 @@ class Lines:
         return [w.decode("utf-8", "replace") for w in whole]
 
 
-def open_blocks(lines, budget=BLOCKS_S):
-    """(switch block, light block), once the run has both; None when the app went away or it never did."""
+def open_blocks(lines):
+    """(switch block, light block), once the run has both; None when the app went away.  However long that
+    takes: a card's first start copies it first, and the app hangs up when the run is over."""
     led = padlink.Block(padlink.led_path(), coilmap.STEP_READ)
-    end = time.monotonic() + budget
-    while not lines.eof and time.monotonic() < end:
+    while not lines.eof:
         if led.open() and led.read(0, 4) == padlink.LED_MAGIC:
             m = padsw.open_block()
             if m is not None:
@@ -364,9 +363,7 @@ def main(stdin=None, out=None):
     lines = Lines((stdin or sys.stdin).fileno())
     got = open_blocks(lines)
     if got is None:
-        if not lines.eof:
-            send("ERR the game's switches never appeared")
-        return 1
+        return 0
     m, led = got
     tables = Tables()
     tables.refresh()

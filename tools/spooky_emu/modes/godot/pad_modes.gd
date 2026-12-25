@@ -4175,6 +4175,7 @@ var trace_balls := 0
 var trace_scores := [0, 0, 0, 0]
 var trace_us := 0                    # what writing it cost, in microseconds
 var trace_flushed_at := 0
+var trace_say := OS.get_environment("PAD_TRACE_SCORES") == "1"     # PAD-2469: every change of the score, for a video of a replay
 
 
 func _trace_join() -> void:
@@ -4213,6 +4214,8 @@ func _trace_scores_now() -> void:
 	var s := [0, 0, 0, 0]
 	for n in range(mini(4, _Game.players.size())):
 		s[n] = int(_Game.players[n].data.score)
+		if trace_say and trace_in_game and s[n] != int(trace_scores[n]):
+			trace_buf.append("[score] %d ms player %d %d" % [Time.get_ticks_msec(), n + 1, s[n]])
 	trace_scores = s
 
 

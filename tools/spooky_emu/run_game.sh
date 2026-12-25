@@ -183,6 +183,12 @@ if [ $AUDIO = 1 ] && [ -S "$SPK_PULSE" ]; then
     AUDIO_ENV="PULSE_SERVER=unix:$SPK_PULSE"; GODOT_AUDIO=PulseAudio
 else
     AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=dummy"; GODOT_AUDIO=Dummy
+    if [ -n "${SPK_CLIP:-}" ]; then      # PAD-2469: still muted, kept for a video of a replay
+        . "$SPK_TOOLS/clipsound.sh"
+        clip_sound alsa "$SPK_RIG" "$SPK_USER" "$SPK_CLIP" || exit 1
+        AUDIO_ENV="PULSE_SERVER=unix:/nonexistent SDL_AUDIODRIVER=alsa $CLIP_ENV"; GODOT_AUDIO=ALSA
+        : > "$SPK_RIG/clip.on"
+    fi
 fi
 
 LIBS=

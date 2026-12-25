@@ -16,6 +16,9 @@ class PipelineError(Exception):
 
 
 class BasePipeline:
+    #: PAD-2482: the project a Write carries for PAD (core/project_carrier.Carrier), None for none
+    carry = None
+
     def __init__(self, log_cb, phase_cb, progress_cb, done_cb):
         self._log = log_cb
         self._phase_cb = phase_cb

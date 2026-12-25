@@ -66,6 +66,8 @@ SPOOKY_SETTINGS_MAX = 64 << 20
 OVER = re.compile(r"^\[trace\] (\d+) ms game (\d+) over(.*?) scores ([\d ]+)\s*$")
 BALL = re.compile(r"^\[trace\] (\d+) ms ball_end (\d+) player (-?\d+) scores ([\d ]+)\s*$")
 EDGE = re.compile(r"^\[sw\] (\d+) ms ")
+#: the score as it changes, only in the trace of a replay made for a video (PAD-2469)
+SCORE = re.compile(r"^\[score\] (\d+) ms player (\d+) (\d+)\s*$")
 #: the P-ROC runtime seeds the game's random at its start (PAD-1806); a replay seeds it the same
 SEED = re.compile(r"^\[rand\] \d+ ms seed (\d+)\s*$")
 #: PAD-1804: where each switch comes in on the machine, board and bit - only Spike 3's runtime writes it
@@ -561,6 +563,25 @@ def game_seed(game):
     return next((int(m.group(1)) for m in map(SEED.match, game.lines) if m), None)
 
 
+def with_held_switches(lines):
+    """*lines* with every switch that was closed as the game started in its [swstate] line. A game recorded on the
+    emulator names none (its Start button and ball trough are on no bus the recorder reads), and a replay without Start
+    held never leaves attract. A switch whose first change after that line is an opening was closed before it."""
+    at = next((i for i, ln in enumerate(lines) if ln.startswith("[swstate] ")), None)
+    m = re.match(r"(\[swstate\] (\d+) ms closed)\s*([\d,]*)", lines[at]) if at is not None else None
+    if not m:
+        return lines
+    closed, seen = {int(x) for x in m.group(3).split(",") if x}, set()
+    for ln in lines[at + 1:]:
+        e = re.match(r"\[sw\] (\d+) ms ([+-])(\d+)h", ln)
+        if not e or int(e.group(1)) < int(m.group(2)) or int(e.group(3)) in seen:
+            continue
+        seen.add(int(e.group(3)))
+        if e.group(2) == "-":
+            closed.add(int(e.group(3)))
+    return lines[:at] + ["%s %s" % (m.group(1), ",".join(str(s) for s in sorted(closed)))] + lines[at + 1:]
+
+
 def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
     """Write *game* of *logs* (:func:`read_logs`) to the folder *dest* as a recording replayrun.sh boots:
     run.json, nvram/nv/<title>/ (the machine's settings, from the zip's nv.tar), nvram/nvram-<title>.bin (its NVRAM
@@ -607,7 +628,7 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
             fh.write(logs.chip)
         nvram[rel] = hashlib.sha1(logs.chip).hexdigest()
     with open(os.path.join(dest, "switches.log"), "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(game.lines) + "\n")
+        f.write("\n".join(with_held_switches(game.lines)) + "\n")
     # PAD-1825: the game's random seed (written by the runtime from this change on): replayrun.sh hands it to the
     # rig, whose runtime then makes the machine's draws - the start film, the screen clips, the random awards
     seed = game_seed(game)

@@ -288,6 +288,8 @@ class WritePipeline(BasePipeline):
         tmp = self.output_code + ".part"
         try:
             self._repack(by_pack, tmp, plan)
+            if self.carry is not None:
+                self.carry.tail(tmp)
             os.replace(tmp, self.output_code)
         except (tarfile.TarError, OSError, EOFError) as e:
             raise PipelineError("Repack", f"Repack failed: {e}")

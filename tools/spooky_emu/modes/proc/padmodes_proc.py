@@ -835,6 +835,8 @@ class _TraceProc(object):
                     t = e.get("type")
                     if t in (1, 2, 3, 4):           # a switch closed / opened, debounced or not
                         tr.board_edge(e.get("value"), t in (1, 3))
+                if tr.say_scores and tr.in_game:
+                    tr.score_now(_all_scores(_state["game"]))
                 tr.tick()
             except Exception:
                 _state["trace"] = None
@@ -5272,6 +5274,7 @@ class Trace(object):
         self.scores = [0, 0, 0, 0]
         self.flushed_at = 0
         self.cost = 0.0         # seconds of writing
+        self.say_scores = os.environ.get("PAD_TRACE_SCORES") == "1"     # PAD-2469: for a video of a replay
 
     def board_edge(self, sw, closed):
         """A switch the board reports: noted when its contacts changed (a switch may report twice)."""
@@ -5358,6 +5361,15 @@ class Trace(object):
             subprocess.Popen(["/bin/sh", "-c", sh])
         except Exception:
             log("input trace: the settings could not be copied aside: %s" % traceback.format_exc())
+
+    def score_now(self, scores):
+        """Every change of the score, for a video of a replay (PAD-2469)."""
+        now = (list(scores) + [0, 0, 0, 0])[:4]
+        for n in range(len(scores[:4])):
+            if now[n] != self.scores[n]:
+                self.buf.append("[score] %d ms player %d %d" % (_ms(), n + 1, now[n]))
+        if scores:              # the game empties its players at its end
+            self.scores = now
 
     def ball_end(self, player, scores):
         if not self.in_game:

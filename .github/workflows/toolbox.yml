@@ -1,0 +1,109 @@
+name: Publish the Mac container images
+
+# The Linux containers a Mac runs this app's Linux tools in, ready-made
+# (PAD-2460): the toolbox (Multi-boot, Modes), and the Stern and Spooky
+# emulators'.  Built here once, so a Mac downloads the layers it has not got
+# instead of running every apt-get itself.
+#
+# Nothing waits for this: a Mac that cannot download an image (this has not run
+# yet, or the registry is down) builds it itself, as it always did.
+#
+# What each image is called and made of comes from the app
+# (scripts/toolbox_image.py), and a version that is published is never pushed
+# again (scripts/publish_toolbox.sh).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "pinball_decryptor/webui/multiboot_docker.py"
+      - "tools/spike2_emu/docker/Dockerfile"
+      - "tools/spike2_emu/docker/entrypoint.sh"
+      - "tools/spooky_emu/docker/Dockerfile"
+      - "tools/spooky_emu/docker/entrypoint.sh"
+      - "scripts/toolbox_image.py"
+      - "scripts/publish_toolbox.sh"
+      - ".github/workflows/toolbox.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: toolbox-images
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # x86-64 on every Mac: what runs in these two is Intel code
+          - { image: pad-toolbox, arch: amd64, os: ubuntu-24.04 }
+          - { image: pad-spooky-emu, arch: amd64, os: ubuntu-24.04 }
+          # the Mac's own architecture
+          - { image: pad-spike2-emu, arch: amd64, os: ubuntu-24.04 }
+          - { image: pad-spike2-emu, arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: bash scripts/publish_toolbox.sh build ${{ matrix.image }} ${{ matrix.arch }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          bash scripts/publish_toolbox.sh join pad-toolbox amd64
+          bash scripts/publish_toolbox.sh join pad-spooky-emu amd64
+          bash scripts/publish_toolbox.sh join pad-spike2-emu amd64 arm64
+      # A Mac has no login.  A package GitHub made private is one only we can
+      # download, and every Mac would quietly go on building its own.
+      - name: Check that anyone can download them
+        run: |
+          export DOCKER_CONFIG=$(mktemp -d)
+          bad=0
+          for name in $(python3 scripts/toolbox_image.py names); do
+              ref=$(python3 scripts/toolbox_image.py ref "$name")
+              if docker manifest inspect "$ref" >/dev/null; then
+                  echo "ok: $ref"
+              else
+                  echo "::error::$ref cannot be downloaded without a login. On GitHub: Packages, $name, Package settings, Change visibility, Public."
+                  bad=1
+              fi
+          done
+          exit $bad
+
+  # How long a Mac waits, by the app's own code.  A report, not a gate.  Only
+  # GitHub's Intel Macs can run a container engine.
+  time-on-a-mac:
+    needs: publish
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          brew install colima docker
+          colima start --cpu 3 --memory 6
+          python scripts/time_toolbox.py

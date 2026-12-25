@@ -894,6 +894,10 @@ def not_on_screen(k, port, v=""):
 STOCK_KEYS = ("mode", "points", "points_x", "shots_off")
 STOCK_JJP_ONLY = ("seconds", "shots_add")
 MAX_STOCK = 32
+#: the machine's own switches, never offered in shots_off (the stockscan.py scripts leave them out of the ports
+#: too): a mode that lost one could strand a ball or shut the operator out
+STOCK_NEVER = re.compile(r"trough|coin|door|interlock|tilt|slam|eos|shooter|flipper|start|button|menu|dummy|"
+                         r"switch_\d|^(up|down|enter|exit|escape|volume.*)$", re.I)
 
 
 def stock_files(mode_dir, port):
@@ -901,6 +905,17 @@ def stock_files(mode_dir, port):
     if not os.path.isdir(mode_dir):
         return []
     return sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
+
+
+def stock_wraps(mode_dir, port):
+    """{mode: [declarations]}: the functions pad_stock.gd wraps in each mode a .stock file scores anew."""
+    out, can = {}, (port.get("stock") or {}).get("modes") or {}
+    for fn in stock_files(mode_dir, port):
+        with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
+            mode = dict((k, v.strip()) for _n, k, v in MJ.parse_cfg(f.read())).get("mode")
+        if mode in can:
+            out[mode] = can[mode].get("points") or []
+    return out
 
 
 def _some(names, near):
@@ -919,11 +934,14 @@ def _stock_cannot(fn, seen, takes, sws, title):
         if k in seen and not takes.get("points"):
             out.append("%s:%d: %s: %s makes no awards of its own on %s; take the line out" % (
                 fn, seen[k][0], k, mode, title))
-    if "shots_off" in seen and takes.get("shots_off") != "*":
+    if "shots_off" in seen:
         n, v = seen["shots_off"]
         mine = takes.get("shots_off") or []
         for w in v.replace(",", " ").split():
-            if (not sws or w in sws) and w not in mine:
+            if mine == "*":
+                if w in sws and STOCK_NEVER.search(w):
+                    out.append("%s:%d: shots_off: %s is one of the machine's own switches, not a shot" % (fn, n, w))
+            elif (not sws or w in sws) and w not in mine:
                 out.append("%s:%d: shots_off: %s does not use %s (%s)" % (
                     fn, n, mode, w, "it uses " + _some(mine, w) if mine else "PAD can't take a switch away from it"))
     return out
@@ -1347,6 +1365,9 @@ def pad_files(mode_dir, port, watch=None):
             out.append(("pad_blocks.gd", os.path.join(GODOT, "pad_blocks.gd"), 0o644))
         if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):      # PAD-2358: light shows
             out.append(("lightshow.gd", os.path.join(GODOT, "lightshow.gd"), 0o644))
+        if stock_files(mode_dir, port):                # PAD-2368: the game's own modes, changed
+            out += [("pad_stock.gd", os.path.join(GODOT, "pad_stock.gd"), 0o644),
+                    ("stock.json", json.dumps(stock_wraps(mode_dir, port), indent=1).encode("utf-8"), 0o644)]
     elif engine(port) == "proc":
         # a package: procgame's get_class imports pad.padmodes_proc from the game's folder
         out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644),

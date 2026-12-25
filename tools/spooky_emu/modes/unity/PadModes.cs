@@ -271,6 +271,7 @@ public class PadRuntime {
         Boards.Make(Dir);          // PAD-2293: the mode boards, with a feed or without
         if (!Directory.Exists(Dir)) { Loader.Log("no mode folder " + Dir + ": no custom modes"); return; }
         if (System.IO.File.Exists(Path.Combine(Dir, "off"))) { Loader.Log(Dir + "/off is there: custom modes are off"); return; }
+        PadStock.Load(Dir);             // PAD-2368: the game's own modes, changed (PadStock.cs)
         PadLights.Load(Dir);            // PAD-2139: the light shows (PadLights.cs), modes or none
         string tp = Path.Combine(Dir, "title.cfg");
         if (System.IO.File.Exists(tp))

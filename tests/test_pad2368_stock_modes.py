@@ -66,7 +66,7 @@ def test_each_mode_the_port_lists_can_be_changed(mk, path, tmp_path):
         if takes.get("points"):
             text += "points_x = 2\n"
         if off:
-            text += "shots_off = %s\n" % (port["switches"][0] if off == "*" else " ".join(off))
+            text += "shots_off = %s\n" % (next(s for s in port["switches"] if s and not mk.STOCK_NEVER.search(s)) if off == "*" else " ".join(off))
         (tmp_path / "a.stock").write_text(text)
         assert mk.check_stock(str(tmp_path), port) == [], mode
 
@@ -86,3 +86,10 @@ def test_what_a_mode_cannot_take_is_named(mk, tmp_path):
     assert "Loud" in said("mode = Lound\npoints = 5\n")
     (tmp_path / "b.stock").write_text("mode = Any\npoints = 5\n")
     assert "a.stock already changes Any" in said("mode = Any\npoints_x = 2\n")
+
+
+def test_the_machines_own_switches_are_not_shots(mk, tmp_path):
+    port = {"title": "A Game", "switches": ["ramp", "left_flipper"], "stock": {"modes": {"m": {"shots_off": "*"}}}}
+    (tmp_path / "a.stock").write_text("mode = m\nshots_off = ramp left_flipper\n")
+    got = mk.check_stock(str(tmp_path), port)
+    assert len(got) == 1 and "left_flipper is one of the machine's own switches" in got[0]

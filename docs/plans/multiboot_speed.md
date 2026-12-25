@@ -76,6 +76,24 @@ Measured with real Pokemon LE and Pro 0.88 cards on the Windows drive, on a PC t
 | **Build and check** | **856 s** | **355 s** |
 | Change the menu only | 7.1 s | 4.1 s |
 
+PAD-2458 made both quicker. The same two cards on the same PC, old and new tool in turns, two rounds, the files
+cleared from Windows' memory before each step:
+
+| | Before | After |
+|---|---|---|
+| Build | 156 s, 182 s | 57 s, 72 s |
+| Check | 33 s, 41 s | 4 s, 4 s |
+| **Build and check** | **189 s, 223 s** | **61 s, 75 s** |
+
+The PC was less busy than for the table above, so compare within one table only. Three things did it:
+
+- Windows itself reads, writes and hashes the card (`tools/spike3_emu/winbytes.py`). WSL's share of the drive was the
+  limit, and more threads on it did not help.
+- The finished card is read back on the Linux side while it is being copied out, and the other games' cards are
+  fetched while the build does something else.
+- The check compares the card with what the build wrote, instead of every file through the encryption. It still reads
+  every byte that was written. A card changed since is checked file by file.
+
 A two-game card taken from LE 0.82 and Pro 0.87 to 0.88 took 42 to 48 s with the cards on a Linux disk (6.8 GB
 written). The LE and Pro 0.88 game files on it were then the same as on Stern's own cards.
 

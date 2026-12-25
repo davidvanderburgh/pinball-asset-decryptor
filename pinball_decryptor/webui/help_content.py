@@ -1187,6 +1187,10 @@ HELP_CONTENT = {
             "yours is replaced it saves them to a file in the project's **Backups** "
             "folder (untick that to skip it); load that file to put them back.",
         ]),
+        ("Cut out the subject", [
+            "Choose your clip for a slot, then press **Cut out…** to remove its background. The button shows when the game's own clip in that slot is see-through.",
+            "It takes about five seconds a frame, and you can close the window while it works.",
+        ]),
     ],
     "Replace Images": [
         ("How it works", [
@@ -1463,6 +1467,10 @@ HELP_CONTENT = {
          "- Slots the file doesn't set keep what they have; slots this card doesn't "
          "have are skipped.\n"
          "- The file only names your pictures, it doesn't hold them."),
+        ("Cut out the subject", [
+            "**Cut out…** beside **Choose…** removes your picture's background. The subject stays and everything around it turns see-through.",
+            "**Use as replacement** puts the cut picture in the slot. Your own file is not changed.",
+        ]),
     ],
     "Replace Text": [
         ("Scan and edit", [
@@ -1880,6 +1888,7 @@ HELP_CONTENT = {
             "is on. You only see the pages your machine can use.",
             "- **Score feed** sends each game's final scores to a computer of yours. Online co-op and mode boards are "
             "set up here too.",
+            "- **Room lights** makes smart lights in the room dim, flash and pulse with the game.",
             "- **Wi-Fi** makes a machine on Wi-Fi join your network at the first attempt and, with a second tick, on "
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
@@ -1889,7 +1898,7 @@ HELP_CONTENT = {
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
             "feed, and the standings show on a TV or a phone.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
-            "Tick what you want on the first three, then Write the card. None of them changes a score: a card with "
+            "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
         ]),
         ("Score feed", [
@@ -1946,6 +1955,27 @@ HELP_CONTENT = {
             "Runs with a handicap or a changed difficulty don't count, and neither do co-op, team and practice games.",
             {"note": "Each machine signs its scores with its own key, so nobody can post as another machine. A "
                      "machine's own owner could still send a made-up score. The board's owner can remove any machine.",
+             "kind": "warn"},
+        ]),
+        ("Room lights", [
+            "**Room lights** makes smart lights in the room follow the game. They dim when a game starts, pulse in "
+            "multiball, flash on a jackpot, turn red on a tilt, and go back to how they were when the game is over. The "
+            "machine tells the lights itself, so no computer has to be on.\n\n"
+            "- **A WLED light:** type its address and click **Add**. The machine talks to it directly.\n"
+            "- **Any other light, like Hue:** use Home Assistant. Type its address and the lights that should follow the "
+            "game, and click **Add**. Then click **Copy the automation** and paste it into a new automation in Home "
+            "Assistant. You do this once.\n"
+            "- **What they do:** pick a look, a brightness and a color for each moment. **Try** shows it on your lights "
+            "for a few seconds.\n"
+            "- When you are happy with it, Write the card.",
+            "The machine can drive 4 lights, and a Home Assistant one can stand for a whole room. Give each one an address "
+            "that stays the same in your router, because the machine finds it by that number. The game never waits for a "
+            "light.",
+            "Some games don't tell when a jackpot is scored. The page says so, and the other moments still work. The "
+            "lights work on Stern Spike 2 games for now.",
+            {"note": "If you switch the machine off during a game, the lights stay as they are. Flashing lights can trouble "
+                     "people with photosensitive epilepsy: pick **Color** instead of **Bright flash** for guests who are "
+                     "sensitive to them.",
              "kind": "warn"},
         ]),
         ("Remote access (SSH)", [
@@ -3756,6 +3786,15 @@ HELP_CONTENT = {
          "- That Linux ffmpeg is not the one this app puts on your PATH. Missing, "
          "everything else works but clips do not; the run checks first and names "
          "the package."),
+        ("Play with a game controller", [
+            "Plug in a controller, or turn on a Bluetooth one, and start the emulator. The **Game controller** "
+            "card says when it is found. It works whichever window is in front.\n\n"
+            "- **Triggers and bumpers** are the flippers, **A** launches the ball, **X** is the Action button.\n"
+            "- **Start** starts a game and **Back** inserts a coin.\n"
+            "- The **D-pad** hits the slingshots and a pop bumper, and drains the ball.\n"
+            "- **Change buttons…** lets every button do something else, from any shot this game has.\n"
+            "- **Rumble** shakes the controller when a coil fires and while the shaker motor runs. On Windows only "
+            "Xbox controllers, and ones that act as one, can rumble."]),
         ("The virtual playfield", [
             "A second window beside the game draws the machine's playfield, every "
             "insert lit live and every switch clickable: click one and the game reacts "
@@ -4334,8 +4373,9 @@ HELP_CONTENT = {
         ("Building on a Mac",
          "A Mac builds these cards with **Docker Desktop**, since the tools are "
          "Linux tools.\n\n"
-         "- The first card you write builds a Linux container, reused after that. "
-         "On Apple silicon it runs emulated, so that first time takes a few minutes.\n"
+         "- The first card you write downloads a Linux container, reused after that. "
+         "If the download fails, the app builds it on your Mac instead, which can "
+         "take ten minutes or more on Apple silicon.\n"
          "- No password is asked for.\n"
          "- Colima, which **Set up emulator…** installs, shares your home folder "
          "and your disks (/Volumes). A Colima set up before that sees only your "
@@ -5590,6 +5630,14 @@ PB_MODES_HELP = [
         "shot, or when the mode is completed.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    ("Changing the game's own modes", [
+        "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
+        "to add one. Its `mode =` line names the game's mode, and the other lines say what changes. "
+        "**Check** lists the names it can be when the one in the file is wrong.",
+        "`points_x = 2` doubles what that mode scores (1.5 and 0.5 work too). `points = 5000` makes each of its "
+        "awards 5,000 points. The player gets that number: the game does not multiply it again. Awards come out in whole tens.",
+        "`shots_off =` names switches that no longer count for that mode. The game's other modes still get them.",
+    ]),
     MODES_MORE_HELP,
     ("Trying and building", [
         "**Try it** starts the stock update in the Emulate PB tab with your modes in it. Start a game there and "
@@ -5699,6 +5747,14 @@ BOF_MODES_HELP = [
         "diverter on is off until **Coil holds on this title** in Every mode of this game is on.",
         "**Check** runs after every change and lists anything the game would not take.",
     ]),
+    ("Changing the game's own modes", [
+        "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
+        "to add one. Its `mode =` line names the game's mode, and the other lines say what changes. "
+        "**Check** lists the names it can be when the one in the file is wrong.",
+        "`points_x = 2` doubles what that mode scores (1.5 and 0.5 work too). `points = 5000` makes each of its "
+        "awards 5,000 points. The game's own multipliers still apply.",
+        "`shots_off =` names switches that no longer count for that mode. The game's other modes still get them.",
+    ]),
     MODES_MORE_HELP,
     ("Trying and installing", [
         "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
@@ -5735,6 +5791,14 @@ SPOOKY_MODES_HELP = [
         "own awards). On Looney Tunes the game's playfield multiplier counts for a mode's "
         "points, as for its own awards.",
         "**Check** runs after every change and lists anything the game would not take.",
+    ]),
+    ("Changing the game's own modes", [
+        "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
+        "to add one. Its `mode =` line names the game's mode, and the other lines say what changes. "
+        "**Check** lists the names it can be when the one in the file is wrong.",
+        "`points_x = 2` doubles what that mode scores (1.5 and 0.5 work too). `points = 5000` makes each of its "
+        "awards 5,000 points. The game's own multipliers still apply. Domino's pays a fixed number as it is.",
+        "`shots_off =` names switches that no longer count for that mode. The game's other modes still get them. Domino's, Rob Zombie and Jetsons take the points lines only.",
     ]),
     ("Starts, lamps, balls, coils and your own files", [
         "**Starts** begins a mode on a game event (a ball starting, the first or last ball, the "

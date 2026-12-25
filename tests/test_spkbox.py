@@ -422,3 +422,26 @@ def test_the_spike2_box_finds_podman_the_same_way():
     start = spk.index("# Podman stands in for docker")
     end = spk.index("command -v docker >/dev/null 2>&1 ||", start)
     assert spk[start:end] in pb
+
+
+# ------------------------------------------- the ready-made image (PAD-2460)
+
+@needs_bash
+@pytest.mark.parametrize("pull_rc", [0, 1])
+def test_the_box_is_downloaded_and_built_only_when_that_fails(pull_rc):
+    setup = """
+sed -i.bak '3,$s/^case "$1" in$/case "$1" in\\
+    image) [ -f "$W\\/have" ]; exit ;;\\
+    pull) exit %d ;;\\
+    tag|build) touch "$W\\/have"; exit 0 ;;/' "$W/bin/docker"
+""" % pull_rc
+    _rc, text = _box("home/dev", 'watch.sh "$W/home/games/ac-gamecode.pkg"',
+                     env="PAD_SPK_BOX_IMAGE=", setup=setup)
+    log = text.split("--LOG--", 1)[1]
+    pulled = _lines(log, "DOCKER pull ")
+    assert len(pulled) == 1, text
+    assert "--platform linux/amd64" in pulled[0]
+    assert re.search(r"ghcr\.io/davidvanderburgh/pad-spooky-emu:c\d+$",
+                     pulled[0]), pulled
+    assert bool(_lines(log, "DOCKER build ")) == bool(pull_rc), text
+    assert [ln for ln in _lines(log, "DOCKER run ") if " -d " in ln], text

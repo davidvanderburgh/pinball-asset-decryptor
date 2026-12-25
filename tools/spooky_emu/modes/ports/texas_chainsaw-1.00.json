@@ -2068,5 +2068,39 @@
   "mode_tags": [],
   "points_scale": 1,
  "coils": ["left_sling_coil", "right_sling_coil", "drop_reset_up", "diverter", "drop_knock_down", "magnet", "right_stop_post", "meat_grinder_divert", "knocker", "shaker"],
- "coil_holds": ["diverter", "magnet", "right_stop_post", "meat_grinder_divert", "shaker"]
+ "coil_holds": ["diverter", "magnet", "right_stop_post", "meat_grinder_divert", "shaker"],
+ "stock": {
+  "modes": {
+   "bonusBallMode": {"points": true, "shots_off": ["left_ramp_2", "right_orbit"]},
+   "characterSelectMode": {"shots_off": ["right_select"]},
+   "cookMode": {"points": true},
+   "dinnerMode": {"points": true},
+   "doorMode": {"points": true, "shots_off": ["leatherface_home", "right_select"]},
+   "eobMode": {"points": true},
+   "familyMode": {"points": true, "shots_off": ["back_left_standup", "back_right_standup", "captive_ball_rollover"]},
+   "franklinMode": {"points": true},
+   "freezerMode": {"points": true, "shots_off": ["freeze_target_bottom", "freeze_target_middle", "freeze_target_top", "right_trap_ball", "right_trap_ball_preload"]},
+   "gasChaseMode": {"points": true},
+   "gasStationMode": {"points": true},
+   "grandpaMode": {"points": true},
+   "graveMode": {"points": true},
+   "highscoreMode": {"shots_off": ["right_select"]},
+   "hitchhikerMode": {"points": true},
+   "hookLock": {"points": true, "shots_off": ["VUK_good", "captive_ball_rollover", "diverter_down", "hook_1", "hook_2", "hook_3"]},
+   "hookLockMB": {"points": true},
+   "jerryMode": {"points": true},
+   "kirkMode": {"points": true},
+   "leatherfaceMode": {"points": true},
+   "logicMode": {"points": true, "shots_off": ["back_left_standup", "back_right_VUK", "back_right_standup", "grind_exit", "grinder_loaded", "left_front_scoop", "left_loop", "left_middle_scoop", "left_middle_scoop_entry", "left_orbit", "left_ramp_1", "left_ramp_2", "left_sneakback", "left_spinner", "right_loop", "right_orbit", "right_ramp_1", "right_ramp_2", "right_select"]},
+   "menuGameSettings": {"shots_off": ["magnet_check"]},
+   "mystery": {"points": true},
+   "pamMode": {"points": true},
+   "rolloverMode": {"points": true, "shots_off": ["left_inlane", "left_outlane", "right_inlane", "right_outlane"]},
+   "sallyMode": {"points": true, "shots_off": ["VUK_good"]},
+   "skillShot_BBQ": {"points": true, "shots_off": ["drop_target", "standup_B", "standup_Q"]},
+   "slingMode": {"points": true, "shots_off": ["sling_left_switch", "sling_right_switch"]},
+   "storeMode": {"shots_off": ["right_select"]},
+   "woodsChaseMode": {"points": true}
+  }
+ }
 }

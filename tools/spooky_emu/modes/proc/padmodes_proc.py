@@ -102,6 +102,21 @@ except (ImportError, ValueError):
             _spec = importlib.util.spec_from_file_location("padmix_proc", _pm)
             MX = importlib.util.module_from_spec(_spec)
             _spec.loader.exec_module(MX)
+try:                                    # PAD-2375: American Pinball's titles whose screen and sound are apiav's (padapiav.py)
+    from . import padapiav as AV
+except (ImportError, ValueError):
+    try:
+        import padapiav as AV
+    except ImportError:
+        _pa = os.path.join(_HERE, "padapiav.py")
+        if sys.version_info[0] < 3:
+            import imp
+            AV = imp.load_source("padapiav", _pa)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padapiav", _pa)
+            AV = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(AV)
 MX.use(PV)
 PLACES = {"top": 0.04, "middle": 0.36, "bottom": 0.68}
 #: the priority of our mode: above every game mode that may stop a switch (the game's own go
@@ -1751,7 +1766,7 @@ def pr_plays():
 
 def table_layer(game, t, lit):
     """A score table: its title in the top of its panel, a row a place under it."""
-    from procgame import dmd
+    dmd = AV.dmd_of(game)
     look = st_look(t)
     W, H = _display_size(game)
     x0, y0, w, h = [int(a * b / 100.0) for a, b in zip(place(look, "panel_at"), (W, H, W, H))]
@@ -2053,6 +2068,15 @@ def ac_say(p0, p1, scores, why):
 
 def _ac_play(i):
     """Play word i over whatever is playing -> its length in seconds."""
+    if AV.current() is not None:
+        import wave
+        w = wave.open(ac_word_path(i), "rb")
+        try:
+            secs = w.getnframes() / float(w.getframerate())
+        finally:
+            w.close()
+        AV.current().sound.say(ac_word_path(i))
+        return secs
     vol = ACCESS["volume"]
     vol = 1.0 if vol is None else max(0.0, min(1.0, float(vol())))
     try:
@@ -2504,7 +2528,7 @@ def _entering_initials(game):
 
 def make_page(game):
     from procgame.game.advancedmode import AdvancedMode
-    return _page_class(AdvancedMode)(game)
+    return AV.mode_class(game, _page_class(AdvancedMode), "page")(game)
 
 
 def _page_class(base):
@@ -2886,7 +2910,7 @@ def _page_class(base):
             """*layer* over a picture of the mode folder in its box, or *layer* alone."""
             if not (pic or "").strip():
                 return layer
-            from procgame import dmd
+            dmd = AV.dmd_of(self.game)
             W, H = _display_size(self.game)
             key = (pic, at)
             if key not in TYPES["pics"]:
@@ -2994,6 +3018,9 @@ def _fit_layer(dmd, inner, w, h):
     """inner's frames shown at w x h, the way a picture's frame is (Frame.scale(None, w, h)).  A clip's frames can
     say the clip's size while the decoder has already drawn them at the screen's (the SDL2 builds), so the drawn
     size is taken from the frame's surface; procgame's own ScaledLayer would crop such a frame and blow it up."""
+    if hasattr(dmd, "fit_layer"):               # apiav: the player scales it
+        return dmd.fit_layer(inner, w, h)
+
     class FitLayer(dmd.Layer):
         def __init__(self):
             dmd.Layer.__init__(self, False)
@@ -3026,7 +3053,7 @@ def _service_on(game):
 
 def make_attract(game, at):
     from procgame.game.advancedmode import AdvancedMode
-    return _attract_class(AdvancedMode)(game, at)
+    return AV.mode_class(game, _attract_class(AdvancedMode), "attract")(game, at)
 
 
 def _attract_class(base):
@@ -3081,7 +3108,7 @@ def _attract_class(base):
             return True
 
         def make_layer(self, it):
-            from procgame import dmd
+            dmd = AV.dmd_of(self.game)
             W, H = _display_size(self.game)
             black = dmd.Frame(W, H)
             black.fill_rect(0, 0, W, H, (0, 0, 0, 255))          # the game's attract never shows through
@@ -3537,7 +3564,7 @@ def _items(group):
 # ============================================================================ the runtime mode
 def make_runtime(game, modes, title, port=""):
     from procgame.game.advancedmode import AdvancedMode
-    return _runtime_class(AdvancedMode)(game, modes, title, port)
+    return AV.mode_class(game, _runtime_class(AdvancedMode), "runtime")(game, modes, title, port)
 
 
 def _runtime_class(base):
@@ -3563,6 +3590,8 @@ def _runtime_class(base):
             self.extra_seen = -1
             self.rules_at = 0.0
             self.mix = MX.Mix(self, log, lambda: time.time(), PV.Gate)      # PAD-2367
+            if AV.on(self.game):                                       # PAD-2375: game_sounds
+                AV.on(self.game).sound.refuse = self.mix.refused
             self.co_cur, self.co_banner_until, self.co_sc, self.co_n = None, 0.0, [0, 0, 0, 0], 0   # PAD-2137
             seen = []
             self.blocks = PBK.Player(PBK.Host(self, {"log": log, "award": pad_award, "balls": _balls_in_play,
@@ -3585,6 +3614,7 @@ def _runtime_class(base):
                         seen.append(n)
                         self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.pad_switch)
             self.layer = None
+            self.feed = [0, 0.0]            # PAD-2375: balls still to serve for the plunger, since
             self.pad_video = None           # PAD-1675: the video mode playing, if one is
             # PAD-1675: while a video mode plays, its three buttons are its own: the game never sees them (Start
             # would add a player, a flipper button changes the game's lanes)
@@ -3635,6 +3665,7 @@ def _runtime_class(base):
 
         def mode_stopped(self):
             self.pad_stop_all("the game ended")
+            self.layer = None                       # PAD-2375: apiav keeps showing what no one takes away
 
         def evt_game_starting(self):
             self.ball_live = False
@@ -3701,11 +3732,7 @@ def _runtime_class(base):
                 self.pad_event("last_ball")
             if self.port_path and not self.measured:
                 self.measured = True
-                before = pad_score(self.game)
-                got = pad_award(self.game, 1000)    # the score's change: a title's score() may return None
-                log("points scale: game.score(1000) scored %r (score %r -> %r, multiplier %r)" % (
-                    got, before, pad_score(self.game), getattr(self.game, "multiplier", 1)))
-                self.write_port(got)
+                self.pad_measure()
             self.pad_coop_scores()
             if COOP["game"] and self.co_n >= 2:     # PAD-2137: the sides' scores for 4 s
                 self.co_banner_until = time.time() + CO_BANNER
@@ -3716,6 +3743,18 @@ def _runtime_class(base):
                 self.pad_draw()
             self.pad_all_ball()                     # PAD-2367: the wizard modes' boards
             self.pr_ball_start()                    # PAD-2132: the pick starts
+
+        def pad_measure(self, tries=8):
+            """What game.score(1000) scores.  Legends of Valhalla scores nothing until its score display has seen the
+            ball start too, so a 0 is asked again each second (PAD-2375)."""
+            before = pad_score(self.game)
+            got = pad_award(self.game, 1000)        # the score's change: a title's score() may return None
+            log("points scale: game.score(1000) scored %r (score %r -> %r, multiplier %r)" % (
+                got, before, pad_score(self.game), getattr(self.game, "multiplier", 1)))
+            if not got and tries > 1 and hasattr(self, "delay"):
+                self.delay(name="pad_measure", event_type=None, delay=1.0, handler=self.pad_measure, param=tries - 1)
+                return
+            self.write_port(got)
 
         # ------------------------------------------------------------ practice games (PAD-2132)
         def pr_game_start(self):
@@ -4310,7 +4349,7 @@ def _runtime_class(base):
 
         def pad_board_layer(self, m):
             """The board: progress_picture, then each mode's lit or unlit picture over it."""
-            from procgame import dmd
+            dmd = AV.dmd_of(self.game)
             got = m["all_got"].get(self.pad_side_key(), ())
             want = [(m["prog_pic"], m["prog_at"])] if m["prog_pic"] else []
             for name, lit, unlit, at in m["progress"]:
@@ -4416,7 +4455,7 @@ def _runtime_class(base):
             return pad_award(self.game, points)
 
         def pad_register_file(self, m, name, music=False):
-            snd = self.game.sound
+            snd = _sound(self.game)
             key = "pad_%s_%s" % ("music" if music else "sound", name)
             known = getattr(snd, "music" if music else "sounds", {}) or {}
             if key not in known:
@@ -4783,7 +4822,15 @@ def _runtime_class(base):
             t = getattr(self.game, "trough", None)
             try:
                 um = getattr(self.game, "utilities_mode", None)
-                if m.get("no_launch") and hasattr(t, "launch_balls"):    # PAD-2367: auto_launch = no
+                if _timed_trough(t):     # PAD-2375: ApiLib's TroughController
+                    if m.get("no_launch"):          # one at a time: the lane holds one (pad_feed_tick serves the rest)
+                        self.feed = [n - 1, time.time()]
+                        got = t.serve(set_baseline=False)
+                        how = "trough.serve, for the plunger"
+                    else:                           # its first is the ball already in the lane, when there is one
+                        got = t.autolaunch(count=n + (1 if t.balls_on_shooter > 0 else 0))
+                        how = "trough.autolaunch"
+                elif m.get("no_launch") and hasattr(t, "launch_balls"):    # PAD-2367: auto_launch = no
                     got = t.launch_balls(n, None, stealth=False)
                     how = "trough.launch_balls, for the plunger"
                 elif hasattr(t, "add_balls"):
@@ -4804,6 +4851,16 @@ def _runtime_class(base):
             except Exception:
                 log("%s: adding a ball failed: %s" % (m["name"], traceback.format_exc()))
 
+        def pad_feed_tick(self, now):
+            """The next of the balls that wait for the plunger, once the lane has been empty for 2 s (PAD-2375)."""
+            t = self.game.trough
+            if t.balls_on_shooter > 0:
+                self.feed[1] = now
+            elif now - self.feed[1] >= 2:
+                self.feed = [self.feed[0] - 1, now]
+                t.serve(set_baseline=False)
+                log("multiball: the next ball served for the plunger, %d more" % self.feed[0])
+
         def pad_multiball(self, m):
             want = m.get("mb_balls") or 0
             have = max(1, _balls_in_play(self.game))
@@ -4819,6 +4876,8 @@ def _runtime_class(base):
             save and 3 s more."""
             if not m.get("mb_served"):
                 return
+            if self.feed[0] > 0:
+                self.pad_feed_tick(now)
             if not m.get("mb_seen"):
                 if _balls_in_play(self.game) > 1:
                     m["mb_seen"], m["mb_at"] = True, now
@@ -4848,7 +4907,9 @@ def _runtime_class(base):
         def pad_ball_save(self, m, secs, balls=1):
             g = self.game
             try:
-                if hasattr(g, "enable_ball_saver"):
+                if _timed_trough(getattr(g, "trough", None)):             # PAD-2375: it saves every ball
+                    g.trough.enable_ball_save(time=secs)
+                elif hasattr(g, "enable_ball_saver"):
                     g.enable_ball_saver(num_balls_to_save=balls, time=secs, now=True, allow_multiple_saves=balls > 1)
                 else:
                     g.ball_save.start(balls, secs, True, balls > 1)
@@ -4858,7 +4919,13 @@ def _runtime_class(base):
 
         def pad_ball_save_off(self, m):
             bs = getattr(self.game, "ball_save", None)
+            t = getattr(self.game, "trough", None)
             try:
+                if _timed_trough(t):                                       # PAD-2375
+                    if 0 < t.ball_save_time_remaining <= m["ball_save"] + 2:
+                        t.enable_ball_save(time=0)
+                        log("%s: its ball save ended with it" % m["name"])
+                    return
                 left = bs.time_remaining() if hasattr(bs, "time_remaining") else None
                 if bs is not None and bs.is_active() and (left is None or left <= m["ball_save"] + 2):
                     bs.disable()
@@ -4875,7 +4942,7 @@ def _runtime_class(base):
                 self.pad_sound_file(m, key, name)
                 return
             try:
-                snd = self.game.sound
+                snd = _sound(self.game)
                 entry = snd.sounds.get(name)
                 if entry is None:
                     log("%s: %s %s: no such sound in this game" % (m["name"], key, name))
@@ -4883,7 +4950,7 @@ def _runtime_class(base):
                 self.mix.mark(name)                    # PAD-2367: heard whatever game_sounds says
                 if self.pad_own_voice(m, key, name, self.mix.kind_of(name, entry) == "speech"):
                     return
-                if not hasattr(snd, "play_voice"):     # PAD-2155: American Pinball's older procgame:
+                if getattr(snd, "pad_apiav", False) or not (isinstance(entry, dict) and hasattr(snd, "play_voice")):   # PAD-2155: AP's procgame:
                     snd.play(name)                     # play() routes a voice to its own channel itself
                     log("%s: %s %s played (game.sound.play, %s)" % (m["name"], key, name,
                                                                  "a voice" if _is_voice(snd, entry) else "an effect"))
@@ -4903,7 +4970,7 @@ def _runtime_class(base):
         # ------------------------------------------------------------ a mode's own files (PAD-1424)
         def _pad_register(self, m, name, music=False):
             """The file registered with the game's own sound controller once, under a key of ours."""
-            snd = self.game.sound
+            snd = _sound(self.game)
             key = "pad_%s_%s" % ("music" if music else "sound", name)
             known = getattr(snd, "music" if music else "sounds", {}) or {}
             if key not in known:
@@ -4928,10 +4995,10 @@ def _runtime_class(base):
                 if self.pad_own_voice(m, key, k, m["sound_channel"] == "speech"):
                     return
                 if m["sound_channel"] == "speech":
-                    self.game.sound.play_voice(k)
+                    _sound(self.game).play_voice(k)
                     how = "the game's voice channel"
                 else:
-                    self.game.sound.play(k)
+                    _sound(self.game).play(k)
                     how = "a sound effect"
                 log("%s: %s %s (a file of the mode's own) played as %s" % (m["name"], key, name, how))
             except Exception:
@@ -4941,7 +5008,7 @@ def _runtime_class(base):
             name = m.get("music")
             if not name:
                 return
-            snd = self.game.sound
+            snd = _sound(self.game)
             try:
                 if on:
                     k = self._pad_register(m, name, music=True)
@@ -4952,10 +5019,12 @@ def _runtime_class(base):
                 if not m.get("music_on"):
                     return
                 m["music_on"] = False
-                snd.stop_music()
+                got = snd.stop_music()
                 back = "stopped"
                 base = getattr(self.game, "base", None)
-                if base is not None and getattr(base, "music_track", None) and hasattr(base, "start_track"):
+                if getattr(snd, "pad_apiav", False):
+                    back = "stopped, the game's %s back" % got if got else back
+                elif base is not None and getattr(base, "music_track", None) and hasattr(base, "start_track"):
                     base.start_track(base.music_track, loops=-1)
                     back = "the game's %s back" % base.music_track
                 elif base is not None and hasattr(base, "update_music"):
@@ -4981,7 +5050,7 @@ def _runtime_class(base):
             sw = _display_size(self.game)[0]
             sh = _display_size(self.game)[1]
             try:
-                from procgame import dmd
+                dmd = AV.dmd_of(self.game)
             except Exception:
                 log("%s: no procgame.dmd: no picture or video" % m["name"])
                 return
@@ -5107,7 +5176,7 @@ def _runtime_class(base):
             media = m.get("media_layers") or []
             if not media:
                 return panel
-            from procgame import dmd
+            dmd = AV.dmd_of(self.game)
             return dmd.GroupedLayer(_display_size(self.game)[0], _display_size(self.game)[1],
                                     media + ([panel] if panel is not None else []), opaque=False)
 
@@ -5879,6 +5948,12 @@ def _extra_balls(game):
         return -1
 
 
+def _timed_trough(t):
+    """ApiLib's TroughController (PAD-2375): it serves, launches and times its own ball save.  procgame's Trough has an
+    enable_ball_save too, but that one only sets a flag; its ball save is the game's enable_ball_saver."""
+    return hasattr(t, "autolaunch") and hasattr(t, "serve")
+
+
 def _balls_in_play(game):
     try:
         return int(game.trough.num_balls_in_play)
@@ -5957,8 +6032,19 @@ def _hd(f):
     return f is not None and hasattr(f, "name") and hasattr(f, "draw")
 
 
+def _fonts(game):
+    av = AV.on(game)
+    return av.fonts if av is not None else getattr(game, "fonts", {}) or {}
+
+
+def _sound(game):
+    """The game's sound controller; on an apiav title padapiav.Sound over it, which has the same names."""
+    av = AV.on(game)
+    return av.sound if av is not None else game.sound
+
+
 def _font(game, name):
-    fonts = getattr(game, "fonts", {}) or {}
+    fonts = _fonts(game)
     for k in (name, "default"):
         if _hd(fonts.get(k)):
             return fonts[k]
@@ -5968,14 +6054,20 @@ def _font(game, name):
 
 def _fit(font, text, width, size, height=0):
     """The biggest size up to *size* at which *text* fits *width* (and *height*, when given) in *font*."""
-    from procgame.dmd.sdl2_displaymanager import sdl2_DisplayManager
-    dm = sdl2_DisplayManager.inst()
+    if hasattr(font, "pad_size"):                 # PAD-2375: an apiav title's
+        measure = font.pad_size
+    else:
+        from procgame.dmd.sdl2_displaymanager import sdl2_DisplayManager
+        dm = sdl2_DisplayManager.inst()
+
+        def measure(text, size):
+            return dm.font_get_size(text, font.name, size)
     while size > 10:
-        tw, th = dm.font_get_size(text, font.name, size)[:2]
+        tw, th = measure(text, size)[:2]
         if tw <= width and (not height or th <= height):
             break
         size -= 2
-    return size, dm.font_get_size(text, font.name, size)
+    return size, measure(text, size)
 
 
 def blocks_rows(m, secs, scr):
@@ -5995,7 +6087,7 @@ def panel_layer(game, m, secs, scr=None):
     """The mode's panel: a box over the game's screen with its title, its total and its time
     left, each row in the game's own HD fonts, shrunk to its row; a blocks mode's text lines
     (PAD-2039) go under them, and its panel may be hidden to leave only those lines."""
-    from procgame import dmd
+    dmd = AV.dmd_of(game)
     cfg = m["cfg"]
     W, H = _display_size(game)
     on = scr is None or scr[0]
@@ -6049,9 +6141,19 @@ def _asset_list(game):
     """config/asset_list.yaml (the game's own list of its sounds and fonts), or {}."""
     try:
         import yaml
-        base = os.path.dirname(_HERE)
-        with open(os.path.join(base, "config", "asset_list.yaml")) as f:
-            return yaml.safe_load(f) or {}
+        base = os.path.join(os.path.dirname(_HERE), "config")
+        with open(os.path.join(base, "asset_list.yaml")) as f:
+            out = yaml.safe_load(f) or {}
+        for name in out.get("AssetListFiles") or ():         # PAD-2375: Oktoberfest splits its list by mode
+            with open(os.path.join(base, os.path.basename(str(name)))) as f:
+                more = yaml.safe_load(f) or {}
+            for group in ("Audio", "Fonts"):
+                for kind, rows in (more.get(group) or {}).items():
+                    if isinstance(rows, list):
+                        at = out.get(group) or {}
+                        at[kind] = (at.get(kind) or []) + rows
+                        out[group] = at
+        return out
     except Exception:
         log("asset_list.yaml not read: %s" % traceback.format_exc().splitlines()[-1])
         return {}
@@ -6090,6 +6192,9 @@ def _switch_order(sw):
 def _display_size(game):
     """(width, height) of the game's screen: SkeletonGame's display_width/height, else (American Pinball's older
     procgame) config.yaml's dmd_dots_w/h, else 1280x720."""
+    av = AV.on(game)
+    if av is not None:
+        return av.defs.size
     w, h = getattr(game, "display_width", 0), getattr(game, "display_height", 0)
     if not (w and h):
         try:
@@ -6110,23 +6215,29 @@ def port_report(game):
         for it in _items(getattr(game, group, None) or []):
             if it.name not in lamps:
                 lamps.append(it.name)
-    assets = _asset_list(game)
+    assets = _asset_list(game) if AV.on(game) is None else {}
     audio = assets.get("Audio") or {}
     paths = {}
     for kind in ("Voice", "Effects", "Music"):
         for e in audio.get(kind) or ():
             if isinstance(e, dict) and e.get("key") and e.get("file"):
                 paths.setdefault(e["key"], "%s/%s" % (kind.lower(), e["file"]))
-    snd = getattr(game, "sound", None)
+    av = AV.on(game)
+    snd = _sound(game) if av is not None else getattr(game, "sound", None)
     sounds = getattr(snd, "sounds", {}) or {}
-    voice = sorted(k for k, v in sounds.items() if _is_voice(snd, v))
-    effects = sorted(k for k, v in sounds.items() if not _is_voice(snd, v))
-    fonts = sorted(k for k, f in (getattr(game, "fonts", {}) or {}).items() if _hd(f))
+    # Oktoberfest and Valhalla each keep one sound under None or "": no mode can name it
+    voice = sorted(k for k, v in sounds.items() if k and _is_voice(snd, v))
+    effects = sorted(k for k, v in sounds.items() if k and not _is_voice(snd, v))
+    fonts = sorted(k for k, f in _fonts(game).items() if k and _hd(f))
     font_files = {}
     hd = (assets.get("Fonts") or {}).get("HDFonts") or ()
     for e in hd:
         if isinstance(e, dict) and e.get("key") in fonts:
             font_files[e["key"]] = [e.get("file"), e.get("size")]
+    if av is not None:                              # a font file a name; no size, a mode takes it at any
+        fonts = av.defs.font_names
+        font_files = dict((k, [os.path.basename(av.fonts[k].path), None]) for k in fonts)
+        paths = av.defs.sound_paths()
     modes, types = [], {}
     for t, lst in sorted((getattr(game, "known_modes", {}) or {}).items()):
         for ref in lst:
@@ -6138,11 +6249,12 @@ def port_report(game):
         "engine": "proc", "runtime": VERSION, "game_class": type(game).__name__,
         "display": ([UNITY_W, UNITY_H] if unity_client(game) is not None else
                     list(_display_size(game))),
-        "screen": "unity_player" if unity_client(game) is not None else "skeletongame",
+        "screen": "unity_player" if unity_client(game) is not None else
+                  "apiav" if av is not None else "skeletongame",
         "switches": sw, "switch_ids": dict((s.name, getattr(s, "number", "")) for s in sws),
         "switch_labels": dict((s.name, labels.get(s.name, s.name)) for s in sws),
         "lamps": lamps, "sounds": voice + effects, "voice_lines": len(voice), "sound_paths": paths,
-        "music": sorted(getattr(snd, "music", {}).keys()) if hasattr(snd, "music") else [],
+        "music": sorted(k for k in (getattr(snd, "music", None) or {}) if k),
         "game_modes": modes, "game_mode_types": types, "fonts": fonts, "font_files": font_files,
         "coils": sorted(c.name for c in _items(getattr(game, "coils", None) or [])),
     }

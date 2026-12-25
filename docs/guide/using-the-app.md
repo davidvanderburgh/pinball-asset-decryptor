@@ -406,6 +406,7 @@ original has it.
   - Drag the box on the picture to choose what stays. It has the slot's shape, so there are no black bars. **Whole picture** crops nothing.
   - **In the slot** shows the result, and **Play the part** plays it.
   - The part is saved in the project's `Cut clips` folder. Your own file is not changed.
+- **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
 ### What the build does with your clip
@@ -623,6 +624,29 @@ The tool is [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) by Xintao
 Wang and others (BSD 3-Clause), with its ncnn/Vulkan program (MIT). PAD
 downloads it from its own release page.
 
+### Cut out the subject (remove the background)
+
+Right-click a picture on the Images tab and pick **Cut out the subject…**, or
+press **Cut out…** beside **Choose…**. PAD finds the person or thing in the
+picture and makes everything around it see-through.
+
+- **Compare** wipes between the picture before and after.
+- **Keep** and **Remove** are brushes for the edge: paint a missing part back in, or a leftover away. Undo and zoom are beside them.
+- **Behind the subject** leaves the background see-through, or puts black, white or a color of your own there. JPEG and BMP pictures cannot be see-through, so they always get a color.
+- **Use as replacement** saves the picture in the project's `Cut outs` folder and puts it in the slot. Your own file is not changed.
+
+It also works on a clip, on the Video tab, when the game's own clip in that
+slot is see-through. Choose your clip as the replacement first, then press
+**Cut out…**. You see one frame, then PAD cuts them all. That takes about
+five seconds a frame, and you can close the window while it works.
+
+It all happens on your computer, on the processor, and nothing is uploaded.
+The first use downloads the subject finder once (about 225 MB, a little more
+if you have never split a song or used another AI tool). It needs about 6 GB
+of free memory while it works. The subject finder is
+[BiRefNet](https://github.com/ZhengPeng7/BiRefNet) and runs on
+[ONNX Runtime](https://onnxruntime.ai); both have the MIT license.
+
 ### Edit pixels (small pictures, Sonic's ring displays)
 
 Right-click a small PNG on the Images tab (up to 256 x 256) and pick **Edit
@@ -795,6 +819,10 @@ card image with every change since the extract, from every session.
   It has no key and can't change anything.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
+- **Room lights** (Network tab, Stern Spike 2) makes smart lights in the room follow the game.
+  They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
+  The machine tells a WLED light directly, and any other light through Home Assistant.
+- **Room lights setup:** add each light by its address, pick what each moment does, click **Try**, then Write the card.
 - **Building again** onto this app's own untouched build updates it in
   place, so only what changed is written. This works on Stern Spike 2 and
   Chicago Gaming cards; other games are always built from the original.

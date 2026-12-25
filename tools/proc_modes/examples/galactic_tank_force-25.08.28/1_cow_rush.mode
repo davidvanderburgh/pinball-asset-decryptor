@@ -1,0 +1,15 @@
+# Cow Rush - a starter mode: the left spinner starts it, the three pops score it
+name = Cow Rush
+title = COW RUSH
+start = leftSpinner
+shots = leftPop rightPop bottomPop
+points = 25000
+seconds = 20
+complete = 3
+complete_points = 250000
+sound_start = Cow/cow1__warm_up
+sound_shot = generic_target_hit
+sound_complete = Cow/cow1__saved_elsi2
+font_title = tank
+font_value = orbitron
+font_timer = bebas

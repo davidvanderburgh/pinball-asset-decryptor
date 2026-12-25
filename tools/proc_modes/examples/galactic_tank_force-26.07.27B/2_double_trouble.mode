@@ -1,0 +1,14 @@
+# Double Trouble - a starter mode: both inlanes start a two-ball multiball, the slings score it for 30 seconds
+name = Double Trouble
+title = DOUBLE TROUBLE
+start = leftInlane rightInlane
+start_count = 2
+multiball = 2 10
+shots = leftSling rightSling
+points = 50000
+seconds = 30
+sound_start = Cow/cow2__checkout_mooooves
+sound_shot = generic_target_hit
+font_title = tank
+font_value = orbitron
+font_timer = bebas

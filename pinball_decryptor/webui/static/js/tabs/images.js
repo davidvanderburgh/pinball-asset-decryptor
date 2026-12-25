@@ -24,6 +24,7 @@ import { SetPicker, SetStrip } from "../core/image_sets.js";
 import { UnlockBox } from "../core/unlock_box.js";
 import { ContentSearch } from "../core/content_search.js";
 import { PixelEditor } from "./pixel_edit.js";
+import { CutoutModal, CUTOUT_TIP } from "./cutout.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 
 export const css = true;
@@ -788,6 +789,8 @@ export default function ImagesTab() {
           <span class="grow"></span>
           ${prevRel && p.pixel ? html`<${Button} size="sm" kind="ghost" icon="brush" onClick=${() => setPixel(prevRel)} disabled=${running}
             title=${PIXEL_TIP}>Edit pixels…<//>` : null}
+          ${prevRel && p.cutout ? html`<${Button} size="sm" kind="ghost" icon="scissors" onClick=${() => call("images.cutout_open", prevRel)} disabled=${running}
+            title=${CUTOUT_TIP}>Cut out…<//>` : null}
           ${prevRel && p.anim ? html`<${Button} drop size="sm" kind="ghost" icon="folder" onClick=${() => call("images.from_animation", prevRel)} disabled=${running}
             title=${ANIM_TIP}>Replace animation…<//>` : null}
           ${prevRel ? html`<${Button} drop size="sm" onClick=${() => choose(prevRel)}>Choose…<//>` : null}
@@ -823,6 +826,7 @@ export default function ImagesTab() {
 
     ${s.note ? html`<p class="small muted img-note">${s.note}</p>` : null}
     ${pixel ? html`<${PixelEditor} rel=${pixel} onClose=${() => setPixel(null)} />` : null}
+    ${s.cutout && s.cutout.open ? html`<${CutoutModal} c=${s.cutout} ns="images" />` : null}
     ${rename ? html`<${RenameModal} spec=${rename} onClose=${() => setRename(null)} />` : null}
     ${s.originals && s.originals.open ? html`<${OriginalsWindow} ns="images" o=${s.originals} />` : null}
   </div>${bar}</div>`;

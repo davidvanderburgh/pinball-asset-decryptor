@@ -336,7 +336,7 @@ def card_copy_progress(line):
 #: with no way to tell a slow download from a stall.
 _BOX_STEP_RE = re.compile(r"^#\d+ \[(\d+)/(\d+)\] ")
 _BOX_MIN_RE = re.compile(
-    r"^\[box\] still building the emulator container: (\d+) min")
+    r"^\[box\] still (?:building|downloading) the emulator container: (\d+) min")
 _BOX_OVER = ("[box] starting", "[box] the emulator container did not build",
              "[box] docker has printed nothing")
 
@@ -347,17 +347,31 @@ _BOX_EXPLAIN = (
     "use the built container. The log shows each step as Docker runs it.")
 
 
+#: PAD-2460: the same container, downloaded ready-made.
+_BOX_GET_EXPLAIN = (
+    "The emulator's Linux container is being downloaded. It happens once: "
+    "later Starts use the copy on this Mac, and an app update downloads only "
+    "the parts that changed.")
+
+
+def box_explain(state):
+    """The state label's tooltip while :func:`box_build_line` names a step."""
+    return _BOX_GET_EXPLAIN if state.get("get") else _BOX_EXPLAIN
+
+
 def box_build_line(line, state):
-    """The state-label text for one line of a container build, or None.
+    """The state-label text for one line of a container download or build, or
+    None.
 
     *state* is the caller's dict, carried from line to line (empty before the
     first).  Returns the new label while a build is under way, ``""`` on the
     line that ends it (the run starting, or the build failing), and None for
     anything that changes nothing.  Pure, like :func:`card_copy_progress`.
     """
-    if line.startswith("[box] building "):
+    if line.startswith(("[box] building ", "[box] downloading ")):
         state.clear()
-        state.update(active=True, mins=0, step=None)
+        state.update(active=True, mins=0, step=None,
+                     get=line.startswith("[box] downloading "))
     elif not state.get("active"):
         return None
     elif line.startswith(_BOX_OVER):
@@ -372,6 +386,9 @@ def box_build_line(line, state):
             state["step"] = (int(s.group(1)), int(s.group(2)))
         else:
             return None
+    if state["get"]:
+        return ("Downloading the emulator container (%d min)" % state["mins"]
+                if state["mins"] else "Downloading the emulator container…")
     parts = []
     if state.get("step"):
         parts.append("step %d of %d" % state["step"])

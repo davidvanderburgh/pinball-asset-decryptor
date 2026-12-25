@@ -425,5 +425,87 @@
   "extra_ball",
   "multiball_end"
  ],
- "balls": 2
+ "balls": 2,
+ "stock": {
+  "modes": {
+   "spell_astro": {
+    "points": [
+     "9D016CE4"
+    ]
+   },
+   "spell_elroy": {
+    "points": [
+     "9D018530",
+     "9D018628"
+    ]
+   },
+   "spell_rosie": {
+    "points": [
+     "9D01A2E4"
+    ]
+   },
+   "spell_judy": {
+    "points": [
+     "9D01A5D8",
+     "9D01A6E0"
+    ]
+   },
+   "spell_george": {
+    "points": [
+     "9D01BA0C",
+     "9D01BA3C",
+     "9D01BB24",
+     "9D01BD94"
+    ]
+   },
+   "spell_jane": {
+    "points": [
+     "9D01C4FC"
+    ]
+   },
+   "spell_orbitty": {
+    "points": [
+     "9D01D674"
+    ]
+   },
+   "jet_screamer": {
+    "points": [
+     "9D02006C",
+     "9D02060C",
+     "9D021540",
+     "9D025204",
+     "9D025840",
+     "9D02642C"
+    ]
+   },
+   "cogswell_multiball": {
+    "points": [
+     "9D02229C",
+     "9D023424"
+    ]
+   },
+   "jetsons_multiball": {
+    "points": [
+     "9D027910",
+     "9D029434"
+    ]
+   },
+   "skill_shot": {
+    "points": [
+     "9D015DC0",
+     "9D015EF0",
+     "9D016028"
+    ]
+   },
+   "extra_ball": {
+    "points": [
+     "9D020DD8",
+     "9D020E08",
+     "9D020E38"
+    ]
+   }
+  },
+  "points_max": 2000000000,
+  "points_x_max": 200
+ }
 }

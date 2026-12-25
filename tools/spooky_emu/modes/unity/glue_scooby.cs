@@ -85,6 +85,35 @@ public static class Glue {
     static Dictionary<string, string> callouts;
     public static readonly string[] Tags = { "base", "bonus" };
 
+    // ---- PAD-2368: the game's own modes, changed (PadStock.cs)
+    static Detour stockScore, stockAudit;
+    static readonly Type[] hitArgs = { typeof(int[]) };
+    public static void StockHooks() {
+        if (PadStock.AnyScores) {
+            var args = new[] { typeof(long), typeof(string[]) };
+            stockScore = PadStock.Hook(typeof(Mode), "score_points", args, "StockScore");
+            stockAudit = PadStock.Hook(typeof(Mode), "audit_points", args, "StockAudit");
+        }
+        PadStock.OffByHandler("process_message", hitArgs, "StockHit");
+    }
+    static long StockScore(Mode self, long points, string[] tags) {
+        long to = PadStock.Award(self.GetType().Name, points), r = 0;
+        stockScore.Call(() => r = self.score_points(to, tags));
+        return r;
+    }
+    static long StockAudit(Mode self, long points, string[] tags) {
+        long to = PadStock.Award(self.GetType().Name, points), r = 0;
+        stockAudit.Call(() => r = self.audit_points(to, tags));
+        return r;
+    }
+    static int StockHit(Mode self, int[] msg) {
+        int r = 0;
+        bool hit = msg != null && msg.Length > Messages.offset_data && msg[Messages.offset_message] == Messages.switch_active;
+        PadStock.Dispatch(self, "process_message", hitArgs, hit ? SwitchName(msg[Messages.offset_data]) : null,
+                          () => r = self.process_message(msg));
+        return r;
+    }
+
     public static bool Ready() { return Machine.modes_loaded; }
 
     public static bool Ensure(PadRuntime r) {

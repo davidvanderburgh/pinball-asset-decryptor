@@ -17,7 +17,12 @@ from . import mode_sounds as MS
 
 CLIPS_NO_TITLE = ("The app cannot tell which game and version this project is, so it cannot give its clips random "
                   "ones. Extract the game again with this version of the app.")
-CLIPS_NONE = "%s draws its animations from pictures and has no clips."
+CLIPS_NONE = "%s draws its animations from pictures and plays no clips."
+#: PAD-2375: apiav, the program American Pinball's newer games show their screen and play their sounds with
+APIAV_CLIPS = ("%s plays its clips in a separate video player that opens each file by itself, so the app cannot "
+               "pick a different one each time. Replacing a clip still works.")
+APIAV_SOUNDS = ("%s plays its sounds in a separate player that opens each file by itself, so the app cannot pick a "
+                "different one each time. Replacing a sound still works.")
 PICKS = "the MUSIC MODE row on PAD's page of the operator menu"
 
 
@@ -85,10 +90,22 @@ def _where_why(at):
     return lambda rel: "" if at(rel) else "This game's custom modes do not know where the game keeps this sound."
 
 
+def _apiav(port):
+    """Whether the title's screen and sounds are AP's own player's."""
+    return (port or {}).get("screen") == "apiav"
+
+
+def sounds_refusal(key, label):
+    """Why *label*'s game cannot have music modes and sound options, or ``""``."""
+    port = module(key).load_port(label) or {}
+    # parity: the swap is made in procgame's SoundController, and an apiav title does not play through one
+    return APIAV_SOUNDS % port.get("title", "This game") if _apiav(port) else ""
+
+
 def sounds_offer(key, project, rels):
     """The Audio tab's ``sound_modes_offer``."""
     label = guess_label(key, rels)
-    why = "" if label else MS.NO_TITLE
+    why = sounds_refusal(key, label) if label else MS.NO_TITLE
     port = module(key).load_port(label) if label else None
     return MS.offer(rels, why, slot_why=_where_why(game_path(key, label, project)) if label else None, port=port,
                     project=project, picks=PICKS)
@@ -101,8 +118,9 @@ def clips_refusal(key, label):
     CM = module(key)
     port = CM.load_port(label) or {}
     if key == "ap":
-        # parity: Houdini's program draws every animation from png frames, so there is no clip to swap
-        return CLIPS_NONE % (port.get("title") or CM.display_name(label))
+        # parity: Houdini, Oktoberfest and Valhalla draw every animation from png frames, so there is no clip to
+        # swap; an apiav title's clips are opened by its player, not by the game's Python
+        return (APIAV_CLIPS if _apiav(port) else CLIPS_NONE) % (port.get("title") or CM.display_name(label))
     return ""
 
 
@@ -131,7 +149,8 @@ def sync(key, label, project, log=None, cancel=None):
     except Exception as e:                              # noqa: BLE001 - the rest still goes
         log("Random clips skipped: %s" % e, "warning")
     try:
-        n += MS.sync(project, folder, log=log, cancel=cancel, can=_where_why(at), at=at)
+        no = sounds_refusal(key, label)
+        n += MS.sync(project, folder, log=log, cancel=cancel, can=(lambda rel: no) if no else _where_why(at), at=at)
     except Exception as e:                              # noqa: BLE001 - the rest still goes
         log("Music modes and sounds skipped: %s" % e, "warning")
     return n

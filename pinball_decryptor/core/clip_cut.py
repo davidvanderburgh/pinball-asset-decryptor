@@ -177,8 +177,8 @@ def save(source, start, end, box, slot, project, slot_alpha=False, cancelled=lam
     part = path + ".part" + ext
     done = False
     try:
-        # an alpha VP9 clip loses its see-through part in ffmpeg's own reader
-        reader = ["-c:v", "libvpx-vp9"] if clear and (info.vcodec or "").lower() == "vp9" else []
+        # an alpha VP8 or VP9 clip loses its see-through part in ffmpeg's own reader
+        reader = video.alpha_reader_args(info) if clear else []
         got = _run(reader + ["-ss", "%.6f" % start, "-t", "%.6f" % long, "-i", os.path.abspath(source),
                              "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1", "-vf", ",".join(chain)]
                    + codecs + [part], cancelled,

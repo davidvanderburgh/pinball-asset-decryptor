@@ -23,7 +23,7 @@
 #   tryit.sh push <file> <K>       an edited mode file in as slot K while the game runs; the
 #                                  runtime re-reads its files twice a second (hot reload)
 #   tryit.sh startmode <route> <n> PAD-1988, the Emulate tab's Start a mode: the game's OWN mode n started now by its
-#                                  own start ($ROOT/dump/startmode.go; route rule, wizard, go or block - the port row
+#                                  own start ($ROOT/dump/startmode.go; route rule, wizard, go, block or gmode - the port row
 #                                  that names it). Only a run with startmode.on (soundlog.sh) answers; it waits for a
 #                                  game in play and says what happened in mode.log ("start a mode: ...")
 #   tryit.sh startmode sound <request> [<key>]
@@ -336,8 +336,8 @@ case "$cmd" in
         ;;
     startmode)
         r=${2:-}; n=${3:-}; k=${4:-}
-        case "$r" in rule|wizard|go|block|sound|clip) ;;
-            *) die "a mode's route is rule, wizard, go or block (or sound, clip), not '$r'" ;; esac
+        case "$r" in rule|wizard|go|block|gmode|sound|clip) ;;
+            *) die "a mode's route is rule, wizard, go, block or gmode (or sound, clip), not '$r'" ;; esac
         if [ "$r" = clip ]; then
             case "$n" in ""|" "*|*[!A-Za-z0-9_.\ /-]*) die "that is not a clip's name: '$n'" ;; esac
             [ "${#n}" -lt 96 ] || die "a clip's name is under 96 characters"

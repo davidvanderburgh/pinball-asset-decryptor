@@ -356,6 +356,11 @@ AUD_RATE=${PAD_AUDIO_RATE:-48000}   # fallback only; the guest reports the real 
 # and the audio player. PAD_VID=0 turns it off.
 VID_HOST=$ROOT/dump/padvid
 VID_GUEST=/dump/padvid
+# PAD-2526 "Sharper videos": the bigger frames (padvidhd.h), in memory and never
+# on the disk, and the note that tells padvidhost about them. The note sits
+# beside the ring so a decoder restarted later (restorestate.sh) reads it too.
+VID_HD_SHM=/dev/shm/padvidhd-${PAD_SLOT:-0}
+VID_HD_NOTE=$ROOT/dump/vidhd
 S=$RIG
 
 # WAS THE RENDER SIZE ASKED FOR BY THE CALLER? Recorded before the default is
@@ -1661,6 +1666,7 @@ teardown() {
         pad_pkill -9 -f 'padplay\.py'
     fi
     rm -f "$AUD_HOST" "$AUD_FMT_HOST"
+    rm -f "$VID_HD_SHM" "$VID_HD_NOTE"      # up to 400 MB of memory
     # The LED block is the virtual playfield's liveness signal: it polls the
     # file and closes itself once a run it has seen is gone (playfield.py,
     # emu_gone). Removing it here is what makes closing the emulator window
@@ -2037,7 +2043,19 @@ if [ "$PAD_AUDIO" != 0 ]; then
     fi
 fi
 
+# PAD-2526: "0", or "<1080|2160> <scale> <store>" from the app's setting.
+HD_SCALE=""
+rm -f "$VID_HD_NOTE" "$VID_HD_SHM"
 if [ "${PAD_VID:-1}" != 0 ]; then
+    read -r HD_SIZE HD_BY HD_STORE < <(python3 "$S/hdvideo.py" --fb "${PAD_GL_W}x${PAD_GL_H}" \
+        --conf "${PAD_HDVIDEO_CONF:-$(pad_board_dir)/hdvideo.conf}" 2>/dev/null)
+    case "$HD_SIZE" in
+        1080|2160)
+            HD_SCALE=$HD_BY
+            printf '%s\n' "$HD_SIZE" "$VID_HD_SHM" "$HD_STORE" > "$VID_HD_NOTE"
+            chmod a+r "$VID_HD_NOTE" 2>/dev/null
+            echo "[watch] sharper videos: ${HD_SIZE}p, the screen is drawn $HD_BY times the game's size" ;;
+    esac
     rm -f "$VID_HOST"
     setsid_as_user python3 "$S/padvidhost.py" "$VID_HOST" > "$PAD_LOGDIR/padvid.log" 2>&1 &
     VIDPG=$!
@@ -2205,6 +2223,7 @@ pad_gl_try() {
     setsid_as_user env PAD_GL_WINDOW=1 PAD_GL_DUMP="${PAD_GL_DUMP:-}" \
                PAD_SW_SHM="$SW_HOST" PAD_GL_LEGEND="${PAD_GL_LEGEND:-}" \
                PAD_VID_SHM="${VID_FOR_GL:-}" PAD_PAUSE_KEEPER="$PAUSE_KEEPER" \
+               PAD_GL_SCALE="${HD_SCALE:-}" PAD_VID_HD_SHM="$VID_HD_SHM" \
                ${GL_TUNABLES:+GLIBC_TUNABLES=$GL_TUNABLES} \
                "$PAD_GLHOST_BIN" "$RING_HOST" > "$HOSTLOG" 2>&1 &
     # PADGL_DEBUG / PADGL_SEQ_* are NOT listed here on purpose: `env A=B cmd`

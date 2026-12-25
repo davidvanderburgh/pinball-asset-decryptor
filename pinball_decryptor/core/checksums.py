@@ -106,6 +106,9 @@ CUTOUTS_DIR = "Cut outs"
 # A project kept in source control (core.project_vcs, PAD-2108) holds the
 # tool's own folder at its top: never an asset, never baselined or written.
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
+#: The project a card or update carried, kept aside until the app has asked about it (core/project_carrier).
+FROM_CARD_DIR = ".from_card"
+
 NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             ".write_cache", SHARED_GAME_DIR, SHARED_PICTURES_DIR, PIXEL_EDITS_DIR,
                             VOICE_STUDIO_DIR,
@@ -113,7 +116,7 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
                             SPLIT_SONGS_DIR, MADE_PICTURES_DIR, CUT_SONGS_DIR,
                             CUT_CLIPS_DIR, CUTOUTS_DIR, TIME_MACHINE_DIR,
-                            RESTORED_FILES_DIR, MERGED_FILES_DIR}) | VCS_DIRS
+                            RESTORED_FILES_DIR, MERGED_FILES_DIR, FROM_CARD_DIR}) | VCS_DIRS
 
 def pad_entries_at_root(source_dir, extra=()):
     """Names at the root of *source_dir* that the app put there, not the game:

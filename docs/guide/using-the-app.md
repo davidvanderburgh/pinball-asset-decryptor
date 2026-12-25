@@ -869,6 +869,9 @@ card image with every change since the extract, from every session.
   version, use *Transfer Mods to New Version*.
 - **Picks are converted ahead of time.** While the app is idle it converts
   your picked sounds, clips and pictures, so a build starts sooner.
+- **Your project goes with the build.** A card or update PAD writes carries your settings and custom modes,
+  so extracting it later gives them back. **Minimum**, **Standard** (on by default) and **Full** pick how
+  much goes in. Spike 1, Bon Jovi and Alice can't carry it.
 - **Modified Files** previews what the build packs. Click a header to
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the

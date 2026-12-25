@@ -94,9 +94,9 @@ def test_the_bar_loads_on_the_images_and_video_pages(tmp_path):
     (tmp_path / "tabs").mkdir()
     (tmp_path / "core").mkdir()
     stubs = {}
-    for name in ("color.js", "color_pane.js", "images.js", "video.js",
+    for name in ("film_draft.js", "color.js", "color_pane.js", "images.js", "video.js",
                  "video_gl.js", "originals.js", "pixel_edit.js",    # PAD-1547: images.js opens Edit pixels
-                 "clip_cut.js", "cutout.js", "film_draft.js"):    # PAD-2344: video.js opens Use part of a clip
+                 "clip_cut.js", "cutout.js"):    # PAD-2344: video.js opens Use part of a clip
         src = _src(name)
         (tmp_path / "tabs" / name).write_text(src, encoding="utf-8")
         for m in re.finditer(r"import \{([^}]*)\}\s*from \"\.\./core/(\w+)\.js\"", src):

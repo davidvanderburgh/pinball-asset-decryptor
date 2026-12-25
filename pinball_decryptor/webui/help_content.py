@@ -4325,8 +4325,9 @@ HELP_CONTENT = {
         ("Building on a Mac",
          "A Mac builds these cards with **Docker Desktop**, since the tools are "
          "Linux tools.\n\n"
-         "- The first card you write builds a Linux container, reused after that. "
-         "On Apple silicon it runs emulated, so that first time takes a few minutes.\n"
+         "- The first card you write downloads a Linux container, reused after that. "
+         "If the download fails, the app builds it on your Mac instead, which can "
+         "take ten minutes or more on Apple silicon.\n"
          "- No password is asked for.\n"
          "- Colima, which **Set up emulator…** installs, shares your home folder "
          "and your disks (/Volumes). A Colima set up before that sees only your "

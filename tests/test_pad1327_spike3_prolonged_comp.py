@@ -417,7 +417,8 @@ OFFERED3 = {"star_wars_elg_1_10_spike3", "fallout_le_0_82_spike3", "fallout_le_0
             "walking_dead_remastered_le_0_95_spike3",   # PAD-2204: Walking Dead 0.95
             "transformers_mtmte_le_1_00_spike3",
             "star_wars_2025_le_0_98_spike3",
-            "star_wars_2025_pro_0_98_spike3"}   # PAD-2204: Star Wars LE 0.98 (COMPETITION is index 3 there)
+            "star_wars_2025_pro_0_98_spike3",   # PAD-2204: Star Wars LE 0.98 (COMPETITION is index 3 there)
+            "ac_dc_remastered_0_87_spike3"}   # PAD-2378: its competition game was seen on the rig
 
 
 def test_star_wars_2025_pros_bus_events_are_one_lower_past_56():

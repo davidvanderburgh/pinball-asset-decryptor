@@ -6,9 +6,11 @@
 # callouts, scenes, held coils, its modes) is not this title's: written as comments, for its own port.
 # PAD-2150: shipped for the Expression Lights tab. AC/DC Remastered keeps a light show of its own for each of
 # its 21 songs (cab_stock.read_a64), so a show of the card's can play the game's own; the rig ran this draft
-# (MB TEST served 3 balls, 5 shots scored 15,000,000, ended on its clock). The co-op lines are left out:
-# AC/DC's flippers step its own song select at each ball's start, so neither co-op's nor a handicap's pick
-# can use them (docs/plans/spike3_modes.md).
+# (MB TEST served 3 balls, 5 shots scored 15,000,000, ended on its clock).
+# PAD-2378: the lines the draft could not place (co-op, Prolonged Competition, challenges, the lamps, the clip bank).
+# AC/DC's flippers step its own song select at each ball's start and its Action button picks the song, so a handicap's
+# pick takes them first (`value hand_pick_first`) and the song select gets them once it closes
+# (docs/plans/spike3_modes.md).
 
 game           ac_dc_remastered
 version        0.87
@@ -101,29 +103,30 @@ site challenge_scores 0x0045e670 0x90002142 0xf9470442
 site game_scores      0x0045e670 0x90002142 0xf9470442
 #   challenge_score_entry: the same instructions, found once on each (100% alike)
 site challenge_score_entry 0x0045d830 0xa9bf7bf3 0x2a0103f3
-# site challenge_scores_gate NOT PLACED: opens with a bl (the hook layer cannot move one)
+#   challenge_scores_gate: 48 of 48 instructions around it, found once (PAD-2378)
+site challenge_scores_gate 0x0045ea08 0x94025f92 0x36000600
 #   audit_add: the same instructions, found once on each (100% alike)
 site audit_add        0x0045a0d0 0x90002162 0xf9470442
 #   challenge_balls: the same instructions, found once on each (100% alike)
 site challenge_balls  0x00449020 0xb00021e1 0xf9470421
 #   challenge_balls_2: the same instructions, found once on each (100% alike)
 site challenge_balls_2 0x004490e0 0xd100c3ff 0xb00021e1
-# site challenge_balls_at_0 NOT PLACED: no counterpart found
-# site challenge_balls_at_1 NOT PLACED: no counterpart found
-# site challenge_balls_at_2 NOT PLACED: no counterpart found
+site challenge_balls_at_0 0x00449208 0x6b1302bf 0x54000308   # 48 of 48, found once (PAD-2378)
+site challenge_balls_at_1 0x0044925c 0x6b1302bf 0xb00021e0   # 48 of 48, found once (PAD-2378)
+site challenge_balls_at_2 0x004492f0 0x6b13029f 0x52800000   # 48 of 48, found once (PAD-2378)
 #   challenge_balls_at_3: 0x8cfce0 + 0xfc lined up in its pair 0x4493b0 (100% alike)
 site challenge_balls_at_3 0x004494ac 0x911ac2c0 0x39400401
 #   challenge_extra_ball: the same instructions, found once on each (100% alike)
 site challenge_extra_ball 0x004939d0 0xd0020e02 0x39480041
-# site challenge_end_ball NOT PLACED: its pair 0x3cb770 is not alike (0.48 of the instructions line up)
+site challenge_end_ball 0x003cb770 0xf00025c2 0xf9438842   # 48 of 48, found once (PAD-2378)
 #   ball_launch: the same instructions, found once on each (100% alike)
 site ball_launch      0x003c6290 0xa9be53f3 0xf00211f3
-# site challenge_menu_frame NOT PLACED: its pair 0x217060 is not alike (0.68 of the instructions line up)
+# site challenge_menu_frame: below, with its values (PAD-2378)
 #   flippers_off: the same instructions, found once on each (100% alike)
 site flippers_off     0x0039e3f0 0xa9bd53f3 0xa9015bf5
 #   flippers_on: the same instructions, found once on each (100% alike)
 site flippers_on      0x0039e4d0 0xa9bd53f3 0xa9015bf5
-# site flipper_query_call NOT PLACED: opens with a bl (the hook layer cannot move one)
+site flipper_query_call 0x0039e5a0 0x940560ac 0x360000c0   # 48 of 48, found once (PAD-2378)
 #   launch_hold_0: the same instructions, found once on each (100% alike)
 site launch_hold_0    0x003c60e0 0xa9bf7bf3 0xf00211f3
 #   launch_hold_1: the same instructions, found once on each (100% alike)
@@ -168,7 +171,7 @@ data coil_count             0x046824a8   # 69 of 69 lined-up instructions
 data coil_table             0x045ffec0   # 56 of 56 lined-up instructions
 data sw_struct              0x0460d3b0   # 44 of 44 lined-up instructions
 data sw_blocks              0x0460d648   # 6 of 6 lined-up instructions
-# data message_table          NOT PLACED: no lined-up instruction makes it
+data message_table          0x04578d38   # 3683 lines (portcoop.message_lines_a64)
 data message_count          0x0074c330   # 16 of 16 lined-up instructions
 data message_remap          0x045feb98   # 9 of 9 lined-up instructions
 # PAD-2394: read off the program: challenge_score_entry loads the pointer at 0x8864d8 (-> 0x8963d0), whose first word is
@@ -475,3 +478,163 @@ site  start_menu_open          0x00217090 0xd10d43ff 0xf9400001
 site  start_menu_count         0x00407340 0xd2800121 0x52800020
 site  start_menu_count_press   0x004079b0 0xd2800120 0xf9005a60
 value start_menu_secs_at       824
+
+# ---- PAD-2378: co-op play (portcoop.lines_a64) ----
+site coop_player_change 0x004493b0 0xb00021e2 0xf9470442
+site coop_add_player  0x00448f70 0xa9be53f3 0x528009e0
+data coop_player            0x045476b0
+data coop_players           0x04612630
+value coop_ball_msg          1258   # BALL %d
+
+# ---- PAD-2378: Prolonged Competition: the start menu (0x217090, its table built at 0x1b3600) ----
+site comp_menu_frame 0x00217e80 0xf94067e0 0x9410f783
+value comp_menu_frame_buttons_reg 23   # the loop's head: the cursor has not moved yet
+value comp_menu_frame_list_at    440
+value comp_menu_frame_count_at   40
+value comp_menu_frame_count_last 1    # the slot holds the LAST entry's index
+value comp_menu_frame_cap        12
+value comp_menu_frame_cursor_reg 20
+value comp_menu_index            2   # COMPETITION (its flag alone, 17)
+value comp_menu_index_msg        1923   # ALL RANDOMNESS REMOVED
+value comp_menu_end_index        1   # STANDARD
+value comp_menu_end_msg          1918   # NORMAL PLAY
+
+# ---- PAD-2378: challenges. The score code (0x45e670, 0x45d830) is Fallout LE 0.82's instruction for instruction ----
+value challenge_scores_cat   1
+value challenge_scores_desc_size    72
+value challenge_scores_gate_id       91
+value challenge_scores_gate_cat_at   2
+value challenge_scores_gate_entry_at 4
+value challenge_record_check_at   88
+value challenge_record_score_at   72
+value challenge_record_score_size 8
+value challenge_on_flag   18   # FG_PLAYER_CHALLENGE_MODE_ACTIVE, read off the program's FG_ names
+value challenge_balls_at_0_reg 19
+value challenge_balls_at_1_reg 19
+value challenge_balls_at_2_reg 19
+value challenge_balls_at_3_reg 20
+value challenge_menu_slot      -1   # a plain challenge: nothing of the game's to stop
+site challenge_menu_frame 0x00217e80 0xf94067e0 0x9410f783
+value challenge_menu_frame_buttons_reg 23   # the loop's head: the cursor has not moved yet
+value challenge_menu_frame_list_at    440
+value challenge_menu_frame_count_at   40
+value challenge_menu_frame_count_last 1    # the slot holds the LAST entry's index
+value challenge_menu_frame_cap        12
+value challenge_menu_frame_cursor_reg 20
+value challenge_menu_frame_entry        1   # STANDARD
+value challenge_menu_frame_caption_msg  1917   # STANDARD, lettered CHALLENGE while the cursor is on the challenge
+value challenge_menu_frame_name_msg     1918   # NORMAL PLAY, lettered the mode's name
+value challenge_menu_caption   1924   # CHALLENGE
+value challenge_menu_sets_on   1    # the pick is a challenge game of the mode's (no flag of the game's)
+
+# ---- PAD-2378: phone Wi-Fi QR codes (portwifi.py) ----
+site wifi_qr_store  0x0037fc20 0xf0002823 0xf9470463
+
+# ---- PAD-2378: scenes. A mode's clip and a random clip play on the full-screen surface of the song's concert film (its
+# bank: 21 films). 60ed7e50, the framework's in_game_videos, lies under the film in play: its clips show only while the
+# game's own effects bring it up. The game asks for the film again and again all ball, which film_reask keeps off ours ----
+scene video_bank           914f6bd9d17b4173189d7fa751d0cb2daae94d92
+value film_reask 1
+# the film request 0x207f40 stops the surface, sets the film and plays it: the stop and the play, kept off ours too
+site film_stop_call 0x00207f98 0x941148ce 0xaa1403e0
+site film_play_call 0x00208050 0x94114e74 0xb4000535
+# the attract pages draw 60ed7e50 (ACDC_CloudLoop on the rig), as Walking Dead Remastered's do: an attract item's clip
+scene attract_bank         60ed7e5036b8ce09d35a3e101ea6fc1380b37d97
+
+# ---- lamps (PAD-1607): read off the 64-bit light table (40-byte records, a light's device at +26), the lamp records and the device table ----
+# 86 inserts on the playfield picture; shot ties not read (shot mask 0)
+lamp 709,0,710    0              BOTTOM GI  # lamp 188+222, I/O group 7 index 2, at 54,525
+lamp 712,0,713    0              TOP RIGHT GI  # lamp 189+223, I/O group 8 index 2, at 343,133
+lamp 715,0,716    0              TOP LEFT GI  # lamp 190+226, I/O group 9 index 2, at 148,117
+lamp 642,643,644  0              (T.)N.T.  # lamp 192, I/O group 7 index 21, at 221,377
+lamp 645,646,647  0              T.(N.)T.  # lamp 193, I/O group 7 index 24, at 243,386
+lamp 648,649,650  0              T.N.(T.)  # lamp 194, I/O group 7 index 27, at 266,394
+lamp 638,639,640  0              LEFT RAMP NOTE  # lamp 195, I/O group 7 index 48, at 155,402
+lamp 679,680,681  0              LEFT POP  # lamp 196, I/O group 7 index 52, at 236,215
+lamp 682,683,684  0              RIGHT POP  # lamp 197, I/O group 7 index 55, at 323,216
+lamp 685,686,687  0              BOTTOM POP  # lamp 198, I/O group 7 index 58, at 281,283
+lamp 614,615,616  0              LOWER P/F LEFT LOOP  # lamp 199, I/O group 7 index 66, at 148,525
+lamp 617,618,619  0              LOWER P/F LEFT TARGET  # lamp 200, I/O group 7 index 69, at 178,555
+lamp 620,621,622  0              LOWER P/F CENTER  # lamp 201, I/O group 7 index 72, at 207,566
+lamp 623,624,625  0              LOWER P/F RIGHT TARGET  # lamp 202, I/O group 7 index 79, at 235,555
+lamp 626,627,628  0              LOWER P/F RIGHT LOOP  # lamp 203, I/O group 7 index 82, at 265,527
+lamp 654,655,656  0              RIGHT RAMP NOTE  # lamp 204, I/O group 8 index 11, at 300,409
+lamp 651,652,653  0              T.N.T. NOTE  # lamp 205, I/O group 8 index 14, at 229,426
+lamp 660,661,662  0              RIGHT ORBIT NOTE  # lamp 206, I/O group 8 index 17, at 342,448
+lamp 602,603,604  0              (R)OCK  # lamp 207, I/O group 8 index 20, at 334,491
+lamp 605,606,607  0              R(O)CK  # lamp 208, I/O group 8 index 23, at 334,518
+lamp 608,609,610  0              RO(C)K  # lamp 209, I/O group 8 index 26, at 334,542
+lamp 611,612,613  0              ROC(K)  # lamp 210, I/O group 8 index 29, at 334,569
+lamp 630,631,632  0              SUPER SPINNERS  # lamp 211, I/O group 8 index 32, at 80,332
+lamp 634,635,636  0              LEFT ORBIT NOTE  # lamp 212, I/O group 8 index 36, at 103,427
+lamp 599,600,601  0              AC/D(C)  # lamp 213, I/O group 8 index 41, at 109,486
+lamp 596,597,598  0              AC/(D)C  # lamp 214, I/O group 8 index 44, at 105,510
+lamp 593,594,595  0              AC(/)DC  # lamp 215, I/O group 8 index 47, at 100,534
+lamp 590,591,592  0              A(C)/DC  # lamp 216, I/O group 8 index 50, at 97,558
+lamp 587,588,589  0              (A)C/DC  # lamp 217, I/O group 8 index 53, at 93,583
+lamp 667,668,669  0              (A)XE  # lamp 218, I/O group 8 index 58, at 243,116
+lamp 670,671,672  0              A(X)E  # lamp 219, I/O group 8 index 61, at 278,115
+lamp 673,674,675  0              AX(E)  # lamp 220, I/O group 8 index 64, at 315,117
+lamp 664,665,666  0              BELL NOTE  # lamp 221, I/O group 8 index 69, at 199,320
+lamp 708          0              BOTTOM GI-WHT  # lamp 231, I/O group 7 index 0, at 53,354
+lamp 583          0              WHO MADE WHO  # lamp 232, I/O group 7 index 8, at 206,798
+lamp 584          0              ROCK AGAIN  # lamp 233, I/O group 7 index 9, at 206,822
+lamp 565          0              LEFT OUTLANE (SUPER LANES)  # lamp 234, I/O group 7 index 10, at 49,646
+lamp 567          0              LEFT RETURN LANE (SUPER LANES)  # lamp 235, I/O group 7 index 11, at 81,642
+lamp 566          0              (F)IRE  # lamp 236, I/O group 7 index 12, at 50,669
+lamp 568          0              F(I)RE  # lamp 237, I/O group 7 index 13, at 81,670
+lamp 573          0              2X  # lamp 238, I/O group 7 index 14, at 112,664
+lamp 723          0              LOWER LEFT FLASH  # lamp 239, I/O group 7 index 15, at 83,636
+lamp 678          0              TRAIN  # lamp 240, I/O group 7 index 16, at 53,346
+lamp 586          0              SUPER LOOPS  # lamp 241, I/O group 7 index 19, at 234,789
+lamp 582          0              SHOT IN THE DARK  # lamp 242, I/O group 7 index 20, at 206,777
+lamp 585          0              SUPER COMBOS  # lamp 243, I/O group 7 index 30, at 240,763
+lamp 581          0              HALL OF FAME  # lamp 244, I/O group 7 index 31, at 206,758
+lamp 724          0              LOWER RIGHT FLASH  # lamp 245, I/O group 7 index 32, at 369,613
+lamp 574          0              3X  # lamp 246, I/O group 7 index 33, at 288,665
+lamp 569          0              RIGHT RETURN LANE (SUPER LANES)  # lamp 247, I/O group 7 index 34, at 335,642
+lamp 571          0              RIGHT OUTLANE (SUPER LANES)  # lamp 248, I/O group 7 index 35, at 362,646
+lamp 570          0              FI(R)E  # lamp 249, I/O group 7 index 36, at 334,669
+lamp 572          0              FIR(E)  # lamp 250, I/O group 7 index 37, at 363,668
+lamp 737          0              LOWER P/F LEFT HORN FLASH  # lamp 251, I/O group 7 index 38, at 157,457
+lamp 738          0              LOWER P/F RIGHT HORN FLASH  # lamp 252, I/O group 7 index 39, at 258,457
+lamp 578          0              TOUR MULTIBALL  # lamp 253, I/O group 7 index 40, at 254,740
+lamp 577          0              ALBUM MULTIBALL  # lamp 254, I/O group 7 index 41, at 207,735
+lamp 728          0              LEFT RAMP FLASH  # lamp 255, I/O group 7 index 42, at 143,322
+lamp 729          0              RIGHT RAMP FLASH  # lamp 256, I/O group 7 index 43, at 326,307
+lamp 725          0              LEFT RAMP LEFT BOLT FLASH  # lamp 257, I/O group 7 index 44, at 126,391
+lamp 726          0              LEFT RAMP RIGHT BOLT FLASH  # lamp 258, I/O group 7 index 45, at 182,377
+lamp 727          0              RIGHT RAMP RIGHT BOLT FLASH  # lamp 259, I/O group 7 index 46, at 340,395
+lamp 641          0              LEFT RAMP RIGHT TARGET  # lamp 260, I/O group 7 index 47, at 183,391
+lamp 575          0              ENCORE  # lamp 261, I/O group 7 index 51, at 206,704
+lamp 576          0              JAM MULTIBALL  # lamp 262, I/O group 7 index 61, at 157,740
+lamp 579          0              SUPER TARGETS  # lamp 263, I/O group 7 index 62, at 172,763
+lamp 580          0              SUPER LANES  # lamp 264, I/O group 7 index 63, at 179,789
+lamp 735          0              LOWER P/F RIGHT LOOP FLASH  # lamp 265, I/O group 7 index 64, at 243,438
+lamp 718          0              LOWER PF BACK RIGHT GI  # lamp 266, I/O group 7 index 65, at 271,414
+lamp 736          0              LOWER P/F CAPTIVE BALL FLASH  # lamp 267, I/O group 7 index 75, at 207,441
+lamp 734          0              LOWER P/F CENTER LOOP FLASH  # lamp 268, I/O group 7 index 76, at 206,438
+lamp 733          0              LOWER P/F LEFT LOOP FLASH  # lamp 269, I/O group 7 index 77, at 173,442
+lamp 717          0              LOWER PF BACK LEFT GI  # lamp 270, I/O group 7 index 78, at 158,415
+lamp 629          0              LOWER P/F SHOOT AGAIN  # lamp 271, I/O group 7 index 85, at 206,597
+lamp 719          0              LOWER PF FRONT GI  # lamp 272, I/O group 7 index 86, at 158,661
+lamp 711          0              TOP RIGHT GI-WHT  # lamp 273, I/O group 8 index 0, at 266,155
+lamp 658          0              EXTRA BALL  # lamp 274, I/O group 8 index 8, at 372,347
+lamp 659          0              RIGHT ORBIT DEVIL HORNS  # lamp 275, I/O group 8 index 9, at 357,396
+lamp 657          0              RIGHT RAMP TARGET  # lamp 276, I/O group 8 index 10, at 332,409
+lamp 633          0              LEFT ORBIT DEVIL HORNS  # lamp 277, I/O group 8 index 35, at 92,377
+lamp 637          0              LEFT RAMP LEFT TARGET  # lamp 278, I/O group 8 index 39, at 127,407
+lamp 677          0              STUFF  # lamp 279, I/O group 8 index 56, at 294,98
+lamp 676          0              TUNES  # lamp 280, I/O group 8 index 57, at 248,100
+lamp 730          0              POPS FLASH  # lamp 281, I/O group 8 index 67, at 275,237
+lamp 663          0              BELL DEVIL HORNS  # lamp 282, I/O group 8 index 68, at 194,271
+lamp 714          0              TOP LEFT GI-WHT  # lamp 305, I/O group 9 index 0, at 180,116
+
+# ---- PAD-2378: handicaps. The game's song select has the flippers and Action at each ball's start: the pick has them
+# first, and shows on the player's own score panel in place of its name (PLAYER 1 ... PLAYER 4, the format at 0x006fc648).
+# The receiver display above cannot show it: its letters are artwork ----
+# the text setter (it locks the text itself), and where a text keeps its words
+site set_text         0x0064c7e0 0xa9bc7bfd 0x910003fd
+value text_words 0x100
+text hand_label PLAYER
+value hand_pick_first 1

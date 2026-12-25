@@ -310,6 +310,12 @@ for (_g, _v), (_m, _c, _mu, _st) in _SWAP.items():
 TITLES_A64 = {
     ("star_wars_elg", "1.10"): Carriers(key_mask=0, calls=(135, 202, 201, 74, 238), music=(70, 345, 73, 78),
                                         status="census", swap=True),
+    # PAD-2378: AC/DC has no mono sound that fits, so its calls are five stereo ones, which its spoken scores ride too. Its music is
+    # request 107, 188.7 s at priority 1. The rig census (61 requests heard over a game) heard none of them. Proven
+    # 2026-12-24 (rig, hidden, muted, med1-med4): a mode's start, shot, end and looping music tones and the spoken
+    # scores' words were all in the captured sound, each on its carrier.
+    ("ac_dc_remastered", "0.87"): Carriers(key_mask=0, calls=(324, 332, 423, 355, 385), music=(107,),
+                                           status="census", swap=True),
 }
 
 

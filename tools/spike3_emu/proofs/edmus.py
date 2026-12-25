@@ -7,7 +7,7 @@
 
 `stage` builds the Modes tab's Try it set of a project with three music modes (Standard, Tone 700, Tone 1100) and two
 editions (Standard, Dark Side) from a card in the shared store (/mnt/wsl/cards/spike3/cards/<id>). The slot is one
-request's own recording (s3carriers.candidates: mono, 1.5-2.6 s, its sound named by no other request): mode 1 keeps
+request's own recording (s3carriers.candidates: mono, or stereo where too few are, 1.5-2.6 s, its sound named by no other request): mode 1 keeps
 it, mode 2 plays a 700 Hz tone in its place, mode 3 a 1100 Hz one. The proof comes before the proven flag, so for this
 build only, in this process, the music modes and EDITION are taken as offered (PAD_STERN_MODES_ANY=1 and the music's
 title check passed by). MUSIC MODE's and EDITION's rows are found on the grown menu by name. Prints shell lines for
@@ -120,8 +120,10 @@ def find_row(menu, key=None, caption=None):
 def screen_rank(machine_list, name):
     """*name*'s place on the Machine Settings screen: its place in the menu reader's *machine_list*, which lists the
     pages the game fills as it runs too (Device Enables, Coil Settings, Audio Content; PAD-2204). None when it is not
-    in the list."""
-    names = list(machine_list)
+    in the list. MACHINE_HIDES (titles/<title>.env): pages the program names that this title's screen leaves out (AC/DC
+    Remastered 0.87 has no Device Enables; PAD-2378)."""
+    hidden = [h.strip() for h in os.environ.get("MACHINE_HIDES", "").split(",")]
+    names = [n for n in machine_list if n not in hidden]
     return names.index(name) if name in names else None
 
 
@@ -231,12 +233,12 @@ def wav(path, hz, secs, chans=1, rate=44100):
         w.writeframes(s.tobytes())
 
 
-def _project(proj, image, version, rel, secs):
+def _project(proj, image, version, rel, secs, chans=1):
     from pinball_decryptor.core import staged_changes as SC
     shutil.rmtree(proj, ignore_errors=True)
     slot = os.path.join(proj, *rel.split("/"))
     os.makedirs(os.path.dirname(slot))
-    wav(slot, 0, secs)                                   # the "extract": the slot unchanged, so mode 1 is stock
+    wav(slot, 0, secs, chans)                              # the "extract": the slot unchanged, so mode 1 is stock
     with open(slot, "rb") as f:
         md5 = hashlib.md5(f.read()).hexdigest()
     with open(os.path.join(proj, ".checksums.md5"), "w", newline="\n") as f:
@@ -247,7 +249,7 @@ def _project(proj, image, version, rel, secs):
     tones = {}
     for m, hz in TONES.items():
         tones[str(m)] = os.path.join(proj, "tone%d.wav" % int(hz))
-        wav(tones[str(m)], hz, secs)
+        wav(tones[str(m)], hz, secs, chans)
     SC.save(proj, {"sound_modes": {"names": MUSIC_NAMES, "slots": {rel: tones}},
                    "editions": {"names": EDITION_NAMES},
                    "service_menu": {"on": ["music_mode", "edition"]}})
@@ -338,11 +340,11 @@ def stage(card, out, port=None):
         cands = s3carriers.candidates(prog_path, image_path)
         say("%d candidate slot(s)" % len(cands))
         got = None
-        for req, sid, idx, secs in cands[:MAX_CANDS]:
+        for req, sid, idx, secs, chans in cands[:MAX_CANDS]:
             rel = "%s/idx%04d.wav" % (main, idx)
             proj, work = os.path.join(out, "proj"), os.path.join(out, "work")
             shutil.rmtree(work, ignore_errors=True)
-            _project(proj, image, version, rel, secs)
+            _project(proj, image, version, rel, secs, chans)
             lines = []
             log = lambda m, *_a, **_k: (lines.append(str(m)), say(m))
             mplan = S3M.plan(proj, reader, work, log=log, real_card=False, sound_ok=(True, ""))

@@ -2134,7 +2134,7 @@ func page_tick() -> void:
 		if not page_holding:
 			page_holding = true
 			page_held_at = now
-		elif now - page_held_at >= PAGE_HOLD:
+		elif now - page_held_at >= PAGE_HOLD and not page_rows().is_empty():      # PAD-2367: game types alone have no row
 			page_show()
 	else:
 		page_holding = false

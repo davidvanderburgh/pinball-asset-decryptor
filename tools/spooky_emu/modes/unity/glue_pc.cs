@@ -531,6 +531,7 @@ public static class Glue {
         int i = G.getCurrentPlayerIndex();
         return i >= 0 && i < G.players.Count ? G.players[i] : null;
     }
+    public static void NoExtra() { var p = Up(); if (p != null) p.extra_balls = 0; }      // PAD-2367
     public static int ExtraBallsLeft() { var p = Up(); return p == null ? 0 : p.extra_balls; }
     public static int ExtraBallsAwarded() { var p = Up(); return p == null ? -1 : p.extra_balls; }
     public static int BallsInPlay() { return HasPlayers() ? G.getBallsInPlay() : -1; }
@@ -548,6 +549,7 @@ public static class Glue {
 #else
     public static int Player() { return HasPlayers() ? Math.Max(0, G.getCurrentPlayer() - 1) : 0; }
     // one count for the game (extraballMode.extraballs): what the player up has to play
+    public static void NoExtra() { var e = G.extraballmode; if (e != null) e.extraballs = 0; }      // PAD-2367
     public static int ExtraBallsLeft() { var e = G.extraballmode; return e == null ? 0 : e.extraballs; }
     public static int ExtraBallsAwarded() { var e = G.extraballmode; return HasPlayers() && e != null ? e.extraballs : -1; }
     public static int BallsInPlay() { return HasPlayers() && G.trough != null ? G.trough.BallsInPlay() : -1; }

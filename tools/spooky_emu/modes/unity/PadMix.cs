@@ -203,7 +203,7 @@ public static class Mix {
     }
 
     static void LaunchTick(PadRuntime r, bool playing) {
-        var go = Asked(r, m => m.Launch);
+        var go = Asked(r, m => m.Launch) ?? Practice.Draining;      // the last ball, its flippers off: nothing keeps it here
         var no = Asked(r, m => m.NoLaunch);
         if (go == null && no == null && !blocked) return;
         float now = PadTime.Now;

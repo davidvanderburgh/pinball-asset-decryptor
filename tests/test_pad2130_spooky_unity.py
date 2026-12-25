@@ -134,8 +134,9 @@ def test_the_settings_page(src):
 def test_the_checker_keys_are_read_with_levels_on_unity(src, monkeypatch):
     """With unity among mkspkmodes.LEVEL_ENGINES, every key the check takes is still one PadModes.cs reads
     (the test_spooky_modes key test, with the level keys let in)."""
-    with open(os.path.join(os.path.dirname(CS), "PadMix.cs"), encoding="utf-8") as f:
-        src += f.read()                    # PAD-2367: the ball's and the sounds' keys
+    for more in ("PadMix.cs", "PadTypes.cs"):       # PAD-2367: the ball's, the sounds' and the game types' keys
+        with open(os.path.join(os.path.dirname(CS), more), encoding="utf-8") as f:
+            src += f.read()
     mk = SM.mk()
     monkeypatch.setattr(mk, "LEVEL_ENGINES", tuple(mk.LEVEL_ENGINES) + ("unity",))
     read = set(re.findall(r'(?:Get\(|SwitchList\(m, |Sound\(m, |Coil\(m, |Lines\(m, )"([a-z_]+)"', src))

@@ -204,6 +204,7 @@ public static class Glue {
     public static string LastBall() { var p = Up(); if (p == null) return null; p.balls_remaining = 1; return "balls left 1"; }
     public static void LastBallUndo() { }
     public static int Player() { return HasPlayers() ? Mode.machine.game.current_player : 0; }
+    public static void NoExtra() { var p = Up(); if (p != null) p.extra_ball = 0; }      // PAD-2367
     public static int ExtraBallsLeft() { var p = Up(); return p == null ? 0 : p.extra_ball; }
     public static int ExtraBallsAwarded() { var p = Up(); return p == null ? -1 : p.extra_ball; }
     public static int BallsInPlay() { return HasPlayers() ? Mode.machine.game.balls_in_play : -1; }

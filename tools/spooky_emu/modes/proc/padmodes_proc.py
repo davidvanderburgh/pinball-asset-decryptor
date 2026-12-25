@@ -2470,7 +2470,7 @@ def _page_class(base):
                 if self.left and self.down.get(self.left) and self.down.get(self.right) and not _in_game(self.game):
                     if self.held_at is None:
                         self.held_at = now
-                    elif now - self.held_at >= PAGE_HOLD:
+                    elif now - self.held_at >= PAGE_HOLD and page_rows():      # PAD-2367: game types alone have no row
                         self.page_open()
                 else:
                     self.held_at = None

@@ -192,6 +192,7 @@ public static class Glue {
     public static void LastBallUndo() { if (bpgWas >= 0) G.balls_per_game = bpgWas; bpgWas = -1; }
     public static int Ball() { return HasPlayers() ? G.ball : 0; }
     public static int Player() { return HasPlayers() ? G.getCurrentPlayerIndex() : 0; }
+    public static void NoExtra() { var p = Up(); if (p != null) p.extra_balls = 0; }      // PAD-2367
     public static int ExtraBallsLeft() { var p = Up(); return p == null ? 0 : p.extra_balls; }
     public static int ExtraBallsAwarded() { var p = Up(); return p == null ? -1 : p.extra_balls; }
     public static int BallsInPlay() { return HasPlayers() && G.trough != null ? G.trough.activeBalls : -1; }

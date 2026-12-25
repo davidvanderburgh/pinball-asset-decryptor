@@ -274,12 +274,14 @@ def test_a_codec_the_container_cannot_hold_is_not_copied():
 
 
 def test_alpha_is_decided_by_the_container_not_the_slot_codec():
-    """Only one encoder per container carries transparency, so an alpha slot
-    keeps exactly the behaviour it had."""
+    """Only one encoder per container carries transparency, but for WebM: a
+    see-through VP8 slot stays VP8 (PAD-2462)."""
     from pinball_decryptor.core.video import _video_codec_args
     vargs, _ = _video_codec_args(".mov", True, "vp8")
     assert "prores_ks" in vargs and "yuva444p10le" in vargs
     vargs, _ = _video_codec_args(".webm", True, "vp8")
+    assert "libvpx" in vargs and "yuva420p" in vargs
+    vargs, _ = _video_codec_args(".webm", True, "vp9")
     assert "libvpx-vp9" in vargs and "yuva420p" in vargs
 
 

@@ -78,6 +78,23 @@ public static class Glue {
     static List<Sw> sw;
     static Dictionary<string, Media.Audio> voices;
 
+    // ---- PAD-2368: the game's own modes, changed (PadStock.cs)
+    static Detour stockScore;
+    static readonly Type[] hitArgs = { typeof(Switch) };
+    public static void StockHooks() {
+        if (PadStock.AnyScores) stockScore = PadStock.Hook(typeof(Mode), "ScorePoints",
+            new[] { typeof(long), typeof(Switch), typeof(int) }, "StockScore");
+        PadStock.OffByHandler("SwitchHit", hitArgs, "StockHit");
+    }
+    static long StockScore(Mode self, long points, Switch s, int digits) {
+        long to = PadStock.Award(self.GetType().Name, points), r = 0;
+        stockScore.Call(() => r = self.ScorePoints(to, s, digits));
+        return r;
+    }
+    static void StockHit(Mode self, Switch s) {
+        PadStock.Dispatch(self, "SwitchHit", hitArgs, s == null ? null : SwitchName((int)s.number), () => self.SwitchHit(s));
+    }
+
     public static bool Ready() { return Machine.modes_loaded; }
 
     public static bool Ensure(PadRuntime r) {

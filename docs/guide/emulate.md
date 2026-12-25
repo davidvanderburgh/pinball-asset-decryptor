@@ -168,6 +168,7 @@ every insert lit live and every switch clickable.
 - **Cabinet lights** (left of the playfield): the topper, the speaker
   lights and the expression-lighting blades, lit live. Untick **Expression
   lights** in the CABINET LIGHTS box to hide them.
+- **LEDs or Bulbs:** LEDs switch at once, and Bulbs warm up and fade out. Your pick is kept for each game, and Chicago Gaming remakes start on Bulbs.
 - **Insert colors:** an RGB insert shows the color the game gives it. A
   single-color insert is drawn white; set its color in the INSERT COLORS
   box.
@@ -176,6 +177,31 @@ every insert lit live and every switch clickable.
 - **Pause** (the Pause key or F9, in either window) freezes the whole game,
   video and sound too. The next press carries on from that frame.
 - **Stop emulator** (bottom left, outlined red) stops the run as the tab's Stop does. Closing the playfield window stops it too.
+
+### Play with a game controller
+
+Plug in a controller, or turn on a Bluetooth one, and start the emulator. The **Game controller** card says when
+it is found. It works whichever window is in front.
+
+| On the controller | In the game |
+|---|---|
+| Triggers or bumpers | Flippers |
+| A (Cross) | Launch the ball |
+| X (Square) | Action button |
+| Start (Options) | Start |
+| Back (Share) | Insert coin |
+| D-pad left, right | Left and right slingshot |
+| D-pad up | Pop bumper |
+| D-pad down | Drain the ball |
+
+**Change buttons…** opens the list. Pick what each button does, from every shot the running title has. A button's row
+lights while you hold it. **Reset buttons** puts them all back.
+
+The controller rumbles when a flipper, slingshot, pop bumper or other coil fires, and while the shaker motor runs.
+Untick **Rumble** to stop that. On Windows only Xbox controllers, and ones that act as one, can rumble. Others play
+without it.
+
+This works on Stern Spike 2, on Windows and Linux.
 
 ### Replay a machine game
 
@@ -252,6 +278,9 @@ black, so restarting WSL won't help.
 
 - The game runs in a container (Docker Desktop, OrbStack, Rancher Desktop,
   Colima or Podman). Nothing has to be added to Docker's file sharing.
+- The first Start downloads the container (about 570 MB for Stern, 320 MB for
+  Spooky). It happens once, and an app update downloads only the parts that
+  changed. If the download doesn't work, it is built on your Mac instead.
 - The picture opens in macOS **Screen Sharing** once the game is up (VNC
   password `pinball`). Click a window there to give it the keyboard.
 - Sound plays through `ffplay`, part of the ffmpeg the app already needs.

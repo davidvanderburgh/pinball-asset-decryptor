@@ -90,6 +90,8 @@ html.bp-1100 .net-cards { grid-template-columns: 1fr; }
 .mh-list { height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px;
   font-size: 12.5px; }
 .mh-ev { display: flex; gap: 10px; padding: 1px 0; white-space: nowrap; }
+.mh-ev.came { animation: mh-came var(--dur-slow) var(--ease-out); }
+@keyframes mh-came { from { opacity: 0; transform: translateX(-14px); background-color: var(--accent-soft); margin-top: -1.45em; } }
 .mh-ev .mh-k { width: 52px; color: var(--ink-3); }
 .mh-ev .mh-n { min-width: 150px; font-weight: 600; }
 .mh-ev.k-coil .mh-k { color: #d9822b; }
@@ -103,8 +105,11 @@ html.bp-1100 .net-cards { grid-template-columns: 1fr; }
 .mh-pf { position: relative; flex: none; border-radius: 6px; overflow: hidden; background: #000; }
 .mh-pf img { display: block; opacity: .6; }
 .mh-dot { position: absolute; width: 11px; height: 11px; margin: -6px 0 0 -6px; border-radius: 50%;
-  background: #2b6cb0; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .6); }
-.mh-dot.on { background: #ffd23f; border-color: #fff; box-shadow: 0 0 8px #ffd23f; }
+  background: #2b6cb0; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .6);
+  transition: background-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.mh-dot.on { background: #ffd23f; border-color: #fff; box-shadow: 0 0 8px #ffd23f; transition-duration: 0s, 0s, var(--dur-fast);
+  animation: mh-made var(--dur-slow) var(--ease-out); }
+@keyframes mh-made { from { box-shadow: 0 0 0 7px rgba(255, 210, 63, .6); } }
 .mh-dot.hot { outline: 2px solid #ff6b3d; outline-offset: 1px; }
 .mh-dot.hl { transform: scale(1.8); }
 .mh-table-wrap { flex: 1; min-width: 260px; max-height: 560px; overflow: auto; }
@@ -112,10 +117,12 @@ html.bp-1100 .net-cards { grid-template-columns: 1fr; }
 .mh-table th { text-align: left; position: sticky; top: 0; background: var(--bg); border-bottom: 1px solid var(--line); }
 .mh-table td, .mh-table th { padding: 2px 6px; }
 .mh-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.mh-table tr.hot td { background: color-mix(in srgb, #ff6b3d 18%, transparent); }
+.mh-table td { transition: background-color calc(var(--dur-slow) * 2) var(--ease-out); }
+.mh-table tr.hot td { transition-duration: var(--dur-fast); background: color-mix(in srgb, #ff6b3d 18%, transparent); }
 .mh-boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; margin-bottom: 6px; }
 .mh-board { display: flex; flex-direction: column; font-size: 12px; padding: 6px 8px; border-radius: 6px;
-  border: 1px solid var(--line); border-left: 4px solid var(--ok, #3a9d5d); }
+  border: 1px solid var(--line); border-left: 4px solid var(--ok, #3a9d5d);
+  transition: border-color var(--dur-slow) var(--ease-out); }
 .mh-board.bad { border-left-color: var(--err, #d0473f); }
 .mh-sparks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-bottom: 6px; }
 .mh-spark { display: flex; flex-direction: column; gap: 2px; }
@@ -272,3 +279,19 @@ html.bp-1100 .tl-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .lg-table td:nth-child(n+3), .lg-table th:nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
 .lg-table td:nth-child(2) { width: 60%; overflow-wrap: anywhere; }
 .lg-link { overflow-wrap: anywhere; font-size: 16px; }
+
+/* PAD-2465: Room lights: the lights on the list, and a row for what each moment of a game does to them */
+.rl-light { display: flex; flex-direction: column; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+.rl-ha { display: flex; flex-direction: column; gap: 6px; }
+.rl-add { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
+.rl-add .net-oc-row { align-items: flex-end; }
+.rl-add .net-oc-row:first-child { align-items: center; }
+.rl-looks { display: flex; flex-direction: column; }
+.rl-look { display: grid; grid-template-columns: minmax(6rem, 1.2fr) 7.6rem minmax(5.4rem, 1.3fr) 34px max-content; align-items: center;
+  gap: 10px; min-height: 44px; border-bottom: 1px solid var(--line); }
+.rl-level { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rl-level input { flex: 1; min-width: 0; }
+.rl-level span { min-width: 3.2em; text-align: right; }
+.rl-back, .rl-none { grid-column: 2 / -1; }
+html.bp-760 .rl-look { grid-template-columns: 1fr 7.6rem 34px 4rem; padding: 8px 0; }
+html.bp-760 .rl-look .rl-level { grid-column: 1 / -1; grid-row: 2; }

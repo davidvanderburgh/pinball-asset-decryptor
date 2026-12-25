@@ -72,6 +72,18 @@ public static class Glue {
 
     static ed G { get { return switches.game; } }
 
+    // ---- PAD-2368: the game's own modes, changed (PadStock.cs)
+    static Detour stockScore;
+    public static void StockHooks() {
+        if (PadStock.AnyScores) stockScore = PadStock.Hook(typeof(ed), "addScore", new[] { typeof(int), typeof(bool) }, "StockScore");
+        PadStock.OffByMethod();
+    }
+    static long StockScore(ed self, int amount, bool applyMux) {
+        int to = PadStock.AwardInt(PadStock.Caller(), amount); long r = 0;
+        stockScore.Call(() => r = self.addScore(to, applyMux));
+        return r;
+    }
+
     public static bool Ready() { return G != null && G.modes != null && G.modes.Count > 0 && loaderCheck.loadProgress >= 10; }
 
     public static bool Ensure(PadRuntime r) {

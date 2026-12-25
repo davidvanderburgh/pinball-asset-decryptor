@@ -4,11 +4,11 @@
   "picture": [202, 443],
   "px_per_inch": 9.975,
   "flippers": {
-    "left": {"pivot": [60.6, 350.0], "tip": [82.6, 361.7], "up": [82.6, 338.2], "button": "switch_left_flipper_button"},
-    "right": {"pivot": [141.4, 350.0], "tip": [119.4, 361.7], "up": [119.4, 338.2], "button": "switch_right_flipper_button"}
+    "left": {"pivot": [63.6, 359.5], "tip": [82.4, 371.5], "up": [84.0, 350.5], "button": "switch_left_flipper_button"},
+    "right": {"pivot": [125.4, 359.5], "tip": [106.6, 371.5], "up": [105.0, 350.5], "button": "switch_right_flipper_button"}
   },
   "places": {
-    "drain": [101.0, 380.0],
+    "drain": [94.5, 387.5],
     "trough": [168.0, 381.0],
     "lane": [183.0, 380.0],
     "lane_top": [183.0, 44.3]
@@ -18,7 +18,7 @@
     "v": 40
   },
   "plunge": {
-    "path": ["@lane", "@lane_top", [125.2, 13.3], [76.8, 17.7], [96.0, 199.3], [48.6, 325.1]],
+    "path": ["@lane", "@lane_top", [125.2, 13.3], [76.8, 17.7], [89.5, 199.3], [51.6, 334.6]],
     "v": 110,
     "to": "left"
   },
@@ -27,9 +27,9 @@
   },
   "routes": {
     "captive_ball": {"from": "left", "v": 70, "path": ["switch_captive_ball"], "to": "back"},
-    "left_loop": {"from": "right", "v": 88, "path": [{"at": "switch_left_loop", "lift": 6.0, "v": 40.0}, [48.6, 325.1]], "to": "left"},
-    "right_orbit": {"from": "left", "v": 80, "path": ["switch_right_orbit", [19.0, 75.0], [48.6, 325.1]], "to": "left"},
-    "top_left_scoop": {"from": "right", "v": 70, "path": [{"at": "switch_top_left_scoop", "hold": {"max_s": 3}}, [48.6, 325.1]], "to": "left"},
-    "top_right_scoop": {"from": "left", "v": 70, "path": [{"at": "switch_top_right_scoop", "hold": {"max_s": 3}}, [153.4, 325.1]], "to": "right"}
+    "left_loop": {"from": "right", "v": 88, "path": [{"at": "switch_left_loop", "lift": 6.0, "v": 40.0}, [51.6, 334.6]], "to": "left"},
+    "right_orbit": {"from": "left", "v": 80, "path": ["switch_right_orbit", [19.0, 75.0], [51.6, 334.6]], "to": "left"},
+    "top_left_scoop": {"from": "right", "v": 70, "path": [{"at": "switch_top_left_scoop", "hold": {"until": "coil_top_left_scoop", "max_s": 12}}, [51.6, 334.6]], "to": "left"},
+    "top_right_scoop": {"from": "left", "v": 70, "path": [{"at": "switch_top_right_scoop", "hold": {"until": "coil_top_right_scoop", "max_s": 12}}, [137.4, 334.6]], "to": "right"}
   }
 }

@@ -1,0 +1,15 @@
+# Axe Storm - a starter mode: the spinner starts it, the three targets score it
+name = Axe Storm
+title = AXE STORM
+start = spinner
+shots = bloodtarget LeftRampStandup CenterRampStandup
+points = 25000
+seconds = 20
+complete = 3
+complete_points = 250000
+sound_start = DSGN_Thunder_Large-EndOfGame
+sound_shot = hitmonster1
+sound_complete = superjackpot
+font_title = butchsundance100
+font_value = bebas180
+font_timer = bebas80

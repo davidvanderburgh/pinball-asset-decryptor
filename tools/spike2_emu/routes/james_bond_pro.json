@@ -4,12 +4,12 @@
   "picture": [459, 998],
   "px_per_inch": 22.667,
   "flippers": {
-    "right": {"pivot": [281.0, 813.0], "tip": [231.0, 839.6], "up": [231.0, 786.4], "button": "switch_right_flipper_button"},
-    "left": {"pivot": [141.0, 813.0], "tip": [191.0, 839.6], "up": [191.0, 786.4], "button": "switch_left_flipper_button"},
-    "upper_left": {"pivot": [56.7, 430.3], "tip": [71.0, 483.7], "up": [108.6, 449.2], "button": "switch_up_left_flipper_button"}
+    "right": {"pivot": [280.3, 812.7], "tip": [237.8, 842.4], "up": [231.9, 794.1], "button": "switch_right_flipper_button"},
+    "left": {"pivot": [140.0, 812.7], "tip": [182.5, 842.3], "up": [188.3, 794.0], "button": "switch_left_flipper_button"},
+    "upper_left": {"pivot": [59.1, 431.7], "tip": [71.7, 482.1], "up": [107.6, 450.3], "button": "switch_up_left_flipper_button"}
   },
   "places": {
-    "drain": [211.0, 881.2],
+    "drain": [210.2, 878.7],
     "trough": [377.0, 854.0],
     "lane": [416.0, 859.0],
     "lane_top": [416.0, 99.8]
@@ -19,7 +19,7 @@
     "v": 40
   },
   "plunge": {
-    "path": ["@lane", "@lane_top", [284.6, 29.9], [174.4, 39.9], [199.7, 449.1], [113.8, 756.3]],
+    "path": ["@lane", "@lane_top", [284.6, 29.9], [174.4, 39.9], [198.8, 449.1], [112.8, 756.0]],
     "v": 110,
     "to": "left"
   },
@@ -27,12 +27,12 @@
     "path": ["@drain", "@trough"]
   },
   "routes": {
-    "back_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_back_ramp_opto", "lift": 6.0, "v": 40.0}, [308.2, 756.3]], "to": "right"},
-    "left_orbit": {"from": "right", "v": 80, "path": ["switch_left_orbit", [416.0, 169.0], [308.2, 756.3]], "to": "right"},
-    "right_orbit": {"from": "left", "v": 80, "path": ["switch_right_orbit", [46.0, 193.0], [113.8, 756.3]], "to": "left"},
-    "right_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_right_ramp_enter_opto", "lift": 1.0}, {"at": "switch_right_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [308.2, 756.3]], "to": "right"},
-    "right_vuk": {"from": "left", "v": 70, "path": [{"at": "switch_right_vuk_opto", "hold": {"until": "coil_right_vuk", "max_s": 12}}, [308.2, 756.3]], "to": "right"},
-    "side_loop": {"from": "left", "v": 88, "path": [{"at": "switch_side_loop", "lift": 6.0, "v": 40.0}, [308.2, 756.3]], "to": "right"},
-    "side_ramp_target": {"from": "left", "v": 88, "path": [{"at": "switch_side_ramp_target", "lift": 6.0, "v": 40.0}, [308.2, 756.3]], "to": "right"}
+    "back_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_back_ramp_opto", "lift": 6.0, "v": 40.0}, [307.5, 756.0]], "to": "right"},
+    "left_orbit": {"from": "right", "v": 80, "path": ["switch_left_orbit", [416.0, 169.0], [307.5, 756.0]], "to": "right"},
+    "right_orbit": {"from": "left", "v": 80, "path": ["switch_right_orbit", [46.0, 193.0], [112.8, 756.0]], "to": "left"},
+    "right_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_right_ramp_enter_opto", "lift": 1.0}, {"at": "switch_right_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [307.5, 756.0]], "to": "right"},
+    "right_vuk": {"from": "left", "v": 70, "path": [{"at": "switch_right_vuk_opto", "hold": {"until": "coil_right_vuk", "max_s": 12}}, [307.5, 756.0]], "to": "right"},
+    "side_loop": {"from": "left", "v": 88, "path": [{"at": "switch_side_loop", "lift": 6.0, "v": 40.0}, [307.5, 756.0]], "to": "right"},
+    "side_ramp_target": {"from": "left", "v": 88, "path": [{"at": "switch_side_ramp_target", "lift": 6.0, "v": 40.0}, [307.5, 756.0]], "to": "right"}
   }
 }

@@ -1,0 +1,15 @@
+# Grill Rush - a starter mode: the left spinner starts it, the three pops score it
+name = Grill Rush
+title = GRILL RUSH
+start = leftSpinner
+shots = leftPop rightPop bottomPop
+points = 25000
+seconds = 20
+complete = 3
+complete_points = 250000
+sound_start = sfxCrowdCheer1
+sound_shot = sfxRecipeFlames
+sound_complete = sfxCrowdCheer4
+font_title = big_shoulders_black
+font_value = bebas
+font_timer = big_shoulders_bold

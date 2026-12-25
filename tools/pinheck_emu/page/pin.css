@@ -82,3 +82,17 @@ kbd { font: 500 10.5px var(--mono); color: var(--ink-3); border: 1px solid var(-
 .servo .bar { height: 8px; border-radius: 4px; background: var(--bg-2); border: 1px solid var(--line); position: relative; }
 .servo .bar i { position: absolute; top: -3px; width: 4px; height: 12px; border-radius: 2px; background: var(--accent); left: calc(var(--pos, 0) * (100% - 4px)); }
 .servo .v { text-align: right; }
+
+/* PAD-2474: lamps and lighting strings are bulbs here, warming quicker than they cool; a switch lets go softly.
+   Registered, so the level itself fades and the glow with it. */
+@property --on { syntax: "<number>"; inherits: true; initial-value: 0; }
+.lamp { transition: --on 220ms ease-out; }
+.sw { transition: background-color 160ms ease-out, border-color 160ms ease-out; }
+.sw.closed { transition-duration: 0s; }
+.rgb { transition: background-color 120ms ease-out, box-shadow 120ms ease-out; }
+.servo .bar i { transition: left 220ms linear; }
+
+/* PAD-2474: nothing moves for a computer set to reduce motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+}

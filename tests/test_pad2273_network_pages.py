@@ -36,7 +36,7 @@ def godzilla(tmp_path):
 
 
 @pytest.mark.parametrize("mfr,pages", [
-    ("stern", ["feed", "wifi", "remote", "screen", "phone", "league", "care"]),
+    ("stern", ["feed", "lights", "wifi", "remote", "screen", "phone", "league", "care"]),
     ("jjp", ["remote", "phone", "league", "care"]), ("spooky", ["remote", "phone", "league", "care"]), ("bof", ["remote", "phone", "league", "care"]),
     ("pb", ["remote", "phone", "league", "care"]), ("ap", ["remote", "phone", "league", "care"]), ("dp", ["remote", "phone", "league", "care"]),
     ("cgc", ["remote", "phone", "league", "care"]), ("williams", [])])
@@ -46,7 +46,7 @@ def test_each_maker_lists_the_pages_it_has(tmp_path, mfr, pages):
         w.drain()
         assert _keys(w) == pages
         assert (w.state("network")["offered"] is not False) == ("remote" in pages)
-        for key in ("feed", "wifi", "remote", "screen", "phone", "league", "care", "nothing"):
+        for key in ("feed", "lights", "wifi", "remote", "screen", "phone", "league", "care", "nothing"):
             w.call("network.open_sub", key)             # one that is not there opens the tab's own page
             assert w.state("network")["sub"] == (key if key in pages else "")
 
@@ -55,13 +55,13 @@ def test_a_spike_3_card_has_no_card_settings(tmp_path):
     with web_app(tmp_path, mfr="stern", era="spike3") as w:
         w.call("network.open_sub", "")
         w.drain()
-        assert [k for k in _keys(w) if k != "feed"] == ["remote", "screen", "phone", "league", "care"]
+        assert [k for k in _keys(w) if k not in ("feed", "lights")] == ["remote", "screen", "phone", "league", "care"]
 
 
 def test_a_dot_follows_its_option(godzilla):
     w = godzilla
-    assert _keys(w) == ["feed", "wifi", "remote", "screen", "phone", "league", "care"]
-    assert [x.get("on") for x in w.state("network")["subs"]] == [False, False, False, False, False, False, None]
+    assert _keys(w) == ["feed", "lights", "wifi", "remote", "screen", "phone", "league", "care"]
+    assert [x.get("on") for x in w.state("network")["subs"]] == [False, False, False, False, False, False, False, None]
     assert _row(w, "screen")["what"] == "Remote buttons"        # "Off" alone would read as the screen's
     w.call("modes.set_score_feed", True, "http://192.168.1.20:8080/scores")
     assert _row(w, "feed")["on"] is True and _row(w, "feed")["note"] == "Write puts it on the card"

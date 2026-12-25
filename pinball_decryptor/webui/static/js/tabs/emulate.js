@@ -9,6 +9,7 @@ import { useNs } from "../core/store.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 import { SeeInGame } from "./emulate_jjp_shared.js";
 import { BootCard } from "../core/bootsteps.js";
+import { GamepadCard } from "../core/gamepad_card.js";
 
 export const css = true;
 
@@ -558,6 +559,7 @@ export default function EmulateTab() {
         <${BootCard} boot=${s.boot} />
         <${Status} s=${s} />
         <${WindowsCard} s=${s} />
+        <${GamepadCard} ns="emulate" s=${s} />
         <${StartMode} s=${s} />
         <${GameDisplay} s=${s} />
       </div>

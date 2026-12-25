@@ -164,7 +164,7 @@ function CopyPaste({ p, update, mode, name }) {
   };
   return html`<${Button} size="xs" icon="copy" onClick=${copy}
       title=${`Copy every number of this profile (${SHORT[mode]}), its color ranges and curves too, to paste into another profile`}>Copy<//>
-    <${Button} size="xs" disabled=${!clip} onClick=${() => clip && update(JSON.parse(JSON.stringify(clip.values)))}
+    <${Button} size="xs" disabled=${!clip} onClick=${() => clip && update(JSON.parse(JSON.stringify(clip.values)), { glide: true })}
       title=${clip ? `Paste ${clip.from} into this profile (${SHORT[mode]}). Its name stays.`
         : "Copy a profile first"}>Paste<//>`;
 }
@@ -466,7 +466,7 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
   const h = HOSTS[host] || HOSTS.scenes;
   const lookState = useNs(h.lookNs || "color");
   const look = h.lookNs ? lookState.look : null;
-  const [p, update, setMode, flush] = useProfile(s, SEND_MS);
+  const [p, update, setMode, flush, shown] = useProfile(s, SEND_MS);
   const [width, setWidth] = useState(loadWidth);
   const barRef = useRef(null);
   // what the bar shows is read again from the project as it opens
@@ -538,9 +538,9 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
           <p class="small muted cpd-words">Changes this theme's videos only. Pictures and text keep their own colors.</p>
           ${theme.on ? null : html`<p class="small cpd-words">This look is switched off, so the videos play as they are. Tick Video look on the theme to use it.</p>`}
           ${tools}
-          <${Controls} s=${s} p=${p} update=${update} />
-          <${Ranges} s=${s} p=${p} update=${update} />
-          <${CurveEditor} s=${s} p=${p} update=${update} />`
+          <${Controls} s=${s} p=${p} shown=${shown} update=${update} />
+          <${Ranges} s=${s} p=${p} shown=${shown} update=${update} />
+          <${CurveEditor} s=${s} p=${p} shown=${shown} update=${update} />`
         : html`<p class="small cpd-words cpd-pick-theme">${theme.n > 0 ? "Opening the look…"
           : "Press Edit look on a theme to change the colors of its videos."}</p>`}
       </div>` : html`<div class="cpd-body" role="tabpanel">
@@ -556,9 +556,9 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
         ${s.per_file && mode === "assets" ? html`<${WhichFilesNotes} s=${s} />
           <${SelectedCount} picked=${picked} file=${s.file} />` : null}
         ${s.try_note ? html`<div class="small muted">${s.try_note}</div>` : null}
-        <${Controls} s=${s} p=${p} update=${update} />
-        <${Ranges} s=${s} p=${p} update=${update} />
-        <${CurveEditor} s=${s} p=${p} update=${update} />
+        <${Controls} s=${s} p=${p} shown=${shown} update=${update} />
+        <${Ranges} s=${s} p=${p} shown=${shown} update=${update} />
+        <${CurveEditor} s=${s} p=${p} shown=${shown} update=${update} />
       </div>`}
     </aside></div>
   </div>`;

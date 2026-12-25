@@ -1,0 +1,23 @@
+/* PAD-2462: the "Cut out the subject" window (js/tabs/cutout.js) */
+.co-body { gap: 12px; }
+.co-edit { display: flex; flex-direction: column; gap: 12px; }
+.co-busy { opacity: .6; pointer-events: none; }
+.co-bar { gap: 12px; flex-wrap: wrap; align-items: center; min-height: 32px; }
+.co-size { gap: 8px; align-items: center; }
+.co-size.off { opacity: .45; }
+.co-size input { width: 130px; }
+.co-zoom { min-width: 34px; text-align: center; }
+.co-color { width: 38px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+.co-stage { height: min(56vh, 620px); overflow: auto; display: flex; background: var(--panel-2); border-radius: 6px; scrollbar-gutter: auto; }
+.co-pic { position: relative; flex: 0 0 auto; margin: auto; overflow: hidden; }
+.co-pic.clear { background: repeating-conic-gradient(#8a8d94 0 25%, #6f727a 0 50%) 0 0 / 18px 18px; }
+.co-pic canvas, .co-pic img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; -webkit-user-drag: none; }
+.co-pic.big canvas, .co-pic.big img { image-rendering: pixelated; }
+.co-ghost { opacity: .3; }
+.co-pic .co-cover { position: absolute; inset: 0; border-radius: 0; }
+.co-brush { position: absolute; inset: 0; cursor: none; touch-action: none; overflow: hidden; }
+.co-ring { position: absolute; transform: translate(-50%, -50%); border: 2px solid #fff; border-radius: 50%; opacity: 0;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(0, 0, 0, .7); pointer-events: none; box-sizing: border-box; }
+.co-ring.keep { border-color: var(--ok); }
+.co-ring.remove { border-color: var(--err); }
+.co-wait { position: absolute; inset: 0; display: grid; place-items: center; }

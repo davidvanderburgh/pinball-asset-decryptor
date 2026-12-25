@@ -150,6 +150,7 @@ if [ -e "$S1_WORK/game/game" ]; then
         rm -rf "$S1_WORK/game/padvm"
         [ -d "$S1_PAD_OVERLAY/padvm" ] && cp -r "$S1_PAD_OVERLAY/padvm" "$S1_WORK/game/padvm" \
             && chmod -R a+rwX "$S1_WORK/game/padvm"
+        export S1_NO_MENU=1         # a multi-boot card: these modes are the first version's, played straight away
         log "Playing the game program with your custom modes."
     elif [ -f "$S1_WORK/game/game.stock" ]; then
         cp "$S1_WORK/game/game.stock" "$S1_WORK/game/game"; chmod 755 "$S1_WORK/game/game"
@@ -162,6 +163,11 @@ fi
 #     Patch the extracted game to report a valid 60 Hz (idempotent; see s1patch.py).
 if [ -e "$S1_WORK/game/game" ]; then
     log "Game patches: $(python3 "$HERE/s1patch.py" "$S1_WORK/game/$(cat "$S1_WORK/game/.game_exe" 2>/dev/null || echo game)" 2>&1)"
+    # a multi-boot card's menu program and other versions are programs too (PAD-2514)
+    _boot="$(dirname "$(readlink -f "$S1_WORK/game")")/pad_boot"
+    for _g in "$_boot/game" "$_boot"/files/*/game; do
+        [ -f "$_g" ] && log "Game patches (${_g#"$_boot/"}): $(python3 "$HERE/s1patch.py" "$_g" 2>&1 | tr '\n' ' ')"
+    done
     # switch names for the viewer's matrix window: the title's own (node,index)
     # -> name map.  The switch window reads this over the UNC path, labels and
     # lays out its rows from it, binds the play keys through it, and the ball

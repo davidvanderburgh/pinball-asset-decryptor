@@ -38,6 +38,14 @@ state only.
 | a clip | 248 s (PC loaded) | not measured |
 | a sound made longer, its bank encoded again | 299 s (PC loaded, 86 s encoding) | not measured |
 | a mode taken out | 483 s (PC loaded, 252 s encoding) | 284 s (encodes already cached) |
+| a mode taken out, after PAD-2459 | 72 s and 113 s (an unchanged build: 56 to 88 s) | not measured |
+
+PAD-2459 (25 modes, 35 sound banks, two different modes taken out): 137 s and 562 s
+before, 72 s and 113 s after. The removed mode's sounds stay in the banks it shared, where
+nothing asks for them, so no bank is encoded again. They go the next time that bank changes
+for another reason. The first removal after updating PAD is still slow once: the project's
+saved plan does not say yet what each bank was made of. Spike 3 has no shared banks and no
+encoding: 14 s with a mode out, 14 to 17 s unchanged (the steps before the card copy).
 
 So one changed sound went from 258 s or more to 120 s. Most of that is the
 system partition change, which a whole build gains too; the update itself saves

@@ -133,6 +133,10 @@ select.sel { height: 28px; border-radius: 6px; border: 1px solid var(--line-2); 
 .pf-look .btn.on { color: var(--ink); border-color: var(--ink-3); position: relative; }
 /* PAD-668: the Real LEDs / All RGB switch, top left */
 .pf-look.pf-inslook { right: auto; left: 6px; }
+/* PAD-2474: the LEDs / Bulbs switch: top left too, or under that one, or over the LED grid */
+.pf-look.pf-lamplook { right: auto; left: 6px; }
+.pf-look.pf-lamplook.low { top: 32px; }
+.pf-grid .pf-lamplook { position: static; margin-bottom: 8px; break-inside: avoid; }
 
 /* the trough, when it is the control (no key panel) */
 .pf-trough { display: inline-flex; align-items: center; gap: 8px; padding: 5px 8px 3px; background: rgba(16,16,16,.92); border: 1px solid #3a3a3a; border-radius: 6px; }
@@ -155,6 +159,9 @@ select.sel { height: 28px; border-radius: 6px; border: 1px solid var(--line-2); 
 .pf-grid .hdr { font: 600 12px var(--mono); color: var(--key); height: 18px; }
 .pf-grid .cells { display: grid; grid-template-columns: repeat(8, 12px); gap: 4px; }
 .pf-grid .c { width: 12px; height: 12px; border: 1px solid #333; background: var(--field); }
+/* as bulbs: a cell cools slower than it warms (pf.js PF_COOL, PF_WARM) */
+.pf-grid.bulbs .c { transition: background-color calc(var(--dur) * 2) var(--ease-out), border-color calc(var(--dur) * 2) var(--ease-out); }
+.pf-grid.bulbs .c.lit { transition-duration: var(--dur-fast); }
 .pf-grid .shape { position: relative; margin-bottom: 4px; }
 .pf-grid .shape .c { position: absolute; }
 .pf-grid .shape.ring .c { border-radius: 50%; }
@@ -167,6 +174,7 @@ select.sel { height: 28px; border-radius: 6px; border: 1px solid var(--line-2); 
 .pf-rows .r.held { color: #ffd400; }
 .pf-rows .r.rip { color: #ff9500; }
 .pf-rows .d { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 6px; }
+.pf-rows .d, .kp-row .d { transition: background-color var(--dur-fast) var(--ease-out); }
 .pf-rows .d.on { background: #00c853; }
 
 /* ---------------------------------------------------------------- waiting */

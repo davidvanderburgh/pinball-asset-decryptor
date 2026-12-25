@@ -28,14 +28,20 @@
 # preloads a card's own mods (PAD-1676: a video mode; ramdump.so).  The build's
 # own pad_mods/*.so are loaded as its launch.sh would, and PAD_MODS=<folder>
 # adds that folder's *.so (Try it), in place of the card's of the same name.
+# A multi-boot card (PAD-2514: pad_boot beside the game's folder) goes through its
+# own start.sh, as at power-up: the menu, then the version chosen.  It is ready
+# once the menu is up; the rest is then waited for in the background
+# (--after-menu).  CGC_NO_MENU=1, or a Try it (PAD_MODS), plays the first version
+# at once, on settings of its own.
 # Switches: sw.py.  Picture: shot.sh.  Stop: killgame.sh.
 set -u
 . "$(dirname "$0")/cgcpath.sh"
-BUILD= VISIBLE=0 AUDIO=0
+BUILD= VISIBLE=0 AUDIO=0 AFTER_MENU=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --visible) VISIBLE=1 ;;
         --audio) AUDIO=1 ;;
+        --after-menu) AFTER_MENU=1 ;;
         -*) echo "run_game.sh: unknown option $1" >&2; exit 2 ;;
         *) BUILD=$1 ;;
     esac
@@ -56,21 +62,41 @@ TITLE=$(cat "$BUILD/.pad_title")
 PROG=$(cat "$BUILD/.pad_program")
 case "$PROG" in emumm|pin) ;; *) echo "run_game.sh: $TITLE runs $PROG, which this rig does not drive" >&2; exit 4 ;; esac
 
+MULTI=0
+[ -f "$BUILD/pad_boot/start.sh" ] && [ "${CGC_NO_MENU:-0}" != 1 ] && [ -z "${PAD_MODS:-}" ] && MULTI=1
+G=$CGC_RIG/home/$PROG
+NV=$CGC_ROOT/nv$CGC_SLOT/$TITLE
+[ $MULTI = 1 ] && NV=$CGC_ROOT/nv$CGC_SLOT/$(basename "$BUILD").multi
+NAME=${PAD_TITLE:-$(python3 "$CGC_TOOLS/cgctitles.py" get "$TITLE" title)}
+if [ $AFTER_MENU = 0 ]; then            # ---- to the end of the launch
+
 bash "$CGC_TOOLS/killgame.sh" >/dev/null 2>&1
 
 rm -rf "$CGC_RIG"
-G=$CGC_RIG/home/$PROG
 mkdir -p "$CGC_RIG/home" "$CGC_RIG/tmp"
 cp -al "$(realpath "$BUILD/$PROG")" "$G"
-NV=$CGC_ROOT/nv$CGC_SLOT/$TITLE
 [ "${CGC_FRESH:-0}" = 1 ] && rm -rf "$NV"
 mkdir -p "$NV"
-FRESH=0; [ -f "$NV/.attract" ] || FRESH=1
-for f in samadj.bin host_clock_offset.bin; do
-    [ -f "$NV/$f" ] || { [ -f "$G/$f" ] && cp "$G/$f" "$NV/$f"; }
-    rm -f "$G/$f"
-    [ -f "$NV/$f" ] && ln -s "$NV/$f" "$G/$f"
-done
+keep_files() {      # <game folder> <kept folder>
+    local f
+    mkdir -p "$2"
+    for f in samadj.bin host_clock_offset.bin; do
+        [ -f "$2/$f" ] || { [ -f "$1/$f" ] && cp "$1/$f" "$2/$f"; }
+        rm -f "$1/$f"
+        [ -f "$2/$f" ] && ln -s "$2/$f" "$1/$f"
+    done
+}
+keep_files "$G" "$NV"
+if [ $MULTI = 1 ]; then
+    B=$CGC_RIG/home/pad_boot
+    cp -al "$(realpath "$BUILD/pad_boot")" "$B"
+    mkdir -p "$NV/pad_boot_nv"
+    rm -rf "$B/nv"                      # a built card has an empty one
+    ln -s "$NV/pad_boot_nv" "$B/nv"
+    for v in "$B"/*/"$PROG"; do
+        [ -f "$v" ] && v=$(dirname "$v") && keep_files "$v" "$NV/$(basename "$v")"
+    done
+fi
 # The ROM's switch / coil names and the ball model, from this checkout's
 # tables (prepare.sh's copies in the build are what the card was checked with)
 ROM=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import cgctitles; print(cgctitles.find_rom(sys.argv[2]) or "")'     "$CGC_TOOLS" "$G")
@@ -88,18 +114,37 @@ mkfifo "$CGC_RIG/ctl"
 # card's own launch.sh (Cactus Canyon: service.sh) puts in LD_PRELOAD
 mkdir "$CGC_RIG/mods"
 for f in "${PAD_MODS:-/nonexistent}"/*.so; do [ -f "$f" ] && cp "$f" "$CGC_RIG/mods/"; done
-for m in $(cat "$G/launch.sh" "$G/service.sh" 2>/dev/null | grep LD_PRELOAD |
-           grep -o 'pad_mods/[A-Za-z0-9_.-]*\.so' | sort -u); do
-    [ -f "$G/$m" ] && [ ! -f "$CGC_RIG/mods/${m#pad_mods/}" ] && cp "$G/$m" "$CGC_RIG/mods/"
-done
-for f in "$CGC_RIG/mods"/*.so; do
-    [ -f "$f" ] && CGC_PRELOAD="$f${CGC_PRELOAD:+:$CGC_PRELOAD}"
-done
+card_mods() {       # <game folder> <where to>
+    local m
+    mkdir -p "$2"
+    for m in $(cat "$1/launch.sh" "$1/service.sh" 2>/dev/null | grep LD_PRELOAD |
+               grep -o 'pad_mods/[A-Za-z0-9_.-]*\.so' | sort -u); do
+        [ -f "$1/$m" ] && [ ! -f "$2/${m#pad_mods/}" ] && cp "$1/$m" "$2/"
+    done
+}
+preload_of() {      # <folder of libraries>: the LD_PRELOAD with them in front
+    local f l=${CGC_PRELOAD:-}
+    for f in "$1"/*.so; do [ -f "$f" ] && l="$f${l:+:$l}"; done
+    echo "$l"
+}
+card_mods "$G" "$CGC_RIG/mods"
+FIRST_PRELOAD=$(preload_of "$CGC_RIG/mods")
+if [ $MULTI = 1 ]; then
+    mkdir "$CGC_RIG/preload"
+    echo "$FIRST_PRELOAD" > "$CGC_RIG/preload/$(cat "$B/first")"
+    for v in "$B"/*/"$PROG"; do
+        [ -f "$v" ] || continue
+        v=$(dirname "$v"); n=$(basename "$v")
+        card_mods "$v" "$CGC_RIG/mods.$n"
+        preload_of "$CGC_RIG/mods.$n" > "$CGC_RIG/preload/$n"
+    done
+    cp "$B/pad_boot.so" "$CGC_RIG/pad_boot.so"
+fi
+CGC_PRELOAD=$FIRST_PRELOAD
 : > "$CGC_RIG/events"
 echo "$BUILD" > "$CGC_RIG/build"
 echo "$TITLE" > "$CGC_RIG/title"
 touch "$(realpath "$BUILD")/.used"
-NAME=${PAD_TITLE:-$(python3 "$CGC_TOOLS/cgctitles.py" get "$TITLE" title)}
 python3 "$CGC_TOOLS/cgcswitches.py" "$CGC_RIG" || echo "run_game.sh: no switch table" >&2
 [ "$AUDIO" = 1 ] && mkfifo "$CGC_RIG/audio.fifo"
 chown -R "$CGC_USER": "$CGC_RIG" "$NV"
@@ -131,17 +176,43 @@ fi
 # ns.sh: a private /tmp for the game's z4.log, then the game.  Detached
 # whole (setsid -f, stdin closed): a child of runuser dies with the wsl.exe
 # that started this (tools/bof_emu learned it).
+LAUNCH="runuser -u $CGC_USER -- env -i $ENVS CGC_BALLS=\"$(cat "$CGC_RIG/balls")\""
+if [ $MULTI = 1 ]; then
+    # the card's own start.sh, as root (it lays the version over the game's
+    # folder), with the two places it starts a program run under qemu here
+    cat > "$CGC_RIG/boot.sh" <<EOF
+menu_run() {
+    cd $G || return
+    $LAUNCH PAD_BOOT="\$PAD_BOOT" \${PAD_BOOT_FINISH:+PAD_BOOT_FINISH=1} \\
+        $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=$CGC_RIG/pad_boot.so:$CGC_RIG/cgcshim.so ./$PROG
+}
+play() {
+    p=\$(cat "$CGC_RIG/preload/\${V:-\$FIRST}" 2>/dev/null || cat "$CGC_RIG/preload/\$FIRST")
+    touch $CGC_RIG/playing
+    cd $G || exit 1
+    exec $LAUNCH $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=\${p:+\$p:}$CGC_RIG/cgcshim.so ./$PROG
+}
+EOF
+    cat > "$CGC_RIG/ns.sh" <<EOF
+echo \$\$ > $CGC_RIG/ns.pid
+mount --bind $CGC_RIG/tmp /tmp || exit 1
+CGC_MARK=$CGC_RIG PAD_BOOT_RIG=$CGC_RIG/boot.sh exec dash $B/start.sh
+EOF
+else
 cat > "$CGC_RIG/ns.sh" <<EOF
 echo \$\$ > $CGC_RIG/ns.pid
 mount --bind $CGC_RIG/tmp /tmp || exit 1
 cd $G || exit 1
-exec runuser -u $CGC_USER -- env -i $ENVS CGC_BALLS="$(cat "$CGC_RIG/balls")" \
+exec $LAUNCH \
     $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=${CGC_PRELOAD:+$CGC_PRELOAD:}$CGC_RIG/cgcshim.so ./$PROG
 EOF
+fi
 setsid -f unshare -m --propagation private bash "$CGC_RIG/ns.sh" \
     < /dev/null > "$CGC_RIG/game.out" 2>&1
 for _ in $(seq 1 50); do
     p=$(cgc_find_game)
+    # the menu's program ends and the version's follows: start.sh's shell is there for both
+    [ -n "$p" ] && [ $MULTI = 1 ] && p=$(cat "$CGC_RIG/ns.pid")
     [ -n "$p" ] && { echo "$p" > "$CGC_RIG/game.pid"; break; }
     sleep 0.1
 done
@@ -149,6 +220,33 @@ cgc_game_alive || { echo "run_game.sh: the game did not start:" >&2; cat "$CGC_R
 [ "$VISIBLE" = 1 ] && DISPLAY=${CGC_DISPLAY:-:0} CGC_MARK=$CGC_RIG setsid -f \
     python3 -u "$CGC_TOOLS/cgcview.py" --rig cgc --slot "$CGC_SLOT" --title "$NAME" \
     < /dev/null > "$CGC_RIG/view.log" 2>&1
+
+fi                                      # ---- the end of the launch
+FRESH=0; [ -f "$NV/.attract" ] || FRESH=1
+
+if [ $MULTI = 1 ] && [ $AFTER_MENU = 0 ]; then
+    for _ in $(seq 1 600); do
+        [ -f "$CGC_RIG/playing" ] && break
+        grep -q '^menu up' "$CGC_RIG/home/pad_boot/log.txt" 2>/dev/null && break
+        cgc_game_alive || { echo "run_game.sh: the boot menu did not come up:" >&2
+                            tail -20 "$CGC_RIG/home/pad_boot/log.txt" "$CGC_RIG/game.out" >&2; exit 1; }
+        sleep 0.1
+    done
+    [ "$VISIBLE" = 1 ] && set -- --visible || set --
+    [ "$AUDIO" = 1 ] && set -- "$@" --audio
+    setsid -f bash "$CGC_TOOLS/run_game.sh" --after-menu "$BUILD" "$@" < /dev/null > "$CGC_RIG/after_menu.log" 2>&1
+    echo "Ready: the boot menu of $(basename "$BUILD"), slot $CGC_SLOT"
+    rigboard_post cgc "$CGC_SLOT" "$(cgc_game_pid)" "$(basename "$BUILD")" "$NAME" "$VISIBLE" "$AUDIO"
+    exit 0
+fi
+if [ $AFTER_MENU = 1 ]; then            # the version chosen, once it runs
+    while [ ! -f "$CGC_RIG/playing" ]; do cgc_game_alive || exit 1; sleep 0.2; done
+    for _ in $(seq 1 50); do
+        p=$(cgc_find_game)
+        [ -n "$p" ] && { echo "$p" > "$CGC_RIG/game.pid"; break; }
+        sleep 0.1
+    done
+fi
 
 # Up = attract mode: the game drives its lamps (they are all off while it
 # boots, restores factory settings or sits in the service menu).

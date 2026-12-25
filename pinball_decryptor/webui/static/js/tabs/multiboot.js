@@ -178,17 +178,19 @@ function MenuCard({ s, w, busy }) {
   const [full, setFull] = useState(false);
   const groups = s.summary_groups;
   const silent = w.sound === false;
+  const words = !!w.words_only;
   const footer = html`<${Button} onClick=${() => call("multiboot.menu_settings")} disabled=${busy}>Menu settings…<//>
-    <span class="small muted grow mb-foot-hint">${silent
-      ? "Select in the preview holds the LOADING frame, as the machine will. This menu has no sound."
+    <span class="small muted grow mb-foot-hint">${words ? "START on the machine boots the version shown."
+      : silent ? "Select in the preview holds the LOADING frame, as the machine will. This menu has no sound."
       : "Select in the preview plays the confirm sound and holds the LOADING frame, as the machine will."}</span>`;
-  return html`<${Card} cls="mb-menu" title="Boot menu" sub="drawn by the selector itself, redrawn on every change" footer=${footer}>
-    <${Screen} pv=${pv} tipText=${w.preview_tip} busy=${busy} openFull=${() => setFull(true)} />
+  return html`<${Card} cls="mb-menu" title="Boot menu" sub=${words ? "as it shows on the machine's dots" : "drawn by the selector itself, redrawn on every change"} footer=${footer}>
+    ${words ? html`<${Dots} rows=${pv.dots} />`
+      : html`<${Screen} pv=${pv} tipText=${w.preview_tip} busy=${busy} openFull=${() => setFull(true)} />`}
     ${full ? html`<${FullView} s=${s} w=${w} busy=${busy} onClose=${() => setFull(false)} />` : null}
     <div class="row wrap mb-strip">
       <div class="row mb-flips" onKeyDown=${flipKeys}>
         <${Button} size="sm" disabled=${!s.flippers} title=${w.flipper_tip} onClick=${() => call("multiboot.flip", -1)}>${w.flip_left || "◂ Left flipper"}<//>
-        <${Button} size="sm" title=${w.select_tip} onClick=${() => call("multiboot.press_select")}>Select<//>
+        ${words ? null : html`<${Button} size="sm" title=${w.select_tip} onClick=${() => call("multiboot.press_select")}>Select<//>`}
         <${Button} size="sm" disabled=${!s.flippers} title=${w.flipper_tip} onClick=${() => call("multiboot.flip", 1)}>${w.flip_right || "Right flipper ▸"}<//>
       </div>
       <span class="grow"></span>
@@ -234,6 +236,30 @@ function previewMenu(e, pv, busy, openFull) {
     { label: pv.frame ? "Save picture as…" : "Save picture as…  (the selector has not drawn it yet)",
       disabled: !pv.frame, onClick: () => call("multiboot.save_picture") },
   ]);
+}
+
+// PAD-2514: a menu of words on the machine's own 128 x 32 dots: `rows` is what the machine draws, a shade (0 to f) a dot
+const DOT = 8;
+function Dots({ rows }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const cv = ref.current;
+    if (!cv || !rows) return;
+    const g = cv.getContext("2d");
+    g.fillStyle = "#0a0603";
+    g.fillRect(0, 0, cv.width, cv.height);
+    rows.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        const v = parseInt(row[x], 16) / 15;
+        g.fillStyle = v ? `rgb(${Math.round(70 + 185 * v)},${Math.round(28 + 112 * v)},${Math.round(6 + 14 * v)})` : "#1d1108";
+        g.beginPath();
+        g.arc((x + 0.5) * DOT, (y + 0.5) * DOT, DOT * 0.42, 0, 7);
+        g.fill();
+      }
+    });
+  }, [rows && rows.join("")]);
+  return html`<div class="thumb mb-dots" tabindex="0" onKeyDown=${arrowFlip}>
+    <canvas ref=${ref} width=${128 * DOT} height=${32 * DOT} role="img" aria-label="The boot menu" /></div>`;
 }
 
 function Screen({ pv, tipText, busy, openFull, full }) {
@@ -393,7 +419,7 @@ function ImagesCard({ s, w, busy }) {
   // PAD-342: a silent menu has no music or confirm sound to show, and only a
   // Spike 2 card keeps per-image scores
   const dropKeys = new Set([...(w.sound === false ? ["music", "sound"] : []),
-    ...(w.scores_column === false ? ["scores"] : [])]);
+    ...(w.words_only ? ["media"] : []), ...(w.scores_column === false ? ["scores"] : [])]);
   const shown = cols.filter((c) => !dropKeys.has(c.key));
   const n = rows.length;
   // room for every row and one more (up to eight), so a selected row is
@@ -565,7 +591,7 @@ function EditDialog({ s, w }) {
           <label class="k" for=${fid("ed_sub")}>Subtitle:</label>
           <${Field} id=${fid("ed_sub")} ns=${NS} k="ed_sub" value=${s.ed_sub} />
         </div>
-        <${Box} legend="Picture">
+        ${w.words_only ? null : html`<${Box} legend="Picture">
           <div class="kv mb-kv2">
             <span class="k">Shows:</span>
             <${Select} value=${ed.kind} options=${ed.kinds} ns=${NS} k="ed_media" />
@@ -576,7 +602,7 @@ function EditDialog({ s, w }) {
               </div>` : null}
           </div>
           ${ed.note ? html`<span class="small muted">${ed.note}</span>` : null}
-        <//>
+        <//>`}
         ${ed.members ? html`<${Members} m=${ed.members} />` : null}
         ${ed.group ? html`<${Box} legend="How it picks">
           <div class="stack mb-rolls">
@@ -605,7 +631,7 @@ function EditDialog({ s, w }) {
           <span class="small muted">${ed.sounds_note}</span>
         <//>`}
       </div>
-      <${Box} legend="Preview" cls="mb-ed-pv"><${CardPreview} card=${ed.card} /><//>
+      ${w.words_only ? null : html`<${Box} legend="Preview" cls="mb-ed-pv"><${CardPreview} card=${ed.card} /><//>`}
     </div>
   <//>`;
 }
@@ -746,8 +772,10 @@ function MenuDialog({ s, w }) {
       <div class="kv mb-kv2">
         <label class="k" for=${fid("heading")}>Heading:</label>
         <${Field} id=${fid("heading")} ns=${NS} k="heading" value=${s.heading} />
-        <span></span><span class="small muted">Across the top of the menu. Leave it empty for no heading at all.</span>
+        <span></span><span class="small muted">${w.words_only
+          ? "Across the top of the menu. Left empty, it says PICK A GAME." : "Across the top of the menu. Leave it empty for no heading at all."}</span>
       </div>
+      ${w.words_only ? null : html`
       <${Check} ns=${NS} k="same_text" checked=${s.same_text} wrap label="Same text size on every card (a long name is not shrunk on its own)" />
       <${Check} ns=${NS} k="counter" checked=${s.counter} wrap label="Count the cards under them (the “<  3 / 7  >” line; five cards or more)" />
       ${w.settings_tile ? html`<${Check} ns=${NS} k="settings_tile" checked=${s.settings_tile} wrap
@@ -777,14 +805,14 @@ function MenuDialog({ s, w }) {
           <${Field} id=${fid("color_" + c.role)} sm mono ns=${NS} k=${"color_" + c.role} value=${s["color_" + c.role]} width=${86} disabled=${!md.custom} bad=${!c.ok} />
         </div>`)}
       </div>
-      <span class="small muted">${md.colors_note}</span>
+      <span class="small muted">${md.colors_note}</span>`}
     <//>
     <${Box} legend="At power-up">
       <div class="kv mb-kv2">
         <label class="k" for=${fid("timeout")}>Countdown (s):</label>
         <div class="row wrap"><${Field} id=${fid("timeout")} ns=${NS} k="timeout" value=${s.timeout} ...${num} max=${600} /><span class="small muted">0 = wait for START${md.flip_ok && s.menu_rows ? ". The games' service menus can change it to Off, 15 or 30 s (Boot Menu Timer)" : ""}</span></div>
-        <label class="k" for=${fid("countdown_word")}>Countdown says:</label>
-        <div class="row wrap"><${Field} id=${fid("countdown_word")} ns=${NS} k="countdown_word" value=${s.countdown_word} width=${180} /><span class="small muted">${md.example}</span></div>
+        ${w.words_only ? null : html`<label class="k" for=${fid("countdown_word")}>Countdown says:</label>
+        <div class="row wrap"><${Field} id=${fid("countdown_word")} ns=${NS} k="countdown_word" value=${s.countdown_word} width=${180} /><span class="small muted">${md.example}</span></div>`}
         <label class="k" for=${fid("default")}>Default image:</label>
         <div class="row wrap"><${Field} id=${fid("default")} ns=${NS} k="default" value=${s.default} ...${num} max=${md.default_max} />
           <span class="small muted">highlighted at power-up (the last choice wins once one was made)</span></div>

@@ -99,7 +99,7 @@ def test_random_clips_where_the_game_has_clips(manufacturers_by_key, monkeypatch
     o = manufacturers_by_key["dp"].video_variants_offer("x", ["1.15/assets/sequences/a/a.cdmd"])
     assert o["why"] == "" and o["slots"] == {"1.15/assets/sequences/a/a.cdmd": ""}
     o = manufacturers_by_key["ap"].video_variants_offer("x", ["room.mov"])
-    assert "has no clips" in o["why"] and not o["slots"]
+    assert "plays no clips" in o["why"] and not o["slots"]
 
 
 def test_a_sound_the_game_keeps_nowhere_is_left_out(manufacturers_by_key):

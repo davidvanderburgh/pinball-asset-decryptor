@@ -4,11 +4,13 @@
   "picture": [312, 710],
   "px_per_inch": 15.407,
   "flippers": {
-    "left": {"pivot": [93.6, 560.9], "tip": [127.6, 579.0], "up": [127.6, 542.8], "button": "switch_left_flipper_button"},
-    "right": {"pivot": [218.4, 560.9], "tip": [184.4, 579.0], "up": [184.4, 542.8], "button": "switch_right_flipper_button"}
+    "left": {"pivot": [105.8, 574.7], "tip": [135.6, 592.7], "up": [137.4, 560.0], "button": "switch_left_flipper_button"},
+    "right": {"pivot": [200.5, 574.5], "tip": [170.6, 592.9], "up": [168.5, 560.0], "button": "switch_right_flipper_button"},
+    "upper_left": {"pivot": [51.0, 325.0], "tip": [73.8, 333.8], "up": [71.3, 311.4], "button": "switch_up_left_flipper_button"},
+    "upper_right": {"pivot": [264.0, 336.0], "tip": [251.5, 368.7], "up": [230.0, 344.5], "button": "switch_up_right_flipper_button"}
   },
   "places": {
-    "drain": [156.0, 607.3],
+    "drain": [153.2, 617.6],
     "trough": [247.0, 610.0],
     "lane": [283.0, 608.0],
     "lane_top": [283.0, 71.0]
@@ -18,7 +20,7 @@
     "v": 40
   },
   "plunge": {
-    "path": ["@lane", "@lane_top", [193.4, 21.3], [118.6, 28.4], [148.3, 319.5], "~switch_left_inlane_inner"],
+    "path": ["@lane", "@lane_top", [193.4, 21.3], [118.6, 28.4], [145.4, 319.5], "~switch_left_inlane_inner"],
     "v": 110,
     "to": "left"
   },
@@ -28,8 +30,8 @@
   "routes": {
     "biplane_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_biplane_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
     "center_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_center_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
-    "kong_cave_vuk": {"from": "left", "v": 70, "path": [{"at": "switch_kong_cave_vuk", "hold": {"max_s": 3}}, "~switch_right_inlane"], "to": "right"},
-    "kong_gong_vuk": {"from": "left", "v": 70, "path": [{"at": "switch_kong_gong_vuk_opto", "hold": {"max_s": 3}}, "~switch_right_inlane"], "to": "right"},
+    "kong_cave_vuk": {"from": "left", "v": 70, "path": [{"at": "switch_kong_cave_vuk", "hold": {"until": "coil_kong_cave_vuk", "max_s": 12}}, "~switch_right_inlane"], "to": "right"},
+    "kong_gong_vuk": {"from": "left", "v": 70, "path": [{"at": "switch_kong_gong_vuk_opto", "hold": {"until": "coil_kong_gong_vuk", "max_s": 12}}, "~switch_right_inlane"], "to": "right"},
     "left_orbit_entrance": {"from": "right", "v": 80, "path": ["switch_left_orbit_entrance_opto", [257.0, 73.0], "~switch_right_inlane"], "to": "right"},
     "left_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_left_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
     "right_orbit": {"from": "left", "v": 80, "path": ["switch_right_orbit", [30.0, 99.0], "~switch_left_inlane_inner"], "to": "left"}

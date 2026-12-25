@@ -249,6 +249,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_images" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_text" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_video_modes" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike1_boot" \
     --hidden-import "pinball_decryptor.plugins.stern.sidx" \
     --hidden-import "pinball_decryptor.plugins.stern.run_leave_out" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3" \
@@ -468,6 +469,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.prolonged_comp" \
     --hidden-import "pinball_decryptor.plugins.stern.score_feed" \
+    --hidden-import "pinball_decryptor.plugins.stern.room_lights" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_shows" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_rec" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_stock" \

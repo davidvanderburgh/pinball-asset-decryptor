@@ -19,6 +19,7 @@ class SplitSongMixin:
 
     _split_job = None           # {"rel", "project", "src", "cancel"} while one runs
     _split_now = None           # what the window shows: {"rel", "project", "src"}
+    _split_fresh = None         # the vocals of a split no window has shown the result of yet (PAD-2479)
 
     def _split_source(self, rel):
         """The file a split of *rel* reads: its replacement, else its own."""
@@ -46,7 +47,7 @@ class SplitSongMixin:
         self._split_now = {"rel": rel, "project": project, "src": src}
         base = {"open": True, "name": os.path.basename(src), "pct": 0,
                 "text": "", "error": "", "stopping": False, "parts": None,
-                "size": 0}
+                "size": 0, "source": src, "fresh": False}
         parts = stem_split.find_parts(project, src)
         if parts:
             self._split_done(parts, base)
@@ -69,6 +70,7 @@ class SplitSongMixin:
             slot=os.path.basename(now["rel"]),
             parts={k: parts[k] for k in ("vocals", "instrumental")},
             used=same[0] if same else "", quiet=parts["quiet"],
+            fresh=parts["vocals"] == self._split_fresh,
             reveal=self._reveal_label()))
 
     @rpc
@@ -128,6 +130,7 @@ class SplitSongMixin:
                         os.path.basename(parts["instrumental"]),
                         os.path.basename(os.path.dirname(parts["vocals"]))),
                      "success")
+            self._split_fresh = parts["vocals"]
             self._split_done(parts)
         elif err:
             self.log("Splitting %s: %s" % (name, err), "error")
@@ -159,6 +162,13 @@ class SplitSongMixin:
     def split_close(self):
         """The window closes; a split at work carries on."""
         self._split_set(open=False)
+        return True
+
+    @rpc
+    def split_seen(self):
+        """The window shows the finished split: its parting has had its turn."""
+        self._split_fresh = None
+        self._split_set(fresh=False)
         return True
 
     @rpc

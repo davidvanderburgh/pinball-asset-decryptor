@@ -753,7 +753,9 @@ Runtimes:
   300 s, as the game has no service-menu signal. Not on pinHeck titles: their dot-matrix display is run
   by its own chip, with no files to show. Not on Alice Cooper: its screen is a separate player.
 - Barrels of Fun (PAD-2358): the Godot runtime Looney Tunes uses, `pad_modes.gd`: `png`, `jpg` and `ogv`.
-- American Pinball's Houdini (PAD-2358): the P-ROC runtime, `padmodes_proc.py`: `png`, `jpg` and `mp4`.
+- American Pinball (PAD-2358, PAD-2375): the P-ROC runtime, `padmodes_proc.py`: `png`, `jpg` and `mp4`. Hot Wheels,
+  Galactic Tank Force and BBQ Challenge draw through the maker's own player, apiav; `padapiav.py` sends it our screen.
+  `music_duck` and `video_mode` are refused there: the player does not say when a callout ends, and takes no drawn frames.
 - Dutch Pinball's The Big Lebowski (PAD-2358): `padmodes_dp.py`: `png`, and `cdmd`, the game's own clip format, which
   the app makes from any clip up to 120 seconds long.
 
@@ -1670,6 +1672,40 @@ and the shot names (`jjpstock.py live`), both of which the runtime learns by its
 the machine. The CHAKA GnR LE image is a custom Guns N' Roses build and takes GnR's
 files.
 
+### On Spooky, Barrels of Fun and Pinball Brothers games (PAD-2368)
+
+The same file with the keys `mode`, `points`, `points_x` and `shots_off`. `seconds` and `shots_add` are Jersey Jack
+only, and Check says so. The names of the modes, and what each can take, are the port's `stock` block
+(`"modes": {name: {"points": ..., "shots_off": [switches] or "*"}}`). Check lists them when a name is wrong, refuses a
+line a mode cannot take, and refuses every `.stock` file on a game whose port has no such block. An `off` file in the
+folder turns the changes off with the modes.
+
+```
+# barn.stock - Evil Dead: `mode = cabin`     Dune: `mode = arena`       Queen: `mode = album`
+#              Looney Tunes: `mode = anvil`  Jetsons: `mode = spell_george` (no shots_off)
+mode = cabin
+points_x = 2
+```
+
+| Runtime | Games | Where the award is changed | `shots_off` |
+|---|---|---|---|
+| Unity | Beetlejuice, Evil Dead, Halloween, Scooby-Doo, Texas Chainsaw, Ultraman | as the mode asks for it, before the game's multipliers | the mode's own switch handler is not called |
+| Godot | Looney Tunes, Dune, Labyrinth, Winchester | as the mode asks for it, before the game's multipliers | the mode's own switch handler is not called |
+| Pinball Brothers | ABBA, Alien, Predator, Queen | after the game's own multipliers, in whole tens (10 at the least) | the mode's own call for that switch is skipped; what the switch pays by itself stays |
+| pinHeck | Domino's, Rob Zombie, Jetsons | in the mode's own award call, in whole tens (10 at the least); an award of 0 stays 0 | no |
+| P-ROC | Rick and Morty, Alice Cooper | as on the other P-ROC games | as on the other P-ROC games |
+
+**pinHeck** (`pinheck/phstock.py`): the program names no mode, but each award is its own call of AddScore in the code of
+the mode that gives it, and that code plays the mode's clips. `SITES` lists the calls, named from those clips. Build
+points the changed mode's calls at a few instructions in the free flash that work out the new award and go on to
+AddScore. `points_x` is 200 at the most and `points` 2,000,000,000, so an award always fits. On Domino's, AddScore
+takes a flag that makes the score ten times the award; `points` drops it, so the player gets the number in the file.
+`shots_off` is left out because those handlers also move the ball on: a switch hidden from one could strand a ball.
+
+**Proof** (hidden, muted, in the emulators): each game was played with its modes doubled and every award compared with
+the player's score, then with shots taken away. `tools/pb_modes/proof_pad2368_pb.py` does it on Pinball Brothers' games
+and `tools/spooky_emu/modes/pinheck/proof_pad2368.py` on the pinHeck ones.
+
 ## In the place of one of the game's own modes (PAD-2042)
 
 A Blocks script can start with **When the game starts one of its modes** and
@@ -1790,7 +1826,9 @@ Morty (P-ROC) loads each extra beside the clip at boot and the clip's key gives 
 Looney Tunes (Godot) swaps the player's stream when it joins and again each time it is hidden between showings
 (`pad_modes.gd`; the attract player joins once per boot). Barrels of Fun uses the same runtime, and its one long-lived
 player is watched as well (PAD-2358). The Big Lebowski (`padmodes_dp.py`) loads each extra at boot, cut or held to the
-length of the game's own clip, which its timing counts on. Houdini draws from pictures and has no clips. The pinHeck titles (Jetsons,
+length of the game's own clip, which its timing counts on. Houdini, Oktoberfest and Valhalla draw
+from pictures and play no clips; Hot Wheels, Galactic Tank Force and BBQ Challenge open each clip and sound in a
+separate player, so neither can be swapped there. The pinHeck titles (Jetsons,
 Domino's, Rob Zombie) and Alice Cooper (its screen is a separate Unity player) say why on the Video tab instead.
 
 ## Music modes and sounds (PAD-2134)

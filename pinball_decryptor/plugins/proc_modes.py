@@ -26,11 +26,6 @@ MAKERS = {
     "dp": {"name": "Dutch Pinball", "folder": "dp_modes", "env": "PAD_DP_MODES_DIR",
            "library": r"D:\Pinball\images\Dutch Pinball"},
 }
-#: the form's keys a title whose screen is AP's own video player (apiav: Hot Wheels, Galactic Tank Force,
-#: Barry-O's BBQ) cannot show: PAD's panel, pictures and videos are drawn with the game's procgame layers
-APIAV_NOT = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
-             "panel_color", "picture", "picture_at", "video", "video_at", "video_loop")
-
 _MODS = {}
 
 
@@ -141,8 +136,6 @@ def _adapt(M, key):
 
     def screen_keys_out(port):
         out = set(mk().keys_not_here(port)) | {"video_mode"}
-        if (port or {}).get("screen") == "apiav":
-            out |= set(APIAV_NOT)
         if (port or {}).get("screen") in mk().ms().NO_MEDIA_SCREENS:
             out |= {"picture", "picture_at", "video", "video_at", "video_loop"}
         return out

@@ -539,14 +539,20 @@ value start_menu_secs_at       536
 # PAD-2379: the game's own modes (spike3_c_modes, from the game program)
 # gmode_start: starts it. It runs while its flag is up, its process is there, or its byte is set (gmode_on).
 # gmode_light / gmode_lit: what the start asks to be lit first. gmode_arg / gmode_obj: what it is called with
+# gmode_tables: called with two tables, all five survivors collected and what each is worth
 # gmode_left: how many the player still has to collect first (a byte per player, 0 lets it start)
+# gmode_count: hits the player has made towards it, its start adding one (gmode_count_bytes each player)
 text  gmode_name_1  Main Multiball
 site  gmode_start_1  0x0016f480 0xa9bd53f3 0xf90017fe
 value gmode_flag_1  70
+value gmode_count_bytes_1  1
+data  gmode_count_1  0x00711030
 text  gmode_name_2  Tie Fighter Multiball
 site  gmode_start_2  0x001994d0 0xa9bc53f3 0xaa0003f3
 value gmode_flag_2  74
 value gmode_arg_2  250000
+value gmode_count_bytes_2  2
+data  gmode_count_2  0x00712160
 text  gmode_name_3  Captive Multiball
 site  gmode_start_3  0x00174f50 0xb0002921 0xf9468421
 value gmode_flag_3  62

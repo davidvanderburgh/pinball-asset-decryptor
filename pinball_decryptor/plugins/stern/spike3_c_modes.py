@@ -27,7 +27,7 @@ END = "# PAD-2379 end"
 JACKPOT = 250000
 #: counted like a mode and no mode: awards in one, or a start that needs what only a long game collects (AC/DC's
 #: cannon sequence plays the awards of the songs finished before it, and refuses with none)
-NOT_MODES = re.compile(r"_AWARDS$|^ALL_MAIN_MODES$|^REQUESTS$|^VIP_PASSES$|^CANNON_SEQUENCE$|^ENCORE$")
+NOT_MODES = re.compile(r"_AWARDS$|^ALL_MAIN_MODES$|^REQUESTS$|^VIP_PASSES$|^(?:CANNON|CROSSBOW)_SEQUENCE$|^ENCORE$")
 _SMALL = {"of", "the", "a"}
 _LOUD = {"TNT", "CDC"}
 
@@ -65,14 +65,14 @@ def _calls(prog, f, reach=200):
 
 
 def _const(prog, va, reg, back=10):
-    """The address ``adrp`` + ``add`` leave in *reg* just before *va*, else None."""
+    """The address ``adrp`` + ``add`` leave in *reg* just before *va*, else None (x19 up outlive a call)."""
     low = None
     for k in range(1, back):
         w = prog.word(va - 4 * k) or 0
         if low is None:
             if w & 0xFFC00000 == 0x91000000 and w & 31 == reg:
                 low, reg = (w >> 10) & 0xFFF, (w >> 5) & 31
-            elif w >> 26 == 0x25 or (w & 31 == reg and w & 0x1F000000 in (0x0A000000, 0x0B000000, 0x12000000)):
+            elif (w >> 26 == 0x25 and reg < 19) or (w & 31 == reg and w & 0x1F000000 in (0x0A000000, 0x0B000000, 0x12000000)):
                 return None
     if low is None:
         return None
@@ -173,13 +173,46 @@ def _left(prog, start):
     return None
 
 
+def _count(prog, start):
+    """``(address, bytes)`` of player 1's count when *start* is only one hit towards the mode: it adds 1 to the
+    player's count, reads it back, and leaves unless it has reached a figure (Star Wars ELG's Main and Tie Fighter
+    Multiball). None for a start that just counts how often it ran (nothing is compared)."""
+    end = min(prog.next_start(start), start + 4 * 60)
+    for va in range(start, end - 8, 4):
+        load, add, store = (prog.word(va + 4 * i) or 0 for i in range(3))
+        size = {0x39400000: 1, 0x79400000: 2}.get(load & 0xFFC00000)          # ldrb / ldrh wT, [xN, #n]
+        t, n = load & 31, (load >> 5) & 31
+        if not size or add != 0x11000400 | t << 5 | t or store != load & ~0x00400000:
+            continue
+        obj = None
+        for back in range(va - 4, va - 24, -4):                                # add xN, xM, w0, sxtw (#1)
+            w = prog.word(back) or 0
+            if w & 0xFFE0E01F == 0x8B20C000 | n:
+                obj = _const(prog, back, (w >> 5) & 31)
+                break
+        if not obj:
+            continue
+        for again in range(va + 12, end, 4):
+            w = prog.word(again) or 0
+            if w & 0xFFFFFC00 & ~0x3FF == load & ~0x3FF:
+                got = w & 31
+                for c in range(again + 4, min(end, again + 4 * 16), 4):
+                    cmp_, br = prog.word(c) or 0, prog.word(c + 4) or 0
+                    if (cmp_ & 0xFFE0FC1F == 0x6B00001F and got in ((cmp_ >> 5) & 31, (cmp_ >> 16) & 31)
+                            and br & 0xFF000010 == 0x54000000):                # cmp count, need; b.cond
+                        return obj + ((load >> 10) & 0xFFF) * size, size
+                break
+    return None
+
+
 def _is_code(prog, va):
     """Whether *va* is where a function begins (what a process maker is handed)."""
     return bool(va) and prog.in_text(va) and prog.func_start(va) == va
 
 
 def read(raw):
-    """``[mode]`` in the audits' order, each ``dict(key, name, start, flag|proc|on, light, arg, obj, built, lit, left)``.
+    """``[mode]`` in the audits' order, each ``dict(key, name, start, flag|proc|on, light, arg, obj, built, lit, left,
+    count, count_bytes)``.
     Raises ValueError when the program is not a plain-C one."""
     from . import stock_scan64
     prog = stock_scan64.Program64(raw)
@@ -218,10 +251,13 @@ def read(raw):
                 continue
             m.update(o)
         elif _takes_value(prog, f):
-            m["arg"] = JACKPOT
+            m["tables" if _takes_tables(prog, f) else "arg"] = JACKPOT
         left = _left(prog, f)
         if left:
             m["left"] = left
+        count = _count(prog, f)
+        if count:
+            m["count"], m["count_bytes"] = count
         out.append(m)
     return out
 
@@ -261,19 +297,37 @@ def _takes_value(prog, f):
     return False
 
 
+def _takes_tables(prog, f):
+    """Whether the x0 *f* keeps is the address of a table it reads (Walking Dead's Terminus: what each of the five
+    survivors has collected, 32 bits each, and in x1 what each is worth, 64 bits each), not a number."""
+    kept = None
+    for va in range(f, f + 4 * 60, 4):
+        w = prog.word(va) or 0
+        if kept is None:
+            if w & 0xFFFFFFE0 == 0xAA0003E0:                        # mov xN, x0
+                kept = w & 31
+        elif w >> 5 & 31 == kept and w & 0x3FC00000 in (0x29400000, 0x39400000):    # ldp / ldr from [xN]
+            return True
+        elif w & 31 == kept and w >> 24 in (0x91, 0xAA, 0xF9, 0x90, 0xB0, 0xD0, 0xF0) and w >> 22 != 0x3E4:
+            return False                                            # xN is another thing now
+    return False
+
+
 def port_lines(modes, word):
     """The port's rows for *modes*; *word(va)* reads the program (a ``site`` row carries its first two words)."""
     out = [BEGIN,
            "# gmode_start: starts it. It runs while its flag is up, its process is there, or its byte is set (gmode_on).",
            "# gmode_light / gmode_lit: what the start asks to be lit first. gmode_arg / gmode_obj: what it is called with",
-           "# gmode_left: how many the player still has to collect first (a byte per player, 0 lets it start)"]
+           "# gmode_tables: called with two tables, all five survivors collected and what each is worth",
+           "# gmode_left: how many the player still has to collect first (a byte per player, 0 lets it start)",
+           "# gmode_count: hits the player has made towards it, its start adding one (gmode_count_bytes each player)"]
     for n, m in enumerate(modes, 1):
         out += ["text  gmode_name_%d  %s" % (n, m["name"]),
                 "site  gmode_start_%d  0x%08x 0x%08x 0x%08x" % (n, m["start"], word(m["start"]), word(m["start"] + 4))]
-        for k in ("flag", "proc", "light", "arg"):
+        for k in ("flag", "proc", "light", "arg", "tables", "count_bytes"):
             if m.get(k) is not None:
                 out.append("value gmode_%s_%d  %d" % (k, n, m[k]))
-        for k in ("on", "obj", "built", "lit", "left"):
+        for k in ("on", "obj", "built", "lit", "left", "count"):
             if m.get(k) is not None:
                 out.append("data  gmode_%s_%d  0x%08x" % (k, n, m[k]))
     return out + [END]

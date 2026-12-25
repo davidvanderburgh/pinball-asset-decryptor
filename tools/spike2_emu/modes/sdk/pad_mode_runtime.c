@@ -22298,14 +22298,16 @@ static int dto_trough_level(void)
 
 static long dto_shooter_id(void)
 {
-    static long cached = -2;
+    static long cached = -2, said = -2;
     long sw = pm_port_value("shooter_lane_switch", -1);
     if (sw > 0) return sw;
     if (cached == -2 || cached < 0) {
         cached = sw_by_name("SHOOTER LANE");
         if (cached < 0) cached = sw_by_name("SHOOTER LANE OPTO");
-        say("drain to one: the shooter lane is switch %ld, by the game's own name (trough switches active: %d)", cached,
-            dto_trough_level());
+        if (cached != said)
+            say("drain to one: the shooter lane is switch %ld, by the game's own name (trough switches active: %d)",
+                cached, dto_trough_level());
+        said = cached;
     }
     return cached;
 }
@@ -38606,6 +38608,7 @@ static int s3rule_running(unsigned id)
  *   site  gmode_start_<n>   the mode's start function, called with
  *   data  gmode_obj_<n>     its one object, or
  *   value gmode_arg_<n>     a number (the jackpot it begins with), else 0
+ *   value gmode_tables_<n>  called with two tables: what each of five has collected, and this for what each is worth
  *   value gmode_flag_<n>    it runs while this game flag is up; or
  *   value gmode_proc_<n>    while this process is there; or
  *   data  gmode_on_<n>      while this byte is not 0; or
@@ -38613,6 +38616,8 @@ static int s3rule_running(unsigned id)
  *   value gmode_light_<n>   the game flag its start turns away without (the mode is lit), set first
  *   data  gmode_lit_<n>     the same as a byte per player
  *   data  gmode_left_<n>    how many the player still has to collect first, a byte per player: 0 lets it start
+ *   data  gmode_count_<n>   the hits the player has made towards it (value gmode_count_bytes_<n> each player): its
+ *                           start adds one and goes on only at a figure of its own, so it is filled up first
  *   data  gmode_built_<n>   its object's construction guard (bit 0: built)
  *   value gmode_song_<n>    AC/DC: the song record its start plays, put in `data gmode_pick` (a word per player)
  * They are not `block_*` rows: block_arm hooks every start a port names there, to keep the mode from starting. */
@@ -38647,8 +38652,8 @@ static int gmode_running(unsigned n)
 static int gmode_start(unsigned n, const char **why)
 {
     pm_addr f = gmode_at("start", n, 1), o = gmode_at("obj", n, 0), g = gmode_at("built", n, 0), a;
-    unsigned p = (unsigned)pm_player();
-    long id, arg = gmode_value("arg", n);
+    unsigned p = (unsigned)pm_player(), was = 0, full = 0;
+    long id, arg = gmode_value("arg", n), wide = gmode_value("count_bytes", n);
     if (!f) { *why = "this build's port names no start for it"; return 0; }
     if (!p || p > 4) { *why = "no player is up"; return 0; }
     if (gmode_running(n) == 1) { *why = "it is running already"; return 0; }
@@ -38664,7 +38669,29 @@ static int gmode_start(unsigned n, const char **why)
         if (!(a = data("gmode_pick"))) { *why = "this build's port does not say where the song is picked"; return 0; }
         ((volatile unsigned *)(unsigned long)a)[p - 1] = (unsigned)id;
     }
-    ((void (*)(pm_addr, pm_addr))(unsigned long)f)(o ? o : arg >= 0 ? (pm_addr)arg : 0, 0);
+    a = gmode_at("count", n, 0);
+    if (a && wide == 1) {
+        a += p - 1, was = *(volatile unsigned char *)(unsigned long)a, full = 100;
+        *(volatile unsigned char *)(unsigned long)a = (unsigned char)full;
+    } else if (a && wide == 2) {
+        a += 2 * (p - 1), was = *(volatile unsigned short *)(unsigned long)a, full = 1000;
+        *(volatile unsigned short *)(unsigned long)a = (unsigned short)full;
+    }
+    if ((id = gmode_value("tables", n)) >= 0) {
+        /* Walking Dead's Terminus reads what each of the five survivors has collected (five bits each) and what each
+         * is worth: a number in their place is an address it cannot read, and the game stops */
+        static unsigned got[8];
+        static unsigned long long worth[8];
+        int i;
+        for (i = 0; i < 8; i++) got[i] = 0x1fu, worth[i] = (unsigned long long)id;
+        ((void (*)(pm_addr, pm_addr))(unsigned long)f)((pm_addr)(unsigned long)got, (pm_addr)(unsigned long)worth);
+    } else
+        ((void (*)(pm_addr, pm_addr))(unsigned long)f)(o ? o : arg >= 0 ? (pm_addr)arg : 0, 0);
+    /* a start that turned away, or that leaves its count for later: the player's own hits again */
+    if (full && wide == 1 && *(volatile unsigned char *)(unsigned long)a >= full)
+        *(volatile unsigned char *)(unsigned long)a = (unsigned char)was;
+    if (full && wide == 2 && *(volatile unsigned short *)(unsigned long)a >= full)
+        *(volatile unsigned short *)(unsigned long)a = (unsigned short)was;
     return gmode_running(n) == 0 ? 2 : 1;
 }
 
@@ -45330,7 +45357,7 @@ static void see_tick(void)
  * virtual the 64-bit compiler inlined into its callers, so the table it reads is named instead. */
 #define STARTM_WAIT_MS 90000u
 #define STARTM_POLL_TICKS 8u
-#define STARTM_SEEN_MS 6000u               /* PAD-2379: how long a gmode's start may take to show as running */
+#define STARTM_SEEN_MS 10000u              /* PAD-2379: how long a gmode's start may take to show as running */
 /* PAD-2004: `after` - a start-menu pick's start waits this long after its ball starts (the game's own ball start first) */
 static struct { int on, pending, waited, called; char route[8]; unsigned n; unsigned long at, after; unsigned ticks;
                 char text[96]; } startm;              /* PAD-2289: `text` - a clip's name, a sound's record key */
@@ -46240,12 +46267,18 @@ static int msel_step(int at, int walk, int n)
     return at < 0 ? at + m : at;
 }
 
+/* PAD-2379: a plain-C Spike 3 title (gmode rows) does not show its BALL %d line while the first ball waits (emulator,
+ * Walking Dead 0.95: its corner says BALL 1 all along), so there the pick is drawn too, in the practice menu's font.
+ * 0: taken down */
+static void msel_pick_draw(const char *w);
+
 static void msel_pick_say(void)
 {
     char w[48];
     if (!mpk.at) str_copy(w, sizeof w, "PICK A MODE", 12);
     else str_copy(w, sizeof w, msel_mode[mpk.at - 1].name, sizeof msel_mode[0].name);
     ball_line_borrow(MSEL_MSG_ID, w);
+    msel_pick_draw(w);
     mpk.shown = mpk.at;
     say("practice mode: the BALL line shows %s (%d of %d)", w, mpk.at, msel.n);
 }
@@ -46255,6 +46288,7 @@ static void msel_pick_close(const char *how)
     int i = mpk.at - 1;
     mpk.open = 0;
     pm_message_restore(MSEL_MSG_ID);
+    msel_pick_draw(0);
     if (i < 0 || i >= msel.n) {
         say("practice mode: PICK A MODE %s - the game plays as it is", how);
         return;
@@ -46900,6 +46934,38 @@ static void prc_item(const char *w, float y, int on, float size)
     if (on) pm_gfx_box(680.0f - wd / 2 - 36.0f, y - 12.0f, wd + 72.0f, size + 24.0f, 0x1c46c8u, 0.92f, 0);
     pm_gfx_text(prc_gfx_fnt, w, 680.0f, y, size, PM_ALIGN_CENTER, on ? 0xffffffu : 0x9aa2b4u, 1.0f, 0);
 }
+
+#if PM_A64
+static int msel_drawn;
+static void msel_pick_draw(const char *w)
+{
+    const struct pm_mode *was = current;
+    if (w ? !gmode_at("start", 1, 1) : !msel_drawn) return;
+    current = &drawn_owner;
+    if (!w) {
+        pm_gfx_clear();
+        msel_drawn = 0;
+    } else {
+        if (prc_gfx_file[0] && !prc_gfx_set) {
+            prc_gfx_set = pm_gfx_load(prc_gfx_file);
+            prc_gfx_fnt = prc_gfx_set ? pm_gfx_font(prc_gfx_set, 0) : 0;
+        }
+        if (prc_gfx_fnt && pm_gfx_begin()) {
+            pm_gfx_box(0, 250.0f, 1360.0f, 230.0f, 0x000000u, 0.75f, 0);
+            pm_gfx_text(prc_gfx_fnt, "PRACTICE", 680.0f, 262.0f, 40.0f, PM_ALIGN_CENTER, 0xffc828u, 1.0f, 0);
+            prc_item(w, 330.0f, mpk.at > 0, 64.0f);
+            pm_gfx_text(prc_gfx_fnt, "FLIPPERS: CHOOSE     LAUNCH: START", 680.0f, 428.0f, 34.0f, PM_ALIGN_CENTER,
+                        0xb8bccau, 1.0f, 0);
+            pm_gfx_end();
+            if (!msel_drawn) say("practice mode: the pick is drawn on the screen too");
+            msel_drawn = 1;
+        }
+    }
+    current = was;
+}
+#else
+static void msel_pick_draw(const char *w) { (void)w; }
+#endif
 
 /* the menu drawn: level 0 REPLAY <mode> / NEW MODE / START MENU, level 1 the modes around the pick */
 static void prc_draw(int level, int at)

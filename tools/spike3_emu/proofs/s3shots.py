@@ -3,7 +3,7 @@
     python3 s3shots.py <card folder> <port> <switch id> <out folder>
 
 ``<out>/modes.txt`` is the MODE_LIST of every mode the port can start; ``<out>/files/sounds.cfg`` puts a sound on
-that switch in each of the first modes it can tell are running. No new recording is needed: the request that carries
+that switch in each of the first modes it can tell are running. No new recording is needed: ``SHOT_IDS=52,53`` takes those modes instead; the request that carries
 them is the build's first measured one, and the file played is the second one's own record. The mode.log says which
 record the game took ("looked up its record, took file k's").
 """
@@ -32,7 +32,8 @@ def main(argv):
 
     def key(r):
         return struct.pack("<II", by[r].flags_lo, by[r].param)
-    rows = SMo.game_modes(prof)[:SMo.SHOT_MAX]
+    only = {int(x) for x in os.environ.get("SHOT_IDS", "").split(",") if x}     # just these modes, past the first 32
+    rows = [r for r in SMo.game_modes(prof) if not only or r[0] in only][:SMo.SHOT_MAX]
     text = SMo.cfg_text(0, 0, [], False, shots={"request": carrier, "key": key(carrier), "files": [
         (n, switch, key(played), 2000) for n, _name in rows]})
     os.makedirs(os.path.join(out, "files"), exist_ok=True)

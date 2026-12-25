@@ -286,13 +286,13 @@ startall)   # PAD-2379 (MODE_LIST="rule 1|gmode 4|...", s3shots.py writes it): e
   [ -n "${SHOT_SW:-}" ] && { echo "[play] $SHOT_SW before any mode"; $P sw "$SLOT" "$SHOT_SW"; sleep 3; grep -a "game mode shot sounds: switch" $L | tail -1; }
   IFS='|' read -r -a ml <<< "$MODE_LIST"; ok=0
   start1() { local n0 k; n0=$(grep -ac "start a mode: .* \(not \)\?started" $L); ask "$1"
-    for k in $(seq 1 24); do [ "$(grep -ac "start a mode: .* \(not \)\?started" $L)" -gt "$n0" ] && break; sleep 0.5; done
-    ln=$(grep -a "start a mode: .* \(not \)\?started" $L | tail -1); [ "$k" -lt 24 ] || ln="no answer"; }
+    for k in $(seq 1 32); do [ "$(grep -ac "start a mode: .* \(not \)\?started" $L)" -gt "$n0" ] && break; sleep 0.5; done
+    ln=$(grep -a "start a mode: .* \(not \)\?started" $L | tail -1); [ "$k" -lt 32 ] || ln="no answer"; }
   for m in "${ml[@]}"; do
     start1 "$m"
     if [ "${MODE_RETRY:-0}" = 1 ] && echo "$ln" | grep -q "not started"; then
       over() { grep -a "in_game . -> ." $L | tail -1 | grep -q "$1"; }
-      for k in $(seq 1 6); do drain > /dev/null; sleep 9; over "1 -> 0" && break; plunge > /dev/null; sleep 3; done
+      for k in $(seq 1 6); do drain > /dev/null; sleep 9; over "1 -> 0" && break; plunge > /dev/null; sleep 20; done   # past the ball save
       for k in $(seq 1 8); do over "0 -> 1" && break
         [ "$COINS" -gt 0 ] && $P coin "$SLOT" "$COINS" > /dev/null 2>&1; $P sw "$SLOT" "START BUTTON"; sleep 8
         [ -n "$AFTER_START_SWS" ] && sws "$AFTER_START_SWS" 3; done

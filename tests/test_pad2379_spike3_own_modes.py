@@ -10,6 +10,7 @@ from pinball_decryptor.plugins.stern import spike3_c_modes as M
 SDK = os.path.join(os.path.dirname(__file__), "..", "tools", "spike2_emu", "modes", "sdk")
 PORTS = sorted(glob.glob(os.path.join(SDK, "ports", "spike3", "*.port")))
 PLAIN_C = ("ac_dc_remastered", "star_wars_elg", "walking_dead_remastered")
+RUNTIME = os.path.join(SDK, "pad_mode_runtime.c")
 
 
 def _rows(path):
@@ -44,6 +45,65 @@ def test_runtime_clears_the_count():
     body = src[src.index("static int gmode_start("):]
     body = body[:body.index("\n}")]
     assert body.index('gmode_at("left", n, 0)') < body.index("(o ? o : arg")
+    # a start that only adds a hit: filled up before the call, the player's own hits put back after it
+    assert body.index('gmode_at("count", n, 0)') < body.index("(o ? o : arg") < body.index("(unsigned char)was")
+
+
+def test_star_wars_counted_multiballs_and_no_crossbow():
+    rows = {r[1]: r[2:] for r in _rows([p for p in PORTS if "star_wars_elg" in p][0]) if len(r) > 2}
+    counted = {" ".join(rows["gmode_name_" + k.rsplit("_", 1)[1]]): rows["gmode_count_bytes_" + k.rsplit("_", 1)[1]][0]
+               for k in rows if re.match(r"gmode_count_\d+$", k)}
+    assert counted == {"Main Multiball": "1", "Tie Fighter Multiball": "2"}
+    for path in PORTS:                      # it fires what the player has earned, and is no mode to practise
+        assert not any("Crossbow" in w for r in _rows(path) if len(r) > 1 and r[1].startswith("gmode_name_") for w in r), path
+
+
+def test_terminus_is_called_with_tables_not_a_number():
+    """A number in x0 is an address Terminus cannot read: the game stopped (emulator, 0.95)."""
+    for path in PORTS:
+        rows = {r[1]: r[2:] for r in _rows(path) if len(r) > 2}
+        n = [k.rsplit("_", 1)[1] for k, v in rows.items() if k.startswith("gmode_name_") and v == ["Terminus"]]
+        assert bool(n) == ("walking_dead" in path), path
+        for i in n:
+            assert rows["gmode_tables_" + i] == ["250000"] and "gmode_arg_" + i not in rows
+
+
+@pytest.mark.parametrize("use,tables", [(0xA9400E62, True), (0xF90017F3, False)])      # ldp x2, x3, [x19] / str x19
+def test_a_table_is_told_from_a_number(use, tables):
+    assert M._takes_tables(_gated([0xA9BD53F3, 0xAA0003F3, use, 0xD65F03C0]), 0x10000) is tables
+
+
+def test_the_pick_is_drawn_where_the_ball_line_is_not_shown():
+    c = open(RUNTIME, encoding="utf-8").read()
+    say = c[c.index("static void msel_pick_say(void)\n{"):]
+    assert "msel_pick_draw(w);" in say[:say.index("\n}\n")]
+    close = c[c.index("static void msel_pick_close("):]
+    assert "msel_pick_draw(0);" in close[:close.index("prc_begin(")]
+
+
+COUNTED = [0xF81F0FFE,                      # str  x30, [sp, #-16]!
+           0xB0000013,                      # adrp x19, the next page
+           0x91048273,                      # add  x19, x19, #0x120
+           0x94000400,                      # bl   the player up (x19 outlives it)
+           0x51000400,                      # sub  w0, w0, #1
+           0x8B20C660,                      # add  x0, x19, w0, sxtw #1
+           0x79408001,                      # ldrh w1, [x0, #0x40]
+           0x11000421,                      # add  w1, w1, #1
+           0x79008001,                      # strh w1, [x0, #0x40]
+           0x79408017,                      # ldrh w23, [x0, #0x40]
+           0x6B0002FF,                      # cmp  w23, w0
+           0x5400008B]                      # b.lt out
+
+
+def test_a_start_that_counts_hits_is_read():
+    assert M._count(_gated(COUNTED), 0x10000) == (0x11000 + 0x120 + 0x40, 2)
+
+
+@pytest.mark.parametrize("at,word", [(7, 0x11000821), (8, 0x79008401), (10, 0xD503201F), (11, 0xD503201F)])
+def test_a_plain_tally_is_no_count(at, word):
+    gate = list(COUNTED)
+    gate[at] = word                         # adds 2, stores elsewhere, compares nothing, decides nothing
+    assert M._count(_gated(gate), 0x10000) is None
 
 
 class _Prog:

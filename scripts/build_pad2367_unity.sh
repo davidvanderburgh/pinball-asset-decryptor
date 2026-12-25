@@ -31,6 +31,11 @@ one() {   # <prebuilt title> <update file> <framework>
     fi
     man=$(find "$d" -type d -path '*main_Data/Managed' 2>/dev/null | sort | tail -1)
     [ -n "$man" ] || { echo "FAILED $1: no Managed folder in $2"; return 1; }
+    # each title is compiled against its own game: two folders with the same game code means one was unpacked wrong
+    if [ "$(md5sum "$M"/*/main_Data/Managed/Assembly-CSharp.dll "$M"/*/*/main_Data/Managed/Assembly-CSharp.dll 2>/dev/null \
+            | grep -c "^$(md5sum < "$man/Assembly-CSharp.dll" | cut -d' ' -f1)")" != 1 ]; then
+        echo "FAILED $1: another title's folder in $M holds the same game code"; return 1
+    fi
     rm -rf "$O/$1"
     if bash "$U/build.sh" "$man" "$O/$1" "$3" >"$O.$1.log" 2>&1 && [ -s "$O/$1/PadModes.dll" ]; then
         install -m 644 "$O/$1/PadModes.dll" "$U/prebuilt/$1/PadModes.dll"

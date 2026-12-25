@@ -11,6 +11,7 @@ T = {   # checker, port, two of the game's modes that run from the ball's start
     "ultraman": ("mkspkmodes", "ultraman-1.18", ("basegamemode", "skillshotmode")),
     "looney": ("mkspkmodes", "legends_of_tera-2025.10.08", ("base", "skillshot")),
     "rm": ("mkspkmodes", "rick_and_morty-2022.09.02", ("BaseGameMode", "Skillshot")),
+    "ac": ("mkspkmodes", "alice_cooper-1.1.0.5", ("BaseGameMode", "SkillshotMode")),
     "dune": ("mkbofmodes", "dune-2026.11.10", ("base", "skillshot")),
     "labyrinth": ("mkbofmodes", "labyrinth-2026.01.30", ("base", "skillshot")),
     "winchester": ("mkbofmodes", "winchester-2026.04.29", ("base", "skillshot")),
@@ -64,7 +65,8 @@ def main(title, out):
                           "panel_at = 4 56 40 38", "title_at = 5 58 38 10", "value_at = 5 70 38 10", "timer_at = 5 83 38 8",
                           "hud = yes", "multiball = 2", "multiball_until = last_ball", "game_sounds = none"])
     mode("3_quiet.mode", ["name = STOPPED", "start = " + quiet, "shots = " + shot, "points = 1000", "seconds = 12",
-                          "game_sounds = speech", "music_duck = none", "panel_at = 56 56 40 38"])
+                          "game_sounds = speech", "music_duck = none", "panel_at = 56 56 40 38"] +
+         (["picture = lit.png", "picture_at = 0 0 100 100", "hud = yes"] if title == "ultraman" else []))
     mode("4_wizard.mode", ["name = WIZARD", "start_all = %s,%s" % (one, two) if port.get("engine") != "proc" else
                            "start_all = %s %s" % (one, two), "start_at = " + wiz, "start_once = game", "seconds = 15",
                            "shots = " + shot, "points = 1000",

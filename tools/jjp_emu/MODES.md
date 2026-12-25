@@ -1126,7 +1126,7 @@ reason, and its row is not on the form.
 | `start_at` | yes | yes | yes | yes | yes |
 | `game_sounds` | yes | yes | yes | yes | yes. A sound already playing finishes |
 | `music_duck` | yes | yes | yes | yes | no: the sound chip dips the music by itself and never says when a callout ends |
-| `hud` | yes, not Ultraman (its score place is not measured) | yes | yes, not Alice Cooper or Lebowski (a mode has no picture there) | yes | no: a mode never covers the score |
+| `hud` | yes | yes | yes, not Alice Cooper or Lebowski (a mode has no picture there) | yes | no: a mode never covers the score |
 | `hold_ball` | yes | yes | yes | yes | no: the game fires its ejects with no way for a mode to stop them |
 | `setting` | yes | yes | yes | yes | no: there is no settings page of PAD's |
 | `start_all`, `progress*` | yes, not Evil Dead (it keeps all its modes in one list for the whole game, so nothing says when one starts) | yes | yes, no board on Alice Cooper or Lebowski (no pictures) | yes | no: the game has no modes a mode could count |
@@ -1170,10 +1170,11 @@ What differs from JJP:
   keeps the tables out of attract; a table still shows once after a new place.
 
 Proven 2026-12-24 in the emulator (hidden, muted; `scripts/proof_pad2367.sh`): Beetlejuice, Halloween 78,
-Looney Tunes, Rick and Morty, Dune, Labyrinth, Winchester, Houdini, Lebowski and Predator. Each took a
-placed panel, a wizard mode, `multiball_until`, a challenge game, initials and a table. The held ball ran
+Ultraman, Looney Tunes, Rick and Morty, Dune, Labyrinth, Winchester, Houdini, Lebowski and Predator. Each
+took a placed panel, a wizard mode, `multiball_until`, a challenge game, initials and a table. Alice Cooper
+took the same without the table, which it does not have. The held ball ran
 on Beetlejuice, Rick and Morty, Winchester and Predator. Jetsons and Domino's ran `game_sounds` and the
-launch in the pinHeck emulator. Ultraman has not been run.
+launch in the pinHeck emulator.
 
 ## A mode's own rules: C++ and blocks (PAD-1384)
 

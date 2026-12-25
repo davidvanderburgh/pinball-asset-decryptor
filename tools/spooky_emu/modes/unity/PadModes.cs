@@ -2568,7 +2568,7 @@ public static class Files {
         g.transform.SetParent(on ?? canvas.transform, false);
         var img = g.AddComponent<RawImage>();
         img.texture = tex;
-        Place(img.rectTransform, box, tex.width, tex.height);
+        Place(img.rectTransform, box, tex.width, tex.height, free);
         Loader.Log(m.Name + ": " + what + pic + " (" + tex.width + "x" + tex.height + ") on the screen at " + string.Join(" ", box.Select(x => x.ToString()).ToArray()));
         return g;
     }
@@ -2592,7 +2592,8 @@ public static class Files {
         return w.Length == 4 && w.Min() >= 0 && w[2] > 0 && w[3] > 0 ? w : new[] { 0, 0, 100, 100 };
     }
 
-    // PAD-2367: title.cfg hud_at (x y w h, percent) -> the biggest part of the screen beside the game's score; null = no hud_at
+    // PAD-2367: title.cfg hud_at (x y w h, percent; four more for a second place) -> the biggest part of the screen beside
+    // the game's score; null = no hud_at
     static float[] Free(Dictionary<string, string> title) {
         string v;
         if (!title.TryGetValue("hud_at", out v)) return null;
@@ -2601,11 +2602,20 @@ public static class Files {
             float f;
             if (float.TryParse(w, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)) at.Add(f);
         }
-        if (at.Count != 4 || at[2] <= 0f || at[3] <= 0f) return null;
-        return new[] {
-            new[] { 0f, 0f, 100f, at[1] }, new[] { 0f, at[1] + at[3], 100f, 100f - at[1] - at[3] },
-            new[] { 0f, 0f, at[0], 100f }, new[] { at[0] + at[2], 0f, 100f - at[0] - at[2], 100f }
-        }.Where(x => x[2] > 0f && x[3] > 0f).OrderByDescending(x => x[2] * x[3]).FirstOrDefault();
+        if (at.Count == 0 || at.Count % 4 != 0) return null;
+        var free = new[] { 0f, 0f, 100f, 100f };
+        for (int i = 0; i < at.Count && free != null; i += 4) {
+            if (at[i + 2] <= 0f || at[i + 3] <= 0f) return null;
+            float l = free[0], t = free[1], r = l + free[2], b = t + free[3];
+            float l2 = Math.Max(l, at[i]), t2 = Math.Max(t, at[i + 1]);
+            float r2 = Math.Min(r, at[i] + at[i + 2]), b2 = Math.Min(b, at[i + 1] + at[i + 3]);
+            if (l2 >= r2 || t2 >= b2) continue;            // this place is outside what is left already
+            free = new[] {
+                new[] { l, t, r - l, t2 - t }, new[] { l, b2, r - l, b - b2 },
+                new[] { l, t, l2 - l, b - t }, new[] { r2, t, r - r2, b - t }
+            }.Where(x => x[2] > 0f && x[3] > 0f).OrderByDescending(x => x[2] * x[3]).FirstOrDefault();
+        }
+        return free;
     }
 
     // a part of the screen nothing in it is drawn outside of

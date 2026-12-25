@@ -271,14 +271,12 @@ HUD_AT = {
     "rick_and_morty": "0 0 100 17", "houdini": "0 16 100 43",
     "halloween_78": "0 75 100 25", "scooby_doo": "0 88 100 12", "texas_chainsaw": "0 76 100 24",
     "evil_dead": "0 82 100 18", "beetlejuice": "0 80 100 20",
+    "ultraman": "0 0 20.5 100 79.5 0 20.5 100",      # two places: its scores stand in the columns beside the monitor
 }
-
-#: no update of these to run in the emulator, so the place of the score is not known
-NO_HUD_PLACE = ("ultraman",)
 
 
 def hud_at(port):
-    """The place of *port*'s own score on its screen ("x y w h", %), or "" when it has none a mode covers."""
+    """The place of *port*'s own score on its screen ("x y w h", %; Ultraman has two), or "" when it has none a mode covers."""
     return HUD_AT.get((port or {}).get("game") or "", "")
 
 
@@ -310,8 +308,6 @@ CANNOT = (                                       # parity: each row says what th
      "a mode there only writes its own lines of text and never covers the score"),
     (("hud",), lambda p: p.get("screen") in NO_MEDIA_SCREENS,
      "a mode there has no picture or video that could cover the score"),
-    (("hud",), lambda p: p.get("game") in NO_HUD_PLACE,
-     "PAD has not measured where that game keeps its score on the screen"),
     (("hud",), lambda p: not hud_at(p),
      "the game keeps no score on the screen that a mode's picture covers"),
     (TYPE_KEYS + MENU_KEYS, lambda p: engine(p) == "pinheck",

@@ -29,6 +29,15 @@ def test_the_prebuilt_runtime_is_built_from_these_sources(folder):
                                 "python tools/spooky_emu/modes/prebuilt_stamp.py --write" % folder)
 
 
+def test_ultraman_and_halloween_are_each_built_against_their_own_game():
+    """The two share a glue file, and Ultraman's runtime once came out compiled against Halloween's code."""
+    own = {"ultraman": b"\0UltraBrothers\0", "halloween_78": b"\0TheNight\0"}
+    for title in own:
+        with open(os.path.join(MODES, "unity", "prebuilt", title, "PadModes.dll"), "rb") as f:
+            dll = f.read()
+        assert [t for t in own if own[t] in dll] == [title]
+
+
 def _ports():
     for d in ("spooky_emu/modes", "pb_modes", "bof_emu/modes", "proc_modes"):
         for f in sorted(glob.glob(os.path.join(ROOT, "tools", *d.split("/"), "ports", "*.json"))):

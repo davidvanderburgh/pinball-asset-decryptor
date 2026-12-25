@@ -6018,8 +6018,9 @@ UNITY_DEPTH = -300               # in front of the game's own quick_layer texts 
 UNITY_ROWS = (("title", 10, 0), ("value", 8, 34), ("timer", 7, 62))
 UNITY_PLACES = {"top": 92, "middle": 160, "bottom": 262}
 UNITY_REFRESH = 1.0
-#: PAD-2367: the player's font, per text size unit in screen units: a line's height, and a capital's or digit's width
-UNITY_LINE, UNITY_CHAR = 2.8, 1.75
+#: PAD-2367: the player's font, per text size unit in screen units (measured on its screen at sizes 5 and 10): a capital's
+#: height, the widest average letter, and how far the middle of the letters is above the y a text is sent with
+UNITY_LINE, UNITY_CHAR, UNITY_RISE = 3.0, 2.9, 0.3
 #: the three texts in percent of a placed panel, when the mode gives them no box of their own
 PANEL_ROWS = {"title": (4, 0, 92, 40), "value": (4, 40, 92, 34), "timer": (4, 74, 92, 26)}
 
@@ -6083,7 +6084,7 @@ def unity_panel(tcp, m, secs, scr=None):
         for i, r in enumerate(places):
             bx, by, bw, bh = own[r[0]]
             size = unity_fit(rows[r[0]][0], bw, bh)
-            places[i] = (r[0], size, by + (bh - int(size * UNITY_LINE)) // 2 - y0, bx + bw // 2)
+            places[i] = (r[0], size, by + bh // 2 + int(round(size * UNITY_RISE)) - y0, bx + bw // 2)
     places += [(k, 6, below + 20 * i, mid) for i, k in enumerate(lines)]
     unity_clear(tcp)
     for k, size, dy, mx in places:

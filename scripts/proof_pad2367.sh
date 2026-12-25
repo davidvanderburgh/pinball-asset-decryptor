@@ -1,5 +1,5 @@
 #!/bin/bash
-# proof_pad2367.sh <bj|h78|ultraman|looney|rm|dune|labyrinth|winchester|houdini|tbl|predator> <overlays dir> [build]
+# proof_pad2367.sh <bj|h78|ultraman|looney|rm|ac|dune|labyrinth|winchester|houdini|tbl|predator> <overlays dir> [build]
 # PAD-2367 on one game's rig, hidden and muted, with proof_pad2367_stage.py's modes: the flipper menu's challenge game, its
 # end (flippers off), the three letters and its score table; then a normal game with a mode of moved boxes that waits for its
 # start_at switch and plays on to the last ball, one that silences the game, and a wizard mode with a progress board.
@@ -13,7 +13,7 @@ case $TK in
     bj) KIND=unity; COIN=90; START=87; FL=86; FR=80 ;;
     h78|ultraman) KIND=unity; COIN=56; START=87; FL=81; FR=80 ;;
     looney) KIND=unity; COIN=90; START=87; FL=86; FR=80 ;;
-    rm) KIND=rm ;;
+    rm|ac) KIND=rm ;;
     houdini) KIND=ap; UPD="$I/AP/houdini-gamecode_21.10.25.pkg" ;;
     predator) KIND=pb; UPD="$I/Pinball Brothers/pbpp_predator_game_1_0_1.upd" ;;
     tbl) KIND=dp; UPD=${DP_IMG:-} ;;
@@ -30,7 +30,7 @@ export PAD_SLOT=$S PAD_LABEL=$WHO PAD_HIDDEN=1 PAD_VISIBLE=0 PAD_AUDIO=0 PADMODE
 case $KIND in
     unity) T=$W/tools/spooky_emu; . "$T/spkpath.sh"; LOG=$SPK_RIG/logs/padunity.log; [ $TK = looney ] && LOG=$SPK_RIG/tmp/pad_modes.log
            RUN=(bash "$T/run_game.sh" "$BUILD"); STORE=$SPK_ROOT/nv$S ;;
-    rm) T=$W/tools/spooky_emu/proc; . "$T/sppath.sh"; LOG=$SPP_RIG/game/RickAndMorty/pad/padmodes.log
+    rm) T=$W/tools/spooky_emu/proc; . "$T/sppath.sh"; LOG=$SPP_RIG/game/$([ $TK = ac ] && echo code || echo RickAndMorty)/pad/padmodes.log
         RUN=(bash "$T/run_game.sh" "${BUILD:-rm_20220902}"); STORE=$SPP_RIG ;;
     ap) T=$W/tools/ap_emu; . "$T/appath.sh"; LOG=$AP_RIG/padmodes.log; RUN=(bash "$T/watch.sh" "$UPD"); STORE=$AP_RIG ;;
     dp) T=$W/tools/dp_emu; . "$T/dppath.sh"; LOG=$DP_RIG/vm/padmodes.log; RUN=(bash "$T/watch.sh" "$UPD"); [ -n "$BUILD" ] && RUN=(bash "$T/run_game.sh" "$BUILD"); STORE=$DP_RIG
@@ -50,7 +50,7 @@ sw() {    # sw <coin|start|plunge|drain|SHOT|START|AT|QUIET|WIZ>: one tap
     [ "$1" = START_BTN ] && n=start
     case $KIND in
         unity) case $1 in coin) python3 sw.py $COIN pulse 200 ;; start) python3 sw.py $START pulse 200 ;; plunge|drain) python3 sw.py "$1" ;; *) python3 sw.py "$i" pulse 200 ;; esac ;;
-        rm) case $1 in coin) bash sw.sh tap coin1 150 ;; start) bash sw.sh tap startButton 200 ;; plunge) bash sw.sh tap launchBall 200 ;; drain) bash sw.sh drain ;; *) bash sw.sh tap "$n" 150 ;; esac ;;
+        rm) case $1 in coin) bash sw.sh tap coin1 150 ;; start) bash sw.sh tap startButton 200 ;; plunge) bash sw.sh tap $([ $TK = ac ] && echo launchBallButton || echo launchBall) 200 ;; drain) bash sw.sh drain ;; *) bash sw.sh tap "$n" 150 ;; esac ;;
         ap) case $1 in coin) python3 sw.py coin1 tap 150; sleep 0.4; python3 sw.py coin1 tap 150 ;; start) python3 sw.py startButton tap 200 ;; plunge|drain) bash ctl.sh "$1" ;; *) python3 sw.py "$n" tap 200 ;; esac ;;
         dp) case $1 in coin) python3 sw.py credit1 tap 150 ;; start) python3 sw.py startButton tap 200 ;; plunge) python3 sw.py launchButton tap 200; sleep 1; python3 sw.py shooterLaneExit tap 150 ;;
                drain) for k in 1 2 3 4 5 6; do python3 sw.py trough$k tap 120; done ;; *) python3 sw.py "$n" tap 200 ;; esac ;;

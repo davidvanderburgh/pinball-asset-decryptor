@@ -241,6 +241,12 @@ def test_alice_cooper_places_text_in_its_player(draw):
     pm.unity_panel(tcp, m, 30)
     x, y, size = sent["pad_title"]
     assert x == 171 and size > 10 and y >= 0 and sent["pad_value"][1] > y
+    m["cfg"] = {"panel_at": "4 56 40 38", "title_at": "5 10 90 60"}      # measured: size 10 is 30 high, 239 wide for 9 letters
+    for m["title"], wide in (("SPEED RUN", 2.66), ("BOXES", 2.84)):
+        pm.unity_panel(tcp, m, 30)
+        x, y, size = sent["pad_title"]
+        half = size * wide * len(m["title"]) / 2
+        assert 40 <= x - half and x + half <= 27 + 273 and 229 <= y - 1.8 * size and y + 1.2 * size <= 318
 
 
 def test_lebowski_picks_the_font_nearest_the_box(tmp_path, monkeypatch):

@@ -5,7 +5,7 @@ import { html, PageHead, Card, Button, PathField, Field, Seg, Chip, Note, Select
 import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
-import { clock, LogSide } from "./mreplay_shared.js";
+import { clock, ClipPart, LogSide } from "./mreplay_shared.js";
 
 export const css = true;
 
@@ -17,7 +17,9 @@ const MR_TIP = "Plays a game from your machine again on this PC. Grab logs on th
 function MachineReplay({ s }) {
   const r = s.mreplay || {};
   const run = r.run;
-  const live = run && (run.state === "starting" || run.state === "running");
+  const clip = r.clip;                     // PAD-2469: Save a video
+  const clipping = !!clip && (clip.state === "replay" || clip.state === "draw");
+  const live = clipping || (run && (run.state === "starting" || run.state === "running"));
   const games = (r.games || []).map((g) => ({ value: String(g.i), label: g.label }));
   const isos = (r.isos || []).map((c) => ({ value: c, label: c.split(/[\\/]/).pop() }));
   const rep = r.report;
@@ -44,13 +46,14 @@ function MachineReplay({ s }) {
         <${Button} kind="primary" size="sm" disabled=${live || !r.iso || r.sel == null}
           title="Starts the game on the rig with the machine's settings and plays the machine's game back on it. Sound stays off."
           onClick=${() => call("emulate_jjp.mreplay_start")}>Start replay<//>
-        <${Button} size="sm" disabled=${!live} onClick=${() => call("emulate_jjp.mreplay_stop")}
+        <${Button} size="sm" disabled=${!live || clipping} onClick=${() => call("emulate_jjp.mreplay_stop")}
           title="Stops the replay and the game. The rig gets its own settings back.">Stop<//>
       </div>
-      ${run ? html`<div class="stack">
+      ${run && !clipping ? html`<div class="stack">
         <span class="small">${run.line}</span>
         <span class="small muted">${clock(run.at)} of ${clock(run.length)} · ${run.fed} of ${run.total} switch changes</span>
       </div>` : null}
+      ${clip && r.sel != null ? html`<${ClipPart} c=${clip} ns="emulate_jjp" ready=${!!r.iso} busy=${live} />` : null}
       ${rep ? html`<div class="stack">
         <${Note} kind=${rep.parted || (rep.scores || []).some((x) => !x.same) ? "warn" : "ok"}>${rep.text}<//>
         <div class="row mr-sides">

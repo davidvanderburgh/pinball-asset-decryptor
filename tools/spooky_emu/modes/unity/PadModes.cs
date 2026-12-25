@@ -3028,6 +3028,8 @@ public class Trace {
     const string Stick = "/game/media";
     static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     public static Trace On;
+    // PAD-2469: every change of the score too, for a video of a replay
+    static readonly bool SayScores = Environment.GetEnvironmentVariable("PAD_TRACE_SCORES") == "1";
 
     readonly string path, key, version, logPath, settingsAt;
     readonly object gate = new object();
@@ -3084,7 +3086,12 @@ public class Trace {
         try {
             if (Glue.HasPlayers()) {
                 int pl = Glue.Player();
-                if (pl >= 0 && pl < 4) { scores[pl] = Glue.PlayerScore(); lastPlayer = pl; }
+                if (pl >= 0 && pl < 4) {
+                    long was = scores[pl];
+                    scores[pl] = Glue.PlayerScore(); lastPlayer = pl;
+                    if (SayScores && inGame && scores[pl] != was)
+                        lock (gate) buf.Add("[score] " + Ms() + " ms player " + (pl + 1) + " " + scores[pl]);
+                }
             }
         } catch (Exception) { }
         if (inGame && buf.Count > 0 && Ms() - flushedAt >= FlushMs) Flush();

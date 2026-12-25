@@ -32,7 +32,7 @@ RIG=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REC=${1:?usage: replayrun.sh <recording> [--slot N] [--after S] [--out DIR]}
 shift
 REC=${REC%/}
-WANT="" AFTER=10 OUT="" WHO=${PAD_LABEL:-PAD-replay} XOPT=() KEEPNV="" SHOW=""
+WANT="" AFTER=10 OUT="" WHO=${PAD_LABEL:-PAD-replay} XOPT=() KEEPNV="" SHOW="" CLIP=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --slot) WANT=$2; shift 2 ;;
@@ -41,6 +41,7 @@ while [ $# -gt 0 ]; do
         --who) WHO=$2; shift 2 ;;
         --keep-nvram) KEEPNV=1; shift ;;
         --show) SHOW=1; shift ;;
+        --clip) CLIP=$2; shift 2 ;;     # FROM:TO in the record's ms: keep that stretch for a video (clipcap.py, PAD-2469)
         --) shift; XOPT=("$@"); break ;;
         *) echo "replayrun: unknown option $1" >&2; exit 2 ;;
     esac
@@ -78,6 +79,9 @@ eval "$ENVS"
 export PAD_HIDDEN=1 PAD_AUDIO=0 PAD_PLAYFIELD=0 PAD_BALL_FEED=0 PAD_AUTO_ATTRACT=0 PAD_RECORD=0
 MACHINE=$(python3 -c 'import json,sys; print(1 if json.load(open(sys.argv[1])).get("machine") else "")' "$REC/run.json")
 [ -n "$SHOW" ] && export PAD_HIDDEN=0
+# PAD-2469: the flight recorder keeps every change of the score, which the video shows
+# and the game says its sound's rate, which a muted run otherwise keeps to itself (watch.sh hands this on)
+[ -n "$CLIP" ] && export PAD_REC=1 PAD_AUDIO_FMT=/dump/audio.fmt
 [ -n "$MACHINE" ] && export PAD_AUTO_ATTRACT=1
 ts "rig $SLOT ($ROOT): replaying $NAME - $(python3 -c 'import json,sys; i=json.load(open(sys.argv[1])); print(i["game"], i.get("started_text",""), (i.get("card") or {}).get("path",""))' "$REC/run.json")"
 
@@ -115,15 +119,37 @@ if m is not None:
 # what watch.sh says when the run is over before it began (PAD-1803 hit every one of them)
 DEAD='^\[watch\] REFUSING\|the game exited\|the game never started\|the renderer died'
 dead() { grep -aq "$DEAD" "$OUT/watch.out" && { ts "the run did not start"; tail -20 "$OUT/watch.out"; release; exit 1; }; }
+# the app's Stop, pressed while the game still boots (PAD-2469)
+BOOTCTL=""
+for ((i = 0; i + 1 < ${#XOPT[@]}; i++)); do [ "${XOPT[i]}" = --ctl ] && BOOTCTL=${XOPT[i + 1]}; done
+stopped() {
+    [ -n "$BOOTCTL" ] && grep -qx stop "$BOOTCTL" 2> /dev/null || return 0
+    ts "stopped before the record began"
+    bash "$RIG/killgame.sh" > /dev/null 2>&1
+    release
+    exit 5
+}
+touch "$OUT/watch.start"
 setsid bash "$RIG/watch.sh" 120 > "$OUT/watch.out" 2>&1 < /dev/null & disown
-for i in $(seq 1 600); do
+# A card the rig has no copy of is copied first, minutes on a busy disk (PAD-2469): 120 s with nothing new from the
+# run is the limit, not 120 s in all.
+QUIET=$(date +%s) SAID=""
+while [ $(( $(date +%s) - QUIET )) -lt 120 ]; do
+    N=$(stat -c %s "$OUT/watch.out" 2> /dev/null)
+    if [ "$N" != "$SAID" ]; then
+        if [ -n "$SAID" ] && [ -z "${COPYING:-}" ] && tail -c 200 "$OUT/watch.out" | grep -aq "\[card\] copying"; then
+            COPYING=1; ts "copying the card to the rig first"
+        fi
+        SAID=$N QUIET=$(date +%s)
+    fi
+    stopped
     [ -f "$ROOT/dump/padsw" ] && PAD_SW_FILE=$ROOT/dump/padsw python3 -c '
 import sys; sys.path.insert(0, sys.argv[1]); import padsw
 m = padsw.open_block(); sys.exit(0 if m is not None and padsw.guest_ms(m) is not None else 1)' "$RIG" > /dev/null 2>&1 && { UP=1; break; }
     dead
     sleep 0.2
 done
-[ -n "${UP:-}" ] || { ts "the game did not come up in 120 s - not feeding the record"; tail -20 "$OUT/watch.out"; release; exit 1; }
+[ -n "${UP:-}" ] || { ts "the game did not come up in 120 s - not feeding the record"; tail -20 "$OUT/watch.out"; bash "$RIG/killgame.sh" > /dev/null 2>&1; release; exit 1; }
 if [ -n "$MACHINE" ]; then
     ts "the game is up; waiting for attract, where the machine's record starts"
     # GUIDED SETUP. The machine's settings are /data/nv; the mark that its first-boot Guided Setup was done is not
@@ -140,12 +166,13 @@ if [ -n "$MACHINE" ]; then
     CHIP=$(python3 -c 'import json,sys; print(1 if json.load(open(sys.argv[1]))["machine"].get("chip") else "")' "$REC/run.json")
     WALKED=
     walked() { WALKED=1; ts "left the first boot's Guided Setup by Save & Exit$([ -n "$CHIP" ] && echo " (the machine's NVRAM chip came with the record, and still it opened)")"; }
-    T0=$(date +%s) NEXT=30
-    while [ $(( $(date +%s) - T0 )) -lt 600 ]; do
+    UP0=$(date +%s) NEXT=30
+    while [ $(( $(date +%s) - UP0 )) -lt 600 ]; do
         bash "$RIG/status.sh" 2> /dev/null | grep -q '^state=attract' && { ATTRACT=1; break; }
         dead
-        if [ $(( $(date +%s) - T0 )) -ge $NEXT ]; then
-            NEXT=$(( $(date +%s) - T0 + 20 ))
+        stopped
+        if [ $(( $(date +%s) - UP0 )) -ge $NEXT ]; then
+            NEXT=$(( $(date +%s) - UP0 + 20 ))
             job_guided_setup 2 && walked
         fi
         sleep 2
@@ -160,7 +187,7 @@ if [ -n "$MACHINE" ]; then
         release
         exit 1
     fi
-    ts "attract reached after $(( $(date +%s) - T0 )) s"
+    ts "attract reached after $(( $(date +%s) - UP0 )) s"
     # a first boot's menu draws a while after status.sh says attract; with the machine's chip there is none to wait for
     if [ -n "$CHIP" ]; then sleep 5; else sleep 15; fi
     for i in 1 2 3; do
@@ -184,8 +211,30 @@ fi
 # The app names its own control file (--ctl after --); otherwise it is swreplay's default beside the block.
 CTL=$ROOT/dump/swreplay.ctl
 for ((i = 0; i + 1 < ${#XOPT[@]}; i++)); do [ "${XOPT[i]}" = --ctl ] && CTL=${XOPT[i + 1]}; done
-OUT=$OUT PAD_SW_FILE=$ROOT/dump/padsw python3 -u "$RIG/swreplay.py" "$REC" ${XOPT[@]+"${XOPT[@]}"} --ctl "$CTL" > "$OUT/replay.txt" 2>&1 &
+STATE=$ROOT/dump/swreplay.state
+for ((i = 0; i + 1 < ${#XOPT[@]}; i++)); do [ "${XOPT[i]}" = --state ] && STATE=${XOPT[i + 1]}; done
+FEEDLOG=$OUT/replay.txt CLIPPER="" RELAY=""
+if [ -n "$CLIP" ]; then
+    # A VIDEO'S FILES LIVE ON THE RIG'S OWN DISK while it plays. The app's are on the Windows drive, and one slow
+    # write there held the feeder up for seconds: switches landed late and the game parted from the record.
+    SPOOL=/var/tmp/padclip-$SLOT
+    rm -rf "$SPOOL"; mkdir -p "$SPOOL"
+    FEEDLOG=$SPOOL/replay.txt
+    if [ "$CTL" != "$ROOT/dump/swreplay.ctl" ] || [ "$STATE" != "$ROOT/dump/swreplay.state" ]; then
+        bash "$RIG/cliprelay.sh" $$ "$CTL" "$SPOOL/ctl" "$SPOOL/state" "$STATE" &
+        RELAY=$!
+    fi
+    CTL=$SPOOL/ctl STATE=$SPOOL/state
+    XOPT=(--ctl "$CTL" --state "$STATE" ${XOPT[@]+"${XOPT[@]}"})
+fi
+OUT=$OUT PAD_SW_FILE=$ROOT/dump/padsw python3 -u "$RIG/swreplay.py" "$REC" ${XOPT[@]+"${XOPT[@]}"} --ctl "$CTL" > "$FEEDLOG" 2>&1 &
 FEED=$!
+if [ -n "$CLIP" ]; then
+    python3 -u "$RIG/clipcap.py" --out "$SPOOL" --state "$STATE" --ctl "$CTL" --jump --from "${CLIP%%:*}" --to "${CLIP##*:}" \
+        --ring "$ROOT/dump" --pcm "$ROOT/dump/audio.raw" --pcm-fmt "$ROOT/dump/audio.fmt" \
+        --stage "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["game"])' "$REC/run.json")" &
+    CLIPPER=$!
+fi
 GONE=""
 while kill -0 "$FEED" 2> /dev/null; do
     if ! pad_guest_up || grep -aq "$DEAD" "$OUT/watch.out"; then
@@ -199,12 +248,23 @@ done
 wait "$FEED"
 RC=$?
 [ -n "$GONE" ] && RC=1
-ts "$(tail -1 "$OUT/replay.txt")"
-sleep "$AFTER"
+ts "$(tail -1 "$FEEDLOG")"
+if [ -n "$CLIPPER" ]; then
+    # the stretch can run past the last switch: the game plays on until it is all recorded
+    [ -n "$GONE" ] && kill "$CLIPPER" 2> /dev/null
+    wait "$CLIPPER" || RC=1
+    [ -n "$RELAY" ] && { kill "$RELAY"; wait "$RELAY"; } 2> /dev/null
+else
+    sleep "$AFTER"
+fi
 bash "$RIG/glshot.sh" "$OUT/end.png" > /dev/null 2>&1 && ts "the glass at the end: $OUT/end.png"
 for f in game.out mode.log debug_log.txt pad_input_trace swreplay.state; do cp "$ROOT/dump/$f" "$OUT/" 2>/dev/null; done
 cp "$PAD_LOGDIR/gzwatch.log" "$OUT/" 2>/dev/null
 bash "$RIG/killgame.sh" > /dev/null 2>&1
+if [ -n "$CLIP" ]; then
+    find "$ROOT/dump/pad_history" -type f -newer "$OUT/watch.start" -exec cp {} "$OUT/" \; 2> /dev/null
+    cp "$SPOOL"/* "$OUT/" && rm -rf "$SPOOL" || { ts "the video's files could not be copied to $OUT"; RC=1; }
+fi
 release
 ts "done (rig $SLOT given back); everything is in $OUT"
 exit $RC

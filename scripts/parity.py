@@ -321,6 +321,7 @@ CORE_ROWS = [
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3")),
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
+    ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it
 ]
 
 #: rows that belong to one platform by nature: (row, platforms it is for, why)
@@ -350,6 +351,7 @@ PORTS = {
     "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
+    "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],

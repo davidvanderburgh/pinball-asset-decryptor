@@ -285,7 +285,7 @@ def main(argv):
     late, missed, fed = 0, 0, 0
 
     def info(done=False):
-        d = dict(at=int(now_ms() - shift), first=first, last=last, speed=1.0, paused=paused_at is not None,
+        d = dict(at=int(now_ms() - shift), mono=time.monotonic(), first=first, last=last, speed=1.0, paused=paused_at is not None,
                  fed=fed, missed=missed, total=len(evs), jump=None, done=done)
         if mirror is not None:
             mirror.step(done)

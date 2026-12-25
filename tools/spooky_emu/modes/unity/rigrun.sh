@@ -21,7 +21,8 @@
 #                   "until:<h>:<n,n..>" pulses the n's and holds <h> until the runtime logs a new "PLACE says"
 #   --shots "<n>:<when> ..."  take a picture <when> s after switch <n> was pulsed (once)
 #
-# Out: padunity.log or pad_modes.log, padmodes_port.json (--port), shot.png, shot_<n>.png, run.out.  As root in
+# Out: padunity.log or pad_modes.log, padmodes_port.json (--port), shot.png, shot_<n>.png, run.out, the game
+# as recorded (pad_input_trace, pad_game_settings/).  As root in
 # the rig's distro (PAD-Runtime).  Takes a rig with riglock.sh (any free slot) and lets it go.
 set -u
 T=$(cd "$(dirname "$0")/../.." && pwd)
@@ -121,6 +122,9 @@ fi
 cp "$LOG" "$OUT/padunity.log" 2>/dev/null
 cp "$GLOG" "$OUT/pad_modes.log" 2>/dev/null
 cp "$SPK_RIG/logs/padmodes_port.json" "$OUT/" 2>/dev/null
+cp "$SPK_RIG/logs/pad_input_trace" "$OUT/" 2>/dev/null        # the game as the runtime recorded it, and the settings
+rm -rf "$OUT/pad_game_settings"                                  # it began with: a recording for spkreplayrun.sh
+cp -r "$SPK_RIG/logs/pad_game_settings" "$OUT/" 2>/dev/null
 grep -a -i -E 'padmodes|exception|SCRIPT ERROR|pad_modes.gd' "$SPK_RIG/player.log" 2>/dev/null | tail -20 > "$OUT/player_errors.txt"
 bash "$T/killgame.sh" >/dev/null 2>&1
 kill $W 2>/dev/null

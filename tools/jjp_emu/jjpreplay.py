@@ -161,7 +161,7 @@ def wait_for(path, pattern, timeout, ctl=None):
 def read_ctl(path):
     try:
         with open(path, encoding="utf-8") as f:
-            return f.read().strip()
+            return (f.read().split() or [""])[-1]
     except OSError:
         return ""
 
@@ -257,7 +257,8 @@ def feed(shm, trace, edges, first, side, clock=None, sleep=None):
         if side.stop.is_set():
             return None
         now = clock()
-        side.put(fed=out.fed, at_s=round(max(0.0, now - t0), 1))
+        side.put(fed=out.fed, at_s=round(max(0.0, now - t0), 1),
+                 at=int(first + (now - t0) * 1000), mono=now, first=first)      # for clipcap.py (PAD-2469)
         go = wait = None
         seen = set()
         for n in pending:

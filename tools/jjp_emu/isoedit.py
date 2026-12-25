@@ -653,66 +653,81 @@ def _merge(extents):
     return [tuple(x) for x in out]
 
 
-def _copy_one(offset, src, out, tell, stop):
-    h = hashlib.sha256()
-    if isinstance(src, (bytes, bytearray)):
-        if out is not None:
-            with open(out, "r+b", buffering=0) as w:
-                w.seek(offset)
-                view = memoryview(src)
-                while view:
-                    view = view[w.write(view):]
-        h.update(src)
-        tell(len(src))
-        return h.hexdigest()
-    left = src.size
-    with open(src.path, "rb", buffering=0) as r:
-        w = open(out, "r+b", buffering=0) if out is not None else None
-        try:
-            r.seek(src.offset)
-            if w is not None:
-                w.seek(offset)
-            buf = bytearray(CHUNK)
-            view = memoryview(buf)
-            while left:
-                if stop.is_set():
-                    raise IsoError("stopped")
-                n = r.readinto(view[:min(CHUNK, left)])
-                if not n:
-                    raise IsoError("%s ends too soon" % src.path)
-                h.update(view[:n])
-                if w is not None:
-                    part = view[:n]
-                    while part:
-                        part = part[w.write(part):]
-                left -= n
-                tell(n)
-        finally:
-            if w is not None:
-                w.close()
-    return h.hexdigest()
+def _pieces_of(jobs):
+    """*jobs* cut into CHUNKs, in order: ``(job, where to, source, where from, length)``."""
+    for i, (offset, src) in enumerate(jobs):
+        size = len(src) if isinstance(src, (bytes, bytearray)) else src.size
+        for at in range(0, size, CHUNK):
+            yield i, offset + at, src, at, min(CHUNK, size - at)
 
 
 def run_copies(jobs, out, progress=None, workers=WRITERS):
     """``[(offset in out, Source or bytes)]`` copied by *workers* threads -> their sha256s in
-    order.  ``out`` None only reads and hashes.  Ctrl+C stops every thread before it returns."""
-    stop, lock, done = threading.Event(), threading.Lock(), [0]
+    order.  ``out`` None only reads and hashes.  Ctrl+C stops every thread before it returns.
 
-    def tell(n):
-        with lock:
-            done[0] += n
+    The threads take turns chunk by chunk, so the data goes out nearly in order: a hard drive
+    is not sent back and forth, and a file that grows is not filled with zeros first (Windows
+    does that before any write far past the end)."""
+    shas = [hashlib.sha256() for _ in jobs]
+    todo = enumerate(_pieces_of(jobs))
+    stop, take, turn = threading.Event(), threading.Lock(), threading.Condition()
+    state = {"next": 0, "done": 0}
+
+    def work():
+        files, buf = {}, bytearray(CHUNK)
+        w = open(out, "r+b", buffering=0) if out is not None else None
+        try:
+            while not stop.is_set():
+                with take:
+                    num, (i, to, src, at, n) = next(todo, (None, (None,) * 5))
+                if num is None:
+                    return
+                if isinstance(src, (bytes, bytearray)):
+                    view = memoryview(src)[at:at + n]
+                else:
+                    if src.path not in files:
+                        files[src.path] = open(src.path, "rb", buffering=0)
+                    files[src.path].seek(src.offset + at)
+                    view, got = memoryview(buf)[:n], 0
+                    while got < n:
+                        k = files[src.path].readinto(view[got:])
+                        if not k:
+                            raise IsoError("%s ends too soon" % src.path)
+                        got += k
+                with turn:
+                    while state["next"] != num:
+                        if stop.is_set():
+                            return
+                        turn.wait(0.5)
+                shas[i].update(view)            # in order, and outside the lock: no one else's turn yet
+                with turn:
+                    state["next"] = num + 1
+                    turn.notify_all()
+                if w is not None:
+                    w.seek(to)
+                    part = view
+                    while part:
+                        part = part[w.write(part):]
+                with take:
+                    state["done"] += n
+        except BaseException:
+            stop.set()
+            raise
+        finally:
+            for f in list(files.values()) + ([w] if w is not None else []):
+                f.close()
+
     pool = concurrent.futures.ThreadPoolExecutor(max(1, workers))
     try:
-        futs = [pool.submit(_copy_one, offset, src, out, tell, stop) for offset, src in jobs]
-        waiting = set(futs)
+        waiting = set(pool.submit(work) for _ in range(max(1, workers)))
         while waiting:
             finished, waiting = concurrent.futures.wait(waiting, timeout=0.5,
                                                         return_when=concurrent.futures.FIRST_EXCEPTION)
             for f in finished:
                 f.result()
             if progress is not None:
-                progress(done[0])
-        return [f.result() for f in futs]
+                progress(state["done"])
+        return [h.hexdigest() for h in shas]
     finally:
         stop.set()
         pool.shutdown(wait=True)

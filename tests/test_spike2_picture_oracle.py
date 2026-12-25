@@ -120,7 +120,7 @@ def test_the_readback_puts_the_framebuffer_binding_back():
     assert body.index("p_glBindFramebuffer(0x8D40, fbo)") \
         < body.index("(unsigned)prev"), \
         "it binds the target FBO and never puts the old one back"
-    assert "fbo_nonblack_px(fbo_screen, fb_w, fb_h)" in \
+    assert "fbo_nonblack_px(fbo_screen, drw_w, drw_h)" in \
         _func(src, "screen_nonblack_px"), \
         "the d0 wrapper no longer reads the d0 screen"
 

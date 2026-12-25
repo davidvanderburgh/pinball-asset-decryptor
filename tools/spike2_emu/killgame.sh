@@ -136,6 +136,7 @@ pad_pkill -9 -f "^tail -q -n 0 -F $PAD_LOGDIR/padvid\.log"
 # holds the file forever and never exits on its own.
 pad_pkill -9 -f '^tail -F .*dump/game\.out'
 pad_pkill -9 -f 'padvidhost\.py'
+rm -f "/dev/shm/padvidhd-${PAD_SLOT:-0}"     # the bigger frames (PAD-2526)
 pad_pkill -9 -f 'playaudio.sh'
 # ^-anchored, and matched on the fifo not on '-f pulse': a severed player
 # command line (see playaudio.sh) had no pulse output yet still held the fifo.

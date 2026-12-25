@@ -75,11 +75,12 @@ def scan(port, folder):
 
 
 def write(path, text, stock):
-    """The port with its "stock" block last, one mode a line, the rest of the file as it was."""
+    """The port with its "stock" block last, one mode a line and its other keys a line each, the rest as it was."""
     crlf = "\r\n" in text
     text = re.sub(r',\n "stock": \{\n.*?\n \}(?=\n\})', "", text.replace("\r\n", "\n"), flags=re.S).rstrip()
     rows = ['   %s: %s' % (json.dumps(c), json.dumps(e)) for c, e in stock["modes"].items()]
-    text = text[:-1].rstrip() + ',\n "stock": {\n  "modes": {\n' + ",\n".join(rows) + "\n  }\n }\n}\n"
+    text = text[:-1].rstrip() + ',\n "stock": {\n  "modes": {\n' + ",\n".join(rows) + "\n  }" \
+        + "".join(",\n  %s: %s" % (json.dumps(k), json.dumps(v)) for k, v in stock.items() if k != "modes") + "\n }\n}\n"
     if json.loads(text)["stock"] != stock:
         raise SystemExit("%s: did not write as meant" % path)
     with open(path, "w", encoding="utf-8", newline="") as f:

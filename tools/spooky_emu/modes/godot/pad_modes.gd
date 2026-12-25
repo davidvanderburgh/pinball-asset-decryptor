@@ -60,6 +60,7 @@ var rules_at := 0.0
 var trace_lamps := false   # PAD-1508 proof runs: what a lamp_pattern puts, in the log
 var video = null           # PAD-1675: the video mode playing (pad_video.gd), if one is
 var PadVideo = null
+var stock = null           # PAD-2368: the .stock files (pad_stock.gd), when the build has any
 var PadBlocks = null       # PAD-2039: modes made of blocks (pad_blocks.gd), loaded when a mode has a .blk
 var blocks = null          # its player over every blocks mode
 var clock_was := 0           # PAD-2392: now_ms, which never goes back
@@ -347,6 +348,10 @@ func load_modes() -> void:
 	sv_ready()              # PAD-2133: the Saved Progress row and its store
 	if (blocks != null and blocks.claims()) or all.any(func(x): return not x["in_place"].is_empty()):
 		_place_install()
+	var ps = load(here.path_join("pad_stock.gd")) if FileAccess.file_exists(here.path_join("pad_stock.gd")) else null
+	if ps != null and stock == null:      # PAD-2368: the game's own modes, changed
+		stock = ps.new()
+		stock.load_files(self, here, dir, _Modes, _Game)
 
 
 # PAD-2039: a mode made of blocks: its program, <mode>.blk beside the .mode file (pad_blocks.gd reads it)

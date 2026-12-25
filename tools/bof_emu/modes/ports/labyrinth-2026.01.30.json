@@ -2342,5 +2342,39 @@
   "high_score_entry": "it is part of how the game runs, not a mode played for points",
   "match": "it is part of how the game runs, not a mode played for points"
  },
- "points_scale": 1
+ "points_scale": 1,
+ "stock": {
+  "modes": {
+   "scoop_hands": {"points": ["collect_extra_ball(_caller, _type)"]},
+   "base": {"points": ["sw_spinner_active(_sw) -> bool"], "shots_off": ["spinner"]},
+   "ball_sw_monitor": {"points": ["sw_orbit_lower_right_active(_sw) -> bool", "sw_orbit_top_active(_sw) -> bool", "sw_orbit_upper_right_active(_sw) -> bool", "sw_sling_left_active(_sw) -> bool", "sw_sling_right_active(_sw) -> bool", "sw_sling_upper_right_active(_sw) -> bool"], "shots_off": ["ello_lane", "inlane_left", "inlane_right", "orbit_inner", "orbit_lower_left", "orbit_lower_right", "orbit_top", "orbit_upper_left", "orbit_upper_right", "outlane_left", "outlane_right", "outlane_upper_left", "ramp_center_made", "ramp_left_enter", "ramp_left_made", "ramp_right_made", "scoop_hands", "scoop_village", "sling_left", "sling_right", "sling_upper_right", "spinner", "target_fairy1", "target_fairy2", "target_fairy3", "target_fairy4", "target_junk", "target_mode", "target_pillar", "target_wall", "target_wiseman1", "target_wiseman2", "uturn_left", "uturn_right", "village_entry_back", "wiseman"]},
+   "friend_controller": {"points": ["collect_jackpot(_caller, _type)"], "shots_off": ["ramp_center_made", "ramp_left_made", "ramp_right_made", "target_junk", "target_pillar"]},
+   "labyrinth_controller": {"points": ["process_advance_shot(_num, _key) -> String"], "shots_off": ["city_gate", "orbit_lower_left", "orbit_top", "orbit_upper_left", "ramp_center_made", "ramp_left_made", "ramp_right_made", "target_junk", "target_mode"]},
+   "tile_goblin": {"points": ["lock_ball(_caller, _type)", "mystery_light_lock(_kwargs)", "process_target(_num)"], "shots_off": ["orbit_upper_left", "ramp_center_made", "target_fairy1", "target_fairy2", "target_fairy3", "target_fairy4", "target_wall"]},
+   "help_lanes": {"points": ["activate_help_post()", "award_consolation_points(_number = 9)", "process_lane(_number)"], "shots_off": ["inlane_left", "inlane_right", "outlane_left", "outlane_right", "outlane_upper_left"]},
+   "wiseman": {"points": ["complete_quest(_mystery = false)", "start_quest(_mystery = false)"], "shots_off": ["inlane_left", "inlane_right", "wiseman"]},
+   "ello": {"points": ["check_target(_number)", "collect_orb(_tea = false)", "give_big_points(_kwargs)"], "shots_off": ["ello_lane", "target_wiseman1", "target_wiseman2"]},
+   "coil_test": {"shots_off": ["launch", "scoop_hands", "scoop_village", "scoop_wiseman"]},
+   "util_empty_balls": {"shots_off": ["ello_lane"]},
+   "led_color_tool": {"shots_off": ["ello_lane", "inlane_left", "inlane_right", "launch", "outlane_left", "outlane_right", "outlane_upper_left"]},
+   "attract": {"shots_off": ["inlane_right", "placebo"]},
+   "skillshot": {"points": ["award_skillshot(_type)", "wiseman_skillshot(_caller, _type)"], "shots_off": ["ello_lane", "inlane_left", "inlane_right", "orbit_inner", "orbit_lower_left", "orbit_lower_right", "outlane_left", "outlane_right", "ramp_center_made", "ramp_left_made", "ramp_right_made", "sling_left", "sling_right", "target_fairy1", "target_fairy2", "target_mode", "target_wiseman1", "target_wiseman2", "village_entry_back"]},
+   "friendzy": {"points": ["collect_item(_key)"], "shots_off": ["ramp_center_made", "ramp_left_made", "ramp_right_made", "target_pillar"]},
+   "shot_x": {"shots_off": ["city_gate", "ramp_center_made", "ramp_left_made", "ramp_right_made"]},
+   "battle_jareth": {"points": ["do_ending(_winner = false)", "get_going()", "process_path_ending(_key, _caller)", "process_shot(_number, _shot)"], "shots_off": ["ello_lane", "orbit_top", "outlane_left", "outlane_right", "ramp_center_made", "ramp_left_made", "ramp_right_made", "subway_wiseman"]},
+   "goblin_city": {"points": ["get_going()", "local_score(_points, _shot)"], "shots_off": ["city_gate", "orbit_top", "ramp_center_made", "ramp_left_made", "ramp_right_made", "village_entry_back", "village_entry_side", "wiseman"]},
+   "tea_time": {"points": ["add_milk(_key)", "add_sugar(_key)", "process_jackpot()", "process_victory_shot(_number, _key)"], "shots_off": ["ramp_center_made", "ramp_left_made", "ramp_right_made", "spinner"]},
+   "wiseman_multiball": {"points": ["collect_jackpot(_caller, _entry)"], "shots_off": ["ramp_center_made", "ramp_left_made", "ramp_right_made"]},
+   "friend_multiball": {"points": ["collect_jackpot(_caller, _type)", "process_friend_shot(_number, _key)"], "shots_off": ["ramp_center_made", "ramp_left_made", "ramp_right_made"]},
+   "tile_goblin_multiball": {"points": ["do_ending()", "end_super_jackpot()", "process_jackpot(_number, _key)", "target_jackpot_bump(_num)"], "shots_off": ["city_gate", "orbit_lower_left", "orbit_top", "orbit_upper_left", "ramp_center_made", "ramp_left_made", "ramp_right_made", "spinner", "target_fairy1", "target_fairy2", "target_fairy3", "target_fairy4", "target_junk", "target_mode", "target_pillar", "target_wall", "target_wiseman1", "target_wiseman2"]},
+   "knockers": {"points": ["get_going()", "process_shot(_type, _sneak = false, _half_value = false)"], "shots_off": ["orbit_top", "ramp_left_made", "ramp_right_made", "subway_wiseman", "wiseman"]},
+   "fireys": {"points": ["award_super_jackpot(_number)", "check_trap()", "get_going()", "pop_head()", "process_jackpot_shot(number, _sw = 99999)", "sw_spinner_active(_sw) -> bool"], "shots_off": ["city_gate", "ello_lane", "orbit_inner", "orbit_lower_left", "orbit_lower_right", "orbit_top", "orbit_upper_left", "ramp_center_made", "ramp_left_made", "ramp_right_made", "spinner", "target_fairy1", "target_fairy2", "target_fairy3", "target_fairy4", "target_pillar", "target_wall", "target_wiseman1", "target_wiseman2"]},
+   "bog": {"points": ["get_going()", "process_shot(_name)"], "shots_off": ["ramp_center_made", "ramp_left_made", "ramp_right_made"]},
+   "cleaners": {"points": ["evt_right_orbit(_kwargs) -> bool", "get_going()", "sw_spinner_active(_sw) -> bool"], "shots_off": ["spinner"]},
+   "four_guards": {"points": ["ask_question(_shot_name)", "get_going()", "mystery_ask_question(_kwargs)", "process_shot(_number)", "shared_exit_bits(_caller)"], "shots_off": ["ramp_center_made", "ramp_left_made", "ramp_right_made"]},
+   "oubliette": {"points": ["_ready()", "activate_shot(_number, _shot_name = null)", "success_shot(_number, _caller, _shot_name = null)"], "shots_off": ["orbit_upper_left", "ramp_center_made", "ramp_left_enter", "ramp_left_made", "uturn_left", "uturn_right"]},
+   "peach": {"points": ["combo_made(_val, _side, _key, _state, _arrows)", "do_ending(complete = false)", "get_going()", "process_shot(_side, _key)"], "shots_off": ["city_gate", "ramp_left_made", "ramp_right_made", "wiseman"]},
+   "barrel_ball": {"shots_off": ["ello_lane", "orbit_inner", "orbit_lower_left", "orbit_lower_right", "orbit_top", "orbit_upper_left", "orbit_upper_right", "outlane_left", "outlane_right", "ramp_center_made", "sling_upper_right", "subway_wiseman", "uturn_left", "village_entry_back", "village_entry_side", "wiseman"]}
+  }
+ }
 }

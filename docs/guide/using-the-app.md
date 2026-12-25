@@ -406,6 +406,7 @@ original has it.
   - Drag the box on the picture to choose what stays. It has the slot's shape, so there are no black bars. **Whole picture** crops nothing.
   - **In the slot** shows the result, and **Play the part** plays it.
   - The part is saved in the project's `Cut clips` folder. Your own file is not changed.
+- **Draft from a movie…** finds a part of your own movie for every clip, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
@@ -682,6 +683,27 @@ if you have never split a song or used another AI tool). It needs about 6 GB
 of free memory while it works. The subject finder is
 [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) and runs on
 [ONNX Runtime](https://onnxruntime.ai); both have the MIT license.
+
+### Draft from a movie (a first retheme)
+
+On the Video tab, press **Draft from a movie…**. Choose your movie, your songs
+or both, then press **Make the draft**. PAD proposes a part of the movie for
+every clip and a part of a song for every piece of music.
+
+- Each part is as long as the clip it replaces, and has the slot's shape. **Match** says how much it looks like the game's clip: Good, Fair or Weak.
+- The game's clip and yours play side by side. Pick **Keep** or **Drop** for each one. **Another** shows the next best part, and **Change…** opens the movie so you can pick the moment, the length and the crop yourself.
+- The keys K, D and A do the same as **Keep**, **Drop** and **Another**.
+- **Keep these** keeps every row in the list you have not decided on. Show only **Good** first to keep just the good ones.
+- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the songs.
+- Clips you have replaced already are left alone, unless you tick **Also draft what I have replaced already**. Clips with see-through parts get no proposal.
+
+A whole movie takes 10 to 20 minutes, and you can close the window while it
+works. The draft is kept with the project, so you can go on another day. HDR
+movies work too. Movies with copy protection, such as a disc you have not
+ripped, cannot be read.
+
+It all happens on your computer, on the processor, and nothing is uploaded. It
+uses the same picture model as **Search by content**, which downloads once.
 
 ### Edit pixels (small pictures, Sonic's ring displays)
 

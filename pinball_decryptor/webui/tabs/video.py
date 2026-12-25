@@ -60,6 +60,7 @@ from ..live_extract import WAITING, LiveExtractMixin
 from .. import video_helpers as vh
 from ..clip_cut import ClipCutMixin
 from ..cutout import ClipCutoutMixin
+from ..film_draft import FilmDraftMixin
 from ..clip_hover import ClipHoverMixin
 from ..colour_save import ColourSaveMixin
 from ..sharpen_ui import SharpenMixin
@@ -152,7 +153,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
+class VideoTab(FilmDraftMixin, ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, FullFrameMixin,
                UndoMixin, ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -315,6 +316,7 @@ class VideoTab(ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, 
         self._hover_stop()
         self.clipcut_close()
         self._cut_end()
+        self._fd_end()
         self._scan_id += 1
         self._slots = []
         self._by_rel = {}
@@ -343,7 +345,7 @@ class VideoTab(ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, 
         self._clear_preview()
         self._m_reset()
         self._u_reset()
-        from ...core import video_sizes
+        from ...core import film_draft, video_sizes
         try:
             note = (mfr.video_length_note() or "").strip()
         except Exception:                                   # noqa: BLE001
@@ -358,6 +360,7 @@ class VideoTab(ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, 
             quality_report=bool(getattr(caps, "video_quality_report", False)),
             best_supported=bool(getattr(caps, "video_source_search", False)),
             best_size=video_sizes.frame_cost(mfr) is not None,         # PAD-2440
+            film_drafts=film_draft.offered(mfr),                       # PAD-2468
             full_frame=None,
             # parity: Video extras (scenes, modes, themes) read the Stern game program
             stern=getattr(mfr, "key", "") == "stern",
@@ -615,6 +618,7 @@ class VideoTab(ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, 
 
     def on_close(self):
         self._cut_quit()
+        self._fd_end()
         self._hover_stop()
         self._scan_id += 1
         self._conv_pass += 1
@@ -1037,6 +1041,7 @@ class VideoTab(ClipCutoutMixin, ClipCutMixin, ClipHoverMixin, LiveExtractMixin, 
             self._clear_preview()
             self._m_reset()
             self._u_reset()
+            self._fd_there()                    # a draft of another project closes
         self._ci.kick(self)
         # the modes the card's program names (read once per card; a card read
         # before publishes now, so the rows below carry them)

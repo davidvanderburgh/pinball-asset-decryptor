@@ -47,7 +47,8 @@ SAFE_DAYS = 7
 _SKIP_ROOT = frozenset({"build", "logs", "Backups", ".write_cache", ".hydrate", "card_files", staged_originals.ORIG_DIR,
                         ".orig.prev", DIR, checksums.TEAM_FILES_DIR}) | checksums.VCS_DIRS
 _SKIP_ANYWHERE = frozenset({"__pycache__", ".runtime"})
-_SKIP_FILES = frozenset({".history.log", ".hashcache.json", ".probecache.json", ".picsearch.npz", ".team_sync.json",
+_SKIP_FILES = frozenset({".history.log", ".hashcache.json", ".probecache.json", ".picsearch.npz", ".film_draft.json",
+                         ".team_sync.json",
                          ".pad-lineage.json", "desktop.ini", "Thumbs.db", ".DS_Store", checksums.CHECKSUMS_FILE,
                          checksums.VOICE_PRINTS})
 _SKIP_EXTS = frozenset({".img", ".raw", ".iso", ".vhd", ".vhdx", ".sdcard", ".dd", ".part", ".tmp", ".stage"})

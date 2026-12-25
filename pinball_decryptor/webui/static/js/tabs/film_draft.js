@@ -1,0 +1,320 @@
+// PAD-2468 Draft from a movie: a proposal for every clip and every piece of music of a game, out of the user's own movie
+// and songs. Python (webui/film_draft.py) makes the proposals and the small clips; this shows them beside the game's own
+// and takes the decisions. It is open while the video tab's "film_draft" key (d) says so, and goes on when it is closed.
+import { html, useEffect, useMemo, useRef, useState, Button, Check, Chip, Icon, Modal, Note, Progress, Seg, Select, Spinner,
+         Table, Twist, tip, call, cx, mediaUrl } from "../core/ui.js";
+import { TimeBox } from "../core/kept.js";
+import { showTime } from "../core/songtime.js";
+
+for (const href of ["/static/css/tabs/film_draft.css"]) {
+  if (typeof document !== "undefined" && !document.querySelector(`link[href="${href}"]`)) {
+    const l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.href = href;
+    document.head.appendChild(l);
+  }
+}
+
+export const DRAFT_TIP = "Finds a part of your own movie for every clip, and one of your songs for every piece of music. You choose which ones to use.";
+
+const T = {
+  film: "Opens a movie of your own. It is only read, never changed.",
+  songs: "Opens one or more songs. PAD finds a part of them for every piece of the game's music.",
+  redo: "Also makes proposals for clips and music that you have replaced already. Nothing is replaced until you say so.",
+  start: "Reads the movie and finds a part of it for every clip. This can take 10 to 20 minutes for a whole movie.",
+  back: "Closes this window. The draft goes on, and the button on the tab shows how far it is.",
+  keep: "Marks this one to be used, and goes on to the next. Shortcut: K.",
+  drop: "Leaves the game's own in place, and goes on to the next. Shortcut: D.",
+  another: "Shows the next best part for this one. Shortcut: A.",
+  change: "Opens the movie at this part, so you can pick another moment, another length or another piece of the picture.",
+  all: "Marks every row in the list below that you have not decided on yet.",
+  again: "Forgets these proposals so you can choose another movie or other songs. Clips you already used stay in their slots.",
+  use: "Cuts the ones you kept at full quality and puts them in their slots. Undo on the tab takes the clips back.",
+  songsBack: "Takes the songs out of their slots on the Audio tab and puts back what was there.",
+  loud: "Plays the sound of your movie with the picture.",
+  songStart: "Where the part starts in the song, in minutes and seconds, such as 1:05.5.",
+};
+const SURE = {
+  good: { kind: "ok", label: "Good", title: "The movie shows much the same thing as the game's clip." },
+  fair: { kind: "info", label: "Fair", title: "The movie shows something like the game's clip." },
+  weak: { kind: "", label: "Weak", title: "The movie has nothing much like the game's clip. This part is the nearest." },
+  own: { kind: "acc", label: "Yours", title: "You picked this part." },
+};
+const SONG_SURE = {
+  good: { ...SURE.good, title: "The song sounds much like the game's music." },
+  fair: { ...SURE.fair, title: "The song sounds something like the game's music." },
+  weak: { ...SURE.weak, title: "None of your songs sounds much like the game's music. This part is the nearest." },
+  own: SURE.own,
+};
+const WHY = {
+  replaced: "Already replaced",
+  mode: "Belongs to a custom mode",
+  unreadable: "Could not be read",
+  clear: "Has see-through parts, which a movie cannot fill",
+  blank: "Empty: it shows or plays nothing",
+};
+const SHOW = [{ value: "all", label: "All" }, { value: "open", label: "To decide" }, { value: "good", label: "Good" }, { value: "kept", label: "Kept" }];
+const LEFT_SHOWN = 200;
+
+const still = (path, w, h, v) => `${mediaUrl(path).replace("/media?", "/clip?")}&w=${w}&h=${h}&v=${encodeURIComponent(v)}`;
+export function filmTime(t) {
+  const s = Math.max(0, Math.floor(t || 0)), two = (n) => String(n).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
+// the row after *key* that is still to be decided; from the top again at the end; the same one when none is left
+export function nextOpen(rows, key, keep) {
+  const at = rows.findIndex((r) => r.key === key);
+  for (let i = 1; i <= rows.length; i++) {
+    const r = rows[(at + i) % rows.length];
+    if (r.key !== key && !keep[r.key]) return r.key;
+  }
+  return key;
+}
+export function shown(rows, keep, show, find) {
+  const word = find.trim().toLowerCase();
+  return rows.filter((r) => (show === "all" || (show === "open" ? !keep[r.key] : show === "good" ? r.sure === "good" : keep[r.key] === "keep"))
+    && (!word || r.key.toLowerCase().includes(word)));
+}
+
+// ---------------------------------------------------------------- choosing the movie and the songs
+function Pick({ d, redo, setRedo }) {
+  const songs = d.songs || [];
+  const gone = (path) => call("video.draft_unpick", path);
+  return html`<div class="fd-pick">
+    <section class="fd-src">
+      <div class="fd-head"><${Icon} name="video" cls="lg" /><b>Your movie</b></div>
+      ${d.film ? html`<div class="fd-file"><span class="grow fd-name">${d.film.name}</span>
+          ${d.film.seconds ? html`<span class="mono muted nw">${filmTime(d.film.seconds)}</span>` : null}
+          <${Button} kind="ghost" size="sm" icon="x" title="Take the movie off" onClick=${() => gone(d.film.path)} /></div>`
+        : html`<div class="muted">Every clip of the game gets a part of it with the same length, picked by what the clip shows.</div>`}
+      ${d.no_film ? html`<${Note} kind="warn">${d.no_film}<//>`
+        : html`<${Button} drop icon="folder" title=${T.film} onClick=${() => call("video.draft_pick_film")}>${d.film ? "Choose another movie…" : "Choose a movie…"}<//>`}
+      ${d.download ? html`<div class="small muted">${`The first draft downloads ${Math.round(d.download / 1000000)} MB, which PAD needs to see what a picture shows. The movie itself stays on this computer.`}</div>` : null}
+    </section>
+    ${d.can_songs ? html`<section class="fd-src">
+      <div class="fd-head"><${Icon} name="music" cls="lg" /><b>Your songs</b></div>
+      ${songs.length ? html`<div class="fd-files">${songs.map((s) => html`<div class="fd-file" key=${s.path}><span class="grow fd-name">${s.name}</span>
+          <${Button} kind="ghost" size="sm" icon="x" title="Take this song off" onClick=${() => gone(s.path)} /></div>`)}</div>`
+        : html`<div class="muted">Every piece of the game's music gets a part of one, picked by how fast and how loud it is.</div>`}
+      <${Button} drop icon="folder" title=${T.songs} onClick=${() => call("video.draft_pick_songs")}>${songs.length ? "Add songs…" : "Choose songs…"}<//>
+    </section>` : null}
+  </div>
+  <${Check} checked=${redo} onChange=${setRedo} title=${T.redo} label="Also draft what I have replaced already" />`;
+}
+
+// ---------------------------------------------------------------- the pair at the top
+// One of the two pictures. A file the page cannot play is asked for as a copy.
+function Side({ label, sub, path, wait, bad, w, h, at, video, muted, onReady, onFail, children }) {
+  return html`<figure class="fd-side"><figcaption><b>${label}</b><span class="mono muted nw">${sub}</span></figcaption>
+    <div class="fd-pic" style=${`aspect-ratio:${w}/${h}`}>
+      ${path ? html`<video key=${path} ref=${video} src=${mediaUrl(path)} poster=${still(path, 512, 512, at)} muted=${muted} playsinline preload="auto"
+          onLoadedData=${(e) => (e.currentTarget.videoWidth ? onReady() : onFail && onFail())} onError=${onFail}></video>` : null}
+      ${bad ? html`<div class="fd-over">${bad}</div>` : wait ? html`<div class="fd-over"><${Spinner} /><span>${wait}</span></div>` : null}
+    </div>${children}</figure>`;
+}
+
+function ClipPair({ d, row, file, proxyFormat, loud }) {
+  const a = useRef(null), b = useRef(null);
+  const [failed, setFailed] = useState(false);
+  const copy = (d.stock || {})[row.key];
+  const stock = copy || (failed ? "" : row.stock);
+  // both start together, and start again together when the longer one is over
+  const again = () => { for (const r of [a, b]) { const el = r.current; if (el && el.readyState >= 2) { el.currentTime = 0; const p = el.play(); if (p) p.catch(() => {}); } } };
+  useEffect(() => {
+    const t = setInterval(() => {
+      const on = [a.current, b.current].filter((el) => el && el.readyState >= 2);
+      if (on.length && on.every((el) => el.ended)) again();
+    }, 60);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => { if (b.current) b.current.muted = !loud; }, [loud, file]);
+  const fail = () => { if (!failed) { setFailed(true); call("video.draft_stock", row.key, proxyFormat()); } };
+  return html`<div class="fd-pair">
+    <${Side} label="The game's clip" sub=${showTime(row.seconds)} path=${stock} video=${a} muted w=${row.w} h=${row.h} at="0" onReady=${again} onFail=${copy ? null : fail}
+      wait=${stock ? "" : "Preparing a preview copy…"} bad=${failed && copy === "" ? "This clip cannot be shown here." : ""} />
+    <${Side} label="From your movie" sub=${`${filmTime(row.start)} – ${filmTime(row.end)}`} path=${file} video=${b} muted=${!loud} w=${row.w} h=${row.h}
+      at=${`${row.start}`} onReady=${again} wait=${file == null ? "Cutting this part…" : ""} bad=${file === "" ? "This part could not be cut." : ""} />
+  </div>`;
+}
+
+function Tune({ label, sub, path, wait, id, on, setOn }) {
+  const el = useRef(null);
+  const [at, setAt] = useState(0);
+  const playing = on === id;
+  useEffect(() => {
+    const a = el.current;
+    if (!a) return;
+    if (playing) { const p = a.play(); if (p) p.catch(() => setOn("")); } else a.pause();
+  }, [playing, path]);
+  return html`<div class="fd-tune"><${Button} icon=${playing ? "stop" : "play"} disabled=${!path} title=${playing ? "Stop" : "Play"} onClick=${() => setOn(playing ? "" : id)} />
+    <div class="grow fd-tunebox"><div class="row"><b>${label}</b><span class="grow muted fd-name">${sub}</span>${wait ? html`<span class="small muted nw">${wait}</span>` : null}</div>
+      <div class="fd-line"><i style=${`width:${at * 100}%`}></i></div></div>
+    ${path ? html`<audio key=${path} ref=${el} src=${mediaUrl(path)} preload="metadata" onEnded=${() => { setOn(""); setAt(0); }}
+      onTimeUpdate=${(e) => setAt(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration : 0)}></audio>` : null}</div>`;
+}
+
+function SongPair({ d, row, file }) {
+  const [on, setOn] = useState("");
+  const songs = (d.songs || []).map((s) => ({ value: s.path, label: s.name }));
+  const set = (song, start) => call("video.draft_song_set", row.key, song, start);
+  return html`<div class="fd-tunes">
+    <${Tune} id="stock" label="The game's music" sub=${showTime(row.seconds)} path=${row.stock} on=${on} setOn=${setOn} />
+    <${Tune} id="song" label="From your songs" sub=${`${row.song_name}, ${showTime(row.start)} – ${showTime(row.end)}`} path=${file} on=${on} setOn=${setOn}
+      wait=${file == null ? "Cutting this part…" : file === "" ? "This part could not be cut." : ""} />
+    <div class="row fd-songset">
+      <label class="lbl nw" for="fd-song">Song</label>
+      <${Select} id="fd-song" sm label="Song" value=${row.song} options=${songs} onChange=${(v) => set(v, 0)} />
+      <${TimeBox} id="fd-start" label="Starts at" title=${T.songStart} value=${row.start} onSet=${(t) => set(row.song, t)} />
+    </div></div>`;
+}
+
+// ---------------------------------------------------------------- the list
+// A still in the list. The rows that are drawn tell Python, so theirs are cut first.
+function Still({ path, at, k, seen }) {
+  const [bad, setBad] = useState(false);
+  useEffect(() => { setBad(false); }, [path]);
+  useEffect(() => { if (seen) return seen(k); return undefined; }, [k]);
+  if (path == null) return html`<span class="fd-still wait"></span>`;
+  return html`<span class="fd-still">${path && !bad ? html`<img key=${path} src=${still(path, 160, 90, at)} alt="" loading="lazy" onError=${() => setBad(true)} />`
+    : html`<${Icon} name="video" />`}</span>`;
+}
+
+function Left({ left, song }) {
+  const [open, setOpen] = useState(false);
+  const mine = left.filter(([k]) => k.startsWith("song:") === song);
+  const by = {};
+  for (const [k, why] of mine) (by[why] = by[why] || []).push(k.replace(/^song:/, ""));
+  if (!mine.length) return null;
+  return html`<div class="fd-left"><button type="button" class="fd-more" aria-expanded=${open ? "true" : "false"} onClick=${() => setOpen(!open)}>
+      <${Twist} open=${open} /><span>${`Without a proposal: ${mine.length}`}</span></button>
+    ${open ? html`<div class="fd-whys">${Object.keys(by).map((why) => html`<div key=${why}><div><b>${WHY[why] || why}</b> <span class="muted">${by[why].length}</span></div>
+      <div class="small muted fd-names">${by[why].slice(0, LEFT_SHOWN).map((n) => html`<span key=${n}>${n}</span>`)}</div></div>`)}</div>` : null}</div>`;
+}
+
+function Review({ d, rows, songs, left, keep, files, proxyFormat, saving }) {
+  const [part, setPart] = useState(rows.length || !songs.length ? "clips" : "songs");
+  const [show, setShow] = useState("all");
+  const [find, setFind] = useState("");
+  const [cur, setCur] = useState({});
+  const [loud, setLoud] = useState(false);
+  const song = part === "songs", every = song ? songs : rows;
+  const list = useMemo(() => shown(every, keep, show, find), [every, keep, show, find]);
+  const row = every.find((r) => r.key === cur[part]) || list[0] || every[0];
+  const pick = (key) => setCur((c) => ({ ...c, [part]: key }));
+  const open = list.filter((r) => !keep[r.key]);
+
+  const there = useRef(new Set()), due = useRef(0);
+  const seen = (key) => {
+    const tell = () => { clearTimeout(due.current); due.current = setTimeout(() => call("video.draft_seen", [...there.current]), 200); };
+    there.current.add(key); tell();
+    return () => { there.current.delete(key); tell(); };
+  };
+  useEffect(() => () => clearTimeout(due.current), []);
+
+  const decide = (r, choice) => {
+    const same = keep[r.key] === choice;
+    call("video.draft_keep", [r.key], same ? null : choice);
+    if (!same && row && r.key === row.key) pick(nextOpen(list.length ? list : every, r.key, { ...keep, [r.key]: choice }));
+  };
+  const another = (r) => { pick(r.key); call("video.draft_another", r.key); };
+  const keys = (e) => {
+    if (!row || saving || e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (k === "k") decide(row, "keep"); else if (k === "d") decide(row, "drop"); else if (k === "a" && row.of > 1) another(row); else return;
+    e.preventDefault();
+  };
+  const marks = (r) => html`<span class="fd-acts" onClick=${(e) => e.stopPropagation()}>
+    <${Button} size="sm" icon="check" cls=${cx(keep[r.key] === "keep" && "fd-on")} title=${T.keep} onClick=${() => decide(r, "keep")}>Keep<//>
+    <${Button} size="sm" kind="ghost" icon="x" cls=${cx(keep[r.key] === "drop" && "fd-off")} title=${T.drop} onClick=${() => decide(r, "drop")}>Drop<//></span>`;
+  const match = (r) => { const s = (song ? SONG_SURE : SURE)[r.sure] || SURE.weak; return html`<${Chip} sm kind=${s.kind} title=${s.title}>${s.label}<//>`; };
+  const columns = song ? [
+    { key: "name", label: "Music", width: "minmax(0,1.3fr)", render: (r) => html`<span class="fd-name" ...${tip(r.key.slice(5))}>${r.name}</span>` },
+    { key: "long", label: "Length", width: "80px", render: (r) => html`<span class="mono">${showTime(r.seconds)}</span>` },
+    { key: "song", label: "Your song", width: "minmax(0,1fr)", render: (r) => html`<span class="fd-name">${r.song_name}</span>` },
+    { key: "at", label: "From", width: "80px", render: (r) => html`<span class="mono">${filmTime(r.start)}</span>` },
+    { key: "sure", label: "Match", width: "74px", render: match },
+    { key: "do", label: "", width: "176px", render: marks },
+  ] : [
+    { key: "pics", label: "Game and movie", width: "188px", render: (r) => html`<span class="fd-stills"><${Still} path=${r.stock} at="0" k=${r.key} seen=${seen} />
+      <${Still} path=${files[r.key]} at=${`${r.start}`} k=${r.key} /></span>` },
+    { key: "name", label: "Clip", width: "minmax(0,1fr)", render: (r) => html`<span class="fd-name" ...${tip(r.key)}>${r.name}</span>` },
+    { key: "long", label: "Length", width: "80px", render: (r) => html`<span class="mono">${showTime(r.seconds)}</span>` },
+    { key: "at", label: "In the movie", width: "96px", render: (r) => html`<span class="mono">${filmTime(r.start)}</span>` },
+    { key: "sure", label: "Match", width: "74px", render: match },
+    { key: "do", label: "", width: "176px", render: marks },
+  ];
+  const kept = every.filter((r) => keep[r.key] === "keep").length;
+  return html`<div class=${cx("fd-review", saving && "fd-busy")} onKeyDown=${keys}>
+    ${row ? html`<div class="fd-top">
+      <div class="fd-main">${song ? html`<${SongPair} key=${row.key} d=${d} row=${row} file=${files[row.key]} />`
+        : html`<${ClipPair} key=${row.key} d=${d} row=${row} file=${files[row.key]} proxyFormat=${proxyFormat} loud=${loud} />`}</div>
+      <div class="fd-side2">
+        <div class="fd-title" ...${tip(row.key.replace(/^song:/, ""))}>${row.name}</div>
+        <div class="row">${match(row)}${row.of > 1 && row.sure !== "own" ? html`<span class="small muted nw">${`${row.n + 1} of ${row.of}`}</span>` : null}</div>
+        <div class="fd-big">
+          <${Button} kind=${keep[row.key] === "keep" ? "" : "primary"} icon="check" cls=${cx(keep[row.key] === "keep" && "fd-on")} title=${T.keep} onClick=${() => decide(row, "keep")}>${keep[row.key] === "keep" ? "Kept" : "Keep"}<//>
+          <${Button} icon="x" cls=${cx(keep[row.key] === "drop" && "fd-off")} title=${T.drop} onClick=${() => decide(row, "drop")}>${keep[row.key] === "drop" ? "Dropped" : "Drop"}<//>
+          <${Button} icon="refresh" title=${T.another} disabled=${row.of < 2} onClick=${() => another(row)}>Another<//>
+          ${song ? null : html`<${Button} icon="edit" title=${T.change} onClick=${() => call("video.draft_change", row.key)}>Change…<//>`}
+        </div>
+        ${song ? null : html`<${Check} checked=${loud} onChange=${setLoud} title=${T.loud} label="Sound" />`}
+      </div></div>` : null}
+    <div class="row fd-bar">
+      ${rows.length && songs.length ? html`<${Seg} value=${part} onChange=${setPart} options=${[{ value: "clips", label: `Clips ${rows.length}` }, { value: "songs", label: `Music ${songs.length}` }]} />` : null}
+      <${Seg} value=${show} options=${SHOW} onChange=${setShow} />
+      <span class="field sm fd-find"><${Icon} name="search" /><input type="text" placeholder="Find a name" aria-label="Find a name" spellcheck="false" value=${find} onInput=${(e) => setFind(e.currentTarget.value)} /></span>
+      <span class="grow"></span>
+      <span class="small muted nw">${`${kept} of ${every.length} kept`}</span>
+      <${Button} size="sm" title=${T.all} disabled=${!open.length} onClick=${() => call("video.draft_keep", open.map((r) => r.key), "keep")}>${`Keep these ${open.length}`}<//>
+    </div>
+    <${Table} cls="fd-tbl" columns=${columns} rows=${list} rowKey=${(r) => r.key} rowHeight=${song ? 40 : 60} selected=${row && row.key}
+      onSelect=${(r) => pick(r.key)} onActivate=${(r) => decide(r, "keep")} rowClass=${(r) => (keep[r.key] === "drop" ? "fd-dropped" : "")}
+      empty=${html`<div class="fd-none muted">Nothing here.</div>`} />
+    <${Left} left=${left} song=${song} />
+  </div>`;
+}
+
+// ---------------------------------------------------------------- the window
+export function FilmDraftModal({ d, rows, songs, left, keep, files, proxyFormat }) {
+  const [redo, setRedo] = useState(!!d.redo);
+  const [err, setErr] = useState("");
+  const [sure, setSure] = useState(false);          // "Start another draft" was pressed once
+  const step = d.step, saving = step === "use", review = step === "review" || saving;
+  const hide = () => call("video.draft_hide");
+  useEffect(() => { setErr(""); setSure(false); }, [step, keep]);
+  const go = async (what, ...args) => {
+    setErr("");
+    const got = await call(what, ...args);
+    if (got !== true && got) setErr(got);
+  };
+  const clips = (rows || []).filter((r) => keep[r.key] === "keep").length, tunes = (songs || []).filter((r) => keep[r.key] === "keep").length;
+  const use = clips && tunes ? `Use what I kept: ${clips + tunes}` : tunes ? `Use the songs I kept: ${tunes}` : `Use the clips I kept: ${clips}`;
+  let footer;
+  if (step === "work") {
+    footer = html`<span class="grow"></span><${Button} onClick=${() => call("video.draft_cancel")}>Cancel<//>
+      <${Button} kind="primary" title=${T.back} onClick=${hide}>Go on in the background<//>`;
+  } else if (review) {
+    footer = saving ? html`<span class="grow"><div class="row"><span class="small muted nw">${d.text}</span><${Progress} pct=${d.pct} /></div></span>
+        <${Button} onClick=${() => call("video.draft_cancel")}>Stop<//>`
+      : sure ? html`<span class="grow">Forget these proposals and what you kept?</span><${Button} onClick=${() => setSure(false)}>No<//>
+        <${Button} kind="primary" onClick=${() => call("video.draft_restart")}>Start another draft<//>`
+      : html`<${Button} kind="ghost" icon="refresh" title=${T.again} onClick=${() => setSure(true)}>Start another draft…<//>
+        ${d.songs_back ? html`<${Button} kind="ghost" icon="undo" title=${T.songsBack} onClick=${() => call("video.draft_songs_back")}>Take the songs back<//>` : null}
+        <span class="grow">${d.made < d.of ? html`<div class="row"><span class="small muted nw">${`Cutting previews: ${d.made} of ${d.of}`}</span><${Progress} pct=${(100 * d.made) / d.of} /></div>` : null}</span>
+        <${Button} onClick=${hide}>Close<//>
+        <${Button} kind="primary" title=${T.use} disabled=${!clips && !tunes} onClick=${() => go("video.draft_use")}>${use}<//>`;
+  } else {
+    footer = html`<span class="grow"></span><${Button} onClick=${hide}>Cancel<//>
+      <${Button} kind="primary" title=${T.start} disabled=${!d.film && !(d.songs || []).length} onClick=${() => go("video.draft_start", redo)}>Make the draft<//>`;
+  }
+  const error = err || d.error;
+  return html`<${Modal} title="Draft from a movie" icon="video" cls=${cx("fd-modal", review && "fd-full")} xwide sticky onClose=${hide} footer=${footer}>
+    ${error ? html`<${Note} kind="err">${error}<//>` : null}
+    ${d.note ? html`<${Note} kind="ok">${d.note}<//>` : null}
+    ${step === "work" ? html`<div class="fd-work"><div class="row"><${Spinner} /><b class="grow">${d.text}</b><span class="mono">${`${d.pct}%`}</span></div>
+        <${Progress} pct=${d.pct} />
+        <div class="muted">A whole movie takes 10 to 20 minutes. You can close this window and go on with something else in PAD.</div></div>`
+      : review ? html`<${Review} d=${d} rows=${rows || []} songs=${songs || []} left=${left || []} keep=${keep} files=${files || {}} proxyFormat=${proxyFormat} saving=${saving} />`
+      : html`<${Pick} d=${d} redo=${redo} setRedo=${setRedo} />`}
+  <//>`;
+}

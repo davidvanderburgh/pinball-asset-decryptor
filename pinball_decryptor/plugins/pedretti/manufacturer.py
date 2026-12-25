@@ -17,7 +17,7 @@ import os
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                               Prerequisite)
 from ...core.usb_update import UsbUpdate
-from .formats import (GAME_DISPLAY, GAME_KEY, TOTAN_DISPLAY, TOTAN_KEY,
+from .formats import (GAME_DISPLAY, GAME_KEY, TOTAN_DISPLAY, TOTAN_KEY, is_patch,
                       is_code_update, is_totan_update, totan_name_for, totan_root,
                       update_name_for)
 from .pipeline import (ASSETS, CLIP_DIRS as FH2_CLIP_DIRS,
@@ -44,11 +44,16 @@ class PedrettiManufacturer(Manufacturer):
         # parity: the updates are archives of game files, with no partitions
         # inside, so there is no Partition Explorer (PAD-2426)
         extract=True, write=True, modpack=True, apply_delta=False,
+        mod_transfer=True,
         iso=False, replace_audio=True, settings_editor=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # PAD-2425: the words as each sound's comment.  Funhouse 2.0's Write
         # finds a sound by its path in the pack, so no file is renamed.
         transcribe=True,
+        # parity: no Auto-name music (PAD-2435).  Tried on both games: AcoustID
+        # knew none of Funhouse 2.0's 48 long sounds, and Arabian Nights' longest
+        # sound is 14 s, too short to look up.
+        music_id=False,
         # PAD-2159: the Text tab, for TOTAN Remake only.  Its words are C
         # strings in its aarch64 program update/pp, edited in place
         # (pp_text), so none may grow.  Funhouse 2.0's words are drawn from
@@ -86,6 +91,16 @@ class PedrettiManufacturer(Manufacturer):
                             "sound's comment",
                      install_hint="pip install faster-whisper"),
     )
+
+    def patch_only(self, path, assets_dir=""):
+        return "the full update (pinball-fh2-10.code)" if is_patch(path) else ""
+
+    def version_layout(self, assets_dir):
+        """Totan's sounds and pictures have their name behind a number."""
+        import os
+        from ...core.version_pairing import Layout
+        packed = os.path.isfile(os.path.join(assets_dir, "sounds", "manifest.json"))
+        return Layout(self.key, counted=r"(sounds|pictures)/" if packed else "")
 
     def detect(self, path):
         if is_code_update(path):

@@ -74,6 +74,9 @@ const LANES = ["blades", "speakers"];
 const LANE_WORD = ["Blades", "Speaker lights"];
 // PAD-2139: a JJP, Spooky or Pinball Brothers game's two lanes are its cabinet's lights and its backbox's
 const laneWord = (s, lane) => (s && s.maker ? s.maker.lanes[lane] : LANE_WORD[lane]);
+// PAD-2358: only the rows the game has lights for (Barrels of Fun: its backbox alone)
+const lanesOf = (s) => LANES.map((k, lane) => [k, lane]).filter(([, lane]) => !s.maker || !(s.lights || []).length
+  || s.lights.some((l) => l.lane === lane));
 const MAKER_TIP = {
   lane: { 0: "The lights down the cabinet's sides and rails: their steps, one bar each, as wide as the step is long.",
           1: "The lights on the backbox and topper: their steps. A lane with no steps leaves those lights to the game." },
@@ -524,7 +527,7 @@ export default function LightsTab() {
         <${Note}>This is the game's own show, as the machine plays it with this song. It cannot be changed here: make it a show of yours to cut it, start it later, put it with another song or mix it with patterns of your own.<//>
         <div class="xl-tl">
           <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[String(song.slot)] || {}).v} /></div>
-          ${LANES.map((k, lane) => html`<div key=${k} class="xl-tl-row">
+          ${lanesOf(s).map(([k, lane]) => html`<div key=${k} class="xl-tl-row">
             <span class="xl-tl-lbl small">${laneWord(s, lane)}</span>
             <${Lane} s=${s} lane=${lane} steps=${show[k] || []} total=${total} sel=${null} t=${clock.t} onSel=${() => {}} onSeek=${clock.seek} />
           </div>`)}
@@ -563,7 +566,7 @@ export default function LightsTab() {
         ${probs.map((p) => html`<${Note} kind="warn">${p}<//>`)}
         <div class="xl-tl">
           <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[String(song.slot)] || {}).v} /></div>
-          ${LANES.map((k, lane) => html`<div key=${k} class="xl-tl-row">
+          ${lanesOf(s).map(([k, lane]) => html`<div key=${k} class="xl-tl-row">
             <span class="xl-tl-lbl small">${laneWord(s, lane)}</span>
             <${Lane} s=${s} lane=${lane} steps=${show[k] || []} total=${total} sel=${sel} t=${clock.t}
               onSel=${(x) => { setSel(x); }} onSeek=${clock.seek} />

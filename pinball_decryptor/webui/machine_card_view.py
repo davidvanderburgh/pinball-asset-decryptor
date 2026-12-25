@@ -128,11 +128,15 @@ def view(facts, address):
             used_pct=_pct(used, p.get("fs_size") or p["bytes"]) if used is not None else None,
             mount=p.get("mount") or "", game=_game_name(p.get("game")),
             folders=[dict(name=f["name"], size=W(f["bytes"]), what=f.get("what", "")) for f in p.get("folders") or []]))
+    from ..core import machine_build
+    from ..plugins.stern.machine_info import short_version
+    build = machine_build.split(facts.get("build"))
     laid = sum(p["bytes"] for p in facts.get("parts") or [] if p["n"] != 4)
     out = dict(
         address=address, game=game or "Not known", game_dir=facts.get("game") or "",
         platform=PLATFORM_WORDS.get(facts.get("platform") or ("spike2" if facts.get("spike2") else ""),
                                     "Not a Stern Spike 2 or Spike 3 machine"),
+        build=short_version(build[1]) if build else "",            # PAD-2443: the game code it runs
         host=facts.get("host") or "", kind=facts.get("kind") or "game",
         kind_words=KIND_WORDS.get(facts.get("kind"), ""),
         read_at=time.strftime("%H:%M:%S"),

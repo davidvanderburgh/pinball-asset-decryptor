@@ -2083,6 +2083,11 @@ HELP_CONTENT = {
             "A box whose setting is off can be placed early. It shows dimmed, and the card leaves it out until you "
             "switch the setting on.",
         ]),
+        ("Start and Action", [
+            "**Start** plays the game shown. On a closed folder it plays what the folder's **Start** box says.",
+            "**Action** opens a folder. On an entry inside one it chooses it, and **Start** then begins it. Set "
+            "**Action button** in the Buttons box to **Also starts games** to have Action start games too.",
+        ]),
         ("Countdown", [
             "The menu closes on its own after a few seconds (10 on Godzilla). Pick from 10 to 60 seconds. The count "
             "starts again at each flipper press.",
@@ -2356,7 +2361,7 @@ HELP_CONTENT = {
          "Speaker lights: Batman 66, Deadpool, Dungeons & Dragons, Elvira's House of Horrors, Foo Fighters Pro, "
          "Godzilla, James Bond 007, Jaws, Jurassic Park, Star Wars, Uncanny X-Men and Venom. On the other games "
          "the page says why not."),
-        ("Jersey Jack, Spooky and Pinball Brothers",
+        ("Jersey Jack, Spooky, Pinball Brothers and Barrels of Fun",
          "The page makes shows for these games' cabinet and backbox lights too. On a Jersey Jack game it is called "
          "**Hot rails**, Jersey Jack's name for the light strips along the cabinet. The shows are kept with the "
          "game's modes and go onto the card with them. Pick the game's card on **Select card** first."),
@@ -2632,8 +2637,8 @@ HELP_CONTENT = {
          "send your pack.\n"
          "- Without internet, the last list is shown."),
         ("Port + build", [
-            "Pick the new **stock card image** (the .raw straight from the manufacturer, "
-            "no extracting by hand) and press **Port + build**: a new firmware, the "
+            "Pick the new **stock version** from the maker (a card image, install ISO or "
+            "update file, no extracting by hand) and press **Port + build**: a new firmware, the "
             "other model (Pro, Premium, LE), or several cards at once.",
             {"flow": [
                 {"icon": "extract", "title": "Extract", "text": "each card"},
@@ -4605,7 +4610,7 @@ PREVIEW_HELP = {
                 "1. Hold both flipper buttons in attract to open the start menu, step to **CO-OP PLAY** "
                 "and press **Start**. The top of the screen says **START ADDS PLAYERS**: each Start in the "
                 "first ball adds a teammate, up to 4. The menu always has the TEAM PLAY games too. With "
-                "characters (below), a game picked on the menu first asks how to play it (see **The start "
+                "characters (below), a game on the menu can be played more than one way (see **The start "
                 "menu's games**): NORMAL, CHARACTERS or ENHANCED. No service menu setting is needed: they are on "
                 "every card with co-op play.\n"
                 "2. On the few builds whose start menu PAD cannot add CO-OP PLAY to, start a game as usual and "
@@ -4731,15 +4736,15 @@ PREVIEW_HELP = {
                 "**The start menu's games.** Hold both flipper buttons in attract to open the game's start "
                 "menu. Besides the game's own entries it always offers these (no service menu setting):\n\n"
                 "- **How to play it.** With characters, any game picked on the menu (CO-OP PLAY, a TEAM PLAY "
-                "game, the game's own STANDARD or one of its challenges; not Competition) first asks how to play "
-                "it, on the menu itself before the game starts. On Godzilla, Jaws, John Wick, King Kong, "
+                "game, the game's own STANDARD or one of its challenges; not Competition) can be played more than one "
+                "way, chosen on the menu itself before the game starts. On Godzilla, Jaws, John Wick, King Kong, "
                 "Metallica and X-Men: step to the entry (its line says **ACTION TO CHOOSE** in turn with its name) "
                 "and press the **Action** button. The line then shows the game and **NORMAL** (no characters: the "
                 "game as it is), **CHARACTERS** (each player picks a character at their first ball, with no "
                 "special abilities) or **ENHANCED** (each character's ability holds while its player is up), then "
                 "what it does; the flipper buttons step through them and **Action** takes one. The line then says "
                 "the game and the one taken, and **START TO PLAY**: **Start** starts the game, with no question "
-                "after its intro. **Start** without choosing plays it NORMAL. Leaving the entry forgets the choice, "
+                "after its intro. **Start** without choosing plays the default version set in the service menu. Leaving the entry forgets the choice, "
                 "and a menu that times out goes back to attract as the game's always does (no game starts), every "
                 "step over the next time it opens. CO-OP PLAY shows under a **CO-OP** heading and the three team "
                 "games are one **TEAM PLAY** entry under a **TEAMS** heading: **Action** on it shows **TEAMS 2 VS "
@@ -4749,9 +4754,8 @@ PREVIEW_HELP = {
                 "the character pick; a co-op or team game at CHARACTERS or ENHANCED plays the co-op intro (with "
                 "the language select), then the pick; at NORMAL it is the game's own start. The ball comes to the "
                 "shooter lane only once the character is picked, and a handicap (when switched on) is asked after "
-                "the pick. On other games the choice comes up once the game's start film is over, the flipper "
-                "buttons stepping and the Action button taking one. A plain Start without the menu never asks: it "
-                "is the game's own game.\n"
+                "the pick. The CHOOSE HOW TO PLAY card never comes up after **Start** on this menu. A plain Start "
+                "without the menu never asks: it is the game's own game.\n"
                 "- **CO-OP PLAY:** step to it and press **Start**; each Start in the first ball then adds a "
                 "teammate (or teammates join with the right flipper button held, as above).\n"
                 "- **TEAM PLAY 2 VS 2:** players 1 and 3 play against players 2 and 4, picked the way Stern's "
@@ -5223,6 +5227,8 @@ PREVIEW_HELP["modes"]["Video Modes"] += [
         "- **Barrels of Fun and The Big Lebowski:** **Make the machine's files…** takes the game's update and makes "
         "the mode's folder. Pick that folder in the Video mode row of the Multi-boot tab, and the multi-boot "
         "update carries the mode.\n"
+        "- **A mode of your own on Barrels of Fun:** **New video mode** on the Modes tab makes a mode that plays "
+        "one. The game holds the ball while it plays, and Write puts it on with your other modes.\n"
         "- **American Pinball:** **Make the machine's files…** takes the game's code package and makes the same "
         "package with the mode in it.\n"
         "- **Pinball Brothers:** **Make the machine's files…** takes the game's update and makes a small update the "

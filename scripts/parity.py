@@ -208,6 +208,8 @@ def _random_clips(mfr):
     from pinball_decryptor.core.registry import Manufacturer
     if mfr.key == "stern":                      # parity: the clips are drawn by the Spike 2 and Spike 3 mode runtime
         return mfr.current_era in ("spike2", "spike3")
+    if mfr.key == "ap":                         # parity: Houdini draws every animation from pictures: no clip to swap
+        return False
     return type(mfr).video_variants_offer is not Manufacturer.video_variants_offer
 
 
@@ -234,6 +236,7 @@ def _mac_emulator(mfr):
 
 
 CORE_ROWS = [
+    ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
     ("Wi-Fi options", _core("wifi_card")),
@@ -325,11 +328,6 @@ NATIVE = [
 _OTHERS = ["AP", "BoF", "DP", "JJP", "PB", "Spooky"]        # the makers beside Stern that run modes and emulate
 _PROC = ["AP", "BoF", "DP"]
 PORTS = {
-    "Music modes": [("PAD-2358", _PROC)],
-    "Attract": [("PAD-2358", _PROC)],
-    "Random clips": [("PAD-2358", _PROC)],
-    "Expression Lights": [("PAD-2358", _PROC)],
-    "Transfer to a new version": [("PAD-2364", _OTHERS + ["CGC", "Pedretti", "Spike 1", "SAM"])],
     "Change the game's own modes": [("PAD-2368", ["Spooky", "PB", "BoF"])],
     "Service Menu": [("PAD-2370", ["Spooky", "PB"] + _PROC)],
     "Play Options": [("PAD-2370", _OTHERS)],
@@ -373,6 +371,10 @@ CANT = [
      "a Funhouse 2.0 update is a plain zip, with no disk image to look inside"),
     ("Save card as image", {"JJP", "DP"},
      "the game is on a hard drive of hundreds of gigabytes inside the machine, not on a card you can pull and copy"),
+    ("Expression Lights", {"AP", "DP"},
+     "Houdini and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
+    ("Random clips", {"AP"},
+     "Houdini draws its animations from pictures, so there is no clip to swap"),
     ("Save card as image", {"AP", "Pedretti"},
      "the app reads these makers' update files, not a drive from the machine, so it couldn't open the copy"),
     ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
@@ -394,11 +396,9 @@ CANT = [
     ("Inactivity pauses timers", {"Spike 3"}, "Spike 3 games have a setting of their own for this"),
     ("Music ID", {"JJP", "PB", "BoF"},
      "these games already name each song in its file name"),
-    ("Music ID", {"DP"},
-     "The Big Lebowski, Bride of Pinbot 2.0 and Alice's Adventures in Wonderland play short loops "
-     "and original music, and the online song database knew none of it"),
     ("Music ID", {"Pedretti"},
-     "Funhouse 2.0 plays its own original music, and the online song database knew none of it"),
+     "the online song database knew none of Funhouse 2.0's music, and Tales of the Arabian Nights "
+     "has no sound long enough to look up"),
     ("Longer replacement sounds", {"SAM"}, "a SAM game file has a fixed size"),
     ("Keep the unpacked game between builds", {"Spike 1", "Spike 2", "Spike 3", "CGC"}, _PATCHED),
     ("Keep decoded sounds for the next extract",

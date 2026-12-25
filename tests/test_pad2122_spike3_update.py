@@ -116,7 +116,8 @@ def test_update_on_a_spike3_multiboot_card_takes_the_multiboot_way(monkeypatch):
     monkeypatch.setattr(G, "spike3_multiboot", lambda card: True)
     monkeypatch.setattr(A.filedialog, "askopenfilename", lambda **k: "new.raw")
     host = SimpleNamespace(_current_mfr=SimpleNamespace(capabilities=SimpleNamespace(mod_transfer=True)),
-                           window=SimpleNamespace(_running=False), _card_is_multiboot=A.App._card_is_multiboot,
+                           window=SimpleNamespace(_running=False), _new_file_types=list, _version_layout=lambda project: None,
+                           _new_file_words=str, _card_is_multiboot=A.App._card_is_multiboot,
                            _start_multiboot_update=lambda card, raw, on: took.append((card, raw)) or True)
     assert A.App._start_machine_update(host, "m1", "", "card.multi.raw") is True
     assert took == [("card.multi.raw", "new.raw")]

@@ -289,14 +289,56 @@ def card_version(folder):
         return ""
 
 
-def compare(old_dir, new_dir):
+def _shared_kinds(old_dir, new_dir, layout):
+    """The videos', sounds' and pictures' pairing by the names *layout* (:class:`.version_pairing.Layout`) gives
+    them: the same rules the move goes by. A file the Extract makes after its baseline (Cactus Canyon's decoded
+    sounds) is read from the folder: one both extracts have, or one of the names only the Extract gives."""
+    from .version_pairing import Pairing
+    pairing = Pairing(old_dir, new_dir, layout)
+    tops = [{d for d in os.listdir(folder) if not d.startswith(".") and d != "modes"
+             and os.path.isdir(os.path.join(folder, d))} for folder in (old_dir, new_dir)]
+    split = {}
+    for side, base in (("src", pairing.src_base), ("dst", pairing.dst_base)):
+        rels = list(base) + [r for d in sorted(tops[side == "dst"]) for r in pairing._extra(side, d + "/")
+                             if d in tops[0] & tops[1] or layout.identity(r) is None]
+        for rel in rels:
+            k = kind_of(rel)
+            if k in ("video", "image", "sound") and not os.path.basename(rel).startswith("."):
+                split.setdefault((side, k), {})[rel] = pairing.stock_md5(side, rel) or ""
+    return {k: _pair(split.get(("src", k), {}), split.get(("dst", k), {}),
+                     lambda r: pairing.ident("src", r), lambda r: pairing.ident("dst", r))
+            for k in ("video", "image", "sound")}
+
+
+def compare(old_dir, new_dir, layout=None, old_version="", new_version=""):
     """What *new_dir* (a stock extract of the new version) brings against
     *old_dir* (the project, extracted from the old one).  Read-only.
 
     Returns ``{"old", "new", "old_version", "new_version", "kinds": {kind:
     {"added", "changed", "removed", "same"}}, "yours": {"changed",
     "removed"}}``; *added* / *removed* hold rels (text: the words),
-    *changed* ``(old_rel, new_rel)`` pairs."""
+    *changed* ``(old_rel, new_rel)`` pairs.
+
+    *layout* (PAD-2364: ``Manufacturer.version_layout``, every maker but
+    Stern Spike 2 / 3) says how the maker names its files.  *old_version* /
+    *new_version* name the two when the extracts don't say it themselves."""
+    replaced = _replaced(old_dir)
+    kinds = (_shared_kinds(old_dir, new_dir, layout) if layout is not None
+             else _stern_kinds(old_dir, new_dir, replaced))
+    kinds["text"] = _text(old_dir, new_dir)
+    yours = {"changed": [], "removed": []}
+    for k in ("video", "image", "sound"):
+        yours["changed"] += [o for o, _n in kinds[k]["changed"]
+                             if o in replaced]
+        yours["removed"] += [o for o in kinds[k]["removed"] if o in replaced]
+    return {"old": old_dir, "new": new_dir,
+            "old_version": old_version or card_version(old_dir),
+            "new_version": new_version or card_version(new_dir),
+            "kinds": kinds, "yours": yours}
+
+
+def _stern_kinds(old_dir, new_dir, replaced):
+    """The videos', pictures' and sounds' pairing of two Spike 2 / 3 cards."""
     old_base = read_baseline_any(old_dir) or {}
     new_base = read_baseline_any(new_dir) or {}
     split = {}
@@ -306,7 +348,6 @@ def compare(old_dir, new_dir):
             if k in ("video", "image") and not os.path.basename(
                     rel).startswith("."):
                 split.setdefault((side, k), {})[rel] = md5
-    replaced = _replaced(old_dir)
     kinds = {}
     vk_old, vk_new = _video_keys(old_dir), _video_keys(new_dir)
     kinds["video"] = _pair(split.get(("old", "video"), {}),
@@ -317,16 +358,7 @@ def compare(old_dir, new_dir):
                            split.get(("new", "image"), {}), ik_old, ik_new)
     _same_pixels(old_dir, new_dir, kinds["image"], replaced)
     kinds["sound"] = _sounds(old_dir, new_dir, replaced)
-    kinds["text"] = _text(old_dir, new_dir)
-    yours = {"changed": [], "removed": []}
-    for k in ("video", "image", "sound"):
-        yours["changed"] += [o for o, _n in kinds[k]["changed"]
-                             if o in replaced]
-        yours["removed"] += [o for o in kinds[k]["removed"] if o in replaced]
-    return {"old": old_dir, "new": new_dir,
-            "old_version": card_version(old_dir),
-            "new_version": card_version(new_dir),
-            "kinds": kinds, "yours": yours}
+    return kinds
 
 
 def _name(rel):
@@ -380,7 +412,7 @@ def summary_lines(news):
 def report_text(news):
     """The full list, for the file written beside the builds."""
     lines = ["What's new in %s (compared with %s)" % (
-        news.get("new_version") or "the new card",
+        news.get("new_version") or "the new version",
         news.get("old_version") or "your project"), "",
         headline(news), "",
         "Your project:  %s" % news["old"],

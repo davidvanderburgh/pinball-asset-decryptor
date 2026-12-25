@@ -1,4 +1,5 @@
-"""PAD-2139: light shows of your own for the cabinet lights of JJP, Spooky and Pinball Brothers games.
+"""PAD-2139: light shows of your own for the cabinet lights of JJP, Spooky, Pinball Brothers and
+Barrels of Fun games.
 
 The Stern Expression Lights tab (PAD-1040, :mod:`.stern.cab_shows`) on the other makers: the same shows (a name, a
 song, loop, two lanes of steps, each step a pattern of :data:`.stern.cab_shows.FX` the runtimes paint with the same
@@ -10,7 +11,7 @@ arithmetic as Stern's ``pad_mode_runtime.c`` "CAB FX"), the same page. What diff
   number ``k`` the patterns use, the same on the page and in the runtime.
 * a song is a name, not a Stern sound slot: the stem of the file the game plays (``BG_Main.ogg`` -> ``bg_main``), a
   JJP ``se_`` sound by its name without ``se_`` (``se_BG_Main`` -> ``bg_main``: its file). :func:`song_key`.
-* the shows live in the title's mode folder (the JJP / Spooky / PB Modes tab's), in one file, ``lights.show``
+* the shows live in the title's mode folder (the Modes tab's), in one file, ``lights.show``
   (:data:`FILE`), which the Modes build copies to the card with the modes, and which the title's runtime reads.
 
 ``lights.show`` (text, one record a line; names last, as they may hold spaces)::
@@ -52,8 +53,10 @@ MAKERS = {
     "jjp": ("jjp_modes", "pinball_decryptor.plugins.jjp.custom_modes"),
     "spooky": ("spooky_modes", "pinball_decryptor.plugins.spooky.custom_modes"),
     "pb": ("pb_modes", "pinball_decryptor.plugins.pb.custom_modes"),
+    # parity: AP's Houdini and DP's The Big Lebowski have no strips of cabinet or backbox lights
+    "bof": ("bof_modes", "pinball_decryptor.plugins.bof.custom_modes"),
 }
-MAKER_NAMES = {"jjp": "JJP", "spooky": "Spooky", "pb": "Pinball Brothers"}
+MAKER_NAMES = {"jjp": "JJP", "spooky": "Spooky", "pb": "Pinball Brothers", "bof": "Barrels of Fun"}
 #: PAD-2139: what the maker calls these lights, the page's name on its games (Stern's "Expression lights" is
 #: Stern's own; JJP calls its cabinet strips "Hot Rails")
 PAGE_NAMES = {"jjp": "Hot rails"}
@@ -205,6 +208,8 @@ def port_songs(maker, port):
     audio of the game's). JJP: its ``se_BG_`` sounds; Spooky: its ``music``; PB: sounds whose name says music."""
     port = port or {}
     names = []
+    if maker == "bof":          # PAD-2358: its port names no music, and a sound there goes by another name than its file
+        return names
     if maker == "spooky":
         names = [n for n in port.get("music") or () if isinstance(n, str)]
     else:

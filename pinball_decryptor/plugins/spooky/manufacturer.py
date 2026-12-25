@@ -44,6 +44,7 @@ class SpookyManufacturer(Manufacturer):
         # Morty is a bare ext4 filesystem
         partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,
+        mod_transfer=True,
         # PAD-2125: Looney Tunes' Godot screens as a Godot editor project
         # (off by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),

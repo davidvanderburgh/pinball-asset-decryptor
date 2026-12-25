@@ -355,9 +355,7 @@ def test_jjp_and_bof_machines_on_the_picker(tmp_path, monkeypatch, print_cache):
             m = w.state("shellx")["machines"]
             assert got == [] and m["watch"] is False
             assert not any(r["newer"] for r in _rows(w))
-            assert "off: PAD reads no maker's site" in m["watch_text"]
-            assert not w.call("shellx.machines_check_now")
-            assert got == []
+            assert m["watch_text"].startswith("Not checked yet.")
             # ticked: the pages are read
             assert w.call("shellx.machines_set_watch", True)
             ok = _until(w, lambda: len(_rows(w)) == 2
@@ -369,7 +367,7 @@ def test_jjp_and_bof_machines_on_the_picker(tmp_path, monkeypatch, print_cache):
             assert (r["mfr"], r["maker"], r["title"], r["build"], r["newer"],
                     r["noun"], r["transfer"]) == \
                 ("jjp", "JJP", "Sonic the Hedgehog", "0.926", "0.951",
-                 "install ISO", False)
+                 "install ISO", True)    # PAD-2364: mods move on JJP too
             assert r["lineage"] == "Modified card"    # not JJP's own 0.926
             assert os.path.normcase(r["project"]) == os.path.normcase(str(proj))
             r = rows[wmh]

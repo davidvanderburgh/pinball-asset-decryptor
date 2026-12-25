@@ -47,7 +47,7 @@ MACHINE = "spooky"
 LEFT = ("left_flipper_button", "leftFlipper", "flipperLwL", "flipper_button_ll")
 RIGHT = ("right_flipper_button", "rightFlipper", "flipperLwR", "flipper_button_lr")
 ACTION = ("action_button", "actionButton", "action")
-START = ("start_button", "startButton")
+START = ("start_button", "startButton", "start")
 #: the screens a Spooky title's game runs on (its cabinet's monitor); the stage is fitted to whatever it is, centred
 SCREENS = ((1920, 1080),)
 #: words of a switch near a holder that is not where the ball rests (a lock, the trough, a made-it or entry sensor)
@@ -59,14 +59,27 @@ class VideoModeError(JV.VideoModeError):
 
 
 # ------------------------------------------------------------------------------------------------ the title
+def _is_bof(label):
+    from ..bof import custom_modes as BM
+    return bool(label) and label in BM.labels()
+
+
+def _cm(label):
+    """The mode folder functions of the title's maker: Barrels of Fun's games play this runtime too (PAD-2358)."""
+    if _is_bof(label):
+        from ..bof import custom_modes as BM
+        return BM
+    return SM
+
+
 def _switches(label):
-    sw = (SM.load_port(label) or {}).get("switches") or []
+    sw = (_cm(label).load_port(label) or {}).get("switches") or []
     return [s if isinstance(s, str) else (s or {}).get("name", "") for s in sw]
 
 
 def runtime_of(label):
     """``(engine, build)``: the title's runtime and the build of it (Unity: its runtime_dll folder)."""
-    p = SM.load_port(label) or {}
+    p = _cm(label).load_port(label) or {}
     eng = p.get("engine") or ""
     if eng == "unity":
         return eng, (p.get("runtime_dll") or "").replace("\\", "/").split("/")[0]
@@ -75,7 +88,7 @@ def runtime_of(label):
 
 def can_play(label):
     """``(True, "")`` when the title's runtime plays video modes, else ``(False, why)`` in the person's words."""
-    p = SM.load_port(label) or {}
+    p = _cm(label).load_port(label) or {}
     eng, build = runtime_of(label)
     if not p:
         return False, "this game has no mode runtime"
@@ -116,23 +129,25 @@ def holder_switches(label):
     mode plays: the runtime holds back the game's coils)."""
     def rank(s):
         return next(i for i, w in enumerate(JV.HOLDER_WORDS) if w in s.lower()), s
-    return sorted((s for s in _switches(label) if any(w in s.lower() for w in JV.HOLDER_WORDS)
+    never = (_cm(label).load_port(label) or {}).get("video_mode_never") or ()       # PAD-2358: Dune's sand trap
+    return sorted((s for s in _switches(label) if any(w in s.lower() for w in JV.HOLDER_WORDS) and s not in never
                    and not any(w in s.lower() for w in NOT_HOLDERS)), key=rank)
 
 
 def place(label):
     """What the Video modes editor says about a Spooky title: its name, its buttons, the screens it may have."""
-    p = SM.load_port(label) or {}
+    p = _cm(label).load_port(label) or {}
     left, right, third, word = buttons(label)
     ok, why = can_play(label)
-    return {"kind": "spooky", "maker": "Spooky", "label": label, "game": SM.display_name(label, p), "button": word,
+    kind, maker = ("bof", "Barrels of Fun") if _is_bof(label) else ("spooky", "Spooky")
+    return {"kind": kind, "maker": maker, "label": label, "game": _cm(label).display_name(label, p), "button": word,
             "switch": third, "left": left, "right": right, "screens": [JV.screen(w, h) for w, h in SCREENS],
             "holders": holder_switches(label), "can_run": bool(p.get("can_run_modes", True)) and ok, "why": why}
 
 
 # ------------------------------------------------------------------------------------------------ where things are
 def doc_dir(label, slug):
-    return os.path.join(SM.title_dir(label), slug)
+    return os.path.join(_cm(label).title_dir(label), slug)
 
 
 def doc_path(label, slug):
@@ -140,7 +155,7 @@ def doc_path(label, slug):
 
 
 def video_slugs(label):
-    root = SM.title_dir(label)
+    root = _cm(label).title_dir(label)
     try:
         names = sorted(os.listdir(root))
     except OSError:
@@ -149,14 +164,14 @@ def video_slugs(label):
 
 
 def mode_file_of(label, slug):
-    for fn in SM.mode_files(label):
-        if SM.read_mode(label, fn).get("video_mode", "") == slug:
+    for fn in _cm(label).mode_files(label):
+        if _cm(label).read_mode(label, fn).get("video_mode", "") == slug:
             return fn
     return ""
 
 
 def machine_files(label, slug):
-    root = SM.title_dir(label)
+    root = _cm(label).title_dir(label)
     try:
         names = os.listdir(root)
     except OSError:
@@ -165,13 +180,30 @@ def machine_files(label, slug):
     return sorted(n for n in names if n.startswith(pre) and not n.endswith(".mode") and os.path.isfile(os.path.join(root, n)))
 
 
+def state(label, slug):
+    """What a Modes page shows of the open video mode: its title and phases, how it was last built, the buttons."""
+    out = {"slug": slug, "title": slug, "phases": 0, "built": None, "place": place(label), "broken": ""}
+    try:
+        from ...core.video_mode import document as D
+        doc = D.load(doc_path(label, slug))
+        out.update(title=doc.get("title") or slug, phases=len(doc.get("phases") or []))
+    except Exception as e:                                   # noqa: BLE001 - said on the page
+        out["broken"] = str(e)[:300]
+    try:
+        with open(os.path.join(doc_dir(label, slug), STAMP_DIR, "build.json"), encoding="utf-8") as f:
+            out["built"] = json.load(f)
+    except (OSError, ValueError):
+        pass
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ a new video mode
 def _new_slug(label, title):
     s = re.sub(r"[^a-z0-9]+", "_", (title or "video mode").lower()).strip("_")[:40] or "video_mode"
     if not s[0].isalpha():
         s = "vm_" + s
     base, n = s, 2
-    taken = set(video_slugs(label)) | {f[:-5].split("_", 1)[-1] for f in SM.mode_files(label)}
+    taken = set(video_slugs(label)) | {f[:-5].split("_", 1)[-1] for f in _cm(label).mode_files(label)}
     while s in taken or os.path.exists(doc_dir(label, s)):
         s = "%s_%d" % (base[:40], n)
         n += 1
@@ -185,8 +217,8 @@ def new_video_mode(label, title="My video mode", kind=None, starter=None, look=N
     ok, why = can_play(label)
     if not ok:
         raise ValueError("No video modes on this game: " + why)
-    if len(SM.mode_files(label)) >= SM.MAX_MODES:
-        raise ValueError("a title takes %d modes; delete one first" % SM.MAX_MODES)
+    if len(_cm(label).mode_files(label)) >= _cm(label).MAX_MODES:
+        raise ValueError("a title takes %d modes; delete one first" % _cm(label).MAX_MODES)
     title = (title or "").strip() or "My video mode"
     slug = _new_slug(label, title)
     md = doc_dir(label, slug)
@@ -203,12 +235,12 @@ def new_video_mode(label, title="My video mode", kind=None, starter=None, look=N
     else:
         D.save(os.path.join(md, DOC_FILE), D.new(doc_id, title))
     holders = holder_switches(label)
-    start = holders[0] if holders else ((SM.load_port(label) or {}).get("defaults") or {}).get("start", "")
+    start = holders[0] if holders else ((_cm(label).load_port(label) or {}).get("defaults") or {}).get("start", "")
     v = collections.OrderedDict([
         ("name", title), ("title", title.upper()), ("video_mode", slug), ("start", start), ("points", "0"),
         ("seconds", "300"), ("complete", "0"), ("panel", "none")])
-    fn = SM._next_file(label, title)
-    SM.write_mode(label, fn, v)
+    fn = _cm(label)._next_file(label, title)
+    _cm(label).write_mode(label, fn, v)
     return slug, fn
 
 
@@ -298,7 +330,7 @@ def build(label, slug, force=False, log=None):
     if not ok:
         raise VideoModeError("video mode %s cannot go on this game: %s" % (slug, why))
     folder = doc_dir(label, slug)
-    root = SM.title_dir(label)
+    root = _cm(label).title_dir(label)
     stamp_dir = os.path.join(folder, STAMP_DIR)
     stamp = os.path.join(stamp_dir, "build.json")
     key = digest(label, slug)
@@ -407,7 +439,7 @@ def refresh(label, log=None):
 
 def delete(label, slug):
     for n in machine_files(label, slug):
-        os.remove(os.path.join(SM.title_dir(label), n))
+        os.remove(os.path.join(_cm(label).title_dir(label), n))
     shutil.rmtree(doc_dir(label, slug), ignore_errors=True)
 
 

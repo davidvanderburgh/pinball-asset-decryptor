@@ -71,14 +71,14 @@ def test_state_after_manufacturer(tmp_path, mfr):
         # Tk builds the Apply Delta box on the Write tab only
         assert "delta_cap" not in s
         assert not hasattr(w.window.service("modpack"), "apply_delta")
-        if mfr == "stern":
+        # PAD-2364: every maker with a Mod Pack tab moves mods to a new version; only Spike 2 / 3 by card content
+        if mfr in ("stern", "jjp", "spooky", "cgc", "bof", "dp", "pb", "ap", "pedretti"):
             assert s["transfer_cap"] is True
-        if mfr in ("jjp", "spooky", "cgc", "bof", "dp", "pb"):
-            assert not s["transfer_cap"]
+            assert s["shared_move"] is (mfr != "stern")
 
 
 @pytest.mark.parametrize("era,visible,transfer", [
-    ("spike2", True, True), ("spike1", True, False),
+    ("spike2", True, True), ("spike1", True, True),
     ("whitestar", False, False)])
 def test_stern_eras(tmp_path, era, visible, transfer):
     with web_app(tmp_path, mfr="stern", era=era) as w:
@@ -468,7 +468,7 @@ def test_whats_new_compares_the_new_card_with_the_project(tmp_path,
 
 
 def test_transfer_and_port_do_nothing_without_the_capability(tmp_path):
-    with web_app(tmp_path, mfr="jjp") as w:
+    with web_app(tmp_path, mfr="williams") as w:
         n = len(w.asked)
         w.call("modpack.transfer")
         w.call("modpack.port")

@@ -12000,7 +12000,7 @@ static pm_addr stock_object(struct stock_rule *x, int say_why)
     if (x->obj) return x->obj;
     if (x->at) {                                 /* PAD-2153: the port's object; a vtable word of 0 = not built yet */
         obj = x->at;
-        if (!*(volatile const pm_addr *)(unsigned long)obj) return 0;
+        if (!maps_has(obj, 8, MAP_R) || !*(volatile const pm_addr *)(unsigned long)obj) return 0;
     } else {
         if (!get || !mgr || !*(const unsigned *)(unsigned long)mgr) return 0;       /* not built yet */
         obj = (pm_addr)(unsigned long)((void *(*)(void *, unsigned))(unsigned long)get)((void *)(unsigned long)mgr, x->id);
@@ -22301,14 +22301,16 @@ static int dto_trough_level(void)
 
 static long dto_shooter_id(void)
 {
-    static long cached = -2;
+    static long cached = -2, said = -2;
     long sw = pm_port_value("shooter_lane_switch", -1);
     if (sw > 0) return sw;
     if (cached == -2 || cached < 0) {
         cached = sw_by_name("SHOOTER LANE");
         if (cached < 0) cached = sw_by_name("SHOOTER LANE OPTO");
-        say("drain to one: the shooter lane is switch %ld, by the game's own name (trough switches active: %d)", cached,
-            dto_trough_level());
+        if (cached != said)
+            say("drain to one: the shooter lane is switch %ld, by the game's own name (trough switches active: %d)",
+                cached, dto_trough_level());
+        said = cached;
     }
     return cached;
 }
@@ -38754,6 +38756,163 @@ static void att_arm(void)
     if (att.gap_ms) say("attract flipper sounds: at most one every %u ms (agap)", att.gap_ms);
 }
 
+#if PM_A64
+/* PAD-2141: rule `id`'s object on Spike 3: entry `id` of the port's rule table (`data stock_rule_table`, `value
+ * stock_rule_count` entries of 8 bytes), taken only while it is mapped and holds the vtable pointer the port's `rule`
+ * row names (a program address, moved by game_base); 0 with `why` said, else */
+static pm_addr s3rule_obj(unsigned id, const char **why)
+{
+    struct stock_rule *x = stock_rule(id);
+    pm_addr t = data("stock_rule_table"), obj;
+    long n = pm_port_value("stock_rule_count", 0);
+    if (!x || !t || (long)id >= n) {
+        *why = "this build's port cannot fetch that mode";
+        return 0;
+    }
+    if (!maps_has(t + 8ul * id, 8, MAP_R) || !(obj = *(const pm_addr *)(unsigned long)(t + 8ul * id))) {
+        *why = "the game's rule table has no object for it yet";
+        return 0;
+    }
+    if (!maps_has(obj, 8, MAP_R) || *(const pm_addr *)(unsigned long)obj != x->vt) {   /* rule_line moved it by game_base */
+        *why = "its object is not the mode the port names (another build?)";
+        return 0;
+    }
+    return obj;
+}
+
+/* the object's virtual `slot` (8-byte slots), mapped in the game's code, else 0 */
+static pm_addr s3rule_fn(pm_addr obj, long slot)
+{
+    pm_addr vt = *(const pm_addr *)(unsigned long)obj, f;
+    if (slot < 0 || slot > 255 || !maps_has(vt + 8ul * (unsigned long)slot, 8, MAP_R)) return 0;
+    f = ((const pm_addr *)(unsigned long)vt)[slot];
+    return f && maps_has(f, 4, MAP_R | MAP_X | MAP_GAME) ? f : 0;
+}
+
+/* the mode runs for the player up: its running virtual (`value stock_slot_running`), 1 or 0; -1 cannot tell */
+static int s3rule_running(unsigned id)
+{
+    const char *why;
+    pm_addr obj = s3rule_obj(id, &why), f = obj ? s3rule_fn(obj, pm_port_value("stock_slot_running", -1)) : 0;
+    if (!f) return -1;
+    return (((unsigned (*)(pm_addr))(unsigned long)f)(obj) & 1u) != 0;
+}
+
+/* PAD-2379: a plain-C Spike 3 title's modes (Star Wars the Comic Edition, The Walking Dead, AC/DC), the port's
+ * `gmode_*_<n>` rows (plugins/stern/spike3_c_modes.py reads them from the game program):
+ *   site  gmode_start_<n>   the mode's start function, called with
+ *   data  gmode_obj_<n>     its one object, or
+ *   value gmode_arg_<n>     a number (the jackpot it begins with), else 0
+ *   value gmode_tables_<n>  called with two tables: what each of five has collected, and this for what each is worth
+ *   value gmode_flag_<n>    it runs while this game flag is up; or
+ *   value gmode_proc_<n>    while this process is there; or
+ *   data  gmode_on_<n>      while this byte is not 0; or
+ *   site  gmode_is_<n>      while this function (no arguments) says so
+ *   value gmode_light_<n>   the game flag its start turns away without (the mode is lit), set first
+ *   data  gmode_lit_<n>     the same as a byte per player
+ *   data  gmode_left_<n>    how many the player still has to collect first, a byte per player: 0 lets it start
+ *   data  gmode_count_<n>   the hits the player has made towards it (value gmode_count_bytes_<n> each player): its
+ *                           start adds one and goes on only at a figure of its own, so it is filled up first
+ *   data  gmode_built_<n>   its object's construction guard (bit 0: built)
+ *   value gmode_song_<n>    AC/DC: the song record its start plays, put in `data gmode_pick` (a word per player)
+ * They are not `block_*` rows: block_arm hooks every start a port names there, to keep the mode from starting. */
+static long gmode_value(const char *what, unsigned n)
+{
+    char key[32];
+    pm_snprintf(key, sizeof key, "gmode_%s_%u", what, n);
+    return pm_port_value(key, -1);
+}
+
+static pm_addr gmode_at(const char *what, unsigned n, int code)
+{
+    char key[32];
+    pm_snprintf(key, sizeof key, "gmode_%s_%u", what, n);
+    return code ? fn(key) : data(key);
+}
+
+/* mode n runs: 1 or 0; -1 = the port does not say how it shows */
+static int gmode_running(unsigned n)
+{
+    long id;
+    pm_addr a;
+    if ((id = gmode_value("flag", n)) >= 0) return game_flag((unsigned)id);
+    if ((id = gmode_value("proc", n)) >= 0) return fn("proc_exists") ? proc_alive((unsigned)id) != 0 : -1;
+    if ((a = gmode_at("on", n, 0)) != 0) return *(volatile const unsigned char *)(unsigned long)a != 0;
+    if ((a = gmode_at("is", n, 1)) != 0) return (((unsigned (*)(void))(unsigned long)a)() & 1u) != 0;
+    return -1;
+}
+
+/* the game's own start of mode n: 1 = called and it runs (or the port cannot say), 2 = called and not seen running yet
+ * (Star Wars ELG's starts launch a process that raises the flag a moment later: on_startm_tick watches), 0 with `why` */
+static int gmode_start(unsigned n, const char **why)
+{
+    pm_addr f = gmode_at("start", n, 1), o = gmode_at("obj", n, 0), g = gmode_at("built", n, 0), a;
+    unsigned p = (unsigned)pm_player(), was = 0, full = 0;
+    long id, arg = gmode_value("arg", n), wide = gmode_value("count_bytes", n);
+    if (!f) { *why = "this build's port names no start for it"; return 0; }
+    if (!p || p > 4) { *why = "no player is up"; return 0; }
+    if (gmode_running(n) == 1) { *why = "it is running already"; return 0; }
+    if (g && !(*(volatile const unsigned *)(unsigned long)g & 1u)) { *why = "the game has not built it yet"; return 0; }
+    if ((id = gmode_value("light", n)) >= 0 && game_flag((unsigned)id) == 0) {
+        unsigned char *bits = *(unsigned char **)(unsigned long)(data("game_flags") +
+                                                                 (unsigned)pm_port_value("game_flags_at", GAME_FLAGS_AT));
+        bits[id >> 3] |= (unsigned char)(1u << (id & 7));
+    }
+    if ((a = gmode_at("lit", n, 0)) != 0) *(volatile unsigned char *)(unsigned long)(a + p - 1) = 1;
+    if ((a = gmode_at("left", n, 0)) != 0) *(volatile unsigned char *)(unsigned long)(a + p - 1) = 0;
+    if ((id = gmode_value("song", n)) >= 0) {
+        if (!(a = data("gmode_pick"))) { *why = "this build's port does not say where the song is picked"; return 0; }
+        ((volatile unsigned *)(unsigned long)a)[p - 1] = (unsigned)id;
+    }
+    a = gmode_at("count", n, 0);
+    if (a && wide == 1) {
+        a += p - 1, was = *(volatile unsigned char *)(unsigned long)a, full = 100;
+        *(volatile unsigned char *)(unsigned long)a = (unsigned char)full;
+    } else if (a && wide == 2) {
+        a += 2 * (p - 1), was = *(volatile unsigned short *)(unsigned long)a, full = 1000;
+        *(volatile unsigned short *)(unsigned long)a = (unsigned short)full;
+    }
+    if ((id = gmode_value("tables", n)) >= 0) {
+        /* Walking Dead's Terminus reads what each of the five survivors has collected (five bits each) and what each
+         * is worth: a number in their place is an address it cannot read, and the game stops */
+        static unsigned got[8];
+        static unsigned long long worth[8];
+        int i;
+        for (i = 0; i < 8; i++) got[i] = 0x1fu, worth[i] = (unsigned long long)id;
+        ((void (*)(pm_addr, pm_addr))(unsigned long)f)((pm_addr)(unsigned long)got, (pm_addr)(unsigned long)worth);
+    } else
+        ((void (*)(pm_addr, pm_addr))(unsigned long)f)(o ? o : arg >= 0 ? (pm_addr)arg : 0, 0);
+    /* a start that turned away, or that leaves its count for later: the player's own hits again */
+    if (full && wide == 1 && *(volatile unsigned char *)(unsigned long)a >= full)
+        *(volatile unsigned char *)(unsigned long)a = (unsigned char)was;
+    if (full && wide == 2 && *(volatile unsigned short *)(unsigned long)a >= full)
+        *(volatile unsigned short *)(unsigned long)a = (unsigned short)was;
+    return gmode_running(n) == 0 ? 2 : 1;
+}
+
+/* a mode of the game's by its id - a `rule` row's, else a gmode number - runs for the player up: 1, 0, -1 cannot tell */
+static int s3mode_running(unsigned id)
+{
+    struct stock_rule *x = stock_rule(id);
+    pm_addr obj, f;
+    if (!x) return gmode_running(id);
+    if (data("stock_rule_table")) return s3rule_running(id);
+    if (!(obj = stock_object(x, 0))) return -1;
+    if ((f = s3rule_fn(obj, pm_port_value("stock_slot_running", -1))) != 0)
+        return (((unsigned (*)(pm_addr))(unsigned long)f)(obj) & 1u) != 0;
+    return stock_active(x);
+}
+
+/* the port says how to tell that mode `id` runs (asked at arm: the objects are built later) */
+static int s3mode_known(unsigned id)
+{
+    if (stock_rule(id))
+        return pm_port_value("stock_slot_running", -1) >= 0 || pm_port_value("stock_slot_active", -1) >= 0;
+    return gmode_value("flag", id) >= 0 || (gmode_value("proc", id) >= 0 && fn("proc_exists")) ||
+           gmode_at("on", id, 0) || gmode_at("is", id, 1);
+}
+#endif
+
 /* ---- the game's own modes: a sound on a shot (PAD-945) ----------------------------------------------
  * A tester on Venom LE 1.07 asked to "use unused game's sounds on shots that don't have sound requests
  * for now" in one of the game's OWN modes (Grendel Mode). The game's code plays a sound only where its
@@ -39096,7 +39255,13 @@ static const char *gms_name(unsigned id)
 {
     char key[24];
     const char *t;
+#if PM_A64                                      /* PAD-2379: a rule row's label, else a plain-C title's mode */
+    struct stock_rule *x = stock_rule(id);
+    if (x) return x->label;
+    pm_snprintf(key, sizeof key, "gmode_name_%u", id);
+#else
     pm_snprintf(key, sizeof key, "block_name_%u", id);
+#endif
     t = pm_port_text(key);
     return t && t[0] ? t : "one of the game's modes";
 }
@@ -39121,6 +39286,13 @@ static int gms_lookup(pm_reg *r)
 static int gms_active(int k)
 {
     static int said;
+#if PM_A64
+    int on = s3mode_running(gms.mode[k]);       /* PAD-2379: the running test Practice uses */
+    if (on < 0 && !said++)
+        say("game mode shot sounds: cannot tell yet whether %s (mode %u) runs - its sounds do not play",
+            gms_name(gms.mode[k]), gms.mode[k]);
+    return on > 0;
+#else
     unsigned obj = gms.obj[k], act = place_vfn_at(obj, gms.slot);
     if (!act) {
         if (!said++)
@@ -39129,6 +39301,7 @@ static int gms_active(int k)
         return 0;
     }
     return (((unsigned (*)(unsigned))(unsigned long)act)(obj) & 0xffu) != 0;
+#endif
 }
 
 /* round 2: the colour class of an rgb as the game shows it (tests lift it verbatim): GMS_ANY when the insert is
@@ -39256,7 +39429,9 @@ static void gms_arm(void)
 {
     struct site *e = site("switch_edge");
     const char *why = 0;
+#if !PM_A64
     char key[24];
+#endif
     unsigned k;
     if (gms_bad) say("game mode shot sounds: %d line(s) of sounds.cfg not read", gms_bad);
     if (!gms.request || !gms.n) return;
@@ -39266,6 +39441,7 @@ static void gms_arm(void)
         say("game mode shot sounds: off - the port has no sound_play or sound_lookup for this build");
         return;
     }
+#if !PM_A64
     gms.slot = pm_port_value("mode_slot_active", -1);
     if (gms.slot < 0) gms.slot = pm_port_value("stock_slot_active", -1);
     if (gms.slot < 0) gms.slot = mode_query_slot(0);
@@ -39273,6 +39449,7 @@ static void gms_arm(void)
         say("game mode shot sounds: off - the port does not say which virtual tells that one of the game's modes runs");
         return;
     }
+#endif
     for (k = 0; k < gms.n; k++) {                        /* round 2: a lit row's shot's inserts */
         uint64_t mask = 0;
         int i, n = 0;
@@ -39287,6 +39464,13 @@ static void gms_arm(void)
                 "never plays", k + 1, gms.sw[k], GMS_CLASS_NAMES[gms.lit[k]]);
     }
     for (k = 0; k < gms.n; k++) {
+#if PM_A64                                      /* PAD-2379: by the mode's own running test, whatever its kind */
+        if (!s3mode_known(gms.mode[k])) {
+            say("game mode shot sounds: off - the port does not say when the game's mode %u runs (file %u)",
+                gms.mode[k], k + 1);
+            return;
+        }
+#else
         pm_snprintf(key, sizeof key, "block_obj_%u", gms.mode[k]);
         gms.obj[k] = data(key);
         if (!gms.obj[k]) {
@@ -39294,6 +39478,7 @@ static void gms_arm(void)
                 k + 1);
             return;
         }
+#endif
     }
     if (!e || !e->ok || !edge_arm(&why)) {
         say("game mode shot sounds: off - %s", !e ? "the port has no switch_edge" : !e->ok
@@ -45359,6 +45544,7 @@ static void see_tick(void)
  *   go <n>        a plain-C title's mini-wizard start function (`site wizard_go_<n>`, r0 `value wizard_arg_<n>`)
  *   block <id>    a named mode's start (`site block_start_<id>`) with its object (`data block_obj_<id>`); never one
  *                 without an object (a plain-C start's arguments are its own)
+ *   gmode <n>     PAD-2379: a plain-C Spike 3 title's mode (`gmode_*_<n>`, gmode_start)
  *   sound / clip  PAD-2289, above
  * A request with no player up waits up to STARTM_WAIT_MS for one: the app puts a game in play when it sees the wait.
  * Every outcome is one "start a mode:" line in mode.log, which the tab shows.
@@ -45366,8 +45552,9 @@ static void see_tick(void)
  * virtual the 64-bit compiler inlined into its callers, so the table it reads is named instead. */
 #define STARTM_WAIT_MS 90000u
 #define STARTM_POLL_TICKS 8u
+#define STARTM_SEEN_MS 10000u              /* PAD-2379: how long a gmode's start may take to show as running */
 /* PAD-2004: `after` - a start-menu pick's start waits this long after its ball starts (the game's own ball start first) */
-static struct { int on, pending, waited; char route[8]; unsigned n; unsigned long at, after; unsigned ticks;
+static struct { int on, pending, waited, called; char route[8]; unsigned n; unsigned long at, after; unsigned ticks;
                 char text[96]; } startm;              /* PAD-2289: `text` - a clip's name, a sound's record key */
 
 static const char *startm_name(const char *route, unsigned n, char *buf, unsigned cap)
@@ -45383,6 +45570,9 @@ static const char *startm_name(const char *route, unsigned n, char *buf, unsigne
     } else if (str_eq(route, "block")) {
         pm_snprintf(key, sizeof key, "block_name_%u", n);
         t = pm_port_text(key);
+    } else if (str_eq(route, "gmode")) {                     /* PAD-2379 */
+        pm_snprintf(key, sizeof key, "gmode_name_%u", n);
+        t = pm_port_text(key);
     }
     if (t && *t) return t;
     pm_snprintf(buf, cap, "%s %u", route, n);
@@ -45390,49 +45580,6 @@ static const char *startm_name(const char *route, unsigned n, char *buf, unsigne
 }
 
 /* the start itself: 1 called, 0 refused (why says why) */
-#if PM_A64
-/* PAD-2141: rule `id`'s object on Spike 3: entry `id` of the port's rule table (`data stock_rule_table`, `value
- * stock_rule_count` entries of 8 bytes), taken only while it is mapped and holds the vtable pointer the port's `rule`
- * row names (a program address, moved by game_base); 0 with `why` said, else */
-static pm_addr s3rule_obj(unsigned id, const char **why)
-{
-    struct stock_rule *x = stock_rule(id);
-    pm_addr t = data("stock_rule_table"), obj;
-    long n = pm_port_value("stock_rule_count", 0);
-    if (!x || !t || (long)id >= n) {
-        *why = "this build's port cannot fetch that mode";
-        return 0;
-    }
-    if (!maps_has(t + 8ul * id, 8, MAP_R) || !(obj = *(const pm_addr *)(unsigned long)(t + 8ul * id))) {
-        *why = "the game's rule table has no object for it yet";
-        return 0;
-    }
-    if (!maps_has(obj, 8, MAP_R) || *(const pm_addr *)(unsigned long)obj != x->vt) {   /* rule_line moved it by game_base */
-        *why = "its object is not the mode the port names (another build?)";
-        return 0;
-    }
-    return obj;
-}
-
-/* the object's virtual `slot` (8-byte slots), mapped in the game's code, else 0 */
-static pm_addr s3rule_fn(pm_addr obj, long slot)
-{
-    pm_addr vt = *(const pm_addr *)(unsigned long)obj, f;
-    if (slot < 0 || slot > 255 || !maps_has(vt + 8ul * (unsigned long)slot, 8, MAP_R)) return 0;
-    f = ((const pm_addr *)(unsigned long)vt)[slot];
-    return f && maps_has(f, 4, MAP_R | MAP_X | MAP_GAME) ? f : 0;
-}
-
-/* the mode runs for the player up: its running virtual (`value stock_slot_running`), 1 or 0; -1 cannot tell */
-static int s3rule_running(unsigned id)
-{
-    const char *why;
-    pm_addr obj = s3rule_obj(id, &why), f = obj ? s3rule_fn(obj, pm_port_value("stock_slot_running", -1)) : 0;
-    if (!f) return -1;
-    return (((unsigned (*)(pm_addr))(unsigned long)f)(obj) & 1u) != 0;
-}
-#endif
-
 static int startm_call(const char *route, unsigned n, const char **why)
 {
     char key[32];
@@ -45448,6 +45595,7 @@ static int startm_call(const char *route, unsigned n, const char **why)
         ((void (*)(pm_addr))(unsigned long)f)(obj);          /* Start(this) */
         return 1;
     }
+    if (str_eq(route, "gmode")) return gmode_start(n, why);  /* PAD-2379: a plain-C title's */
 #endif
     if (str_eq(route, "rule")) {
         struct stock_rule *x = stock_rule(n);
@@ -45535,6 +45683,7 @@ static void on_startm_tick(pm_reg *regs)
         for (i = 0; a[i] && i + 1 < sizeof startm.text; i++) startm.text[i] = a[i];
         startm.text[i] = 0;
         startm.pending = ok && startm.route[0];
+        startm.called = 0;
         if (!startm.pending) say("start a mode: the request \"%s\" was not understood", b);
         startm.waited = 0;
         startm.at = pm_ms();
@@ -45544,6 +45693,20 @@ static void on_startm_tick(pm_reg *regs)
     prc_tick();                                               /* PAD-2004 round 2: the practice game's turns */
     ftq_tick();                                               /* Simon (2026-12-12): FLIPPER TECHNIQUES */
     if (!startm.pending) return;
+#if PM_A64
+    if (startm.called) {                                      /* PAD-2379: called, not seen running yet */
+        if (gmode_running(startm.n) == 1)
+            say("start a mode: %s started (the game's own start, %s %u, player %u)",
+                startm_name(startm.route, startm.n, nm, sizeof nm), startm.route, startm.n, pm_player());
+        else if (pm_ms() - startm.at > STARTM_SEEN_MS)
+            say("start a mode: %s not started - the game's own rules said not now (another mode running?)",
+                startm_name(startm.route, startm.n, nm, sizeof nm));
+        else
+            return;
+        startm.pending = startm.called = 0;
+        return;
+    }
+#endif
     if (startm.after && pm_ms() - startm.at < startm.after) return;   /* PAD-2004 */
     if (!pm_player() || !pm_in_game()) {
         if (!startm.waited) {
@@ -45565,7 +45728,13 @@ static void on_startm_tick(pm_reg *regs)
             say("start a mode: %s not started - %s", startm_name(startm.route, startm.n, nm, sizeof nm), why);
         return;
     }
-    if (startm_call(startm.route, startm.n, &why))
+    ok = startm_call(startm.route, startm.n, &why);
+    if (ok == 2) {                                            /* PAD-2379: a gmode, watched above */
+        startm.pending = startm.called = 1;
+        startm.at = pm_ms();
+        return;
+    }
+    if (ok)
         say("start a mode: %s started (the game's own start, %s %u, player %u)", startm_name(startm.route, startm.n, nm, sizeof nm),
             startm.route, startm.n, pm_player());
     else
@@ -45600,6 +45769,7 @@ static void startm_queue(const char *route, unsigned n, unsigned long after)
     startm.route[i] = 0;
     startm.n = n;
     startm.pending = 1;
+    startm.called = 0;
     startm.waited = 0;
     startm.at = pm_ms();
     startm.after = after;
@@ -46292,12 +46462,18 @@ static int msel_step(int at, int walk, int n)
     return at < 0 ? at + m : at;
 }
 
+/* PAD-2379: a plain-C Spike 3 title (gmode rows) does not show its BALL %d line while the first ball waits (emulator,
+ * Walking Dead 0.95: its corner says BALL 1 all along), so there the pick is drawn too, in the practice menu's font.
+ * 0: taken down */
+static void msel_pick_draw(const char *w);
+
 static void msel_pick_say(void)
 {
     char w[48];
     if (!mpk.at) str_copy(w, sizeof w, "PICK A MODE", 12);
     else str_copy(w, sizeof w, msel_mode[mpk.at - 1].name, sizeof msel_mode[0].name);
     ball_line_borrow(MSEL_MSG_ID, w);
+    msel_pick_draw(w);
     mpk.shown = mpk.at;
     say("practice mode: the BALL line shows %s (%d of %d)", w, mpk.at, msel.n);
 }
@@ -46307,6 +46483,7 @@ static void msel_pick_close(const char *how)
     int i = mpk.at - 1;
     mpk.open = 0;
     pm_message_restore(MSEL_MSG_ID);
+    msel_pick_draw(0);
     if (i < 0 || i >= msel.n) {
         say("practice mode: PICK A MODE %s - the game plays as it is", how);
         return;
@@ -46334,8 +46511,13 @@ static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned pola
 static int msel_lane(void)
 {
     long sw = dto_shooter_id();
+    int level;
+#if PM_A64
+    /* PAD-2379: its record, known from its first edge. Walking Dead has no switch-name table for sw_level to read */
+    if (sw > 0 && sw < N_SWITCH_IDS && edge64_rec[sw]) return edge64_held((unsigned)sw) > 0;
+#endif
     if (sw > 0 && sw < N_SWITCH_IDS && edge.records) return switch_held((unsigned)sw) > 0;
-    if (sw > 0) return sw_level(sw) > 0;
+    if (sw > 0 && (level = sw_level(sw)) >= 0) return level;
     return pm_ball_in_shooter_lane();
 }
 
@@ -46434,13 +46616,15 @@ static int prc_running(int i)
     int k = -1;
     if (str_eq(r, "rule")) {
 #if PM_A64
-        if (data("stock_rule_table")) k = s3rule_running(n);   /* PAD-2141: the mode's own running virtual */
-        else
+        k = s3mode_running(n);                      /* PAD-2141: the mode's own running virtual; PAD-2379: placed too */
+#else
+        struct pm_stock_rule *x = pm_stock_rule(n);
+        k = x ? pm_stock_active(x) : -1;
 #endif
-        {
-            struct pm_stock_rule *x = pm_stock_rule(n);
-            k = x ? pm_stock_active(x) : -1;
-        }
+#if PM_A64
+    } else if (str_eq(r, "gmode")) {
+        k = gmode_running(n);
+#endif
     } else if (str_eq(r, "wizard")) {
         const unsigned *o = wizm_obj((int)n, 0);
         k = o ? wizm_active(o) : -1;
@@ -46950,6 +47134,38 @@ static void prc_item(const char *w, float y, int on, float size)
     if (on) pm_gfx_box(680.0f - wd / 2 - 36.0f, y - 12.0f, wd + 72.0f, size + 24.0f, 0x1c46c8u, 0.92f, 0);
     pm_gfx_text(prc_gfx_fnt, w, 680.0f, y, size, PM_ALIGN_CENTER, on ? 0xffffffu : 0x9aa2b4u, 1.0f, 0);
 }
+
+#if PM_A64
+static int msel_drawn;
+static void msel_pick_draw(const char *w)
+{
+    const struct pm_mode *was = current;
+    if (w ? !gmode_at("start", 1, 1) : !msel_drawn) return;
+    current = &drawn_owner;
+    if (!w) {
+        pm_gfx_clear();
+        msel_drawn = 0;
+    } else {
+        if (prc_gfx_file[0] && !prc_gfx_set) {
+            prc_gfx_set = pm_gfx_load(prc_gfx_file);
+            prc_gfx_fnt = prc_gfx_set ? pm_gfx_font(prc_gfx_set, 0) : 0;
+        }
+        if (prc_gfx_fnt && pm_gfx_begin()) {
+            pm_gfx_box(0, 250.0f, 1360.0f, 230.0f, 0x000000u, 0.75f, 0);
+            pm_gfx_text(prc_gfx_fnt, "PRACTICE", 680.0f, 262.0f, 40.0f, PM_ALIGN_CENTER, 0xffc828u, 1.0f, 0);
+            prc_item(w, 330.0f, mpk.at > 0, 64.0f);
+            pm_gfx_text(prc_gfx_fnt, "FLIPPERS: CHOOSE     LAUNCH: START", 680.0f, 428.0f, 34.0f, PM_ALIGN_CENTER,
+                        0xb8bccau, 1.0f, 0);
+            pm_gfx_end();
+            if (!msel_drawn) say("practice mode: the pick is drawn on the screen too");
+            msel_drawn = 1;
+        }
+    }
+    current = was;
+}
+#else
+static void msel_pick_draw(const char *w) { (void)w; }
+#endif
 
 /* the menu drawn: level 0 REPLAY <mode> / NEW MODE / START MENU, level 1 the modes around the pick */
 static void prc_draw(int level, int at)

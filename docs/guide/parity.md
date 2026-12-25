@@ -165,7 +165,6 @@ Why a cell is · (can't apply there):
 Ticked, with more on the way:
 
 - **Modes** (AP, BoF, DP, JJP, PB, Spooky): still missing some of the blocks of the Blocks editor (PAD-2369).
-- **Practice mode** (Spike 3): it is not on every title yet (PAD-2379).
 - **Play Statistics** (Spike 3, Spike 2): still missing numbers for each player (PAD-2394).
 - **Share reel** (AP, BoF, DP, JJP, Pedretti, PB, Spooky, Spike 3): still missing a check on real games of these makers (PAD-2407).
 - **League night** (AP, BoF, DP, JJP, PB, Spooky, Spike 3): still missing a check on real games of these makers (PAD-2412).

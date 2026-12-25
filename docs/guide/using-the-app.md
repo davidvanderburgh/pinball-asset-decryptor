@@ -363,7 +363,7 @@ channel). Together they have to stay under about 2,180 MB.
   as its loudness is the same in each.
 - For lots of video and audio, build for a bigger SD card on the Write tab.
 
-### Sounds on shots in the game's modes (Stern Spike 2)
+### Sounds on shots in the game's modes (Stern Spike 2 and Spike 3)
 
 While one of the game's modes runs, a hit on a shot you pick plays a sound you pick: one of
 the game's own sounds (one it never plays, say) or a file of yours.

@@ -298,7 +298,9 @@ def test_modeselect_cfg_for_spike3(monkeypatch, tmp_path):
     assert "\nsave_row 0x00000200\nsave_adj 92\nidle_row 0x00000300\n" in text
     assert "\nmode\trule 10\tTeam Rocket Multiball 1\n" in text and "\nonly\n" not in text
     assert any("are under PRACTICE on the start menu" in m for m in said)
-    other = os.path.join(os.path.dirname(_POKEMON), "fallout_le-0.82.port")
+    other = str(tmp_path / "nomodes.port")            # every title's port lists its modes (PAD-2379): one with none
+    with open(_POKEMON, encoding="utf-8") as f, open(other, "w", encoding="utf-8") as out:
+        out.writelines(ln for ln in f if not ln.startswith("rule "))
     assert spike3_modes._start_menu_files(str(tmp_path), str(tmp_path / "f"), {MS.MODE_SELECT: 1}, {}, other, b"",
                                           True, False, lambda *a: None) == ("", "")
 

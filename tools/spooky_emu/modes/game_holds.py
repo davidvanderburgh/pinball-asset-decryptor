@@ -49,6 +49,11 @@ HOLDS = {
                        "Redline", "MultiballAddBall"),
         "modes": ("CobraBattle", "DravenBattle", "GorillaBattle", "Trex", "Triceratops", "MysteryAwards"),
     },
+    "legends_of_valhalla": {
+        "multiballs": ("VikingMultiball", "WarAtSea", "BloodRage"),
+        "modes": ("Battle", "Raid", "Rampage", "WarOfTheClans", "EscapeTheKraken", "WarOnLand", "VictoryLaps",
+                  "Ragnarok", "Valhalla"),
+    },
     # not LastCall, ReEntry, TentSelector and SteinController: the end of a game, and the parts that pick a mode
     "oktoberfest": {
         "multiballs": ("BeerBarrelMultiball", "RollerCoasterMultiball", "SteinSlinging", "DuckDerby", "Juggling",

@@ -117,14 +117,15 @@ def _tent(h, o, a):             # Oktoberfest: the tent the player is choosing, 
 
 
 # ---- Houdini: its parts sit in the mode queue all ball long and tell what they do by a status number
-_ILLUSIONS = ("BulletCatch", "CardKing", "Elephant", "Handcuff", "Metamorph", "MilkcanEscape", "Needles",
-              "WalkThroughWalls", "WaterTorture", "StraitJacket")
+_ILLUSIONS = {"bullet": "BulletCatch", "cardking": "CardKing", "elephant": "Elephant", "handcuff": "Handcuff",
+              "metamorph": "Metamorph", "milkcan": "MilkcanEscape", "needles": "Needles",
+              "straitjacket": "StraitJacket", "walk_through_walls": "WalkThroughWalls",
+              "water_torture": "WaterTorture"}
 
 
-def _illusion(h, o, a):
-    if o.players_choice == 0 and len(o.illusions_to_perform):
-        return (class_name(o.illusions_to_perform[0]),)
-    return _ILLUSIONS
+def _illusion(h, o, a):         # the poster the stage plays next; "status" lets the player choose: any of them
+    due = o.illusions_to_perform[0] if o.players_choice == 0 and len(o.illusions_to_perform) else None
+    return (_ILLUSIONS[due],) if due in _ILLUSIONS else tuple(sorted(_ILLUSIONS.values()))
 
 
 def _stage(h, o, run, a, k, name):
@@ -262,6 +263,64 @@ def _movie(h, o, run, a, k, name):
         g.setPlayerState("movie_ready", True)
 
 
+# ---- Legends of Valhalla: one class, ScoreDisplay, runs every mode; its flags and the player's state tell which
+def _says(game, **said):
+    """(the game, "getPlayerState", one that answers *said* for those names) for _with."""
+    real = game.getPlayerState
+    return game, "getPlayerState", lambda key, *a, **k: said[key] if key in said else real(key, *a, **k)
+
+
+def _lov_status(game):
+    o = game.registered_modes["ScoreDisplay"] if "ScoreDisplay" in getattr(game, "registered_modes", ()) else game.base
+    st, out = game.getPlayerState, []
+    if o.menu_active or o.BattleRunning or st("BattleRunning"):
+        out.append("Battle")
+    for name, flag in (("Raid", o.RaidInProgress), ("BloodRage", o.RageInProgress), ("Rampage", o.RampageInProgress),
+                       ("EscapeTheKraken", o.EscapeTheKrakenInProgress), ("VikingMultiball", o.viking_multiball),
+                       ("WarAtSea", o.WarAtSea_multiball), ("VictoryLaps", o.victorylapsInProgress),
+                       ("WarOnLand", o.HurryupRunning), ("WarOfTheClans", st("WarOfTheClansIsRunning"))):
+        if flag:
+            out.append(name)
+    if st("WizardMode") in ("Ragnarok", "Valhalla"):
+        out.append(st("WizardMode"))
+    return out
+
+
+def _lov_wizard(h, o, a):
+    st = o.game.getPlayerState
+    return tuple(n for n in ("Ragnarok", "Valhalla") if st(n + "_Qualified") is True)
+
+
+def _lov_eject(h, o, run, a, k, name):
+    o.delay(delay=1.1, handler=o.delay_eject)       # the scoop leaves the ball to the battle menu
+
+
+def _lov_later(name):
+    """A wizard mode on its way: lit again, for the next ball in the scoop."""
+    def door(h, o, run, a, k, held):
+        o.game.setPlayerState(name + "_Qualified", True)
+        if not o.BattleRunning:
+            o.ModeInProgress = False
+    return door
+
+
+def _lov_raid_due(h, o, a):
+    st = o.game.getPlayerState
+    return ("Raid",) if (st("raidings") or 0) >= (o.Raid_Qualify or 10) and not st("VikingRaidSecondTime") else ()
+
+
+def _lov_raid(h, o, run, a, k, name):
+    o.game.setPlayerState("VikingRaidSecondTime", False)    # not used up: the next ball in the ship asks again
+    o.letitpass()
+
+
+def _lov_ship(h, o, a):         # the third ball: the sea multiball that is due
+    st = o.game.getPlayerState
+    if (st("balls_locked") or 0) < 2 or st("shiplocks_enabled") is not True:
+        return ()
+    return ("WarAtSea",) if st("Task5") == 0 else ("VikingMultiball",)
+
+
 def _houdini_status(game):
     out = []
     if game.seance.seance_status in (3, 4):
@@ -340,6 +399,25 @@ GATES = {
         ("LoopMultiballQualifying", "is_loop_multiball_ready", ("LoopMultiball",), "no"),
         ("LoopMultiballQualifying", "is_loop_multiball_qualifying_allowed", ("LoopMultiball",), _loops),
     ),
+    "legends_of_valhalla": (
+        ("ScoreDisplay", "sw_scoop_active_for_100ms", _lov_wizard,
+         _with(lambda o, h: [_says(o.game, Ragnarok_Qualified=False, Valhalla_Qualified=False)])),
+        ("ScoreDisplay", "start_battle_selector", ("Battle",), _lov_eject),
+        ("ScoreDisplay", "Mystery", ("Battle",), "skip"),
+        ("ScoreDisplay", "Ragnarok", ("Ragnarok",), _lov_later("Ragnarok")),
+        ("ScoreDisplay", "Valhalla", ("Valhalla",), _lov_later("Valhalla")),
+        ("ScoreDisplay", "ball_entered_ship", _lov_raid_due, _with(lambda o, h: [_says(o.game, raidings=0)])),
+        ("ScoreDisplay", "start_raid", ("Raid",), _lov_raid),
+        ("ScoreDisplay", "lockitup", _lov_ship, _with(lambda o, h: [_says(o.game, shiplocks_enabled=False)])),
+        ("ScoreDisplay", "lockitupvirtually", _lov_ship, _with(lambda o, h: [_says(o.game, shiplocks_enabled=False)])),
+        ("ScoreDisplay", "Rage", ("BloodRage",), "skip"),
+        ("ScoreDisplay", "AddRampageLetter", ("Rampage",), _with(lambda o, h: [(o, "RaidInProgress", True)])),
+        ("ScoreDisplay", "sw_bloodtarget_active", ("WarOfTheClans",),
+         _with(lambda o, h: [_says(o.game, WarOfTheClansQualified=False)])),
+        ("ScoreDisplay", "EscapeTheKraken", ("EscapeTheKraken",), "skip"),
+        ("ScoreDisplay", "starthurryup", ("WarOnLand",), "skip"),
+        ("ScoreDisplay", "victorylaps", ("VictoryLaps",), "skip"),
+    ),
     "oktoberfest": (
         ("BeerBarrelMultiballLocks", "is_lock_allowed", ("BeerBarrelMultiball",), "no"),
         ("RollerCoasterMultiballLocks", "is_lock_allowed", ("RollerCoasterMultiball",), "no"),
@@ -361,7 +439,8 @@ def _bbq_starting(game):
 
 
 #: names that run now though the mode queue does not have them (yet)
-STATUS = {"alice_cooper": _ac_status, "bbq": _bbq_starting, "houdini": _houdini_status}
+STATUS = {"alice_cooper": _ac_status, "bbq": _bbq_starting, "houdini": _houdini_status,
+          "legends_of_valhalla": _lov_status}
 #: held names that sit in the mode queue all ball long: only STATUS says whether they run, and the queue never refuses
 RESIDENT = {"alice_cooper": tuple(_AC) + ("mysteryAwardMode",),
             "houdini": ("Seance", "TrunkMultiball", "SecretMissions", "JailEscape")}

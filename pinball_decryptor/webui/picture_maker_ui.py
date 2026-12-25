@@ -11,6 +11,7 @@ import tempfile
 import threading
 
 from . import compat
+from ..core import pad_temp
 from .rpc import rpc
 
 _CLOSED = {"open": False}
@@ -177,7 +178,7 @@ class PictureMakerMixin:
                              % ("graphics card, %s," % files.card[1]
                                 if files.card else "processor"))
                 if self._mp_dir is None:
-                    self._mp_dir = tempfile.mkdtemp(prefix="pad-made-")
+                    self._mp_dir = pad_temp.mkdtemp(prefix="pad-made-")
                 folder = tempfile.mkdtemp(dir=self._mp_dir)
                 maker.make(text, now["size"], folder, files,
                            random.randrange(1 << 31), outline=now["orig"],

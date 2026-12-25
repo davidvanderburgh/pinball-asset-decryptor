@@ -462,6 +462,18 @@ for _key, _file, _path, _sha, _size, _what in (
         version="SigLIP base patch16 224 (Google, Apache-2.0)",
         what=_what, dest="", url=_SIGLIP + _path))
 
+# Cut out a subject (core.cutout, PAD-2462).  The full-precision model: the
+# half-size fp16 one gives the same mask and takes three times as long on a
+# processor.
+register_host(Payload(
+    key="cutout-model", filename="birefnet_lite.onnx",
+    release_tag="onnx-community/BiRefNet_lite-ONNX de15b22b",
+    sha256="5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333",
+    size=224005088, version="BiRefNet lite (MIT)",
+    what="tells the subject of a picture from its background", dest="",
+    url="https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/"
+        "de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx/model.onnx"))
+
 _ORT_RELEASE = "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/"
 
 for _plat, _name, _url, _size, _sha in (

@@ -50,6 +50,19 @@ _ALPHA_PIX_FMTS = {
     "ya8", "ya16le", "pal8",
 }
 
+# A see-through VP8 / VP9 clip keeps its see-through part as a second picture
+# beside the first, and only a tag says so: ffmpeg names the format of the first
+# (PAD-2462).
+_VPX_ALPHA = {"yuv420p": "yuva420p", "yuv422p": "yuva422p", "yuv444p": "yuva444p"}
+
+
+def alpha_reader_args(info):
+    """The ffmpeg flags before ``-i`` that read the see-through part of the clip
+    *info* describes: ffmpeg's own VP8 / VP9 readers drop it."""
+    name = {"vp8": "libvpx", "vp9": "libvpx-vp9"}.get(
+        (info.vcodec or "").lower() if info is not None and info.has_alpha else "")
+    return ["-c:v", name] if name else []
+
 
 # ---------------------------------------------------------------------------
 # Pluggable backends for non-ffmpeg containers
@@ -381,6 +394,13 @@ def prober_tag():
     return find_ffprobe() or "banner"
 
 
+def _cache_tag(path):
+    """:func:`prober_tag`, and for the containers a see-through VP8 / VP9 clip
+    comes in, that the probe looked for it (PAD-2462)."""
+    vpx = os.path.splitext(path)[1].lower() in (".webm", ".mkv")
+    return prober_tag() + ("+alpha" if vpx else "")
+
+
 def load_probe_cache(folder):
     """The folder's probe cache; ``{}`` when absent or unreadable."""
     try:
@@ -422,7 +442,7 @@ def probe_cache_lookup(cache, rel, path):
     except OSError:
         return None
     if (ent[0] != st.st_size or ent[1] != st.st_mtime_ns
-            or ent[2] != prober_tag()):
+            or ent[2] != _cache_tag(path)):
         return None
     try:
         return VideoInfo.from_dict(ent[3], path)
@@ -439,7 +459,7 @@ def probe_cache_store(cache, rel, path, info):
         st = os.stat(path)
     except OSError:
         return False
-    cache[rel] = [st.st_size, st.st_mtime_ns, prober_tag(), info.to_dict()]
+    cache[rel] = [st.st_size, st.st_mtime_ns, _cache_tag(path), info.to_dict()]
     return True
 
 
@@ -487,6 +507,9 @@ def _probe_video_info(path):
         return None
 
     pix_fmt = vstream.get("pix_fmt", "") or ""
+    tags = {str(k).lower(): v for k, v in (vstream.get("tags") or {}).items()}
+    if str(tags.get("alpha_mode", "")).strip() == "1":
+        pix_fmt = _VPX_ALPHA.get(pix_fmt, pix_fmt)
     has_alpha = pix_fmt in _ALPHA_PIX_FMTS
 
     fps = _parse_fps(vstream.get("avg_frame_rate")
@@ -524,6 +547,7 @@ def _probe_video_info(path):
 #   Stream #0:0[0x1](und): Video: h264 (High) (avc1 / ...), yuv420p(tv,
 #       bt709), 1920x1080 [SAR 1:1 DAR 16:9], 4276 kb/s, 29.97 fps, ...
 _BANNER_VIDEO_RE = re.compile(r"Stream #[^\n]*?:\s*Video:\s*([^\n]+)")
+_BANNER_ALPHA_RE = re.compile(r"^\s*alpha_mode\s*:\s*1\s*$", re.M | re.I)
 _BANNER_SIZE_RE = re.compile(r",\s*(\d{2,5})x(\d{2,5})\b")
 _BANNER_FPS_RE = re.compile(r"(\d+(?:\.\d+)?)\s+fps")
 _BANNER_TBR_RE = re.compile(r"(\d+(?:\.\d+)?)\s+tbr")
@@ -553,6 +577,8 @@ def parse_video_banner(text, path):
         pm = re.match(r"\s*([A-Za-z0-9]+)", fields[1])
         if pm:
             pix_fmt = pm.group(1)
+    if _BANNER_ALPHA_RE.search(text):
+        pix_fmt = _VPX_ALPHA.get(pix_fmt, pix_fmt)
     sm = _BANNER_SIZE_RE.search(line)
     fm = _BANNER_FPS_RE.search(line) or _BANNER_TBR_RE.search(line)
     return VideoInfo(
@@ -1176,6 +1202,10 @@ _ALPHA_CODEC_ARGS = {
                "-deadline", "good", "-cpu-used", "4", "-row-mt", "1"],
               ["-c:a", "libopus"]),
 }
+# a see-through VP8 slot stays VP8, as every VP8 slot does (PAD-2462)
+_VP8_ALPHA_ARGS = (["-c:v", "libvpx", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0",
+                    "-deadline", "good", "-cpu-used", "4"],
+                   ["-c:a", "libvorbis"])
 
 
 def encoder_codec(ext, alpha=False, slot_codec=""):
@@ -1192,7 +1222,9 @@ def encoder_codec(ext, alpha=False, slot_codec=""):
     if default is None:
         return None
     if alpha and ext in _ALPHA_CODEC_ARGS:
-        return "prores" if ext == ".mov" else "vp9"
+        if ext == ".mov":
+            return "prores"
+        return "vp8" if (slot_codec or "").strip().lower() == "vp8" else "vp9"
     codec = (slot_codec or "").strip().lower()
     if codec in _ENCODERS and codec in _CONTAINER_CODECS.get(ext, ()):
         return codec
@@ -1211,7 +1243,7 @@ def _video_codec_args(ext, alpha, slot_codec=""):
     if codec is None:
         return (None, None)
     if alpha and ext in _ALPHA_CODEC_ARGS:
-        vargs, aargs = _ALPHA_CODEC_ARGS[ext]
+        vargs, aargs = _VP8_ALPHA_ARGS if codec == "vp8" else _ALPHA_CODEC_ARGS[ext]
     else:
         vargs, aargs = _ENCODERS[codec]
     return (list(vargs), list(aargs))
@@ -1814,6 +1846,7 @@ def _transcode_with(src_path, dst_path, original_info, gpu_args,
     h264 = "libx264" in vargs
     if gpu_args:
         vargs = list(gpu_args)
+    reader = alpha_reader_args(detect_video_info(src_path)) if alpha else []
 
     actions = []
     # Worth one word in the log when the slot's own codec is what we encoded
@@ -1944,7 +1977,7 @@ def _transcode_with(src_path, dst_path, original_info, gpu_args,
                 cmd = [ffmpeg, "-y"]
                 if looped:
                     cmd += ["-stream_loop", "-1"]
-                cmd += ["-i", src_path]
+                cmd += reader + ["-i", src_path]
                 if vf:
                     cmd += ["-vf", ",".join(vf)]
                 if original_info and original_info.fps > 0:
@@ -2117,6 +2150,7 @@ def shrink_video_to_size(src_path, dst_path, max_bytes, original_info=None,
     ext = os.path.splitext(dst_path)[1].lower()
     info = original_info or detect_video_info(src_path)
     alpha = bool(info and info.has_alpha)
+    reader = alpha_reader_args(detect_video_info(src_path)) if alpha else []
     vargs, aargs = _video_codec_args(
         ext, alpha, ((info.vcodec or "") if info else "").lower())
     if vargs is None:
@@ -2154,7 +2188,7 @@ def shrink_video_to_size(src_path, dst_path, max_bytes, original_info=None,
                 vbps = max(40_000, int(max_bytes * 8 * hr / dur) - abps)
 
             def build_cmd(pass_no, out, _vbps=vbps):
-                cmd = [ffmpeg, "-y", "-i", src_path]
+                cmd = [ffmpeg, "-y"] + reader + ["-i", src_path]
                 if vf:
                     cmd += ["-vf", ",".join(vf)]
                 if info and info.fps > 0:

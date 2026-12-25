@@ -618,3 +618,13 @@ def test_a_theme_takes_it_only_inside_a_scene(tmp_path, ready, monkeypatch):
         assert _until(w, svc, lambda d: len(d["pics"]) == 2)
         assert w.call("images.mp_use", 0, False)
         assert put[0][1:3] == (2, WIDE) and WIDE not in svc._assignments
+
+
+def test_closing_the_app_ends_make_a_picture_and_cut_out(monkeypatch):
+    """Both windows clean up in ImagesTab.on_close (PAD-2462 and PAD-2463)."""
+    from pinball_decryptor.webui.tabs.images import ImagesTab
+    ended = []
+    monkeypatch.setattr(ImagesTab, "_cut_quit", lambda self: ended.append("cut"))
+    monkeypatch.setattr(ImagesTab, "_mp_quit", lambda self: ended.append("make"))
+    ImagesTab.on_close(ImagesTab.__new__(ImagesTab))
+    assert sorted(ended) == ["cut", "make"]

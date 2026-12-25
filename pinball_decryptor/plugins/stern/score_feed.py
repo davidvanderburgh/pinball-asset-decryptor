@@ -348,6 +348,7 @@ LIVE_EVENTS = (
     ("mode_start", "a mode, multiball or bonus began: mode is its name, kind what it is"),
     ("mode_end", "it ended"),
     ("tilt", "the game was tilted"),
+    ("jackpot", "a jackpot was scored (not every game tells)"),
     ("ball_end", "the ball drained (or the game ended it)"),
     ("game_end", "the game is over: the final scores, sent just before the game's report"),
 )

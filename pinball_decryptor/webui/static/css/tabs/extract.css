@@ -129,6 +129,18 @@ html.bp-640 .x-float .x-ikv > .k { margin-top: 5px; }
 .x-rg-more { border: 0; background: transparent; color: var(--accent); cursor: pointer; padding: 0; font: inherit; font-size: 12.5px; text-align: left; }
 .x-rg-imp { margin-top: 6px; display: grid; gap: 2px; }
 
+/* PAD-2477: a revision that was just built arrives (rgNews), and the graph folds and unfolds */
+.x-rg-body.grew { animation: x-rg-room var(--dur-slow) var(--ease-out) backwards; }
+@keyframes x-rg-room { from { transform: translateY(var(--room)); } }
+.x-rg-svg path.new { stroke-dasharray: 1; animation: x-rg-line calc(var(--dur-slow) * 2) var(--ease-out) 200ms backwards; }
+@keyframes x-rg-line { from { stroke-dashoffset: 1; marker-end: none; } 99% { marker-end: none; } to { stroke-dashoffset: 0; } }
+.x-rg-svg circle.new { transform-box: fill-box; transform-origin: center; animation: x-rg-dot var(--dur-slow) var(--ease-out) 560ms backwards; }
+@keyframes x-rg-dot { from { transform: scale(0); } 60% { transform: scale(1.5); } }
+.x-rg-row.new { animation: x-rg-words var(--dur-slow) ease-out 560ms backwards; }
+@keyframes x-rg-words { from { opacity: 0; } }
+.x-rg-body.folds { animation: x-rg-fold var(--dur-slow) var(--ease-out); }
+@keyframes x-rg-fold { from { min-height: 0; height: var(--was); overflow: clip; } to { min-height: 0; height: var(--is); overflow: clip; } }
+
 /* Spike 3 OTP self-extractor panel (PAD-1086) */
 .x-spike3 { border-color: var(--info); background: var(--info-soft); margin-top: 8px; }
 .x-spike3 .x-alert-hd { cursor: default; font-weight: 600; color: var(--ink); }

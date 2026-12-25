@@ -4,7 +4,8 @@
 // moved files, Export replacement files).  Python opens them with bus.publish("open_dialog", name=...);
 // the menus in shell.js open them too.  State-driven windows (a project
 // copy's progress, the update download) are ShellxOverlays, which shell.js
-// renders once.
+// renders once.  Change history is shellx_history.js; it shows its own going
+// back, so that job has no window here while it is open.
 //
 // Wording is the Tk windows' (gui/projects_ui.py, help_dialog.py,
 // preview_dialog.py, disk_dialog.py, disclaimer.py).
@@ -16,28 +17,10 @@ import { call } from "./core/rpc.js";
 import { registerDialog, openDialog } from "./core/dialogs.js";
 import { Dmd } from "./shellx_dmd.js";
 import { still } from "./core/motion.js";
+import { isTop, useWin } from "./shellx_win.js";
 import "./report_board.js";   // window.PADReportBoard (PAD-914)
 
 // ------------------------------------------------------------ helpers
-// Escape closes only the window on TOP, as in Tk, where each window had its
-// own Escape binding and a message box was its window's child.  Core Modal
-// calls onClose() with no argument for Escape (and for a click on its own
-// scrim, which only the top one can get) and with the click for its ✕, and
-// every open Modal hears the key (core request 9).  useWin gives a window a
-// class to find it by and an onClose that ignores an Escape meant for a
-// window above it: a nested window, a message box, a file picker.
-let winSeq = 0;
-function isTop(uid) {
-  const mine = document.querySelector("." + uid);
-  const scrims = document.querySelectorAll(".scrim");
-  return !mine || !scrims.length || mine.closest(".scrim") === scrims[scrims.length - 1];
-}
-function useWin(close) {
-  const [uid] = useState(() => "sxw" + (++winSeq));
-  const onClose = (e) => { if (!e && !isTop(uid)) return; close(); };
-  return [uid, onClose];
-}
-
 // Enter inside a text field runs `fn(value)` (Tk bound <Return> on the
 // entry); Field's own onCommit also fires on blur, which must not.
 const onEnter = (fn) => (e) => {
@@ -879,66 +862,6 @@ function PropertiesDialog({ close, folder }) {
 }
 registerDialog("project_properties", PropertiesDialog);
 
-// --------------------------------------------------- Change history
-// PAD-2343: the states kept of the project (shellx.tm, shellx_timemachine.py), newest first by day, each with what
-// changed up to it and the way back to it; the history's older lines, from before the first of them, stay below.
-function HistoryPoint({ p, busy }) {
-  const [open, setOpen] = useState(false);
-  const lines = p.lines || [];
-  const shown = open ? lines : lines.slice(-6);
-  const hidden = lines.length - shown.length + (p.more || 0);
-  return html`<div class=${cx("sx-tm-row", p.now && "now", p.why_not && "off")}>
-    <div class="sx-tm-at mono">${p.at}</div>
-    <div class="sx-tm-what">
-      ${p.now ? html`<b>How the project is now</b>` : null}
-      ${(p.marks || []).map((m) => html`<span class="sx-tm-mark">${m}</span>`)}
-      <span class="sx-tm-kinds">${(p.what || []).length ? p.what.join(", ") : "The project's own notes and settings"}</span>
-      ${shown.map((l) => html`<div class="sx-tm-line">${l}</div>`)}
-      ${hidden > 0 ? html`<button class="sx-link small" onClick=${() => setOpen(true)} disabled=${open}>${open ? `${hidden} more in the text file` : `${hidden} more`}</button>` : null}
-      ${p.why_not ? html`<div class="small muted">${p.why_not}</div>` : null}
-    </div>
-    ${p.now ? null : html`<${Button} sm disabled=${busy || !!p.why_not} onClick=${() => call("shellx.tm_go", p.id)}>Go back to this point<//>`}
-  </div>`;
-}
-
-function HistoryDialog({ close, path }) {
-  const sx = useNs("shellx") || {};
-  const shell = useNs("shell") || {};
-  const tm = sx.tm;
-  const [uid, onClose] = useWin(close);
-  useEffect(() => { call("shellx.tm_open"); return () => { call("shellx.tm_close"); }; }, []);
-  const pts = (tm && tm.points) || [];
-  const old = (tm && tm.old_lines) || [];
-  const busy = !tm || tm.busy || !!shell.running || !!sx.job;
-  const days = [];
-  pts.forEach((p) => {
-    if (!days.length || days[days.length - 1].day !== p.day) days.push({ day: p.day, rows: [] });
-    days[days.length - 1].rows.push(p);
-  });
-  const limits = [...((tm && tm.limits) || []).map((n) => ({ value: String(n), label: `${n} GB` })), { value: "0", label: "Off" }];
-  return html`<${Modal} title="Change history" icon="list" xwide onClose=${onClose} cls=${uid}
-    footer=${html`<${Button} icon="external" disabled=${!tm || !tm.log} onClick=${() => call("shellx.open_in_viewer", path)}>Open in text viewer<//>
-      <${Button} kind="primary" onClick=${close}>Close<//>`}>
-    <div class="sx-tm-top">
-      <div class="small muted grow">PAD keeps how the project was as you work. Going back changes the whole project, and how it is now is kept too, so you can return.</div>
-      ${tm && tm.limits ? html`<label class="sx-tm-limit small" ...${tip("The most the kept states may take on this disk. When it is full, the oldest go first.")}>
-        <span>${tm.size} kept, at most</span>
-        <${Select} sm value=${String(tm.limit)} options=${limits} disabled=${busy} width=${84}
-          onChange=${(v) => call("shellx.tm_limit", Number(v))} /></label>` : null}
-    </div>
-    ${tm && tm.note ? html`<${Note} kind="err">${tm.note}<//>` : null}
-    ${tm && tm.limits && !tm.limit ? html`<${Note}>No earlier states are kept for this project. Pick a size above to keep them from now on.<//>` : null}
-    ${!tm || (tm.busy && !pts.length) ? html`<div class="row"><${Spinner} /><span class="muted">Loading…</span></div>`
-      : html`<div class="sx-tm-list">
-        ${days.map((d) => html`<div class="sx-tm-day" key=${d.day}><div class="sx-tm-dayname">${d.day}</div>
-          ${d.rows.map((p) => html`<${HistoryPoint} key=${p.id} p=${p} busy=${busy} />`)}</div>`)}
-        ${old.length ? html`<div class="sx-tm-day"><div class="sx-tm-dayname">Before the first state kept</div>
-          <pre class="sx-logview mono">${old.slice().reverse().join("\n")}</pre></div>` : null}
-      </div>`}
-  <//>`;
-}
-registerDialog("project_history", HistoryDialog);
-
 // ------------------------------------------------------- Projects…
 // projects_ui.open_manager: a plain Toplevel (no grab), so it floats and the
 // app stays usable behind it (Open a project and watch its tabs load with
@@ -1217,7 +1140,7 @@ export function ShellxOverlays() {
   const job = sx.job;
   const dl = sx.download;
   return html`
-    ${job ? html`<div class="scrim"><div class="modal" role="dialog" aria-modal="true" aria-label=${job.title}>
+    ${job && !(job.point && sx.tm && (sx.tm.points || []).length > 1) ? html`<div class="scrim"><div class="modal" role="dialog" aria-modal="true" aria-label=${job.title}>
       <div class="hd"><span class="h2">${job.title}</span></div>
       <div class="bd"><div class="msg">${job.text}</div>
         <${Progress} pct=${Math.round((job.frac || 0) * 100)} />

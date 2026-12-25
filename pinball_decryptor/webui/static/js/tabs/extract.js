@@ -6,6 +6,7 @@ import { html, Roll, useEffect, useLayoutEffect, useRef, useState, Button, Field
          Icon, InfoBadge, Modal, Note, PageHead, Spinner, openMenu, menuOpen, tip, cx, fmtBytes, call } from "../core/ui.js";
 import { SkelKv } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
+import { rgNews } from "../core/daytrack.js";
 import { Spike3KeyGuide } from "../core/spike3_guide.js";
 
 export const css = true;
@@ -416,6 +417,11 @@ const RG_MAX = 7;
 
 function RevisionGraph({ g }) {
   const [all, setAll] = useState(false);
+  const news = useRef(null), fold = useRef(null);          // fold: the height the graph had before it was folded or unfolded
+  news.current = rgNews(news.current, g.rows);
+  const { fresh } = news.current;
+  const isNew = (r) => fresh.includes(r.key);
+  const toggle = (to) => { fold.current = h; setAll(to); };
   const rows = all || g.rows.length <= RG_MAX ? g.rows
     // the newest revisions and the root; the lines of the rest are drawn to the "more" gap
     : g.rows.slice(0, RG_MAX - 2).concat([{ key: "__more", kind: "more", lane: 0 }], g.rows.slice(-1));
@@ -436,33 +442,34 @@ function RevisionGraph({ g }) {
     const end = cy + RG_R + 2;                              // the arrow tip stops at the dot
     const d = cx === px ? `M${px},${py - RG_R} L${cx},${end}`
       : `M${px},${py - RG_R} C${px},${py - RG_ROW * 0.55} ${cx},${py - RG_ROW * 0.45} ${cx},${py - RG_ROW * 0.85} L${cx},${end}`;
-    edges.push(html`<path d=${d} stroke=${ink(r)} marker-end="url(#rg-arrow)" />`);
+    edges.push(html`<path key=${r.key} class=${isNew(r) ? "new" : null} pathLength="1" d=${d} stroke=${ink(r)} marker-end="url(#rg-arrow)" />`);
   });
   return html`<div class="x-rg">
     <div class="x-rg-head"><span class="h3">Revision history</span>
       ${g.hosts.length > 1 ? html`<span class="x-rg-hosts">${g.hosts.map((hn) =>
         html`<span class="x-rg-host"><i style=${`background:${hostInk(hn)}`}></i>${hn}</span>`)}</span>` : null}</div>
-    <div class="x-rg-body" style=${`min-height:${h}px`}>
+    <div key=${fresh.join() + all} class=${`x-rg-body${fresh.length ? " grew" : ""}${fold.current ? " folds" : ""}`}
+      style=${`min-height:${h}px;--room:${-RG_ROW * fresh.length}px;--was:${fold.current || h}px;--is:${h}px`}>
       <svg class="x-rg-svg" width=${w} height=${h} viewBox=${`0 0 ${w} ${h}`} aria-hidden="true">
         <defs><marker id="rg-arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M0,0 L8,4 L0,8 z" fill="context-stroke" /></marker></defs>
         <g fill="none" stroke-width="1.6">${edges}</g>
         ${rows.map((r, i) => r.kind === "more" ? html`<text x=${x(0) - 3} y=${y(i) + 4} class="x-rg-dots">⋮</text>`
-          : r.kind === "rev" ? html`<circle cx=${x(r.lane)} cy=${y(i)} r=${RG_R} fill=${ink(r)} />`
+          : r.kind === "rev" ? html`<circle class=${isNew(r) ? "new" : null} cx=${x(r.lane)} cy=${y(i)} r=${RG_R} fill=${ink(r)} />`
           : html`<circle cx=${x(r.lane)} cy=${y(i)} r=${RG_R} fill="var(--panel)" stroke=${ink(r)} stroke-width="2"
               stroke-dasharray=${r.kind === "other" ? "2 2" : null} />`)}
       </svg>
       <div class="x-rg-rows" style=${`margin-left:${w + 6}px`}>
         ${rows.map((r) => r.kind === "more"
-          ? html`<div class="x-rg-row"><button type="button" class="x-rg-more" onClick=${() => setAll(true)}>
+          ? html`<div class="x-rg-row"><button type="button" class="x-rg-more" onClick=${() => toggle(true)}>
               Show all ${g.rows.length - 1} revisions</button></div>`
-          : html`<div class="x-rg-row" ...${tip(r.sub ? { head: r.title, lines: [r.sub] } : r.title)}>
+          : html`<div class=${`x-rg-row${isNew(r) ? " new" : ""}`} ...${tip(r.sub ? { head: r.title, lines: [r.sub] } : r.title)}>
               <div class="x-rg-title"><b>${r.title}</b>${r.tags.map((t) =>
                 html` <${Chip} sm kind=${t === "latest" ? "acc" : "info"}>${t}<//>`)}</div>
               <div class="x-rg-sub">${r.sub}</div></div>`)}
       </div>
     </div>
-    ${all && g.rows.length > RG_MAX ? html`<button type="button" class="x-rg-more" onClick=${() => setAll(false)}>Show fewer</button>` : null}
+    ${all && g.rows.length > RG_MAX ? html`<button type="button" class="x-rg-more" onClick=${() => toggle(false)}>Show fewer</button>` : null}
     ${(g.imported || []).length ? html`<div class="x-rg-imp">${g.imported.map((m) => html`<div class="small muted">
       Mod pack <span class="mono">${m.pack}</span>${m.rev ? ` (rev ${m.rev} of another project, ${m.from || "unknown card"})` : ""} brought in${m.at ? ` ${m.at}` : ""}</div>`)}</div>` : null}
   </div>`;
@@ -498,7 +505,7 @@ function ProjectCard({ s, shell }) {
           ${k === "Changed" && d.off_stock ? html`<span class="k">Off stock</span><span class="warn-ink">${d.off_stock}</span>` : null}`)}
       </div>
       ${p.loading && !rows.length ? html`<${SkelKv} groups=${[6]} text="Collecting…" />` : null}
-      ${d.revisions && d.revisions.graph ? html`<${RevisionGraph} g=${d.revisions.graph} />` : null}
+      ${d.revisions && d.revisions.graph ? html`<${RevisionGraph} key=${p.folder} g=${d.revisions.graph} />` : null}
       <div class="note"><${Icon} name="info" /><div class="body-text">${PROJECT_TIP}</div></div>`;
   }
   return html`<${Card} cls="x-project" head=${head}

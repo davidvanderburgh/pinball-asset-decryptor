@@ -30,6 +30,7 @@ import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from 
 // menu's windows) register themselves on import; ShellxOverlays draws the
 // progress windows the shellx service drives (docs/plans/web_ui_tabs/shellx.md).
 import { ShellxOverlays } from "./shellx_dialogs.js";
+import "./shellx_history.js";
 import { CustomGames } from "./custom_games.js";
 import "./shellx_compare.js";   // Project > Compare projects
 import "./shellx_reel.js";      // Retheme map > Share reel

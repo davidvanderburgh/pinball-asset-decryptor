@@ -78,15 +78,17 @@ class ProjectsMixin:
     def _settings(self):
         return getattr(self.app, "_settings", {}) or {}
 
-    def _start_job(self, title, text, fn, on_done):
+    def _start_job(self, title, text, fn, on_done, **more):
         """projects_ui._ProgressDialog: ``fn(progress, cancel)`` on a worker,
         a progress window on the page (``shellx.job``) with Cancel, and
-        ``on_done(result, error)`` back on the loop once it ends."""
+        ``on_done(result, error)`` back on the loop once it ends.  *more* goes
+        into the job's state: ``point`` and ``step`` of a going back, which
+        Change history shows itself while it is open."""
         jid = next(self._job_ids)
         st = {"cancel": False, "last": 0.0, "frac": -1.0}
         self._jobs[jid] = st
         self.set(job={"id": jid, "title": title, "text": text,
-                      "frac": 0.0, "detail": "", "cancelling": False})
+                      "frac": 0.0, "detail": "", "cancelling": False, **more})
 
         def progress(cur, total, text_=""):
             now = time.monotonic()

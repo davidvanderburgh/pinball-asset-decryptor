@@ -32,6 +32,21 @@ def in_words(changes):
     return ["%d %s" % (n, WORDS.get(k, (k, k))[0 if n == 1 else 1]) for k, n in changes.items() if n]
 
 
+_CHANGES = {}               # {(folder, id, id): {kind: how many}}; a kept state never changes
+
+
+def changes_between(folder, a, b):
+    """``time_machine.changes`` of two kept points, remembered."""
+    from ..core import time_machine as TM
+    key = (folder, a["id"], b["id"])
+    got = _CHANGES.get(key)
+    if got is None:
+        if len(_CHANGES) >= 4000:
+            _CHANGES.clear()
+        got = _CHANGES[key] = TM.changes(folder, a, b)
+    return got
+
+
 def when_words(t, now=None):
     """``(day, time)`` of a point: "Today", "Yesterday", else the date."""
     at, now = time.localtime(t), now or time.time()
@@ -68,6 +83,7 @@ class TimeMachineMixin:
     def _tm_init(self):
         self._tm_token = 0
         self._tm_busy = False
+        self._tm_went = None            # how the last going back ended: {"job", "ok"}
         self.set(tm=None)
 
     def _tm_on(self, folder=None):
@@ -112,12 +128,13 @@ class TimeMachineMixin:
     @rpc
     def tm_close(self):
         self._tm_token += 1
+        self._tm_went = None
         self.set(tm=None)
         return True
 
     def _tm_show(self, token, got):
         if token == self._tm_token:
-            self.set(tm=got)
+            self.set(tm=dict(got, went=self._tm_went))
 
     def _tm_read(self, folder, key, card, keep):
         from ..core import history_log, time_machine as TM
@@ -132,19 +149,28 @@ class TimeMachineMixin:
                 note = str(e)
         pts = TM.points(folder)
         lines = history_lines(history_log.path_for(folder))
-        rows = []
+        here = next((p for p in pts if p["id"] == current), None)
+        rows, back, moved = [], "", False
         for i, p in enumerate(pts):
             older = pts[i + 1] if i + 1 < len(pts) else None
             day, at = when_words(p["time"])
             marks = [p["why"]] if p.get("why") else []
             marks += [m["why"] for m in p.get("marks") or () if m.get("why") and m["why"] not in marks]
             said = [s for t, s in lines if (older["time"] if older else 0) < t <= p["time"]] if older else []
-            what = in_words(TM.changes(folder, older, p)) if older else ["The first state kept"]
+            kinds = changes_between(folder, older, p) if older else {}
+            # what going back to it would change
+            away = in_words(changes_between(folder, p, here)) if here and p is not here else []
+            if away:
+                moved = True
+            elif moved and not back and here:
+                back = p["id"]          # the project went away from this state and is the same again
             rows.append({"id": p["id"], "day": day, "at": at, "marks": marks, "safety": bool(p.get("safety")),
-                         "now": p["id"] == current, "what": what, "lines": said[-LINES_SHOWN:],
+                         "now": p["id"] == current, "what": in_words(kinds) if older else ["The first state kept"],
+                         "kinds": [[k, n] for k, n in kinds.items() if n], "away": away, "t": p["time"],
+                         "lines": said[-LINES_SHOWN:],
                          "more": max(0, len(said) - LINES_SHOWN), "why_not": TM.why_not(folder, p)})
         path = history_log.path_for(folder)
-        return {"folder": folder, "busy": False, "points": rows, "limit": limit,
+        return {"folder": folder, "busy": False, "points": rows, "limit": limit, "back": back,
                 "limits": list(TM.LIMITS_GB), "size": human_size(TM.usage(folder)), "note": note,
                 "path": path, "log": os.path.isfile(path), "old_lines": self._tm_before(lines, pts)}
 
@@ -308,7 +334,7 @@ class TimeMachineMixin:
                 return
             self._tm_ask(folder, *got)
 
-        self._start_job(TITLE, "Looking at what changes", work, done)
+        self._start_job(TITLE, "Looking at what changes", work, done, point=pid, step="look")
         return True
 
     def _tm_ask(self, folder, p, roots, plan):
@@ -414,6 +440,10 @@ class TimeMachineMixin:
                 return TM.go_back(folder, p, roots, cancel=cancel, progress=say)
 
         def done(got, err):
+            tm = self.get("tm")
+            if tm:                      # the open timeline lands on the point, or runs back to now
+                self._tm_went = {"job": jid, "ok": err is None}
+                self.set(tm=dict(tm, went=self._tm_went))
             self._tm_reopen(folder, tab)
             if err is None:
                 self._tm_said(folder, got[0], when)
@@ -425,7 +455,7 @@ class TimeMachineMixin:
                     TITLE, "PAD could not go back to that state:\n%s\n\nThe project is as it was." % err)
             self.tm_open()
 
-        self._start_job(TITLE, "Going back to %s" % when, work, done)
+        jid = self._start_job(TITLE, "Going back to %s" % when, work, done, point=pid, step="go")
 
     def _tm_reopen(self, folder, tab):
         from ..core import project_file, staged_changes, time_machine as TM

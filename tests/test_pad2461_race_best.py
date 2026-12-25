@@ -1,5 +1,6 @@
 """PAD-2461: Race your best. The comparing and the saving (the runtime's own C), the row, race.cfg and its font."""
 import ctypes
+import inspect
 import os
 import re
 import shutil
@@ -190,3 +191,16 @@ def test_every_copier_knows_the_files():
     with open(os.path.join(ROOT, "tools", "spike2_emu", "mode_install.py"), encoding="utf-8") as f:
         text = f.read()
     assert text.count('"race.cfg"') == 2 and '"race.padgfx"' in text
+
+
+def test_the_emulator_runs_a_card_with_nothing_but_the_row():
+    """cardmodes.sh counted race.cfg but its last check did not ask: such a card booted without its runtime."""
+    sh = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "cardmodes.sh"), encoding="utf-8").read()
+    gate = next(ln for ln in sh.splitlines() if ln.startswith('if [ ! -f "$S/game.port" ]'))
+    missing = [v for v in re.findall(r"^([A-Z]+)=0$", sh, re.M) if '"$%s" = 0' % v not in gate]
+    assert "RACEROW" in gate and not missing
+
+
+def test_the_best_is_kept_across_a_game_update():
+    from pinball_decryptor.plugins.stern import race_best
+    assert "return prof.game_dir, " in inspect.getsource(race_best.facts)      # not the key, which has the version

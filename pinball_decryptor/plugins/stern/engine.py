@@ -15498,8 +15498,9 @@ class _RaceBestMenu(_MusicModeMenu):
 
     def done(self):
         self.ok = True
-        self.log("Race your best: RACE YOUR BEST is in the operator menu (%s), Off by default. On: each ball's end and "
-                 "game over show how far ahead of or behind the machine's best game you are." % self.setting.where,
+        self.log("Race your best: RACE YOUR BEST is in the operator menu (%s), %s by default. On: each ball's end and "
+                 "game over show how far ahead of or behind the machine's best game you are."
+                 % (self.setting.where, "On" if self.setting.default else "Off"),
                  "info")
 
     def fail(self, why):

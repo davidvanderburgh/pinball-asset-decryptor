@@ -38,7 +38,7 @@ def offered(mfr):
 
 
 def facts(game_elf, prof):
-    """``(title key, [race.cfg's lines about this game program])`` of Spike 2 program *game_elf* (bytes) and its title's
+    """``(title, [race.cfg's lines about this game program])`` of Spike 2 program *game_elf* (bytes) and its title's
     profile *prof*; ValueError, for the log, when the race cannot run on it."""
     from . import cabinet_buttons as CB
     from . import mode_project as MP
@@ -58,7 +58,8 @@ def facts(game_elf, prof):
         start = CB.switch_ids(game_elf).get("start", 0)
     except Exception:                                   # noqa: BLE001 - no Start switch: a held Start is not noticed
         start = 0
-    return prof.key, [players] + SF.type_lines(game_elf) + (["start %d" % start] if start else [])
+    # the title without its version: a game update keeps the machine's best game
+    return prof.game_dir, [players] + SF.type_lines(game_elf) + (["start %d" % start] if start else [])
 
 
 def cfg_text(row, title, lines):

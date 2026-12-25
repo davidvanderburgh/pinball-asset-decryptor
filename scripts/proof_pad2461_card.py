@@ -21,7 +21,8 @@ def main():
     project = os.path.join(out, "proj")
     os.makedirs(project, exist_ok=True)
     write_extract_source(project, source)
-    SM.save(project, {"home": [], "machine": [SM.RACE_KEY], "pages": [], "on": [SM.RACE_KEY]})
+    SM.save(project, {"home": [], "machine": [SM.RACE_KEY], "pages": [], "on": [SM.RACE_KEY],
+                      "values": {SM.RACE_KEY: 2}})          # an Off / On row counts from 1: 2 is On
     with open(os.path.join(out, "write.log"), "w", encoding="utf-8") as f:
         def log(msg, *a, **k):
             f.write(str(msg) + "\n")

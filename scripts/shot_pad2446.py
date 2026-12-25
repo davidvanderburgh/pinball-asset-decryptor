@@ -116,9 +116,6 @@ def main():
             page.wait_for_timeout(1000)
             base.clear_toasts(page)
             page.screenshot(path=os.path.join(out_dir, prefix + "my_machines.png"))
-            if "motion" in opts:
-                base.shoot_motion(page, out_dir, prefix, start=page.locator(
-                    ".mach-row", has_text="Sonic").first.get_by_role("button", name="Update to"))
             if spike1:
                 threading.Thread(target=webui_shot.api, args=(url, "shellx.machines_add", spike1, "Primus"),
                                  daemon=True).start()
@@ -129,6 +126,9 @@ def main():
                     row.last.scroll_into_view_if_needed()
                     page.wait_for_timeout(500)
                 page.screenshot(path=os.path.join(out_dir, prefix + "spike1.png"))
+            if "motion" in opts:
+                base.shoot_motion(page, out_dir, prefix, start=page.locator(
+                    ".mach-row", has_text="Sonic").first.get_by_role("button", name="Update to"))
             browser.close()
     finally:
         if proc is not None:

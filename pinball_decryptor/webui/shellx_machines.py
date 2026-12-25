@@ -695,6 +695,9 @@ class MachinesMixin:
                 row["spike3"] = not row["card_missing"] and _is_spike3(card)
                 # parity: dispatch, a Spike 1 card has its own era and no network updater
                 row["spike1"] = not row["card_missing"] and _is_spike1(card)
+                # parity: PAD has no fingerprints of Spike 1 releases, so it can't say what an unmatched one is
+                if row["spike1"] and row["lineage"] == machines.card_words({}):
+                    row["lineage"] = ""
                 newest = code_watch.newest(mfr, watch_key(info["key"], row["spike3"]))
             else:
                 newest = code_watch.newest(mfr, info["key"])

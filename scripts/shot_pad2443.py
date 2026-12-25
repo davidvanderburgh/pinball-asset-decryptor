@@ -132,7 +132,8 @@ def shoot_motion(page, out_dir, prefix, start=None):
     bar = page.locator(".mach-getting")
     until(lambda: False, 6)
     page.screenshot(path=os.path.join(out_dir, prefix + "downloading.png"))
-    until(lambda: "done" in (bar.get_attribute("class") or "") or "failed" in (bar.get_attribute("class") or ""), 60)
+    # Update to carries straight on once the file is here, so its strip may be gone by the next look.
+    until(lambda: not bar.count() or page.locator(".mach-getting.done, .mach-getting.failed").count() > 0, 60)
     until(lambda: False, 2.5)
     clear_toasts(page)
     page.screenshot(path=os.path.join(out_dir, prefix + "downloaded.png"))

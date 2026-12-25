@@ -1521,7 +1521,7 @@ function MachineRow({ r, on, remote, view, card, getting }) {
         <span class="notr">${r.title}${r.edition ? html` <span class="muted">${r.edition}</span>` : null}</span>
         ${r.build ? html`<${Chip} kind="info" sm>${r.build}<//>` : null}
         ${(r.games || []).length > 1 ? html`<${Chip} sm kind="info" title=${{ head: "Multi-boot card", lines: r.games.map((g, i) => (i + 1) + ". " + g) }}>Multi-boot · ${r.games.length} games<//>` : null}
-        <${Chip} sm kind=${r.lineage === "Stock" ? "" : "warn"}>${r.lineage}<//>
+        ${r.lineage ? html`<${Chip} sm kind=${r.lineage === "Stock" ? "" : "warn"}>${r.lineage}<//>` : null}
         ${r.address ? html`<${Chip} sm kind=${on === true ? "ok" : ""} title=${MACH.address(r, on)}><${Light} on=${on} />${on === true ? "On · " : on === false ? "Off · " : ""}${r.address}<//>`
           : html`<span class="muted small" ...${tip(MACH.noAddress)}>not on your network yet</span>`}
         ${r.newer ? html`<button type="button" class="mach-newer" onClick=${() => call("shellx.machines_open_page", r.id)}
@@ -1542,7 +1542,7 @@ function MachineRow({ r, on, remote, view, card, getting }) {
       ${proj ? html`<${Button} size="sm" icon="folder" onClick=${() => call("shellx.machines_open_project", r.id)}>Open project<//>`
         : picks.length ? html`<${Button} size="sm" icon="folder" iconRight="down" title=${MACH.pickProject(r)} onClick=${pickProject}>Open project<//>`
         : html`<${Button} size="sm" icon="extract" disabled=${r.card_missing} title=${MACH.noProject(r)} onClick=${() => call("shellx.machines_extract", r.id)}>Extract<//>`}
-      ${r.newer && r.can_get && (r.update_why || !r.transfer) ? html`<${GetButton} menu=${stern} target=${r.id} t=${r} stock=${r.lineage === "Stock"} busy=${getting} />` : null}
+      ${r.newer && r.can_get && (r.update_why || !r.transfer) ? html`<${GetButton} menu=${stern} target=${r.id} t=${r} stock=${r.lineage === "Stock" || (r.spike1 && !r.lineage)} busy=${getting} />` : null}
       ${r.newer && r.transfer ? html`<${Button} size="sm" kind=${r.update_why ? "" : "primary"} icon="star" iconRight=${r.can_get ? "down" : null} disabled=${r.card_missing || !!r.update_why} title=${r.update_why ? { head: "Update to " + r.newer, lines: [r.update_why] } : MACH.update(r)} onClick=${r.can_get ? updateMenu : () => call("shellx.machines_update", r.id)}>Update to ${r.newer}<//>` : null}
       <${Button} size="sm" kind=${r.newer && proj && !r.transfer ? "primary" : ""} icon="modpack" disabled=${!proj} title=${r.transfer ? r.shared_move ? MACH.sharedTransfer : MACH.transfer : MACH.modpack} onClick=${() => call("shellx.machines_transfer", r.id)}>${r.transfer ? "Transfer Mods" : "Mod Pack"}<//>
       <${Button} size="sm" icon="write" disabled=${!proj} onClick=${() => call("shellx.machines_write", r.id)}>Write<//>

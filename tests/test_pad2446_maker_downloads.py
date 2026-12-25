@@ -303,3 +303,21 @@ def test_the_page_offers_no_build_the_machine_has():
 def test_a_card_that_is_not_spike1(tmp_path):
     (tmp_path / "x.raw").write_bytes(bytes(4096))
     assert not shellx_machines._is_spike1(str(tmp_path / "x.raw")) and not shellx_machines._is_spike1("")
+
+
+def test_a_spike1_row_makes_no_guess_about_its_card(tmp_path, monkeypatch):
+    """PAD has no fingerprints of Spike 1 releases: Stern's own Primus file read "Not a known release" and its
+    stick item was locked as "needs a stock card"."""
+    from pinball_decryptor.core import lineage
+    from tests.webui_harness import web_app
+    card = tmp_path / "primus-1_03_0.iso"
+    card.write_bytes(b"\0" * 512)
+    info = {"sidx": "primus-1_03_0.sidx", "manufacturer": "stern", "label": "", "official": False}
+    monkeypatch.setattr(lineage, "card_print", lambda *_a, **_k: dict(info))
+    with web_app(tmp_path) as w:
+        assert w.call("shellx.machines_add", str(card), "Primus")
+        for spike1, words in ((True, ""), (False, "Not a known release")):
+            monkeypatch.setattr(shellx_machines, "_is_spike1", lambda _c, v=spike1: v)
+            w.call("shellx.machines_refresh")
+            assert _until(w, lambda: [(r.get("spike1"), r["lineage"]) for r in w.state("shellx")["machines"]["rows"]]
+                          == [(spike1, words)]), w.state("shellx")["machines"]["rows"]

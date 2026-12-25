@@ -61,6 +61,7 @@ var trace_lamps := false   # PAD-1508 proof runs: what a lamp_pattern puts, in t
 var video = null           # PAD-1675: the video mode playing (pad_video.gd), if one is
 var PadVideo = null
 var stock = null           # PAD-2368: the .stock files (pad_stock.gd), when the build has any
+var hold = null            # PAD-2487: the game's own modes held off while ours run (pad_hold.gd), when the title can
 var PadBlocks = null       # PAD-2039: modes made of blocks (pad_blocks.gd), loaded when a mode has a .blk
 var blocks = null          # its player over every blocks mode
 var clock_was := 0           # PAD-2392: now_ms, which never goes back
@@ -346,7 +347,11 @@ func load_modes() -> void:
 		if blocks.modes.is_empty():
 			blocks = null
 	sv_ready()              # PAD-2133: the Saved Progress row and its store
-	if (blocks != null and blocks.claims()) or all.any(func(x): return not x["in_place"].is_empty()):
+	if FileAccess.file_exists(here.path_join("pad_hold.gd")):      # PAD-2487
+		hold = load(here.path_join("pad_hold.gd")).new()
+		hold.setup(self, title)
+	if (blocks != null and blocks.claims()) or (hold != null and hold.on) \
+			or all.any(func(x): return not x["in_place"].is_empty()):
 		_place_install()
 	var ps = load(here.path_join("pad_stock.gd")) if FileAccess.file_exists(here.path_join("pad_stock.gd")) else null
 	if ps != null and stock == null:      # PAD-2368: the game's own modes, changed
@@ -961,7 +966,13 @@ func _blocked(m: Dictionary) -> String:
 			return "inside names no mode of ours"
 		if not p["running"]:
 			return "it runs inside %s, which is not running" % p["name"]
-	return ""
+	var other := _game_mode(m)
+	return "the game's %s is running" % other if other != "" else ""
+
+
+# PAD-2487: the game's own mode m waits for, or "" (game_modes, hold_multiballs, allow_game_modes)
+func _game_mode(m: Dictionary) -> String:
+	return hold.busy(m) if hold != null else ""
 
 
 # start_also (PAD-1508): a hit of one of its lines' switches counts, in any order
@@ -1024,7 +1035,7 @@ func _earned(m: Dictionary, why: String) -> void:
 # PAD-2367: a switch hit: the starts waiting for a ball there. One is only for the player (or team) who earned it.
 func _ball_at(sw) -> void:
 	for m in all:
-		if m["pending"] == "" or m["running"] or not (sw in m["start_at"]):
+		if m["pending"] == "" or m["running"] or not (sw in m["start_at"]) or _game_mode(m) != "":
 			continue
 		var why: String = m["pending"]
 		var side := co_side(_Game.current_player_index)
@@ -1119,7 +1130,8 @@ func _rules() -> void:
 		score = co_side_score(player)
 		player = co_side(player)
 	for m in all:
-		if m["start_score"] > 0 and score >= m["start_score"] and not m["score_fired"].has(player):
+		if m["start_score"] > 0 and score >= m["start_score"] and not m["score_fired"].has(player) \
+				and _game_mode(m) == "":
 			m["score_fired"][player] = true
 			_fire(m, "start_score %d reached (%d%s)" % [m["start_score"], score, ", the team's scores" if co_game != 0 else ""])
 	var extra := _extra_earned()
@@ -1135,9 +1147,14 @@ func _rules() -> void:
 			mb_was = true
 	else:
 		mb_since = 0.0
-		if mb_was and in_play >= 0:
+		if mb_was and in_play >= 0 and not (hold != null and hold.any_multiball()):
 			mb_was = false
 			_event("multiball_end")
+	for m in all:      # PAD-2487: game_modes = end
+		if m["running"] and hold != null and m["game_modes"] == "end":
+			var other := _game_mode(m)
+			if other != "":
+				_stop(m, "the game's %s started" % other)
 	var want := false
 	for m in all:
 		if not m["start_after"].is_empty():
@@ -1348,6 +1365,8 @@ func _start(m: Dictionary) -> void:
 	m["mx_heard"] = m["heard"]
 	m["mx_duck"] = m["duck"]
 	m["started_at"] = now_ms() / 1000.0
+	if hold != null:
+		hold.begin(m)      # PAD-2487
 	if m["hold"]:      # PAD-2367: before anything of the mode's asks for a ball
 		hb_hold(m)
 	mx_tick(0.0)      # the game's sounds go down before the mode's first one plays
@@ -1433,6 +1452,8 @@ func _stop(m: Dictionary, why: String) -> void:
 		video = null
 		p.finish(why if why != "" else "the mode ended", not (why in ["won", "lost"]))
 	m["running"] = false
+	if hold != null:
+		hold.over(m)        # PAD-2487
 	st_ran(m)           # PAD-2367
 	if hb_by == m:
 		hb_release("the mode ended")
@@ -1504,6 +1525,8 @@ func _voice_poll() -> void:
 
 func _process(delta: float) -> void:
 	snd_tick()          # PAD-2134: ours in place of the game's voice and music
+	if hold != null:
+		hold.tick()         # PAD-2487
 	if ls != null:
 		ls.tick()           # PAD-2358
 	if not clip_players.is_empty():
@@ -4382,13 +4405,17 @@ func place_hold(name) -> bool:
 		var no := _blocked(m)
 		if no != "":
 			plog("%s: the game's %s started as it always does - ours not started (%s)" % [m["name"], key, no])
+			if hold != null:
+				hold.came(k)      # PAD-2487
 			return false
 		plog("%s: the game's %s held off - ours starts in its place" % [m["name"], key])
 		_earned(m, "in the place of %s" % key)
 		return true
-	if blocks == null:
-		return false
-	return blocks.place(key, func(): _place_go(key))
+	if blocks != null and blocks.place(key, func(): _place_go(key)):
+		return true
+	if hold != null:
+		hold.came(k)      # PAD-2487
+	return false
 
 
 # a game mode's name as in_place_of and the game compare it (case and spaces aside)

@@ -2,6 +2,7 @@
 stand-in game whose classes have the real games' names and methods."""
 import importlib.util
 import os
+import re
 import sys
 import types
 
@@ -316,9 +317,14 @@ def _ports():
 
 
 def test_every_held_name_is_one_the_port_has():
-    seen = set()
+    seen, newest = set(), {}
+    for f in _ports():      # an older build can lack a mode a newer one has: the runtime skips it (pad_hold.gd)
+        port = MK.load_port(f)
+        newest[port["game"]] = max(newest.get(port["game"], ""), str(port.get("version")))
     for f in _ports():
         port = MK.load_port(f)
+        if port["engine"] == "godot" and str(port.get("version")) != newest[port["game"]]:
+            continue
         if not GH.offered(port):
             assert GH.why_not(port)
             continue
@@ -339,3 +345,14 @@ def test_every_door_leads_to_a_name_on_the_list():
             if not callable(names):
                 assert set(names) <= known, (game, cls, meth)
     assert set(ho._TENTS) <= set(GH.names({"game": "oktoberfest"}))
+
+
+def test_the_godot_hold_has_a_door_for_every_name_on_the_lists():
+    src = open(os.path.join(MODES, "godot", "pad_hold.gd"), encoding="utf-8").read()
+    toons = set(re.findall(r'"(\w+)"', re.search(r"const TOONS := \[(.*?)\]", src, re.S).group(1)))
+    for game in ("dune", "winchester", "labyrinth", "legends_of_tera"):
+        body = re.search(r'^\t"%s": \{(.*?)^\t\}' % game, src, re.S | re.M).group(1)
+        named = set(re.findall(r'"(\w+)"', " ".join(re.findall(r"\[(.*?)\]", body, re.S))))
+        if game == "legends_of_tera":
+            named |= toons
+        assert named == set(GH.names({"game": game})), game

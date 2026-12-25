@@ -68,6 +68,32 @@ HOLDS = {
                   "RockinExpress", "Rotor", "SkySlide", "SteinRace", "TapIt", "TargetShooting", "Uber",
                   "OktoberfestMystery"),
     },
+    # Godot (godot/pad_hold.gd has the door each of these comes through).  The kitchen and Looney's Run Amuck and
+    # Earthquake start where the ordinary modes do, so they are in "modes" though they put balls in play.
+    "dune": {
+        "multiballs": ("desert_power_multiball", "fedaykin_multiball"),
+        "modes": ("harvester", "arrakeen", "sietch", "arrakis", "voice", "survive", "ride", "train", "fight", "awaken",
+                  "rescue", "hunter", "arena", "pain_box_test"),
+    },
+    "winchester": {
+        "multiballs": ("seance_multiball", "wheelbarrow_multiball", "13th_wizard"),
+        "modes": ("venetian", "twin", "daisy", "eq_daisy", "seance", "basement", "hall", "sarah", "kitchen", "echoes",
+                  "reckoning", "stair_madness", "13th_webs", "13th_halls", "13th_summons", "13th_virtuoso",
+                  "13th_banished"),
+    },
+    # not shot_x: it is the pick of a shot for an orb the player has already collected
+    "labyrinth": {
+        "multiballs": ("friend_multiball", "tile_goblin_multiball", "wiseman_multiball", "tea_time", "fireys",
+                       "goblin_city", "battle_jareth"),
+        "modes": ("knockers", "bog", "cleaners", "four_guards", "oubliette", "peach", "friendzy"),
+    },
+    "legends_of_tera": {
+        "multiballs": ("giant_rocket_mb", "rocket_skates_mb", "anvil_multiball", "tazmania", "tnt_add"),
+        "modes": ("factory_mayhem", "toon_hyde", "toon_planetx", "toon_martians", "toon_modulator", "toon_aint",
+                  "toon_opera", "toon_hood", "toon_transit", "toon_raising", "toon_fire", "toon_figaro", "toon_scared",
+                  "toon_bull", "toon_barber", "toon_satan", "toon_baseball", "toon_punch", "toon_amuck",
+                  "toon_earthquake"),
+    },
 }
 
 #: the three settings (JJP's keys and words)

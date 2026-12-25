@@ -526,7 +526,9 @@ def _colour_tags(banner):
 
 
 def _sharpen_clip(src, target, made, work, cancel, progress, limit=0,
-                  fps=0.0, alpha=False):
+                  fps=0.0, alpha=False, encode=None):
+    """*encode*: ffmpeg's encoder arguments for a finished clip without sound
+    (core/hd_videos.py); without it *made* is a master a build encodes."""
     import io
     from PIL import Image
     from .video import find_ffmpeg
@@ -578,6 +580,8 @@ def _sharpen_clip(src, target, made, work, cancel, progress, limit=0,
     else:
         coded = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "8",
                  "-pix_fmt", "yuv420p"] + says
+    if encode:
+        coded = list(encode) + ["-pix_fmt", "yuv420p"] + says
     dec_err = open(os.path.join(work, "dec.txt"), "w+b")
     enc_err = open(os.path.join(work, "enc.txt"), "w+b")
     dec = enc = None
@@ -599,8 +603,9 @@ def _sharpen_clip(src, target, made, work, cancel, progress, limit=0,
             [ffmpeg, "-v", "error", "-nostdin", "-y",
              "-f", "rawvideo", "-pix_fmt", px,
              "-s", "%dx%d" % (w * scale, h * scale), "-r", rate, "-i", "-"]
-            + cut + ["-i", src, "-map", "0:v:0", "-map", "1:a?", "-sn", "-dn",
-                     "-vf", vf] + coded + ["-c:a", "pcm_f32le", made],
+            + (["-map", "0:v:0", "-vf", vf] + coded + [made] if encode else
+               cut + ["-i", src, "-map", "0:v:0", "-map", "1:a?", "-sn",
+                      "-dn", "-vf", vf] + coded + ["-c:a", "pcm_f32le", made]),
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=enc_err,
             creationflags=_FLAGS)
         n = w * h * bpp

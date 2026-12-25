@@ -314,6 +314,12 @@ actions:
                       {%% for k in keep if state_attr(id, k) is not none %%}
                       {%% set own.d = dict(own.d, **{k: state_attr(id, k)}) %%}
                       {%% endfor %%}
+                      {%% set can = state_attr(id, 'supported_color_modes') or [] %%}
+                      {%% if state_attr(id, 'color_mode') is none and 'color_temp' in can %%}
+                      {%% set own.d = dict(own.d, color_mode='color_temp', color_temp_kelvin=2700) %%}
+                      {%% elif state_attr(id, 'color_mode') is none and can | select('in', ['hs', 'rgb', 'rgbw', 'rgbww', 'xy']) | list %%}
+                      {%% set own.d = dict(own.d, color_mode='hs', hs_color=[28, 55]) %%}
+                      {%% endif %%}
                       {%% set ns.all = dict(ns.all, **{id: own.d}) %%}
                       {%% endfor %%}
                       {{ ns.all }}

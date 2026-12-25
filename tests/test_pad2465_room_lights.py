@@ -100,6 +100,7 @@ def test_the_automation_is_yaml_home_assistant_takes():
     assert d["triggers"][0]["trigger"] == "webhook" and d["triggers"][0]["webhook_id"] == light["hook"]
     assert d["triggers"][0]["local_only"] is True
     assert "light.game_room" in str(d) and "{{ x }}" not in d["alias"]
+    assert "color_temp_kelvin=2700" in str(d)       # a light that was off has no color to go back to after a flash
     assert len(light["hook"]) >= 20 and _ha()["hook"] != light["hook"]      # a guess would drive somebody's lights
 
 

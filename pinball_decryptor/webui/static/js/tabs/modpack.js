@@ -5,9 +5,11 @@
 // Python half: webui/tabs/modpack.py.  Every question, picker and
 // confirmation comes from the run logic (app.py) through the dialog host.
 
-import { html, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, Progress, mediaUrl, tip, call, cx } from "../core/ui.js";
+import { html, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, Progress, mediaUrl, tip, call, cx, Twist,
+  useState, useRef, useLayoutEffect } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { MoveList } from "../core/movelist.js";
+import { EASE_OUT, OVERLAYS, dur, foldTo } from "../core/motion.js";
 
 export const css = true;
 
@@ -95,12 +97,12 @@ const SHARED_ROWS = [
 
 // The little what-goes-in / what-comes-out diagrams (Tk _draw_flow): plain
 // boxes, the final box picked out by an accent outline, verbs on the arrows.
-function Flow({ boxes, arrows }) {
+function Flow({ boxes, arrows, busy }) {
   const parts = [];
   boxes.forEach((b, i) => {
     if (i) {
       const verb = arrows[i - 1] || "";
-      parts.push(html`<span class="mp-arrow" aria-hidden="true"><span class="ln"></span><span class="al">${verb}</span></span>`);
+      parts.push(html`<span class=${cx("mp-arrow", busy && i === 1 && "busy")} aria-hidden="true"><span class="ln"></span><span class="al">${verb}</span></span>`);
     }
     const m = /^(\d+)\s+(.*)$/.exec(b);
     parts.push(html`<span class=${cx("mp-box", i === boxes.length - 1 && "last")}>
@@ -201,6 +203,110 @@ function TransferRow({ s, row }) {
   </div>`;
 }
 
+// Something that folds: a <details> whose arrow turns and whose body opens and closes with a height move.
+function Fold({ cls, start, head, children }) {
+  const [first] = useState(!!start);
+  const [open, setOpen] = useState(first);
+  const box = useRef(null), body = useRef(null);
+  const turn = (e) => { e.preventDefault(); setOpen(!open); foldTo(box.current, body.current, !open); };
+  return html`<details class=${cls} open=${first} ref=${box}>
+    <summary onClick=${turn} aria-expanded=${open ? "true" : "false"}><${Twist} open=${open} />${head}</summary>
+    <div class="mp-fold" ref=${body}>${children}</div>
+  </details>`;
+}
+
+// ---------------------------------------------------------------- PAD-2476: a transfer, drawn
+// Old version on the left, new one on the right, a lane per kind of change.  Until it is written every group waits on the
+// old side; then what carried crosses to the new one and what couldn't stays where it was, marked.
+const played = new Set();   // trips that have crossed: they don't do it again when the page is drawn again
+const GAP_MS = 70;          // each lane sets off this much after the one above
+
+const stays = (n) => (n === 1 ? "1 stays behind" : n + " stay behind");
+
+function tripWords(t) {
+  const { carried, left } = t, all = carried + left;
+  if (t.stage !== "done") return all === 1 ? "1 change ready to move" : all + " changes ready to move";
+  if (!all) return "Moved to the new version";
+  if (!left) return carried === 1 ? "Your change moved to the new version" : "All " + carried + " changes moved to the new version";
+  if (!carried) return left === 1 ? "Your change has no place in the new version" : "None of your " + left + " changes have a place in the new version";
+  return (carried === 1 ? "1 change moved to the new version, " : carried + " changes moved to the new version, ") + stays(left);
+}
+
+function TripLane({ g, done }) {
+  const row = html`<span class="mp-tk">${g.label}</span>
+    <span class="mp-from">${!done ? html`<span class="mp-load">${g.carried + g.left}</span>`
+      : g.left ? html`<span class="chip warn mp-stay"><${Icon} name="warn" />${stays(g.left)}</span>` : null}</span>
+    <span class="mp-track" aria-hidden="true">${done && g.carried ? html`<i class="mp-trail"></i>` : null}</span>
+    <span class="mp-to">${done && g.carried ? html`<span class="mp-load ok"><${Icon} name="check" />${g.carried}</span>` : null}
+      ${done && g.kept ? html`<span class="small muted">${g.kept} already set there</span>` : null}</span>`;
+  if (!done || !g.names.length) return html`<div class="mp-lane"><span class="mp-tw"></span>${row}</div>`;
+  return html`<${Fold} cls="mp-lanes" head=${row}>
+    <ul class="mp-why">
+      ${g.names.map((n) => html`<li><span class="mono">${n.name}</span><span class="muted">${n.why}</span></li>`)}
+      ${g.more ? html`<li class="muted">and ${g.more} more</li>` : null}
+    </ul>
+  <//>`;
+}
+
+function cross(box) {
+  const ms = dur("--dur-slow") * 2.6;
+  if (!ms || !box.animate) return [];
+  const moves = [];
+  const add = (el, frames, delay, duration) => {
+    if (!el) return;
+    const a = el.animate(frames, { duration, delay, easing: EASE_OUT, fill: "backwards" });
+    a.pause();
+    moves.push(a);
+  };
+  box.querySelectorAll(".mp-lane, .mp-lanes > summary").forEach((lane, i) => {
+    const load = lane.querySelector(".mp-load.ok"), from = lane.querySelector(".mp-from");
+    const wait = i * GAP_MS;
+    if (load) {
+      add(load, [{ transform: `translateX(${from.offsetLeft - load.offsetLeft}px)` }, { transform: "none" }], wait, ms);
+      add(lane.querySelector(".mp-trail"), [{ transform: "scaleX(0)" }, { transform: "none" }], wait, ms);
+    }
+    add(lane.querySelector(".mp-stay"), [{ opacity: load ? 0 : 1 }, { opacity: 1 }], wait + ms / 4, ms / 3);
+  });
+  return moves;
+}
+
+function TripEnd({ side, end, same }) {
+  return html`<span class=${cx("mp-end", side)}><b>${side === "new" ? "New version" : "Your project"}</b>
+    <span class="small muted notr">${same ? end.name : end.ver}</span></span>`;
+}
+
+function Trip({ t }) {
+  const done = t.stage === "done";
+  const box = useRef(null);
+  const same = !t.old.ver || !t.new.ver || t.old.ver === t.new.ver;   // two versions tell the ends apart, else two names
+  useLayoutEffect(() => {
+    // nothing to see in a closed section: leave it to be played when the page is next drawn
+    if (!done || played.has(t.id) || !box.current || !box.current.offsetWidth) return undefined;
+    const moves = cross(box.current);
+    if (!moves.length) { played.add(t.id); return undefined; }
+    // the groups set off once no dialog covers the page: a transfer ends by saying what to do next in one
+    let timer = 0;
+    const go = () => {
+      if (document.querySelector(OVERLAYS)) { timer = setTimeout(go, 150); return; }
+      played.add(t.id);
+      if (box.current) box.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      moves.forEach((m) => m.play());
+    };
+    timer = setTimeout(go, 200);
+    return () => { clearTimeout(timer); moves.forEach((m) => m.cancel()); };
+  }, [t.id, done]);
+  return html`<div class=${cx("mp-trip", done && "done", t.left && "short")} ref=${box}>
+    <div class="mp-nhead"><${Icon} name=${!done ? "modpack" : t.left ? "warn" : "check"} /><b role="status">${tripWords(t)}</b></div>
+    <div class="mp-ends"><span class="mp-tw"></span><span class="mp-tk"></span><${TripEnd} side="old" end=${t.old} same=${same} />
+      <span class="mp-track" aria-hidden="true"></span><${TripEnd} side="new" end=${t.new} same=${same} /></div>
+    ${t.groups.map((g) => html`<${TripLane} key=${g.kind + (done && g.names.length ? "+" : "")} g=${g} done=${done} />`)}
+    ${done ? t.also.map((a) => html`<div class="small muted">${a}</div>`) : null}
+  </div>`;
+}
+
+const tripsOf = (s, route) => (s.trips || []).filter((t) => t.route === route);
+const Trips = ({ s, route }) => tripsOf(s, route).map((t) => html`<${Trip} key=${t.id} t=${t} />`);
+
 const NEWS_LISTS = [["added", "new"], ["changed", "changed"], ["removed", "gone"]];
 
 function NewsKind({ k }) {
@@ -211,20 +317,23 @@ function NewsKind({ k }) {
     <${Chip} sm>${k.n_removed} gone<//>
     <span class="muted small">${k.same} the same</span>`;
   if (!any) return html`<div class="mp-nrow">${chips}</div>`;
-  return html`<details class="mp-nrow" open=${!!k.n_added && k.n_added <= 40}>
-    <summary>${chips}</summary>
+  return html`<${Fold} cls="mp-nrow" start=${k.n_added && k.n_added <= 40} head=${chips}>
     <div class="mp-nlists">
       ${NEWS_LISTS.filter(([key]) => k["n_" + key]).map(([key, word]) => html`<div class="mp-nlist">
         <div class="small muted">${k["n_" + key]} ${word}${k["n_" + key] > k[key].length ? " (first " + k[key].length + " listed; the full list has all)" : ""}</div>
         <div class="mono small mp-names">${k[key].join("\n")}</div>
       </div>`)}
     </div>
-  </details>`;
+  <//>`;
 }
 
+const shown = new WeakSet();   // What's new cards that have come in: a page drawn again doesn't bring them in again
+
 function NewsCard({ n }) {
+  const [fresh] = useState(() => !shown.has(n));
+  shown.add(n);
   const yours = (n.yours_changed || []).length, gone = (n.yours_removed || []).length;
-  return html`<div class="mp-news">
+  return html`<div class=${cx("mp-news", fresh && "in")}>
     <div class="mp-nhead"><${Icon} name="info" /><b>${n.headline}</b>
       <span class="muted small">${n.card}${n.old_version ? " — compared with your project's " + n.old_version : ""}</span></div>
     ${(n.kinds || []).map((k) => html`<${NewsKind} key=${k.kind} k=${k} />`)}
@@ -272,6 +381,7 @@ function PortRoute({ s }) {
       <${Button} icon="search" title=${W.newsTip} disabled=${busy} onClick=${() => call("modpack.whats_new")}>What's new in this version?<//>
       <${Button} kind="primary" icon="modpack" title=${W.portTip} disabled=${busy} onClick=${() => call("modpack.port")}>Port + build<//>
     </div>
+    <${Trips} s=${s} route="port" />
     ${(s.news || []).map((n) => html`<${NewsCard} key=${n.card} n=${n} />`)}
   </section>`;
 }
@@ -279,12 +389,13 @@ function PortRoute({ s }) {
 function TransferCard({ s }) {
   const next = (s.next || "").replace(/^✓\s*/, "");
   const W = move(s);
+  const [advOpen] = useState(() => tripsOf(s, "transfer").length > 0);   // back on the page: the picture is still there
   return html`<${Card} title=${W.moveTitle}>
     <${PortRoute} s=${s} />
-    <details class="mp-route mp-adv">
+    <details class="mp-route mp-adv" open=${advOpen}>
       <summary class="mp-rhd">${W.routeB}</summary>
       <${Flow} boxes=${W.flow}
-        arrows=${["transfer", "", "build"]} />
+        arrows=${["transfer", "", "build"]} busy=${!!s.transfer_busy} />
       <div class="mp-form">
         ${(s.shared_move ? SHARED_ROWS : ROWS).map((row) => html`<${TransferRow} key=${row.k} s=${s} row=${row} />`)}
       </div>
@@ -293,6 +404,7 @@ function TransferCard({ s }) {
         <${Button} kind="primary" title=${s.transfer_busy ? T.busyTip : W.transferTip} disabled=${!!s.transfer_busy}
           onClick=${() => call("modpack.transfer")}>${s.transfer_busy ? "Transferring…" : "Transfer mods → new version…"}<//>
       </div>
+      <${Trips} s=${s} route="transfer" />
       ${next ? html`<${Note} kind="ok">${next}<//>` : null}
     </details>
   <//>`;

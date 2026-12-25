@@ -4393,6 +4393,10 @@ def _runtime_class(base):
         def ip_tick(self, now):
             if not IDLE["on"]:
                 return
+            if self.mix is not None and self.mix.hold_m is not None:   # PAD-2367: a mode holds the ball, so no switch can come
+                IDLE["last"] = now
+                self.ip_resume("a mode holds the ball")
+                return
             if IDLE["paused"]:
                 if not IDLE["row"] or not self.pad_playing() or _balls_in_play(self.game) > 1:
                     self.ip_resume("the row is Off" if not IDLE["row"] else "no single ball in play")

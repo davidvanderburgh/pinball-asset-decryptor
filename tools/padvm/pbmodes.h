@@ -1698,8 +1698,8 @@ static void ip_tick(int live)
     double now = now_s(), dt = was > 0 && now > was ? now - was : 0;
     was = now;
     if (!PL.ip_on) return;
-    if (!live || !PL.ip || (PM.live_balls && *PM.live_balls > 1)) {
-        if (PL.ip_held) ip_hold(0, !live ? "the ball is over" : !PL.ip ? "the row is Off" : "multiball");
+    if (!live || !PL.ip || PG.on || (PM.live_balls && *PM.live_balls > 1)) {      /* PG.on: a mode holds the ball, so no switch can come */
+        if (PL.ip_held) ip_hold(0, !live ? "the ball is over" : !PL.ip ? "the row is Off" : PG.on ? "a mode holds the ball" : "multiball");
         PL.ip_last = now;                                         /* the count starts again from here */
         return;
     }
@@ -2827,6 +2827,9 @@ static void pm_tick(void)
         else if (up != PM.last_up || bu != PM.last_ball) pm_end_all(3, "the next ball");
     }
     int new_ball = g && up >= 1 && up <= 4 && (up != PM.last_up || bu != PM.last_ball || !PM.last_in_game);
+    if (new_ball && pr_game_balls && *pr_game_balls && bu > *pr_game_balls)
+        new_ball = 0;                                             /* PAD-2367: past the last ball the game counts one more
+                                                                     as it ends: no ball, so nothing starts or counts */
     if (new_ball) say("modes: ball %d of player %d", bu, up);
     if (g && !PM.last_in_game) pr_game_start();                   /* PAD-2132: practice, latched */
     pr_ball_tick(g, t, bo, up, &bu, pf, new_ball);
@@ -3641,8 +3644,18 @@ static void pw_draw(SDL_Renderer *r, int W, int H)
     }
 }
 
+static int pm_drew;                                              /* PAD-2367: the last frame had something of ours */
+
+/* PAD-2367: something of ours is on the screen, is due there, or has just left it (pb_repaint.h) */
+static int pm_up(void)
+{
+    return pm_drew || PM.sh->on || PM.sh->clip_on || PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on || PM.sh->board
+        || PM.sh->gt_table || PM.sh->gt_ask;
+}
+
 static void pm_draw(SDL_Renderer *r)
 {
+    pm_drew = 0;
     if (!PM.sh) return;
     int at_up = pa_frame();                                       /* PAD-2136 */
     int table = PM.sh->gt_table, ask = PM.sh->gt_ask;             /* PAD-2367 */
@@ -3667,6 +3680,7 @@ static void pm_draw(SDL_Renderer *r)
     if (tg) sdl.QueryTexture(tg, NULL, NULL, &W, &H);
     else sdl.GetRendererOutputSize(r, &W, &H);
     if (W <= 0 || H <= 0) return;
+    pm_drew = 1;
     if (pt_h != H) pm_fonts(H);
     rect_t vp, clip;
     float sx = 1, sy = 1;
@@ -3741,4 +3755,15 @@ static void pm_draw(SDL_Renderer *r)
 static int pm_io(void)
 {
     return PM.on && !PM.fast;
+}
+
+/* PAD-2367: do the game's coil commands pass our gate (a mode that holds a ball, or its launch), and which board */
+static int pm_gated(void)
+{
+    return PM.on && (PG.on || PG.by_hand);
+}
+
+static int pm_fast(void)
+{
+    return PM.fast;
 }

@@ -455,17 +455,20 @@ static void game_out(uint8_t *b, size_t n)
     }
 }
 
+static int pm_gated(void), pm_fast(void);    /* pbmodes.h */
 HOOK ssize_t write(int fd, const void *buf, size_t n)
 {
     if (!real_write) real_write = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
     if (role == 1 && fd >= 0 && fd < MAXFD && is_port[fd]) ph_any_out(fd, buf, n);   /* PAD-1796 */
-    if (role != 1 || !C.ok || fd < 0 || fd >= MAXFD || !is_port[fd] || n == 0) return real_write(fd, buf, n);
+    /* PAD-2367: the custom modes hold a ball or its launch: the coils pass our gate with no video mode installed too */
+    int gate = role == 1 && pm_gated();
+    if (role != 1 || (!C.ok && !gate) || fd < 0 || fd >= MAXFD || !is_port[fd] || n == 0) return real_write(fd, buf, n);
     uint8_t stack[512], *b = n <= sizeof stack ? stack : malloc(n);
     if (!b) return real_write(fd, buf, n);
     memcpy(b, buf, n);
-    if (!C.fast) board_fd = fd;
+    if (C.ok && !C.fast) board_fd = fd;
     pthread_mutex_lock(&wr_mx);
-    if (C.fast) fast_out((char *)b, n);
+    if (C.ok ? C.fast : pm_fast()) fast_out((char *)b, n);
     else game_out(b, n);
     ssize_t r = real_write(fd, b, n);
     pthread_mutex_unlock(&wr_mx);
@@ -679,6 +682,16 @@ static void draw_over(SDL_Renderer *r)
     sdl.RenderSetClipRect(r, clipped ? &clip : NULL);
 }
 
+#include "pb_repaint.h"
+
+HOOK int SDL_PollEvent(void *e)                                   /* PAD-2367: a panel of ours on a still screen */
+{
+    static int (*real)(void *);
+    if (!real) real = (int (*)(void *))dlsym(RTLD_NEXT, "SDL_PollEvent");
+    if (role == 2 && PM.on) rp_tick(now_s());
+    return real ? real(e) : 0;
+}
+
 HOOK void SDL_RenderPresent(SDL_Renderer *r)
 {
     if (!sdl.RenderPresent) sdl.RenderPresent = (void (*)(SDL_Renderer *))dlsym(RTLD_NEXT, "SDL_RenderPresent");
@@ -693,6 +706,7 @@ HOOK void SDL_RenderPresent(SDL_Renderer *r)
                 if (P.on) draw_over(r);
                 else have_frame = 0;
             }
+            if (r == main_r && PM.on) rp_shown = now_s();
             if (r == main_r && PM.on) pm_draw(r);        /* PAD-2032: the running custom mode's panel */
         }
     }

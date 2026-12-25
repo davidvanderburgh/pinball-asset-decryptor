@@ -1995,8 +1995,8 @@ public static class IdlePause {
         was = now;
         if (!PadLevels.IpOn) return;
         bool multi = playing && Glue.BallsInPlay() > 1;
-        if (!playing || PadLevels.Ip == 0 || multi) {
-            if (held) Hold(false, !playing ? "the ball is over" : multi ? "multiball" : "the row is Off");
+        if (!playing || PadLevels.Ip == 0 || multi || Mix.Holding) {      // PAD-2367: a mode holds the ball, so no switch can come
+            if (held) Hold(false, !playing ? "the ball is over" : Mix.Holding ? "a mode holds the ball" : multi ? "multiball" : "the row is Off");
             last = now;                                     // the count starts again from here
             return;
         }

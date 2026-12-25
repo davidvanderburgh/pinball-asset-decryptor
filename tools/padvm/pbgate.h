@@ -15,6 +15,7 @@ static struct {
     int kept[PG_KEEP];
     volatile int nkept, dropped;
     volatile double sw_t, press_t;
+    volatile uint8_t lv[256];              /* each switch, closed or not: our own, a video mode installed or not */
 } PG = {.launch = -1, .lane = -1, .button = -1};
 
 /* the game asks for coil d: 1 = the board must not get it (wr_mx held) */
@@ -30,7 +31,7 @@ static int pg_take(int d)
         if (PG.nkept < PG_KEEP) { PG.kept[PG.nkept] = d; PG.nkept++; }
         return 1;
     }
-    if (PG.by_hand && d == PG.launch && !(PG.button >= 0 && S && (S->lv[PG.button] || now - PG.press_t < PG_PRESS))) {
+    if (PG.by_hand && d == PG.launch && !(PG.button >= 0 && (PG.lv[PG.button] || now - PG.press_t < PG_PRESS))) {
         PG.dropped++;
         return 1;
     }
@@ -39,6 +40,7 @@ static int pg_take(int d)
 
 static void pg_edge(int sw, int on)
 {
+    if (sw >= 0 && sw < 256) PG.lv[sw] = on ? 1 : 0;
     if (!on) return;
     PG.sw_t = now_s();
     if (sw == PG.button) PG.press_t = PG.sw_t;

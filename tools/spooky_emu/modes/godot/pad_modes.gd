@@ -1541,7 +1541,9 @@ func _process(delta: float) -> void:
 	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
 		_b_tick()
 		blocks.tick()
-	if all.is_empty() or _Game.timers_paused or ip_paused:      # PAD-2164: ours wait with the game's
+	# PAD-2164: ours wait with the game's. PAD-2367: not while one of ours holds the ball: a game that stops its timers
+	# for a ball in a hole (Winchester) would stop the clock that lets it go
+	if all.is_empty() or (_Game.timers_paused and hb_by == null) or ip_paused:
 		return
 	var now := now_ms() / 1000.0
 	if blocks != null and not blocks.watched.is_empty():      # PAD-2392: no jump after a pause
@@ -1927,6 +1929,11 @@ func ip_resume(why: String) -> void:
 
 func ip_tick() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
+	if hb_by != null:      # PAD-2367: a mode holds the ball, so no switch can come
+		ip_last = now
+		if ip_paused:
+			ip_resume("a mode holds the ball")
+		return
 	if ip_paused:
 		if ip == 0 or not playing():
 			ip_resume("the row is Off" if ip == 0 else "no ball in play")

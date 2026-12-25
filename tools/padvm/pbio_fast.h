@@ -129,7 +129,7 @@ static void fast_out(char *b, size_t n)
                     if (c2) {
                         int ok2, sw = hexval(c2 + 1, (int)(e - c2 - 1), &ok2);
                         if (ok2) drv_sw[d] = sw;
-                        if (ok2 && owned(sw) && dl_logged++ < 16)
+                        if (ok2 && C.ok && owned(sw) && dl_logged++ < 16)
                             say("the game's rule on driver %X watches switch %d (a button the play owns): %.*s", d, sw,
                                 (int)L, b + i);
                     }

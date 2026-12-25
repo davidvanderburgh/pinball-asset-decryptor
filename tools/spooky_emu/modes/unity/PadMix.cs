@@ -245,6 +245,7 @@ public static class Mix {
     // ------------------------------------------------------------------ hold_ball
     static CMode by;                                             // the mode holding the balls
     static float heldAt;
+    public static bool Holding { get { return by != null; } }
     static readonly string[] Pass = { "flip", "sling", "pop", "bumper", "shaker", "knocker", "bell", "motor", "light",
         "lamp", "flash", "led", "topper" };
 

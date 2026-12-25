@@ -108,6 +108,11 @@ DRIVER = """
         Fast.sent = []
         P._start(mode("Hold"))
         Coils.pulse(8)
+        Game.timers_paused = true      # a ball in a hole: the game's own clocks wait, ours lets the ball go
+        var left: float = mode("Hold")["left"]
+        P._process(0.5)
+        print("STORY held, the game's timers stopped: %.1f s gone" % (left - mode("Hold")["left"]))
+        Game.timers_paused = false
         P.hb_at -= 61.0
         P.hb_tick()
         print("STORY a minute %s" % [Fast.sent])
@@ -178,7 +183,7 @@ def test_the_five_keys(tmp_path):
                  "dips false true", "under a callout -6.0, talking true", "after it 0.0",
                  "blocks: sfx muted false keep 0.40", "over: sfx muted false at -7.0, dips true",
                  'held ["pulse 3", "release 9"]', 'let go ["pulse 3", "release 9", "pulse 7", "pulse 8"]',
-                 'a minute ["pulse 8"]', "at once 0", "half a second later 1", "again 2", "not without the mode 2",
+                 "timers stopped: 0.5 s gone", 'a minute ["pulse 8"]', "at once 0", "half a second later 1", "again 2", "not without the mode 2",
                  "by hand allowed false launched 2", "given back true",
                  "bar (0.0, 0.0) (1000.0, 400.0) clip true picture (0.0, 0.0) (1000.0, 500.0)"):
         assert want in text, (want, text)

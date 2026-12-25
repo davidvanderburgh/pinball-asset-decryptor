@@ -3,7 +3,7 @@ plays on to its last ball, one that holds the balls, and a wizard mode with a pr
 proof_pad2367_stage.py <title> <out dir>   writes <out>/modes, <out>/pad and <out>/names.sh (the switches the proof taps)"""
 import io, os, shutil, sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for p in (("tools", "proc_modes"), ("tools", "bof_emu", "modes"), ("tools", "spooky_emu", "modes"), ()):
+for p in (("tools", "proc_modes"), ("tools", "bof_emu", "modes"), ("tools", "pb_modes"), ("tools", "spooky_emu", "modes"), ()):
     sys.path.insert(0, os.path.join(REPO, *p))
 T = {   # checker, port, two of the game's modes that run from the ball's start
     "bj": ("mkspkmodes", "beetlejuice-2026.09.15.11", ("BaseMode", "Skillshot_mode")),
@@ -16,6 +16,7 @@ T = {   # checker, port, two of the game's modes that run from the ball's start
     "winchester": ("mkbofmodes", "winchester-2026.04.29", ("base", "skillshot")),
     "houdini": ("mkprocmodes", "houdini-21.10.25", ("BaseGameMode", "skillShot")),
     "tbl": ("mkprocmodes", "big_lebowski-1.15", ("Skillshot", "SkillShotButtons")),
+    "predator": ("mkpbmodes", "predator-1.0.1", ("skillshot", "super_skillshot")),
 }
 
 
@@ -42,6 +43,8 @@ def main(title, out):
     for word in ("inlane", "spinner", "sling", "target", "standup", "orbit", "lane", "ramp"):
         taken += [n for n in names if word in n.lower() and n not in taken and "shooter" not in n.lower()
                   and "opto" not in n.lower() and "passive" not in n.lower()]
+    if title == "predator":
+        taken = ["left_inlane", "village_target_1", "raven_1", "raven_2", "raven_3"]
     shot, start, at, quiet, wiz = taken[:5]
     md = os.path.join(out, "modes")
     shutil.rmtree(out, ignore_errors=True)
@@ -67,18 +70,36 @@ def main(title, out):
                            "shots = " + shot, "points = 1000",
                            "progress = %s lit.png dark.png 10 20 35 35" % one, "progress = %s lit2.png dark2.png 55 20 35 35" % two,
                            "setting = speed | HOW FAST | Slow, Normal, Fast | Normal"])
+    held, hole = HOLES.get(title, ("", ""))
+    if held:
+        mode("5_hold.mode", ["name = HELD", "start = " + held, "shots = " + shot, "points = 1000",
+                             "seconds = %d" % (16 if title == "winchester" else 30),     # its clock runs at a third there
+                             "hold_ball = yes"])
+        import json
+        with open(os.path.join(md, "5_hold.blocks.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump({"vars": [], "timers": [], "scripts": [{"hat": {"kind": "seconds_left", "seconds": 8}, "do": [
+                {"op": "hold_ball", "to": "off"}, {"op": "log", "text": "HELD lets go"}]}]}, f, indent=1)
     bad = (mk.check if hasattr(mk, "check") else mk.check_modes)(md, port)[1]
     for p in bad:
         print("PROBLEM", p)
-    if not bad and maker != "mkprocmodes" or (title == "houdini" and not bad):
+    if not bad and title == "predator":
+        os.environ["PAD_PB_MODES_DIR"] = os.path.join(out, "all")
+        sys.path.insert(0, REPO)
+        from pinball_decryptor.plugins.pb import custom_modes
+        os.makedirs(custom_modes.title_dir(label), exist_ok=True)
+        custom_modes.stage(label, os.path.join(out, "pad"), folder=md)
+    elif not bad and maker != "mkprocmodes" or (title == "houdini" and not bad):
         mk.stage(md, os.path.join(out, "pad"), port)
     ids = port.get("switch_ids") or {}
     write(os.path.join(out, "names.sh"), "".join("N_%s=%s I_%s=%s\n" % (k, v, k, ids.get(v, v)) for k, v in
-          (("SHOT", shot), ("START", start), ("AT", at), ("QUIET", quiet), ("WIZ", wiz))))
+          (("HELD", held), ("HOLE", hole), ("SHOT", shot), ("START", start), ("AT", at), ("QUIET", quiet), ("WIZ", wiz))))
     print(title, "problems" if bad else "ok", taken[:5], "not here:", sorted(k for k in out_keys if k in mk_keys))
     return 1 if bad else 0
 
 
+# the switch that starts the mode that holds the ball, and the hole the ball lies in
+HOLES = {"predator": ("village_target_2", "scoop"), "bj": ("camera_target_left", "mystery_scoop"),
+         "rm": ("noobTarget", "scoop"), "winchester": ("target_drum", "vuk_hall")}
 mk_keys = ("panel_at", "title_at", "hud", "start_at", "multiball_until", "auto_launch", "hold_ball", "game_sounds", "music_duck",
            "start_all", "progress", "game_type", "game_over", "score_table", "setting")
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """PAD-2367: game types and score tables on Pinball Brothers: the builder's lines, and tools/padvm/pbtypes.h played by
 tests/pb_types_harness.c (a Linux gcc)."""
+import json
 import os
 import shutil
 import subprocess
@@ -60,6 +61,42 @@ def test_modes_with_no_game_type_write_no_new_line(tmp_path):
     mk, port, modes, _p = _cfg(tmp_path, "queen-2.1G", "", "start = %s\n" % PM.load_port("queen-2.1G")["switches"][2])
     text = mk.cfg_text(modes, port)
     assert not any(x.startswith(("tm_", "type", "table", "pbuttons")) for x in text.splitlines())
+
+
+def _held(tmp_path, blocks):
+    mk, port = PM.mk(), PM.load_port("predator-1.0.1")
+    (tmp_path / "title.cfg").write_text("game = predator\n")
+    (tmp_path / "hold.mode").write_text("name = Hold\nstart = %s\nseconds = 30\nhold_ball = yes\n" % port["switches"][0])
+    if blocks:
+        do = [{"op": "hold_ball", "to": "off"}]
+        (tmp_path / "hold.blocks.json").write_text(json.dumps(
+            {"vars": [], "timers": [], "scripts": [{"hat": {"kind": "seconds_left", "seconds": 8}, "do": do}]}))
+    return mk.check(str(tmp_path), port)[1]
+
+
+def test_a_held_ball_needs_something_that_lets_it_go(tmp_path):
+    problems = _held(tmp_path, False)
+    assert len(problems) == 1 and "hold_ball" in problems[0], problems
+    assert _held(tmp_path, True) == []
+
+
+@needs_gcc
+def test_the_coil_gate_knows_the_switches_with_no_video_mode(tmp_path):
+    exe = str(tmp_path / "g")
+    subprocess.run(["gcc", "-std=gnu11", "-Wall", "-Werror", "-Wno-unused-variable", "-I", PADVM, "-o", exe,
+                    os.path.join(HERE, "pb_gate_harness.c")], check=True)
+    assert subprocess.run([exe], capture_output=True, text=True).stdout.strip() == "ok"
+
+
+def test_the_gate_the_idle_pause_and_the_repaint_are_wired():
+    def src(name):
+        with open(os.path.join(PADVM, name), encoding="utf-8") as f:
+            return f.read()
+    io = src("padvm_pbio.c")
+    assert "(!C.ok && !gate)" in io and "int gate = role == 1 && pm_gated();" in io
+    assert "S->lv" not in src("pbgate.h") and "S->lv" not in src("pbmix.h")     # S is a video mode's, NULL without one
+    assert "|| PG.on ||" in src("pbmodes.h")                                    # a held ball is no idle pause
+    assert "rp_tick(now_s())" in io
 
 
 @needs_gcc

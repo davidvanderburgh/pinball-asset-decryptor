@@ -277,6 +277,25 @@ def test_the_ball_is_held_and_its_ejects_wait(tmp_path, monkeypatch):
     assert _Coil.sent[-1] == "scoopEject" and "60 seconds are up" in r.text()
 
 
+def test_a_held_ball_is_no_idle_pause(tmp_path, monkeypatch):
+    """No switch can come from a held ball, so the pause would stop the very clock that lets it go."""
+    r = _rt(tmp_path, monkeypatch, "start = lane\nhold_ball = yes\n")
+    idle = type(r).mode_tick.__globals__["IDLE"]
+    monkeypatch.setitem(idle, "on", True)
+    monkeypatch.setitem(idle, "row", 1)
+    _coils(r, "scoop")
+    _hit(r, "lane")
+    assert r.mix.hold_m is r.a
+    for _ in range(2):
+        r.clock[0] += 5
+        r.mode_tick()
+        assert not idle["paused"]
+    r.mix.hold(r.a, False)
+    r.clock[0] += 7
+    r.mode_tick()
+    assert idle["paused"] and "timers paused" in r.text()
+
+
 @pytest.mark.parametrize("how", ["end", "blocks", "tilt", "ball"])
 def test_the_ball_is_let_go(tmp_path, monkeypatch, how):
     r = _rt(tmp_path, monkeypatch, "start = lane\nhold_ball = yes\n")

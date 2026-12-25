@@ -1064,6 +1064,7 @@ def check(mode_dir, port):
     place = set(port.get("place_modes") or ()) if port.get("place_calls") else set()
     for m in modes:
         blocks_check(mode_dir, port, m, problems)
+        problems.extend(M.ball_problems(m["file"], m, port))              # PAD-2367: once its blocks are read
         for w in re.split(r"[ ,\t]+", m.get("in_place_of") or ""):       # PAD-2038
             if w and w not in place:
                 problems.append("%s: in_place_of %s: %s does not start %s through the calls a mode can take over"

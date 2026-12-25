@@ -175,7 +175,7 @@ static void px_tick(double now, int live)
         if (PM.m[i].on && PM.m[i].mb_balls >= 2) { if (PM.m[i].by_hand) hand = 1; else want = 1; }
     if (PR.whole && PR.finished) want = 1;                        /* a game type's ball drains: from the lane too */
     PG.by_hand = hand && !want;
-    int in = live && PG.lane >= 0 && S && S->lv[PG.lane];
+    int in = live && PG.lane >= 0 && PG.lv[PG.lane];
     if (!in || !want || PG.on || PG.launch < 0) { PX.lane_t = 0; PX.tries = 0; return; }
     if (PX.lane_t <= 0) { PX.lane_t = now; PX.launch_t = now + 0.5; }
     if (now < PX.launch_t) return;

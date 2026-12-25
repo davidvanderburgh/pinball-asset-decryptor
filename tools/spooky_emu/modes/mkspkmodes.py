@@ -1019,7 +1019,8 @@ def check_modes(mode_dir, port=None, blocks=True):
         if blocks:                                     # PB's checker runs its own blocks checks (PAD-2035)
             blocks_check(mode_dir, port, m, problems)  # PAD-2039
         problems.extend(wizard_problems(fn, m, mode_dir, port))                      # PAD-2367
-        problems.extend(ball_problems(fn, m, port))
+        if blocks:
+            problems.extend(ball_problems(fn, m, port))
         if not any(m.get(k) for k in MJ.START_RULES) and (m.get("start_hold") or "").lower() != "yes" \
                 and not (m.get("_blocks") and spk().starts_itself(m["_blocks"])):
             problems.append("%s: no start rule (start, start_on, start_after, start_score or start_combo%s): "

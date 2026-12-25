@@ -1320,6 +1320,18 @@ def video_files(mode_dir, slug):
     return out
 
 
+def native_video_files(mode_dir, slug):
+    """PAD-2492: what a title whose screen is apiav's draws the video mode from, in ``pad/vm`` (padvm_pbio.so, loaded
+    into apiav, reads that folder): the .vmcfg marked as one a mode starts, the pack and the pictures."""
+    with open(os.path.join(mode_dir, slug + ".vmcfg"), encoding="utf-8") as f:
+        cfg = f.read().rstrip("\n") + "\nby mode\ndraw native\n"
+    out = [("vm/%s.vmcfg" % slug, cfg.encode("utf-8"), 0o644)]
+    for n in video_files(mode_dir, slug)[1:]:
+        if n.endswith((".vmpack", ".rgba")):
+            out.append(("vm/" + n, os.path.join(mode_dir, n), 0o644))
+    return out
+
+
 def video_problems(mode_dir, slug, port=None):
     """PAD-1675: why video mode *slug* cannot play from *mode_dir* (its files not built), or []."""
     if not os.path.isfile(os.path.join(mode_dir, slug + ".vmcfg")) or not os.path.isfile(os.path.join(mode_dir, slug + ".vmpack")):
@@ -1328,7 +1340,7 @@ def video_problems(mode_dir, slug, port=None):
     gone = [n for n in video_files(mode_dir, slug) if not os.path.isfile(os.path.join(mode_dir, n))]
     if gone:
         return ["video_mode %s: %s missing from the mode folder (build it again)" % (slug, ", ".join(gone[:4]))]
-    lib = LIBPADVM_PB if engine(port or {}) == "freewpc" else LIBPADVM
+    lib = LIBPADVM_PB if engine(port or {}) == "freewpc" or (port or {}).get("screen") == "apiav" else LIBPADVM
     if not os.path.isfile(lib):
         return ["video_mode %s: the engine library is not built (%s)" % (slug, lib)]
     return []
@@ -1426,8 +1438,9 @@ def pad_files(mode_dir, port, watch=None):
     for n in stock_files(mode_dir, port):                # PAD-2155: the game's own modes, changed
         out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
     sent = set()
+    native = port.get("screen") == "apiav"               # PAD-2492: the play is in the game's screen program
     if any(m.get("video_mode") for m in modes) and engine(port) != "godot":   # PAD-1675: the engine it loads
-        out.append(("libpadvm.so", LIBPADVM, 0o755))
+        out.append(("padvm_pbio.so", LIBPADVM_PB, 0o755) if native else ("libpadvm.so", LIBPADVM, 0o755))
     for m in modes:
         out.append(("modes/" + m["file"], os.path.join(mode_dir, m["file"]), 0o644))
         if m.get("_blocks"):                           # PAD-2039: its program as the runtime reads it
@@ -1439,8 +1452,10 @@ def pad_files(mode_dir, port, watch=None):
                     sent.add(n)
                     out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
         if m.get("video_mode"):
+            if native and m["video_mode"] + ".vmcfg" not in sent:
+                out += native_video_files(mode_dir, m["video_mode"])
             for n in video_files(mode_dir, m["video_mode"]):
-                if n not in sent:
+                if n not in sent and not (native and n.endswith(".rgba")):
                     sent.add(n)
                     out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
         for v in ([m.get(k, "") for k in MEDIA_KEYS] + board_pictures(m) +

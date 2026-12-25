@@ -607,8 +607,10 @@ def make_runtime(game, modes, title, port=""):
     pm = _pm()
 
     class DpRuntime(pm._runtime_class(_base())):
+        PLAY = pm.PV.DpPlay             # PAD-2492: a video mode, on the game's full-resolution layer
+
         def __init__(self, *a, **k):
-            self.dp_panel = self.dp_group = None
+            self.dp_panel = self.dp_group = self.fullres_layer = None
             super(DpRuntime, self).__init__(*a, **k)
 
         def mode_started(self):
@@ -617,7 +619,29 @@ def make_runtime(game, modes, title, port=""):
         def mode_stopped(self, status=None):
             self.pad_stop_all("the game's modes were cleared (%s)" % (status,))
 
+        def pad_show_play(self, play):
+            self.layer = play.layer if play is not None else None
+            self.fullres_layer = play.fullres if play is not None else None
+
+        def pad_dmd(self):
+            return DpDmd
+
+        def pad_music_loop(self, path):
+            """The file over and over at the game's music volume, until the sound it gives is stopped (None: muted)."""
+            import dp
+            sc = dp.SoundController.instance
+            if sc is None or getattr(dp.Main.instance, "mute", False):
+                return None
+            s = _our_sound(path)
+            ch = s.play(loops=-1)
+            if ch is not None:
+                sc.set_channel_volume(ch, getattr(sc, "get_music_volume", sc.get_sfx_volume)())
+            return s
+
         def pad_draw(self, timer_only=False):
+            if self.pad_video is not None:
+                self.pad_show_play(self.pad_video)
+                return
             try:
                 self.layer = self.dp_layer()
             except Exception:

@@ -4440,7 +4440,7 @@ def _runtime_class(base):
             if m.get("vmode") and not m["vmode"].get("err") and self.pad_video is None:   # PAD-1675
                 self.mix.release("a video mode starts")     # PAD-2367: the video mode holds the ball itself
                 try:
-                    play = PV.Play(self, m, log)
+                    play = PV.play_class(self)(self, m, log)
                     if play.begin():
                         self.pad_video = play
                 except Exception:
@@ -4483,6 +4483,13 @@ def _runtime_class(base):
         # PAD-1675: what a video mode's play asks of the runtime
         def pad_award_points(self, points):
             return pad_award(self.game, points)
+
+        def pad_sound(self):
+            return _sound(self.game)
+
+        def pad_show_play(self, play):
+            """The video mode *play* on the screen, or (None) nothing of one any more."""
+            self.layer = play.layer if play is not None else None
 
         def pad_register_file(self, m, name, music=False):
             snd = _sound(self.game)
@@ -4554,7 +4561,7 @@ def _runtime_class(base):
             if self.pad_video is not None and self.pad_video.m is m:     # PAD-1675: from outside, or its own end
                 play, self.pad_video = self.pad_video, None
                 play.finish(why or "the mode ended", why not in ("won", "lost"))
-                self.layer = None
+                self.pad_show_play(None)
             m["running"] = False
             m["ended_at"] = time.time()           # cooldown (PAD-1508)
             ow = m.get("end_why") or why or ""      # PAD-2137: online won / end
@@ -4698,7 +4705,7 @@ def _runtime_class(base):
                     play = self.pad_video
                     play.clip_tick()
                     word = play.tick()
-                    self.layer = play.layer
+                    self.pad_show_play(play)
                     if word:
                         self.pad_stop(play.m, word)
             except Exception:
@@ -5169,7 +5176,7 @@ def _runtime_class(base):
         # ------------------------------------------------------------ the panel
         def pad_draw(self, timer_only=False):
             if self.pad_video is not None:          # PAD-1675: the video mode's layer is the screen
-                self.layer = self.pad_video.layer
+                self.pad_show_play(self.pad_video)
                 return
             try:
                 self._pad_draw(timer_only)

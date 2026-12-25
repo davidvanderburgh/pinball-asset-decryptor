@@ -595,7 +595,7 @@ function PlaceBar({ s }) {
     <span class="vm-place-game">${pl.game}</span>
     <span class="vm-place-sep" aria-hidden="true"></span>
     <span class="vm-place-k">Buttons</span>
-    <span class="vm-place-v"><kbd>Left flipper</kbd> <kbd>${pl.button === "START" ? "Start" : "Action"}</kbd> <kbd>Right flipper</kbd></span>
+    <span class="vm-place-v"><kbd>Left flipper</kbd> <kbd>${pl.button === "START" ? "Start" : pl.button === "LAUNCH" ? "Launch" : "Action"}</kbd> <kbd>Right flipper</kbd></span>
     ${pl.button === "START" ? html`<span class="muted small" ...${tip({ head: "No Action button on this cabinet",
       lines: ["Its third button is Start: the prompts say START where they say ACTION on Stern,", "and the engine reads Start as Action. Play it here with the same keys."] })}>(Start is its third button)</span>` : null}
     <span class="vm-place-sep" aria-hidden="true"></span>

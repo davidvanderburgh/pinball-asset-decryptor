@@ -135,9 +135,9 @@ def _adapt(M, key):
         return ""
 
     def screen_keys_out(port):
-        out = set(mk().keys_not_here(port)) | {"video_mode"}
+        out = set(mk().keys_not_here(port))
         if (port or {}).get("screen") in mk().ms().NO_MEDIA_SCREENS:
-            out |= {"picture", "picture_at", "video", "video_at", "video_loop"}
+            out |= {"picture", "picture_at", "video", "video_at", "video_loop", "video_end", "video_end_at"}
         return out
 
     def videos_to_pick(port, folder):
@@ -191,9 +191,6 @@ def _adapt(M, key):
             out = os.path.splitext(out)[0] + " modes"
         return out
 
-    def refresh_video(label):
-        return []                                   # no video modes started by a mode here yet
-
     def label_for_extract(folder, meta=None):
         from . import mode_extras                   # PAD-2358: the project's sounds say which game it is
         return mode_extras.label_for_project(key, folder)
@@ -203,7 +200,7 @@ def _adapt(M, key):
                      ("label_for_name", label_for_name),
                      ("screen_keys_out", screen_keys_out), ("videos_to_pick", videos_to_pick),
                      ("own_file", own_file), ("install_note", install_note),
-                     ("loads_how", loads_how), ("refresh_video", refresh_video),
+                     ("loads_how", loads_how),
                      ("label_for_extract", label_for_extract), ("default_out", default_out)):
         setattr(M, name, fn)
 

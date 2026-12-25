@@ -57,6 +57,8 @@ MACHINES = {
     "spike3": {"label": "Spike 3", "calls": 16, "beds": 6},      # the same mode runtime and sound route
     "jjp": {"label": "Jersey Jack", "calls": None, "beds": None},
     "spooky": {"label": "Spooky", "calls": None, "beds": None},
+    "ap": {"label": "American Pinball", "calls": None, "beds": None},      # PAD-2492: played by the mode runtimes
+    "dp": {"label": "Dutch Pinball", "calls": None, "beds": None},
     "dots": {"label": "dot-matrix screens", "calls": None, "beds": None},
 }
 DEFAULT = "spike2"

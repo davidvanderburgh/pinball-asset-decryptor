@@ -918,6 +918,23 @@ def stock_wraps(mode_dir, port):
     return out
 
 
+def stock_points(mode_dir, port):
+    """[(mode, points or None, points_x or None)] of the folder's .stock files; [] with an ``off`` file in it."""
+    out, can = [], (port.get("stock") or {}).get("modes") or {}
+    if not mode_dir or os.path.exists(os.path.join(mode_dir, "off")):
+        return out
+    for fn in stock_files(mode_dir, port):
+        with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
+            row = {k: v.strip() for _n, k, v in MJ.parse_cfg(f.read())}
+        if row.get("mode") not in can:
+            continue
+        if "points" in row:
+            out.append((row["mode"], int(re.sub(r"[,_]", "", row["points"])), None))
+        elif "points_x" in row:
+            out.append((row["mode"], None, float(row["points_x"])))
+    return out
+
+
 def _some(names, near):
     """A few of *names* for a message: the ones closest to *near* first."""
     close = difflib.get_close_matches(near.lower(), [n.lower() for n in names], 4, 0.5)
@@ -991,6 +1008,10 @@ def check_stock(mode_dir, port):
             n, v = seen["points"]
             if not v.replace(",", "").replace("_", "").isdigit() or int(v.replace(",", "").replace("_", "")) <= 0:
                 out.append("%s:%d: points must be a whole number above 0" % (fn, n))
+            else:
+                most = (port.get("stock") or {}).get("points_max")
+                if most and int(v.replace(",", "").replace("_", "")) > most:
+                    out.append("%s:%d: points: the most is %d on %s" % (fn, n, most, title))
         if "points_x" in seen:
             n, v = seen["points_x"]
             try:
@@ -998,6 +1019,10 @@ def check_stock(mode_dir, port):
                     raise ValueError
             except ValueError:
                 out.append("%s:%d: points_x must be a number above 0 (2, 1.5, 0.5)" % (fn, n))
+            else:
+                most = (port.get("stock") or {}).get("points_x_max")
+                if most and float(v) > most:
+                    out.append("%s:%d: points_x: the most is %d on %s" % (fn, n, most, title))
         if "shots_off" in seen:
             n, v = seen["shots_off"]
             for w in v.replace(",", " ").split():
@@ -1510,7 +1535,7 @@ def build_prg_of(prg, modes, port, mode_dir=None, watch=None):
     if sounds is not None:
         title = next((m["_title"] for m in modes if m.get("_title") is not None), None) or _title_of(mode_dir)
     try:
-        return ph().build_prg(ph().stock_of(prg), modes, port, title=title, sounds=sounds)
+        return ph().build_prg(ph().stock_of(prg), modes, port, title=title, sounds=sounds, own=stock_points(mode_dir, port))
     except ph().Refused as e:
         raise Refused(str(e))
 

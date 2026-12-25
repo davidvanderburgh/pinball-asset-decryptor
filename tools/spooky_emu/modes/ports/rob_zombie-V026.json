@@ -1215,5 +1215,137 @@
   "extra_ball",
   "multiball_end"
  ],
- "balls": null
+ "balls": null,
+ "stock": {
+  "modes": {
+   "living_dead_girl": {
+    "points": [
+     "9D028198",
+     "9D0282A8",
+     "9D0283A0",
+     "9D0320A4",
+     "9D0381F4",
+     "9D03CA1C"
+    ]
+   },
+   "crew_collect": {
+    "points": [
+     "9D01B6E0",
+     "9D01B8B4",
+     "9D01B9C4",
+     "9D01BAD4",
+     "9D01BBF0",
+     "9D039ED4"
+    ]
+   },
+   "boombox_blast": {
+    "points": [
+     "9D023DF0"
+    ]
+   },
+   "bucket_bash": {
+    "points": [
+     "9D023EE8"
+    ]
+   },
+   "robot_rumble": {
+    "points": [
+     "9D023FDC"
+    ]
+   },
+   "robot_army": {
+    "points": [
+     "9D02E3DC",
+     "9D02E458",
+     "9D02E4D4",
+     "9D02E550",
+     "9D02E5CC"
+    ]
+   },
+   "satan_battle": {
+    "points": [
+     "9D026610",
+     "9D0267D4",
+     "9D031E90"
+    ]
+   },
+   "video_mode": {
+    "points": [
+     "9D0186AC",
+     "9D018EEC",
+     "9D019040"
+    ]
+   },
+   "get_out": {
+    "points": [
+     "9D024FA8"
+    ]
+   },
+   "car_parts": {
+    "points": [
+     "9D0351E8"
+    ]
+   },
+   "top_off": {
+    "points": [
+     "9D034B58"
+    ]
+   },
+   "goober": {
+    "points": [
+     "9D032F10"
+    ]
+   },
+   "killer_combo": {
+    "points": [
+     "9D03BF7C",
+     "9D03BFB4"
+    ]
+   },
+   "murder_ride": {
+    "points": [
+     "9D046054"
+    ]
+   },
+   "super_pops": {
+    "points": [
+     "9D02C810",
+     "9D02C844"
+    ]
+   },
+   "amp_it_up": {
+    "points": [
+     "9D036278",
+     "9D0362F0"
+    ]
+   },
+   "multiball_jackpots": {
+    "points": [
+     "9D025BC4",
+     "9D025EDC"
+    ]
+   },
+   "skill_shot": {
+    "points": [
+     "9D03651C",
+     "9D03657C",
+     "9D0365E0"
+    ]
+   },
+   "extra_ball": {
+    "points": [
+     "9D03CD20",
+     "9D03CD50",
+     "9D03CD80"
+    ]
+   },
+   "end_of_ball_bonus": {
+    "points": [
+     "9D013180"
+    ]
+   }
+  },
+  "points_max": 2000000000,
+  "points_x_max": 200
+ }
 }

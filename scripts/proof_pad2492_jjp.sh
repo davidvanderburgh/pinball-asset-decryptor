@@ -71,10 +71,12 @@ waitnew $END 40
 sleep 1
 shot $OUT/end_gone.png"
 python3 "$(dirname "$0")/proof_pad2131_jjp_setrow.py" "$PID" 1 musicmode 2>&1 | tail -n 1
-drive second_mode_and_cut <<< "press $A
+drive second_mode_and_cut <<< "plunge
+sleep 6
+mark
+press $A
 sleep 3
 press $SH
-mark
 waitnew the clip at its end plays 40
 sleep 2
 press $C
@@ -82,7 +84,11 @@ waitnew $END 5
 sleep 1
 shot $OUT/cut.png
 sleep 9"
-drive drain <<< "press $D
+KEEP=$(for k in 1 2 3 4 5 6; do echo "press $SH"; echo "sleep 6"; done)    # the ball saver runs out
+drive drain <<< "plunge
+sleep 6
+$KEEP
+press $D
 sleep 3
 mark
 drain
@@ -99,7 +105,9 @@ press dswitch_plumb_tilt
 sleep 2
 press dswitch_plumb_tilt
 sleep 1"
-drive tilt <<< "press $D
+drive tilt <<< "plunge
+sleep 6
+press $D
 sleep 3
 mark
 $TILT

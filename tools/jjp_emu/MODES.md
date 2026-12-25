@@ -1204,7 +1204,7 @@ reason, and its row is not on the form.
 | `start_at` | yes | yes | yes | yes | yes |
 | `game_sounds` | yes | yes | yes | yes | yes. A sound already playing finishes |
 | `music_duck` | yes | yes | yes | yes | no: the sound chip dips the music by itself and never says when a callout ends |
-| `hud` | yes | yes | yes, not Alice Cooper or Lebowski (a mode has no picture there) | yes | no: a mode never covers the score |
+| `hud` | yes | yes | yes, not Alice Cooper (a mode has no picture there) | yes | no: a mode never covers the score |
 | `hold_ball` | yes | yes | yes | yes | no: the game fires its ejects with no way for a mode to stop them |
 | `setting` | yes | yes | yes | yes | no: there is no settings page of PAD's |
 | `start_all`, `progress*` | yes, not Evil Dead (it keeps all its modes in one list for the whole game, so nothing says when one starts) | yes | yes, no board on Alice Cooper (no pictures) | yes | no: the game has no modes a mode could count |
@@ -1248,6 +1248,12 @@ What differs from JJP:
   is kept as it is. Then the table shows with the new place lit.
 * **The table** is `pad_scores_<mode file>.txt` beside the settings file. `attract_champions = off`
   keeps the tables out of attract; a table still shows once after a new place.
+* **`video_end`** (PAD-2492) can be hidden by a screen of the game's own drawn over everything. On Rick and
+  Morty the end-of-ball bonus covers it. On P-ROC it waits off screen while another of your modes runs.
+* **`video_mode`** on American Pinball and Dutch Pinball (PAD-2492) plays as on Rick and Morty. The third
+  button is the game's Action button, or Launch on Lebowski, or Start on Houdini, Barry O's BBQ and Hot Wheels.
+* **Lebowski's clips** are `.cdmd` files, as the game's own are. The app makes them from a video of up to
+  120 seconds. A `picture` is a PNG.
 
 Proven 2026-12-24 in the emulator (hidden, muted; `scripts/proof_pad2367.sh`): Beetlejuice, Halloween 78,
 Ultraman, Looney Tunes, Rick and Morty, Dune, Labyrinth, Winchester, Houdini, Lebowski and Predator. Each

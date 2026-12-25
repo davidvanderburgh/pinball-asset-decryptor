@@ -15581,5 +15581,17 @@
 "{} It is on the list all the same. Test it again when it is on.": "{} Está en la lista de todos modos. Pruébala otra vez cuando esté encendida.",
 "{} answers: {} LEDs, WLED {}.": "{} responde: {} LED, WLED {}.",
 "{} is already on the list.": "{} ya está en la lista.",
-"{} is not a full address. It has four numbers, like {}.": "{} no es una dirección completa. Tiene cuatro números, como {}."
+"{} is not a full address. It has four numbers, like {}.": "{} no es una dirección completa. Tiene cuatro números, como {}.",
+  "Sounds in other music modes": "Sonidos en otros modos de música",
+  "Video when it ends (a file of ours)": "Vídeo al terminar (un archivo propio)",
+  "End video box (x y w h, % of screen)": "Recuadro del vídeo final (x y an al, % de la pantalla)",
+  "Give this mode another sound or song in one of your music modes. The rows above play in every other one.": "Da a este modo otro sonido o canción en uno de tus modos de música. En todos los demás suenan las filas de arriba.",
+  "The sound files of yours in this game's mode folder": "Tus archivos de sonido en la carpeta de modos de este juego",
+  "The game's sounds, or a sound file of yours in this game's mode folder": "Los sonidos del juego, o un archivo de sonido tuyo en la carpeta de modos de este juego",
+  "Start sound": "Sonido de inicio",
+  "Shot sound": "Sonido de tiro",
+  "Completed sound": "Sonido al completar",
+  "End sound": "Sonido final",
+  "as the video": "como el vídeo",
+  "a custom mode cannot start a video mode on this game": "un modo propio no puede iniciar un modo de vídeo en este juego"
 }

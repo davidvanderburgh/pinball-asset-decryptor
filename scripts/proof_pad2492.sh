@@ -36,7 +36,7 @@ case $KIND in
         RUN=(bash "$T/run_game.sh" "${BUILD:-rm_20220902}"); STORE=$SPP_RIG ;;
     ap) T=$W/tools/ap_emu; . "$T/appath.sh"; LOG=$AP_RIG/padmodes.log; RUN=(bash "$T/watch.sh" "$UPD"); STORE=$AP_RIG ;;
     dp) T=$W/tools/dp_emu; . "$T/dppath.sh"; LOG=$DP_RIG/vm/padmodes.log; RUN=(bash "$T/watch.sh" "$UPD"); [ -n "$BUILD" ] && RUN=(bash "$T/run_game.sh" "$BUILD"); STORE=$DP_RIG
-        export PADMODES_DIR=$A/modes ;;
+        export PADMODES_DIR=$A/modes; dp_clear_rig ;;    # last run's folder goes first: the seeder writes into the new one
     pb) T=$W/tools/pb_emu; . "$T/pbpath.sh"; LOG=$PB_RIG/vm/padvm.log; export PADVM_DIR=$A/pad
           RUN=(bash "$T/watch.sh" "$UPD"); STORE=$PB_ROOT/nv$S ;;
     bof) T=$W/tools/bof_emu; export BOF_TITLE=$TK; . "$T/bofpath.sh"; LOG=$BOF_RIG/pad/pad_modes.log

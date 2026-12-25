@@ -934,7 +934,8 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 **Project ▾ > Compare projects…** lists how the open project (A) differs from another project (B) of the same game.
 
 - **Compare:** pictures, scenes, themes, text, videos, sounds, music modes, service menu, options and modes, with search, filters and a web page report. Comparing changes nothing in either project.
-- **Wipe** lays project A over project B in one frame. Drag the line to compare them. Two videos play together, and you hear project B. For two sounds, **Hear** picks which one plays. **Side by side** shows the two next to each other.
+- **Wipe** lays project A over project B in one frame. Drag the line to compare them. **Side by side** shows the two next to each other.
+- **Playing:** two videos play together, and you hear project B. For two sounds, **Hear** picks which one plays.
 - **Every maker:** pictures, text, videos, sounds, music modes, service menu, options and packs.
 - **Stern Spike 2 and Spike 3 only:** scenes and themes.
 - **Stern only:** modes. On other makers PAD keeps one set of modes for the game, so every project of it has the same ones.

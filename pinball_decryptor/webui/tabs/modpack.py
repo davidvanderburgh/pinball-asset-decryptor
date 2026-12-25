@@ -31,6 +31,10 @@ PROJECT_TIP = ("Shared by every tab — it is set on the Extract tab. "
                "Click to open it.")
 
 
+def _same_folder(a, b):
+    return bool(a and b) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
 class ModPackTab(LibraryMixin, TabService):
     ns = "modpack"
     key = "Mod Pack"
@@ -47,6 +51,8 @@ class ModPackTab(LibraryMixin, TabService):
         "_prefill_transfer_dst", "_transfer_refresh_meta",
         # PAD-1388: the one-click port's own fields and its What's new
         "port_imgs_var", "port_out_var", "_show_news",
+        # PAD-2476: what each transfer moved, drawn on the page
+        "_show_trip",
         # PAD-1408: what Export Mod Pack... puts in the pack
         "pack_files_var", "pack_modes_var",
         # PAD-2080: leave out what was cut from a movie / album
@@ -96,7 +102,7 @@ class ModPackTab(LibraryMixin, TabService):
                   self.transfer_oldstock_var, self.transfer_newimg_var):
             v.trace_add("write", lambda *_a: self._transfer_refresh_meta())
         self.set(project="", transfer_cap=False, modpack_cap=False,
-                 running=False, transfer_busy=False, news=[],
+                 running=False, transfer_busy=False, news=[], trips=[],
                  proj_ver="", imgs_ver="")
         self._library_start()                        # PAD-2287
 
@@ -125,7 +131,8 @@ class ModPackTab(LibraryMixin, TabService):
             self.ctx.loop.post(self._mirror_project)
             return
         if folder != self.get("project"):
-            self.set(news=[])
+            # a transfer that has just moved the app onto its new project keeps its picture
+            self.set(news=[], trips=[t for t in self.get("trips") or [] if _same_folder(t["target"], folder)])
         self.set(project=folder, proj_ver=self._dir_version(folder), shared_move=self._shared_move())
         self._library_show()
 
@@ -351,6 +358,20 @@ class ModPackTab(LibraryMixin, TabService):
         rest = [n for n in (self.get("news") or [])
                 if n.get("card") != page.get("card")]
         self.set(news=rest + [page])
+
+    def _show_trip(self, trip):
+        """PAD-2476: a transfer to draw (``core.transfer_groups.trip``, the same id again replaces it), or one to
+        take away (``{"id", "stage": "gone"}``), or a new run (``{"route", "stage": "clear"}``)."""
+        trips = list(self.get("trips") or [])
+        if trip["stage"] == "clear":
+            trips = [t for t in trips if t["route"] != trip["route"]]
+        elif trip["stage"] == "gone":
+            trips = [t for t in trips if t["id"] != trip["id"]]
+        elif any(t["id"] == trip["id"] for t in trips):
+            trips = [trip if t["id"] == trip["id"] else t for t in trips]
+        else:
+            trips.append(trip)
+        self.set(trips=trips)
 
     def _official_extract_for(self, src):
         """An extract of *src*'s release taken from the official card, when

@@ -19,7 +19,7 @@ def _numbers(version):
     return tuple(nums)
 
 
-def _dotted(text):
+def said_in(text):
     """The version a file's name or note says: "Metallica (V1.64)", "GOT_LE-1_37", "TBL-v1.15"."""
     m = re.search(r"(?:\bv|[-_ (]v?)(\d+(?:[._]\d+)+)(?![\d]*\w)", text or "", re.I)
     return m.group(1).replace("_", ".") if m else ""
@@ -42,7 +42,7 @@ def identify(mfr, path, project=""):
     out["game"], out["title"] = game.key, game.display
     era = game.era
     if era in ("sam", "spike1"):    # parity: dispatch, no release record is kept for these two eras
-        note = _dotted(getattr(game, "notes", "") or "") or _dotted(os.path.basename(path))
+        note = said_in(getattr(game, "notes", "") or "") or said_in(os.path.basename(path))
         major, _dot, minor = note.partition(".")
         # Stern writes 1.70 as "1.7" in places: the second number counts hundredths
         if era == "sam" and len(minor) == 1:            # parity: only SAM code is numbered in hundredths
@@ -64,7 +64,7 @@ def identify(mfr, path, project=""):
         said = version_modes.port_version(mod, staged_modes.label_for(mod, path, project)) if mod else ""
     except Exception:                                   # noqa: BLE001
         said = ""
-    named = _dotted(os.path.splitext(os.path.basename(path))[0])
+    named = said_in(os.path.splitext(os.path.basename(path))[0])
     # the name is the file's own word; the modes' is the version they were made for, which may be all there is
     out["version"] = named or said
     out["order"] = _numbers(out["version"])

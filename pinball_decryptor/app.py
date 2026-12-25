@@ -150,6 +150,29 @@ def _next_transfer_pass(then):
         then()
 
 
+def _show_trip(app, trip, from_worker=False):
+    """PAD-2476: hand the Mod Pack page a transfer to draw (``core.transfer_groups.trip``), or what to take away:
+    ``{"id", "stage": "gone"}`` or ``{"route", "stage": "clear"}``. A window without the page draws nothing."""
+    show = getattr(getattr(app, "window", None), "_show_trip", None)
+    if show is None or trip is None:
+        return
+    if from_worker:
+        app.msg_queue.put(UiCallMsg(lambda: show(trip)))
+    else:
+        show(trip)
+
+
+def _trip_side(folder, name=""):
+    """One end of a drawn transfer: its name and the version it holds, "" when that isn't known."""
+    from .core import extract_source, version_file
+    try:
+        ver = extract_source.version_for_dir(folder)[0] or version_file.said_in(
+            (extract_source.read_extract_source(folder) or {}).get("input_name"))
+    except Exception:                                   # noqa: BLE001 - only a label
+        ver = ""
+    return {"name": name or os.path.basename(os.path.normpath(folder or "")), "ver": ver}
+
+
 def recorded_replacement_counts(assets_dir, kinds):
     """``{kind: n}`` of replacements *assets_dir* has recorded in its own
     ``.staged_changes.json``, for each of *kinds* that has any.
@@ -4673,6 +4696,7 @@ class App:
                 "the log below.")
             return
 
+        _show_trip(self, {"route": "transfer", "stage": "clear"})
         self.window.append_log(
             "Transfer: reading pending edits from %s ..." % source_dir, "info")
         self._transfer_worker(
@@ -4782,6 +4806,7 @@ class App:
             elif totals["dropped"]:
                 # The source HAS pending edits — they just have no home in the
                 # new version.  Not the baked-in-mods case.
+                App._transfer_trip(self, source_dir, target_dir, plan)("done")
                 messagebox.showinfo(
                     "Nothing to transfer",
                     "That folder's edits have no matching slot or text in the "
@@ -5123,6 +5148,23 @@ class App:
         self._confirm_apply_transfer(modded_dir, target_dir, plan,
                                      src_saved={}, intro=intro, then=then)
 
+    def _transfer_trip(self, source_dir, target_dir, plan):
+        """The Mod Pack page's drawing of one pass of Transfer mods: a function of its stage ("ready", "done",
+        "gone") and, once it is written, what apply_transfer returned."""
+        from .core import transfer_groups as TG
+        tid = TG.new_id()
+        if getattr(getattr(self, "window", None), "_show_trip", None) is None:
+            return lambda *_a, **_k: None
+        old, new = _trip_side(source_dir), _trip_side(target_dir)
+
+        def show(stage, res=None, flagged=False, from_worker=False):
+            if stage == "gone":
+                return _show_trip(self, {"id": tid, "stage": "gone"}, from_worker)
+            _show_trip(self, TG.trip(
+                tid, "transfer", stage, old, new, plan, res, target=target_dir, include_flagged=flagged,
+                modes=TG.modes_of(plan.get("modes"), (res or {}).get("mode_names"))), from_worker)
+        return show
+
     def _confirm_apply_transfer(self, source_dir, target_dir, plan,
                                 src_saved=None, intro=None, source_label=None,
                                 then=None):
@@ -5139,9 +5181,11 @@ class App:
 
         totals = plan["totals"]
         modes = plan.get("modes") or {}
+        draw = App._transfer_trip(self, source_dir, target_dir, plan)
         for level, line in modes.get("lines") or ():
             self.window.append_log(line, level)
         if totals["transfer"] == 0 and totals["flagged"] == 0 and modes.get("state") != "carry":
+            draw("done")
             messagebox.showinfo(
                 "Nothing to transfer",
                 "None of those mods have a matching slot or text in the new "
@@ -5160,7 +5204,9 @@ class App:
         summary = self._format_transfer_summary(plan, prior_n)
         if intro:
             summary = intro + "\n\n" + summary
+        draw("ready")
         if not messagebox.askyesno("Transfer mods?", summary):
+            draw("gone")
             return _next_transfer_pass(then)
 
         include_flagged = False
@@ -5177,8 +5223,17 @@ class App:
         # froze the window for as long as it took, with the footer still on
         # the last job's number.  A failed apply stops the chain (see above).
         if not App._keep_first(self, target_dir):
+            draw("gone")
             return
+
         def _apply():
+            try:
+                return _write()
+            except Exception:
+                draw("gone", from_worker=True)
+                raise
+
+        def _write():
             if plan.get("pairing") is None:
                 return mod_transfer.apply_transfer(
                     source_dir, target_dir, plan, include_flagged=include_flagged,
@@ -5190,14 +5245,17 @@ class App:
             if modes.get("state") == "carry":
                 from .core import version_modes
                 got = version_modes.carry(modes)
-                res["modes"] = len(got["moved"])
+                res["modes"], res["mode_names"] = len(got["moved"]), got["moved"]
                 res["carry_lines"] = list(res.get("carry_lines") or ()) + got["lines"]
             return res
 
+        def _written(res):
+            draw("done", res, include_flagged)
+            self._transfer_applied(source_dir, target_dir, res, source_label, then)
+
         self._transfer_worker(
             _apply,
-            lambda res: self._transfer_applied(source_dir, target_dir, res,
-                                               source_label, then),
+            _written,
             "Couldn't write the transferred mods",
             status="Transfer mods: copying your mods into the new extract…")
 
@@ -5636,7 +5694,7 @@ class App:
         *gate*): what can't be carried, the modes checked by shot name.
         *projects* maps each job's workspace to its project; *builds* each
         workspace to whether its card is built (PAD-2209: or the project only)."""
-        from .core import game_update, mod_port, mod_transfer
+        from .core import game_update, mod_port, mod_transfer, transfer_groups
         mfr = self._current_mfr
 
         def gate(ws, plan, own=None):
@@ -5665,7 +5723,21 @@ class App:
 
             def post(ws2):
                 return game_update.carry_modes(project, ws2, carry, log=lambda t, l="info":
-                                               self.msg_queue.put(LogMsg(t, l)))
+                                               self.msg_queue.put(LogMsg(t, l)), told=post.told)
+            # PAD-2476: what the page draws of the modes, set right by the copy's own report
+            if blocked:
+                left = [{"name": spec.name, "why": transfer_groups.NO_MODES} for _slug, spec in list_modes(project)[0]]
+            else:
+                left = [dict(zip(("name", "why"), t.replace("Mode ", "", 1).split(": ", 1))) for t in modes_left]
+            post.modes = {"carried": len(carry), "left": left}
+            post.not_built = {"carried": 0, "left": left + [
+                {"name": slug, "why": "nothing else had a place on this card, so it was skipped"} for slug in carry]}
+
+            def told(report):
+                skipped = report.of("skipped")
+                post.modes = {"carried": len(report.modes) - len(skipped),
+                              "left": left + [{"name": m.name, "why": m.words} for m in skipped]}
+            post.told = told
 
             report = game_update.carry_report(
                 plan, mod_transfer.plan_detail_lines(plan), modes_line, blocked, new_label,
@@ -6209,8 +6281,9 @@ class App:
         *post(ws)*, run after the transfer is applied (the update's modes)
         and returning words for the summary; *after(results)* runs on the UI
         thread once the chain is done."""
-        from .core import mod_port, mod_transfer
+        from .core import mod_port, mod_transfer, transfer_groups
 
+        _show_trip(self, {"route": "port", "stage": "clear"}, from_worker=True)
         log_cb, progress_cb, extract, run_sub = self._port_sub_runner()
         step_done = run_sub.step_done
         phase_cb = lambda i: None
@@ -6234,14 +6307,36 @@ class App:
                                          version_file.identify(self._current_mfr, raw, ws)["version"])
             for level, line in mod_transfer.plan_detail_lines(plan) + (own["lines"] if own else []):
                 log_cb(line, level)
+            tid, drawn = transfer_groups.new_id(), {}
+            job = by_ws.get(ws) or {}
+            ends = (_trip_side(src), _trip_side(ws, os.path.basename(job.get("raw") or "")))
+
+            def draw(stage, res=None, modes=None):
+                drawn["stage"] = stage
+                _show_trip(self, transfer_groups.trip(tid, "port", stage, *ends, plan, res, target=ws, modes=modes),
+                           from_worker=True)
+            draw("ready", modes=transfer_groups.modes_of(own))
+            try:
+                return carry_over(ws, src, layout, own, plan, draw)
+            except BaseException:
+                if drawn["stage"] != "done":            # stopped or failed: nothing went over
+                    _show_trip(self, {"id": tid, "stage": "gone"}, from_worker=True)
+                raise
+
+        def carry_over(ws, src, layout, own, plan, draw):
             totals = plan["totals"]
             post = None
             if gate is not None:
                 post = gate(ws, plan) if own is None else gate(ws, plan, own)
+            modes = transfer_groups.modes_of(own) if own is not None else getattr(post, "modes", None)
+            if modes:
+                draw("ready", modes=modes)
             if own is not None:
                 if totals["transfer"] == 0 and own["state"] not in ("carry", "same"):
+                    draw("done", modes=modes)
                     raise mod_port.PortSkip("none of the project's changes have a place in the new version")
             elif totals["transfer"] == 0:
+                draw("done", modes=getattr(post, "not_built", None))
                 raise mod_port.PortSkip(
                     "none of the project's mods have a matching slot or "
                     "text on this card")
@@ -6253,8 +6348,10 @@ class App:
             if own is None:
                 res = mod_transfer.apply_transfer(src, ws, plan, include_flagged=False)
             else:
+                from .core import version_modes
                 res = mod_transfer.apply_transfer(src, ws, plan, include_flagged=False, layout=layout)
                 got = version_modes.carry(own)
+                modes = transfer_groups.modes_of(own, got["moved"])
                 if own["state"] == "carry":
                     for level, line in got["lines"]:
                         log_cb(line, level)
@@ -6263,6 +6360,7 @@ class App:
             for level, line in res.get("carry_lines") or ():
                 log_cb(line, level)
             more = post(ws) if callable(post) else ""
+            draw("done", res, modes=modes if own is not None else getattr(post, "modes", None))
             return ("%d audio, %d video, %d image, %d text transferred%s%s%s%s"
                     % (res["audio"], res["video"], res["image"],
                        res["text"], mod_transfer.carried_words(res),

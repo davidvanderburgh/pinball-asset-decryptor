@@ -205,14 +205,16 @@ def modes_check(project, workspace):
     return carry + list(codes), left
 
 
-def carry_modes(project, workspace, slugs, log=None):
+def carry_modes(project, workspace, slugs, log=None, told=None):
     """Copy the modes *slugs* (:func:`modes_check`'s *carry*) of *project* into the new build's *workspace*
     (``mode_project.copy_modes``: whole folders, saved for the new title). -> the report's summary ('' when
-    there is nothing to carry)."""
+    there is nothing to carry). *told* is given copy_modes' whole report."""
     if not slugs:
         return ""
     from ..plugins.stern import mode_project as MP
     report = MP.copy_modes(project, workspace, slugs=slugs)
+    if told:
+        told(report)
     if log:
         for line in report.lines():
             log("Modes: " + line, "info")

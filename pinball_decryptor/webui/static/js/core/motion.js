@@ -45,6 +45,28 @@ export function dur(token) {
   return still() ? 0 : toMs(getComputedStyle(document.documentElement).getPropertyValue(token));
 }
 
+// ---------------------------------------------------------------- details that fold
+// Opens or closes a <details> with a height move (PAD-2476).  body is the one element under its summary, and must clip.  Asked
+// again half way it turns round from where it is.
+const folds = new WeakMap();   // details -> its running move
+export function foldTo(details, body, open) {
+  const ms = body && body.animate ? dur("--dur") : 0;
+  const was = folds.get(details);
+  const from = was ? body.offsetHeight : open ? 0 : body && body.offsetHeight;
+  if (was) { was.cancel(); folds.delete(details); }
+  if (!ms) { details.open = open; return; }
+  details.open = true;
+  const full = body.offsetHeight;
+  const move = body.animate([{ height: from + "px", opacity: full ? from / full : 0 },
+    { height: (open ? full : 0) + "px", opacity: open ? 1 : 0 }], { duration: ms, easing: EASE_OUT, fill: "forwards" });
+  folds.set(details, move);
+  move.onfinish = () => {
+    folds.delete(details);
+    if (!open) details.open = false;
+    move.cancel();
+  };
+}
+
 // ---------------------------------------------------------------- pages
 // A page that was just switched to: fades in and rises 6 px.  No transform stays behind (it would move the dialogs and
 // menus the page places itself).

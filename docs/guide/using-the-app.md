@@ -986,6 +986,11 @@ log says so. A sound or picture that only has a number goes by its content,
 so it never lands on a different sound. Modes move when the app knows the
 new version; otherwise they stay in the old project and the log says so.
 
+The page then draws what happened: each kind of change (sounds, videos,
+pictures, text and so on) crosses from your project to the new version with
+how many went over. The ones that can't go stay on the left, marked. Click
+a kind to see which they are and why.
+
 **What's new in this version?** extracts the card (once: Port + build
 reuses that extract) and lists the videos, sounds, pictures and on-screen
 text the new version adds, changes and drops against your project's
@@ -1007,6 +1012,8 @@ an old extract onto a fresh one, one step at a time.
 | A stock extract to compare against | Optional. Keeps the factory's own changes from passing as yours. The same version as your old extract is best. |
 | The new card image | What the build goes onto. |
 
+- **The page draws the result** like Port + build does: what moved to the
+  new version, and what stays behind and why.
 - **Sounds are matched by content**, so a replacement follows its sound
   even if its number moved. Its music modes and random clips go with it.
 - **Pictures and videos** are matched by their on-card identity, so they

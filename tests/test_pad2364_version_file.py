@@ -95,4 +95,4 @@ def test_which_files_are_patches(tmp_path):
 @pytest.mark.parametrize("text,ver", [("Metallica (V1.64)", "1.64"), ("GOT_LE-1_37", "1.37"), ("TBL-v1.15", "1.15"),
                                       ("winchester", ""), ("lov-gamecode_25.08.27", "25.08.27")])
 def test_the_version_in_a_name(text, ver):
-    assert VF._dotted(text) == ver
+    assert VF.said_in(text) == ver

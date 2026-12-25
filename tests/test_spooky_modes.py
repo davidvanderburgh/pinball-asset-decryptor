@@ -74,7 +74,7 @@ def test_every_key_the_checker_takes_is_one_the_runtime_reads(mk):
     refused = mk.keys_not_here({"engine": "unity"})
     assert set(mk.KEYS) - {"name", "title"} - refused <= read, set(mk.KEYS) - read - refused
     # and every other JJP key is refused by name
-    assert "code" in mk.JJP_ONLY and "game_modes" in mk.JJP_ONLY and "points" not in mk.JJP_ONLY
+    assert "code" in mk.JJP_ONLY and "game_modes" not in mk.JJP_ONLY and "points" not in mk.JJP_ONLY
     assert "lamps" not in mk.JJP_ONLY and "multiball" not in mk.JJP_ONLY and "start_on" not in mk.JJP_ONLY
 
 

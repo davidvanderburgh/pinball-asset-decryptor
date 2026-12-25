@@ -1141,6 +1141,11 @@ class Player(object):
         """Whether any mode has a When the game starts one of its modes script."""
         return any(h[0] == "place" for m in self.modes for h, _b in m["blocks"].scripts)
 
+    def takes_place(self, name):
+        """PAD-2487: whether a script takes the place of the game's *name* (lower case)."""
+        return any(h[0] == "place" and (m["blocks"].name_of("bgm", h[1]) or "").lower() == name
+                   for m in self.modes if not m["running"] for h, _b in m["blocks"].scripts)
+
     def place(self, mode, add):
         """The game is adding one of its modes (game.modes.add(mode)); add is the queue's own add.
         The scripts that take its place run first: True when the game's mode is held off."""

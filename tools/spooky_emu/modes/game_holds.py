@@ -1,0 +1,129 @@
+"""game_holds.py - PAD-2487: which of a game's own modes and multiballs a custom mode holds off while it runs.
+
+One table for every maker whose games are not JJP or Stern (those have their own: jjpmodes.c, stern/mode_project.py).
+A title in HOLDS has a runtime that keeps these from STARTING while one of our modes runs with ``game_modes = hold``
+(what a mode does when it says nothing); a title that is not in it cannot, and :func:`why_not` says why.
+
+The names are the ones the game's own code has (its port report's game_modes), because the runtime meets them there.
+Left out on purpose: whatever runs all game long (base, bonus, skill shot, lane and ramp logic, the qualifying rules)
+and the game's own plumbing: refusing one of those would break the game, not hold off a mode.
+
+``hold_multiballs = no`` lets the "multiballs" through, ``allow_game_modes`` lets names of either list through.
+mkspkmodes.title_cfg_text writes both lists into the staged title.cfg (held_game, held_modes, held_multiballs).
+"""
+
+#: the game's key (port["game"]) -> its lists, in the order the game's own files have them
+HOLDS = {
+    "bbq": {
+        "multiballs": ("MainMultiball", "SideDishMultiball", "MeatComaMultiball", "FireworkFrenzy"),
+        "modes": ("BbqModeBumpers", "BbqModeCustom", "BbqModeLanes", "BbqModeOrbits", "BbqModeRamps", "BbqModeSaucers",
+                  "BbqModeShotSequence", "BbqModeStopNScore", "BbqModeTargets", "BbqWizardBarryFinal"),
+    },
+    # SecretMissions is only kept from starting: once open it goes on over balls beside everything else
+    "houdini": {
+        "multiballs": ("Seance", "TrunkMultiball", "StraitJacket"),
+        "modes": ("BulletCatch", "CardKing", "Elephant", "Handcuff", "Metamorph", "MilkcanEscape", "Needles",
+                  "WalkThroughWalls", "WaterTorture", "JailEscape", "JailEscapeWizard", "SecretMissions",
+                  "SecretMissionWizard", "MasterMagician", "EscapeDeath", "ReturnFromBeyond", "MovieWizard",
+                  "FilmBeyond", "FilmGrim", "FilmHaldane", "FilmMasterMystery", "FilmTerror"),
+    },
+    # not TankBattles, NeutronBomb and MissileStrike: they run all game long beside everything else
+    "galactic_tank_force": {
+        "multiballs": ("AirStrikeMultiball", "CowABongo", "IceCreamSocial"),
+        "modes": ("MissionBerries", "MissionFudge", "MissionIceCream", "MissionSprinkles", "MissionUdderMadness",
+                  "MissionWalnuts", "Meltdown", "TankZulu", "Lab"),
+    },
+    "hot_wheels": {
+        "multiballs": ("CarChaos", "LoopMultiball", "TrackMultiball", "LegendMultiball", "VictoryLapMultiball",
+                       "Redline", "MultiballAddBall"),
+        "modes": ("CobraBattle", "DravenBattle", "GorillaBattle", "Trex", "Triceratops", "MysteryAwards"),
+    },
+    # not LastCall, ReEntry, TentSelector and SteinController: the end of a game, and the parts that pick a mode
+    "oktoberfest": {
+        "multiballs": ("BeerBarrelMultiball", "RollerCoasterMultiball", "SteinSlinging", "DuckDerby", "Juggling",
+                       "FlipperMeister"),
+        "modes": ("BumperCars", "CalorieComa", "Chugging", "DuckHunt", "FudFrenzy", "Looper", "RingToss",
+                  "RockinExpress", "Rotor", "SkySlide", "SteinRace", "TapIt", "TargetShooting", "Uber",
+                  "OktoberfestMystery"),
+    },
+}
+
+#: the three settings (JJP's keys and words)
+KEYS = ("game_modes", "hold_multiballs", "allow_game_modes")
+POLICIES = ("hold", "end", "ignore")
+
+#: why a title of an engine (or one title) is not in HOLDS
+WHY_ENGINE = {}
+WHY_GAME = {}
+WHY = "this version of the app does not know where its game starts its own modes"
+
+
+def key(name):
+    """A game mode's name, however its case and spaces were written."""
+    return "_".join((name or "").lower().split())
+
+
+def table(port):
+    """{"multiballs": (...), "modes": (...)} of *port*'s game, or None when its runtime cannot hold them off."""
+    return HOLDS.get((port or {}).get("game") or "")
+
+
+def offered(port):
+    return table(port) is not None
+
+
+def why_not(port):
+    """Why *port*'s game cannot, or None when it can."""
+    if offered(port):
+        return None
+    p = port or {}
+    return WHY_GAME.get(p.get("game")) or WHY_ENGINE.get(p.get("engine")) or WHY
+
+
+def names(port):
+    """Every name of the title, multiballs first."""
+    t = table(port) or {}
+    return tuple(t.get("multiballs", ())) + tuple(t.get("modes", ()))
+
+
+def split(value, port):
+    """allow_game_modes as names.  A comma goes between names that have spaces in them; plain names may have
+    either, as on JJP."""
+    v = value or ""
+    if "," in v or any(" " in n for n in names(port)):
+        parts = [" ".join(p.split()) for p in v.split(",")]
+    else:
+        parts = v.split()
+    return [p for p in parts if p]
+
+
+def problem(kind, value, port):
+    """What is wrong with a game_modes (kind "hold_policy") or allow_game_modes ("held_names") value, or None."""
+    v = (value or "").strip()
+    title = (port or {}).get("title", "this game")
+    if kind == "hold_policy":
+        if v.lower() == "pause":
+            return ("must be hold, end or ignore on %s: pause freezes a running game mode, and only Jersey Jack "
+                    "games have a way to do that" % title)
+        return None if v.lower() in POLICIES else "must be hold, end or ignore"
+    got = split(v, port)
+    if not got:
+        return "must name the game's modes to let through"
+    if port is None or not offered(port):
+        return None
+    known = set(key(n) for n in names(port))
+    bad = [n for n in got if key(n) not in known]
+    if bad:
+        return "not a mode %s holds off: %s%s" % (
+            title, ", ".join(bad), " (put a comma between two names)" if any(" " in n for n in names(port)) else "")
+    return None
+
+
+def cfg_lines(port):
+    """The staged title.cfg's lines: the names, with commas between."""
+    t = table(port)
+    if not t:
+        return []
+    return ["held_game = %s" % port["game"],
+            "held_modes = %s" % ", ".join(t.get("modes", ())),
+            "held_multiballs = %s" % ", ".join(t.get("multiballs", ()))]

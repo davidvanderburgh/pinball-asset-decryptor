@@ -71,7 +71,10 @@ PAD-2148, what a Stern Spike 2 card has, on this one:
 PAD-2408, SPEED. A build copies only the blocks the cards use, still encrypted
 (core/used_copy.py), and hashes what it writes as it goes. On a Windows drive a
 build, and an update that writes a lot, work on a Linux-side copy that replaces
-the card at the end. /data (p3) and /connectivity (p5) are the machine's own: an
+the card at the end. PAD-2458: the finished card is read back there, and what is then written to the
+Windows drive is on record beside it (<card>.pad-check.json), so `verify` reads those blocks back and not
+every file through the encryption. A card changed since, or without that file, is checked file by file.
+/data (p3) and /connectivity (p5) are the machine's own: an
 update never writes them. A release that lays its partitions out differently
 needs a fresh card.
 
@@ -869,6 +872,31 @@ def release_leftovers(image, others=True):
             _detach("/dev/" + loop, image)
 
 
+def _loop_node():
+    """The /dev node of the loop device Linux offers next, made if it is missing. A node can be lost while
+    the kernel keeps the device; it is then offered, and refused, for ever (seen in WSL, PAD-2458)."""
+    with contextlib.suppress(OSError, Refused, ValueError):
+        dev = _run(["losetup", "-f"])
+        if re.fullmatch(r"/dev/loop\d+", dev) and not os.path.exists(dev):
+            with open("/sys/block/%s/dev" % os.path.basename(dev)) as f:
+                major, minor = map(int, f.read().split(":"))
+            os.mknod(dev, stat.S_IFBLK | 0o660, os.makedev(major, minor))
+
+
+def _free_loop(args, image, wait=10.0):
+    """``losetup -f`` with *args*: the loop device's name. Asked again for *wait* seconds when the
+    device it was offered went to another run, or has no node."""
+    end = time.monotonic() + wait
+    while True:
+        try:
+            return _run(["losetup", "-f", "--show"] + args)
+        except Refused as e:
+            if "failed to set up loop device" not in str(e) or not os.path.exists(image) or time.monotonic() > end:
+                raise
+        _loop_node()
+        time.sleep(0.05)
+
+
 @contextlib.contextmanager
 def games_mounted(card, image, writable, mnt):
     """*image*'s games partition (laid out as *card*'s) mapped through dm-crypt
@@ -884,8 +912,8 @@ def games_mounted(card, image, writable, mnt):
     loop = dm = None
     mounted = False
     try:
-        loop = _run(["losetup", "-f", "--show"] + ([] if writable else ["-r"]) +
-                    ["-o", str(card.part_offset), "--sizelimit", str(card.part_bytes), image])
+        loop = _free_loop(([] if writable else ["-r"]) +
+                          ["-o", str(card.part_offset), "--sizelimit", str(card.part_bytes), image], image)
         length = (card.part_bytes - card.segment_offset) // SECTOR
         dm = dmcrypt.open_crypt(name, loop, card.segment_offset // SECTOR, length, card.key,
                                 readonly=not writable)
@@ -995,9 +1023,16 @@ def _bytes_of(pieces):
     return sum(n for _o, n in pieces)
 
 
-def _copy_image_file(src, dst, pieces, stage="copying image 0's card"):
-    """*pieces* (:func:`used_pieces`) of card file *src* into a new file *dst* of the same size, metered.
-    What is left out is a hole where the filesystem allows one."""
+#: pieces of a card on their way at once, each read, hashed and written by one thread. Every trip to a
+#: Windows drive is a round trip (9p), so one at a time is most of a build (PAD-2458)
+COPIERS = 8
+
+
+def _copy_image_file(src, dst, pieces, stage="copying image 0's card", sync=False):
+    """*pieces* (:func:`used_pieces`) of card file *src* into a new file *dst* of the same size, metered ->
+    ``[[offset, length, sha256]]`` of them, the sha256 None for one that is all zeros. Those are not
+    written: like what is left out, they are holes where the filesystem allows one. *sync*: *dst* is on
+    its disk when this returns."""
     total = os.path.getsize(src)
     PROGRESS.step(stage)
     with contextlib.suppress(FileNotFoundError):
@@ -1007,14 +1042,178 @@ def _copy_image_file(src, dst, pieces, stage="copying image 0's card"):
         raise Refused("%s has %s free; the card needs %s" % (os.path.dirname(os.path.abspath(dst)), _gb(free),
                                                             _gb(_bytes_of(pieces))))
     sparse = _windows_sparse_file(dst, total)
-    uc = _used_copy()
-    with open(src, "rb") as fi, open(dst, "r+b" if sparse else "wb") as fo:
+    with open(src, "rb", buffering=0) as fi, open(dst, "r+b" if sparse else "wb", buffering=0) as fo:
         fo.truncate(total)
+        read, write, threads = _at_offsets(fi, fo)
 
-        def write(off, data):
-            fo.seek(off)
-            fo.write(data)
-        uc.run_pass(uc.reads(fi), pieces, write=write, moved=PROGRESS.add, digests=False)
+        def one(piece):
+            off, n = piece
+            data = _read_piece(read, off, n)
+            digest = None
+            if data != bytes(n):
+                digest = hashlib.sha256(data).hexdigest()
+                view = memoryview(data)
+                while view:
+                    done = write(off + n - len(view), view)
+                    view = view[done:]
+            _moved(n)
+            return [off, n, digest]
+        out = _each(one, pieces, threads)
+        if sync:
+            os.fsync(fo.fileno())
+    return out
+
+
+def _at_offsets(fi, fo=None):
+    """``(read(offset, n), write(offset, data), threads)`` on open files; one thread where the system
+    cannot read and write at an offset (the tests' Windows)."""
+    if hasattr(os, "pread"):
+        return (lambda off, n: os.pread(fi.fileno(), n, off),
+                lambda off, data: os.pwrite(fo.fileno(), data, off), COPIERS)
+
+    def read(off, n):
+        fi.seek(off)
+        return fi.read(n)
+
+    def write(off, data):
+        fo.seek(off)
+        return fo.write(data)
+    return read, write, 1
+
+
+def _read_piece(read, off, n):
+    """*n* bytes at *off*, however short the single reads come; the end of the file is an error."""
+    parts, got = [], 0
+    while got < n:
+        b = read(off + got, n - got)
+        if not b:
+            raise EOFError("the card ends at byte %d, inside what was to be read" % (off + got))
+        parts.append(b)
+        got += len(b)
+    return parts[0] if len(parts) == 1 else b"".join(parts)
+
+
+#: a test's way in: every path is treated as one on a Windows drive
+AS_WINDOWS = False
+
+
+def _on_windows(path):
+    return AS_WINDOWS or bool(re.match(r"^/mnt/[a-z]/", path))
+
+
+def games_pieces(card, keyfile):
+    """The used pieces of *card*'s games partition: all a copy needs for :func:`games_mounted`."""
+    at, end = card.part_offset, card.part_offset + card.part_bytes
+    got = [(max(o, at), min(o + n, end)) for o, n in used_pieces(card.path, _key_source(keyfile, card.path))]
+    return [(o, e - o) for o, e in got if e > o]
+
+
+def staging(cards, keyfile, wd, need):
+    """PAD-2458: ``{path: pieces}`` of the *cards* on a Windows drive to copy into *wd* before their games
+    are read: reading file by file through a mount over 9p goes at a third of the speed. Empty when *wd*
+    has no room for the largest beside the *need* bytes of the card itself."""
+    out = {c.path: games_pieces(c, keyfile) for c in cards if _on_windows(c.path)}
+    room = shutil.disk_usage(wd).free - need - (1 << 30)
+    return out if out and max(map(_bytes_of, out.values())) <= room else {}
+
+
+@contextlib.contextmanager
+def source_mounted(c, i, staged, part, mnt):
+    """Image *i*'s games (:class:`Card` *c*) mounted read-only, from a copy beside *part* when *staged*
+    (:func:`staging`) has it; the copy is gone afterwards."""
+    pieces = staged.get(c.path)
+    here = part + ".src"
+    try:
+        if pieces:
+            release_leftovers(here)
+            try:
+                _copy_image_file(c.path, here, pieces, "reading image %d's card" % i)
+            except Refused:                      # the room went to something else meanwhile
+                pieces = None
+        if not pieces:
+            with contextlib.suppress(OSError):
+                os.unlink(here)
+        with games_mounted(c, here if pieces else c.path, False, mnt) as m:
+            yield m
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(here)
+
+
+# ============================================================================== PAD-2458: the record of a written card
+#: beside a card copied to a Windows drive: the sha256 of every piece written, as it was read off the
+#: finished card. `verify` reads those pieces back instead of every file through the encryption.
+CHECK_SUFFIX = ".pad-check.json"
+CHECK_FORMAT = 1
+
+
+def _check_stamp(path):
+    st = os.stat(path)
+    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns}
+
+
+def drop_check(path):
+    """Before card *path* is written: what the record says of it is over."""
+    with contextlib.suppress(OSError):
+        os.unlink(path + CHECK_SUFFIX)
+
+
+def write_check(path, build_id, copied, areas):
+    """The record of card *path*, in place under its final name. *copied*: :func:`_copy_image_file`'s;
+    of the pieces that are all zeros only those of the system *areas* are kept."""
+    spans = [(o, o + n) for v in areas.values() for o, n in v]
+    pieces = [[o, n, d or hashlib.sha256(bytes(n)).hexdigest()] for o, n, d in copied
+              if d or any(o < e and s < o + n for s, e in spans)]
+    try:
+        doc = dict(_check_stamp(path), format=CHECK_FORMAT, build_id=build_id, pieces=pieces)
+        with open(path + CHECK_SUFFIX, "w", encoding="utf-8") as f:
+            json.dump(doc, f, separators=(",", ":"))
+    except OSError as e:
+        drop_check(path)
+        say("no record of the written card (%s): its check reads every file" % e)
+
+
+def good_check(path, build):
+    """The pieces on record for card *path*, or None: no record, another build's (*build*: the card's
+    build.json), or the card file has changed since."""
+    doc = _load_json(path + CHECK_SUFFIX)
+    try:
+        if doc["format"] == CHECK_FORMAT and doc["build_id"] and doc["build_id"] == build.get("build_id") \
+                and all(doc[k] == v for k, v in _check_stamp(path).items()):
+            return [(int(o), int(n), str(d)) for o, n, d in doc["pieces"]] or None
+    except (KeyError, TypeError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def pieces_wrong(path, pieces):
+    """How many of *pieces* (:func:`good_check`) card *path* does not hold as they were written."""
+    with open(path, "rb", buffering=0) as f:
+        read, _write, threads = _at_offsets(f)
+
+        def one(piece):
+            off, n, want = piece
+            try:
+                got = hashlib.sha256(_read_piece(read, off, n)).hexdigest()
+            except (OSError, EOFError):          # it does not read at all
+                got = None
+            _moved(n)
+            return got != want
+        return sum(_each(one, pieces, threads))
+
+
+def reads_back(card, part, tmp, trees, system):
+    """What finished card *part* (still on the Linux side) holds otherwise than *trees* and *system* have
+    it, through its own filesystem: ``[name]``. After this a digest of its blocks vouches for its files."""
+    PROGRESS.step("checking the finished card")
+    drop_cache(part)
+    bad = []
+    with games_mounted(card, part, False, os.path.join(tmp, "back")) as m:
+        for d, want in trees.items():
+            if _tree_wrong(want, hash_tree(os.path.join(m, PAD, d), _moved)):
+                bad.append(d)
+    got = system_digests(part, {k: [(o, n) for o, n, _d in v] for k, v in system.items()})
+    return bad + [k for k in system if got[k] != [list(x) for x in system[k]]]
 
 
 def drop_cache(path):
@@ -1083,9 +1282,9 @@ def _entries(d):
     return out
 
 
-def _each(work, items):
-    """*work* over *items* on :data:`READERS` threads; the first error ends the rest."""
-    with concurrent.futures.ThreadPoolExecutor(READERS) as pool:
+def _each(work, items, threads=None):
+    """*work* over *items* on *threads* (:data:`READERS`) threads; the first error ends the rest."""
+    with concurrent.futures.ThreadPoolExecutor(threads or READERS) as pool:
         jobs = [pool.submit(work, x) for x in items]
         try:
             return [j.result() for j in jobs]
@@ -1522,15 +1721,17 @@ def build_card(a):
     # a loop device, and one over a file on a Windows drive (/mnt/<drive>, 9p)
     # is the one place this tool must never put one (the JJP builder's rule).
     # A Windows --out is built in --workdir and copied there once finished.
-    on_windows = bool(re.match(r"^/mnt/[a-z]/", out))
+    on_windows = _on_windows(out)
     if on_windows:
         wd = _work_dir(a.workdir, need + (1 << 30))
         part = os.path.join(wd, os.path.basename(out) + ".part")
     else:
-        part = out + ".part"
+        wd, part = os.path.dirname(out), out + ".part"
     areas = system_pieces(cards[0].path, pieces)
-    PROGRESS.start(_bytes_of(pieces) + sum(map(_bytes_of, areas.values())) + cards[0].used + work
-                   + (need if on_windows else 0), "building")
+    staged = staging(cards[1:], a.keyfile, wd, need)
+    held = sum(map(_bytes_of, areas.values())) + cards[0].used + work      # read once more to know it is right
+    PROGRESS.start(_bytes_of(pieces) + sum(map(_bytes_of, staged.values())) + held
+                   + (need + held if on_windows else 0), "building")
     t0 = time.time()
     say("copying %s (%s of %s in use) to %s" % (os.path.basename(cards[0].path), _gb(_bytes_of(pieces)),
                                                _gb(cards[0].size), part))
@@ -1557,8 +1758,8 @@ def build_card(a):
             for i, c in enumerate(cards[1:], 1):
                 dst = os.path.join(mo, PAD, "img%d" % i)
                 os.makedirs(dst)
-                PROGRESS.step("copying image %d's games" % i)
-                with games_mounted(c, c.path, False, os.path.join(tmp, "src%d" % i)) as ms:
+                with source_mounted(c, i, staged, part, os.path.join(tmp, "src%d" % i)) as ms:
+                    PROGRESS.step("copying image %d's games" % i)
                     say("image %d: copying %s's games tree (%s)" % (i, c.iid, _gb(c.used)))
                     trees["img%d" % i] = copy_tree(ms, dst, _moved)
                     want, got = dir_manifest(ms), dir_manifest(dst)
@@ -1576,8 +1777,13 @@ def build_card(a):
             _link_top(mo)
             say("/games/game -> %s: the menu runs first at every power-up" % TOP_LINKS["game"])
         if on_windows:
+            wrong = reads_back(cards[0], part, tmp, trees, system)
+            if wrong:
+                raise Refused("the finished card does not read back as it was written (%s): check the disk "
+                              "%s is on, then build again" % (", ".join(wrong), wd))
             say("copying the finished card to %s" % out)
-            _copy_image_file(part, out + ".part", used_pieces(part, ks), "copying the finished card")
+            copied = _copy_image_file(part, out + ".part", used_pieces(part, ks), "copying the finished card",
+                                      sync=True)
             os.unlink(part)
             part = out + ".part"
     except BaseException:
@@ -1586,7 +1792,10 @@ def build_card(a):
         raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    drop_check(out)
     os.replace(part, out)
+    if on_windows:
+        write_check(out, build_id, copied, areas)
     with open(out + ".pad-build.json", "w", encoding="utf-8") as f:
         json.dump({"build_id": build_id, "tool": TOOL, "multiboot": True,
                    "images": [os.path.basename(c.path) for c in cards]}, f, indent=1)
@@ -1657,7 +1866,7 @@ def testcard_card(a):
            "build_id": build_id, "testcard": True,
            "images": [{"dir": "img0", "card": os.path.basename(card.path), "title": card.title,
                        "version": card.version, "bytes": card.used}]}
-    on_windows = bool(re.match(r"^/mnt/[a-z]/", out))
+    on_windows = _on_windows(out)
     if on_windows:
         wd = _work_dir(a.workdir, whole + (1 << 30))
         part = os.path.join(wd, os.path.basename(out) + ".part")
@@ -1692,9 +1901,10 @@ def testcard_card(a):
         shutil.rmtree(tmp, ignore_errors=True)
     if on_windows:
         say("copying the finished card to %s" % out)
-        _copy_image_file(part, out + ".part", used_pieces(part, ks), "copying the finished card")
+        _copy_image_file(part, out + ".part", used_pieces(part, ks), "copying the finished card", sync=True)
         os.unlink(part)
         part = out + ".part"
+    drop_check(out)
     os.replace(part, out)
     with open(out + ".pad-build.json", "w", encoding="utf-8") as f:
         json.dump({"build_id": build_id, "tool": TOOL, "testcard": True,
@@ -1714,6 +1924,7 @@ def inject_card(a):
     _need_root()
     check_selector_dir(a.selector_dir)
     card = Card(a.card, a.keyfile)
+    drop_check(card.path)
     tmp = tempfile.mkdtemp(prefix="pad_s3inject_", dir="/var/tmp")
     try:
         with games_mounted(card, card.path, True, os.path.join(tmp, "card")) as m:
@@ -1818,7 +2029,22 @@ def verify_card(a):
                 with open(os.path.join(pad, HASHES), "rb") as f:
                     hashed = f.read()
             trees, system = good_hashes(hashed, build)
-            if trees:
+            # PAD-2458: a card as this PC wrote it is held to the digests of what was written. They were
+            # taken off a card whose files had just been read back against hashes.json, so they vouch for
+            # the files too; one that differs is looked for file by file below.
+            quick = good_check(card.path, build)
+            if quick:
+                PROGRESS.start(_bytes_of((o, n) for o, n, _d in quick), "checking")
+                off = pieces_wrong(card.path, quick)
+                print("contents: %s read back, %s" % (
+                    _gb(_bytes_of((o, n) for o, n, _d in quick)), "all as it was written" if not off
+                    else "%d of %d parts DIFFER from what was written" % (off, len(quick))))
+                if off:
+                    bad.append("contents")
+                    quick = None
+            if quick:
+                system = {}
+            elif trees:
                 PROGRESS.start(card.used + sum(x[1] for v in system.values() for x in v), "checking")
             print("images: %s" % " ".join(dirs))
             if build.get("updating"):
@@ -1891,7 +2117,9 @@ def verify_card(a):
                         line += " %r" % diff
                         bad.append(d + " tree")
                 print(line)
-                if d in trees and os.path.isdir(tree):
+                if quick:
+                    pass
+                elif d in trees and os.path.isdir(tree):
                     PROGRESS.step("checking image %d's games" % i)
                     wrong = _tree_wrong(trees[d], hash_tree(tree, _moved))
                     print("contents %d %s: %s" % (i, d, "%d files read back, all as they were written" % files
@@ -1901,7 +2129,7 @@ def verify_card(a):
                         bad.append(d + " contents")
                 elif trees:
                     print("contents %d %s: not on record" % (i, d))
-            if not trees:
+            if not trees and not quick and "contents" not in bad:
                 print("contents: not checked (this card was written before PAD kept a record of them; "
                       "a card built now has one)")
         for name, was in sorted(system.items()):
@@ -2479,6 +2707,7 @@ def update_card(a):
         release_leftovers(a.card)
         if needs_replay(a.card, a.keyfile):
             say("the card was not put away cleanly: letting its games partition repair itself")
+            drop_check(os.path.abspath(a.card))
             tmp = tempfile.mkdtemp(prefix="pad_s3replay_", dir="/var/tmp")
             try:
                 with games_mounted(Card(a.card, a.keyfile), a.card, True, os.path.join(tmp, "card")):
@@ -2536,7 +2765,7 @@ def update_card(a):
     conf = with_edition(conf, edition)
     t0 = time.time()
     big = u["size"] > (256 << 20) or u["system"]
-    on_windows = bool(re.match(r"^/mnt/[a-z]/", card.path))
+    on_windows = _on_windows(card.path)
     # THE LOOP DEVICE STAYS ON THE LINUX SIDE for anything big (build's rule): a card on a
     # Windows drive that takes more than the menu is updated in a Linux copy, copied back. The
     # card on the drive is whole, old or new, at every moment.
@@ -2545,10 +2774,16 @@ def update_card(a):
     pieces = used_pieces(card.path, ks) if on_windows and big else []
     areas = system_pieces(cards[0].path, used_pieces(cards[0].path, _key_source(a.keyfile, cards[0].path))) \
         if u["system"] else {}
-    PROGRESS.start(u["size"] + 2 * _bytes_of(pieces) + (u["size"] if pieces else 0)
-                   + 2 * sum(map(_bytes_of, areas.values())), "updating")
+    staged = {}
     if pieces:
-        wd = _work_dir(a.workdir, _bytes_of(pieces) + u["size"] + (1 << 30))
+        need = _bytes_of(pieces) + u["size"]
+        wd = _work_dir(a.workdir, need + (1 << 30))
+        staged = staging([cards[x["index"]] for x in u["acts"] if x["base"] is None], a.keyfile, wd, need)
+    else:
+        drop_check(card.path)                    # written where it is
+    PROGRESS.start(u["size"] + sum(map(_bytes_of, staged.values())) + 2 * sum(map(_bytes_of, areas.values()))
+                   + (2 * _bytes_of(pieces) + u["size"] + sum(c.used for c in cards) if pieces else 0), "updating")
+    if pieces:
         work = os.path.join(wd, os.path.basename(card.path) + ".update")
         say("the card is on a Windows drive: updating a copy in %s" % wd)
         release_leftovers(work)
@@ -2613,7 +2848,7 @@ def update_card(a):
                     store.add(os.path.join(pad, x["dir"]))
             for x in todo:
                 i, c, dst = x["index"], cards[x["index"]], os.path.join(pad, x["dir"])
-                with games_mounted(c, c.path, False, os.path.join(tmp, "src%d" % i)) as ms:
+                with source_mounted(c, i, staged, work, os.path.join(tmp, "src%d" % i)) as ms:
                     want = dir_manifest(ms)
                     if x["base"] is None:
                         os.makedirs(dst, exist_ok=True)
@@ -2658,9 +2893,14 @@ def update_card(a):
             _write_build(m, doc)
             _step("done")
         if work != card.path:
+            wrong = reads_back(card, work, tmp, trees, system)
             say("copying the updated card back to %s" % card.path)
-            _copy_image_file(work, card.path + ".part", used_pieces(work, ks), "copying the card back")
+            copied = _copy_image_file(work, card.path + ".part", used_pieces(work, ks), "copying the card back",
+                                      sync=True)
+            drop_check(card.path)
             os.replace(card.path + ".part", card.path)
+            if not wrong:                        # else the check reads every file, and names what is wrong
+                write_check(card.path, doc["build_id"], copied, {k: [x[:2] for x in v] for k, v in system.items()})
             os.unlink(work)
     except BaseException:
         if work != card.path:
@@ -2748,7 +2988,7 @@ def extract_card(a):
             raise Refused("the card has no image %d (it holds %d)" % (i, len(dirs)))
     out_dir = os.path.abspath(a.out_dir)
     os.makedirs(out_dir, exist_ok=True)
-    on_windows = bool(re.match(r"^/mnt/[a-z]/", out_dir))
+    on_windows = _on_windows(out_dir)
     ks = _key_source(a.keyfile, card.path)
     pieces = used_pieces(card.path, ks)
     whole = _bytes_of(pieces) + (card.used if build.get("layout") == "store" else 0)

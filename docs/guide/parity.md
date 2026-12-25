@@ -60,7 +60,7 @@ The last row is how much of what could apply each platform has.
 | Remote buttons | PAD-2373 | PAD-2373 | · |  | · | PAD-2373 | PAD-2373 |  | PAD-2373 | · | PAD-2373 | ✓ | ✓ |  | · | · | · |
 | Score feed | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Mode boards | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Room lights |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | ✓ | ✓ | · |
+| Room lights |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Phone page | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | League night | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Music modes | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
@@ -114,7 +114,7 @@ The last row is how much of what could apply each platform has.
 | Emulator save states |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
 | Replay a machine's game | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | ✓ |  | PAD-2376 | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replay speed and jump | PAD-2376 | PAD-2376 | · |  | · | PAD-2376 | PAD-2376 |  | PAD-2376 | · | PAD-2376 | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 78% | 79% | 31% | 65% | 17% | 81% | 84% | 49% | 80% | 17% | 82% | 98% | 100% | 62% | 87% | 23% | 38% |
+| **Share of what applies** | 78% | 79% | 31% | 65% | 17% | 81% | 84% | 49% | 80% | 17% | 82% | 97% | 100% | 61% | 86% | 17% | 38% |
 
 Why a cell is · (can't apply there):
 

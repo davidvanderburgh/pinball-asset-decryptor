@@ -346,7 +346,7 @@ PORTS = {
 }
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
-NOT_YET = []
+NOT_YET = [("Room lights", ["Spike 3", "Spike 1", "SAM", "Whitestar"])]     # PAD-2465: Spike 2 only so far
 
 #: ticked cells with more on the way: (row, platforms, ticket, what is still missing)
 PARTLY = [

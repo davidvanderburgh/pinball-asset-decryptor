@@ -688,6 +688,12 @@ countdown running. The tab's **?** explains each control.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.
 
+### Practice menu (Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball, Dutch Pinball)
+
+- **Arrange the menu.** The **Start Menu** tab sets the order of the practice menu's lines, puts them in folders, renames them or leaves them off. It needs custom modes, with **Practice menu** ticked.
+- **Try it first.** The preview works like the menu on the machine, and nothing you do there is saved.
+- **Open it at the machine.** With no game on, hold both flipper buttons for about 1.5 seconds (1 second on Jersey Jack).
+
 ### Quiet hours (Stern Spike 2 and Spike 3)
 
 - **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.

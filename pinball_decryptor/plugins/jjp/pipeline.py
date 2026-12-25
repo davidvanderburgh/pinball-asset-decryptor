@@ -1749,6 +1749,10 @@ def main():
         print("Shared engine trees: {{}} file(s)".format(len(shared_files)),
               flush=True)
     all_files = all_files + shared_files
+    if VIDEOS_ONLY:
+        # Before the scan, which reads every file in full (PAD-2453).
+        all_files = [t for t in all_files
+                     if os.path.splitext(t[1])[1].lower() in VIDEO_EXTS]
 
     if not HAS_FL_DAT or shared_files:
         print("TOTAL_FILES={{}}".format(len(all_files)), flush=True)
@@ -2027,6 +2031,9 @@ class DecryptionPipeline(HasFeed):
         self._iso_mount = None      # temp mount for ISO
         self._iso_mounted = False   # True if ISO was loop-mounted (vs xorriso)
         self._raw_img_path = None   # extracted raw ext4 (cached between runs)
+        # The kept game, mounted read-only where it is (PAD-2453).  Never in
+        # _raw_img_path: that is this run's own copy, which cleanup deletes.
+        self._kept_in_place = None
         # (wsl dest, host path) the raw image moves to once cleanup has
         # unmounted it; set by a finished copy phase (PAD-1592)
         self._image_to_output = None
@@ -2490,6 +2497,8 @@ class DecryptionPipeline(HasFeed):
         if not self._is_iso():
             self.log("Input is a raw image, skipping extraction.", "info")
             return
+        if self._find_kept_game():
+            return
 
         self._raw_img_path = self._raw_img_cache_path()
 
@@ -2635,7 +2644,7 @@ class DecryptionPipeline(HasFeed):
 
         # Only partclone's own restore is kept: it is the one the emulator
         # and the modes builder make too, byte for byte.
-        if has_partclone:
+        if has_partclone and not self._move_to_kept():
             self._keep_game()
 
     # --- The kept copy of the unpacked game (PAD-2328) ---
@@ -2662,13 +2671,56 @@ class DecryptionPipeline(HasFeed):
         return (["--spare", str(space_keeper.FLOOR_BYTES)]
                 + (["--room", str(max(0, int(room)))] if room is not None else []))
 
-    def _run_kept_game(self, verb, desc):
+    def _reads_in_place(self):
+        """Whether this run only reads the game, so that it can use the kept
+        one where it is: the clips-only Extract (PAD-2453)."""
+        return bool(getattr(self, "videos_only", False)
+                    and not getattr(self, "_skip_in_place", False)
+                    and not getattr(self, "_skip_kept_game", False))
+
+    def _find_kept_game(self):
+        """Point this run at the kept game itself: True when there is one."""
+        self._kept_in_place = None
+        if not self._reads_in_place():
+            return False
+        cmd = self._kept_game_cmd("path")
+        if not cmd:
+            return False
+        try:
+            out = self.executor.run(cmd, timeout=60)
+        except Exception:                                   # noqa: BLE001
+            self._check_cancel()
+            return False
+        m = re.search(r"^Kept: (/.+)$", out or "", re.M)
+        if not m:
+            return False
+        self._kept_in_place = m.group(1).strip()
+        self.log("Reading the unpacked game kept from an earlier run.",
+                 "success")
+        return True
+
+    def _move_to_kept(self):
+        """Make the game just unpacked the kept one, without a second copy:
+        True when this run now reads it there."""
+        if (not self._reads_in_place()
+                or self._kept_game_cmd("keep") is None
+                or not self._run_kept_game("keep", "Keeping the unpacked game…",
+                                           "--move")):
+            return False
+        self._trim_kept_games()
+        if not self._find_kept_game():
+            # it was dropped again at once: the mount's own retry unpacks anew
+            return True
+        self._raw_img_path = None
+        return True
+
+    def _run_kept_game(self, verb, desc, *more):
         """Run ``jjpstore.py`` *verb* on the working image with its progress
         shown: True when it did it.  Only a cancel stops the run - whatever
         else goes wrong, the game is simply unpacked the long way."""
         try:
             cmd = self._kept_game_cmd(verb, "--file", self._raw_img_path,
-                                      *self._kept_game_room())
+                                      *self._kept_game_room(), *more)
             if not cmd:
                 return False
             last = -1
@@ -2907,8 +2959,39 @@ class DecryptionPipeline(HasFeed):
 
     # --- Phase 1: Mount ---
 
+    def _mount_kept_game(self):
+        """Mount the kept game read-only.  ``noload`` leaves its journal
+        alone too, so not a byte of it changes.  Another run or the emulator
+        may have it mounted as well: nothing of theirs is let go here."""
+        self.mount_point = f"{config.MOUNT_PREFIX}{uuid.uuid4().hex[:8]}"
+        try:
+            self.executor.run(f"mkdir -p {self.mount_point}", timeout=10)
+            self.executor.run(
+                f"mount -o loop,ro,noload {shlex.quote(self._kept_in_place)} "
+                f"{self.mount_point}", timeout=config.MOUNT_TIMEOUT)
+        except CommandError:
+            try:
+                self.executor.run(
+                    f"rmdir '{self.mount_point}' 2>/dev/null; true", timeout=5)
+            except CommandError:
+                pass
+            return False
+        self.log(f"Mounted at {self.mount_point}", "success")
+        return True
+
     def _phase_mount(self):
         self.log("Mounting ext4 image...", "info")
+        if getattr(self, "_kept_in_place", None):
+            if self._mount_kept_game():
+                return
+            self.log("The kept game would not open where it is, so a copy is "
+                     "used.", "info")
+            self._kept_in_place = None
+            self._skip_in_place = True
+            self.on_phase(0)
+            self._phase_extract()
+            self._check_cancel()
+            self.on_phase(1)
         # Use the extracted raw image if we came from an ISO, otherwise use the input directly
         if self._raw_img_path:
             wsl_img = self._raw_img_path
@@ -6265,6 +6348,8 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             self._collect_spill(spill)
 
         if final_total == 0 and total_files == 0:
+            if getattr(self, "videos_only", False):
+                return                      # a game with no clips in it
             raise PipelineError("Decrypt",
                 "No files were decrypted. Check fl_decrypted.dat path mapping.")
 

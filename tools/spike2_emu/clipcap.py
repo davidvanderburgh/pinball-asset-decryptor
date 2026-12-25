@@ -340,8 +340,9 @@ def main(argv):
         if "--stage" in argv:
             lamps = StageLamps(opt("--stage"))
         elif "--lamps" in argv:
-            sys.path.insert(0, HERE)
-            lamps = __import__(opt("--lamps")).open_lamps()
+            where, name = os.path.split(opt("--lamps"))         # a module, here or in another rig's folder
+            sys.path.insert(0, where or HERE)
+            lamps = __import__(name).open_lamps()
         layout = lamps.layout() if lamps else None
     except Exception as e:                                   # noqa: BLE001 - a video without lights beats none
         say("no lights in this one: %s: %s" % (type(e).__name__, e))

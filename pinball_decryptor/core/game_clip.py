@@ -141,9 +141,13 @@ class Board:
 
 
 def board_from_lines(game, shift=0):
-    """The board from a game's own lines: the score moves at each ball's end."""
+    """The board from a game's own lines: the score moves at each ball's end, or as it changes where they say so."""
     scores, ends = [], []
     for line in game.lines:
+        m = MR.SCORE.match(line)
+        if m:                                       # a replay for a video says every change
+            scores.append((int(m.group(1)) + shift, int(m.group(2)), int(m.group(3))))
+            continue
         m = MR.BALL.match(line) or MR.OVER.match(line)
         if m and m.re is MR.BALL:
             p = int(m.group(3))

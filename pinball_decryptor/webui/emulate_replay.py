@@ -574,6 +574,8 @@ class SpookyMachineReplayMixin(MachineReplayMixin):
     """The card on the Emulate Spooky tab (PAD-1806). Needs ``set``, ``window``, ``_post`` and the tab's update
     file (``spooky_emulate_file_var``)."""
 
+    _CLIP_LEAD = 1.0        # a Spooky game runs at its own speed
+
     _MR_SPOOKY = True
     _STEPS = ((r"waiting for attract", "Booting the update; the record starts once the game is in attract."),
               (r"handing the game the record", "Replaying the machine's switches."),

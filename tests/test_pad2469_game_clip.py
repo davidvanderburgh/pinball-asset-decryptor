@@ -316,3 +316,21 @@ def test_times_are_read_as_people_type_them():
     assert file_name("AC/DC: Pro", GC.Cut("best", 0, 9000, 2)) == "AC DC Pro best ball.mp4"
 
 
+def test_a_jersey_jack_replays_live_score_lines_move_the_score_between_the_ball_ends():
+    lines = ["[trace] 1000 ms game 1 start at 5 - Wonka 03.03, switches 0..296",
+             "[score] 3000 ms player 1 250", "[score] 4500 ms player 1 900",
+             "[trace] 9000 ms ball_end 1 player 1 scores 950 0 0 0"]
+    b = GC.board_from_lines(type("G", (), {"lines": lines, "complete": True, "players": 1, "scores": (950, 0, 0, 0)})(), shift=100)
+    seen = [(t, v) for t, _p, v in b.scores]
+    assert (3100, 250) in seen and (4600, 900) in seen
+
+
+def test_a_jersey_jack_clip_makes_the_sounds_pipe_before_the_game_and_ends_the_reader():
+    emu = os.path.join(ROOT, "tools", "jjp_emu")
+    sh = open(os.path.join(emu, "jjpreplayrun.sh"), encoding="utf-8").read()
+    assert sh.index("JJP_AUDIO_KEEP=$SPOOL/sound") < sh.index("clipcap.py\" --out")
+    assert sh.index('. "$HERE/padpath.sh"') < sh.index("JAIL=${JJP_JAIL")      # its own rig's, not rig 0's
+    assert "pkill -f \"jjpaudiocap.py --fifo $JAIL/" in sh[sh.index("put_back() {"):]
+    au = open(os.path.join(emu, "audio.sh"), encoding="utf-8").read()
+    assert '[ -p "$FIFO" ] && break' in au
+    assert "JJP_TRACE_SCORES=1" in open(os.path.join(emu, "run_game.sh"), encoding="utf-8").read()

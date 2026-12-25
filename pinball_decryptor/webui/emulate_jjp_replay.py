@@ -81,6 +81,8 @@ class JJPReplayMixin(ClipMixin):
     """The card's RPCs on the Emulate JJP tab. Needs its ``set``, ``window``, ``_post``, ``_log``, ``_busy``,
     ``_last_up``, ``iso_path``, ``_attach_dongle``, ``_set_go`` and ``_release``."""
 
+    _CLIP_LEAD = 1.0        # a Jersey Jack game runs at its own speed
+
     def _mr_init(self):
         self._mr = dict(zip="", games=[], sel=None, why="", isos=[], iso="", run=None, report=None, busy=False)
         self._mr_logs = None

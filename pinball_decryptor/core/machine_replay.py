@@ -66,6 +66,8 @@ SPOOKY_SETTINGS_MAX = 64 << 20
 OVER = re.compile(r"^\[trace\] (\d+) ms game (\d+) over(.*?) scores ([\d ]+)\s*$")
 BALL = re.compile(r"^\[trace\] (\d+) ms ball_end (\d+) player (-?\d+) scores ([\d ]+)\s*$")
 EDGE = re.compile(r"^\[sw\] (\d+) ms ")
+#: the score as it changes, only in the trace of a replay made for a video (PAD-2469)
+SCORE = re.compile(r"^\[score\] (\d+) ms player (\d+) (\d+)\s*$")
 #: the P-ROC runtime seeds the game's random at its start (PAD-1806); a replay seeds it the same
 SEED = re.compile(r"^\[rand\] \d+ ms seed (\d+)\s*$")
 #: PAD-1804: where each switch comes in on the machine, board and bit - only Spike 3's runtime writes it

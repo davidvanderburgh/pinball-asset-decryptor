@@ -200,6 +200,53 @@ def test_a_project_export_carries_them(cap, pcs, tmp_path):
     assert "Fire Storm" in b.modes()
 
 
+#: the Spike 1 cards with modes, by the names Stern gives them
+SPIKE1_CARDS = ("GOT_LE-1_37", "KISS_LE-1_41_0", "WN-1_55", "WWE_LE-1_35", "can_crusher-1_01_0", "ghostbusters_le-1_17",
+                "primus-1_03_0")
+
+
+@pytest.mark.parametrize("card", SPIKE1_CARDS)
+def test_every_spike1_title_through_the_stern_plugin(card, pcs, tmp_path):
+    """PAD-2441: the real Stern plugin on its Spike 1 era, not a stand-in: a pack, a team and an export of each title."""
+    from pinball_decryptor.plugins.stern.manufacturer import SternManufacturer
+    stern = SternManufacturer()
+    stern.set_era("spike1")
+    assert staged_modes.capability(stern) == "spike1_modes" and modpack.packs_modes(stern)
+    ann, bo, cy, di = pcs("spike1_modes", "ann", "bo", "cy", "di", label=card)
+    for pc in (ann, bo, cy, di):
+        pc.mfr = stern
+        write_extract_source(pc.project, os.path.join(os.path.dirname(pc.project), card + ".iso"))
+        assert TM.title_of(stern, pc.project).label == card
+    storm(ann)
+    ann.export(tmp_path / "p.zip")
+    assert any("Fire Storm" in ln for ln in bo.load(tmp_path / "p.zip")["title_modes"])
+
+    team = str(tmp_path / "team")
+    TS.join(ann.project, team, "Ann")
+    TS.join(cy.project, team, "Cy")
+    TS.claim(ann.project, ["modes"])
+    ann.on()
+    TS.share(ann.project, mfr=stern)
+    cy.on()
+    TS.receive(cy.project, ["modes"], mfr=stern)
+
+    dest = tmp_path / "export"
+    dest.mkdir()
+    ann.on()
+    rec = json.loads(json.dumps(rx.export_rest(ann.project, str(dest), mfr=stern)))
+    di.on()
+    rx.import_title_modes(di.project, str(dest / rx.RECORD_NAME), rec["title_modes"], stern)
+
+    for pc in (bo, cy, di):
+        assert "Fire Storm" in pc.modes()
+        for n in ("fire_storm.mode", "boom.wav", "storm.png"):
+            assert pc.read(n) == ann.read(n) is not None
+
+
+def test_no_spike1_title_is_left_out_of_the_check():
+    assert {t["label"] for t in staged_modes.module("spike1_modes").titles()} == set(SPIKE1_CARDS)
+
+
 def test_examples_alone_are_nothing_to_carry_and_do_not_pile_up(pcs, tmp_path):
     a, b = pcs("spooky_modes", "a", "b")
     a.on().mod.title_dir(a.label)

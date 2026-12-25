@@ -275,3 +275,28 @@ def test_the_helper_hashes_and_copies_as_python_does(sub):
         assert out.strip() == "ok 71000"
         got = open(n, "rb").read()
         assert got[:1000] == db[:1000] and got[131072:] == da[65536:65536 + 70000]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("qemu-arm-static"),
+                    reason="runs the machine's helper under qemu (Linux with qemu-user-static)")
+@pytest.mark.parametrize("sub", ["armv7", "aarch64"])
+def test_the_helper_checks_parts_of_a_file_as_python_does(sub):
+    """PAD-2456: ``check`` answers each part with the file's size, its pieces' sha1s and a closing dot."""
+    if not shutil.which(QEMU[sub]):
+        pytest.skip(QEMU[sub])
+    with tempfile.TemporaryDirectory() as d:
+        a, data = os.path.join(d, "a b"), rnd(65536 * 5 + 77, 30)
+        open(a, "wb").write(data)
+        ask = [(0, 65536 * 2, a), (65536 * 2, 65536 * 3 + 77, a), (65536 * 5, 9000, a), (0, 100, d + "/none")]
+        out = subprocess.run([QEMU[sub], str(R.PIECES_DIR / sub / "padpieces"), "check", "65536"],
+                             input="".join("%d\t%d\t%s\n" % r for r in ask).encode(),
+                             capture_output=True, check=True).stdout.decode().splitlines()
+        want = []
+        for off, n, p in ask[:2]:
+            part = data[off:off + n]
+            want.append("= %d %d %s" % (len(data), off, p))
+            want += [hashlib.sha1(part[i:i + 65536]).hexdigest() for i in range(0, len(part), 65536)] + ["."]
+        assert out[:len(want)] == want
+        assert out[-1] == "! 0 %s/none" % d
+        assert out[len(want)] == "= %d %d %s" % (len(data), 65536 * 5, a)
+        assert out[len(want) + 1] == hashlib.sha1(data[65536 * 5:]).hexdigest()     # the file ends inside it

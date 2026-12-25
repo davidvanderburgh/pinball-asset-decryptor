@@ -17,6 +17,8 @@ Steps, one a line:  press <switch>  |  sleep <s>  |  wait <regex> [timeout s]  |
   |  shoot <route>[ &] (PAD-1975: a ball resting on a flipper flies a named shot from the title's route
      file, tools/jjp_emu/routes/<title>.json or JJP_ROUTES, and makes each switch as it gets there; the
      step ends when the ball has come to rest, or at once with " &" so several balls fly together)
+  |  make <route> <regex> (PAD-2518: shoots the route again, 5 times at most, until a line matching is
+     logged after the last mark, else after the step began)
   |  settle [timeout s] (PAD-1975: until no ball is on its way)
   |  auto [game | <n> shots | <s>s] (PAD-1978: the auto-player picks the shots, spike2_emu/autoplay.py: until the
      game is over, the default, n shots or s seconds)
@@ -24,16 +26,20 @@ With a route file `plunge` and `drain` move a ball too: up the shooter lane and 
 between the flippers into the trough.  The balls' plan goes to PAD_BALL_PLAN (/var/tmp/jjp_balls.json)
 for the playfield page to draw.
 `wait` reads the runtime log (/var/tmp/jjp_run/jjpe/temp/jjpmodes.log by default)."""
-import heapq, json, os, re, sys, time  # noqa: E401
+import glob, heapq, json, os, re, sys, time  # noqa: E401
 import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import jjpsw, jjpball  # noqa: E402
+import jjpsw, jjpball, seed_rest  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spike2_emu"))
 import ballpath  # noqa: E402
 import autoplay  # noqa: E402
 
 LOG = os.environ.get("JJP_MODS_LOGFILE", jjpslot.jail() + "/jjpe/temp/jjpmodes.log")
 devices = json.load(open(jjpslot.devices_json()))
+running = [os.path.basename(os.path.dirname(p)) for p in glob.glob(jjpslot.jail() + "/jjpe/gen1/*/game")]
+if running and devices.get("elf") and not any(seed_rest.dump_is_title(devices, t) for t in running):
+    sys.exit("jjpdrive.py: the switch map in %s is not %s's, so every press would land on the wrong switch. "
+             "Read it again first: jjpsw_launch.sh --dump-only" % (jjpslot.devices_json(), running[0]))
 if not jjpsw.rig_use("drive"):       # the rig lock (PAD-1814): another ticket's game
     sys.exit(75)
 shm = jjpsw.SwitchShm(jjpsw.DEFAULT_SHM)
@@ -62,8 +68,15 @@ feeder = jjpball.Feeder(shm, switches, devices.get("coils") or [], after=after,
                         log=lambda m: out("ball: " + m), now=time.monotonic, board=jjpsw.BOARD_IO)
 for line in feeder.describe():
     out("ball: " + line)
-for key in feeder.seat_trough():
-    pass
+# The machine at rest (PAD-2518): every beam clear, so the first shot over one is a change the
+# game sees.  A dump too old to say which beams are inverted only gets its trough filled.
+if shm.inverted:
+    stuck = seed_rest.active_names(shm, switches)
+    seed_rest.lay(shm, seed_rest.rest_frame(switches, shm.inverted)[0])
+    if stuck:
+        out("rest: cleared %s" % ", ".join(stuck))
+else:
+    feeder.seat_trough()
 out("ball: trough seated")
 table = ballpath.jjp_table(devices, shm, feeder, jjpsw.BOARD_IO, log=lambda m: out("ball: " + m))
 PLAN = ballpath.JJP_PLAN
@@ -113,6 +126,7 @@ def log_text():
         return ""
 
 
+MAKE_TRIES = 5
 rc = 0
 mark = None
 for raw in open(sys.argv[1]):
@@ -240,6 +254,40 @@ for raw in open(sys.argv[1]):
         if not bg:
             settle(bid)
         out("shoot %s: ball %d%s" % (name, bid, " (flying)" if bg else ""))
+    elif op == "make":                 # PAD-2518: shoot again until the log has it
+        name, _, pat = arg.partition(" ")
+        pat = pat.strip()
+        if table is None:
+            out("make: no route file for this title (%s)" % ballpath.jjp_routes_path(devices))
+            rc = 1
+            break
+        if not pat:
+            out("make: needs a route and a pattern")
+            rc = 1
+            break
+        start_len = mark if mark is not None else len(log_text())
+        mark = None
+        for n in range(1, MAKE_TRIES + 1):
+            settle(secs=12)
+            try:
+                bid = table.shoot(name)
+            except (KeyError, LookupError) as e:
+                out("make %s: %s" % (name, e))
+                pump(1.0)              # a ball may be just coming to rest on the flipper
+                continue
+            pump(0.05)
+            settle(bid)
+            end = time.monotonic() + 2.0
+            while time.monotonic() < end and not re.search(pat, log_text()[start_len:]):
+                pump(0.2)
+            if re.search(pat, log_text()[start_len:]):
+                break
+            out("make %s: try %d missed" % (name, n))
+        ok = bool(re.search(pat, log_text()[start_len:]))
+        out("make %s %r: %s" % (name, pat, "ok, try %d" % n if ok else "MISSED"))
+        if not ok:
+            rc = 1
+            break
     elif op == "note":
         out("== " + arg)
     elif op in ("wait", "waitnew"):    # waitnew (PAD-1674): only a line written after this step began

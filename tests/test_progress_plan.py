@@ -647,3 +647,25 @@ def test_a_step_counting_bytes_creeps_a_usual_count_on():
     p.count(8 * 5_000_000, total)
     assert bars[-1] >= max(bars[:-1])                   # and the next count still moves it on, never back
     p.close()
+
+
+# --- PAD-2481: the check of the card that follows an Extract emptied the finished bar ----------------------------------
+def test_a_check_right_after_a_finished_run_gives_the_full_bar_back(tmp_path):
+    from tests.webui_harness import web_app
+
+    with web_app(tmp_path, mfr="stern") as w:
+        win = w.window
+
+        def bar(pct, ago=0):
+            win.set_running(True, mode="extract")
+            win.set_running(False)
+            win._run_ended -= ago
+            win._set_footer(pct=pct)
+            win.set_task(True, "Checking the card")
+            win.set_task(True, "Still checking the card")
+            assert win._footer()["pct"] is None
+            win.set_task(False, "Completed at 2:45 PM")
+            return win._footer()["pct"]
+        assert w.run(lambda: bar(100)) == 100
+        assert w.run(lambda: bar(40)) is None            # a run that stopped short has no full bar to give back
+        assert w.run(lambda: bar(100, ago=60)) is None   # a task asked for later is its own thing

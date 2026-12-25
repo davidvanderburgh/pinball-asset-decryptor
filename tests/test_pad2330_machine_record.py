@@ -265,8 +265,9 @@ def test_a_quick_send_after_a_power_off_reads_its_unchanged_files_while_it_sends
         if patched:
             m.offline(kept, bytes(reversed(want)))
         R.send(plan(b"video two!" + b"!" * (2 + patched)), m)
-        first = next(i for i, p in enumerate(m.stated) if p.endswith(R.TMP_TAG))
-        assert kept not in m.stated[:first]             # not asked for before the new video had gone over
+        first = next(i for i, e in enumerate(m.log) if e[0] == "write" and e[1].endswith(R.TMP_TAG))
+        # not asked for before the new video had gone over
+        assert not [e for e in m.log[:first] if e[0] in ("lane", "read") and kept in e[1:]]
         assert kept in {p for e in m.log if e[0] in ("lane", "read") for p in e[1:]}
         assert m.fs[kept][1] == want
         assert m.rebooted is patched                    # put right in place: the machine restarts

@@ -26,7 +26,7 @@ import os
 import shutil
 
 from . import pad_temp, source_match, video_quality
-from .video import detect_video_info
+from .video import backend_for, detect_video_info, probe_ahead
 from .video_slots import scan_video_slots
 
 
@@ -88,21 +88,32 @@ def run_extract(make, log=None, progress=None, cancel=None):
         raise RuntimeError(result.get("summary") or "the extract failed")
 
 
-def is_video_name(name):
+def is_video_name(name, exts=None):
     """Whether the archive member *name* is a clip the Video tab lists (any
-    :data:`core.video.VIDEO_EXTS` type; the plugin's slot scan narrows it)."""
+    :data:`core.video.VIDEO_EXTS` type, or one of *exts*; the plugin's slot
+    scan narrows it)."""
     from .video import VIDEO_EXTS
-    return os.path.splitext(name)[1].lower() in VIDEO_EXTS
+    return os.path.splitext(name)[1].lower() in (exts or VIDEO_EXTS)
 
 
 def extract_zip_videos(zf, out_dir, prefix="", log=None, progress=None,
-                       cancel=None):
+                       cancel=None, exts=None, beside=()):
     """Copy every video member of the open ``zipfile.ZipFile`` *zf* into
     *out_dir* (under *prefix*), at its own path -> how many.  ``extract``
-    sanitises member paths as the plugins' own unzip does."""
+    sanitises member paths as the plugins' own unzip does.  *exts*: the clip
+    types, when they aren't the usual ones.  *beside*: the types of file
+    that come along when they sit next to a clip under its name, for a format
+    that keeps a clip's length in them."""
     cancel = cancel or (lambda: False)
     members = [i for i in zf.infolist()
-               if not i.is_dir() and is_video_name(i.filename)]
+               if not i.is_dir() and is_video_name(i.filename, exts)]
+    count = len(members)
+    if beside:
+        stems = {os.path.splitext(i.filename)[0].lower() for i in members}
+        members += [
+            i for i in zf.infolist() if not i.is_dir()
+            and os.path.splitext(i.filename)[1].lower() in beside
+            and os.path.splitext(i.filename)[0].lower() in stems]
     dest = os.path.join(out_dir, prefix) if prefix else out_dir
     for n, info in enumerate(members):
         if cancel():
@@ -112,8 +123,8 @@ def extract_zip_videos(zf, out_dir, prefix="", log=None, progress=None,
                 info.filename))
         zf.extract(info, dest)
     if log:
-        log("%d video clip(s) read." % len(members), "info")
-    return len(members)
+        log("%d video clip(s) read." % count, "info")
+    return count
 
 
 def extract_tar_videos(tf, out_dir, prefix="", log=None, progress=None,
@@ -145,6 +156,87 @@ def extract_tar_videos(tf, out_dir, prefix="", log=None, progress=None,
     if log:
         log("%d video clip(s) read." % n, "info")
     return n
+
+
+def extract_backup_videos(image, subtrees, out_dir, log=None, progress=None,
+                          cancel=None, exts=None):
+    """:func:`extract_zip_videos` for a game image that is, or holds, a
+    Clonezilla backup (PAD-2453) -> how many.  *subtrees* is ``[(folder on the
+    game's partition, folder under out_dir, or ".")]``.  Read in place by
+    :class:`core.clonezilla_image.BackupImage`, so it needs no WSL and copies
+    nothing but the clips."""
+    from .clonezilla_image import BackupCancelled, BackupImage
+    cancel = cancel or (lambda: False)
+    progress = progress or _noop
+    last = [-1]
+
+    def unpacking(done, total):
+        pct = min(100, done * 100 // total) if total else 0
+        if pct != last[0]:
+            last[0] = pct
+            progress(pct, 100, "Unpacking the game's partition")
+
+    def poll(*_a):
+        if cancel():
+            raise source_match.Cancelled()
+
+    def wanted(name):
+        poll()
+        return is_video_name(name, exts)
+
+    n = 0
+    with BackupImage(image) as img:
+        # The game sits on the fullest partition, which is most of the time
+        # the only one that has to be unpacked.
+        parts = sorted((p for p in img.partitions() if p.browsable),
+                       key=lambda p: -img.unpack_size(p.index))
+        for part in parts:
+            poll()
+            last[0] = -1
+            try:
+                img.prepare(part.index, unpacking, cancel)
+            except BackupCancelled:
+                raise source_match.Cancelled() from None
+            for folder, dest in subtrees:
+                def copied(count, _size, rel, before=n):
+                    progress(before + count, 0,
+                             "Reading %s" % os.path.basename(rel))
+                try:
+                    n += img.extract_tree(
+                        part.index, folder, out_dir, progress=copied,
+                        chunk_progress=poll, top_name=dest, wanted=wanted)[0]
+                except FileNotFoundError:
+                    continue
+            if n:
+                break
+    if log:
+        log("%d video clip(s) read." % n, "info")
+    return n
+
+
+def clips_or_extract(read, extract, out_dir, log=None):
+    """Get an image's clips with *read()*, which copies them alone into
+    *out_dir* and says how many.  An image it can't read, or finds none in,
+    goes through *extract()*, the maker's whole Extract, instead: slower, but
+    the one the Video tab's slots come from.  A cancel stops both."""
+    try:
+        if read():
+            return None
+        why = "no clips found that way"
+    except source_match.Cancelled:
+        raise
+    except Exception as e:                              # noqa: BLE001
+        why = str(e) or type(e).__name__
+    if log:
+        log("Couldn't read the videos alone (%s). Reading the whole game "
+            "instead, which takes longer." % why, "warning")
+    for name in os.listdir(out_dir) if os.path.isdir(out_dir) else ():
+        path = os.path.join(out_dir, name)
+        if os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            os.unlink(path)
+    return extract()
 
 
 def extract_clips(mfr, image, out_dir, log=None, progress=None, cancel=None,
@@ -210,7 +302,7 @@ def matroska_trailing_void(path):
         return 0
 
 
-def clip_quality(path, rel):
+def clip_quality(path, rel, measured=None):
     """:class:`core.video_quality.ClipQuality` for the clip file *path*,
     named *rel*.
 
@@ -218,8 +310,9 @@ def clip_quality(path, rel):
     as on a Stern card).  Anything else -- WebM, Ogg Theora, AVI, a Dutch
     Pinball ``.cdmd`` -- has no ``moov``: ffprobe gives its size on screen,
     frame rate and length, and the whole file is its payload less any
-    ``Void`` a JJP Write padded a WebM clip out with."""
-    q = video_quality.quality_of_file(path)
+    ``Void`` a JJP Write padded a WebM clip out with.  *measured* is
+    :func:`core.video_quality.quality_of_file`'s answer, when it is known."""
+    q = measured or video_quality.quality_of_file(path)
     q.name = rel
     q.card_path = rel
     if not q.error:
@@ -237,6 +330,26 @@ def clip_quality(path, rel):
         padded=void > 0,
         width=int(info.width or 0), height=int(info.height or 0),
         fps=float(info.fps or 0.0), duration=float(info.duration or 0.0))
+
+
+#: how many clips :func:`_qualities` measures between two looks at *cancel*
+_BATCH = 32
+
+
+def _qualities(clips, rels, cancel):
+    """Yield :func:`clip_quality` of each of *rels*, in order.  The clips that
+    need ffprobe are probed side by side, a batch at a time (PAD-2453: 950
+    WebM clips one after another took 28 s)."""
+    for at in range(0, len(rels), _BATCH):
+        if cancel():
+            return
+        batch = [(rel, video_quality.quality_of_file(clips[rel]))
+                 for rel in rels[at:at + _BATCH]]
+        # a maker's own format (.cdmd) isn't ffprobe's, and isn't remembered
+        probe_ahead([clips[rel] for rel, q in batch
+                     if q.error and backend_for(clips[rel]) is None])
+        for rel, q in batch:
+            yield clip_quality(clips[rel], rel, q)
 
 
 def quality_report(mfr, image, log=None, progress=None, cancel=None):
@@ -257,13 +370,13 @@ def quality_report(mfr, image, log=None, progress=None, cancel=None):
             return []
         log("Measuring %d clip(s)..." % len(clips), "info")
         out = []
-        for i, rel in enumerate(sorted(clips)):
+        for q in _qualities(clips, sorted(clips), cancel):
             if cancel():
                 break
+            out.append(q)
             if progress:
-                progress(i, len(clips),
-                         "Checking clip %d/%d" % (i + 1, len(clips)))
-            out.append(clip_quality(clips[rel], rel))
+                progress(len(out), len(clips),
+                         "Checking clip %d/%d" % (len(out), len(clips)))
         total, blocky, _sq, _both, bad = video_quality.summarize(out)
         log("Checked %d clip(s): %d below the quality bar%s."
             % (total, blocky, (", %d unreadable" % bad) if bad else ""),

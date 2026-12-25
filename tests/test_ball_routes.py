@@ -378,3 +378,33 @@ def test_the_page_draws_each_bat_wide_at_the_pivot_and_narrow_at_the_tip():
         assert rb > rt > 0 and rb < 0.4 * 16.0
     pf = open(os.path.join(ROOT, "tools", "spike2_emu", "pfpage", "pf.js"), encoding="utf-8").read()
     assert "for (const [name, pv, tip, up, w, rb0, rt0] of sp.flippers" in pf
+
+
+#: Godfather's switches on both ramps' ways, as its device tables place them on the picture.
+GF_PLACES = {"switch_l_ramp_enter": (84, 107), "switch_l_ramp_made": (122, 21), "switch_l_ramp_return": (30, 331),
+             "switch_r_ramp_enter": (231, 111), "switch_r_ramp_return": (196, 73), "switch_r_inlane": (251, 550),
+             "switch_l_inlane_sensor": (42, 573)}
+
+
+@pytest.mark.parametrize("route, start, first, then, gap, home", [
+    ("right_ramp", "left", "switch_r_ramp_enter", "switch_l_ramp_made", (0.26, 0.97), "left"),
+    ("left_ramp", "right", "switch_l_ramp_made", "switch_r_ramp_return", (0.05, 1.5), "right"),
+])
+def test_godfathers_ramps_cross_over(tmp_path, route, start, first, then, gap, home):
+    """PAD-2518: each ramp comes home on the other side; the game counts a right ramp only when
+    the ball makes the left ramp's top switch 0.26 to 0.97 s after the right ramp's entry."""
+    with open(os.path.join(ROOT, "tools", "jjp_emu", "routes", "Godfather.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    d["routes"] = {route: d["routes"][route]}
+    d.pop("plunge", None)
+    p = tmp_path / "Godfather.json"
+    p.write_text(json.dumps(d), encoding="utf-8")
+    clock, on = Clock(), {}
+    t = ballpath.Table(ballpath.Routes.load(str(p), GF_PLACES),
+                       press=lambda s, down: on.setdefault(s, clock.t) if down else None, now=clock)
+    t.add(start)
+    t.shoot(route)
+    while t.busy():
+        run(t, clock, 0.05)
+    assert gap[0] <= on[then] - on[first] <= gap[1], on
+    assert t.balls[0].state == "rest" and t.balls[0].rest[0] == home

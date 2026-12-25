@@ -69,6 +69,9 @@ extern volatile u8 GAME_lamp_ram[64];        /* 0..8 a lamp, refilled by houseKe
 extern volatile u32 GAME_save_timer;         /* the ball save, ms left */
 extern volatile u32 GAME_load_timer;         /* non-zero from a ball's load until it is in the lane */
 extern volatile u16 GAME_ball_queue;         /* balls the game still has to load and launch */
+#ifdef PLUNGE_POWER
+extern volatile u16 GAME_plunge_power;       /* PAD-2367: the operator's plunger strength */
+#endif
 extern volatile u8 GAME_extra_balls;         /* extra balls the player has waiting */
 extern volatile u8 GAME_ball_limit;          /* the balls-per-game setting + 1 */
 extern volatile u8 GAME_players;             /* PAD-2137: the players in this game (1..4) */
@@ -99,6 +102,13 @@ extern volatile u8 GAME_players;             /* PAD-2137: the players in this ga
 #define HOLD_ON_START 1
 #define HOLD_ON_SWITCHES 2
 #define NO_COIL 0xFF
+/* pad_mode.rules (PAD-2367): with RULE_LAST_BALL a multiball plays on to the last ball */
+#define RULE_LAST_BALL 4
+#define RULE_LAUNCH 8           /* a multiball mode's ball left in the shooter lane is launched */
+#define RULE_QUIET 16           /* game_sounds = none */
+/* pad_mode.placed (PAD-2367): the texts have places of their own; the timer is apart from the total */
+#define PLACED_ANY 1
+#define PLACED_TIMER 2
 
 struct pad_mode {               /* 352 bytes, written by pinheck.py (pack_mode) */
     char title[16];             /* the panel's title, NUL-padded */
@@ -118,16 +128,17 @@ struct pad_mode {               /* 352 bytes, written by pinheck.py (pack_mode) 
     u8 coil[3], coil_t[3];      /* coil_start / _shot / _complete: coil (NO_COIL none), fireCoil time */
     u8 hold_coil, hold_power;   /* coil_hold: coil (NO_COIL none), on steps of 32 */
     u16 hold_ms;
-    u8 pad2[2];
+    u8 place[2];                /* PAD-2367: the title, the total: line (0-7) << 5 | middle column */
     /* PAD-1508: Spike 2's rules (tools/jjp_emu/MODES.md "Spike 2's rules") */
     u8 end_shots[8];            /* switch bitmap: a hit ends the mode */
     u8 rules, shot_every, start_max, cooldown;      /* RULE_ bits; every Nth shot sound; starts a game; s */
     u8 pattern, needs, sp_n, also_n;                /* PAT_; 1 + the mode of ours it needs (0 none) */
-    u8 at_n, inside, pad3[2];                      /* inside: 1 + the mode of ours it runs inside (0 none) */
+    u8 at_n, inside, place_t, placed;              /* place_t: as place, the timer; placed: PLACED_;
+                                                      inside: 1 + the mode of ours it runs inside (0 none) */
     struct { u8 sw[8]; u32 points; } sp[8];         /* shot_points: these switches pay these points */
     struct { u8 sw[8]; u8 count, pad[3]; } also[3]; /* start_also: these switches, this many hits */
     struct { u16 secs; char sound[4]; u8 pad[2]; } at[8];   /* sound_at: at this many seconds left */
-    u8 pad4[8];
+    u8 start_at[8];                                /* PAD-2367: an earned start waits for a ball on one of these */
 };
 typedef char pad_mode_is_352[sizeof(struct pad_mode) == 352 ? 1 : -1];
 #define RULE_RISING 1           /* points_ladder = rising */
@@ -144,7 +155,7 @@ struct pad_data {
     u8 trough[8];               /* the trough switches (and any ball locks beside them) */
     u8 coil_ok[24];             /* per coil: 1 a mode may pulse it, 2 a mode may hold it */
     u8 coil_own[24];            /* its own pulse, in fireCoil time units (an asked one is shorter) */
-    u8 lamp_max, balls, pad1, pad2;     /* balls: the game's balls (0: not known) */
+    u8 lamp_max, balls, pad1, plunge;   /* balls: the game's balls (0: not known); plunge: the launch coil (0xFF none) */
     char names[MAX_MODES][20];  /* the .mode file names, for the log */
     struct pad_mode mode[MAX_MODES];
 };
@@ -205,6 +216,11 @@ struct run {
         u32 rng;
         u8 prev[8], turn[SND_ENTS], last[SND_ENTS], recent[SND_RECENT], seen;
     } snd;
+    u8 pend[MAX_MODES];             /* PAD-2367: the side whose earned start waits for start_at, 0 none */
+    u8 told[MAX_MODES], drawn_to;   /* last_ball said how it goes on; the last line the panel uses */
+    u8 own_snd, lane_n;             /* PAD-2367: the sound going out is a mode's; launches tried */
+    u32 quiet, lane_next;           /* the modes whose run has the game's sounds off, a bit each; when the ball in
+                                       the shooter lane is launched next (0: none there) */
 };
 
 #define RUN_MAGIC 0x32444150u   /* "PAD2" */
@@ -344,11 +360,23 @@ static void log_levels(int i)
 }
 
 /* ------------------------------------------------------------------ the game's sound */
+static void quiet_set(int i, int on)
+{
+    R.quiet = on ? R.quiet | 1u << i : R.quiet & ~(1u << i);
+}
+
+static void own_sfx(const char *s)                  /* a sound of ours: game_sounds = none lets it by */
+{
+    R.own_snd = 1;
+    GAME_play_sfx(GAME_this, 1, s[0], s[1], s[2], 255);
+    R.own_snd = 0;
+}
+
 static void sound_named(int i, const char *key, const char *s)
 {
     if (!s[0])
         return;
-    GAME_play_sfx(GAME_this, 1, s[0], s[1], s[2], 255);
+    own_sfx(s);
     log3(i, key, 0, 0, s);
 }
 
@@ -358,7 +386,7 @@ static void sound(int i, int which)
     static const char *const key[4] = {"sound_start ", "sound_shot ", "sound_complete ", "sound_end "};
     if (!s[0])
         return;
-    GAME_play_sfx(GAME_this, 1, s[0], s[1], s[2], 255);
+    own_sfx(s);
     log3(i, key[which], 0, 0, s);
 }
 
@@ -462,6 +490,14 @@ static void undraw(void)
     text_line_clear(R.drawn_lines - 1);
     text_line_clear(R.drawn_lines);
 #ifndef TEXT_ABI_AMH
+    {
+        int k;                                      /* PAD-2367: a placed panel can be up to 8 lines */
+        for (k = R.drawn_lines + 1; k <= R.drawn_to; k++)
+            text_line_clear(k);
+        R.drawn_to = 0;
+    }
+#endif
+#ifndef TEXT_ABI_AMH
     GAME_text_show(GAME_this, 3, 0);
 #endif
     if (R.co_l2) {
@@ -472,6 +508,19 @@ static void undraw(void)
 }
 
 static int co_text(u32 now);
+
+#ifndef TEXT_ABI_AMH
+/* PAD-2367: s with its middle at column c of a line that was cleared */
+static void put_at(int line, int c, const char *s, int n)
+{
+    int x = c - n / 2;
+    if (x + n > TEXT_MAX)
+        x = TEXT_MAX - n;
+    if (x < 0)
+        x = 0;
+    GAME_text_str(GAME_this, 0, x, line, s, 255);
+}
+#endif
 
 static void draw(u32 now)
 {
@@ -484,7 +533,7 @@ static void draw(u32 now)
 #ifndef TEXT_ABI_AMH
     const char *x[3];
     char e[TEXT_MAX + 1];
-    int nx, xl, k;
+    int nx, xl, k, lt, lv, ld, lo, hi, vn;          /* PAD-2367: the texts' lines, the panel's first and last */
     u8 mask = 0;
 #endif
     if (i == 0xFF || !R.m[i].running || D.mode[i].panel == PANEL_NONE || !blk_panel_on(i)) {
@@ -497,6 +546,22 @@ static void draw(u32 now)
         undraw();
     m = &D.mode[i];
     line = first_line(m->panel);
+#ifndef TEXT_ABI_AMH
+    lt = line, lv = ld = line + 1;
+    if (m->placed & PLACED_ANY) {
+        lt = m->place[0] >> 5;
+        lv = m->place[1] >> 5;
+        ld = m->placed & PLACED_TIMER ? m->place_t >> 5 : lv;
+    }
+    lo = lt < lv ? lt : lv;
+    lo = ld < lo ? ld : lo;
+    hi = lt > lv ? lt : lv;
+    hi = ld > hi ? ld : hi;
+    if (m->placed & PLACED_ANY)
+        line = lo;
+    if (R.drawn_lines && R.drawn_lines == line + 1 && R.drawn_to != hi)
+        undraw();
+#endif
     if (R.drawn_lines && R.drawn_lines != line + 1)
         undraw();
     title = m->title;
@@ -516,6 +581,7 @@ static void draw(u32 now)
     p = put_num(p, shown);                        /* 13 characters: "1000000 0:30" */
 #else
     p = put_grouped(p, shown);
+    vn = (int)(p - b);
 #endif
     if (m->seconds || R.m[i].ends_at) {
         u32 left = R.m[i].ends_at > now ? (R.m[i].ends_at - now + 999) / 1000 : 0;
@@ -541,7 +607,7 @@ static void draw(u32 now)
     }
 #else
     nx = blk_extras(i, x);                          /* a blocks mode's own lines, beside the panel */
-    xl = line + 4 <= 7 ? line + 2 : line - 3;
+    xl = hi + 3 <= 7 ? hi + 1 : lo - 3 >= 0 ? lo - 3 : 5;
 #endif
     {
         /* send it again only when it changed, or once a second (the game may have hidden the
@@ -566,6 +632,23 @@ static void draw(u32 now)
 #endif
     R.drawn_lines = line + 1;
 #ifndef TEXT_ABI_AMH
+    R.drawn_to = (u8)hi;
+    if (m->placed & PLACED_ANY) {                   /* PAD-2367: each text on its own line and column */
+        const char *time = b + (vn + 2 < (int)(p - b) ? vn + 2 : (int)(p - b));
+        int dn = (int)(p - time);
+        for (k = lo; k <= hi; k++)
+            text_line_clear(k);
+        put_at(lt, m->place[0] & 31, title, tn);
+        if (m->placed & PLACED_TIMER) {
+            put_at(ld, m->place_t & 31, time, dn);
+            b[vn] = 0;
+            put_at(lv, m->place[1] & 31, b, vn);
+        } else {
+            put_at(lv, m->place[1] & 31, b, (int)(p - b));
+        }
+    } else {
+#endif
+#ifndef TEXT_ABI_AMH
     text_line_clear(line);              /* AMH's text replaces its line: no clear first */
 #endif
     centred(line, title, tn);
@@ -574,6 +657,7 @@ static void draw(u32 now)
 #endif
     centred(line + 1, b, (int)(p - b));
 #ifndef TEXT_ABI_AMH
+    }
     for (k = 0; k < nx; k++) {
         int n = screen_line(e, x[k]);
         text_line_clear(xl + k);
@@ -801,15 +885,24 @@ static void serve_tick(int i, u32 now)
     if (!D.mode[i].mb_balls || R.m[i].mb == 3)
         return;                                     /* an add_ball alone: no one-ball-left end */
     if (!R.m[i].came && now >= R.m[i].mb_until + 20000) {
-        stop(i, "the balls did not come)");
+        if (!(D.mode[i].rules & RULE_LAST_BALL)) {
+            stop(i, "the balls did not come)");
+        } else if (!R.told[i]) {                    /* PAD-2367 */
+            R.told[i] = 1;
+            log3(i, "FAULT - no second ball was served; it plays on", 0, 0, 0);
+        }
         return;
     }
     if (R.m[i].came && now >= R.m[i].mb_until + 3000) {
         if (R.inplay <= 1) {
             if (!R.m[i].one_since)
                 R.m[i].one_since = now ? now : 1;
-            else if (now - R.m[i].one_since >= 2000)
+            else if (now - R.m[i].one_since >= 2000 && !(D.mode[i].rules & RULE_LAST_BALL))
                 stop(i, "one ball left)");
+            else if (now - R.m[i].one_since >= 2000 && !R.told[i]) {    /* PAD-2367: the ball's end ends it */
+                R.told[i] = 1;
+                log3(i, "one ball left: it plays on to the last ball", 0, 0, 0);
+            }
         } else {
             R.m[i].one_since = 0;
         }
@@ -827,6 +920,38 @@ static void serve(int i, u32 now)
     if (any_bits(m->multiball_on))
         R.m[i].ends_at = 0;                         /* the balls came: one ball left ends it */
     log2n(i, "multiball, balls ", m->mb_balls, ", ball save s ", m_mb_save(i));
+}
+
+/* PAD-2367 auto_launch: a ball half a second in the shooter lane while a multiball mode runs is launched, again every
+   2.5 s, every 10 s after four tries (the game launches the ones it serves itself; this is for the one it left) */
+static void launch_tick(u32 now)
+{
+    int i, t, on = 0;
+    if (D.plunge >= 24 || D.lane >= 64)
+        return;
+    for (i = 0; i < D.count; i++)
+        if (R.m[i].running && (D.mode[i].rules & RULE_LAUNCH) && R.m[i].mb != 1)
+            on = i + 1;
+    if (!on || !R.live || GAME_tilt || !(GAME_switch_ram[D.lane >> 3] & (1 << (D.lane & 7)))) {
+        R.lane_next = 0;
+        R.lane_n = 0;
+        return;
+    }
+    if (!R.lane_next)
+        R.lane_next = (now + 500) | 1;
+    if ((int)(now - R.lane_next) < 0 || GAME_coil_busy[D.plunge])
+        return;
+    t = D.coil_own[D.plunge];
+#ifdef PLUNGE_POWER
+    if (GAME_plunge_power && GAME_plunge_power < 60)
+        t = GAME_plunge_power;
+#endif
+    GAME_coil_fire(GAME_this, D.plunge, t);
+    R.lane_n++;
+    R.lane_next = (now + (R.lane_n >= 4 ? 10000 : 2500)) | 1;
+    if (R.lane_n >= 4)
+        R.lane_n = 4;
+    log2n(on - 1, "auto_launch: a ball in the shooter lane, pulse ", t, ", try ", R.lane_n);
 }
 
 static void add_ball(int i, int sw, u32 now)
@@ -1143,6 +1268,8 @@ static int co_text(u32 now)
     for (k = 0; k < n; k++)
         for (p = l[k]; *p; p++)
             key = key * 31 + (u8)*p;
+    if (R.drawn_lines && (R.drawn_lines != 1 || R.drawn_to > 1))    /* PAD-2367: a mode's panel stood elsewhere */
+        undraw();
     if (R.drawn_lines == 1 && key == R.drawn_key && now - R.drawn_ms < 1000)
         return 1;
     R.drawn_key = key;
@@ -1165,6 +1292,8 @@ static void start(int i, u32 now)
 {
     const struct pad_mode *m = &D.mode[i];
     R.m[i].running = 1;
+    R.pend[i] = R.told[i] = 0;                      /* PAD-2367 */
+    quiet_set(i, m->rules & RULE_QUIET);
     R.m[i].hits = 0;
     R.m[i].made = 0;
     R.m[i].total = 0;
@@ -1226,12 +1355,45 @@ static const char *blocked(int i, u32 now)
 
 /* a start switch hit or a start rule fired: it counts toward start_count; a switch start also
    waits for its start_also lines */
+/* PAD-2367: mode i's start is earned: now, or with start_at when a ball next hits one of its switches */
+static void earned(int i, u32 now)
+{
+    if (!any_bits(D.mode[i].start_at)) {
+        start(i, now);
+        return;
+    }
+    if (R.pend[i])
+        return;
+    R.pend[i] = (u8)co_up();
+    R.m[i].hits = R.m[i].got[0] = R.m[i].got[1] = R.m[i].got[2] = 0;
+    log3(i, "start earned: waits for a ball on start_at", 0, 0, 0);
+}
+
+/* PAD-2367: a ball on sw: the starts waiting for it there, each only for the side that earned it */
+static void ball_at(int sw, u32 now)
+{
+    int i;
+    for (i = 0; i < D.count; i++) {
+        if (!R.pend[i] || R.m[i].running || !(D.mode[i].start_at[sw >> 3] & (1 << (sw & 7))))
+            continue;
+        if (R.pend[i] != co_up()) {
+            log2n(i, "start dropped: earned by ", R.pend[i], ", up is ", (u32)co_up());
+            R.pend[i] = 0;
+            continue;
+        }
+        if (blocked(i, now))
+            continue;                               /* it goes on waiting */
+        log3(i, "a ball on start_at: starts here, switch ", 1, (u32)sw, 0);
+        start(i, now);
+    }
+}
+
 static void count_up_as(int i, const char *why, u32 n, u32 now, int is_switch, int count)
 {
     const struct pad_mode *m = &D.mode[i];
     const char *no;
     int need = (int)m_need(i), k, waiting = 0;
-    if (R.m[i].running)
+    if (R.m[i].running || R.pend[i])                /* PAD-2367: earned already, it waits for start_at */
         return;
     no = blocked(i, now);
     if (no) {
@@ -1253,7 +1415,7 @@ static void count_up_as(int i, const char *why, u32 n, u32 now, int is_switch, i
         log3(i, "start shots made - waiting for start_also lines: ", 1, (u32)waiting, 0);
         return;
     }
-    start(i, now);
+    earned(i, now);
 }
 
 static void count_up(int i, const char *why, u32 n, u32 now)
@@ -1370,6 +1532,7 @@ static void on_switch(int sw, u32 now)
 {
     int i, byte = sw >> 3, bit = 1 << (sw & 7);
     u32 ran = 0;                                    /* the modes that ran before the switch */
+    ball_at(sw, now);                               /* PAD-2367 */
     for (i = 0; i < D.count; i++)
         if (R.m[i].running)
             ran |= 1u << i;
@@ -1438,6 +1601,7 @@ static void track(void)
     if (active && !R.active) {
         for (i = 0; i < D.count; i++) {
             stop(i, 0);
+            R.pend[i] = 0;
             R.m[i].hits = 0;
             R.m[i].once = 0;
             R.m[i].score_done = 0;
@@ -1645,6 +1809,7 @@ static void tick(void)
         else
             serve_tick(i, now);
     }
+    launch_tick(now);
     blk_tick(now);
     hold_tick(now);
     lamps(now);

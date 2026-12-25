@@ -153,6 +153,8 @@ def test_gear_menu_groups_and_no_top_level_checks(tmp_path):
         want.append("sep")
         if sys.platform == "win32":
             want += ["disk_space", "Disk space warning ▸"]   # DragonRR 2026-12-05: its switch
+        if sys.platform == "darwin":
+            want.append("kept_jjp_games")       # PAD-2452
         want += ["Prerequisites ▸", "clear_voice_models", "sep"]
         if preview.FEATURES:                    # PAD-802: Visual Pinball is a preview
             want.append("preview_features")
@@ -255,6 +257,21 @@ def test_log_views_and_save(tmp_path):
         assert out.read_text(encoding="utf-8") == "[12:00:00] hello"
         assert w.asked[-1]["kind"] == "file"
         assert w.asked[-1]["title"] == "Save log as…"
+
+
+@pytest.mark.parametrize("size, answers, deleted, said", [
+    (None, ["ok"], False, "No Jersey Jack games are kept."),
+    (7_500_000_000, ["no"], False, "free 7.5 GB"),
+    (7_500_000_000, ["yes", "ok"], True, "are deleted")])
+def test_a_mac_can_delete_its_kept_jersey_jack_games(tmp_path, monkeypatch, size, answers, deleted, said):
+    from pinball_decryptor.plugins.jjp import executor as X
+    gone = []
+    monkeypatch.setattr(X.DockerExecutor, "kept_games_bytes", lambda self: size)
+    monkeypatch.setattr(X.DockerExecutor, "delete_kept_games", lambda self: gone.append(1))
+    with web_app(tmp_path, mfr="stern") as w:
+        w.answers.extend(answers)
+        w.window.service("shellx")._kept_jjp_games_work()
+        assert bool(gone) is deleted and said in w.asked[-1]["message"]
 
 
 def test_clear_voice_models_asks_first(tmp_path, monkeypatch):

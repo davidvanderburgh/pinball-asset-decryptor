@@ -158,7 +158,6 @@ Why a cell is · (can't apply there):
 
 Ticked, with more on the way:
 
-- **Modes** (AP, BoF, DP, PB, Spooky): still missing placing things on the screen, and rules for multiballs (PAD-2367).
 - **Modes** (AP, BoF, DP, JJP, PB, Spooky): still missing some of the blocks of the Blocks editor (PAD-2369).
 - **Modes** (AP): still missing Oktoberfest, Hot Wheels, Valhalla, Galactic Tank Force and BBQ Challenge (PAD-2375).
 - **Practice mode** (Spike 3): it is not on every title yet (PAD-2379).

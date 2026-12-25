@@ -1,10 +1,11 @@
-"""PAD-2197: the macOS CI leg runs as two half-suite jobs.
+"""PAD-2197: the macOS CI leg runs as several part-suite jobs.
 
 On its 3-core runner the whole suite took 87 minutes by mid 2026-12 and
 passed the 90-minute cap at 98% with nothing stuck, the fifth time the cap
-ran out (PAD-550, 1368, 1638, 1830).  test.yml now runs the macOS leg as two
-jobs side by side, each with PAD_TEST_SHARD=k/2, and tests/conftest.py keeps
-only that part's test files.  Linux still runs the whole suite in one job.
+ran out (PAD-550, 1368, 1638, 1830).  test.yml runs the macOS leg as jobs side
+by side, each with PAD_TEST_SHARD=k/n, and tests/conftest.py keeps only that
+part's test files.  Two were enough until both ran out of time at 97%, so now
+it is three (PAD-2520).  Linux still runs the whole suite in one job.
 """
 import itertools
 import os
@@ -33,10 +34,10 @@ def _jobs(os_list):
                                          for ex in m.get("exclude", []))]
 
 
-def test_a_release_runs_linux_whole_and_macos_in_two_halves():
+def test_a_release_runs_linux_whole_and_macos_in_three_parts():
     jobs = _jobs(["ubuntu-latest", "macos-latest"])
     assert sorted((j["os"], j["shard"]) for j in jobs) == [
-        ("macos-latest", 1), ("macos-latest", 2), ("ubuntu-latest", 1)]
+        ("macos-latest", 1), ("macos-latest", 2), ("macos-latest", 3), ("ubuntu-latest", 1)]
 
 
 def test_a_merge_still_runs_one_linux_job_only():
@@ -46,25 +47,26 @@ def test_a_merge_still_runs_one_linux_job_only():
 def test_only_the_macos_step_is_split():
     steps = {s.get("name"): s for s in _tests_job()["steps"]}
     mac, linux = steps["Test suite (macOS)"], steps["Test suite (Linux)"]
-    assert mac["env"]["PAD_TEST_SHARD"] == "${{ matrix.shard }}/2"
+    assert mac["env"]["PAD_TEST_SHARD"] == "${{ matrix.shard }}/3"
     assert "PAD_TEST_SHARD" not in (linux.get("env") or {})
     assert "PAD_TEST_SHARD" not in linux["run"]
 
 
-def test_the_two_macos_jobs_have_their_own_names():
+def test_the_macos_jobs_have_their_own_names():
     name = _tests_job()["name"]
-    assert "matrix.shard" in name and "macos-latest" in name
+    assert "{1}/3" in name and "matrix.shard" in name and "macos-latest" in name
 
 
-def test_every_test_file_is_in_exactly_one_half_and_the_halves_are_even():
+def test_every_test_file_is_in_exactly_one_part_and_the_parts_are_even():
     files = sorted(p.relative_to(ROOT).as_posix()
                    for p in (ROOT / "tests").rglob("test_*.py"))
-    parts = [shard_of(f, 2) for f in files]
-    assert set(parts) == {1, 2}
-    share = parts.count(1) / len(parts)
-    assert 0.4 < share < 0.6, share
-    # Windows and POSIX paths of the same file land in the same half.
-    assert shard_of("tests\\test_x.py", 2) == shard_of("tests/test_x.py", 2)
+    parts = [shard_of(f, 3) for f in files]
+    assert set(parts) == {1, 2, 3}
+    for k in (1, 2, 3):
+        share = parts.count(k) / len(parts)
+        assert 0.27 < share < 0.4, (k, share)
+    # Windows and POSIX paths of the same file land in the same part.
+    assert shard_of("tests\\test_x.py", 3) == shard_of("tests/test_x.py", 3)
 
 
 def _collected(shard, files):
@@ -80,16 +82,16 @@ def _collected(shard, files):
     return {l for l in out.stdout.splitlines() if "::" in l}
 
 
-def test_a_real_collection_splits_into_two_disjoint_halves():
+def test_a_real_collection_splits_into_disjoint_parts():
     files = ["tests/test_pad1700_release_caches.py",
              "tests/test_pad2197_mac_shards.py",
              "tests/test_pad2165_parity.py",
              "tests/test_pad1536_test_budget.py"]
     whole = _collected(None, files)
-    one, two = _collected("1/2", files), _collected("2/2", files)
-    assert whole and one and two
-    assert one.isdisjoint(two)
-    assert one | two == whole
+    parts = [_collected("%d/3" % k, files) for k in (1, 2, 3)]
+    assert whole and sum(map(bool, parts)) > 1
+    assert sum(map(len, parts)) == len(whole)
+    assert set.union(*parts) == whole
 
 
 def test_a_bad_shard_value_stops_the_run():

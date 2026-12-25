@@ -69,8 +69,8 @@ def test_amh_entries_have_every_link_key(stem):
     for k in H.LINK_KEYS:
         assert k in t, k
         if t[k] is None:
-            # only AMH's text has nothing to show or hide
-            assert (k, t["text_abi"]) == ("text_show", "amh")
+            # AMH's text has nothing to show or hide, and Rob Zombie has no operator's plunger strength (PAD-2367)
+            assert (k, t["text_abi"]) == ("text_show", "amh") or (k, stem) == ("plunge_power", "RZO_V026")
     assert t["video_abi"] == t["text_abi"] == "amh"
     assert t["free_flash"] % 0x10000 == 0 and t["free_flash"] >= H.FLASH + t["size"]
     assert H.FLASH + t["size"] <= t["free_flash"] < H.FLASH + H.FLASH_SIZE
@@ -297,7 +297,8 @@ def test_pinheck_takes_the_parity_keys_and_refuses_what_it_cannot_do(label, tmp_
     keys = {k for _g, ks in SM.form_groups(port) for k in ks}
     assert not keys & {"start_after", "music", "picture", "video", "font_title", "panel_color"}
     assert {"start", "sound_start", "start_on", "lamps", "multiball", "coil_start"} <= keys
-    assert SM.title_form(port) == ("panel", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty", "coop")   # PAD-2130
+    at = ("panel_at", "title_at", "value_at", "timer_at") if label.startswith("jetsons") else ()   # PAD-2367
+    assert SM.title_form(port) == ("panel",) + at + ("lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty", "coop")   # PAD-2130
     # a P-ROC title keeps every PAD-1424 key
     rm = mk.load_port("rick_and_morty-2022.09.02")
     assert {"start_on", "start_after", "lamps", "multiball", "coil_start", "music"} <= {k for _g, ks in SM.form_groups(rm) for k in ks}

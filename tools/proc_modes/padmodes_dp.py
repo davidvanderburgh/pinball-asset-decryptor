@@ -11,7 +11,7 @@ game's two processes; padvm_proc.py calls install() here when this file is besid
 the Multi-boot update's pad/vm (tools/dp_emu/mkdpmulti.py --modes), on the rig $DP_RIG/vm (run_game.sh PADMODES_DIR):
 
     pad/padvm_py.so
-    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py
+    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padmix_proc.py
     pad/vm/modes/title.cfg  pad/vm/modes/*.mode  (and the modes' own sound and picture files)
 
   THE RULES' PROCESS (MainProcess): at the game's first tick (dp.main.Main.tick) the mode files are read and
@@ -48,7 +48,7 @@ _state = {"pid": None, "pm": None, "rt": None, "failed": False, "proto": None, "
 
 
 def _pm():
-    """padmodes_proc.py beside this file (it finds padvideo_proc / padblocks_proc beside itself)."""
+    """padmodes_proc.py beside this file (it finds padvideo_proc, padblocks_proc and padmix_proc beside itself)."""
     if _state["pm"] is None:
         m = sys.modules.get("padmodes_proc")
         if m is None:
@@ -134,6 +134,7 @@ class DpGame(object):
         object.__setattr__(self, "main", main)
         object.__setattr__(self, "sound", DpSound())
         object.__setattr__(self, "ball_save", DpBallSave())
+        object.__setattr__(self, "trough", DpTrough())
 
     def __getattr__(self, name):
         return getattr(object.__getattribute__(self, "main"), name)
@@ -205,6 +206,25 @@ def _entering_initials():
     m = sys.modules.get("game.modes.highscore.highscore_manager") or sys.modules.get("game.modes.highscore")
     inst = getattr(getattr(m, "HighscoreManager", None), "instance", None)
     return bool(getattr(inst, "is_active", False))
+
+
+class DpTrough(object):
+    """PAD-2367: game.trough as padmodes_proc.py asks it.  The game's Trough keeps the number of balls it wants in
+    play (its own multiball raises it) and launches until that many are out."""
+
+    @staticmethod
+    def _t():
+        return sys.modules["game.modes.mech.trough"].Trough.instance
+
+    @property
+    def num_balls_in_play(self):
+        n = self._t().num_balls_in_play
+        return int(n() if callable(n) else n)
+
+    def add_balls(self, n):
+        t = self._t()
+        t.desired_balls_in_play = max(1, int(t.desired_balls_in_play or 0)) + int(n)
+        return "%d wanted" % t.desired_balls_in_play
 
 
 class DpBallSave(object):
@@ -553,11 +573,13 @@ def _join(main):
         log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
     # as padmodes_proc.join: the levels first, access before any row's save writes back
     pm.load_levels(title, pm.MODE_DIR)              # PAD-2130: handicap and difficulty
+    pm.load_settings(title, modes)                  # PAD-2367: the modes' own rows
     pm.load_access(title, pm.MODE_DIR)              # PAD-2357: colour-blind inserts and spoken scores
     pm.load_coop(title)                             # PAD-2357: co-op and teams
     pm.load_comp(title)                             # PAD-2357: competition
     pm.load_idle(title)                             # PAD-2164: the Inactivity Pauses Timers row, before the runtime
     pm.load_practice(title)                         # PAD-2357: practice games
+    pm.load_types(title, modes, pm.MODE_DIR)        # PAD-2367: game types and their score tables
     pm.load_sound_rows()                            # PAD-2358: music modes, the operator's saved rows
     pm.AT_CLIPS = ("cdmd",)                         # PAD-2358: a clip is one of the game's own kind
     at = pm.load_attract(title, pm.MODE_DIR)
@@ -581,7 +603,7 @@ def _join(main):
     pm._state.update(runtime=rt, made=True)
     if page:                                        # the operator's page
         try:
-            _state["page"] = make_page(g)
+            _state["page"] = pm._state["page"] = make_page(g)      # PAD-2367: the menu closes and arms through it
         except Exception:
             log("settings page: FAIL - %s" % traceback.format_exc())
     if cfg is not None:
@@ -651,9 +673,27 @@ def make_page(g):
         # the colour DMD is narrower than a screen: shorter help lines
         PAGE_HELP = ("LEFT: NEXT   RIGHT: CHANGE", "BOTH: SAVE AND CLOSE")
         PR_HELP = ("FLIPPERS: CHOOSE", "START: PLAY")
+        ST_HELP = "FLIPPERS: CHOOSE - BOTH: TAKE IT"
 
-        def pad_show(self, title, value, lines):
-            self.layer = dp_lines(self, title, value, [t for t, _colour in lines])
+        def pad_show(self, title, value, lines, look=None, hint=""):
+            self.shows = ""
+            if look and any(pm.place(look, k) for k in ("panel_at", "title_at", "value_at", "timer_at")):    # PAD-2367
+                self.layer = dp_boxes(self, pm.place(look, "panel_at"), [
+                    (title, look.get("font_title"), pm.place(look, "title_at") or (0, 0, 100, 40)),
+                    (value, look.get("font_value"), pm.place(look, "value_at") or (0, 40, 100, 36)),
+                    (hint, look.get("font_timer"), pm.place(look, "timer_at") or (0, 78, 100, 22))])
+                return
+            self.layer = dp_lines(self, title, value, [t for t, _colour in lines] + [x for x in hint.split(" - ") if x])
+
+        def pad_table(self, t, lit):
+            """PAD-2367: a score table, in the game's own fonts and their colours; the new place has a mark."""
+            look, n = pm.st_look(t), float(t["places"])
+            texts = [(pm.st_title(t), look["font_title"], (3, 2, 94, 17))]
+            for i, (total, who) in enumerate(t["rows"]):
+                y, h = 21 + 77 * i / n, 77 / n * 0.92
+                texts += [((">%d." if i == lit else "%d.") % (i + 1), look["font_value"], (2, y, 14, h)),
+                          (who, look["font_value"], (18, y, 26, h)), (pm.commas(total), look["font_value"], (46, y, 52, h))]
+            self.layer = dp_boxes(self, pm.place(look, "panel_at"), texts)
 
         def pad_clear(self):
             self.layer = None
@@ -734,7 +774,7 @@ def _practice_balls(cls, main):
         return
 
     def get_balls_per_game(self, *a, **k):
-        if self is main and _pm().PRACTICE["game"] is not None and getattr(self, "ball", 0):
+        if self is main and _pm().pr_plays() is not None and getattr(self, "ball", 0):
             return self.balls_per_game
         return orig(self, *a, **k)
     cls.get_balls_per_game = get_balls_per_game
@@ -772,13 +812,18 @@ def _fonts():
 TITLE_FONT, TEXT_FONT = "19px_clarendon_yellow", "10px_cambriabold_white"
 
 
+_loaded = {}        # font name -> the font we loaded
+
+
 def _font(rt, name):
     """The game's loaded font of that name, else one loaded for us."""
     a = _assets()
     f = getattr(a, "font_" + name, None) if a is not None else None
     if f is None:
+        f = _loaded.get(name)
+    if f is None:
         import dp
-        f = dp.Font(rt, name)
+        f = _loaded[name] = dp.Font(rt, name)
         f.load()
     return f
 
@@ -833,6 +878,70 @@ def _pick_font(want, names, default):
     return names[0] if names else None
 
 
+def _font_for(rt, name, names, text, w, h):
+    """PAD-2367: the game's fonts have fixed sizes, so a placed text gets the tallest one of *name*'s family (its
+    letters and colour) whose letters fit a box *w* by *h*; the smallest when none does."""
+    family = name.split("px_", 1)[-1]
+    face = family.rsplit("_", 1)[0]
+    got = [n for n in names if n.split("px_", 1)[-1] == family] or [name]
+    if len(got) < 2:                              # one size of that colour: the same letters in another
+        got += [n for n in names if n not in got and n.split("px_", 1)[-1].rsplit("_", 1)[0] == face]
+    got.sort(key=lambda n: (_font_ink(n)[1] - _font_ink(n)[0], n != name))
+    best = got[0]
+    for n in got:
+        a, b = _font_ink(n)
+        if b - a <= h and _font(rt, n).size(text)[0] <= w and (_font_ink(best) != (a, b) or n == name):
+            best = n
+    return best
+
+
+def dp_boxes(mode, at, texts):
+    """PAD-2367: an opaque screen of (text, wanted font, box in percent of the panel *at*) texts, each fitted to its box."""
+    import dp
+    names = _fonts()
+    w, h = _display_size(_state["main"])
+    px, py, pw, ph = [a * b / 100.0 for a, b in zip(at or (0, 0, 100, 100), (w, h, w, h))]
+    layers = []
+    for text, want, b in texts:
+        if not text:
+            continue
+        bx, by, bw, bh = px + pw * b[0] / 100.0, py + ph * b[1] / 100.0, pw * b[2] / 100.0, ph * b[3] / 100.0
+        name = _font_for(mode, _pick_font(want, names, TEXT_FONT), names, text, bw, bh)
+        ink = _font_ink(name)
+        t = dp.TextLayer(int(bx + bw / 2), int(by + (bh - (ink[1] - ink[0])) / 2) - ink[0], _font(mode, name), justify="center")
+        t.set_text(str(text))
+        layers.append(t)
+    layer = dp.GroupedLayer(w, h, layers)
+    layer.opaque = True
+    return layer
+
+
+def dp_placed(rt, m, secs, names, big, small, w, h):
+    """PAD-2367: the texts of a mode that places its panel: each in its own box, in percent of the panel. A mode that
+    places only the panel keeps the two lines, in the panel's box."""
+    import dp
+    pm, cfg = _pm(), m["cfg"]
+    at = pm.place(cfg, "panel_at") or (0, 0, 100, 100)
+    px, py, pw, ph = [a * b / 100.0 for a, b in zip(at, (w, h, w, h))]
+    total, left = pm.commas(m["total"]), str(secs) if secs >= 0 else ""
+    texts = [("title", str(m["title"]).upper(), big, (0, 0, 100, 60)), ("value", total, small, (0, 60, 65, 40)),
+             ("timer", left, small, (65, 60, 35, 40))]
+    if not any(pm.place(cfg, k + "_at") for k, _t, _f, _b in texts):
+        texts = [texts[0], ("value", total + (("   " + left) if left else ""), small, (0, 60, 100, 40))]
+    layers = []
+    for k, text, font, default in texts:
+        if not text:
+            continue
+        b = pm.place(cfg, k + "_at") or default
+        bx, by, bw, bh = px + pw * b[0] / 100.0, py + ph * b[1] / 100.0, pw * b[2] / 100.0, ph * b[3] / 100.0
+        name = _font_for(rt, font, names, text, bw, bh)
+        ink = _font_ink(name)
+        t = dp.TextLayer(int(bx + bw / 2), int(by + (bh - (ink[1] - ink[0])) / 2) - ink[0], _font(rt, name), justify="center")
+        t.set_text(text)
+        layers.append(t)
+    return dp.GroupedLayer(w, h, layers)
+
+
 def _display_size(main):
     try:    # dp's DisplayController draws on a surface of dp.Display.instance.size
         w, h = sys.modules["dp"].Display.instance.size
@@ -867,15 +976,20 @@ def dp_panel(rt):
             log("%s: the game has no DMD fonts: no panel" % m["name"])
             return None
         w, h = _display_size(_state["main"])
+        placed = any(_pm().place(m["cfg"], k) for k in ("panel_at", "title_at", "value_at", "timer_at"))    # PAD-2367
         y, y2 = _line_tops([big, small], h)
         top = dp.TextLayer(w // 2, y, _font(rt, big), justify="center")
         low = dp.TextLayer(w // 2, y2, _font(rt, small), justify="center")
         p = rt.dp_panel = {"file": m["file"], "key": None, "top": top, "low": low,
+                           "placed": (names, big, small, w, h) if placed else None,
                            "layer": dp.GroupedLayer(w, h, [top, low])}
         log("%s: panel on the game's display (%dx%d): fonts %s / %s" % (m["name"], w, h, big, small))
     key = (m["title"], m["total"], secs)
     if key != p["key"]:
         p["key"] = key
+        if p["placed"]:
+            p["layer"] = dp_placed(rt, m, secs, *p["placed"])
+            return p["layer"]
         p["top"].set_text(str(m["title"]).upper())
         p["low"].set_text(_pm().commas(m["total"]) + (("   %d" % secs) if secs >= 0 else ""))
     return p["layer"]

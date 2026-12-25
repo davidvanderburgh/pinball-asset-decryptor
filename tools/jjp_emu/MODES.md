@@ -186,7 +186,7 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `difficulty` | `on` adds a Custom Mode Difficulty row (Very Easy to Extra Hard) to CUSTOM CODE, for every player. `very_easy`, `easy`, `medium`, `hard` or `extra_hard` is on, with that level to start with. Off by default (PAD-2130) |
 | `attract_item` | one of your own pictures, clips or text cards, shown full screen between the game's attract screens (PAD-2136). A line each, up to 16, played in order: `<file> [seconds]` for a picture (6 s by default) or a clip (to its end), or `text [seconds] <line>|<line>` (up to 6 lines). "Your photos, clips and text cards in attract" below |
 | `attract_every` | how often a round of `attract_item`s plays while the game is in attract: 5 to 3600 seconds, 60 by default (PAD-2136) |
-| `attract_champions` | `off` keeps the champion score tables of our modes out of attract (PAD-2136). On by default. JJP only |
+| `attract_champions` | `off` keeps the champion score tables of our modes out of attract (PAD-2136). On by default. Not on Alice Cooper or the pinHeck games: they have no such tables |
 
 ## The game's own screen (PAD-1515)
 
@@ -703,7 +703,7 @@ as a round, every `attract_every` seconds while the game sits in attract.
 - The checker (`mkjjpmodes.py`, `mkspkmodes.py`) refuses a file that is not in the folder,
   a 17th item, seconds outside 1 to 600 and a text card of more than 6 lines.
 - A mode folder with attract items alone, and no `.mode` file, is a valid build.
-- `attract_champions = off` (JJP only) leaves our champion score tables out of attract.
+- `attract_champions = off` leaves our champion score tables out of attract.
 
 Runtimes:
 - JJP: `jjp_attract.c`, inside `jjpmodes.so`. It logs `attract items: N, a round every S s`,
@@ -1143,6 +1143,70 @@ place(s) kept`); a lost challenge (6,000,000) ended the game the same way and BB
 through the same entry. The game's 21 tables, read from the live game after each game, held neither
 ACE nor BBB nor either total, while they still held the entries an earlier build had let challenge
 games make. A normal game after them ran the game's own end as before and left our table alone.
+
+### The same keys on the other makers (PAD-2367)
+
+The placement, sound, multiball, held ball, wizard mode, challenge game and score table keys also run
+on Spooky's four runtimes, Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball. They
+are the same words in the same mode file. A key a game cannot carry is refused by the check with its
+reason, and its row is not on the form.
+
+| Keys | Unity | Godot (Looney Tunes, BoF) | P-ROC (Rick and Morty, Alice Cooper, AP, DP) | Pinball Brothers | pinHeck |
+|---|---|---|---|---|---|
+| `panel_at`, `title_at`, `value_at`, `timer_at` | yes | yes | yes | yes | Jetsons yes. Domino's and Rob Zombie no: the display writes the panel as two centred lines of its own |
+| `multiball_until`, `auto_launch` | yes | yes | yes | yes | `auto_launch = no` is refused; the rest run |
+| `start_at` | yes | yes | yes | yes | yes |
+| `game_sounds` | yes | yes | yes | yes | yes. A sound already playing finishes |
+| `music_duck` | yes | yes | yes | yes | no: the sound chip dips the music by itself and never says when a callout ends |
+| `hud` | yes | yes | yes, not Alice Cooper or Lebowski (a mode has no picture there) | yes | no: a mode never covers the score |
+| `hold_ball` | yes | yes | yes | yes | no: the game fires its ejects with no way for a mode to stop them |
+| `setting` | yes | yes | yes | yes | no: there is no settings page of PAD's |
+| `start_all`, `progress*` | yes, not Evil Dead (it keeps all its modes in one list for the whole game, so nothing says when one starts) | yes | yes, no board on Alice Cooper or Lebowski (no pictures) | yes | no: the game has no modes a mode could count |
+| `game_type*`, `game_over` | yes | yes | yes | yes, no `game_over` on Alien 4.1.2 (its flippers cannot be switched off) | no: there is no menu of PAD's in attract |
+| `score_table*` | yes | yes | yes, not Alice Cooper (a mode cannot draw there in attract) | yes | no: nothing a mode writes is kept when the power goes off |
+
+Refused everywhere but JJP, because they name parts of JJP's own engine: `code`, `sound_files`,
+`music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list), `game_modes`,
+`hold_multiballs`, `allow_game_modes` (modes elsewhere run beside the game's own and never hold them
+back) and `video_hold` (a video mode elsewhere holds every ball by itself).
+
+What differs from JJP:
+
+* **Places** are percent of the game's screen. On BoF that is the main screen, never both: Dune and
+  Labyrinth have a second screen below it, Winchester one beside it. Lebowski draws in the game's
+  bitmap fonts, which do not shrink, so a small `panel_at` box makes the title and the total overlap.
+* **`hud = yes`** leaves the game's score showing. The places are measured in the emulator (`HUD_AT` in
+  `mkspkmodes.py`). On P-ROC the picture is fitted beside the score; elsewhere it is cut off there.
+* **`auto_launch`** (on unless `no`): a ball the mode added is launched after half a second in the
+  lane. It is tried again every 2.5 s, then every 10 s after four tries.
+* **`hold_ball`** holds every eject of the game. Flippers, slings and pops still work. The kicks it
+  held are sent when the ball is let go: by the mode's blocks, at the mode's end, at a tilt, at the
+  ball's end, or after 60 s. While a mode holds the ball its clock runs on, even where the game stops
+  its own timers, and the inactivity pause does not start. A shaker or knocker the game fires then
+  waits too. Pinball Brothers' ball search kicks are dropped, not sent later.
+* **`game_sounds`** silences the game's sounds, so the game still behaves as if they played.
+* **`music_duck`**: with no number, a mode's own music on the Unity games keeps its level under a
+  callout. Elsewhere it dips as the game's music does.
+* **`start_all`**: a game mode already running when the ball starts counts, once a player.
+* **`setting`** rows are on PAD's settings page (both flippers for 5 s in attract).
+* **Game type menu**: hold both flippers for 1.5 s in attract. It lists NORMAL GAME, the game types (up
+  to 9), then the practice modes. The flippers move, Start plays, and it closes after 30 s. Pinball
+  Brothers shows a list with a coloured bar. The others show one line at a time, so the bar and row
+  colours are refused there.
+* **`game_over = yes`**: the flippers go off when the challenge ends and the ball drains. The game's own
+  tables are left as the game keeps them: a challenge score can still reach them.
+* **Initials** are entered on PAD's own page, after the game's own initials and match show. The flippers
+  pick a letter, both together take it, and `<` takes one back. After 20 s without a press the entry
+  is kept as it is. Then the table shows with the new place lit.
+* **The table** is `pad_scores_<mode file>.txt` beside the settings file. `attract_champions = off`
+  keeps the tables out of attract; a table still shows once after a new place.
+
+Proven 2026-12-24 in the emulator (hidden, muted; `scripts/proof_pad2367.sh`): Beetlejuice, Halloween 78,
+Ultraman, Looney Tunes, Rick and Morty, Dune, Labyrinth, Winchester, Houdini, Lebowski and Predator. Each
+took a placed panel, a wizard mode, `multiball_until`, a challenge game, initials and a table. Alice Cooper
+took the same without the table, which it does not have. The held ball ran
+on Beetlejuice, Rick and Morty, Winchester and Predator. Jetsons and Domino's ran `game_sounds` and the
+launch in the pinHeck emulator.
 
 ## A mode's own rules: C++ and blocks (PAD-1384)
 

@@ -34,6 +34,7 @@ static uint8_t g_up, g_scores[4 * 5];
 static struct { volatile uint8_t *player_up, *scores; int bps; } PM = { &g_up, g_scores, 5 };
 static struct { int game, players; } CO;                   /* PAD-2137: pbmodes.h's co-op game (none here) */
 static struct { int game; } PR;                            /* PAD-2132: pbmodes.h's practice game (none here) */
+static const char *gt_playing(void) { return NULL; }         /* PAD-2367: pbtypes.h's game type (none here) */
 static struct { int cp_game; } PL;                         /* PAD-2131: pbmodes.h's competition game (none here) */
 static long pm_player_score(int up)
 {

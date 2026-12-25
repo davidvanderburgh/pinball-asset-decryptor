@@ -23,10 +23,10 @@ HERE = os.path.dirname(os.path.abspath(E.__file__))
 #: The code parts' sha1s of this release's audio keys, ``{python: (encoder, chain)}``.
 #: An edit that moves one fails :func:`test_the_audio_keys_are_pinned`.
 PINNED = {
-    (3, 12): ("85d40023873a2cfdf1c4ed05dc080720986fbf9f",
-              "abdf8ae6e7a0df55de4c4addcbb1abe6f457fc22"),
-    (3, 14): ("cde5a3f98efdab62ebc68b77edd4d6466a25b32a",
-              "bded518b80d8e3d86cbf73971596e34de1069ed4"),
+    (3, 12): ("e1fa29260274a718b71e2b8634dabc080d63591e",
+              "eb9be74b6d58099ca6232ea581a42be1ce00af96"),
+    (3, 14): ("bfc6cb6220eec63e39df420aa464b6be75dbe783",
+              "50e6ddcf5113b51459bee818cd7a901f613811ef"),
 }
 
 
@@ -74,8 +74,8 @@ def test_this_release_carries_the_released_bank_keys():
         pytest.skip("no carry entries for this Python")
     digests, mine, chain = _raw()
     key, carried = E._audio_chain_fingerprints()
-    # v1.930.0, v1.781.7-v1.781.9, v1.781.2-v1.781.6, v1.736.1-v1.780: four keys
-    assert carried is not None and len(carried) == 4 and len(set(carried)) == 4
+    # v2.69.0, v1.930.0, v1.781.7-v1.781.9, v1.781.2-v1.781.6, v1.736.1-v1.780: five keys
+    assert carried is not None and len(carried) == 5 and len(set(carried)) == 5
     assert key not in carried
     # the per-sound key is the released one: its code is carried whole
     old = E._ENCODER_KEY_CARRIED[hashlib.sha1(E._encoder_code(digests, mine)).hexdigest()]
@@ -116,13 +116,26 @@ def test_an_encoder_entry_swaps_the_parts_that_differ(monkeypatch):
     assert E._encoder_code_carried(digests, mine) == E._encoder_code(want, "f" * 32)
 
 
+def test_a_module_the_earlier_release_did_not_have_is_left_out(monkeypatch):
+    """PAD-2451 added spike2/batch.py: the key before it had no such part."""
+    digests, mine, (files, bank, me) = _raw()
+    rel = "spike2/batch.py"
+    less = {r: d for r, d in digests.items() if r != rel}
+    new = hashlib.sha1(E._encoder_code(digests, mine)).hexdigest()
+    monkeypatch.setattr(E, "_ENCODER_KEY_CARRIED", {new: {"files": {rel: None}}})
+    got = E._encoder_code_carried(digests, mine)
+    assert got == E._encoder_code(less, mine) and rel.encode() not in got
+    code = E._chain_code({r: d for r, d in files.items() if r != rel}, bank, me)
+    assert rel.encode() not in code and rel.encode() in E._chain_code(files, bank, me)
+
+
 def test_the_entries_are_well_formed():
     for tail, old in list(E._ENCODER_KEY_CARRIED.items()) + list(E._CHAIN_KEY_CARRIED.items()):
         assert len(tail) == 40 and int(tail, 16) >= 0
         if isinstance(old, dict):
             assert set(old) <= {"files", "mine", "bank", "me"}
             for d in old.get("files", {}).values():
-                assert len(bytes.fromhex(d)) == 20
+                assert d is None or len(bytes.fromhex(d)) == 20   # None: no such module then
             for k in ("mine", "bank", "me"):
                 assert k not in old or len(old[k]) == 32
     for name in ("_encoder_code", "_encoder_code_carried", "_chain_code",

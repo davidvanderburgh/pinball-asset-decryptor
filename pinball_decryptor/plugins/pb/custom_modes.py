@@ -34,22 +34,32 @@ FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
               "complete_points", "use_handicap")),     # PAD-2130
     ("Starts", ("start_on", "start_after", "in_place_of", "inside", "start_score", "start_combo", "combo_seconds",
-                "start_count_reset", "start_once")),
-    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music")),
-    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
+                "start_count_reset", "start_once", "start_at", "game_type")),
+    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music",
+                "game_sounds", "music_duck")),            # PAD-2367
+    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop", "hud")),
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
-                "panel_color")),
-    ("Balls", ("multiball", "multiball_on", "add_ball", "ball_save")),
+                "panel_color", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-2367: places
+    ("Balls", ("multiball", "multiball_on", "multiball_until", "auto_launch", "add_ball", "ball_save", "hold_ball")),
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),
     ("Online co-op", ("online",)),                                    # PAD-2137
     ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "start_also", "start_max", "cooldown",
                             "start_needs", "sound_at", "sound_shot_every", "lamp_pattern")),   # PAD-2366
+    # PAD-2367: a mode for a set of the game's own modes, its board, and rows on PAD's settings page
+    ("Wizard mode", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds")),
+    # PAD-2367: a game that is one mode, picked with the flippers in attract, and its table of best totals
+    ("Challenge game and score table", ("game_over", "score_table", "score_table_title", "score_table_at",
+                                        "score_table_picture", "score_table_picture_at", "score_table_panel_color",
+                                        "score_table_title_color", "score_table_line_color", "score_table_font_title",
+                                        "score_table_font_line", "score_table_every", "score_table_seconds")),
+    ("Operator settings", ("setting",)),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
-              "panel_color", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
+              "panel_color", "panel_at", "title_at", "value_at", "timer_at", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
               "coop", "competition", "practice", "idle_pause",
-              "colour_blind", "spoken_scores")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+              "colour_blind", "spoken_scores",   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+              "setting") + tuple(k for k in SM.TITLE_FORM if k.startswith("game_type_"))   # PAD-2367
 #: what an empty key means on a PB game (pbmodes.h); an empty lamp_color keeps the game's own colour
 DEFAULTS = dict(SM.DEFAULTS, title_color="ffd040", value_color="ffffff", timer_color="80e0ff",
                 panel_color="000000c0", lamp_color="")
@@ -423,10 +433,12 @@ def key_kind(key):
 
 
 def form_groups(port=None):
-    """The form's groups; in_place_of only where the game's own mode starts were found (PAD-2038)."""
-    if port is not None and not mk().pb().places(port):
-        return tuple((g, tuple(k for k in ks if k != "in_place_of")) for g, ks in FORM_GROUPS)
-    return FORM_GROUPS
+    """The form's groups without the keys *port*'s game cannot do; in_place_of only where the game's own mode starts
+    were found (PAD-2038)."""
+    if port is None:
+        return FORM_GROUPS
+    out = set(ms().keys_not_here(port)) | (set() if mk().pb().places(port) else {"in_place_of"})
+    return tuple(g for g in ((g, tuple(k for k in ks if k not in out)) for g, ks in FORM_GROUPS) if g[1])
 
 
 def title_form(port=None):
@@ -446,7 +458,7 @@ def names_for(port, kind, folder=None):
         return list(port.get("start_events") or ())
     if kind == "in_place":                            # PAD-2038: the game's modes a mode may take the place of
         return mk().pb().places(port)
-    if kind in ("font", "coil_hold", "after", "sound_or_file", "sound_file", "picture_file", "video_file"):
+    if kind in ("font", "coil_hold", "after", "played", "sound_or_file", "sound_file", "picture_file", "video_file"):
         return SM.names_for(port, kind, folder)       # PAD-2034: the port's fonts, hold coils, game modes; media files
     return []
 

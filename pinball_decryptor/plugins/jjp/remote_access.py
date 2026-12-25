@@ -166,6 +166,40 @@ def _game_name(pipeline):
     return m.group(1) if m else ''
 
 
+#: debugfs commands in one trip to where debugfs runs.  Starting the trip is most of what one command takes there
+#: (PAD-2452: a Mac spent nine minutes here on 600 changed files), and Windows allows 32,000 characters.
+_TRIP = 40
+
+
+def _script(pipeline, commands):
+    """What debugfs prints for *commands*, run with as few trips as possible."""
+    return ''.join(pipeline.executor.run(pipeline._debugfs_script_cmd(commands[i:i + _TRIP]), timeout=900) + '\n'
+                   for i in range(0, len(commands), _TRIP))
+
+
+def _stats(pipeline, paths):
+    """The ``stat`` output of each of *paths*; '' for a file that is not there."""
+    if not _native(pipeline) and len(paths) > 1:
+        try:
+            found = pipeline._stats_by_path(_script(pipeline, ['stat "%s"' % p for p in paths]))
+            if set(paths) <= set(found):
+                return found
+        except CommandError:
+            pass
+    return {p: _stat(pipeline, p) for p in paths}
+
+
+def _dump_ahead(pipeline, wanted):
+    """Read several ``(path, host path)`` out of the root together.  One that does not come out whole is left for
+    :func:`_dump`."""
+    if _native(pipeline) or len(wanted) < 2:
+        return
+    try:
+        _script(pipeline, ['dump -p "%s" "%s"' % (p, _out_path(pipeline, host)) for p, host in wanted])
+    except CommandError:
+        pass
+
+
 def write_send_record(pipeline, iso, config):
     """The Send record beside the built *iso* (host path), read out of the finished root while it is still there."""
     d = remote_send_jjp.set_dir(iso)
@@ -174,8 +208,11 @@ def write_send_record(pipeline, iso, config):
     files = []
     game = _game_name(pipeline)
     paths = sorted(getattr(pipeline, '_send_paths', ()))
+    stats = _stats(pipeline, paths)
+    host_of = {path: os.path.join(d, 'f%05d' % i) for i, path in enumerate(paths)}
+    _dump_ahead(pipeline, [(p, host_of[p]) for p in paths if _exists(stats[p]) and _mode_of(stats[p])[0] == 'regular'])
     for i, path in enumerate(paths):
-        out = _stat(pipeline, path)
+        out = stats[path]
         if not _exists(out):
             continue                                    # taken off (remote access off): nothing to send
         kind, perms, owner = _mode_of(out)
@@ -188,7 +225,12 @@ def write_send_record(pipeline, iso, config):
         if kind != 'regular' or owner is None:
             raise RemoteAccessError('%s in the built root is not a plain file; it cannot be sent.' % path)
         name = 'f%05d' % i
-        data = _dump(pipeline, path, os.path.join(d, name))
+        size = re.search(r'Size:\s*(\d+)', out)
+        if size and os.path.isfile(host_of[path]) and os.path.getsize(host_of[path]) == int(size.group(1)):
+            with open(host_of[path], 'rb') as f:
+                data = f.read()
+        else:
+            data = _dump(pipeline, path, host_of[path])
         files.append(remote_send_jjp.manifest_entry(path, name, data, perms, owner[0], owner[1]))
     ident = {}
     for path in ('/jjpe/gen1/%s/game' % game, '/jjpe/gen1/fl.dat', '/jjpe/gen1/%s/fl.dat' % game):

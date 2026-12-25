@@ -8069,10 +8069,22 @@ def extract_image(card, index, out, workdir=None, force=False, clean=True, plan=
         raise Refused("%s: the table read back differs from the plan" % out)
     p3 = rplan.prims[2]
     if not subtree:
-        a = md5_range(card, p3.src_start * SECTOR, p3.count * SECTOR)
-        b = md5_range(out, p3.start * SECTOR, p3.count * SECTOR)
-        if a != b:
-            raise Refused("%s: p3 (%s) differs from %s's %s (%s)" % (out, b, os.path.basename(card), dev, a))
+        ranges = used_ranges(card, p3.src_start, p3.count * SECTOR)
+        if ranges is None:
+            a = md5_range(card, p3.src_start * SECTOR, p3.count * SECTOR)
+            b = md5_range(out, p3.start * SECTOR, p3.count * SECTOR)
+            if a != b:
+                raise Refused("%s: p3 (%s) differs from %s's %s (%s)" % (out, b, os.path.basename(card), dev, a))
+        else:
+            # build_image copied the used blocks alone (PAD-2329): what a card that has been
+            # updated still holds in its free space is not in the image, and is not compared
+            pieces = _used_copy().schedule(ranges, [])
+            with open(card, "rb") as f:
+                sums, _h = _used_copy().run_pass(_reads(f, p3.src_start * SECTOR), pieces)
+            bad, _h = read_back(out, p3, pieces, sums)
+            if bad:
+                raise Refused("%s: p3 differs from %s's %s (%d of %d pieces, the first at byte %d)"
+                              % (out, os.path.basename(card), dev, len(bad), len(pieces), bad[0]))
     if shutil.which("e2fsck"):
         rc, txt = e2fsck(fs_ref(out, p3.start * SECTOR))
         if rc != 0:

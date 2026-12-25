@@ -193,12 +193,15 @@ public static class Glue {
     public static string LastBall() {
         if (!HasPlayers()) return null;
         if (bpgWas < 0) bpgWas = Settings.balls_per_game;
-        Settings.balls_per_game = Math.Max(1, Ball());
+        int ball = Math.Max(1, Ball());
+        Settings.balls_per_game = ball;
+        Up().balls_remaining = 1;      // the game ends on the balls the player has left, not on the ball's number (PAD-2367)
         return "balls per game " + bpgWas + " -> " + Settings.balls_per_game;
     }
     public static void LastBallUndo() { if (bpgWas >= 0) Settings.balls_per_game = bpgWas; bpgWas = -1; }
     public static int Ball() { var p = Up(); return p == null ? 0 : p.CurrentBall; }
     public static int Player() { return HasPlayers() ? Machine.game.current_player_index : 0; }
+    public static void NoExtra() { var p = Up(); if (p != null) p.extra_balls = 0; }      // PAD-2367
     public static int ExtraBallsLeft() { var p = Up(); return p == null ? 0 : p.extra_balls; }
     public static int ExtraBallsAwarded() { var p = Up(); return p == null ? -1 : p.extra_balls; }
     public static int BallsInPlay() { return HasPlayers() ? Game.balls_in_play : -1; }
@@ -305,6 +308,11 @@ public static class Glue {
         how = "(" + clip.name + ", " + clip.length.ToString("0.00") + " s) queued as a callout (CalloutEnqueue " + t.ToString("0.00") + ")";
         return clip.name;
     }
+
+    // PAD-2367: a coil's number on the board, and the game's own dip under callouts at another depth (its ducking factor
+    // runs to its own depth by itself; -1 leaves it to that)
+    public static int CoilNumber(string c) { var k = CoilOf(c); return k == null ? -1 : (int)k.number; }
+    public static void Duck(float keep) { if (keep >= 0f && Media.Duck) Media.system_ducking_factor = keep; }
 
     public static AudioSource VoiceChannel() { return Media.voice_channel; }
 

@@ -1,4 +1,5 @@
-"""The JJP screen layout editor's model (PAD-1515).
+"""The Modes tab's screen layout editor's model (PAD-1515 on JJP; PAD-2367 on Spooky, Pinball Brothers,
+Barrels of Fun, American Pinball and Dutch Pinball).
 
 JJP games draw their screens in code, so there is no scene file to open; but everything the mode
 runtime (``tools/jjp_emu/jjpmodes.c``) draws over the game is ours, placed by ``.mode`` / ``title.cfg``
@@ -39,6 +40,49 @@ MENU_KEYS = ("game_type_at", "game_type_title_at", "game_type_lines_at", "game_t
 BOX_KEYS = MODE_KEYS + MENU_KEYS + ("progress_at",)
 #: mode keys title.cfg may set for every mode (the title settings' mode screen)
 TITLE_MODE_KEYS = ("panel_at", "title_at", "value_at", "timer_at")
+
+
+# ---------------------------------------------------------------- each runtime's own places (PAD-2367)
+def _panels(x, w, h, top, middle, bottom):
+    return {"top": [x, top, w, h], "middle": [x, middle, w, h], "bottom": [x, bottom, w, h]}
+
+
+def _rows(title, value, timer):
+    return {"title_at": list(title), "value_at": list(value), "timer_at": list(timer)}
+
+
+#: runtime -> its screen (only the shape matters), where its panel words put the panel (% of the screen) and where
+#: the title, total and timer go in the panel when a mode places none of them (% of the panel): the runtimes' own
+#: numbers, held to them by tests/test_pad2367_layout.py
+GEOMETRY = {
+    "unity": {"size": (1920, 1080), "panels": _panels(22.0, 56.0, 27.0, 3.0, 37.0, 70.0),
+              "texts": _rows((4, 0, 92, 45), (4, 42, 92, 36), (4, 76, 92, 24))},
+    "godot": {"size": (1920, 1080), "panels": _panels(22.0, 56.0, 27.0, 4.0, 36.0, 68.0),
+              "texts": _rows((4, 0, 92, 45), (4, 42, 92, 36), (4, 76, 92, 24))},
+    "proc": {"size": (1280, 720), "panels": _panels(22.0, 56.0, 27.0, 4.0, 36.0, 68.0),
+             "texts": _rows((4, 0, 92, 45), (4, 42, 92, 36), (4, 76, 92, 24))},
+    # Alice Cooper: the game's own Unity player draws the lines, on a 684 x 384 picture
+    "unity_player": {"size": (684, 384), "panels": _panels(22.0, 56.0, 23.44, 23.96, 41.67, 68.23),
+                     "texts": _rows((4, 0, 92, 40), (4, 40, 92, 34), (4, 74, 92, 26))},
+    # The Big Lebowski: the whole 272 x 102 display is the panel, whatever the panel word
+    "dp_display_controller": {"size": (272, 102), "panels": _panels(0.0, 100.0, 100.0, 0.0, 0.0, 0.0),
+                              "texts": _rows((0, 0, 100, 60), (0, 60, 65, 40), (65, 60, 35, 40)),
+                              "words": ("middle", "none")},
+    "freewpc": {"size": (1280, 720), "panels": _panels(20.0, 60.0, 30.0, 5.0, 35.0, 65.0),
+                "texts": _rows((2, 6, 96, 29), (2, 34, 96, 41), (2, 75, 96, 21))},
+    # Jetsons: a dot display of 32 x 8 character cells; the panel is two lines of it
+    "pinheck": {"size": (128, 32), "panels": _panels(0.0, 100.0, 25.0, 0.0, 37.5, 75.0),
+                "texts": _rows((0, 0, 100, 50), (0, 50, 75, 50), (75, 50, 25, 50))},
+}
+
+
+def geometry(port):
+    """The GEOMETRY of *port*'s runtime with its own display size, or None (a runtime that places nothing)."""
+    port = port or {}
+    geo = GEOMETRY.get(port.get("screen")) or GEOMETRY.get(port.get("engine"))
+    if geo and port.get("display"):
+        geo = dict(geo, size=tuple(port["display"]))
+    return geo
 
 _NUM = re.compile(r"^-?[0-9.]+%?$")
 
@@ -131,10 +175,12 @@ def text_defaults(panel):
     return out
 
 
-def mode_screen(form, title, folder="", scope="mode", defaults=None):
+def mode_screen(form, title, folder="", scope="mode", defaults=None, geo=None):
     """The mode screen's elements: its video and picture (screen), its panel (screen) and the
-    panel's title, total and timer.  ``scope`` "title" lays out title.cfg's defaults for every mode."""
+    panel's title, total and timer.  ``scope`` "title" lays out title.cfg's defaults for every mode.
+    ``geo`` is another runtime's GEOMETRY; without one the places are JJP's."""
     defaults = defaults or {}
+    places = geo["panels"] if geo else PANEL_PLACES
     els = []
     for key, fkey, kind, label in (("video_at", "video", "video", "Video"), ("picture_at", "picture", "picture", "Picture")):
         f = (form.get(fkey) or "").strip()
@@ -148,13 +194,13 @@ def mode_screen(form, title, folder="", scope="mode", defaults=None):
     word = word or "middle"
     v, where = _get(form, title, "panel_at", scope)
     pb = parse_box(v)
-    panel = pb or PANEL_PLACES.get(word, PANEL_PLACES["middle"])
+    panel = pb or places.get(word, places["middle"])
     off = word == "none"
     els.append({"key": "panel_at", "kind": "panel", "label": "Panel", "parent": "", "set": bool(pb), "where": where,
                 "box": list(panel), "color": _rgba(_get(form, title, "panel_color", scope)[0] or title.get("panel_color"),
                                                    defaults.get("panel_color", "000000b0")),
                 "off": off, "word": word, "word_where": wword})
-    dflt = text_defaults(panel)
+    dflt = {k: list(b) for k, b in geo["texts"].items()} if geo else text_defaults(panel)
     secs = (form.get("seconds") or "").strip()
     sample = {"title_at": (form.get("title") or form.get("name") or "MODE TITLE").strip()
               if scope == "mode" else "MODE TITLE",
@@ -168,7 +214,8 @@ def mode_screen(form, title, folder="", scope="mode", defaults=None):
                     "box": b or dflt[key], "text": sample[key], "off": off,
                     "color": _rgba(form.get(ck) or title.get(ck), defaults.get(ck)),
                     "font": (form.get(fk) or title.get(fk) or "").strip()})
-    return {"screen": "mode", "scope": scope, "elements": els, "words": ["middle", "bottom", "top", "none"]}
+    return {"screen": "mode", "scope": scope, "elements": els,
+            "words": list((geo or {}).get("words") or ("middle", "bottom", "top", "none"))}
 
 
 def progress_board(form, folder=""):

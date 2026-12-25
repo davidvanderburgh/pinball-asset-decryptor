@@ -108,6 +108,7 @@ def test_set_network_saves_and_publishes():
 
 def test_the_build_asks_for_the_room_and_adds_remote_access(tmp_path, monkeypatch):
     from pinball_decryptor.webui import multiboot_core as mbc
+    monkeypatch.setattr(mbc._mac, "enabled", lambda: False)     # on a Mac the steps would start Docker first (PAD-2321)
     from pinball_decryptor.core import card_extras, ssh_card
     seen = {}
 
@@ -142,6 +143,7 @@ def test_the_build_asks_for_the_room_and_adds_remote_access(tmp_path, monkeypatc
 
 def test_a_failed_remote_access_leaves_the_card_marked_unfinished(tmp_path, monkeypatch):
     from pinball_decryptor.webui import multiboot_core as mbc
+    monkeypatch.setattr(mbc._mac, "enabled", lambda: False)     # on a Mac the steps would start Docker first (PAD-2321)
     from pinball_decryptor.core import ssh_card
 
     def fake(form, out, media, cwd=None, test_specs=None, p3_mib=0):

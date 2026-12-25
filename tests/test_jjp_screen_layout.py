@@ -1,4 +1,4 @@
-"""The JJP screen layout editor (PAD-1515): plugins/jjp/screen_layout.py, the new place keys in the
+"""The JJP screen layout editor (PAD-1515): core/screen_layout.py, the new place keys in the
 checker (tools/jjp_emu/mkjjpmodes.py) and the runtime (jjpmodes.c), and the Modes tab's calls that
 write a dragged box.  The runtime drawing every place is proven on the Wonka emulator
 (tools/jjp_emu/proof/pad1515)."""
@@ -8,7 +8,7 @@ import re
 import pytest
 
 from pinball_decryptor.plugins.jjp import custom_modes as CM
-from pinball_decryptor.plugins.jjp import screen_layout as SL
+from pinball_decryptor.core import screen_layout as SL
 from tests.test_webui_modes_jjp import _jjp, _open_wonka, preview_on, select_card  # noqa: F401
 from tests.webui_harness import web_app
 

@@ -3,7 +3,7 @@
 // This lays those places out by dragging: a mode's screen (its panel, title, total, timer, picture and
 // video), a wizard mode's progress board, and the attract game type menu.
 //
-// Python (plugins/jjp/screen_layout.py) gives each screen's elements with their boxes ([x, y, w, h], %
+// Python (core/screen_layout.py) gives each screen's elements with their boxes ([x, y, w, h], %
 // of the parent: the screen, or the panel / menu they sit in) and owns what a drag writes:
 // modes.jjp_place(scope, key, box) and modes.jjp_panel_word(scope, word). Every move writes at once
 // through the same save as the form, so the check runs after it.
@@ -93,7 +93,7 @@ function Look({ el, wpx, hpx, lit, scale }) {
 }
 
 // The editor. `lay`: {screen, scope, elements, words?}; `size`: [W, H] of the screen.
-export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse }) {
+export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse, ns = "jjp" }) {   // ns: whose page (PAD-2367)
   const [W, H] = (lay && lay.size) || size || [1360, 768];
   const els = (lay && lay.elements) || [];
   const scope = lay ? lay.scope : "mode";
@@ -128,11 +128,11 @@ export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse 
     return (scr[e.key] = toScreen(e.box, p));
   };
   const parentBox = (e) => (e.parent && byKey[e.parent] ? screenBox(byKey[e.parent]) : null);
-  const place = (e, sbox) => call("modes.jjp_place", scope, e.key, toParent(sbox, parentBox(e)).map(r2));
+  const place = (e, sbox) => call(`modes.${ns}_place`, scope, e.key, toParent(sbox, parentBox(e)).map(r2));
   // several boxes at once (a group of the game's parts): one write
   const placeAll = (boxes) => {
     const items = Object.entries(boxes).map(([key, b]) => [key, toParent(b, parentBox(byKey[key])).map(r2)]);
-    return items.length === 1 ? call("modes.jjp_place", scope, items[0][0], items[0][1]) : call("modes.jjp_place_many", scope, items);
+    return items.length === 1 ? call(`modes.${ns}_place`, scope, items[0][0], items[0][1]) : call(`modes.${ns}_place_many`, scope, items);
   };
   const group = (key) => [key].concat(multi.filter((m) => m !== key && byKey[m] && !byKey[m].fixed));
 
@@ -276,7 +276,7 @@ export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse 
       ${panel ? html`<span class="small muted">Panel place</span>
         <div class="pages jjpl-words" role="tablist">${lay.words.map((w) => html`<button type="button" key=${w}
           class=${panel.word === w && !panel.set ? "on" : ""} title=${w === "none" ? "No panel, title, total or timer" : `The panel at the ${w} of the screen (its own box taken away)`}
-          onClick=${() => call("modes.jjp_panel_word", scope, w)}>${w}</button>`)}</div>` : null}
+          onClick=${() => call(`modes.${ns}_panel_word`, scope, w)}>${w}</button>`)}</div>` : null}
       ${lay && lay.screen === "game" ? html`<span class="small muted">Screen</span>
         <${Select} sm value=${lay.label} options=${(lay.censuses || []).map((c) => ({ value: c, label: c.replace(/_/g, " ") }))}
           onChange=${(v) => { setBk(""); call("modes.jjp_screen_label", v); }} width=${170}
@@ -316,8 +316,8 @@ export function LayoutEditor({ lay, size, backdrops = [], title, hint, onBrowse 
     </div>
     ${cur && cur.kind === "part" ? html`<${PartInspector} e=${cur} sbox=${screenBox(cur)} W=${W} H=${H} />`
       : html`<${Inspector} e=${cur} sbox=${cur ? screenBox(cur) : null} pbox=${cur ? parentBox(cur) : null} W=${W} H=${H}
-      onSet=${(b) => cur && call("modes.jjp_place", scope, cur.key, b.map(r2))}
-      onReset=${() => cur && call("modes.jjp_place", scope, cur.key, null)} />`}
+      onSet=${(b) => cur && call(`modes.${ns}_place`, scope, cur.key, b.map(r2))}
+      onReset=${() => cur && call(`modes.${ns}_place`, scope, cur.key, null)} />`}
     ${lay && lay.screen === "game" ? html`<${PartList} els=${els} sel=${sel} multi=${multi}
       onPick=${(key, shift) => { if (shift) setMulti(multi.includes(key) ? multi.filter((m) => m !== key) : multi.concat(sel && !multi.includes(sel) ? [sel, key] : [key])); else setMulti([]); setSel(key); }} />` : null}
     ${multi.length > 1 ? html`<div class="small muted">${multi.length} parts picked: dragging one moves them all, a corner scales them together. Shift-click a part to add or drop it.</div>` : null}

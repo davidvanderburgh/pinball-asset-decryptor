@@ -205,6 +205,8 @@ def programs(port):
     every_cond += [
                   cond_log("and", {"k": "and", "a": {"k": "running"}, "b": {"k": "not", "a": {"k": "lit"}}}),
                   cond_log("or", {"k": "or", "a": {"k": "lit"}, "b": {"k": "cmp", "op": ">", "a": {"k": "player"}, "b": n(0)}})]
+    own = [{"op": "log", "text": t, "value": v} for t, v in (      # PAD-2367
+        ("level", {"k": "setting", "key": "level"}), ("played", {"k": "all_played"})) if v["k"] in _cat(port)["values"]]
     blk = {
         "vars": [{"name": "bonus", "reset": "mode"}, {"name": "runs", "reset": "kept"}, {"name": "sw", "reset": "mode"}] + BC.VARS,
         "timers": [{"name": "warm"}],
@@ -243,7 +245,7 @@ def programs(port):
                 log("combo made"),
                 {"op": "words", "text": "COMBO", "value": {"k": "combo_chain"}, "color": "#ff4040"},
                 {"op": "hud_text", "which": "line", "text": "STEPS",
-                 "value": {"k": "op", "op": "-", "a": {"k": "combo_steps", "combo": "ac"}, "b": n(0)}}]},
+                 "value": {"k": "op", "op": "-", "a": {"k": "combo_steps", "combo": "ac"}, "b": n(0)}}] + own},
             {"hat": {"kind": "shot", "shot": C, "when": "running"}, "do": [
                 {"op": "if", "cond": {"k": "cmp", "op": ">=", "a": {"k": "hits", "shot": C}, "b": n(2)},
                  "then": [log("C twice: the end"), {"op": "end_mode", "mode": "2_two"},      # PAD-2240
@@ -268,6 +270,8 @@ def programs(port):
         "scripts": [
             {"hat": {"kind": "mode_start"}, "do": [
                 {"op": "multiball", "balls": 2, "save": 5}, {"op": "jjp_coil", "coil": hold, "ms": 1000},
+                {"op": "hold_ball", "to": "on"}, {"op": "hold_ball", "to": "off"},          # PAD-2367
+                {"op": "game_sounds", "which": "none"}, {"op": "music_duck", "keep": 60},
                 {"op": "jjp_sound", "sound": snd}, {"op": "words", "text": "TWO BALLS", "value": None, "color": "#ffd000"},
                 {"op": "panel", "show": "off"}]},
             {"hat": {"kind": "drain"}, "do": [
@@ -343,7 +347,8 @@ def write_modes(port, md):
         f.write(u"game = %s\n" % game)
     with io.open(os.path.join(md, "1_blk.mode"), "w", newline="") as f:
         f.write(u"name = BLK\nshots = %s\npoints = 100000\nseconds = 30\n"
-                u"complete = 0\ncomplete_points = 0\n%s" % (" ".join(spots(port)["ramps"]),
+                u"complete = 0\ncomplete_points = 0\n%s%s" % (" ".join(spots(port)["ramps"]),
+                                                          u"setting = level | Level | 1-9 | 4 | How hard it is\n" if "setting" in _cat(port)["values"] else u"",
                                                           u"sound_channel = fx\n" if port.get("engine") == "proc" else u""))
     with io.open(os.path.join(md, "2_two.mode"), "w", newline="") as f:
         f.write(u"name = TWO\npoints = 100000\nseconds = 0\ncomplete = 0\ncomplete_points = 0\n")

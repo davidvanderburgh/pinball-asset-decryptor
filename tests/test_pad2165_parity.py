@@ -123,7 +123,7 @@ EXPECTED = {
 
 #: tickets of the 2026-12 parity survey still open: each is on a cell (PORTS) or under the table (PARTLY).
 #: A ticket that ships comes off this list and out of PORTS.
-SURVEY = {2367, 2368, 2369, 2372, 2373,
+SURVEY = {2368, 2369, 2372, 2373,
           2375, 2376, 2379}
 
 

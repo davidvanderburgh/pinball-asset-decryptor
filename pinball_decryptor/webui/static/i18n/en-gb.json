@@ -975,7 +975,6 @@
 "{} holds no text color": "{} holds no text colour",
 "{} in a font with colors of its own {} left as {}: its font's pictures have a color profile attached on the Images tab, so {} corrected with every line in that font already.": "{} in a font with colours of its own {} left as {}: its font's pictures have a colour profile attached on the Images tab, so {} corrected with every line in that font already.",
 "{} in a message becomes the color word of the player's fighter. While simplified colors are on, it becomes the player's simplified color word.": "{} in a message becomes the colour word of the player's fighter. While simplified colours are on, it becomes the player's simplified colour word.",
-"{} is lit, but its insert is a single white light, so the mode's color does not show there. Light a shot whose insert shows color, set this light to black (off), or name {} on the screen (a HUD line or award).": "{} is lit, but its insert is a single white light, so the mode's colour does not show there. Light a shot whose insert shows colour, set this light to black (off), or name {} on the screen (a HUD line or award).",
 "{} is not a color the menu has.": "{} is not a colour the menu has.",
 "{} is not a color.": "{} is not a colour.",
 "{} is not a recognized AAIW installer image.": "{} is not a recognised AAIW installer image.",

@@ -151,7 +151,7 @@ def _run_start(pull, args="watch.sh 30", env=""):
         body = fh.read().decode("utf-8")
     prelude = "\n".join([
         "set -- %s" % args,
-        "export PAD_BOX_TICK_S=1 PAD_BOX_SILENT_S=3 PAD_BOX_PULL_S=4 HOME=$(mktemp -d) %s" % env,
+        "export PAD_BOX_TICK_S=1 PAD_BOX_SILENT_S=3 PAD_BOX_PULL_S=4 PAD_AUDIO=0 BOX_FMT_WAIT=1 HOME=$(mktemp -d) %s" % env,
         'HAVE=$HOME/have; LOG=$HOME/log; : > "$LOG"',
         """trap 'echo "--LOG--"; cat "$LOG"; rm -rf "$HOME"' EXIT""",
         "docker() {",

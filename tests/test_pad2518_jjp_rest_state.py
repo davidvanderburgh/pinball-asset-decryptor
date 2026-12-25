@@ -168,6 +168,22 @@ def test_a_map_that_changes_later_clears_only_what_changed(rig, tmp_path, capsys
     assert "nothing to clear" in capsys.readouterr().out
 
 
+def test_an_open_page_takes_the_new_polarity(rig, tmp_path):
+    import threading
+    from types import SimpleNamespace
+    jjppf = pytest.importorskip("jjppf")
+    rig.put(OTHER)
+    _sw, rig.inverted = seed_rest.read_switches(OTHER)
+    path = tmp_path / "jjp_devices.json"
+    page = SimpleNamespace(devices_path=str(path), shm=rig, lock=threading.RLock(),
+                           refresh_channels=lambda devices: 0)
+    assert jjppf.App.watch_devices(page) is False        # the first look only remembers the file
+    rig.put(MINE)
+    os.utime(path, (1, 1))
+    jjppf.App.watch_devices(page)
+    assert rig.inverted == seed_rest.read_switches(MINE)[1]
+
+
 def test_no_dump_at_all_leaves_the_idle_frame(rig):
     assert seed_rest.main(["--title", "Godfather"]) == 0
     assert not rig.seen

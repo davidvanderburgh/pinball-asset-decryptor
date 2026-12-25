@@ -52,6 +52,7 @@ import autoplay  # noqa: E402  PAD-1978: the auto-player
 import pfplay  # noqa: E402  PAD-1978: PLAY & FILM
 import jjpball                                                   # noqa: E402
 import jjpsw                                                     # noqa: E402
+import seed_rest                                                 # noqa: E402
 from appf import SERVICE, light_value                            # noqa: E402
 
 PAGE_DIR = os.path.join(SPIKE, "pfpage")
@@ -1142,6 +1143,11 @@ class App:
         except (OSError, ValueError):
             return False
         with self.lock:
+            switches, inverted = seed_rest.read_switches(devices)
+            if switches and getattr(self, "shm", None) is not None:
+                # PAD-2518: an input can turn from an inverted opto into a plain
+                # switch too; read with the old polarity it would show as held
+                self.shm.inverted = inverted
             names = getattr(self, "_lamp_names", None)
             if names is not None and App.lamp_names(devices) != names:
                 # PAD-1985: the game renamed its lamps since the page was made

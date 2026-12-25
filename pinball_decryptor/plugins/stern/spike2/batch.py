@@ -39,7 +39,7 @@ _REGNO = {UC_ARM_REG_R0: 0, UC_ARM_REG_R1: 1, UC_ARM_REG_R2: 2,
           UC_ARM_REG_R9: 9, UC_ARM_REG_R10: 10, UC_ARM_REG_R11: 11,
           UC_ARM_REG_R12: 12, UC_ARM_REG_LR: 14}
 
-_CODE_SIZE = 0x4000
+_CODE_SIZE = 0x2000
 # The stubs start a page into their mapping.  Two stubs in its first 0x80
 # bytes ran 7 times slower on Unicorn 2.1.4, measured; anywhere past, not.
 _CODE_SKIP = 0x1000
@@ -111,7 +111,10 @@ def _places(emu, fns):
 
         def free(lo, size):
             return all(lo + size - 1 < a or lo > b for a, b in taken)
-        code = next((a for a in range(0x01F00000, 0x00100000, -0x100000)
+        # a round address in the low memory or, where the program fills that
+        # (Led Zeppelin's ends at 0x42ed000), the gap after one of its segments
+        gaps = [hi + 1 for lo, hi in taken if lo]
+        code = next((a for a in [*range(0x01F00000, 0x00100000, -0x100000), *gaps]
                      if free(a, _CODE_SIZE)
                      and all(abs(a - fn) < 0x1F00000 for fn in fns)), None)
         data = next((a for a in range(0x1A000000, 0x1F000000, 0x1000000)

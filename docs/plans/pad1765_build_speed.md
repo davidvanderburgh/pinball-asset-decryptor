@@ -241,6 +241,41 @@ and random ids, and two builds by the same code differ in the same five.
 Stern Spike 3 already copies only the used parts of its card, and this ticket did
 not change or time any other platform's build.
 
+## The first encode of the sound banks now (PAD-2451)
+
+The first build of a Spike 2 project with music modes encodes every sound bank
+through the game's own codec in the emulator. Later builds keep the banks.
+
+Measured on 46 made-up banks (three 40 s stereo songs and four 3 s mono sounds
+each, 1024 MB in all) on the same 16-core PC. Every bank came out the same
+bytes, old code and new.
+
+| 46 banks, nothing kept | Time |
+|---|---|
+| Before | 1183 s (19.7 min) |
+| Now | 222 s (3.7 min) |
+| Now, with the PC about 40% busy with other work | 278 s (4.6 min) |
+
+A real 47 minute build was not timed again. Its banks average 25 MB, these 22 MB.
+
+- **The walk stops where the bank ends.** After a bank's last sound the
+  emulator ran on through four million empty words, three times a bank.
+- **Many blocks to one emulator run.** The codec works in blocks of 200
+  samples. Each was its own run with a trip into Python per sample. A small
+  loop beside the codec (`spike2/batch.py`) now does up to 256 blocks a run,
+  both for finding the keystream and for decoding a sound to check it.
+- **The old way is still there.** The first block of every batch is done both
+  ways and compared. Anything unexpected sends the blocks the old way.
+- **Kept encodes stay.** The cache keys are carried over from v2.69.0, so the
+  update encodes nothing again.
+
+Old and new were also compared sound by sound on eleven games' cards, mono,
+stereo and multi-band. All 61 stock cards on hand have room for the loop.
+
+### Other platforms
+
+Spike 2 only. A Spike 3 Write has no bank encode through the firmware.
+
 ## The unpacked Jersey Jack game (PAD-2328)
 
 A Jersey Jack ISO holds the game's disk as a compressed Clonezilla image, and

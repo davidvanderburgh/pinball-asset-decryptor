@@ -31,6 +31,7 @@ from ..shellx_common import open_dialog, reveal_menu_label as picked_menu_label,
 from ..sharpen_ui import SharpenMixin
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import LiveExtractMixin
+from ..cutout import PictureCutoutMixin
 from ..picture_index import ContentSearchMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
@@ -356,7 +357,7 @@ def same_picture(a, b):
 
 
 # ---------------------------------------------------------------------------
-class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, SharpenMixin,
+class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, SharpenMixin,
                 ContentSearchMixin, TabService):
     _tc_kind = "image"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -494,8 +495,12 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
     # ------------------------------------------------------------------
     # hooks
     # ------------------------------------------------------------------
+    def on_close(self):
+        self._cut_quit()
+
     def on_manufacturer(self, mfr):
         """Tk apply_manufacturer's "same clean slate for the image tab"."""
+        self._cut_end()
         self._visible_mfr = bool(getattr(mfr.capabilities, "replace_image",
                                          False))
         self._mfr_key = getattr(mfr, "key", "") or ""
@@ -765,6 +770,7 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         self._foreign_rels = set()
         self._foreign_twins = {}
         if folder_changed:
+            self._cut_end()
             self._cmp_reset()
             self._clear_preview()
             self._open_groups = set()
@@ -2697,6 +2703,7 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             "color": self._color_row(rel),
             "has_pick": bool(rep),
             "pixel": self._pixel_offered(rel) if slot else False,
+            "cutout": self._cut_offered(rel),                 # PAD-2462
             "clearable": bool(self._replacement_targets([rel]))
             if slot else False,
             "ver": self._preview_ver})
@@ -3685,6 +3692,8 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             items.append({"label": "Replace animation (%d pictures)…" % fr.count, "act": "animation"})
         if self._pixel_offered(iid):
             items.append({"label": "Edit pixels…", "act": "pixel_edit"})
+        if self._cut_offered(iid):
+            items.append({"label": "Cut out the subject…", "act": "cutout"})
         sharp = self._sh_menu([iid])
         if sharp:
             items.append({"label": sharp["label"],
@@ -3740,6 +3749,8 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
         if action == "pixel_edit":
             # PAD-1547: the page opens the Edit pixels window on it
             return {"pixel": iid} if self._pixel_offered(iid) else None
+        if action == "cutout":
+            return self.cutout_open(iid)
         if action == "csave":
             rows = [r for r in (sel or []) if r in self._by_rel]
             return self.colour_save(rows if iid in rows and len(rows) >= 2

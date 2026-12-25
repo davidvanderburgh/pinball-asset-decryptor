@@ -580,6 +580,8 @@ def _sharpen_clip(src, target, made, work, cancel, progress, limit=0,
                  "-pix_fmt", "yuv420p"] + says
     dec_err = open(os.path.join(work, "dec.txt"), "w+b")
     enc_err = open(os.path.join(work, "enc.txt"), "w+b")
+    from .video import alpha_reader_args
+    reader = alpha_reader_args(_clip_info(src)) if alpha else []
     dec = enc = None
     done = [0]
 
@@ -588,7 +590,7 @@ def _sharpen_clip(src, target, made, work, cancel, progress, limit=0,
         progress(min(0.99, done[0] / total))
     try:
         dec = subprocess.Popen(
-            [ffmpeg, "-v", "error", "-nostdin", "-i", src, "-map", "0:v:0",
+            [ffmpeg, "-v", "error", "-nostdin"] + reader + ["-i", src, "-map", "0:v:0",
              "-an"] + cut + ["-vf", "scale=%d:%d:in_color_matrix=%s"
                              ":out_range=pc" % (w, h, matrix),
                              "-r", rate, "-f", "rawvideo", "-pix_fmt", px,

@@ -1145,6 +1145,9 @@ Send. They repeat until you use the mouse or keyboard or pick the window.
 a maker's or machine's card into its page. A system set to reduce motion
 switches straight over.
 
+**Bars, windows and the menu** move smoothly too, and a change of theme
+cross-fades. Reduced motion switches all of it straight over.
+
 **Sorting or filtering a list** slides its rows to their new places, and
 folded groups open smoothly. Nothing moves with reduced motion on.
 

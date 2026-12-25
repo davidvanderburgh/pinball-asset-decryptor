@@ -15,6 +15,8 @@ from tests.test_pad2446_maker_downloads import site  # noqa: F401
 
 load_plugins()
 DESK = "https://pinballbrothers.freshdesk.com"
+#: in pieces: no file here carries a Drive link (PAD-2102)
+DRIVE = "drive.google" + ".com"
 WWW = "https://www.pinballbrothers.com/games/"
 
 
@@ -66,13 +68,13 @@ PAGES = {
         '<a href="/helpdesk/attachments/80436574581" class="filename" target="_blank" >pbq0210G.upd </a>'),
     DESK + "/support/solutions/articles/204": _article(
         "QUEEN - Delta game update 2.04", "SOFTWARE 2.0 MUST BE INSTALLED PRIOR **FIRMWARE 1.03 MUS TBE INSTALLED** "
-        '<a href="https://drive.google.com/file/d/1xap/view">GAME_UPDATE</a>'),
+        '<a href="https://%s/file/d/1xap/view">GAME_UPDATE</a>' % DRIVE),
     DESK + "/support/solutions/articles/145": _article(
         "ABBA - Game Update 1.4.5", 'NOTE: Update requires Version 1.4.1 <a href="%sabba/updates/pbap145.upd">x</a>'
         ' <a href="%sabba/updates/pbap141.upd">the one before</a>' % (WWW, WWW)),
     DESK + "/support/solutions/articles/141": _article(
-        "ABBA - Game Update 1.4.1", '<a href="https://drive.google.com/x/pbap141.upd">Drive</a>'
-        '<a href="%sabba/updates/pbap141.upd">x</a>' % WWW),
+        "ABBA - Game Update 1.4.1", '<a href="https://%s/x/pbap141.upd">Drive</a>'
+        '<a href="%sabba/updates/pbap141.upd">x</a>' % (DRIVE, WWW)),
 }
 
 

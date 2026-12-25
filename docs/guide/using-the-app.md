@@ -815,7 +815,7 @@ card image with every change since the extract, from every session.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
 - **Room lights** (Network tab, Stern Spike 2) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
-  The machine tells a WLED light directly. It tells any other light through Home Assistant.
+  The machine tells a WLED light directly, and any other light through Home Assistant.
 - **Room lights setup:** add each light by its address, pick what each moment does, click **Try**, then Write the card.
 - **Building again** onto this app's own untouched build updates it in
   place, so only what changed is written. This works on Stern Spike 2 and

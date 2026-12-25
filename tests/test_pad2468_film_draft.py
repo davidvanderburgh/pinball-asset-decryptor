@@ -405,6 +405,7 @@ def test_the_songs_go_into_the_audio_tab_and_out_again(open_draft, tmp_path):
     assert w.call("video.draft_song_set", keys[0], songs[0], 3.0) is True
     assert w.call("video.draft_another", keys[1]) is True
     w.call("video.draft_keep", keys, "keep")
+    w.run(lambda: setattr(w.window.service("audio"), "_scan_dir", ""))      # as after a restart: that tab not read yet
     assert w.call("video.draft_use") is True
     st = _draft(w, lambda d, st: d.get("step") == "review" and d["note"])
     audio = w.window.service("audio")

@@ -343,18 +343,7 @@ class FilmDraftMixin:
 
     def _fd_music(self, d, stop, redo, left):
         """``[(slot, stock file)]`` of the music, once the Audio tab has read this project."""
-        audio = self._fd_audio()
-        if audio is None:
-            raise film_draft.DraftError("This game's sounds cannot be replaced here.")
-        ends, asked = time.monotonic() + 600, [False]
-
-        def there():
-            if vh.same_dir(audio._scan_dir or "", d.project) and not audio._scanning:
-                return list(audio._slots)
-            if not audio._scanning and not asked[0]:
-                asked[0] = True
-                audio.scan()
-            return None
+        audio, listed = self._fd_audio_list(d, stop)
 
         def music():
             key, out = audio._cat_key_fn(), []
@@ -367,16 +356,31 @@ class FilmDraftMixin:
                 else:
                     out.append((rel, audio._stock_path(rel) or s.abs_path))
             return out
+        # the tab reads the lengths after it lists the sounds, and a long one counts as music
+        with ThreadPoolExecutor(8) as pool:
+            infos = list(pool.map(lambda s: s.info or (None if stop.is_set() else detect_audio_info(s.abs_path)), listed))
+        for s, info in zip(listed, infos):
+            s.info = s.info or info
+        return self.ctx.loop.call(music)
+
+    def _fd_audio_list(self, d, stop):
+        """``(the Audio tab, its sounds)``, once it has read this project; asks it to when nobody has."""
+        audio = self._fd_audio()
+        if audio is None:
+            raise film_draft.DraftError("This game's sounds cannot be replaced here.")
+        ends, asked = time.monotonic() + 600, [False]
+
+        def there():
+            if vh.same_dir(audio._scan_dir or "", d.project) and not audio._scanning:
+                return list(audio._slots)
+            if not audio._scanning and not asked[0]:
+                asked[0] = True
+                audio.scan()
+            return None
         while not stop.is_set():
-            slots = self.ctx.loop.call(there)
-            if slots is not None:
-                # the tab reads the lengths after it lists the sounds, and a long one counts as music
-                with ThreadPoolExecutor(8) as pool:
-                    infos = list(pool.map(lambda s: s.info or (None if stop.is_set() else detect_audio_info(s.abs_path)),
-                                          slots))
-                for s, info in zip(slots, infos):
-                    s.info = s.info or info
-                return self.ctx.loop.call(music)
+            listed = self.ctx.loop.call(there)
+            if listed is not None:
+                return audio, listed
             if time.monotonic() > ends:
                 raise film_draft.DraftError("The Audio tab could not read this project's sounds.")
             stop.wait(0.5)
@@ -783,6 +787,9 @@ class FilmDraftMixin:
             try:
                 songs = song_draft.make(tunes, d.project, stop.is_set, lambda p: tell(
                     SONG, p * sum(r["end"] - r["start"] for r in tunes.values()) / 50.0, "Cutting the songs…")) or {}
+                self._fd_audio_list(d, stop)                    # after a restart nobody has opened that tab yet
+            except film_draft.Cancelled:
+                pass
             except Exception as e:                              # noqa: BLE001
                 why = str(e) or e.__class__.__name__
 

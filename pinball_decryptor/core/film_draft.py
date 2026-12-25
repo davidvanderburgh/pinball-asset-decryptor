@@ -716,6 +716,8 @@ def _small(film, start, seconds, box, size, fmt, codec, cancelled):
     if os.path.isfile(path):
         _touch(path)
         return path
+    if cancelled():
+        return None
     x, y, w, h = box
     chain = ["setpts=PTS-STARTPTS", "crop=iw*%.6f:ih*%.6f:iw*%.6f:ih*%.6f" % (w, h, x, y),
              "scale=%d:%d:flags=fast_bilinear" % size]

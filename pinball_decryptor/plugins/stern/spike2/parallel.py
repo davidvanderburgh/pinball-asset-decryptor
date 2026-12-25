@@ -599,6 +599,12 @@ def _page_file_growth(ram, current, entries, usage=None):
     return max(0, min(most - current, free - (2 << 30)))
 
 
+def decode_cores():
+    """How many processes an extract decodes sounds and music banks across
+    before memory is counted: the computer's cores less two, at most 16."""
+    return max(1, min((os.cpu_count() or 2) - 2, 16))
+
+
 def emulators_that_fit(per, want):
     """How many of *want* emulator processes, each committing *per* bytes
     (:func:`emulator_commit`), the computer has room for now: at least one

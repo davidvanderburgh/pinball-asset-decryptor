@@ -34,6 +34,8 @@ keeps an unforeseen write from failing.
 
 import ctypes
 import mmap
+import threading
+import time
 import weakref
 
 from unicorn import UC_ERR_WRITE_PROT, UC_HOOK_MEM_WRITE_PROT, UC_PROT_ALL, Uc, UcError
@@ -99,6 +101,53 @@ class _Window(object):
         return self.lo + self.size
 
 
+class StalledRun(RuntimeError):
+    """A run without an instruction limit never came back and was stopped."""
+
+
+#: Seconds one run without an instruction limit may take before it is stopped
+#: (a sound's 200-sample block takes under a tenth of a millisecond).
+STALL_SECONDS = 20
+
+_GUARDED = weakref.WeakSet()    # the engines that have run without a limit
+_GUARDED_LOCK = threading.Lock()
+_guard = None                   # the thread that watches them, one a process
+
+
+def _guard_main(tick=1.0):
+    """Stop any run that is still the same one :data:`STALL_SECONDS` looks in a
+    row.  Looks are counted, not the clock: a PC that slept in the middle of a
+    block wakes with hours gone and nothing wrong."""
+    seen = {}
+    while True:
+        time.sleep(tick)
+        now = {}
+        with _GUARDED_LOCK:
+            engines = list(_GUARDED)
+        for eng in engines:
+            run = eng._run_id
+            if not run:
+                continue
+            was, looks = seen.get(id(eng), (None, 0))
+            looks = looks + 1 if was == run else 1
+            if looks > STALL_SECONDS:
+                eng._stop_run(run)
+            now[id(eng)] = (run, looks)
+        engines = eng = None            # keep no closed emulator alive
+        seen = now
+
+
+def _watch_engine(eng):
+    global _guard
+    with _GUARDED_LOCK:
+        _GUARDED.add(eng)
+    # a forked child has the variable but not the thread
+    if _guard is None or not _guard.is_alive():
+        _guard = threading.Thread(target=_guard_main, name="emulator-guard",
+                                  daemon=True)
+        _guard.start()
+
+
 class WindowUc(object):
     """A Unicorn engine (``Uc(arch, mode)``) whose card windows
     (:meth:`map_window`) are read-only views of their files until something
@@ -112,6 +161,11 @@ class WindowUc(object):
         self._fault = None
         #: windows swapped for a copy-on-write view (a write reached them)
         self.copied_windows = 0
+        self._free = False          # code was translated without a limit
+        self._runs = 0
+        self._run_id = 0            # the run without a limit now going, or 0
+        self._stalled = False
+        self._run_lock = threading.Lock()
 
         def on_write_prot(uc, access, address, size, value, ud):
             if self._window_of(address) is not None:
@@ -215,6 +269,43 @@ class WindowUc(object):
         return self._uc.mem_write(address, data)
 
     def emu_start(self, begin, until, timeout=0, count=0):
+        """Unicorn's ``emu_start``.  With a *count* it stops after that many
+        instructions, which costs a callback on every one of them (a sound's
+        block 271 us, 77 without).  With none it runs at full speed under a
+        guard: a run that never comes back is stopped and raises
+        :class:`StalledRun` (PAD-2455).
+
+        Code translated while there was no limit carries no callback, so a
+        limit set afterwards would never stop it: the translations are dropped
+        when a limited run follows a free one."""
+        if count:
+            if self._free:
+                self._uc.ctl_flush_tb()
+                self._free = False
+            return self._run(begin, until, timeout, count)
+        self._free = True
+        if _guard is None or self not in _GUARDED or not _guard.is_alive():
+            _watch_engine(self)
+        self._runs += 1
+        self._stalled = False
+        self._run_id = self._runs
+        try:
+            res = self._run(begin, until, timeout, 0)
+        finally:
+            with self._run_lock:
+                self._run_id = 0
+        if self._stalled:
+            raise StalledRun("the emulated code did not return")
+        return res
+
+    def _stop_run(self, run):
+        """Stop run number *run* if it is still the one going (the guard)."""
+        with self._run_lock:
+            if self._run_id == run:
+                self._stalled = True
+                self._uc.emu_stop()
+
+    def _run(self, begin, until, timeout, count):
         while True:
             self._fault = None
             try:

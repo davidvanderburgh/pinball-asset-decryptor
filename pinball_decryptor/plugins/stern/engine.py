@@ -4004,11 +4004,12 @@ def _serial_progress_cb(p, emit):
 
 def _decode_workers(img_path, log):
     """How many processes an extract decodes its sounds across: the computer's
-    cores less two, at most eight, and (PAD-830) no more emulators than it has
+    cores less two, at most 16, and (PAD-830) no more emulators than it has
     the memory for now -- eight on a laptop ran Windows out of memory, and
     then every program it started failed (0xc000012d)."""
-    from .spike2.parallel import emulator_commit, emulators_that_fit
-    cores = max(1, min((os.cpu_count() or 2) - 2, 8))
+    from .spike2.parallel import (decode_cores, emulator_commit,
+                                  emulators_that_fit)
+    cores = decode_cores()
     n = emulators_that_fit(emulator_commit(img_path), cores)
     if n < cores:
         log("Decoding on %d process(es), not %d: this computer has the memory "

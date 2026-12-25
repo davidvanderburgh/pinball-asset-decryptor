@@ -35,6 +35,7 @@ See the old spike2 multicat handoff notes.
 """
 
 import collections
+import functools
 import mmap
 import os
 import re
@@ -213,6 +214,28 @@ def category_locators(raw, addrs):
 # --------------------------------------------------------------------------
 # category-aware emulator
 # --------------------------------------------------------------------------
+def _under_narrow_hooks(fn):
+    """Run the :class:`CatEmu` method *fn* under the narrow hooks the main
+    derive has (:meth:`.emulator.Spike2Emu._narrow_derive_begin`) and put the
+    old ones back after it, whatever happened: the global hook is a Python call
+    on every instruction, about 13 s a bank (PAD-2455).
+
+    Every method that drives the bank loader with a revalidate stub needs it.
+    ``fstat`` answers with the bank's size only here (under the global hook a
+    TMNT stub address shadows it on some builds), and a stub that passes here
+    can spin for ever there."""
+    @functools.wraps(fn)
+    def run(self, *args, **kwargs):
+        if not self.narrow_derive():
+            return fn(self, *args, **kwargs)
+        state = self._narrow_derive_begin(())
+        try:
+            return fn(self, *args, **kwargs)
+        finally:
+            self._narrow_derive_end(state)
+    return run
+
+
 class CatEmu(Spike2Emu):
     """Spike 2 oracle extended to decode the per-category ``image-scNN.bin``
     banks.  Boots exactly like the cat-0 emulator (image.bin), then serves a
@@ -383,6 +406,7 @@ class CatEmu(Spike2Emu):
         eng.mu.reg_write(UC_ARM_REG_PC, eng.mu.reg_read(UC_ARM_REG_LR))
 
     # ---- derive one category's params --------------------------------------
+    @_under_narrow_hooks
     def _derive_cat(self, cat, revalidate, load_limit=80_000_000,
                     md_limit=600_000_000, after_step=None):
         """Drive ``load_category_assets(cat)`` + ``MASTERDIR_DECODE(cat)`` with
@@ -548,6 +572,7 @@ class CatEmu(Spike2Emu):
                            % (os.path.basename(sc_path), cat,
                               " (%s)" % last if last is not None else ""))
 
+    @_under_narrow_hooks
     def register_bank(self, cat, sc_path, revalidate=None, load_limit=80_000_000):
         """Load the bank *sc_path* as category *cat* through the firmware's own
         loader (``load_category_assets``: open, fstat, mmap, the header copied,
@@ -594,8 +619,11 @@ class CatEmu(Spike2Emu):
         """Select the map-revalidation stub by deriving ``probe_cat`` with each
         candidate and keeping the one that registers (the count-gate inside
         :meth:`_derive_cat` passes → non-empty rows).  Uses NO decode, so the
-        emulator stays on the global hook and more categories can be derived
-        afterwards.  Returns ``(revalidate_va, probe_rows)`` or ``(None, None)``
+        emulator's hooks are as they were afterwards and more categories can be
+        derived.  The stub is one that passes under the narrow hooks
+        (:func:`_under_narrow_hooks`); under the global hook the same stub may
+        fail, so whatever uses it goes through :meth:`_derive_cat` or
+        :meth:`register_bank`.  Returns ``(revalidate_va, probe_rows)`` or ``(None, None)``
         (→ skip categories for this title; cat-0 still extracts)."""
         if not self._cat_locs:
             return (None, None)
@@ -903,9 +931,9 @@ def extract_category_audio_parallel(game_real_path, image_path, sc_files, out_di
         return 0
     import multiprocessing as mp
 
-    from .parallel import NO_MEMORY, emulator_commit, emulators_that_fit
-    want = max(1, min(nworkers or max(1, min((os.cpu_count() or 2) - 2, 8)),
-                      len(files)))
+    from .parallel import (NO_MEMORY, decode_cores, emulator_commit,
+                           emulators_that_fit)
+    want = max(1, min(nworkers or decode_cores(), len(files)))
     # PAD-830: a bank's worker holds its longest song decoded, so it is held to
     # two emulators' worth of the memory the computer has room for
     nworkers = emulators_that_fit(2 * emulator_commit(image_path), want)

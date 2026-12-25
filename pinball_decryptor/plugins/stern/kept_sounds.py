@@ -37,7 +37,7 @@ from ...core import sound_store as _store
 
 #: What decodes a card's own sounds.  A module one of these starts to use goes
 #: here (tests/test_pad2326_sound_store.py reads their imports).
-_DECODER_MODULES = ("__init__", "codec", "elf", "emulator", "locate", "masterdir",
+_DECODER_MODULES = ("__init__", "batch", "codec", "elf", "emulator", "locate", "masterdir",
                     "netbridge", "parallel", "rbtree", "window")
 #: What decodes and names a music bank's songs, besides.
 _BANK_MODULES = ("category", "sfx_names", "soundbank")
@@ -83,7 +83,7 @@ def _sam_code_digest():
         h.update(("%s %s" % (platform.python_version(), numpy.__version__)).encode())
         with open(sam_audio.sam_sound.__file__, "rb") as f:
             h.update(E._source_code_digest(f.read()))
-        h.update(E._code_closure_digest(sam_audio, ["_song_pcm", "_write_wav"]).encode())
+        h.update(E._code_closure_digest(sam_audio, ["_parts", "_decode_parts", "_write_pcm"]).encode())
     except Exception:                                       # noqa: BLE001
         from ... import __version__
         h.update(("app " + __version__).encode())           # no sources to read

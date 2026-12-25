@@ -4004,11 +4004,12 @@ def _serial_progress_cb(p, emit):
 
 def _decode_workers(img_path, log):
     """How many processes an extract decodes its sounds across: the computer's
-    cores less two, at most eight, and (PAD-830) no more emulators than it has
+    cores less two, at most 16, and (PAD-830) no more emulators than it has
     the memory for now -- eight on a laptop ran Windows out of memory, and
     then every program it started failed (0xc000012d)."""
-    from .spike2.parallel import emulator_commit, emulators_that_fit
-    cores = max(1, min((os.cpu_count() or 2) - 2, 8))
+    from .spike2.parallel import (decode_cores, emulator_commit,
+                                  emulators_that_fit)
+    cores = decode_cores()
     n = emulators_that_fit(emulator_commit(img_path), cores)
     if n < cores:
         log("Decoding on %d process(es), not %d: this computer has the memory "
@@ -23246,7 +23247,21 @@ _ENCODER_KEY_CARRIED = {
             "spike2/soundbank.py": "f5c2bbd9f423d21effba48961f6a7131fe55a7f9",
             "bank_build.py": "73afa5d1244772c1eb3d67086452fa33c2c0c219"},
          "mine": "ac2f189317f029d6c4249e00bd2a1cfb"},
-    # PAD-2451: this release to v2.69.0, whose edits run the codec many blocks at a
+    # PAD-2455: this release to v2.71.0, 3.12 then 3.14.  A decoded block runs
+    # without the instruction limit; every encode is as it was.
+    "2b8c2664ad59706d55512e6cd98a5b45469f1c92":
+        {"files": {
+            "spike2/batch.py": "9f99c2bc510a20fdae6e653f5d8ec14e239160f4",
+            "spike2/category.py": "a405de4faa11fb23cf9e3929aacacb3ff2d0c8a0",
+            "spike2/emulator.py": "84cfc83d5f33812b15777690d9a9d81b81e96534",
+            "spike2/parallel.py": "5e1c3ecc296dbebe62dc5647cf985a8ead1441ba"}},
+    "27faf3eebb207cca6bb80a2c5c9b77fde71c59d3":
+        {"files": {
+            "spike2/batch.py": "33804d2619556d12a13a1faef64e5145d979941c",
+            "spike2/category.py": "0b8c4f7e0ce5aef9533d1cd375e2cbc1af0066bb",
+            "spike2/emulator.py": "a2a14ed079b4872f122a574e2e75a8ac17a8044c",
+            "spike2/parallel.py": "ff25d92c566ed62aef42138c1f3dfc8e5b54f5b0"}},
+    # PAD-2451: v2.71.0 to v2.69.0, whose edits run the codec many blocks at a
     # time: every encode is the same bytes.  spike2/batch.py is new here (None:
     # that release had no such module).  3.12, then 3.14.
     "e1fa29260274a718b71e2b8634dabc080d63591e":
@@ -23341,7 +23356,18 @@ _CHAIN_KEY_CARRIED = {
         {"files": {"spike2/parallel.py": "9bd333291b54dbc55794b6194d75430663125475"}},
     "bded518b80d8e3d86cbf73971596e34de1069ed4":
         {"files": {"spike2/parallel.py": "499b36e34bf28c49e2b928ab52ec496c31eb3973"}},
-    # PAD-2451: this release to v2.69.0 (see _ENCODER_KEY_CARRIED), 3.12 then 3.14
+    # PAD-2455: this release to v2.71.0 (see _ENCODER_KEY_CARRIED), 3.12 then 3.14
+    "a09300f15af0e6f5c373c098a69b6b9cc2d823f5":
+        {"files": {
+            "spike2/batch.py": "9f99c2bc510a20fdae6e653f5d8ec14e239160f4",
+            "spike2/category.py": "0d3fa4c14bccc3005e0efe6da60c8f0ac1a85f31",
+            "spike2/emulator.py": "c110a49dd9d9dcc84e5cfd7974c89b3decd6f599"}},
+    "a1dcd37ead64bb5b2957491c9da40447dfb0bcae":
+        {"files": {
+            "spike2/batch.py": "33804d2619556d12a13a1faef64e5145d979941c",
+            "spike2/category.py": "f2fbd3aa6b1e9bb4ac6b0b8175ade0602677a4a2",
+            "spike2/emulator.py": "a99a8b8b41690c1a282da97cdae33baaf0946276"}},
+    # PAD-2451: v2.71.0 to v2.69.0 (see _ENCODER_KEY_CARRIED), 3.12 then 3.14
     "eb9be74b6d58099ca6232ea581a42be1ce00af96":
         {"files": {
             "spike2/codec.py": "221423fa9f3edf71afe6f64c87131db03c37b9d9",

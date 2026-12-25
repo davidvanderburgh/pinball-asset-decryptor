@@ -5,12 +5,13 @@
 // back when a clip ends on its own, for "Play sequentially").
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
-  Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx, Twist, WAITING_TIP } from "../core/ui.js";
+  Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, pageZoom, call, cx, Twist, WAITING_TIP } from "../core/ui.js";
 import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
 import { fonts, headWidth, rowMin, widest } from "../core/colfit.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
+import { still } from "../core/motion.js";
 import { OriginalsWindow } from "./originals.js";
 import { VoiceModal } from "./voice.js";
 import { SongCutModal } from "./song_cut.js";
@@ -826,11 +827,115 @@ export function FilePlay({ path, title }) {
 
 // PAD-2286: a song split into its vocals and its music. Python (webui/split_song.py) holds the state, so a
 // split carries on while the window is closed and the menu opens it again.
+// PAD-2479: the song's waveform stands over the split and then parts into the two, once per split.
 const SPLIT_PARTS = [["vocals", "Vocals", "The singing on its own"], ["instrumental", "Instrumental", "The music without the singing"]];
+// a waveform on its dark strip; with onSeek a press or a drag on it moves the playhead
+function SplitStrip({ data, kind, box, onSeek }) {
+  const mine = useRef(null), el = box || mine;
+  const down = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const at = (ev) => {
+      const r = el.current && el.current.getBoundingClientRect();
+      if (r) onSeek(Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width))));
+    };
+    const up = () => { window.removeEventListener("mousemove", at); window.removeEventListener("mouseup", up); };
+    window.addEventListener("mousemove", at); window.addEventListener("mouseup", up);
+    at(e);
+  };
+  return html`<div ref=${el} class=${cx("aud-split-strip", kind, onSeek && "live")} onMouseDown=${onSeek && down}>
+    ${data ? html`<${WaveBand} data=${data} />` : null}
+    ${onSeek ? html`<i class="aud-head"></i>` : null}
+  </div>`;
+}
+
+// One part: its play button, its level and its waveform. The "file" player is shared, so one part sounds at a time.
+function SplitPart({ path, kind, label, what, levels, used, onUse }) {
+  const p = usePlayer("file");
+  const strip = useRef(null);
+  const mine = p.path === path, on = mine && (p.playing || p.want), calm = still();
+  const dur = (levels && levels.seconds) || (mine && p.el && isFinite(p.el.duration) ? p.el.duration : 0);
+  const load = () => (mine ? p : syncPlayer("file", { path, v: ++fileV }));
+  const seek = (part) => {
+    const q = load(), end = dur || (isFinite(q.el.duration) ? q.el.duration : 0);
+    if (end > 0) seekTo(q, Math.min(part * end, Math.max(0, end - 0.05)));
+  };
+  useEffect(() => () => { const f = player("file"); if (f.path === path) stopPlayer(f); }, [path]);
+  // the playhead moves every frame; on a computer set to reduce motion it steps once a second
+  const paint = useRef(null);
+  paint.current = () => {
+    if (!strip.current) return;
+    let t = !mine || !p.el ? 0 : p.pendingPos ?? (p.playing ? p.time() : p.el.currentTime);
+    if (calm && p.playing) t = Math.floor(t);
+    strip.current.style.setProperty("--at", dur > 0 ? Math.max(0, Math.min(1, t / dur)).toFixed(5) : "0");
+  };
+  useLayoutEffect(() => { paint.current(); });
+  const moving = mine && p.playing;
+  useEffect(() => {
+    if (!moving || calm) return undefined;           // calm: the player's own updates repaint it often enough
+    let raf = requestAnimationFrame(function step() { paint.current(); raf = requestAnimationFrame(step); });
+    return () => cancelAnimationFrame(raf);
+  }, [moving, calm]);
+  const pos = mine && p.el ? p.pendingPos ?? p.el.currentTime : 0;
+  return html`<div class=${cx("aud-split-part", used && "on")}>
+    <div class="aud-split-row">
+      <${Button} cls="aud-split-play" size="sm" kind="ghost" icon=${on ? "pause" : "play"} title=${on ? "Pause" : T.splitPlay}
+        onClick=${() => { if (on) stopPlayer(p); else startPlayer(load(), null); }} />
+      <div class="aud-split-name"><div class="b">${label}</div><div class="muted small">${what}</div></div>
+      <span class="aud-split-now">
+        ${levels && !calm ? html`<${LevelBars} quiet data=${levels} playing=${moving} time=${() => p.time()} />` : null}
+        ${dur ? html`<span class="mono small muted nw">${`${clock(pos)} / ${clock(dur)}`}</span>` : null}
+      </span>
+      ${used ? html`<span class="aud-split-used"><${Icon} name="check" />In use</span>`
+        : html`<${Button} size="sm" title=${T.splitUse} onClick=${onUse}>Use as replacement<//>`}
+    </div>
+    ${levels === null ? null : html`<${SplitStrip} box=${strip} kind=${kind} data=${levels} onSeek=${seek} />`}
+  </div>`;
+}
+
+// The two parts. A split nobody has seen the end of parts first: the song's waveform, from where it stood (top: its place
+// on the screen), fades into the two and they move to their rows. phase: wait (their levels are being read), part, "".
+function SplitParts({ d, song, top }) {
+  const [v] = useState(() => ++fileV);
+  const vocals = useLevels("audio.levels", d.parts.vocals, v), music = useLevels("audio.levels", d.parts.instrumental, v);
+  const data = { vocals, instrumental: music };
+  const [phase, setPhase] = useState(() => (d.fresh && song && !still() ? "wait" : ""));
+  const list = useRef(null);
+  useEffect(() => { if (d.fresh) call("audio.split_seen"); }, []);
+  useEffect(() => {
+    if (phase !== "wait") return undefined;
+    if (vocals === null || music === null) { setPhase(""); return undefined; }       // no picture of one: just the rows
+    if (vocals && music) { setPhase("part"); return undefined; }
+    const late = setTimeout(() => setPhase(""), 5000);
+    return () => clearTimeout(late);
+  }, [phase, vocals, music]);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!phase || !el) return;
+    const strips = [...el.querySelectorAll(".aud-split-part .aud-split-strip")];
+    const h = strips.length ? strips[0].offsetHeight : 0;
+    const had = top == null ? el.offsetHeight / 2 - h / 2 : (top - el.getBoundingClientRect().top) / pageZoom();
+    const from = Math.max(0, Math.min(el.offsetHeight - h, had));
+    el.style.setProperty("--from", `${from}px`);
+    if (strips.length) el.style.setProperty("--fit", strips[0].offsetWidth / el.offsetWidth);
+    for (const s of strips) s.style.setProperty("--dy", `${from - s.offsetTop}px`);
+  }, [phase]);
+  const ended = (e) => { if (e.animationName === "aud-part") setPhase(""); };
+  return html`<div ref=${list} class=${cx("stack aud-split-parts", phase)} onAnimationEnd=${ended}>
+    ${phase ? html`<div class="aud-split-whole" aria-hidden="true"><${SplitStrip} data=${song} /></div>` : null}
+    ${SPLIT_PARTS.map(([k, label, what]) => html`<${SplitPart} key=${k} kind=${k} path=${d.parts[k]} label=${label} what=${what}
+      levels=${data[k]} used=${d.used === k} onUse=${() => call("audio.split_use", k)} />`)}
+  </div>`;
+}
+
 export function SplitModal({ d }) {
   const close = () => call("audio.split_close");
   const go = () => call("audio.split_start");
   const st = d.state;
+  const [v] = useState(() => ++fileV);
+  const song = useLevels("audio.levels", st === "error" ? null : d.source, v);
+  const strip = useRef(null), top = useRef(null);      // where the song's waveform stood when the split ended
+  useLayoutEffect(() => { if (strip.current) top.current = strip.current.getBoundingClientRect().top; });
   const foot = st === "ask" ? html`<span class="grow"></span><${Button} onClick=${close}>Cancel<//>
       <${Button} kind="primary" title=${T.splitGo} onClick=${go}>${d.size ? `Download ${d.size} MB and split` : "Split the song"}<//>`
     : st === "work" ? html`<${Button} kind="ghost" icon="stop" title=${T.splitStop} disabled=${d.stopping}
@@ -843,6 +948,7 @@ export function SplitModal({ d }) {
   return html`<${Modal} title="Split vocals and music" icon="music" onClose=${close} footer=${foot}>
     <div class="stack" style="gap:12px">
       <div class="mono ellip" ...${tip(d.name)}>${d.name}</div>
+      ${(st === "ask" || st === "work") && song !== null ? html`<${SplitStrip} box=${strip} data=${song} />` : null}
       ${st === "ask" ? html`<p class="aud-split-p">Makes two files from this song: the vocals on their own, and the music without them. Both are saved in your project, and you can use either one as the replacement.</p>
         <p class="aud-split-p muted">${d.size ? `The first split downloads the song splitter once (${d.size} MB). ` : ""}This PC does the work, and nothing is uploaded. It takes a few minutes at most on most PCs, and needs about 5 GB of free memory.</p>
         <p class="aud-split-p muted small">Uses Demucs by Meta and ONNX Runtime by Microsoft, both under the MIT license.</p>` : null}
@@ -851,13 +957,7 @@ export function SplitModal({ d }) {
             <i style=${d.pct ? `width:${d.pct}%` : ""}></i></div>
           <span class="aud-split-pct">${d.pct ? `${d.pct}%` : ""}</span></div>
         <span class="muted small">${d.stopping ? "Stopping…" : d.text}</span>` : null}
-      ${st === "done" ? html`<div class="stack aud-split-parts">${SPLIT_PARTS.map(([k, label, what]) => html`
-          <div class=${cx("aud-split-part", d.used === k && "on")} key=${k}>
-            <${FilePlay} path=${d.parts[k]} title=${T.splitPlay} />
-            <div class="grow"><div class="b">${label}</div><div class="muted small">${what}</div></div>
-            ${d.used === k ? html`<span class="aud-split-used"><${Icon} name="check" />In use</span>`
-              : html`<${Button} size="sm" title=${T.splitUse} onClick=${() => call("audio.split_use", k)}>Use as replacement<//>`}
-          </div>`)}</div>
+      ${st === "done" ? html`<${SplitParts} d=${d} song=${song} top=${top.current} />
         ${d.quiet ? html`<${Note}>Hardly any vocals were found in this song.<//>` : null}
         <span class="muted small">${`The replacement goes on ${d.slot}.`}</span>` : null}
       ${st === "error" ? html`<${Note} kind="err">${d.error}<//>` : null}

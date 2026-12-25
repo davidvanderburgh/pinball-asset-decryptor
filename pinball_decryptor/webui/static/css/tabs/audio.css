@@ -134,8 +134,33 @@ html.bp-760 .aud-kv { grid-template-columns: minmax(0, 1fr); }
 /* PAD-2286: the Split vocals and music window */
 .aud-split-p { margin: 0; line-height: 1.5; }
 .aud-split-pct { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
-.aud-split-parts { gap: 8px; }
-.aud-split-part { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); transition: border-color var(--dur-slow) var(--ease-out); }
+.aud-split-parts { gap: 8px; position: relative; }
+.aud-split-part { padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); transition: border-color var(--dur-slow) var(--ease-out); }
+.aud-split-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 8px; }
+.aud-split-name { flex: 1 1 130px; min-width: 0; }
+.aud-split-now { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.aud-split-now .snd-bars { flex-basis: 14px; height: 14px; }
+/* PAD-2479: the waveforms. The strip is dark in both themes, like the panes' */
+.aud-split-strip { position: relative; height: 46px; --at: 0; border-radius: 6px; background: #0a0c10; border: 1px solid var(--line); overflow: hidden; user-select: none; }
+.aud-split-strip.live { cursor: pointer; }
+.aud-split-strip .snd-wave { position: absolute; inset: 3px 0; color: #7c848c; }
+.aud-split-strip.vocals .snd-wave { color: #86683a; }
+.aud-split-strip.vocals .lit { color: #f0ad48; }
+.aud-split-strip.instrumental .snd-wave { color: #456a8c; }
+.aud-split-strip.instrumental .lit { color: #74b8f5; }
+/* the parting: in the song's place its strip turns into the two, one over the other, and they move apart to their rows */
+.aud-split-whole { position: absolute; left: 0; right: 0; top: var(--from, 50%); z-index: 3; pointer-events: none; }
+.aud-split-parts.wait .aud-split-part { visibility: hidden; }
+.aud-split-parts.part .aud-split-part { animation: aud-part-row 1s linear both; }
+.aud-split-parts.part .aud-split-row { animation: aud-part-in 1s linear both; }
+.aud-split-parts.part .aud-split-part .aud-split-strip { z-index: 1; animation: aud-part 1s ease-in-out both; }
+.aud-split-parts.part .aud-split-strip.vocals { z-index: 2; --thin: .55; }
+.aud-split-parts.part .aud-split-whole { animation: aud-part-whole 1s linear both; }
+@keyframes aud-part { from { opacity: 0; transform: translateY(var(--dy, 0)); } 15% { opacity: var(--thin, 1); }
+  28% { opacity: var(--thin, 1); transform: translateY(var(--dy, 0)); } 60% { opacity: 1; } }
+@keyframes aud-part-whole { 15% { opacity: 1; transform: scaleX(var(--fit, 1)); } 30%, to { opacity: 0; transform: scaleX(var(--fit, 1)); } }
+@keyframes aud-part-in { from, 78% { opacity: 0; } }
+@keyframes aud-part-row { from, 20% { border-color: transparent; background-color: transparent; } }
 .aud-split-part.on { border-color: var(--accent); }
 .aud-split-part .b { font-weight: 600; }
 .aud-split-used { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-size: 13px; }

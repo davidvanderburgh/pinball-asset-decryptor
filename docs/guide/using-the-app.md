@@ -201,6 +201,8 @@ build.
 
 - Your PC does the work: no account, and nothing is uploaded.
 - The first split downloads the song splitter (about 180 MB).
+- On Windows, a graphics card with 4 GB of memory or more does the work, whoever made it. That adds 25 MB to the download.
+- If the card can't do it, your processor does the split instead. A card that fails is not used for splitting again.
 - It needs about 5 GB of free memory, and takes a few minutes at most on most PCs.
 - It uses [Demucs](https://github.com/facebookresearch/demucs) and [ONNX Runtime](https://github.com/microsoft/onnxruntime), both under the MIT license.
 

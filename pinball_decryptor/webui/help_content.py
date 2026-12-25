@@ -479,7 +479,9 @@ HELP_CONTENT = {
          "them. Play each one, then press **Use as replacement** on the one you "
          "want. Both stay in your project's Split songs folder.\n\n"
          "The first split downloads the song splitter (about 180 MB). Your PC "
-         "does the work, and nothing is uploaded."),
+         "does the work, and nothing is uploaded. On Windows, a graphics card "
+         "with 4 GB of memory or more is used when you have one, which is "
+         "faster."),
         ("Finding things",
          "Click a column header to sort (again to flip). **Search** filters by "
          "name, including transcribed callout words and matched song titles.\n\n"

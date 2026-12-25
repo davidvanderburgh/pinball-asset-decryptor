@@ -490,6 +490,23 @@ for _plat, _name, _url, _size, _sha in (
         url=_url + _name,
     ))
 
+# The same library built with Microsoft's DirectML, which runs a model on any
+# maker's graphics card (PAD-2334, core.stem_card).  Fetched only on a PC with
+# a card that can help.
+register_host(Payload(
+    key="onnxruntime-directml",
+    filename="onnxruntime_directml-1.23.0-cp312-cp312-win_amd64.whl",
+    release_tag="onnxruntime-directml 1.23.0",
+    sha256="e621e3c0a251f83da338652508d9d68bfb8a1ad6123fc50fed4da9a05b4950bf",
+    size=25116391,
+    version="onnxruntime 1.23.0 with DirectML (Microsoft, MIT)",
+    what="splits a song on the graphics card",
+    dest="",
+    url="https://files.pythonhosted.org/packages/97/ce/"
+        "516b4317155033a8f810a567a8556c2e2e40cd8a0521fd47f06168a9577f/"
+        "onnxruntime_directml-1.23.0-cp312-cp312-win_amd64.whl",
+))
+
 
 _ESRGAN = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
 

@@ -105,7 +105,7 @@ class SplitSongMixin:
                 parts = stem_split.split(
                     job["src"], job["project"], lib, model,
                     lambda f: _say("Splitting the song…", f),
-                    job["stop"].is_set)
+                    job["stop"].is_set, self._split_log)
             except stem_split.Cancelled:
                 pass
             except Exception as e:                      # noqa: BLE001 - said in the window

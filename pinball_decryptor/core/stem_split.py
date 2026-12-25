@@ -75,6 +75,8 @@ class SplitError(RuntimeError):
 
 class Cancelled(Exception):
     """The user stopped it; nothing is left behind."""
+    #: How long the helper had said nothing by then, seconds.
+    silent = 0
 
 
 # ---------------------------------------------------------------- the download
@@ -144,14 +146,20 @@ def _missing(key):
 
 def download_size():
     """Bytes a split would download first; 0 once everything is here."""
+    from . import stem_card
     key = platform_key()
-    return sum(p.size for p in _missing(key)) if key else 0
+    if not key:
+        return 0
+    return sum(p.size for p in _missing(key)) + stem_card.download_size()
 
 
 def _unpack(archive, key, what="song splitter"):
     """Take the one library out of the pinned *archive*, checked."""
-    member, size, sha = LIBRARIES[key]
-    dest = library_path(key)
+    return unpack_member(archive, *LIBRARIES[key], library_path(key), what)
+
+
+def unpack_member(archive, member, size, sha, dest, what):
+    """The file *member* of *archive* as *dest*, checked."""
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     part = dest + ".part"
     try:
@@ -180,14 +188,29 @@ def _unpack(archive, key, what="song splitter"):
 
 def ensure(progress=None, cancel=None, log=None):
     """``(library, model)`` on disk, exactly the pinned files, downloading
-    what is missing.  *progress(done, total)* counts bytes over both."""
+    what is missing.  *progress(done, total)* counts bytes over both, and
+    over what a graphics card needs when this PC has one that can help."""
+    from . import stem_card
     key = platform_key()
     if key is None:
         raise SplitError(problem())
     if not download_size() and progress:
         progress(1, 1)
-    lib, paths = fetch([_payloads(key)[0]], key, "song splitter", progress,
+    extra = stem_card.download_size()
+    seen = [0]
+
+    def _step(done, total):
+        seen[0] = total
+        if progress:
+            progress(done, total + (extra if total > 1 else 0))
+
+    def _card_step(done, _total):
+        if progress:
+            progress(seen[0] + done, seen[0] + extra)
+    lib, paths = fetch([_payloads(key)[0]], key, "song splitter", _step,
                        cancel, log)
+    if extra:
+        stem_card.fetch(_card_step, cancel, log)
     return lib, paths[0]
 
 
@@ -340,7 +363,8 @@ def _sweep(folder):
             pass
 
 
-def split(src, project, library, model, progress=None, cancel=None):
+def split(src, project, library, model, progress=None, cancel=None,
+          log=None):
     """Split *src* into two WAV files in the project's "Split songs" folder.
 
     Returns what :func:`find_parts` does.  *progress(fraction)* goes 0 to 1.
@@ -360,7 +384,10 @@ def split(src, project, library, model, progress=None, cancel=None):
         raise SplitError("The project folder cannot be written: %s" % e) from e
     ok = False
     try:
-        info = _run_worker(src, tmp, library, model, progress, cancel)
+        from . import stem_card
+        info = stem_card.split(src, tmp, model, progress, cancel, log)
+        if info is None:
+            info = _run_worker(src, tmp, library, model, progress, cancel)
         names = _part_names(folder, src)
         from .audio_slots import replace_with_retry
         try:
@@ -388,7 +415,21 @@ def split(src, project, library, model, progress=None, cancel=None):
                 pass
 
 
-def _run_worker(src, tmp, library, model, progress, cancel):
+class CardFailed(Exception):
+    """The graphics card could not do it; the processor still can."""
+
+    def __init__(self, why, again=False):
+        """*again*: it was not the card's fault."""
+        super().__init__(why)
+        self.again = again
+
+
+def _run_worker(src, tmp, library, model, progress, cancel, card=None,
+                patience=None):
+    """Run the helper to its end.  With *card* (its number) the work is done
+    on that graphics card, and what goes wrong there is a
+    :class:`CardFailed`, as is no word from the helper for *patience*
+    seconds."""
     cmd, cwd = _worker_command()
     flags = 0
     if sys.platform == "win32":
@@ -398,7 +439,8 @@ def _run_worker(src, tmp, library, model, progress, cancel):
     with open(os.path.join(tmp, "errors.txt"), "wb") as err:
         try:
             proc = subprocess.Popen(
-                cmd + [library, model, os.path.abspath(src), tmp],
+                cmd + [library, model, os.path.abspath(src), tmp]
+                + ([] if card is None else [str(card)]),
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
                 cwd=cwd, creationflags=flags)
         except OSError as e:
@@ -410,14 +452,23 @@ def _run_worker(src, tmp, library, model, progress, cancel):
             lines.put(None)
         threading.Thread(target=_read, daemon=True,
                          name="pad-split-read").start()
+        gone = False
+        heard = time.monotonic()
         try:
             while True:
                 if cancel and cancel():
-                    raise Cancelled()
+                    gone = True
+                    stopped = Cancelled()
+                    stopped.silent = time.monotonic() - heard
+                    raise stopped
                 try:
                     line = lines.get(timeout=0.1)
                 except queue.Empty:
+                    if patience and time.monotonic() - heard > patience:
+                        gone = True
+                        raise CardFailed("no answer for %d seconds" % patience)
                     continue
+                heard = time.monotonic()
                 if line is None:
                     break
                 try:
@@ -426,6 +477,8 @@ def _run_worker(src, tmp, library, model, progress, cancel):
                     continue            # a library's own chatter
                 if not isinstance(msg, dict):
                     continue
+                if "card" in msg:
+                    raise CardFailed(msg["card"], bool(msg.get("again")))
                 if "error" in msg:
                     raise SplitError(msg["error"])
                 if "done" in msg:
@@ -435,7 +488,7 @@ def _run_worker(src, tmp, library, model, progress, cancel):
         finally:
             if proc.poll() is None:
                 try:
-                    proc.wait(timeout=0 if cancel and cancel() else 2)
+                    proc.wait(timeout=0 if gone else 2)
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait()
@@ -451,6 +504,8 @@ def _run_worker(src, tmp, library, model, progress, cancel):
             tail = f.read().strip().splitlines()[-1:]
     except OSError:
         pass
+    if card is not None:
+        raise CardFailed("the helper stopped (exit %s)" % proc.returncode)
     raise SplitError("The song splitter stopped before it was done (exit %s). "
                      "This PC may be short of memory.%s"
                      % (proc.returncode, " " + tail[0] if tail else ""))
@@ -515,16 +570,23 @@ def ending_at(model, outputs):
     """The ONNX file *model* (bytes) as a smaller one that ends at *outputs*
     (``(name, shape)``, float32), without the steps and weights only its old
     outputs needed."""
+    return cut(model, outputs)[0]
+
+
+def cut(model, outputs, known=None):
+    """:func:`ending_at`, and starting later too: *known* ({name: shape}) are
+    values the caller has already.  Returns the smaller file and the names of
+    the known values it takes in."""
     b = memoryview(model)
-    # ModelProto.graph = 7; GraphProto: node 1, initializer 5, output 12,
-    # value_info 13; NodeProto: input 1, output 2; TensorProto.name = 8
+    # ModelProto.graph = 7; GraphProto: node 1, initializer 5, input 11,
+    # output 12, value_info 13; NodeProto: input 1, output 2; TensorProto.name = 8
     graphs = [f for f in _fields(b, 0, len(b)) if f[0] == 7]
     if len(graphs) != 1:
         raise ValueError("not an ONNX file")
     _n, start, body, end = graphs[0]
     parts = list(_fields(b, body, end))
     need = {name for name, _shape in outputs}
-    made, keep = set(), set()
+    made, keep, used = set(), set(), set()
     for number, at, s, e in reversed(parts):    # a step follows its inputs
         if number != 1:
             continue
@@ -535,23 +597,27 @@ def ending_at(model, outputs):
         if names[2] & need:
             keep.add(at)
             made |= names[2]
-            need |= names[1]
+            used |= names[1] & set(known or ())
+            need |= names[1] - used
     if not all(name in made for name, _shape in outputs):
         raise ValueError("a different model")
     out = []
     for number, at, s, e in parts:
-        if number in (12, 13) or number == 1 and at not in keep:
+        if number in (12, 13) or number == 1 and at not in keep \
+                or number == 11 and known:
             continue
         if number == 5 and not any(
                 k == 8 and bytes(b[ks:ke]) in need
                 for k, _a, ks, ke in _fields(b, s, e)):
             continue
         out.append(b[at:e])
-    for name, shape in outputs:
-        dims = b"".join(_field(1, _field(1, d)) for d in shape)
-        kind = _field(1, _field(1, 1) + _field(2, dims))
-        out.append(_field(12, _field(1, name) + _field(2, kind)))
-    return b"".join([b[:start], _field(7, b"".join(out)), b[end:]])
+    used = sorted(used)
+    for number, ends in ((11, [(n, known[n]) for n in used]), (12, outputs)):
+        for name, shape in ends:
+            dims = b"".join(_field(1, _field(1, d)) for d in shape)
+            kind = _field(1, _field(1, 1) + _field(2, dims))
+            out.append(_field(number, _field(1, name) + _field(2, kind)))
+    return b"".join([b[:start], _field(7, b"".join(out)), b[end:]]), used
 
 
 def _to_sound(z):
@@ -571,6 +637,12 @@ def _to_sound(z):
         weight[i * hop:i * hop + size] += window ** 2
     a = 3 * hop + size // 8
     return y[:, a:a + SEGMENT] / weight[a:a + SEGMENT].astype(np.float32)
+
+
+def joined(z, wave_part):
+    """The vocals, (2, SEGMENT), of the values :data:`SPECTRUM` and
+    :data:`WAVE`."""
+    return _to_sound(z[0, VOCALS]) + wave_part[0, VOCALS]
 
 
 def _open_model(library, model):
@@ -619,6 +691,7 @@ class _Ort:
         self._call("options", (P,), C.byref(options))
         self._call("threads", (P, I), options, threads)
         self._call("no_arena", (P,), options)
+        self._prepare(options)
         if isinstance(model, bytes):
             self._call("bytes", (P, C.c_char_p, C.c_size_t, P, P), self.env,
                        model, len(model), options, C.byref(self.session))
@@ -632,9 +705,16 @@ class _Ort:
         # OrtDeviceAllocator, OrtMemTypeDefault
         self._call("memory", (I, I, P), 0, 0, C.byref(self.memory))
 
+    def _prepare(self, options):
+        """More settings for the session, before the model is opened."""
+
     def _call(self, name, types, *args):
         C = self.C
-        status = C.CFUNCTYPE(C.c_void_p, *types)(self.api[self.AT[name]])(*args)
+        self._check(
+            C.CFUNCTYPE(C.c_void_p, *types)(self.api[self.AT[name]])(*args))
+
+    def _check(self, status):
+        C = self.C
         if status:
             text = C.CFUNCTYPE(C.c_char_p, C.c_void_p)(
                 self.api[self.AT["message"]])(status)
@@ -653,21 +733,29 @@ class _Ort:
 
     def infer_all(self, name, x, wanted):
         """:meth:`infer` for several outputs, ``(name, shape)`` each."""
+        return self.run([(name, x)], wanted)
+
+    def run(self, feeds, wanted):
+        """:meth:`infer_all` for several inputs, ``(name, array)`` each."""
         import numpy as np
         count = len(wanted)
         C, P, N = self.C, self.C.c_void_p, self.C.c_size_t
-        x = np.ascontiguousarray(x)
-        kind = {"float32": 1, "int64": 7}[x.dtype.name]
-        dims = (C.c_int64 * x.ndim)(*x.shape)
-        value = P()
-        self._call("tensor", (P, P, N, P, N, C.c_int, P), self.memory,
-                   x.ctypes.data, x.nbytes, C.cast(dims, P), x.ndim, kind,
-                   C.byref(value))
+        feeds = [(n, np.ascontiguousarray(x)) for n, x in feeds]
+        values = (P * len(feeds))()
         outs = (P * count)()
         try:
+            for i, (_name, x) in enumerate(feeds):
+                kind = {"float32": 1, "int64": 7}[x.dtype.name]
+                dims = (C.c_int64 * x.ndim)(*x.shape)
+                value = P()
+                self._call("tensor", (P, P, N, P, N, C.c_int, P), self.memory,
+                           x.ctypes.data, x.nbytes, C.cast(dims, P), x.ndim,
+                           kind, C.byref(value))
+                values[i] = value.value
             self._call("run", (P, P, P, P, N, P, N, P), self.session, None,
-                       C.cast((C.c_char_p * 1)(name), P),
-                       C.cast((P * 1)(value), P), 1,
+                       C.cast((C.c_char_p * len(feeds))(
+                           *[f[0] for f in feeds]), P),
+                       C.cast(values, P), len(feeds),
                        C.cast((C.c_char_p * count)(*[w[0] for w in wanted]),
                               P), count,
                        C.cast(outs, P))
@@ -679,18 +767,16 @@ class _Ort:
                     C.cast(data, C.POINTER(C.c_float)), shape).copy())
             return got
         finally:
-            self._free("free_value", value)
-            for value_out in outs:
-                if value_out:
-                    self._free("free_value", value_out)
+            for value in list(values) + list(outs):
+                if value:
+                    self._free("free_value", value)
 
     def vocals(self, mix):
         """The vocals of one segment: float32 (2, SEGMENT) in and out."""
         import numpy as np
         x = np.ascontiguousarray(mix[None], np.float32)
         if self.short:
-            z, wave_part = self.infer_all(b"mix", x, [SPECTRUM, WAVE])
-            return _to_sound(z[0, VOCALS]) + wave_part[0, VOCALS]
+            return joined(*self.infer_all(b"mix", x, [SPECTRUM, WAVE]))
         return self.infer(b"mix", x, b"stems", (4, 2, x.shape[2]))[VOCALS]
 
 
@@ -835,9 +921,18 @@ def _wait_for_app():
         time.sleep(0.5)
 
 
+def _worker_error(e):
+    if isinstance(e, MemoryError):
+        return {"error": "This PC does not have enough free memory to split a "
+                         "song."}
+    return {"error": "The song could not be split: %s" % e}
+
+
 def worker_main(argv):
-    """The helper process: ``library model source tmpdir``."""
-    library, model, src, tmp = argv
+    """The helper process: ``library model source tmpdir``, and the graphics
+    card's number when one does the work."""
+    library, model, src, tmp = argv[:4]
+    card = int(argv[4]) if len(argv) > 4 else None
     out = sys.stdout
 
     def _say(msg):
@@ -846,6 +941,9 @@ def worker_main(argv):
 
     def _watch():
         _wait_for_app()
+        if card is not None:            # the app was closed: no fault of the card
+            from . import stem_card
+            stem_card.finished()
         os._exit(3)
     threading.Thread(target=_watch, daemon=True).start()
     if hasattr(os, "nice"):
@@ -854,16 +952,22 @@ def worker_main(argv):
         except OSError:
             pass
     try:
-        ort = _open_model(library, model)
+        if card is None:
+            ort = _open_model(library, model)
+        else:
+            from . import stem_card
+            ort = stem_card.open_model(library, model, tmp, card)
         _say({"at": 0})
         split_files(ort.vocals, src, tmp, _say)
     except SplitError as e:
         _say({"error": str(e)})
-    except MemoryError:
-        _say({"error": "This PC does not have enough free memory to split a "
-                       "song."})
     except Exception as e:                              # noqa: BLE001
-        _say({"error": "The song could not be split: %s" % e})
+        if card is None:
+            _say(_worker_error(e))
+        else:
+            from . import stem_card
+            _say({"card": str(e) or type(e).__name__,
+                  "again": stem_card.worth_another_try(e)})
     # not a normal exit: the watcher thread is still waiting
     out.flush()
     os._exit(0)

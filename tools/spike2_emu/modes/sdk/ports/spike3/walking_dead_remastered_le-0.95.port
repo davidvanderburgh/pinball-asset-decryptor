@@ -609,3 +609,69 @@ site  start_menu_open          0x001f1ac8 0xd109c3ff 0x9106a3f3
 site  start_menu_count         0x00496830 0xd2800121 0x52800020
 site  start_menu_count_press   0x00496ea0 0xd2800120 0xf9005a60
 value start_menu_secs_at       600
+# PAD-2379: the game's own modes (spike3_c_modes, from the game program)
+# gmode_start: starts it. It runs while its flag is up, its process is there, or its byte is set (gmode_on).
+# gmode_light / gmode_lit: what the start asks to be lit first. gmode_arg / gmode_obj: what it is called with
+# gmode_tables: called with two tables, all five survivors collected and what each is worth
+# gmode_left: how many the player still has to collect first (a byte per player, 0 lets it start)
+# gmode_count: hits the player has made towards it, its start adding one (gmode_count_bytes each player)
+text  gmode_name_1  Bicycle Girl
+site  gmode_start_1  0x001c9550 0xa9bd53f3 0x528004e0
+value gmode_proc_1  200
+value gmode_light_1  39
+text  gmode_name_2  Blood Bath Multiball
+site  gmode_start_2  0x001cc0a0 0xa9be53f3 0x528004a0
+value gmode_flag_2  38
+value gmode_light_2  37
+text  gmode_name_3  Barn
+site  gmode_start_3  0x00217560 0xa9bd53f3 0xf90017fe
+value gmode_proc_3  172
+text  gmode_name_4  CDC
+site  gmode_start_4  0x00217eb0 0xa9bd53f3 0xf90017fe
+value gmode_proc_4  176
+text  gmode_name_5  Riot
+site  gmode_start_5  0x0021d1f0 0xa9bd53f3 0xf90017fe
+value gmode_proc_5  179
+text  gmode_name_6  Tunnel
+site  gmode_start_6  0x002217f0 0xa9bd53f3 0xf90017fe
+value gmode_proc_6  182
+text  gmode_name_7  Arena
+site  gmode_start_7  0x0020f400 0xa9bd53f3 0xf90017fe
+value gmode_proc_7  185
+text  gmode_name_8  Terminus
+site  gmode_start_8  0x0025afb0 0xa9bd53f3 0xaa0003f3
+value gmode_proc_8  188
+value gmode_tables_8  250000
+text  gmode_name_9  Prison Attack
+site  gmode_start_9  0x00234570 0xa9be53f3 0xf9000ffe
+value gmode_flag_9  40
+text  gmode_name_10  Prison Multiball
+site  gmode_start_10  0x00236520 0xa9bd53f3 0xf90017fe
+value gmode_flag_10  41
+text  gmode_name_11  Siege
+site  gmode_start_11  0x0024ce40 0xa9bd53f3 0xb00030f3
+value gmode_flag_11  43
+text  gmode_name_12  Well Attack
+site  gmode_start_12  0x00266960 0xa9bc53f3 0xf9001ffe
+value gmode_flag_12  44
+text  gmode_name_13  Well Multiball
+site  gmode_start_13  0x00269b80 0xa9bc53f3 0xaa0103f4
+value gmode_flag_13  45
+value gmode_arg_13  250000
+text  gmode_name_14  Horde
+site  gmode_start_14  0x001f9af0 0xa9bd53f3 0x528006a0
+value gmode_proc_14  219
+value gmode_light_14  53
+text  gmode_name_15  Last Man Standing
+site  gmode_start_15  0x002047b0 0xa9bd53f3 0x52800740
+value gmode_flag_15  59
+value gmode_light_15  58
+text  gmode_name_16  All Out War
+site  gmode_start_16  0x00270de0 0xa9bf7bf3 0xaa0003f3
+data  gmode_on_16  0x0086265c
+data  gmode_obj_16  0x00862610
+data  gmode_built_16  0x00862608
+data  gmode_lit_16  0x00862658
+# the shooter lane's switch: the ball leaving it starts the mode picked on the BALL line
+value shooter_lane_switch  34
+# PAD-2379 end

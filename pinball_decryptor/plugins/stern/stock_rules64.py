@@ -165,7 +165,7 @@ def _lit_getter(ins):
                 add = int(m.group(3), 16)
         if i.mnemonic == "ldr" and i.op_str.startswith("x0, [") and "sxtw #3" in i.op_str and add is not None:
             return add
-        if i.mnemonic in ("ret", "br", "blr"):
+        if i.mnemonic in ("ret", "br", "blr", "b"):           # "b": a tail call, the next function follows
             return None
     return None
 
@@ -233,6 +233,8 @@ def read(raw):
     r = C.read(prog, model)
     rules = []
     for m in sorted(r.modes, key=lambda m: m.id):
+        if m.id == 0 and any(k.id and S.derives(model, k.cls, m.cls) for k in r.modes):
+            continue                                # number 0, "no mode": only what others are built on (Fallout's Vault)
         if m.obj and m.vtable and (m.cls == base or S.derives(model, m.cls, base)):
             rules.append((m.id, m.vtable + 16, m.obj, m.name or m.cls))
     if not rules:

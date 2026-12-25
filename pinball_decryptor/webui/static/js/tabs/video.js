@@ -11,6 +11,7 @@ import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } fr
 import { rowMin } from "../core/colfit.js";
 import { skelRows } from "../core/skeleton.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
+import { follow } from "../core/follow.js";
 import { useNs } from "../core/store.js";
 import { openDialog } from "../core/dialogs.js";
 import { LookRow } from "../core/look.js";
@@ -92,22 +93,7 @@ const players = { orig: null, rep: null };
 // clock) and the original follows it, muted.  `rate` is the replacement's own (PAD-1232).
 const wiped = { on: false, rate: 1 };
 function wipeFollow() {
-  const o = players.orig, r = players.rep;
-  if (!wiped.on || !o || !r || !o.duration) return;
-  const end = Math.max(0, o.duration - 0.04);
-  const want = r.currentTime / wiped.rate;
-  const at = Math.min(want, end);
-  const off = at - o.currentTime;
-  if (r.paused || want >= end) {
-    // paused, or the original is the shorter: it holds the frame
-    if (!o.paused) o.pause();
-    if (Math.abs(off) > 0.01) o.currentTime = at;
-    return;
-  }
-  // a small drift is run off, not jumped: a jump shows
-  o.playbackRate = Math.abs(off) > 0.02 ? 1 + Math.max(-0.2, Math.min(0.2, off * 2)) : 1;
-  if (Math.abs(off) > 0.3) o.currentTime = at;
-  if (o.paused) { const p = o.play(); if (p && p.catch) p.catch(() => {}); }
+  if (wiped.on) follow(players.orig, players.rep, wiped.rate);
 }
 function playingSide() {
   for (const side of wiped.on ? ["rep"] : ["orig", "rep"]) {

@@ -772,5 +772,31 @@ html.bp-900 .cg-hero, html.bp-700 .cg-hero, html.bp-700 .cg-form { grid-template
 .sxc-snd { height: auto; padding: 14px 10px; }
 .sxc-snd audio { width: 100%; }
 .sxc-pair figcaption { margin-top: 6px; }
+/* one frame for both, Project A cut off at the line (shellx_compare_view.js, core/wipe.js) */
+.sxc-title { gap: 10px; min-height: 30px; }
+.sxc-detail > .sxc-wipe { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.sxc-shot { position: relative; }
+.sxc-one { flex: 1 1 200px; min-height: 200px; max-height: 460px; height: auto; }
+.sxc-hold { flex: 1 1 160px; min-height: 160px; max-height: 260px; display: flex; flex-direction: column; }
+.sxc-hold > .sxc-one { min-height: 0; }
+.sxc-lay { position: absolute; inset: 0; background: var(--panel-2); }
+.sxc-lay img, .sxc-lay video { position: absolute; inset: 0; margin: auto; width: 100%; height: 100%; object-fit: contain; }
+.sxc-one > .wipe-cover { position: absolute; inset: 0; z-index: 2; }
+.sxc-about { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sxc-about > * { min-width: 0; }
+.sxc-about > :last-child { text-align: right; }
+.sxc-transport { gap: 10px; }
+.sxc-transport input { flex: 1 1 auto; min-width: 60px; accent-color: var(--accent); }
+.sxc-wave { position: absolute; left: 0; top: 34px; bottom: 10px; border-right: 1px solid var(--line-2); }
+.sxc-wave .snd-wave { position: absolute; inset: 0; }
+.sxc-wave-a { color: #4d7596; }
+.sxc-wave-a .lit { color: #8fc8f2; }
+.sxc-wave-b { color: #96682a; }
+.sxc-wave-b .lit { color: #ffc36b; }
+.sxc-head { position: absolute; top: 0; bottom: 0; left: calc(var(--t, 0) * 100%); width: 1px; background: var(--ink); opacity: .7; z-index: 1; }
+.sxc-ghost > :is(.sxc-lay, img, video, audio, .muted) { opacity: .45; }
+.sxc-late { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; pointer-events: none;
+  animation: sxc-late 1ms .5s both; }
+@keyframes sxc-late { from { visibility: hidden; } to { visibility: visible; } }
 .sxc-list { margin: 0; padding-left: 18px; }
 .sxc-list li { margin-bottom: 6px; }

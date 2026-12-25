@@ -11,9 +11,9 @@ import { html, useRef, useState, Icon, Seg, cx } from "./ui.js";
 const KEY = "pad.wipe.";
 const clamp = (v) => Math.min(100, Math.max(0, v));
 
-// which view a tab's preview was left in, kept between runs
-export function useWipeOn(tab) {
-  const [on, setOn] = useState(() => { try { return localStorage.getItem(KEY + tab) === "1"; } catch (e) { return false; } });
+// which view a tab's preview was left in, kept between runs.  first: what it is before anyone picks
+export function useWipeOn(tab, first = false) {
+  const [on, setOn] = useState(() => { try { return (localStorage.getItem(KEY + tab) ?? (first ? "1" : "0")) === "1"; } catch (e) { return first; } });
   const set = (v) => {
     setOn(!!v);
     try { localStorage.setItem(KEY + tab, v ? "1" : "0"); } catch (e) { /* private mode */ }

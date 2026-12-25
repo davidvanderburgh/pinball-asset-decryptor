@@ -1,10 +1,13 @@
 // Project > Compare projects (service ns "shellx", key "compare"; webui/shellx_compare.py).
 // Simon, 2026-12-22: two extracted projects side by side, pictures and scenes, with a report.
-import { html, useEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Note, Table,
-         Icon, Spinner, cx, tip, openMenu, mediaUrl } from "./core/ui.js";
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Note, Table,
+         cx, tip, openMenu } from "./core/ui.js";
 import { useNs } from "./core/store.js";
 import { call } from "./core/rpc.js";
 import { registerDialog } from "./core/dialogs.js";
+import { useWipe, useWipeOn } from "./core/wipe.js";
+import { fly, pickUp } from "./core/rowflight.js";
+import { Said, Sides } from "./shellx_compare_view.js";
 import { FloatWin, useSingleton } from "./shellx_dialogs.js";
 
 const base = (f) => (f || "").replace(/[\\/]+$/, "").split(/[\\/]/).slice(-2).join(" / ");
@@ -41,50 +44,32 @@ function FolderRow({ label, field, value, version, recent, placeholder, title, n
     ${note ? html`<div class="sxc-wide"><${Note} kind="warn">${note}<//></div>` : null}`;
 }
 
-function Pair({ row, part, names }) {
-  const [got, setGot] = useState(null);
-  const want = useRef(null);
-  useEffect(() => {
-    want.current = row.id;
-    setGot(null);
-    // held for a moment, so an arrow key kept down draws only the row it stops on
-    const t = setTimeout(() => call("shellx.compare_pair", row.id).then((r) => {
-      if (want.current === row.id) setGot(r || ["", ""]);
-    }), 120);
-    return () => clearTimeout(t);
-  }, [row.id]);
-  const size = (s) => (s ? s[0] + " x " + s[1] : "");
-  return html`<div class="sxc-pair">${["Project A", "Project B"].map((w, i) => html`<figure key=${w}>
-      <div class="sxc-shot">${!got ? html`<${Spinner} />` : got[i] ? html`<img src=${got[i]} alt=${row.name + ", " + w} />`
-        : html`<span class="muted">Not in this project</span>`}</div>
-      <figcaption><b>${w}</b>${part === "pictures" && size(i ? row.size_b : row.size_a) ? " (" + size(i ? row.size_b : row.size_a) + ")" : ""}
-        <div class="small muted ellip" title=${names[i]}>${names[i]}</div></figcaption></figure>`)}</div>`;
+// The result the lists are drawn from. A merge's own waits until its message is closed (st.telling): the message covers the
+// lists, and the merged rows are to be seen going into Project A, as they are seen coming back after an Undo.
+function useResult(st, list, line) {
+  const held = useRef(st && st.result);
+  const seq = useRef(st && st.moved ? st.moved.seq : 0);
+  const flight = useRef(null);
+  if (!st || !st.moved) seq.current = 0;         // a window opened anew counts from the start
+  if (st && !st.telling && st.result !== held.current) {
+    const m = st.moved && st.moved.seq !== seq.current ? st.moved : null;
+    if (m) {
+      seq.current = m.seq;
+      // now, while the page still has the rows that go
+      flight.current = { ...m, rows: m.way === "in" ? pickUp(list.current, m.keys) : null };
+    }
+    held.current = st.result;
+  }
+  useLayoutEffect(() => {
+    const f = flight.current;
+    flight.current = null;
+    if (f) fly(f.rows || pickUp(list.current, f.keys), line.current, f.way);
+  });
+  return [held.current, flight.current && flight.current.way === "in" ? new Set(flight.current.rows.map((r) => r.el.dataset.rk)) : null];
 }
 
-// a theme's video look, video or music mode: words, not pictures
-function Said({ say }) {
-  return html`<div class="sxc-pair">${["Project A", "Project B"].map((w, i) => html`<div key=${w} class="sxc-say"><b>${w}</b>
-    <div>${say[i]}</div></div>`)}</div>`;
-}
-
-// a video or a sound of both projects, to play
-function Media({ row }) {
-  const [got, setGot] = useState(null);
-  const want = useRef(null);
-  const sound = row.kind === "sound";
-  useEffect(() => {
-    want.current = row.id;
-    setGot(null);
-    const t = setTimeout(() => call("shellx.compare_media", row.id).then((r) => { if (want.current === row.id) setGot(r || [null, null]); }), 120);
-    return () => clearTimeout(t);
-  }, [row.id]);
-  return html`<div class="sxc-pair">${["Project A", "Project B"].map((w, i) => html`<figure key=${w + row.id}>
-      <div class=${cx("sxc-shot", sound && "sxc-snd")}>${!got ? html`<${Spinner} />` : !got[i] ? html`<span class="muted">Not in this project</span>`
-        : sound ? html`<audio controls preload="metadata" src=${mediaUrl(got[i].path)}></audio>`
-        : got[i].plays ? html`<video controls preload="none" poster=${got[i].poster ? mediaUrl(got[i].poster) : undefined} src=${mediaUrl(got[i].path)}></video>`
-        : got[i].poster ? html`<img src=${mediaUrl(got[i].poster)} alt=${row.name + ", " + w} />` : html`<span class="muted">${got[i].note || "No picture"}</span>`}</div>
-      <figcaption><b>${w}</b><div class="small muted">${row.say[i]}</div></figcaption></figure>`)}</div>`;
-}
+const kindOf = (part, row) => (part === "pictures" || part === "scenes" ? "picture" : !row.sides || !row.sides.length ? row.say ? "" : "picture"
+  : row.kind === "sound" ? "sound" : "video");
 
 function CompareDialog({ close }) {
   const dup = useSingleton("project_compare", close);
@@ -98,7 +83,11 @@ function CompareDialog({ close }) {
   const [widths, setWidths] = useState(null);
   const [ticks, setTicks] = useState({});
   const st = sx.compare;
-  const res = st && st.result;
+  const list = useRef(null), line = useRef(null);
+  const [res, flown] = useResult(st, list, line);
+  const wipe = useWipe("Compare Project A with Project B");
+  const [wipeOn, setWipeOn] = useWipeOn("compare", true);
+  const [hear, setHear] = useState(1);
   useEffect(() => {
     if (dup) return undefined;
     call("shellx.compare_open").then((r) => { if (!r) close(); else setReady(true); });
@@ -115,7 +104,7 @@ function CompareDialog({ close }) {
   }, [all, who, find]);
   useEffect(() => { setSel(null); setWho(""); setFind(""); setTicks({}); }, [res]);
   if (dup || !ready || !st) return null;
-  const row = rows.find((r) => r.id === sel) || rows[0] || null;
+  const row = rows.find((r) => r.k === sel) || rows[0] || null;
   // a pack holds only what it was made of
   const inPack = (k) => !st.pack || !!st.pack.rows[k.key];
   const picked = st.kinds.filter((k) => k.ready && inPack(k) && on[k.key]).map((k) => k.key);
@@ -130,6 +119,7 @@ function CompareDialog({ close }) {
   const allOn = can.length > 0 && can.every((r) => ticks[r.id]);
   const ticked = Object.keys(parts).flatMap((k) => parts[k].rows).filter((r) => ticks[r.id]).map((r) => r.id);
   const tickAll = (v) => { const t = { ...ticks }; can.forEach((r) => { t[r.id] = v; }); setTicks(t); };
+  const versus = (r) => (cur === "themes" && r.versus ? html`<div class="small muted">Theme ${r.theme} of Project B, compared with ${r.versus}.</div>` : null);
   const cols = [
     { key: "tick", label: "", width: "34px", render: (r) => html`<span onClick=${(e) => e.stopPropagation()}><${Check} label="" checked=${!!ticks[r.id]}
       disabled=${!!r.no} title=${r.no || "Bring this into Project A."} onChange=${(v) => setTicks({ ...ticks, [r.id]: v })} /></span>` },
@@ -154,7 +144,7 @@ function CompareDialog({ close }) {
       <${Button} kind="primary" disabled=${!st.there || !picked.length || !!sx.job} onClick=${() => call("shellx.compare_run", picked)}>Compare<//>
       <${Button} onClick=${close}>Close<//>`}>
     <div class="sxc-folders">
-      <span class="lbl nw">This Project (A)</span><span class="mono small ellip sxc-path" title=${st.here}>${st.here}</span>
+      <span class="lbl nw">This Project (A)</span><span class="mono small ellip sxc-path" ref=${line} title=${st.here}>${st.here}</span>
       <span class="small muted nw sxc-ver">${st.version_here ? "Game " + st.version_here : ""}</span><span></span>
       <${FolderRow} label="Project To Compare (B)" field="there" value=${st.there} version=${st.version_there} recent=${st.recent} pack=${st.pack || null}
         title="Another extracted project of the same game, or a pack." />
@@ -181,13 +171,13 @@ function CompareDialog({ close }) {
           title="Ticks every row listed now that can be merged." onChange=${tickAll} />
         <span class="small muted">${ticked.length ? ticked.length + " ticked to merge into Project A." : "Tick what you want Project A to take from Project B."}</span>
         <span class="grow"></span><span class="small muted">${alike(cur, parts[cur].same)}${parts[cur].unread ? " " + parts[cur].unread + " could not be read." : ""}${lone(parts[cur].lone)}${res.stock || ["themes", "service", "modes"].includes(cur) ? "" : " Add a reference to see who made each change."}</span></div>
-      <div class="sxc-body">
-        <${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.id} selected=${row && row.id} onSelect=${(r) => setSel(r.id)}
+      <div class="sxc-body" ref=${list}>
+        <${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.k} selected=${row && row.k} onSelect=${(r) => setSel(r.k)} marked flown=${flown}
           cls="card sx-fill" resizable widths=${widths} onResize=${setWidths}
           empty=${html`<div class="empty small">${all.length ? "Nothing matches." : parts[cur].same || parts[cur].unread ? "No differences." : "There is nothing here to compare."}</div>`} />
-        <div class="card sxc-detail">${row ? html`<div class="h3 ellip" title=${row.name}>${row.name}</div>
-          ${cur === "themes" && row.versus ? html`<div class="small muted">Theme ${row.theme} of Project B, compared with ${row.versus}.</div>` : null}
-          ${row.sides && row.sides.length ? html`<${Media} row=${row} />` : row.say ? html`<${Said} say=${row.say} />` : html`<${Pair} row=${row} part=${cur} names=${res.names} />`}
+        <div class="card sxc-detail">${row ? html`${kindOf(cur, row) ? html`<${Sides} row=${row} kind=${kindOf(cur, row)} sized=${cur === "pictures"} names=${res.names} version=${res}
+              wipe=${wipe} on=${wipeOn} setOn=${setWipeOn} hear=${hear} setHear=${setHear} intro=${versus(row)} />`
+            : html`<div class="h3 ellip" title=${row.name}>${row.name}</div>${versus(row)}<${Said} say=${row.say} />`}
           ${row.where ? html`<div class="small muted">${row.where}</div>` : null}
           ${row.say && row.no ? html`<${Note} kind="warn">${row.no}<//>` : null}
           ${cur === "pictures" ? html`<div class="small">${row.what}${row.who ? ". Changed by: " + res.who[row.who] : ""}</div>

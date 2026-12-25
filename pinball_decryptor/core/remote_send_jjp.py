@@ -27,6 +27,7 @@ import os
 import posixpath
 import time
 
+from .send_arrivals import Arrivals
 from .remote_send import PIDS_FN, SendError, NotThisCard, _q, _human, screen_text
 
 SET_SUFFIX = '.pad-send'
@@ -274,6 +275,13 @@ def _ap_paths(rec, machine, maker='ap'):
                 identity={fix(p): v for p, v in (rec.get('identity') or {}).items()})
 
 
+def _digests(path):
+    """PAD-2456: ``(sha1, its 64 KB pieces' sha1s end to end)`` of a file of the build."""
+    from .send_pieces import digests
+    with open(path, 'rb') as f:
+        return digests((0, b) for b in iter(lambda: f.read(1 << 20), b''))
+
+
 def send_build(iso, machine, log=None, progress=None, cancel=None):
     """Send the JJP build at *iso* to *machine*; a summary line."""
     log = log or (lambda *a, **k: None)
@@ -339,6 +347,13 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     total = sum(f.get('size', 0) for f in puts) or 1
     done = 0
     changed = False
+    temps = []
+
+    def cancel():
+        if cancelled():
+            raise SendError('The Send was stopped before anything on the machine changed.')
+        return False
+    arrivals = Arrivals(machine, temps, cancel)     # PAD-2456: reads what arrives back beside the Send
     # PAD-2157: a Barrels of Fun machine's system disk is read-only but while its game saves settings
     from .maker_machines import READ_ONLY
     ro = READ_ONLY.get(maker)
@@ -356,12 +371,11 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
         new_ledger['build'] = (rec.get('iso') or {}).get('name', os.path.basename(iso))
         new_ledger['sending'] = True
         write_ledger(machine, new_ledger)
-        temps = []
+        moves = []
         for f in puts:
             if 'link' in f:
                 continue
-            if cancelled():
-                raise SendError('The Send was stopped before anything on the machine changed.')
+            cancel()
             path = f['path']
             tmp = posixpath.join(posixpath.dirname(path), '.' + posixpath.basename(path) + TMP_TAG)
             machine.sh('mkdir -p %s' % _q(posixpath.dirname(path)))
@@ -379,22 +393,27 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
                     mode = int(out.strip(), 8) & 0o7777
             size = f['size']
             base = done
-            with open(os.path.join(set_dir(iso), f['file']), 'rb') as fh:
-                machine.upload(tmp, fh, size, mode, uid, gid,
-                               callback=lambda n, _t, b=base: progress(b + n, total, 'Uploading %s'
-                                                                       % posixpath.basename(path)))
+            built = os.path.join(set_dir(iso), f['file'])
+            coming = arrivals.expect(path, tmp, size, f['sha1'], '%s did not arrive on the machine as built; nothing '
+                                     'was changed. Send again.', digests=lambda: _digests(built))
+
+            def sent(n, _t, b=base):
+                progress(b + n, total, 'Uploading %s' % posixpath.basename(path))
+                arrivals.check()
+            temps.append(tmp)
+            with open(built, 'rb') as fh:
+                fh.arrived, fh.rewind = coming, lambda: fh.seek(0)
+                machine.upload(tmp, fh, size, mode, uid, gid, callback=sent)
+            coming.done()
             done += size
-            temps.append((tmp, path, f['sha1']))
+            moves.append((tmp, path))
             machine.screen_progress(done, total, 'Uploading')
-        got = machine.file_sha1s([t for t, _p, _s in temps])
-        bad = [p for t, p, s in temps if got.get(t) != ('file', s)]
-        if bad:
-            machine.remove([t for t, _p, _s in temps])
-            raise SendError('%s did not arrive on the machine as built; nothing was changed. Send again.' % bad[0])
+            arrivals.settle()
+        arrivals.finish(progress)
         progress(total, total, 'Updating the machine')
         machine.screen_changing()
         changed = True
-        machine.commit([(t, p) for t, p, _s in temps],
+        machine.commit(moves,
                        [(f['path'], f['link'], 0, 0) for f in puts if 'link' in f], [])
         for p in backs:
             how = known.get(p, 'absent')
@@ -411,13 +430,20 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
         progress(total, total, 'Finishing: restarting the game')
         said = machine.resume_game(screen_text('UPDATE DONE', 'RESTARTING GAME'))
     except BaseException:
+        arrivals.stop()
         if not changed:
+            if temps:
+                try:
+                    machine.remove(temps)
+                except Exception:                       # noqa: BLE001 - the machine is gone; the first failure says so
+                    pass
             try:
                 machine.screen_stopped(False)
             except Exception:                           # noqa: BLE001 - the first failure is the one to report
                 pass
         raise
     finally:
+        arrivals.stop()
         if ro:
             try:
                 machine.remount(ro, False)

@@ -283,7 +283,7 @@ def test_the_runtime_swaps_phrases_and_reads_folder_words():
     assert "phrase_now(item >= 0 ? own_challenge[own[item]].folder : frame_path, name)" in src
     for k in ("PW_HINT_OPEN", "PW_HINT_BACK", "PW_HINT_HOLD", "PW_HINT_PLAY", "PW_HELP_FOLDER", "PW_HELP_ENTRY"):
         assert "pw_word_at(%s" % k in src
-    assert '"hint_play", "alt_open" }' in src
+    assert '"hint_play", "alt_open",' in src and '"hint_picked" }' in src
 
 
 def test_the_page_has_the_phrase_times_and_helper_text():
@@ -338,7 +338,9 @@ def test_coop_as_it_is_today_is_made_of_folders_and_coop_games(monkeypatch):
     assert [n["caption"] for n in t] == ["CO-OP", "TEAMS"]                    # lettered as co-op's own
     assert [(n["game"], n["coop_style"]) for n in t[0]["items"]] == [("coop", "normal"), ("coop", "enhanced")]  # the grid's
     assert [f["name"] for f in t[1]["items"]] == ["TEAMS 2 VS 2", "TEAMS 2 VS 1", "TEAMS 3 VS 1"]
-    assert t[1]["items"][0]["items"][0]["game"] == "2v2" and t[1]["items"][0]["phrases"] == ["4 PLAYERS, 2 PER TEAM"]
+    # 2026-12-24: one style to a team game is the game itself, not a folder of one
+    assert all(f["kind"] == "coop" and not f["items"] for f in t[1]["items"])
+    assert t[1]["items"][0]["game"] == "2v2" and t[1]["items"][0]["phrases"] == ["4 PLAYERS, 2 PER TEAM"]
     assert t[0]["items"][0]["phrases"] == ["THE GAME AS IT IS"]                # co-op's own words
     monkeypatch.setattr(CP, "load_characters", lambda p: {"pick": False, "list": []})
     assert [n["game"] for n in P.coop_today("project")[1]["items"]] == ["2v2", "2v1", "3v1"]   # no style step
@@ -413,8 +415,8 @@ def test_the_runtime_puts_help_on_a_step_screens_hint_line():
                encoding="utf-8").read()
     text = src[src.index("static const char *challenge_frame_hint_text(int kind)\n{"):][:900]
     # cut to the line, never in the List (4), nor over a version entry's own hint (6, PAD-2078 round 20)
-    assert "kind != 4 && kind != 6 && frame_help_now" in text and "FRAME_HELP_HINT" in text
-    assert "pw_owner(PW_HINT_PLAY) || (frame_help_now && frame_help_now[0]) ? 5 : 0" in src   # Action stays the game's
+    assert "kind != 4 && kind != 6 && !(kind == 1 && fpick_shown) && frame_help_now" in text and "FRAME_HELP_HINT" in text
+    assert "pw_owner(PW_HINT_PLAY) || (fact_pick && frame_path[0]) || (frame_help_now && frame_help_now[0]) ? 5 : 0" in src   # Action stays the game's
     assert "frame_help_now = listing || back_row ? 0" in src
     assert 'str_starts(p, "coophint ")' in src and "coop_hint[tm.kind][0]" in src
 

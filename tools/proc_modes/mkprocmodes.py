@@ -121,12 +121,13 @@ def check(mode_dir, port, blocks=True):
 check_modes = check
 
 
-def stage(mode_dir, pad_dir, port, stock=None):
-    """The pad/ folder on disk: the rig's Try it overlay (run_game.sh's PADMODES_DIR) -> its path."""
+def stage(mode_dir, pad_dir, port, stock=None, watch=None):
+    """The pad/ folder on disk: the rig's Try it overlay (run_game.sh's PADMODES_DIR) -> its path.
+    *watch* (core/block_watch.Watched): its Blocks modes are built to be watched as they run (PAD-2427)."""
     _, problems = check(mode_dir, port)
     if problems:
         raise Refused("the modes have problems:\n  " + "\n  ".join(problems))
-    return ms().stage(mode_dir, pad_dir, port)
+    return ms().stage(mode_dir, pad_dir, port, **({"watch": watch} if watch else {}))
 
 
 def pad_files(mode_dir, port):
@@ -159,10 +160,60 @@ def find_launchers(names):
     return launcher, {launcher} | more
 
 
+def add_modes(src_zip, dst_zip, files, port, log=print, progress=None, cancelled=lambda: False, stock=""):
+    """*src_zip* (a game-code ZIP, already decrypted) again as *dst_zip*, with the loader in its launcher(s) and
+    *files* (:func:`pad_files`) in pad/ beside the launcher.  -> {member: (its bytes, its mode)} of what changed."""
+    import zipfile
+    PL = procloader()
+    said = os.path.basename(stock or src_zip)
+    put = {}
+    with zipfile.ZipFile(src_zip) as src, zipfile.ZipFile(dst_zip, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as dst:
+        names = src.namelist()
+        marker = port.get("marker") or ""
+        if marker and marker not in names:
+            raise Refused("%s has no %s: not %s's game code" % (said, marker, port.get("title", "this title")))
+        launcher, launchers = find_launchers(names)
+        if not launcher:
+            raise Refused("%s has no launcher PAD knows: not an American Pinball game-code package" % said)
+        top = (os.path.dirname(launcher) + "/" if "/" in launcher else "") + PAD_DIR + "/"
+        infos = src.infolist()
+        for i, info in enumerate(infos):
+            if cancelled():
+                raise Refused("cancelled")
+            name = info.filename
+            if name.startswith(top) and not name.startswith(top + "vm/"):
+                continue                        # an older modes build's pad/: replaced below
+            if name in launchers:
+                text = src.read(info).decode("utf-8")
+                rel = os.path.relpath(top[:-1], os.path.dirname(name) or ".").replace(os.sep, "/")
+                zi = zipfile.ZipInfo(name, info.date_time)
+                zi.external_attr, zi.compress_type = info.external_attr, zipfile.ZIP_DEFLATED
+                data = PL.add_loader(text, rel).encode("utf-8")
+                dst.writestr(zi, data)
+                put[name] = (data, (info.external_attr >> 16) & 0o7777 or 0o644)
+                log("%s: the PAD loader at its top (it loads %s)" % (name, top[:-1]))
+                continue
+            ms()._raw_copy(src.fp, dst, info)
+            if progress and i % 200 == 0:
+                progress(i, len(infos))
+        now = time.localtime()[:6]
+        for rel, srcf, mode in files:
+            if isinstance(srcf, bytes):
+                data = srcf
+            else:
+                with open(srcf, "rb") as f:
+                    data = f.read()
+            zi = zipfile.ZipInfo(top + rel, now)
+            zi.external_attr, zi.compress_type = (0o100000 | mode) << 16, zipfile.ZIP_DEFLATED
+            dst.writestr(zi, data)
+            put[top + rel] = (data, mode)
+        log("added %s: the runtime and %d mode file(s)" % (top[:-1], sum(1 for f in files if f[0].endswith(".mode"))))
+    return put
+
+
 def build_ap(stock, mode_dir, out, port, log=print, progress=None, cancelled=lambda: False):
     """The stock game-code .pkg again: every member as it was but the launcher(s), which get the loader, and pad/
     beside the launcher (the runtime and the modes; a video mode's pad/vm kept), encrypted with AP's key."""
-    import zipfile
     files = pad_files(mode_dir, port)
     if os.path.abspath(stock) == os.path.abspath(out):
         raise Refused("the new update must not replace the stock one")
@@ -170,49 +221,14 @@ def build_ap(stock, mode_dir, out, port, log=print, progress=None, cancelled=lam
     tmp_in, tmp_zip, tmp_out = out + ".stock.partial", out + ".zip.partial", out + ".partial"
     t0 = time.time()
     total = os.path.getsize(stock)
-    PL = procloader()
     try:
         log("decrypting %s..." % os.path.basename(stock))
         crypto.decrypt_aes_pkg(stock, tmp_in, progress_cb=(lambda d, t: progress(d // 3, total)) if progress else None)
         if cancelled():
             raise Refused("cancelled")
-        with zipfile.ZipFile(tmp_in) as src, zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED,
-                                                              allowZip64=True) as dst:
-            names = src.namelist()
-            marker = port.get("marker") or ""
-            if marker and marker not in names:
-                raise Refused("%s has no %s: not %s's game code" % (os.path.basename(stock), marker,
-                                                                    port.get("title", "this title")))
-            launcher, launchers = find_launchers(names)
-            if not launcher:
-                raise Refused("%s has no launcher PAD knows: not an American Pinball game-code package"
-                              % os.path.basename(stock))
-            top = (os.path.dirname(launcher) + "/" if "/" in launcher else "") + PAD_DIR + "/"
-            infos = src.infolist()
-            for i, info in enumerate(infos):
-                if cancelled():
-                    raise Refused("cancelled")
-                name = info.filename
-                if name.startswith(top) and not name.startswith(top + "vm/"):
-                    continue                        # an older modes build's pad/: replaced below
-                if name in launchers:
-                    text = src.read(info).decode("utf-8")
-                    rel = os.path.relpath(top[:-1], os.path.dirname(name) or ".").replace(os.sep, "/")
-                    zi = zipfile.ZipInfo(name, info.date_time)
-                    zi.external_attr, zi.compress_type = info.external_attr, zipfile.ZIP_DEFLATED
-                    dst.writestr(zi, PL.add_loader(text, rel).encode("utf-8"))
-                    log("%s: the PAD loader at its top (it loads %s)" % (name, top[:-1]))
-                    continue
-                ms()._raw_copy(src.fp, dst, info)
-                if progress and i % 200 == 0:
-                    progress(total // 3 + (total // 3) * i // max(1, len(infos)), total)
-            now = time.localtime()[:6]
-            for rel, srcf, mode in files:
-                data = srcf if isinstance(srcf, bytes) else open(srcf, "rb").read()
-                zi = zipfile.ZipInfo(top + rel, now)
-                zi.external_attr, zi.compress_type = (0o100000 | mode) << 16, zipfile.ZIP_DEFLATED
-                dst.writestr(zi, data)
-            log("added %s: the runtime and %d mode file(s)" % (top[:-1], sum(1 for f in files if f[0].endswith(".mode"))))
+        add_modes(tmp_in, tmp_zip, files, port, log,
+                  (lambda i, n: progress(total // 3 + (total // 3) * i // max(1, n), total)) if progress else None,
+                  cancelled, stock)
         os.remove(tmp_in)
         if cancelled():
             raise Refused("cancelled")

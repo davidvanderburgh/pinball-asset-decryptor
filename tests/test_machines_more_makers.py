@@ -110,15 +110,14 @@ def test_release_keys_round_trip():
             info["title"]) == ("tbl", (1, 10), "1.10", "The Big Lebowski")
 
 
-def test_every_maker_has_a_kind_and_all_but_pb_a_page(print_cache):
+def test_every_maker_has_a_kind_and_a_page(print_cache):
     kinds = machines.kinds()
     for mfr, maker in (("spooky", "Spooky Pinball"), ("ap", "American Pinball"),
                        ("dp", "Dutch Pinball"), ("cgc", "Chicago Gaming"),
                        ("pb", "Pinball Brothers"),
                        ("pedretti", "Pedretti Gaming")):
         assert mfr in kinds and machines.maker(mfr) == maker
-        has_page = code_watch.has_source(mfr)
-        assert bool(has_page) == (mfr != "pb"), mfr
+        assert code_watch.has_source(mfr), mfr
 
 
 # ------------------------------------------------------------ the pages
@@ -179,8 +178,8 @@ def test_cgc_page_and_names():
     assert got["pulp_fiction"] == (1, 0, 4)
     assert got["mm_remake"] == (3, 0, 0)
     assert got["afm_remake"] == (1, 0, 0)
-    assert got["cactus_canyon"] == (1, 0, 1)
-    assert len(got) == 4                       # Lyman Sheats isn't a CGC game PAD opens
+    assert got["cactus_canyon"] == (1, 1, 7)
+    assert len(got) == 4                       # Lyman Sheats is Cactus Canyon's newer code
     for name, v in (("PulpFiction102Installer.img", (1, 0, 2)),
                     ("Pulp Fiction v1.0.4.img", (1, 0, 4)),
                     ("CactusCanyon_cc113_9-2-25_card.img", (1, 1, 3)),
@@ -207,7 +206,7 @@ def test_pedretti_page_and_versions():
     ("dp", "TBL-v1.10.zip", "tbl-1.10"),
     ("dp", "AAIW_1.03_full_image.img", "aaiw-1.3"),
     ("pb", "pbpp_predator_game_1_0.upd", "predator-1.0"),
-    ("pb", "pbap141.upd", "abba-"),
+    ("pb", "pbap141.upd", "abba-1.4.1"),
     ("pedretti", "totan.zip", "totan_remake-0.9920"),
 ])
 def test_built_files_print(print_cache, maker, name, sidx):
@@ -287,7 +286,8 @@ def test_new_makers_machines_raise_the_alert(tmp_path, monkeypatch, print_cache)
     totan = _totan_at(tmp_path / "totan_update.zip", "0.9.82")
     pred = str(tmp_path / "pbpp_predator_game_1_0.upd")
     synthetic.make_pb_upd(pred, game_key="predator")
-    page = (SPOOKY_PAGE + AP_PAGE + DP_PAGE + CGC_PAGE + PED_PAGE).encode()
+    page = (SPOOKY_PAGE + AP_PAGE + DP_PAGE + CGC_PAGE + PED_PAGE
+            + "<span>PREDATOR - Game update 1.0.2</span>").encode()
     got = []
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -316,7 +316,8 @@ def test_new_makers_machines_raise_the_alert(tmp_path, monkeypatch, print_cache)
                  "1.0.4"),
         "TOTAN": (totan, "pedretti", "Pedretti Gaming", None, "0.982",
                   "0.992"),
-        "Predator": (pred, "pb", "Pinball Brothers", "Predator", "1.0", ""),
+        "Predator": (pred, "pb", "Pinball Brothers", "Predator", "1.0",
+                     "1.0.2"),
     }
     from pinball_decryptor.core import session_log
     said = []
@@ -334,7 +335,7 @@ def test_new_makers_machines_raise_the_alert(tmp_path, monkeypatch, print_cache)
                 assert ids[name], name
             assert w.call("shellx.machines_set_watch", True)
             ok = _until(w, lambda: len(_rows(w)) == len(want) and sum(
-                1 for r in _rows(w) if r["newer"]) == len(want) - 1)
+                1 for r in _rows(w) if r["newer"]) == len(want))
             assert ok, (json.dumps(_rows(w), indent=1), got,
                         w.state("shellx")["machines"]["watch_text"])
             rows = {r["id"]: r for r in _rows(w)}
@@ -350,6 +351,7 @@ def test_new_makers_machines_raise_the_alert(tmp_path, monkeypatch, print_cache)
                           "American Pinball's updates page",
                           "Dutch Pinball's game pages",
                           "Chicago Gaming's code-update page",
+                          "Pinball Brothers' help-desk pages",
                           "Pedretti's update articles"):
                 assert words in text, text
             assert "checked at" in text, text
@@ -363,9 +365,10 @@ def test_new_makers_machines_raise_the_alert(tmp_path, monkeypatch, print_cache)
                          "runs 1.10",
                          "Chicago Gaming has Pulp Fiction 1.0.4 out; Pulp "
                          "runs 1.0.2",
+                         "Pinball Brothers has Predator 1.0.2 out; Predator "
+                         "runs 1.0",
                          "0.992 out; TOTAN runs 0.982"):
                 assert any(line in t for t in toasts), (line, toasts)
-            assert not any("Predator" in t for t in toasts)
     finally:
         srv.shutdown()
 
@@ -389,7 +392,7 @@ _REAL = [
     ("CGC", "PulpFiction102Installer.img", "pulp_fiction-1.0.2", False),
     ("CGC", "CactusCanyon_cc113_9-2-25_card.img", "cactus_canyon-1.1.3", False),
     ("Pinball Brothers", "pbpp_predator_game_1_0_1.upd", "predator-1.0.1", False),
-    ("Pinball Brothers", "clonezilla-live-queen20d.iso", "queen-", False),
+    ("Pinball Brothers", "clonezilla-live-queen20d.iso", "queen-2.0.104", False),
 ]
 
 

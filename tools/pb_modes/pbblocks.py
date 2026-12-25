@@ -43,7 +43,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SUFFIX = ".blocks.json"
 
+_BW = []
 _JB = []
+
+
+def bw():
+    """core/block_watch.py, loaded once by its path as :func:`jb` is (PAD-2392)."""
+    if not _BW:
+        spec = importlib.util.spec_from_file_location(
+            "pad_block_watch", os.path.join(REPO, "pinball_decryptor", "core", "block_watch.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _BW.append(mod)
+    return _BW[0]
 
 
 def jb():
@@ -82,18 +94,18 @@ HATS = ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "second
 OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
        "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text", "hud_counter",
        "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off", "light_show",
-       "light_show_off", "jjp_sound", "jjp_coil", "log", "sound", "music", "clip",
+       "light_show_off", "jjp_sound", "hold_ball", "game_sounds", "music_duck", "jjp_coil", "log", "sound", "music", "clip",
        # PAD-2036
        "show", "game_show", "hud_gauge", "hud_progress", "menu_open", "menu_close",
        # PAD-2038
        "place_pass")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
-          "combo_steps", "op", "menu_pick")
+          "combo_steps", "op", "menu_pick", "setting", "all_played")      # PAD-2367: the last two
 CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played")
 #: the game's places (the port's addr) a block needs; a game without one is offered no such block
 NEEDS = {"drain": ("live_balls",), "multiball": ("ball_set", "live_balls"), "ball_save": ("save_add",),
          "balls": ("live_balls",), "music": ("music_off", "music_on"), "jjp_lamp_fade": ("lamp_colors",),
-         "stock": ("tm_running",), "played": ("tm_running",), "game_show": ("leff_start", "leff_stop"),
+         "stock": ("tm_running",), "played": ("tm_running",), "all_played": ("tm_running",), "game_show": ("leff_start", "leff_stop"),
          "game_mode": ("place",), "place_pass": ("place",)}     # PAD-2038: "place" = the game's mode starts found
 #: the words of padmodes.cfg's block lines, in pbblocks.h's PB_W order (a test holds the two the same)
 WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played", "ballend", "drain", "timer", "combo",
@@ -105,7 +117,11 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          # PAD-2036
          "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk",
          "place", "pass",                             # PAD-2038: last, so the others keep their numbers
-         "startn", "endn")                            # PAD-2240: start / end another of your modes, by file name
+         "startn", "endn",                            # PAD-2240: start / end another of your modes, by file name
+         "logn",                                      # PAD-2413: a log line of a number: its name, then the value
+         "at",                                        # PAD-2392: Try it: this block runs now
+         "st", "ap",                                  # PAD-2367: a setting row of the mode's, its start_all modes played
+         "hold", "hear", "duck")                      # PAD-2367: hold_ball, game_sounds, music_duck
 ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -176,6 +192,7 @@ def catalogue(port):
     if not (port or {}).get("game_mode_addr"):
         out["hats"] = [h for h in out["hats"] if h != "played"]
         out["conds"] = [c for c in out["conds"] if c not in ("played", "stock")]
+        out["values"] = [v for v in out["values"] if v != "all_played"]          # PAD-2367
     return out
 
 
@@ -184,9 +201,20 @@ def _lower(table):
     return {str(k).lower(): v for k, v in (table or {}).items()}
 
 
+def place_in(lst, key):
+    """PAD-2367: a setting key's place in *lst* (the bset line), put there the first time; None for no key."""
+    key = str(key or "").strip()
+    if not key:
+        return None
+    if key not in lst:
+        lst.append(key)
+    return lst.index(key)
+
+
 class _Names:
     def __init__(self, port):
         port = port or {}
+        self.set = []                                    # PAD-2367: the setting keys the program reads
         self.sw = _lower(port.get("switch_ids"))
         self.lamp = _lower(port.get("lamp_ids"))
         self.coil = _lower(port.get("coil_ids"))
@@ -214,6 +242,9 @@ class _Names:
     def game_mode(self, n):
         g = self.gm.get(str(n or "").strip())
         return "%s:%s" % ("t" if g[0] == "timed" else "m", g[1]) if g else None
+
+    def setting(self, key):
+        return place_in(self.set, key)
 
 
 def strip_lamps(b, names):
@@ -441,6 +472,11 @@ class _Cfg:
         if k == "menu_pick":
             mk = self.menus.get(str(v.get("menu") or "").strip().lower())
             return "pk %d" % mk if mk is not None else "n 0"
+        if k == "setting":                               # PAD-2367
+            st = self.nm.setting(v.get("key"))
+            return "st %d" % st if st is not None else "n 0"
+        if k == "all_played":
+            return "ap"
         if k == "op":
             op = v.get("op") if v.get("op") in ARITH else "+"
             return "o %d %s %s" % (ARITH.index(op), self.val(v.get("a")), self.val(v.get("b")))
@@ -471,8 +507,23 @@ class _Cfg:
         v = b.get(key)
         return ("1 %s" % self.val(v)) if isinstance(v, dict) else "0 n 0"
 
-    def body(self, lst):
-        out = [s for s in (self.stmt(b) for b in lst or []) if s]
+    #: PAD-2392: a watched build's block numbers, by id(block); None in everything a machine gets
+    ids = None
+
+    def watch(self):
+        """Try it's build: an ``at <number>`` before each block, which the runtime says and can stop at -> how many."""
+        blocks = bw().block_ids(self.prog)
+        self.ids = {id(b): i for i, (_p, b) in enumerate(blocks)}
+        return len(blocks)
+
+    def body(self, lst, hat=None):
+        out = []
+        if self.ids is not None and hat is not None:
+            out.append("at %d" % self.ids[id(hat)])
+        for b in lst or []:
+            s = self.stmt(b)
+            if s:
+                out += ["at %d" % self.ids[id(b)], s] if self.ids is not None else [s]
         return " ".join(["%d" % len(out)] + out)
 
     def show_table(self, b):
@@ -518,6 +569,12 @@ class _Cfg:
                                  self.val(b.get("value" if op == "set" else "by")))
         if op == "if":
             return "if %s %s %s" % (self.cond(b.get("cond")), self.body(b.get("then")), self.body(b.get("else")))
+        if op == "hold_ball":                           # PAD-2367, as jm_hold_ball / jm_game_sounds / jm_music_duck
+            return "hold %d" % (0 if b.get("to") == "off" else 1)
+        if op == "game_sounds":
+            return "hear %d" % (0 if b.get("which") == "none" else 1)
+        if op == "music_duck":
+            return "duck %d" % max(0, min(100, J._int(b.get("keep"), 0)))
         if op == "jjp_sound":
             s = nm.sound(b.get("sound"))
             return "gsnd %d" % s if s is not None else ""
@@ -540,6 +597,12 @@ class _Cfg:
         if op == "jjp_coil":
             c = nm.coil_id(b.get("coil"))
             return "coil %d %d" % (c, max(0, J._int(b.get("ms"), 0))) if c is not None else ""
+        if op == "log" and b.get("what") == "data":     # PAD-2413: a condition is an If that writes yes or no
+            v, W = b.get("value"), self.J.BWD
+            if isinstance(v, dict) and v.get("k") in self.J.CONDS:
+                called = W.log_name(b, W.COND_NAME_MAX)
+                return "if %s 1 log %s 1 log %s" % (self.cond(v), text(called + " = yes"), text(called + " = no"))
+            return "logn %s %s" % (text(W.log_name(b)), self.val(v))
         if op == "log":
             return "log %s" % text(b.get("text"))
         if op == "unlight_mode":
@@ -686,18 +749,39 @@ def _ops(lst):
     return out
 
 
-def cfg_lines(program, port, files, slug="mode"):
+def watch_line(count, key):
+    """PAD-2392: a watched mode's own line: how many blocks it has, and the name of the file it says them in."""
+    return "bwatch %d %s" % (count, key)
+
+
+def watch_names(program):
+    """PAD-2392: ``{"program", "paths", "vars", "timers"}`` of a watched build, as core.block_watch.Watch takes a
+    mode: the names by the numbers the runtime gives them. And ``normalize``, what the program was read by."""
+    J = jb()
+    prog = J.normalize(program)
+    return {"normalize": J.normalize, "program": prog, "paths": [p for p, _b in bw().block_ids(prog)],
+            "vars": [v["name"] for v in prog["vars"][:VARS_MAX]],
+            "timers": [t["name"] if isinstance(t, dict) else t for t in (prog.get("timers") or [])[:J.MAX_TIMERS]]}
+
+
+def watch_fits(program, port):
+    """PAD-2392: whether a watched mode's blocks still fit the runtime's room for a program."""
+    return len(" ".join(cfg_lines(program, port, files_used(program), watch="w"))) // 2 <= CODE_MAX
+
+
+def cfg_lines(program, port, files, slug="mode", watch=None):
     """The program -> padmodes.cfg's lines under its mode (*files*: its own, as files_used gives them, and copied
-    beside the cfg as ``modes_<file>``; *slug*: the mode's, for its saved variables' keys, PAD-2133)."""
+    beside the cfg as ``modes_<file>``; *slug*: the mode's, for its saved variables' keys, PAD-2133; *watch*: Try it's
+    name for a watched mode, PAD-2392)."""
     J = jb()
     prog = J.normalize(program)
     g = _Cfg(prog, port, files)
+    out = [watch_line(g.watch(), watch)] if watch else []
     scripts = []
     for s in prog["scripts"][:SCRIPTS_MAX]:
         h = g.hat(s["hat"])
         if h:
-            scripts.append("bs %s %s" % (h, g.body(s["do"])))
-    out = []
+            scripts.append("bs %s %s" % (h, g.body(s["do"], s["hat"])))
     if prog["vars"]:
         out.append("bvars %s" % " ".join("%d" % J.RESETS.index(v["reset"]) for v in prog["vars"][:VARS_MAX]))
         out += J.start_line(prog["vars"][:VARS_MAX])                                                 # PAD-2266
@@ -708,6 +792,8 @@ def cfg_lines(program, port, files, slug="mode"):
     if g.stock:
         gm = (port or {}).get("game_mode_addr") or {}
         out.append("bstock %s" % " ".join(g.nm.game_mode(n) for n in sorted(gm)))
+    if g.nm.set:                                         # PAD-2367
+        out.append("bset %s" % " ".join(text(k) for k in g.nm.set))
     out += _fx_lines(g, port)
     out += _menu_lines(prog, port)
     return out + scripts

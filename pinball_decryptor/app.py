@@ -13,7 +13,7 @@ from . import __version__
 from .core import build_output, build_queue, desktop, modpack, update_slots, update_splash
 from .core.atomic_file import write_json_atomic
 from .core.config import APP_NAME, SETTINGS_FILE
-from .core.extract_source import write_extract_source
+from .core.extract_source import read_extract_source, write_extract_source
 from .core.messages import (CardMsg, DoneMsg, LinkMsg, LogLineMsg, LogMsg, PhaseMsg,
                             PrereqMsg, ProgressMsg, StepMsg, UiCallMsg)
 from .core.prereqs import check_prerequisite, probes_wsl
@@ -63,6 +63,7 @@ PROJECT_FIELDS = (
     ("dp_emulate_zip", "dp_emulate_zip_var", "path", ""),
     ("spooky_emulate_file", "spooky_emulate_file_var", "path", ""),
     ("pb_emulate_file", "pb_emulate_file_var", "path", ""),
+    ("cgc_emulate_file", "cgc_emulate_file_var", "path", ""),
     ("compare_a", "compare_a_var", "path", ""),
     ("compare_b", "compare_b_var", "path", ""),
     ("partition_image", "partition_image_var", "path", ""),
@@ -129,6 +130,12 @@ def other_card_message(assets_dir, recorded_name, card_path):
             f"To carry those earlier mods over, use \"Transfer mods → new "
             f"version...\" with this folder as the old extract.\n\n"
             f"Build anyway?")
+
+
+def _baked_count(diff):
+    """How many changes a compare of two extracts found."""
+    return (sum(len(diff["saved"].get(k) or ()) for k in ("audio", "video", "image")) + len(diff["text_rows"])
+            + len(diff.get("edited") or ()))
 
 
 def _next_transfer_pass(then):
@@ -650,6 +657,7 @@ class App:
             self.window.show_picker()
         self._session_started = True
         self._early_start()
+        self._keeper_start()
         self._poll_queue()
         # Compose (not overwrite) the title: the manufacturer restore above
         # may already have detected the saved card and set its caption —
@@ -817,6 +825,10 @@ class App:
             jobs.close()
         try:
             self._early_stop()
+        except Exception:
+            pass
+        try:
+            self._keeper_stop()                 # PAD-2343: how the project was left
         except Exception:
             pass
         # Stop any preview that's still playing -- an ffplay child is a
@@ -989,6 +1001,7 @@ class App:
     def _apply_manufacturer(self, mfr):
         self._current_mfr = mfr
         self._load_manufacturer_paths(mfr.key)
+        App._recover_project(self, self._project_folder())
         # The restored folder may already BE a project — put it (back) in
         # the title bar.  Without this, a restart showed the detected card's
         # caption while every tab pointed at the loaded project, and the
@@ -1111,7 +1124,7 @@ class App:
             "emulate_card", "emulate_savestates", "emulate_overrides",
             "jjp_emulate_iso", "spike1_emulate_card",
             "bof_emulate_fun", "spooky_emulate_file",
-            "pb_emulate_file") if k in settings}
+            "pb_emulate_file", "cgc_emulate_file") if k in settings}
         mfr = getattr(self, "_current_mfr", None)
         section = (settings.get("manufacturers") or {}).get(
             getattr(mfr, "key", ""), {}) if mfr is not None else {}
@@ -2282,6 +2295,8 @@ class App:
         if self._current_mfr.capabilities.write:
             self.window.write_upd_var.set(original)
 
+        if not App._keep_first(self, output_path):
+            return
         self._active_mode = "extract"
         self._cancel_requested = False
         self._last_extract_io = (original, output_path)
@@ -2699,6 +2714,8 @@ class App:
         # card (same as the file Extract path).
         self.window.write_assets_var.set(output_path)
 
+        if not App._keep_first(self, output_path):
+            return
         self._active_mode = "extract"
         self._current_run_is_direct_ssd = True
         self._cancel_requested = False
@@ -3103,8 +3120,11 @@ class App:
                                   write_output=output_dir)
         self._save_settings()
 
+        if not App._keep_first(self, assets_dir):
+            return
         self._active_mode = "write"
         self._scene_edits_run = assets_dir      # PAD-251: its scene edits, once it succeeds
+        self._built_point = self._kept_point
         self._cancel_requested = False
         self.window.set_running(True, mode="write")
         self.window.reset_steps(mode="write")
@@ -3360,8 +3380,11 @@ class App:
         self._record_path_history(write_assets=assets_dir)
         self._save_settings()
 
+        if not App._keep_first(self, assets_dir):
+            return
         self._active_mode = "write"
         self._scene_edits_run = assets_dir      # PAD-251: its scene edits, once it succeeds
+        self._built_point = self._kept_point
         self._current_run_is_direct_ssd = True
         self._cancel_requested = False
         self.window.set_running(True, mode="write")
@@ -3894,6 +3917,8 @@ class App:
             f"folder, and new files will be added.\n\nContinue?"
         ):
             return
+        if not App._keep_first(self, assets_dir):
+            return
 
         self.window.append_log(
             f"Applying delta: {os.path.basename(delta_path)}", "info")
@@ -3901,6 +3926,11 @@ class App:
         mfr = self._current_mfr
 
         def _run():
+            from .core import title_modes, version_modes
+            try:
+                home = title_modes.title_of(mfr, assets_dir)    # the modes' version, before the files change
+            except Exception:                                   # noqa: BLE001
+                home = None
             try:
                 overwritten, added, _total = mfr.apply_delta(
                     assets_dir, delta_path,
@@ -3911,6 +3941,15 @@ class App:
                 summary = (f"Delta applied:\n\n"
                            f"  {added} new file(s)\n"
                            f"  {overwritten} overwritten")
+                if home is not None:
+                    moved = version_modes.carry(version_modes.plan_homes(
+                        home, lambda: title_modes.title_of(mfr, assets_dir)))
+                    if moved["state"] != "same":
+                        for level, line in moved["lines"]:
+                            self.msg_queue.put(LogMsg(line, level))
+                    if moved["moved"]:
+                        summary += ("\n\nYour modes were copied to the new "
+                                    "version: %s." % ", ".join(moved["moved"]))
                 self.root.after(0, lambda: messagebox.showinfo(
                     "Delta Applied", summary))
             except Exception as e:
@@ -3983,7 +4022,8 @@ class App:
         if modes:
             # PAD-1408: with the modes the pack is a whole game (core.game_file)
             threading.Thread(target=self._share_game_worker,
-                             args=(assets_dir, zip_path, files, sources), daemon=True).start()
+                             args=(assets_dir, zip_path, files, sources,
+                                   self._current_mfr, self._modes_card()), daemon=True).start()
             return
         threading.Thread(target=self._export_worker,
                          args=(assets_dir, zip_path, sources), daemon=True).start()
@@ -4084,8 +4124,11 @@ class App:
             return
         head = game_file.game_file_about(zip_path)
         if head is not None:
+            # PAD-2363: the modes of the title this PC has its own version of, for the question
+            clash = (game_file.title_clashes(zip_path, assets_dir, self._current_mfr, self._modes_card())
+                     if head.get("title_modes") else [])
             self.root.after(0, lambda: self._confirm_load_game(
-                zip_path, assets_dir, head, "Import Mod Pack"))
+                zip_path, assets_dir, head, "Import Mod Pack", clash))
             return
         about = modpack.modes_file_about(zip_path)
         if about is not None:
@@ -4209,7 +4252,8 @@ class App:
     # -- PAD-1408: a mod pack with the modes: a whole game ----------------
     def _pack_includes(self, assets_dir):
         """PAD-1408: ``(files, modes)``: what Export Mod Pack... puts in the pack, from the
-        tab's two boxes; modes only when the project has any (a Stern project's ``modes``)."""
+        tab's two boxes; modes only when the project has any (a Stern project's ``modes``). Another
+        maker's are found on the export's worker (PAD-2363), which makes a plain pack without any."""
         def ticked(name):
             var = getattr(self.window, name, None)
             try:
@@ -4217,9 +4261,9 @@ class App:
             except Exception:                                    # noqa: BLE001
                 return True
         files = ticked("pack_files_var")
-        # parity: gap, not ported yet: packing mode projects on other makers
-        modes = ticked("pack_modes_var") and self._current_mfr.key == "stern"
-        if modes:
+        modes = ticked("pack_modes_var") and modpack.packs_modes(self._current_mfr)
+        from .core import staged_modes
+        if modes and not staged_modes.capability(self._current_mfr):
             try:
                 modes = any(os.path.isdir(os.path.join(assets_dir, "modes", n))
                             for n in os.listdir(os.path.join(assets_dir, "modes")))
@@ -4275,46 +4319,74 @@ class App:
                    " %d file(s) not found there are in the pack." % missing
                    if missing else ""))
 
-    def _share_game_worker(self, assets_dir, zip_path, files=True, sources=None):
-        from .core import game_file
+    def _modes_card(self):
+        """PAD-2363: the card or update picked now, the last thing asked which game the project is."""
         try:
+            return (self.window.extract_input_var.get() or "").strip()
+        except Exception:                                        # noqa: BLE001
+            return ""
+
+    def _share_game_worker(self, assets_dir, zip_path, files=True, sources=None, mfr=None, card=""):
+        from .core import game_file, staged_modes, title_modes
+        try:
+            if files and staged_modes.capability(mfr):          # PAD-2363: no modes, then the plain pack
+                home = title_modes.title_of(mfr, assets_dir, card)
+                if home is None or not title_modes.files_of(home):
+                    note = title_modes.unknown_title(mfr) if home is None else ""
+                    if note:
+                        self.msg_queue.put(LogMsg(note, "warning"))
+                    self._export_worker(assets_dir, zip_path, sources)
+                    return
             if files:     # as a plain pack: Replace-tab picks reach the disk at build time
                 for stage in (self._stage_pending_audio, self._stage_pending_video,
                               self._stage_pending_image):
                     stage(assets_dir)
             name = os.path.splitext(os.path.basename(zip_path))[0]
             head = game_file.export_game(
-                assets_dir, zip_path, name=name, files=files,
+                assets_dir, zip_path, name=name, files=files, mfr=mfr, source=card,
                 log_cb=lambda t, l="info": self.msg_queue.put(LogMsg(t, l)),
                 progress_cb=lambda c, t, d="": self.msg_queue.put(ProgressMsg(c, t, d)))
             n_stock = len(head.get("stock") or ())
             own = self._strip_own_media(zip_path, sources)
+            stern = getattr(mfr, "key", "stern") == "stern"     # parity: only Stern's Multi-boot has Editions
             text = ("Mod pack saved to:\n%s\n\n%s\n\nNo file of the manufacturer's is in it%s: an "
-                    "owner imports it into the project of their own card (Import Mod Pack...) and "
-                    "writes it to their card, or builds it as an Edition beside the original on the "
-                    "Multi-boot tab."
+                    "owner imports it into the project of their own card (Import Mod Pack...) and %s."
                     % (zip_path, game_file.game_file_words(head),
                        " (%d file(s) that are the card's own are taken from the owner's card "
-                       "instead)" % n_stock if n_stock else "")) + own
+                       "instead)" % n_stock if n_stock else "",
+                       "writes it to their card, or builds it as an Edition beside the original on "
+                       "the Multi-boot tab" if stern else "writes it on the Write tab")) + own
             self.msg_queue.put(LogMsg("Mod pack saved: %s" % zip_path, "success"))
             self.root.after(0, lambda: messagebox.showinfo("Export Complete", text))
         except Exception as e:                                   # noqa: BLE001
             self.msg_queue.put(LogMsg("Export failed: %s" % e, "error"))
             self.root.after(0, lambda e=e: messagebox.showerror("Export Failed", str(e)))
 
-    def _confirm_load_game(self, zip_path, assets_dir, head, title):
-        """Main thread: say what a mod pack with modes holds, then import it on a worker."""
+    def _confirm_load_game(self, zip_path, assets_dir, head, title, clash=()):
+        """Main thread: say what a mod pack with modes holds, then import it on a worker. ``clash``:
+        the modes the person has their own version of, which stay unless they say so."""
         from .core import game_file
-        if not messagebox.askyesno(title, "%s\n\nImport it into this project?\n  %s\n\nA mode "
+        mfr, card, replace = self._current_mfr, self._modes_card(), False
+        if clash:
+            replace = messagebox.askyesnocancel(
+                title, "%s\n\nYou already have your own version of these:\n\n%s\n\nReplace yours with the "
+                "pack's?\n\nYes: the pack's take their place. A copy of yours goes in the project's Backups "
+                "folder.\nNo: yours stay as they are, and the rest of the pack comes in.\nCancel: nothing is "
+                "imported." % (game_file.game_file_words(head), "\n".join("  •  " + c for c in clash)))
+            if replace is None:
+                return
+        elif not messagebox.askyesno(title, "%s\n\nImport it into this project?\n  %s\n\nA mode "
                                    "an earlier import of this pack brought is replaced; your own "
                                    "modes stay." % (game_file.game_file_words(head), assets_dir)):
+            return
+        if not App._keep_first(self, assets_dir):
             return
         self.window.append_log("Importing mod pack started: %s" % os.path.basename(zip_path), "info")
 
         def _run():
             try:
                 res = game_file.import_game(
-                    zip_path, assets_dir,
+                    zip_path, assets_dir, mfr=mfr, source=card, replace_modes=bool(replace),
                     log_cb=lambda t, l="info": self.msg_queue.put(LogMsg(t, l)),
                     progress_cb=lambda c, t, d="": self.msg_queue.put(ProgressMsg(c, t, d)))
                 self.msg_queue.put(UiCallMsg(self.window.reload_assets_tabs))
@@ -4331,14 +4403,17 @@ class App:
                                  "(each is named in the log)." % len(res["skipped"]))
                 if res["report"] is not None:
                     lines.append("Modes: %s" % res["report"].summary())
+                lines += res["title_modes"]
                 if res["objects"]:
                     lines.append("The maker's compiled code modes came too: a Write uses them "
                                  "while the code modes stay as they came.")
                 if res["missing"]:
                     lines.append("%d file(s) the pack takes from the card are not on this card "
                                  "(named in the log)." % len(res["missing"]))
+                stern = getattr(mfr, "key", "stern") == "stern"     # parity: only Stern's Multi-boot has Editions
                 lines.append("Write it to your card on the Write tab, or build it as an Edition "
-                             "beside the original on the Multi-boot tab.")
+                             "beside the original on the Multi-boot tab." if stern
+                             else "Write it on the Write tab.")
                 self.msg_queue.put(LogMsg("Mod pack import completed.", "success"))
                 self.root.after(0, lambda: messagebox.showinfo("Import Complete",
                                                                "\n\n".join(lines)))
@@ -4403,6 +4478,8 @@ class App:
         if not self.window.ask_with_details(
                 "Import Mod Pack", "\n\n".join(lines),
                 modpack.skipped_rows(plan), "Details — skipped files"):
+            return
+        if not App._keep_first(self, assets_dir):
             return
 
         # "started" / "completed" bracket + a by-kind breakdown at the end —
@@ -4513,8 +4590,6 @@ class App:
         assignments appear on the Replace tabs."""
         if not getattr(self._current_mfr.capabilities, "mod_transfer", False):
             return
-        from .core import mod_transfer
-
         source_dir = (self.window.transfer_src_var.get() or "").strip()
         target_dir = (self.window.transfer_dst_var.get() or "").strip()
         if not source_dir or not os.path.isdir(source_dir):
@@ -4593,12 +4668,31 @@ class App:
         self.window.append_log(
             "Transfer: reading pending edits from %s ..." % source_dir, "info")
         self._transfer_worker(
-            lambda: mod_transfer.plan_transfer(
-                source_dir, target_dir, log_cb=self._transfer_log_cb()),
+            lambda: self._plan_with_modes(source_dir, target_dir),
             lambda plan: self._transfer_plan_ready(source_dir, target_dir,
                                                    plan),
             "Transfer failed",
             status="Transfer mods: reading the old extract…")
+
+    def _version_layout(self, project):
+        """How the open maker's extracts name their files (PAD-2364), or None on Stern Spike 2 / 3, whose versions
+        are paired by what is inside the card."""
+        ask = getattr(getattr(self, "_current_mfr", None), "version_layout", None)
+        return ask(project) if ask is not None else None
+
+    def _plan_with_modes(self, source_dir, target_dir):
+        """The pending edits' transfer plan, with what becomes of the custom modes under ``modes`` on the makers that
+        keep them per version of the game (worker thread)."""
+        from .core import mod_transfer, version_file, version_modes
+        layout = self._version_layout(source_dir)
+        if layout is None:
+            return mod_transfer.plan_transfer(source_dir, target_dir, log_cb=self._transfer_log_cb())
+        plan = mod_transfer.plan_transfer(source_dir, target_dir, log_cb=self._transfer_log_cb(), layout=layout)
+        new = getattr(self, "_transfer_new_img", None) or ""
+        plan["modes"] = version_modes.plan(
+            self._current_mfr, source_dir, target_dir, new,
+            version_file.identify(self._current_mfr, new, target_dir)["version"] if new else "")
+        return plan
 
     def _transfer_log_cb(self):
         """Worker-thread-safe logger for the transfer comparisons: lines land
@@ -4670,7 +4764,14 @@ class App:
         edits plan is computed."""
         totals = plan["totals"]
         if totals["transfer"] == 0 and totals["flagged"] == 0:
-            if totals["dropped"]:
+            if (plan.get("modes") or {}).get("state") == "carry":
+                # PAD-2364: only the custom modes are left to move; a stock extract asks for the baked mods first
+                then = lambda: self._confirm_apply_transfer(source_dir, target_dir, plan)  # noqa: E731
+                if getattr(self, "_transfer_old_stock", None) and not totals["dropped"]:
+                    self._transfer_baked_mods(source_dir, target_dir, then=then)
+                else:
+                    then()
+            elif totals["dropped"]:
                 # The source HAS pending edits — they just have no home in the
                 # new version.  Not the baked-in-mods case.
                 messagebox.showinfo(
@@ -4778,12 +4879,18 @@ class App:
             # report_dir is the NEW extract: the project being built, which
             # already owns this run's project.log, so the full unpaired-text
             # list lands beside it instead of in a read-only source folder.
+            layout = self._version_layout(modded_dir)
+            if layout is not None:
+                from .core import version_pairing
+                diff = version_pairing.diff_baked(modded_dir, stock_dir, layout, log_cb=log_cb)
+                return diff, (mod_transfer.plan_transfer(
+                    stock_dir, target_dir, saved=diff["saved"], src_text_rows=diff["text_rows"], log_cb=log_cb,
+                    layout=layout, edited=diff["edited"]) if _baked_count(diff) else None)
             diff = mod_transfer.diff_baked_mods(modded_dir, stock_dir,
                                                 log_cb=log_cb,
                                                 report_dir=target_dir)
             saved = diff["saved"]
-            n_found = (len(saved["audio"]) + len(saved["video"])
-                       + len(saved["image"]) + len(diff["text_rows"]))
+            n_found = _baked_count(diff)
             plan = None
             if n_found:
                 plan = mod_transfer.plan_transfer(
@@ -4801,9 +4908,8 @@ class App:
     def _baked_diff_ready(self, modded_dir, stock_dir, target_dir, diff, plan,
                           then=None):
         """Main-thread continuation of the stock-baseline compare."""
-        saved = diff["saved"]
-        n_found = (len(saved["audio"]) + len(saved["video"])
-                   + len(saved["image"]) + len(diff["text_rows"]))
+        saved = {**{"audio": {}, "video": {}, "image": {}}, **diff["saved"]}
+        n_found = _baked_count(diff)
         if not n_found or plan is None:
             messagebox.showinfo(
                 "No differences found",
@@ -4812,7 +4918,7 @@ class App:
                 "version, extracted with this same app version.")
             return _next_transfer_pass(then)
 
-        paired = diff["notes"]["paired_audio"]
+        paired = diff["notes"].get("paired_audio", 0)
         # Lined up by sound request (PAD-2252), a stock extract of another
         # version is expected, and its sounds were paired one by one.
         by_request = diff["notes"].get("audio_by_request")
@@ -4831,6 +4937,8 @@ class App:
                  "%d text."
                  % (n_found, len(saved["audio"]), len(saved["video"]),
                     len(saved["image"]), len(diff["text_rows"])))
+        if diff.get("edited"):
+            intro = intro[:-1] + ", %d other file(s)." % len(diff["edited"])
         if by_request:
             intro += ("\n\nThe stock extract is another version, so sounds were "
                       "lined up by the game's own sound requests. Changes the "
@@ -4869,6 +4977,10 @@ class App:
         from .core import mod_transfer
 
         log_cb = self._transfer_log_cb()
+        layout = self._version_layout(modded_dir)
+        if layout is not None:
+            self._transfer_direct_named(modded_dir, target_dir, layout, then)
+            return
         self.window.append_log(
             "Comparing the old (modded) extract directly against the new one "
             "— progress below; large folders take a while.", "info")
@@ -4878,6 +4990,36 @@ class App:
             lambda plan: self._direct_diff_ready(modded_dir, target_dir,
                                                  plan, then=then),
             "Compare failed")
+
+    def _transfer_direct_named(self, modded_dir, target_dir, layout, then):
+        """:meth:`_transfer_direct_diff` for the makers whose versions pair by file name (PAD-2364): the sounds, videos
+        and pictures whose real name both versions have and whose content differs. A difference can be the maker's own
+        change, so the question says how to tell them apart."""
+        from .core import mod_transfer, version_pairing
+        self.window.append_log(
+            "Comparing the old extract straight against the new one. Large folders take a while.", "info")
+
+        def work():
+            diff = version_pairing.diff_baked(modded_dir, target_dir, layout, same_version=False,
+                                              log_cb=self._transfer_log_cb())
+            return diff, (mod_transfer.plan_transfer(
+                target_dir, target_dir, saved=diff["saved"], src_text_rows=[], layout=layout, edited={})
+                if _baked_count(diff) else None)
+
+        def ready(got):
+            diff, plan = got
+            hint = ("To move only your own changes, with text and settings, fill \"Stock extract to compare against\" "
+                    "with an unmodified extract of the old version.")
+            if plan is None:
+                messagebox.showinfo("No differences found", "No sound, video or picture with the same name differs "
+                                    "between the two extracts.\n\n" + hint)
+                return _next_transfer_pass(then)
+            self.window.append_log(hint, "warning")
+            self._confirm_apply_transfer(
+                target_dir, target_dir, plan, src_saved=diff["saved"], source_label=modded_dir, then=then,
+                intro="These files differ between the old and the new version. Some may be the maker's own changes, and "
+                      "carrying those puts the old version's files back.\n\n" + hint)
+        self._transfer_worker(work, ready, "Compare failed")
 
     def _direct_diff_ready(self, modded_dir, target_dir, plan, then=None):
         """Main-thread continuation of the no-baseline compare."""
@@ -4988,7 +5130,10 @@ class App:
         from .core import mod_transfer
 
         totals = plan["totals"]
-        if totals["transfer"] == 0 and totals["flagged"] == 0:
+        modes = plan.get("modes") or {}
+        for level, line in modes.get("lines") or ():
+            self.window.append_log(line, level)
+        if totals["transfer"] == 0 and totals["flagged"] == 0 and modes.get("state") != "carry":
             messagebox.showinfo(
                 "Nothing to transfer",
                 "None of those mods have a matching slot or text in the new "
@@ -5023,10 +5168,26 @@ class App:
         # On the worker too: copying a few hundred clips into the new extract
         # froze the window for as long as it took, with the footer still on
         # the last job's number.  A failed apply stops the chain (see above).
-        self._transfer_worker(
-            lambda: mod_transfer.apply_transfer(
+        if not App._keep_first(self, target_dir):
+            return
+        def _apply():
+            if plan.get("pairing") is None:
+                return mod_transfer.apply_transfer(
+                    source_dir, target_dir, plan, include_flagged=include_flagged,
+                    src_saved=src_saved, origin=origin)
+            res = mod_transfer.apply_transfer(
                 source_dir, target_dir, plan, include_flagged=include_flagged,
-                src_saved=src_saved, origin=origin),
+                src_saved=src_saved, origin=origin, layout=self._version_layout(source_dir))
+            res["pairing"] = plan["pairing"]
+            if modes.get("state") == "carry":
+                from .core import version_modes
+                got = version_modes.carry(modes)
+                res["modes"] = len(got["moved"])
+                res["carry_lines"] = list(res.get("carry_lines") or ()) + got["lines"]
+            return res
+
+        self._transfer_worker(
+            _apply,
             lambda res: self._transfer_applied(source_dir, target_dir, res,
                                                source_label, then),
             "Couldn't write the transferred mods",
@@ -5047,6 +5208,8 @@ class App:
                           % res["sound_modes"])
         if res.get("defaults"):
             tags_note += ", %d staged default(s)" % res["defaults"]
+        if res.get("modes"):
+            tags_note += ", %d custom mode(s)" % res["modes"]
         tags_note += mod_transfer.carried_words(res).replace("; ", ", ")
         for level, line in res.get("carry_lines") or ():
             self.window.append_log(line, level)
@@ -5093,15 +5256,17 @@ class App:
             suffix = getattr(self._current_mfr, "write_output_suffix",
                              "-modified") or "-modified"
             stem, ext = os.path.splitext(os.path.basename(new_img))
+            name = stem + suffix + ext
+            if res.get("pairing"):          # PAD-2364: the name this maker's updater takes
+                name = self._current_mfr.write_name_for(new_img, self._current_mfr.force_write_ext(name))
             next_step = (
                 "Next: open the Write tab and click the build button. It will "
-                "produce %s%s%s — your mods on the new version."
-                % (stem, suffix, ext))
+                "produce %s — your mods on the new version." % name)
         else:
             next_step = (
                 "Next: open the Write tab, set 'Original' to the NEW version's "
-                "card image (.raw), then build. (Tip: set field 4 here first "
-                "and it wires that up for you.)")
+                "%s, then build. (Tip: set field 4 here first "
+                "and it wires that up for you.)" % self._new_file_words())
         self.window.append_log("Transfer complete. " + next_step, "success")
         if hasattr(self.window, "transfer_next_var"):
             self.window.transfer_next_var.set("✓ " + next_step)
@@ -5148,6 +5313,16 @@ class App:
                      % (len(i["matched"]), len(i["dropped"])))
         lines.append("Text:   %d matched, %d dropped"
                      % (len(t["matched"]), len(t["dropped"])))
+        e = plan.get("edited") or {}
+        if e.get("matched") or e.get("dropped"):
+            lines.append("Edited files:  %d carried, %d dropped"
+                         % (len(e.get("matched", ())), len(e.get("dropped", ()))))
+        m = plan.get("modes") or {}
+        if m.get("state") == "carry":
+            lines.append("Custom modes:  %d carried" % len(m["names"]))
+        elif m.get("state") == "unknown":
+            lines.append("Custom modes:  %d stay with the old version (the app can't run them on the new one yet)"
+                         % len(m["names"]))
         g = plan.get("group_tags") or {}
         if g.get("matched") or g.get("dropped"):
             lines.append("Groups: %d renamed group name(s) carried, %d dropped"
@@ -5155,7 +5330,10 @@ class App:
                             len(g.get("dropped", ()))))
         d = plan.get("defaults") or {}
         n_def = sum(len(v) for v in d.values())
-        if n_def:
+        if n_def and plan.get("pairing"):
+            lines.append("Defaults: %d staged setting(s) / high-score slot(s) carried, %d dropped"
+                         % (n_def, len(plan.get("defaults_dropped") or ())))
+        elif n_def:
             # Nothing to drop here: these are keyed by the firmware's own
             # names, and the build skips any the new image doesn't carry.
             lines.append("Defaults: %d staged setting(s) / high-score slot(s) "
@@ -5245,7 +5423,9 @@ class App:
         # reads content, not just assignments — so this only warns when
         # NOTHING recorded is visible at all.
         if not n_assign and not n_text:
-            if not messagebox.askyesno(
+            if self._version_layout(project) is not None:
+                pass            # PAD-2364: files edited in place and custom modes carry too; the chain says "none"
+            elif not messagebox.askyesno(
                     "No staged mods found",
                     "This folder has no recorded Replace assignments and no "
                     "text edits. Edits made directly to the files still "
@@ -5258,15 +5438,22 @@ class App:
             return
         raws, out_dir = got
         from .core import mod_port
-        jobs = mod_port.plan_ports(project, raws, out_dir)
+        jobs = self._plan_ports(project, raws, out_dir)
         lines = []
         for job in jobs:
             fresh = ("" if mod_port.has_baseline(job["workspace"])
                      else "  (extracted first)")
             lines.append("%s%s\n    -> %s"
                          % (os.path.basename(job["raw"]), fresh,
-                            os.path.basename(job["output"])))
-        if not messagebox.askyesno(
+                            os.path.relpath(job["output"], out_dir)))
+        if self._version_layout(project) is not None:
+            if not messagebox.askyesno(
+                    "Port and build %d update(s)?" % len(jobs),
+                    "Your changes in:\n    %s\n\nare carried onto:\n\n%s\n\nEverything lands in:\n    %s\n\n"
+                    "A sound or picture whose original is gone from the new version is skipped. The log names each "
+                    "one.\n\nStart?" % (project, "\n".join(lines), out_dir)):
+                return
+        elif not messagebox.askyesno(
                 "Port + build %d card(s)?" % len(jobs),
                 "Your mods in:\n    %s\n\nwill be transferred onto and "
                 "built for:\n\n%s\n\nEverything lands in:\n    %s\n\nEach "
@@ -5290,12 +5477,13 @@ class App:
         threading.Thread(target=self._run_port_chain, args=(project, jobs),
                          daemon=True).start()
 
-    def _start_machine_update(self, mid, project, card, on_built=None, on_multi=None):
+    def _start_machine_update(self, mid, project, card, on_built=None, on_multi=None, raw=None):
         """PAD-1585: "Update to 1.0.1" on My machines - the machine's project
         carried onto Stern's newer build by the app, never by Stern's updater
-        (which a card the app built refuses).  The owner points at the new
-        stock card image (the app downloads none); it must be the same game
-        and a newer build.  Then the one-click port's chain for that one
+        (which a card the app built refuses).  *raw* is the new stock card
+        image, downloaded from Stern on My machines (PAD-2443); without it
+        the owner points at one.  It must be the same game and a newer
+        build.  Then the one-click port's chain for that one
         image (extract, transfer, stage, build), stopping after the transfer
         is planned to say what can NOT be carried
         (core/game_update.carry_report) before anything is built.  The new
@@ -5312,18 +5500,20 @@ class App:
         if self.window._running:
             messagebox.showinfo("Update", "Finish or cancel the current operation first.")
             return False
-        if card and game_update.spike3_multiboot(card):
-            # PAD-2122: the Spike 3 multi-boot builder cannot read a card back or update one in place, and the
-            # one-game way would build a one-game card over the machine's multi-boot one
-            messagebox.showinfo("Update", game_update.SPIKE3_MULTI_WORDS)
-            return False
-        raw = filedialog.askopenfilename(
-            title="The new card image from Stern, for this machine",
+        layout = self._version_layout(project)
+        if layout is not None:
+            title = "The new version's %s, for this machine" % self._new_file_words()
+        else:
+            title = "The new card image from Stern, for this machine"
+        raw = raw or filedialog.askopenfilename(
+            title=title,
             initialdir=os.path.dirname(card) if card else None,
-            filetypes=[("Card images", "*.raw *.img *.bin"), ("All files", "*.*")])
+            filetypes=self._new_file_types())
         if not raw:
             return False
         raw = os.path.normpath(raw)
+        if layout is not None:
+            return self._start_file_update(project, card, raw, on_built)
         if card and self._card_is_multiboot(card):
             return self._start_multiboot_update(card, raw, on_multi)
         try:
@@ -5354,7 +5544,62 @@ class App:
         if answer is None:
             return False
         job["build"] = bool(answer)
+        self._run_update_jobs([job], raw, new_label, self._update_done(on_built))
+        return True
 
+    def _start_file_update(self, project, card, raw, on_built):
+        """:meth:`_start_machine_update` for the makers whose new version is a file the machine's own updater takes
+        (PAD-2364): the same game and newer, then the same chain, question and answers."""
+        from .core import game_update, mod_port, version_file
+        mfr = self._current_mfr
+        try:
+            old_label, new_label, version = version_file.check(mfr, project, card, raw)
+        except game_update.UpdateRefused as e:
+            messagebox.showwarning("Update", str(e))
+            return False
+        # a file that names no version still gets a folder of its own
+        where = game_update.workspace_for(
+            project, new_label if version else os.path.splitext(os.path.basename(raw))[0])
+        job = version_file.port_jobs(mfr, project, [raw], os.path.dirname(os.path.abspath(project)), where)[0]
+        job["project"] = project
+        answer = messagebox.askyesnocancel(
+            "Update to %s?" % new_label,
+            "This machine's project:\n    %s\n\nis carried onto %s%s:\n    %s\n\nThe new version is extracted "
+            "first%s. Before anything is built you are told what can't be carried, and choose.\n\n"
+            "The new project is made in:\n    %s\n\nThe update is built as:\n    %s\n\n"
+            "Yes makes the new project and builds the update. No makes the new project only, so you can check it and "
+            "build it later on its Write tab. Cancel stops here."
+            % (project, new_label, (" (from %s)" % old_label) if old_label else "", raw,
+               " (an earlier extract of it is reused)" if mod_port.has_baseline(job["workspace"]) else "",
+               job["workspace"], job["output"]))
+        if answer is None:
+            return False
+        job["build"] = bool(answer)
+        self._run_update_jobs([job], raw, new_label, self._update_done(on_built))
+        return True
+
+    def _new_file_words(self):
+        """What the open maker's new version comes as: "card image (.raw)", "install ISO", "update file"..."""
+        from .core import version_file
+        if self._version_layout("") is None:
+            return "card image (.raw)"
+        return version_file.noun(self._current_mfr)
+
+    def _new_file_types(self):
+        from .core import version_file
+        if self._version_layout("") is None:
+            return [("Card images", "*.raw *.img *.bin"), ("All files", "*.*")]
+        return version_file.file_types(self._current_mfr)
+
+    def _plan_ports(self, project, raws, out_dir):
+        from .core import mod_port, version_file
+        if self._version_layout(project) is None:
+            return mod_port.plan_ports(project, raws, out_dir)
+        return version_file.port_jobs(self._current_mfr, project, raws, out_dir)
+
+    @staticmethod
+    def _update_done(on_built):
+        """What an update's chain calls at its end: *on_built* for the one that was made."""
         def after(results):
             built = [j for j, st, _d in results if st == "ok"]
             if built and on_built is not None:
@@ -5363,18 +5608,19 @@ class App:
                     on_built(j["output"], j["workspace"], j["raw"])
                 else:
                     on_built(j["output"], j["workspace"], j["raw"], made_only=True)
-
-        self._run_update_jobs([job], raw, new_label, after)
-        return True
+        return after
 
     @staticmethod
     def _card_is_multiboot(card):
         """True when the card image *card* carries more than one game image."""
         try:
             from .plugins.stern import multiimage
-            return len(multiimage.images_for_path(card)) > 1
+            if len(multiimage.images_for_path(card)) > 1:
+                return True
         except Exception:                               # noqa: BLE001
-            return False
+            pass
+        from .core import game_update
+        return game_update.spike3_multiboot(card)
 
     def _update_gate(self, projects, raw, new_label, builds=None):
         """The question an update asks after each job's transfer is planned
@@ -5385,9 +5631,19 @@ class App:
         from .core import game_update, mod_port, mod_transfer
         mfr = self._current_mfr
 
-        def gate(ws, plan):
+        def gate(ws, plan, own=None):
             from .plugins.stern.mode_project import list_modes
             project = projects.get(ws)
+            if own is not None:
+                # PAD-2364: these makers' modes are planned with the rest, and the chain carries them
+                report = game_update.carry_report(
+                    plan, mod_transfer.plan_detail_lines(plan), new_label=new_label,
+                    modes_left=[t for lv, t in own["lines"] if lv == "warning"],
+                    modes=len(own["names"]) if own["state"] in ("carry", "same") else 0)
+                title, message = game_update.question(report, build=(builds or {}).get(ws, True))
+                if not report["clean"] and not self._ask_on_ui(title, message):
+                    raise mod_port.PortSkip("stopped before building: nothing was written")
+                return None
             modes_line, blocked = "", False
             try:
                 has_modes = bool(list_modes(project)[0])
@@ -5523,7 +5779,8 @@ class App:
             first = any(i == 0 and kind in ("project", "stock") for i, kind, _w in plan)
             # a release laid out differently does not fit the card's partitions: that one is built again
             fresh = first and not game_update.release_fits_in_place(
-                card, raw, (getattr(panel, "_loaded_info", None) or {}).get("layout"))
+                card, raw, "spike3" if game_update.spike3_multiboot(card)
+                else (getattr(panel, "_loaded_info", None) or {}).get("layout"))
             how = ("a new card is then built beside the old one, because %s does not fit the old one's layout"
                    % new_label if fresh else
                    "the card is then updated in place: only what changed is written")
@@ -5593,9 +5850,10 @@ class App:
                 if r.strip()]
         if not raws:
             raws = filedialog.askopenfilenames(
-                title="New card image(s) to port onto — pick one or several",
-                filetypes=[("Card images", "*.raw *.img *.bin"),
-                           ("All files", "*.*")])
+                title=("New card image(s) to port onto — pick one or several"
+                       if self._version_layout("") is None else
+                       "The new version's %s. Pick one or several" % self._new_file_words()),
+                filetypes=self._new_file_types())
             if not raws:
                 return None
             raws = [os.path.normpath(r) for r in raws]
@@ -5604,9 +5862,18 @@ class App:
         gone = [r for r in raws if not os.path.isfile(r)]
         if gone:
             messagebox.showwarning(
-                "Card image not found",
-                "This card image isn't there:\n%s" % "\n".join(gone))
+                "Card image not found" if self._version_layout("") is None else "File not found",
+                ("This card image isn't there:\n%s" if self._version_layout("") is None else
+                 "This file isn't there:\n%s") % "\n".join(gone))
             return None
+        if self._version_layout("") is not None:
+            from .core import version_file
+            why = version_file.other_games(
+                self._current_mfr, (w.write_assets_var.get() or "").strip(),
+                (w.write_upd_var.get() or "").strip(), raws)
+            if why:
+                messagebox.showwarning("Pick another file", why)
+                return None
         other = self._port_other_generation(raws)
         if other:
             messagebox.showwarning("Card of another generation", other)
@@ -5614,8 +5881,10 @@ class App:
         out_dir = ((out_var.get() if out_var is not None else "") or "").strip()
         if not out_dir:
             out_dir = filedialog.askdirectory(
-                title="Folder for the built card image(s) — each card's "
-                      "extract lands here too",
+                title=("Folder for the built card image(s) — each card's "
+                       "extract lands here too"
+                       if self._version_layout("") is None else
+                       "Folder for the new build and its extract"),
                 initialdir=((self.window.write_output_var.get() or "").strip()
                             or os.path.dirname(raws[0])))
             if not out_dir:
@@ -5632,7 +5901,7 @@ class App:
         builds of one generation, so another generation's card is refused
         here in words instead of failing half way through the chain."""
         era = getattr(self._current_mfr, "_era", None)
-        # parity: mods only exist on Stern Spike 2 and Spike 3 cards
+        # parity: every other maker's file is checked by version_file.other_games, by the game it holds
         if era not in ("spike2", "spike3"):
             return ""
         from .plugins.stern.mode_project import card_arch
@@ -5676,8 +5945,7 @@ class App:
         if not got:
             return
         raws, out_dir = got
-        from .core import mod_port
-        jobs = mod_port.plan_ports(os.path.normpath(project), raws, out_dir)
+        jobs = self._plan_ports(os.path.normpath(project), raws, out_dir)
         self._save_settings()
         self._active_mode = "write"
         self._port_active = True
@@ -5823,11 +6091,19 @@ class App:
         """Compare *job*'s new extract with *project*, log it, write the full
         list beside the builds and show it on the Mod Pack tab.  Never
         raises: the port goes on without it."""
-        from .core import version_news
+        from .core import version_file, version_news
+        layout = self._version_layout(project)
         try:
             log_cb("Comparing %s with this project's version..."
                    % os.path.basename(job["raw"]), "info")
-            news = version_news.compare(project, job["workspace"])
+            new = {"version": ""}
+            old = ""
+            if layout is not None:
+                new = version_file.identify(self._current_mfr, job["raw"], job["workspace"])
+                src = (read_extract_source(project) or {}).get("input_path") or ""
+                old = version_file.identify(self._current_mfr, src, project)["version"]
+            news = version_news.compare(project, job["workspace"], layout=layout,
+                                        old_version=old, new_version=new["version"])
             if not news.get("new_version") and hasattr(self._current_mfr,
                                                        "card_version"):
                 try:   # an extract with no record of its card: ask the card
@@ -5849,7 +6125,13 @@ class App:
                 log_cb("Couldn't write the list (%s)." % e, "warning")
             page["card"] = os.path.basename(job["raw"])
             modes = getattr(self._current_mfr, "mode_news", None)
-            if modes is not None:
+            if layout is not None:
+                from .core import version_modes
+                got = version_modes.plan(self._current_mfr, project, job["workspace"], job["raw"], new["version"])
+                page["modes"] = " ".join(t[7:] if t.startswith("Modes: ") else t for _lv, t in got["lines"])
+                if page["modes"]:
+                    log_cb("Modes: " + page["modes"], "info")
+            elif modes is not None:
                 try:
                     page["modes"] = modes(
                         job["raw"], project,
@@ -5933,12 +6215,25 @@ class App:
             src = (by_ws.get(ws) or {}).get("project") or project
             if ws in by_ws:
                 self._report_news(src, by_ws[ws], log_cb, progress_cb)
-            plan = mod_transfer.plan_transfer(src, ws, log_cb=log_cb)
-            for level, line in mod_transfer.plan_detail_lines(plan):
+            layout, own = self._version_layout(src), None
+            if layout is None:
+                plan = mod_transfer.plan_transfer(src, ws, log_cb=log_cb)
+            else:
+                from .core import version_file, version_modes
+                raw = (by_ws.get(ws) or {}).get("raw") or ""
+                plan = mod_transfer.plan_transfer(src, ws, log_cb=log_cb, layout=layout)
+                own = version_modes.plan(self._current_mfr, src, ws, raw,
+                                         version_file.identify(self._current_mfr, raw, ws)["version"])
+            for level, line in mod_transfer.plan_detail_lines(plan) + (own["lines"] if own else []):
                 log_cb(line, level)
             totals = plan["totals"]
-            post = gate(ws, plan) if gate is not None else None
-            if totals["transfer"] == 0:
+            post = None
+            if gate is not None:
+                post = gate(ws, plan) if own is None else gate(ws, plan, own)
+            if own is not None:
+                if totals["transfer"] == 0 and own["state"] not in ("carry", "same"):
+                    raise mod_port.PortSkip("none of the project's changes have a place in the new version")
+            elif totals["transfer"] == 0:
                 raise mod_port.PortSkip(
                     "none of the project's mods have a matching slot or "
                     "text on this card")
@@ -5947,8 +6242,16 @@ class App:
                        "sound were skipped (the safe default; assign those "
                        "by hand on the Replace tab if you want them)."
                        % totals["flagged"], "warning")
-            res = mod_transfer.apply_transfer(src, ws, plan,
-                                              include_flagged=False)
+            if own is None:
+                res = mod_transfer.apply_transfer(src, ws, plan, include_flagged=False)
+            else:
+                res = mod_transfer.apply_transfer(src, ws, plan, include_flagged=False, layout=layout)
+                got = version_modes.carry(own)
+                if own["state"] == "carry":
+                    for level, line in got["lines"]:
+                        log_cb(line, level)
+                    n = len(got["moved"])
+                    post = lambda _ws: "%d custom mode%s carried" % (n, "" if n == 1 else "s")  # noqa: E731
             for level, line in res.get("carry_lines") or ():
                 log_cb(line, level)
             more = post(ws) if callable(post) else ""
@@ -6034,7 +6337,7 @@ class App:
         fixed_env = "PAD_STERN_CARD_SIZE_FIXED"     # card_size.FIXED_ENV
         asked = os.environ.pop(self._CARD_SIZE_ENV, None)
         os.environ[fixed_env] = "1"
-        if asked:
+        if asked and self._version_layout(project) is None:
             log_cb("Each ported card is built at its own original's size, "
                    "or bigger when the project doesn't fit there: the SD "
                    "card size on the Write tab (%s) is for this project's "
@@ -6049,7 +6352,8 @@ class App:
             os.environ.pop(fixed_env, None)
             self._apply_card_size_env(self._card_size_setting())
         ok = bool(results) and all(s == "ok" for _j, s, _d in results)
-        self.msg_queue.put(DoneMsg(ok, mod_port.summarize(results)))
+        self.msg_queue.put(DoneMsg(ok, mod_port.summarize(
+            results, "card image" if self._version_layout(project) is None else "update")))
         if after is not None:
             self.msg_queue.put(UiCallMsg(lambda: after(results)))
 
@@ -6338,8 +6642,76 @@ class App:
         if early is not None:
             early.poke()
 
+    # -- PAD-2343: the project's earlier states -------------------------------
+    def _keeper_start(self):
+        """Keep how the open project was, a while after each change (Project > Change history)."""
+        if self._capture_run() and not os.environ.get("PAD_TIME_KEEPER"):
+            return
+        from .core import history_log, staged_changes
+        from .webui.time_keeper import TimeKeeper, modes_maker
+
+        def look():
+            folder = self._project_folder()
+            if not folder or not os.path.isdir(folder):
+                return None
+            return (folder,) + tuple(modes_maker(self.window))
+
+        self._keeper = TimeKeeper(self.root, look, lambda text, level="info": self.msg_queue.put(LogMsg(text, level)))
+        staged_changes.watch(self._keeper.poke)
+        history_log.WATCHERS.append(self._keeper.poke)
+        self._keeper.start()
+
+    def _keeper_stop(self):
+        keeper, self._keeper = getattr(self, "_keeper", None), None
+        if keeper is None:
+            return
+        from .core import history_log, staged_changes
+        staged_changes.unwatch(keeper.poke)
+        if keeper.poke in history_log.WATCHERS:
+            history_log.WATCHERS.remove(keeper.poke)
+        keeper.close()
+
+    def _keep_first(self, folder):
+        """Before something replaces a lot of the project in *folder*: keep how it is now.  False when the user
+        pressed Cancel meanwhile, or something else started: the caller stops there."""
+        self._kept_point = None
+        if getattr(self, "_keeper", None) is None or not folder:
+            return True
+        svc = self.window.service("shellx")
+        if svc is None or not svc.tm_first(folder):
+            return svc is None
+        self._kept_point = (folder, svc._tm_point) if svc._tm_point else None
+        return not self.window._is_running()
+
+    def _undo_words(self, folder):
+        """The last line of a question that throws changes away: whether they can come back."""
+        svc = self.window.service("shellx") if getattr(self, "_keeper", None) is not None else None
+        if svc is not None and svc._tm_on(folder):
+            return "You can take it back in Project > Change history."
+        return "It can't be undone."
+
+    def _recover_project(self, folder):
+        """A going back that was cut off (a crash, the power) left *folder* half changed: put it as it was before.
+        Returns the project's anchor when that changed something, else None."""
+        from .core import project_file, time_machine
+        try:
+            if not folder or not time_machine.unfinished(folder):
+                return None
+            if time_machine.recover(folder):
+                self.msg_queue.put(LogMsg("Going back to an earlier state was cut off, so PAD put the project as it "
+                                          "was before.", "warning"))
+            else:
+                self.msg_queue.put(LogMsg("Going back to an earlier state was cut off, and some files are in use by "
+                                          "another program. Close it and open the project again.", "error"))
+            return project_file.load_anchor(folder)
+        except (OSError, ValueError):
+            return None
+
     def _on_running_change(self, running):
         self._early_running(running)
+        keeper = getattr(self, "_keeper", None)
+        if keeper is not None:
+            keeper.set_running(running)
         self.jobs.running(running)
 
     def _early_running(self, running):
@@ -6593,6 +6965,13 @@ class App:
                     assets_dir, slots_by_rel, assignments) or {})
             except Exception:
                 sizes = {}
+            # PAD-2421: "as-is" never puts on a clip too big for the machine
+            from .core import video_sizes
+            big = video_sizes.oversized_asis(
+                self._current_mfr, assets_dir, slots_by_rel, assignments,
+                asis, no_conversion)
+            if big:
+                asis = {**(asis or {}), **{rel: False for rel in big}}
         return dict(slots_by_rel=slots_by_rel, assignments=assignments,
                     trim_to_length=trim, no_conversion=no_conversion,
                     assets_dir=assets_dir, pin_byte_size=pin_size,
@@ -6858,8 +7237,10 @@ class App:
                        "untouched")
         if not messagebox.askyesno(
                 "Revert all changes",
-                "Revert all changes in:\n\n  %s\n\nThis:\n%s\n\nIt can't be "
-                "undone." % (assets_dir, "\n".join(bullets))):
+                "Revert all changes in:\n\n  %s\n\nThis:\n%s\n\n%s"
+                % (assets_dir, "\n".join(bullets), App._undo_words(self, assets_dir))):
+            return
+        if not App._keep_first(self, assets_dir):
             return
 
         # Say so in the log right away — the first worker line ("Checking for
@@ -6916,6 +7297,8 @@ class App:
 
         kinds = project_reset.normalise(kinds)
         if not kinds or not assets_dir or not os.path.isdir(assets_dir)                 or self.window._running:
+            return False
+        if not App._keep_first(self, assets_dir):
             return False
         everything = len(kinds) == len(project_reset.KEYS)
         labels = ", ".join(project_reset.LABELS[k] for k in kinds)
@@ -7141,6 +7524,7 @@ class App:
         # PAD-1397: a Send's own end - nothing of a build's completion applies
         if getattr(self, "_send_active", False):
             self._send_active = False
+            self._sends_ended = getattr(self, "_sends_ended", 0) + 1     # PAD-2443: My machines reads builds again
             self.window.set_running(False, mode="write")
             if getattr(self, "_send_kind", "") == "grow":
                 # a test card grown on the machine (core/testcard_grow.py): its own words
@@ -7395,7 +7779,14 @@ class App:
         # Scenes tab can go back to (edits are kept as they are made; there is no Save)
         built_from = getattr(self, "_scene_edits_run", None)
         self._scene_edits_run = None
+        kept, self._built_point = getattr(self, "_built_point", None), None
         if success and not self._cancel_requested and built_from and not is_extract:
+            if kept:
+                try:
+                    from .core import time_machine
+                    time_machine.mark(kept[0], kept[1], "Built a card")
+                except Exception:                               # noqa: BLE001
+                    pass
             try:
                 from .plugins.stern import scene_edit as _scene_edit
                 if os.path.isdir(os.path.join(built_from, *_scene_edit.RELDIR)):
@@ -7453,11 +7844,13 @@ class App:
                         f"{h:02d}:{m:02d}:{s:02d}.", "success")
                 # Bake in the auto-apply Default Settings preset, if any, so a
                 # user who set it up never has to revisit the Defaults tab.
-                # (PAD-2140: a non-Stern Write set it when it took the values)
+                # (PAD-2140: a non-Stern Write set it when it took the values,
+                # and drops the pipeline's when it couldn't write them)
                 # parity: dispatch, Stern bakes defaults after the build, other makers inside it
                 self._defaults_baked = bool(
                     getattr(self, "_defaults_baked", False)
-                    and getattr(self._current_mfr, "key", "") != "stern")
+                    and getattr(self._current_mfr, "key", "") != "stern"
+                    and getattr(self.pipeline, "default_settings", None))
                 if not flash_run:
                     self._apply_active_preset_to_build()
                     # Then the folder's staged settings (Defaults tab "Apply
@@ -9023,6 +9416,13 @@ class App:
                 self._settings["pb_emulate_file"] = pb_var.get().strip()
             except Exception:
                 pass
+        # The Chicago Gaming emulator's image, likewise (PAD-2382).
+        cgc_var = getattr(self.window, "cgc_emulate_file_var", None)
+        if cgc_var is not None:
+            try:
+                self._settings["cgc_emulate_file"] = cgc_var.get().strip()
+            except Exception:
+                pass
         # Every per-project field, globally: the fallback for having no
         # project, and the first launch's migration (apply_project_fields).
         try:
@@ -9298,6 +9698,7 @@ class App:
         """Push an anchored project onto the UI: manufacturer, stock image,
         the folder itself (build location derives), options, file name."""
         from .core.admin import resolve_mapped_drive as _rmd
+        data = App._recover_project(self, folder) or data
         # THE PROJECT BEING LEFT IS SAVED FIRST, before one line of this
         # method has replaced anything on screen - the Multi-boot tab's form
         # is per-project state that nothing else on this path writes (see
@@ -9334,7 +9735,7 @@ class App:
         self.window.invalidate_asset_scans()
         self.window.append_log("Project loaded: %s" % folder, "success")
 
-    def _close_active_project(self):
+    def _close_active_project(self, quiet=False):
         """Point the UI at no project: clear the shared project-folder field
         (the Replace tabs mirror it), the title, and the saved restore
         state.  Used after archiving the open project — the tabs must not
@@ -9344,6 +9745,8 @@ class App:
         self._set_loaded_project(None)
         self.window.invalidate_asset_scans()
         self._save_settings()
+        if quiet:                               # PAD-2343: it opens again in a moment
+            return
         self.window.append_log(
             "Project closed. Emulate, Key Server and Visual Pinball still "
             "work; open or make a project to change the game.", "info")
@@ -9693,6 +10096,30 @@ class App:
                     "warning")
         return True
 
+    def _apply_sam_default_settings(self, out, vals, source, ranges=None):
+        """PAD-2424: write staged/preset default settings into a built SAM
+        code update.  Returns True when *out* is one (handled here), False to
+        fall through to the card eras."""
+        from .plugins.stern import sam_adjustments
+        if not sam_adjustments.is_sam_file(out):
+            return False
+        if not vals and not ranges:
+            return True
+        try:
+            n = sam_adjustments.bake_file(out, vals or {}, ranges,
+                                          log=self.window.append_log)
+            if n:
+                self.window.append_log(
+                    "Applied %s (%d setting(s)) to the built game file. A "
+                    "fresh machine, or one after a factory reset, starts "
+                    "with them." % (source, n), "success")
+        except Exception as e:
+            self.window.append_log(
+                "Couldn't apply %s to the game file (%s). They stay set on "
+                "the Defaults tab for the next build." % (source, e),
+                "warning")
+        return True
+
     def _apply_spike3_default_settings(self, out, vals, source, ranges=None,
                                        names=None, expose=None):
         """PAD-1998: bake staged/preset default settings (and high-score
@@ -9782,6 +10209,10 @@ class App:
         except Exception:
             out = None
         if not out or not os.path.isfile(out):
+            return
+        if self._apply_sam_default_settings(
+                out, vals, "Default Settings preset \"%s\"" % active,
+                ranges=ranges):
             return
         if self._apply_spike1_default_settings(
                 out, vals, "Default Settings preset \"%s\"" % active,
@@ -9880,6 +10311,9 @@ class App:
         except Exception:
             out = None
         if not out or not os.path.isfile(out):
+            return
+        if self._apply_sam_default_settings(
+                out, vals, "staged default setting(s)", ranges=ranges):
             return
         if self._apply_spike1_default_settings(
                 out, vals, "staged default setting(s)", ranges=ranges):

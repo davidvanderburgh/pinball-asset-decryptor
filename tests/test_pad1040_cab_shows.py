@@ -293,7 +293,7 @@ def test_the_tab_is_in_the_rail_for_spike_2_and_not_behind_the_mode_makers_previ
     from pinball_decryptor.webui.tabs import TABS
     assert ("lights", "lights", "Expression Lights", "Expression lights", "Make", "lights") in TABS
     win = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "window.py"))
-    assert '"Expression Lights": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes"),' in win
+    assert '"Expression Lights": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes"),' in win
     eng = _read(os.path.join(ROOT, "pinball_decryptor", "plugins", "stern", "engine.py"))
     gate = eng[eng.index("def _cabs_for_build"):eng.index("def _cab_sids_for_build")]
     assert "preview_on" not in gate

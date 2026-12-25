@@ -1196,7 +1196,11 @@
   "picture_at",
   "video",
   "video_at",
-  "video_loop"
+  "video_loop",
+  "panel_at",
+  "title_at",
+  "value_at",
+  "timer_at"
  ],
  "update_name": "rzupdate_V26.zip",
  "update_size": 526373675,

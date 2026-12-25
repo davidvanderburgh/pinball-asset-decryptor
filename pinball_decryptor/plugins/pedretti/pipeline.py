@@ -17,9 +17,14 @@ hashes in (``assetcheck``).  Fonts and the font sheets stay as they are.
 
 import io
 import os
+import shutil
 import tarfile
+import zlib
 
+from ...core import default_settings as DS
+from ...core import pad_temp
 from ...core.checksums import generate_checksums, md5_file, read_checksums
+from ...core.image_videos import extract_tar_videos
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.tar_utils import format_size, safe_member, truncation_hint
 from . import assetcheck, pspack
@@ -53,6 +58,60 @@ def asset_kind(rel):
     if low.endswith(".png") and top in PICTURE_DIRS:
         return "picture"
     return None
+
+
+def updates_beside(path, skip=()):
+    """The other Funhouse 2.0 updates in *path*'s folder, but for *skip*."""
+    here = os.path.dirname(os.path.abspath(path))
+    skip = {os.path.normcase(os.path.abspath(p)) for p in (path, *skip)}
+    try:
+        names = os.listdir(here)
+    except OSError:
+        return []
+    paths = [os.path.join(here, fn) for fn in names
+             if fn.lower().startswith(NAME_PREFIX)]
+    return [p for p in paths
+            if os.path.normcase(p) not in skip and is_code_update(p)]
+
+
+def extract_videos(code_path, out_dir, log=None, progress=None, cancel=None):
+    """Only the clips of the update at *code_path*, at the paths Extract
+    gives them (PAD-2362) -> how many.  The sound packs aren't decoded."""
+    try:
+        with tarfile.open(code_path, "r|gz") as tar:
+            return extract_tar_videos(tar, out_dir, log=log,
+                                      progress=progress, cancel=cancel)
+    except (tarfile.TarError, EOFError, zlib.error) as e:
+        raise ValueError(truncation_hint(code_path, e,
+                                         "Download the update again."))
+
+
+def extract_stock_videos(code_path, out_dir, built=None, log=None,
+                         progress=None, cancel=None):
+    """:func:`extract_videos`, plus the clips the updates beside it add.
+    Write carries a kit patch's own files into its build (``_plan_assets``),
+    and 1.1 brings a clip 1.0 doesn't have.  A clip *code_path* does have is
+    never taken from a neighbour: that one may be a build of the user's."""
+    n = extract_videos(code_path, out_dir, log, progress, cancel)
+    for path in updates_beside(code_path, (built,) if built else ()):
+        tmp = pad_temp.mkdtemp(prefix="pad_fh2_")
+        try:
+            extract_videos(path, tmp, None, progress, cancel)
+            for base, _dirs, files in os.walk(tmp):
+                for name in files:
+                    src = os.path.join(base, name)
+                    dst = os.path.join(out_dir, os.path.relpath(src, tmp))
+                    if not os.path.exists(dst):
+                        os.makedirs(os.path.dirname(dst), exist_ok=True)
+                        shutil.move(src, dst)
+                        n += 1
+        except ValueError:
+            if log:
+                log(f"{os.path.basename(path)} could not be read, so it is "
+                    f"left out.", "warning")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return n
 
 
 def _pack_stem(member_name):
@@ -148,6 +207,7 @@ class _Assets:
         self.dirs = {}          # dir name -> TarInfo, from the updates
         self.infos = {}         # rel -> the installed member's TarInfo
         self.unchecked = []     # changed files the game doesn't check
+        self.settings = 0       # default settings put in the program
 
 
 class WritePipeline(BasePipeline):
@@ -158,6 +218,7 @@ class WritePipeline(BasePipeline):
         self.original_code = original_code
         self.assets_dir = assets_dir
         self.output_code = output_code
+        self.default_settings = None    # the Default Settings tab, PAD-2424
 
     def _changed(self):
         baseline = read_checksums(self.assets_dir)
@@ -202,15 +263,23 @@ class WritePipeline(BasePipeline):
                 "Only sounds, clips and pictures can be changed on this "
                 "kit. Put these files back as they were:"
                 f"\n{shown}{more}")
-        if not by_pack and not assets:
+        settings = not DS.is_empty(self.default_settings)
+        if not by_pack and not assets and not settings:
             raise PipelineError("Scan",
                 "Nothing has been changed, so there is nothing to put in "
-                "an update. Swap a sound, clip or picture first.")
+                "an update. Swap a sound, clip or picture, or change a "
+                "default setting first.")
         for stem, sounds in by_pack.items():
             self._log(f"  {stem}: {len(sounds)} changed sound(s)", "info")
             for inner in list(sounds)[:25]:
                 self._log(f"    {inner}", "info")
-        plan = self._plan_assets(assets) if assets else None
+        plan = self._plan_assets(assets) if assets or settings else None
+        if plan and not plan.settings and not assets:
+            if not by_pack:
+                raise PipelineError("Scan",
+                    "No default setting was changed, so there is nothing to "
+                    "put in an update. The log has the details.")
+            plan = None                 # sounds alone need no game program
 
         self._set_phase(2)
         self._log(f"Building {os.path.basename(self.output_code)}...",
@@ -240,10 +309,14 @@ class WritePipeline(BasePipeline):
                 lines.append(f"Changed clips: {clips}")
             if len(plan.files) - clips:
                 lines.append(f"Changed pictures: {len(plan.files) - clips}")
+            if plan.settings:
+                lines.append(f"Default settings: {plan.settings}")
         holds = ("It holds only the changed sound pack"
                  if not plan else
                  "It holds only the changed files, and the game program "
-                 "with their new checks written in")
+                 "with their new checks written in" if plan.files else
+                 "It holds only what you changed, and the game program with "
+                 "the new default settings written in")
         prog = (f"\n\nThe game program is the one from "
                 f"{plan.program_from}. If the kit runs a newer update, put "
                 f"that update file next to "
@@ -288,23 +361,8 @@ class WritePipeline(BasePipeline):
     def _newer_patches(self):
         """Other kit updates beside the original that carry a game program,
         newest program first."""
-        here = os.path.dirname(os.path.abspath(self.original_code))
-        skip = {os.path.normcase(os.path.abspath(p)) for p in
-                (self.original_code, self.output_code,
-                 self.output_code + ".part")}
-        found = []
-        try:
-            names = os.listdir(here)
-        except OSError:
-            return []
-        for fn in names:
-            path = os.path.join(here, fn)
-            if (not fn.lower().startswith(NAME_PREFIX)
-                    or os.path.normcase(path) in skip
-                    or not is_code_update(path)):
-                continue
-            found.append(path)
-        return found
+        return updates_beside(self.original_code,
+                              (self.output_code, self.output_code + ".part"))
 
     def _plan_assets(self, files):
         plan = _Assets()
@@ -320,9 +378,9 @@ class WritePipeline(BasePipeline):
                     "Download the update again."))
         if program is None:
             raise PipelineError("Scan",
-                "This update holds no game program, so changed clips and "
-                "pictures can't go in. Extract the full update "
-                "(pinball-fh2-10.code) and swap them there.")
+                "This update holds no game program, so changed clips, "
+                "pictures and default settings can't go in. Extract the "
+                "full update (pinball-fh2-10.code) and change them there.")
         base_hashes = assetcheck.hashes(program[1])
         plan.program_from = os.path.basename(self.original_code)
 
@@ -339,7 +397,7 @@ class WritePipeline(BasePipeline):
                 continue
             if p_prog is None:
                 continue
-            if assetcheck.hashes(p_prog[1]) != base_hashes:
+            if files and assetcheck.hashes(p_prog[1]) != base_hashes:
                 self._log(f"  Not using {os.path.basename(path)}: its game "
                           f"program checks other files.", "info")
                 continue
@@ -391,6 +449,8 @@ class WritePipeline(BasePipeline):
                                         f"updated: {e}")
         self._log(f"  {len(swaps)} check(s) updated in the game program",
                   "info")
+        from . import settings
+        plan.settings, patched = settings.put(PROGRAM, patched, self)
         plan.program = (program[0], patched)
         plan.dirs = dirs
         plan.infos = {name: m for name, (m, _) in infos.items()}

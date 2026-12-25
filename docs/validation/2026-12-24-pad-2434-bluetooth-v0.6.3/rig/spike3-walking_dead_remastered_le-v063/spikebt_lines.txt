@@ -1,0 +1,2 @@
+      1 spikebt: discovery compatible (scan): 38802 us; startup identification 133 ms
+      1 spikebt: walking_dead_remastered_le-0.96: menu hooks armed - simulated pairing, native music preview

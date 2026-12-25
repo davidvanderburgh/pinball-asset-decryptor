@@ -523,7 +523,7 @@ def test_modes_tab_form_and_install_note_for_jetsons():
     groups, title_keys = SM.form_groups(port), SM.title_form(port)
     keys = {k for _g, ks in groups for k in ks}
     assert "panel" in keys and not keys & {"font_title", "title_color", "panel_color"}
-    assert title_keys == ("panel", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty", "coop")   # PAD-1469, PAD-2130
+    assert title_keys == ("panel", "panel_at", "title_at", "value_at", "timer_at", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty", "coop")   # PAD-1469, PAD-2130
     assert "UPDATE CODE" in SM.install_note("jetsons-V004")
     t = next(t for t in SM.titles() if t["label"] == "jetsons-V004")
     assert t["can_run"] and t["name"] == "Jetsons V004"
@@ -601,3 +601,84 @@ def test_a_blocks_text_the_runtime_cannot_read_is_refused_at_power_up(ph, mk, po
     g.tick(3)
     assert "[pad] 1_blk.mode: FAIL - its blocks 1_blk.blk cannot be read: " in g.log
     assert "PAD modes runtime" in g.log
+
+
+# ============================================================================ PAD-2367: the game's sounds, the launch
+def _game_sound(g, ph, name, cmd=1):
+    """The game sends a sound the way its own code does, through the runtime's hook: did the packet go?"""
+    from unicorn.mips_const import UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_RA, UC_MIPS_REG_SP
+    n = g.calls(3)
+    g.mu.mem_write((g.t["data_out"] + 1) & 0x1FFFFFFF, name.encode("ascii").ljust(3, b"\0"))
+    g.mu.reg_write(UC_MIPS_REG_SP, 0xA001F000)
+    g.mu.reg_write(UC_MIPS_REG_A0, g.t["this"])
+    g.mu.reg_write(UC_MIPS_REG_A1, cmd)
+    g.mu.reg_write(UC_MIPS_REG_RA, STOP)
+    g.mu.emu_start(ph.runtime("JET_V004")[1]["link_send"], STOP, count=100_000)
+    return g.calls(3) - n == 1
+
+
+def test_game_sounds_none_stops_the_games_sounds_only_while_the_mode_runs(ph, port):
+    g = _game(ph, port, [dict(file="q.mode", start="switch_20", seconds="5", panel="none", game_sounds="none")])
+    _ball(g)
+    assert _game_sound(g, ph, "GTA") and _game_sound(g, ph, "GTA", 8)
+    g.switch(20)
+    assert "q: STARTED" in g.log
+    assert not _game_sound(g, ph, "GTA") and not _game_sound(g, ph, "GTA", 8)
+    assert _game_sound(g, ph, "", 8)                        # no name: only empties the queue
+    assert _game_sound(g, ph, "M01", 9)                     # the music goes on
+    g.tick(6000)
+    assert "q: ended" in g.log and _game_sound(g, ph, "GTA")
+
+
+def test_a_block_switches_the_games_sounds_off_and_on(ph, mk, port):
+    assert "game_sounds" in mk.spk().ENGINE_HAS["pinheck"]["ops"]
+    m = dict(file="1_blk.mode", name="BLK", seconds="30", start="switch_20", panel="none")
+    prog = {"vars": [], "timers": [], "scripts": [
+        {"hat": {"kind": "shot", "shot": "switch_%d" % s, "when": "running"}, "do": [{"op": "game_sounds", "which": w}]}
+        for s, w in ((21, "none"), (22, "all"))]}
+    m["_blk"] = mk.spk().blk_text(mk.spk().jb().normalize(prog), port)
+    assert ph.silences(m)
+    g = _game(ph, port, [m])
+    _ball(g)
+    g.switch(20)
+    assert _game_sound(g, ph, "GTA")
+    g.switch(21)
+    assert not _game_sound(g, ph, "GTA")
+    g.switch(22)
+    assert _game_sound(g, ph, "GTA")
+
+
+def test_the_build_routes_the_games_sounds_only_for_a_mode_that_silences_them(ph):
+    assert ph.silences({"game_sounds": "none"}) and ph.silences({"_blk": "st hear 0\n"})
+    assert not ph.silences({"game_sounds": "all"}) and not ph.silences({"_blk": "st log heard\n"})
+
+
+def test_a_multiball_mode_launches_a_ball_left_in_the_shooter_lane(ph, port):
+    t = ph.H.HOOKS["JET_V004"]
+    coils = lambda g: (g.get32(g.LOG + 24), g.get32(g.LOG + 28))
+    for kw, fires in ((dict(multiball="2"), True), (dict(), False)):
+        g = _game(ph, port, [dict(file="m.mode", start="switch_20", seconds="0", **kw)])
+        g.hold(34, True)
+        _ball(g)
+        g.switch(20)
+        g.hold(32, True)                                    # the ball the mode asked for, in the lane
+        n = g.get32(g.LOG + 20)
+        g.tick(400)
+        assert g.get32(g.LOG + 20) == n                     # not yet half a second
+        g.tick(200)
+        assert (g.get32(g.LOG + 20) > n) == fires
+        if fires:
+            assert coils(g) == t["plunge"]
+            assert "m: auto_launch: a ball in the shooter lane, pulse 10, try 1" in g.log
+            n = g.get32(g.LOG + 20)
+            g.tick(2600)
+            assert g.get32(g.LOG + 20) == n + 1 and "try 2" in g.log
+            g.hold(32, False)
+            g.tick(3000)
+            assert g.get32(g.LOG + 20) == n + 1
+
+
+def test_pinheck_refuses_a_mode_whose_balls_wait_for_the_plunge(mk, port):
+    assert any("launches a mode's balls itself" in p
+               for p in mk.ball_problems("m.mode", dict(multiball="2", auto_launch="no"), port))
+    assert not mk.ball_problems("m.mode", dict(multiball="2", auto_launch="yes"), port)

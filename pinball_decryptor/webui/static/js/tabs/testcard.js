@@ -72,9 +72,10 @@ const GROW_TIP = { head: "Grow the card on the machine", lines: [
 const SSH_TIP = { head: "Remote access", lines: [
   "Puts the same remote access on the test card as the Network tab puts on a game card: this computer can reach the machine over your home network.",
   "Needed for Send to machine." ] };
-// PAD-2147: a Spike 3 test card - remote access and the menu's Wi-Fi, no Send to machine
+// PAD-2147: a Spike 3 test card - remote access and the menu's Wi-Fi
 const SSH_TIP_S3 = { head: "Remote access", lines: [
-  "Lets this computer reach the machine over your home network while the test card shows, as the Network tab does for a game card." ] };
+  "Lets this computer reach the machine over your home network while the test card shows, as the Network tab does for a game card.",
+  "Needed for Send to machine." ] };
 const WIFI_TIP = { head: "Wi-Fi start-up", lines: [
   "For a machine on Wi-Fi: the test card starts its Wi-Fi the way the Network tab sets it up on a game card.",
   "Not needed when the machine is connected by cable." ] };
@@ -123,15 +124,14 @@ function NetworkBits({ s }) {
 
 function sendWhy(s) {
   const n = s.network || {};
-  if (!s.source_ok) return "Pick a Spike 2 card image first";
-  if (s.s3) return "Send to machine is for a Spike 2 test card: write a Spike 3 one to an SD card";
+  if (!s.source_ok) return "Pick a Spike 2 or Spike 3 card image first";
   if (!n.ssh) return "Tick Remote access first: the test card you send must let this computer in again";
   if (!s.address) return "Find the machine on the Network tab first";
   return "";
 }
 
 function growWhy(s) {
-  if (s.s3) return "Growing over the network is for a Spike 2 test card";
+  if (s.s3) return "A Spike 3 card can't be grown: its size is fixed when Stern makes it";
   if (!s.address) return "Find the machine on the Network tab first";
   return "";
 }

@@ -63,8 +63,8 @@ from dataclasses import dataclass, field
 #: 6: the clips of a scene that is no video bank, by name, PAD-624; 7: the plain-C titles and
 #: Deadpool, source file by source file, PAD-634: :mod:`.clip_files`; 8: how the program plays
 #: each clip, PAD-827: :mod:`.clip_static`; 11: a Spike 3 card's sounds, PAD-2000;
-#: 12: a Spike 3 card's modes can own their copies too, PAD-2000)
-READ_REV = 12
+#: 12: a Spike 3 card's modes can own their copies too, PAD-2000; 13: the clips shown at full frame, PAD-2440)
+READ_REV = 13
 #: a :attr:`CardClips.bank_of` value's third item: the clip is a scene's own, not a video bank's
 SCENE = "scene"
 #: the most clip-name characters a project file keeps (engine._sanitize_title's cap)
@@ -1044,6 +1044,9 @@ class CardClips:
     #: PAD-2000: whether Write can give one mode of a shared clip a clip of its own (False keeps
     #: a shared clip one row, played by each of its modes; every card's Write can now)
     own_clips: bool = True
+    #: PAD-2440: the clips the card's program shows at full frame (:mod:`.clip_full_frame`), None for a program
+    #: that can't be told to, clip by clip
+    full_frame: list | None = None
 
     @property
     def show_reading(self):
@@ -1066,7 +1069,8 @@ class CardClips:
                 "unplayed": list(self.unplayed), "sounds": dict(self.sounds),
                 "twins": dict(self.twins), "scenes": list(self.scenes),
                 "static": dict(self.static), "shows": dict(self.shows),
-                "moments": dict(self.moments), "own_clips": self.own_clips}
+                "moments": dict(self.moments), "own_clips": self.own_clips,
+                "full_frame": self.full_frame}
 
     @classmethod
     def from_json(cls, d):
@@ -1077,7 +1081,17 @@ class CardClips:
                    dict(d.get("twins") or {}), list(d.get("scenes") or ()),
                    static=dict(d.get("static") or {}), shows=dict(d.get("shows") or {}),
                    moments=dict(d.get("moments") or {}),
-                   own_clips=bool(d.get("own_clips", True)))
+                   own_clips=bool(d.get("own_clips", True)),
+                   full_frame=d.get("full_frame"))
+
+
+def _full_frame(elf):
+    """The names on the program's Full frame list, None when it can't have one."""
+    from . import clip_full_frame
+    try:
+        return sorted(clip_full_frame.find(elf).names)
+    except (ValueError, struct.error, IndexError):
+        return None
 
 
 def manifest_rows(project):
@@ -1198,6 +1212,7 @@ def read_card(card, rows, cancel=None):
         out.static = _static(out, ctx)
         out.shows = _shows(out, ctx)
     out.moments = _moments(elf, names)
+    out.full_frame = _full_frame(elf)
     for name, v in own.items():                     # a bank's clip of the name comes first
         banks.setdefault(name, v)
     out.bank_of = {n: v for n, v in banks.items()}

@@ -175,7 +175,8 @@ def test_what_cannot_be_compared_says_why(make, tmp_path, case):
 
 def test_another_game_is_refused(make, monkeypatch):
     a, b = make("a"), make("b")
-    monkeypatch.setattr(PC, "_title", lambda f: "godzilla" if f == a else "jaws")
+    from pinball_decryptor.core import project_layout as PL
+    monkeypatch.setattr(PL.Layout, "title", lambda p: "godzilla" if p.folder == a else "jaws")
     with pytest.raises(PC.CompareError, match="two different games"):
         PC.check(a, b)
 
@@ -263,7 +264,7 @@ def test_reference_b_is_filled_in_only_for_another_version(make, monkeypatch):
 
 
 def test_scenes_are_offered_only_where_the_project_has_some(make, monkeypatch):
-    """A JJP project has pictures and no scene list: "No differences" in its scenes would not be true."""
+    """A project without a scene list: "No differences" in its scenes would not be true."""
     from pinball_decryptor.plugins.stern import scene_edit
     from pinball_decryptor.webui import shellx_compare as SC
     a = make("a")
@@ -288,8 +289,8 @@ def test_scenes_are_offered_only_where_the_project_has_some(make, monkeypatch):
         _cmp_folders = lambda self: []
         _cmp_stock = lambda self, sides=(): None
     kinds = {k["key"]: k for k in Win().compare_open()["kinds"]}
-    assert all(kinds[k]["ready"] and not kinds[k]["why"] for k in ("pictures", "scenes", "themes"))
+    assert all(kinds[k]["ready"] and not kinds[k]["why"] for k in kinds)
     monkeypatch.setattr(scene_edit, "trees_of", lambda _d: {})
     kinds = {k["key"]: k for k in Win().compare_open()["kinds"]}
-    assert kinds["pictures"]["ready"] and not kinds["text"]["ready"] and not kinds["text"]["why"]
+    assert all(kinds[k]["ready"] and not kinds[k]["why"] for k in ("pictures", "text", "video", "audio", "service", "modes"))
     assert not kinds["scenes"]["ready"] and kinds["themes"]["why"] == SC.NO_SCENES

@@ -203,6 +203,20 @@ def report(rec, out, trace_name="pad_input_trace", mode_name="mode.log", convert
     return div
 
 
+def offered(mfr):
+    """Whether *mfr*'s Emulate tab can replay a game recorded on a machine."""
+    # parity: PAD-2376 the other makers' Emulate tabs have no replay card yet
+    if getattr(mfr, "key", "") == "stern":
+        return getattr(mfr, "current_era", "") in ("spike2", "spike3")
+    return getattr(mfr, "key", "") in ("jjp", "spooky")
+
+
+def speeds_offered(mfr):
+    """Whether that replay can run faster, or jump to a moment of the game."""
+    # parity: PAD-2376 a JJP or Spooky game replays at its own speed
+    return offered(mfr) and getattr(mfr, "key", "") == "stern"
+
+
 class MachineReplayMixin:
     """The card's RPCs. Needs the Emulate tab's ``set``, ``window``, ``_post``, ``_thread``, ``_popen``,
     ``_cmd_root``, ``_after`` and ``_card``."""
@@ -513,8 +527,8 @@ def spooky_modes_stage(update, dest, try_base=None):
     if eng == "godot":
         files = [("pad_modes.gd", rt[0])]
     elif eng == "proc":
-        files = [("__init__.py", b""), ("padmodes_proc.py", rt[0]),
-                 ("padvideo_proc.py", os.path.join(os.path.dirname(rt[0]), "padvideo_proc.py"))]   # it imports it
+        files = [("__init__.py", b""), ("padmodes_proc.py", rt[0])] + [       # it imports the others
+            (n, os.path.join(os.path.dirname(rt[0]), n)) for n in ("padvideo_proc.py", "padblocks_proc.py", "padmix_proc.py")]
     elif eng == "pinheck":
         raise MRP.ReplayError("A pinHeck game has nowhere to keep its switches, so it cannot be replayed.")
     else:

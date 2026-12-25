@@ -13,13 +13,20 @@ and [Multi-boot cards](multi-boot.md).
 - **Reads:** `.pkg` (AES-256-CBC encrypted ZIP)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
-  Settings, Compare, Emulate, Modes, Video Modes, Network, Visual Pinball
+  Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video Modes,
+  Network, Service Menu, Play Options, Visual Pinball
+- **Inside the tabs:** Auto-transcribe, Music ID
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020
   to 2024. Write re-zips the changed tree and encrypts it the same way.
 - **Emulate AP** plays a title from its `.pkg` on this PC (Legends of
   Valhalla first), with a virtual playfield of lights and switches.
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
+- **Practice and accessibility:** hold both flipper buttons in attract to play one
+  mode as a practice game. Color-blind insert colors and spoken scores are set up
+  on the Modes tab, with their rows on the game's settings page.
 - **Planned:** extracting from the Clonezilla `.iso`.
 - Format notes: [docs/AP_PKG_RE.md](../../docs/AP_PKG_RE.md).
 
@@ -28,16 +35,27 @@ and [Multi-boot cards](multi-boot.md).
 - **Games:** 4 (Labyrinth, Dune, Winchester, Bon Jovi)
 - **Reads:** `.fun`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Compare,
-  Emulate, Multi-boot, Modes, Video Modes, Network, Visual Pinball
+  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
+  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
+  Video Modes, Network, Service Menu, Play Options, Expression Lights,
+  Visual Pinball
+- **Inside the tabs:** Auto-transcribe
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
   GDRE Tools included. The app reads it natively.
 - **Emulate BoF** plays Dune, Winchester or Labyrinth on this PC, with the
   cabinet switches in their own window.
+- **Default Settings** changes what a fresh machine starts with, such as
+  free play, balls per game and the high-score names, for Labyrinth, Dune
+  and Winchester. Bon Jovi's can be read but not changed.
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
 - **Multi-boot** (Labyrinth): the stock `.fun` and other builds become one
   update with a boot menu. See [Multi-boot cards](multi-boot.md).
+- **Practice and accessibility:** hold both flipper buttons in attract to play one
+  mode as a practice game. Color-blind insert colors and spoken scores are set up
+  on the Modes tab, with their rows on the game's settings page.
 - **Bon Jovi is extract-only for now.** Its `.fun` is a vendor-signed disk
   image, so the app can read every asset but can't build an update or
   emulate it yet. Image Info says how an owner could help; notes in
@@ -94,8 +112,10 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Games:** 5 (Medieval Madness Remake, AFM Remake, MB Remake, Pulp Fiction, Cactus Canyon)
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
-  Profile, Retheme Map, Write, Mod Pack, Compare, Modes, Video Modes
-- **Inside the tabs:** Flash, Auto-transcribe
+  Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
+  Settings, Compare, Emulate, Modes, Video Modes, Network, Play Options,
+  Visual Pinball
+- **Inside the tabs:** Flash, Save card as image, Auto-transcribe, Music ID
 
 The installer `.img` nests three disk images inside each other, with no
 encryption. The app opens all three; you get the game's asset tree.
@@ -112,6 +132,15 @@ encryption. The app opens all three; you get the game's asset tree.
 - **Video modes (Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon):** a video mode made in the Video modes tab goes on the card with Write and plays on the remake's dot-matrix display as colored dots. On Medieval Madness it takes the place of the game's own video mode: when the game lights it (spell F-I-R-E) and the ball lands in the left popper.
 - **When a video mode starts on the other three:** they have no video mode of their own to replace, so every third ball a player puts in the left popper (Attack From Mars), the right popper (Monster Bash) or the saloon popper (Cactus Canyon) starts one. The game pauses with the ball held, the video mode plays on the flipper buttons and the launch button (Start on Cactus Canyon, which has none), its score is added to the player's, and the game goes on. The player's Dots view shows what the panel will show.
 - **Checked before writing:** every program or library going onto the card must be 32-bit ARM hard-float and need nothing newer than the machine's glibc 2.13. One that fails stops the Write before anything changes, since a bad preloaded library boot-loops the machine.
+
+### Remote access and the score feed (Network tab)
+
+- **Games:** Medieval Madness 3.00, Attack From Mars, Monster Bash, Pulp Fiction and Cactus Canyon 1.13. Not Lyman Sheats' Cactus Canyon 1.1.7, which runs on a different system.
+- **What you need:** a network cable from the machine's computer board to your router. Install the image PAD builds once, the usual way.
+- **Remote access:** lets PAD see the machine, send your changes over the network, start the game again and collect its logs. Only a computer with your key can log in.
+- **Send:** copies only the files that changed, then starts the game again.
+- **Score feed:** posts each finished game's scores to an address you choose. It can post live scores during a game too.
+- **No settings backup:** these games keep settings, audits and high scores in a chip on the board, not in files. A Send doesn't touch them.
 
 ### Options on the Extract and Replace tabs
 
@@ -181,9 +210,10 @@ per scene.
 - **Games:** 2 (The Big Lebowski, Alice's Adventures in Wonderland)
 - **Reads:** The Big Lebowski: `.zip` (full + delta updates); Alice: `.img` (Clonezilla auto-installer)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
-  Compare, Emulate, Multi-boot, Modes, Video Modes, Network, Visual Pinball
-- **Inside the tabs:** Apply Delta, Direct SSD
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
+  Default Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video
+  Modes, Network, Service Menu, Play Options, Visual Pinball
+- **Inside the tabs:** Apply Delta, Direct SSD, Auto-transcribe, Music ID
 
 - **Unencrypted.** Both games ship plain files.
 - **The Big Lebowski:** give Extract a full image plus the deltas you need
@@ -193,10 +223,15 @@ per scene.
   with an optional dot-matrix look, and re-encodes back into `.cdmd`.
 - **Alice:** the game disk is rebuilt from the Clonezilla image, with no
   WSL needed. An option converts its ProRes `.mov` videos to H.264 MP4.
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
 - **Network (The Big Lebowski):** with Remote access on, the update you
   build lets this PC log in to the machine, Send it later updates and
   look after its settings and logs. Alice can't take it: it has no update
   to carry it.
+- **Practice and accessibility:** hold both flipper buttons in attract to play one
+  mode as a practice game. Color-blind insert colors and spoken scores are set up
+  on the Modes tab, with their rows on the game's settings page.
 - **Emulate DP** plays either game from its disk image: see
   [Emulate](emulate.md#dutch-pinball).
 
@@ -205,10 +240,11 @@ per scene.
 - **Games:** 12 (Wonka, GnR, Hobbit, Wizard of Oz, Avatar, Sonic the Hedgehog, etc.)
 - **Reads:** `.iso` Clonezilla image, or **directly from the game SSD**
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Retheme Map, Write, Mod Pack, Default Settings, Compare, Emulate,
-  Key Server, Multi-boot, Modes, Attract, Video Modes, Network, Service
-  Menu, Expression Lights, Visual Pinball
-- **Inside the tabs:** Direct SSD, Flash
+  Profile, Retheme Map, Write, Mod Pack, Partition Explorer, Default
+  Settings, Compare, Emulate, Key Server, Multi-boot, Modes, Attract, Video
+  Modes, Network, Service Menu, Play Options, Expression Lights, Visual
+  Pinball
+- **Inside the tabs:** Direct SSD, Flash, Auto-transcribe
 
 - **No dongle needed** to extract or write, on every title including the
   Sonic-era engine. The app recognises each title's scheme from the image.
@@ -238,6 +274,8 @@ per scene.
   compressed to fit (fewer colors for a PNG, lower quality for a JPEG).
 - **`.ogv` and `.avi`** clips can't be padded, so one that isn't the
   slot's exact size is refused, naming the size to hit.
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
 - **Checksums** the game checks on load are re-made for you.
 
 ### Getting it onto the machine
@@ -268,7 +306,12 @@ Sonic's support was worked out.
 - **Games:** 2 (Funhouse 2.0, "Rudy's Nightmare", the FAST and PinSound kit for a Williams Funhouse; Tales of the Arabian Nights Remake)
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Compare
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
+  Compare, Modes, Play Options
+- **Inside the tabs:** Auto-transcribe
+
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name.
 
 ### Funhouse 2.0
 
@@ -308,15 +351,23 @@ Write makes a full update zip with your changes in it. Unzip it, copy its
 inside the coin door. Then pick 2026 REMAKE MENU, NETWORK, UPDATE FROM USB
 DRIVE in the machine's menu.
 
+On the Modes tab you can make your own modes for version 0.992. Write puts
+them inside the game program in the update. To take them out, delete them and
+write the update again, or install the official update.
+
 ## Pinball Brothers
 
 - **Games:** 4 (ABBA, Alien, Queen, Predator)
 - **Reads:** `.upd`, `.iso` (Clonezilla)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
-  Compare, Emulate, Modes, Attract, Video Modes, Network, Expression Lights,
-  Visual Pinball
-- **Inside the tabs:** Apply Delta
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Partition Explorer,
+  Default Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video
+  Modes, Network, Service Menu, Play Options, Expression Lights, Visual
+  Pinball
+- **Inside the tabs:** Apply Delta, Auto-transcribe
+
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
 
 **Emulate PB** plays Predator, Alien, ABBA and Queen from their update
 files on this PC, with a virtual playfield. Alien and Queen can also start
@@ -338,13 +389,16 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **Games:** 14 (Beetlejuice, Evil Dead, R&M, Halloween, Looney Tunes, etc.)
 - **Reads:** `.pkg`, `.ed`, `.scooby`, `.beetlejuice`, `.looney`, `.iso`, `.zip`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
-  Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video Modes,
-  Network, Expression Lights, Visual Pinball
-- **Inside the tabs:** Music ID
+  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Partition
+  Explorer, Default Settings, Compare, Emulate, Multi-boot, Modes, Attract,
+  Video Modes, Network, Service Menu, Play Options, Expression Lights,
+  Visual Pinball
+- **Inside the tabs:** Save card as image, Auto-transcribe, Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
   any container (Halloween alone has 242 `.webm`).
+- **Auto-name call-outs** writes what each callout says in its comment on
+  Replace Audio. The file keeps its name, which the game needs.
 - **Emulate Spooky** boots a title from its package to attract, with a
   virtual playfield, Volume and Mute: Beetlejuice, Scooby-Doo, Texas
   Chainsaw Massacre, Evil Dead, Looney Tunes, Halloween, Ultraman, Rick and
@@ -398,7 +452,7 @@ decode and re-encode them bit-exact.
 | Replace Text | The scenes' text and the game program's own text (mode names, award lines), which may grow longer than the original. |
 | Color profile | One colour correction for the whole screen, or a profile baked into chosen files only. |
 | Default Settings | The settings and factory high scores a fresh card boots with, including names, and settings the machine's menu hides. |
-| Play Options | **Captions** shows each callout's words on the screen while it plays, using your transcripts. The operator menu gets a CAPTIONS row, Off by default. A sound you replaced needs its new words saved first. |
+| Play Options | **Captions** shows each callout's words on the screen while it plays, using your transcripts. The operator menu gets a CAPTIONS row, Off by default, and rows for the size, place, color and background you pick. A sound you replaced needs its new words saved first. |
 
 ### Building the card
 
@@ -411,9 +465,8 @@ decode and re-encode them bit-exact.
 - **Full-size files** (videos, longer sounds, longer text) need an image
   build through the Linux filesystem driver: WSL2 on Windows, `debugfs` on
   macOS (`brew install e2fsprogs`).
-- **The machine says when Insider Connected is off** (Spike 2 and Spike 3).
-  A panel at power-up says what is off and why. Write a card built earlier
-  again to get it.
+- **Standard games report to Insider Connected** (Spike 2 and Spike 3). Co-op, team, split flipper, practice and ENHANCED games stay on the machine, as does any game where a custom mode starts or a changed shot rule acts. Added Pokemon keep every game there.
+- **The machine says what stays off** in a panel at power-up. Write a card built earlier again to get both.
 - **SD card size** builds for a bigger card when the stock card's free
   room runs out: see [SD card size](using-the-app.md#sd-card-size-stern-spike-2).
 - **Rebuilds are quick:** a second build onto the same image updates it in
@@ -469,8 +522,16 @@ then work much as they do on Spike 2.
 - **The card in a reader** can be extracted in place or saved as an image.
   Writing straight onto it is not offered: Write builds an image, and
   Build / flash puts it on the card.
+- **Flashing** can keep the project's network settings on the card.
+- **Send to machine** puts a test card or a multi-boot card on a machine over
+  remote access.
 - **Default Settings** sets the settings and high scores a fresh card boots
   with. The menu-widening, coin-door and topper patches are Spike 2 only.
+- **Captions** (Play Options) shows each callout's words on the screen while
+  it plays, using your transcripts. The operator menu gets a CAPTIONS row,
+  Off by default, and rows for the size, place, color and background you pick.
+  Star Wars 2025 (LE 0.96, Pro 0.84) and Walking Dead LE 0.92
+  have no room for the row, so captions need a newer build of those games.
 - **Emulate** runs the card on this PC: see
   [Emulate](emulate.md#stern-spike-3). **Multi-boot** puts several games on
   one card: see [Multi-boot cards](multi-boot.md#stern-spike-3).
@@ -480,9 +541,10 @@ then work much as they do on Spike 2.
 - **Games:** 6 (WWE WrestleMania, KISS, Whoa Nellie!, Game of Thrones, Spider-Man VE, Ghostbusters)
 - **Reads:** Stern's update `.iso` (a raw MBR SD-card image), or a card dump (`.img`/`.bin`/`.raw`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
-  Map, Write, Mod Pack, Default Settings, Compare, Emulate, Modes, Video
-  Modes, Visual Pinball
-- **Inside the tabs:** Flash, Auto-transcribe, Music ID
+  Map, Write, Mod Pack, Partition Explorer, Default Settings, Compare,
+  Emulate, Modes, Video Modes, Service Menu, Play Options, Visual Pinball
+- **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
+  Auto-transcribe, Music ID
 
 - **Fast extract.** Every sound is plain 16-bit PCM, so a whole card
   decodes in seconds, one WAV per sound. An unlisted title still extracts.
@@ -505,6 +567,11 @@ then work much as they do on Spike 2.
   Ghostbusters LE).
 - **Auto-transcribe, Music ID, per-clip loudness, Flash and Save card as
   image** work as on Spike 2.
+- **A card in a reader** is named, extracted and saved as an image without
+  copying it first. Write never changes that card: it builds an image, and
+  Flash puts the image on a card.
+- **Partition Explorer** opens a card image and swaps any file on it, of
+  any size that fits the card, and updates the card's validation record.
 
 ### Emulate (Windows via WSL2)
 
@@ -545,7 +612,7 @@ needed, so a PC with WSL but no distro can emulate.
 - **Reads:** the code update as Stern ships it for the USB stick: the `.bin` (The Walking Dead 1.05: `.ebi`), the `.zip` it comes in, or a MAME romset zip
 - **Writes:** a copy of that `.bin` with your sounds, pictures and animation frames in, for the game's USB update
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
-  Map, Write, Mod Pack, Compare
+  Map, Write, Mod Pack, Default Settings, Compare
 - **Inside the tabs:** PinMAME capture, Auto-transcribe, Music ID
 
 | Extracted | Count on TRON | Replace notes |

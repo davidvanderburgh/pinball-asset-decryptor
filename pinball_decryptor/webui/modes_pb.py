@@ -17,17 +17,21 @@ import threading
 import time
 
 from ..core import mode_groups as MG   # PAD-2264
+from ..core import block_watch as BW   # PAD-2392
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.pb import custom_modes as PM
+from . import emulate_pb_core as pbc
 from . import modes_maker_views as MV
+from .modes_blockwatch import rig_helper
+from .modes_places import places   # PAD-2367
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
 SETTINGS_KEY = "pb_modes"
 
 
-class PbModesMixin:
+class PbModesMixin(places("pb", lambda: PM)):
     _pb_label = ""
     _pb_file = ""
     _pb_build = None
@@ -121,22 +125,25 @@ class PbModesMixin:
             st["folder"] = PM.title_dir(self._pb_label)
             st["names"] = {k: PM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
                                                                            "coil_pulse", "coil_hold", "events",
-                                                                           "after", "in_place", "sound_or_file",
+                                                                           "after", "played", "in_place", "sound_or_file",
                                                                            "sound_file",
                                                                            "picture_file", "video_file")}
             st["check"] = self._pb_check_state()
+            st["layout"] = self._pb_layout()
             st["sounds"] = self._pb_sounds_state(port)
             st["build"] = self._pb_build_state()
             st["points_scale"] = 1
             st["points_round"] = 0
             st["game_name"] = port.get("title") or ""
         self.set(pb=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     def _pb_blocks_state(self, port):
         """PAD-2035: the open blocks mode: its program, what the editor offers on this game, what is wrong with it."""
         folder = PM.title_dir(self._pb_label)
         prog = PM.read_blocks(self._pb_label, self._pb_file)
         choices = PM.blocks_names(port, folder)
+        choices["settings"] = PM.SM.setting_ids(PM.read_mode(self._pb_label, self._pb_file))   # PAD-2367
         choices["playfield_rpc"] = "modes.pb_blocks_playfield"   # PAD-2041
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
@@ -262,7 +269,10 @@ class PbModesMixin:
     def _pb_publish(self, **parts):
         st = dict(self.get("pb") or {})
         st.update(parts)
+        if "title_cfg" in parts:
+            st["layout"] = self._pb_layout()
         self.set(pb=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     # ------------------------------------------------------------------ rpcs
     @rpc
@@ -497,9 +507,14 @@ class PbModesMixin:
         _modes, problems = PM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        vm = PM.stage_try(label, self._pb_try_base())
+        watch = BW.Watched()                    # PAD-2392: the blocks modes say which block runs
+        vm = PM.stage_try(label, self._pb_try_base(), watch=watch)
+        watch.mark(vm)
         emu = self.window.service("emulate_pb")
         if emu is None or not hasattr(emu, "launch_file"):
             raise ValueError("the Emulate PB tab is not in this app")
         self.window.select_tab("emulate_pb")
-        return bool(emu.launch_file(stock, vm_dir=vm))
+        if not emu.launch_file(stock, vm_dir=vm):
+            return False
+        self._watch_begin("pb", label, watch, rig_helper(pbc, watch.run, kind=pbc.kind_of(stock)))
+        return True

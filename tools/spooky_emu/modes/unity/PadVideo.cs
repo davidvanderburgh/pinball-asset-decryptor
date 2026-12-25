@@ -109,6 +109,39 @@ public static class PadVideo {
         return Marshal.GetDelegateForFunctionPointer(p, typeof(T)) as T;
     }
 
+    static bool gateTried;
+    static void BindGate(PadRuntime r) {
+        if (gateTried) return;
+        gateTried = true;
+        try {   // padunity.so is in the process already (preloaded, or Mono's MonoPosixHelper on a dllmap title)
+            string so = Path.Combine(Path.GetDirectoryName(r.Dir.TrimEnd('/')), "padunity.so");
+            IntPtr g = dlopen(so, RTLD_NOW);
+            if (g != IntPtr.Zero) {
+                pGate = Fn<FInt>(g, "pad_gate"); pDropped = Fn<FL>(g, "pad_gate_dropped");
+                pCoils = Fn<FCoils>(g, "pad_gate_coils"); pKick = Fn<FKick>(g, "pad_gate_kick");
+                pHolder = Fn<FI>(g, "pad_gate_holder");
+                gateBound = true;
+                if (dlsym(g, "pad_gate_kept") != IntPtr.Zero) {     // PAD-2367: null on an older card's padunity.so
+                    pPass = Fn<FCoil>(g, "pad_gate_pass"); pBlock = Fn<FCoil>(g, "pad_gate_block");
+                    pKept = Fn<FKept>(g, "pad_gate_kept");
+                }
+            }
+        } catch (Exception e) { Loader.Log("the coil gate is not there (" + e.Message + "): the ball is not held"); }
+    }
+
+    // ---- PAD-2367: the gate for a mode's hold_ball and auto_launch (PadMix.cs) ----
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void FCoil(int coil, int on);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int FKept(int[] coils, int cap);
+    static FCoil pPass, pBlock;
+    static FKept pKept;
+    public static bool Gate(PadRuntime r) { BindGate(r); return gateBound; }
+    public static bool CanHold { get { return pKept != null; } }
+    public static void GateOn(int how) { pGate(how); }
+    public static void GatePass(int coil, bool on) { if (pPass != null && coil >= 0) pPass(coil, on ? 1 : 0); }
+    public static void GateBlock(int coil, bool on) { if (pBlock != null && coil >= 0) pBlock(coil, on ? 1 : 0); }
+    public static void GateKick(int coil) { pKick(coil); }
+    public static List<int> GateKept() { var c = new int[64]; return c.Take(pKept(c, c.Length)).ToList(); }
+
     static bool Bind(PadRuntime r) {
         if (bound) return true;
         string lib = Path.Combine(Path.GetDirectoryName(r.Dir.TrimEnd('/')), "libpadvm.so");
@@ -125,16 +158,7 @@ public static class PadVideo {
             pTotal = tp == IntPtr.Zero ? null : Marshal.GetDelegateForFunctionPointer(tp, typeof(FTotal)) as FTotal;
             bound = true;
         } catch (Exception e) { bindErr = lib + ": " + e.Message; return false; }
-        try {   // padunity.so is in the process already (preloaded, or Mono's MonoPosixHelper on a dllmap title)
-            string so = Path.Combine(Path.GetDirectoryName(r.Dir.TrimEnd('/')), "padunity.so");
-            IntPtr g = dlopen(so, RTLD_NOW);
-            if (g != IntPtr.Zero) {
-                pGate = Fn<FInt>(g, "pad_gate"); pDropped = Fn<FL>(g, "pad_gate_dropped");
-                pCoils = Fn<FCoils>(g, "pad_gate_coils"); pKick = Fn<FKick>(g, "pad_gate_kick");
-                pHolder = Fn<FI>(g, "pad_gate_holder");
-                gateBound = true;
-            }
-        } catch (Exception e) { Loader.Log("video modes: the coil gate is not there (" + e.Message + "): the ball is not held"); }
+        BindGate(r);
         Loader.Log("video modes: " + lib + " loaded" + (gateBound ? ", the coil gate found" : ""));
         return true;
     }
@@ -226,7 +250,7 @@ public static class PadVideo {
         }
         for (int i = 0; i < 3; i++) btn[i] = vf.Buttons[i].Length > 0 ? PadRuntime.FindSwitch(vf.Buttons[i]) : -1;
         on = m;
-        began = t0 = lastSearch = statT = Time.unscaledTime;
+        began = t0 = lastSearch = statT = PadTime.Now;
         steps = behind = frames = 0; drawMs = drawMax = 0; lastSub = uint.MaxValue; totAt = -1f; totA = -1; nchg = 0; lastIn = 0; clip = -1; clipDone = false; finished = false;
         outcome = -1; paid = 0;
         // the ball held, the flippers dead, the ball search waiting, the game's music quiet
@@ -297,7 +321,7 @@ public static class PadVideo {
             try { if (File.Exists(Trigger(r, "go"))) go = File.ReadAllText(Trigger(r, "go")).Trim(); } catch (Exception) { }
             if (go != heldAt.ToString()) return true;
             held = false;
-            t0 = Time.unscaledTime - steps / 60f;          // the held time is not owed
+            t0 = PadTime.Now - steps / 60f;          // the held time is not owed
             Loader.Log("vm " + vf.Slug + ": goes on from step " + pStepNo());
             return false;
         }
@@ -308,7 +332,7 @@ public static class PadVideo {
 
     public static void Tick(PadRuntime r) {
         if (on == null) return;
-        float now = Time.unscaledTime;
+        float now = PadTime.Now;
         if (totAt >= 0f) {             // the total on the last frame, then the game has its screen back
             if ((now - totAt) * 1000f >= TOTAL_MS) { var tm = on; Finish(r, totWord, false); r.EndVideo(tm, totWord); return; }
             Draw();
@@ -362,7 +386,7 @@ public static class PadVideo {
         bool clipOurs = clip >= 0 && vp != null;
         uint sn = pStepNo();
         if (totAt >= 0f) {             // the band fading in: the same list again, a frame a fade
-            float ms = (Time.unscaledTime - totAt) * 1000f;
+            float ms = (PadTime.Now - totAt) * 1000f;
             int a = ms >= TOTAL_FADE_MS ? 256 : (int)(ms * 256f / TOTAL_FADE_MS);
             if (a != totA) { pTotal(1, totPts, a); if (pSubmit(fw, fh, pCover() != 0 ? 0u : STRAIGHT) != 0) totA = a; }
         } else if (sn != lastSub && pSubmit(fw, fh, pCover() != 0 ? 0u : STRAIGHT) != 0) lastSub = sn;   // a new list only
@@ -454,7 +478,7 @@ public static class PadVideo {
         Loader.Log("vm " + vf.Slug + ": END steps=" + pStepNo() + " hash=" + pHash().ToString("x16") + " outcome=" + pOutcome() +
             " score=" + pScore() + " (" + why + ")");
         on = null;
-        m.EndedAt = Time.unscaledTime;
+        m.EndedAt = PadTime.Now;
         string kick = "";
         // the coil named after the holder that started the play goes first; the game's own asks are the fallback
         string hold = m.Start.Count > 0 ? Glue.SwitchName(m.Start[0]) : "";
@@ -496,7 +520,7 @@ public static class PadVideo {
         if (pFree != null) pFree();
         Loader.Log("vm " + vf.Slug + ": ended - " + why + kick + "; flippers " + (!flippersOff ? "were never off" : outside && why.Contains("tilt") ? "left to the game" : "back") +
             "; " + frames + " frames drawn, " + (frames > 0 ? (drawMs / frames).ToString("0.00") : "-") + " ms a frame on average (" + drawMax.ToString("0.00") +
-            " the most) on the drawing thread; " + (Time.unscaledTime - began).ToString("0.0") + " s");
+            " the most) on the drawing thread; " + (PadTime.Now - began).ToString("0.0") + " s");
     }
 }
 }

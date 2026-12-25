@@ -24,7 +24,10 @@ patching a default is size-neutral (one 4-byte field), so a downstream card
 checksum/refresh applies unchanged.  This module is pure (bytes in / bytes
 out); extracting the ELF from a card and writing it back live elsewhere.
 """
+import os
 import struct
+
+from ...core.version_pairing import Layout
 
 _EHDR = struct.Struct("<16sHHIIIIIHHHHHH")
 _SHDR = struct.Struct("<IIIIIIIIII")
@@ -253,3 +256,17 @@ class Spike1Adjustments:
             off = self.default_file_offset(idx)
             struct.pack_into("<i", data, off, value)
         return bytes(data)
+
+
+class CardLayout(Layout):
+    """PAD-2364: a Spike 1 or S.A.M. project. Its sounds and pictures are only numbered, and a Spike 1 setting is a
+    number too, so the settings' own names are read from the card each version was extracted from."""
+
+    def setting_rows(self, project):
+        from ...core.extract_source import read_extract_source
+        from . import spike1
+        from .formats import detect_spike1_game, spike1_linux_partitions
+        card = (read_extract_source(project) or {}).get("input_path") or ""
+        if not os.path.isfile(card) or detect_spike1_game(card) is None:
+            return None
+        return Spike1Adjustments(spike1.read_game_elf(card, spike1_linux_partitions(card))).rows(), []

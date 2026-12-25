@@ -73,9 +73,10 @@ PLUGIN = card_plugins.register(Plugin(
     # (docs/validation/2026-11-27-pad-1647-bluetooth-v0.4.4/).  v0.5.0 on 2026-11-28 (PAD-1691: its Spike 2 archive
     # keeps adapters/rtl8761bu-init.sh a folder down; docs/validation/2026-11-28-pad-1691-bluetooth-v0.5.0/).
     # v0.6.2 on 2026-12-18 (PAD-2205: new menu.so and spikebt, the same files on the card;
-    # docs/validation/2026-12-18-pad-2205-bluetooth-v0.6.2/).  A newer release opens a GitHub issue
+    # docs/validation/2026-12-18-pad-2205-bluetooth-v0.6.2/).  v0.6.3 on 2026-12-24 (PAD-2434: a new menu.so for
+    # five more game builds; docs/validation/2026-12-24-pad-2434-bluetooth-v0.6.3/).  A newer release opens a GitHub issue
     # (scripts/plugin_watch.py, .github/workflows/plugin-watch.yml).
-    tested='v0.6.2',
+    tested='v0.6.3',
     pinned={
         'v0.3.0': {
             'spike-pinball-bluetooth-armv7.tar.gz': '31433015ed0eccdac49b2625e799b0e5d64c51e28c0d0bb033fbd796e6b77f07',
@@ -92,6 +93,10 @@ PLUGIN = card_plugins.register(Plugin(
         'v0.6.2': {
             'spike-pinball-bluetooth-armv7.tar.gz': '255b858c66beb0892ac818033975a6356112d36e998039e1a31962e60ee8f37a',
             'spike-pinball-bluetooth-arm64.tar.gz': 'c2501a0293b5cf52191b47baa4839011074f0eb5d723a0113ea6235aac5ea468',
+        },
+        'v0.6.3': {
+            'spike-pinball-bluetooth-armv7.tar.gz': '0cd63c474eb6fabfc52851574ff62863112d77daf47451ad63b0241fd7012f86',
+            'spike-pinball-bluetooth-arm64.tar.gz': 'b1a9e10554f26dd5d520b57a2733004217a02873ea8b971d686230052ca6bff7',
         },
     },
     # the game programs each release's menu knows, by the hash of the executable (not in the archives)
@@ -307,7 +312,7 @@ DETAILS = details(SPIKE2)
 
 def platform_of(mfr):
     """The card platform of *mfr*'s current era that the plugin goes on, or None."""
-    # parity: gap, not ported yet: Bluetooth card options beyond Stern
+    # parity: another developer's plugin that only knows Stern's Spike 2 and Spike 3 programs
     if mfr is None or getattr(mfr, 'key', '') != 'stern':
         return None
     return {'spike2': SPIKE2, 'spike3': SPIKE3}.get(getattr(mfr, '_era', ''))
@@ -705,8 +710,8 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
             buttons = ssh_card._node(r, B.SO) is not None and (
                 state['hooked'] or B.has_block(script, B.ALL_HOOK_LINES))
             want_script = B.monitor_text(script, buttons, mode=ssh_card._node(r, B.MODE_SO) is not None,
-                                         menu=ssh_card._node(r, B.MENU_SO) is not None,
-                                         bluetooth=on).encode('utf-8')
+                                         menu=ssh_card._node(r, B.MENU_SO) is not None, bluetooth=on,
+                                         rec=ssh_card._node(r, B.REC_SO) is not None).encode('utf-8')
         if on:
             need = sum(len(d) + 4096 for d, _ in list(want.values()) + list(rtl.values())) + MARGIN
             if free_bytes(part) < need:
@@ -1048,7 +1053,7 @@ PROBE = ('echo "arch $(uname -m)"; grep -q "Stern Pinball Spike 3" /etc/issue 2>
          'p=' + MONITOR + '; n=0; while [ -L "$p" ] && [ $n -lt 8 ]; do t=$(readlink "$p"); '
          'case "$t" in /*) p=$t ;; *) p=$(dirname "$p")/$t ;; esac; n=$((n+1)); done; '
          '[ -f "$p" ] && [ ! -L "$p" ] && echo "monitor $p"; '
-         'for f in ' + ' '.join((B.MENU_SO, B.SO, B.MODE_SO, WRAPPER) + tuple(sorted(RTL.FILES))) + '; do '
+         'for f in ' + ' '.join((B.MENU_SO, B.SO, B.MODE_SO, B.REC_SO, WRAPPER) + tuple(sorted(RTL.FILES))) + '; do '
          '[ -f "$f" ] && echo "have $f"; done; '
          'for d in ' + ' '.join(RTL.OWN_DIRS) + '; do [ -d "$d" ] && echo "rtldir $d $(ls -A "$d" | wc -l)"; done; '
          # the plugin's folder, and each folder in it one level down (PAD-1691: ``adapters/``)
@@ -1133,7 +1138,7 @@ def plan_machine(machine, on):
         else:
             buttons = B.SO in have and (B.has_block(script, B.BT_HOOK_LINES) or B.has_block(script, B.ALL_HOOK_LINES))
             want_script = B.monitor_text(script, buttons, mode=B.MODE_SO in have, menu=B.MENU_SO in have,
-                                         bluetooth=on).encode('utf-8')
+                                         bluetooth=on, rec=B.REC_SO in have).encode('utf-8')
     except ExtrasError:
         raise ExtrasError(not_stock) from None
     tag, want = '', {}

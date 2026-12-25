@@ -1705,6 +1705,11 @@ def spike3_see_cmd(slot, act, *args):
     return _s3_argv("--see", int(slot), act, *args)
 
 
+def spike3_watch_cmd(slot):
+    """The helper that says which blocks of a Blocks mode run on rig slot *slot*, and pauses and steps (PAD-2392)."""
+    return _s3_argv("--watch", int(slot))
+
+
 def spike3_load_cmd(slot, name):
     """Load save state *name* (a bare slot name: the run's own title's) into
     the Spike 3 run on rig slot *slot* (PAD-1147)."""
@@ -2086,8 +2091,8 @@ def restart_cmd():
     return rig_cmd("restartgame.sh")
 
 
-def status_cmd():
-    """status.sh, as ROOT on Windows, so each rig's poll sees ITS OWN run.
+def status_cmd(script="status.sh"):
+    """status.sh (or *script*, another question about this rig's run), as ROOT on Windows, so each rig's poll sees ITS OWN run.
 
     Which rig a process belongs to is read from its /proc/<pid>/environ
     (padslot.sh), and only the process's owner and root can read that.  Every
@@ -2102,14 +2107,14 @@ def status_cmd():
         home = wsl_home()
         if home:
             return _wsl_head(root=True) + ["env", "HOME=" + home] + _rig_env() + [
-                    "bash", "%s/status.sh" % _wsl_path(rig_dir())]
+                    "bash", "%s/%s" % (_wsl_path(rig_dir()), script)]
     if linux_root_head() is not None and rigslot.slot() >= 1:
         # A Linux desktop's root run (PAD-871) is read fine by the user's
         # poll on rig 0, where an unreadable run counts as rig 0's
         # (padslot.sh) - and sudo on every poll would fill the system log.
         # Off rig 0 only root can tell whose run it is.
-        return _linux_root_argv("status.sh")
-    return rig_cmd("status.sh")
+        return _linux_root_argv(script)
+    return rig_cmd(script)
 
 
 def load_cmd(slot):

@@ -24,18 +24,23 @@ import sys
 import threading
 import time
 
+from ..core import block_watch as BW   # PAD-2392
 from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.spooky import custom_modes as SM
 from . import modes_maker_views as MV
+from .modes_places import places   # PAD-2367
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
 SETTINGS_KEY = "spooky_modes"
 
+#: PAD-2392: Try it watches the blocks run (modes_proc.py turns it off for the makers it copies this for whose modes have no blocks)
+WATCHES = True
 
-class SpookyModesMixin:
+
+class SpookyModesMixin(places("spk", lambda: SM)):
     _spk_label = ""
     _spk_file = ""
     _spk_build = None
@@ -127,21 +132,24 @@ class SpookyModesMixin:
                 st["title_cfg"] = dict(SM.read_title(self._spk_label))
                 st["folder"] = SM.title_dir(self._spk_label)
                 st["names"] = {k: SM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps", "coil_pulse",
-                                                                       "coil_hold", "events", "after", "sound_or_file",
+                                                                       "coil_hold", "events", "after", "played", "sound_or_file",
                                                                        "sound_file", "picture_file", "video_file")}
                 st["check"] = self._spk_check_state()
+                st["layout"] = self._spk_layout()
                 st["sounds"] = self._spk_sounds_state(port)
                 st["build"] = self._spk_build_state()
                 st["points_scale"] = port.get("points_scale") or 1
                 st["points_round"] = port.get("points_round") or 0
                 st["game_name"] = port.get("title") or ""
         self.set(spk=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     def _spk_blocks_state(self, port):
         """PAD-2039: the open blocks mode: its program, what the editor offers on this game, what is wrong with it."""
         folder = SM.title_dir(self._spk_label)
         prog = SM.read_blocks(self._spk_label, self._spk_file)
         choices = SM.blocks_names(port, folder)
+        choices["settings"] = SM.setting_ids(SM.read_mode(self._spk_label, self._spk_file))   # PAD-2367
         choices["playfield_rpc"] = "modes.spk_blocks_playfield"   # PAD-2041
         choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(SM.list_modes(self._spk_label), lambda m: m["name"])
                             if m["file"] != self._spk_file]                  # PAD-2240: Start / End another mode
@@ -196,23 +204,9 @@ class SpookyModesMixin:
 
     def _spk_video_state(self):
         """The open video mode: its document's title and phases, how it was last built, the cabinet's buttons."""
-        import json
         from ..plugins.spooky import video_modes as SV
         label = self._spk_label
-        slug = SM.read_mode(label, self._spk_file).get("video_mode", "")
-        out = {"slug": slug, "title": slug, "phases": 0, "built": None, "place": SV.place(label), "broken": ""}
-        try:
-            from ..core.video_mode import document as D
-            doc = D.load(SV.doc_path(label, slug))
-            out.update(title=doc.get("title") or slug, phases=len(doc.get("phases") or []))
-        except Exception as e:                              # noqa: BLE001 - said on the page
-            out["broken"] = str(e)[:300]
-        try:
-            with open(os.path.join(SV.doc_dir(label, slug), SV.STAMP_DIR, "build.json"), encoding="utf-8") as f:
-                out["built"] = json.load(f)
-        except (OSError, ValueError):
-            pass
-        return out
+        return SV.state(label, SM.read_mode(label, self._spk_file).get("video_mode", ""))
 
     def _spk_fields(self):
         out = {}
@@ -288,7 +282,10 @@ class SpookyModesMixin:
     def _spk_publish(self, **parts):
         st = dict(self.get("spk") or {})
         st.update(parts)
+        if "title_cfg" in parts:
+            st["layout"] = self._spk_layout()
         self.set(spk=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     # ------------------------------------------------------------------ rpcs
     @rpc
@@ -544,9 +541,24 @@ class SpookyModesMixin:
         _modes, problems = SM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        pad = SM.stage_try(label, self._spk_try_base(), stock)
+        watch = BW.Watched() if WATCHES else None      # PAD-2392: its blocks light up as they run
+        pad = SM.stage_try(label, self._spk_try_base(), stock, watch=watch)
+        if watch is not None and not SM.is_pinheck(label):
+            watch.mark(pad)
         emu = self.window.service("emulate_spooky")
         if emu is None or not hasattr(emu, "launch_file"):
             raise ValueError("the Emulate tab is not in this app")
         self.window.select_tab("emulate_spooky")
-        return bool(emu.launch_file(stock, pad_overlay=pad))
+        if not emu.launch_file(stock, pad_overlay=pad):
+            return False
+        if watch is None:
+            return True
+        from . import emulate_spooky_core as spk
+        from .modes_blockwatch import SocketHelper, rig_helper
+        if SM.is_pinheck(label):
+            cmd = lambda: SocketHelper(pad + ".watch.port", watch.run)     # its game runs in the emulator's own window
+        else:
+            proc = SM.mk().engine(SM.load_port(label) or {}) == "proc"
+            cmd = rig_helper(spk, watch.run, "proc/blkwatch.sh" if proc else "blkwatch.sh")
+        self._watch_begin("spk", label, watch, cmd)
+        return True

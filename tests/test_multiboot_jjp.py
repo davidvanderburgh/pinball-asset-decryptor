@@ -59,7 +59,7 @@ def test_backend_lookup_and_defaults():
     assert JJP.media_tool == ("tools/jjp_emu/mkjjpmulti.py", "media")
     assert STERN.tool == mt.MKMULTICARD and STERN.selector_default == mt.DEFAULT_SELECTOR_DIR
     assert STERN.sizes == mt.CARD_SIZES and STERN.conf_font == mt.CONF_FONT
-    assert JJP.max_cards == 2 and not JJP.groups and not JJP.update and not JJP.bypass
+    assert JJP.max_cards == 2 and not JJP.groups and JJP.update and not JJP.bypass
     assert JJP.device(0) == "rootA" and JJP.device(1) == "rootB" and JJP.device(2) == "rootB:img2"
     assert STERN.device(0) == "p3" and STERN.device(1) == "p7" and STERN.device(2) == "p7:img2"
 

@@ -52,10 +52,12 @@ const TIPS = {
 // Simon (2026-12-16): "We need a new service item in there for THEMES" - whether it is on the card, and a way to it
 function RowLine({ rows }) {
   const on = !!rows.themes;
-  return html`<div class=${`themes-row ${on ? "on" : "off"}`} title=${on ? TIPS.rowOn : TIPS.rowOff}>
+  const tip = on ? TIPS.rowOn : TIPS.rowOff;
+  const words = on ? "Service menu: the Themes row picks the theme on the machine."
+    : "Service menu: the Themes row is not on the card, so the operator can't pick a theme.";
+  return html`<div class=${`themes-row ${on ? "on" : "off"}`} title=${tip}>
     <${Icon} name=${on ? "check" : "warn"} />
-    <span>${on ? "Service menu: the Themes row picks the theme on the machine."
-      : "Service menu: the Themes row is not on the card, so the operator can't pick a theme."}</span>
+    <span>${words}</span>
     <span class="sp"></span>
     ${on ? null : html`<${Button} size="xs" kind="primary" onClick=${() => call("themes.tick_row", true)}>Put it on the card<//>`}
     <${Button} size="xs" onClick=${() => goTo({ tab: "svcmenu" })}>Service menu tab<//>
@@ -245,12 +247,11 @@ export default function ThemesTab() {
   const look = { n: t ? t.n : 0, name: t ? t.name : "", on: !!(t && t.video_on) };
   let body;
   if (!s.on) {
-    body = html`<${Empty} title="No project folder yet" icon="folder">Extract a Stern Spike 2 card on the Extract tab (or open a project) and its themes show here.<//>`;
+    body = html`<${Empty} title="No project folder yet" icon="folder">Extract a Stern Spike 2 or Spike 3 card on the Extract tab (or open a project) and its themes show here.<//>`;
   } else if (!s.enabled) {
     body = html`<${Empty} title="Themes are off for this project" icon="star"
         action=${html`<${Button} kind="primary" onClick=${() => call("themes.set_enabled", true)}>Switch themes on<//>`}>
-      Themes let the operator pick another look for the game in the service menu: its own pictures, a color look for
-      the videos, and its own music.<//>`;
+      Themes let the operator pick another look for the game in the service menu: its own pictures, a color look for the videos, and its own music.<//>`;
   } else {
     const full = themes.length >= (s.most || 8);
     body = html`<div class="themes-body">

@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import sys
 
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
@@ -70,7 +71,7 @@ FORM_GROUPS = (
     ("Screen", ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
                 "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
                 "hud")),   # PAD-1515: places; PAD-1987: the game's score bar
-    ("Balls", ("multiball", "multiball_on", "multiball_until", "add_ball", "ball_save", "hold_ball")),   # PAD-1353, PAD-1971, PAD-2010
+    ("Balls", ("multiball", "multiball_on", "multiball_until", "auto_launch", "add_ball", "ball_save", "hold_ball")),   # PAD-1353, PAD-1971, PAD-2010
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),     # PAD-1353
     # PAD-1508: Spike 2's rules (tools/jjp_emu/MODES.md "Spike 2's rules")
     ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "start_also", "start_max",
@@ -111,6 +112,7 @@ DEFAULTS = {
     "game_sounds": "all", "hold_ball": "no",    # PAD-1971
     "hud": "no",                                # PAD-1987
     "multiball_until": "one_ball",              # PAD-2010
+    "auto_launch": "yes",                       # PAD-2437
     "music_duck": "game",                       # PAD-1982
     "progress_at": "0 0 100 100", "progress_seconds": "5",
     "game_type_normal": "NORMAL GAME", "game_type_title": "GAME TYPE",
@@ -163,6 +165,7 @@ LABELS = {
     "multiball": "Multiball", "multiball_on": "Multiball balls come on",
     "add_ball": "Add a ball on", "ball_save": "Ball save",
     "multiball_until": "Multiball mode ends at",   # PAD-2010
+    "auto_launch": "Launch balls by itself",       # PAD-2437
     # PAD-1971
     "game_sounds": "The game's own sounds while it runs", "hold_ball": "Hold the ball when it starts",
     "hud": "Keep the game's score bar on show",
@@ -361,6 +364,12 @@ def label_for_sounds(rels):
     return MS.guess_label(rels, ports)
 
 
+def label_for_name(name):
+    """PAD-2363: the port report a card's file name says, or ""."""
+    stem = _squash(re.sub(r"\.(iso|img|raw|bin)$", "", os.path.basename(name or ""), flags=re.I))
+    return next((t["label"] for t in titles() if stem and _squash(t["label"]) == stem), "")
+
+
 def label_for_card(path):
     """PAD-1412: the port report a selected card is, or "".  The card's own file name first
     (a mod like CHAKA's LOTLJ carries its base game's volume ID, so its name is what tells it
@@ -369,11 +378,10 @@ def label_for_card(path):
     path = (path or "").strip()
     if not path or not os.path.isfile(path):
         return ""
+    label = label_for_name(path)
+    if label:
+        return label
     labels = [t["label"] for t in titles()]
-    stem = _squash(re.sub(r"\.(iso|img|raw|bin)$", "", os.path.basename(path), flags=re.I))
-    for label in labels:
-        if _squash(label) == stem:
-            return label
     try:
         from .machine_info import read_volume_id
         got = read_volume_id(path)
@@ -384,6 +392,17 @@ def label_for_card(path):
         if _squash(label) == vol:
             return label
     return ""
+
+
+def label_for_project(project):
+    """PAD-2438: the title *project* came from, by its sounds, for a write that names no install ISO (Write to SSD).
+    Only looked for when some title has something staged; ``""`` when none does."""
+    from ...core import staged_modes
+    from .. import mode_sounds as MS
+    me = sys.modules[__name__]
+    if not any(staged_modes.anything(me, t["label"]) for t in titles()):
+        return ""
+    return label_for_sounds([f for _d, _dirs, files in os.walk(project) for f in files if MS.is_sound(f)])
 
 
 # ============================================================================ a title's folder
@@ -561,6 +580,63 @@ def save_blocks(label, fn, program):
     with open(code_path(label, fn) + ".tmp", "w", encoding="utf-8", newline="\n") as f:
         f.write(BM.to_cpp(program, v.get("name") or fn[:-5], code))
     os.replace(code_path(label, fn) + ".tmp", code_path(label, fn))
+
+
+def watch_dir(label):
+    """PAD-2392: where Try it's own builds of the title's Blocks modes are: the ones that say which block runs."""
+    return os.path.join(modes_root(), ".watch", os.path.basename(title_dir(label, seed=False)))
+
+
+def stage_watch(label, watched):
+    """PAD-2392: every Blocks mode's watched C++ into :func:`watch_dir`, *watched* (core.block_watch.Watched) told of
+    each -> whether any must be built (:func:`watch_args`). The project's own files are not touched."""
+    d = watch_dir(label)
+    os.makedirs(d, exist_ok=True)
+    keep, stale = set(), False
+    for fn in mode_files(label):
+        if mode_kind(label, fn) != "blocks":
+            continue
+        code = code_of(label, fn)
+        try:
+            program = read_blocks(label, fn)
+        except (OSError, ValueError):
+            continue                                    # its own build plays; the check says what is wrong with it
+        key = watched.add(fn, BM.watch_names(program))
+        text = BM.to_cpp(program, read_mode(label, fn).get("name") or fn[:-5], code, watch=key)
+        src, so = os.path.join(d, code + ".cpp"), os.path.join(d, code + ".so")
+        try:
+            with open(src, encoding="utf-8") as f:
+                same = f.read() == text
+        except OSError:
+            same = False
+        if not same:
+            if os.path.isfile(so):
+                os.remove(so)
+            with open(src, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            with open(os.path.join(d, fn), "w", encoding="utf-8", newline="\n") as f:
+                f.write("code = %s\n" % code)
+        stale = stale or not os.path.isfile(so)
+        keep |= {fn, code + ".cpp", code + ".so"}
+    for f in os.listdir(d):
+        if f not in keep and f.endswith((".mode", ".cpp", ".so")):      # a mode that is gone, or no longer blocks
+            os.remove(os.path.join(d, f))
+    return stale
+
+
+def watch_built(label, watched):
+    """After the build: the modes with no watched library play as their own, and nothing waits for them. -> their files"""
+    out = []
+    for key, fn in list(watched.files.items()):
+        if not os.path.isfile(os.path.join(watch_dir(label), code_of(label, fn) + ".so")):
+            out.append(fn)
+            del watched.files[key], watched.modes[key]
+    return out
+
+
+def watch_args(label, to_linux):
+    """The mkjjpmodes.py code argv of the watched builds, as :func:`code_args`."""
+    return ["tools/jjp_emu/mkjjpmodes.py", "code", "--modes", to_linux(watch_dir(label))]
 
 
 def blocks_to_cpp(label, fn):
@@ -912,7 +988,7 @@ def runtime_path(iso):
     h = hashlib.sha256()
     h.update(("%s|%d|%d|" % (os.path.normcase(os.path.abspath(iso)), st.st_size, int(st.st_mtime))).encode())
     eng = os.path.join(os.path.dirname(os.path.dirname(tools_dir())), "pinball_decryptor", "core", "video_mode", "engine")
-    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_feed.c", "mode_board.h", "buildmods.sh",
+    srcs = [os.path.join(tools_dir(), s) for s in ("jjpmodes.c", "jjp_vmode.c", "jjp_trace.c", "jjp_feed.c", "blk_rt.h", "mode_board.h", "buildmods.sh",
                                                    os.path.join("modes", "sdk", "jjp_mode.h"))]   # PAD-1384: its API too
     srcs += [os.path.join(eng, n) for n in ("vm_engine.c", "vm_engine.h", "vm_tables.h", "vm_kinds2.c", "vm_rules.c")]
     for src in srcs:                   # PAD-1674: the video mode engine it links
@@ -927,7 +1003,7 @@ def screens_args(iso, runtime, label, to_linux, open_mode=""):
     into the mode folder's .layout/ for the layout editor), as root from the checkout root, run by bash.
     The attract game type menu is opened too when a mode has a game type, and ``open_mode`` (a .mode
     file) is started when it has start switches: each grabbed with ours drawn, the true look."""
-    from . import screen_layout as SL
+    from ...core import screen_layout as SL
     folder = title_dir(label)
     argv = ["tools/jjp_emu/jjpscreens.sh", "--iso", to_linux(iso), "--so", to_linux(runtime),
             "--modes", to_linux(folder), "--out", to_linux(os.path.join(folder, SL.FRAMES_DIR))]

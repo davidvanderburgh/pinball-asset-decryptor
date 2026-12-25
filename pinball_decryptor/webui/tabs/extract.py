@@ -47,6 +47,12 @@ MUSIC_COMMENT_TIP = (
     "the sound's comment on the Audio tab, e.g. \u201cRob Zombie - Living "
     "Dead Girl\u201d. The file keeps its own name. Needs internet.")
 
+#: PAD-2360: the same for Auto-name call-outs
+TRANSCRIBE_COMMENT_TIP = (
+    "Listens to each spoken sound and puts the words in its comment on the "
+    "Audio tab, e.g. \u201cSuper jackpot!\u201d. The file keeps its own name. "
+    "Also writes callouts.csv.")
+
 _EXPORTS = (
     "extract_input_var", "extract_output_var", "extract_input_source_var",
     "extract_drive_var", "extract_drive_display_var",
@@ -255,7 +261,8 @@ class ExtractTab(TabService):
         self.set(categories=[], mfr_key="", input_label="Input",
                  direct=False, ssd=False, iso_label="From ISO",
                  ssd_label="From SSD", drive_label="Game SSD",
-                 identify=False, read_card=False, drives=[],
+                 identify=False, read_card=False,
+                 image_ext=".raw", read_card_help="", compare_cap=False, drives=[],
                  drives_state="idle", card_line="",
                  safety=H.DEFAULT_SAFETY_TEXT, admin_panel=False,
                  admin_body=H.admin_body_text(None),
@@ -270,6 +277,7 @@ class ExtractTab(TabService):
                  decode_show=False, decode_label="",
                  deltas_show=False, deltas_help=H.DEFAULT_DELTAS_HELP,
                  deltas=[], opt_transcribe=False, opt_music=False, music_tip="",
+                 transcribe_tip="",
                  opt_duration=False, autoname_enabled=True,
                  vcs_choices=[{"value": k, "label": l} for k, l in project_vcs.CHOICES],
                  autoname_reason="",
@@ -317,6 +325,9 @@ class ExtractTab(TabService):
             identify=bool(direct and getattr(caps, "identify_card", False)),
             read_card=bool(getattr(caps, "read_card_image", False)
                            and self.window.cb.get("on_read_card")),
+            image_ext=getattr(mfr, "card_image_ext", ".raw"),
+            read_card_help=getattr(mfr, "read_card_help", "") or "",
+            compare_cap=bool(getattr(caps, "compare", False)),
             asset_filters=bool(getattr(caps, "asset_filters", False)),
             dongle_cap=bool(getattr(caps, "dongle_extract", False)),
             capture_cap=bool(getattr(caps, "capture", False)),
@@ -472,6 +483,9 @@ class ExtractTab(TabService):
                                  and base),
             # PAD-2126: where Write needs the game's own file names, the song
             # name goes in the sound's comment instead of its file name
+            "transcribe_tip": (
+                "" if getattr(self.mfr, "transcribe_renames", False)
+                else TRANSCRIBE_COMMENT_TIP),
             "music_tip": ("" if getattr(self.mfr, "music_id_renames", False)
                           else MUSIC_COMMENT_TIP),
         }
@@ -2031,6 +2045,7 @@ class ExtractTab(TabService):
         self._rc = {"initial_dir": initial_dir if (
                         initial_dir and os.path.isdir(initial_dir)) else None,
                     "noun": noun,
+                    "ext": getattr(mfr, "card_image_ext", ".raw"),
                     "kind": getattr(mfr, "direct_target_kind", "sd_card"),
                     "drives": [], "selected": None, "named_for": None}
         self.set(rc={"open": True, "noun": noun, "drives": [],
@@ -2116,7 +2131,8 @@ class ExtractTab(TabService):
             return
         folder = rc["initial_dir"] or os.path.expanduser("~")
         path = os.path.normpath(os.path.join(
-            folder, H.default_image_name(rc["selected"], rc["noun"])))
+            folder, H.default_image_name(rc["selected"], rc["noun"],
+                                         rc["ext"])))
         rc["named_for"] = path
         self._rc_image_var.set(path)
 
@@ -2142,8 +2158,8 @@ class ExtractTab(TabService):
             title="Save the card image as…", initialdir=initial_dir,
             initialfile=(os.path.basename(cur) if cur
                          else H.default_image_name(rc["selected"],
-                                                   rc["noun"])),
-            defaultextension=".raw",
+                                                   rc["noun"], rc["ext"])),
+            defaultextension=rc["ext"],
             filetypes=[("SD-card image", "*.raw *.img *.bin"),
                        ("All files", "*.*")])
         if path and self._rc is rc:

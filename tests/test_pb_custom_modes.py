@@ -58,11 +58,11 @@ def test_the_example_modes_pass_the_check(mk, queen):
 def test_the_check_says_why_in_pb_words(tmp_path, mk, queen):
     (tmp_path / "title.cfg").write_text("game = queen\n")
     (tmp_path / "1_x.mode").write_text("name = X\nstart = left_orbit_top\ncoil_hold = RIGHT_ORBIT_POST 900\n"
-                                       "points_ladder = 1 2\ncoil_start = BEACON_TOPPER 200\n"
+                                       "penalty = left_vuk 100\ncoil_start = BEACON_TOPPER 200\n"
                                        "multiball_on = code\n")
     _modes, problems = mk.check(str(tmp_path), queen)
     text = "\n".join(problems)
-    assert "points_ladder is not on Queen yet" in text
+    assert "penalty" in text                            # a PB mode can only add points
     assert "write the coil's name alone" in text
     assert "coil_hold is off on this title until title.cfg says coil_holds = on" in text
     assert "multiball_on" in text                       # a switch's name, or nothing: no "code" on a PB game
@@ -286,6 +286,9 @@ def _tab(card):
 
         def get(self, k):
             return self.state.get(k)
+
+        def _watch_show(self):
+            pass
     return Tab()
 
 
@@ -302,7 +305,8 @@ def test_the_tab_opens_the_selected_updates_title(tmp_path, monkeypatch, modes_h
     assert st["build"]["out"].endswith(os.path.join("PAD modes", "pbpad_modes.upd"))
     assert "left_ramp_made" in st["names"]["switches"]
     groups = [g["title"] for g in st["groups"]]
-    assert groups == ["Mode", "Starts", "Sounds", "Picture and video", "Lamps", "Screen", "Balls", "Coils", "Online co-op"]
+    assert groups == ["Mode", "Starts", "Sounds", "Picture and video", "Lamps", "Screen", "Balls", "Coils", "Online co-op",
+                      "Rules from Spike 2", "Wizard mode", "Challenge game and score table", "Operator settings"]    # PAD-2366, PAD-2367
     t.pb_set("points", "750000")
     assert t.state["pb"]["form"]["points"] == "750000"
     with pytest.raises(ValueError):

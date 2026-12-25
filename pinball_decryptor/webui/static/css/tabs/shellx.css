@@ -18,6 +18,19 @@
 .sx-hr { border: 0; height: 1px; background: var(--line); margin: 4px 0; width: 100%; }
 .sx-tree-preview { font-family: Consolas, Menlo, "DejaVu Sans Mono", "Liberation Mono", ui-monospace, monospace; }
 .sx-tree-preview, .sx-logview { margin: 0; background: var(--log-bg); color: var(--log-ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.5; white-space: pre; overflow: auto; }
+.sx-tm-top { display: flex; gap: 16px; align-items: center; }
+.sx-tm-limit { display: flex; gap: 8px; align-items: center; white-space: nowrap; color: var(--ink-2); }
+.sx-tm-list { max-height: min(60vh, 620px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.sx-tm-dayname { position: sticky; top: 0; z-index: 1; padding: 6px 12px; font-weight: 600; background: var(--card-hot); border-bottom: 1px solid var(--line); }
+.sx-tm-row { display: flex; gap: 14px; align-items: flex-start; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+.sx-tm-row .btn { flex: none; }
+.sx-tm-row.off .sx-tm-at, .sx-tm-row.off .sx-tm-kinds, .sx-tm-row.off .sx-tm-line { opacity: .55; }
+.sx-tm-at { flex: none; width: 44px; color: var(--ink-2); }
+.sx-tm-what { flex: 1; min-width: 0; line-height: 1.5; }
+.sx-tm-what b { margin-right: 8px; }
+.sx-tm-mark { display: inline-block; margin-right: 8px; padding: 0 7px; border: 1px solid var(--accent); border-radius: 9px; font-size: 11.5px; }
+.sx-tm-line { font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.sx-tm-list .sx-logview { border: 0; border-radius: 0; max-height: none; }
 .sx-logview { max-height: min(56vh, 520px); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* the disclaimer shows whole when the window has the room (Tk sized its box
    to the text "rather than relying on a scrollbar that hides content"); only
@@ -431,6 +444,11 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .sx-float > .bd { padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 1 1 auto; overflow: auto; }
 .sx-float > .ft { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; flex: 0 0 auto; }
 .sx-float .sx-fill { flex: 1 1 auto; min-height: 140px; }
+.sx-files .sx-file { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sx-files .sx-file .chip { flex: 0 0 auto; }
+/* a long path is cut at its start: its last folder is what tells two apart */
+.sx-files .sx-tail { direction: rtl; text-align: left; }
+.sx-files .sx-fullpath { overflow-wrap: anywhere; user-select: text; }
 .sx-cell { display: block; }
 
 /* --------------------------------------------------------------- menus */
@@ -750,7 +768,9 @@ html.bp-900 .cg-hero, html.bp-700 .cg-hero, html.bp-700 .cg-form { grid-template
 .sxc-say { padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
 .sxc-pair figure { margin: 0; min-width: 0; }
 .sxc-shot { height: 240px; display: flex; align-items: center; justify-content: center; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.sxc-shot img { max-width: 100%; max-height: 100%; }
+.sxc-shot img, .sxc-shot video { max-width: 100%; max-height: 100%; }
+.sxc-snd { height: auto; padding: 14px 10px; }
+.sxc-snd audio { width: 100%; }
 .sxc-pair figcaption { margin-top: 6px; }
 .sxc-list { margin: 0; padding-left: 18px; }
 .sxc-list li { margin-bottom: 6px; }

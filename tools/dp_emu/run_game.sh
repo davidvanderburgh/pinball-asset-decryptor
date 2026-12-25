@@ -121,11 +121,14 @@ fi
 # Multi-boot update puts on the machine (mkdpmulti.py --modes): padvm_proc.py (run by padvm_py.so) loads
 # padmodes_dp.py beside it, which puts the shared mode runtime (padmodes_proc.py) into the game. The modes go in
 # vm/modes; the log is vm/padmodes.log. PADMODES_PORT=1 also writes the title's port report to vm/padmodes_port.json.
+# PAD-2427: a watched Try it (watch.id beside the modes or in the folder above, the tab's pad/) has its Blocks modes keep
+# their files in $DP_RIG/blk, where blkwatch.sh reads them. Made anew at every start.
+rm -rf "$DP_RIG/blk"
 if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     [ -n "$VM_ENV" ] || { rm -rf "$DP_RIG/vm"; mkdir -p "$DP_RIG/vm"; }
     _T="$DP_TOOLS/.."
     cp -f "$_T/padvm/padvm_proc.py" "$_T/proc_modes/padmodes_dp.py" "$_T/spooky_emu/modes/proc/padmodes_proc.py" \
-        "$_T/spooky_emu/modes/proc/padvideo_proc.py" "$_T/spooky_emu/modes/proc/padblocks_proc.py" "$DP_RIG/vm/"
+        "$_T/spooky_emu/modes/proc/padvideo_proc.py" "$_T/spooky_emu/modes/proc/padblocks_proc.py" "$_T/spooky_emu/modes/proc/padmix_proc.py" "$DP_RIG/vm/"
     rm -rf "$DP_RIG/vm/modes"; cp -r "$PADMODES_DIR" "$DP_RIG/vm/modes"
     rm -f "$DP_RIG/vm/padmodes.log" "$DP_RIG/vm/padmodes_port.json" "$DP_RIG/vm/padmodes_panel.json"
     chown -R "$DP_USER" "$DP_RIG/vm"
@@ -133,6 +136,13 @@ if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
     VM_PRE="$DP_RIG/padvm_py.so:"
     VM_ENV="PADVM_DIR=$DP_RIG/vm"
     [ -n "${PADMODES_PORT:-}" ] && VM_ENV="$VM_ENV PADMODES_PORT=$DP_RIG/vm/padmodes_port.json"
+    for _w in "$PADMODES_DIR/watch.id" "$PADMODES_DIR/../watch.id"; do
+        [ -f "$_w" ] || continue
+        mkdir -p "$DP_RIG/blk"; chmod 777 "$DP_RIG/blk"
+        cp "$_w" "$DP_RIG/blk/watch.id"
+        VM_ENV="$VM_ENV PAD_BLK_DIR=$DP_RIG/blk"
+        break
+    done
     echo "run_game.sh: custom modes $DP_RIG/vm/modes (from $PADMODES_DIR), log $DP_RIG/vm/padmodes.log"
 fi
 cd "$G/$VER" || exit 3

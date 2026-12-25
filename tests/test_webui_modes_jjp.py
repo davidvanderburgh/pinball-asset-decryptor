@@ -19,6 +19,14 @@ RUNNABLE = {"GunsNRoses-v03.03", "CHAKAs_LOTLJ_V1.0_GNR_LE_3.03", "EltonJohn-v02
             "WizardOfOz-v08.02"}      # PAD-1365: the proc engine (no Mode class)
 
 
+@pytest.fixture(autouse=True)
+def _no_toolbox(monkeypatch):
+    """On a Mac the page starts its Linux toolbox in Docker before a build
+    (test_pad2321_mac_container_everywhere.py); a CI Mac has no Docker."""
+    from pinball_decryptor.webui import multiboot_docker
+    monkeypatch.setattr(multiboot_docker, "enabled", lambda: False)
+
+
 @pytest.fixture
 def preview_on(monkeypatch):
     from pinball_decryptor.core import preview

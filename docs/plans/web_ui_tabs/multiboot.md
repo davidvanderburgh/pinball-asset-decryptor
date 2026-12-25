@@ -70,6 +70,13 @@ ITSELF, headless:
   follows), Select (confirm sound, random re-roll caption), arrow keys on the
   picture, Video:/Audio: readouts, caption (red on failure, full text),
   Volume slider + Mute (preview_audio_ctl.json), placeholder text.
+* Moving between games (PAD-2351): the machine's menu cuts, one frame per
+  flipper press, so the preview cuts too. The cards within three places of
+  the pick are drawn ahead on the idle worker (`_draw_ahead`; it yields to an
+  edit, a queued render, a run that writes and, past the two cards beside the
+  pick, the size check), and the page fetches them early (`preview.near`).
+  The same on every maker (PAD-2423): they all build their menu from the one
+  selector.
 * Status checks: four chips (ok / now / no / bad colours) with the
   `status_checks` sentences as tooltips, platform labels.
 * Images table: columns Title | Subtitle | Picture | Music | Confirm | Code
@@ -85,6 +92,10 @@ ITSELF, headless:
   overflow), thinking sweep + meter fraction, sentence in full with the
   why-paragraph as tooltip, band list tooltip, click = re-measure, Compact
   build (Stern; forced + greyed with a random group).
+* The strip's bands slide when an image is added or taken away
+  (`core/bandslide.js`, keyed by `band_keys`); the last measurement stays up,
+  dimmed, while the next one runs. With reduced motion they jump, and a
+  card's animation holds its first frame.
 * Action bar: Menu settings… with the summary shown as Menu / Countdown /
   Sounds lines (menu_summary's parts), Build / flash card… (becomes Cancel /
   Cancelling… during a run), Run in emulator, Recover images… (Stern; live

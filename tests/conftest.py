@@ -106,7 +106,7 @@ def pytest_sessionfinish(session):
 
 # ---------------------------------------------------------------------------
 # PAD-2197: PAD_TEST_SHARD=k/n runs only the k-th of n parts of the suite.
-# The macOS CI leg runs as two jobs side by side: on its 3-core runner the
+# The macOS CI leg runs as three jobs side by side: on its 3-core runner the
 # whole suite took 87 minutes and kept outgrowing its time cap.  A test file
 # stays whole in one part, picked by a hash of its path, so adding a file
 # never moves the others.  Every xdist worker computes the same split.
@@ -297,6 +297,8 @@ def _isolate_rig_dirs(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("PAD_AP_EMU_DIR", str(d))
     monkeypatch.setenv("PAD_SPOOKY_EMU_DIR", str(d))
     monkeypatch.setenv("PAD_PB_EMU_DIR", str(d))
+    monkeypatch.setenv("PAD_CGC_EMU_DIR", str(d))
+    monkeypatch.setenv("PAD_CGCPF_EMU_DIR", str(d))
 
 
 @pytest.fixture(autouse=True)
@@ -355,6 +357,15 @@ def _isolate_card_record(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("PAD_CARD_RECORD", str(
         tmp_path_factory.mktemp("cards") / "card_writes.json"))
     monkeypatch.delenv("PAD_WRITE_EVERY_CHUNK", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_machine_record(tmp_path_factory, monkeypatch):
+    """Every test gets its own empty record of what was sent to which machine
+    (machine_sends.MachineRecord, PAD-2330), as for the cards above."""
+    monkeypatch.setenv("PAD_MACHINE_RECORD", str(
+        tmp_path_factory.mktemp("machines")))
+    monkeypatch.delenv("PAD_SEND_FULL_COMPARE", raising=False)
 
 
 @pytest.fixture(autouse=True)

@@ -148,14 +148,11 @@ Write, could be kept. "Again" is with the file already in the system's cache.
 | Stern Spike 1 | Find the sounds and read their directory | 16.5 s off a cold hard disk, again 0.1 s | Nothing to skip: the Write has just copied the card, so it is in the cache |
 | Stern SAM | Read the ROM | 1.3 s, again 0.03 s | Nothing to skip |
 | Chicago Gaming | Copy the 3.6 GB partition out | 55 s cold, again 1.1 s | No: gigabytes per card to save a file copy |
-| Barrels of Fun | Decrypt and unpack the update | over 100 s (stopped at 1.9 GB) | No: gigabytes per game |
+| Barrels of Fun | Decrypt and unpack the update | 37 s for Dune on an idle PC | Yes, since PAD-2409: see the end of this page |
 | Jersey Jack | Unpack the game partition | 46 to 73 s on an idle drive | Yes, since PAD-2328: see the end of this page |
 | Dutch Pinball, Pinball Brothers | None: the original is repacked straight into the output | not timed | Nothing to skip |
 | American Pinball, Spooky | None | not timed | Nothing to skip |
 | Pedretti | One pass over the update | not timed, no update file at hand | No |
-
-The Barrels of Fun time is of the same data through gpg on Windows, not of the
-app's own step.
 
 ## The modes step of a build now (PAD-2277)
 
@@ -244,6 +241,41 @@ and random ids, and two builds by the same code differ in the same five.
 Stern Spike 3 already copies only the used parts of its card, and this ticket did
 not change or time any other platform's build.
 
+## The first encode of the sound banks now (PAD-2451)
+
+The first build of a Spike 2 project with music modes encodes every sound bank
+through the game's own codec in the emulator. Later builds keep the banks.
+
+Measured on 46 made-up banks (three 40 s stereo songs and four 3 s mono sounds
+each, 1024 MB in all) on the same 16-core PC. Every bank came out the same
+bytes, old code and new.
+
+| 46 banks, nothing kept | Time |
+|---|---|
+| Before | 1183 s (19.7 min) |
+| Now | 222 s (3.7 min) |
+| Now, with the PC about 40% busy with other work | 278 s (4.6 min) |
+
+A real 47 minute build was not timed again. Its banks average 25 MB, these 22 MB.
+
+- **The walk stops where the bank ends.** After a bank's last sound the
+  emulator ran on through four million empty words, three times a bank.
+- **Many blocks to one emulator run.** The codec works in blocks of 200
+  samples. Each was its own run with a trip into Python per sample. A small
+  loop beside the codec (`spike2/batch.py`) now does up to 256 blocks a run,
+  both for finding the keystream and for decoding a sound to check it.
+- **The old way is still there.** The first block of every batch is done both
+  ways and compared. Anything unexpected sends the blocks the old way.
+- **Kept encodes stay.** The cache keys are carried over from v2.69.0, so the
+  update encodes nothing again.
+
+Old and new were also compared sound by sound on eleven games' cards, mono,
+stereo and multi-band. All 61 stock cards on hand have room for the loop.
+
+### Other platforms
+
+Spike 2 only. A Spike 3 Write has no bank encode through the firmware.
+
 ## The unpacked Jersey Jack game (PAD-2328)
 
 A Jersey Jack ISO holds the game's disk as a compressed Clonezilla image, and
@@ -280,4 +312,50 @@ The result is the same. A Modes build from a kept game has the same 65,733
 files, byte for byte, except the build time written in `padmodes/build.json`.
 A Write differs in 28 bytes, all clock times in the disk's own bookkeeping.
 
-On a Mac, Extract and Write work as before: nothing is kept there yet.
+On a Mac the kept games sit in a Docker volume, `jjp-decryptor-games` (PAD-2452).
+Games not used for 30 days are dropped, and Settings has "Delete kept Jersey
+Jack games…" to drop them all at once.
+
+A Mac Write now also puts up to 32 changed files through its toolbox container
+in one trip, and the ciphers run in numpy. Measured on a PC running the Mac's
+Docker path, with a 17 GB test disk and 600 changed files (not timed on a Mac):
+
+| Step | First build | With the kept game |
+|---|---|---|
+| Extract | 83 s | 22 s |
+| Encrypt | 37 s | 51 s |
+| Convert | 39 s | 48 s |
+| Build ISO, with the Send record | 40 s | 52 s |
+
+The old code took 213 s in Encrypt for 28 of those files. The two discs hold
+the same bytes, owners and modes for those 28.
+
+## The unpacked Barrels of Fun game (PAD-2409)
+
+Extract and Write both started by decrypting and unpacking the whole update.
+Now the unpacked game is kept, in the folder the Emulate tab runs its games
+from, so any of the three saves the others the work.
+
+On an idle PC, Dune takes 37 s to decrypt and unpack and 4 s to copy. On a
+busy PC the first run took 110 to 315 s and a kept game 6 to 137 s, the slow
+end being an Extract that copies straight to a folder on the Windows drive.
+
+What decides whether a kept copy is used (`tools/bof_emu/bofstore.py`):
+
+- **It must come from this very update.** A note beside the game (`.pad_id`)
+  holds the size of the `.fun` and a checksum of its two ends.
+- **It must be untouched and whole.** The note lists every file of the
+  update. A copy where one changed is unpacked again.
+- **The emulator's own files stay behind.** It writes settings and pictures
+  beside the game it runs. They are not in the note, so no build gets them.
+- **A copy without a note is unpacked once more.** That is every copy the
+  emulator made before PAD-2409.
+
+The kept games count under the same 40 GB limit as the others, which replaces
+the emulator's old rule of two games. With little room left, nothing is kept.
+
+A Write from a kept game gives the same update as one that unpacked it. Only
+the version date differs, which the app moves on with every build.
+
+Bon Jovi is left out: its update is a disk image, not an encrypted archive, so
+there is nothing to decrypt or unpack first.

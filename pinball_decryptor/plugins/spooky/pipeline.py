@@ -16,7 +16,8 @@ from ...core.pipeline_base import BasePipeline as _CoreBasePipeline
 from ...core.pipeline_base import PipelineError  # re-exported for callers
 from .crypto import AES_KEYS, decrypt_aes_pkg, encrypt_aes_pkg
 from .formats import (GENERATED_DIRS, GameFile, create_tar, create_tar_gz, create_zip,
-                      detect_game, extract_tar_gz, extract_zip)
+                      detect_game, extract_card, extract_tar_gz,
+                      extract_zip)
 from .games import (GAME_DB, GODOT_GAMES, GPG_PASSPHRASES, P3_GAMES,
                     PINHECK_INSTALL, UNITY_GAMES, USB_NAMING,
                     USB_NAMING_BY_FORMAT)
@@ -95,6 +96,11 @@ class ExtractPipeline(_BasePipeline):
         self.game_file = detect_game(self.input_path)
         if not self.game_file:
             ext = os.path.splitext(self.input_path)[1]
+            if ext.lower() == ".img":
+                self.done(False, "This card image holds no game the app knows. "
+                                 "It opens the SD cards of Rob Zombie, America's "
+                                 "Most Haunted, Domino's and Jetsons.")
+                return
             self.done(False, f"Unrecognized file format: {ext}")
             return
 
@@ -103,8 +109,10 @@ class ExtractPipeline(_BasePipeline):
             return self._run_clonezilla()
 
         self.log(f"Detected: {self.game_file.game_name} "
-                 f"({self.game_file.ext})", "success")
-        self.log(f"Format: {fmt}")
+                 f"({'SD card image' if self.game_file.card_image else self.game_file.ext})",
+                 "success")
+        if not self.game_file.card_image:
+            self.log(f"Format: {fmt}")
         try:
             file_size = os.path.getsize(self.input_path)
             self.log(f"File size: {file_size / (1024**3):.2f} GB")
@@ -305,6 +313,15 @@ class ExtractPipeline(_BasePipeline):
             os.remove(temp_tar)
 
     def _extract_plain_zip(self):
+        if self.game_file.card_image:
+            self.log("Copying the game's files off the card image...")
+            files = extract_card(
+                self.input_path, self.output_dir,
+                progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only, feed=self._archive_feed(),
+                cancelled=lambda: self.cancelled)
+            self.log(f"Extracted {len(files)} files", "success")
+            return
         self.log("No encryption - extracting ZIP directly...")
         if self.cancelled:
             self.done(False, "Canceled")
@@ -796,7 +813,7 @@ class WritePipeline(_BasePipeline):
                 f"SD card.")
             return
         naming = USB_NAMING_BY_FORMAT.get(format_type) or USB_NAMING.get(
-            ext, os.path.basename(self.output_path))
+            ext, meta.get("source") or os.path.basename(self.output_path))
         self.log(f"1. Copy to USB drive root")
         self.log(f"2. Naming convention: {naming}")
         self.log("3. Insert USB into machine and follow update prompts")
@@ -887,6 +904,7 @@ class WritePipeline(_BasePipeline):
             self.log("  This game keeps its factory settings inside the game "
                      "program, so the Default Settings tab's changes are "
                      "not in this update.", "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return {}
         from . import settings
         try:
@@ -895,6 +913,7 @@ class WritePipeline(_BasePipeline):
         except Exception as e:                          # noqa: BLE001
             self.log("  Couldn't write the default settings (%s); the "
                      "update keeps the game's own." % e, "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return {}
         return files
 
@@ -987,6 +1006,7 @@ class WritePipeline(_BasePipeline):
             return None
         try:
             from . import custom_modes as SM
+            from .. import mode_access
             label = SM.label_for_extract(self.assets_dir, meta)
             if not label:
                 return None
@@ -998,6 +1018,10 @@ class WritePipeline(_BasePipeline):
                 SM.sync_sounds(label, self.assets_dir, log=lambda m, lv="info": self.log(m, lv))
             except Exception as e:                          # noqa: BLE001 - the rest still goes
                 self.log("Music modes and sounds skipped: %s" % e, "warning")
+            try:                                            # PAD-2370: the spoken scores' words, as the Modes tab's build
+                mode_access.sync(SM.title_dir(label, seed=False), log=self.log)
+            except Exception as e:                          # noqa: BLE001 - the rest still goes
+                self.log("The spoken scores' words could not be made (%s)." % e, "warning")
             pm = SM.write_pad_modes(label, self.assets_dir)
         except ValueError as e:
             self.log("Your custom modes for this game are NOT in this update - the Modes "
@@ -1010,8 +1034,13 @@ class WritePipeline(_BasePipeline):
             n = getattr(pm[1], "modes", None)
             if n is None:
                 n = sum(1 for rel, _s, _m in pm[0] if rel.endswith(".mode"))
-            self.log("Custom modes: %d mode(s) from the Modes tab go in, with the runtime; %s"
-                     % (n, SM.loads_how(label)), "success")
+            if n:
+                self.log("Custom modes: %d mode(s) from the Modes tab go in, with the runtime; %s"
+                         % (n, SM.loads_how(label)), "success")
+            from ...core import staged_modes
+            extras = staged_modes.title_extras(SM, label)       # PAD-2438
+            if extras:
+                self.log("Added to this update: %s." % staged_modes.extras_words(extras), "success")
         return pm
 
     def _process_textures(self, changed_files):
@@ -1160,6 +1189,7 @@ class WritePipeline(_BasePipeline):
                 # go in through main.x86_64
                 dirs[:] = [d for d in dirs if d not in skip
                            and d != "godot_project"]
+                files = [f for f in files if f not in skip]
             for fname in files:
                 if fname.startswith("."):
                     continue

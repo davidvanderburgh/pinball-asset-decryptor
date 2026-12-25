@@ -292,13 +292,14 @@ def preview_frame_png(path, pos, target_w, target_h):
     return buf.getvalue()
 
 
-def video_to_cdmd(src_video, dst_path, canvas_w, canvas_h, nframes):
+def video_to_cdmd(src_video, dst_path, canvas_w, canvas_h, nframes, fit=False):
     """Re-encode an arbitrary *src_video* into *dst_path* as a cdmd of exactly
     *nframes* frames at *canvas_w* x *canvas_h*.
 
     The source is decoded + scaled by ffmpeg at a frame rate chosen so its full
     duration maps onto *nframes* (keeping the clip in sync with the original's
-    untouched sibling .wav).  Returns ``(ok, detail)``.
+    untouched sibling .wav).  *fit* keeps the source's shape, on black; without
+    it the picture fills the canvas.  Returns ``(ok, detail)``.
     """
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
@@ -312,8 +313,12 @@ def video_to_cdmd(src_video, dst_path, canvas_w, canvas_h, nframes):
     fps_out = (nframes / dur) if (dur and dur > 0) else float(DEFAULT_FPS)
     fps_out = max(0.1, fps_out)
 
+    size = f"scale={canvas_w}:{canvas_h}"
+    if fit:
+        size += (f":force_original_aspect_ratio=decrease,"
+                 f"pad={canvas_w}:{canvas_h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
     cmd = [ffmpeg, "-y", "-loglevel", "error", "-i", src_video,
-           "-vf", f"scale={canvas_w}:{canvas_h},fps={fps_out:.6f}",
+           "-vf", f"{size},fps={fps_out:.6f}",
            "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
     limit = _encode_timeout(dur)
     try:
@@ -338,6 +343,27 @@ def video_to_cdmd(src_video, dst_path, canvas_w, canvas_h, nframes):
     except OSError as e:
         return False, str(e)
     return True, f"→.cdmd {canvas_w}x{canvas_h}, {nframes}f"
+
+
+#: The Big Lebowski's display, and the longest clip of the owner's own put on it
+#: (every frame is a whole picture, over 3 MB a second)
+SCREEN = (272, 102)
+ATTRACT_MAX_S = 120
+
+
+def attract_clip(src_video, dst_path):
+    """*src_video* made into a clip of its own (an attract item, PAD-2358), at
+    its real speed and in its own shape.  Returns ``""`` or why not."""
+    from ...core.video import probe_video_duration
+    dur = probe_video_duration(src_video)
+    if not dur or dur <= 0:
+        return "its length could not be read"
+    if dur > ATTRACT_MAX_S:
+        return (f"it is {dur:.0f} seconds long, and a clip on this game can be "
+                f"at most {ATTRACT_MAX_S} seconds")
+    ok, detail = video_to_cdmd(src_video, dst_path, *SCREEN,
+                               max(1, int(round(dur * DEFAULT_FPS))), fit=True)
+    return "" if ok else detail
 
 
 # ---------------------------------------------------------------------------

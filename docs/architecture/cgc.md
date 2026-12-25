@@ -18,7 +18,7 @@ The game DB ([games.py:58](../../pinball_decryptor/plugins/cgc/games.py#L58)) de
 | `afm_remake` | Attack From Mars Remake | Yes | WPC loose `.wav` | WPC remake; `data_dir=afmdata`, ROM `afmdata/rom/afm_113b.rom` |
 | `mb_remake` | Monster Bash Remake | Yes | WPC loose `.wav` | WPC remake; `data_dir=mbdata`, ROM `mbdata/xMB_G11.rom` (no `rom/` subdir, x-prefix CGC name) |
 | `pulp_fiction` | Pulp Fiction | Yes | JPS `.bnk` banks | CGC original; 6 `pf*.bnk` banks decoded to `<bnk>/*.wav` + manifest |
-| `cactus_canyon` | Cactus Canyon | Yes | Williams **DCS** ROMs + CGC blobs | CGC `pin`-engine remake of the 1998 Bally game. Three editable, **round-trippable** surfaces: original DCS audio (`s2..s7.rom` → `dcs_audio/` streams, DCSExplorer/DCSEncoder), CGC's added audio (`usb.so` → `new_audio/` WAVs, custom decrypt), and the colour LCD art (`cgc.so` → `display_art/` PNGs, custom de-obfuscate). Ships only on a physical microSD master card (image the whole card to `.img`). `asset_subtree=/home/debian/pin`, `data_dir=ccdata`. Full RE: [docs/CC_REVISITED_RE.md](../CC_REVISITED_RE.md) |
+| `cactus_canyon` | Cactus Canyon | Yes | Williams **DCS** ROMs + CGC blobs | CGC `pin`-engine remake of the 1998 Bally game. Three editable, **round-trippable** surfaces: original DCS audio (`s2..s7.rom` → `dcs_audio/` streams, DCSExplorer/DCSEncoder), CGC's added audio (`usb.so` → `new_audio/` WAVs, custom decrypt), and the colour LCD art (`cgc.so` → `display_art/` PNGs, custom de-obfuscate). Ships only on a physical microSD master card (image the whole card to `.img`). `asset_subtrees=/home/debian/pin, /opt/pin` (1.1.7), `data_dir=ccdata`. Full RE: [docs/CC_REVISITED_RE.md](../CC_REVISITED_RE.md) |
 
 The three remakes run the original Williams ROM under CGC's `emumm` emulator binary (`/home/debian/emumm/emumm`); their 1300+ DCS audio samples are already pre-extracted to loose 48 kHz mono `.wav` under `<gamedata>/wav48000/` ([games.py:17-37](../../pinball_decryptor/plugins/cgc/games.py#L17)). Pulp Fiction runs CGC's `pin` binary (SDL/OpenGL ES) and stores audio only in compiled JPS banks ([games.py:38-48](../../pinball_decryptor/plugins/cgc/games.py#L38)).
 
@@ -50,7 +50,7 @@ Probed on a worker thread when the user picks CGC ([manufacturer.py:49-67](../..
 
 | Name | Where | Probe | Why |
 |---|---|---|---|
-| `debugfs` | wsl | `which debugfs` | ext4 read/write on installer P3 + emmc.img P2 (from `e2fsprogs`) |
+| `debugfs` | wsl | `which debugfs` | ext4 read/write on the installer's data partition + emmc.img P2 (from `e2fsprogs`) |
 | `xxd` | wsl | `which xxd` | reading the inner `emmc.img` MBR partition table |
 | `faster-whisper` | host | `python:faster_whisper` (in-process import on `sys.executable`) | Auto-transcribe samples → `callouts.csv`; ~75 MB `tiny.en` model downloaded on first run and cached in the HF cache |
 
@@ -79,7 +79,25 @@ installer.img  (MBR)
               P2  ext4   ~1-3 GB  game Debian rootfs — contains the assets
 ```
 
-Extract walks top→bottom; Write reverses the chain and re-packs bottom→top. The inner `emmc.img` path inside P3 is hardcoded to `/emmc.img` (`EMMC_INNER_PATH`, [pipeline.py:57](../../pinball_decryptor/plugins/cgc/pipeline.py#L57)) — "same for every CGC title; package.dat hardcodes it."
+Extract walks top→bottom; Write reverses the chain and re-packs bottom→top. The inner image is at one of `formats.EMMC_PATHS`: `/emmc.img` on CGC's three-partition installers, `/opt/pinstall/emmc.img` on the one-partition installer below.
+
+### The one-partition installer (Cactus Canyon 1.1.7, Lyman Sheats)
+
+CGC's `Lyman_Sheats_1.1.7.img` comes from a different build system (PAD-2432):
+
+```
+Lyman_Sheats_1.1.7.img  (MBR)
+├── P1  FAT    boot
+└── P2  ext4   sector 65537, 2 GiB: buildroot installer system
+    └── /opt/pinstall/emmc.img  (MBR, 767,558,144 bytes)
+        └── P2  ext4   sector 65537: game system
+            └── /opt/pin/   pin, ccdata/
+```
+
+- `formats.find_card_layout` looks for both payload paths and returns the one it found as `emmc_path`. Every phase takes the path and the partition number from the layout.
+- `pipeline._game_root` asks the game partition which of the title's `asset_subtrees` it has.
+- There is no `ccdata/rom/`, so Extract makes no `dcs_audio/` folder. `new_audio/` has the same 757 names and sounds as 1.1.5, so edited WAVs can be copied from one version's project to the other's.
+- `pin` is stripped ARM code. The picture index is found by its shape (`cc_art._scan_cc_art`), and the end-of-game music change has an ARM pattern (`cc_usb_audio._GAME_OVER_ARM`).
 
 ### Partition handling
 
@@ -138,7 +156,7 @@ Pulp Fiction's audio is stored in CGC's in-house "JPS" library (confirmed by `st
 `ExtractPipeline._run` ([pipeline.py:114-311](../../pinball_decryptor/plugins/cgc/pipeline.py#L114)), 5 phases:
 
 ### Phase 0 — Detect
-Validate it's an MBR `.img` (`is_img_file`), then filename-match the game (`detect_game`). Failures raise `PipelineError("Detect", ...)` with the recognised hints ([pipeline.py:115-132](../../pinball_decryptor/plugins/cgc/pipeline.py#L115)). Then `_verify_executor_tools` checks the executor and `debugfs`/`dd`/`xxd`. P3 is located host-side with `find_data_partition` ([pipeline.py:138-143](../../pinball_decryptor/plugins/cgc/pipeline.py#L138)).
+Validate it's an MBR `.img` (`is_img_file`), then filename-match the game (`detect_game`). Failures raise `PipelineError("Detect", ...)` with the recognised hints ([pipeline.py:115-132](../../pinball_decryptor/plugins/cgc/pipeline.py#L115)). Then `_verify_executor_tools` checks the executor and `debugfs`/`dd`/`xxd`. The data partition and the payload's path are found host-side with `find_card_layout`, which falls back to `find_data_partition` ([pipeline.py:138-143](../../pinball_decryptor/plugins/cgc/pipeline.py#L138)).
 
 ### Phase 1 — Outer image
 A staging dir `/tmp/cgc_stage_<pid>/` is created on the executor (`_stage_dir_for`, [pipeline.py:63-65](../../pinball_decryptor/plugins/cgc/pipeline.py#L63)). `dd` slices P3 out of the installer (`skip`/`count` in MiB) → `p3.img`, then `debugfs -R 'dump /emmc.img <out>'` pulls the inner `emmc.img` out of P3 ([pipeline.py:152-175](../../pinball_decryptor/plugins/cgc/pipeline.py#L152)).

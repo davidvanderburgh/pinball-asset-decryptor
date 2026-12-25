@@ -345,6 +345,7 @@ WIZ_HOST = r'''
 #include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
+static void insider_taint(const char *why, int began) { (void)why; (void)began; }   /* PAD-2422: test_pad2422 has it */
 #define PM_CAN_GAME_WIZARDS 0x2000000u
 #define PM_WIZARD_LIGHT 0
 #define PM_WIZARD_START 1
@@ -670,6 +671,7 @@ WIZM_HOST = r'''
 #include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
+static void insider_taint(const char *why, int began) { (void)why; (void)began; }   /* PAD-2422: test_pad2422 has it */
 #define PM_CAN_GAME_WIZARDS 0x2000000u
 #define PM_WIZARD_LIGHT 0
 #define PM_WIZARD_START 1

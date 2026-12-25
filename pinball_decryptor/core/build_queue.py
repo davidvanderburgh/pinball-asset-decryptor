@@ -142,6 +142,16 @@ class BuildQueue:
         self.save()
         return True
 
+    def place(self, row_id, by_id, after=False):
+        """Put a waiting row right before (or *after*) another waiting one: a drag (PAD-2352)."""
+        row, by = self.get(row_id), self.get(by_id)
+        if row is None or by is None or row is by or row["state"] != WAITING or by["state"] != WAITING:
+            return False
+        self.rows.remove(row)
+        self.rows.insert(self.rows.index(by) + (1 if after else 0), row)
+        self.save()
+        return True
+
     def again(self, row_id, agree=False):
         """Put an ended row back to waiting; *agree*: with yes to the question it stopped at."""
         row = self.get(row_id)

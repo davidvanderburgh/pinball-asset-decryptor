@@ -75,7 +75,7 @@ ZONES = [
      ["test_spike2_*.py", "test_emulate_*.py", "test_webui_emulate.py",
       # item 90: the Multi-boot tab and the two rig tools it drives
       "test_multiboot_*.py", "test_webui_multiboot.py", "test_preview_audio.py",
-      "test_mkmulticard.py", "test_selectmedia.py"]),
+      "test_mkmulticard.py", "test_selectmedia.py", "test_mkapmulti.py"]),
     # -- Spike 1 rig -------------------------------------------------------
     ("spike1", ["tools/spike1_emu/",
                 "pinball_decryptor/plugins/stern/spike1",   # spike1*.py
@@ -125,17 +125,21 @@ ZONES = [
     ("ap",      ["pinball_decryptor/plugins/ap/", "tools/ap_emu/",
                  "pinball_decryptor/webui/emulate_ap_core.py",
                  "pinball_decryptor/webui/tabs/emulate_ap.py"],
-     ["test_ap_*.py", "test_webui_emulate_ap.py", "test_plugins.py",
+     ["test_ap_*.py", "test_mkapmulti.py", "test_webui_emulate_ap.py", "test_plugins.py",
       "test_rig_leaf_imports.py"]),
     # PAD-315: Alien and ABBA's I/O-board rig shares the Emulate PB tab
     ("pb",      ["pinball_decryptor/plugins/pb/", "tools/pb_emu/",
                  "tools/pbio_emu/",
                  "pinball_decryptor/webui/emulate_pb_core.py",
                  "pinball_decryptor/webui/tabs/emulate_pb.py"],
-     ["test_pb_*.py", "test_pbio_*.py", "test_webui_emulate_pb.py",
+     ["test_pb_*.py", "test_pbio_*.py", "test_mkpbmulti.py", "test_webui_emulate_pb.py",
       "test_plugins.py", "test_rig_leaf_imports.py"]),
-    ("cgc",     ["tools/cgc_emu/"],
-     ["test_cgc_*.py", "test_rigboard.py"]),
+    ("pedretti", ["tools/pedretti_emu/", "pinball_decryptor/plugins/cgc/padrules_z5.c"],
+     ["test_pad2384_*.py"]),
+    ("cgc",     ["tools/cgc_emu/", "tools/cgcpf_emu/",
+                 "pinball_decryptor/webui/emulate_cgc_core.py",
+                 "pinball_decryptor/webui/tabs/emulate_cgc.py"],
+     ["test_cgc_*.py", "test_cgcpf_*.py", "test_webui_emulate_cgc.py", "test_rigboard.py"]),
     ("pinmame", ["pinball_decryptor/plugins/pinmame_classic/"],
      ["test_pinmame_*.py", "test_plugins.py", "test_rig_leaf_imports.py"]),
     # -- The web UI: the shell, every tab, the page ------------------------

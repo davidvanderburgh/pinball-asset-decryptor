@@ -152,12 +152,13 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `panel` | middle | `middle`, `bottom` or `top` (the game's score panel is at the bottom on most titles), or `none` (no text panel: the mode's picture or video says it) |
 | `panel_at` | the `panel` place | the panel's own box, `x y w h` in percent of the screen (PAD-1515); it takes the place of `middle` / `bottom` / `top`, and `panel = none` still hides the panel and its text |
 | `title_at`, `value_at`, `timer_at` | where the panel puts them | the title's, the total's and the timer's own boxes, `x y w h` in percent of the PANEL (so they move with it). Set, the text is fitted into its box: as tall as the box, narrower when it would overflow its width, centred in it; in the game's font when one is set (scaled to the box), else the built-in font. Unset, the text sits where it always did (the game's font at its own size) |
-| `game_modes` | hold | `hold` (PAD-1348): while this mode runs, a start of the game's that goes through its class's start or restart (on Wonka 03.03: the multiballs, proven with the Gobstopper multiball) is refused and the game carries on as if it was not asked. Some game modes start another way (Wonka's Oompa hurry-up, Wonka Wash Frenzy) and are not held: this mode pauses for them, as `pause` does, and resumes after. Or the older choices for when a game mode or multiball runs: `pause` (timer held, shots not scored, panel hidden, lamps handed back), `end`, or `ignore` (none of these refuse the game's starts) |
+| `game_modes` | hold | `hold` (PAD-1348): while this mode runs, no game mode or multiball starts: every start and restart is refused (on Wonka 03.03 proven with the Gobstopper multiball) and the game carries on as if it was not asked. A lit mystery award stays lit for after the mode, and a hole gives the ball back in about 1.5 s (PAD-2445). The lock lights of the multiballs it refuses go off, and a ramp held up for one comes down (PAD-2447). A few game modes are not Mode objects at all (Wonka's Oompa hurry-up, Wonka Wash Frenzy) and are not held: this mode pauses for them, as `pause` does, and resumes after. Or the older choices for when a game mode or multiball runs: `pause` (timer held, shots not scored, panel hidden, lamps handed back), `end`, or `ignore` (none of these refuse the game's starts) |
 | `hold_multiballs` | yes | with `hold`: `no` lets the game's multiballs start (and pause this mode) |
-| `allow_game_modes` | none | with `hold`: the game's mode globals or classes (e.g. `mtv_mode`, `OompaHurryUp`) that may still start |
+| `allow_game_modes` | none | with `hold`: the game's mode globals or classes (e.g. `mtv_mode`, `OompaHurryUp`) that may still start, with whatever they start themselves (Guns N' Roses' `song_mode` and its Rock Meter). With `hold` no ball is locked for a multiball the mode refuses either (PAD-2437): see "Locks while a mode holds the game off" |
 | `multiball` | none | `<balls> [ball save s]` (PAD-1353): 2-6 balls in play, ball save 0-120 s (10 when absent). When the mode starts the game serves balls until that many are in play, and serves back any that drain inside the ball save. One ball (or none) for 2 s, once the ball save and 3 s more have passed, ends the mode (`one ball left`), unless `multiball_until = last_ball`. With `seconds = 0` the mode has no clock: only that, or the ball's end, ends it |
 | `multiball_until` | `one_ball` | with `multiball` (PAD-2010): `last_ball` lets the mode play on with one ball. It ends when that ball drains (the ball's end), when its code calls `jm_end()`, or when its clock runs out if it has one. A later `jm_multiball` still serves balls back up to its count. A multiball that never got a second ball is logged as a fault but plays on. `one_ball`: one ball left ends it, as `multiball` says |
-| `multiball_on` | the start | with `multiball`: switch(es) whose first hit while the mode runs serves the balls, instead of the start. The mode's `seconds` is the time to hit it; once the balls come the clock stops and one ball left ends it. `code` (PAD-1971): none come until the mode's code calls `jm_multiball`. While the mode's multiball runs, a ball left in the shooter lane for 3 s is launched by the runtime (PAD-2070: after a lock the game serves the next ball to the lane and waits for a plunge), and every trough and autoplunger kick the game asks for is logged (`"<mode>" multiball: ...`) |
+| `multiball_on` | the start | with `multiball`: switch(es) whose first hit while the mode runs serves the balls, instead of the start. The mode's `seconds` is the time to hit it; once the balls come the clock stops and one ball left ends it. `code` (PAD-1971): none come until the mode's code calls `jm_multiball`. While the mode's multiball runs, a ball left in the shooter lane is launched by the runtime (see `auto_launch`; PAD-2070: after a lock the game serves the next ball to the lane and waits for a plunge), and every trough and autoplunger kick the game asks for is logged (`"<mode>" multiball: ...`) |
+| `auto_launch` | yes | with `multiball` (PAD-2437): from the mode's start to its end nobody has to plunge. A ball that has sat in the shooter lane for half a second is launched: a served ball, one the ball save returned, the last one left, one that rolled back in. A launch that fails is tried again every 2.5 s, then every 10 s after four tries. While `hold_ball` holds the ball, the launch waits until it lets go. `no`: the balls wait for the plunge |
 | `hud` | no | `yes` (PAD-1987): the game's own score bar (crest, player, score, balls, credits) stays on show over the mode's picture, video and stage. The panel and text drawn over everything stay over it. Its code can change it with `jm_hud` |
 | `hold_ball` | no | `yes` (PAD-1971, needs code): from the start no ball moves: the ball where it is stays (the scoop, the trough, the shooter lane: every eject the game asks for is kept), the launch button does nothing and the ball search waits. The code lets go with `jm_hold_ball(0)` and the kept ejects are made then. Let go at the ball's end, the mode's end or pause, or after 60 s anyway. A ball rolling on the playfield is not stopped: pair it with `start_at` |
 | `add_ball` | none | `<switches> [times]`: each hit while the mode runs asks the game for one more ball, up to `times` (1-6, 1 when absent) a run, with the multiball's ball save (2 s, the game's own, when shorter). Works in a mode without a `multiball` line too |
@@ -181,11 +182,11 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `input_trace` | `off` stops the machine recording its games' switches for a replay (PAD-1805). On by default: "The input trace" below |
 | `hud_bar` | where the game's score bar is, for `hud` and `jm_hud` (PAD-1987): `<top> <part>`, the bar's top in % of the screen (50-99) and a part the game draws only while the bar is up (a name from a census, "The game's own screen" below). Godfather's is built in (`81 atlas_playerup`), and so is Guns N' Roses' (`70.5 atlas_playerup_score`). Without one the stage covers the bar |
 | `coil_holds` | `on` lets this title's modes hold coils (`coil_hold`). Off by default: a hold is a coil kept energised, so it is turned on per title once it has been watched on that machine. `mkjjpmodes.py check` names a `coil_hold` without it |
-| `handicap` | `on` adds a Handicap row for each of 4 players to CUSTOM CODE, so each player can get easier or harder custom modes. `<p1> [p2 p3 p4]` (each -3 to 3) is on, with those levels to start with. Off by default (PAD-2130) |
+| `handicap` | `on` adds a Handicap row for each of 4 players to CUSTOM CODE, so each player can get easier or harder custom modes. `<p1> [p2 p3 p4]` (each -3 to 3) is on, with those levels to start with. Off by default (PAD-2130). The app's Play options and Service menu tabs set it too, with `difficulty`, `coop`, `competition`, `practice`, `idle_pause`, `colour_blind` and `spoken_scores` (PAD-2370) |
 | `difficulty` | `on` adds a Custom Mode Difficulty row (Very Easy to Extra Hard) to CUSTOM CODE, for every player. `very_easy`, `easy`, `medium`, `hard` or `extra_hard` is on, with that level to start with. Off by default (PAD-2130) |
 | `attract_item` | one of your own pictures, clips or text cards, shown full screen between the game's attract screens (PAD-2136). A line each, up to 16, played in order: `<file> [seconds]` for a picture (6 s by default) or a clip (to its end), or `text [seconds] <line>|<line>` (up to 6 lines). "Your photos, clips and text cards in attract" below |
 | `attract_every` | how often a round of `attract_item`s plays while the game is in attract: 5 to 3600 seconds, 60 by default (PAD-2136) |
-| `attract_champions` | `off` keeps the champion score tables of our modes out of attract (PAD-2136). On by default. JJP only |
+| `attract_champions` | `off` keeps the champion score tables of our modes out of attract (PAD-2136). On by default. Not on Alice Cooper or the pinHeck games: they have no such tables |
 
 ## The game's own screen (PAD-1515)
 
@@ -308,6 +309,57 @@ screen while the mode runs. The weapon lamps on the playfield stay the game's un
 lights them itself. To show the weapon on the stage, put `jm_weapon_mult()` in a text line,
 such as "WEAPON 2.5x".
 
+## Locks while a mode holds the game off (PAD-2437)
+
+While a mode with `game_modes = hold` and `hold_multiballs = yes` runs, a ball shot into one of the
+game's locks goes back into play in a second or two. The game's lock count and its lit locks stay as
+they were, and a ball that was locked before the mode stays locked.
+
+- Each multiball's `award_lock()` / `award_locks(int)` answers 0, "no lock", through the same gate as
+  the award functions. The game then kicks the ball out itself.
+- The number of balls each lock (`MultiballDevice`) is told to keep is noted when the mode starts. A
+  lock told to keep more while it runs is told the noted number again.
+- A multiball named in `allow_game_modes` (its class or its global) locks balls as usual.
+
+## Lock lights and ramps while a mode holds the game off (PAD-2447)
+
+While a mode with `game_modes = hold` and `hold_multiballs = yes` runs, the multiballs it refuses show no
+lock lights, and a ramp the game holds up for one of them comes down (Godfather's lift ramp for Sicily).
+When the mode ends they come back as they were.
+
+- The game does this itself for its own wizard modes: each multiball's rule asks
+  `game_any_exclusive_modes_running()`. While your mode runs, the answer to a refused multiball is "yes".
+- Everything else gets the game's own answer, so the bad guy's and the narrow escape's drop targets on
+  Godfather still come back up after a hit.
+- Shots that build up a refused multiball do not count while the mode runs. What the player had is kept.
+- A lock the player earns during the mode is kept, and lights when the mode ends.
+- A multiball named in `allow_game_modes` (its class or its global) keeps its lights and its ramp.
+- Which function belongs to which multiball is read from the game's own names, on every title. The log lists
+  the multiballs: `hold: exclusive gate on 317 function(s) of 7 multiball(s)`. A title without the function
+  logs that its lock lights and ramps stay the game's. Godfather 02.03, Guns N' Roses 03.03 and Wonka 03.03
+  have it.
+
+## Holes while a mode holds the game off (PAD-2445)
+
+While a mode with `game_modes = hold` runs, a ball in a scoop, a VUK, a lockup or a saucer is kicked
+out about 1.5 s after it lands. The game's own kick-out waits for its shows to finish, which can take
+many seconds. Under a mode of yours that wait stops after 0.9 s and the kick goes.
+
+- The game's settle time (about half a second) and its kick-out warning flasher stay.
+- A ball your mode holds (`hold_ball`, `jm_hold_ball`) stays held until the mode lets go.
+- The trough and the auto plunger are left alone.
+- With no mode running, the game waits as long as it always did.
+- The log gives each ball's time: `mbd_scoop gave the ball back after 1.42 s`, with
+  `(the game was still waiting; let go at the cap)` when the wait was cut short.
+
+## Flippers off (PAD-2437)
+
+`jjpe_flippers_active(bool)` is a question the engine asks, not a switch: calling it turns nothing off.
+The switch is a byte in each `Flipper` (+0x3d on Godfather 02.03): 1 the flipper works, 0 both coils stay
+off while the buttons are still read. The runtime reads where the byte is from `Flipper::realtime_work`.
+A finished challenge or practice, `jm_flippers(0)` and a video mode each keep it at 0, and it goes back
+when the last of them lets go, or after 5 s with no ball in play. A game without it logs `FLIPPERS LIVE`.
+
 ## Operator settings: CUSTOM CODE (PAD-2019)
 
 The game's operator menu (coin door open, ENTER, FULL MENU, SETTINGS) gets one more page,
@@ -393,8 +445,9 @@ Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% 
 `"<name>": player 2 handicap +2, difficulty Easy: 26 s (20), shots to finish 4 (5) ...`.
 `mkjjpmodes.level_scale` works it out the same way.
 
-Spooky and Pinball Brothers games have no operator menu for us to add rows to. They get a page
-of their own for the same rows (docs/plans/pad2130_handicap.md).
+Spooky, Pinball Brothers and Stern Spike 1 games have no operator menu for us to add rows to. They
+get a page of their own for the same rows (docs/plans/pad2130_handicap.md). Chicago Gaming and Pedretti
+games have no page: they always play with title.cfg's values.
 
 ## Co-op and teams (PAD-2137)
 
@@ -409,8 +462,8 @@ coop = teams               # the same row, Teams by default
 ```
 
 It is off by default. When on, CUSTOM CODE gets a CO-OP PLAY heading with "Co-op Play" (Off, Co-op,
-Teams). Spooky and Pinball Brothers games get the row on PAD's own settings page (both flippers for 5 s
-in attract). The choice is read when a game starts.
+Teams). Spooky, Pinball Brothers and Stern Spike 1 games get the row on PAD's own settings page (both
+flippers for 5 s in attract). Chicago Gaming and Pedretti games play the way title.cfg says. The choice is read when a game starts.
 
 - **Co-op**: every player is on one side. **Teams**: players 1 and 3 against 2 and 4 (with 3 players,
   1 and 3 against 2).
@@ -475,10 +528,10 @@ saved variable is kept only until the machine is switched off; the Modes tab say
 
 ## Prolonged Competition (PAD-2131)
 
-Stern's Prolonged Competition (plugins/stern/prolonged_comp.py) for JJP, Spooky and Pinball Brothers.
+Stern's Prolonged Competition (plugins/stern/prolonged_comp.py) for every maker of this format.
 `competition = on` in title.cfg (the Modes tab's Competition tick box) adds a "Prolonged Competition"
-row, Off and On, Off by default. On JJP it is on CUSTOM CODE under a COMPETITION heading. On Spooky and
-Pinball Brothers it is on PAD's own settings page (both flippers for 5 s in attract).
+row, Off and On, Off by default. On JJP it is on CUSTOM CODE under a COMPETITION heading. On the
+other makers it is on PAD's own settings page (both flippers for 5 s in attract).
 
 While the row is On, every game started is a competition game:
 
@@ -494,6 +547,8 @@ While the row is On, every game started is a competition game:
 - Spooky: the game's random draws are seeded the same at each ball (seed 2131000 + the ball's number;
   Unity `Random.InitState`, Godot `seed()`, P-ROC `random.seed`), so every player sees the same draws.
   A title's own tournament settings are left as they are. pinHeck titles have no row.
+- American Pinball and Dutch Pinball: as Spooky's P-ROC titles.
+- Barrels of Fun: only the draws PAD's own modes make are seeded. The game's own stay random.
 
 The row is read when a game starts, and a game keeps what it read until it ends. Power on turns a row
 left On back to Off: a competition lasts until the machine is switched off. On Spooky and Pinball
@@ -523,7 +578,7 @@ The game's own timers, per runtime:
   runtime adds one and takes it back. The count is found by its code shape when the program loads
   (ABBA, Alien, Predator, Queen). An old build without it pauses PAD's mode clocks only; the log says so.
 - Spooky Godot (Looney Tunes) and Barrels of Fun: the game's `pause_timers()` / `resume_timers()`.
-- Spooky P-ROC: the game's `pause_timers()` where it has one (Rob Zombie). Otherwise each running mode's
+- Spooky P-ROC: the game's `pause_timers()` where it has one (Rick and Morty). Otherwise each running mode's
   delays (American Pinball's `pause_all_delays()`, with its `evt_pause_timer` event). Dutch Pinball's
   games show neither, so only PAD's mode clocks wait.
 - Spooky Unity: Scooby-Doo and Beetlejuice pause each running game timer (`Timer.Pause`). Evil Dead
@@ -551,8 +606,8 @@ A practice game is one ball. The picked mode starts as the ball goes into play. 
 the auto quit time passes, the flippers go off and the ball drains. Then the game ends, and the menu opens
 again on the same pick, so Start plays it again.
 
-Three rows set it up. On JJP they are on CUSTOM CODE under a PRACTICE heading. On Spooky and Pinball
-Brothers they are on PAD's settings page.
+Three rows set it up. On JJP they are on CUSTOM CODE under a PRACTICE heading. On the other makers they
+are on PAD's settings page.
 
 - **Practice Mode**: Off, On. On by default. Off hides the menu.
 - **Practice Ball Save**: Off, 5 s to 60 s. Off by default. A ball save as each practice ball starts.
@@ -564,7 +619,7 @@ A practice game is never sent to the score feed or Insider Connected. The log sa
 
 Where it runs:
 
-- JJP: every title. If a game has no `jjpe_flippers_active`, the flippers stay live and the ball plays
+- JJP: every title. If a game has no flipper on/off byte the runtime can find, the flippers stay live and the ball plays
   until it drains; the log says `FLIPPERS LIVE`. The pick starts when the ball first hits a playfield
   switch, not at ball start, because a game like Guns N' Roses serves the ball some 15 s later. If no
   switch is heard in 30 s, it starts anyway. The game's own ball save ends when the practice ends.
@@ -574,6 +629,10 @@ Where it runs:
   afterwards. A running ball save ends with the practice ball.
 - Spooky: the Unity, Godot and P-ROC titles, with our modes on the menu. A practice score can still go
   into the game's own high score table there, because the score is the game's own.
+- Barrels of Fun, American Pinball and Dutch Pinball: every port, with our modes on the menu (PAD-2357).
+  The game's own high score table still takes a practice score. On The Big Lebowski Balls Per Game reads 1
+  while a practice game runs, except in the game's bowling and wizard games, which set their own. That
+  game turns the flippers on by itself at the next ball.
 - Not on pinHeck titles. Their runtime has no hook to end a ball or turn the flippers off, so
   `mkspkmodes.py` leaves the `practice` key out of their title.cfg, and the Modes tab says why.
 
@@ -597,10 +656,10 @@ on Linux) when the Modes tab builds or tries the card, as 34 short WAV files:
 `speak/speak_NN_<word>.wav` in the mode folder (zero to nineteen, the tens, hundred, thousand, million,
 billion, player, points). They are in `speak/`, not `sounds/`, because a project with no sounds of its own
 empties `sounds/`. The checker ships all 34 or none. With no voice the build log says so and the card has
-no words; the runtime adds the Spoken Scores row only when all 34 are there.
+no words. The P-ROC and Godot runtimes then add no Spoken Scores row; the others keep the row and say nothing.
 
 Two operator rows, each there only when the title turns its key on. On JJP they are on CUSTOM CODE under an ACCESSIBILITY heading. On
-Spooky and Pinball Brothers they are on PAD's settings page.
+the other makers they are on PAD's settings page.
 
 - **Color Blind**: Off, Red-Green, Blue-Yellow. Starts on the title's `colour_blind` choice.
 - **Spoken Scores**: Off, On. Off by default.
@@ -618,19 +677,24 @@ Where it runs:
   place each tick, with the game's own values kept aside so Off puts them back. The words play on PAD's
   sound channel.
 - Spooky: the Unity, Godot and P-ROC titles. On P-ROC and on Looney Tunes (Godot) every LED colour the
-  game sends goes through the remap, its own and ours. On Bride of Frankenstein only our modes' colours do.
+  game sends goes through the remap, its own and ours.
   On Unity the runtime hooks the call each title's LED code ends in (Warden's LED calls on Scooby-Doo, the
   serial queue's LED update on Beetlejuice, the board send on Halloween and Ultraman, the pinAPI and warden
   LED calls on Texas Chainsaw and Evil Dead), so the game's colours and ours change. The service menu's
   own LED tests on Beetlejuice and Scooby-Doo's colour-cycling effects keep the game's colours. The
   words play through each runtime's own file player.
+- Barrels of Fun: every port. The runtime extends the game's lamp board nodes, so the lamp commands they
+  send are remapped, the game's colours and our modes'. The service menu's lamp tests, and the lamp in the
+  action button of Dune and Winchester, keep their own colours.
+- American Pinball and Dutch Pinball: every port, as Spooky's P-ROC titles. An LED with one colour is left
+  as it is. On The Big Lebowski the words play at the game's own voice volume.
 - Not on pinHeck titles. Their inserts are one colour each and the runtime plays only the game's own
   sounds, so `mkspkmodes.py` leaves both keys out of their title.cfg, and the Modes tab says why.
 
 ## Your photos, clips and text cards in attract (PAD-2136)
 
-The same idea as Stern's Attract tab (plugins/stern/attract_items.py), for JJP, Spooky and
-Pinball Brothers games. The owner's pictures, clips and text cards play full screen on black,
+The same idea as Stern's Attract tab (plugins/stern/attract_items.py), for JJP, Spooky,
+Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball games. The owner's pictures, clips and text cards play full screen on black,
 as a round, every `attract_every` seconds while the game sits in attract.
 
 - Files live in the title's mode folder, named alone. The Attract tab copies a picked file in,
@@ -639,7 +703,7 @@ as a round, every `attract_every` seconds while the game sits in attract.
 - The checker (`mkjjpmodes.py`, `mkspkmodes.py`) refuses a file that is not in the folder,
   a 17th item, seconds outside 1 to 600 and a text card of more than 6 lines.
 - A mode folder with attract items alone, and no `.mode` file, is a valid build.
-- `attract_champions = off` (JJP only) leaves our champion score tables out of attract.
+- `attract_champions = off` leaves our champion score tables out of attract.
 
 Runtimes:
 - JJP: `jjp_attract.c`, inside `jjpmodes.so`. It logs `attract items: N, a round every S s`,
@@ -649,6 +713,10 @@ Runtimes:
 - Spooky: P-ROC, Unity and Godot titles. On Unity any coin-door button keeps items away for
   300 s, as the game has no service-menu signal. Not on pinHeck titles: their dot-matrix display is run
   by its own chip, with no files to show. Not on Alice Cooper: its screen is a separate player.
+- Barrels of Fun (PAD-2358): the Godot runtime Looney Tunes uses, `pad_modes.gd`: `png`, `jpg` and `ogv`.
+- American Pinball's Houdini (PAD-2358): the P-ROC runtime, `padmodes_proc.py`: `png`, `jpg` and `mp4`.
+- Dutch Pinball's The Big Lebowski (PAD-2358): `padmodes_dp.py`: `png`, and `cdmd`, the game's own clip format, which
+  the app makes from any clip up to 120 seconds long.
 
 
 ## Balls and coils (PAD-1353)
@@ -761,6 +829,8 @@ up to that switch and back to the flipper it came from.
 * `shoot <route>`: the ball on the route's flipper flies it, and the next step
   waits until it lands. `shoot <route> &` does not wait, so two balls can fly at
   once in a multiball.
+* `make <route> <regex>` (JJP): shoots the route, up to five times, until a new
+  line in the runtime log matches. The run fails if none does.
 * `plunge`: the ball in the shooter lane goes up the plunge path.
 * `drain`: a ball rolls down between the flippers into the trough
   (`drain 3` on Spike 2: three of them).
@@ -796,16 +866,18 @@ another folder.
 ## Spike 2's rules (PAD-1508)
 
 What Spike 2 modes could do that these could not, now the same words on every runtime: JJP
-(`jjpmodes.c`), Spooky's four (Unity, Godot, P-ROC, pinHeck; `docs/plans/spooky_modes.md`) and Barrels of
-Fun's, which is Spooky's Godot runtime in BoF's games (`docs/plans/bof_custom_modes.md`, PAD-2156).
-The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`.
+(`jjpmodes.c`), Spooky's four (Unity, Godot, P-ROC, pinHeck; `docs/plans/spooky_modes.md`), Barrels of
+Fun's, which is Spooky's Godot runtime in BoF's games (`docs/plans/bof_custom_modes.md`, PAD-2156), and
+Pinball Brothers' (`tools/padvm/pbrules.h`; `docs/plans/pb_custom_modes.md`, PAD-2366).
+The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`. Pinball Brothers does
+not run `penalty`: a mode there can only add points.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `shot_points` | none | `<switches> <points>`, a line each (up to 8): a hit of one of these switches pays these points instead of `points`, and scores even when it is not in `shots`. The first line holding the switch wins |
 | `points_ladder` | fixed | `rising`: the Nth scoring shot pays N x its value (Spike 2's rising award) |
 | `end_shots` | none | switches whose hit ends the mode (scoring first if it is a scoring shot) |
-| `penalty` | none | `<switches> <points>`, a line each: a hit takes the points away, never below 0. Only where the game's own score call takes points away: Spooky's P-ROC titles. JJP's engine exports only `score_add_to_player_up` and Spooky's Unity, Godot and pinHeck award calls only add, so the check refuses it there by name |
+| `penalty` | none | `<switches> <points>`, a line each: a hit takes the points away, never below 0. Only where the game's own score call takes points away: Spooky's P-ROC titles. JJP's engine exports only `score_add_to_player_up` and Spooky's Unity, Godot and pinHeck and Pinball Brothers' award calls only add, so the check refuses it there by name |
 | `start_max` | 0 (no limit) | starts at most this many times a game |
 | `cooldown` | 0 | seconds after its end before it can start again; a new game clears it |
 | `start_also` | none | `<switches> [hits]`, a line each (up to 3), on top of `start`: these too must be hit (`hits` times, 1 when absent), in any order, before the start shots start it. Counted like the start count (`start_count_reset`) |
@@ -814,7 +886,7 @@ The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`.
 | `sound_at` | none | `<seconds left> <sound>`, a line each (up to 8): plays when the time left reaches that number, once a run (a countdown). The game's sound or a file of the mode's own, as the other `sound_*` keys |
 | `sound_shot_every` | 0 (every shot) | the shot sound on every Nth scoring shot only |
 | `in_place_of` | none | the game's modes (as `start_after` names them, without `any`): when the game starts one of them, this mode starts instead and the game's never runs (Spike 2's `in_place_of`). It is a start rule of its own. JJP: the hold gate refuses the game's start and the start tick starts ours (not on The Wizard of Oz's proc engine, which has no Mode class). Spooky: P-ROC, where every game mode goes through SkeletonGame's `game.modes.add` first, and Unity and Godot, where the runtime looks at the game's start of a mode first (PAD-2042); pinHeck sees a game mode only once it runs, so its check refuses it. Barrels of Fun: the game's `Modes.add` is looked at first; the trough, service, attract and other modes that run the game are refused by name (the port's `place_never`, PAD-2156) |
-| `inside` | none | `<a mode of ours>`: starts only while that mode runs and ends when it ends (`the mode it runs inside ended`), Spike 2's `inside`. Spooky only: ours run side by side there. JJP runs ours one at a time, so its check refuses it |
+| `inside` | none | `<a mode of ours>`: starts only while that mode runs and ends when it ends (`the mode it runs inside ended`), Spike 2's `inside`. Spooky and Pinball Brothers only: ours run side by side there. JJP runs ours one at a time, so its check refuses it |
 | `lamp_pattern` | blink, or solid with `lamp_blink = 0` | `solid`, `blink`, `pulse` (the colour rising and falling) or `chase` (one lamp at a time, in the `lamps` line's order); `lamp_blink` is its rate (flashes, pulses or chase steps a second) |
 | `colour_blind` | off | title.cfg: `red_green` or `blue_yellow` recolours the game's RGB inserts and ours (Spike 2's COLOR BLIND row). See Accessibility (PAD-2138). Not on pinHeck |
 | `spoken_scores` | off | title.cfg: `on` says each player's score at ball end in the computer's voice (Spike 2's SPOKEN SCORES row). Not on pinHeck |
@@ -839,6 +911,8 @@ a second); the untimed combo started C across a 7 s gap; A ran a second time and
 refused a third; and when the test switch started Candy Lane the gate held it off (`HELD OFF the
 game's mode cl_mode`) and RULES D started in its place. A's lamps chased 0, 1, 2. Wonka is not on
 free play: a rig game needs coins before Start, once the game is in attract.
+**Pinball Brothers, Predator 1.0.1** (hidden, muted, 2026-12-24; `tools/pb_modes/proof_pb2366.sh`): every
+rule but `penalty`, and `start_on` with `last_ball`, `ball_saved`, `extra_ball` and `multiball_end`.
 
 ## A wizard mode and a game type (PAD-1512)
 
@@ -1010,7 +1084,12 @@ with it, and `score_table = 5` gives it its own high score table. Any title can 
 Ring on Godfather 02.03 does.
 
 * **The game ends with the challenge.** When the challenge ends, won or lost, the flipper buttons
-  go off (as a tilt does) and the game's own modes are held off while the balls drain. At the ball's
+  go off at once and the game's own modes are held off while the balls drain. No ball comes back
+  into play (PAD-2437): the ball save ends with the balls it still owed, the mode serves none, the
+  ball search waits 20 s, and a ball in the shooter lane stays there until it is the last one. That
+  one is launched, with the flippers dead, so the game can end. The engine ends a ball only on a
+  valid playfield (enough switches hit since the launch), so a challenge over before that makes it
+  valid (`valid_playfield_force_valid_playfield`): the ball would never end otherwise. At the ball's
   end (its `HookBallEndFinish_` list, run straight before `game_flow_advance_player` decides what
   comes next) the runtime drops any extra balls and the player's balls left; the next player plays
   their challenge in turn, and after the last one the game ends and goes back to attract
@@ -1066,6 +1145,70 @@ place(s) kept`); a lost challenge (6,000,000) ended the game the same way and BB
 through the same entry. The game's 21 tables, read from the live game after each game, held neither
 ACE nor BBB nor either total, while they still held the entries an earlier build had let challenge
 games make. A normal game after them ran the game's own end as before and left our table alone.
+
+### The same keys on the other makers (PAD-2367)
+
+The placement, sound, multiball, held ball, wizard mode, challenge game and score table keys also run
+on Spooky's four runtimes, Pinball Brothers, Barrels of Fun, American Pinball and Dutch Pinball. They
+are the same words in the same mode file. A key a game cannot carry is refused by the check with its
+reason, and its row is not on the form.
+
+| Keys | Unity | Godot (Looney Tunes, BoF) | P-ROC (Rick and Morty, Alice Cooper, AP, DP) | Pinball Brothers | pinHeck |
+|---|---|---|---|---|---|
+| `panel_at`, `title_at`, `value_at`, `timer_at` | yes | yes | yes | yes | Jetsons yes. Domino's and Rob Zombie no: the display writes the panel as two centred lines of its own |
+| `multiball_until`, `auto_launch` | yes | yes | yes | yes | `auto_launch = no` is refused; the rest run |
+| `start_at` | yes | yes | yes | yes | yes |
+| `game_sounds` | yes | yes | yes | yes | yes. A sound already playing finishes |
+| `music_duck` | yes | yes | yes | yes | no: the sound chip dips the music by itself and never says when a callout ends |
+| `hud` | yes | yes | yes, not Alice Cooper or Lebowski (a mode has no picture there) | yes | no: a mode never covers the score |
+| `hold_ball` | yes | yes | yes | yes | no: the game fires its ejects with no way for a mode to stop them |
+| `setting` | yes | yes | yes | yes | no: there is no settings page of PAD's |
+| `start_all`, `progress*` | yes, not Evil Dead (it keeps all its modes in one list for the whole game, so nothing says when one starts) | yes | yes, no board on Alice Cooper or Lebowski (no pictures) | yes | no: the game has no modes a mode could count |
+| `game_type*`, `game_over` | yes | yes | yes | yes, no `game_over` on Alien 4.1.2 (its flippers cannot be switched off) | no: there is no menu of PAD's in attract |
+| `score_table*` | yes | yes | yes, not Alice Cooper (a mode cannot draw there in attract) | yes | no: nothing a mode writes is kept when the power goes off |
+
+Refused everywhere but JJP, because they name parts of JJP's own engine: `code`, `sound_files`,
+`music_files` (C++ modes), `sound_like`, `music_like` (settings in its sound list), `game_modes`,
+`hold_multiballs`, `allow_game_modes` (modes elsewhere run beside the game's own and never hold them
+back) and `video_hold` (a video mode elsewhere holds every ball by itself).
+
+What differs from JJP:
+
+* **Places** are percent of the game's screen. On BoF that is the main screen, never both: Dune and
+  Labyrinth have a second screen below it, Winchester one beside it. Lebowski draws in the game's
+  bitmap fonts, which do not shrink, so a small `panel_at` box makes the title and the total overlap.
+* **`hud = yes`** leaves the game's score showing. The places are measured in the emulator (`HUD_AT` in
+  `mkspkmodes.py`). On P-ROC the picture is fitted beside the score; elsewhere it is cut off there.
+* **`auto_launch`** (on unless `no`): a ball the mode added is launched after half a second in the
+  lane. It is tried again every 2.5 s, then every 10 s after four tries.
+* **`hold_ball`** holds every eject of the game. Flippers, slings and pops still work. The kicks it
+  held are sent when the ball is let go: by the mode's blocks, at the mode's end, at a tilt, at the
+  ball's end, or after 60 s. While a mode holds the ball its clock runs on, even where the game stops
+  its own timers, and the inactivity pause does not start. A shaker or knocker the game fires then
+  waits too. Pinball Brothers' ball search kicks are dropped, not sent later.
+* **`game_sounds`** silences the game's sounds, so the game still behaves as if they played.
+* **`music_duck`**: with no number, a mode's own music on the Unity games keeps its level under a
+  callout. Elsewhere it dips as the game's music does.
+* **`start_all`**: a game mode already running when the ball starts counts, once a player.
+* **`setting`** rows are on PAD's settings page (both flippers for 5 s in attract).
+* **Game type menu**: hold both flippers for 1.5 s in attract. It lists NORMAL GAME, the game types (up
+  to 9), then the practice modes. The flippers move, Start plays, and it closes after 30 s. Pinball
+  Brothers shows a list with a coloured bar. The others show one line at a time, so the bar and row
+  colours are refused there.
+* **`game_over = yes`**: the flippers go off when the challenge ends and the ball drains. The game's own
+  tables are left as the game keeps them: a challenge score can still reach them.
+* **Initials** are entered on PAD's own page, after the game's own initials and match show. The flippers
+  pick a letter, both together take it, and `<` takes one back. After 20 s without a press the entry
+  is kept as it is. Then the table shows with the new place lit.
+* **The table** is `pad_scores_<mode file>.txt` beside the settings file. `attract_champions = off`
+  keeps the tables out of attract; a table still shows once after a new place.
+
+Proven 2026-12-24 in the emulator (hidden, muted; `scripts/proof_pad2367.sh`): Beetlejuice, Halloween 78,
+Ultraman, Looney Tunes, Rick and Morty, Dune, Labyrinth, Winchester, Houdini, Lebowski and Predator. Each
+took a placed panel, a wizard mode, `multiball_until`, a challenge game, initials and a table. Alice Cooper
+took the same without the table, which it does not have. The held ball ran
+on Beetlejuice, Rick and Morty, Winchester and Predator. Jetsons and Domino's ran `game_sounds` and the
+launch in the pinHeck emulator.
 
 ## A mode's own rules: C++ and blocks (PAD-1384)
 
@@ -1210,6 +1353,11 @@ mode that another mode's blocks start needs no start rule of its own. Each maker
 Every player logs "X starts the mode Y", "X ends the mode Y", "X asks the mode
 Y to start: it cannot start now" and "X asks for the mode Y: no such mode".
 
+The log block takes `what: "data"` with a value or a condition in `value`, and
+writes "name = 4" or "name = yes". The name is the block's `text`, or the item in
+words. Stern and JJP compile it to a log call; Pinball Brothers and Spooky play
+the word `logn '<name> <value>`, last in the word list.
+
 **In the app**, New mode offers the Stern tab's three ways: Blocks, C++ or the
 form. A Blocks or C++ mode has the form too, as its Settings page. The tab
 builds a changed mode's C++ in the app's Linux after each save, and Check shows
@@ -1328,7 +1476,7 @@ play, so the ball leaving the device it was held in never starts it again). Then
   class's vtable slot (as the hold gate changes a slot; no game code is patched): while a play holds that device,
   every kick the game asks for is kept, and the last is made when the play ends, so the ball leaves as the game meant
   it to, only later. A `BallHolder` is held through its own `hold()` / `release()`.
-* **The flippers go dead** (`jjpe_flippers_active(false)`, what a tilt does) and come back when it is won or lost; the
+* **The flippers go dead** (each flipper's own on/off byte, see "Flippers off") and come back when it is won or lost; the
   ball search is paused every 2 s; the mode's clock is held; the game's music hands over to the video mode's beds.
 * **The buttons**: the flipper buttons as the game reads them (`jjpe_is_left/right_flipper_pressed`, levels even with
   the flippers off), and the cabinet's third button - `dswitch_action_button`, or on the titles with only a plunger
@@ -1570,7 +1718,9 @@ runs out, it gives the lights back to the game. It is `jjp_lights.c`; it runs ev
 its log lines start `light show` in jjpmodes.log. The cabinet strips on Godfather sit on the CAB board, which only the
 Collector's Edition has, so an SE or LE paints none of them (`light shows: 0 of 449 lights on this machine`).
 The same file plays on Spooky (P-ROC `padmodes_proc.py`, Unity `PadLights.cs`) and Pinball Brothers games
-(`tools/padvm/pb_lights.h`). On titles without cabinet lights (Wonka, Godot and pinHeck Spooky titles) the tab says so.
+(`tools/padvm/pb_lights.h`), and on Barrels of Fun (`godot/lightshow.gd`, PAD-2358): the lights in the speaker panel, and
+on Dune the topper's too. On titles without cabinet lights (Wonka, Godot and pinHeck Spooky titles, Houdini, The Big
+Lebowski) the tab says so.
 
 ## Random clips (PAD-2135)
 
@@ -1599,7 +1749,9 @@ The same `padclips.h` runs in Pinball Brothers' `padvm_pbio.so` (its open family
 (the open family's GOT entries in every library the game loads, rescanned as Unity loads more). Spooky's Rick and
 Morty (P-ROC) loads each extra beside the clip at boot and the clip's key gives the pick (`padmodes_proc.py`), and
 Looney Tunes (Godot) swaps the player's stream when it joins and again each time it is hidden between showings
-(`pad_modes.gd`; the attract player joins once per boot). The pinHeck titles (Jetsons,
+(`pad_modes.gd`; the attract player joins once per boot). Barrels of Fun uses the same runtime, and its one long-lived
+player is watched as well (PAD-2358). The Big Lebowski (`padmodes_dp.py`) loads each extra at boot, cut or held to the
+length of the game's own clip, which its timing counts on. Houdini draws from pictures and has no clips. The pinHeck titles (Jetsons,
 Domino's, Rob Zombie) and Alice Cooper (its screen is a separate Unity player) say why on the Video tab instead.
 
 ## Music modes and sounds (PAD-2134)
@@ -1668,7 +1820,8 @@ Chicago Gaming remakes of Medieval Madness, Attack From Mars and Monster Bash.
 One rules core, `tools/padvm/padrules.h`, runs them. Each platform hosts it in
 the game's own program: on Spike 1 inside the grown game program
 (`tools/padvm/s1/padrules_s1.h`), and on Chicago Gaming in a library the Write
-tab compiles into the card (`plugins/cgc/padrules_cgc.c`).
+tab compiles into the card (`plugins/cgc/padrules_cgc.c`, and
+`plugins/cgc/padrules_z5.c` on Cactus Canyon).
 
 The keys are the Phase 2 set: `start`, `start_count`, `start_on`, `shots`,
 `points`, `seconds`, `complete`, `complete_points`, `lamps`, `lamp_blink`,
@@ -1681,16 +1834,38 @@ says why it is not there.
   Try it plays the grown program on the Spike 1 rig for one start.
   `ball_save` is not on WWE WrestleMania (its program has no ball save to
   start).
+  A card with `handicap`, `difficulty` or `coop` in title.cfg gets a settings
+  page on the display (`tools/padvm/s1/s1_page.h`, PAD-2450). In attract, hold
+  both flipper buttons for 5 seconds. The left one goes to the next row, the
+  right one changes the value, and both together save and close it. It also
+  saves and closes after 20 seconds with no press. A game plays with the
+  values it started with. They are kept in `/data/pad_settings.cfg` until the
+  card is written again.
 - **Chicago Gaming.** Ports: `tools/cgc_emu/modes/ports/`, made by
   `mkcgcmodes.py port <extract>` from the remake's Williams ROM. Switches and
   lamps use WPC matrix numbers (11 to 88). Sounds are the game's DCS commands
   (`sound_016c`). Attack From Mars runs the older remake program, which has
   no sound call a mode can use, so its modes play no sounds. Build puts the modes into the project, and the Write tab
   compiles them into `pad_mods/pad_rules.so` and adds its line to
-  `launch.sh`. There is no Try it, and `ball_save`, `start_on` and `panel` are
-  not available: the ROM keeps its ball save, ball starts and display to
-  itself. Cactus Canyon and Pulp Fiction run a different program and are
-  left out.
+  `launch.sh`. Try it plays them in the Emulate tab. `ball_save`, `start_on`
+  and `panel` are not available: the ROM keeps its ball save, ball starts and
+  display to itself. Pulp Fiction runs a different program and is left out.
+  `handicap`, `difficulty` and `coop` come from title.cfg. There is no page to
+  change them on the machine, because the library neither draws on the display
+  nor sees the flipper buttons. The same goes for the next two games.
+- **Cactus Canyon** (Chicago Gaming, version 1.1.3 only). Its game program is
+  not a ROM in an emulator, so its port is read from the program's own tables
+  (`"host": "z5"`). Switches keep their WPC matrix numbers, lamps have the
+  game's names, and sounds are the game's own numbers (`sound_259`).
+  `start_on` works, `ball_save` and `panel` do not. The library's line goes
+  into `service.sh`. While a video mode plays, a custom mode waits and then
+  goes on with the time it had left.
+- **Tales of the Arabian Nights** (Pedretti Gaming, version 0.992 only). The
+  same engine as Cactus Canyon's, on a 64-bit Raspberry Pi, with the same keys.
+  Port: `tools/pedretti_emu/modes/ports/TOTAN.json`. Its lamps are colour LEDs,
+  so `lamp_color` works. Write puts the modes inside the update's game program
+  (`mkpedmodes.py embed`). Funhouse 2.0 runs a different program and is left
+  out.
 
 ## How a mode behaves
 
@@ -1902,7 +2077,9 @@ moved Elton John's, Godfather's and Pirates' starter lamps onto their start shot
 With `game_modes = hold` (the default) the runtime points the start and restart
 slots of every class derived from `Mode` or `MultiballRule` at its own gate: while
 one of ours runs, the gate refuses the start, and the game reads that as "did not
-start". The classes are found from the game's own exported typeinfo, so each title
+start". The game also calls some starts directly, without the slot (Godfather's
+Sicily multiball). So the start functions themselves are shut as well while the mode
+runs, and the game's own code goes back when it ends (PAD-2445). The classes are found from the game's own exported typeinfo, so each title
 brings its own. `jjpport.py` reports what the gate covers on a title (`hold` in its
 port report), read from the file the same way the runtime reads it in the game.
 
@@ -1918,7 +2095,12 @@ from the file (`hold.award_functions`, and a `hold: award gate shuts` line): God
 `ModeManager::award`; proven live: five action-button awards refused under a mode,
 all 8 put back, the game played on), Elton John 02.03 5, Pirates 01.01 5, Dialed In
 02.02 2, The Hobbit 04.02 6, Toy Story 02.04 1 and Wonka 03.03 1 (each has
-`ModeManager::award`). The runtime can shut up to 48.
+`ModeManager::award`). The runtime can shut up to 48. The mystery award is one of
+them too (PAD-2445): `mystery_shot_collect`, or `*mystery_shot_dispatch` on a title
+with no collect of its own (Guns N' Roses). Refused, it stays lit. A multiball the
+player has lit stays lit too: Godfather calls `sicily_mb_qualifying_reset` straight
+after the start, started or not, so `<multiball>_qualifying_reset` is shut with it
+(found on the running game only; the file report does not list it).
 
 | Image | Mode classes | Multiball classes | Slots (start, restart; multiball start, restart) | Library loads (2026-11-16 build) |
 |---|---|---|---|---|
@@ -1935,7 +2117,7 @@ all 8 put back, the game played on), Elton John 02.03 5, Pirates 01.01 5, Dialed
 the 40 named shots while PAD Mode ran. The Gobstopper multiball's start was refused
 three times (`HELD OFF the game's multiball gobstopper_mb`), and once PAD Mode's timer
 ran out the same shots started it (`went ahead`). The game's own modes stack on
-JJP titles, and some start without going through these slots: the Oompa hurry-up
+JJP titles, and some are not Mode objects, so no gate sees them: the Oompa hurry-up
 started while PAD Mode ran, PAD Mode paused for it (`PAUSED for oompa_hurryup (it
 started past the hold)`) and resumed when it was over. On Wonka Wonka Wash Frenzy also
 starts this way. Pirates has only two Mode classes: most of what it runs are

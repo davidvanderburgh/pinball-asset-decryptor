@@ -137,6 +137,8 @@ export const SHAPES = {
   attractmenu: { body: STACK(1, 2, 1, 3) },
   svcmenu: MENU,
   jjpmenu: MENU,
+  pagemenu: MENU,
+  titleopts: { body: () => html`<${SkCard}><${Lines} n=${2} /><//><${Cards} n=${8} cols=${2} />` },
   attract: { head: [110, 150], body: () => html`<div class="skel-split skel-fill" style="--skel-split:minmax(0, 7fr) minmax(0, 5fr)">
     <${SkCard} title=${140}><${List} n=${10} /><//><${SkCard} title=${120}><${Pic} h=${200} /><${Form} n=${4} /><//></div>` },
   lights: { head: [110, 150], body: () => html`<div class="skel-split skel-fill" style="--skel-split:minmax(180px, 240px) minmax(200px, 300px) minmax(0, 1fr)">
@@ -155,7 +157,7 @@ export const SHAPES = {
     <${SkCard} title=${70}><${Pic} h=${200} /><//></div>` },
   compare: { body: () => html`<${SkCard} foot=${html`<${Btns} ws=${[100, 110, 110]} />`}><${Form} n=${2} /><//>
     <${SkCard} title=${60} flush fill><${SkTable} cols=${[T("180px"), T("minmax(0,1fr)")]} /><//>` },
-  emulate: EMU, emulate_jjp: EMU, emulate_spike1: EMU, emulate_ap: EMU, emulate_bof: EMU, emulate_dp: EMU, emulate_spooky: EMU, emulate_pb: EMU,
+  emulate: EMU, emulate_jjp: EMU, emulate_spike1: EMU, emulate_ap: EMU, emulate_bof: EMU, emulate_dp: EMU, emulate_spooky: EMU, emulate_pb: EMU, emulate_cgc: EMU,
   key_server: { body: STACK(2, 1, 3) },
   vpx: { head: [130, 120, 120], body: () => html`<${SkCard}><${Lines} n=${2} /><//><${SkCard} title=${70}><${Form} n=${3} /><${List} n=${4} /><//>
     <${SkCard} title=${90} flush><${SkTable} n=${6} cols=${[T("minmax(0,1.6fr)"), T("120px"), T("120px"), T("120px"), T("60px"), T("90px")]} /><//>` },

@@ -94,6 +94,8 @@ class Gate(object):
     """The game's coil calls held back while a play holds the ball: each driver class's pulse, patter, schedule and
     enable replaced by one that keeps the call (the last per coil) and drops it; disable still goes."""
 
+    NAMES = GATED
+
     def __init__(self, game, log, holder=""):
         self.game, self.log = game, log
         self.holder = (holder or "").lower()
@@ -114,10 +116,17 @@ class Gate(object):
                 out.append(k)
         return out
 
+    def passes(self, n):
+        """This coil's calls are never held back."""
+        return any(w in n.lower() for w in LIGHT_WORDS)
+
+    def kept(self, n):
+        """A call to coil n was held back."""
+
     def open(self):
         gate = self
         for k in self._classes():
-            for name in GATED:
+            for name in self.NAMES:
                 orig = k.__dict__.get(name) or getattr(k, name, None)
                 if orig is None or getattr(orig, "_pad_gated", False):
                     continue
@@ -125,10 +134,14 @@ class Gate(object):
                 def make(orig, name):
                     def gated(drv, *a, **kw):
                         n = getattr(drv, "name", "?")
-                        if not gate.on or any(w in n.lower() for w in LIGHT_WORDS):
+                        if name == "disable":           # hold_ball (PAD-2367): off is off, nothing is left to send
+                            gate.last.pop(n, None)
+                            return orig(drv, *a, **kw)
+                        if not gate.on or gate.passes(n):
                             return orig(drv, *a, **kw)
                         gate.count[n] = gate.count.get(n, 0) + 1
                         gate.last[n] = (orig, drv, a, kw, name)
+                        gate.kept(n)
                         return None
                     gated._pad_gated = True
                     return gated

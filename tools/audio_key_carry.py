@@ -85,6 +85,7 @@ def entries(new, old):
     if enc_code(new) != enc_code(old):
         val = {}
         files = {r: d for r, d in old["enc"].items() if new["enc"].get(r) != d}
+        files.update({r: None for r in new["enc"] if r not in old["enc"]})   # a new module
         if files:
             val["files"] = files
         if new["mine"] != old["mine"]:
@@ -93,6 +94,7 @@ def entries(new, old):
     if chain_code(new) != chain_code(old):
         val = {}
         files = {r: d for r, d in old["files"].items() if new["files"].get(r) != d}
+        files.update({r: None for r in new["files"] if r not in old["files"]})   # a new module
         if files:
             val["files"] = files
         for k in ("bank", "me"):

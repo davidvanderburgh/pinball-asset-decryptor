@@ -382,6 +382,8 @@ KEYS = collections.OrderedDict([
     # PAD-1353: balls and coils
     ("multiball", "multiball"), ("multiball_on", "multiball_on"),
     # PAD-2010: one ball left ends a multiball mode (one_ball), or it plays on to the ball's end (last_ball)
+    # PAD-2437: every ball of the multiball is launched from the shooter lane by itself
+    ("auto_launch", ("yes", "no")),
     ("multiball_until", ("one_ball", "last_ball")), ("add_ball", "add_ball"), ("ball_save", "ball_save"),
     # PAD-1971: a clean choreography: the game's own sounds while it runs, its ball held from its start, and
     # where an earned start begins (the next ball on one of these switches)
@@ -1419,7 +1421,7 @@ def check_modes(mode_dir, port=None):
     problems, modes = [], []
     if not os.path.isdir(mode_dir):
         raise Refused("%s is not a folder" % mode_dir)
-    title, screen, attract = {}, [], []
+    title, screen, attract, stock_rows = {}, [], [], 0
     tpath = os.path.join(mode_dir, "title.cfg")
     if os.path.isfile(tpath):
         with open(tpath, encoding="utf-8", errors="replace") as f:
@@ -1432,6 +1434,7 @@ def check_modes(mode_dir, port=None):
                 if p:
                     problems.append("title.cfg:%d: %s %s" % (n, k, p))
                 if k == "stock_setting":                # PAD-2019: a line a stock row, checked above
+                    stock_rows += 1
                     continue
                 if k == "attract_item":                 # PAD-2136: a line an item, in order
                     attract.append((n, v))
@@ -1452,7 +1455,10 @@ def check_modes(mode_dir, port=None):
     problems += attract_file_problems(mode_dir, attract)
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
-    if not files and not stocks and not attract and not os.path.isfile(os.path.join(mode_dir, "pad_defaults.seed")):
+    alone = (SEED_FILE, CLIPS_CFG, SOUNDS_CFG, FEED_CFG, LIGHTS_FILE)       # PAD-2359: each goes without a mode too
+    # ... and so do attract items, the access options and the stock game's own rows (PAD-2438)
+    if not files and not stocks and not attract and not stock_rows and not access_on(mode_dir) \
+            and not any(os.path.isfile(os.path.join(mode_dir, n)) for n in alone):
         problems.append("no .mode or .stock files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d, the rest are ignored" % (len(files), MAX_MODES))
@@ -1530,6 +1536,8 @@ def check_modes(mode_dir, port=None):
         problems.extend(played_problems(fn, m, mode_dir))
         if m.get("multiball_until") and not m.get("multiball"):
             problems.append("%s: multiball_until without a multiball line (it is ignored)" % fn)
+        if m.get("auto_launch") and not m.get("multiball"):
+            problems.append("%s: auto_launch without a multiball line (it is ignored)" % fn)
         if m.get("multiball_on") and not m.get("multiball"):
             problems.append("%s: multiball_on without a multiball line (it is ignored)" % fn)
         if (m.get("multiball_on") or "").strip() == "code" and not code:
@@ -1931,6 +1939,48 @@ def _stop_on_sigterm():
         pass
 
 
+def new_manifest(mode_dir, modes, source, title, game_version):
+    """build.json's first half: what was put in, and which game it was put into."""
+    return collections.OrderedDict([
+        ("tool", TOOL), ("version", VERSION), ("written", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())),
+        ("source_iso", source), ("title", title), ("game_version", game_version),
+        ("modes", [collections.OrderedDict((k, m_.get(k, "")) for k in ("file", "name", "start", "seconds", "points"))
+                   for m_ in modes if not m_.get("stock")]),
+        ("stock", [collections.OrderedDict((k, m_.get(k, "")) for k in ("file",) + tuple(STOCK_KEYS))
+                   for m_ in modes if m_.get("stock")]),
+        ("media", [fn for fn, _p in folder_files(mode_dir) if media_kind(fn) and "/" not in fn]),
+    ])
+
+
+def stage(a):
+    """PAD-2359: a mode folder into a root image that is already unpacked - what the Write tab runs on the image it
+    is about to pack, so one Write carries the replaced files and the modes.  The same files as `build` puts there."""
+    import mkjjpmulti as mj
+    mj.require_root("stage")
+    _stop_on_sigterm()
+    mj.need_tools("gcc", "objdump", "nm", "e2fsck", "losetup", "mount", "umount")
+    raw = os.path.abspath(a.raw)
+    if not os.path.isfile(raw):
+        raise Refused("%s does not exist" % raw)
+    port = json.load(open(a.port)) if a.port else None
+    modes, problems = check_modes(a.modes, port)
+    for p in problems:
+        print("problem: " + p)
+    if problems:
+        raise Refused("%d problem(s) in the modes" % len(problems))
+    so = os.path.join(os.path.dirname(raw), "jjpmodes.so")
+    try:
+        staged = stage_modes(mj, raw, None, a.modes, new_manifest(a.modes, modes, a.source, a.title, a.game_version))
+    finally:
+        if os.path.isfile(so):
+            os.unlink(so)
+    for rel in list(staged) + [PADMODES_DIR + "/build.json"]:
+        print("staged-file: " + rel)
+    if modes:
+        print("%d mode(s) staged" % len(modes))
+    return 0
+
+
 def build(a):
     import mkjjpmulti as mj
     mj.require_root("build")
@@ -1968,18 +2018,9 @@ def build(a):
             work_raw = os.path.join(work, "sda3.raw")
             mj.say("copying the cached root %s -> %s" % (cache, work_raw))
             mj.sparse_copy(cache, work_raw)
-            manifest = collections.OrderedDict([
-                ("tool", TOOL), ("version", VERSION), ("written", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())),
-                ("source_iso", os.path.basename(iso)), ("title", info.title or info.name),
-                ("game_version", info.game_version),
-                ("modes", [collections.OrderedDict((k, m_.get(k, "")) for k in ("file", "name", "start", "seconds", "points"))
-                           for m_ in modes if not m_.get("stock")]),
-                ("stock", [collections.OrderedDict((k, m_.get(k, "")) for k in ("file",) + tuple(STOCK_KEYS))
-                           for m_ in modes if m_.get("stock")]),
-                ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn) and "/" not in fn]),
-                # so_sha256: stage_modes records it - with no --so the runtime is built there,
-                # against the root's own glibc (PAD-1350)
-            ])
+            # so_sha256: stage_modes records it - with no --so the runtime is built there,
+            # against the root's own glibc (PAD-1350)
+            manifest = new_manifest(a.modes, modes, os.path.basename(iso), info.title or info.name, info.game_version)
             staged = stage_modes(mj, work_raw, so, a.modes, manifest)
             chunks = mj.partclone_root(work_raw, os.path.join(work, "chunks"), info.split_size(), None, None)
             mj.say("root: %d piece(s), %s compressed" % (len(chunks), mj._gb(sum(os.path.getsize(c) for c in chunks))))
@@ -2089,6 +2130,13 @@ def main(argv=None):
     s.add_argument("--keep-work", action="store_true")
     s.add_argument("--force", action="store_true", help="write it despite problems in the modes")
     s.add_argument("--overwrite", action="store_true", help="replace an earlier output")
+    s = sub.add_parser("stage", help="put the modes into an unpacked game partition image (root, WSL)")
+    s.add_argument("--raw", required=True)
+    s.add_argument("--modes", required=True)
+    s.add_argument("--port")
+    s.add_argument("--source", default="", help="the install ISO's file name, for build.json")
+    s.add_argument("--title", default="")
+    s.add_argument("--game-version", default="")
     s = sub.add_parser("inspect", help="list the modes a mode ISO carries")
     s.add_argument("--iso", required=True)
     s = sub.add_parser("stick", help="write a USB stick folder: the Update USB hot fix installs the modes "
@@ -2128,6 +2176,8 @@ def main(argv=None):
             return build_codes(a)
         if a.cmd == "build":
             return build(a)
+        if a.cmd == "stage":
+            return stage(a)
         if a.cmd == "stick":
             return stick(a)
         if a.cmd == "runtime":

@@ -388,7 +388,7 @@ the HUD, or move where certain images or animations appear". How to use both: `t
 * **Our screens** are ours to place: new keys `panel_at`, `title_at` / `value_at` / `timer_at` (in % of
   the panel, the text fitted into its box), a progress line's own box, and the menu's
   `game_type_title_at` / `_lines_at` / `_hint_at` (in % of the menu). Unset, everything draws where it
-  did. The editor (`tabs/modes_layout.js` over `plugins/jjp/screen_layout.py`) holds the runtime's own
+  did. The editor (`tabs/modes_layout.js` over `core/screen_layout.py`) holds the runtime's own
   numbers for the default places; `test_jjp_screen_layout.py` keeps the two together. Proof:
   `proof/pad1515/run.sh` + `compare.py`, the editor's preview against the game's frames within 1.5 px.
 * **The game's own screen** has no file; the runtime defines Allegro's draw calls and names each part

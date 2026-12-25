@@ -75,6 +75,9 @@ class _Sw:
     def __init__(self, name, number=0):
         self.name, self.number = name, number
 
+    def is_active(self, seconds=None):
+        return False
+
 
 class _Player:
     def __init__(self):

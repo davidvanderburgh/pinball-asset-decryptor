@@ -11,7 +11,7 @@ game's two processes; padvm_proc.py calls install() here when this file is besid
 the Multi-boot update's pad/vm (tools/dp_emu/mkdpmulti.py --modes), on the rig $DP_RIG/vm (run_game.sh PADMODES_DIR):
 
     pad/padvm_py.so
-    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py
+    pad/vm/padvm_proc.py  padmodes_dp.py  padmodes_proc.py  padvideo_proc.py  padblocks_proc.py  padmix_proc.py
     pad/vm/modes/title.cfg  pad/vm/modes/*.mode  (and the modes' own sound and picture files)
 
   THE RULES' PROCESS (MainProcess): at the game's first tick (dp.main.Main.tick) the mode files are read and
@@ -25,6 +25,11 @@ the Multi-boot update's pad/vm (tools/dp_emu/mkdpmulti.py --modes), on the rig $
   Sounds: the game's sound keys, played by its SoundController (dp's Mode.sound), muted when the game is.
   The panel: a dp layer of ours (the game's own fonts, TextLayers in a GroupedLayer) as PadRuntime's layer: the
   game's DisplayController draws it over its modes', on the colour DMD, as it draws every mode's.
+  The settings page, the practice menu, co-op's result, colour-blind inserts, spoken scores and competition are the
+  shared runtime's own (PAD-2357): this file gives them the game's ball save, voice volume, high score entry and
+  drawing. A folder with only a title.cfg that asks for one of them runs too.
+  Music modes and sounds, random clips and attract items (PAD-2358) are the shared runtime's files and picks too; the
+  section "sounds, clips, attract" below puts them into dp's SoundController, Sequence and layers.
   THE SCREEN'S PROCESS: nothing; it only shows what the rules' process drew.
 
 Log: PAD_MODES_LOG, else padmodes.log beside this file. PADMODES_PORT=<file>: the port report (switches, lamps, coils,
@@ -43,7 +48,7 @@ _state = {"pid": None, "pm": None, "rt": None, "failed": False, "proto": None, "
 
 
 def _pm():
-    """padmodes_proc.py beside this file (it finds padvideo_proc / padblocks_proc beside itself)."""
+    """padmodes_proc.py beside this file (it finds padvideo_proc, padblocks_proc and padmix_proc beside itself)."""
     if _state["pm"] is None:
         m = sys.modules.get("padmodes_proc")
         if m is None:
@@ -67,6 +72,11 @@ def install():
         return                  # the screen's process shows what the rules' process drew
     if not os.path.isdir(os.path.join(_HERE, "modes")) and not os.environ.get("PADMODES_PORT"):
         return
+    for what, hook in (("sounds", hook_sounds), ("random clips", hook_clips)):      # before the game loads its own
+        try:
+            hook()
+        except Exception:
+            log("%s: off, the game's own play: %s" % (what, traceback.format_exc()))
     import dp.main
     cls = dp.main.Main
     orig = cls.tick
@@ -123,6 +133,8 @@ class DpGame(object):
     def __init__(self, main):
         object.__setattr__(self, "main", main)
         object.__setattr__(self, "sound", DpSound())
+        object.__setattr__(self, "ball_save", DpBallSave())
+        object.__setattr__(self, "trough", DpTrough())
 
     def __getattr__(self, name):
         return getattr(object.__getattribute__(self, "main"), name)
@@ -148,6 +160,10 @@ class DpGame(object):
     def game_tilted(self):
         t = _tilt_mode()
         return bool(getattr(t, "tilted", False)) if t is not None else False
+
+    def enable_ball_saver(self, num_balls_to_save=1, time=0, now=True, allow_multiple_saves=False):
+        """The game's own ball save, for *time* seconds: it saves every ball that drains in them."""
+        self.ball_save._bs().enable(time)
 
     def score(self, points):
         """The game's own score call: Main.score(ScoringEntry)."""
@@ -177,9 +193,317 @@ def _entry(points):
     return S.ScoringEntry("PAD custom mode", points, getattr(p, "category", None), getattr(p, "type", None))
 
 
+def _voice_volume():
+    """The game's own voice volume (0-1, the operator's setting) for the spoken scores; 0 while the game is muted."""
+    import dp
+    if getattr(dp.Main.instance, "mute", False):
+        return 0.0
+    return dp.SoundController.instance.get_voice_volume()
+
+
+def _entering_initials():
+    """The game's high score entry is up."""
+    m = sys.modules.get("game.modes.highscore.highscore_manager") or sys.modules.get("game.modes.highscore")
+    inst = getattr(getattr(m, "HighscoreManager", None), "instance", None)
+    return bool(getattr(inst, "is_active", False))
+
+
+class DpTrough(object):
+    """PAD-2367: game.trough as padmodes_proc.py asks it.  The game's Trough keeps the number of balls it wants in
+    play (its own multiball raises it) and launches until that many are out."""
+
+    @staticmethod
+    def _t():
+        return sys.modules["game.modes.mech.trough"].Trough.instance
+
+    @property
+    def num_balls_in_play(self):
+        n = self._t().num_balls_in_play
+        return int(n() if callable(n) else n)
+
+    def add_balls(self, n):
+        t = self._t()
+        t.desired_balls_in_play = max(1, int(t.desired_balls_in_play or 0)) + int(n)
+        return "%d wanted" % t.desired_balls_in_play
+
+
+class DpBallSave(object):
+    """game.ball_save as padmodes_proc.py asks it: the game's BallSave mode."""
+
+    @staticmethod
+    def _bs():
+        return sys.modules["game.modes.ballsave"].BallSave.instance
+
+    def is_active(self):
+        return bool(self._bs().is_active)
+
+    def time_remaining(self):
+        return self._bs().time_left()
+
+    def disable(self):
+        self._bs().disable()
+
+
 def _tilt_mode():
     t = sys.modules.get("game.modes.tilt")
     return getattr(getattr(t, "Tilt", None), "instance", None) if t is not None else None
+
+
+# ================================================================================================ sounds, clips, attract
+# PAD-2358: the Audio tab's music modes and sound options, the Video tab's random clips and the Attract tab's items.
+# The files, the picks, the operator's rows and when an item goes up are the shared runtime's (padmodes_proc.py);
+# this is how dp keeps and plays them.  SoundController.sounds is key -> [pygame Sound, ...]: play() shuffles the
+# list and plays its first, and the game stops, fades, queues and asks for a sound through that same first entry.  So
+# a key's list is changed in place, to the one sound picked, before each play, and everything after finds that sound.
+SOUNDS = {}         # key -> [(the game's Sound, its path), ...] in the order registered, for a key with sounds of ours
+OURS = {}           # id(Sound) -> Sound: the ones of ours
+OUR_FILES = {}      # our file -> its Sound
+
+
+def _our_sound(full):
+    if full not in OUR_FILES:
+        import pygame
+        s = pygame.mixer.Sound(full)
+        OUR_FILES[full] = s
+        OURS[id(s)] = s
+    return OUR_FILES[full]
+
+
+def _files_for(path):
+    """Every file of ours that may play in place of the game's sound at *path*."""
+    pm = _pm()
+    c, out = pm.SND["cfg"], []
+    out += [f for (_m, k), f in c["set"].items() if pm.sound_matches(k, path)]
+    for d in (c["turn"], c["mturn"]):
+        for k, files in d.items():
+            if pm.sound_matches(k[1] if isinstance(k, tuple) else k, path):
+                out += files
+    for pool, keys in c["jpool"].items():
+        if any(pm.sound_matches(k, path) for k in keys):
+            out += [f for p, _w, f in c["jsong"] if p == pool]
+    return [f for f in out if f]
+
+
+def pick_sound(sc, key):
+    """The game is about to play *key*: its list becomes the one sound to play now."""
+    ent = SOUNDS.get(key)
+    if not ent:
+        return
+    pm = _pm()
+    cur = sc.sounds[key][0]
+    new, path = ent[pm._snd_rand().randrange(len(ent))] if len(ent) > 1 else ent[0]
+    full, what = pm.sound_choice(path)
+    if full:
+        try:
+            new = _our_sound(full)
+            log("sounds: %s -> %s (music mode %d, %s)" % (key, os.path.basename(full), pm.SND["mode"], what))
+        except Exception as e:
+            log("sounds: %s would not load (%s); the game's own %s plays" % (os.path.basename(full), e, key))
+    if new is cur:
+        sc.sounds[key] = [new]
+        return
+    if key.startswith("music_") and cur.get_num_channels():
+        cur.stop()                          # the game stops a song by its key, and that names the new one from here on
+    sc.set_duck_music_sound(new, cur in sc.sounds_duck_music)
+    sc.sounds[key] = [new]
+
+
+def play_file(full, why):
+    """A shot's or a flipper button's sound, at the game's own effects volume."""
+    import dp
+    pm = _pm()
+    sc = dp.SoundController.instance
+    if sc is None or getattr(dp.Main.instance, "mute", False):
+        return
+    ch = _our_sound(full).play()
+    if ch is not None:
+        sc.set_channel_volume(ch, sc.get_sfx_volume())
+    log("sounds: %s -> %s (music mode %d)" % (why, os.path.basename(full), pm.SND["mode"]))
+
+
+def hook_sounds():
+    """Before the game loads its sounds (its Preloader): each registration of a sound that has files of ours is noted
+    and ours are loaded beside it, so nothing loads in play."""
+    pm = _pm()
+    if pm.SND["hooked"]:
+        return
+    pm.SND["hooked"] = True
+    pm.SND["cfg"] = pm.load_sounds(pm.MODE_DIR)
+    if pm.SND["cfg"] is None:
+        return
+    pm.SND["play_file"] = play_file
+    import dp.sound_controller
+    import dp.music_queue
+    cls, queue = dp.sound_controller.SoundController, dp.music_queue.MusicQueue
+    reg, play, vol, progress = cls.register_sound, cls.play, cls.set_channel_volume, queue.progress_queue
+
+    def register_sound(self, key, sound_path, *a, **k):
+        if key in SOUNDS:
+            self.sounds[key] = [s for s, _p in SOUNDS[key]]     # the game's own list again, to add to
+        had = len(self.sounds.get(key) or ())
+        r = reg(self, key, sound_path, *a, **k)
+        try:
+            path = os.path.abspath(sound_path)
+            got = self.sounds.get(key) or []
+            if len(got) > had:
+                if key in SOUNDS:
+                    SOUNDS[key].append((got[-1], path))
+                elif pm._snd_wanted(path):
+                    SOUNDS[key] = [(s, path if s is got[-1] else "") for s in got]
+                if pm._snd_wanted(path):
+                    for full in _files_for(path):
+                        _our_sound(full)
+        except Exception:
+            log("sounds: %s: %s" % (key, traceback.format_exc()))
+        return r
+
+    def play_(self, key, *a, **k):
+        try:
+            pick_sound(self, key)
+        except Exception:
+            log("sounds: %s plays the game's own: %s" % (key, traceback.format_exc()))
+        return play(self, key, *a, **k)
+
+    def set_channel_volume(self, channel, volume, *a, **k):
+        if channel is not None and id(channel.get_sound()) in OURS:
+            volume = min(1.0, volume * pm.snd_gain())
+        return vol(self, channel, volume, *a, **k)
+
+    def progress_queue(self):
+        """A queue hands its next song to the mixer without play(): picked here."""
+        try:
+            cur, i = self.get_current_item(), self.queue_index + 1
+            if self.channel and not (cur and cur.loops != 0) and i < len(self.queue):
+                nxt = self.queue[i].music
+                if cur is None or nxt is not cur.music:
+                    pick_sound(dp.SoundController.instance, "music_" + nxt.name)
+        except Exception:
+            log("sounds: the music queue plays the game's own: %s" % traceback.format_exc())
+        return progress(self)
+    cls.register_sound, cls.play, cls.set_channel_volume = register_sound, play_, set_channel_volume
+    queue.progress_queue = progress_queue
+
+
+def _same_length(anim, n):
+    """*anim* with *n* frames: cut, or its last frame held (the game drops a clip's empty last frames as it loads it,
+    and everything timed on the clip counts the frames that are left)."""
+    have = len(anim.frames)
+    if have < n:
+        anim.frames += [None] * (n - have)
+        anim.frame_addresses += [anim.frame_addresses[-1]] * (n - have)
+    else:
+        del anim.frames[n:]
+        del anim.frame_addresses[n:]
+    return anim
+
+
+def hook_clips():
+    """Random clips: a Sequence's extras load with it, and its first frame picks which one this play shows.  They all
+    have the game's own size and number of frames, so what the game times on the clip stays right."""
+    pm = _pm()
+    if pm.CLIPS["hooked"]:
+        return
+    pm.CLIPS["hooked"] = True
+    pm.CLIPS["slots"] = pm.load_clips(pm.MODE_DIR)
+    if not pm.CLIPS["slots"]:
+        return
+    import dp
+    import dp.sequence
+    cls = dp.sequence.Sequence
+    load, nxt = cls.load_animation, cls.next_frame
+
+    def load_animation(self):
+        r = load(self)
+        try:
+            hit = pm._clip_slot(self.path + self.anim_name) if self.has_anim and self.animation else None
+            if hit and getattr(self, "pad_clips", None) is None:
+                own, anims = self.animation, [self.animation]
+                for full in hit[1]:
+                    a = dp.Animation().load(full)
+                    if (a.width, a.height) != (own.width, own.height) or not a.frames:
+                        log("random clips: %s is %sx%s, not the game's %sx%s; left out" % (
+                            os.path.basename(full), a.width, a.height, own.width, own.height))
+                        continue
+                    a.mirror_x, a.mirror_y = own.mirror_x, own.mirror_y
+                    anims.append(_same_length(a, len(own.frames)))
+                self.pad_clips = (anims, pm.ClipBag(hit[0][1:], len(anims))) if len(anims) > 1 else ()
+        except Exception:
+            self.pad_clips = ()
+            log("random clips: %s stays the game's own: %s" % (self.name, traceback.format_exc()))
+        return r
+
+    def next_frame(self, *a, **k):
+        clips = getattr(self, "pad_clips", None)
+        if clips and int(round(self.frame_pointer)) == 0:
+            try:
+                self._animation = clips[0][clips[1].pick()]
+            except Exception:
+                log("random clips: %s" % traceback.format_exc())
+                self.pad_clips = ()
+        return nxt(self, *a, **k)
+    cls.load_animation, cls.next_frame = load_animation, next_frame
+
+
+def _text_fonts(want):
+    """The fonts a text card may take, the biggest first: the one title.cfg names, the panel's title font, then the
+    plain white ones."""
+    names = _fonts()
+    white = sorted((n for n in names if n.endswith("cambriabold_white")), key=_font_height, reverse=True)
+    out = [n for n in [want, TITLE_FONT] + white + [TEXT_FONT] if n in names]
+    return out or names[:1]
+
+
+def make_attract(g, at):
+    """The Attract tab's items over dp's Mode, drawn as dp layers."""
+    pm = _pm()
+
+    class DpAttract(pm._attract_class(_base())):
+        def make_layer(self, it):
+            import dp
+            import pygame
+            w, h = _display_size(_state["main"])
+            # the game asks a full-screen picture for its alpha channel, and dies on one without
+            black = pygame.Surface((w, h), pygame.SRCALPHA, 32)
+            black.fill((0, 0, 0, 255))
+            layers = [dp.FrameLayer(True, black)]
+            path = os.path.join(self.at["dir"], it["file"])
+            if it["kind"] == 2:
+                lines, name = it["lines"], None
+                for name in _text_fonts(self.at["font"]):
+                    f, tops = _font(self, name), _line_tops([name] * len(lines), h)
+                    inks = _font_ink(name)
+                    if tops[0] + inks[0] >= 0 and tops[-1] + inks[1] <= h and all(
+                            f.size(str(t))[0] <= w for t in lines if t):
+                        break
+                for text, y in zip(lines, _line_tops([name] * len(lines), h)):
+                    if text:
+                        t = dp.TextLayer(w // 2, y, _font(self, name), justify="center")
+                        t.set_text(str(text))
+                        layers.append(t)
+            elif it["kind"] == 1:
+                anim = dp.Animation().load(path)
+                top = dp.AnimatedLayer(anim)
+                top.hold = True
+                top.reset_last_frame()          # the constructor leaves it at 0: one frame, then black for good
+                top.set_target_position((w - anim.width) // 2, (h - anim.height) // 2)
+                self.clip = top
+                layers.append(top)
+            else:
+                pic = pygame.image.load(path)
+                pw, ph = pic.get_size()
+                k = min(float(w) / pw, float(h) / ph)
+                size = max(1, int(round(pw * k))), max(1, int(round(ph * k)))
+                if pic.get_bitsize() < 24:                      # smoothscale takes true colour only
+                    pic = pic.convert_alpha() if pygame.display.get_surface() else pic.convert(32)
+                black.blit(pygame.transform.smoothscale(pic, size), ((w - size[0]) // 2, (h - size[1]) // 2))
+            layer = dp.GroupedLayer(w, h, layers)
+            layer.opaque = True
+            return layer
+
+        def clip_over(self):
+            v = self.clip
+            return v is not None and v.frame_pointer >= len(v.animation.frames) - 1
+    return DpAttract(g, at)
 
 
 # ================================================================================================ the runtime
@@ -217,6 +541,10 @@ def make_runtime(game, modes, title, port=""):
                 log("panel failed: %s" % traceback.format_exc())
                 self.layer = None
 
+        def pr_flippers_on(self):
+            """Nothing: the game turns its flippers on itself as a ball starts, and leaves them as they are when a
+            game ends."""
+
         def write_port(self, scored=None):
             try:
                 p = port_report(self.game)
@@ -243,22 +571,53 @@ def _join(main):
         _stock(g, main)
     except Exception:
         log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
+    # as padmodes_proc.join: the levels first, access before any row's save writes back
     pm.load_levels(title, pm.MODE_DIR)              # PAD-2130: handicap and difficulty
+    pm.load_settings(title, modes)                  # PAD-2367: the modes' own rows
+    pm.load_access(title, pm.MODE_DIR)              # PAD-2357: colour-blind inserts and spoken scores
+    pm.load_coop(title)                             # PAD-2357: co-op and teams
+    pm.load_comp(title)                             # PAD-2357: competition
     pm.load_idle(title)                             # PAD-2164: the Inactivity Pauses Timers row, before the runtime
+    pm.load_practice(title)                         # PAD-2357: practice games
+    pm.load_types(title, modes, pm.MODE_DIR)        # PAD-2367: game types and their score tables
+    pm.load_sound_rows()                            # PAD-2358: music modes, the operator's saved rows
+    pm.AT_CLIPS = ("cdmd",)                         # PAD-2358: a clip is one of the game's own kind
+    at = pm.load_attract(title, pm.MODE_DIR)
+    cfg = pm.SND["cfg"]
+    extras = bool(at["items"] or cfg is not None or pm.CLIPS["slots"])
+    pm.ACCESS["volume"] = _voice_volume
+    pm._state["initials"] = _entering_initials
+    try:
+        pm.hook_leds(g)
+    except Exception:
+        log("colour-blind inserts: off, the LEDs would not take it: %s" % traceback.format_exc())
     port = os.environ.get("PADMODES_PORT", "")
     fd = pm.make_feed(pm.MODE_DIR)
-    if not modes and not port and fd is None:
+    page = pm.page_wanted()
+    if not modes and not port and fd is None and not page and not extras:
         _state["rt"] = False
-        log("no custom modes and no port report asked for: the game runs stock")
+        log("no custom modes, no settings and no port report asked for: the game runs stock")
         return
     rt = make_runtime(g, modes, title, port)
     _state["rt"] = rt
     pm._state.update(runtime=rt, made=True)
-    if pm.LEVELS["hc_on"] or pm.LEVELS["df_on"] or pm.IDLE["on"]:   # PAD-2130, PAD-2164: the operator's page
+    if page:                                        # the operator's page
         try:
-            _state["page"] = make_page(g)
+            _state["page"] = pm._state["page"] = make_page(g)      # PAD-2367: the menu closes and arms through it
         except Exception:
             log("settings page: FAIL - %s" % traceback.format_exc())
+    if cfg is not None:
+        log("sounds: %d of the game's sounds have music modes or sound options" % len(SOUNDS))
+        if cfg["shot"] or cfg["attract"]:
+            try:
+                _state["sounds"] = pm._sounds_class(_base())(g)
+            except Exception:
+                log("sounds: shot and attract sounds off: %s" % traceback.format_exc())
+    if at["items"]:
+        try:
+            _state["attract"] = make_attract(g, at)
+        except Exception:
+            log("attract items: off: %s" % traceback.format_exc())
     _hook_game(main, rt)
     main.modes.add(rt)
     log("PadModes joined %s: %d custom mode(s); PadRuntime (dp.mode.Mode, priority %d) beside %d game modes" % (
@@ -287,38 +646,56 @@ def _stock(g, main):
                      entry=(lambda e: getattr(e, "score", None), with_points))
 
 
-def make_page(g):
-    """PAD-2130's settings page over dp's Mode, drawn as a dp layer of the game's own fonts."""
+def dp_lines(mode, title, value, lines):
+    """An opaque layer of the game's own fonts: *title* small, *value* big, then the small *lines*."""
     import dp
+    names = _fonts()
+    big = _pick_font(TITLE_FONT, names, TITLE_FONT)
+    small = _pick_font(TEXT_FONT, names, TEXT_FONT)
+    w, h = _display_size(_state["main"])
+    rows = [(small, title), (big, value)] + [(small, t) for t in lines]
+    layers = []
+    for (f, text), y in zip(rows, _line_tops([f for f, _text in rows], h)):
+        t = dp.TextLayer(w // 2, y, _font(mode, f), justify="center")
+        t.set_text(str(text))
+        layers.append(t)
+    layer = dp.GroupedLayer(w, h, layers)
+    layer.opaque = True                 # the attract screen stays under it, not through it
+    return layer
+
+
+def make_page(g):
+    """The settings page's mode over dp's Mode (its rows, the practice menu, co-op's result), drawn as a dp layer of
+    the game's own fonts."""
     pm = _pm()
 
     class DpPage(pm._page_class(_base())):
-        def draw(self):
-            rows = pm.page_rows()
-            label, values, i, _put = rows[self.row]
-            try:
-                names = _fonts()
-                big = _pick_font(TITLE_FONT, names, TITLE_FONT)
-                small = _pick_font(TEXT_FONT, names, TEXT_FONT)
-                w, h = _display_size(_state["main"])
-                hb, hs = _font_height(big) or 19, _font_height(small) or 10
-                lines = [(small, "%s  (%d of %d)" % (label.upper(), self.row + 1, len(rows)), hs),
-                         (big, str(values[i]), hb),
-                         (small, "LEFT: NEXT   RIGHT: CHANGE", hs), (small, "BOTH: SAVE AND CLOSE", hs)]
-                y = max(0, (h - sum(x[2] + 2 for x in lines)) // 2)
-                layers = []
-                for f, text, fh in lines:
-                    t = dp.TextLayer(w // 2, y, _font(self, f), justify="center")
-                    t.set_text(text)
-                    layers.append(t)
-                    y += fh + 2
-                self.layer = dp.GroupedLayer(w, h, layers)
-                self.layer.opaque = True                 # the attract screen stays under it, not through it
-            except Exception:
-                log("settings page: drawing failed: %s" % traceback.format_exc())
+        # the colour DMD is narrower than a screen: shorter help lines
+        PAGE_HELP = ("LEFT: NEXT   RIGHT: CHANGE", "BOTH: SAVE AND CLOSE")
+        PR_HELP = ("FLIPPERS: CHOOSE", "START: PLAY")
+        ST_HELP = "FLIPPERS: CHOOSE - BOTH: TAKE IT"
 
-        def close(self, why):
-            super(DpPage, self).close(why)
+        def pad_show(self, title, value, lines, look=None, hint=""):
+            self.shows = ""
+            if look and any(pm.place(look, k) for k in ("panel_at", "title_at", "value_at", "timer_at")):    # PAD-2367
+                self.layer = dp_boxes(self, pm.place(look, "panel_at"), [
+                    (title, look.get("font_title"), pm.place(look, "title_at") or (0, 0, 100, 40)),
+                    (value, look.get("font_value"), pm.place(look, "value_at") or (0, 40, 100, 36)),
+                    (hint, look.get("font_timer"), pm.place(look, "timer_at") or (0, 78, 100, 22))])
+                return
+            self.layer = dp_lines(self, title, value, [t for t, _colour in lines] + [x for x in hint.split(" - ") if x])
+
+        def pad_table(self, t, lit):
+            """PAD-2367: a score table, in the game's own fonts and their colours; the new place has a mark."""
+            look, n = pm.st_look(t), float(t["places"])
+            texts = [(pm.st_title(t), look["font_title"], (3, 2, 94, 17))]
+            for i, (total, who) in enumerate(t["rows"]):
+                y, h = 21 + 77 * i / n, 77 / n * 0.92
+                texts += [((">%d." if i == lit else "%d.") % (i + 1), look["font_value"], (2, y, 14, h)),
+                          (who, look["font_value"], (18, y, 26, h)), (pm.commas(total), look["font_value"], (46, y, 52, h))]
+            self.layer = dp_boxes(self, pm.place(look, "panel_at"), texts)
+
+        def pad_clear(self):
             self.layer = None
     return DpPage(g)
 
@@ -351,15 +728,26 @@ def _hook_game(main, rt):
     def back_in():
         if rt not in main.modes:
             main.modes.add(rt)
+        for m in (_state.get("page"), _state.get("sounds"), _state.get("attract")):
+            if m is not None and m not in main.modes:
+                main.modes.add(m)
+
+    def ball_over(tilted=False):
+        """The ball ended, for the runtime and the page (spoken scores)."""
         page = _state.get("page")
-        if page is not None and page not in main.modes:
-            main.modes.add(page)
+        if tilted:
+            rt.evt_tilt()
+        else:
+            rt.evt_ball_ending()
+        if page is not None:
+            page.evt_tilt_ball_ending() if tilted else page.evt_ball_ending()
 
     wrap("reset", after=back_in)                   # boot and every game's end empty the mode queue
     wrap("start_game", before=lambda: (back_in(), rt.evt_game_starting()))
     wrap("ball_starting", after=rt.evt_ball_starting)
-    wrap("ball_ended", before=rt.evt_ball_ending)
+    wrap("ball_ended", before=ball_over)
     wrap("game_ended", before=rt.evt_game_ending)
+    _practice_balls(cls, main)
     t = sys.modules.get("game.modes.tilt")
     tc = getattr(t, "Tilt", None) if t is not None else None
     if tc is not None and hasattr(tc, "tilt"):
@@ -368,7 +756,7 @@ def _hook_game(main, rt):
         def tilt(self, *a, **k):
             r = orig_tilt(self, *a, **k)
             try:
-                rt.evt_tilt()
+                ball_over(True)
             except Exception:
                 log("tilt: %s" % traceback.format_exc())
             return r
@@ -376,6 +764,20 @@ def _hook_game(main, rt):
     else:
         log("the game has no game.modes.tilt.Tilt: a tilt ends the modes at the ball's end only")
     log("the game's start_game, ball_starting, ball_ended, game_ended, reset and tilt are the modes' events")
+
+
+def _practice_balls(cls, main):
+    """A practice game is one ball in every kind of game: the bowling and wizard games answer get_balls_per_game with
+    a number of their own, not balls_per_game."""
+    orig = getattr(cls, "get_balls_per_game", None)
+    if orig is None:
+        return
+
+    def get_balls_per_game(self, *a, **k):
+        if self is main and _pm().pr_plays() is not None and getattr(self, "ball", 0):
+            return self.balls_per_game
+        return orig(self, *a, **k)
+    cls.get_balls_per_game = get_balls_per_game
 
 
 # ================================================================================================ the panel
@@ -410,13 +812,18 @@ def _fonts():
 TITLE_FONT, TEXT_FONT = "19px_clarendon_yellow", "10px_cambriabold_white"
 
 
+_loaded = {}        # font name -> the font we loaded
+
+
 def _font(rt, name):
     """The game's loaded font of that name, else one loaded for us."""
     a = _assets()
     f = getattr(a, "font_" + name, None) if a is not None else None
     if f is None:
+        f = _loaded.get(name)
+    if f is None:
         import dp
-        f = dp.Font(rt, name)
+        f = _loaded[name] = dp.Font(rt, name)
         f.load()
     return f
 
@@ -427,11 +834,112 @@ def _font_height(name):
     return nums[0] if nums else 0
 
 
+_ink = {}           # font name -> (the first row its capitals, digits and commas use, the row after the last)
+
+
+def _font_ink(name):
+    """The rows of a font's cell its capitals, digits and commas are drawn in. The name's px is the letters' size
+    only: 19px_clarendon_yellow draws them in rows 4 to 28 of a 35-row cell. The font is a .cdmd picture, 10 cells
+    wide from the space on, 4 bytes a pixel with the opacity first. asset_file's True asks for the path, not the open file."""
+    if name not in _ink:
+        ink = (0, _font_height(name) or 10)
+        try:
+            import dp
+            import struct
+            with open(dp.Main.asset_file("assets/fonts/%s/%s.cdmd" % (name, name), True), "rb") as f:
+                head = f.read(16)
+                _frames, w, h = struct.unpack("<3I", head[4:16])
+                px, cell = bytearray(f.read(w * h * 4)), w // 10
+            rows = [y for ch in "N0," for y in range(cell)
+                    if max(px[(((ord(ch) - 32) // 10 * cell + y) * w + (ord(ch) - 32) % 10 * cell) * 4:][:cell * 4:4]) > 110]
+            if head[:4] == b"dmd\0" and rows:
+                ink = (min(rows), max(rows) + 1)
+        except Exception as e:
+            log("font %s: its letter rows could not be read (%s), its name's size is used" % (name, e))
+        _ink[name] = ink
+    return _ink[name]
+
+
+def _line_tops(fonts, h, gap=4):
+    """Where to put one line of text per font so the letters stand *gap* rows apart, the block centred in *h*."""
+    inks = [_font_ink(f) for f in fonts]
+    y = max(0, (h - sum(b - a for a, b in inks) - gap * (len(inks) - 1)) // 2)
+    tops = []
+    for a, b in inks:
+        tops.append(y - a)
+        y += b - a + gap
+    return tops
+
+
 def _pick_font(want, names, default):
     for n in (want, default):
         if n and n in names:
             return n
     return names[0] if names else None
+
+
+def _font_for(rt, name, names, text, w, h):
+    """PAD-2367: the game's fonts have fixed sizes, so a placed text gets the tallest one of *name*'s family (its
+    letters and colour) whose letters fit a box *w* by *h*; the smallest when none does."""
+    family = name.split("px_", 1)[-1]
+    face = family.rsplit("_", 1)[0]
+    got = [n for n in names if n.split("px_", 1)[-1] == family] or [name]
+    if len(got) < 2:                              # one size of that colour: the same letters in another
+        got += [n for n in names if n not in got and n.split("px_", 1)[-1].rsplit("_", 1)[0] == face]
+    got.sort(key=lambda n: (_font_ink(n)[1] - _font_ink(n)[0], n != name))
+    best = got[0]
+    for n in got:
+        a, b = _font_ink(n)
+        if b - a <= h and _font(rt, n).size(text)[0] <= w and (_font_ink(best) != (a, b) or n == name):
+            best = n
+    return best
+
+
+def dp_boxes(mode, at, texts):
+    """PAD-2367: an opaque screen of (text, wanted font, box in percent of the panel *at*) texts, each fitted to its box."""
+    import dp
+    names = _fonts()
+    w, h = _display_size(_state["main"])
+    px, py, pw, ph = [a * b / 100.0 for a, b in zip(at or (0, 0, 100, 100), (w, h, w, h))]
+    layers = []
+    for text, want, b in texts:
+        if not text:
+            continue
+        bx, by, bw, bh = px + pw * b[0] / 100.0, py + ph * b[1] / 100.0, pw * b[2] / 100.0, ph * b[3] / 100.0
+        name = _font_for(mode, _pick_font(want, names, TEXT_FONT), names, text, bw, bh)
+        ink = _font_ink(name)
+        t = dp.TextLayer(int(bx + bw / 2), int(by + (bh - (ink[1] - ink[0])) / 2) - ink[0], _font(mode, name), justify="center")
+        t.set_text(str(text))
+        layers.append(t)
+    layer = dp.GroupedLayer(w, h, layers)
+    layer.opaque = True
+    return layer
+
+
+def dp_placed(rt, m, secs, names, big, small, w, h):
+    """PAD-2367: the texts of a mode that places its panel: each in its own box, in percent of the panel. A mode that
+    places only the panel keeps the two lines, in the panel's box."""
+    import dp
+    pm, cfg = _pm(), m["cfg"]
+    at = pm.place(cfg, "panel_at") or (0, 0, 100, 100)
+    px, py, pw, ph = [a * b / 100.0 for a, b in zip(at, (w, h, w, h))]
+    total, left = pm.commas(m["total"]), str(secs) if secs >= 0 else ""
+    texts = [("title", str(m["title"]).upper(), big, (0, 0, 100, 60)), ("value", total, small, (0, 60, 65, 40)),
+             ("timer", left, small, (65, 60, 35, 40))]
+    if not any(pm.place(cfg, k + "_at") for k, _t, _f, _b in texts):
+        texts = [texts[0], ("value", total + (("   " + left) if left else ""), small, (0, 60, 100, 40))]
+    layers = []
+    for k, text, font, default in texts:
+        if not text:
+            continue
+        b = pm.place(cfg, k + "_at") or default
+        bx, by, bw, bh = px + pw * b[0] / 100.0, py + ph * b[1] / 100.0, pw * b[2] / 100.0, ph * b[3] / 100.0
+        name = _font_for(rt, font, names, text, bw, bh)
+        ink = _font_ink(name)
+        t = dp.TextLayer(int(bx + bw / 2), int(by + (bh - (ink[1] - ink[0])) / 2) - ink[0], _font(rt, name), justify="center")
+        t.set_text(text)
+        layers.append(t)
+    return dp.GroupedLayer(w, h, layers)
 
 
 def _display_size(main):
@@ -468,16 +976,20 @@ def dp_panel(rt):
             log("%s: the game has no DMD fonts: no panel" % m["name"])
             return None
         w, h = _display_size(_state["main"])
-        hb, hs = _font_height(big) or 19, _font_height(small) or 10
-        y = max(0, (h - hb - hs - 2) // 2)
+        placed = any(_pm().place(m["cfg"], k) for k in ("panel_at", "title_at", "value_at", "timer_at"))    # PAD-2367
+        y, y2 = _line_tops([big, small], h)
         top = dp.TextLayer(w // 2, y, _font(rt, big), justify="center")
-        low = dp.TextLayer(w // 2, y + hb + 2, _font(rt, small), justify="center")
+        low = dp.TextLayer(w // 2, y2, _font(rt, small), justify="center")
         p = rt.dp_panel = {"file": m["file"], "key": None, "top": top, "low": low,
+                           "placed": (names, big, small, w, h) if placed else None,
                            "layer": dp.GroupedLayer(w, h, [top, low])}
         log("%s: panel on the game's display (%dx%d): fonts %s / %s" % (m["name"], w, h, big, small))
     key = (m["title"], m["total"], secs)
     if key != p["key"]:
         p["key"] = key
+        if p["placed"]:
+            p["layer"] = dp_placed(rt, m, secs, *p["placed"])
+            return p["layer"]
         p["top"].set_text(str(m["title"]).upper())
         p["low"].set_text(_pm().commas(m["total"]) + (("   %d" % secs) if secs >= 0 else ""))
     return p["layer"]

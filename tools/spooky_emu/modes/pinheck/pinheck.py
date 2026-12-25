@@ -12,6 +12,7 @@ UPDATE CODE), and the stock PRG on the card takes the modes out again the same w
 """
 import importlib.util
 import os
+import re
 import struct
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -56,6 +57,8 @@ EVENTS = {"ball_start": 1, "first_ball": 2, "last_ball": 4, "valid_playfield": 8
 KEYS_NOT_HERE = ["font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
                  "panel_color", "start_after", "sound_channel", "music", "picture", "picture_at", "video",
                  "video_at", "video_loop"]
+#: PAD-2367: Domino's and Rob Zombie's display board centres its two lines by itself
+PLACE_KEYS = ["panel_at", "title_at", "value_at", "timer_at"]
 
 
 class Refused(Exception):
@@ -251,8 +254,10 @@ def pack_mode(m, port):
     body += struct.pack("<BB", min(cs, 255), int(mb[0]) if mb else 0)
     body += struct.pack("<BBBB", b["mb_save"], min(times, 6), b["ball_save"], hold_mode)
     body += bytes(c for c, _t in coils) + bytes(min(t, 255) for _c, t in coils)
-    body += struct.pack("<BBH", hold[0], hold[1], min(hold[2], 5000)) + b"\0\0"
-    body += spike2_rules(m, port, fn)
+    body += struct.pack("<BBH", hold[0], hold[1], min(hold[2], 5000))
+    place = places(m)                                   # PAD-2367
+    body += bytes(place[:2])
+    body += spike2_rules(m, port, fn, place)
     assert len(body) == MODE_SIZE, len(body)
     return body
 
@@ -264,7 +269,28 @@ def _rule_lines(m, key):
 PATTERNS = {"": 0, "solid": 1, "blink": 2, "pulse": 3, "chase": 4}
 
 
-def spike2_rules(m, port, fn):
+def places(m):
+    """PAD-2367: panel_at / title_at / value_at / timer_at in the display's 32 x 8 character cells (Jetsons): the
+    title, the total and the timer as line << 5 | middle column, and struct pad_mode's PLACED_ bits."""
+    def box(k):
+        w = [_int(x, -1) for x in _words(m.get(k))]
+        return w if len(w) == 4 and min(w) >= 0 and w[2] and w[3] else None
+
+    def cell(x, y):
+        return min(7, max(0, int(y * 8 / 100.0))) << 5 | min(31, max(0, int(x * 32 / 100.0)))
+    panel, texts = box("panel_at"), [box(k) for k in ("title_at", "value_at", "timer_at")]
+    if not panel and not any(texts):
+        return (0, 0, 0, 0)
+    # the panel's own place: two lines the width of the display
+    px, py, pw, ph = panel or (0, {"top": 0, "bottom": 75}.get((m.get("panel") or "").strip(), 37.5), 100, 25)
+    top = min(6, max(0, int(round((py + ph / 2.0) * 8 / 100.0 - 1))))
+    own = [(px + pw / 2.0, (top + n + 0.5) * 12.5) for n in (0, 1)]
+    at = [(px + pw * (t[0] + t[2] / 2.0) / 100.0, py + ph * (t[1] + t[3] / 2.0) / 100.0) if t else None for t in texts]
+    out = [cell(*(at[n] or own[n])) for n in (0, 1)]
+    return (out[0], out[1], cell(*at[2]) if at[2] else 0, 1 | (2 if at[2] else 0))
+
+
+def spike2_rules(m, port, fn, place=(0, 0, 0, 0)):
     """PAD-1508: the 224 bytes after the PAD-1469 ones (struct pad_mode in padheck.c)."""
     sp = []
     for ln in _rule_lines(m, "shot_points")[:8]:
@@ -286,14 +312,17 @@ def spike2_rules(m, port, fn):
         at.append(struct.pack("<H", min(_int(secs), 0xFFFF)) + snd.encode("ascii").ljust(4, b"\0") + b"\0\0")
     pat = (m.get("lamp_pattern") or "").strip().lower()
     rules = (1 if (m.get("points_ladder") or "").strip() == "rising" else 0) | \
-        (2 if (m.get("start_needs") or "").split()[-1:] == ["ball"] else 0)
+        (2 if (m.get("start_needs") or "").split()[-1:] == ["ball"] else 0) | \
+        (4 if (m.get("multiball_until") or "").strip() == "last_ball" else 0) | \
+        (8 if _words(m.get("multiball")) and (m.get("auto_launch") or "yes").strip().lower() != "no" else 0) | \
+        (16 if (m.get("game_sounds") or "").strip().lower() == "none" else 0)      # PAD-2367
     out = _bits(_words(m.get("end_shots")), port, "end_shots", fn)
     out += struct.pack("<BBBB", rules, min(_int(m.get("sound_shot_every")), 255), min(_int(m.get("start_max")), 255),
                        min(_int(m.get("cooldown")), 255))
     out += struct.pack("<BBBB", PATTERNS.get(pat, 0), m.get("_needs", 0), len(sp), len(also))
-    out += struct.pack("<BB", len(at), m.get("_inside", 0)) + b"\0\0"
+    out += struct.pack("<BB", len(at), m.get("_inside", 0)) + bytes(place[2:])
     out += b"".join(sp).ljust(8 * 12, b"\0") + b"".join(also).ljust(3 * 12, b"\0") + b"".join(at).ljust(8 * 8, b"\0")
-    return out + b"\0" * 8
+    return out + _bits(_words(m.get("start_at")), port, "start_at", fn)      # PAD-2367
 
 
 def title_head(port):
@@ -308,8 +337,12 @@ def title_head(port):
     for _name, (c, ms, hold) in (t.get("coils") or {}).items():
         ok[c] = 1 | (2 if hold else 0)
         own[c] = max(1, min(255, ms // sc))
+    plunge = t.get("plunge")                 # PAD-2367: the launch coil (no coil a mode may name) and its pulse
+    if plunge:
+        own[plunge[0]] = plunge[1]
     return struct.pack("<BB", t.get("lane", 0xFF) if t.get("lane") is not None else 0xFF, sc) + bytes(trough) + \
-        bytes(ok) + bytes(own) + struct.pack("<BBBB", t.get("lamp_max", 8), t.get("balls") or 0, 0, 0)
+        bytes(ok) + bytes(own) + struct.pack("<BBBB", t.get("lamp_max", 8), t.get("balls") or 0, 0,
+                                              plunge[0] if plunge else 0xFF)
 
 
 def pack_data(modes, port, off=False):
@@ -444,6 +477,19 @@ def _coil_number(port, name):
         return -1
 
 
+def watch_places(stem):
+    """PAD-2392: where a build's runtime has what tools/pinheck_emu/blockwatch.py watches a run by."""
+    with open(os.path.join(PREBUILT, "padheck_%s.map" % stem), encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    out = {}
+    for key, name in (("at", "pad_blk_at"), ("layout", "pad_blk_layout")):
+        m = re.search(r"^\s+(0x[0-9a-f]+)\s+%s\s*$" % name, text, re.M)
+        if not m:
+            raise Refused("the runtime of %s cannot be watched" % stem)
+        out[key] = int(m.group(1), 16)
+    return out
+
+
 def blk_numbers(text, port):
     """A mode's .blk text with the game's numbers for the names it uses (bswn, blampn, bcoiln: padblocks.c reads
     them in the order of bsw, blamp, bcoil; -1 a name that is not the game's)."""
@@ -470,7 +516,8 @@ def pack_blocks(modes, port):
         m = modes[i] if i < len(modes) else {}
         if m.get("_blk"):
             offs.append(head + len(texts))
-            texts += blk_numbers(m["_blk"], port).encode("ascii", "replace") + b"\0"
+            blk = "".join(x for x in m["_blk"].splitlines(True) if not x.startswith("bwatch "))     # PAD-2392
+            texts += blk_numbers(blk, port).encode("ascii", "replace") + b"\0"
         else:
             offs.append(0)
         files += (m.get("file") or "").encode("ascii", "replace")[:BLK_FILE - 1].ljust(BLK_FILE, b"\0")
@@ -480,11 +527,17 @@ def pack_blocks(modes, port):
     return out + b"\0" * (-len(out) % 4)
 
 
+def silences(m):
+    """The mode can switch the game's sounds off: game_sounds = none, or a block that does (PAD-2367)."""
+    return (m.get("game_sounds") or "").strip().lower() == "none" or bool(re.search(r"\bhear\b", m.get("_blk") or ""))
+
+
 def build_prg(stock, modes, port, off=False, title=None, sounds=None):
     """The stock PRG with the runtime, the modes and the tick patch: bytes, or Refused.  *title*: title.cfg's keys
     (the handicap and difficulty, PAD-2130); None takes the ones mkspkmodes.check_modes left on the modes.
     *sounds*: sounds.cfg's text (PAD-2134): then every call of the game's link_send goes through the runtime's
-    pad_link_send, which plays the person's sounds in place of the game's."""
+    pad_link_send, which plays the person's sounds in place of the game's. A mode that silences the game's sounds
+    needs those calls too (PAD-2367)."""
     stem = port.get("prg") or ""
     try:
         t = H.check(stock, stem)
@@ -505,7 +558,7 @@ def build_prg(stock, modes, port, off=False, title=None, sounds=None):
     if H.word(stock, t["tick_site"]) != H.jal(t["tick_target"]):
         raise Refused("%s: the tick site %08X is not jal %08X" % (stem, t["tick_site"], t["tick_target"]))
     struct.pack_into("<I", out, t["tick_site"] - H.FLASH, H.jal(head["entry"]))
-    if snd:
+    if snd or any(silences(m) for m in modes):
         if not head.get("link_send"):
             raise Refused("the mode runtime for %s is too old for sounds: build it again (build.sh)" % stem)
         sites = link_sites(stock, t)
@@ -786,5 +839,5 @@ def make_port(stem, card, game, version, defaults=None):
         start_events=list(EVENTS), balls=t.get("balls"),
         sounds=card_sounds(card), voice_lines=0, game_modes=[], fonts=[],
         dmd=list(t["dmd"]), defaults=defaults or {},
-        keys_not_here=list(KEYS_NOT_HERE),
+        keys_not_here=KEYS_NOT_HERE + (PLACE_KEYS if t.get("text_abi") == "amh" else []),
     )

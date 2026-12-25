@@ -181,12 +181,20 @@ def test_a_refused_view_and_a_full_house():
 # ------------------------------------------------------------------------------------------------ the server
 class Hub:
     KEY = "k" * 22
-
     def __init__(self):
         self.pressed, self.watching, self.ticks = [], 0, 0
 
     def key(self):
         return self.KEY
+
+    def phone_on(self):
+        return True
+
+    def league_on(self):
+        return False
+
+    def score_posted(self, address, doc):
+        pass
 
     def state(self):
         return {"title": "Godzilla"}
@@ -451,7 +459,8 @@ def test_the_firewall_note_goes_once_a_phone_is_in(app):
 
 def test_what_each_maker_gets(app):
     for mfr, era, parts in (("stern", None, (True, True, True)), ("stern", "spike3", (True, False, True)),
-                            ("jjp", None, (True, False, False)), ("spooky", None, (True, False, False))):
+                            ("jjp", None, (True, False, False)), ("spooky", None, (True, False, False)),
+                            ("cgc", None, (True, False, False))):
         with app.open(mfr=mfr, era=era) as w:
             _on(w)
             host = _host(w)

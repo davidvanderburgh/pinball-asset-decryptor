@@ -342,6 +342,29 @@ def locate_assets(f, partitions):
     return reader, game_dir, node, sidx_path, sidx_node
 
 
+def card_name(path):
+    """``"Game of Thrones LE (Spike 1) 1.37"`` for a card image or the card in
+    a reader, or ``""`` when no game is found on it.
+
+    A card in a reader has no filename, so the name comes off the card: its
+    game folder (``GOT_LE``) and the version in its validation list's name
+    (``/spk/index/GOT_LE-1_37.sidx``).  Directory reads only.
+    """
+    from .formats import open_card, spike1_folder_title, spike1_linux_partitions
+    try:
+        with open_card(path) as f:
+            _r, game_dir, _n, sidx_path, _sn = locate_assets(
+                f, spike1_linux_partitions(path))
+    except (Spike1Error, OSError, ValueError):
+        return ""
+    title = spike1_folder_title(game_dir)
+    stem = os.path.splitext(os.path.basename(sidx_path or ""))[0]
+    version = stem.rpartition("-")[2] if "-" in stem else ""
+    if version[:1].isdigit():
+        title += " " + version.replace("_", ".")
+    return title
+
+
 # --------------------------------------------------------------------------
 # WAV naming / parsing
 # --------------------------------------------------------------------------
@@ -571,7 +594,8 @@ def extract_text(reader, game_dir, output_dir, log=None):
             log("No game program found next to image.bin; no display text "
                 "extracted.", "warning")
             return 0
-        rows = spike1_text.scan(reader.read_file_bytes(node))
+        raw = reader.read_file_bytes(node)
+        rows = spike1_text.scan(raw)
     except Exception as e:                          # noqa: BLE001
         log("Couldn't read the game program's display text (%s); text "
             "skipped." % e, "warning")
@@ -593,6 +617,8 @@ def extract_text(reader, game_dir, output_dir, log=None):
         log("Couldn't write text/strings.tsv (%s); text skipped." % e,
             "warning")
         return 0
+    from . import line_groups
+    line_groups.keep(raw, output_dir, log)
     # Spike 1 has no mode scenes to read: mark the manifest read so the Text
     # tab doesn't go looking for a Spike 2 card behind it
     _program_modes_read(output_dir, era="spike1")
@@ -657,11 +683,13 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
     import mmap
     import shutil
 
+    from .formats import open_card
+
     log = log or (lambda *a, **k: None)
     check = cancel or (lambda: False)
     feed = feed or NO_FEED
 
-    f = open_disk() if open_disk else open(_lp(image_path), "rb")
+    f = open_disk() if open_disk else open_card(image_path)
     tmp_dir = None
     try:
         reader, game_dir, image_node, _sp, _sn = locate_assets(f, partitions)
@@ -1479,7 +1507,7 @@ def revert_assets(source_path, assets_dir, rels, log=None, progress=None,
     (``images/...`` / ``animations/...``, PAD-870) likewise.  Returns
     ``(reverted, failed)`` rel lists.
     """
-    from .formats import spike1_linux_partitions
+    from .formats import open_card, spike1_linux_partitions
 
     log = log or (lambda *a, **k: None)
     check = cancel or (lambda: False)
@@ -1487,7 +1515,7 @@ def revert_assets(source_path, assets_dir, rels, log=None, progress=None,
     if not parts:
         raise Spike1Error("no ext partitions found in the source card image")
     reverted, failed = [], []
-    with open(_lp(source_path), "rb") as disk:
+    with open_card(source_path) as disk:
         reader, game_dir, image_node, _sp, _sn = locate_assets(disk, parts)
         imap = _FileMap(reader, image_node)
         pics = [r for r in rels

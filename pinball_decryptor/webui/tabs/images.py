@@ -27,6 +27,7 @@ import time
 
 from .. import compat, look_switches, see_in_game
 from ..colour_save import ColourSaveMixin
+from ..shellx_common import open_dialog, reveal_menu_label as picked_menu_label, reveal_picked
 from ..sharpen_ui import SharpenMixin
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import LiveExtractMixin
@@ -573,7 +574,9 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
 
     def _pex_available(self):
         """"Find in Partition Explorer" needs the Partition Explorer tab
-        (Stern Spike 2) and its service's find_in_partition."""
+        and a maker whose files core.card_paths can place on the image."""
+        if self.mfr is None or not self.mfr.finds_partition_files():
+            return False
         if not self.window.tab_visible("Partition Explorer"):
             return False
         return self._pex_jump() is not None
@@ -3716,6 +3719,9 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             items.append({"label": "Open replacement in default app",
                           "act": "open_rep"})
         items.append({"label": reveal_menu_label(), "act": "reveal"})
+        if self._assignments.get(iid):                    # PAD-2430: the picked file, not the game's own
+            items.append({"label": picked_menu_label("replacement"), "act": "show_rep"})
+            items.append({"label": "File locations…", "act": "locations"})
         if self._pex_available():
             items.append({"label": "Find in Partition Explorer",
                           "act": "pex"})
@@ -3752,6 +3758,11 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             slot = self._by_rel.get(iid)
             if slot is not None:
                 self._reveal_in_file_manager(slot.abs_path)
+            return True
+        if action == "show_rep":
+            return reveal_picked(self.ctx, self._assignments.get(iid))
+        if action == "locations":
+            open_dialog(self.ctx, "project_files", slot=iid)
             return True
         if action in ("open_orig", "open_rep"):
             path = self._open_target(iid, action[5:])

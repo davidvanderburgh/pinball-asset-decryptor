@@ -253,7 +253,7 @@ class ThemesService(TabService):
         project = self._project()
         if not project:
             self.publish()
-            return {"ok": False, "why": "Open a Stern Spike 2 project first."}
+            return {"ok": False, "why": "Open a Stern Spike 2 or Spike 3 project first."}
         try:
             got = fn(project, *args)
         except SV.SceneVariantError as e:
@@ -354,8 +354,8 @@ class ThemesService(TabService):
         self.publish()
 
     def on_manufacturer(self, mfr):
-        # the Video tab's "Video looks" button is for a Stern project only (the themes are Spike 2's)
-        # parity: themes are Stern Spike 2 scene variants
+        # the Video tab's "Video looks" button is for a Stern project only
+        # parity: themes are kept in Stern's scene files, Spike 2 and Spike 3
         self.set(stern=getattr(mfr, "key", "") == "stern" and not getattr(getattr(mfr, "capabilities", None),
                                                                            "dmd_shades", False))
         self.publish()

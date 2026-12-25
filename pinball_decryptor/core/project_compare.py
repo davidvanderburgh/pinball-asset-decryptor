@@ -32,11 +32,17 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import mod_transfer as MT
 from . import staged_originals
+from .project_layout import STERN
 
 #: what a comparison can take in, in the order the window lists them: ``(key, label, ready)``
-KINDS = (("pictures", "Pictures", True), ("scenes", "Scenes", True), ("themes", "Themes", True), ("text", "Text", False),
-         ("video", "Videos", False), ("audio", "Audio and music modes", False),
-         ("service", "Service menu", False), ("modes", "Modes", False))
+KINDS = (("pictures", "Pictures", True), ("scenes", "Scenes", True), ("themes", "Themes", True), ("text", "Text", True),
+         ("video", "Videos", True), ("audio", "Audio and music modes", True),
+         ("service", "Service menu and options", True), ("modes", "Modes", True))
+
+#: the parts only a Stern project holds.
+#: parity: only Stern's Extract writes the scene lists these read; the Godot and Unity games keep scenes
+#: in formats of their own, and the other makers' modes are kept per game in the app, not per project
+STERN_KINDS = ("scenes", "themes", "modes")
 
 #: who made a difference -> the words for it
 WHO = {"here": "Project A", "there": "Project B", "both": "Both projects",
@@ -68,24 +74,27 @@ class Cancelled(Exception):
 class Side:
     """One project folder as a comparison reads it.  *as_extracted*: as it came off its card,
     whatever was edited in it since (a stock project is a reference, not a mod).  *folder* can be the
-    project as one of its themes shows it (``scene_edit.ThemeDir``); *trees* its scenes, read already."""
+    project as one of its themes shows it (``scene_edit.ThemeDir``); *trees* its scenes, read already;
+    *maker* whose project it is, where nothing in the folder says."""
 
-    def __init__(self, folder, as_extracted=False, trees=None):
+    def __init__(self, folder, as_extracted=False, trees=None, maker=""):
         from ..plugins.stern import scene_edit, scene_render
+        from .project_layout import Layout
         self.folder = scene_edit.theme_dir(os.path.normpath(folder), getattr(folder, "theme", 1))
         self.as_extracted = as_extracted
+        self.layout = Layout(self.folder, maker)
         self.trees = scene_edit.trees_of(self.folder) if trees is None else trees
         self.edits = {} if as_extracted else scene_edit.load_shown(self.folder)
         self.sizes = scene_render.picture_sizes(self.folder)
         if as_extracted:
             self.picks = {}
-            for rel in staged_originals.snapshot_rels(self.folder):
-                rel = rel.replace("\\", "/")
-                if rel.startswith("images/"):
-                    self.picks[rel[7:]] = {"path": staged_originals.snapshot_path(self.folder, rel),
-                                           "keep": True}
+            mine = None if self.layout.listed else set(self.layout.files("image"))
+            for key in staged_originals.snapshot_rels(self.folder):
+                rel = self.layout.rel(key.replace("\\", "/"))
+                if rel is not None and (mine is None or rel in mine):
+                    self.picks[rel] = {"path": staged_originals.snapshot_path(self.folder, key), "keep": True}
         else:
-            self.picks = scene_render.pending_pictures(self.folder) or {}
+            self.picks = scene_render.pending_pictures(self.folder, prefix=self.layout.prefix) or {}
         self._man, self._size, self._ink, self._fonts, self._line_fonts = {}, {}, {}, None, None
         self._texts = None
 
@@ -99,7 +108,7 @@ class Side:
     # -- pictures
     def file(self, rel):
         p = self.picks.get(rel) or {}
-        return p.get("path") or os.path.join(self.folder, "images", *rel.split("/"))
+        return p.get("path") or self.layout.path(rel)
 
     def raw(self, rel):
         """Whether the card's own file is what shows: no pick and no colour on it."""
@@ -108,18 +117,45 @@ class Side:
 
     def image(self, rel):
         """The picture as the card shows it: the pick, its size and its colour profile."""
+        if not self.layout.listed:
+            return self._plain_image(rel)
         from ..plugins.stern import scene_render
         return scene_render._picture(self.folder, rel, {}, self.picks, self.sizes)
 
+    def _plain_image(self, rel):
+        """:meth:`image` where a game reads its pictures as ordinary files."""
+        from PIL import Image
+
+        from .image import open_picture
+        p = self.picks.get(rel) or {}
+        try:
+            with open_picture(self.file(rel)) as im:
+                img = im.convert("RGBA")
+        except Exception:                                # noqa: BLE001
+            return None
+        if p.get("colour") is not None:
+            img = p["colour"].apply_image(img).convert("RGBA")
+        want = self.place_size(rel) if p.get("path") and not p.get("keep") else None
+        if want and tuple(img.size) != tuple(want):
+            img = img.resize(tuple(want), Image.LANCZOS)
+        return Image.frombytes("RGBA", img.size, img.convert("RGBa").tobytes())     # as _on_gray takes them
+
     def size(self, rel):
         if rel not in self._size:
-            try:
-                from PIL import Image
-                with Image.open(self.file(rel)) as im:
-                    self._size[rel] = tuple(im.size)
-            except Exception:                            # noqa: BLE001
-                self._size[rel] = None
+            self._size[rel] = self._measure(self.file(rel))
         return self._size[rel]
+
+    def _measure(self, path):
+        from .image import open_picture
+        try:
+            with open_picture(path) as im:
+                return tuple(im.size)
+        except Exception:                                # noqa: BLE001
+            return None
+
+    def place_size(self, rel):
+        """The size a build fits a replacement of picture *rel* to."""
+        return self.sizes.get(rel) if self.layout.listed else self._measure(self.layout.path(rel))
 
     def ink(self, font, art):
         """The color the letters of *font* have on the whole, (red, green, blue), in a line drawn with *art* (its
@@ -235,9 +271,31 @@ def _edits_to_draw(folder, card, man, ops):
 
 # ------------------------------------------------------------------ which folders
 def _title(folder):
-    from ..plugins.stern.mode_project import title_family
-    g = MT._game_folder(folder)
-    return title_family(g) if g else None
+    from .project_layout import Layout
+    return Layout(folder).title()
+
+
+def game_of(folder):
+    """The game a project is of, its model too where the maker's files say which (Stern's)."""
+    from .project_layout import Layout
+    layout = Layout(folder)
+    return MT._game_folder(folder) if layout.listed else layout.title()
+
+
+def _refuse_other_games(a, b):
+    """Raises when the layouts *a* and *b* are of two games."""
+    from . import project_layout as PL
+    if a.maker != b.maker:
+        raise CompareError("These are two different games: one is a %s project and the other a %s project. Only "
+                           "projects of the same game can be compared." % (PL.maker_name(a.maker), PL.maker_name(b.maker)))
+    x, y = a.title(), b.title()
+    if x and y:
+        if x != y:
+            raise CompareError("These are two different games (%s and %s). Only projects of the same "
+                               "game can be compared." % (x.replace("_", " "), y.replace("_", " ")))
+    elif not a.listed and not (a.pack or b.pack) and PL.shared(a, b) < PL.SHARED_LEAST:
+        raise CompareError("These look like two different games: they have almost no files in common. Only "
+                           "projects of the same game can be compared.")
 
 
 def check(here, there):
@@ -245,30 +303,33 @@ def check(here, there):
     for f in (here, there):
         if not f or not os.path.isdir(f):
             raise CompareError("This folder is not there:\n%s" % (f or "(none picked)"))
-        if not os.path.isdir(os.path.join(f, "images")):
-            raise CompareError("This folder has no extracted pictures. Pick a project folder "
-                               "made by Extract.\n%s" % f)
     if os.path.normcase(os.path.realpath(here)) == os.path.normcase(os.path.realpath(there)):
         raise CompareError("Both are the same folder. Pick another project to compare with.")
-    a, b = _title(here), _title(there)
-    if a and b and a != b:
-        raise CompareError("These are two different games (%s and %s). Only projects of the same "
-                           "game can be compared." % (a.replace("_", " "), b.replace("_", " ")))
+    from .project_layout import of_pair
+    pair = of_pair(here, there)
+    for p in pair:
+        if not p.comparable():
+            raise CompareError("PAD found nothing to compare in this folder. Pick a project folder "
+                               "made by Extract.\n%s" % p.folder)
+    _refuse_other_games(*pair)
+    return pair
 
 
 def version_of(folder):
     """The game version a project was extracted from (``"1.16.0"``), or ``""``."""
     from .extract_source import read_extract_source
+    from .project_layout import Layout
     try:
-        return str((read_extract_source(folder) or {}).get("card_version") or "")
+        ver = str((read_extract_source(folder) or {}).get("card_version") or "")
     except Exception:                                    # noqa: BLE001
-        return ""
+        ver = ""
+    return ver or Layout(folder).version()
 
 
 def same_game(a, b):
     """Whether two projects are of the same model and game version, so one reference does for both."""
     ver = version_of(a)
-    return bool(ver) and ver == version_of(b) and MT._game_folder(a) == MT._game_folder(b)
+    return bool(ver) and ver == version_of(b) and game_of(a) == game_of(b)
 
 
 def reference_note(ref, here, there, side):
@@ -289,7 +350,7 @@ def reference_note(ref, here, there, side):
     a, b = version_of(ref), version_of(own)
     if a and b and a != b:
         return "This reference is game version %s, but project (%s) is %s." % (a, side, b)
-    a, b = MT._game_folder(ref), MT._game_folder(own)
+    a, b = game_of(ref), game_of(own)
     if a and b and a != b:
         return "This reference is for another model of the game (%s), but project (%s) is %s." % (a, side, b)
     return ""
@@ -299,7 +360,7 @@ def find_stock(folder, candidates):
     """The first of *candidates* extracted from the maker's own card of the game and version
     *folder* is of, or ``""``."""
     from .extract_source import read_extract_source
-    want = (MT._game_folder(folder), version_of(folder))
+    want = (game_of(folder), version_of(folder))
     if not all(want):
         return ""
     for c in candidates:
@@ -307,7 +368,7 @@ def find_stock(folder, candidates):
             src = read_extract_source(c) or {}
             if (((src.get("stock") or {}).get("status")) == "official"
                     and str(src.get("card_version") or "") == want[1]
-                    and MT._game_folder(c) == want[0]):
+                    and game_of(c) == want[0]):
                 return c
         except Exception:                                # noqa: BLE001
             continue
@@ -391,6 +452,8 @@ def _drawers(side):
 
 def _pairs(sa, sb, to_there):
     """``{picture of sa: [picture of sb, ...]}``, letters included."""
+    if not sa.layout.listed:                             # no list of where the game keeps it: the same file
+        return {rel: [rel] for rel in _loose(sa) & _loose(sb)}
     remap, claimed = MT._image_rel_remap(sa.folder, sb.folder, to_there)
     out = {s[7:]: [t[7:] for t in ts] for s, ts in remap.items() if s.startswith("images/")}
     at_a, _ = _drawers(sa)
@@ -401,7 +464,7 @@ def _pairs(sa, sb, to_there):
         other = at_b.get((to_there(key[0]),) + key[1:])
         if other:
             out.setdefault(rel, []).append(other)
-    here, there = _loose(sa.folder), _loose(sb.folder)
+    here, there = _loose(sa), _loose(sb)
     for rel in here:
         if rel not in out and "images/" + rel not in claimed:
             t = to_there(rel)
@@ -443,10 +506,12 @@ def _font_letters(folder):
     return out
 
 
-def _loose(folder):
-    """Every picture file under ``images/`` (rel), letters aside."""
+def _loose(side):
+    """Every picture file of a project (rel), letters aside: on Stern those under ``images/``."""
     from .image import REPLACEMENT_EXTS
-    root = os.path.join(folder, "images")
+    if not side.layout.listed:
+        return set(side.layout.files("image"))
+    root = os.path.join(side.folder, "images")
     out = set()
     for d, dirs, files in os.walk(root):
         dirs[:] = [x for x in dirs if x != "glyphs" and not x.startswith(".")]
@@ -525,10 +590,10 @@ class _Meter:
         return out
 
 
-def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
+def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None, only=None):
     """``{"rows": [...], "same": n, "unread": n}``.  A row is ``{"id", "a", "b", "name", "what",
     "who", "far", "size_a", "size_b", "scenes"}`` (*a* / *b* None: only in the other), a font's
-    ``"letters": [(a, b), ...]`` too."""
+    ``"letters": [(a, b), ...]`` too.  *only*: the pictures of *sb* to look at (a pack has no others)."""
     meter = meter or _Meter(None, None)
     label_of = label_of or _short
     to_there = MT._model_remap(sa.folder, sb.folder)
@@ -537,7 +602,7 @@ def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
     sheets_a, sheets_b = _letter_sheets(sa.folder), _letter_sheets(sb.folder)
     _at, used = _drawers(sa)
     _at, used_b = _drawers(sb)
-    jobs = [(a, b) for a, bs in pairs.items() if a not in sheets_a for b in bs]
+    jobs = [(a, b) for a, bs in pairs.items() if a not in sheets_a for b in bs if only is None or b in only]
     got = dict(zip(jobs, meter.map(lambda j: _apart(sa, j[0], sb, j[1]), jobs, "Comparing pictures")))
     off = {j: r for j, r in got.items() if r and r[0]}
 
@@ -576,7 +641,8 @@ def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
     for side, ref, exact, seen, sheets, by, key, own in (
             (sa, ref_a, exact_a, pairs, sheets_a, used, "a", "here"),
             (sb, ref_b, exact_b, paired_b, sheets_b, used_b, "b", "there")):
-        alone = sorted(_loose(side.folder) - set(seen) - sheets)
+        alone = sorted(_loose(side) - set(seen) - sheets) if only is None else sorted(
+            only - set(seen)) if key == "b" else []
         stock = _pairs(side, ref, MT._model_remap(side.folder, ref.folder)) if ref and alone else {}
         for rel in alone:
             who = "" if ref is None else "game" if stock.get(rel) else own if exact else ""
@@ -963,16 +1029,16 @@ def scene_apart(sa, a, sb, b, inks=False):
     return out
 
 
-def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
+def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None, only=None):
     """``{"rows": [...], "same": n}``: a row is a scene, ``{"id", "a", "b", "name", "who",
-    "details": [{"part", "key", "text", "who", "n": parts alike}, ...]}``."""
+    "details": [{"part", "key", "text", "who", "n": parts alike}, ...]}``.  *only*: the scenes of *sb* to look at."""
     meter = meter or _Meter(None, None)
     label_of = label_of or _short
     to_there = MT._model_remap(sa.folder, sb.folder)
     (ref_a, exact_a), (ref_b, exact_b) = _refs(ref_a, ref_b)
     rows, same = [], 0
     seen = set()
-    cards = [c for c, m in sa.trees.items() if isinstance(m, dict) and m.get("root")]
+    cards = [c for c, m in sa.trees.items() if isinstance(m, dict) and m.get("root") and (only is None or to_there(c) in only)]
 
     def unlike_stock(side, ref, card):
         if ref is None:
@@ -1016,7 +1082,7 @@ def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
         rows.append({"a": card, "b": other, "name": label_of(card), "details": details,
                      "who": _whos(whos)})
     for card, m in sb.trees.items():
-        if card not in seen and isinstance(m, dict) and m.get("root"):
+        if card not in seen and isinstance(m, dict) and m.get("root") and (only is None or card in only):
             rows.append({"a": None, "b": card, "name": label_of(card), "who": "", "details": [
                 {"part": "The scene", "key": "only", "text": "Only in B", "who": "", "n": 1}]})
     rows.sort(key=lambda r: (-len(r["details"]), r["name"]))
@@ -1103,12 +1169,12 @@ def _same_layout(a, b):
     return float((np.abs(x - y) > FAR_OFF).mean()) <= 0.02
 
 
-def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
+def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None, only=None):
     """``{"rows": [...], "same": n, "twins": {theme of B: theme of A or 0}}``.  A row is one thing a theme
     shows in its own way: ``{"id", "a", "b", "kind": "scene" | "font" | "look" | "clip" | "music" | "whole",
     "n": the theme in B (0: only in A), "m": in A (0: none, and it is compared with theme 1), "theme": its
     name, "name", "details", "sheets": a font's pictures in A, "say": [in A, in B] in words, "no": why it cannot be merged}``.
-    *side_of* ``("a" | "b", theme) -> Side``."""
+    *side_of* ``("a" | "b", theme) -> Side``.  *only*: the ``(theme, kind, name)`` of *sb* to look at."""
     from ..plugins.stern import scene_variants as SV
     meter = meter or _Meter(None, None)
     label_of = label_of or _short
@@ -1124,6 +1190,9 @@ def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
             sheets["scene_textures/%s.png" % _font_of(x)] = "scene_textures/%s.png" % _font_of(ys[0])
     rows, same = [], 0
 
+    def wanted(n, kind, b):
+        return only is None or (n, kind, b) in only
+
     def add(n, m, kind, key, name, text="", details=None, say=None, no=""):
         rows.append({"a": key[0], "b": key[1], "kind": kind, "n": n, "m": m, "who": "", "name": name, "no": no,
                      "theme": names_b[n - 1] if n else names_a[m - 1], "say": say,
@@ -1134,7 +1203,7 @@ def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
         if n > 1:
             ta, tb = side_of("a", m or 1), side_of("b", n)
             theirs, mine = own_cards(sb, n), own_cards(sa, m) if m else set()
-            todo = [(cards[c], c) for c in sb.trees if c in cards and (c in theirs or cards[c] in mine)]
+            todo = [(cards[c], c) for c in sb.trees if c in cards and (c in theirs or cards[c] in mine) and wanted(n, "scene", c)]
             for i, (a, b) in enumerate(todo):
                 meter.step(i, len(todo), "Comparing theme %s: %d of %d" % (names_b[n - 1], i, len(todo)))
                 off = scene_apart(ta, a, tb, b, inks=True) or {}
@@ -1154,7 +1223,7 @@ def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
             own = {r[7:] for r in _theme_rels(there, n)} | ({r[7:] for r in _theme_rels(here, m)} if m else set())
             fonts = {}
             for x, y in sorted(sheets.items()):
-                if x not in own and y not in own:
+                if x not in own and y not in own or not wanted(n, "font", y):
                     continue
                 off = _apart(ta, x, tb, y)
                 if off is not None and not off[0]:
@@ -1171,6 +1240,8 @@ def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
                 rows[-1]["sheets"] = fit
             clips_a, clips_b = SV.set_clips(here, m) if m else {}, SV.set_clips(there, n)
             for rel in sorted(set(clips_a) | set(clips_b)):
+                if not wanted(n, "clip", rel):
+                    continue
                 x, y = clips_a.get(rel), clips_b.get(rel)
                 if x and y and _same_file(x, y):
                     same += 1
@@ -1181,21 +1252,21 @@ def compare_themes(sa, sb, side_of, label_of=None, meter=None, twins=None):
                     no="" if not y or os.path.isfile(y) and os.path.isfile(os.path.join(here, *rel.split("/"))) else
                     "Its file is missing: %s" % y if not os.path.isfile(y) else "Project A has no such video.")
         look_a, look_b = _look(here, m), _look(there, n)
-        if look_a[0] != look_b[0]:
+        if look_a[0] != look_b[0] and wanted(n, "look", "look"):
             add(n, m, "look", ("look", "look"), "Video look", "Another color profile over the videos",
                 say=["Off" if p is None else name or "Its own color profile" for p, name in (look_a, look_b)])
         play_a, play_b = _music(here, m), _music(there, n)
-        if play_a.lower() != play_b.lower():
+        if play_a.lower() != play_b.lower() and wanted(n, "music", "music"):
             have = [x.strip().lower() for x in SV.music_modes(here)]
             add(n, m, "music", ("music", "music"), "Music mode", "Plays another music mode",
                 say=[x or "None of its own" for x in (play_a, play_b)],
                 no="" if not play_b or play_b.lower() in have else
                 "Project A has no music mode called %s. Make it first, then compare again." % play_b)
-        if n > 1 and not m and len(rows) == first:
+        if n > 1 and not m and len(rows) == first and wanted(n, "whole", "theme"):
             add(n, 0, "whole", ("theme", "theme"), "The theme itself", "Only in B. It looks like theme 1 of Project A.",
                 say=["Not in this project", names_b[n - 1]])
     for m in range(2, len(names_a) + 1):
-        if m not in twins.values():
+        if m not in twins.values() and only is None:
             add(0, m, "whole", ("theme", None), "The theme itself", "Only in A",
                 say=[names_a[m - 1], "Not in this project"])
     for i, r in enumerate(rows):
@@ -1215,32 +1286,54 @@ class Comparison:
     """The result, which can still draw what its rows are about."""
 
     def __init__(self, here, there, stock_here="", stock_there="", kinds=("pictures", "scenes", "themes"), label_of=None,
-                 progress=None, cancel=None):
-        check(here, there)
+                 progress=None, cancel=None, fits=None):
+        from . import project_pack, project_parts
+        maker = check(here, there)[0].maker
         for f in (stock_here, stock_there):
             if f:
                 check_stock(f, here)
         meter = _Meter(progress, cancel)
         meter.step(0, 1, "Reading the projects")
-        self.kinds = [k for k, _l, ready in KINDS if ready and k in kinds]
+        # an opened pack holds only what it was made of
+        self.only = project_pack.only_of(there)
+        self.kinds = [k for k, _l, ready in KINDS if ready and k in kinds and (self.only is None or self.only.get(k))
+                      and (maker == STERN or k not in STERN_KINDS)]
         if not self.kinds:
             raise CompareError("Tick at least one thing to compare.")
-        self.a, self.b = Side(here), Side(there)
+        self.a, self.b = Side(here, maker=maker), Side(there, maker=maker)
         self.versions = (version_of(here), version_of(there))
         # one stock project does for both when the two are of the same version and model
         if same_game(here, there):
             stock_here, stock_there = stock_here or stock_there, stock_there or stock_here
         self.stock = (stock_here, stock_there)
-        ref_a = Side(stock_here, True) if stock_here else None
-        ref_b = (ref_a if stock_there == stock_here else Side(stock_there, True)) if stock_there else None
+        ref_a = Side(stock_here, True, maker=maker) if stock_here else None
+        ref_b = (ref_a if stock_there == stock_here else Side(stock_there, True, maker=maker)) if stock_there else None
         self.pictures = self.scenes = self.themes = None
-        self.label_of, self._sides = label_of, {}
+        self.label_of, self._sides, self.fits, self.more = label_of, {}, fits, {}
         if "pictures" in self.kinds:
-            self.pictures = compare_pictures(self.a, self.b, ref_a, ref_b, label_of, meter)
+            self.pictures = compare_pictures(self.a, self.b, ref_a, ref_b, label_of, meter, self.only_in("pictures"))
         if "scenes" in self.kinds:
-            self.scenes = compare_scenes(self.a, self.b, ref_a, ref_b, label_of, meter)
+            self.scenes = compare_scenes(self.a, self.b, ref_a, ref_b, label_of, meter, self.only_in("scenes"))
         if "themes" in self.kinds:
-            self.themes = compare_themes(self.a, self.b, self.side_of, label_of, meter)
+            self.themes = compare_themes(self.a, self.b, self.side_of, label_of, meter, only=self.only_in("themes"))
+        self.more = self.other_parts([k for k in self.kinds if k in project_parts.KEYS], meter)
+
+    def other_parts(self, kinds, meter):
+        """The parts of :mod:`.project_parts` among *kinds*, compared: ``{part: result}``."""
+        from . import project_parts
+        if not kinds:
+            return {}
+        pair = project_parts.Pair(self.a.folder, self.b.folder, *self.stock, maker=self.a.layout.maker)
+        return {k: project_parts.compare(k, pair, meter, self.only_in(k), self.label_of, self.fits) for k in kinds}
+
+    def only_in(self, part):
+        """What of *part* the pack (B) holds, None for a whole project."""
+        return None if self.only is None else self.only.get(part) or set()
+
+    def results(self):
+        """``[(part, its title, its result)]`` of what was compared."""
+        got = {"pictures": self.pictures, "scenes": self.scenes, "themes": self.themes, **self.more}
+        return [(k, label, got[k]) for k, label, _r in KINDS if got.get(k)]
 
     def side_of(self, side, n):
         """The project *side* (``"a"`` / ``"b"``) as its theme *n* shows it."""
@@ -1249,12 +1342,13 @@ class Comparison:
             return one
         if (side, n) not in self._sides:
             from ..plugins.stern import scene_edit
-            self._sides[side, n] = Side(scene_edit.theme_dir(one.folder, n), trees=one.trees)
+            self._sides[side, n] = Side(scene_edit.theme_dir(one.folder, n), trees=one.trees,
+                                          maker=one.layout.maker)
         return self._sides[side, n]
 
     def row(self, rid):
-        for part in (self.pictures, self.scenes, self.themes):
-            for r in (part or {}).get("rows", ()):
+        for _key, _title, part in self.results():
+            for r in part["rows"]:
                 if r["id"] == rid:
                     return r
         return None
@@ -1264,7 +1358,7 @@ class Comparison:
         bigger than *w* x *h*, or None when that project has none."""
         r = self.row(rid)
         s = self.a if side == "a" else self.b
-        if r is None or not r.get(side):
+        if r is None or not r.get(side) or r["id"][:1] not in "pst":
             return None
         if rid.startswith("t"):
             s = self.side_of(side, (r["m"] if side == "a" else r["n"]) or 1)
@@ -1279,12 +1373,16 @@ class Comparison:
 
 
 def check_stock(folder, here):
-    if not os.path.isdir(os.path.join(folder, "images")):
-        raise CompareError("The reference folder has no extracted pictures. Pick a project folder made by "
+    from . import project_layout as PL
+    ref, own = PL.of_pair(folder, here)
+    if not ref.comparable():
+        raise CompareError("PAD found nothing to compare in the reference folder. Pick a project folder made by "
                            "Extract, or leave it empty.\n%s" % folder)
-    a, b = _title(folder), _title(here)
+    a, b = ref.title(), own.title()
     if a and b and a != b:
         raise CompareError("The reference is of another game (%s).\n%s" % (a.replace("_", " "), folder))
+    if ref.maker != own.maker or (not own.listed and not (a and b) and PL.shared(ref, own) < PL.SHARED_LEAST):
+        raise CompareError("The reference is of another game.\n%s" % folder)
 
 
 def _on_gray(img, w, h):
@@ -1314,6 +1412,9 @@ def _letters(side, rels, cell=48, across=8, most=48):
         sheet.paste(img, ((i % across) * cell + (cell - img.width) // 2, (i // across) * cell + (cell - img.height) // 2))
     return sheet
 
+
+#: said of the entries of a part that no entry of the other project could be paired with
+LONE = "%d could not be matched between the two projects, and are not in the list."
 
 #: a picture row's ``what`` -> its words
 WHAT = {"picture": "Another picture", "colors": "Other colors", "only_a": "Only in A",
@@ -1354,8 +1455,7 @@ def write_report(cmp, path, ids=None, progress=None, cancel=None):
     for word, side, ver in (("Project A", cmp.a, cmp.versions[0]), ("Project B", cmp.b, cmp.versions[1])):
         out.append("<tr><th>%s</th><td>%s%s</td></tr>" % (word, esc(side.name), " (game version %s)" % esc(ver) if ver else ""))
     out.append("</table>")
-    parts = [(k, title, p) for k, title, p in (("pictures", "Pictures", cmp.pictures), ("scenes", "Scenes", cmp.scenes),
-                                               ("themes", "Themes", cmp.themes)) if p]
+    parts = cmp.results()
     rows = {k: [r for r in p["rows"] if ids is None or r["id"] in ids] for k, _t, p in parts}
     total = sum(len(v) for v in rows.values())
     done = 0
@@ -1365,6 +1465,8 @@ def write_report(cmp, path, ids=None, progress=None, cancel=None):
             out.append("<p>This report lists %d of them.</p>" % len(rows[key]))
         if part.get("unread"):
             out.append("<p>%d could not be read.</p>" % part["unread"])
+        if part.get("lone"):
+            out.append("<p>%s</p>" % LONE % part["lone"])
         for r in rows[key]:
             meter.step(done, total, "Writing the report: %d of %d" % (done, total))
             done += 1

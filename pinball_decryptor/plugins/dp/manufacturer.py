@@ -1,8 +1,9 @@
 """Dutch Pinball manufacturer plugin (The Big Lebowski + Alice in Wonderland)."""
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
-from .formats import detect_game
+                              PartitionImages, Prerequisite)
+from ...core.usb_update import UsbUpdate
+from .formats import delta_info, detect_game
 from .games import GAME_DB
 from .pipeline import (AaiwExtractPipeline, DpDirectSsdExtractPipeline,
                        DpDirectSsdWritePipeline, TblExtractPipeline,
@@ -19,12 +20,21 @@ class DutchPinballManufacturer(Manufacturer):
     display = "Dutch Pinball"
     games = _GAMES
     capabilities = Capabilities(
+        # PAD-2426: the Alice stick holds a Clonezilla backup of the game disk.
+        # The Big Lebowski's updates are ZIPs of files, with no partitions
+        partition_explorer=True,
         extract=True, write=True, modpack=True, apply_delta=True,
+        mod_transfer=True,
         # PAD-2119: the Video Modes tab; its Make the machine's files writes the folder the Multi-boot tab's
         # Video mode row puts in the multi-boot update (core/video_mode/deliver.py).
         video_modes=True,
         decode_dmd=True, chain_deltas=True, direct_ssd=True,
         replace_audio=True,
+        transcribe=True,  # PAD-2360: the words as each sound's comment
+        # PAD-2435: Auto-name music.  A Big Lebowski machine's drive holds
+        # whole released songs; its update .zip has only short clips of the
+        # game's own, and Bride of Pinbot 2.0's and Alice's music is original.
+        music_id=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # AAIW ships loose .mp4 / .mov (ProRes 4444 with alpha) that the
         # Direct-SSD write repacks in place.  TBL's videos are .cdmd with no
@@ -42,6 +52,7 @@ class DutchPinballManufacturer(Manufacturer):
         # pictures, on the Images tab.  AAIW's game is a native program on
         # its disk image that never comes into the project, so it has none.
         replace_text=True,
+        translate=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,
@@ -63,6 +74,32 @@ class DutchPinballManufacturer(Manufacturer):
     text_empty_hint = ("Extract the game again to read its text. Alice in "
                        "Wonderland has no text to edit here.")
 
+    def patch_only(self, path, assets_dir=""):
+        import zipfile
+        from .formats import delta_info
+        if not path.lower().endswith(".zip"):
+            return ""
+        try:
+            _version, bases = delta_info(path)
+            with zipfile.ZipFile(path) as zf:
+                # every Lebowski release carries the marker: 1.00 to 1.10 hold the whole game all the same (over 800
+                # files), 1.15 only 171
+                if len(zf.infolist()) >= 400:
+                    return ""
+        except Exception:                               # noqa: BLE001 - no readable zip: Extract says so
+            return ""
+        if bases is None:
+            return ""
+        return "version " + " or ".join(bases) if bases else "an older version"
+
+    def version_layout(self, assets_dir):
+        from .settings import VersionLayout
+        return VersionLayout(self.key, made_dirs=("_DECODED VIDEOS",))
+
+    def game_words(self, assets_dir):
+        from .tbl_text import ProgramWords
+        return ProgramWords()
+
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import tbl_text
         return tbl_text.ensure_manifest(assets_dir, log_cb)
@@ -73,6 +110,15 @@ class DutchPinballManufacturer(Manufacturer):
     input_spec = InputSpec(
         label="Dutch Pinball files",
         extensions=(".zip", ".img"),
+    )
+    partition_images = PartitionImages(
+        extensions=(".img", ".raw"),
+        noun="disk image", label="Disk images",
+        field="Disk Image",
+        hint="The Alice in Wonderland .img, or a disk image (.img, .raw)",
+        sub="Browse the Alice in Wonderland image or a disk image: see its "
+            "partitions and files, preview pictures and text, and extract "
+            "any file or folder.",
     )
     # The optional "decode DMD" checkbox toggles the colour dot-matrix shader
     # on TBL's decoded videos.  Off by default; the shader upscales 8x and
@@ -97,6 +143,11 @@ class DutchPinballManufacturer(Manufacturer):
     # ~15x faster, no WSL).  WSL2 is only the fallback when 7-Zip is absent.
     # No partclone/zstd/debugfs binaries: those are handled in pure Python.
     prerequisites = (
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
         Prerequisite(name="WSL2", where="wsl",
                      probe="echo ok",
                      reason="Alice in Wonderland .img extraction (fallback; "
@@ -104,6 +155,10 @@ class DutchPinballManufacturer(Manufacturer):
                      install_hint="Install 7-Zip (7-zip.org), or "
                                   "wsl --install -d Ubuntu"),
     )
+
+    def open_partition_image(self, path):
+        from ...core.clonezilla_image import BackupImage
+        return BackupImage(path, read_only="")
 
     @staticmethod
     def _is_aaiw_input(input_path):
@@ -147,8 +202,9 @@ class DutchPinballManufacturer(Manufacturer):
             from .pipeline import DECODED_DIR
         except ImportError:
             DECODED_DIR = "_DECODED VIDEOS"
+        from ...core.checksums import NON_ASSET_DIRS     # PAD's own folders: merged and shared files, builds
         roots = [os.path.join(assets_dir, d) for d in os.listdir(assets_dir)
-                 if d != DECODED_DIR
+                 if d != DECODED_DIR and d not in NON_ASSET_DIRS
                  and os.path.isdir(os.path.join(assets_dir, d))]
         return roots or None
 
@@ -166,6 +222,15 @@ class DutchPinballManufacturer(Manufacturer):
         # The Big Lebowski's single-frame .cdmd stills are pictures too.
         from ...core.image import IMAGE_EXTS
         return IMAGE_EXTS + (".cdmd",)
+
+    def sound_modes_offer(self, assets_dir, rels):
+        # PAD-2358: music modes and the sound options, kept with the title's modes (plugins/mode_extras.py)
+        from .. import mode_extras
+        return mode_extras.sounds_offer("dp", assets_dir, rels)
+
+    def video_variants_offer(self, assets_dir, rels):
+        from .. import mode_extras
+        return mode_extras.clips_offer("dp", assets_dir, rels)
 
     def video_slot_exts(self, assets_dir):
         # Add The Big Lebowski's native .cdmd colour-DMD clips to the standard
@@ -210,6 +275,32 @@ class DutchPinballManufacturer(Manufacturer):
             input_path, output_dir, log_cb, phase_cb, progress_cb, done_cb,
             dmd=decode_dmd, deltas=deltas)
 
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """The clips alone, at the paths Extract gives them (PAD-2453): out
+        of The Big Lebowski's update ZIP, or out of the disk backup on
+        Alice's stick."""
+        from ...core import image_videos as iv
+        cbs = dict(log=log, progress=progress, cancel=cancel)
+        exts = self.video_slot_exts(out_dir)
+
+        def read():
+            if detect_game(image_path) == "aaiw":
+                return iv.extract_backup_videos(
+                    image_path, [(GAME_DB["aaiw"]["asset_subtree"], ".")],
+                    out_dir, exts=exts, **cbs)
+            import zipfile
+            with zipfile.ZipFile(image_path) as zf:
+                # a .cdmd plays for as long as the .wav beside it
+                return iv.extract_zip_videos(zf, out_dir, exts=exts,
+                                             beside=(".wav",), **cbs)
+
+        return iv.clips_or_extract(
+            read,
+            lambda: super(DutchPinballManufacturer, self).extract_videos(
+                image_path, out_dir, **cbs),
+            out_dir, log)
+
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):
         return TblWritePipeline(
@@ -241,6 +332,24 @@ class DutchPinballManufacturer(Manufacturer):
         return ("Extract a Big Lebowski update `.zip` (full or delta), or an "
                 "Alice's Adventures in Wonderland full-image `.img`.")
 
+    def usb_update(self, output_path, original_path):
+        if detect_game(output_path) != "tbl":
+            return UsbUpdate(output_path, why="This is not a Big Lebowski or Bride of Pinbot update. Alice's Adventures in Wonderland "
+                                              "does not update from a USB stick.")
+        # the machine lists TBL-v<digits.dots>.zip and unpacks its <version>/
+        # folder, so the name has to say the version that is inside
+        version = delta_info(output_path)[0]
+        name = _machine_info.update_name(output_path, version)
+        prefix = name.split("-")[0]
+        return UsbUpdate(
+            output_path, name, takes=prefix + r"-v[\d.]+\.zip",
+            like="BOP2-v1.21.zip" if prefix == "BOP2" else "TBL-v1.15.zip",
+            steps=("Plug the stick into the machine.",
+                   "In the service menu, pick Software, then USB Update, and install the new version.",
+                   "Then pick the new version in Version Select.",
+                   "The list leaves out versions the machine already has. To install %s again, delete the old "
+                   "one in Version Select first." % version))
+
 
 
 # My machines (PAD-2128): a Dutch Pinball machine is the update or image it
@@ -255,3 +364,10 @@ _machine_kinds.register(
     stock=_machine_info.STOCK,
     page=_machine_info.HUB, parse=_machine_info.parse_code_page,
     pages=_machine_info.PAGES, page_words="Dutch Pinball's game pages")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("dp", _machine_info.parse_code_files,
+                          _machine_info.HOSTS,
+                          none={"aaiw": "Dutch Pinball shares this file on another site's web page, "
+                                        "so PAD can't download it."})

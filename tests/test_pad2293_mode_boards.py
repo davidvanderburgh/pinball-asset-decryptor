@@ -387,7 +387,7 @@ SDK = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk")
 
 def test_every_maker_has_the_same_header():
     with open(os.path.join(SDK, "mode_board.h"), "rb") as a, open(os.path.join(JJP_EMU, "mode_board.h"), "rb") as b:
-        assert a.read() == b.read()
+        assert a.read().replace(b"\r", b"") == b.read().replace(b"\r", b"")   # a Windows checkout may add CRs
 
 
 HARNESS = r'''

@@ -20,6 +20,7 @@ the flipper tips.  A scale that is 10% wrong looks like a placement bug, which
 is what makes it worth pinning down in tests.
 """
 
+import pathlib
 import struct
 
 import pytest
@@ -255,6 +256,16 @@ def test_the_game_binary_is_found_not_assumed(tmp_path, monkeypatch):
     empty = swdump.default_elf(str(tmp_path / "nothing"))
     assert "Wonka" not in empty
     assert isinstance(empty, str)
+
+
+def test_the_game_binary_is_the_rig_slots_own(tmp_path, monkeypatch):
+    """PAD-2445: slot 1 ran Godfather, the base rig still had another title."""
+    exe = tmp_path / "jjpe" / "gen1" / "Godfather" / "game"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    exe.chmod(0o755)
+    monkeypatch.setenv("JJP_JAIL", str(tmp_path))
+    assert pathlib.Path(swdump.default_elf()) == exe
 
 
 def test_no_title_is_hard_coded_in_swdump():

@@ -5,6 +5,7 @@ them through its own resolved keymap and applies them with the handlers its Tk
 bindings use.  Pure: no Tk window, no X server."""
 import importlib.util
 import os
+import sys
 import types
 
 import pytest
@@ -17,6 +18,7 @@ JJPSW = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 @pytest.fixture(scope="module")
 def m():
+    sys.path.insert(0, os.path.dirname(JJPSW))  # jjpsw imports its neighbour jjpslot
     spec = importlib.util.spec_from_file_location("jjpsw_gamekeys", JJPSW)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

@@ -133,14 +133,27 @@ def game_of(path):
         return ""
 
 
+def label_for_name(name):
+    """PAD-2363: the newest port of the game a .fun's file name says, or ""."""
+    if not (name or "").lower().endswith(".fun"):
+        return ""
+    game = game_of(name)
+    cands = [lb for lb in labels() if (load_port(lb) or {}).get("game") == game] if game else []
+    return cands[-1] if cands else ""
+
+
 def label_for_card(path):
     """The port report the selected .fun is, or "": the newest port of its game (the file's name says the game)."""
     path = (path or "").strip()
     if not path or not path.lower().endswith(".fun") or not os.path.isfile(path):
         return ""
-    game = game_of(path)
-    cands = [lb for lb in labels() if (load_port(lb) or {}).get("game") == game] if game else []
-    return cands[-1] if cands else ""
+    return label_for_name(path)
+
+
+def label_for_extract(folder, meta=None):
+    """The title an extracted project is (its sounds' names say), or ""."""
+    from .. import mode_extras
+    return mode_extras.label_for_project("bof", folder)
 
 
 def on_machine(label):
@@ -183,7 +196,10 @@ def blocks_path(label, fn):
 
 
 def mode_kind(label, fn):
-    return "blocks" if os.path.isfile(blocks_path(label, fn)) else "form"
+    """blocks, video (PAD-2358: it plays one of the title's video modes) or form"""
+    if os.path.isfile(blocks_path(label, fn)):
+        return "blocks"
+    return "video" if read_mode(label, fn).get("video_mode") else "form"
 
 
 def _jb():
@@ -281,8 +297,10 @@ def delete_mode(label, fn):
 def check(label):
     from .. import mode_feed
     mode_feed.refresh_boards(globals(), label)       # PAD-2293
+    built = SM.refresh_video(label)                  # PAD-2358: as the runtime will read the folder
     try:
-        return mk().check(title_dir(label), load_port(label))
+        modes, problems = mk().check(title_dir(label), load_port(label))
+        return modes, built + problems
     except ms().Refused as e:
         return [], [str(e)]
 
@@ -313,16 +331,17 @@ def sound_file(index, name, port=None):
 
 
 # ============================================================================ build and Try it
-def stage(label, out_dir):
-    """The pad folder (the runtime and the checked modes, with the files they name) in *out_dir* -> its path."""
+def stage(label, out_dir, watch=None, folder=None):
+    """The pad folder (the runtime and the checked modes, with the files they name) in *out_dir* -> its path.
+    *folder*: the mode folder to take them from, the title's own by default."""
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
-    return mk().stage(title_dir(label), out_dir, load_port(label))
+    return mk().stage(folder or title_dir(label), out_dir, load_port(label), watch)
 
 
-def stage_try(label, base):
+def stage_try(label, base, watch=None):
     """The Try it folder: what the emulator's run_game.sh takes as BOF_PAD_OVERLAY."""
-    return stage(label, os.path.join(base, label, "pad"))
+    return stage(label, os.path.join(base, label, "pad"), watch)
 
 
 def default_out(label, folder):
@@ -346,12 +365,12 @@ def install_note(label):
             "start.")
 
 
-def build(label, out, log=None):
+def build(label, out, log=None, folder=None):
     """The pad folder for the machine (the Multi-boot tab's Custom modes) -> *out*."""
     why = build_why(label)
     if why:
         raise ValueError(why)
-    p = stage(label, out)
+    p = stage(label, out, folder=folder)
     if log:
         log("Modes checked: %s written" % p)
     return p

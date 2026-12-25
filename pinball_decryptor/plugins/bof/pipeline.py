@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import shlex
 import shutil
 import struct
 import sys
@@ -11,6 +12,7 @@ import threading
 import time
 import zipfile
 
+from ...core import pad_temp, space_keeper
 from ...core.checksums import generate_checksums
 from ...core.extract_feed import HasFeed
 from .games import (
@@ -247,6 +249,90 @@ class _BasePipeline(HasFeed):
         except Exception:
             pass
         return None
+
+    # --- The kept copy of the unpacked game (PAD-2409) ---
+
+    def _kept_game_cmd(self, verb, fun, *more):
+        """tools/bof_emu/bofstore.py's command line for *fun*, or None when
+        the tool is not there."""
+        from .custom_modes import tools_dir
+        tool = os.path.join(os.path.dirname(tools_dir()), "bofstore.py")
+        if not os.path.isfile(tool):
+            return None
+        words = ["python3", self.executor.to_exec_path(tool), verb,
+                 "--fun", self.executor.to_exec_path(fun)]
+        cmd = " ".join(shlex.quote(str(w)) for w in words + list(more))
+        if _platform() == "darwin":
+            # a Mac without Apple's developer tools has only a stand-in
+            # python3, and calling that one opens an install window
+            cmd = ('{ [ "$(command -v python3)" != /usr/bin/python3 ] || '
+                   "xcode-select -p >/dev/null 2>&1; } && " + cmd)
+        return cmd
+
+    def _run_kept_game(self, verb, fun, folder, desc, *more):
+        """Run ``bofstore.py`` *verb* on *folder* with its progress shown.
+        Returns its exit code, 0 when it did it.  Only a cancel stops the
+        run: whatever else goes wrong, the game is unpacked the long way."""
+        try:
+            room = space_keeper.wsl_room()
+            cmd = self._kept_game_cmd(
+                verb, fun, "--dir", folder,
+                "--spare", space_keeper.FLOOR_BYTES,
+                *(["--room", max(0, int(room))] if room is not None else []),
+                *more)
+            if not cmd:
+                return -1
+            last = -1
+            for line in self.executor.stream(cmd + " 2>&1",
+                                             timeout=TAR_EXTRACT_TIMEOUT):
+                if self._cancelled:
+                    self.executor.kill()
+                    self._check_cancel()
+                m = re.search(r"Completed:\s*(\d+)%", line)
+                if m and int(m.group(1)) > last:
+                    last = int(m.group(1))
+                    self._bp(last, 100, desc)
+            return 0
+        except PipelineError:
+            raise
+        except Exception as e:                              # noqa: BLE001
+            self._check_cancel()
+            return getattr(e, "returncode", None) or -1
+
+    def _drop_file(self, path):
+        """A temp file no later step reads: its room is wanted now."""
+        try:
+            self.executor.run(f"rm -f {path!r} 2>/dev/null; true", timeout=30)
+        except Exception:                                   # noqa: BLE001
+            pass
+
+    def _take_kept_game(self, fun, folder, *more):
+        """The kept game copied to *folder*: True when it is there."""
+        if self._run_kept_game("take", fun, folder,
+                               "Copying the unpacked game...", *more) != 0:
+            return False
+        self._log("Used the unpacked game kept from an earlier run.",
+                  "success")
+        return True
+
+    def _keep_game(self, fun, folder, *more):
+        """Keep the game just unpacked in *folder*, before anything changes
+        it."""
+        rc = self._run_kept_game("keep", fun, folder,
+                                 "Keeping the unpacked game...", *more)
+        if rc == 3:
+            self._log("Not enough free space to keep the unpacked game, so "
+                      "the next run unpacks it again.", "info")
+        if rc != 0:
+            return
+        self._log("Kept the unpacked game, so the next run can skip this "
+                  "step.", "info")
+        if space_keeper.trim_games_soon():
+            return
+        try:
+            self.executor.run(self._kept_game_cmd("trim", fun), timeout=60)
+        except Exception:                                   # noqa: BLE001
+            pass
 
     def _gdre_prefix(self):
         """Return the shell prefix to invoke GDRE Tools headlessly.
@@ -653,13 +739,17 @@ class DecryptPipeline(_BasePipeline):
         passphrase = game_info["passphrase"]
         fun_wsl = self.executor.to_exec_path(self.fun_path)
         out_wsl = self.executor.to_exec_path(self.output_dir)
+        self._set_phase(1)
+        if self._take_kept_game(self.fun_path, out_wsl, "--plain"):
+            self._set_phase(2)
+            self._check_cancel()
+            return
         gpg_bin = self._resolve_gpg()
         if not gpg_bin:
             raise PipelineError("Decrypt", missing_gpg_text())
         self._log(f"Using gpg: {gpg_bin}", "info")
 
         # Phase 1 — Decrypt
-        self._set_phase(1)
         self._log(f"Decrypting {os.path.basename(self.fun_path)} with GPG...", "info")
         self._progress(0, 100, "GPG decrypting...")
 
@@ -738,10 +828,14 @@ class DecryptPipeline(_BasePipeline):
         try:
             self.executor.run(
                 f"cp -r {tmp_extract_wsl!r}/. {out_wsl!r}/ 2>&1",
-                timeout=120,
+                timeout=TAR_EXTRACT_TIMEOUT,
             )
         except CommandError as e:
             raise PipelineError("Extract", f"Copy to output failed:\n{e.output}")
+
+        # Nothing has changed the staging tree, so it becomes the kept copy.
+        self._drop_file(tmp_tar_wsl)
+        self._keep_game(self.fun_path, tmp_extract_wsl, "--move")
 
     def run(self):
         try:
@@ -1198,6 +1292,31 @@ class ModifyPipeline(_BasePipeline):
         # from the Default Settings tab (app._hand_default_settings)
         self.default_settings = None
 
+    def _modes_folder(self):
+        """PAD-2359: the title's custom modes, checked, in a folder beside the update: this game takes modes only from
+        a Multi-boot card.  -> the finish message's lines about them, or ""."""
+        from ...core import staged_modes
+        from .. import mode_extras
+        from . import custom_modes as CM
+        label = staged_modes.label_for(CM, self.original_fun, self.assets_dir)
+        mode_extras.sync("bof", label, self.assets_dir, log=self._log)
+        if not label or not staged_modes.anything(CM, label):
+            return ""
+        out = CM.default_out(label, os.path.dirname(os.path.abspath(self.output_fun_path)))
+        scratch = pad_temp.mkdtemp(prefix="pad_bof_modes_")
+        try:
+            CM.build(label, out, lambda m, lv="info": self._log("  " + m, lv),
+                     folder=staged_modes.pack_folder(CM, label, scratch, log=self._log))
+        except Exception as e:                          # noqa: BLE001 - the update itself is fine
+            said = "Your custom modes were left out: %s" % e
+            self._log(said, "warning")
+            return "\n\n" + said
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        return ("\n\nFor a Multi-boot card: %s, in this folder:\n%s\n"
+                "The update cannot carry them. Pick that folder as Custom modes on the Multi-boot tab and write "
+                "the card." % (staged_modes.carries(CM, label), out))
+
     def _wants_defaults(self):
         ds = self.default_settings or {}
         return bool(ds.get("settings") or ds.get("high_scores"))
@@ -1219,6 +1338,7 @@ class ModifyPipeline(_BasePipeline):
         except (GdcError, ValueError, OSError) as e:
             self._log("  ! Couldn't write the default settings (%s); the "
                       "build keeps the game's own." % e, "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return {}
         return files
 
@@ -1952,6 +2072,51 @@ class ModifyPipeline(_BasePipeline):
             except CommandError as e:
                 self._log(f"    Failed {rel_src}: {e.output}", "error")
 
+    def _unpack_original(self, gpg_bin, passphrase, tmp_tar_wsl, tmp_dir_wsl):
+        """The original .fun decrypted and unpacked into *tmp_dir_wsl*, and
+        a copy kept for the next run before this one changes it."""
+        fun_wsl = self.executor.to_exec_path(self.original_fun)
+        self._log(f"Decrypting original {os.path.basename(self.original_fun)}...",
+                  "info")
+        self._bp(0, 100, "Decrypting original...")
+
+        fun_size = os.path.getsize(self.original_fun)
+        try:
+            with self._poll_file_progress(tmp_tar_wsl, fun_size, "Decrypting..."):
+                self.executor.run(
+                    f"{gpg_bin} --batch --yes --passphrase={passphrase!r} "
+                    f"--decrypt --output {tmp_tar_wsl!r} {fun_wsl!r} 2>&1",
+                    timeout=GPG_DECRYPT_TIMEOUT,
+                )
+        except CommandError as e:
+            if _gpg_absent_output(e.output):
+                raise PipelineError("Decrypt", missing_gpg_text())
+            raise PipelineError("Decrypt",
+                f"GPG decryption failed:\n{e.output}\n\n"
+                f"Check that the original .fun file is valid.")
+        self._log("Original decrypted.", "success")
+
+        # Extract tar to temp dir (preserves original structure).  The
+        # untar gives no byte feedback, so band it 12→14 and let it land
+        # at 14 on completion rather than freezing the bar at a low value.
+        self._set_band(12, 14)
+        self._bp(0, 100, "Extracting original...")
+        try:
+            self.executor.run(
+                f"rm -rf {tmp_dir_wsl!r} && mkdir -p {tmp_dir_wsl!r} && "
+                f"tar -xzf {tmp_tar_wsl!r} -C {tmp_dir_wsl!r} 2>&1",
+                timeout=TAR_EXTRACT_TIMEOUT,
+            )
+        except CommandError as e:
+            raise PipelineError("Decrypt",
+                f"tar extract failed:\n{e.output}")
+        self._bp(100, 100, "Original extracted.")
+        self._log("Original extracted to temp dir.", "success")
+        self._check_cancel()
+        self._drop_file(tmp_tar_wsl)
+        self._set_band(14, 15)
+        self._keep_game(self.original_fun, tmp_dir_wsl)
+
     def run(self):
         try:
             self._run()
@@ -2002,7 +2167,6 @@ class ModifyPipeline(_BasePipeline):
             raise PipelineError("Decrypt", missing_gpg_text())
         self._log(f"Using gpg: {gpg_bin}", "info")
 
-        fun_wsl = self.executor.to_exec_path(self.original_fun)
         out_fun_wsl = self.executor.to_exec_path(self.output_fun_path)
         tmp_tar_wsl = _wsl_tmp(game_key, "_mod.tar.gz")
         tmp_dir_wsl = _wsl_tmp(game_key, "_repack")
@@ -2012,42 +2176,9 @@ class ModifyPipeline(_BasePipeline):
         # Decrypt+Extract own 0–15%.
         self._set_phase(0)
         self._set_band(0, 12)
-        self._log(f"Decrypting original {os.path.basename(self.original_fun)}...",
-                  "info")
-        self._bp(0, 100, "Decrypting original...")
-
-        fun_size = os.path.getsize(self.original_fun)
-        try:
-            with self._poll_file_progress(tmp_tar_wsl, fun_size, "Decrypting..."):
-                self.executor.run(
-                    f"{gpg_bin} --batch --yes --passphrase={passphrase!r} "
-                    f"--decrypt --output {tmp_tar_wsl!r} {fun_wsl!r} 2>&1",
-                    timeout=GPG_DECRYPT_TIMEOUT,
-                )
-        except CommandError as e:
-            if _gpg_absent_output(e.output):
-                raise PipelineError("Decrypt", missing_gpg_text())
-            raise PipelineError("Decrypt",
-                f"GPG decryption failed:\n{e.output}\n\n"
-                f"Check that the original .fun file is valid.")
-        self._log("Original decrypted.", "success")
-
-        # Extract tar to temp dir (preserves original structure).  The
-        # untar gives no byte feedback, so band it 12→15 and let it land
-        # at 15 on completion rather than freezing the bar at a low value.
-        self._set_band(12, 15)
-        self._bp(0, 100, "Extracting original...")
-        try:
-            self.executor.run(
-                f"rm -rf {tmp_dir_wsl!r} && mkdir -p {tmp_dir_wsl!r} && "
-                f"tar -xzf {tmp_tar_wsl!r} -C {tmp_dir_wsl!r} 2>&1",
-                timeout=TAR_EXTRACT_TIMEOUT,
-            )
-        except CommandError as e:
-            raise PipelineError("Decrypt",
-                f"tar extract failed:\n{e.output}")
-        self._bp(100, 100, "Original extracted.")
-        self._log("Original extracted to temp dir.", "success")
+        if not self._take_kept_game(self.original_fun, tmp_dir_wsl):
+            self._unpack_original(gpg_bin, passphrase, tmp_tar_wsl,
+                                  tmp_dir_wsl)
         self._check_cancel()
 
         # Phase 1 — Patch: find changed PCK files and patch the binary.
@@ -2171,6 +2302,7 @@ class ModifyPipeline(_BasePipeline):
             self._log("  ! This game's pack has no file directory, so the "
                       "default settings can't be written into it.", "warning")
             want_defaults = False
+            self.default_settings = None    # not in this build (app._on_done)
         if changed_pck or want_defaults or project_todo:
             if changed_pck:
                 self._log(f"Found {len(changed_pck)} modified source file(s):", "info")
@@ -2426,8 +2558,9 @@ class ModifyPipeline(_BasePipeline):
         self._bp(100, 100, "Done.")
         self._log("Cleanup complete.", "success")
 
+        modes = self._modes_folder()
         self._done(True,
             f"{game_info['display']} re-packed successfully.\n\n"
             f"Output: {self.output_fun_path}\n\n"
             f"Copy this .fun file to a USB drive (FAT32) and insert it "
-            f"into the machine to install the update.")
+            f"into the machine to install the update." + modes)

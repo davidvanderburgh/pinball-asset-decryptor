@@ -141,7 +141,9 @@ def test_dutch_pinball_join_reads_the_row_before_the_runtime():
     join = d[d.index("def _join("):d.index("def _stock(")]
     assert "pm.load_idle(title)" in join
     assert join.index("pm.load_idle(title)") < join.index("make_runtime(")
-    assert 'pm.IDLE["on"]' in join[join.index("make_runtime("):]       # the page opens for the row alone
+    assert "page = pm.page_wanted()" in join                            # the page opens for the row alone
+    p = _src("tools", "spooky_emu", "modes", "proc", "padmodes_proc.py")
+    assert 'IDLE["on"]' in p[p.index("def page_wanted("):p.index("def join(")]
 
 
 def test_modes_md_documents_it():
@@ -168,7 +170,7 @@ def test_unity_page_opens_after_a_game():
     # Beetlejuice and Scooby-Doo keep their players in attract: the page goes by PAD's own game-over, so the
     # operator can still reach Inactivity Pauses Timers after a game
     src = open(os.path.join(ROOT, "tools/spooky_emu/modes/unity/PadModes.cs"), encoding="utf-8").read()
-    assert "(!Glue.HasPlayers() || PadRuntime.GameIsOver)" in src
+    assert "bool Attract { get { return !Glue.HasPlayers() || GameIsOver; } }" in src
     assert src.count("GameIsOver = false;") == 1 and src.count("GameIsOver = true;") == 1
     for t in ("halloween_78", "scooby_doo", "beetlejuice", "ultraman", "texas_chainsaw", "evil_dead"):
         with open(os.path.join(ROOT, "tools/spooky_emu/modes/unity/prebuilt", t, "PadModes.dll"), "rb") as f:

@@ -45,7 +45,7 @@ PLATFORMS = [
      "pictures. "
      "Tales of the Arabian Nights Remake: swap its sounds and display "
      "pictures, and edit its text."),
-    ("pb", "", "Pinball Brothers", "Pinball Brothers", ""),
+    ("pb", "", "Pinball Brothers", "Pinball Brothers", "Multi-boot is for Alien, ABBA and Queen."),
     ("sega", "", "Sega (Whitestar DMD)", "Sega (Whitestar DMD)",
      "Records the DMD animations with sound."),
     ("spooky", "", "Spooky Pinball", "Spooky Pinball", ""),
@@ -92,6 +92,7 @@ TAB_LABELS = {
     "Emulate DP": ("Emulate", "Emulate"),
     "Emulate Spooky": ("Emulate", "Emulate"),
     "Emulate PB": ("Emulate", "Emulate"),
+    "Emulate CGC": ("Emulate", "Emulate"),
     "Multi-boot": ("Multi-boot", "Multi-boot"),
     "Test Card": ("Test Card", None),
     "Modes": ("Modes", "Modes"),
@@ -103,6 +104,8 @@ TAB_LABELS = {
     "Plugins": ("Plugins", "Plugins"),
     "Service Menu": ("Service Menu", "Modes"),
     "Service Menu JJP": ("Service Menu", "Modes"),
+    "Service Menu Page": ("Service Menu", "Modes"),
+    "Play Options Title": ("Play Options", "Modes"),
     "Expression Lights": ("Expression Lights", "Modes"),
     "Visual Pinball": ("Visual Pinball", "Visual Pinball"),
 }
@@ -124,8 +127,8 @@ FEATURES = [
 DETAIL_FLAGS = {
     # tabs, through the rail's own rules
     "extract", "write", "modpack", "emulate", "emulate_jjp", "emulate_spike1",
-    "emulate_ap", "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb",
-    "multiboot", "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes", "spike1_modes", "cgc_modes", "video_modes",
+    "emulate_ap", "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb", "emulate_cgc",
+    "multiboot", "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes", "spike1_modes", "cgc_modes", "pedretti_modes", "video_modes",
     "replace_audio", "replace_video", "replace_image", "scenes", "replace_text", "translate",
     "partition_explorer", "settings_editor", "compare", "dmd_shades",
     "godot_scenes", "ap_screens",
@@ -160,7 +163,7 @@ def _gates(mfr):
     caps = mfr.capabilities
     stub = types.SimpleNamespace(
         modes_preview_on=lambda m=None: any(getattr(caps, f, False) for f in (
-            "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes", "spike1_modes", "cgc_modes")),
+            "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes", "spike1_modes", "cgc_modes", "pedretti_modes")),
         video_modes_on=lambda m=None: any(getattr(caps, f, False)
                                           for f in WebWindow.VIDEO_MODE_FLAGS),
         vpx_preview_on=lambda: True)

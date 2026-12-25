@@ -119,22 +119,27 @@ def row_range_editable(r):
                                       "max": r.get("card_max", r["max"])})
 
 
+def option_text(labels, v):
+    """One choice of an enum row.  Stern's captions are a dict and its menu
+    counts the choices, so the number shows too; another maker's list
+    (:mod:`core.default_settings`) has only positions, never shown."""
+    if isinstance(labels, dict):
+        return "%d - %s" % (v, labels[v]) if v in labels else fmt_num(v)
+    return str(labels[v]) if 0 <= v < len(labels) else fmt_num(v)
+
+
 def fmt_value(r, v):
     """A curated row's value the way the operator menu shows it."""
     if r["kind"] == "toggle":
         return "On" if v else "Off"
-    if r.get("labels") and v in r["labels"]:
-        return "%d - %s" % (v, r["labels"][v])
-    return fmt_num(v)
+    return option_text(r["labels"], v) if r.get("labels") else fmt_num(v)
 
 
 def all_value_text(r, v):
     """A value from the all-settings list, the way the machine shows it."""
     if r["min"] == 0 and r["max"] == 1:
         return "On" if v else "Off"
-    if r.get("labels") and v in r["labels"]:
-        return "%d - %s" % (v, r["labels"][v])
-    return fmt_num(v)
+    return option_text(r["labels"], v) if r.get("labels") else fmt_num(v)
 
 
 def _as_int(value):
@@ -193,6 +198,11 @@ def read_image(path, mfr_key="stern"):
             parts = spike1_linux_partitions(path)
             adj = Spike1Adjustments(spike1.read_game_elf(path, parts))
             return ("ok_spike1", adj.rows(), path)
+        # PAD-2424: a SAM game's code update is one plain program with the
+        # same table, so it takes the same "all settings" list
+        from ...plugins.stern import sam_adjustments
+        if sam_adjustments.is_sam_file(path):
+            return ("ok_spike1", sam_adjustments.read_rows(path), path)
         from ...plugins.stern import factory_volume
         from ...plugins.stern.adjustments import all_rows, curated_rows
         from ...plugins.stern.explorer import CardImage
@@ -232,14 +242,14 @@ def read_image(path, mfr_key="stern"):
         # wired, or whose tables can't be read with certainty)
         try:
             from ...plugins.stern import coin_door
-            # parity: coin door tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
+            # parity: no Spike 3 build has its coin door cut out
             coin = None if s3 else coin_door.plan(elf, table)
         except Exception:                               # noqa: BLE001
             coin = None
         # PAD-786: a final wizard that ends the game (None on a build whose final wizard is not one the app knows)
         try:
             from ...plugins.stern import final_wizard
-            # parity: final wizard tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
+            # parity: no Spike 3 game's final wizard ends the game
             wizard = None if s3 else final_wizard.plan(elf)
         except Exception:                               # noqa: BLE001
             wizard = None
@@ -248,7 +258,7 @@ def read_image(path, mfr_key="stern"):
         try:
             from ...plugins.stern import topper
             title = (fw or "").strip("/").split("/")[0]
-            # parity: topper tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
+            # parity: no Spike 3 game locks a feature behind its topper
             topper_plan = None if s3 else topper.plan(elf, title)
         except Exception:                               # noqa: BLE001
             topper_plan = None
@@ -381,6 +391,11 @@ class DefaultsTab(TabService):
                 except Exception:                       # noqa: BLE001
                     pass
         self._stage_job = self._log_job = None
+
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self.on_close()
+        self._image_path = self._logged = None
 
     def _sync_image(self):
         """The card image mirrors the Extract tab (batch 21): resync on every
@@ -745,8 +760,7 @@ class DefaultsTab(TabService):
             ed["ui"] = "toggle"
         elif r["kind"] == "enum" and r.get("labels"):
             ed["ui"] = "enum"
-            ed["options"] = [{"value": v, "label": "%d - %s"
-                              % (v, r["labels"][v])}
+            ed["options"] = [{"value": v, "label": option_text(r["labels"], v)}
                              for v in range(r["min"], r["max"] + 1)]
         else:
             ed["ui"] = "number"

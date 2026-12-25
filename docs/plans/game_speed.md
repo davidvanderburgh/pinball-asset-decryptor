@@ -230,6 +230,8 @@ Click to attract, through the app, muted and hidden on a rig with the card cache
 | Godzilla LE 1.17 | 10.1 s | 5.4 s | 18.5 s |
 | King Kong LE 1.01 | 15.0 s | 6.7 s | 29.1 s |
 
+Spike 3 has it too (PAD-2381), with pictures as well: see `spike3_emulation.md`.
+
 Not kept: scores and audits made after the save was taken go back to what they were when it loads. The replaced sound was
 proven to load, not listened to. `PAD_WARM=0` turns it off.
 

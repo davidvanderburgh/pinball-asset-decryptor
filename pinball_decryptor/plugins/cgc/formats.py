@@ -1,17 +1,19 @@
 """CGC installer `.img` detection.
 
-Detection is filename-based: reading P3 to peek at the package.dat
-version string takes ~20 s per probe (3 GB dd) and the picker pings
-every plugin on every browse.  CGC's installer images have always
-shipped with the game's name in the filename, either run together
-(``MedievalMadness300Installer.img``) or spaced (``Pulp Fiction
-v1.0.4.img``); the match ignores case, spaces and punctuation.
+The file's name is tried first.  CGC's installer images have always shipped
+with the game's name in it, either run together
+(``MedievalMadness300Installer.img``) or spaced (``Pulp Fiction v1.0.4.img``);
+the match ignores case, spaces and punctuation.
+
+A name that says nothing (a card saved with Save card as image is called after
+the card reader) is settled by the game's own folder inside the image
+(PAD-2386).  That reads a few directory blocks, not the payload.
 """
 
 import os
 import struct
 
-from .games import GAME_DB
+from .games import GAME_DB, asset_subtrees
 
 MBR_MAGIC = b"\x55\xaa"
 
@@ -39,6 +41,43 @@ def detect_game(img_path):
         for hint in info["filename_hints"]:
             if _squash(hint) in name:
                 return key
+    return _game_inside(img_path)
+
+
+_INSIDE = {}            # path -> ((mtime, size), key): the picker asks often
+
+
+def _game_inside(img_path):
+    """The game whose folder *img_path* holds, or None."""
+    try:
+        st = os.stat(img_path)
+    except OSError:
+        return None
+    stamp = (st.st_mtime_ns, st.st_size)
+    known = _INSIDE.get(img_path)
+    if known is None or known[0] != stamp:
+        try:
+            key = _read_game_inside(img_path)
+        except Exception:               # noqa: BLE001 - not an image of ours
+            key = None
+        known = _INSIDE[img_path] = (stamp, key)
+    return known[1]
+
+
+def _read_game_inside(img_path):
+    from ...core.partition_image import PartitionImage
+    with PartitionImage(img_path, images_inside=EMMC_PATHS) as image:
+        parts = [p for p in image.partitions() if p.browsable]
+        # the game's own partition before the installer around it
+        for part in sorted(parts, key=lambda p: not p.inside):
+            for key, info in GAME_DB.items():
+                for folder in asset_subtrees(info):
+                    try:
+                        image.list_dir(part.index,
+                                       folder + "/" + info["data_dir"])
+                    except Exception:   # noqa: BLE001 - not in this one
+                        continue
+                    return key
     return None
 
 
@@ -66,13 +105,16 @@ def read_mbr_partitions(path):
     (``type == 0``) are omitted.  No support for extended/logical
     partitions -- CGC images don't use them.
     """
-    parts = []
     with open(path, "rb") as f:
-        f.seek(0x1BE)
-        table = f.read(64)
-        f.seek(510)
-        if f.read(2) != MBR_MAGIC:
-            raise ValueError(f"{path}: not an MBR-partitioned image")
+        return parse_mbr(f.read(512), path)
+
+
+def parse_mbr(sector, path="this image"):
+    """:func:`read_mbr_partitions` of a first *sector* already read."""
+    parts = []
+    table = sector[0x1BE:0x1BE + 64]
+    if sector[510:512] != MBR_MAGIC:
+        raise ValueError(f"{path}: not an MBR-partitioned image")
     for i in range(4):
         entry = table[i * 16:(i + 1) * 16]
         boot, _, _, _, ptype, _, _, _, start_lba, sectors = struct.unpack(
@@ -109,6 +151,12 @@ def find_data_partition(img_path):
     return max(parts, key=lambda p: p["start_lba"])
 
 
+#: Where CGC's installer cards keep the payload they copy to the machine: the
+#: root of the data partition, or beside the installer program on the buildroot
+#: cards (Cactus Canyon 1.1.7 by Lyman Sheats, PAD-2432).
+EMMC_PATHS = ("/emmc.img", "/opt/pinstall/emmc.img")
+
+
 def _ext4_lookup(reader, path):
     """Inode number of *path* in an ext4 :class:`Ext4Reader`, or None."""
     ino = 2
@@ -128,13 +176,13 @@ def find_card_layout(img_path, game_key=None):
     """Which kind of CGC card *img_path* is, read from what its partitions hold
     (PAD-2220).
 
-    * ``{"kind": "installer", "part": p}``: CGC's own installer card. Partition
-      *p* is the data partition whose root holds ``emmc.img``, the payload the
-      machine's installer copies to its eMMC.
-    * ``{"kind": "direct", "part": p}``: a card that boots the game straight
-      from partition *p*, which is the game partition itself (it holds the
-      game's ``asset_subtree``/``data_dir``). Cactus Canyon's 1.1.7 code by
-      Lyman Sheats ships this way: no installer, no emmc.img.
+    * ``{"kind": "installer", "part": p, "emmc_path": path}``: CGC's own
+      installer card. Partition *p* holds the payload the machine's installer
+      copies to its eMMC at *path*, one of :data:`EMMC_PATHS`.
+    * ``{"kind": "direct", "part": p, "root": folder}``: a card that boots the
+      game straight from partition *p*, which is the game partition itself (it
+      holds the game's ``data_dir`` in *folder*, one of the title's
+      ``asset_subtrees``): no installer, no emmc.img.
     * ``{"kind": "unknown"}``: the partitions could not be read (not an MBR
       image, or an ext4 feature the reader does not know). The caller falls
       back to the old rule, the highest-LBA Linux partition as an installer.
@@ -143,7 +191,7 @@ def find_card_layout(img_path, game_key=None):
     every partition reads fine and none is either kind.
     """
     from ..stern.ext4 import Ext4Reader
-    from .games import GAME_DB
+    from .games import GAME_DB, asset_subtrees
     try:
         parts = [p for p in read_mbr_partitions(img_path) if p["type"] == 0x83]
     except (OSError, ValueError, struct.error):
@@ -154,24 +202,34 @@ def find_card_layout(img_path, game_key=None):
     wants = []
     for k in keys:
         info = GAME_DB[k]
-        sub = info.get("asset_subtree")
-        if sub:
-            wants.append(f"{sub}/{info.get('data_dir', '')}".rstrip("/"))
+        for sub in asset_subtrees(info):
+            wants.append(
+                (sub, f"{sub}/{info.get('data_dir', '')}".rstrip("/")))
     seen = []
+    direct = None
     with open(img_path, "rb") as f:
         for p in sorted(parts, key=lambda p: p["start_lba"], reverse=True):
             try:
                 r = Ext4Reader(f, p["start_bytes"], p["size_bytes"])
                 root = [n for n, _c, _t in r._iter_dir(r.read_inode(2))]
-                if "emmc.img" in root:
-                    return {"kind": "installer", "part": p}
-                if any(_ext4_lookup(r, w) for w in wants):
-                    return {"kind": "direct", "part": p}
+                for path in EMMC_PATHS:
+                    if _ext4_lookup(r, path):
+                        return {"kind": "installer", "part": p,
+                                "emmc_path": path}
+                for sub, w in wants if direct is None else ():
+                    if _ext4_lookup(r, w):
+                        # an installer partition elsewhere still wins
+                        direct = {"kind": "direct", "part": p, "root": sub}
+                        break
             except Exception:
+                if direct:
+                    break
                 # A partition the pure-Python reader can't follow: say nothing
                 # about the card, so the old installer rule still applies.
                 return {"kind": "unknown"}
             seen.append((p, sorted(n for n in root if n not in (".", ".."))))
+    if direct:
+        return direct
     lines = []
     for p, names in sorted(seen, key=lambda s: s[0]["index"]):
         shown = ", ".join(names[:12]) or "nothing"
@@ -182,8 +240,9 @@ def find_card_layout(img_path, game_key=None):
             f"sector {p['start_lba']}) holds {shown}.")
     raise ValueError(
         "This image isn't a CGC installer card or a CGC game card: none of its "
-        "partitions holds emmc.img or the game's files ("
-        + " or ".join(wants) + ").\n"
+        "partitions holds emmc.img (" + " or ".join(EMMC_PATHS)
+        + ") or the game's files ("
+        + " or ".join(w for _s, w in wants) + ").\n"
         + "\n".join(lines))
 
 
@@ -193,7 +252,13 @@ def find_game_partition(emmc_img_path):
     emmc.img has 2 partitions: FAT16 boot + ext4 rootfs.  We want the
     ext4 one.
     """
-    parts = [p for p in read_mbr_partitions(emmc_img_path) if p["type"] == 0x83]
+    with open(emmc_img_path, "rb") as f:
+        return game_partition_of(f.read(512), emmc_img_path)
+
+
+def game_partition_of(sector, path="emmc.img"):
+    """:func:`find_game_partition` of an emmc.img's first *sector*."""
+    parts = [p for p in parse_mbr(sector, path) if p["type"] == 0x83]
     if not parts:
-        raise ValueError(f"{emmc_img_path}: no Linux (0x83) partition")
+        raise ValueError(f"{path}: no Linux (0x83) partition")
     return parts[0]

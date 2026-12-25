@@ -424,12 +424,12 @@ def scene_note(r, name=""):
 
 def row_in_stern_program(r):
     """True for a line of a Stern game program (a path with no file
-    extension, such as ``/godzilla_le/game``); False for a line in another
+    extension from the card's root, such as ``/godzilla_le/game``); False for a line in another
     maker's named file (a Unity ``.dll``, a ``.py``, a ``.tbl``...)."""
     # parity: Stern's game program is one file with no extension and its own
     # relocation (image build); other makers' Writes rewrite a named file
     base = (r.get("path") or "").split("#", 1)[0].rsplit("/", 1)[-1]
-    return "." not in base
+    return (r.get("path") or "").startswith("/") and "." not in base and base not in ("vidprog", "pinprog")      # Pinball Brothers' two programs
 
 
 def file_note(r):
@@ -514,13 +514,23 @@ def fill_in_codes(s):
     return codes((s or "").replace("\\n", "\n"))
 
 
+#: what C# and Python lines are filled in at: ``{0}``, ``{}``, ``{name:02d}``
+_SLOT_RE = re.compile(r"\{\w*(?:[:!][^{}]*)?\}")
+
+
 def fill_in_message(r, new):
     """Why new words *new* for game-program row *r* are refused, or None: they must keep
     the line's %-codes, in order, or the Write skips them (PAD-1256: IMPOSTER BATTLE %d/%d
     typed as RIVAL BATTLE)."""
     orig = r.get("original") or ""
     codes = fill_in_codes(orig)
-    if row_is_scene(r) or not new or fill_in_codes(new) == codes:
+    if row_is_scene(r) or not new:
+        return None
+    slots = _SLOT_RE.findall(orig)
+    if slots and _SLOT_RE.findall(new) != slots:        # C# and Python fill these in: one lost stops the game there
+        return ("“%s” has to keep %s of “%s”, in the same order. The game puts a number or a name there."
+                % (new, " ".join(slots), orig))
+    if fill_in_codes(new) == codes:
         return None
     if not codes:
         return ("“%s” has a %% sign the game would read as a fill-in, and “%s” has none: "

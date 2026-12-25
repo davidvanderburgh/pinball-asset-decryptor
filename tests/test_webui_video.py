@@ -286,7 +286,7 @@ def test_per_clip_conversion(tmp_path):
                    for t in log)
         multi = w.call("video.row_menu", ["video/intro.mp4",
                                           "video/attract.mp4"])
-        assert multi == {"multi": True, "rows": 2, "targets": 1, "csave": None,
+        assert multi == {"multi": True, "rows": 2, "targets": 1, "csave": None, "ff": None,
                          "sharp": multi["sharp"]}
 
 
@@ -566,7 +566,7 @@ def test_column_widths_persist(tmp_path):
         assert w.call("video.save_widths", {"fmt": 150}) is True
         assert w.call("video.save_widths", {"len": 2}) is False
         saved = w.app._settings["column_widths"]
-        assert saved["video_web"] == {"rel": 300, "fmt": 150}
+        assert saved["video_cols"] == {"rel": 300, "fmt": 150}
         assert saved["video"] == tk_widths
         assert w.state("video")["widths"] == {"rel": 300, "fmt": 150}
     # a restart restores them
@@ -574,6 +574,14 @@ def test_column_widths_persist(tmp_path):
             "column_widths": {"video_web": {"rel": 300, "rep": 0,
                                             "aud": "x"}}}) as w:
         assert w.state("video")["widths"] == {"rel": 300}
+        # an earlier build's key: moved over on the next drag
+        assert w.call("video.save_widths", {"seen": 120}) is True
+        assert w.app._settings["column_widths"] == {"video_cols": {"rel": 300, "seen": 120}}
+    # PAD-2442: a set the zoom fault saved (every column) is not used
+    grown = dict.fromkeys(("rel", "len", "res", "fmt", "aud", "org", "rep"), 400)
+    with web_app(tmp_path / "grown", mfr="stern",
+                 settings={"column_widths": {"video_web": grown}}) as w:
+        assert w.state("video")["widths"] == {}
 
 
 # -------------------------------------------------------- Check card…
@@ -998,7 +1006,7 @@ def test_a_slot_that_cannot_vary_says_why(tmp_path, monkeypatch):
 
 def test_random_clips_are_not_offered_where_the_plugin_has_none(tmp_path):
     proj = _project(tmp_path)
-    with web_app(tmp_path, mfr="ap") as w:      # PAD-2135 gave JJP, Spooky and PB random clips
+    with web_app(tmp_path, mfr="cgc") as w:      # PAD-2135 gave JJP, Spooky and PB random clips, PAD-2358 BoF and DP (AP says why not)
         _scan(w, proj)
         assert w.call("video.row_menu", ["video/intro.mp4"])["variants"] is None
         assert w.call("video.add_variants", "video/intro.mp4") is False

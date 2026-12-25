@@ -3,9 +3,10 @@
 import os
 
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
-                              Prerequisite)
+                              PartitionImages, Prerequisite)
+from ...core.usb_update import UsbUpdate, pick_name
 from .formats import GENERATED_DIRS, detect_game as _detect_game
-from .games import GAME_DB, PINHECK_INSTALL
+from .games import GAME_DB, P3_GAMES, PINHECK_INSTALL, USB_NAMING_BY_FORMAT
 from .pipeline import ExtractPipeline, WritePipeline
 
 
@@ -39,7 +40,14 @@ class SpookyManufacturer(Manufacturer):
     display = "Spooky Pinball"
     games = _GAMES
     capabilities = Capabilities(
+        # PAD-2426: the ISOs and most ZIPs are Clonezilla backups, and Rick and
+        # Morty is a bare ext4 filesystem
+        partition_explorer=True,
+        # PAD-2439: the pinHeck games run from a FAT SD card, which "Save card
+        # as image" copies and Extract then opens
+        read_card_image=True,
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,
+        mod_transfer=True,
         # PAD-2125: Looney Tunes' Godot screens as a Godot editor project
         # (off by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),
@@ -52,9 +60,11 @@ class SpookyManufacturer(Manufacturer):
         # (Rob Zombie, AMH, Domino's, Jetsons) get no rows: their text is
         # drawn by PIC32 firmware Write cannot rebuild.
         replace_text=True,
+        translate=True,
         # PAD-2160: the Scenes tab lays out Looney Tunes' Godot scenes
         godot_scenes=True,
         replace_audio=True,
+        transcribe=True,  # PAD-2360: the words as each sound's comment
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Spooky games ship their video as loose files inside the archive,
         # and Write re-packs the folder as it finds it, so those round-trip
@@ -101,7 +111,22 @@ class SpookyManufacturer(Manufacturer):
     input_spec = InputSpec(
         label="Spooky game files",
         extensions=(".pkg", ".ed", ".scooby", ".beetlejuice", ".looney",
-                    ".iso", ".zip"),
+                    ".iso", ".zip", ".img"),
+    )
+    card_image_ext = ".img"
+    direct_medium_noun = "SD card"
+    direct_target_kind = "sd_card"
+    read_card_help = ("Copies the whole card into one .img file: a backup you can extract from or open in the "
+                      "Partition Explorer. For Rob Zombie, America's Most Haunted, Domino's and Jetsons, "
+                      "which run from an SD card. Nothing on the card changes.")
+    partition_images = PartitionImages(
+        extensions=(".iso", ".zip", ".img", ".raw"),
+        noun="game file", label="Spooky game ISOs, ZIPs and disk images",
+        field="Game File",
+        hint="A game ISO or ZIP, or a disk image (.img, .raw)",
+        sub="Browse a Spooky game ISO or ZIP, or a disk image: see its "
+            "partitions and files, preview pictures and text, and extract "
+            "any file or folder.",
     )
     # Spooky flows: Extract = Detect → Decrypt → Checksums → Done.
     # Write     = Detect → Scan → Repack → Done.
@@ -110,6 +135,11 @@ class SpookyManufacturer(Manufacturer):
     # Host-side gpg + ffmpeg are used directly via subprocess; the WSL
     # tools are only needed for Clonezilla .iso/.zip extraction.
     prerequisites = (
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
         Prerequisite(name="gpg", where="host",
                      probe="gpg --version",
                      reason="UM/H78 .pkg decrypt + Beetlejuice signing",
@@ -136,6 +166,21 @@ class SpookyManufacturer(Manufacturer):
     # Extract writes only when its box is ticked
     text_empty_hint = ("Extract again to read the game's text. For Looney "
                        "Tunes, tick Godot project first.")
+
+    def game_words(self, assets_dir):
+        from ..stern.godot_text import ScriptWords
+        return ScriptWords(assets_dir)
+
+    def open_partition_image(self, path):
+        from ...core.clonezilla_image import BackupImage
+        return BackupImage(path, read_only="", fat=True)
+
+    def write_name_for(self, original_path, name):
+        # PAD-2439: Write builds the game's update ZIP from a saved card too
+        stem, ext = os.path.splitext(name)
+        if (original_path or "").lower().endswith(".img") and ext.lower() == ".img":
+            return stem + ".zip"
+        return name
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import unity_text
@@ -305,10 +350,42 @@ class SpookyManufacturer(Manufacturer):
             log_cb, phase_cb, progress_cb, done_cb,
         )
 
+    #: the dated names Spooky's machines take, by format or extension:
+    #: (pattern, one of Spooky's own)
+    _USB_DATED = {
+        "rm_pkg": (r"rm-gamecode-\d{8}[a-z]?\.pkg", "rm-gamecode-20220902.pkg"),
+        ".ed": (r"v?\d{4}(\.\d\d){2,3}\.ed", "2026.07.15.ed"),
+        ".scooby": (r"v?\d{4}(\.\d\d){2,3}\.scooby", "v2025.12.01.09.scooby"),
+        ".beetlejuice": (r"v?\d{4}(\.\d\d){2,3}\.beetlejuice", "v2026.09.15.11.beetlejuice"),
+        ".looney": (r"v?\d{4}(\.\d\d){2,3}\.looney", "2025.10.08.looney"),
+        "tar_gz": (r"tcm-.*\.pkg", "tcm-1_21.pkg"),
+    }
+
+    def usb_update(self, output_path, original_path):
+        found = _detect_game(output_path)
+        if found is None or found.game_key is None:
+            found = (_detect_game(original_path) if original_path else None) or found
+        if found is None:
+            return UsbUpdate(output_path, why="PAD can't tell which game this update is for. Pick the game's own "
+                                              "update file on the Extract tab, then try again.")
+        if found.game_name in P3_GAMES or found.format_type == "plain_zip":
+            return UsbUpdate(output_path, why="This game does not update from a USB stick. Unzip the update and copy "
+                                              "everything in it onto the game's own SD card, freshly formatted.")
+        steps = ("Plug the stick into the machine and follow the update on its screen.",)
+        exact = USB_NAMING_BY_FORMAT.get(found.format_type)
+        if exact and "YYYY" not in exact:
+            return UsbUpdate(output_path, exact, steps=steps)
+        # Scooby-Doo's game looks for *.scooby; the others are only known by
+        # the names Spooky gives them
+        names, like = self._USB_DATED.get(found.ext) or self._USB_DATED.get(found.format_type) or ("", "")
+        return UsbUpdate(output_path, (pick_name(names, output_path, original_path) if names else "")
+                         or os.path.basename(output_path), takes=r".*\.scooby" if found.ext == ".scooby" else names, like=like, steps=steps)
+
     def extract_input_help(self):
         return ("Extract a Spooky game file (.pkg, .ed, .scooby, "
-                ".beetlejuice, .looney) or a Clonezilla restore image "
-                "(.iso / .zip).")
+                ".beetlejuice, .looney), a Clonezilla restore image "
+                "(.iso / .zip), or a saved SD card (.img) of Rob Zombie, "
+                "America's Most Haunted, Domino's or Jetsons.")
 
     def write_install_help(self):
         return ("Most games:\n"
@@ -343,3 +420,8 @@ _machine_kinds.register(
     stock=_machine_info.STOCK, page=_machine_info.PAGE,
     parse=_machine_info.parse_code_page,
     page_words="Spooky's game-support page")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("spooky", _machine_info.parse_code_files,
+                          _machine_info.HOSTS)

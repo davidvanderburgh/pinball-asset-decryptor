@@ -26,13 +26,13 @@ and a Write (or a run in the emulator) makes every item a clip of the title's vi
 its time at the screen's size, a video converted as a slot's replacement is, the project's colour profile applied,
 never cut to a slot's length - added under ``PadAttract<k>``, and writes ``attract.cfg`` beside the mode runtime.
 The runtime (pad_mode_runtime.c "attract items") plays them between the pages. A card with attract items carries the
-mode runtime's whole gate: like a card of modes, it keeps scores off Insider Connected.
+mode runtime's Insider Connected gate, which holds back only a game a mode or co-op took part in (PAD-2422): attract
+items change no score, so they hold nothing back.
 
 PAD-1746 (DoomWalrus666): a FLIPPER CODE. The set's clips (behind-the-scenes videos, say) never play in the attract
 round; entering the code on the flipper buttons in attract plays them one after another in place of the game's attract
 screens - the right flipper button steps to the next, the left back - until the Action button is pressed (or a game
-starts). The set alone keeps nothing off Insider Connected (a card of no modes says ``only`` and the runtime arms no
-hold for it); the round's items keep their gate.
+starts). It keeps nothing off Insider Connected.
 
 PAD-1843 (DoomWalrus666): a photo or a text card may carry a LOOK (``"look"``), drawn on the PC into the one picture
 the item's still clip is made from (:func:`render_card`)::
@@ -117,11 +117,9 @@ NO_CLIPS = ("%s plays its clips in a way the app cannot use, so this game's attr
 NO_GLASS = ("%s shows its attract clips in a way the app cannot put your items through yet, so this game's attract "
             "screens cannot take items of your own.")
 #: the gate, said on the page, in the Write log and in the help
-INSIDER_WORDS = ("A card with attract items of your own keeps its scores off Insider Connected: they stay on the "
-                 "machine.")
+INSIDER_WORDS = ("Attract items change no score, so games still go to Insider Connected.")
 #: PAD-1746: the flipper code's set, said where the gate is
-CODE_INSIDER_WORDS = ("A flipper code's set keeps nothing off Insider Connected: on a card with no modes and no attract "
-                      "items of the round, scores go to Insider Connected as the game's own do.")
+CODE_INSIDER_WORDS = ("A flipper code's clips change no score, so games still go to Insider Connected.")
 
 
 class AttractError(ValueError):
@@ -210,8 +208,7 @@ class Record:
         return self.round_empty() and not self.code_live()
 
     def round_empty(self):
-        """PAD-1746: nothing asked of the attract round itself (no item, the champions shown, no screen taken off):
-        what holds Insider Connected back."""
+        """PAD-1746: nothing asked of the attract round itself (no item, the champions shown, no screen taken off)."""
         return not self.items and self.champions and not self.hidden
 
     def code_live(self):
@@ -1017,19 +1014,39 @@ def project_refusal(project, prof=None):
 _CARD_WHY = {}
 
 
+def project_image(project):
+    """The card image to read this project's game off: the one it was extracted from, else (PAD-2350: moved or
+    renamed since) the newest card the app built from it, in the project's ``build`` folder. ``""`` with neither."""
+    from . import mode_project as MP
+    got = MP.project_card(project)
+    card = (getattr(got, "image", "") if got is not None else "") or ""
+    if card and os.path.isfile(card):
+        return card
+    built = []
+    try:
+        with os.scandir(os.path.join(project, "build")) as entries:
+            for f in entries:
+                if f.name.lower().endswith((".raw", ".img")) and f.is_file():
+                    st = f.stat()
+                    if st.st_size > 1 << 30:            # a card, not a part of one still being written
+                        built.append((st.st_mtime, f.path))
+    except OSError:
+        return ""
+    return max(built)[1] if built else ""
+
+
 def project_pages(project, prof=None):
     """The game's attract pages for a project, read from the card it was extracted from (cached by the program's
     hash in the title cache), or ``[]`` when the card is not on this PC. Whether the card's clip scene can take the
     items is read with them (:func:`project_refusal`)."""
     import hashlib
     import json
-    from . import mode_project as MP, title_reader as TR, clip_variants as CV
+    from . import title_reader as TR, clip_variants as CV
     prof = prof or CV.project_title(project)
     if prof is None:
         return []
-    got = MP.project_card(project)
-    card = getattr(got, "image", "") if got is not None else ""
-    if not card or not os.path.isfile(card):
+    card = project_image(project)
+    if not card:
         return []
     cache = os.path.join(TR.cache_dir("attract"), "%s.json" % CV.title_key(prof))
     key = "%s|%d|%d" % (card, os.path.getsize(card), int(os.path.getmtime(card)))
@@ -1045,6 +1062,8 @@ def project_pages(project, prof=None):
         _g, _v, elf = TR.game_program(card)
     except Exception:                                   # noqa: BLE001 - no card, no names
         return []
+    if _g and prof.game_dir and _g != prof.game_dir and os.path.dirname(card) == os.path.join(project, "build"):
+        return []                                       # PAD-2350: a card of another game left in the build folder
     names = {os.path.splitext(os.path.basename(r))[0] for r in CV.manifest(project)}
     names |= {n.split("_", 1)[-1] for n in names}
     pages = read_pages(elf, prof, names)
@@ -1686,10 +1705,7 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
             rec.code, code_words(rec.code), len(code_clips),
             "the Action button ends it" + (", which plays round until then" if rec.code_loop else "")
             if action else "the game has no Action button: it ends after its last clip"))
-        lines.append(CODE_INSIDER_WORDS.rstrip(".") if only and rec.round_empty() else
-                     "the attract mode's other changes keep scores off Insider Connected, the set's with them"
-                     if not rec.round_empty() else
-                     "the card's modes keep scores off Insider Connected as they always do; the set adds nothing")
+        lines.append(CODE_INSIDER_WORDS.rstrip("."))
     if not rec.champions:
         lines.append("the modes' challenge champions are not shown in attract")
     if hidden:

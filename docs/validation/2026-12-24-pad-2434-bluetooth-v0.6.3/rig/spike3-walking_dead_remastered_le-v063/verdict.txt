@@ -1,0 +1,1 @@
+VERDICT s3 ARMED       1 spikebt: walking_dead_remastered_le-0.96: menu hooks armed - simulated pairing, native music preview

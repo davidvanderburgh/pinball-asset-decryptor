@@ -19,7 +19,7 @@
 // work them as on the Color profile tab (a text box keeps its own undo).
 
 import { html, render, useEffect, useLayoutEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, Twist, call,
-         openMenu, pageZoom } from "../core/ui.js";
+         holdUnsent, dropUnsent, openMenu, pageZoom } from "../core/ui.js";
 import { keepOrder, nextSort, sortedOrder } from "../core/colsort.js";
 import { still } from "../core/motion.js";
 import { LINE, LINE_EMPTY, ROOM_MIN, roomFor, makeAim, aimY, landPath, lift, popSlot, stopLanding } from "../core/blockmotion.js";   // PAD-2349
@@ -66,6 +66,7 @@ const MERGE_MS = 1000;        // the same box changed again within this is the s
 const CHANGE_HOWS = [["add", "plus"], ["sub", "minus"], ["mul", "multiply by"], ["div", "divide by"],
   ["and", "AND"], ["or", "OR"], ["xor", "XOR"], ["clear", "AND NOT"], ["shl", "shift left"], ["shr", "shift right"]];   // PAD-2267
 const TIP = {
+  logWhat: "Text writes a line of your own. Data writes what a variable, another value or a condition is at that moment, such as shots = 4.",   // PAD-2413
   grip: "Drag to move this block. Hold Ctrl (Option on a Mac) as you drop it to leave this one here and drop a copy.",   // PAD-2306
   changeHow: "What it does to the variable. Plus adds the number, minus takes it away. Divide by drops any fraction, so 7 divided by 2 is 3, and dividing by 0 gives 0. The rest work on bits, so one variable can remember many targets (worth 1, 2, 4, 8 and so on). OR 4 marks the third target, AND NOT 4 unmarks it, XOR 4 flips it, AND 4 keeps only that one.",
   opPick: "+ − × ÷ do sums. The rest work on bits, for a variable that remembers many targets (worth 1, 2, 4, 8 and so on). targets AND 4 is 0 until the third target is marked. OR marks, AND NOT unmarks, XOR flips. Shift left and shift right move every bit along.",
@@ -521,11 +522,11 @@ const azThen = (list, last) => { const all = az(list); return all.includes(last)
 const byLabel = (x) => x.label;
 const byItsName = (x) => x.name;
 
-function Pick({ value, options, onChange, width, title, missing = "(not on this card)" }) {
+function Pick({ value, options, onChange, width, title, label, missing = "(not on this card)" }) {
   const opts = options.map((o) => (Array.isArray(o) ? { value: o[0], label: o[1] } : typeof o === "object" ? o : { value: o, label: o }));
   if (value != null && value !== "" && !opts.some((o) => o.value === value)) opts.unshift({ value, label: `${value} ${missing}` });
   if (value == null || value === "") opts.unshift({ value: "", label: "(choose)" });
-  return html`<${Select} sm value=${value ?? ""} options=${opts} onChange=${onChange} width=${width} title=${title} />`;
+  return html`<${Select} sm value=${value ?? ""} options=${opts} onChange=${onChange} width=${width} title=${title} label=${label} />`;
 }
 
 // PAD-1475 reopened: the game's light show block's pick, with Another, by its number (any of the game's table)
@@ -656,10 +657,9 @@ function CommentBox({ anchor, words, onChange, close }) {
 // A slot: empty, it is a hole to drop a value into (or press for a menu); filled, the value's
 // own block, which can hold slots of its own.
 function slotMenu(e, kind, ed, path) {
-  const items = kind === "bool"
-    ? condTemplates(ed.ch).map((t) => ({ label: COND_WORDS[t.k], onClick: () => ed.set(path, t) }))
-    : valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => ({ label: valueTplWord(ed.ch, t), onClick: () => ed.set(path, t) }));
-  openMenu(e.currentTarget, items);
+  const conds = () => condTemplates(ed.ch).map((t) => ({ label: COND_WORDS[t.k], onClick: () => ed.set(path, t) }));
+  const values = () => valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => ({ label: valueTplWord(ed.ch, t), onClick: () => ed.set(path, t) }));
+  openMenu(e.currentTarget, kind === "bool" ? conds() : kind === "any" ? [...values(), ...conds()] : values());   // PAD-2413: any = both
 }
 
 function Slot({ kind, value, path, ed, optional, empty }) {
@@ -667,11 +667,12 @@ function Slot({ kind, value, path, ed, optional, empty }) {
   const drop = { "data-bk-slot": path.join("/"), "data-bk-kind": kind };   // dropZone finds it by these
   if (!value) {
     return html`<button type="button" class=${cx("bk-slot", kind, over && "over")} ...${drop}
-      onClick=${(e) => slotMenu(e, kind, ed, path)} ...${tip(kind === "bool" ? "A condition: drop one here, or press to pick" : "A value: drop one here, or press to pick")}>
-      ${kind === "bool" ? "condition" : empty || (optional ? "(no number)" : "value")}</button>`;
+      onClick=${(e) => slotMenu(e, kind, ed, path)} ...${tip(kind === "bool" ? "A condition: drop one here, or press to pick" : kind === "any" ? "A value or a condition: drop one here, or press to pick" : "A value: drop one here, or press to pick")}>
+      ${kind === "bool" ? "condition" : kind === "any" ? "data" : empty || (optional ? "(no number)" : "value")}</button>`;
   }
-  return html`<span class=${cx("bk-rep", kind, over && "over")} ...${drop}>
-    ${kind === "bool" ? html`<${Cond} e=${value} path=${path} ed=${ed} />` : html`<${Val} e=${value} path=${path} ed=${ed} />`}
+  const shape = kind === "any" ? (value.k in COND_WORDS ? "bool" : "num") : kind;
+  return html`<span class=${cx("bk-rep", shape, over && "over")} ...${drop}>
+    ${shape === "bool" ? html`<${Cond} e=${value} path=${path} ed=${ed} />` : html`<${Val} e=${value} path=${path} ed=${ed} />`}
     <${X} title="Empty this slot" onClick=${() => ed.set(path, null)} />
   </span>`;
 }
@@ -826,7 +827,13 @@ function StmtBody({ b, path, ed }) {
     }
     case "drain_to_one": return html`<span class="bk-w">Take the extra balls away (the flippers off until they drain, one ball back to the plunger)</span>`;
     case "ball_save": return html`<span class="bk-w">Ball save for</span><${Num} value=${b.seconds} width=${44} onChange=${(v) => set("seconds", v)} /><span class="bk-w">s</span>`;
-    case "log": return html`<span class="bk-w">Write</span><${Text} value=${b.text} onChange=${(v) => set("text", v)} placeholder="a line" /><span class="bk-w">in the log</span>`;
+    case "log": {                                                         // PAD-2413: a line of text, or a value's state
+      const data = b.what === "data";
+      const as = (v) => { const { what, value, ...rest } = b; ed.set(path, v === "data" ? { ...rest, what: "data", value: null } : rest); };
+      return html`<span class="bk-w">Write</span><${Pick} value=${data ? "data" : "text"} options=${[["text", "text"], ["data", "data"]]} width=${68} label="Text or data" title=${TIP.logWhat} onChange=${as} />
+        ${data ? html`<${Slot} kind="any" value=${b.value} path=${[...path, "value"]} ed=${ed} /><span class="bk-w">named</span>` : null}
+        <${Text} value=${b.text} onChange=${(v) => set("text", v)} placeholder=${data ? "its own name" : "a line"} /><span class="bk-w">in the log</span>`;
+    }
     case "hud_text": return html`<span class="bk-w">Show</span><${Text} value=${b.text} max=${40} width=${220} onChange=${(v) => set("text", v)} placeholder="words" />
       <span class="bk-w">and</span><${Slot} kind="num" optional value=${b.value} path=${[...path, "value"]} ed=${ed} />
       <span class="bk-w">as the HUD's</span><${Pick} value=${b.which} options=${WHICH} onChange=${(v) => set("which", v)} />`;
@@ -1051,7 +1058,8 @@ export function nearestLine(y, lines) {
 function slotAt(e, ed) {
   const tpl = dragging.tpl;
   const has = { bool: condTemplates(ed.ch), num: valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog) };
-  const fits = (el) => (el.dataset.bkKind === "bool" ? has.bool : has.num).some((t) => t.k === tpl.k);
+  has.any = [...has.num, ...has.bool];
+  const fits = (el) => (has[el.dataset.bkKind] || has.num).some((t) => t.k === tpl.k);
   let el = e.target.closest("[data-bk-slot]");
   while (el && !fits(el)) el = el.parentElement.closest("[data-bk-slot]");
   if (!el) {
@@ -1242,18 +1250,22 @@ export function readHidden(text) {
     return Array.isArray(v) ? v.filter((x) => Array.isArray(x) && x.length === 3 && x.every((t) => typeof t === "string")) : [];
   } catch (e) { return []; }
 }
+// What a note is hidden by: its words without the number of its script, which changes as scripts are added, moved or
+// deleted (Ben: a hidden note "keeps expanding on its own"). Kept notes are read through it too, so older hides hold.
+export const noteKey = (text) => text.replace(/^Script \d+ /, "Script ");
 // The list with a note of a mode hidden (as its newest) or shown again; the oldest go when it is full.
 export function flipHidden(list, project, slug, text, hide) {
-  const next = list.filter((x) => !(x[0] === project && x[1] === slug && x[2] === text));
+  const next = list.filter((x) => !(x[0] === project && x[1] === slug && noteKey(x[2]) === noteKey(text)));
   if (hide) next.push([project, slug, text]);
   while (next.length > HIDDEN_MAX || JSON.stringify(next).length > HIDDEN_CHARS) next.shift();
   return next;
 }
 // A mode's notes and marks as [notes shown, notes hidden, marks shown]
 export function splitNotes(list, project, slug, notes, marks) {
-  const off = new Set(list.filter((x) => x[0] === project && x[1] === slug).map((x) => x[2]));
-  return [(notes || []).filter((t) => !off.has(t)), (notes || []).filter((t) => off.has(t)),
-    (marks || []).filter((m) => m.kind !== "note" || !off.has(m.text))];
+  const off = new Set(list.filter((x) => x[0] === project && x[1] === slug).map((x) => noteKey(x[2])));
+  const gone = (t) => off.has(noteKey(t));
+  return [(notes || []).filter((t) => !gone(t)), (notes || []).filter(gone),
+    (marks || []).filter((m) => m.kind !== "note" || !gone(m.text))];
 }
 function useHiddenNotes(project, slug) {
   const read = () => { try { return readHidden(localStorage.getItem(HIDDEN_NOTES)); } catch (e) { return []; } };
@@ -2129,15 +2141,25 @@ export function useModeProgram(c) {
     hist.current = { past: [], future: [], key: null, when: 0 };
     setProg(progRef.current);
   }, [c.slug]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // PAD-2411: the save that waits, sent at once by any other call (rpc.js) and when the editor closes
+  const waiting = useRef(null);
+  useEffect(() => () => { if (waiting.current) waiting.current(); }, []);
 
   const save = (next) => {
     clearTimeout(timer.current);
+    dropUnsent(waiting.current);
     setSaving(true);
     const slug = slugRef.current;
-    timer.current = setTimeout(() => {
-      Promise.resolve(call(c.save_rpc || "modes.blocks_save", slug, next)).finally(() => setSaving(false));   // PAD-1384
-    }, SAVE_MS);
+    const send = () => {
+      clearTimeout(timer.current);
+      dropUnsent(send);
+      waiting.current = null;
+      return Promise.resolve(call(c.save_rpc || "modes.blocks_save", slug, next))   // PAD-1384
+        .finally(() => { if (!waiting.current) setSaving(false); });
+    };
+    waiting.current = send;
+    holdUnsent(send);
+    timer.current = setTimeout(send, SAVE_MS);
   };
   const show = (next) => { progRef.current = next; setProg(next); save(next); };
   // key: the box changed, so a run of changes to it is one step (none = a step of its own)

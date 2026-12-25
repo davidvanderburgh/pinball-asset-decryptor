@@ -219,7 +219,7 @@ public static class PadSounds {
     // once a frame
     public static void Tick() {
         if (!Any || rt == null) return;
-        float now = Time.unscaledTime;
+        float now = PadTime.Now;
         if (now >= scanAt) { scanAt = now + Rescan; Scan(); }
         foreach (var src in sources) {
             if (src == null) continue;
@@ -369,7 +369,7 @@ public static class PadSounds {
         bool l = left >= 0 && Glue.SwitchHeld(left), r = right >= 0 && Glue.SwitchHeld(right);
         bool pressed = (l && !lDown) || (r && !rDown);
         lDown = l; rDown = r;
-        if (!pressed || Glue.HasPlayers() || PadPage.IsOpen || PadVideo.Any()) return;
+        if (!pressed || !PadRuntime.Attract || PadPage.IsOpen || PadVideo.Any()) return;
         if (now - attractAt < agap) return;
         attractAt = now;
         string f = attract[attractNext++ % attract.Count];

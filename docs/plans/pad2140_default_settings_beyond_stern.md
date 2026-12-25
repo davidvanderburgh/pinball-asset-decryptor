@@ -184,11 +184,15 @@ The other families keep their defaults inside the game program:
   the script's size and line maps don't change (a leading MINUS stores the
   negated value). Both `current` and `default` are set. The rebuilt scripts
   ride into the pack through `may_packer.pack_pck(extra=...)`, which needs
-  the pack's file directory; an encrypted directory (Winchester) is fine,
-  and an encrypted file entry is re-encrypted with the directory key.
-- **Not proven.** Dune and Bon Jovi encrypt their file entries; that path is
-  covered by code but not by a real build (none on hand). A `.fun` update
-  shows a note to extract it and pick the project folder.
+  the pack's file directory; an encrypted directory (Dune, Bon Jovi) is fine.
+- **Encrypted entries (PAD-2356).** No game encrypts its settings or score
+  scripts: Labyrinth 2026.01.30, Dune 2026.11.10, Winchester 2026.04.29 and
+  Bon Jovi 2026.10.01 were read. Dune has no encrypted entry at all; Bon
+  Jovi's 64 are tiny `.gd.uid` files. A build that does encrypt them is
+  refused with a plain reason.
+- **Bon Jovi** keeps the shared scripts under `BICS_cooper/`. The tab reads
+  it, and says the app can't build its updates (a signed disk image).
+- A `.fun` update shows a note to extract it and pick the project folder.
 
 ### Dutch Pinball (The Big Lebowski): done
 
@@ -215,28 +219,25 @@ The other families keep their defaults inside the game program:
 - **Alice's Adventures in Wonderland.** It is a native program on its own
   disk image, with no settings file to change.
 
-### CGC: not found
+### CGC, Stern SAM and Pedretti: done in PAD-2424
 
-- **What runs.** The remakes run the Williams WPC ROM.
-- **What was found.** The adjustment names are in the ROM.
-- **What's missing.** The default table was not found, which would take 6809
-  disassembly.
-- **Cactus Canyon and Pulp Fiction.** Their defaults are unknown.
-- **Live settings.** These are in FRAM.
+This page first said these could not be done. They can:
 
-### Williams WPC, Data East, Sega, Capcom and Stern SAM (ROM games): not found
+- **Monster Bash, Attack from Mars, Medieval Madness.** The defaults are a
+  table in the WPC ROM the remake runs (`plugins/cgc/wpc_adjustments.py`).
+- **Cactus Canyon, Tales of the Arabian Nights Remake.** Records in the game
+  program (`core/adj_records.py`).
+- **Pulp Fiction.** Its own records (`plugins/cgc/pulp_adjustments.py`).
+- **Stern SAM.** A table in the code file, on every title
+  (`plugins/stern/sam_adjustments.py`).
+- **Funhouse 2.0.** The game's `eeprom_init()` hands each default to one
+  function. The app runs that routine to read them, and Write adds a small
+  hook to that function (`plugins/pedretti/fh2_settings.py`).
 
-- **What runs.** Each game is its CPU ROM, run in PinMAME (the `williams` and
-  `pinmame_classic` plugins). Its settings live in battery RAM (PinMAME's `.nv`).
-- **Why not.** The factory defaults are a table inside each title's ROM code,
-  found the way CGC's would be: by disassembling that ROM (6809 for WPC and Data
-  East, 68000 for Capcom, ARM for SAM). A patched ROM also needs its checksum
-  fixed, or the game halts at boot. That is a separate job for each title, so
-  none was done here.
+### Williams WPC, Data East, Sega, Capcom and Whitestar: no Write
 
-### Pedretti: can't be done
-
-There are no game files on hand and no emulator. Funhouse 2.0's config is encrypted.
+The app reads these ROMs and can't build a changed one, so there is nowhere to
+put a changed default.
 
 ## Rig results (2026-12-15)
 
@@ -257,6 +258,15 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
   Saved `user_settings.cfg`: balls 3 / free play true (stock), 5 / false
   (baked). Stock attract shows PRESS START, FREE PLAY and GRAND CHAMP BUGS;
   baked shows INSERT COIN, CREDITS: 0 and GRAND CHAMP PAD.
+
+- Barrels of Fun, whole path (PAD-2356, 2026-12-24): Winchester 2026.04.29,
+  Dune 2026.11.10 and Labyrinth 2026.01.30, each extracted and written to a
+  new `.fun` by the app's own pipelines with Free Play off, Balls per game 5,
+  PAD as Grand Champion and TST first; that `.fun` then unpacked and booted
+  by the emulator (hidden, muted, fresh Godot user folder) beside the stock
+  build. The changed builds ask for coins and list PAD and TST. For a stock
+  run use the binary from the `.fun`: Extract relabels the project's copy
+  (GBOF to GDPC), which the game won't load.
 
 - Barrels of Fun, Winchester (2026-12-16; game binary rebuilt by the real
   `pack_pck` with Free Play off, Balls per game 5, PAD as Grand Champion and

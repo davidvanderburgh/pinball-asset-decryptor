@@ -14,13 +14,16 @@ is edited in place in its program on the Text tab (``pp_text``, PAD-2159).
 
 import os
 
-from ...core.registry import Capabilities, Game, InputSpec, Manufacturer
-from .formats import (GAME_DISPLAY, GAME_KEY, TOTAN_DISPLAY, TOTAN_KEY,
-                      is_code_update, is_totan_update, totan_name_for,
+from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
+                              Prerequisite)
+from ...core.usb_update import UsbUpdate
+from .formats import (GAME_DISPLAY, GAME_KEY, TOTAN_DISPLAY, TOTAN_KEY, is_patch,
+                      is_code_update, is_totan_update, totan_name_for, totan_root,
                       update_name_for)
 from .pipeline import (ASSETS, CLIP_DIRS as FH2_CLIP_DIRS,
                        PICTURE_DIRS as FH2_PICTURE_DIRS, SOUNDS_DIR,
                        ExtractPipeline, WritePipeline)
+from . import pipeline as _fh2
 from .totan import (PICTURES_DIR, SOUNDS_DIR as TOTAN_SOUNDS_DIR,
                     TotanExtractPipeline, TotanWritePipeline)
 
@@ -38,21 +41,38 @@ class PedrettiManufacturer(Manufacturer):
              Game(key=TOTAN_KEY, display=TOTAN_DISPLAY,
                   manufacturer_key="pedretti"))
     capabilities = Capabilities(
+        # parity: the updates are archives of game files, with no partitions
+        # inside, so there is no Partition Explorer (PAD-2426)
         extract=True, write=True, modpack=True, apply_delta=False,
-        iso=False, replace_audio=True,
+        mod_transfer=True,
+        iso=False, replace_audio=True, settings_editor=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
+        # PAD-2425: the words as each sound's comment.  Funhouse 2.0's Write
+        # finds a sound by its path in the pack, so no file is renamed.
+        transcribe=True,
+        # parity: no Auto-name music (PAD-2435).  Tried on both games: AcoustID
+        # knew none of Funhouse 2.0's 48 long sounds, and Arabian Nights' longest
+        # sound is 14 s, too short to look up.
+        music_id=False,
         # PAD-2159: the Text tab, for TOTAN Remake only.  Its words are C
         # strings in its aarch64 program update/pp, edited in place
         # (pp_text), so none may grow.  Funhouse 2.0's words are drawn from
         # font sheets, not strings.
         replace_text=True,
+        translate=True,
         # TOTAN Remake's decoded display pictures, and Funhouse 2.0's own
         # PNG pictures (PAD-2163)
         replace_image=True,
         # PAD-2163: Funhouse 2.0's MP4 clips.  TOTAN Remake has none: its
         # update holds no video file, its display is drawn from dtt.so
         # pictures.
-        replace_video=True)
+        replace_video=True,
+        # PAD-2362: the Video tab's "Check image..." and its source search
+        # read Funhouse 2.0's clips through extract_videos().
+        video_quality_report=True, video_source_search=True,
+        # PAD-2384: custom modes inside TOTAN Remake's game program, put in by
+        # Write (tools/pedretti_emu/modes)
+        pedretti_modes=True)  # parity: TOTAN Remake's own rules host; Funhouse 2.0 is another program and is left out
     input_spec = InputSpec(
         label="Pedretti Gaming update files",
         extensions=(".code", ".zip"),
@@ -62,9 +82,25 @@ class PedrettiManufacturer(Manufacturer):
     extract_phases = ("Detect", "Unpack", "Sounds", "Pictures", "Checksums",
                       "Done")
     write_phases = ("Detect", "Scan", "Repack", "Done")
-    # Pure Python: gzip + tar, zip, the PinSound pack format and CGC's
-    # sound and picture files.
-    prerequisites = ()
+    # Extract and Write are pure Python: gzip + tar, zip, the PinSound pack
+    # format and CGC's sound and picture files.
+    prerequisites = (
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
+    )
+
+    def patch_only(self, path, assets_dir=""):
+        return "the full update (pinball-fh2-10.code)" if is_patch(path) else ""
+
+    def version_layout(self, assets_dir):
+        """Totan's sounds and pictures have their name behind a number."""
+        import os
+        from ...core.version_pairing import Layout
+        packed = os.path.isfile(os.path.join(assets_dir, "sounds", "manifest.json"))
+        return Layout(self.key, counted=r"(sounds|pictures)/" if packed else "")
 
     def detect(self, path):
         if is_code_update(path):
@@ -88,6 +124,28 @@ class PedrettiManufacturer(Manufacturer):
                else WritePipeline)
         return cls(original_path, assets_dir, output_path,
                    log_cb, phase_cb, progress_cb, done_cb)
+
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """The update's clips only (PAD-2362); TOTAN Remake has none."""
+        if is_totan_update(image_path):
+            return 0
+        self._need_fh2(image_path)
+        return _fh2.extract_videos(image_path, out_dir, log, progress, cancel)
+
+    def extract_stock_videos(self, image_path, out_dir, built=None, log=None,
+                             progress=None, cancel=None):
+        if is_totan_update(image_path):
+            return 0
+        self._need_fh2(image_path)
+        return _fh2.extract_stock_videos(image_path, out_dir, built, log,
+                                         progress, cancel)
+
+    @staticmethod
+    def _need_fh2(path):
+        if not is_code_update(path):
+            raise ValueError(f"{os.path.basename(path)} is not a Funhouse "
+                             f"2.0 update file.")
 
     def write_name_for(self, original_path, name):
         if is_totan_update(original_path):
@@ -140,6 +198,10 @@ class PedrettiManufacturer(Manufacturer):
                        "to edit its text. Funhouse 2.0 has no text to edit "
                        "here.")
 
+    def game_words(self, assets_dir):
+        from .pp_text import ProgramWords
+        return ProgramWords()
+
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import pp_text
         return pp_text.ensure_manifest(assets_dir, log_cb)
@@ -152,6 +214,19 @@ class PedrettiManufacturer(Manufacturer):
                 "from Pedretti's support site. Its sounds come out as WAV "
                 "files and its display pictures as PNG files, and you can "
                 "swap any of them.")
+
+    def usb_update(self, output_path, original_path):
+        root = totan_root(output_path)
+        if root is not None:
+            return UsbUpdate(
+                output_path, "update", folder="update", unpack=root + "update/",
+                steps=("Plug the stick into the USB cable inside the coin door.",
+                       "In the menu, pick 2026 REMAKE MENU, then NETWORK, then UPDATE FROM USB DRIVE."))
+        return UsbUpdate(
+            output_path, update_name_for(os.path.basename(output_path)),
+            takes=r"pinball-fh2-[a-z0-9_-]+\.code", like="pinball-fh2-1010_1.code",
+            steps=("Use the kit's own USB stick. Put it back in the PinSound board and turn the machine on.",
+                   "When the update is done, leave the stick in and turn the machine off and on again."))
 
     def write_install_help(self):
         return ("Funhouse 2.0:\n"

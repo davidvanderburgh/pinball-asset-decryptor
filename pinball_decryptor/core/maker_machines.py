@@ -37,6 +37,11 @@ Where each maker stands (the reasons for the ones that cannot take remote access
   The version's program is a wrapper that puts PAD's keys in, runs the game and holds it for a Send.  Under the
   multi-boot menu (tools/dp_emu/mkdpmulti.py) the running version is the menu, so the gate keeps PAD out there.
   Alice's Adventures in Wonderland can't take it (:data:`CANNOT`).
+- ``cgc``: PAD-2383, Chicago Gaming's Medieval Madness, Attack from Mars, Monster Bash, Cactus Canyon and Pulp
+  Fiction, on the installer the app's Write builds (core/ssh_cgc.py,
+  docs/validation/2026-12-24-pad-2383-cgc-remote-access.md).  The games never use their network socket and nothing
+  starts a game again when it ends, so PAD's start-up script does both.  Cactus Canyon 1.1.7 can't take it
+  (:data:`CANNOT`).
 """
 
 #: The shell test that is true on a machine of the maker (run over the connection, any shell: busybox ash too)
@@ -56,18 +61,28 @@ DETECT = {
     'ap': ('[ -f /usr/bin/pkgprocess ] && { [ -f /usr/local/lib/pad/src ] || [ -f /usr/bin/gamelauncher ]; }'),
     # Dutch Pinball (The Big Lebowski): Arch Linux, the game in ~dp/game/<version>, run by the login's run.sh
     'dp': '[ -f /home/dp/game/run.sh ] && [ -f /home/dp/game/version ]',
+    # Chicago Gaming: the game's name and start script, which only PAD's own Write puts there (core/ssh_cgc.py)
+    'cgc': '[ -f /usr/local/lib/pad/cgc ]',
 }
 
-#: Pinball Brothers: sets ``G`` to the game's folder (``/game/alien``), S02pinprog's own default, then
-#: /etc/pinball.conf (which the game update may carry), as S02pinprog reads them
-PB_GAMEDIR = ('G=$(sed -n "s/^gamedir=//p" /etc/init.d/S02pinprog /etc/pinball.conf 2>/dev/null | tail -n 1 '
+#: Pinball Brothers: sets ``G`` to the installed game's folder (``/game/alien``), S02pinprog's own default, then
+#: /etc/pinball.conf (which the game update may carry), as S02pinprog reads them.  Its name is the game's
+PB_GAMEHOME = ('G=$(sed -n "s/^gamedir=//p" /etc/init.d/S02pinprog /etc/pinball.conf 2>/dev/null | tail -n 1 '
               '| tr -d "\\"\'"); G=${G:-/game/unknown}')
+#: PAD-2374: ... and to the folder of the version that plays, on a machine with PAD's boot menu
+#: (tools/pbio_emu/MULTIBOOT.md): each version keeps its own nvram
+PB_GAMEDIR = (PB_GAMEHOME + '; if grep -qs padboot /etc/pinball.conf && [ -d /game/padboot/current/ ]; then '
+              'G=$(readlink /game/padboot/current); fi')
+#: PAD-2374: American Pinball: sets ``C`` to the folder that holds the ``local_config`` of the version that plays:
+#: /game, or the version's own on a machine with PAD's boot menu (tools/ap_emu/MULTIBOOT.md)
+AP_CONFIG = ('C=/game; v=$(cat /game/*/pad/boot/start 2>/dev/null | head -n 1); '
+             'if [ -n "$v" ] && [ -d "/game/pad_boot/$v/local_config" ]; then C=/game/pad_boot/$v; fi')
 
 #: the game's name, as the maker's builds name it (JJP: setenv.sh's GAMENAME; PB: the game folder, ``alien``)
 GAME_SH = {
     'jjp': '. /jjpe/gen1/setenv.sh >/dev/null 2>&1; echo "$GAMENAME"',
     # S02pinprog's own default, then /etc/pinball.conf (which the game update may carry), as S02pinprog reads them
-    'pb': PB_GAMEDIR + '; basename "$G"',
+    'pb': PB_GAMEHOME + '; basename "$G"',
     # the update file the machine's updater looks for (lab.fun, dune.fun): ``lab``, ``dune``
     'bof': ("sed -n 's#.*/\\([A-Za-z0-9_-]*\\)\\.fun.*#\\1#p' /home/pinball/updatecode.sh "
             "/home/pinball/updatecode.py 2>/dev/null | head -n 1"),
@@ -77,11 +92,14 @@ GAME_SH = {
     'ap': 'cat /usr/local/lib/pad/game 2>/dev/null | head -n 1',
     # The Big Lebowski is Dutch Pinball's only title with a game update
     'dp': 'echo tbl',
+    # the game's key in plugins/cgc/games.py: ``mm_remake``
+    'cgc': 'head -n 1 /usr/local/lib/pad/cgc 2>/dev/null',
 }
 
 #: in words, for messages
 NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers', 'bof': 'Barrels of Fun',
-         'spooky': 'Spooky Pinball', 'ap': 'American Pinball', 'dp': 'Dutch Pinball'}
+         'spooky': 'Spooky Pinball', 'ap': 'American Pinball', 'dp': 'Dutch Pinball',
+         'cgc': 'Chicago Gaming'}
 
 #: How the machine's game runs, by the KERNEL's names of the processes (``/proc/<pid>/stat``): the loop that starts
 #: the game again when it ends (frozen while a Send holds the game), and the game's own programs (ended, then
@@ -90,13 +108,14 @@ NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers
 #: init scripts run themselves as the loop).
 #: A Barrels of Fun machine has no such loop process (the console login's profile is the loop): :data:`HOLD`.
 LOOPS = {'stern': 'game_monitor', 'jjp': 'rungame.sh', 'pb': 'S02pinprog S11vidprog', 'bof': '',
-         'spooky': '', 'ap': '', 'dp': ''}
+         'spooky': '', 'ap': '', 'dp': '', 'cgc': ''}
 GAMES = {'stern': 'game', 'jjp': 'game', 'pb': 'pinprog vidprog', 'bof': 'GDCraze.x86_64 game.x86_64',
          'spooky': 'main.x86_64', 'ap': 'python python2 python2.7 python3 python3.14',
-         'dp': 'start.game'}
+         'dp': 'start.game', 'cgc': 'emumm pin'}
 #: The file whose being there holds the game (its loop waits instead of starting it), for a maker whose loop a Send
 #: can't freeze (core/ssh_bof.py puts the wait in the profile)
-HOLD = {'bof': '/run/pad-hold', 'spooky': '/run/pad-hold', 'ap': '/run/pad-hold', 'dp': '/run/pad-hold'}
+HOLD = {'bof': '/run/pad-hold', 'spooky': '/run/pad-hold', 'ap': '/run/pad-hold', 'dp': '/run/pad-hold',
+        'cgc': '/run/pad-hold'}
 #: The makers whose system disk is mounted read-only: a Send makes it writable while it changes files
 READ_ONLY = {'bof': '/', 'spooky': '/', 'ap': '/'}
 
@@ -172,4 +191,8 @@ CANNOT = {
     # update that could carry PAD's files onto a machine already set up.
     'dp-aaiw': ("Remote access can't go on Alice's Adventures in Wonderland. It has no game update, only an "
                 "installer that wipes the machine's disk, so there is nothing PAD could add it to."),
+    # Lyman Sheats' Cactus Canyon 1.1.7 is a small buildroot system booted straight from its card: neither the
+    # init.sh of CGC's Debian games nor Pulp Fiction's upstart (core/ssh_cgc.py system_of).
+    'cgc-cc117': ("Remote access can't go on Cactus Canyon 1.1.7. It runs on a different system than CGC's own "
+                  "games. Cactus Canyon 1.13 can take it."),
 }

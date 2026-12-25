@@ -236,7 +236,7 @@ public static class PadAccess {
 
     // once a frame
     public static void Tick(PadRuntime r) {
-        float now = Time.unscaledTime;
+        float now = PadTime.Now;
         int c = count;
         if (CvdOn && c != saidN && (Cvd != saidP || now - saidAt >= 10f)) {
             saidN = c; saidP = Cvd; saidAt = now;
@@ -255,7 +255,7 @@ public static class PadAccess {
             }
         }
         bool held = on && PadPage.IsReady && Glue.SwitchHeld(PadPage.LeftSw) && !Glue.SwitchHeld(PadPage.RightSw) &&
-                    !PadPage.IsOpen && !Practice.IsOpen && !Glue.HasPlayers();
+                    !PadPage.IsOpen && !Practice.IsOpen && PadRuntime.Attract;
         if (!held) { holding = false; holdSaid = false; }
         else if (!holding) { holding = true; holdT0 = now; }
         else if (!holdSaid && now - holdT0 >= Hold) { holdSaid = true; Say(1, 4, "the left flipper button held in attract"); }
@@ -277,7 +277,7 @@ public static class PadAccess {
                 try { vc = Glue.VoiceChannel(); } catch (Exception) { }
                 if (vc != null) { src.outputAudioMixerGroup = vc.outputAudioMixerGroup; src.volume = Math.Max(vc.volume, 0.2f); }
                 src.PlayOneShot(got);
-                busyTo = Time.unscaledTime + got.length + Gap;
+                busyTo = PadTime.Now + got.length + Gap;
                 if (q.Count == 0) Loader.Log("spoken scores: " + qn + " words played");
             });
         }

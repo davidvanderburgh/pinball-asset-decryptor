@@ -26,6 +26,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "mode_views"))
 import bits_case as BC  # noqa: E402
+import log_case as LC  # noqa: E402
 import mkpbmodes as M  # noqa: E402
 import pbblocks as B  # noqa: E402
 from proof_pbmodes_keys import picks, media  # noqa: E402
@@ -100,7 +101,7 @@ def programs(port):
                 {"op": "sound", "sound": "hit.wav"}, {"op": "music", "bed": "tune.ogg"},
                 {"op": "clip", "clip": "clip.mp4", "where": "full"},
                 {"op": "timer_start", "timer": "warm", "ms": n(3000)},
-                {"op": "ball_save", "seconds": 5}, *every_cond, *BC.blocks()]},
+                {"op": "ball_save", "seconds": 5}, *every_cond, *BC.blocks(), *LC.blocks("bonus")]},
             {"hat": {"kind": "timer_done", "timer": "warm"}, "do": [
                 log("warm timer done"), {"op": "set_time", "seconds": n(40), "at_least": True},
                 {"op": "set_time", "seconds": n(35)}, {"op": "clip", "clip": "", "where": "full"},
@@ -119,7 +120,9 @@ def programs(port):
                 log("combo made"),
                 {"op": "words", "text": "COMBO", "value": {"k": "combo_chain"}, "color": "#ff4040"},
                 {"op": "hud_text", "which": "line", "text": "STEPS",
-                 "value": {"k": "op", "op": "-", "a": {"k": "combo_steps", "combo": "ac"}, "b": n(0)}}]},
+                 "value": {"k": "op", "op": "-", "a": {"k": "combo_steps", "combo": "ac"}, "b": n(0)}},
+                {"op": "log", "text": "level", "value": {"k": "setting", "key": "level"}},      # PAD-2367
+                {"op": "log", "text": "played", "value": {"k": "all_played"}}]},
             {"hat": {"kind": "shot", "shot": c, "when": "running"}, "do": [
                 {"op": "if", "cond": {"k": "cmp", "op": ">=", "a": {"k": "hits", "shot": c}, "b": n(2)},
                  "then": [log("C twice: the end"), {"op": "end_mode", "mode": "2_two"}, {"op": "lights_off"}, {"op": "end_mode"}],
@@ -142,6 +145,7 @@ def programs(port):
         "scripts": [
             {"hat": {"kind": "mode_start"}, "do": [
                 {"op": "multiball", "balls": 2, "save": 5}, {"op": "jjp_coil", "coil": hold, "ms": 1000},
+                {"op": "hold_ball", "to": "on"}, {"op": "hold_ball", "to": "off"}, {"op": "game_sounds", "which": "none"}, {"op": "music_duck", "keep": 60},   # PAD-2367
                 {"op": "jjp_sound", "sound": snd}, {"op": "words", "text": "TWO BALLS", "value": None, "color": "#ffd000"}]},
             {"hat": {"kind": "drain"}, "do": [
                 {"op": "if", "cond": {"k": "and", "a": {"k": "running"}, "b": {"k": "cmp", "op": "<=", "a": {"k": "balls"}, "b": n(1)}},
@@ -169,7 +173,7 @@ def write_modes(port, md, with_media=True):
     for fn, title, shots, prog in (("1_blk", "BLK", "%s %s" % (nm["A"], nm["C"]), blk), ("2_two", "TWO", nm["D"], two)):
         with open(os.path.join(md, fn + ".mode"), "w", encoding="utf-8", newline="\n") as f:
             f.write("name = %s\ntitle = %s\nshots = %s\nseconds = 60\npoints = 0\ncomplete = 0\ncomplete_points = 0\n"
-                    % (title.lower(), title, shots))
+                    "setting = level | Level | 1-9 | 4 | How hard it is\n" % (title.lower(), title, shots))
         with open(os.path.join(md, fn + B.SUFFIX), "w", encoding="utf-8", newline="\n") as f:
             json.dump(prog, f, indent=1)
     return M.check(md, port)

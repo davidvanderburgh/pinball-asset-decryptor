@@ -226,6 +226,38 @@ def test_service_menu_and_a_restart_are_not_reported(harness, tmp_path):
 
 
 @needs_gcc
+def test_start_pressed_on_the_end_screens_still_reports_the_finished_game(harness, tmp_path):
+    """PAD-2412: Start straight after the last ball goes to the next game with no attract between."""
+    s = _Sink()
+    try:
+        rc, log = _run(harness, tmp_path, "feed %s\n" % s.url,
+                       "start\nplayers 2\nleft 0\nball 1\nscore 1 500\nballend\nball 2\nscore 2 700\nballend\n"
+                       "start\nball 1\nscore 1 20\nattract\n")
+    finally:
+        s.close()
+    assert rc == 0, log
+    assert [(g["game_number"], g["players"], g["scores"]) for g in s.json()] == [(1, 2, [500, 700]), (2, 1, [20])]
+
+
+@needs_gcc
+@pytest.mark.parametrize("steps", [
+    "left 0\nball 1\nscore 1 500\nballend\n",                       # player 2 has not played the last ball
+    "left 1\nball 1\nballend\nball 2\nscore 2 700\nballend\n",      # a ball each still to play
+    "left 0\nball 1\nballend\nball 2\nballend\nball 2\nscore 2 9\n",  # an extra ball is being played
+])
+def test_a_reset_before_the_last_ball_is_over_is_not_reported(harness, tmp_path, steps):
+    s = _Sink()
+    try:
+        rc, log = _run(harness, tmp_path, "feed %s\n" % s.url,
+                       "start\nplayers 2\n" + steps + "start\nball 1\nscore 1 20\nattract\n")
+    finally:
+        s.close()
+    assert rc == 0, log
+    assert "game 1 started over before its end" in log
+    assert [(g["game_number"], g["scores"]) for g in s.json()] == [(2, [20])]
+
+
+@needs_gcc
 def test_no_attract_list_the_state_ends_the_game(harness, tmp_path):
     s = _Sink()
     try:

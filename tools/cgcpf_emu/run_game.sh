@@ -1,11 +1,15 @@
 #!/bin/bash
-# run_game.sh [<build>] - start CGC's Pulp Fiction on this PC, on the rig's
+# run_game.sh [<build>] [--visible] [--audio] - start CGC's Pulp Fiction on this PC, on the rig's
 # emulated BeagleBone I/O (pfshim.so), and return once it is in attract mode.
 #
 # <build> is a folder prepare.py made (a name under $CGCPF_CACHE or a path;
 # default: the newest there).  Run as root; the game runs as the machine's user (uid 1000).
-# Always hidden and muted: the game's only picture is its HDMI output, kept
-# in a file (shot.sh); SDL plays sound into the dummy driver.
+# Hidden and silent unless asked: the game's only picture is its HDMI output
+# (the machine's service monitor), kept in a file (shot.sh); SDL plays sound
+# into the dummy driver.  --visible opens a window on that file
+# (../cgc_emu/cgcview.py; PAD_HIDDEN=1 wins), --audio plays the mix through a
+# pipe (../cgc_emu/sound.sh; rigboard.sh keeps a hidden run silent),
+# PAD_AUDIO_CTL=<json> its Volume / Mute.
 #
 # The machine's own Ubuntu 12.10 (the carved rootfs.img, read-only) is the
 # game's root, under an overlay whose upper layer is this run's; its /tmp is
@@ -21,9 +25,24 @@
 # CGCPF_AUDIO_FILE=<path>: SDL's disk driver writes the game's sound mix there
 # (raw s16 stereo at the game's rate) instead of the dummy driver.  Still
 # muted: no speaker is ever opened.
+# PAD_MODS=<folder>: its *.so load beside the shim, as the machine's startup.sh loads a card's
+# own pad_mods/cgc_feed.so (PAD-2383); PAD_FEED_DIR=<folder> holds that library's scorefeed.cfg.
+# The game then keeps this PC's network, or the score feed could reach nothing.
 set -u
 . "$(dirname "$0")/cgcpfpath.sh"
-BUILD=${1:-}
+BUILD= VISIBLE=0 AUDIO=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --visible) VISIBLE=1 ;;
+        --audio) AUDIO=1 ;;
+        -*) echo "run_game.sh: unknown option $1" >&2; exit 2 ;;
+        *) BUILD=$1 ;;
+    esac
+    shift
+done
+AUDIO=$(rigboard_audio "$VISIBLE" "$AUDIO")
+CGC=$CGCPF_TOOLS/../cgc_emu
+TITLE=${PAD_TITLE:-Pulp Fiction (CGC)}
 [ -z "$BUILD" ] && BUILD=$(ls -1td "$CGCPF_CACHE"/*/ 2>/dev/null | head -1)
 case "$BUILD" in /*) ;; "") ;; *) BUILD=$CGCPF_CACHE/$BUILD ;; esac
 BUILD=${BUILD%/}
@@ -31,9 +50,15 @@ BUILD=${BUILD%/}
     { echo "run_game.sh: not a prepared build: ${BUILD:-<none>} (prepare.py)" >&2; exit 2; }
 [ -f "$CGCPF_SHIM" ] || { echo "run_game.sh: no $CGCPF_SHIM (build.sh)" >&2; exit 2; }
 [ "$(id -u)" = 0 ] || { echo "run_game.sh: run as root (it drops to the machine's user itself)" >&2; exit 2; }
-grep -q enabled /proc/sys/fs/binfmt_misc/qemu-arm 2>/dev/null ||
-    { echo "run_game.sh: no qemu-arm binfmt entry (qemu-user-static)" >&2; exit 2; }
+# 32-bit ARM programs run through the kernel's binfmt table, which every WSL
+# restart empties: the shared script puts the entry back (never over one that
+# is there).
+PAD_RIG="$CGCPF_TOOLS/../spike2_emu" bash "$CGCPF_TOOLS/../spike2_emu/docker/binfmt.sh" ||
+    { echo "run_game.sh: this Linux cannot run 32-bit ARM programs (qemu-user-static)" >&2; exit 2; }
 NAME=$(basename "$BUILD")
+# the settings belong to the game, not to one build of its card: the name
+# without prepare.py's key
+NVNAME=$(sed -E 's/-[0-9a-f]{8}$//' <<< "$NAME")
 # The machine's own account: ubuntu, uid 1000, gid 1001, the owner of
 # /home/ubuntu/pin (mode 770) in the image.
 UID_=1000; GID_=1001
@@ -43,19 +68,34 @@ bash "$CGCPF_TOOLS/killgame.sh" >/dev/null 2>&1
 rm -rf "$CGCPF_RIG"
 mkdir -p "$CGCPF_RIG"/{upper,work,root,io,lower,tmp}
 [ -n "${CGCPF_SEED:-}" ] && cp -a "$CGCPF_SEED"/. "$CGCPF_RIG/upper/"
-NV=$CGCPF_ROOT/nv$CGCPF_SLOT/$NAME
+NV=$CGCPF_ROOT/nv$CGCPF_SLOT/$NVNAME
 [ "${CGCPF_FRESH:-0}" = 1 ] && rm -rf "$NV"
 mkdir -p "$NV"
 cp "$CGCPF_SHIM" "$CGCPF_RIG/io/pfshim.so"
 python3 "$CGCPF_TOOLS/sw.py" home               # balls home, the coin door shut
+python3 "$CGC/cgcswitches.py" --rig cgcpf "$CGCPF_RIG" || echo "run_game.sh: no switch table" >&2
+[ "$AUDIO" = 1 ] && mkfifo "$CGCPF_RIG/io/audio.fifo"
+MODS= NONET=-n
+for f in "${PAD_MODS:-/nonexistent}"/*.so; do
+    [ -f "$f" ] && cp "$f" "$CGCPF_RIG/io/" && MODS="$MODS:/pfrig/io/$(basename "$f")"
+done
+[ -f "${PAD_FEED_DIR:-/nonexistent}/scorefeed.cfg" ] && cp "$PAD_FEED_DIR/scorefeed.cfg" "$CGCPF_RIG/io/" && NONET=
 chown -R "$UID_:$GID_" "$CGCPF_RIG/io" "$CGCPF_RIG/tmp" "$NV"
 echo "$BUILD" > "$CGCPF_RIG/build"
 
 ENVS="PATH=/usr/bin:/bin HOME=/home/ubuntu PF_RIG=/pfrig/io PF_NV=/pfnv PF_MODES=${CGCPF_MODES:-} \
-PF_SHIMLOG=/pfrig/io/shim.log LD_PRELOAD=/pfrig/io/pfshim.so \
+PF_SHIMLOG=/pfrig/io/shim.log LD_PRELOAD=/pfrig/io/pfshim.so$MODS PAD_FEED_DIR=/pfrig/io PAD_FEED_LOG=/pfrig/io/feed.log \
 SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy CGCPF_MARK=$CGCPF_RIG"
 # The disk driver writes inside the chroot: the io folder is /pfrig/io there.
-[ -n "${CGCPF_AUDIO_FILE:-}" ] && ENVS="${ENVS/SDL_AUDIODRIVER=dummy/SDL_AUDIODRIVER=disk} SDL_DISKAUDIOFILE=/pfrig/io/audio.raw"
+if [ "$AUDIO" = 1 ]; then
+    # the pipe paces the game (no delay of SDL's own): its reader comes first
+    ENVS="${ENVS/SDL_AUDIODRIVER=dummy/SDL_AUDIODRIVER=disk} SDL_DISKAUDIOFILE=/pfrig/io/audio.fifo SDL_DISKAUDIODELAY=0"
+    CGCPF_MARK=$CGCPF_RIG setsid -f bash "$CGC/../cgc_emu/sound.sh" "$CGCPF_RIG/io/audio.fifo" "$CGCPF_RIG" \
+        "$TITLE" "${PAD_AUDIO_CTL:-}" < /dev/null > "$CGCPF_RIG/audio.log" 2>&1
+    for _ in $(seq 1 50); do grep -q ' fifo ' "$CGCPF_RIG/audio.log" && break; sleep 0.1; done
+elif [ -n "${CGCPF_AUDIO_FILE:-}" ]; then
+    ENVS="${ENVS/SDL_AUDIODRIVER=dummy/SDL_AUDIODRIVER=disk} SDL_DISKAUDIOFILE=/pfrig/io/audio.raw"
+fi
 R=$CGCPF_RIG/root
 # ns.sh: the private mounts, then the game.  It records itself for
 # killgame.sh.  The loop mount lives in this namespace only and goes (with
@@ -86,7 +126,7 @@ EOF
 # started this dies with it (tools/bof_emu learned it).  A private mount,
 # pid, network, UTS and IPC namespace: the game sees no network (it only
 # shows its IP) and cannot touch this PC's processes.
-setsid -f env CGCPF_MARK="$CGCPF_RIG" unshare -m -n -u -i -p --fork --propagation private \
+setsid -f env CGCPF_MARK="$CGCPF_RIG" unshare -m $NONET -u -i -p --fork --propagation private \
     bash "$CGCPF_RIG/ns.sh" < /dev/null > "$CGCPF_RIG/ns.out" 2>&1
 setsid -f env CGCPF_MARK="$CGCPF_RIG" python3 -u "$CGCPF_TOOLS/pfball.py" \
     < /dev/null > "$CGCPF_RIG/ball.log" 2>&1
@@ -97,6 +137,9 @@ for _ in $(seq 1 100); do
 done
 cgcpf_game_alive || { echo "run_game.sh: the game did not start:" >&2
     cat "$CGCPF_RIG/ns.out" "$CGCPF_RIG/pin.out" >&2 2>/dev/null; exit 1; }
+[ "$VISIBLE" = 1 ] && DISPLAY=${CGC_DISPLAY:-:0} CGCPF_MARK=$CGCPF_RIG setsid -f \
+    python3 -u "$CGC/cgcview.py" --rig cgcpf --slot "$CGCPF_SLOT" --title "$TITLE" \
+    < /dev/null > "$CGCPF_RIG/view.log" 2>&1
 
 # Up = the game loop runs and its state word says attract.  The first boot
 # of a build reads ~600 MB of sound banks (a couple of minutes from C:).
@@ -105,7 +148,7 @@ for i in $(seq 1 ${CGCPF_BOOT_S:-600}); do
     if grep -q "Starting pin_gameloop" "$LOG" 2>/dev/null && [ "$(cgcpf_peek $CGCPF_STATE_ADDR)" = 1 ]; then
         echo "Ready: $NAME, slot $CGCPF_SLOT (attract)"
         [ -n "${CGCPF_AUDIO_FILE:-}" ] && ln -sf "$CGCPF_RIG/io/audio.raw" "$CGCPF_AUDIO_FILE"
-        rigboard_post cgcpf "$CGCPF_SLOT" "$(cgcpf_game_pid)" "$NAME" "Pulp Fiction" 0 0
+        rigboard_post cgcpf "$CGCPF_SLOT" "$(cgcpf_game_pid)" "$NAME" "$TITLE" "$VISIBLE" "$AUDIO"
         exit 0
     fi
     cgcpf_game_alive || break

@@ -49,11 +49,13 @@ def ms():
     return _MS[0]
 
 
-#: the keys the PB runtime does not run (pbmodes.h); the checker adds the Spike 2 rule keys, video_mode, penalty,
-#: in_place_of and start_hold itself
+#: the keys the PB runtime does not run (pbmodes.h); the checker adds penalty (a mode here can only add points), and
+#: video_mode, in_place_of and start_hold where a title has no place for them, itself
 KEYS_NOT_HERE = []
-START_EVENTS = ["ball_start", "first_ball", "valid_playfield"]
-EV_BITS = {"ball_start": 1, "first_ball": 2, "valid_playfield": 4}
+START_EVENTS = ["ball_start", "first_ball", "valid_playfield", "last_ball", "ball_saved", "extra_ball",
+                "multiball_end"]                          # PAD-2366: the last four
+EV_BITS = {"ball_start": 1, "first_ball": 2, "valid_playfield": 4, "last_ball": 8, "ball_saved": 16,
+           "extra_ball": 32, "multiball_end": 64}
 #: what the runtime calls and reads (pbmodes.h's `addr` names -> the game's own symbols)
 FUNCS = {"score": "score_long_unmultiplied", "sound": "sound_send", "sol": "sol_request_async",
          "lamp_set": "lamp_set_mode"}
@@ -78,22 +80,33 @@ def fnv64(b):
     return h
 
 
-def text_id(data):
-    """(size, fnv) of the program's code, strings and tables (its .text, .rodata and .data, in that order), or None.
-    The emulator gives the program another loader path (patchelf), which changes the file but none of these, so the
-    runtime also knows its program by them."""
+def _sections(data):
+    """{name: bytes} of an ELF64 program's sections ({} when it is not one)."""
     import struct
     if data[:4] != b"\x7fELF" or data[4] != 2:
-        return None
+        return {}
     shoff, = struct.unpack_from("<Q", data, 0x28)
     shentsize, shnum, shstrndx = struct.unpack_from("<HHH", data, 0x3A)
     if not shoff or shstrndx >= shnum:
-        return None
+        return {}
     sh = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * shentsize) for i in range(shnum)]
     strs = sh[shstrndx][4]
     got = {}
     for name, _t, _f, _a, off, size, *_ in sh:
         got.setdefault(data[strs + name:data.index(b"\0", strs + name)], data[off:off + size])
+    return got
+
+
+def section(data, name):
+    """One section's bytes, or None."""
+    return _sections(data).get(name)
+
+
+def text_id(data):
+    """(size, fnv) of the program's code, strings and tables (its .text, .rodata and .data, in that order), or None.
+    The emulator gives the program another loader path (patchelf), which changes the file but none of these, so the
+    runtime also knows its program by them."""
+    got = _sections(data)
     if any(n not in got for n in TEXT_ID_SECTIONS):
         return None
     body = b"".join(got[n] for n in TEXT_ID_SECTIONS)
@@ -1051,6 +1064,7 @@ def check(mode_dir, port):
     place = set(port.get("place_modes") or ()) if port.get("place_calls") else set()
     for m in modes:
         blocks_check(mode_dir, port, m, problems)
+        problems.extend(M.ball_problems(m["file"], m, port))              # PAD-2367: once its blocks are read
         for w in re.split(r"[ ,\t]+", m.get("in_place_of") or ""):       # PAD-2038
             if w and w not in place:
                 problems.append("%s: in_place_of %s: %s does not start %s through the calls a mode can take over"
@@ -1104,6 +1118,7 @@ def blocks_check(mode_dir, port, m, problems):
              "files": sorted(f for f in os.listdir(mode_dir) if os.path.isfile(os.path.join(mode_dir, f)))}
     names["modes"] = sorted(f[:-5] for f in names["files"] if f.endswith(".mode"))     # PAD-2240
     problems += ["%s: %s" % (m["file"], x) for x in B.problems(prog, names, port)]
+    problems += ms().blocks_settings_problems(m)                         # PAD-2367
 
 
 def _ids(v, table, lower):
@@ -1174,6 +1189,12 @@ def media_files(modes):
             v = (m.get(k) or "").strip()
             if v and media_kind(v) and v not in out:
                 out.append(v)
+        for v in ms().board_pictures(m):               # PAD-2367: the progress board's
+            if v not in out:
+                out.append(v)
+        for _secs, v in sound_marks(m):                # PAD-2366
+            if media_kind(v) and v not in out:
+                out.append(v)
         for v in pb().files_used(m["_blocks"]) if m.get("_blocks") else ():
             if v not in out:
                 out.append(v)
@@ -1192,6 +1213,67 @@ def lamp_rgb(h):
     return sum(((v * 15 + 127) // 255) << sh for v, sh in ((r, 16), (g, 8), (b, 0)))
 
 
+def _lines(m, key):
+    """A key written on several lines (shot_points, start_also, sound_at) -> its lines."""
+    return [x.strip() for x in (m.get(key) or "").split("\n") if x.strip()]
+
+
+def sound_marks(m):
+    """PAD-2366: ``[(seconds left, sound or file)]`` of a mode's sound_at lines."""
+    return [(int(w[0]), w[1].strip()) for w in (x.split(None, 1) for x in _lines(m, "sound_at"))
+            if len(w) == 2 and w[0].isdigit()]
+
+
+def rule_lines(m, modes, port):
+    """PAD-2366: the lines of Spike 2's newer rules (tools/padvm/pbrules.h reads them) for mode *m*."""
+    sw, snd = port["switch_ids"], port.get("sound_ids") or {}
+    out = []
+    for x in _lines(m, "shot_points"):
+        w = x.split()
+        ids = _ids(" ".join(w[:-1]), sw, True)
+        if ids:
+            out.append("shot_points %d %s" % (_whole(w[-1], 0), " ".join(ids)))
+    if (m.get("points_ladder") or "").strip().lower() == "rising":
+        out.append("ladder rising")
+    ends = _ids(m.get("end_shots"), sw, True)
+    if ends:
+        out.append("end_shots %s" % " ".join(ends))
+    for k in ("start_max", "cooldown"):
+        if _whole(m.get(k), 0) > 0:
+            out.append("%s %d" % (k, _whole(m[k], 0)))
+    for x in _lines(m, "start_also"):
+        w = re.split(r"[ ,\t]+", x)
+        n = int(w.pop()) if len(w) > 1 and w[-1].isdigit() else 1
+        ids = _ids(" ".join(w), sw, True)
+        if ids:
+            out.append("also %d %s" % (n, " ".join(ids)))
+    need = (m.get("start_needs") or "").strip()
+    if need:
+        per = "game"
+        w = need.rsplit(None, 1)
+        if len(w) == 2 and w[1].lower() in ("ball", "game"):
+            need, per = w[0], w[1].lower()
+        at = [k for k, o in enumerate(modes) if (o.get("name") or "").strip().lower() == need.strip().lower()]
+        out.append("needs %d %s" % (at[0] if at else -1, per))
+    for secs, v in sound_marks(m):
+        if v in snd:
+            out.append("sound_at %d %d" % (secs, snd[v]))
+        elif media_kind(v) == "sound_file":
+            out.append("sound_at_file %d %s" % (secs, media_name(v)))
+    if _whole(m.get("sound_shot_every"), 1) > 1:
+        out.append("shot_every %d" % _whole(m["sound_shot_every"], 1))
+    pat = (m.get("lamp_pattern") or "").strip().lower()
+    if pat and _ids(m.get("lamps"), port["lamp_ids"], False):
+        out.append("lamp_pattern %s %d" % (pat, _whole(m.get("lamp_blink"), 4) or 4))
+    return out
+
+
+def lamp_mode(m):
+    """The game's own lamp mode for a mode's lamps: lamp_blink's, or lamp_pattern's."""
+    pat, rate = (m.get("lamp_pattern") or "").strip().lower(), _whole(m.get("lamp_blink"), 4)
+    return 1 if pat == "solid" else blink_mode(rate or 4) if pat == "blink" else blink_mode(rate)
+
+
 def level_lines(modes, port, title=None):
     """PAD-2130: title.cfg's handicap and difficulty (every mode carries the title's keys) and the flipper buttons
     that drive the operator's page (pbmodes.h pl_tick)."""
@@ -1205,7 +1287,8 @@ def level_lines(modes, port, title=None):
     pr_on = bool(practice_lines(modes, {}))                     # PAD-2132: and practice, its menu and rows
     ip_on = bool(idle_lines(modes))                             # PAD-2164: and Inactivity Pauses Timers
     ac_on = bool(access_lines(modes, {}, title))                       # PAD-2138: and accessibility, its rows and hold
-    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on):
+    st_on = any(m.get("setting") or m.get("game_type") for m in modes)   # PAD-2367: the modes' own rows, game types
+    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on or st_on):
         return []
     ids = port.get("switch_ids") or {}
     out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
@@ -1345,7 +1428,7 @@ def read_title(mode_dir):
     if os.path.isfile(p):
         with open(p, encoding="utf-8", errors="replace") as f:
             for _n, k, v in ms().MJ.parse_cfg(f.read()):
-                out[k] = out[k] + "\n" + v if k in out and k == "attract_item" else v
+                out[k] = out[k] + "\n" + v if k in out and k in ("attract_item", "setting") else v
     return out
 
 
@@ -1393,8 +1476,148 @@ def attract_lines(title, port):
     return out
 
 
-def cfg_text(modes, port, font=None, title=None):
-    """padmodes.cfg (pbmodes.h reads it) for checked *modes*; *title*: title.cfg's keys (PAD-2136's attract items)."""
+def setting_rows(modes, title):
+    """PAD-2367: ``([row line], {(mode file, key): the row's place})``: each mode's setting lines as rows of the
+    settings page (pbmodes.h ms_*). A line of title.cfg is one row that every mode shares."""
+    M = ms()
+    shared = [x for x in ((title or {}).get("setting") or "").split("\n") if x.strip()]
+    lines, at, ids = [], {}, {}
+    for m in modes:
+        for ln in (m.get("setting") or "").split("\n"):
+            r = M.MJ.parse_setting(ln)[1] if ln.strip() else None
+            if not r:
+                continue
+            rid = "%s.%s" % ("title" if ln in shared else mode_slug(m), r["key"])
+            if rid not in ids:
+                ids[rid] = len(lines)
+                lines.append("setrow %s|%d|%d|%s|%s|%s" % (rid, r["default"], 1 if r["numeric"] else 0,
+                                                             ",".join(r["values"]), r["label"], r["help"]))
+            at[(m["file"], r["key"])] = ids[rid]
+    return lines, at
+
+
+def wizard_lines(m, port):
+    """PAD-2367: start_all and its progress board as pbmodes.h reads them."""
+    M, out = ms(), []
+    gm = port.get("game_mode_addr") or {}
+    names = [w for w in M.all_names(m.get("start_all") or "", port) if w in gm]
+    for w in names:
+        out.append("all %s %s %s" % ("t" if gm[w][0] == "timed" else "m", gm[w][1], w))
+    if not names:
+        return out
+    n = _whole(m.get("start_all_count"), 0)
+    out.append("all_need %d" % (min(n, len(names)) if n > 0 else len(names)))
+    at = lambda v: " ".join("%d" % round(float(x.rstrip("%"))) for x in re.split(r"[ ,\t]+", v.strip()))
+    whole = at(m.get("progress_at") or "0 0 100 100")
+    if m.get("progress_picture"):
+        out.append("board_pic %s %s" % (whole, media_name(m["progress_picture"])))
+    if m.get("progress"):
+        out.append("board_ms %d" % (1000 * _whole(m.get("progress_seconds"), 5)))
+    for ln in (m.get("progress") or "").split("\n"):
+        w, box = M.MJ.progress_box(ln.split())
+        if len(w) >= 2 and w[0] in names:
+            out.append("board %d %s %s %s" % (names.index(w[0]), at(box) if box else whole, media_name(w[1]),
+                                              media_name(w[2]) if len(w) > 2 else "-"))
+    return out
+
+
+#: PAD-2367: coils a held ball does not rest on, by a word of their name: hold_ball leaves them to the game
+NOT_HELD = ("FLIPPER", "SLING", "POP", "BUMPER", "JET", "SHAKER", "KNOCKER", "MOTOR", "TOPPER", "LED", "COIN", "BUTTON",
+            "BACKBOX", "CARD", "TOY", "TILT")
+
+
+def ball_lines(port):
+    """PAD-2367: the coils hold_ball holds, the launch's coil, lane and button, and where the game keeps its score."""
+    coils, sw = port.get("coil_ids") or {}, port.get("switch_ids") or {}
+    held = sorted(n for c, n in coils.items() if c != "LAUNCH" and not any(w in NOT_HELD for w in re.split(r"[^A-Z]+", c)))
+    out = ["gate %s" % " ".join(str(n) for n in held)] if held else []
+    out.append("launch %d %d %d" % (coils.get("AUTO_LAUNCH", -1), sw.get("shooter_lane", sw.get("shooter", -1)),
+                                    sw.get("launch_button", -1)))
+    at = ms().hud_at(port)
+    return out + (["hud_at %s" % at] if at else [])
+
+
+def heard_bits(v):
+    """game_sounds -> pbmix.h's bits: 1 effects, 2 speech, 4 fanfares (one channel with the effects)."""
+    w = v.lower().split()
+    return 7 if "all" in w else sum({"fx": 1, "speech": 2, "fanfare": 4}.get(x, 0) for x in w)
+
+
+def duck_share(v):
+    """music_duck -> the percent of the music kept under a callout, -1 the game's own."""
+    v = v.strip().lower()
+    return {"game": -1, "light": 71, "none": 100}.get(v, _whole(v, -1))
+
+
+#: PAD-2367: title.cfg's game type menu -> pbtypes.h's lines; the colours and fonts are numbered as its arrays are
+_MENU_TEXT = (("game_type_normal", "tm_normal", 31), ("game_type_title", "tm_title", 35), ("game_type_hint", "tm_hint", 63))
+_MENU_AT = (("game_type_at", "tm_at"), ("game_type_title_at", "tm_title_at"), ("game_type_lines_at", "tm_lines_at"),
+            ("game_type_hint_at", "tm_hint_at"), ("game_type_picture_at", "tm_pic_at"))
+_MENU_RGB = ("panel", "bar", "title", "item", "pick", "pick_bar", "hint")
+_MENU_FONT = ("title", "item", "hint")
+
+
+def _rgba(*values):
+    """The first of *values* that is given, as rrggbbaa."""
+    h = next(v for v in ((x or "").strip().lstrip("#") for x in values) if v)
+    return h if len(h) == 8 else h + "ff"
+
+
+def _at(key, v):
+    w = [_whole(x, -1) for x in (v or "").split()]
+    return ["%s %s" % (key, " ".join(str(x) for x in w))] if len(w) == 4 and all(0 <= x <= 100 for x in w) else []
+
+
+def menu_lines(modes, title=None):
+    """PAD-2367: how the game type menu looks, when a mode has a game_type (pbtypes.h reads them before the modes)."""
+    if not any(m.get("game_type") for m in modes):
+        return []
+    t = dict(modes[0])
+    t.update(title or {})
+    out = ["%s %s" % (c, t[k].strip()[:n]) for k, c, n in _MENU_TEXT if (t.get(k) or "").strip()]
+    for k, c in _MENU_AT:
+        out += _at(c, t.get(k))
+    out += ["tm_rgb%d %s" % (i, _rgba(t["game_type_%s_color" % k])) for i, k in enumerate(_MENU_RGB)
+            if (t.get("game_type_%s_color" % k) or "").strip()]
+    out += ["tm_font%d %s" % (i, t["game_type_font_%s" % k].strip()) for i, k in enumerate(_MENU_FONT)
+            if (t.get("game_type_font_%s" % k) or "").strip()]
+    if (t.get("game_type_picture") or "").strip():
+        out.append("tm_pic %s" % media_name(t["game_type_picture"]))
+    if (t.get("attract_champions") or "").strip().lower() in ("off", "no"):
+        out.append("tm_quiet 1")
+    return out
+
+
+def type_lines(m):
+    """PAD-2367: a mode's game_type, game_over and score_table; the table's colours and fonts are the mode's unless
+    it has its own."""
+    name = (m.get("game_type") or "").strip()
+    if not name:
+        return []
+    out = ["type %s" % name[:31]] + (["type_over 1"] if (m.get("game_over") or "").strip().lower() == "yes" else [])
+    places = min(10, _whole(m.get("score_table"), 0) or 0)
+    if places < 1:
+        return out
+    out.append("table %d %d %d %s" % (places, max(5, _whole(m.get("score_table_every"), 45) or 45),
+                                      max(2, _whole(m.get("score_table_seconds"), 8) or 8),
+                                      re.sub(r"[^A-Za-z0-9_.\-]", "_", mode_slug(m))[:63]))
+    out.append("table_title %s" % ((m.get("score_table_title") or "").strip()
+                                   or (m.get("name") or "MODE").upper() + " HIGH SCORES")[:63])
+    out.append("table_rgb %s %s %s" % (_rgba(m.get("score_table_panel_color"), "000000c8"),
+                                       _rgba(m.get("score_table_title_color"), m.get("title_color"), "ffffff"),
+                                       _rgba(m.get("score_table_line_color"), m.get("value_color"), "ffdc00")))
+    out += _at("table_at", m.get("score_table_at")) + _at("table_pic_at", m.get("score_table_picture_at"))
+    for i, (k, own) in enumerate((("score_table_font_title", "font_title"), ("score_table_font_line", "font_value"))):
+        f = (m.get(k) or "").strip() or (m.get(own) or "").strip()
+        out += ["table_font%d %s" % (i, f)] if f else []
+    if (m.get("score_table_picture") or "").strip():
+        out.append("table_pic %s" % media_name(m["score_table_picture"]))
+    return out
+
+
+def cfg_text(modes, port, font=None, title=None, watch=None):
+    """padmodes.cfg (pbmodes.h reads it) for checked *modes*; *title*: title.cfg's keys (PAD-2136's attract items);
+    *watch*: Try it's core.block_watch.Watched, for blocks that say when they run (PAD-2392)."""
     a = port["addr"]
     out = ["# PAD custom modes (PAD-2032): %s %s, %d mode%s" % (port["title"], port["version"], len(modes),
                                                                  "" if len(modes) == 1 else "s"),
@@ -1404,6 +1627,7 @@ def cfg_text(modes, port, font=None, title=None):
     out += ["addr %s %s" % (k, a[k]) for k in sorted(a)]
     if port.get("place_calls"):                     # PAD-2038: the game's calls to its mode starts
         out.append("calls %s" % " ".join(port["place_calls"]))
+    out += ball_lines(port)                              # PAD-2367
     if font:
         out.append("font fonts/%s" % font)
     snd = port.get("sound_ids") or {}
@@ -1417,6 +1641,9 @@ def cfg_text(modes, port, font=None, title=None):
     out += practice_lines(modes, port)              # PAD-2132
     out += access_lines(modes, port, title)         # PAD-2138
     out += attract_lines(title or {}, port)         # PAD-2136
+    rows, row_at = setting_rows(modes, title)       # PAD-2367
+    out += rows
+    out += menu_lines(modes, title)                 # PAD-2367
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
@@ -1424,6 +1651,7 @@ def cfg_text(modes, port, font=None, title=None):
         out.append("file %s" % mode_slug(m)[:47])                    # PAD-2240: startn / endn find it by this
         if (m.get("use_handicap") or "yes").strip().lower() == "no":
             out.append("hc_off 1")
+        out += type_lines(m)                        # PAD-2367
         out += online_lines(m, port)                # PAD-2137
         parent = (m.get("inside") or "").strip()
         if parent in index and parent != m.get("name"):
@@ -1445,6 +1673,8 @@ def cfg_text(modes, port, font=None, title=None):
         for w in re.split(r"[ ,\t]+", m.get("in_place_of") or ""):
             if w in gm and w in place:
                 out.append("place %s %s" % ("t" if gm[w][0] == "timed" else "m", gm[w][1]))
+        out += wizard_lines(m, port)                    # PAD-2367
+        out += ["myset %d %s" % (i, k) for (fn, k), i in sorted(row_at.items()) if fn == m["file"]]
         if _whole(m.get("start_score"), 0) > 0:
             out.append("start_score %d" % _whole(m.get("start_score"), 0))
         combo = _ids(m.get("start_combo"), port["switch_ids"], True)
@@ -1467,11 +1697,12 @@ def cfg_text(modes, port, font=None, title=None):
                 out.append("%s_file %s" % (c, media_name(v)))
         if (m.get("sound_channel") or "fanfare") != "fanfare":
             out.append("sound_channel %d" % SOUND_CHANNELS.get(m["sound_channel"], 0))
+        out += rule_lines(m, modes, port)           # PAD-2366
         for k in ("music", "picture", "video"):
             v = (m.get(k) or "").strip()
             if v:
                 out.append("%s %s" % (k, media_name(v)))
-        for k in ("picture_at", "video_at"):
+        for k in ("picture_at", "video_at", "panel_at", "title_at", "value_at", "timer_at"):    # PAD-2367: the last four
             w = [_whole(x, -1) for x in (m.get(k) or "").split()]
             if len(w) == 4 and all(0 <= x <= 100 for x in w):
                 out.append("%s %s" % (k, " ".join(str(x) for x in w)))
@@ -1483,7 +1714,7 @@ def cfg_text(modes, port, font=None, title=None):
         lamps = _ids(m.get("lamps"), port["lamp_ids"], False)
         if lamps:
             out.append("lamps %s" % " ".join(lamps[:24]))
-            out.append("lamp_mode %d" % blink_mode(_whole(m.get("lamp_blink"), 4)))
+            out.append("lamp_mode %d" % lamp_mode(m))
             rgb = (m.get("lamp_color") or "").strip().lstrip("#")
             if re.match(r"^[0-9A-Fa-f]{6}$", rgb):
                 out.append("lamp_rgb %x" % lamp_rgb(rgb))
@@ -1493,6 +1724,21 @@ def cfg_text(modes, port, font=None, title=None):
             on = _ids(m.get("multiball_on"), port["switch_ids"], True)
             if on:
                 out.append("multiball_on %s" % " ".join(on))
+            if (m.get("multiball_until") or "").strip() == "last_ball":     # PAD-2367
+                out.append("multiball_last 1")
+            if (m.get("auto_launch") or "").strip().lower() == "no":
+                out.append("by_hand 1")
+        if (m.get("hold_ball") or "").strip().lower() == "yes":             # PAD-2367
+            out.append("hold_ball 1")
+        if (m.get("game_sounds") or "").strip():
+            out.append("heard %d" % heard_bits(m["game_sounds"]))
+        if (m.get("music_duck") or "").strip().lower() not in ("", "game"):
+            out.append("duck %d" % duck_share(m["music_duck"]))
+        if (m.get("hud") or "").strip().lower() == "yes":
+            out.append("hud 1")
+        at = _ids(m.get("start_at"), port["switch_ids"], True)
+        if at:
+            out.append("start_at %s" % " ".join(at))
         ab = (m.get("add_ball") or "").split()
         if ab:
             times = _whole(ab[-1], 0) if re.match(r"^\d+$", ab[-1]) else 1
@@ -1526,11 +1772,16 @@ def cfg_text(modes, port, font=None, title=None):
                 out.append("%s %s" % (c, h if len(h) == 8 else h + "ff"))
         if m.get("_blocks"):
             prog = m["_blocks"]
-            out += pb().cfg_lines(prog, port, pb().files_used(prog), mode_slug(m))
+            key = None
+            if watch is not None and pb().watch_fits(prog, port):
+                key = watch.add(m["file"], pb().watch_names(prog))
+            elif watch is not None:
+                watch.left_out.append(m.get("name") or m["file"])
+            out += pb().cfg_lines(prog, port, pb().files_used(prog), mode_slug(m), key)
     return "\n".join(out) + "\n"
 
 
-def build_cfg(mode_dir, port, out_dir):
+def build_cfg(mode_dir, port, out_dir, watch=None):
     """Check *mode_dir* and write <out_dir>/padmodes.cfg; Refused with the problems when it is not right."""
     modes, problems = check(mode_dir, port)
     if problems:
@@ -1555,7 +1806,7 @@ def build_cfg(mode_dir, port, out_dir):
         shutil.copyfile(src, os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(cfg_text(modes, port, title=title))
+        f.write(cfg_text(modes, port, title=title, watch=watch))
         if os.path.isfile(shows):                   # PAD-2139: each show light's lamp number (pb_lights.h)
             f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
         f.write("".join(ln + "\n" for ln in sound_lines(mode_dir, port, modes, title)))   # PAD-2134

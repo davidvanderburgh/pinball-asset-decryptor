@@ -7,6 +7,7 @@
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
   Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx, Twist, WAITING_TIP } from "../core/ui.js";
 import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
+import { fonts, headWidth, rowMin, widest } from "../core/colfit.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
@@ -743,16 +744,47 @@ By default every replacement is gained to the same loudness as the sound it repl
 }
 
 // -------------------------------------------------------------------- tab
-// Default column widths (px) until the user drags one; the dragged ones are
-// the Tk tree's own (settings.json column_widths.audio, shared with Tk).
-const FIXED = { play: 30, len: 96, fmt: 184, type: 92, voice: 116, org: 76, mark: MARK_W, rq: 88, loop: 58, keep: 58, lvl: 76 };
+// The columns that only hold a control or a mark (px); the others fit their cells (useFit)
+const FIXED = { play: 30, mark: MARK_W, loop: 58, keep: 58 };
 // Simon (2026-11-21): "another column (Probably audio, video, images and even text) to account for whether the
 // asset is original or custom (custom being an asset that isn't original but has been extracted from the current
 // card)" - the Images tab's Origin column and words
 const ORG_TIP = "Origin: Original is the official card's asset; Custom is not the official card's, but was on the card this project was extracted from.";
 const ROW_H = 32;
 const isWaiting = (r) => !!r.w;      // PAD-2280: its file is still to come
-const MIN_W = { "#0": 80, rep: 110, cm: 90 };    // the Tk columns' minwidth (cm: PAD-1069's Comment)
+const MIN_W = { "#0": 220, rep: 110, cm: 90 };   // the columns that stretch (cm: PAD-1069's Comment)
+// PAD-2442: heading, narrowest and widest px of the columns that fit their cells
+const FIT = { org: ["Origin", 58, 120], len: ["Length", 66, 160], fmt: ["Format", 104, 260], type: ["Type", 64, 160],
+              voice: ["Voice", 64, 200], rq: ["Requests", 58, 120], lvl: ["Level", 58, 120] };
+const NO_ROWS = [];
+// The rows here are the filtered ones, so a column only grows until the next scan: typing in Search doesn't make the
+// columns jump.  Measured again once the web fonts load.
+function useFit(rows, scanning) {
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (alive) setLoaded(true); });
+    return () => { alive = false; };
+  }, []);
+  const kept = useRef({});
+  return useMemo(() => {
+    const f = fonts(), sans = `13px ${f.sans}`, mono = `12.5px ${f.mono}`;
+    const seen = {};
+    for (const k in FIT) seen[k] = new Set();
+    for (const r of rows) {
+      seen.org.add(r.og); seen.len.add(r.len); seen.fmt.add(r.fmt); seen.type.add(r.type);
+      seen.voice.add(r.vo); seen.rq.add(r.rq || "None"); seen.lvl.add(r.lvl);
+    }
+    const was = scanning || kept.current.loaded !== loaded ? {} : kept.current;
+    const out = { loaded };
+    for (const [k, [label, min, max]] of Object.entries(FIT)) {
+      const cells = widest(["len", "rq", "lvl"].includes(k) ? mono : sans, seen[k], max);
+      out[k] = Math.max(min, was[k] || 0, Math.min(max, Math.max(cells, headWidth(f.cond, label))));
+    }
+    kept.current = out;
+    return out;
+  }, [rows, loaded, scanning]);
+}
 // A control inside a row: its second click of a double-click does nothing
 // (one picker, one play, one toggle), and the double-click never reaches the
 // row, whose double-click opens the replacement picker.
@@ -1016,14 +1048,14 @@ function ShotsModal({ data, onClose }) {
 export default function AudioTab() {
   const s = useNs("audio");
   const shell = useNs("shell");
-  const rows = s.rows || [];
+  const rows = s.rows || NO_ROWS;
+  const fitW = useFit(rows, !!s.scanning);
   const panes = s.panes || {};
   const [sel, setSel] = useState(s.sel || []);
   const selRef = useRef(sel); selRef.current = sel;
   const anchor = useRef(null);
   const cursor = useRef(null);         // the Tk tree's focus row (see keyNav)
   const sentSel = useRef(null);        // the last selection this page sent
-  const gripW = useRef(null);          // header widths when a column drag began
   const wrapRef = useRef(null);
   const [props, setProps] = useState(null);
   const [eqData, setEqData] = useState(null);
@@ -1206,76 +1238,47 @@ export default function AudioTab() {
 
   // ---- the table
   const col = s.col;
-  // Column drags go through the core Table (resizable / widths / onResize).
-  // Like the Tk tree, only the columns the drag actually changed are saved
-  // (column_widths.audio): the widths the header had when the grip was
-  // pressed are the "before".
-  const headerWidths = () => {
-    const hdr = wrapRef.current && wrapRef.current.querySelector(".tr.th");
-    const out = {};
-    if (hdr) [...hdr.children].forEach((c, n) => { if (columns[n]) out[columns[n].key] = Math.round(c.getBoundingClientRect().width); });
-    return out;
-  };
-  const onGripDown = (e) => {
-    gripW.current = e.target && e.target.classList && e.target.classList.contains("col-grip") ? headerWidths() : null;
-  };
-  const onResize = (after) => {
-    const before = gripW.current || {};
-    gripW.current = null;
-    // both are measured on screen, so under the app zoom they are zoomed
-    // pixels; what is saved (and laid out) is CSS pixels
-    const z = parseFloat(document.documentElement.style.zoom) || 1;
-    const changed = {};
-    for (const [k, w] of Object.entries(after || {})) {
-      if (k !== "play" && Math.abs((before[k] ?? -1) - w) >= 1) changed[k] = Math.round(w / z);
-    }
-    if (Object.keys(changed).length) call("audio.save_widths", changed);
-  };
   const flagName = col === "loop" ? "Loop" : "Full";
-  // The two columns that stretch in Tk (Original Track, Replacement) keep
-  // their Tk minwidth here too: a tuned Original Track width is its widest,
-  // and it gives way before the Replacement column drops under 110 px (the
-  // Tk tree clipped Replacement instead; the Table has no horizontal room).
-  const saved = s.widths || {};
-  const tblWidths = {};
-  for (const [k, w] of Object.entries(saved)) if (k !== "#0" && k !== "rep") tblWidths[k] = w;
-  const name0 = saved["#0"] ? `minmax(${MIN_W["#0"]}px,${saved["#0"]}px)` : `minmax(${MIN_W["#0"]}px,1.25fr)`;
+  // A dragged column keeps its width (saved by audio.save_widths).  Original Track and Replacement share what is left,
+  // never under their minimum; the others fit their cells.  Wider than the window, the list scrolls sideways.
+  const tblWidths = s.widths || {};
+  const fitPx = (k) => fitW[k] + "px";
   const columns = [
     { key: "play", label: "", width: FIXED.play + "px", cls: "aud-pc",
       render: (r) => r.g
         ? html`<span class="aud-caret"><${Twist} open=${r.open} /></span>`
         : html`<${TrackPlay} r=${r} panes=${panes}
             onPlay=${() => { cursor.current = r.k; anchor.current = r.k; sentSel.current = JSON.stringify([r.k]); setSel([r.k]); call("audio.play_row", r.k); }} />` },
-    { key: "#0", label: "Original Track", sort: "#0", width: name0, titleOf: (r) => r.g ? r.label : r.k,
+    { key: "#0", label: "Original Track", sort: "#0", width: `minmax(${MIN_W["#0"]}px,1.25fr)`, titleOf: (r) => r.g ? r.label : r.k,
       render: (r) => html`<${NameCell} r=${r} prefix=${s.prefix} />` },
     // Simon (2026-11-21): Origin after the name, Replacement after the original (the Images tab's order)
-    { key: "org", label: "Origin", sort: "org", width: FIXED.org + "px", title: ORG_TIP,
+    { key: "org", label: "Origin", sort: "org", width: fitPx("org"), title: ORG_TIP,
       render: (r) => r.g ? "" : !r.og ? html`<span class="muted">—</span>`
         : html`<span class=${r.og === "Custom" ? "aud-org-custom" : "dim"} ...${tip(ORG_TIP)}>${r.og}</span>` },
     ...(showMarks(s) ? [{ key: "mark", label: "Mark", sort: "mark", width: FIXED.mark + "px", title: MARK_TIP,
       render: (r) => r.g ? "" : html`<${MarkCell} mk=${r.mk} />` }] : []),
-    { key: "len", label: "Length", sort: "len", width: FIXED.len + "px", num: true, render: (r) => r.len },
+    { key: "len", label: "Length", sort: "len", width: fitPx("len"), num: true, render: (r) => r.len },
     // PAD-637: a file of several variants of one sound says so, and how Write takes it
-    { key: "fmt", label: "Format", sort: "fmt", width: FIXED.fmt + "px", titleOf: (r) => (r.fmt_tip || r.w ? undefined : r.fmt),
+    { key: "fmt", label: "Format", sort: "fmt", width: fitPx("fmt"), titleOf: (r) => (r.fmt_tip || r.w ? undefined : r.fmt),
       render: (r) => html`<span class="dim" ...${r.w ? tip(WAITING_TIP) : r.fmt_tip ? tip({ head: "Variants", lines: r.fmt_tip }) : {}}>${r.fmt || ""}</span>` },
-    { key: "type", label: "Type", sort: "type", width: FIXED.type + "px", render: (r) => r.type || "" },
-    ...(s.voices && s.voices.have ? [{ key: "voice", label: "Voice", sort: "voice", width: FIXED.voice + "px", titleOf: (r) => r.vo,
+    { key: "type", label: "Type", sort: "type", width: fitPx("type"), render: (r) => r.type || "" },
+    ...(s.voices && s.voices.have ? [{ key: "voice", label: "Voice", sort: "voice", width: fitPx("voice"), titleOf: (r) => r.vo,
       title: "Who says it. Right-click a line to name its voice or move it to another.",
       render: (r) => r.vo ? html`<span class=${cx("ellip", r.vn && "dim")}>${r.vo}</span>` : "" }] : []),
     { key: "rep", label: "Replacement", sort: "rep", width: `minmax(${MIN_W.rep}px,1fr)`, titleOf: (r) => r.rep,
       render: (r) => r.g ? html`<span class="muted">${r.rep}</span>`
         : html`<span class="aud-repcell"><button type="button" class=${cx("aud-rep", r.t === "picked" && "picked", r.t === "ondisk" && "ondisk", (r.t === "stray" || r.t === "missing") && "stray", !r.t && "choose")}
             ...${r.mt ? tip(r.mt) : {}} onDblClick=${noDbl} onClick=${once(() => { selectOne(r.k); choose(r.k); })}>${r.rep}</button>${r.md
-          ? html`<span class="aud-modes" aria-label=${`Sounds for music modes ${r.md.join(", ")}`} ...${tip({ head: "Music modes", lines: [r.md_tip] })}><${Icon} name="music" />${r.md.join(" ")}</span>`
+          ? html`<span class="aud-modes" aria-label=${`Sounds for music modes ${r.md.join(", ")}`} ...${tip({ head: "Music modes", lines: [r.md_tip, ...(r.md_paths || [])] })}><${Icon} name="music" />${r.md.join(" ")}</span>`
           : null}${r.tn
-          ? html`<span class="aud-modes" aria-label=${r.tr ? `Plays ${r.tn} sounds at random` : `Plays ${r.tn} sounds in turn`} ...${tip({ head: r.tr ? "Play at random" : "Play in turn", lines: [r.tn_tip] })}><${Icon} name="shuffle" />${r.tn}</span>`
+          ? html`<span class="aud-modes" aria-label=${r.tr ? `Plays ${r.tn} sounds at random` : `Plays ${r.tn} sounds in turn`} ...${tip({ head: r.tr ? "Play at random" : "Play in turn", lines: [r.tn_tip, ...(r.tn_paths || [])] })}><${Icon} name="shuffle" />${r.tn}</span>`
           : null}${r.sp
           ? html`<span class="aud-modes" aria-label=${r.sp} ...${tip({ head: "Song in parts", lines: r.sp_tip })}><${Icon} name="link" />${r.spn}</span>`
           : null}${r.cut
           ? html`<span class="aud-modes" aria-label="Cut to the original's length" ...${tip({ head: "Cut to the original's length", lines: [T.cutOne] })}><${Icon} name="scissors" /></span>`
           : null}</span>` },
     // PAD-635: how many of the game code's sound requests play the sound
-    ...(s.req_cap ? [{ key: "rq", label: "Requests", sort: "rq", title: s.req_tip, width: FIXED.rq + "px", num: true,
+    ...(s.req_cap ? [{ key: "rq", label: "Requests", sort: "rq", title: s.req_tip, width: fitPx("rq"), num: true,
       render: (r) => r.rq == null ? "" : html`<span class=${cx(!r.rq && "warn-ink")} aria-label=${r.rq ? `Played by ${r.rq} sound requests` : "No sound request plays it"}
         ...${tip({ head: "Sound requests", lines: r.rq_tip })}>${r.rq || "None"}</span>` }] : []),
     ...(col === "loop" || col === "keep" ? [{ key: col, label: html`<span class="aud-hc">${flagName}</span>`, sort: col,
@@ -1284,7 +1287,7 @@ export default function AudioTab() {
       render: (r) => r.g ? "" : html`<button type="button" role="checkbox" aria-checked=${!!r[col]} aria-label=${flagName}
         class=${cx("aud-flag", r[col] && "on")} onDblClick=${noDbl}
         onClick=${once(() => call("audio.toggle_flag", r.k, col))}>${r[col] ? html`<${Icon} name="check" />` : null}</button>` }] : []),
-    ...(s.level_cap ? [{ key: "lvl", label: "Level", sort: "lvl", title: T.level, width: FIXED.lvl + "px", num: true,
+    ...(s.level_cap ? [{ key: "lvl", label: "Level", sort: "lvl", title: T.level, width: fitPx("lvl"), num: true,
       titleOf: () => T.level, render: (r) => r.lvl || "" }] : []),
     // PAD-1069: the user's comments, once a sound has one (Audio Properties)
     ...(s.comments ? [{ key: "cm", label: "Comment", sort: "cm", width: `minmax(${MIN_W.cm}px,0.8fr)`,
@@ -1404,11 +1407,12 @@ export default function AudioTab() {
         <${Check} cls="small" checked=${s.play_subst} label="Play replacements" title=${T.subst}
           onChange=${(v) => call("audio.set_play_subst", v)} />
       </div>
-      <div class="aud-tblwrap" ref=${wrapRef} onKeyDown=${onKey} onKeyDownCapture=${onKeyCapture} onMouseDownCapture=${onGripDown}>
+      <div class="aud-tblwrap" ref=${wrapRef} onKeyDown=${onKey} onKeyDownCapture=${onKeyCapture}>
         <${Table} cls="aud-tbl" columns=${columns} rows=${rows} rowKey=${(r) => r.k} selected=${selected}
           onSelect=${onSelect} onActivate=${(r) => { if (!r.g) choose(r.k); }} onContext=${onContext}
           sort=${s.sort || {}} onSort=${(k) => call("audio.sort", k)}
-          resizable widths=${tblWidths} onResize=${onResize}
+          resizable keepOthers widths=${tblWidths} onResize=${(w) => call("audio.save_widths", w)}
+          style=${`--aud-minw:${rowMin(columns, tblWidths)}px`}
           rowClass=${(r) => cx(r.g && "aud-grp", r.w && "row-waiting", r.t === "stray" && "aud-stray")} empty=${empty} rowHeight=${ROW_H} waiting=${isWaiting}
           fileDropOk=${(r) => !r.g} onFileDrop=${(r) => { selectOne(r.k); choose(r.k); }} landing=${landing} />
       </div>

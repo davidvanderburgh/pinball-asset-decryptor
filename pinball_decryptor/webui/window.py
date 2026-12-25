@@ -46,13 +46,15 @@ MULTIBOOT_PHASES = ("Media", "Copy", "Inject", "Verify")
 PHASE_ROW_BY_KEY = {
     "Extract": "extract", "Compare": "extract", "Mod Pack": "extract",
     "Write": "write", "Modes": "write", "Video Modes": None, "Attract": "write", "Expression Lights": "write", "Play Options": "write",
-    "Service Menu": "write", "Service Menu JJP": None, "Start Menu": "write",
+    "Service Menu": "write", "Service Menu JJP": None, "Service Menu Page": None,
+    "Play Options Title": None, "Start Menu": "write",
     "Emulate": "emulate", "Emulate JJP": "emulate",
     "Emulate Spike1": "emulate", "Emulate BoF": "emulate",
     "Emulate DP": "emulate",
     "Emulate AP": "emulate",
     "Emulate Spooky": "emulate",
     "Emulate PB": "emulate",
+    "Emulate CGC": "emulate",
     "Multi-boot": "multiboot",
     "Replace Audio": None, "Replace Video": None,
     "Replace Images": None, "Replace Text": None, "Scenes": None, "Network": None, "Play Statistics": None, "Plugins": None, "Key Server": None,
@@ -101,6 +103,8 @@ class WebWindow:
         self.current_mfr = None
         self._vars = {}                     # (ns, key) -> Var
         self._running = False
+        self._run_ended = 0.0
+        self._bar_after_task = None
         self._run_mode = None
         self._borrowed_row = None
         self._start_time = None
@@ -242,7 +246,7 @@ class WebWindow:
         if not self._running:
             emu = ("Emulate", "Emulate JJP", "Emulate Spike1",
                    "Emulate BoF", "Emulate DP", "Emulate AP",
-                   "Emulate Spooky", "Emulate PB")
+                   "Emulate Spooky", "Emulate PB", "Emulate CGC")
             if ((prev_key in emu and svc.key not in emu)
                     or (prev_key == "Multi-boot" and svc.key != "Multi-boot")):
                 self._set_footer(pct=0, busy=False, index=-1,
@@ -534,7 +538,8 @@ class WebWindow:
     def _gate(self, mfr):
         # every tab that runs a game: the Visual Pinball tab follows them
         VPX_EMULATORS = ("emulate", "emulate_spike1", "emulate_jjp", "emulate_ap",
-                         "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb")
+                         "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb",
+                         "emulate_cgc")
         caps = mfr.capabilities
         g = lambda name: bool(getattr(caps, name, False))   # noqa: E731
         gates = {
@@ -548,8 +553,8 @@ class WebWindow:
             "Scenes": (g("scenes") and not g("dmd_shades")) or g("godot_scenes") or g("ap_screens"),
             "Color Profile": ((g("replace_image") or g("replace_video"))
                               and not g("dmd_shades")),
-            # Simon (2026-12-16): themes are Stern Spike 2's (scene_variants), where Scenes is
-            # parity: themes are Stern Spike 2 scene variants
+            # Simon (2026-12-16): Themes shows where Scenes does (scene_variants)
+            # parity: only Stern cards have themes (Spike 2 and Spike 3)
             "Themes": g("scenes") and not g("dmd_shades") and getattr(mfr, "key", "") == "stern",
             "Retheme Map": g("replace_audio") or g("replace_video") or g("replace_image") or g("replace_text"),
             "Write": g("write"),
@@ -568,12 +573,14 @@ class WebWindow:
             "Emulate DP": g("emulate_dp"),
             "Emulate Spooky": g("emulate_spooky"),
             "Emulate PB": g("emulate_pb"),
+            "Emulate CGC": g("emulate_cgc"),
             "Multi-boot": g("multiboot"),
             # PAD-1279: a test card is made from a Stern Spike 2 card's boot and system
             "Test Card": _testcard_available(mfr),
             "Modes": self.modes_preview_on(mfr),
             # PAD-782: the attract mode editor rides the mode runtime (Stern Spike 2, and Spike 3: PAD-1998)
-            "Attract": g("modes") or ((g("jjp_modes") or g("spooky_modes") or g("pb_modes"))
+            "Attract": g("modes") or ((g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes")
+                                       or g("ap_modes") or g("dp_modes"))
                                       and self.modes_preview_on(mfr)),     # PAD-2136: their title's mode folder
             # PAD-1658: the video mode maker starts on Stern Spike 2 (the mode runtime's); the others follow:
             # PAD-1674 JJP (the custom modes runtime carries the engine; a title's video modes sit in its mode folder),
@@ -597,9 +604,19 @@ class WebWindow:
             "Start Menu": g("modes"),
             # PAD-2019: a JJP game's CUSTOM CODE page, with the JJP Modes tab's modes
             "Service Menu JJP": g("jjp_modes") and self.modes_preview_on(mfr),
+            # PAD-2370: the settings page the other makers' mode runtimes draw (JJP's rows are in its own menu, above)
+            "Service Menu Page": (g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes")
+                                  or g("dp_modes")
+                                  # parity: not cgc_modes or pedretti_modes: our code cannot draw on those games'
+                                  # screens or read their flipper buttons, so they have no such page (PAD-2450)
+                                  or g("spike1_modes")) and self.modes_preview_on(mfr),
+            # PAD-2370: the play options kept with a title's modes, on every maker that keeps them there
+            "Play Options Title": (g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes")
+                                   or g("ap_modes") or g("dp_modes") or g("spike1_modes") or g("cgc_modes")
+                                   or g("pedretti_modes")) and self.modes_preview_on(mfr),
             # PAD-1040: the expression light shows ride it too, and are no part of the mode maker
-            # PAD-2139: and the JJP, Spooky and Pinball Brothers titles', their shows kept with the title's modes
-            "Expression Lights": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes"),
+            # PAD-2139: and the JJP, Spooky, Pinball Brothers and Barrels of Fun titles', kept with the title's modes
+            "Expression Lights": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes"),
             # PAD-802: Visual Pinball on the Spike 2 emulator (a preview until
             # PAD-1136); PAD-943 (David): on every manufacturer the app emulates.
             # PAD-1998: Spike 3 too, its bridge since PAD-1560 (the tab lists every
@@ -632,7 +649,8 @@ class WebWindow:
                                or getattr(mfr.capabilities, "ap_modes", False)      # PAD-2155
                                or getattr(mfr.capabilities, "dp_modes", False)
                                or getattr(mfr.capabilities, "spike1_modes", False)   # PAD-2162
-                               or getattr(mfr.capabilities, "cgc_modes", False)):
+                               or getattr(mfr.capabilities, "cgc_modes", False)
+                               or getattr(mfr.capabilities, "pedretti_modes", False)):   # PAD-2384
             return False
         from ..core import preview
         return preview.enabled("modes")
@@ -922,12 +940,17 @@ class WebWindow:
         if self._running:
             return
         if busy:
+            f = self._footer()
+            if not f.get("task"):
+                # the check of the card that follows an Extract by itself must give the finished run its full bar back
+                self._bar_after_task = 100 if f.get("pct") == 100 and time.time() - self._run_ended < 5 else None
             self._set_footer(task=True, busy=True, pct=None,
                              started=time.time(),
                              status=str(status or "Working…"))
         else:
-            self._set_footer(task=False, busy=False, pct=None, started=None,
+            self._set_footer(task=False, busy=False, pct=self._bar_after_task, started=None,
                              status=str(status or "Ready"))
+            self._bar_after_task = None
 
     def set_cancelling(self):
         self.ctx.store.set("shell", cancelling=True)
@@ -945,6 +968,7 @@ class WebWindow:
                              started=self._start_time, task=False, card=None,
                              step_no=None, step_of=None, step_label="", step_pct=None)
         else:
+            self._run_ended = time.time()
             self._start_time = None
             self._borrowed_row = None
             self.ctx.store.set("shell", running=False, run_mode=None,
@@ -1007,23 +1031,28 @@ class WebWindow:
     def set_back_enabled(self, enabled):
         self.ctx.store.set("shell", back_enabled=bool(enabled))
 
-    def set_emulate_progress(self, kind, pct=None, text="", tab=None):
+    def set_emulate_progress(self, kind, pct=None, text="", tab=None, index=None):
+        """*index* (PAD-2348): a start that shows its own steps says which one is
+        lit and how far the bar is, instead of the kind's fixed place."""
         if self._running:
             return
         key = self.current_tab_key()
         if key not in ("Emulate", "Emulate JJP", "Emulate Spike1",
                        "Emulate BoF", "Emulate DP", "Emulate AP",
-                       "Emulate Spooky", "Emulate PB"):
+                       "Emulate Spooky", "Emulate PB", "Emulate CGC"):
             return
         if tab is not None and key != tab:
             return
         if kind in _EMULATE_KINDS:
-            index, value = _EMULATE_KINDS[kind]
-            if kind == "copy":
+            place, value = _EMULATE_KINDS[kind]
+            if index is not None:
+                value = int(pct or 0)
+            elif kind == "copy":
                 value = int((pct or 0) * 0.4)
             elif pct is not None:
                 # PAD-744: how far through the boot, from status.sh's boot_pct
                 value = max(value, min(99, int(pct)))
+            index = place if index is None else index
             self._phase_index["emulate"] = index
             self._set_footer(mode="emulate",
                              phases=list(self._phases["emulate"]),
@@ -1169,6 +1198,12 @@ class WebWindow:
 
     def invalidate_asset_scans(self, rescan_visible=True):
         self._fan("invalidate_asset_scans", rescan_visible)
+
+    def reread_project(self, folder):
+        """The open project's settings changed on the disk (Compare projects merged into it): every tab that reads them
+        when a project opens reads them again."""
+        self._fan("on_project", folder)
+        self._fan("reread_project", folder)
 
     def reload_assets_tabs(self):
         self._fan("reload_assets_tabs")

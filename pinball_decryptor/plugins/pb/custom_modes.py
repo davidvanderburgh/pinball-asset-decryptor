@@ -27,27 +27,39 @@ from ..jjp import block_modes as BM
 from ..spooky import custom_modes as SM
 
 MAX_MODES = 24
-#: the keys a PB mode runs (Spike 2's rules but `inside` are refused by the checker, so never shown); PAD-2034 added
+#: the keys a PB mode runs (penalty is refused by the checker, a PB mode can only add points, so it is not shown); PAD-2034 added
 #: start_after, inside, the mode's own sounds, music, pictures and videos, its fonts, lamp colour and blink, balls and
 #: coil holds
 FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
               "complete_points", "use_handicap")),     # PAD-2130
     ("Starts", ("start_on", "start_after", "in_place_of", "inside", "start_score", "start_combo", "combo_seconds",
-                "start_count_reset", "start_once")),
-    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music")),
-    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
+                "start_count_reset", "start_once", "start_at", "game_type")),
+    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music",
+                "game_sounds", "music_duck")),            # PAD-2367
+    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop", "hud")),
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
-                "panel_color")),
-    ("Balls", ("multiball", "multiball_on", "add_ball", "ball_save")),
+                "panel_color", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-2367: places
+    ("Balls", ("multiball", "multiball_on", "multiball_until", "auto_launch", "add_ball", "ball_save", "hold_ball")),
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),
     ("Online co-op", ("online",)),                                    # PAD-2137
+    ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "start_also", "start_max", "cooldown",
+                            "start_needs", "sound_at", "sound_shot_every", "lamp_pattern")),   # PAD-2366
+    # PAD-2367: a mode for a set of the game's own modes, its board, and rows on PAD's settings page
+    ("Wizard mode", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds")),
+    # PAD-2367: a game that is one mode, picked with the flippers in attract, and its table of best totals
+    ("Challenge game and score table", ("game_over", "score_table", "score_table_title", "score_table_at",
+                                        "score_table_picture", "score_table_picture_at", "score_table_panel_color",
+                                        "score_table_title_color", "score_table_line_color", "score_table_font_title",
+                                        "score_table_font_line", "score_table_every", "score_table_seconds")),
+    ("Operator settings", ("setting",)),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
-              "panel_color", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
+              "panel_color", "panel_at", "title_at", "value_at", "timer_at", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
               "coop", "competition", "practice", "idle_pause",
-              "colour_blind", "spoken_scores")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+              "colour_blind", "spoken_scores",   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
+              "setting") + tuple(k for k in SM.TITLE_FORM if k.startswith("game_type_"))   # PAD-2367
 #: what an empty key means on a PB game (pbmodes.h); an empty lamp_color keeps the game's own colour
 DEFAULTS = dict(SM.DEFAULTS, title_color="ffd040", value_color="ffffff", timer_color="80e0ff",
                 panel_color="000000c0", lamp_color="")
@@ -183,16 +195,21 @@ def label_for_sounds(rels):
     return MS.guess_label(rels, {label: load_port(label) or {} for label in labels()})
 
 
+def label_for_name(name):
+    """PAD-2363: the port report whose stock update has this file name, or ""."""
+    base = os.path.basename(name or "")
+    return next((lb for lb in labels() if base and (load_port(lb) or {}).get("update_name") == base), "")
+
+
 def label_for_card(path):
     """The port report the selected update is, or "": the port whose stock update has this name, else the one whose
     game program the update carries (read once per file)."""
     path = (path or "").strip()
     if not path or not os.path.isfile(path) or not path.lower().endswith(".upd"):
         return ""
-    base = os.path.basename(path)
-    for lb in labels():
-        if (load_port(lb) or {}).get("update_name") == base:
-            return lb
+    label = label_for_name(path)
+    if label:
+        return label
     game = game_of(path)
     cands = [lb for lb in labels() if (load_port(lb) or {}).get("game") == game] if game else labels()
     if not cands:
@@ -209,6 +226,22 @@ def label_for_card(path):
                     _BY_PROG[key] = lb
                     break
     return _BY_PROG[key]
+
+
+def label_for_extract(project, _meta=None):
+    """The port of the game program an extracted project holds, or "": what tells a restore image's game apart."""
+    from .settings import find_program
+    path = find_program(project) if project and os.path.isdir(project) else None
+    if not path:
+        return ""
+    size = os.path.getsize(path)
+    cands = [lb for lb in labels() if int((load_port(lb) or {}).get("prog_size") or 0) == size]
+    key = (path, size, os.path.getmtime(path))
+    if cands and key not in _BY_PROG:
+        with open(path, "rb") as f:
+            fnv = "%016x" % mk().fnv64(f.read())
+        _BY_PROG[key] = next((lb for lb in cands if load_port(lb).get("prog_fnv") == fnv), "")
+    return _BY_PROG.get(key, "")
 
 
 # ============================================================================ a title's folder
@@ -400,10 +433,12 @@ def key_kind(key):
 
 
 def form_groups(port=None):
-    """The form's groups; in_place_of only where the game's own mode starts were found (PAD-2038)."""
-    if port is not None and not mk().pb().places(port):
-        return tuple((g, tuple(k for k in ks if k != "in_place_of")) for g, ks in FORM_GROUPS)
-    return FORM_GROUPS
+    """The form's groups without the keys *port*'s game cannot do; in_place_of only where the game's own mode starts
+    were found (PAD-2038)."""
+    if port is None:
+        return FORM_GROUPS
+    out = set(ms().keys_not_here(port)) | (set() if mk().pb().places(port) else {"in_place_of"})
+    return tuple(g for g in ((g, tuple(k for k in ks if k not in out)) for g, ks in FORM_GROUPS) if g[1])
 
 
 def title_form(port=None):
@@ -423,7 +458,7 @@ def names_for(port, kind, folder=None):
         return list(port.get("start_events") or ())
     if kind == "in_place":                            # PAD-2038: the game's modes a mode may take the place of
         return mk().pb().places(port)
-    if kind in ("font", "coil_hold", "after", "sound_or_file", "sound_file", "picture_file", "video_file"):
+    if kind in ("font", "coil_hold", "after", "played", "sound_or_file", "sound_file", "picture_file", "video_file"):
         return SM.names_for(port, kind, folder)       # PAD-2034: the port's fonts, hold coils, game modes; media files
     return []
 
@@ -472,22 +507,45 @@ def install_note(label):
             "started by these modes are in this update too.")
 
 
-def stage(label, out_dir):
+def stage(label, out_dir, watch=None, folder=None):
     """padmodes.cfg in *out_dir*, from the title's checked modes, with the media and video modes they name -> its
-    path."""
+    path. *folder*: a folder to take them from instead of the title's own (core/staged_modes.py pack_folder)."""
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
     problems = refresh_video(label)                  # PAD-2037: built as they are now
     if problems:
         raise mk().Refused("\n".join(problems))
-    p, _modes = mk().build_cfg(title_dir(label), load_port(label), out_dir)
+    p, _modes = mk().build_cfg(folder or title_dir(label), load_port(label), out_dir, watch)
     return p
 
 
-def stage_try(label, base):
+def retarget(cfg, stock, prog):
+    """Make a staged padmodes.cfg one for *prog*: the *stock* game program with text or settings of the person's
+    written into it. The runtime runs only in the program its cfg names, and finds its places by address, so the code
+    itself has to be the stock program's."""
+    if prog == stock:
+        return
+    m = mk()
+    if len(prog) != len(stock) or m.section(prog, b".text") != m.section(stock, b".text"):
+        raise m.Refused("the game program in the project has other code than the maker's, and custom modes only run "
+                        "with the maker's own")
+    tid = m.text_id(prog)
+    out = []
+    with open(cfg, encoding="utf-8", newline="") as f:
+        for ln in f.read().split("\n"):
+            if ln.startswith("prog "):
+                ln = "prog %d %016x" % (len(prog), m.fnv64(prog))
+            elif ln.startswith("text ") and tid:
+                ln = "text %d %016x" % tid
+            out.append(ln)
+    with open(cfg, "w", encoding="utf-8", newline="") as f:
+        f.write("\n".join(out))
+
+
+def stage_try(label, base, watch=None):
     """The Try it folder: what the emulator's run_game.sh takes as PADVM_DIR."""
     d = os.path.join(base, label, "vm")
-    stage(label, d)
+    stage(label, d, watch)
     return d
 
 

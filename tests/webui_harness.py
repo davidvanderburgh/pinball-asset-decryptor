@@ -108,6 +108,10 @@ def web_app(tmp_path, mfr=None, era=None, settings=None):
         board = tmp_path / "rigboard"
         board.mkdir(parents=True, exist_ok=True)
         os.environ["PAD_BOARD_WIN"] = str(board)
+    # hooks the app sets on core modules; see the way out
+    from pinball_decryptor.core import hidden_data, runtime
+    old_thread_check = runtime.ui_thread_check
+    old_reporter = hidden_data._reporter
     old_messagebox = app_module.messagebox
     old_filedialog = app_module.filedialog
     # Restart to update's splash is a real window on the desktop (a
@@ -162,6 +166,16 @@ def web_app(tmp_path, mfr=None, era=None, settings=None):
             ctx.loop.call(lambda: ctx.window.close(), timeout=30)
         except Exception:                               # noqa: BLE001
             pass
+        # Nothing in the process may go on holding a closed app: every one
+        # that stayed cost a test worker about 2 MB and slowed the tests
+        # after it, and the Mac jobs ran out of time (PAD-2520).
+        for stop in ("_early_stop", "_keeper_stop"):
+            try:
+                ctx.loop.call(lambda: getattr(ctx.app, stop)(), timeout=30)
+            except Exception:                           # noqa: BLE001
+                pass
+        runtime.ui_thread_check = old_thread_check
+        hidden_data.set_reporter(old_reporter)
         ctx.dialogs.ask = orig_ask
         ctx.loop.stop()
         ctx.bus.close()

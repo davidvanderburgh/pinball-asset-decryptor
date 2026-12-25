@@ -29,6 +29,7 @@ import re
 import threading
 import time
 
+from . import checksums
 from .atomic_file import write_text_atomic
 
 # Sidecar written at the root of the assets folder.  Dotfile so the
@@ -82,10 +83,13 @@ class _Entry:
     """One folder's file as last read: its *stamp* (time, size), when it was
     read (*read_ns*), its bytes, the parsed *data*, the same data marshalled
     (a fresh copy for :func:`load` in a third of the time json takes), and
-    what callers worked out from it (:func:`derived`)."""
-    __slots__ = ("stamp", "read_ns", "raw", "data", "frozen", "derived")
+    what callers worked out from it (:func:`derived`).  *elsewhere*: a setting
+    names a file in another project's folder, so :func:`load` looks whether it
+    is still there (:func:`_own_files`)."""
+    __slots__ = ("stamp", "read_ns", "raw", "data", "frozen", "derived", "elsewhere")
 
-    def __init__(self, stamp, read_ns, raw, data, frozen=None, derived=None):
+    def __init__(self, stamp, read_ns, raw, data, frozen=None, derived=None, elsewhere=False):
+        self.elsewhere = elsewhere
         self.stamp, self.read_ns, self.raw, self.data = stamp, read_ns, raw, data
         self.frozen = marshal.dumps(data) if frozen is None else frozen
         self.derived = {} if derived is None else derived
@@ -112,6 +116,11 @@ def _parsed(raw):
     except ValueError:
         return {}
     return _prune_non_slot_keys(data) if isinstance(data, dict) else {}
+
+
+def _read_entry(assets_dir, stamp, now, raw):
+    data, elsewhere = _own_files(_parsed(raw), os.path.abspath(assets_dir))
+    return _Entry(stamp, now, raw, data, elsewhere=elsewhere)
 
 
 def _remember(path, entry):
@@ -186,8 +195,8 @@ def _fresh_entry(assets_dir):
     if hit is not None and hit.raw == raw:
         # the same bytes: the same data, and what was worked out from it
         return _remember(path, _Entry(stamp, now, raw, hit.data, hit.frozen,
-                                      hit.derived))
-    return _remember(path, _Entry(stamp, now, raw, _parsed(raw)))
+                                      hit.derived, hit.elsewhere))
+    return _remember(path, _read_entry(assets_dir, stamp, now, raw))
 
 
 def peek(assets_dir):
@@ -227,28 +236,83 @@ def load(assets_dir):
         return {}
     look_again()
     got = _entry(assets_dir)
-    return _own_files(marshal.loads(got.frozen), assets_dir) if got is not None else {}
+    if got is None:
+        return {}
+    data = marshal.loads(got.frozen)
+    return _own_files(data, assets_dir)[0] if got.elsewhere else data
 
 
-#: the project folders the app keeps files it made for the user in (checksums.PIXEL_EDITS_DIR, VOICE_STUDIO_DIR,
-#: SPLIT_SONGS_DIR, CUT_SONGS_DIR)
-_OWN_FILE = re.compile(r"[\\/]((?:Pixel edits|Voice studio|Split songs|Cut songs)[\\/].+)$")
+#: the project folders the app keeps the user's files in, whichever setting uses them (PAD-2419)
+OWN_DIRS = frozenset({
+    checksums.PIXEL_EDITS_DIR, checksums.VOICE_STUDIO_DIR, checksums.SPLIT_SONGS_DIR, checksums.CUT_SONGS_DIR,
+    checksums.CUT_CLIPS_DIR, checksums.RESTORED_FILES_DIR, checksums.MERGED_FILES_DIR,
+    checksums.MUSIC_MODE_FILES_DIR, checksums.RANDOM_CLIP_FILES_DIR, checksums.ATTRACT_FILES_DIR,
+    checksums.SHARED_PICTURES_DIR, checksums.TEAM_FILES_DIR, checksums.SHARED_GAME_DIR, "card_files"})
+_OWN_DIR = re.compile(r"[\\/](?:%s)[\\/]" % "|".join(re.escape(d) for d in sorted(OWN_DIRS)))
+
+
+def _root_key(path):
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _strings(obj):
+    """Every text value in *obj* (settings), however deep."""
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from _strings(v)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _strings(v)
+
+
+def _swapped(obj, new):
+    if isinstance(obj, str):
+        return new.get(obj, obj)
+    if isinstance(obj, dict):
+        return {k: _swapped(v, new) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_swapped(v, new) for v in obj]
+    return obj
 
 
 def _own_files(data, assets_dir):
-    """A project that was moved or copied (PAD-2284): a pick whose file is gone from where it was, but which the app
-    saved inside the project, is the one in this folder."""
-    for kind in ("audio", "video", "images"):
-        picks = data.get(kind)
-        if not isinstance(picks, dict):
+    """A project that was renamed, moved or copied (PAD-2284, PAD-2419): a file that is gone from where a setting
+    names it, but which is inside this project, is the one in this folder.  ``(data, look again)``: the second is
+    True while a setting still names a file in another project's folder.
+
+    The old project folder is what stands before one of :data:`OWN_DIRS` in a path.  A folder of the user's own
+    inside it follows too, but never a file the Extract made: one picked from another project that is gone now is
+    not this project's file of that name."""
+    home = _root_key(assets_dir)
+    texts = set(_strings(data))
+    roots = set()
+    for s in texts:
+        m = _OWN_DIR.search(s)
+        if m and m.start():
+            roots.add(s[:m.start()])
+    roots = {r for r in roots if _root_key(r) != home}
+    if not roots:
+        return data, False
+    new, left, stock = {}, False, None
+    for s in texts:
+        root = next((r for r in roots if s.startswith(r) and s[len(r):len(r) + 1] in ("/", "\\")), None)
+        if root is None:
             continue
-        for rel, path in picks.items():
-            m = _OWN_FILE.search(path) if isinstance(path, str) else None
-            if m and not os.path.isfile(path):
-                here = os.path.join(assets_dir, *re.split(r"[\\/]", m.group(1)))
-                if os.path.isfile(here):
-                    picks[rel] = here
-    return data
+        parts = [p for p in re.split(r"[\\/]", s[len(root):]) if p]
+        here = os.path.join(assets_dir, *parts)
+        if not parts or ".." in parts or os.path.isfile(s) or not os.path.isfile(here):
+            left = True
+            continue
+        if parts[0] not in OWN_DIRS:
+            if stock is None:
+                stock = checksums.read_baseline_any(assets_dir)
+            if not stock or "/".join(parts) in stock:   # no baseline: nothing says whose file it is
+                left = True
+                continue
+        new[s] = here
+    return (_swapped(data, new) if new else data), left
 
 
 #: Called with the folder after each :func:`save` (any thread)
@@ -290,8 +354,7 @@ def save(assets_dir, payload, *, strict=False):
         return
     # the bytes on disk: text mode wrote each newline as the system's
     raw = text.replace("\n", os.linesep).encode("utf-8")
-    _remember(path, _Entry((st.st_mtime_ns, st.st_size), now, raw,
-                           _parsed(raw)))
+    _remember(path, _read_entry(assets_dir, (st.st_mtime_ns, st.st_size), now, raw))
     for fn in list(_WATCHERS):
         fn(assets_dir)
 

@@ -507,6 +507,18 @@ def remote_state(kind, where):
     return label, hint % (where or "the key")
 
 
+#: why ``watch.sh`` ended, by its exit code (a key verdict has its own words)
+EXIT_TEXT = {
+    2: "The emulator needs to run as root inside WSL.",
+    3: "The game could not be read from this ISO.",
+    4: "The machine's file system could not be set up. Press Fix stuck state, then Start.",
+    5: "The security key or a needed file is missing. The log says which.",
+    8: "The game closed right after it started. The log says why.",
+    9: "The emulator's display did not come up. Press Fix stuck state, then Start.",
+    75: "The emulator is in use by another run. Try again when it has ended.",
+}
+
+
 def key_failure(line):
     """(headline, hint) if this rig line is a key verdict, else None.
 

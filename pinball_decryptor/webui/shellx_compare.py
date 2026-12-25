@@ -2,11 +2,13 @@
 
 Simon (2026-12-22): "The compare function could be inserted into the project menu - perhaps be
 called compare projects?"  The comparing is :mod:`..core.project_compare`, which writes nothing
-into either project; Merge (:mod:`..core.project_merge`) writes into the open one only; the window is ``CompareDialog`` in ``static/js/shellx_compare.js``.
+into either project; Merge (:mod:`..core.project_merge`) writes into the open one only; a pack of ticked
+rows (:mod:`..core.project_pack`) can stand in for project (B); the window is ``CompareDialog`` in ``static/js/shellx_compare.js``.
 """
 
 import logging
 import os
+import shutil
 import threading
 
 from . import compat
@@ -20,6 +22,9 @@ TITLE = "Compare projects"
 SETTING = "compare_projects"
 #: why Scenes and Themes cannot be ticked
 NO_SCENES = "This project has no scenes that can be compared."
+STERN_SCENES = "PAD can only compare the scenes of Stern Spike 2 and Spike 3 projects."
+#: and modes
+SHARED_MODES = "PAD keeps one set of modes for this game. Every project of the game has the same ones."
 
 #: the window's fields -> what the folder picker is called
 FIELDS = {"there": "Project To Compare (B)",
@@ -41,48 +46,96 @@ def _n(n, word):
     return "%d %s%s" % (n, word, "" if n == 1 else "s")
 
 
+def _fits(row, new):
+    """Whether *new* fits the Text tab's *row*."""
+    from .text_rules import row_budget, row_len
+    return row_len(row, new) <= row_budget(row)
+
+
+#: a row of these parts, counted in a sentence
+WORDS = {"text": "line of text", "video": "video", "audio": "sound", "service": "service menu or option row", "modes": "mode row"}
+
+
+def _count_words(rows):
+    """``["2 videos", "1 mode row"]`` of the ticked rows that are not pictures, scenes or themes."""
+    from ..core import project_parts as pp
+    out = []
+    for part in pp.KEYS:
+        mine = [r for r in rows if pp.part_of(r["id"]) == part]
+        n = sum(r["kind"] == "sound" for r in mine) if part == "audio" else len(mine)
+        if n:
+            out.append(_n(n, "line") + " of text" if part == "text" else _n(n, WORDS[part]))
+        if part == "audio" and len(mine) > n:
+            out.append(_n(len(mine) - n, "music mode row"))
+    return out
+
+
+def _source(res):
+    """What the user picked as project (B): a folder, or a pack."""
+    return getattr(res, "source", None) or res.b.folder
+
+
+def _size(n):
+    return "%.1f GB" % (n / 1e9) if n >= 1e9 else "%.1f MB" % (n / 1e6) if n >= 1e6 else "%d KB" % max(1, n // 1000)
+
+
 class CompareMixin:
     """Mixed into the ``shellx`` service beside ProjectsMixin (its ``_start_job``)."""
 
     _cmp = None
     _cmp_open = False
+    _cmp_maker = ""                                     # whose game the open project is of
     _cmp_undo = None                                    # the last merge, while its project stays open
+    _cmp_tmp = None                                     # (pack file, its stamp, temporary folder, its opened folder)
 
     def _cmp_init(self):
         self._cmp_lock = threading.Lock()
         self.set(compare=None)
 
     def _cmp_folders(self):
-        from ..core import project_registry
-        return [e["folder"] for e in project_registry.entries(self._settings())
-                if os.path.isdir(os.path.join(e["folder"], "images"))]
+        """The other projects of the open one's maker."""
+        from ..core import project_layout, project_registry
+        out, mine = [], self._cmp_maker
+        for e in project_registry.entries(self._settings()):
+            project_layout.remember(e["folder"], e.get("manufacturer"))
+            if project_layout.Layout(e["folder"]).maker == mine and os.path.isdir(e["folder"]):
+                out.append(e["folder"])
+        return out
 
     @rpc
     def compare_open(self):
         """The window's first look; None (and a box saying why) without a project."""
-        from ..core import project_compare as pc
+        from ..core import project_compare as pc, project_layout, project_pack
         from ..plugins.stern import scene_edit
         here = os.path.normpath(self._active_folder() or "")
-        if here == "." or not os.path.isdir(os.path.join(here, "images")):
-            compat.messagebox.showinfo(TITLE, "This project has no extracted pictures or scenes to compare.")
+        if here != ".":
+            project_layout.remember(here, getattr(getattr(self.app, "_current_mfr", None), "key", ""))
+        layout = project_layout.Layout(here)
+        if here == "." or not off_loop(self.ctx, layout.comparable):
+            compat.messagebox.showinfo(TITLE, "This project has nothing extracted that can be compared.")
             return None
+        self._cmp_maker = layout.maker
         last = self._settings().get(SETTING)
         last = last if isinstance(last, dict) else {}
         folders = off_loop(self.ctx, self._cmp_folders)
         there = last.get("there") or ""
-        if not os.path.isdir(there) or os.path.normcase(there) == os.path.normcase(here):
+        if not (os.path.isdir(there) or project_pack.is_pack(there)) or os.path.normcase(there) == os.path.normcase(here):
             there = ""
         self._cmp, self._cmp_open = None, True
-        # Pictures compare on every maker's project. Scenes and themes are read from the scene list a Spike extract
-        # writes; the Godot scenes of BoF and Looney Tunes are another format.
-        scenes = bool(off_loop(self.ctx, lambda: scene_edit.trees_of(here)))
+        # Pictures, text, videos, sounds and options compare on every maker's project.
+        no = {}
+        if not off_loop(self.ctx, lambda: scene_edit.trees_of(here)):
+            # parity: only a Stern extract writes the scene list these read; Godot and Unity scenes are another format
+            no["scenes"] = no["themes"] = NO_SCENES if layout.maker == project_layout.STERN else STERN_SCENES
+        # parity: the other makers' modes are kept per game in the app, so every project of a game has the same ones
+        if not layout.listed:
+            no["modes"] = SHARED_MODES
         self.set(compare={
             "here": here, "there": there, "stock_here": "", "stock_there": "",
             "recent": [f for f in folders if os.path.normcase(f) != os.path.normcase(here)][:12],
-            "kinds": [{"key": k, "label": label, "ready": ready and (scenes or k not in ("scenes", "themes")),
-                       "why": NO_SCENES if ready and not scenes and k in ("scenes", "themes") else ""}
+            "kinds": [{"key": k, "label": label, "ready": ready and k not in no, "why": no.get(k, "")}
                       for k, label, ready in pc.KINDS],
-            "result": None, "undo": self._cmp_undo_name(here)})
+            "result": None, "pack": None, "undo": self._cmp_undo_name(here)})
         self._cmp_stock(("here", "there"))
         return self.get("compare")
 
@@ -96,21 +149,28 @@ class CompareMixin:
             self.set(compare=dict(st, **kw))
 
     def _cmp_stock(self, sides=()):
-        """The versions and warnings beside the folders.  The references of *sides* are filled in
+        """The versions and warnings beside the folders, and what a pack picked as (B) holds.  The references of *sides* are filled in
         first: what was picked for that version before, else a project the app knows that came off
         the maker's own card.  (B)'s stays empty where (A)'s does for both."""
-        from ..core import project_compare as pc
+        from ..core import project_compare as pc, project_pack
         st = self.get("compare")
         kept = (self._settings().get(SETTING) or {}).get("stock")
         kept = kept if isinstance(kept, dict) else {}
 
         def find():
             folders = self._cmp_folders()
-            out = {}
-            one = bool(st["there"]) and pc.same_game(st["here"], st["there"])
+            out = {"pack": None}
+            pack = project_pack.is_pack(st["there"])
+            if pack:
+                try:
+                    out["pack"] = project_pack.about(st["there"])
+                except pc.CompareError as e:
+                    out["pack"] = {"error": str(e), "game_version": "", "rows": {}}
+            one = bool(st["there"]) and (pc.same_game(st["here"], st["there"]) if not pack else
+                                         bool(out["pack"]["game_version"]) and out["pack"]["game_version"] == pc.version_of(st["here"]))
             for side in ("here", "there"):
                 f = st[side]
-                ver = pc.version_of(f) if f else ""
+                ver = (out["pack"]["game_version"] if pack and side == "there" else pc.version_of(f)) if f else ""
                 out["version_" + side] = ver
                 if side not in sides:
                     continue
@@ -119,11 +179,12 @@ class CompareMixin:
                     continue
                 old = kept.get("%s %s" % (pc._title(f), ver)) if ver else ""
                 out["stock_" + side] = (old if old and os.path.isdir(old)
-                                        else pc.find_stock(f, [c for c in folders if c != f]) if f else "")
+                                        else pc.find_stock(f, [c for c in folders if c != f])
+                                        if f and not (pack and side == "there") else "")
             for side, name in (("here", "A"), ("there", "B")):
                 ref = out.get("stock_" + side, st["stock_" + side])
                 out["version_stock_" + side] = pc.version_of(ref) if ref else ""
-                out["note_" + side] = pc.reference_note(ref, st["here"], st["there"], name)
+                out["note_" + side] = pc.reference_note(ref, st["here"], "" if pack else st["there"], name)
             return dict(out, one=one)
         self._cmp_put(**off_loop(self.ctx, find))
 
@@ -133,6 +194,83 @@ class CompareMixin:
             return False
         p = compat.filedialog.askdirectory(title=FIELDS[field])
         return self.compare_set(field, p) if p else False
+
+    @rpc
+    def compare_open_pack(self):
+        """Pick a pack to stand in for project (B)."""
+        from ..core import project_pack
+        if self.get("compare") is None:
+            return False
+        p = compat.filedialog.askopenfilename(title="Open a pack", filetypes=[("Pack of differences", "*" + project_pack.EXT)])
+        return self.compare_set("there", p) if p else False
+
+    @rpc
+    def compare_save_pack(self, ids):
+        """The ticked rows (*ids*) of project (B) in one file, to merge later or on another PC."""
+        from ..core import project_compare as pc, project_pack
+        res = self._cmp
+        if res is None or self.get("job"):
+            return False
+        rows = project_pack.rows_of(res, [str(i) for i in ids or ()])
+        if not rows:
+            return False
+        path = compat.filedialog.asksaveasfilename(
+            title="Save the ticked rows as a pack", defaultextension=project_pack.EXT,
+            initialdir=os.path.dirname(res.a.folder), initialfile="Differences" + project_pack.EXT,
+            filetypes=[("Pack of differences", "*" + project_pack.EXT)])
+        if not path:
+            return False
+        if self._cmp_tmp and os.path.normcase(os.path.normpath(path)) == self._cmp_tmp[0]:
+            compat.messagebox.showwarning(TITLE, "This pack is open now as Project B. Save under another name.")
+            return False
+        ids = [r["id"] for r in rows]
+
+        def work(progress, cancel):
+            try:
+                return project_pack.write(res, ids, path, progress, cancel)
+            except pc.Cancelled:
+                return None
+
+        def done(out, error):
+            if error is not None:
+                compat.messagebox.showerror(TITLE, str(error) if isinstance(error, pc.CompareError)
+                                            else "The pack could not be saved:\n%s" % error)
+                return
+            if out is None:
+                return
+            line = "Saved a pack of %s: %s" % (_n(len(rows), "difference"), path)
+            self.window.append_log(line, "success")
+            compat.messagebox.showinfo(TITLE, "%s\n\nSize: %s\n\nTo use it, open a project of the same game, open Compare "
+                                       "projects and press Open pack." % (line, _size(os.path.getsize(path))))
+
+        self._start_job(TITLE, "Saving the pack...", work, done)
+        return True
+
+    def _cmp_unpack(self, there, progress, cancel):
+        """The folder to compare with for *there*: itself, or a pack's, opened once."""
+        from ..core import pad_temp, project_pack
+        if not project_pack.is_pack(there):
+            return there
+        key = os.path.normcase(os.path.normpath(there))
+        st = os.stat(there)
+        stamp = (st.st_mtime_ns, st.st_size)
+        had = self._cmp_tmp
+        if had and had[:2] == (key, stamp) and os.path.isdir(had[3]):
+            return had[3]
+        self._cmp_drop_pack()
+        tmp = pad_temp.mkdtemp(prefix="pad_diffpack_")
+        try:
+            home = project_pack.unpack(there, tmp, progress, cancel)
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        self._cmp_tmp = (key, stamp, tmp, home)
+        return home
+
+    def _cmp_drop_pack(self):
+        had, self._cmp_tmp = self._cmp_tmp, None
+        if had:
+            shutil.rmtree(had[2], ignore_errors=True)
 
     @rpc
     def compare_set(self, field, folder):
@@ -179,16 +317,20 @@ class CompareMixin:
         kinds = [str(k) for k in kinds or ()]
 
         def work(progress, cancel):
-            pc.check(st["here"], st["there"])
+            try:
+                there = self._cmp_unpack(st["there"], progress, cancel)
+            except pc.Cancelled:
+                return None
+            pc.check(st["here"], there)
             names = _labels(st["here"])
-            theirs = _labels(st["there"])
+            theirs = _labels(there)
 
             def label(card):
                 d = card.rsplit("/", 1)[0]
                 return names.get(d) or theirs.get(d) or pc._short(card)
             try:
-                return pc.Comparison(st["here"], st["there"], st["stock_here"], st["stock_there"], kinds,
-                                     label, progress, cancel)
+                return pc.Comparison(st["here"], there, st["stock_here"], st["stock_there"], kinds,
+                                     label, progress, cancel, _fits)
             except pc.Cancelled:
                 return None
 
@@ -200,6 +342,7 @@ class CompareMixin:
             now = self.get("compare")
             if res is None or not self._cmp_open or now is None or now["there"] != st["there"]:
                 return
+            res.source = st["there"]                    # the folder or the pack the user picked
             self._cmp = res
             self._cmp_keep(st)
             self._cmp_put(result=self._cmp_result(res))
@@ -215,6 +358,7 @@ class CompareMixin:
             self.window.append_log(line, "success")
         self._scenes_reload(folder)
         self.window.reload_assets_tabs()
+        self.window.reread_project(folder)
         sets = self.window.service("imgsets")
         if sets is not None and hasattr(sets, "publish"):
             sets.publish()
@@ -261,7 +405,7 @@ class CompareMixin:
     def compare_merge(self, ids):
         """Simon (2026-12-22): "Most important: We want to be able to selectively merge one file into
         another."  The ticked rows (*ids*), out of (B) into the open project (A)."""
-        from ..core import project_backups, project_compare as pc, project_merge as pm
+        from ..core import project_backups, project_compare as pc, project_merge as pm, project_parts as pp
         res = self._cmp
         if res is None or self.get("job"):
             return False
@@ -288,13 +432,14 @@ class CompareMixin:
         n_s = sum(r["id"].startswith("s") for r in rows)
         n_p = sum(r["id"].startswith("p") for r in rows)
         parts = [_n(n, w) for n, w in ((n_p, "picture"), (n_s, "scene")) if n]
-        n_t = len(rows) - n_s - n_p
+        n_t = sum(r["id"].startswith("t") for r in rows)
         if n_t:
             parts.append("%s of %s" % (_n(n_t, "row"), "theme %s" % found[0]["name"] if len(
                 {r["n"] for r in rows if r["id"].startswith("t")}) == 1 and len(found) == 1 else "the themes"))
+        parts += _count_words(rows)
         what = ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
         text = ["Bring %s from Project B into Project A?" % what,
-                "Project A: %s\nProject B: %s" % (folder, res.b.folder)]
+                "Project A: %s\nProject B: %s" % (folder, _source(res))]
         if n_s:
             text.append("A scene brings the pictures and animation frames it draws. It replaces the changes you made to "
                         "that scene.")
@@ -304,24 +449,27 @@ class CompareMixin:
         if any(e["ticked"] and e["cards"] for e in found):
             text.append("A theme's scene replaces the changes you made to that scene in the theme it goes into. Theme 1 "
                         "of Project A stays as it is.")
+        if any(r["id"][0] in "va" for r in rows):
+            text.append("Videos and sounds are copied into Project A and picked on its tabs, in place of the ones picked there now (%s)." % _size(pp.size_of(rows)))
+        if any(r["id"][0] in "mc" for r in rows):
+            text.append("An option, a layout or a mode takes the place of the one Project A has. The two are not mixed.")
         if shared:
             text.append("%s not ticked will change too, because they draw the same pictures." % _n(shared, "scene"))
         if fonts:
-            text.append("These scenes use %s that differ in Project B and are not ticked:\n%s\n"
+            text.append("These scenes use %s in Project B:\n%s\n"
                         "Tick them under %s to bring their letters too."
-                        % ("a font" if len(fonts) == 1 else "fonts",
+                        % ("a font that differs and is not ticked" if len(fonts) == 1
+                           else "fonts that differ and are not ticked",
                            "\n".join(fonts[:6] + (["and %d more" % (len(fonts) - 6)] if len(fonts) > 6 else [])),
                            " and ".join(w for w, on in (("Pictures", any(" in theme " not in f for f in fonts)),
                                                         ("Themes", any(" in theme " in f for f in fonts))) if on)))
-        text.append("Undo merge takes it all back. If Project A has changed pictures, scenes or text already, PAD "
-                    "makes a backup of them first. Project B is not changed.")
+        text.append("Undo merge takes it all back until you close PAD. If Project A has changed pictures, scenes or text "
+                    "already, PAD makes a backup of them first. Project B is not changed.")
         if not compat.messagebox.askyesno(TITLE, "\n\n".join(text)):
             return False
         self._flush_tabs()                              # what the tabs hold and have not saved yet
-
-        def fits(row, new):
-            from .text_rules import row_budget, row_len
-            return row_len(row, new) <= row_budget(row)
+        if not self._tm_keep(folder):
+            return False
 
         def work(progress, cancel):
             from ..plugins.stern import scene_share
@@ -329,7 +477,7 @@ class CompareMixin:
             kept = scene_share.backup(folder, "Before merging %s.zip" % res.b.name, res.a.trees,
                                       project_backups.keep_of(self._settings()))
             try:
-                return dict(pm.merge(res, ids, fits, progress, cancel, themes), backup=kept)
+                return dict(pm.merge(res, ids, _fits, progress, cancel, themes), backup=kept)
             except pc.Cancelled:
                 return None
 
@@ -340,7 +488,7 @@ class CompareMixin:
                 return
             if out is None:
                 return
-            line = "Merged %s from %s." % (what, res.b.folder)
+            line = "Merged %s from %s." % (what, _source(res))
             self._cmp_undo = {"undo": out["undo"], "name": what, "before": res}
             self._cmp_reload(folder, [line] + (["Backup from before the merge: %s" % out["backup"]] if out["backup"] else []))
             if self._cmp is res and self.get("compare") is not None:
@@ -365,7 +513,7 @@ class CompareMixin:
                         for i, why in list(out["left"].items())[:8])))
                 if len(out["left"]) > 8:
                     said[-1] += "\nand %d more" % (len(out["left"]) - 8)
-            said.append("It goes on the card at the next Write.")
+            said.append("The next Write puts it in the game.")
             compat.messagebox.showinfo(TITLE, "\n\n".join(said))
 
         self._start_job(TITLE, "Merging into Project A...", work, done)
@@ -389,7 +537,7 @@ class CompareMixin:
         self._flush_tabs()
         text = "Take back the merge of %s?" % u["name"]
         if undo.changed_since():
-            text += "\n\nYou have changed some of the merged pictures, scenes or text since. Those changes are lost too."
+            text += "\n\nYou have changed some of what was merged since. Those changes are lost too."
         if not compat.messagebox.askyesno(TITLE, text):
             return False
         try:
@@ -399,7 +547,8 @@ class CompareMixin:
             return False
         self._cmp_undo = None
         self._cmp_reload(undo.folder, ["Took back the merge of %s." % u["name"]])
-        same = os.path.normcase(st["there"]) == os.path.normcase(u["before"].b.folder)
+        same = (os.path.normcase(st["there"]) == os.path.normcase(_source(u["before"]))
+                and os.path.isdir(u["before"].b.folder))        # a pack was closed with the window
         self._cmp = u["before"] if same else None
         self._cmp_put(undo="", result=self._cmp_result(self._cmp) if same else None)
         return True
@@ -428,8 +577,37 @@ class CompareMixin:
                  "versus": "" if not r["n"] else "theme 1 of Project A, which has no theme of this name" if not r["m"]
                  else "theme %d of Project A" % r["m"]}
                 for r in res.themes["rows"]]}
+        for key, part in res.more.items():
+            parts[key] = {"same": part["same"], "lone": part.get("lone") or 0, "rows": [
+                {"id": r["id"], "name": r["name"], "who": r["who"], "kind": r["kind"], "say": r["say"], "what": r["what"],
+                 "where": r.get("where", ""), "details": r["details"][:200], "no": pm.why_not(r),
+                 "sides": [bool(f) for f in r.get("files") or ()]}
+                for r in part["rows"]]}
         return {"parts": parts, "names": [res.a.name, res.b.name], "versions": list(res.versions),
                 "who": pc.WHO, "stock": bool(any(res.stock))}
+
+    @rpc(loop=False)
+    def compare_media(self, rid):
+        """What plays both sides of a video or sound row: ``[{"path", "poster"} or None, the same for (B)]``."""
+        from . import video_helpers as vh
+        res = self._cmp
+        row = res.row(rid) if res is not None else None
+        if row is None or not row.get("files"):
+            return None
+        out = []
+        for path in row["files"]:
+            if not path or not os.path.isfile(path):
+                out.append(None)
+                continue
+            if rid.startswith("a"):
+                out.append({"path": path, "poster": ""})
+                continue
+            info, facts = vh.media_facts(path)
+            poster, note = vh.representative_poster(path, info, facts["dur"])
+            out.append({"path": path, "poster": poster or "", "note": note,
+                        "plays": facts["codec"] in ("h264", "vp8", "vp9", "av1") and facts["pix_fmt"] in ("yuv420p", "yuvj420p")
+                        and facts["ext"] in ("mp4", "m4v", "mov", "webm")})
+        return out
 
     @rpc(loop=False)
     def compare_pair(self, rid, w=700, h=520):
@@ -485,5 +663,7 @@ class CompareMixin:
     @rpc(loop=False)
     def compare_close(self):
         self._cmp, self._cmp_open = None, False
+        if not self.get("job"):                         # a running job still reads it; the next pack replaces it
+            self._cmp_drop_pack()
         self.ctx.loop.post(lambda: self.set(compare=None))
         return True

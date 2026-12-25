@@ -44,7 +44,7 @@ class StandIn : IBlocksHost {
     public Dictionary<string, int> Lamps = new Dictionary<string, int>();
     readonly List<KeyValuePair<string, double>> held = new List<KeyValuePair<string, double>>();
 
-    public double Now() { return SMode.Now; }
+    public double Now() { return BWatch.Clock(SMode.Now); }
     public void Log(string s) { Console.WriteLine(s); }
     public bool Playing() { return BallLive; }
     public bool InGame() { return BallLive; }
@@ -70,6 +70,11 @@ class StandIn : IBlocksHost {
     public void Paint(string lamp, int rgb) { if (rgb < 0) Lamps.Remove(lamp); else Lamps[lamp] = rgb; }
     public ICollection<string> GameModes() { return GameModesOn; }
     public void Redraw() { }
+    public long Setting(IBMode m, string key) { return 0; }     // PAD-2367
+    public void Hold(IBMode m, bool on) { Log(m.BName + ": the ball is " + (on ? "held" : "let go")); }
+    public void Heard(IBMode m, bool on) { Log(m.BName + ": the game's sounds " + (on ? "on" : "off")); }
+    public void Duck(IBMode m, int keep) { Log(m.BName + ": music dips to " + keep + "%"); }
+    public long AllPlayed(IBMode m) { return 0; }
 
     public void StartMode(SMode m) {
         if (m.Running) return;

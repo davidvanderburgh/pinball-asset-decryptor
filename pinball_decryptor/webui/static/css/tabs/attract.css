@@ -3,7 +3,7 @@
 .at-page { gap: 16px; }
 .at-page > .card { flex: 0 0 auto; }
 
-.at-seq { display: flex; flex-direction: column; gap: 4px; }
+.at-seq, .at-set { display: flex; flex-direction: column; gap: 4px; }
 .at-row { display: flex; align-items: center; gap: 8px 10px; min-height: 36px; padding: 4px 10px; border-radius: 8px;
   min-width: 0; }
 .at-row .sp { flex: 1 1 auto; }
@@ -23,8 +23,8 @@
 .at-item { background: var(--panel-2); border: 1px solid var(--accent-line); }
 .at-item .at-ic { background: var(--accent-soft); color: var(--accent); }
 .at-item.bad { border-color: var(--bad, #c0392b); }
-.at-item.dragging { opacity: 0.5; }
-.at-grip { cursor: grab; color: var(--ink-3); display: inline-flex; }
+.at-set { gap: 8px; }
+.at-grip { color: var(--ink-3); display: inline-flex; }
 .at-text { flex: 1 1 260px; min-width: 160px; resize: vertical; font: inherit; color: var(--ink); background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
 
@@ -45,3 +45,22 @@
   border: 1px solid var(--line); cursor: pointer; }
 .at-swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .at-swatch .chip-c { flex: 1 1 auto; }
+
+/* PAD-2350: the attract mode played through, beside the list of its screens (above it on a narrow window) */
+.at-both { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.at-play { display: flex; flex-direction: column; gap: 8px; min-width: 0; width: 100%; max-width: 640px; }
+.at-stage { position: relative; aspect-ratio: 1360 / 768; border-radius: 8px; overflow: hidden; background: #000;
+  border: 1px solid var(--line); }
+.at-stage video, .at-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.at-stage video.next { visibility: hidden; }
+.at-stage-word { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px;
+  text-align: center; color: #fff; }
+.at-time { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.at-time i { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); }
+.at-play-row { flex-wrap: nowrap; }
+.at-lasts { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.at-row.lit { border-color: var(--accent); border-style: solid; background: var(--accent-soft); color: var(--ink); }
+@media (min-width: 1240px) {
+  .at-both:has(> .at-play) { grid-template-columns: clamp(360px, 34vw, 560px) minmax(0, 1fr); }
+  .at-both > .at-play { position: sticky; top: 0; }
+}

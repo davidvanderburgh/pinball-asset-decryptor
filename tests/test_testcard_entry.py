@@ -93,8 +93,9 @@ def test_the_multi_boot_form_asks_the_tools_for_it():
                                test_specs=("--test", "/tmp/a.png|A", "--test", "/tmp/b.mp4|B"))
     off = types.SimpleNamespace(boot_menu="menu", flip_guard=60, test_entry=False, test_specs=())
     assert mbc.flip_args(on)[-1] == "--test-entry" and mbc.flip_args(off)[-1] == "--no-test-entry"
+    assert mbc.test_entry_media_args(on) == list(on.test_specs) and mbc.test_entry_media_args(off) == []
     src = __import__("inspect").getsource(mbc.prepare_args)
-    assert 'args += list(getattr(form, "test_specs", ()) or ())' in src
+    assert 'args += test_entry_media_args(form)' in src
     wants = __import__("inspect").getsource(mbc.form_wants_media)
     assert 'getattr(form, "test_entry", False) and getattr(form, "test_specs", ())' in wants
     assert mbc.MultibootForm.__dataclass_fields__["test_entry"].default is False
@@ -107,7 +108,7 @@ def test_the_panel_stages_the_test_card_list_before_the_write():
     assert 'return self._stage_test_entry(lambda: self._do_build_flash(do_write, do_flash))' in go
     assert go.index("_stage_test_entry") < go.index('self._write_plan()["action"]')
     st = inspect.getsource(mbc.MultibootPanel._stage_test_entry)
-    assert "tc.shared().items" in st and "tc.stage(items, folder, None, log=log, clips=True)" in st
+    assert "tc.shared().items" in st and "tc.stage(items, folder, None, log=log, clips=be.test_clips)" in st
     assert "tc.test_specs(staged, wsl)" in st and "self._kick_drain()" in st
     assert 'getattr(self, "_stage_busy", False)' in inspect.getsource(mbc.MultibootPanel._drain)
 
@@ -123,13 +124,15 @@ def test_a_loaded_card_shows_its_entry(mk):
     assert "test_entry=bool(info.get(\"test_entry\"))," in __import__("inspect").getsource(mbc)
 
 
-def test_menu_settings_offer_it_on_spike_2():
+def test_menu_settings_offer_it_where_the_builder_has_it():
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "multiboot.js"),
               encoding="utf-8").read()
     assert '${w.test_entry ? html`<${Box} legend="Test card">' in js
     assert 'k="test_entry" checked=${s.test_entry}' in js
     panel = open(os.path.join(ROOT, "pinball_decryptor", "webui", "multiboot_panel.py"), encoding="utf-8").read()
-    assert '"test_entry": be.key == "stern",' in panel
+    assert '"test_entry": be.test_entry,' in panel
+    from pinball_decryptor.webui.multiboot_backend import BACKENDS
+    assert sorted(k for k, be in BACKENDS.items() if be.test_entry) == ["s3", "stern"]
     tab = open(os.path.join(ROOT, "pinball_decryptor", "webui", "tabs", "multiboot.py"), encoding="utf-8").read()
     assert '("test_entry", "_test_entry_var")' in tab
 

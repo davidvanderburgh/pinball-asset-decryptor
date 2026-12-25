@@ -38,6 +38,7 @@ from unicorn.arm_const import (UC_ARM_REG_C1_C0_2, UC_ARM_REG_FPEXC,
                                UC_ARM_REG_SP)
 
 from . import rbtree as RB
+from .batch import BATCH, BATCH_MIN, BatchError, BlockBatch
 from .window import WindowUc
 from .elf import parse_elf
 from .netbridge import BoardFirmwareError  # noqa: F401  (the engine's)
@@ -1779,10 +1780,16 @@ class Spike2Emu:
             self.extra[self.FIND_BL] = at_find
         self.extra[self.BANDLOOP] = at_bl
         self.extra[self.BANDOBJ] = at_bd
+        # PAD-2451: the last record's build returns to call()'s sentinel, and
+        # nothing stopped it there: it ran on through four million empty words,
+        # a page fault every 1024 of them (33 s of a 33.4 s bank walk).
+        self.extra[RET_SENTINEL] = lambda eng: eng.mu.emu_stop()
         try:
             mu.emu_start(self.BANDLOOP, 0, count=limit)
         except UcError:
             pass
+        finally:
+            self.extra.pop(RET_SENTINEL, None)
         if find_skip:
             self.extra.pop(self.FIND_BL, None)
         self.extra.pop(self.BANDLOOP, None)
@@ -2328,9 +2335,43 @@ class Spike2Emu:
         r1 = self.ACC + 0x80
         nmax = length if max_secs is None else min(int(44100 * max_secs), length)
         Ls = []; Rs = []; cur = 200
+        # PAD-2451: a whole decode runs its blocks a batch at a time.  A capped
+        # one may be trying the wrong entry (_slot_metrics), where a block can
+        # run away: those keep the instruction limit of the ordinary drive.
+        end = min(nmax, -(-(span - 0x2000 + Roff) // Rmul))
+        total = max(0, -(-(end - 200) // 200))
+        batch = None; batched = max_secs is None and total >= BATCH_MIN
         while cur < nmax and (Rmul * cur - Roff) < span - 0x2000:
             if cancel is not None and cancel():
+                if batch is not None:
+                    batch.close()
                 return None
+            if batched and cur > 200:
+                k = cur // 200 - 1
+                try:
+                    if batch is None:
+                        batch = BlockBatch(self, p, entry)
+                        # block 0 again, against the ordinary drive's
+                        got = batch.decode(0, min(BATCH, total))
+                        if not (np.array_equal(got[0, :, 0], Ls[0])
+                                and np.array_equal(got[0, :, 1], Rs[0])):
+                            raise BatchError("block 0 decodes differently")
+                        got = got[1:]
+                    else:
+                        got = batch.decode(k, min(BATCH, total - k))
+                except (BatchError, UcError):
+                    # whatever it was, the ordinary drive has the last word
+                    batched = False
+                    if batch is not None:
+                        batch.close()
+                        batch = None
+                    continue
+                got = got.reshape(-1, 2).astype(np.int64)
+                Ls.append(got[:, 0]); Rs.append(got[:, 1])
+                cur += len(got)
+                if progress is not None:
+                    progress(cur, nmax)
+                continue
             mu.mem_write(self.OBJ_VA, OBJ)
             mu.mem_write(self.VOICE_VA, VOICE)
             R = max(0, Rmul * cur - Roff)
@@ -2353,6 +2394,8 @@ class Spike2Emu:
             cur += 200
             if progress is not None:
                 progress(cur, nmax)
+        if batch is not None:
+            batch.close()
         if not Ls:
             return None
         L = np.concatenate(Ls); R = np.concatenate(Rs)

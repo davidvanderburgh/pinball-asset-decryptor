@@ -172,6 +172,8 @@ def conf_text(title):
     return "\n".join([
         CONF_MARK,
         "gamedir=/game/%s" % d,
+        # PAD-2374: a boot menu on the machine stays; its launcher preloads the game folder's pad/ the same way
+        "[ -f /game/padboot/pinprog ] && gamedir=/game/padboot",
         'if [ -f $gamedir/pad/%s ] && [ -d $gamedir/pad/vm ] && [ -f $gamedir/pinprog ] && '
         '[ "$(md5sum < $gamedir/pinprog | cut -d" " -f1)" = "$(cat $gamedir/pad/pinprog.md5 2>/dev/null)" ]; then'
         % RUNTIME,
@@ -265,18 +267,19 @@ def programs_of(src):
     return got
 
 
-def write_fast_update(vm_dir, src, out, runtime=None):
+def write_fast_update(vm_dir, src, out, runtime=None, progs=None):
     """Write ``out``: a Pinball Brothers FAST title's update (Predator: the machine's whole ``/opt/game``) carrying the
     video mode built in ``vm_dir``: the game's own programs from ``src`` as ``opt/game/<prog>.pad`` (beside their media,
     which they find beside themselves), the runtime and ``vm/`` in ``opt/game/pad/``, and in the programs' place
-    :data:`WRAPPER` scripts that start them with it preloaded. Returns the members."""
+    :data:`WRAPPER` scripts that start them with it preloaded. *progs*: {"pinprog": bytes, ...} to put in instead of
+    *src*'s own (the project's changed ones). Returns the members."""
     import io
     import tarfile
     import time
     names = _vm_names(vm_dir)
     if not any(n.endswith(".vmcfg") or n == MODES_CFG for n in names):   # PAD-2032: custom modes alone do
         raise ValueError("%s holds no video mode or custom modes the app built" % vm_dir)
-    progs = programs_of(src)
+    progs = dict(programs_of(src), **(progs or {}))
     runtime = runtime or os.path.join(_TOOLS, "padvm", RUNTIME)
     now = int(time.time())
     members = []

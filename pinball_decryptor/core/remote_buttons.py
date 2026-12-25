@@ -514,12 +514,12 @@ def describe(info):
     return 'pad-buttons.so loaded with the game' if info.get('enabled') else 'no remote buttons (as shipped)'
 
 
-def validate_request(original, project):
+def validate_request(original, project, key_source=None):
     """The project's saved choice (``{'enabled'}``) when a build must apply it, None when it never set one."""
     config = card_extras.load_buttons(project)
     if config is None:
         return None
-    info = inspect_image(original)
+    info = inspect_image(original, key_source=key_source)
     if not info['supported']:
         if not config['enabled']:
             return None

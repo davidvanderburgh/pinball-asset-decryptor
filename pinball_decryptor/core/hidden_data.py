@@ -165,6 +165,21 @@ def _media_tags(path):
     return out
 
 
+def streams_hash(path):
+    """A hash of the pictures and sound in the clip *path*, whatever tags it carries; "" when it cannot be read."""
+    from . import audio
+    ffmpeg = audio.find_ffmpeg()
+    if not ffmpeg:
+        return ""
+    try:
+        r = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", path, "-map", "0:v?", "-map", "0:a?", "-c", "copy",
+                            "-f", "streamhash", "-hash", "md5", "-"], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=300, creationflags=_FLAGS)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
 # ---------------------------------------------------------------- cleaning
 
 class Result:

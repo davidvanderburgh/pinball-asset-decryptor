@@ -1,0 +1,2 @@
+      1 spikebt: discovery unsupported (scan): 35830 us; startup identification 127 ms
+      1 spikebt: no compatible interfaces discovered; stock game unchanged

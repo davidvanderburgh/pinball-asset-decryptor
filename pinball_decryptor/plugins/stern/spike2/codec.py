@@ -24,13 +24,14 @@ import struct
 import numpy as np
 from capstone import CS_ARCH_ARM, CS_MODE_ARM, Cs
 from capstone.arm import ARM_OP_REG, ARM_SFT_ASR
-from unicorn import UC_HOOK_CODE
+from unicorn import UC_HOOK_CODE, UcError
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1,
                                UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4,
                                UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7,
                                UC_ARM_REG_R8, UC_ARM_REG_R9, UC_ARM_REG_R10,
                                UC_ARM_REG_R11, UC_ARM_REG_R12, UC_ARM_REG_SP)
 
+from .batch import BATCH, BATCH_MIN, BatchError, BlockBatch
 from .emulator import BLOCK, VOL, _algn, band_params, bands_of
 
 _md = Cs(CS_ARCH_ARM, CS_MODE_ARM)
@@ -59,14 +60,44 @@ def _sxth_vec(x):
     return np.where(x & 0x8000, x.astype(np.int64) - 0x10000, x).astype(np.int64)
 
 
+#: every 16-bit word's highest set bit (0 for 0)
+_TOP_BIT = np.array([max(0, w.bit_length() - 1) for w in range(1 << 16)],
+                    dtype=np.int64)
+
+
 def _onehot_rb(delta):
     """delta = ROR16(1, rb) (one-hot per element) -> rb = (16 - bitpos) & 15."""
-    rb = np.empty(len(delta), np.int64)
-    for j, d in enumerate(delta):
-        d = int(d) & 0xffff
-        pos = d.bit_length() - 1 if d else 0
-        rb[j] = (16 - pos) & 0xf
-    return rb
+    return (16 - _TOP_BIT[np.asarray(delta, np.int64) & 0xffff]) & 0xf
+
+
+def _batched_captures(emu, p, sites, frames, jobs):
+    """``{k: [what every site captured under each probe of *frames*]}`` for
+    *jobs* ``[(k, cursor, seg, ...), ...]``, a batch of blocks to an emulator
+    run (PAD-2451), or ``{}`` when anything at all was unexpected.  A block
+    whose sites fired another number of times than the first block's is left
+    out: it, like everything else missing here, is the ordinary recovery's."""
+    out = {}
+    drop_captures(emu)
+    try:
+        with BlockBatch(emu, p, emu.recover_entry(p), sites) as batch:
+            i = 0
+            while i < len(jobs):
+                n = 1
+                while (n < BATCH and i + n < len(jobs)
+                       and jobs[i + n][1] == jobs[i][1] + 200 * n):
+                    n += 1
+                first, odd = divmod(jobs[i][1] - 200, 200)
+                if odd or first < 0:
+                    return {}
+                probes = [batch.capture(first, n, f) for f in frames]
+                for j in range(n):
+                    out[jobs[i + j][0]] = [pr[j] for pr in probes]
+                i += n
+    except (BatchError, UcError):
+        return {}
+    fired = [len(c) for c in out[jobs[0][0]][0]]
+    return {k: caps for k, caps in out.items()
+            if all([len(c) for c in pr] == fired for pr in caps)}
 
 
 def _invG(target, qmul):
@@ -450,6 +481,46 @@ class GenRecover:
         rb = _onehot_rb((S1 ^ K) & 0xffff)
         return K, rb
 
+    def encode_run(self, p, jobs):
+        """``[(k, m, words), ...]`` for *jobs* ``[(k, cursor, seg, None),
+        ...]``: :meth:`recover_block` and :meth:`encode_block` of each, the
+        keystream recovered a batch of blocks at a time (PAD-2451) wherever
+        the first block's comes out the same both ways."""
+        out = {}
+        if len(jobs) >= BATCH_MIN:
+            k0, cursor, seg0 = jobs[0][:3]
+            K0, rb0 = self.recover_block(p, cursor, n=len(seg0))
+            dom_addr, sreg, _delta = self._calibrate(p)
+            caps = _batched_captures(self.emu, p, [(dom_addr, sreg)],
+                                     ((0,), (1,)), jobs)
+            recs = {}
+            for k, _cursor, seg in (j[:3] for j in jobs):
+                if k in caps:
+                    (s0,), (s1,) = caps[k]
+                    m = min(len(seg), len(s0), len(s1))
+                    recs[k] = (s0[:m].astype(np.int64), s1[:m].astype(np.int64))
+            if k0 in recs:
+                ks = list(recs)
+                K = np.concatenate([recs[k][0] for k in ks])
+                rb = _onehot_rb(np.concatenate([recs[k][1] for k in ks]) ^ K)
+                if (len(recs[k0][0]) == len(K0)
+                        and np.array_equal(K[:len(K0)], K0)
+                        and np.array_equal(rb[:len(K0)], rb0)):
+                    segs = {j[0]: j[2] for j in jobs}
+                    ms = [len(recs[k][0]) for k in ks]
+                    enc, _ = self.encode_block(
+                        np.concatenate([segs[k][:m] for k, m in zip(ks, ms)]),
+                        K, rb)
+                    out = dict(zip(ks, np.split(enc, np.cumsum(ms)[:-1])))
+        done = []
+        for k, cursor, seg in (j[:3] for j in jobs):
+            enc = out.get(k)
+            if enc is None:
+                K, rb = self.recover_block(p, cursor, n=len(seg))
+                enc, _ = self.encode_block(seg[:len(K)], K, rb)
+            done.append((k, len(enc), enc))
+        return done
+
     def encode_block(self, target, K, rb):
         S, err = _invG(target, self.qmul)
         body16 = _rolv((S ^ K.astype(np.int64)) & 0xffff,
@@ -545,6 +616,10 @@ class GenRecover:
                 pre = blocks(p, [(j, 200 + 200 * j, tgt[200 * j:200 * j + 200],
                                   None)
                                  for j in range(1, nblk) if 200 * j < len(tgt)])
+            if k == 1 and pre is None and nblk > BATCH_MIN:
+                pre = {j: (m, w) for j, m, w in self.encode_run(
+                    p, [(j, 200 + 200 * j, tgt[200 * j:200 * j + 200], None)
+                        for j in range(1, nblk) if 200 * j < len(tgt)])}
             if pre is not None and k in pre:
                 m, enc = pre[k]
             else:
@@ -635,6 +710,7 @@ class StereoRecover:
         # A build that ever shows bR≠0 keeps the full 3-probe recovery for that
         # scale -- self-validating, never an assumption baked in.
         self._three_probe = {}
+        self._lr = None    # the last drive's (L, R) companding sites
 
     def _hook(self, addr, reg):
         key = (addr, reg)
@@ -667,12 +743,13 @@ class StereoRecover:
     def _split_lr(self, cap):
         from collections import Counter
         cnt = Counter(a for a, _ in cap)
+        self._lr = None
         if len(cnt) < 2:
             v = np.array([x for _, x in cap], dtype=np.int64)
             return v, v
         top = [a for a, _ in cnt.most_common(2)]
         firstpos = {a: next(i for i, (aa, _) in enumerate(cap) if aa == a) for a in top}
-        Laddr, Raddr = sorted(top, key=lambda a: firstpos[a])
+        Laddr, Raddr = self._lr = sorted(top, key=lambda a: firstpos[a])
         L = np.array([x for a, x in cap if a == Laddr], dtype=np.int64)
         R = np.array([x for a, x in cap if a == Raddr], dtype=np.int64)
         return L, R
@@ -831,6 +908,11 @@ class StereoRecover:
                                  for j in range(1, nblk) if 200 * j < len(L)],
                              three=self._three_probe.get(
                                  (p["scale"], p["chan"])))
+            if k == 1 and pre is None and nblk > BATCH_MIN:
+                pre = {j: (m, w) for j, m, w in self.encode_run(
+                    p, [(j, 200 + 200 * j, L[200 * j:200 * j + 200],
+                         R[200 * j:200 * j + 200])
+                        for j in range(1, nblk) if 200 * j < len(L)])}
             if pre is not None and k in pre:
                 m, frame = pre[k]
             else:
@@ -902,6 +984,55 @@ class StereoRecover:
         rbL = _onehot_rb((La[:m] ^ KL) & 0xffff)
         aR = _onehot_rb((Ra[:m] ^ KR) & 0xffff)
         return {"KL": KL, "rbL": rbL, "KR": KR, "aR": aR, "bR": bR, "m": m}
+
+    def encode_run(self, p, jobs):
+        """The mono :meth:`GenRecover.encode_run`'s twin: ``[(k, m, frames),
+        ...]`` for *jobs* ``[(k, cursor, segL, segR), ...]``."""
+        out = {}
+        if len(jobs) >= BATCH_MIN:
+            k0, cursor, seg0 = jobs[0][:3]
+            ref = self.recover_block(p, cursor, nf=len(seg0))
+            three = self._three_probe.get((p["scale"], p["chan"]))
+            sites = self._comps_for(self.emu.recover_entry(p))
+            order = [a for a, _r in sites]
+            caps = {}
+            if self._lr is not None:
+                iL, iR = (order.index(a) for a in self._lr)
+                caps = _batched_captures(
+                    self.emu, p, sites,
+                    ((0, 0), (1, 0)) + (((0, 1),) if three else ()), jobs)
+            ks = [j[0] for j in jobs if j[0] in caps]
+            if ks and ks[0] == k0:
+                segs = {j[0]: j[2:4] for j in jobs}
+                ms = [min([len(segs[k][0])]
+                          + [min(len(pr[iL]), len(pr[iR])) for pr in caps[k]])
+                      for k in ks]
+
+                def side(probe, i):
+                    return np.concatenate([caps[k][probe][i][:m] for k, m
+                                           in zip(ks, ms)]).astype(np.int64)
+                KL, KR = side(0, iL), side(0, iR)
+                rec = {"KL": KL, "rbL": _onehot_rb(side(1, iL) ^ KL),
+                       "KR": KR, "aR": _onehot_rb(side(1, iR) ^ KR),
+                       "bR": (_onehot_rb(side(2, iR) ^ KR) if three
+                              else np.zeros(len(KL), np.int64)),
+                       "m": len(KL)}
+                if ms[0] == ref["m"] and all(
+                        np.array_equal(rec[n][:ms[0]], ref[n])
+                        for n in ("KL", "rbL", "KR", "aR", "bR")):
+                    tl, tr = (np.concatenate([segs[k][c][:m] for k, m
+                                              in zip(ks, ms)]) for c in (0, 1))
+                    frames, _ = self.encode_block(tl, tr, rec)
+                    out = dict(zip(ks, np.split(frames, 2 * np.cumsum(ms)[:-1])))
+        done = []
+        for k, cursor, L, R in jobs:
+            frame = out.get(k)
+            if frame is None:
+                rec = self.recover_block(p, cursor, nf=len(L))
+                m = rec["m"]
+                frame, _ = self.encode_block(L[:m], R[:m], rec)
+            done.append((k, len(frame) // 2, frame))
+        return done
 
     def encode_block(self, targetL, targetR, rec):
         m = rec["m"]

@@ -245,7 +245,8 @@ def runtime_files(port):
     game = (port or {}).get("game", "")
     if game in LEFT_OUT:
         raise Refused(LEFT_OUT[game])
-    return (rules().CORE_H, os.path.join(HERE, "padrules_s1.h"), os.path.join(HERE, "padvm_s1.c"))
+    return (rules().CORE_H, os.path.join(HERE, "padrules_s1.h"), os.path.join(HERE, "s1_page.h"),
+            os.path.join(HERE, "padvm_s1.c"))
 
 
 # ============================================================================ check and build
@@ -259,13 +260,33 @@ def check_modes(mode_dir, port, blocks=False):
 check = check_modes
 
 
+def page_h(modes, port):
+    """The settings page's table (s1_page.h ``PR_PAGE``, PAD-2450): the rows title.cfg asks for, what each starts at,
+    the two flipper buttons, and which modes take the handicap and the difficulty."""
+    PH = rules()._pinheck()
+    title = (modes[0].get("_title") if modes else None) or {}
+    hc_on, hc, df_on, df = PH.levels_of(title)
+    bad, coop = PH._mj().parse_coop(title.get("coop", ""))
+    coop = (False, 0) if bad else coop
+    ids = port.get("switch_ids") or {}
+    left, right = ids.get("l_flipper_button", -1), ids.get("r_flipper_button", -1)
+    rows = (1 if hc_on else 0) | (2 if df_on else 0) | (4 if coop[0] else 0)
+    if rows and min(left, right) < 0:
+        raise Refused("%s's flipper buttons are not known, so its settings page could not be opened"
+                      % port.get("title", "this game"))
+    takes = sum(1 << i for i, m in enumerate(modes) if (m.get("use_handicap") or "yes").strip().lower() != "no")
+    start = list(hc) + [df, coop[1] if coop[0] else 0]
+    return "static const struct s1_page PR_PAGE = {%d, {%s}, %d, %d, 0x%Xu};\n" % (
+        rows, ", ".join(str(n) for n in start), left, right, takes)
+
+
 def rules_h(mode_dir, port):
     """padrules_data.h's text for the checked modes; raises Refused with the problems."""
     modes, problems = check_modes(mode_dir, port)
     if problems:
         raise Refused("the modes do not pass the check: " + "; ".join(problems[:6]))
     try:
-        return rules().data_h(modes, rules().checked_port(port))
+        return rules().data_h(modes, rules().checked_port(port)) + page_h(modes, port)
     except rules().RulesError as e:
         raise Refused(str(e)) from None
 

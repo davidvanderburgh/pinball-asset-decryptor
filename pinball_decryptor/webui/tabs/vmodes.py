@@ -91,7 +91,10 @@ class VideoModesTab(VmMachineMixin, TabService):
     def _place_mods(self, kind=None):
         """``(custom_modes, video_modes)`` of the place's maker: JJP's (PAD-1674) or Spooky's (PAD-1675)."""
         kind = kind or (self._place or {}).get("kind", "jjp")
-        if kind == "spooky":
+        if kind == "bof":                     # PAD-2358: a Barrels of Fun title's, played by Spooky's Godot runtime
+            from ...plugins.bof import custom_modes as CM
+            from ...plugins.spooky import video_modes as VM
+        elif kind == "spooky":
             from ...plugins.spooky import custom_modes as CM
             from ...plugins.spooky import video_modes as VM
         elif kind == "pb":                    # PAD-2037: a Pinball Brothers title's video modes
@@ -125,6 +128,16 @@ class VideoModesTab(VmMachineMixin, TabService):
         video rows): each started by one of the title's custom modes, built into the same update."""
         self._use_place("pb", label)
 
+    def use_bof(self, label):
+        """PAD-2358: the editor on a Barrels of Fun title's video modes (the BoF Modes page's New video mode and its
+        video rows): each started by one of the title's custom modes, packed as Spooky's runtime reads it."""
+        self._use_place("bof", label)
+
+    @staticmethod
+    def _place_machine(kind):
+        """The machine a place's video modes are packed for: Spooky's runtime plays Barrels of Fun's."""
+        return {"spooky": "spooky", "bof": "spooky", "pb": "pb"}.get(kind, "jjp")
+
     def _use_place(self, kind, label):
         _CM, VM = self._place_mods(kind)
         pl = VM.place(label)
@@ -132,7 +145,7 @@ class VideoModesTab(VmMachineMixin, TabService):
             self._place = pl
             self._slug = ""
             self._doc = None
-        self.set(place=pl, machine=kind if kind in ("spooky", "pb") else "jjp", report=None, written="")
+        self.set(place=pl, machine=self._place_machine(kind), report=None, written="")
         self._publish_machines()
         self._rail_again()
 
@@ -160,6 +173,10 @@ class VideoModesTab(VmMachineMixin, TabService):
             return None
         _CM, VM = self._place_mods()
         return VM.button_words(self._place["label"]) or None
+
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self._doc = self._hist = self._saved = None
 
     def on_project(self, folder):
         if self.shown() and not self._place:
@@ -190,7 +207,10 @@ class VideoModesTab(VmMachineMixin, TabService):
         if mfr is None and self._place is not None:
             return                    # no maker picked: the title a Modes page handed over stays (PAD-1675)
         if mfr is not None and getattr(mfr.capabilities, "pb_modes", False):
-            self._follow_pb()
+            self._follow_handed("pb")
+            return
+        if mfr is not None and getattr(mfr.capabilities, "bof_modes", False):
+            self._follow_handed("bof")
             return
         spooky = mfr is not None and getattr(mfr.capabilities, "spooky_modes", False)
         if mfr is None or not (getattr(mfr.capabilities, "jjp_modes", False) or spooky):
@@ -212,12 +232,12 @@ class VideoModesTab(VmMachineMixin, TabService):
             self._slug, self._doc = "", None
             self.set(place=None, report=None, written="")
 
-    def _follow_pb(self):
-        """PAD-2037: on a Pinball Brothers update the tab stays on the title the PB Modes page handed over while that
-        title's update is selected; else it is the project's stand-alone video modes, as before."""
+    def _follow_handed(self, kind):
+        """PAD-2037, PAD-2358: on a Pinball Brothers or Barrels of Fun update the tab stays on the title its Modes page
+        handed over while that title's update is selected; else it is the project's stand-alone video modes."""
         pl = self._place or {}
-        if pl.get("kind") == "pb":
-            from ...plugins.pb import custom_modes as PM
+        if pl.get("kind") == kind:
+            PM, _VM = self._place_mods(kind)
             v = getattr(self.window, "extract_input_var", None)
             try:
                 card = (v.get() if v is not None else "").strip()
@@ -1295,7 +1315,7 @@ class VideoModesTab(VmMachineMixin, TabService):
         Spike 3 or Jersey Jack while on a Stern Spike 2 project)."""
         if self._place is not None:
             kind = self._place.get("kind")
-            return tuple(k for k in B.ORDER if k == (kind if kind in ("spooky", "pb") else "jjp"))
+            return tuple(k for k in B.ORDER if k == self._place_machine(kind))
         home = self._home_machine()
         return (home,) if home in B.MACHINES else tuple(B.ORDER)
 

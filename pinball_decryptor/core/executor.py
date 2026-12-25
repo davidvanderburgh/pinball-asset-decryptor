@@ -30,6 +30,21 @@ class CommandError(Exception):
         super().__init__(f"Command failed (exit {returncode}): {cmd}\n{output}")
 
 
+def run_code(executor, bash_cmd, timeout=120):
+    """Run *bash_cmd*; return ``(exit code, output)`` instead of raising on a
+    non-zero exit.
+
+    Use this, never ``cmd; echo $?``: on Windows ``wsl.exe -- bash -c`` hands
+    the line to a shell of its own first, which expands ``$?`` before *cmd*
+    has run, so that always reads 0 (PAD-2332)."""
+    try:
+        return 0, executor.run(bash_cmd, timeout=timeout).strip()
+    except CommandError as e:
+        if e.returncode < 0:       # timed out, or killed: no exit code to judge
+            raise
+        return e.returncode, e.output
+
+
 def _passwordless_sudo():
     """1 = ``sudo`` runs a command here with no password asked (``sudo -n true``);
     0 = it would prompt, is not installed, or hangs."""

@@ -33,7 +33,7 @@ def test_offered():
     class M:
         def __init__(self, key, era=""):
             self.key, self._era = key, era
-    for k in ("jjp", "spooky", "pb"):
+    for k in ("jjp", "spooky", "pb", "bof", "ap", "dp"):
         assert AC.offered(M(k))
     assert AC.offered(M("stern", "spike2")) and AC.offered(M("stern", "spike3"))
     assert not AC.offered(M("stern", "spike1")) and not AC.offered(M("williams"))
@@ -252,7 +252,7 @@ def test_pb_writer_lines():
 def test_pb_runtime_rows_and_hooks():
     h = _src("tools", "padvm", "pbmodes.h")
     for s in ('"COLOR BLIND"', '"SPOKEN SCORES"', '"colour_blind = %s\\n"', '"spoken_scores = %s\\n"',
-              'strcmp(k, "access")', "speak/speak_%02d_%s.wav", "Mix_Playing", "ac_tick(g, ", "ac_put(0, l, m->rgb)",
+              'strcmp(k, "access")', "speak/speak_%02d_%s.wav", "Mix_Playing", "ac_tick(g, ", "ac_put(0, l, rgb)",
               "m->saved_rgb[k] = ac_orig(0,"):
         assert s in h, s
     words = h[h.index("ac_word[AC_WORDS] = {"):].split("}", 1)[0]
@@ -363,6 +363,11 @@ def test_proc_rows_saved_and_leds(tmp_path):
     P.LEVELS["path"] = str(tmp_path / "pad_settings.cfg")
     (tmp_path / "pad_settings.cfg").write_text("spoken_scores = on\n")
     P.load_access({"colour_blind": "blue_yellow", "spoken_scores": "on"}, str(tmp_path))
+    assert [r[0] for r in P.access_rows()] == ["Color Blind"]          # PAD-2357: no words, no row
+    (tmp_path / "speak").mkdir()
+    for _i, n in AC.word_files():
+        (tmp_path / "speak" / os.path.basename(n)).write_bytes(b"RIFF")
+    P.load_access({"colour_blind": "blue_yellow", "spoken_scores": "on"}, str(tmp_path))
     assert (P.ACCESS["cvd"], P.ACCESS["sp"]) == (2, 1)                 # the title's choice; the saved On
     rows = P.access_rows()
     assert [r[0] for r in rows] == ["Color Blind", "Spoken Scores"] and rows[0][2] == 2
@@ -406,7 +411,7 @@ def test_proc_wiring():
     for line in ("    load_access(title, mode_dir or MODE_DIR)             # PAD-2138",
                  "        hook_leds(game)                                  # PAD-2138: the game's colours and ours",
                  "    text += access_settings_text()                                   # PAD-2138",
-                 "    return rows + access_rows() + sound_rows()                        # PAD-2138, PAD-2134",
+                 "    return rows + setting_rows() + access_rows() + sound_rows()       # PAD-2367, PAD-2138, PAD-2134",
                  "                    ac_tick(now, self)                      # PAD-2138",
                  "                ac_ball_end(self.game)                      # PAD-2138: said in the page's tick",
                  "or snd_rows_on() or ac_any()"):
@@ -586,7 +591,7 @@ def test_godot_wiring():
     for pin in ("ac_load(title)      # PAD-2138", "text += ac_settings_text()      # PAD-2138",
                 "rows += ac_rows()      # PAD-2138",
                 "if row[3] == AC_CVD_ID or row[3] == AC_SP_ID:      # PAD-2138",
-                "elif ac_any():                        # PAD-2138", "ac_hook_leds()      # PAD-2138",
+                "elif ac_any() or not settings.is_empty():     # PAD-2138", "ac_hook_leds()      # PAD-2138",
                 "_Ev.ball_ending.connect(ac_ball_end)", "if ac_cvd_on or ac_sp_on:      # PAD-2138",
                 'ac_player.bus = "voice"', "c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2])"):
         assert pin in s, pin

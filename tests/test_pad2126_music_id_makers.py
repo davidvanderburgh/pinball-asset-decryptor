@@ -44,6 +44,7 @@ def online(monkeypatch):
     monkeypatch.setattr(M, "find_fingerprint_backend", lambda: ("ffmpeg", "ffmpeg"))
     monkeypatch.setattr(M, "fingerprint_file", fp)
     monkeypatch.setattr(M, "lookup", lambda f, d, k, **kw: _SONGS.get(f, {}))
+    monkeypatch.setattr(M, "lookup_cut", lambda f, k, **kw: {})
     monkeypatch.setattr(M, "probe_duration", lambda p: 200.0)
     monkeypatch.setattr(M.MusicIdPipeline, "_wav_seconds", lambda self, p: 200.0)
     return seen
@@ -139,11 +140,14 @@ def test_name_has_title():
 # SFX/_FZ/ZAA.wav...).  JJP (Guns N' Roses: music/NovemberRain/...; Elton
 # John: "01 Tiny Dancer.wav"), Pinball Brothers (ABBA_MammaMia_..., Queen)
 # and Barrels of Fun (Bon Jovi) already name every song, so they stay off.
-OFFERED = ["spooky"]
+OFFERED = ["spooky", "cgc", "ap", "dp"]
 NAMED_BY_GAME = ["jjp", "pb", "bof"]
+# PAD-2361, PAD-2435: tried on real extracts of both games, and no song was
+# known online
+NO_KNOWN_SONGS = ["pedretti"]
 
 
-@pytest.mark.parametrize("key", OFFERED + NAMED_BY_GAME)
+@pytest.mark.parametrize("key", OFFERED + NAMED_BY_GAME + NO_KNOWN_SONGS)
 def test_makers_name_songs_by_comment(manufacturers_by_key, key, tmp_path):
     mfr = manufacturers_by_key[key]
     assert mfr.capabilities.music_id == (key in OFFERED)
@@ -171,3 +175,18 @@ def test_spooky_extract_shows_auto_name_music(manufacturers_by_key):
     mfr = manufacturers_by_key["spooky"]
     assert mfr.audio_export_supported("rzupdate_V26.zip") is True
     assert H.probe_input(mfr, [mfr], "rzupdate_V26.zip")["audio_supported"] is True
+
+
+def test_lebowski_drive_names_songs(manufacturers_by_key, tmp_path, online):
+    """PAD-2435: the songs of a Big Lebowski machine's drive get their names
+    as comments, under the game's own file names, and the Extract tab offers
+    it for an update .zip as well as the drive."""
+    mfr = manufacturers_by_key["dp"]
+    rel = "music/remake_lookin_loop/ZAG.wav"
+    _touch(tmp_path / rel)
+    p = mfr.make_music_id_pipeline(str(tmp_path), None, None, None, None,
+                                   rename_after=True)
+    assert mfr.audio_export_supported("TBL-v1.10.zip") is True
+    _run(tmp_path, comment_after=p.comment_after)
+    assert _comments(tmp_path)[rel] == "Rob Zombie - House of 1000 Corpses"
+    assert (tmp_path / rel).is_file()

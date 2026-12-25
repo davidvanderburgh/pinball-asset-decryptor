@@ -31,14 +31,14 @@ from . import project_compare as PC
 #: the files of a project a merge can change
 STATE = (".staged_changes.json", "images/scene_textures/scene_edits.json",
          "images/scene_textures/scene_edits_carried.json", "text/strings.tsv", "text/colors.tsv",
-         "text/layout.tsv")
+         "text/layout.tsv", ".card_sounds.json", ".card_music.json")
 
 
 def why_not(row):
     """Why *row* of a comparison cannot be brought in, or ``""``."""
     if not row.get("b"):
         return "Only in A: there is nothing in B to bring in."
-    if not row.get("a"):
+    if not row.get("a") and not row.get("no"):
         return ("Only in B: this project has no place for it. It comes in with a scene that draws it."
                 if row["id"].startswith("p") else "Only in B: this project has no such scene.")
     return row.get("no") or ""
@@ -53,6 +53,8 @@ def _put_back(now, was, after):
     whether any of those entries was changed again since.  Everything else in *now* stays."""
     if was == after:
         return now, False
+    if now == after:
+        return was, False
     if all(isinstance(v, dict) for v in (now, was, after)):
         out, touched = dict(now), False
         for k in set(was) | set(after):
@@ -96,6 +98,32 @@ class Undo:
         self.was = {rel: self._read(rel) for rel in STATE}
         self._files = self._listing()
         self.added, self.after = (), None
+        self.kept, self.came, self.stamps = {}, set(), {}
+
+    def keep(self, path):
+        """*path* is about to be written over or taken away."""
+        if path not in self.kept:
+            with open(path, "rb") as f:
+                self.kept[path] = f.read()
+
+    def new(self, path):
+        """*path* is about to be made, outside the folders :meth:`_listing` knows."""
+        self.came.add(path)
+
+    def keep_tree(self, top, names):
+        """The folders *names* of *top*, and the files beside them, are about to change."""
+        for d, dirs, files in os.walk(top):
+            if os.path.samefile(d, top):
+                dirs[:] = [x for x in dirs if x in names]
+            for f in files:
+                self.keep(os.path.join(d, f))
+
+    def _stamp(self, path):
+        try:
+            st = os.stat(path)
+            return st.st_mtime_ns, st.st_size
+        except OSError:
+            return None
 
     def _read(self, rel):
         try:
@@ -107,11 +135,13 @@ class Undo:
     def _listing(self):
         from ..plugins.stern.scene_share import SHARED_DIR
         from ..plugins.stern.theme_file import FILES_DIR
-        return {os.path.join(d, f) for top in ("images", SHARED_DIR, FILES_DIR)
+        from . import project_parts
+        return {os.path.join(d, f) for top in ("images", SHARED_DIR, FILES_DIR, project_parts.FILES_DIR, "modes")
                 for d, _dirs, files in os.walk(os.path.join(self.folder, top)) for f in files}
 
     def done(self):
-        self.added = sorted(self._listing() - self._files)
+        self.added = sorted(self._listing() - self._files | self.came)
+        self.stamps = {p: self._stamp(p) for p in self.kept}
         self._files, self.after = None, {rel: self._read(rel) for rel in STATE}
 
     def _back(self, rel):
@@ -135,10 +165,10 @@ class Undo:
 
     def changed_since(self):
         """Whether something the merge put in was edited after it (putting back loses that too)."""
-        return any(self._back(rel)[1] for rel in STATE)
+        return any(self._back(rel)[1] for rel in STATE) or any(self._stamp(p) != s for p, s in self.stamps.items())
 
     def put_back(self):
-        added = self.added if self._files is None else sorted(self._listing() - self._files)
+        added = self.added if self._files is None else sorted(self._listing() - self._files | self.came)
         for rel in STATE:
             data = self._back(rel)[0]
             path = os.path.join(self.folder, *rel.split("/"))
@@ -153,8 +183,16 @@ class Undo:
         for path in added:                               # nothing names them any more
             try:
                 os.remove(path)
+                top = os.path.dirname(path)
+                while os.path.normcase(top) != os.path.normcase(self.folder) and not os.listdir(top):
+                    os.rmdir(top)
+                    top = os.path.dirname(top)
             except OSError:
                 pass
+        for path, data in self.kept.items():
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
 
 
 # ------------------------------------------------------------------ pictures
@@ -178,11 +216,11 @@ class _Pictures:
             return {"color": False, "profile": None}
         if getattr(self.sb.folder, "theme", 1) > 1:      # the theme's own, else the one it shares
             return {"color": True, "profile": cp._profile_dict(prof)}
-        return {"color": True, "profile": scene_share._profile_raw(self.data, "images/" + rel_b)}
+        return {"color": True, "profile": scene_share._profile_raw(self.data, self.sb.layout.key(rel_b))}
 
     def add(self, rel_a, rel_b):
         """(A)'s picture *rel_a* is to be (B)'s *rel_b*."""
-        key = "images/" + rel_a
+        key = self.sa.layout.key(rel_a)
         if key in self.take:
             return
         src = self.sb.file(rel_b)
@@ -191,12 +229,12 @@ class _Pictures:
             self.members[src] = "pictures/%d/%s" % (len(self.members), os.path.basename(src))
             self.z.write(src, self.members[src])
         mine = pick.get("path") and not pick.get("stock")
-        keep = bool(pick.get("keep")) if mine else self.sb.size(rel_b) != self.sa.sizes.get(rel_a)
+        keep = bool(pick.get("keep")) if mine else self.sb.size(rel_b) != self.sa.place_size(rel_a)
         if PC._font_of(rel_a):                           # a letter goes into its cell of the font's sheet
             keep = False
         self.take[key] = dict(self.color(rel_b), file=self.members[src], name=os.path.basename(src), keep=keep)
         if mine:
-            self.take[key]["place_own"] = "images/" + rel_b in self.placed
+            self.take[key]["place_own"] = self.sb.layout.key(rel_b) in self.placed
 
     def drawn(self, a, b, by_look):
         """What scene *a* of (A) draws otherwise than *b* of (B) and :func:`scene_edit.look_plan` does
@@ -762,10 +800,10 @@ def merge(cmp, ids, fits=None, progress=None, cancel=None, themes=None):
         raise PC.CompareError("Nothing that can be merged is ticked.")
     PC.check(cmp.a.folder, cmp.b.folder)
     meter.step(0, 1, "Reading the projects")
-    sa, sb = PC.Side(cmp.a.folder), PC.Side(cmp.b.folder)
+    sa, sb = (PC.Side(s.folder, maker=s.layout.maker) for s in (cmp.a, cmp.b))
     undo = Undo(sa.folder)
     try:
-        report = _merge(cmp, sa, sb, rows, fits or (lambda _r, _new: True), meter, dict(themes or {}))
+        report = _merge(cmp, sa, sb, rows, fits or (lambda _r, _new: True), meter, dict(themes or {}), undo)
         undo.done()
     except BaseException:
         undo.put_back()
@@ -773,7 +811,21 @@ def merge(cmp, ids, fits=None, progress=None, cancel=None, themes=None):
     return dict(report, undo=undo)
 
 
-def _merge(cmp, sa, sb, rows, fits, meter, themes):
+def _merge(cmp, sa, sb, rows, fits, meter, themes, undo):
+    from . import project_parts
+    others = [r for r in rows if project_parts.part_of(r["id"])]
+    looks = [r for r in rows if r not in others]
+    out = {"pictures": 0, "scenes": 0, "with_scenes": 0, "themes": [], "left": {}, "missing": (), "took": {}}
+    if looks:
+        out.update(_merge_looks(cmp, sa, sb, looks, fits, meter, themes))
+    said = project_parts.merge(sa.folder, sb.folder, others, undo, meter, sa.layout.maker) if others else {}
+    after = _after(cmp, sb, rows, out.pop("took"), out.pop("left"), out.pop("missing"), meter,
+                   {t["b"]: t["n"] for t in out["themes"]}, said)
+    return dict(out, **after, others=len(others))
+
+
+def _merge_looks(cmp, sa, sb, rows, fits, meter, themes):
+    """Pictures, scenes and themes."""
     from ..plugins.stern import scene_share
     ticked = [r for r in rows if r["id"].startswith("p")]
     scenes = [(r["a"], r["b"]) for r in rows if r["id"].startswith("s")]
@@ -801,19 +853,19 @@ def _merge(cmp, sa, sb, rows, fits, meter, themes):
             if e["ticked"] or e["n"] in themes:
                 into = 1 if e["n"] == 1 else themes.get(e["n"], e["into"])
                 went.append(_merge_theme(sa, sb, e, into, os.path.basename(path)[:-4], tmp, fits, meter))
-    return dict(_after(cmp, sb, rows, pics.take, left, missing, meter, {t["b"]: t["n"] for t in went}), pictures=n_ticked, scenes=len(scenes),
-                with_scenes=len(pics.take) - n_ticked, name=name, themes=went)
+    return {"took": pics.take, "left": left, "missing": missing, "pictures": n_ticked, "scenes": len(scenes),
+            "with_scenes": len(pics.take) - n_ticked, "name": name, "themes": went}
 
 
-def _after(cmp, sb, rows, took, left, missing, meter, into):
+def _after(cmp, sb, rows, took, left, missing, meter, into, said):
     """The comparison as it is now: every row the merge can have changed looked at again."""
     import copy
     new = copy.copy(cmp)
-    new.a, new.b, new._sides = PC.Side(cmp.a.folder), sb, {}
+    new.a, new.b, new._sides = PC.Side(cmp.a.folder, maker=cmp.a.layout.maker), sb, {}
     merged = {r["id"] for r in rows}
     still = {}
     if cmp.pictures:
-        rels = {k[7:] for k in took}
+        rels = {new.a.layout.rel(k) for k in took}
         out, same = [], cmp.pictures["same"]
         for i, r in enumerate(cmp.pictures["rows"]):
             if i % 50 == 0:
@@ -832,7 +884,7 @@ def _after(cmp, sb, rows, took, left, missing, meter, into):
                 r["letters"] = [(a, b) for a, b, _x in off]
             if r["id"] in merged:
                 still[r["id"]] = ["It could not be put in this project's place for it."
-                                  if any("images/" + a in missing for a, _b, _x in off) else "It still looks different."]
+                                  if any(new.a.layout.key(a) in missing for a, _b, _x in off) else "It still looks different."]
             out.append(r)
         new.pictures = dict(cmp.pictures, rows=out, same=same)
     if cmp.scenes:
@@ -862,7 +914,15 @@ def _after(cmp, sb, rows, took, left, missing, meter, into):
         new.scenes = dict(cmp.scenes, rows=out, same=same)
     if cmp.themes:                                       # a theme shows theme 1 where it has nothing of its own
         new.themes = PC.compare_themes(new.a, new.b, new.side_of, cmp.label_of, meter,
-                                       {n: m for n, m in {**cmp.themes["twins"], **into}.items() if m})
+                                       {n: m for n, m in {**cmp.themes["twins"], **into}.items() if m}, cmp.only_in("themes"))
+    if cmp.more:
+        from . import project_parts
+        # a scene brings words, an option can name a mode: what a merge did not touch is quick to look at again
+        new.more = new.other_parts(list(cmp.more), meter)
+        here = {project_parts.key_of(r) for _k, _t, p in new.results() for r in p["rows"] if project_parts.part_of(r["id"])}
+        for r in rows:
+            if project_parts.part_of(r["id"]) and (project_parts.key_of(r) in here or r["id"] in said):
+                still[r["id"]] = said.get(r["id"]) or ["It is still different."]
     return {"cmp": new, "left": still}
 
 

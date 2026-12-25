@@ -14,6 +14,7 @@ Emulate tab, and no video modes yet.
 """
 import os
 import re
+import shutil
 
 from ..plugins import padrules_modes as _RM
 from ..plugins import proc_modes as _PM
@@ -33,12 +34,15 @@ MAKERS = {
     "s1m": ("s1m", "S1ModesMixin", "Stern Spike 1", "emulate_spike1", ("Spike 1 card images", "*.iso"),
             "Custom modes that run inside a Stern Spike 1 game: started by its switches, scored by its own scoring "
             "and driving its own lamps and coils. The game's own modes go on as they were."),
-    "cgm": ("cgm", "CgModesMixin", "Chicago Gaming", "", ("Chicago Gaming card images", "*.img"),
+    "cgm": ("cgm", "CgModesMixin", "Chicago Gaming", "emulate_cgc", ("Chicago Gaming card images", "*.img"),
             "Custom modes that run inside a Chicago Gaming remake's game program: started by its switches, adding "
             "points to the game's own score and lighting its lamps. The game's own modes go on as they were."),
+    "pgm": ("pgm", "PgModesMixin", "Pedretti Gaming", "emulate_pedretti", ("Pedretti Gaming updates", "*.zip"),
+            "Custom modes that run inside Tales of the Arabian Nights: started by its switches, adding points to the "
+            "game's own score and lighting its lamps. The game's own modes go on as they were."),
 }
 #: maker key -> the capability that turns its tab on (the P-ROC makers' is ``<key>_modes``)
-CAPS = {"s1m": "spike1_modes", "cgm": "cgc_modes"}
+CAPS = {"s1m": "spike1_modes", "cgm": "cgc_modes", "pgm": "pedretti_modes"}
 
 #: maker key -> what the tab says before its game is picked: (heading, text, button)
 NO_CARD = {
@@ -46,6 +50,7 @@ NO_CARD = {
             "are for.", "Select card"),
     "cgm": ("No project selected", "Open the Chicago Gaming project to make modes for. Its game is the one these "
             "modes are for.", "Open project"),
+    "pgm": ("No project selected", "Open the Tales of the Arabian Nights project to make modes for.", "Open project"),
 }
 
 
@@ -78,6 +83,8 @@ def _rewrite(src, key):
     src = src.replace('"spooky_modes", False', '"%s", False' % CAPS.get(key, key + "_modes"))
     if key == "cgm":                                # PAD-2162: the project folder is the card
         src = src.replace("select the %s game's update first" % name, "select the Chicago Gaming project first")
+    if key == "pgm":
+        src = src.replace("select the %s game's update first" % name, "select the Pedretti Gaming project first")
     if key == "s1m":                                # PAD-2162: a card image, not an update
         for a, b in (("select a Spooky game's update first", "select the Stern Spike 1 card first"),
                      ("Pick the game's stock update", "Pick the game's stock card"),
@@ -88,6 +95,9 @@ def _rewrite(src, key):
             src = src.replace(a, b)
     src = re.sub(r'"Where the update with your modes goes[^)]*\)"', '"Where the card with your modes goes"', src) \
         if key == "s1m" else src
+    # parity: the padrules makers' (Spike 1, CGC, Pedretti) modes are forms, so there are no blocks to watch (PAD-2427)
+    src = src.replace("WATCHES = True", "WATCHES = %r" % (key in _PM.MAKERS))
+    src = src.replace('"proc/blkwatch.sh"', '"blkwatch.sh"')        # AP's and DP's helper is at their rig's top
     src = src.replace("emulate_spooky", emu)
     src = src.replace("PAD_SPOOKY_TRY_DIR", "PAD_%s_TRY_DIR" % key.upper())
     src = src.replace("spooky_modes", "%s_modes" % key).replace("spooky-modes-build", "%s-modes-build" % key)
@@ -100,16 +110,20 @@ def _rewrite(src, key):
 
 def _chicago(cls, SM):
     """PAD-2162: Chicago Gaming's project is an extract folder and its card is written on the Write tab, so the tab
-    reads the project, Build puts the modes into the project (Write compiles them) and there is no Try it."""
+    reads the project and Build puts the modes into the project (Write compiles them).  PAD-2382: Try it hands the
+    same sources to the Emulate tab, whose rig compiles them against the picked image's own libraries."""
 
     def card(self):
         return self.project() or ""
 
     def build_state(self, _orig=cls._cgm_build_state):
         b = _orig(self)
-        b.update({"iso": self.project() or "", "out": "", "in_project": True, "no_try": True,
+        b.update({"iso": self.project() or "", "out": "", "in_project": True,
                   "head": "Put the modes into the project",
-                  "sub": "the card gets them when you write it on the Write tab", "button": "Put in the project"})
+                  "sub": "the card gets them when you write it on the Write tab", "button": "Put in the project",
+                  "try_sub": "these modes in the emulator, without writing a card",
+                  "try_note": "It starts the image picked on the Emulate tab. Start a game there and make a mode's "
+                              "start shots: its points go on the score, and you hear its sounds and see its lamps."})
         return b
 
     def build(self):
@@ -132,9 +146,76 @@ def _chicago(cls, SM):
         self._cgm_publish(build=self._cgm_build_state())
 
     def try_it(self):
-        raise ValueError("Try it is not on Chicago Gaming games: the modes run on the machine's own game program")
+        """The picked image in the Emulate tab with these modes in it -> True when the start was handed over."""
+        from ..plugins.cgc import mods
+        from . import emulate_cgc_core as cgc
+        label = self._cgm_need()
+        name = SM.display_name(label)
+        emu = self.window.service("emulate_cgc")
+        if emu is None or not hasattr(emu, "launch_file"):
+            raise ValueError("the Emulate tab is not in this app")
+        image = emu.file_path()
+        if not image or not os.path.isfile(image):
+            raise ValueError("Pick the image (.img) of %s on the Emulate tab first" % name)
+        port = SM.load_port(label)
+        on_file = cgc.title_of(image).replace(" (CGC)", "")
+        if on_file and on_file.lower() != port["title"].lower():
+            raise ValueError("The Emulate tab has %s picked. Pick the image of %s there first" % (on_file, name))
+        _modes, problems = SM.check(label)
+        if problems:
+            raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
+        mk = SM.mk()
+        base = self._cgm_try_base()
+        shutil.rmtree(base, ignore_errors=True)
+        try:
+            mk.write_lib(SM.title_dir(label), port, base)
+        except mk.Refused as e:
+            raise ValueError(str(e)) from None
+        mods.write_try(base, mk.LIB, ["pad_rules.c"], ["include"], port.get("rom", ""))
+        self.window.select_tab("emulate_cgc")
+        return bool(emu.launch_file(image, mods_dir=base))
 
     cls._cgm_card, cls._cgm_build_state, cls.cgm_build, cls.cgm_try = card, build_state, rpc(build), rpc(try_it)
+
+
+def _pedretti(cls, SM):
+    """PAD-2384: a Pedretti project is an extract folder too, and Write puts the modes into the update's game program
+    by itself, so the tab's button checks them and goes to the Write tab.  No Try it: there is no Emulate tab for
+    these games."""
+
+    def card(self):
+        return self.project() or ""
+
+    def build_state(self, _orig=cls._pgm_build_state):
+        b = _orig(self)
+        b.update({"iso": self.project() or "", "out": "", "in_project": True, "no_try": True,
+                  "head": "Put the modes into the update", "sub": "the Write tab does it when it builds the update",
+                  "button": "Go to Write", "tip": "Checks the modes and opens the Write tab"})
+        return b
+
+    def build(self):
+        label = self._pgm_need()
+        project = self.project()
+        if not project:
+            raise ValueError("Pick the project folder first")
+        _modes, problems = SM.check(label)
+        if problems:
+            raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
+        mk = SM.mk()
+        try:
+            mk.check_program(os.path.join(project, *mk.PP.split("/")), SM.load_port(label))
+        except (mk.Refused, OSError) as e:
+            raise ValueError(str(e)) from None
+        msg = "The modes are ready. Write the update to get them onto the machine."
+        self._pgm_build = {"lines": [], "done": True, "ok": True, "msg": msg}
+        self.log("Pedretti Gaming modes: " + msg, "info")
+        self._pgm_publish(build=self._pgm_build_state())
+        self.window.select_tab("write")
+
+    def try_it(self):
+        raise ValueError("PAD has no emulator for this game yet")
+
+    cls._pgm_card, cls._pgm_build_state, cls.pgm_build, cls.pgm_try = card, build_state, rpc(build), rpc(try_it)
 
 
 def _make(key):
@@ -147,6 +228,8 @@ def _make(key):
     out.__module__ = __name__
     if key == "cgm":
         _chicago(out, g["SM"])
+    if key == "pgm":
+        _pedretti(out, g["SM"])
     return out
 
 
@@ -154,3 +237,4 @@ ApModesMixin = _make("ap")
 DpModesMixin = _make("dp")
 S1ModesMixin = _make("s1m")
 CgModesMixin = _make("cgm")
+PgModesMixin = _make("pgm")

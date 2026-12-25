@@ -151,7 +151,13 @@ def grow(game, blob, hooks, out):
     done = {}
     for spec in hooks:
         theirs, ours = spec.split("=", 1)
-        t, to = gsyms[theirs], bsyms[ours]
+        inside, _, callee = theirs.rpartition(":")          # "caller:callee=ours": only the calls inside ``caller``
+        for name in (inside, callee):
+            if name and name not in gsyms:
+                raise SystemExit("s1grow: the game program has no %s" % name)
+        t, to = gsyms[callee], bsyms[ours]
+        lo_pc = gsyms[inside] if inside else 0
+        hi_pc = min((v for v in gsyms.values() if v > lo_pc), default=1 << 32) if inside else 1 << 32
         n = 0
         for (_o, ty, off, va, fs, _ms, fl, _al) in loads:
             if not fl & 1:
@@ -164,7 +170,7 @@ def grow(game, blob, hooks, out):
                 if imm & 0x800000:
                     imm -= 0x1000000
                 pc = va + i
-                if pc + 8 + (imm << 2) != t:
+                if pc + 8 + (imm << 2) != t or not lo_pc <= pc < hi_pc:
                     continue
                 d = (to - (pc + 8)) >> 2
                 if not -0x800000 <= d < 0x800000:
@@ -173,7 +179,7 @@ def grow(game, blob, hooks, out):
                 n += 1
         # and every word in the program's loaded bytes holding its address: a function reached through a pointer (a
         # device table's packer, a callback) is called through ours the same way
-        for (_o, ty, off, va, fs, _ms, fl, _al) in loads:
+        for (_o, ty, off, va, fs, _ms, fl, _al) in loads if not inside else ():
             for i in range(0, fs - 3, 4):
                 if u32(raw, off + i) == t:
                     struct.pack_into("<I", raw, off + i, to)

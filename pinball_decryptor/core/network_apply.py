@@ -54,8 +54,10 @@ def ways(panel):
     return [dict(key=key, label=label, hint=hint, on=key in have) for key, label, hint in WAY_LABELS]
 
 
-def _said(wifi, buttons):
+def _said(wifi, buttons, ssh=None):
     parts = []
+    if ssh is not None:
+        parts.append('remote access')
     if wifi is not None:
         parts.append(('the reliable Wi-Fi start-up' + (' and the newer adapter driver (5 GHz)' if wifi.get('band5') else ''))
                      if wifi.get('enabled') else 'Wi-Fi back as shipped')
@@ -65,31 +67,38 @@ def _said(wifi, buttons):
 
 
 # ------------------------------------------------------------------ a card in the reader, or a card image file
-def to_card(path, *, wifi=None, buttons=None, stern_from=None, log=None, progress=None, cancel=None):
+def to_card(path, *, wifi=None, buttons=None, stern_from=None, log=None, progress=None, cancel=None, ssh=None,
+            key_source=None, check_only=False):
     """Put *wifi* (``{'enabled', 'band5'}``) and/or *buttons* (``{'enabled'}``) on the card or card image at
     *path*; ``'done'`` or ``'already'``.  *stern_from* is a card image that still has Stern's own adapter driver,
-    needed only to take the 5 GHz option off a card that has ours."""
+    needed only to take the 5 GHz option off a card that has ours.
+
+    PAD-2380, the flash's network settings on a Spike 3 card: *ssh* (``{'enabled': True, 'public_keys'}``, as a
+    build uses it) puts remote access on in the same pass, *key_source* is the user's Spike 3 key when the caller
+    has it, and *check_only* does all of it on the scratch copy and changes nothing: ``'ready'`` or ``'already'``."""
     import shutil
     import tempfile
     from pathlib import Path
     from . import remote_setup, ssh_card
     from .rawdevice import is_device_path
     from ..plugins.stern.ext4 import Ext4Reader
-    if wifi is None and buttons is None:
+    if wifi is None and buttons is None and ssh is None:
         raise ExtrasError('There is nothing to put on the card.')
     say = log or (lambda *_a: None)
     tick = progress or (lambda *_a: None)
     if not is_device_path(str(path)):
-        ssh_card._regular(path, writable=True)
+        ssh_card._regular(path, writable=not check_only)
     what = remote_setup._what(path)
     with tempfile.TemporaryDirectory(prefix='pad-network-') as tmp:
         work = Path(tmp)
         part = work / 'rootfs.img'
-        with remote_setup._Opened(path) as (info, plain):
+        with remote_setup._Opened(path, key_source=key_source) as (info, plain):
             platform = info.get('platform')
             # PAD-2147: remote buttons go on a Spike 3 card too; the Wi-Fi start-up is Spike 2's alone
             if platform != 'stern-spike2' and not (platform == 'stern-spike3' and wifi is None):
                 raise ExtrasError(NOT_HERE)
+            if ssh is not None and info.get('enabled') and info.get('public_keys') == ssh['public_keys']:
+                ssh = None
             size = plain.size
             if shutil.disk_usage(tmp).free < size + (64 << 20):
                 raise ExtrasError('Not enough free space on this computer (%d MB needed) to change the card.'
@@ -121,10 +130,12 @@ def to_card(path, *, wifi=None, buttons=None, stern_from=None, log=None, progres
                 want = bool(buttons.get('enabled'))
                 if bs['enabled'] == want and (want or not (bs['hooked'] or bs['file'])):
                     buttons = None
-        if wifi is None and buttons is None:
+        if wifi is None and buttons is None and ssh is None:
             say('%s already has what is ticked; nothing was changed.' % what, 'ok')
             return 'already'
-        say('Putting on %s...' % _said(wifi, buttons), 'info')
+        say('Putting on %s...' % _said(wifi, buttons, ssh), 'info')
+        if ssh is not None:
+            ssh_card.prepare_rootfs(part, work, ssh, platform=platform, cancel=cancel)
         if wifi is not None:
             on, band = bool(wifi.get('enabled')), bool(wifi.get('enabled') and wifi.get('band5'))
             with part.open('rb') as f:
@@ -140,12 +151,14 @@ def to_card(path, *, wifi=None, buttons=None, stern_from=None, log=None, progres
                                           platform=platform)
         expected = ssh_card._hash_file(part)
         if expected == before:
-            say('%s already has %s.' % (what, _said(wifi, buttons)), 'ok')
+            say('%s already has %s.' % (what, _said(wifi, buttons, ssh)), 'ok')
             return 'already'
+        if check_only:
+            return 'ready'
         remote_setup._cancelled(cancel)
         changed = 0
         with remote_setup._device_guard(path, say):
-            with remote_setup._Opened(path, writable=True) as (_info, dest), part.open('rb') as src:
+            with remote_setup._Opened(path, writable=True, key_source=key_source) as (_info, dest), part.open('rb') as src:
                 say('Writing the changes to %s...' % what, 'info')
                 done = 0
                 while done < size:                  # once begun it finishes: never half a card
@@ -158,7 +171,7 @@ def to_card(path, *, wifi=None, buttons=None, stern_from=None, log=None, progres
                 remote_setup._opened_sync(dest)
             say('Checking what %s now holds...' % what, 'info')
             got = hashlib.sha256()
-            with remote_setup._Opened(path) as (_after, check):
+            with remote_setup._Opened(path, key_source=key_source) as (_after, check):
                 done = 0
                 while done < size:
                     chunk = check.read(done, min(remote_setup.BLOCK, size - done))
@@ -169,8 +182,20 @@ def to_card(path, *, wifi=None, buttons=None, stern_from=None, log=None, progres
                     tick(2 * size + done, size * 3, 'Checking the card')
     if got.hexdigest() != expected:
         raise ExtrasError("The card didn't read back as written. Try again, or try another card reader.")
-    say('%s has %s now (%d MB of its system files changed).' % (what, _said(wifi, buttons), changed), 'ok')
+    say('%s has %s now (%d MB of its system files changed).' % (what, _said(wifi, buttons, ssh), changed), 'ok')
+    if ssh is not None and platform == 'stern-spike2':  # parity: Stern's SD-card check (PAD-1887) is in Spike 2 games only
+        remote_setup.validator_off(path, say)
     return 'done'
+
+
+def after_flash(device, network, log=None, progress=None, cancel=None):
+    """PAD-2380: the project's network options put on the card that was just flashed.  *network* is
+    ``network_keep.flash_job``'s record: it names the key FILE, never the key, so it can go through the elevated
+    helper's job."""
+    from ..plugins.stern.spike3_keys import Spike3KeySource
+    keys = Spike3KeySource.from_keyfile(network['key_file'], image_id=network.get('key_image_id'))
+    return to_card(device, ssh=network.get('ssh'), buttons=network.get('buttons'), key_source=keys,
+                   log=log, progress=progress, cancel=cancel)
 
 
 def to_card_with_privileges(path, *, wifi=None, buttons=None, stern_from=None, log=None, progress=None, cancel=None):
@@ -464,6 +489,9 @@ def _start_script(kind):
     if kind == 'spooky':
         from . import ssh_spooky
         return ssh_spooky.start_script()
+    if kind == 'cgc':
+        from . import ssh_cgc
+        return ssh_cgc.start_script()
     if kind == 'ap':
         from . import ssh_ap
         return ssh_ap.start_script()
@@ -496,7 +524,7 @@ def announce_to_machine(machine, log=None):
         from . import maker_machines
         rc, out = _sh(machine, maker_machines.kind_script(), 30)
         got = out.strip().rsplit(None, 1)[-1] if out.strip() else ''
-        kind = got if got in ('pb', 'bof', 'spooky', 'ap') else 'jjp'
+        kind = got if got in ('pb', 'bof', 'spooky', 'ap', 'cgc') else 'jjp'
     # PAD-1631: avahi (Spike 2, JJP) or, where the system has none, python3 for the script's own answerer (Spike 3)
     rc, out = _sh(machine, '{ [ -x /usr/sbin/avahi-daemon ] && [ -d /etc/avahi/services ]; } '
                            '|| command -v python3 >/dev/null 2>&1 && echo PAD_HAS', 30)

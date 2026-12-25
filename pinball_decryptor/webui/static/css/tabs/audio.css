@@ -20,6 +20,7 @@
 .aud-tblwrap:focus-within .tbl .tr.sel { background: var(--sel); }
 .aud-tbl { flex: 1 1 auto; min-height: 160px; font-size: 13px; }
 .aud-tbl .tr { gap: 10px; padding: 0 12px 0 8px; }
+.aud-tbl .scroller > * { min-width: var(--aud-minw, 0); }   /* wider than the window: every row runs the whole way */
 /* headers: the core Table's (sort button + a .col-grip on the column's right
    edge); numeric ones sit right over their right-aligned values, Loop / Full
    centred over their boxes as the Tk headings were; the play column has no
@@ -141,33 +142,13 @@ html.bp-760 .aud-kv { grid-template-columns: minmax(0, 1fr); }
 
 /* PAD-2284 Voice studio */
 .vs-modal { width: min(660px, 94vw); }
-.vs-body { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
-.vs-body > .seg { align-self: flex-start; }
-.vs-body textarea.area { resize: vertical; min-height: 72px; }
-.vs-line { gap: 8px; align-items: center; min-height: 32px; }
 .vs-take { gap: 12px; align-items: center; }
 .vs-take .btn { min-width: 84px; }
-.vs-wave { position: relative; flex: 1 1 auto; height: 92px; --at: 0; border-radius: 6px; background: #0a0c10; border: 1px solid var(--line); user-select: none; margin: 0 7px; }
 .vs-wave .snd-wave { position: absolute; inset: 8px 0; color: #d08f35; }
 .vs-wave .snd-wave .lit { color: #ffc36b; }
-.vs-off { position: absolute; top: 0; bottom: 0; background: rgba(6,8,11,.72); pointer-events: none; }
-.vs-handle { position: absolute; top: -1px; bottom: -1px; width: 14px; margin-left: -7px; cursor: ew-resize; touch-action: none; outline: none; }
-.vs-handle::before { content: ""; position: absolute; top: 0; bottom: 0; left: 6px; width: 2px; background: #fff; }
-.vs-handle::after { content: ""; position: absolute; top: 50%; left: 2px; width: 10px; height: 26px; margin-top: -13px; border-radius: 4px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
-.vs-handle:hover::after, .vs-handle:focus-visible::after { background: var(--accent); }
-.vs-handle:hover::before, .vs-handle:focus-visible::before { background: var(--accent); }
 .vs-live { display: flex; align-items: center; justify-content: flex-end; gap: 1px; overflow: hidden; padding: 0 4px; margin: 0; }
 .vs-live i { flex: 0 0 3px; border-radius: 2px; background: #ff7a6b; }
 .vs-clock { width: 54px; text-align: right; }
-.vs-warn { color: var(--warn); }
-/* PAD-2313: Use part of a song */
-.vs-band { position: absolute; top: 0; bottom: 0; cursor: grab; touch-action: none; outline: none; }
-.vs-band:hover, .vs-band:focus-visible { background: rgba(255,255,255,.06); }
-.vs-band:active { cursor: grabbing; }
-.cut-song { gap: 8px; align-items: baseline; min-width: 0; }
-.cut-song b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cut-time { width: 92px; }
-.cut-time input { font-family: var(--mono); }
 
 /* PAD-2335: voices */
 .aud-voices { gap: 6px; }

@@ -8,6 +8,8 @@
 #     0x95 0xA6, holds 0x81 0xBA 0xBB 0xBF, set_pwm 0x83 with a power), keeping the last one per coil; at the end the
 #     coil the game asked for most in the hold's first seconds (the holder's eject) is sent once
 #   - the flippers off through Flippers.disable(), back with Flippers.enable() if they were on
+#     Barrels of Fun has no such queue: its Coils' own calls are asked first (pad_modes.gd vm_hook_coils, PAD-2358),
+#     and a coil left on or armed when the play ends gets that call then
 #   - the engine steps 60 times a second of wall time (at most 4 a frame), the flipper buttons and the third button read
 #     as held levels from Warden.switch_states; the library draws the newest list on a thread of its own and each
 #     finished frame goes to an ImageTexture on a CanvasLayer over the game's screen (the stage fitted, centred)
@@ -147,6 +149,9 @@ func begin(runtime, mode: Dictionary) -> bool:
 					holds.append(int(x))
 		replay = rec.size() > 0
 		rt.plog("vm %s: replay of %d steps, %d hold(s)" % [v["slug"], rec.size(), holds.size()])
+	rt.hb_release("a video mode starts")      # PAD-2367: the game waits either way
+	if rt.host == "cooper" and not rt.vm_hook_coils(self):
+		return false
 	vm.call("start", seed, level, offset)
 	for i in range(3):
 		btn[i] = rt.find_switch(v["buttons"][i]) if v["buttons"][i] != "" else -1
@@ -163,7 +168,7 @@ func begin(runtime, mode: Dictionary) -> bool:
 	if v["pay"][2] > 0:
 		start_paid = rt._award(v["pay"][2])
 		m["total"] += start_paid
-	rt.plog("vm %s: begins - %s, seed %d level %d, %d picture sheet(s); ball held (the Warden's coil messages held back); flippers off (were %s); buttons %s; %s; frame %dx%d" % [
+	rt.plog("vm %s: begins - %s, seed %d level %d, %d picture sheet(s); ball held (the game's coil calls held back); flippers off (were %s); buttons %s; %s; frame %dx%d" % [
 		v["slug"], v["title"], seed, level, v["pics"], "on" if flippers_were else "off",
 		"%s=%d %s=%d %s=%d" % [v["buttons"][0], btn[0], v["buttons"][1], btn[1], v["buttons"][2], btn[2]],
 		"buttons from the replay" if replay else "the cabinet's buttons", fw, fh])
@@ -204,7 +209,30 @@ func _bed_done() -> void:          # a bed plays on until the engine changes it
 
 
 # the Warden's queue, coil-firing messages taken out (the last kept per coil)
+var state := {}                # Barrels of Fun: coil -> the call that left it on or armed it (coil_ask)
+
+
+# true: the call is held back. Pulses and holds count as Looney's messages do; what turns a coil off always passes
+func coil_ask(what: String, args: Array) -> bool:
+	if ended:
+		return false
+	var c: int = int(args[0]) if not args.is_empty() else -1      # -1: the slings, all of them
+	if what in ["turn_off", "release_hold", "manual_disable", "disable_coil", "disable_slings"]:
+		state.erase(c)
+		return false
+	if what in ["turn_on", "endless_hold", "manual_enable", "enable_slings"]:
+		state[c] = [what, args]
+	if c >= 0:
+		count[c] = count.get(c, 0) + 1
+		if Time.get_ticks_msec() - gate_t0 < EARLY_MS:
+			early[c] = early.get(c, 0) + 1
+		last[c] = [what, args]
+	return true
+
+
 func _gate() -> void:
+	if rt.host == "cooper":
+		return
 	var q: Array = rt._Hw.outbound_message_queue
 	if q.is_empty():
 		return
@@ -460,7 +488,7 @@ func named_coil() -> int:
 	if m["start"].is_empty():
 		return -1
 	var stem: String = str(rt._Switches.items[m["start"][0]].name).to_lower().replace("_", "")
-	var consts: Dictionary = rt._Coils.get_script().get_script_constant_map()
+	var consts: Dictionary = rt.own_consts(rt._Coils)
 	for k in consts:
 		var n := str(k).to_lower().replace("_", "")
 		if typeof(consts[k]) == TYPE_INT and (n == stem or (stem.length() >= 3 and n.contains(stem))):
@@ -495,8 +523,16 @@ func finish(why: String, outside: bool) -> void:
 	var kick := "; the game asked to fire nothing while it held"
 	var named := named_coil()
 	var hc := named if named >= 0 else holder_coil()
+	if rt.host == "cooper":
+		rt.vm_hook_coils(null)
+		for c in state:
+			if c != hc:
+				rt._Coils.callv(state[c][0], state[c][1])
 	if hc >= 0 and last.has(hc):
-		rt._Hw.outbound_message_queue.append(last[hc])
+		if rt.host == "cooper":
+			rt._Coils.callv(last[hc][0], last[hc][1])
+		else:
+			rt._Hw.outbound_message_queue.append(last[hc])
 		kick = "; the game asked to fire %s while it held; coil %d fired now (the ball kicked out)" % [asked, hc]
 	elif hc >= 0:
 		rt._Coils.pulse(hc)

@@ -546,3 +546,15 @@ html.light .pm-hints .sm-input, html.light .pm-phrase-row .sm-input { color: var
 .cap-sec { width: 48px; text-align: right; font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
 .cap-why { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
 .cap-more { padding: 10px; text-align: center; }
+
+/* PAD-2410: how the captions look: the choices, and the game's screen with a caption on it */
+.cap-look { display: flex; flex-direction: column; gap: 8px; }
+.cap-look-row { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 4px 10px; align-items: baseline; }
+.cap-look-row .lbl { font-size: 13.5px; color: var(--ink-2); }
+.cap-look-row .po-presets { flex-wrap: wrap; gap: 4px 14px; }
+.cap-look-dot { width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .55); flex: none; }
+.cap-look-pic { container-type: inline-size; position: relative; aspect-ratio: 1360 / 768; border-radius: 6px; overflow: hidden;
+  border: 1px solid #000; background: radial-gradient(ellipse at 50% 38%, #e8b04a 0, #b4502c 28%, #3b2350 62%, #0d1020 100%); }
+.cap-look-words { position: absolute; left: 50%; bottom: 3.125%; transform: translateX(-50%); white-space: nowrap;
+  font-family: Arial, Helvetica, sans-serif; font-weight: 700; }
+.cap-look-words.top { bottom: auto; top: 3.125%; }

@@ -15,6 +15,13 @@ decoder plays - the i.MX6's VPU decodes H.264 up to 1920x1088; a clip above it p
 picture.  The clip keeps the slot's shape (the game draws it in the box).
 
 A clip no bigger than its slot is converted to the slot's size, exactly as before.
+
+PAD-2421: that size is only what a clip goes on at with Imported size ticked, and it starts unticked.  The machine's
+VPU driver (Stern's own mxc_vpu in the card's 3.14 kernel, read from its zImage) takes each decoded frame from low
+memory as one unbroken block, its size rounded up to 256 KB, and keeps a freed block in a pile for that size alone
+(64 a pile), never giving it back.  Stock clips are nearly all 1360x768, so they share one pile; a card that mixes in
+1794x1012 clips fills a second.  When a block can't be had the driver drops the whole disk cache and tries once more,
+then fails: clips that freeze, and a black screen.  The emulator plays clips with ffmpeg and shows none of it.
 """
 from __future__ import annotations
 
@@ -24,6 +31,26 @@ from .picture_sizes import man_zooms
 
 #: the biggest picture Spike 2's i.MX6 VPU decodes (H.264, 1080p with its 16-line macroblock rows)
 DECODER_MAX = (1920, 1088)
+
+#: what a bigger clip may do, for the user (PAD-2421)
+RISK = ("A clip bigger than its slot can freeze or show a black screen on a real machine, because it uses more of "
+        "the machine's video memory.")
+
+
+#: the driver rounds every block up to this many bytes
+BLOCK = 256 * 1024
+
+
+def frame_units(w, h):
+    """How many 256 KB blocks of video memory one decoded frame of *w* x *h* takes (PAD-2440).
+
+    Read from the card's own decoder library (libmfw_vpu.so, Godzilla 1.17): a frame is its brightness plus two
+    colour planes of a quarter each, sides rounded up to 16, and it asks for that plus the alignment, less one (4096
+    here, the most it could be; 8 gives every stock size the same count).  1360x768 takes 6 blocks and fills them to
+    99.6%; so nearly every clip's best size is its slot's own.  Over 30 stock cards 162 of 21,501 clips can grow by
+    more than 3% inside their blocks: 160 of 176x128 on Elvira 3, one on Munsters and one on Star Wars."""
+    aw, ah = (int(w) + 15) // 16 * 16, (int(h) + 15) // 16 * 16
+    return -(-(aw * ah * 3 // 2 + 4095) // BLOCK)
 
 
 def player_zooms(assets_dir):
@@ -44,7 +71,9 @@ _CACHE = {}
 
 
 def _player_zooms(assets_dir):
-    from . import scene_edit
+    from . import clip_full_frame, full_frame, scene_edit
+    ticked = set((clip_full_frame.load(assets_dir) or {}).values())
+    whole = {(card, n["id"]) for card, n, _z, _c in full_frame.players(assets_dir)} if ticked else ()
     trees = scene_edit.trees_of(assets_dir) or {}
     edits = scene_edit.load(assets_dir)
     out = {}
@@ -85,8 +114,10 @@ def _player_zooms(assets_dir):
                     continue
                 for clip in o.get("clips") or ():
                     was = out.get(clip)
-                    if was is None or o["w"] * z > was[0] * was[2]:
-                        out[clip] = (int(o["w"]), int(o["h"]), float(z))
+                    # PAD-2440: a clip ticked Full frame is never zoomed in that player
+                    cz = min(z, 1.0) if clip in ticked and (card, n.get("id")) in whole else z
+                    if was is None or o["w"] * cz > was[0] * was[2]:
+                        out[clip] = (int(o["w"]), int(o["h"]), float(cz))
     return out
 
 

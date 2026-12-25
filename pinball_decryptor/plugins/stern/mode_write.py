@@ -664,6 +664,7 @@ class ModePlan:
     #: BOOT MENU FLIPPER: ``padmenu.cfg`` beside the mode files, where padmenu.so reads the row ("" = none)
     flip_file: str = ""
     history_file: str = ""                     # PAD-1790: history.cfg, GAME HISTORY's value word for the runtime
+    quiet_file: str = ""                       # PAD-2339: quiet.cfg, the QUIET HOURS row, its times and volume
     startmenu_file: str = ""                   # Simon (2026-12-14): startmenu.cfg, the start menu's timing
     modeselect_file: str = ""                  # PAD-2004: modeselect.cfg, MODE SELECT's row and modes for the runtime
     #: image sets: ``scenes.cfg`` beside the mode files ("" = none) and the variants' own scene files with it
@@ -1129,7 +1130,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
             result = menu_plan(project, game_elf, offline_prof)
         if result is not None:
             from . import ic_notice as ICN
-            ICN.into(result, scratch, offline=offline, dex=bool(dex), only=not dex)
+            ICN.into(result, scratch, offline=offline, dex=bool(dex), only=not dex, game_elf=game_elf)
         return result
     titles = {spec.title for _s, spec in modes}
     if len(titles) > 1:
@@ -1258,7 +1259,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     if battle_row_settings:                          # PAD-2169: the battle's other rows, with the battle
         battle_rows_into(result, scratch, battle_row_settings)
     from . import ic_notice as ICN                   # PAD-2389: last, it reads what the card carries
-    return ICN.into(result, scratch, offline=offline, dex=bool(dex))
+    return ICN.into(result, scratch, offline=offline, dex=bool(dex), game_elf=game_elf)
 
 
 # ---- PAD-1403: the cabinet buttons as shots ---------------------------------------------------------------------
@@ -1820,7 +1821,8 @@ def access_into(result, game_elf, scratch, access, only=False):
     if not preset and not spoken and not captions:
         return result
     text = AC.cfg_text(preset, access.get("cvd_setting") or 0, spoken, access.get("spoken_setting") or 0, flippers,
-                       only=only, captions=bool(captions), captions_setting=access.get("captions_setting") or 0)
+                       only=only, captions=bool(captions), captions_setting=access.get("captions_setting") or 0,
+                       look=access.get("caption_look"), look_settings=access.get("look_settings"))
     path = os.path.join(scratch, AC.CFG_NAME)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
@@ -2548,9 +2550,8 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
     if a64:                                           # PAD-1326: a Spike 3 card's co-op
         result.lines.append("co-op play: %s" % CP.HOW_A64)
         if setting:
-            result.lines.append("co-op play: switched in the service menu (CO-OP PLAY: 0 Off, 1 On); %s" % (
-                "Insider Connected is off only while it is 1" if only
-                else "the card's modes keep its scores off Insider Connected either way"))
+            result.lines.append("co-op play: switched in the service menu (CO-OP PLAY: 0 Off, 1 On); "
+                                "standard games go to Insider Connected either way")
         got = [line.split(" ", 3)[3] for line in text.splitlines() if line.startswith("award ")]
         result.lines.append("co-op awards after each co-op game: %s" % (", ".join(got) if got else "none"))
         got = [line.split(" ", 2)[2].split("|")[0] for line in text.splitlines() if line.startswith("character ")]
@@ -2579,9 +2580,7 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
     elif setting:
         # Simon (2026-11-27): the row is Off / On (coop.cfg `switch`); On is the card with no row, as HOW says
         result.lines.append("co-op play: switched in the service menu by CO-OP PLAY, On by default. Off: no co-op or "
-                            "team games. %s." % (
-            "At Off every game reports to Insider Connected as usual" if only
-            else "The card's modes keep its scores off Insider Connected either way"))
+                            "team games. Standard games go to Insider Connected either way.")
     got = [line.split(" ", 3)[3] for line in text.splitlines() if line.startswith("award ")]
     result.lines.append("co-op awards after each co-op game: %s" % (", ".join(got) if got else "none"))
     got = [line.split(" ", 2)[2].split("|")[0] for line in text.splitlines() if line.startswith("character ")]
@@ -2663,7 +2662,7 @@ def attract_into(project, result, stock_bank, tree, log=None, progress=None, can
     result.replaced.extend(getattr(ab, "reused", ()))     # a card an earlier build gave them
     result.attract_file = ab.cfg
     result.lines += ["attract items: %s" % line for line in ab.lines]
-    if ab.items or not AI.load(project).round_empty():     # PAD-1746: a flipper code's set alone holds nothing back
+    if ab.items or not AI.load(project).round_empty():     # PAD-1746: a flipper code's set says so itself
         result.lines.append("attract items: %s" % AI.INSIDER_WORDS.rstrip("."))
     return result
 
@@ -3300,6 +3299,11 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, GH.CFG_NAME)
             shutil.copyfile(result.history_file, dst)
             extras.append(dst)
+        if getattr(result, "quiet_file", ""):          # PAD-2339: quiet.cfg, the quiet hours for the runtime
+            from . import quiet_hours as QH
+            dst = os.path.join(out_dir, QH.CFG_NAME)
+            shutil.copyfile(result.quiet_file, dst)
+            extras.append(dst)
         if getattr(result, "startmenu_file", ""):      # Simon (2026-12-14): startmenu.cfg, the start menu's timing
             from . import start_menu as SMn
             dst = os.path.join(out_dir, SMn.CFG_NAME)
@@ -3534,7 +3538,7 @@ def install_p2(image_path, payload, epoch, log=None, executor=None, timeout=900,
     """Put the payload on the card's system partition (mode_install.py: debugfs, e2fsck
     before and after, a fresh read-back, game_monitor hooked). Returns its report line.
     *modes* False (PAD-446): the card carries random clips and no mode, so the runtime keeps
-    no score off Insider Connected and the log does not say it does."""
+    no score off Insider Connected and the log does not talk about it."""
     log = log or (lambda *a, **k: None)
     if executor is None:
         from ...core.executor import create_executor

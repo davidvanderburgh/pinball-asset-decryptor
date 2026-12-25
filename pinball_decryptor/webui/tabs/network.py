@@ -14,6 +14,7 @@ PAD-1467 adds the **Wi-Fi start-up** choice (``extras.wifi``, core/wifi_card.py)
 talks to the adapter the current way, so the machine joins the network at the first attempt."""
 
 import os
+import subprocess
 import threading
 import time
 
@@ -33,6 +34,8 @@ SEND_INTRO = ("Changes go to the machine over your network instead of writing th
 
 #: the page's lead: what the tab is for, said to someone who has never heard of either
 INTRO = "For a machine connected to your home network, by the same cable or Wi-Fi Insider Connected uses."
+#: PAD-2383: a Chicago Gaming machine has a network socket on its computer board and no Wi-Fi
+CGC_INTRO = "For a machine connected to your home network, by a cable from its computer board to your router."
 #: PAD-1587: a JJP machine's Send: the build's changed files go over, no USB stick
 JJP_SEND_INTRO = ("Changes go to the machine over your network instead of installing from a USB stick: only the "
                   "files your build changed are copied, and the game restarts on them (a game being played ends). "
@@ -57,20 +60,30 @@ SPOOKY_SEND_INTRO = ("Changes go to the machine over your network instead of ins
                      "ends). Use Send to machine on the Write tab after you change something. Install an update "
                      "with Remote access on once first, from a USB stick. The machine's settings, audits and high "
                      "scores stay as they are.")
+#: PAD-2383: a Chicago Gaming machine's Send: the game's changed files go over, no installer card
+CGC_SEND_INTRO = ("Changes go to the machine over your network instead of with an installer card: only the files you "
+                  "changed are copied, and the game restarts on them (a game being played ends). Use Send to machine "
+                  "on the Write tab after you change something. Install a build with Remote access on once first, "
+                  "from the installer card. The machine's settings, audits and high scores stay as they are.")
 SEND_INTROS = {'jjp': JJP_SEND_INTRO, 'pb': PB_SEND_INTRO, 'bof': BOF_SEND_INTRO, 'spooky': SPOOKY_SEND_INTRO,
-               'ap': SPOOKY_SEND_INTRO, 'dp': SPOOKY_SEND_INTRO}
+               'ap': SPOOKY_SEND_INTRO, 'dp': SPOOKY_SEND_INTRO, 'cgc': CGC_SEND_INTRO}
 #: the makers remote access works on, for the note where it does not
 NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey Jack Pinball installs, '
                'Pinball Brothers Alien, Queen and ABBA updates, Barrels of Fun Labyrinth and Dune updates, '
-               'the updates of Spooky\'s Linux games, American Pinball updates and The Big Lebowski updates.')
+               'the updates of Spooky\'s Linux games, American Pinball updates, The Big Lebowski updates '
+               'and Chicago Gaming installer cards.')
 
 
 #: PAD-2273: the tab's pages, listed under it in the left menu as Play options' are: key, label, icon. Which of them
 #: a maker has is :meth:`NetworkTab._subs`; static/js/tabs/network.js draws them.
 SUBS = (('feed', 'Score feed', 'upload'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
-        ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'), ('care', 'Machine care', 'wave'))
+        ('screen', 'Machine screen', 'eye'), ('phone', 'Phone page', 'phone'),
+        ('league', 'League night', 'trophy'), ('care', 'Machine care', 'wave'))
 #: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
-BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp')
+BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp', 'cgc')
+#: PAD-2443: what a Send of Stern's own card image does to a machine with changes on it
+STOCK_REPLACES = ("This is Stern's own card: pictures, sounds and other changes PAD put on the machine are replaced. To "
+                  'keep them, use Update to on the machine\'s project in My machines instead.')
 
 
 def _maker(mfr):
@@ -397,6 +410,8 @@ class NetworkTab(BoardsCard, TabService):
                     row.update(on=bool(self.get('buttons_enabled')), what='Remote buttons')
             elif key == 'phone':
                 row.update(on=bool((self.get('phone') or {}).get('on')), note='')
+            elif key == 'league':
+                row.update(on=bool((self.get('league') or {}).get('on')), note='')
             out.append(row)
         return out
 
@@ -428,7 +443,7 @@ class NetworkTab(BoardsCard, TabService):
         if key != self.get('sub'):
             self._leave_sub()
             self.set(sub=key)
-            if key == 'phone':
+            if key in ('phone', 'league'):
                 self.phone.shown()
         return True
 
@@ -500,6 +515,7 @@ class NetworkTab(BoardsCard, TabService):
                  reason=info['reason'] if project else 'Select a project folder on the Extract tab first.',
                  enabled=enabled, public_keys=keys, error=error, offered=ssh_card.offered(self.mfr),
                  known=self._known(), maker=_maker(self.mfr), pad_key=pad_ssh_key.public_line(),
+                 intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else INTRO,
                  send_intro=SEND_INTROS.get(_maker(self.mfr), SEND_INTRO))
         self._publish_subs()
 
@@ -1114,6 +1130,17 @@ class NetworkTab(BoardsCard, TabService):
                                         filetypes=[('SD card images', '*.raw *.img'), ('All files', '*.*')])
         if not path:
             return False
+        return self._send_picked(path, address, fn)
+
+    def send_card(self, path, address):
+        """PAD-2443: send the card image at *path*, downloaded from Stern on My machines, to the machine at
+        *address*: the same questions as a picked one, and that Stern's files take the place of changed ones."""
+        fn = self.window.cb.get('on_send_image')
+        if fn is None or self.get('running'):
+            return False
+        return self._send_picked(path, address, fn, stock=True)
+
+    def _send_picked(self, path, address, fn, stock=False):
         game = self.get('machine_game')
         which = ('%s (at %s)' % (game, address)) if game else ('the machine at %s' % address)
         # Simon (2026-11-27): "whatever they write it must be possible to change it to anything else" - a Send that
@@ -1131,6 +1158,8 @@ class NetworkTab(BoardsCard, TabService):
                 compat.messagebox.showerror('Send to machine', str(e))
                 return False
             if ask:
+                if stock:
+                    ask += '\n\n' + STOCK_REPLACES
                 if not compat.messagebox.askyesno('Send to machine', ask, icon='warning'):
                     return False
                 fn(path, address, replace_menu_card=True)
@@ -1140,8 +1169,8 @@ class NetworkTab(BoardsCard, TabService):
                 "Make %s run %s?\n\nA game being played on it ends: its screen shows PAD updating it until "
                 "it is done. Only the files that differ are copied. The machine's own "
                 'settings, audits and high scores stay as they are. If the image is another version or card, '
-                'the machine restarts when it is done; leave it switched on until then.'
-                % (which, os.path.basename(path)), icon='warning'):
+                'the machine restarts when it is done; leave it switched on until then.%s'
+                % (which, os.path.basename(path), '\n\n' + STOCK_REPLACES if stock else ''), icon='warning'):
             return False
         fn(path, address)
         return True
@@ -1963,6 +1992,24 @@ class NetworkTab(BoardsCard, TabService):
         return self._tl_load(lambda: T.from_zip(path))
 
     @rpc
+    def timeline_open_emulator(self):
+        """Open the games the emulator recorded on this computer, every rig's (PAD-2353), the newest first shown."""
+        from ...core import game_timeline as T
+        return self._tl_load(lambda: T.from_rigs(self._rig_games()))
+
+    @staticmethod
+    def _rig_games():
+        """The zip tools/spike2_emu/rec_games.sh makes of what the rigs recorded, b"" when there is no emulator."""
+        from .. import emulate_core as E
+        if not E.rig_available():
+            return b''
+        try:
+            return subprocess.run(E.rig_cmd('rec_games.sh'), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, timeout=90, creationflags=E._CREATE_FLAGS).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return b''
+
+    @rpc
     def timeline_pick(self, key):
         from ...core import game_timeline as T
         b = getattr(self, '_tl_bundle', None)
@@ -1972,9 +2019,7 @@ class NetworkTab(BoardsCard, TabService):
 
         def run():
             try:
-                title = next((s.title for s in b.sessions() if s.title), '')
-                names = T.names_for(title)
-                tl, why = T.build(b, key, names), ''
+                tl, why = T.build(b, key, T.names_of(b, key)), ''
             except T.TimelineError as e:
                 tl, why = None, str(e)
             except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
@@ -2020,7 +2065,7 @@ class NetworkTab(BoardsCard, TabService):
         if not path:
             fd, path = tempfile.mkstemp(prefix='pad-game-', suffix='.zip')
             with os.fdopen(fd, 'wb') as f:
-                f.write(T.history_zip(b))
+                f.write(T.history_zip(T.part_of(b, tl['key'])[0]))
         self.timeline_close()
         self.window.select_tab('emulate')
         emu.mreplay_pick(path, started=tl.get('started'))
@@ -2369,6 +2414,12 @@ class NetworkTab(BoardsCard, TabService):
     @rpc
     def phone_scores(self):
         return self.phone.send_scores_here()
+
+    # ------------------------------------------------------------------ PAD-2340: league night (webui/league_host.py)
+    @rpc
+    def league_do(self, what, *args):
+        """One of league_host.DOES: a change to the night, or to the page that shows it."""
+        return self.phone.league.do(what, *args)
 
     @rpc
     def configure(self, enabled, public_keys, project):

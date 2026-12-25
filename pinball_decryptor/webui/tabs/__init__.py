@@ -41,6 +41,7 @@ TABS = (
     ("playopts", "playopts", "Play Options", "Play options", "Make", "gear"),
     # PR #38 review: what the card does on the owner's home network: the score feed (PAD-1204) and remote access
     ("network", "network", "Network", "Network", "Make", "globe"),
+    ("titleopts", "titleopts", "Play Options Title", "Play options", "Make", "gear"),   # PAD-2370: JJP and the makers after it
     # PAD-1554: optional add-ons made by other people, pulled from their author's own project (the first:
     # Bluetooth headphones for Stern Spike 2)
     ("plugins", "plugins", "Plugins", "Plugins", "Make", "blocks"),
@@ -51,6 +52,7 @@ TABS = (
     ("svcmenu", "svcmenu", "Service Menu", "Service menu", "Make", "list"),
     # PAD-2019: a JJP game's CUSTOM CODE page as the machine will show it, its rows edited
     ("jjpmenu", "jjpmenu", "Service Menu JJP", "Service menu", "Make", "list"),
+    ("pagemenu", "pagemenu", "Service Menu Page", "Service menu", "Make", "list"),   # PAD-2370
     # PAD-782: the attract mode editor (Stern Spike 2)
     ("attract", "attract", "Attract", "Attract", "Make", "film"),
     # PAD-1040: the cabinet's expression light shows (Stern Spike 2)
@@ -80,6 +82,8 @@ TABS = (
     ("emulate_spooky", "emulate_spooky", "Emulate Spooky", "Emulate", "Play",
      "emulate"),
     ("emulate_pb", "emulate_pb", "Emulate PB", "Emulate", "Play",
+     "emulate"),
+    ("emulate_cgc", "emulate_cgc", "Emulate CGC", "Emulate", "Play",
      "emulate"),
     # PAD-802: a Visual Pinball table played by the Spike 2 emulator (in
     # every copy since PAD-1136, core/preview.RELEASED "vpx")

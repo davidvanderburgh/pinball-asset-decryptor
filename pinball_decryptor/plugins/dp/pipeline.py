@@ -17,6 +17,7 @@ from ...core.tar_utils import format_size
 from . import aaiw, cdmd, ssd
 from .formats import detect_game
 from .games import GAME_DB
+from .machine_info import update_name
 
 # Decoded cdmd videos land here (kept out of the modding baseline so they
 # are never re-packed into a built update).
@@ -311,6 +312,11 @@ def _apply_text(self):
                   "success")
 
 
+#: PAD-2359: said when a direct write has nothing to do, for a project with only these staged
+SSD_ONLY_FILES = ("Write to SSD puts replaced files on the drive, and nothing else. Default settings go on the "
+                  "machine with an update, custom modes with a Multi-boot card.")
+
+
 class DpDirectSsdWritePipeline(BasePipeline):
     """Write modified asset files directly back onto a connected game SSD."""
     _apply_text = _apply_text
@@ -341,7 +347,7 @@ class DpDirectSsdWritePipeline(BasePipeline):
         if not changed:
             self._done(True,
                 "No modified files — the SSD already matches your assets "
-                "folder. Nothing written.")
+                "folder. Nothing written.\n\n" + SSD_ONLY_FILES)
             return
         self._log(f"  {len(changed)} modified file(s):", "info")
         for rel, _ in sorted(changed)[:25]:
@@ -402,8 +408,35 @@ class TblWritePipeline(BasePipeline):
         except (ValueError, OSError, zlib.error) as e:
             self._log("  ! Couldn't write the default settings (%s); the "
                       "build keeps the game's own." % e, "warning")
+            self.default_settings = None    # not in this build (app._on_done)
             return {}
         return files
+
+    def _modes_folder(self):
+        """PAD-2359: the title's custom modes, checked, in a folder beside the update: this game takes modes only from
+        a Multi-boot card.  -> the finish message's lines about them, or ""."""
+        import shutil
+        from .. import mode_extras, proc_modes
+        from ...core import pad_temp, staged_modes
+        mod = proc_modes.maker("dp")
+        label = mod.label_for_card(self.original_zip)
+        mode_extras.sync("dp", label, self.assets_dir, log=self._log)
+        if not label or not staged_modes.anything(mod, label):
+            return ""
+        out = os.path.splitext(self.output_zip)[0] + " modes"
+        scratch = pad_temp.mkdtemp(prefix="pad_dp_modes_")
+        try:
+            mod.mk().build(self.original_zip, staged_modes.pack_folder(mod, label, scratch, log=self._log), out, mod.load_port(label),
+                           lambda m: self._log("  " + m, "info"))
+        except Exception as e:                          # noqa: BLE001 - the update itself is fine
+            said = "Your custom modes were left out. Open the Modes tab and fix this first: %s" % e
+            self._log(said, "warning")
+            return said + "\n\n"
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        return ("For a Multi-boot card: %s, in this folder:\n%s\n"
+                "The update cannot carry them. Pick that folder as Custom modes on the Multi-boot tab and write "
+                "the card.\n\n" % (staged_modes.carries(mod, label), out))
 
     def _run(self):
         self._set_phase(0)
@@ -483,20 +516,22 @@ class TblWritePipeline(BasePipeline):
             dp_remote.write_send_record(self.output_zip, self.assets_dir, changed, remote, program,
                                         self.original_zip, self._log)
 
+        modes = self._modes_folder()
+
         self._set_phase(3)
         size = os.path.getsize(self.output_zip)
         self._log(f"  Output size: {format_size(size)}", "info")
         ver_line = f"New version: {target_version}\n" if target_version else ""
-        name_tip = (f"Name the file TBL-v{target_version}.zip. " if target_version
+        name_tip = (f"Name the file {update_name(self.output_zip, target_version)}. " if target_version
                     else "")
         self._done(True,
-            f"The Big Lebowski update built successfully.\n\n"
+            f"The update was built.\n\n"
             f"Output: {self.output_zip}\n"
             f"{ver_line}"
             f"Modified files: {len(changed)}\n"
             + (f"Default settings: carried in {len(self._baked)} file(s)\n"
                if self._baked else "")
-            + f"\n"
+            + f"\n{modes}"
             f"{name_tip}Copy it (do not unzip) to the root of a USB stick and "
             f"install from Service -> Software -> USB Update.")
 
@@ -589,7 +624,7 @@ class TblWritePipeline(BasePipeline):
                            and not d.startswith(".")
                            and (rel_dir or d not in top_skip)]
             for fn in filenames:
-                if fn.startswith("."):
+                if fn.startswith(".") or (not rel_dir and fn in top_skip):
                     continue
                 abs_path = os.path.join(dirpath, fn)
                 if os.path.islink(abs_path):

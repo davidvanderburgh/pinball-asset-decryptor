@@ -132,7 +132,7 @@ def test_tab_follows_the_settings_editor_capability(tmp_path, era, visible):
         assert st["era"] == era
 
 
-@pytest.mark.parametrize("mfr", ["cgc", "williams"])   # PAD-2140: JJP has it
+@pytest.mark.parametrize("mfr", ["williams", "data_east"])   # no Write
 def test_other_makers_have_no_defaults_tab_but_answer_the_run_logic(
         tmp_path, mfr):
     with web_app(tmp_path, mfr=mfr) as w:

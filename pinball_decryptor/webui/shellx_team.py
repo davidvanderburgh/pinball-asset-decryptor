@@ -124,9 +124,11 @@ class TeamMixin:
         self.set(team=dict(cur, **base) if not first else dict(base, joined=bool(st.get("team")),
                                                                  parts=[], members=[]))
 
+        mfr, card = self._modes_of()
+
         def work():
             try:
-                got = TS.status(folder)
+                got = TS.status(folder, mfr=mfr, source=card)
             except Exception as e:                      # noqa: BLE001
                 log.exception("team: status")
                 got = {"joined": True, "ok": False, "parts": [], "members": [],
@@ -143,6 +145,15 @@ class TeamMixin:
         cur["running"] = self._running()
         self.set(team=cur)
         self.set(team_news=got.get("news") or 0)
+
+    def _modes_of(self):
+        """PAD-2363: ``(maker, card picked now)``, which find the modes kept outside the project."""
+        var = getattr(self.window, "extract_input_var", None)
+        try:
+            card = (var.get() or "").strip() if var is not None else ""
+        except Exception:                               # noqa: BLE001
+            card = ""
+        return getattr(self.app, "_current_mfr", None), card
 
     @rpc(loop=False)
     def team_close(self):
@@ -236,6 +247,7 @@ class TeamMixin:
             _mb().showwarning(title, "Wait for the running job to finish first.")
             return False
         game = getattr(self.app, "_detected_caption", None) or ""
+        mfr, card = self._modes_of()
         self._flush_tabs()
 
         def done(out, error):
@@ -254,6 +266,8 @@ class TeamMixin:
                        out["copied"], human_size(out["bytes"])))
             history_log.record(folder, [line])
             self.window.append_log(line, "success")
+            for n in out.get("notes") or ():
+                self.window.append_log("  " + n, "warning")
             git = out.get("git")
             if git is not None:
                 for ln in git["lines"]:
@@ -267,7 +281,7 @@ class TeamMixin:
             self._team_refresh()
 
         def work(progress, cancel):
-            return TS.share(folder, game=game, progress=progress, cancel=cancel)
+            return TS.share(folder, game=game, progress=progress, cancel=cancel, mfr=mfr, source=card)
 
         try:
             # the refusals (owns nothing, no team folder) before a progress window opens
@@ -298,15 +312,23 @@ class TeamMixin:
             _mb().showinfo(title, "Nothing new from the team.")
             return False
         clash = [rows[p] for p in parts if rows.get(p, {}).get("changed_here")]
+        from ..core import staged_modes
+        mfr, card = self._modes_of()
+        mine = any(r["key"] == "modes" for r in clash)
+        # PAD-2363: the other makers' modes are of the title: a replaced one is kept, one of another name stays
+        titled = ("\n\nModes of yours with the same name are replaced, and a copy goes in the project's Backups "
+                  "folder. Your other modes stay." if mine and staged_modes.capability(mfr) else "")
         if clash and not _mb().askyesno(
                 title, "You changed these on this PC, but they are other people's:\n\n%s\n\n"
-                "Getting them replaces your changes with theirs. Go ahead?" % "\n".join(
-                    "  •  %s (%s's)" % (r["label"], r["owner"]) for r in clash)):
+                "Getting them replaces your changes with theirs.%s Go ahead?" % ("\n".join(
+                    "  •  %s (%s's)" % (r["label"], r["owner"]) for r in clash), titled and titled + "\n\n")):
             return False
         self._flush_tabs()
+        if not self._tm_keep(folder):
+            return False
 
         def work(progress, cancel):
-            return TS.receive(folder, parts, progress=progress)
+            return TS.receive(folder, parts, progress=progress, mfr=mfr, source=card, replace_modes=mine)
 
         def done(out, error):
             from ..core import history_log

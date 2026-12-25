@@ -36,20 +36,44 @@ The **?** in the top bar opens the tips for the tab you are on.
   struck-through game can't be decrypted yet (Spooky's Total Nuclear
   Annihilation: its key is unknown). Click a card to open that
   manufacturer.
-- **My machines** (top bar) opens its own page: one row per Stern, JJP or
-  BoF machine, with its card or file, its projects and the build it runs.
-  Add a machine by the card image it runs (a machine remote access found on
-  your network is offered there), and tick "Check for new game code once a
-  day" to hear when a newer build is out.
+- **My machines** (top bar) opens its own page: one row per machine
+  you own, with its card or file, its projects and the build it runs.
   Each row can open the project, extract, write, or change and rename the
-  machine; Stern rows can also transfer mods.
+  machine, or transfer its mods to a newer build.
+- **Adding a machine:** add one by the card image it runs (a machine remote access found on
+  your network is offered there), and tick "Check for new game code once a
+  day" to hear when a newer build is out. **Check now** looks right away,
+  with or without that box.
+- **Get 1.17** shows on a machine when newer code is out. It downloads the
+  new version from the maker into a folder you pick, and a stopped download
+  carries on where it was. You then choose what to do with it:
+  - **Update to** moves your project onto it, when the machine has one.
+  - Stern: **Send to machine** or **Build / flash SD card**. You can also get
+    the update for a USB stick. A Stern machine that was only found on your
+    network has the button too.
+  - Jersey Jack: **Make USB install stick**.
+  - Spooky, Barrels of Fun, American Pinball, Dutch Pinball and Pinball
+    Brothers: **Copy to USB stick**.
+  - Chicago Gaming: **Build / flash SD card**.
+  - Most Pinball Brothers updates hold only the files that changed. If your
+    machine needs an older update first, the app gets that one and tells you.
+    To put such an update on your project, use **Apply Delta** on the
+    **Write** tab.
+  - Pedretti has no **Get** button, and neither does Alice's Adventures in
+    Wonderland. Download those from the maker yourself.
 - **Update to 1.17** shows on a Stern Spike 2 row when newer code is out:
-  pick the new card image you downloaded from Stern, and the app carries
-  the machine's whole project onto it: replacements, text, modes, add-ons
+  let the app download the new card image from Stern, or pick one you have,
+  and the app carries the machine's whole project onto it: replacements, text, modes, add-ons
   like co-op, split flipper and practice, the Service menu rows, settings,
   themes and changes to the game's own modes. The project's own files
   (random clips, music mode files, pictures) go into the new project too,
   and it says what can't be carried before it builds anything.
+- **On the other makers** (Jersey Jack, Spooky, Pinball Brothers, Barrels of
+  Fun, American Pinball, Dutch Pinball, Chicago Gaming and Pedretti) the
+  same button takes the maker's new install ISO, update file or card image.
+  Your sounds, pictures, clips, text, settings and modes move onto it and it
+  is built. A small patch that holds only the changed files goes on with
+  **Apply Delta** instead.
 - **When the update doesn't fit** the new card at its own size, the card is
   built for the smallest SD card size that holds it, and the result says
   which size the machine needs. On a multi-boot card every image of that
@@ -112,8 +136,12 @@ project: the Replace, Write and Mod Pack tabs all work out of it.
 - **Which game is this card?** In **From SD card** mode (Stern Spike 2)
   the line under the dropdown names the game on the card, read in place.
   Plug cards in one by one to sort a stack.
-- **Save card as image…** copies the whole card into a `.raw` file, sector
-  for sector. Take this backup before you mod a stock card.
+- **Save card as image…** copies the whole card into one file. The card's
+  unused space is left blank. Take this backup before you mod a stock card.
+  - **Stern:** the button is in **From SD card** mode and saves a `.raw` file.
+  - **Chicago Gaming:** it is beside the file box on the **Select card** tab
+    and saves an `.img` file you can extract. Cactus Canyon is only sold on
+    a card, so start there.
   - It checks the free space first and won't save onto the card it reads.
   - The file only gets its name once the whole card is read, so a
     cancelled read can't pass for a backup.
@@ -371,6 +399,11 @@ Pick a clip for any video slot. A clip that isn't a drop-in is converted
 to the slot's format when you build; transparency is kept where the
 original has it.
 
+- **Use part of a clip...** (right-click a video, or **Use part...** above the replacement) keeps only a stretch of a clip and crops its picture to the slot.
+  - Drag the ends under the picture, or type where the part starts and how long it is.
+  - Drag the box on the picture to choose what stays. It has the slot's shape, so there are no black bars. **Whole picture** crops nothing.
+  - **In the slot** shows the result, and **Play the part** plays it.
+  - The part is saved in the project's `Cut clips` folder. Your own file is not changed.
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
 ### What the build does with your clip
@@ -383,13 +416,28 @@ The **Convert** column says it before you build:
 | Repackage | The slot's video in the wrong container: rewrapped, every frame kept |
 | Re-encode | The picture is converted: the only one that costs quality |
 
+- **A clip bigger than its slot** (Stern Spike 2) is converted to the slot's size, even with **Use my files as-is** ticked. Ticking its **Imported size** keeps your size.
+- **A clip of another shape** (Stern Spike 2) is stretched to fill its place if it
+  goes on untouched. A converted clip keeps its proportions, with black bars.
+- **Best size for every clip** (Stern Spike 2) puts every replacement clip on
+  at the biggest size that needs no more video memory than the original. For
+  most clips that is the original's size.
+- **Full frame for all clips** (Stern Spike 2) shows the whole picture of every
+  in-game clip, for games such as Godzilla that zoom in on clips and cut off the
+  edges. It applies to the game's own clips too. Off by default, and the tick
+  appears when the game on the card zooms its clips.
+- **Full frame**, a column in the list (Godzilla), does the same for one clip at
+  a time.
+- **Export zoom list (CSV)…** (Godzilla), under **More**, saves how far the game
+  zooms each clip in every part of the game that plays it. "Not known" marks a
+  zoom the app couldn't work out.
 - **Encode your own?** Right-click > **What this slot needs…** gives the
   container, codec, size and frame rate, plus a ready ffmpeg command.
 - **MP4 or QuickTime** makes no difference on Stern Spike 2: the machine
   plays either.
 - **A re-encode** is made at the bitrate of the clip it replaces, and the
   log says which property forced it.
-- **Best quality** (Stern Spike 2) gives each re-encoded clip the bits its
+- **Best quality** gives each re-encoded clip the bits its
   picture needs instead. Build for a bigger SD card if they don't fit.
 - **Use graphics card** converts replacement clips on an NVIDIA graphics card,
   which takes about half to two thirds of the time. Clips the card can't match
@@ -398,8 +446,9 @@ The **Convert** column says it before you build:
 - **Best quality…** on the toolbar finds your original files for a card
   built elsewhere, by how they look, not by name.
 - **Sharpen with AI**, under the preview, is there when your clip is smaller than its slot. It redraws the clip with sharper edges when it is made bigger. See [Sharpen with AI](#sharpen-with-ai-small-clips-and-pictures).
-- **Check card…** lists the clips on any built card whose bitrate is low
-  enough to look blocky. It opens the card read-only.
+- **Check card…** (**Check image…** for games that come as an update file)
+  lists the clips on any built card or update whose bitrate is low enough to
+  look blocky. It opens the file read-only.
 - **More > Export compare report (CSV)…** writes one row per replacement, random clip and mode copy beside the game's own clip: lengths, the length after Write, resolution, fps and a note when Write cuts, pads or scales.
 - **Peek at a clip:** move the pointer across a row to see a small picture of the clip, first frame at the left and last at the right. It shows the Original, and your Replacement where the row has one.
 - **Full screen:** the button at the right of a player's bar, or a double-click on the picture, fills the window with it. Esc comes back; the bar and pointer hide while it plays.
@@ -484,6 +533,38 @@ machine, and each tab's **?** explains its own controls.
 - **Search by content (Images and Video):** tick it, then type what a picture or clip shows, like *explosion* or a character's name. PAD looks at every picture and clip once, on your computer, and keeps what it learned in the project folder.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
+- **Fan out on Scenes:** spreads the scene's layers apart so you can see what is under what. Click a layer to pick it, and the scene folds flat again.
+
+### Auto-name call-outs (Extract)
+
+**Auto-name call-outs** listens to every sound on your computer and writes what is
+said in `callouts.csv`, in the project folder. Nothing is sent out. The first time,
+it downloads the speech model.
+
+- **Chicago Gaming, Stern and Williams** number their sounds, so each one can also be
+  renamed to what it says.
+- **American Pinball, Barrels of Fun, Dutch Pinball, Jersey Jack, Pedretti, Pinball
+  Brothers and Spooky** find each sound by its file name, so the name stays. The words go in the
+  sound's comment on **Replace Audio**, where you can search for them.
+- A comment you wrote yourself is kept. Long clips, such as songs with lyrics, get
+  their words in the CSV and no comment.
+- For a project you already extracted, press **Auto-name now**. Run again, it
+  listens only to the sounds that have no words yet.
+
+### Auto-name music (Extract)
+
+**Auto-name music** looks each long sound up in AcoustID, an online song database, and
+adds the artist and title. It needs internet. Only a fingerprint of the sound is sent,
+not the sound itself.
+
+- **Stern** sounds are renamed to the artist and title.
+- **American Pinball, Chicago Gaming, Dutch Pinball and Spooky** sounds keep their names. The artist and
+  title go in the sound's comment on **Replace Audio**. A song whose file name already
+  says its title gets no comment.
+- Songs a game shortened are found too. Music made for the game is not in the
+  database, so many games get few names or none.
+- **The Big Lebowski** keeps its songs on the machine's drive. The update `.zip` has only
+  short clips, so extract from the drive to get song names.
 
 ### Translate (Replace Text and Replace Audio)
 
@@ -491,7 +572,8 @@ machine, and each tab's **?** explains its own controls.
 **Replace Text** it proposes words for every line on the display. On **Replace
 Audio** it proposes words for every callout and speaks them.
 
-1. Extract the game. For the callouts, tick **Auto-name call-outs** too.
+1. Extract the game. For the callouts, tick **Auto-name call-outs** too. If you
+   did not, **Translate…** can listen to them for you.
 2. Press **Translate…**, pick the language and press **Translate**.
 3. Read the list. Type over any line you want to change.
 4. Press **Use lines** or **Speak callouts**, close the window, and build as usual.
@@ -505,7 +587,12 @@ Audio** it proposes words for every callout and speaks them.
 - To take a line back, untick it and press the same button again.
 - It runs on your computer and sends nothing out. The first time it downloads up to
   136 MB for a language, and 400 MB for the voices.
-- It is for Stern Spike 2 games.
+- It works on every maker with a **Replace Text** or **Replace Audio** tab. Jersey
+  Jack games get their callouts translated, not the words on the display.
+- Some games keep each word in a space of a fixed size. A line too long for it says
+  so and waits for shorter words from you.
+- For Barrels of Fun and Spooky's Looney Tunes, tick **Godot project** when you extract
+  to get the words on the display.
 
 The translations are made with [Opus-MT](https://github.com/Helsinki-NLP/Opus-MT)
 by Helsinki-NLP (CC BY 4.0). The voices are
@@ -557,12 +644,19 @@ on the game's own playfield picture, which was taken before the rings were
 fitted. **Ring map** in the toolbar hides or shows it. Which ring shows a
 given picture is decided by the game.
 
-### Attract screens (Stern Spike 2)
+### Attract screens (Stern Spike 2 and 3)
 
 The **Attract** tab lists the screens the game shows in attract mode, in
 order, named by what they show where the card says so (High Scores,
 Replay At, the champions...). Put your own photos, clips and text cards
 between them with **Add**, each for as many seconds as you like.
+
+**Play** shows the attract mode screen by screen, without sound, and lights the
+row on show. The screen times are measured for Godzilla LE 1.16, LE 1.17 and
+Pro 1.17; other games may differ a little from the machine.
+On Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball and
+Dutch Pinball games, **Play** shows your own
+attract items.
 
 For a whole new game of your own, **Replace the game's attract** takes off
 every screen of the game's except its high score and champion screens, and
@@ -572,12 +666,18 @@ The high score screens keep the game's own words (GRAND CHAMPION, HIGH
 SCORE #1...): rename them on the Text tab. **Run in emulator** shows the
 result before you Write.
 
-### Start menu (Stern Spike 2)
+### Start menu (Stern Spike 2 and 3)
 
 The **Start Menu** tab lays out the menu that both flipper buttons open in
 attract. Drag its entries and folders on the map, and set how long the menu
-waits before it closes. The tab's **?** explains each control.
+waits before it closes. **Play** on the preview steps through the menu with its
+countdown running. The tab's **?** explains each control.
 
+- **On Spike 3**, some games can't take every part of this. AC/DC, Star Wars
+  (Elwin) and The Walking Dead keep their own menu. The tab says what is left out.
+
+- **Start plays, Action chooses.** Start on a closed folder plays its default,
+  or what you pick in the folder's **Start** box. Action opens the folder.
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.
 - **Try the example.** **Example layout** puts a sample menu on the map with
@@ -585,6 +685,13 @@ waits before it closes. The tab's **?** explains each control.
   yours back.
 - **Split Flipper** has a folder of its own, with the normal battle and the
   tournament as separate entries.
+- **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
+  **⇄ SWAP TEXT** on for it, which is off by default.
+
+### Quiet hours (Stern Spike 2 and Spike 3)
+
+- **Turn the machine down at night.** On the Service menu tab, put Quiet Hours in the menu and pick a start time, an end time and a night volume. Then Write.
+- **Switch it on at the machine.** Set QUIET HOURS to On in the operator menu (Off by default). Inside the hours the knocker and shaker stay off.
 
 ## Play statistics tab
 
@@ -664,10 +771,16 @@ card image with every change since the extract, from every session.
   It works on your home network only, while PAD is open, and only for phones that have the code.
 - **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
   **New code** shuts out phones that used the old one.
+- **League night** (Network tab, machines with **Score feed**) runs a night for 2 or more players.
+  Add the players and the machines, pick a format, and PAD draws each round.
+  Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
+- **League night standings:** turn on the standings page and open its address on a TV or a phone on your home network.
+  It has no key and can't change anything.
 - **Mode boards** (Network tab, under **Score feed**) rank machines on a custom mode you share with other owners.
   Join with an invite file from the board's owner, then Write the card. The tab's **?** shows how to start a board.
 - **Building again** onto this app's own untouched build updates it in
-  place, so only what changed is written.
+  place, so only what changed is written. This works on Stern Spike 2 and
+  Chicago Gaming cards; other games are always built from the original.
 - **Picks made in another folder?** The warning names both folders and says
   which field to change (**Project Folder** on the Extract tab).
 - **Building onto another card** than the project came from asks first,
@@ -689,6 +802,7 @@ another, so you can leave them running overnight.
   location and options you have on the Write tab. **Add another project…**
   lists your other projects. If the file it makes is already there, the app
   asks once, when you add it.
+- **Order:** drag a project, or use its arrows, to build it earlier or later.
 - **Start building** works down the list. Changes you make to a project are
   picked up when its turn comes. Your open project is back when it ends.
 - A build that fails doesn't stop the rest. Neither does one that needs an
@@ -800,18 +914,24 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 - **What it shows:** the title you type, your clips beside the originals, up to five new callouts, your music, and a last page that counts what you replaced.
 - **Only your work:** a clip or sound you did not replace is never shown as yours, and the game's own music is never used. With no new music, you hear your clips' own sound.
-- **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there. A clip with no known original plays alone.
+- **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there.
+- **Originals of other games:** extract the official version into a folder next to your project and the reel finds it. A clip with no known original plays alone.
 - The video is an .mp4 that plays in any browser. Making it changes nothing in the project.
 
 ## Compare two projects
 
 **Project ▾ > Compare projects…** lists how the open project (A) differs from another project (B) of the same game.
 
-- **Compare:** pictures, scenes and themes side by side, with search, filters and a web page report. Comparing changes nothing in either project.
-- **Scenes and themes:** these need a Stern scene list. On other projects only pictures are compared.
+- **Compare:** pictures, scenes, themes, text, videos, sounds, music modes, service menu, options and modes side by side, with search, filters and a web page report. Comparing changes nothing in either project.
+- **Every maker:** pictures, text, videos, sounds, music modes, service menu, options and packs.
+- **Stern Spike 2 and Spike 3 only:** scenes and themes.
+- **Stern only:** modes. On other makers PAD keeps one set of modes for the game, so every project of it has the same ones.
+- **Options, layouts and modes:** one that is merged takes the place of the one in (A). The two are not mixed. Server addresses and passwords are never compared or copied.
+- **Videos and sounds:** a merge copies them into the folder **Merged files** in (A) and picks them on its tabs.
 - **Reference:** add an untouched extract of the original game to see who made each change.
 - **Merge into (A):** brings the ticked rows in as ordinary edits and lists what it could not match.
 - **Undo merge:** takes the merge back until you close PAD.
+- **Save pack…** keeps the ticked rows in one file (.padpack). **Open pack…** uses it in place of project (B), so it can be merged later or on another PC. A pack holds the changed files, but no folder names from your PC.
 
 ## Mod Pack tab
 
@@ -823,6 +943,8 @@ A mod pack is a small zip of only your changed files, to share.
   it skips and why (**Details**), and refuses a pack that fits nothing.
 - **A pack also carries** your staged Default Settings, high-score
   defaults, image and scene names, music modes and random clips.
+- **Your modes come along** on every maker that has a Modes tab. If you
+  already have a different mode of the same name, the app asks which to keep.
 - **Files swapped on the Partitions tab** can't be applied by an import.
   Import puts them in the project's `card_files/` folder, ready for one
   right-click **Replace** there.
@@ -845,6 +967,12 @@ firmware, the other model, or several) and a folder to build into, then
 press **Port + build**: each card is extracted, your mods are transferred
 onto it and it is built, in one click. The log names everything skipped.
 
+It works for every maker with a Mod Pack tab. A file with a name of its own
+keeps your replacement even when the maker changed the original, and the
+log says so. A sound or picture that only has a number goes by its content,
+so it never lands on a different sound. Modes move when the app knows the
+new version; otherwise they stay in the old project and the log says so.
+
 **What's new in this version?** extracts the card (once: Port + build
 reuses that extract) and lists the videos, sounds, pictures and on-screen
 text the new version adds, changes and drops against your project's
@@ -853,7 +981,7 @@ which of your replaced slots the new version changed or dropped, and
 whether your modes can run on its game program. The full list is saved
 beside the builds as `<card> - what's new.txt`.
 
-### Transfer Mods to New Version (Stern Spike 2)
+### Transfer Mods to New Version
 
 New game code re-lays-out the card, so a pack can't simply be applied.
 This panel (**Advanced**, folded under Port + build) moves your mods from
@@ -899,15 +1027,37 @@ and other file as Added, Modified, Moved or Deleted.
 
 ## Partition Explorer
 
-Browses a card image's ext4 filesystem directly, with no mounting and no
-WSL.
+Shows the partitions and files inside a card image, a disk image or a game
+file, with no mounting and no WSL.
 
 ![The Partition Explorer tab browsing the 6.4 GB game partition of a Godzilla LE card image](../../docs/screenshots/partition-explorer.png)
 
 - **Preview** shows text, images and fonts.
 - **Changed** marks the files the app replaced on that image.
-- **Replace with…** (right-click) swaps any file on the card for one of
+- **Replace with…** (right-click) swaps a file in the image for one of
   your own, at any size. It writes into the image at once, with no undo.
+  It is hidden where files can't be replaced, and the tab says why.
+
+What each maker's tab opens:
+
+| Maker | Files | Replace files |
+| --- | --- | --- |
+| Stern Spike 1, 2 and 3 | card images | yes |
+| Jersey Jack | game ISOs, disk images | no |
+| Pinball Brothers | game ISOs, disk images | in disk images |
+| Spooky | game ISOs and ZIPs, disk images | in disk images |
+| Dutch Pinball | the Alice in Wonderland image, disk images | in disk images without a backup inside |
+| Barrels of Fun | the Bon Jovi update, disk images | in disk images |
+| Chicago Gaming | installer images, saved Cactus Canyon cards | on the card's own partitions, not in the game's |
+
+A Chicago Gaming image holds the game in a second image, `emmc.img`. The tab
+lists its partitions as `emmc.img p1` and `p2` and opens on the game's files.
+Change those on the Replace tabs and use **Write**.
+
+A game ISO or ZIP holds a compressed backup of the machine's drive. PAD
+unpacks a partition to a temporary folder before showing it. A big one waits
+for you to press **Unpack**, takes minutes and needs as much free space as the
+button says. The folder is deleted when you open another file or close PAD.
 
 ## Projects, history and the log
 
@@ -923,8 +1073,20 @@ it again restores the whole setup.
   apart in the taskbar.
 - **ⓘ** beside the project folder shows its file counts, sizes and how many
   files are changed.
-- **Change history…** (folder button) opens the project's `.history.log`:
-  every pick, edit, build and revert with its date and time.
+- **Change history…** (folder button) lists the earlier states of the
+  project, with every pick, edit, build and revert between them. **Go back to
+  this point** puts the whole project back the way it was then (sounds,
+  videos, images, text, fonts, scenes, colors, modes and settings). How it is
+  now is kept too, so you can return to it.
+- **When PAD keeps a state:** when you open or close the project, a few
+  minutes after a change, and before a Write, an Extract, a Reset, a Revert
+  all or an import. The copies take at most 5 GB of the project folder. You
+  can change that, or turn it off, at the top of the Change history list.
+- **File locations…** (folder button) lists every file you added to the
+  project and the folder it is in: replacements, random clips, music modes,
+  custom modes and the rest. Double-click one to show it in your file browser.
+  The same window opens for one row from its right-click menu on Replace Video,
+  Replace Audio and Replace Images.
 - **Relink moved files…** (folder button) fixes a project moved to another
   PC or drive. Point it at the folder that holds your files now; nothing
   is copied or written until you press Relink.

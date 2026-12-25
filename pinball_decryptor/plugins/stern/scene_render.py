@@ -892,7 +892,7 @@ def _theme_pending_held(theme, n, bake, paths, identity):
     return out
 
 
-def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
+def pending_pictures(assets_dir, bake=True, paths=True, identity=False, prefix="images/"):
     """The Images tab's picks, as a scene render uses them: ``{picture rel: {"path":
     replacement file or None, "keep": keep its own size, "colour": the chosen-files profile
     baked into it, or None}}``.  A pick not built yet is drawn from its own file, so a
@@ -906,7 +906,8 @@ def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
     that wants only the colours (PAD-524: one look on disk per picture).  *identity*: a
     picture switched on whose profile is No change has it as its colour too, where it is
     otherwise ``None`` (PAD-528: the Scenes list's dots).  A theme's folder
-    (``scene_edit.ThemeDir``, PAD-2256): what that theme shows."""
+    (``scene_edit.ThemeDir``, PAD-2256): what that theme shows.  *prefix*: the folder the
+    pictures are named from ("" for a project of another maker, PAD-2429)."""
     n = getattr(assets_dir, "theme", 1)
     if n > 1:
         return _theme_pending(assets_dir, n, bake, paths, identity)
@@ -929,12 +930,12 @@ def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
         return resolve("images", rel) if resolve is not None else None
     out = {}
     for rel, src in (data.get("image") or {}).items():
-        if not isinstance(rel, str) or not rel.startswith("images/"):
+        if not isinstance(rel, str) or not rel.startswith(prefix):
             continue
         path = src if isinstance(src, str) and os.path.isfile(src) else None
         switch = bool(settings is not None and src
                       and colour_profile.asset_applies(settings, "images", rel))
-        out[rel[len("images/"):]] = {
+        out[rel[len(prefix):]] = {
             "path": path, "keep": rel in keep,
             "colour": prof_of(rel) if switch else None,
             "skip": bool(path and settings is not None and not switch)}
@@ -946,7 +947,7 @@ def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
         try:
             from ...core import staged_originals
             for rel in colour_profile.stock_image_rels(assets_dir, set(data.get("image") or ())):
-                out[rel[len("images/"):]] = {
+                out[rel[len(prefix):]] = {
                     "path": staged_originals.snapshot_path(assets_dir, rel) if paths else None,
                     "keep": False, "colour": prof_of(rel), "skip": False, "stock": True}
         except Exception:
@@ -957,7 +958,7 @@ def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
             for rel in colour_profile.built_image_on(assets_dir):
                 path = (colour_profile.uncorrected_path(assets_dir, rel)
                         or os.path.join(assets_dir, *rel.split("/")))
-                out[rel[len("images/"):]] = {
+                out[rel[len(prefix):]] = {
                     "path": path, "keep": True, "colour": prof_of(rel), "skip": False,
                     "built": True}
         except Exception:
@@ -1442,7 +1443,7 @@ def _corrected_ink(ink_of, prof, inks, key, mul=None):
 def render_tree(assets_dir, man, frame=None, pins=None, hidden=(), fonts=None,
                 background=None, colors=None, text_edits=None, draws=None, cache=None,
                 split=None, pictures=None, sizes=None, inks=None, view=None,
-                as_made=False):
+                as_made=False, apart=None):
     """The scene in manifest *man* (:func:`scene_eval.manifest`) at root *frame* as an RGB
     ``PIL.Image`` - every picture with its own place, scale, tilt and fade, in draw order, from
     the project folder's CURRENT PNGs and glyph slices.  *pins* / *hidden* are
@@ -1467,7 +1468,11 @@ def render_tree(assets_dir, man, frame=None, pins=None, hidden=(), fonts=None,
     switch is off (*pictures*' ``"skip"``), showing its own colours (PAD-325): its share of each pixel is kept apart as
     it is drawn and added back after the rest is viewed, so what covers it still covers it.
     The whole screen overlay still reaches it (*view*'s ``overlay``, PAD-328): the game
-    draws that over everything, the user's own files included."""
+    draws that over everything, the user's own files included.
+
+    *apart*, a list, has every layer put in it by itself instead of the scene being drawn
+    (:func:`render_layers`): ``(node, RGBA picture, x, y)`` for each run of draws of one node,
+    bottom to top.  The backdrop alone is returned then."""
     try:
         import numpy as np
         from PIL import Image
@@ -1502,8 +1507,61 @@ def render_tree(assets_dir, man, frame=None, pins=None, hidden=(), fonts=None,
                              or any(d["kind"] == "text" for d in draws)):
         skips = [np.zeros_like(c) for c in layers]
     skip = skips[0] if skips else None
+
+    def straight(c, s=None):
+        if s is not None:
+            p = flat(c, s).astype(np.float32)
+            a = p[..., 3:4]
+            rgb = np.where(a > 0.5, p[..., :3] * 255.0 / np.maximum(a, 1.0), 0.0)
+            out = np.concatenate([rgb, a], axis=2).clip(0, 255).astype("uint8")
+            return Image.fromarray(out, "RGBA")
+        a = c[..., 3:4]
+        rgb = np.where(a > 1e-6, c[..., :3] / np.maximum(a, 1e-6), 0.0)
+        out = np.concatenate([rgb, a * 255.0], axis=2).clip(0, 255).astype("uint8")
+        if view is not None:
+            out = out.copy()
+            out[..., :3] = view(out[..., :3])
+        return Image.fromarray(out, "RGBA")
+
+    def flat(c, s=None):
+        out = c.copy()
+        out[..., 3] = c[..., 3] * 255.0
+        if s is None:
+            return viewed(out.clip(0, 255).astype("uint8"), view)
+        # the skipped share is kept out of the view and laid back on after
+        own = s.copy()
+        own[..., 3] = s[..., 3] * 255.0
+        rest = np.maximum(out - own, 0.0).clip(0, 255).astype("uint8")
+        seen = viewed(rest, view).astype(np.float32)
+        overlay = getattr(view, "overlay", None)
+        if overlay is not None:
+            own = viewed(own.clip(0, 255).astype("uint8"), overlay).astype(np.float32)
+        return (seen + own).clip(0, 255).astype("uint8")
+
+    def hand_over(node):
+        # one layer is done: out with the part of the canvas it covers, and the canvas is clear
+        # for the next.  What an additive draw adds has no coverage; seen alone it needs some
+        full = np.maximum(canvas[..., 3], canvas[..., :3].max(axis=2) / 255.0)
+        ys = np.flatnonzero((full > 0.002).any(axis=1))
+        if not len(ys):
+            return
+        xs = np.flatnonzero((full > 0.002).any(axis=0))
+        at = (slice(ys[0], ys[-1] + 1), slice(xs[0], xs[-1] + 1))
+        part = canvas[at].copy()
+        part[..., 3] = full[at].clip(0.0, 1.0)
+        apart.append((node, straight(part, skip[at] if skip is not None else None),
+                      int(xs[0]), int(ys[0])))
+        canvas[at] = 0.0
+        if skip is not None:
+            skip[at] = 0.0
+
     by_key = None
+    last = None
     for i, d in enumerate(draws):
+        if apart is not None:
+            if last is not None and d["node"] != last:
+                hand_over(last)
+            last = d["node"]
         if split:
             k = 1 if i in split else (2 if i > min(split) else 0)
             canvas = layers[k]
@@ -1592,22 +1650,10 @@ def render_tree(assets_dir, man, frame=None, pins=None, hidden=(), fonts=None,
                     _composite_skip(skip, got[0], got[1], got[2], d["mul"], d["add"], False,
                                     premultiplied=False)
     spec = background_spec(background)
-
-    def flat(c, s=None):
-        out = c.copy()
-        out[..., 3] = c[..., 3] * 255.0
-        if s is None:
-            return viewed(out.clip(0, 255).astype("uint8"), view)
-        # the skipped share is kept out of the view and laid back on after
-        own = s.copy()
-        own[..., 3] = s[..., 3] * 255.0
-        rest = np.maximum(out - own, 0.0).clip(0, 255).astype("uint8")
-        seen = viewed(rest, view).astype(np.float32)
-        overlay = getattr(view, "overlay", None)
-        if overlay is not None:
-            own = viewed(own.clip(0, 255).astype("uint8"), overlay).astype(np.float32)
-        return (seen + own).clip(0, 255).astype("uint8")
-
+    if apart is not None:
+        if last is not None:
+            hand_over(last)
+        return _over_background(np.zeros((h, w, 4), "uint8"), spec)
     if not split:
         return _over_background(flat(layers[0], skips[0] if skips else None), spec)
     under, sel, over = layers
@@ -1621,22 +1667,19 @@ def render_tree(assets_dir, man, frame=None, pins=None, hidden=(), fonts=None,
     full = stack(over, sel, under)
     full_s = stack(skips[2], skips[1], skips[0]) if skips else None
 
-    def straight(c, s=None):
-        if s is not None:
-            p = flat(c, s).astype(np.float32)
-            a = p[..., 3:4]
-            rgb = np.where(a > 0.5, p[..., :3] * 255.0 / np.maximum(a, 1.0), 0.0)
-            out = np.concatenate([rgb, a], axis=2).clip(0, 255).astype("uint8")
-            return Image.fromarray(out, "RGBA")
-        a = c[..., 3:4]
-        rgb = np.where(a > 1e-6, c[..., :3] / np.maximum(a, 1e-6), 0.0)
-        out = np.concatenate([rgb, a * 255.0], axis=2).clip(0, 255).astype("uint8")
-        if view is not None:
-            out = out.copy()
-            out[..., :3] = view(out[..., :3])
-        return Image.fromarray(out, "RGBA")
-
     sk = skips or (None, None, None)
     return {"full": _over_background(flat(full, full_s), spec),
             "under": _over_background(flat(under, sk[0]), spec),
             "sel": straight(sel, sk[1]), "over": straight(over, sk[2])}
+
+
+def render_layers(assets_dir, man, frame=None, **kw):
+    """Every layer of the scene by itself (PAD-2354), drawn as :func:`render_tree` draws it (the
+    same arguments, *split* apart): ``(backdrop, [(node, picture, (x, y, w, h))])``, bottom to
+    top, each cropped to what it shows; None when it can't be drawn."""
+    from ...core import scene_layers
+    apart = []
+    back = render_tree(assets_dir, man, frame, apart=apart, **kw)
+    if back is None:
+        return None
+    return back, scene_layers.pack(apart, back.size)

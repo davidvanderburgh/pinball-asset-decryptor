@@ -63,11 +63,15 @@ ENTRY_NAME_MAX = 39
 #: card adds it itself; the map shows it and places it (card line ``place <folder path>|<name>``)
 #: Simon (2026-12-15: "expose "coop play" fully for editing - please check that we can duplicate its current functions
 #: and then edit them as needed"): a co-op entry plays one of co-op's games at a style - the runtime's kind numbers
-#: (pad_mode_runtime.c team_kind_name) and styles (0: the chooser asks at ball 1)
+#: (pad_mode_runtime.c team_kind_name) and styles (0: the version the service menu has as its default)
 COOP_GAMES = (("coop", 1, "Co-op"), ("standard", 2, "Enhanced Standard"), ("2v2", 4, "Teams 2 vs 2"),
               ("2v1", 3, "Teams 2 vs 1"), ("3v1", 5, "Teams 3 vs 1"))
-COOP_STYLES = (("ask", 0, "Ask at ball 1"), ("normal", 1, "Normal"), ("characters", 2, "Characters"),
+COOP_STYLES = (("default", 0, "Default version"), ("normal", 1, "Normal"), ("characters", 2, "Characters"),
                ("enhanced", 3, "Enhanced"))
+#: ... and an entry of co-op or a team game that opens its versions as soon as the card has some to pick (``ask``, "Ask at
+#: ball 1" before 2026-12-24): :func:`versions_for_asked` makes it a folder of them; until then it is the default version
+ASK = "ask"
+STYLE_NO = dict([(st, n) for st, n, _l in COOP_STYLES] + [(ASK, 0)])
 #: co-op's own entries on the start menu: shown, or hidden (the practice menu's co-op entries stand in for them)
 COOP_OWN = ("shown", "off")
 #: Simon (2026-12-15: "COOP was implemented before Practice"): a top-level folder's own big word over its name on the
@@ -159,7 +163,10 @@ def rows_fit(text=100):
     room = 768 - 60 * t - 54 * t - (76 * t + 8 * t) - 50 * t
     return max(ROWS_MIN, min(ROWS_MAX, int(room / (44 * t))))
 HOLD_MS = (500, 1000, 1500, 2000, 2500, 3000)
-ACTION_ENTRY = ("play", "none")
+#: Simon (2026-12-24, with Nathan Hestley: "the start button should be reserved for starting games and adding players"):
+#: what Action does on an entry - ``pick`` chooses it (inside a folder; Start then begins it), ``start`` begins it as
+#: Start does. A layout kept before has "play" or "none" here, whether or not its owner ever set it: the default now
+ACTION_ENTRY = ("pick", "start")
 #: Simon (2026-12-14: "enable the modder to be able to choose colours for this in PAD"): the List's colours, the
 #: runtime's names (pad_mode_runtime.c flist_color_names) and defaults, with the page's words
 COLORS = (("panel", "#10141e", "Panel"), ("strip", "#1c2233", "Heading and footer"),
@@ -317,13 +324,15 @@ WORDS = (("group", "PRACTICE", 16), ("back", "BACK", 16),
          # Simon (2026-12-15: helper text per folder): the hint on an entry that plays - none = the game's own line
          ("hint_play", "", 42),
          # Simon (2026-12-23): what a closed folder's line takes turns with, where the folder's text swaps (``alt``)
-         ("alt_open", "PRESS ACTION", 32))
+         ("alt_open", "PRESS ACTION", 32),
+         # Simon (2026-12-24): a folder whose entry Action chose, back on the start menu
+         ("hint_picked", "START TO PLAY / ACTION TO CHANGE", 42))
 WORD_KEYS = tuple(k for k, _w, _n in WORDS)
 #: Simon (2026-12-15: "We also need the helper text ... This also needs to be editable and per folder"): the words a
 #: folder may have of its own (``fword <folder path>|<key>|<text>``); a folder with none uses its parent's, the top the
 #: menu's own (``word``)
 FOLDER_WORD_KEYS = ("hint_open", "hint_play", "hint_hold", "hint_back", "help_entry", "help_folder", "help_hold",
-                    "help_back", "alt_open")
+                    "help_back", "alt_open", "hint_picked")
 #: Simon (2026-12-15: "how would we implement a cycle on any menu - max three phrases", "set a cycle time 1-5
 #: seconds"): an entry's or folder's name line swaps between its name and up to two more phrases, each shown SWAP seconds
 PHRASES_MAX = 2                                     # more phrases after the name
@@ -472,8 +481,8 @@ def clean(tree):
         if kind == "coop":                              # Simon (2026-12-15): the co-op game it plays, at what style
             made["game"] = (node.get("game") if node.get("game") in [g for g, _n, _l in COOP_GAMES] + list(OWN_GAMES)
                             else "coop")
-            made["coop_style"] = (node.get("coop_style") if node.get("coop_style") in [st for st, _n, _l in COOP_STYLES]
-                                  else "normal" if made["game"] in OWN_GAMES else "ask")
+            made["coop_style"] = (node.get("coop_style") if node.get("coop_style") in STYLE_NO
+                                  else "normal" if made["game"] in OWN_GAMES else ASK)
             if made["game"] == "comp":                  # Simon (2026-12-17): COMPETITION has no style to pick
                 made["coop_style"] = "normal"
         if kind == "mode":                              # Simon (2026-12-20): one of the game's modes, anywhere
@@ -498,6 +507,10 @@ def clean(tree):
         # alt text"): off unless the owner switched it on, kept through a change to List and back
         if kind == "folder" and node.get("alt") is True:
             made["alt"] = True
+        # Simon (2026-12-24): what Start plays on the folder while it is closed - ``normal`` or an entry's play_key (none:
+        # the default version of the game it begins with, else a normal game)
+        if kind == "folder" and isinstance(node.get("start"), str) and 0 < len(node["start"]) <= 80:
+            made["start"] = node["start"]
         # Simon (2026-12-14: "the user yes needs to be able to edit these timers"): an entry's lengths in minutes - a
         # placeholder's (a timed free practice), Flipper Techniques' own (in place of PAD's 10, 5, 1), and per game mode
         # Simon (2026-12-20: "we must always have the option to add a timer if possible"): an entry that plays a game
@@ -811,6 +824,7 @@ def _takeover_tree(project, raw):
     folders, the game's entries the owner hid in Not used. A List whose folders were all in one PRACTICE step keeps
     that step, a folder of them."""
     raw = raw if isinstance(raw, dict) else {}
+    raw = dict(raw, **{k: versions_for_asked(project, raw[k]) for k in ("tree",) if isinstance(raw.get(k), list)})
     o = clean_options(raw)
     kept = isinstance(raw.get("tree"), list)
     practice = _practice_on(project)
@@ -963,7 +977,7 @@ def _docked(project, tree, unused, raw=None):
     # Simon (2026-12-23: "All settings even when off must be available"): by game and style; one that asks for the style
     # is there when its game is, at any style
     games = {(n.get("game", "coop"), st) for n in everything if n["kind"] == "coop"
-             for st in (n.get("coop_style", "ask"), "ask")}
+             for st in (style_of(n), "default")}
     opts = clean_options(raw)
     out = []
 
@@ -975,7 +989,7 @@ def _docked(project, tree, unused, raw=None):
                 n = dict(n, items=missing(n["items"]))
                 if n["items"]:
                     kept.append(n)
-            elif n["kind"] != "coop" or (n.get("game", "coop"), n.get("coop_style", "ask")) not in games:
+            elif n["kind"] != "coop" or (n.get("game", "coop"), style_of(n)) not in games:
                 kept.append(n)
         return kept
 
@@ -992,7 +1006,7 @@ def _docked(project, tree, unused, raw=None):
         out += [{"name": _minutes_words(m), "kind": "time", "minutes": m, "items": []} for m in (10, 5, 1) if m not in timed]
     coop = coop_today(project, opts, every=True)
     if coop:                                            # Simon (2026-12-23): Enhanced Standard was only in a box's drop-down
-        coop.append(_coop_entry("ENHANCED STANDARD", "standard", "ask"))
+        coop.append(_coop_entry("ENHANCED STANDARD", "standard", "default"))
     out += missing(coop)
     battle = battle_entry(project)
     if battle:                                          # (switched on, the battle goes on the map: shown_tree)
@@ -1007,6 +1021,22 @@ def _docked(project, tree, unused, raw=None):
     return out
 
 
+def modes_home(tree):
+    """PAD-2420 (DoomWalrus666: "Why is there a start menu setting for practice mode AND game modes? They have the same
+    selections"): ``(path, node)`` of the folder a game mode with no place yet joins - the top level's :data:`MODES_HOME`,
+    else the folder of the owner's that holds the most of the game's modes (the first of equals) - or None when no
+    folder holds any, so a map whose modes live in PRACTICE MODE never grows a second folder of them."""
+    for n in tree or ():
+        if n.get("kind") == "folder" and n.get("name") == MODES_HOME:
+            return "", n
+    best, most = None, 0
+    for path, n in _walk(tree or []):
+        held = sum(1 for k in n.get("items") or () if k.get("kind") == "mode") if n.get("kind") == "folder" else 0
+        if held > most:
+            best, most = (path, n), held
+    return best
+
+
 def _flipper_on(project):
     try:
         from . import flipper_techniques as FT
@@ -1019,8 +1049,9 @@ def expand(project, tree, unused, modes=None, flipper=None, practice=None):
     """Simon (2026-12-20: "no folder is special"): ``(tree, unused)`` with every folder PAD used to fill whole (kind
     ``modes`` / ``flipper``) turned into an ordinary folder of ``mode`` / ``time`` entries - the owner's names, help,
     times and Not used for them carried over - and each of the game's modes (*modes*: :func:`game_modes`) that is
-    nowhere yet, and Flipper Techniques' lengths when it is on (*flipper*) and none is anywhere, in a folder of their
-    own at the end of the top level (the folder of that name there, when there is one). Simon (2026-12-22: "unused
+    nowhere yet in the folder that holds the others (:func:`modes_home`), else in a GAME MODES folder at the end of the
+    top level; Flipper Techniques' lengths, when it is on (*flipper*) and none is anywhere, in a folder of their own
+    there (the folder of that name, when there is one). Simon (2026-12-22: "unused
     settings should be docked"): while Practice Mode is off (*practice*) neither is on the card, so what is nowhere stays
     off the map (:func:`_docked` lists it in Not used) and goes on it by itself once Practice Mode is on."""
     practice = _practice_on(project) if practice is None else bool(practice)
@@ -1051,7 +1082,7 @@ def expand(project, tree, unused, modes=None, flipper=None, practice=None):
 
     def folder_of(f, items):
         out = {"name": f["name"], "kind": "folder", "items": items}
-        for k in ("words", "style", "phrases", "phrase_secs", "alt"):
+        for k in ("words", "style", "phrases", "phrase_secs", "alt", "start"):
             if f.get(k):
                 out[k] = f[k]
         return out
@@ -1082,11 +1113,11 @@ def expand(project, tree, unused, modes=None, flipper=None, practice=None):
     have = {n.get("orig") for _p, n in everything if n["kind"] == "mode"}
     missing = [o for o in modes if o not in have]
     if missing and practice:
-        home = [n for n in tree if n["kind"] == "folder" and n["name"] == MODES_HOME]
+        home = modes_home(tree)
         if not home:
-            home = [{"name": MODES_HOME, "kind": "folder", "items": []}]
-            tree.append(home[0])
-        home[0]["items"].extend({"name": o, "kind": "mode", "orig": o, "items": []} for o in missing)
+            home = ("", {"name": MODES_HOME, "kind": "folder", "items": []})
+            tree.append(home[1])
+        home[1]["items"].extend({"name": o, "kind": "mode", "orig": o, "items": []} for o in missing)
     if flipper and practice and not any(n["kind"] == "time" for _p, n in everything):
         home = [n for n in tree if n["kind"] == "folder" and n["name"] == FLIPPER_HOME]
         if not home:
@@ -1130,8 +1161,8 @@ def example_tree(project):
                         alt=True))
         out.append(_n(FLIPPER_HOME, "folder", [{"name": _minutes_words(m), "kind": "time", "minutes": m, "items": []}
                                                for m in (10, 5, 1)]))
-    if coop_today(project, o, every=True):
-        out.append(_coop_entry("CO-OP PLAY", "coop", "ask"))
+    if coop_today(project, o, every=True):              # Simon (2026-12-24): Start plays its default, Action its versions
+        out += versions_for_asked(project, [_coop_entry("CO-OP PLAY", "coop", ASK)], every=True)
     for _p, n in _walk(out):
         n.pop("from", None)
     return _styled(clean(out), o["style"])
@@ -1141,7 +1172,7 @@ def _same_entry(node):
     """What an entry plays, to find it in Not used (:func:`save_example`); None for a folder or a blank entry."""
     kind = node["kind"]
     if kind == "coop":
-        return kind, node.get("game", "coop"), node.get("coop_style", "ask")
+        return kind, node.get("game", "coop"), style_of(node)
     if kind == "time":
         return kind, node.get("minutes")
     return (kind, node.get("orig") or node["name"]) if kind in ("mode", "pmode") else None
@@ -1309,7 +1340,7 @@ def clean_options(raw):
     if out["top_style"] == "step" and out["hold"] == "none":
         out["hold"] = "both"                            # no BACK step and no hold: no way back
     if out["hold"] == "action":                         # Simon (2026-12-19): Action held goes back, so a quick press
-        out["action"] = "none"                          # can't play an entry - only Start plays then
+        out["action"] = "pick"                          # can't play an entry - only Start plays then
     return out
 
 
@@ -1486,7 +1517,7 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
                   "list_ends ", "list_top ", "help ", "back_hold ", "back_ms ", "action_entry ", "color ",
                   "list_width ", "list_rows ", "list_text ", "list_dim ", "list_see ", "list_timer ", "remind ", "holdbar ", "holdbar_attract ", "holdbar_menu ", "barpos ", "bar_track ", "helppos ", "listpos ", "phrase ", "fword ", "swap_ms ", "coopgame ",
                   "coop_own ", "fcaption ", "coophint ", "own_order ", "own_hide ", "ownword ", "sname ", "sorder ", "shorder ",
-                  "ours_pos ", "takeover", "compflag ", "coopname ", "fstyle ", "falt ", "word ", "unplace ", "etime ")
+                  "ours_pos ", "takeover", "compflag ", "coopname ", "fstyle ", "falt ", "fstart ", "word ", "unplace ", "etime ")
     head = [ln for ln in lines if not ln.startswith(tree_words)]
     modes = [ln for ln in lines if ln.startswith(("mode ", "mode\t"))]
     times = [ln for ln in lines if ln.startswith("ftq_time ")]
@@ -1518,8 +1549,8 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
         out.append("back_hold %s" % opts["hold"])
     if opts["hold_ms"] != 1000:
         out.append("back_ms %d" % opts["hold_ms"])
-    if opts["action"] == "none":
-        out.append("action_entry none")
+    if opts["action"] == "pick":
+        out.append("action_entry pick")
     if opts["width"] != WIDTH_DEFAULT:
         out.append("list_width %d" % opts["width"])
     if opts["rows"] != LIST_ROWS:
@@ -1557,6 +1588,11 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
     for p, n in _walk(tree):                            # Simon (2026-12-23): the Step folders whose text swaps
         if n.get("alt") and n.get("style") != "list" and len(_path(p, n)) <= PATH_MAX:
             out.append("falt %s" % _path(p, n))
+    for p, n in _walk(tree):                            # Simon (2026-12-24): what Start plays on a closed folder
+        if n.get("start") and len(_path(p, n)) <= PATH_MAX:
+            to = "" if n["start"] == "normal" else start_path(p, n)
+            if to is not None:
+                out.append("fstart %s|%s" % (_path(p, n), to))
     for path, node in _walk(tree):                      # Simon (2026-12-15): each folder's own helper text
         for k, w in (node.get("words") or {}).items():
             if len(_path(path, node)) <= PATH_MAX:
@@ -1588,7 +1624,7 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
             continue
         if kind == "coop":                              # Simon (2026-12-15): a co-op entry (2026-12-17: the top too)
             out.append("coopgame %s|%s|%d|%d" % (path, node["name"], game_kind_no(node["game"]),
-                                                  dict((st, n) for st, n, _l in COOP_STYLES)[node["coop_style"]]))
+                                                  STYLE_NO[node["coop_style"]]))
             entries += max(1, len(node.get("times") or []))
         elif kind == "pmode":                           # Simon (2026-12-18): a mode's own challenge, where the map put it
             key = (keys or {}).get(node["orig"], node["orig"])
@@ -1622,8 +1658,10 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
             entries += 1
     gone = {n.get("orig") for _p, n in _walk(clean(unused or [])) if n["kind"] == "mode"}
     rest = [ln for o, ln in by_mode.items() if o not in gone]
-    if rest:                                            # the game's modes the map has no place for: GAME MODES, last
-        out.append("modes_folder %s" % MODES_HOME)
+    if rest:                                            # the game's modes the map has no place for: beside the others
+        home = modes_home(tree)                         # (PAD-2420), else in GAME MODES, last
+        home = _path(*home) if home else MODES_HOME
+        out.append("modes_folder %s" % (home if len(home) <= PATH_MAX else MODES_HOME))
         out += rest
         entries += len(rest)
     for path, node in _walk(clean(unused or [])):      # Simon (2026-12-20): a mode's own challenge in Not used
@@ -1737,6 +1775,85 @@ def coop_entries(project, opts=None):
             out.append({"key": key, "pad": pad, "name": names.get(key, pad), "group": group, "hidden": not on})
     return out
 
+def style_of(node):
+    """The version an entry plays (``default`` for :data:`ASK`)."""
+    st = node.get("coop_style") or ASK
+    return "default" if st == ASK else st
+
+
+def play_key(node):
+    """What the entry *node* plays, as a folder's ``start`` names it ("" for a folder, a blank entry, or one whose timer
+    opens lengths of its own). It stays the same when the entry is renamed or moved inside the folder."""
+    if node.get("times"):
+        return ""
+    if node["kind"] == "coop":
+        return "coop:%s:%s" % (node.get("game", "coop"), style_of(node))
+    if node["kind"] == "time":
+        return "time:%d" % node.get("minutes", 0)
+    return "%s:%s" % (node["kind"], node.get("orig") or node["name"]) if node["kind"] in ("mode", "pmode") else ""
+
+
+def start_path(path, folder):
+    """The full path of the entry the *folder* at *path* starts (its ``start``), as the machine names it; None when it
+    is not in the folder any more (the folder's own default then)."""
+    for p, n in _walk(folder["items"], _path(path, folder)):
+        if play_key(n) == folder.get("start"):
+            return _path(p, n)
+    return None
+
+
+def versions_for_asked(project, tree, every=False):
+    """Simon (2026-12-24: "What should NEVER happen is that this appears"): *tree* with each co-op or team entry that let
+    co-op ask for the version at ball 1 (``ask``) as a folder of its versions, under the same name - Start plays the
+    default one, Action opens them. With no versions to pick (yet), or a timer on it, it stays an entry that plays the
+    default version."""
+    try:
+        from . import coop_play as CP
+        chooser = bool(project) and _picks(CP, project)
+        mask = CP.load_grid(project) if chooser else 0
+    except Exception:                                   # noqa: BLE001 - co-op unreadable: no versions
+        chooser, mask = False, 0
+    word = {"coop": "CO-OP", "2v2": "2 VS 2", "2v1": "2 VS 1", "3v1": "3 VS 1"}
+    out = []
+    for n in tree or ():
+        if isinstance(n, dict) and isinstance(n.get("items"), list) and n["items"]:
+            n = dict(n, items=versions_for_asked(project, n["items"], every))
+        if isinstance(n, dict) and n.get("kind") == "coop" and (
+                n.get("coop_style") == "ask" or not n.get("coop_style") and n.get("game", "coop") not in OWN_GAMES):
+            game = n.get("game", "coop")
+            n = dict(n, coop_style="normal" if game == "comp" else ASK)
+            if chooser and game in word and not n.get("times"):
+                group = "coop" if game == "coop" else "teams"
+                sts = [st for st in CP.STYLES_DEFAULT if every or mask & CP.grid_bit(group, st)]
+                if len(sts) > 1:
+                    f = _n(n.get("name"), "folder", [_coop_entry("%s %s" % (word[game], st.upper()), game, st,
+                                                                 [COOP_STYLE_WORDS[st]]) for st in sts])
+                    f.update({k: n[k] for k in ("help", "phrases", "phrase_secs") if n.get(k)})
+                    n = f
+        out.append(n)
+    return out
+
+
+def default_version(project):
+    """The version the service menu has as co-op's default on a new card (its DEFAULT STYLE row's starting value, else
+    the Co-op page's), for the page's preview: ``normal`` / ``characters`` / ``enhanced``."""
+    names = [st for st, n, _l in COOP_STYLES if n]
+    try:
+        from . import coop_play as CP
+        from . import menu_settings as MS
+        from . import service_menu as SM
+        if not project or not _picks(CP, project):
+            return "normal"
+        if MS.ALT_STYLE in SM.on_keys(project):
+            v = (SM.load(project).get("values") or {}).get(MS.ALT_STYLE)
+            if isinstance(v, int) and 1 <= v <= len(names):
+                return names[v - 1]
+        st = CP.load_style(project)
+        return st if st in names else "normal"
+    except Exception:                                   # noqa: BLE001 - unreadable: as the game is
+        return "normal"
+
+
 def _coop_entry(name, game, style, phrases=()):
     node = _n(name, "coop")
     node["game"], node["coop_style"] = game, style
@@ -1816,16 +1933,25 @@ def coop_today(project, opts=None, every=False):
             node["help"] = hl
         return node
 
+    def lone(folder):
+        """2026-12-24 (emulator: Action had to be pressed twice): a folder of one game asks nothing - it opened on its own
+        name again, and Start on it began a plain game. It is the game itself, under the folder's name."""
+        if every or len(folder["items"]) != 1 or folder["items"][0]["kind"] != "coop":
+            return folder
+        node = dict(folder["items"][0], name=folder["name"])
+        node.update({k: folder[k] for k in ("help", "phrases", "phrase_secs") if folder.get(k)})
+        return node
+
     out = []
     if not chooser:                                     # no characters: one entry a game, no style step
         if styles("coop"):
             out.append(_n(named("coop", "CO-OP PLAY"), "folder",
-                          [worded(_coop_entry(named("coop", "CO-OP PLAY"), "coop", "ask"), "coop/1", "coop")]))
+                          [worded(_coop_entry(named("coop", "CO-OP PLAY"), "coop", ASK), "coop/1", "coop")]))
         if styles("teams"):
             out.append(_n(named("teams", "TEAM PLAY"), "folder",
-                          [worded(_coop_entry(named(g, "TEAM PLAY " + w), g, "ask", [COOP_SHAPE_WORDS[g]]),
+                          [worded(_coop_entry(named(g, "TEAM PLAY " + w), g, ASK, [COOP_SHAPE_WORDS[g]]),
                                   "coop/%d" % COOP_ENTRY_KIND[g], g) for g, w in shapes]))
-        return _captioned(out)
+        return _captioned([lone(f) for f in out])
     if styles("coop"):
         out.append(worded(_n(named("coop", "CO-OP PLAY"), "folder",
                              [worded(_coop_entry("CO-OP " + st.upper(), "coop", st, [COOP_STYLE_WORDS[st]]),
@@ -1836,10 +1962,10 @@ def coop_today(project, opts=None, every=False):
             folder = _n("TEAMS " + w, "folder", [worded(_coop_entry(w + " " + st.upper(), g, st, [COOP_STYLE_WORDS[st]]),
                                                         "style/%s/%s" % (w, st.upper())) for st in styles("teams")])
             folder["phrases"], folder["phrase_secs"] = [COOP_SHAPE_WORDS[g]], [2, 2]
-            teams.append(worded(folder, "shape/" + w))
+            teams.append(lone(worded(folder, "shape/" + w)))
         out.append(worded(_n(named("teams", "TEAM PLAY"), "folder", teams), "coop/%d" % COOP_ENTRY_KIND["teams"],
                           "teams"))
-    return _captioned(out)
+    return _captioned([lone(f) for f in out])
 
 
 def own_folders(project, opts=None):
@@ -2052,6 +2178,8 @@ def styles_off(project):
 def _captioned(folders):
     """Co-op's folders lettered as co-op's own entries are: CO-OP or TEAMS big over the name."""
     for f in folders:
+        if f["kind"] != "folder":                       # (an entry: its name is the big line)
+            continue
         f["caption"] = "CO-OP" if f["name"] == "CO-OP PLAY" else "TEAMS"
     return folders
 
@@ -2099,8 +2227,11 @@ def list_help(opts=None):
     hold = {"both": "   HOLD BOTH FLIPPERS: BACK", "left": "   HOLD LEFT FLIPPER: BACK",
             "right": "   HOLD RIGHT FLIPPER: BACK", "action": "   HOLD ACTION: BACK", "none": ""}[o["hold"]]
     pad = {k: w for k, w, _n in WORDS}
-    return {kind: o["words"].get("help_" + kind) or pad["help_" + kind] + hold
-            for kind in ("entry", "folder", "hold", "back")}
+    out = {kind: o["words"].get("help_" + kind) or pad["help_" + kind] + hold
+           for kind in ("entry", "folder", "hold", "back")}
+    # an entry inside a folder, where Action chooses it (the owner's own words still win)
+    out["choose"] = o["words"].get("help_entry") or "FLIPPERS: UP / DOWN   ACTION: SELECT   START: PLAY" + hold
+    return out
 
 
 def svc_rows():
@@ -2131,6 +2262,7 @@ def screen(project=None, opts=None):
     more = dict(takeover=True, battle=battle_entry(project),   # Simon (2026-12-22): what Not used says of each
                 topper_game="chal%d" % names.index(gated) if gated and gated in names else "", coop_on=coop_on, hint_room=HINT_ROOM, coop_games=games, coop_own="off",
                 coop_styles=[[st, label] for st, _n, label in COOP_STYLES],
+                default_version=default_version(project),
                 coop_today=[], own_game=[], own_hidden=[], own_branches={}, own_folders={}, ours_pos=None, own_all=[],
                 chal_hide=[], chal_names={}, styles_off=[], top_style=o["top_style"], svc_rows=svc_rows())
     return dict(SPIKE2_SCREEN, own=[], coop=[], coop_entries=[], **more, help=list_help(o), rows=o["rows"],

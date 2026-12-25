@@ -497,6 +497,7 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
     PAD-863: *kept*, a list, collects the clips an earlier build already converted instead of a
     log line for each (the caller says how many once)."""
     from ...core import staged_changes, staged_originals
+    from ...core import video_sizes as VZ
     from ...core import video_slots as VS
     from ...core.video import detect_video_info
     log = log or (lambda *a, **k: None)
@@ -545,9 +546,14 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
                                   size=os.path.getsize(pristine), probed=True)
             if seconds:
                 target = VS._with_length(target, seconds)
-            want = _sharpen(project, ticked, rel, src, target, noconv, log)
+            # PAD-2421: as-is never puts on a clip too big for the machine
+            # parity: Spike 2 only (its clips are H.264); Spike 3's Pi 4 plays bigger clips
+            copy = noconv and not (
+                (info.vcodec or "").lower() == "h264" and not VZ.keeps_own((side.get(VZ.KEEP_KEY) or {}).get(rel))
+                and VZ.bigger(VZ._probe(src), (info.width, info.height)))
+            want = _sharpen(project, ticked, rel, src, target, copy, log)
             recipe = VS.StagedCache.recipe(target, src, pristine, trim=trim, length=seconds or 0,
-                                           noconv=noconv, rate=round(rate or 0), best=best,
+                                           noconv=copy, rate=round(rate or 0), best=best,
                                            colour=colour.key() if colour is not None else "",
                                            **fill,
                                            **({"sharpen": want.rev} if want else {}))
@@ -561,7 +567,7 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
                 made.append(out)
                 continue
             ok, detail = VS.stage_replacement(
-                target, src, trim_to_length=trim, no_conversion=noconv, cancel_cb=cancel,
+                target, src, trim_to_length=trim, no_conversion=copy, cancel_cb=cancel,
                 match_bitrate=rate, best_quality=best, **fill, **({"sharpen": want} if want else {}),
                 **({"colour": colour} if colour is not None else {}))
             if not ok:

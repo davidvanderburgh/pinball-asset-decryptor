@@ -1,4 +1,4 @@
-"""PAD-2136: the owner's photos, clips and text cards in the attract mode of a JJP, Spooky or Pinball Brothers game.
+"""PAD-2136: the owner's photos, clips and text cards in the attract mode of every maker's games but Stern's.
 
 Stern's attract items (:mod:`...plugins.stern.attract_items`) sit between the game's own attract screens, read off its
 program. These makers' runtimes see no such screens: they put a round of the owner's items up, full screen, every
@@ -9,7 +9,7 @@ carries them as it carries a mode's own pictures:
     attract_item = <picture or clip of the folder> [seconds]
     attract_item = text [seconds] <line>|<line>
     attract_every = <seconds between rounds>
-    attract_champions = off          (JJP: the modes' challenge score tables stay out of attract)
+    attract_champions = off          (the modes' challenge score tables stay out of attract)
 
 The grammar and the limits are the checker's (tools/jjp_emu/mkjjpmodes.py parse_attract_item); every runtime reads
 the same lines (tools/jjp_emu/MODES.md "Your photos, clips and text cards in attract").
@@ -33,7 +33,7 @@ _FFMPEG = {
 
 
 def maker(mfr):
-    """The custom modes module of *mfr*'s maker (JJP, Spooky or Pinball Brothers), or None."""
+    """The custom modes module of *mfr*'s maker when its games show attract items, or None."""
     caps = getattr(mfr, "capabilities", None)
     if caps is None:
         return None
@@ -46,6 +46,10 @@ def maker(mfr):
     if getattr(caps, "pb_modes", False):
         from ..pb import custom_modes as CM
         return CM
+    for key in ("bof", "ap", "dp"):                     # PAD-2358
+        if getattr(caps, key + "_modes", False):
+            from .. import mode_extras
+            return mode_extras.module(key)
     return None
 
 
@@ -53,7 +57,7 @@ def is_jjp(CM):
     return CM.__name__.endswith(".jjp.custom_modes")
 
 
-def _mj(CM):
+def grammar(CM):
     """tools/jjp_emu/mkjjpmodes.py: the grammar every maker's checker shares."""
     if is_jjp(CM):
         return CM.mk()
@@ -74,7 +78,7 @@ def exts(CM, label):
     if hasattr(ck, "attract_exts"):
         got = ck.attract_exts(CM.load_port(label) or {})
         return {k: tuple(v) for k, v in got.items()}
-    m = _mj(CM).MEDIA_EXTS
+    m = grammar(CM).MEDIA_EXTS
     return {"picture_file": tuple(m["picture_file"]), "video_file": tuple(m["video_file"])}
 
 
@@ -89,8 +93,14 @@ def why_not(CM, label):
     return ck._not_here("attract_item", port, "x") or "This game's runtime cannot show attract items."
 
 
+def has_champions(CM, label):
+    """The title's runtime keeps score tables of the modes' challenge games (PAD-2367), so they can stay out of attract."""
+    ck = _checker(CM)
+    return not hasattr(ck, "keys_not_here") or "attract_champions" not in ck.keys_not_here(CM.load_port(label) or {})
+
+
 def limits(CM):
-    mj = _mj(CM)
+    mj = grammar(CM)
     return {"max": mj.ATTRACT_MAX_ITEMS, "lines": mj.ATTRACT_TEXT_LINES, "chars": mj.ATTRACT_LINE_CHARS,
             "seconds_max": mj.ATTRACT_MAX_SECONDS, "every_min": mj.ATTRACT_EVERY[0], "every_max": mj.ATTRACT_EVERY[1],
             "every": mj.ATTRACT_EVERY[2], "picture_seconds": mj.ATTRACT_PICTURE_SECONDS}
@@ -99,7 +109,7 @@ def limits(CM):
 def read(CM, label):
     """The title's items, as the page shows them: ``{items: [{kind, file, seconds, text, line, problem, missing}],
     every, champions}``."""
-    mj = _mj(CM)
+    mj = grammar(CM)
     t = CM.read_title(label)
     d = CM.title_dir(label)
     ex = exts(CM, label)
@@ -136,15 +146,15 @@ def item_line(it):
 
 
 def write(CM, label, items, every=None, champions=None):
-    """Save the items (in order), the time between rounds and (JJP) the champions switch into title.cfg."""
-    mj = _mj(CM)
+    """Save the items (in order), the time between rounds and the champions switch into title.cfg."""
+    mj = grammar(CM)
     t = CM.read_title(label)
     t["attract_item"] = "\n".join(it["line"] if it.get("problem") else item_line(it) for it in items)
     if every is not None:
         every = max(mj.ATTRACT_EVERY[0], min(mj.ATTRACT_EVERY[1], int(every)))
         t["attract_every"] = "" if every == mj.ATTRACT_EVERY[2] else str(every)
     if champions is not None:
-        t["attract_champions"] = "" if champions or not is_jjp(CM) else "off"
+        t["attract_champions"] = "" if champions or not has_champions(CM, label) else "off"
     for k in ("attract_item", "attract_every", "attract_champions"):
         if not t.get(k):
             t.pop(k, None)
@@ -193,6 +203,15 @@ def bring_in(CM, label, path, ffmpeg=None):
         with Image.open(path) as im:
             im = im.convert("RGBA" if name.endswith(".png") else "RGB")
             im.save(os.path.join(d, name))
+    elif "cdmd" in ok:                                  # Dutch Pinball's own format (PAD-2358)
+        from ..dp import cdmd
+        name = _free_name(d, stem, "cdmd")
+        out = os.path.join(d, name)
+        why = cdmd.attract_clip(path, out)
+        if why:
+            if os.path.exists(out):
+                os.remove(out)
+            return None, "Could not use %s: %s." % (os.path.basename(path), why.rstrip("."))
     else:
         target = next((x for x in ok if x in _FFMPEG), None)
         if target is None:

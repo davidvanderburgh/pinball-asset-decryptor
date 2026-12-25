@@ -234,16 +234,30 @@ class TranscribePipeline(BasePipeline):
     extract -> write round trip still works: the Write pipeline's
     ``_diff_assets`` uses prefix-matching to map renamed files back
     to their original inner-ext4 path (see [[option_a_rename_aware_write]]).
+
+    PAD-2360: with *comment_after* no file is renamed.  A maker whose Write
+    finds each sound by the game's own file name gets the words in the
+    sound's comment instead, as Auto-name music does there (PAD-2126).  That
+    mode reads ``.ogg`` too and looks only where the Audio tab does:
+    *sound_dirs* and *sound_exts* are the plugin's ``audio_slot_dirs`` and
+    ``audio_slot_exts``.
     """
 
     def __init__(self, assets_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
                  model_size="tiny.en", rename_after=False,
-                 music_min_seconds=DEFAULT_MUSIC_MIN_SECONDS):
+                 music_min_seconds=DEFAULT_MUSIC_MIN_SECONDS,
+                 comment_after=False, sound_dirs=None, sound_exts=None, sounds=None):
+        """*sounds*: listen to these files (paths below *assets_dir*, any kind the listener opens) instead of every
+        unnamed .wav (PAD-2402)."""
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.assets_dir = assets_dir
+        self.sounds = None if sounds is None else list(sounds)
         self.model_size = model_size
         self.rename_after = rename_after
+        self.comment_after = bool(comment_after) and not rename_after
+        self.sound_dirs = sound_dirs
+        self.sound_exts = sound_exts
         self.music_min_seconds = float(music_min_seconds)
 
     def _run(self):
@@ -271,7 +285,14 @@ class TranscribePipeline(BasePipeline):
             from . import name_memory
             name_memory.apply_saved_names(self.assets_dir, self._log)
 
-        wavs = _find_wavs(self.assets_dir)
+        if self.comment_after:
+            wavs = self._find_uncommented()
+            if wavs is None:
+                return
+        elif self.sounds is not None:
+            wavs = [os.path.join(self.assets_dir, *rel.split("/")) for rel in self.sounds]
+        else:
+            wavs = _find_wavs(self.assets_dir)
         if not wavs and _has_named_wavs(self.assets_dir):
             # Auto-name now over a folder that is named already (PAD-460)
             self._log("  Every sound here already has a name.", "info")
@@ -283,7 +304,9 @@ class TranscribePipeline(BasePipeline):
             raise PipelineError("Transcribe",
                 f"No .wav files under {self.assets_dir}.\n"
                 f"Run the Extract tab first.")
-        self._log(f"  Found {len(wavs)} WAV file(s) to scan.", "info")
+        self._log(f"  Found {len(wavs)} "
+                  f"{'sound' if self.comment_after else 'WAV'} file(s) to scan.",
+                  "info")
         self._check_cancel()
 
         result = None
@@ -318,6 +341,9 @@ class TranscribePipeline(BasePipeline):
         non_speech_count = counts["non"]
         music_count = counts["music"]
         error_count = counts["error"]
+        if self.comment_after:
+            self._finish_comments(rows, counts)
+            return
 
         # Optional Phase 3: rename speech files using their transcripts
         # so the file explorer view shows the spoken text inline.
@@ -430,6 +456,123 @@ class TranscribePipeline(BasePipeline):
             f"Each row pairs a WAV (folder / file / play seconds) with its "
             f"detected English text (or 'music'). Open in Excel / a CSV "
             f"viewer and search for the callout you want to mod.")
+
+    # ------------------------------------------------------------------
+    # PAD-2360: the words as comments, every file keeping its own name
+    # ------------------------------------------------------------------
+    def _callouts(self):
+        """The project's callouts.csv, a new one when there is none."""
+        path = os.path.join(self.assets_dir, CALLOUTS_CSV)
+        try:
+            return (CalloutsFile(path) if os.path.isfile(path)
+                    else CalloutsFile.empty(path))
+        except (OSError, ValueError, csv.Error) as e:
+            raise PipelineError("Transcribe",
+                f"Couldn't read {path}: {e}\n"
+                f"Fix it or move it out of the project folder, then press "
+                f"Auto-name now.")
+
+    def _find_uncommented(self):
+        """The sounds callouts.csv has no words for yet, or None when that is
+        none of them (the run is over then).  Read before the listening
+        starts, so a CSV that can't be read stops the run here and not after
+        an hour of it."""
+        from .audio_slots import scan_audio_slots
+        slots = scan_audio_slots(self.assets_dir, roots=self.sound_dirs,
+                                 exts=self.sound_exts, probe=False)
+        if not slots:
+            raise PipelineError("Transcribe",
+                f"No sounds found under {self.assets_dir}.\n"
+                f"Run the Extract tab first.")
+        callouts = self._callouts()
+        have = {_row_rel(callouts, r).lower() for r in callouts.rows
+                if callouts.get(r, "text")}
+        left = [s.abs_path for s in slots if s.rel_path.lower() not in have]
+        if len(left) < len(slots):
+            self._log(f"  Skipping {len(slots) - len(left)} sound(s) that "
+                      f"already have their words in {CALLOUTS_CSV}.", "info")
+        if not left:
+            self._done(True,
+                "Every sound in this folder already has its words, so there "
+                "was nothing left to transcribe.")
+            return None
+        return left
+
+    def _finish_comments(self, rows, counts):
+        """Write what was heard and end the run."""
+        self._set_phase(2)
+        self._log(f"Writing {CALLOUTS_CSV}...", "info")
+        noted, long_ones = self._write_comments(rows)
+        extra = ""
+        if long_ones:
+            extra += (f"\n{long_ones} long clip(s) with words, mostly songs, "
+                      f"have them in {CALLOUTS_CSV} only.")
+        if counts["error"]:
+            extra += (
+                f"\n\n{counts['error']} sample(s) could not be transcribed and "
+                f"are marked 'error' in the CSV. Almost always this is "
+                f"memory: close other heavy programs and press Auto-name now "
+                f"on the Extract tab to do the rest. A lower Voice "
+                f"recognition quality there also needs less.")
+        self._log(f"  Put the words on {noted} sound(s) as their comment.",
+                  "success" if noted else "info")
+        self._log("Done.", "success")
+        music = (f" Tagged {counts['music']} long clip(s) as music."
+                 if counts["music"] else "")
+        self._done(True,
+            f"Transcribed {counts['speech']} speech sample(s); "
+            f"skipped {counts['non']} non-speech sample(s).{music}\n"
+            f"Put the words on {noted} sound(s) as their comment on the Audio "
+            f"tab. No file was renamed.{extra}\n\n"
+            f"Output: {os.path.join(self.assets_dir, CALLOUTS_CSV)}")
+
+    def _write_comments(self, rows):
+        """Put *rows* in callouts.csv: the words as the sound's text, and as
+        its comment unless it has one.  The CSV keeps its other rows, columns
+        and format.  Returns ``(comments written, long clips left without)``.
+
+        A clip of music length gets no comment: those words are a song's
+        lyrics as often as not, and Auto-name music leaves a sound that has a
+        comment alone, so it would never be titled."""
+        callouts = self._callouts()         # again: the Audio tab may have
+        for name in ("folder", "seconds",   # written to it while this ran
+                     "classification", COMMENT):
+            if callouts.key(name) is None:
+                callouts.fields.append(name)
+        key = {k: callouts.key(k) for k in
+               ("folder", "file", "seconds", "classification", "text",
+                COMMENT)}
+        by_rel = {}
+        for row in callouts.rows:
+            by_rel.setdefault(_row_rel(callouts, row).lower(), row)
+        noted = long_ones = 0
+        for rel, kind, text in rows:
+            row = by_rel.get(rel.lower())
+            if row is None:
+                folder, _, fname = rel.rpartition("/")
+                row = {key["folder"]: folder, key["file"]: fname}
+                callouts.rows.append(row)
+            secs = _sound_seconds(
+                os.path.join(self.assets_dir, *rel.split("/")))
+            row[key["seconds"]] = "" if secs is None else "%.3f" % secs
+            row[key["classification"]] = kind
+            row[key["text"]] = text
+            if kind != "speech":
+                continue
+            if (self.music_min_seconds and secs is not None
+                    and secs >= self.music_min_seconds):
+                long_ones += 1
+            elif not callouts.get(row, COMMENT):
+                row[key[COMMENT]] = " ".join(text.split())
+                noted += 1
+        try:
+            callouts.save()
+        except OSError as e:
+            raise PipelineError("Transcribe",
+                f"Couldn't write {callouts.path}: {e}\n"
+                f"Close it if it is open in another program, then press "
+                f"Auto-name now.")
+        return noted, long_ones
 
     # ------------------------------------------------------------------
     # transcription (serial + parallel share _transcribe_one / _emit_file_row)
@@ -1239,6 +1382,24 @@ class CalloutsFile:
                                extrasaction="ignore")
             w.writeheader()
             w.writerows(self.rows)
+
+
+def _row_rel(callouts, row):
+    """The ``folder/file`` path a :class:`CalloutsFile` row names, or ""."""
+    fname = callouts.get(row, "file")
+    folder = callouts.get(row, "folder").replace("\\", "/").strip("/")
+    return f"{folder}/{fname}" if folder and fname else fname
+
+
+def _sound_seconds(path):
+    """:func:`_wav_seconds` for an ``.ogg`` or a compressed WAV as well, read
+    from the file itself (no ffprobe for each of thousands of sounds)."""
+    secs = _wav_seconds(path)
+    if secs is None:
+        from .audio import detect_audio_info
+        info = detect_audio_info(path)
+        secs = (info.duration if info else 0) or None
+    return secs
 
 
 def _wav_seconds(path):

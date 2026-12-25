@@ -153,3 +153,22 @@ def test_a_clip_reencoded_into_another_container_is_changed_not_new(tmp_path):
     v = version_news.compare(old, new)["kinds"]["video"]
     assert v["changed"] == [("video/KONG.mp4", "video/KONG.mov")]
     assert v["added"] == [] and v["removed"] == []
+
+
+def test_sounds_under_the_makers_own_names_are_compared_too(tmp_path):
+    """PAD-2364: outside Stern Spike 2 / 3 a sound is a file with a name of its own, in any folder."""
+    from pinball_decryptor.core.version_pairing import Layout
+    old, new = tmp_path / "old", tmp_path / "new"
+    for root, sounds in ((old, {"same": 1, "redone": 2, "gone": 3}), (new, {"same": 1, "redone": 9, "extra": 4})):
+        for name, seed in sounds.items():
+            path = root / "game" / "sfx" / (name + ".wav")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _wav(path, seed)
+        generate_checksums(str(root))
+        _wav(root / "decoded" / "0001.wav", 7)      # made by the Extract after its baseline
+    news = version_news.compare(str(old), str(new), layout=Layout(), old_version="1.01", new_version="1.10")
+    got = news["kinds"]["sound"]
+    assert got["added"] == ["game/sfx/extra.wav"] and got["removed"] == ["game/sfx/gone.wav"]
+    assert got["changed"] == [("game/sfx/redone.wav", "game/sfx/redone.wav")] and got["same"] == 2
+    assert version_news.report_text(news).startswith("What's new in 1.10 (compared with 1.01)")
+    assert version_news.headline(news).startswith("1.10 adds 1 sound")

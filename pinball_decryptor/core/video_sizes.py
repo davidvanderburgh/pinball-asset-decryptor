@@ -8,9 +8,9 @@ So the image rules need to apply to the video rules even if we can't see a valid
 The Images tab's rules, for a clip:
 
 * **Imported size** (per clip, :data:`KEEP_KEY`): on, the clip keeps its own size in the slot's shape; off, it is
-  converted to the slot's size, as PAD always did.  A new pick starts on where a bigger clip has been proven to
-  show right on the machine (:meth:`registry.Manufacturer.video_size_limit`'s *tested*: Stern Spike 2, Simon's
-  emulator test of a 4K clip), off elsewhere.
+  converted to the slot's size, as PAD always did.  A new pick starts on only where a bigger clip has been proven to
+  play right on a real machine (:meth:`registry.Manufacturer.video_size_limit`'s *tested*): none so far, so off
+  (PAD-2421: Spike 2 started on after an emulator test, and a real machine froze and showed black clips).
 * **Current** - the most the machine's video player shows the slot, where PAD can measure it
   (:meth:`registry.Manufacturer.video_players`: a Spike 2 scene's Video box times its biggest zoom); unknown
   elsewhere.
@@ -25,6 +25,10 @@ import os
 
 #: the project sidecar's ``{rel: bool}`` of each clip's Imported size (absent: the machine's default)
 KEEP_KEY = "video_keep_size_slots"
+
+#: PAD-2440 (DoomWalrus666: "best size for every clip"): a clip's value under :data:`KEEP_KEY` when it goes on at
+#: :func:`best_size`, instead of True (its own size) or False (the slot's)
+KEEP_BEST = "best"
 
 
 def _even(v):
@@ -64,6 +68,34 @@ def written_size(slot_wh, rep_wh, player=None, limit=None, keep=True, measured=T
     return (w, h)
 
 
+def best_size(slot_wh, rep_wh, player=None, limit=None, measured=True, cost=None):
+    """``(w, h)`` of the biggest clip that needs no more of the machine's video memory than the slot's own (PAD-2440):
+    :func:`written_size`, made smaller until *cost* ``(w, h)`` (``Manufacturer.video_frame_cost``) is the slot's or
+    less.  The slot's size where the machine's cost is not known (None)."""
+    slot = tuple(slot_wh)
+    w, h = written_size(slot, rep_wh, player, limit, True, measured)
+    if cost is None or (w, h) == slot:
+        return slot
+    most = cost(*slot)
+    while w > slot[0] and h > slot[1]:
+        if cost(w, h) <= most:
+            return (w, h)
+        w -= 2
+        h = _even(w * slot[1] / float(slot[0]))
+    return slot
+
+
+def saved_keep(v):
+    """A clip's saved Imported size *v*, read from the sidecar: True, False or :data:`KEEP_BEST`."""
+    return KEEP_BEST if v == KEEP_BEST else bool(v)
+
+
+def keeps_own(v):
+    """Whether *v* (:func:`saved_keep`) is Imported size ticked by hand: the user was warned and chose a clip that
+    may need more memory than its slot."""
+    return bool(v) and v != KEEP_BEST
+
+
 def _stem(rel):
     return os.path.splitext(os.path.basename(rel))[0]
 
@@ -73,22 +105,26 @@ def player_of(players, rel):
     return (players or {}).get(_stem(rel))
 
 
-def keep_of(saved_keep, rel, tested):
-    """Whether *rel*'s Imported size is on: its own setting in *saved_keep*, else on where the machine is
-    *tested*."""
-    v = (saved_keep or {}).get(rel)
-    return bool(tested) if v is None else bool(v)
+def keep_of(keeps, rel, tested):
+    """Whether *rel*'s Imported size is on: its own setting in *keeps*, else on where the machine is *tested*;
+    :data:`KEEP_BEST` for a clip that goes on at its best size."""
+    v = (keeps or {}).get(rel)
+    return bool(tested) if v is None else saved_keep(v)
 
 
 class Facts:
     """What the machine says about one slot: ``limit`` (biggest decodable ``(w, h)``, or None), ``why`` (why the
-    slot can't change size, or None), ``tested`` (a bigger clip has been seen to show right), ``player`` (its
-    ``(box w, box h, zoom)``) and ``measured`` (PAD can tell how big the machine shows it)."""
-    __slots__ = ("limit", "why", "tested", "player", "measured")
+    slot can't change size, or None), ``tested`` (a bigger clip has been seen to play right on a real machine),
+    ``player`` (its ``(box w, box h, zoom)``), ``measured`` (PAD can tell how big the machine shows it),
+    ``risk`` (what a bigger clip may do on this machine, one sentence) and ``cost`` (the video memory a frame of
+    ``(w, h)`` takes, a function, or None where that is not known)."""
+    __slots__ = ("limit", "why", "tested", "player", "measured", "risk", "cost")
 
-    def __init__(self, limit=None, why=None, tested=False, player=None, measured=False):
+    def __init__(self, limit=None, why=None, tested=False, player=None, measured=False, risk=None, cost=None):
+        self.cost = cost
         self.limit, self.why, self.tested = limit, why, tested
         self.player, self.measured = player, measured
+        self.risk = risk or RISK
 
 
 def facts(mfr, assets_dir, rel, slot, players=None):
@@ -101,24 +137,38 @@ def facts(mfr, assets_dir, rel, slot, players=None):
         limit, why, tested = None, "PAD could not tell what this machine plays", False
     return Facts(limit=None if why else limit, why=why, tested=tested,
                  player=player_of(players, rel) if players is not None else None,
-                 measured=players is not None)
+                 measured=players is not None, risk=getattr(mfr, "VIDEO_BIGGER_RISK", None),
+                 cost=frame_cost(mfr))
+
+
+def frame_cost(mfr):
+    """The machine's ``video_frame_cost``: a function ``(w, h) -> memory``, or None where PAD doesn't know it."""
+    fn = getattr(mfr, "video_frame_cost", None)
+    try:
+        return fn() if fn is not None else None
+    except Exception:                                   # noqa: BLE001 - not known
+        return None
 
 
 #: Simon (2026-11-21): "we MUST cover all machines ... we must be very careful" - said wherever a bigger clip has
 #: not been seen to show right on the machine
-UNTESTED = ("A clip bigger than its slot has not been tested on this machine yet: it may show oversized or cut "
-            "off. Untick Imported size to convert it to the slot's size.")
+RISK = "A clip bigger than its slot has not been tested on this machine yet: it may show oversized or cut off."
+UNTICK = "Untick Imported size to convert it to the slot's size."
 
 
 def verdict(stock, mine, f, keep):
     """``(written (w, h), why)`` of a clip of *mine* for a slot of *stock*, with the slot's :class:`Facts` *f* and
     its Imported size *keep*; *why*: ``"fixed"`` (the slot can't change size), ``"off"``, ``"same"`` (written as
     it is), ``"up"`` (a smaller clip enlarged to the slot), ``"shown"`` (reduced to the most the game shows it),
-    ``"limit"`` (reduced to the decoder's limit) or ``"own"`` (kept at its own size, in the slot's shape)."""
+    ``"limit"`` (reduced to the decoder's limit), ``"own"`` (kept at its own size, in the slot's shape) or
+    ``"best"`` (*keep* is :data:`KEEP_BEST`: reduced to :func:`best_size`)."""
     if f.why or not f.limit:
         return tuple(stock), "fixed"
     if not keep:
         return tuple(stock), "off"
+    if keep == KEEP_BEST:
+        got = tuple(best_size(stock, mine, f.player, f.limit, f.measured, f.cost))
+        return got, ("same" if got == tuple(mine) else "best" if bigger(mine, got) else "up")
     got = tuple(written_size(stock, mine, f.player, f.limit, True, f.measured))
     if got == tuple(mine):
         return got, "same"
@@ -158,13 +208,16 @@ def words(stock, mine, f, keep, rate=""):
             head, wh(got), rate, tail)
     if why == "up":
         return "%s: PAD will convert it to the slot's size, %s%s.%s" % (head, wh(got), rate, tail)
+    if why == "best":
+        return "%s: PAD will write it at %s%s, the best size for this slot. A bigger clip would need more of the " \
+               "machine's video memory or would not look sharper.%s" % (head, wh(got), rate, tail)
     text = {"same": "%s: PAD will write it at its own size, %s%s.",
             "shown": "%s: PAD will write it at %s%s, the most the machine's video player shows it - a bigger "
                      "clip would not look sharper.",
             "limit": "%s: PAD will write it at %s%s, the most this machine's video decoder plays.",
             "own": "%s: PAD will write it at its own size in the slot's shape, %s%s."}[why] % (head, wh(got), rate)
     if not f.tested and tuple(got) != tuple(stock):
-        text += " WARNING: " + UNTESTED
+        text += " WARNING: %s %s" % (f.risk, UNTICK)
     return text + tail
 
 
@@ -185,6 +238,42 @@ def stock_size(assets_dir, rel, slot, probe=None):
         return tuple(got)
     info = getattr(slot, "info", None)
     return (int(info.width), int(info.height)) if info is not None and info.width and info.height else None
+
+
+def bigger(mine, stock):
+    """Whether a clip of *mine* ``(w, h)`` is bigger than a slot of *stock*, either way."""
+    return bool(mine and stock and (mine[0] > stock[0] or mine[1] > stock[1]))
+
+
+def oversized_asis(mfr, assets_dir, slots_by_rel, assignments, asis, no_conversion=False, probe=None, saved=None):
+    """The clips set to go on as they are (*asis* ``{rel: bool}``, else *no_conversion*) whose file is bigger than
+    their slot on a machine where that is known to go wrong (``VIDEO_BIGGER_RISK``): they are converted to the
+    slot's size all the same (PAD-2421, "ensure videos only go on in a size that will be played").  One with
+    Imported size ticked stays as it is: the user was warned and chose it.  One set to its best size is converted
+    to that.  *saved* as in :func:`sizes_for`."""
+    if not getattr(mfr, "VIDEO_BIGGER_RISK", None):
+        return []
+    probe = probe or _probe
+    if saved is None:
+        from . import staged_changes
+        try:
+            saved = staged_changes.load(assets_dir) if assets_dir else {}
+        except Exception:                               # noqa: BLE001
+            saved = {}
+    keep = saved.get(KEEP_KEY) or {}
+    ask = []
+    for rel, rep in (assignments or {}).items():
+        slot = (slots_by_rel or {}).get(rel)
+        if slot is None or not rep or not isinstance(rep, str) or not os.path.isfile(rep):
+            continue
+        if (asis or {}).get(rel, no_conversion) and not keeps_own(keep.get(rel)):
+            ask.append((rel, rep, slot))
+    if not ask:
+        return []
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, len(ask))) as pool:
+        big = list(pool.map(lambda a: bigger(probe(a[1]), stock_size(assets_dir, a[0], a[2], probe)), ask))
+    return [a[0] for a, b in zip(ask, big) if b]
 
 
 def sizes_for(mfr, assets_dir, slots_by_rel, assignments, probe=None, saved=None):
@@ -214,7 +303,10 @@ def sizes_for(mfr, assets_dir, slots_by_rel, assignments, probe=None, saved=None
         mine = probe(rep)
         if not base or not mine:
             continue
-        got = written_size(base, mine, f.player, f.limit, True, f.measured)
+        if keep_of(keep, rel, f.tested) == KEEP_BEST:
+            got = best_size(base, mine, f.player, f.limit, f.measured, f.cost)
+        else:
+            got = written_size(base, mine, f.player, f.limit, True, f.measured)
         if tuple(got) != tuple(base):
             out[rel] = tuple(got)
     return out

@@ -21,6 +21,8 @@ import sys
 import threading
 
 from .. import compat
+from ...core import staged_modes
+from ...core.modpack import packs_modes
 from .base import TabService, rpc
 from .modpack_library import LibraryMixin
 
@@ -124,8 +126,30 @@ class ModPackTab(LibraryMixin, TabService):
             return
         if folder != self.get("project"):
             self.set(news=[])
-        self.set(project=folder, proj_ver=self._dir_version(folder))
+        self.set(project=folder, proj_ver=self._dir_version(folder), shared_move=self._shared_move())
         self._library_show()
+
+    def _shared_move(self):
+        """PAD-2364: whether this project moves by file name and content, as on every maker but Stern Spike 2 / 3. The
+        page then speaks of the new version's file: only Stern's comes as a card image for one of two models."""
+        ask = getattr(self.mfr, "version_layout", None)
+        folder = ((self._project_var.get() if self._project_var is not None else "") or "").strip()
+        return ask is not None and ask(folder) is not None
+
+    def _file_version(self, path):
+        """(version, sure) the new version's file says of itself (worker thread)."""
+        if self._shared_move():
+            from ...core import version_file
+            v = version_file.identify(self.mfr, path)["version"]
+            return v, bool(v)
+        return self.mfr.card_version(path) if hasattr(self.mfr, "card_version") else (None, False)
+
+    def _new_file(self):
+        """(what the new version's file is called, the Browse filter)."""
+        if self._shared_move():
+            from ...core import version_file
+            return version_file.noun(self.mfr), version_file.file_types(self.mfr)
+        return "card image", [("Card image", "*.raw *.img *.bin"), ("All files", "*.*")]
 
     # -- hooks -------------------------------------------------------------
     def on_manufacturer(self, mfr):
@@ -133,9 +157,10 @@ class ModPackTab(LibraryMixin, TabService):
         transfer = bool(getattr(caps, "mod_transfer", False))
         self.set(modpack_cap=bool(getattr(caps, "modpack", False)),
                  transfer_cap=transfer,
-                 # PAD-1408: only Stern projects have modes to put in a pack
-                 # parity: only Stern projects have modes to put in a pack
-                 modes_cap=getattr(mfr, "key", "") == "stern")
+                 modes_cap=packs_modes(mfr),
+                 # PAD-2363: the other makers' modes are the title's, with no saved progress or compiled code to name
+                 title_modes=bool(staged_modes.capability(mfr)),
+                 shared_move=self._shared_move())
         self._bind_project_var()
         # Tk apply_manufacturer: the transfer section shows only for
         # mod_transfer plugins, and pre-fills the destination when it does.
@@ -301,16 +326,15 @@ class ModPackTab(LibraryMixin, TabService):
                 os.path.basename(img))
             guess.append(self._port_ver_cache.get(img) or hint or "?")
         self.set(imgs_ver=", ".join(guess) if imgs else "")
-        mfr = self.mfr
         todo = [i for i in imgs if i not in self._port_ver_cache
                 and os.path.isfile(i)]
-        if not todo or not hasattr(mfr, "card_version"):
+        if not todo:
             return
 
         def _work():
             for img in todo:
                 try:
-                    ver, exact = mfr.card_version(img)
+                    ver, exact = self._file_version(img)
                 except Exception:                    # noqa: BLE001
                     ver, exact = None, False
                 self._port_ver_cache[img] = ver if (ver and exact) else ""
@@ -352,9 +376,6 @@ class ModPackTab(LibraryMixin, TabService):
         self._transfer_img_probe_path = img
         if not img or not os.path.isfile(img):
             return
-        mfr = self.mfr
-        if not hasattr(mfr, "card_version"):
-            return
         try:
             st = os.stat(img)
             key = (os.path.normcase(img), st.st_size, st.st_mtime_ns)
@@ -373,9 +394,9 @@ class ModPackTab(LibraryMixin, TabService):
         def _start():
             self._transfer_img_probe_after = None
 
-            def _work(img=img, key=key, mfr=mfr):
+            def _work(img=img, key=key):
                 try:
-                    ver, exact = mfr.card_version(img)
+                    ver, exact = self._file_version(img)
                 except Exception:                    # noqa: BLE001
                     ver, exact = None, False
 
@@ -426,20 +447,21 @@ class ModPackTab(LibraryMixin, TabService):
                                 self.transfer_src_var.get()))
             var = self.transfer_oldstock_var
         elif field == "newimg":
+            word, types = self._new_file()
             path = self.window.ask_open(
                 "transfer_newimg",
-                "Select the NEW version's card image (.raw/.img) to build "
-                "onto",
-                [("Card image", "*.raw *.img *.bin"), ("All files", "*.*")],
+                "Select the new version's %s to build onto" % word,
+                types,
                 initialdir=init(
                     os.path.dirname(self.transfer_newimg_var.get() or ""),
                     self.transfer_dst_var.get()))
             var = self.transfer_newimg_var
         elif field == "port_imgs":
+            word, types = self._new_file()
             got = self.window.ask_open(
                 "port_imgs",
-                "New card image(s) to port onto — pick one or several",
-                [("Card image", "*.raw *.img *.bin"), ("All files", "*.*")],
+                "The new version's %s to port onto: pick one or several" % word,
+                types,
                 multiple=True,
                 initialdir=init(os.path.dirname(
                     (self._port_imgs() or [""])[0]), self._write_assets()))
@@ -450,8 +472,7 @@ class ModPackTab(LibraryMixin, TabService):
         elif field == "port_out":
             path = self.window.ask_folder(
                 "port_out",
-                "Folder for the built card image(s) — each card's extract "
-                "lands here too",
+                "Folder for the finished build and the new version's extract",
                 initialdir=init(self.port_out_var.get(),
                                 os.path.dirname((self._port_imgs() or [""])[0])))
             var = self.port_out_var

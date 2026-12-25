@@ -77,7 +77,7 @@ def test_pb_feed_and_jjp_feed_skip_practice():
 def test_jjp_runtime():
     s = _src("tools", "jjp_emu", "jjpmodes.c")
     for k in ('picked - a practice game (ball save %d s, auto quit %d s)', "s with no flipper - the game ends",
-              "FLIPPERS LIVE (no jjpe_flippers_active)"):
+              "FLIPPERS LIVE (%s): the ball plays till it drains"):
         assert k in s, k
     # GNR serves the ball some 15 s after the ball starts: the pick waits for a playfield switch (every
     # switch is heard while practice is on), 30 s at most, and the game's ball saver ends with it

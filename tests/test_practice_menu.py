@@ -21,6 +21,7 @@ def test_simons_layout_is_the_lines_proven_in_the_emulator():
     head = ["row\t0x007a0000", "left 60", "right 59", "action 34", "gfx practice.padgfx", "ftq_gfx flipper.padgfx",
             "ftq_name POST PASS"]
     tree = ["start 36", "takeover", "fstyle |step",       # Simon (2026-12-17): PAD draws the whole start menu
+            "action_entry pick",                          # Simon (2026-12-24): only Start starts a game
             "hold BASIC TRAINING|TARGET PRACTICE", "hold BASIC TRAINING|SCOOPS AND LOOPS",
             "ftq_folder FLIPPER TRAINING/FLIPPER SKILLS 1", "ftq_time 10", "ftq_time 5", "ftq_time 1",
             "hold FLIPPER TRAINING|FLIPPER SKILLS 2", "hold FLIPPER TRAINING|FLIPPER SKILLS 3",
@@ -341,7 +342,7 @@ def test_the_controls_never_leave_the_menu_without_a_way_back(tmp_path):
     assert PMn.clean_options({"hold_ms": 777})["hold_ms"] == 1000
     got = PMn.arrange(CFG, PMn.clean(SAMPLE), 36, opts={"style": "back", "hold": "left", "hold_ms": 2000,
                                                              "action": "none", "colors": {"pick": "#123456"}})
-    for line in ("back_hold left", "back_ms 2000", "action_entry none", "color pick 123456", "style back"):
+    for line in ("back_hold left", "back_ms 2000", "action_entry pick", "color pick 123456", "style back"):
         assert line in got.splitlines()
     assert "color " not in PMn.arrange(CFG, PMn.clean(SAMPLE), 36)   # PAD's own colours write nothing
     from pinball_decryptor.webui.tabs import playopts as PO
@@ -352,7 +353,7 @@ def test_the_controls_never_leave_the_menu_without_a_way_back(tmp_path):
     assert not tab.set_practice_options({"hold": "none"})         # refused: no way back
     assert PMn.options(str(tmp_path))["hold"] == "both"
     src = _rt()
-    for word in ('str_starts(p, "back_hold ")', 'str_starts(p, "back_ms ")', 'str_eq(p, "action_entry none")',
+    for word in ('str_starts(p, "back_hold ")', 'str_starts(p, "back_ms ")', 'str_eq(p, "action_entry pick")',
                  'str_starts(p, "color ")'):
         assert word in src
     names = src[src.index("flist_color_names[FC_N] = {"):]

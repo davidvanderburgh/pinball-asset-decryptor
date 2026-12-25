@@ -33,7 +33,7 @@ import time
 import zipfile
 
 from . import machine_screen, maker_machines
-from .maker_machines import PB_GAMEDIR
+from .maker_machines import AP_CONFIG, PB_GAMEDIR
 
 SETTINGS_DIR = '/data/nv'
 MODE_LOG = '/dump/mode.log'
@@ -859,6 +859,8 @@ PB_OLD = '/var/lib/pad/nvram.pad-old.tar'
 def _settings_tar(machine, p):
     """``(manifest, tar bytes)`` of the machine's settings, audits and high scores, read now (*p*: its maker's
     entry in :data:`PROFILES`)."""
+    if not p['backup']:
+        raise CareError(p['no_backup'])
     raw = machine_screen._bytes_of(machine, p['backup'], 180)
     try:
         with tarfile.open(fileobj=io.BytesIO(raw)) as t:
@@ -874,6 +876,11 @@ def _settings_tar(machine, p):
     if p['key'] != 'stern':        # parity: dispatch, the other makers' settings carry their maker and folder
         manifest.update(maker=p['key'], root=p['root'])
     return manifest, raw
+
+
+def no_backup(machine):
+    """Why the machine has no settings to back up (PAD-2383), or ``''``."""
+    return _p(machine).get('no_backup') or ''
 
 
 def backup_settings(machine, dest):
@@ -893,7 +900,7 @@ def read_backup(path):
         with zipfile.ZipFile(path) as z:
             manifest = json.loads(z.read(MANIFEST).decode('utf-8'))
             top = (manifest.get('root') if isinstance(manifest, dict) else None) or 'nv'
-            if top not in {q['root'] for q in PROFILES.values()}:
+            if top not in {q['root'] for q in PROFILES.values() if q['backup']}:
                 raise KeyError(top)
             raw = z.read(top + '.tar')
             # PAD-2157: a Spooky game keeps its settings under /game, and a Godot title's in its user's home
@@ -1073,8 +1080,8 @@ AP_README = ('Logs from an American Pinball machine, collected by Pinball Asset 
              'It names your network and the machine\'s addresses. It holds no password.\n'
              'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
 AP_OLD = '/var/lib/pad/local_config.pad-old.tar'
-AP_RESTORE = _refill(REFILL, 'cd /game', 'local_config', AP_OLD)
-AP_ROLL_BACK = _refill(REFILL_BACK, 'cd /game', 'local_config', AP_OLD)
+AP_RESTORE = _refill(REFILL, AP_CONFIG + '; cd "$C"', 'local_config', AP_OLD)
+AP_ROLL_BACK = _refill(REFILL_BACK, AP_CONFIG + '; cd "$C"', 'local_config', AP_OLD)
 
 #: PAD-2157: a Dutch Pinball machine (The Big Lebowski: Arch Linux, the game run as the user dp, whom PAD logs in
 #: as): the game is in a folder named after its version (/home/dp/game/1.15), which keeps the settings, audits and
@@ -1115,6 +1122,45 @@ DP_OLD = '/var/lib/pad/database.pad-old.tar'
 DP_RESTORE = _refill(REFILL, DP_DIR + '; cd "$G"', 'database', DP_OLD)
 DP_ROLL_BACK = _refill(REFILL_BACK, DP_DIR + '; cd "$G"', 'database', DP_OLD)
 
+# PAD-2383: a Chicago Gaming machine (core/ssh_cgc.py).  PID 1 is the game's own init.sh or upstart, so there is no
+# journal: the kernel log is dmesg.  Its settings, audits and high scores are in a memory chip (an SPI FRAM) on the
+# game's board, which only the game program reads and writes: there is no file to copy, and no card PAD writes and no
+# Send touches them.
+CGC_GAME = maker_machines.GAME_SH['cgc']
+CGC_DIR = ('S=$(sed -n 2p /usr/local/lib/pad/cgc 2>/dev/null); D=${S%/*}; G=$D; '
+           '[ -x "$G/emumm" ] || [ -x "$G/pin" ] || G=$D/pin')
+CGC_LOG_LIST = ('for f in /run/pad-feed.log /var/run/pad-remote.log /var/log/syslog /var/log/messages '
+                '/var/log/kern.log /var/log/boot.log /var/log/dmesg /var/log/upstart/*.log; '
+                'do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+CGC_REPORT = r"""
+echo "== when"; date; uptime
+echo "== versions"; echo "maker cgc"; echo "game $(""" + CGC_GAME + r""")"; cat /etc/issue.net 2>/dev/null; uname -r; cat /etc/hostname 2>/dev/null
+echo "== disk"; df -k 2>/dev/null; cat /proc/mounts
+echo "== memory"; sed -n 1,5p /proc/meminfo
+echo "== processes"; ps -eo pid,time,rss,args 2>/dev/null | grep -v " \[" | cut -c1-140
+echo "== network"; ip addr 2>/dev/null; ip route 2>/dev/null | head -5
+echo "== pad"; ls -la /usr/local/bin/dropbear /usr/local/sbin/pad-sshd /usr/local/lib/pad /var/lib/pad/send 2>/dev/null; cat /usr/local/lib/pad/cgc 2>/dev/null
+echo "== game"; """ + CGC_DIR + r"""; ls -la "$G" "$G/pad_mods" 2>/dev/null | head -80
+"""
+CGC_STATUS = r"""
+echo "game $(""" + CGC_GAME + r""")"
+echo "system $(sed 's/ *\\[a-z].*//;s/ *$//;q' /etc/issue 2>/dev/null) $(uname -r)"
+read u _ < /proc/uptime; echo "up ${u%%.*}"
+d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 addr show "$d" 2>/dev/null | awk '/inet / {print $2; exit}')"
+df -k / 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
+[ -x /usr/local/sbin/pad-sshd ] && [ -f /usr/local/lib/pad/cgc ] && echo "pad remote yes"
+[ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
+"""
+CGC_README = ('Logs from a Chicago Gaming machine, collected by Pinball Asset Decryptor over remote access.\n\n'
+              'report.txt          the machine at that moment: versions, disk space, processes, network\n'
+              'run/pad-feed.log    what the score feed did, when it is on\n'
+              'dmesg.txt           the kernel log since the machine was switched on\n\n'
+              'The settings, audits and high scores are not here: they are in a memory chip on the game board.\n'
+              'It names your network and the machine\'s addresses. It holds no password.\n'
+              'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
+CGC_NO_BACKUP = ("A Chicago Gaming machine keeps its settings, audits and high scores in a memory chip on the game's "
+                 "board, not on its card. Nothing PAD writes or sends changes them, so there is nothing to back up.")
+
 #: PAD-2157: what machine care runs and reads on each maker's machine (core/maker_machines.py says which it is)
 PROFILES = {
     'stern': dict(key='stern', status=STATUS, logs=LOG_LIST, report=REPORT, readme=README, kernel=None,
@@ -1140,7 +1186,7 @@ PROFILES = {
                    upload=JJP_UPLOAD, restore=SPK_RESTORE, roll_back=SPK_ROLL_BACK),
     'ap': dict(key='ap', status=AP_STATUS, logs=AP_LOG_LIST, report=AP_REPORT, readme=AP_README,
                kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=None, trace=None,
-               backup='cd /game && tar cf - local_config 2>/dev/null', dir='the game settings folder in /game',
+               backup=AP_CONFIG + '; cd "$C" && tar cf - local_config 2>/dev/null', dir='the game settings folder in /game',
                root='local_config', tar='local_config.tar', upload=JJP_UPLOAD, restore=AP_RESTORE,
                roll_back=AP_ROLL_BACK),
     'dp': dict(key='dp', status=DP_STATUS, logs=DP_LOG_LIST, report=DP_REPORT, readme=DP_README,
@@ -1148,6 +1194,10 @@ PROFILES = {
                backup=DP_DIR + '; cd "$G" && tar cf - database 2>/dev/null', dir="the game's database folder",
                root='database', tar='database.tar', upload=JJP_UPLOAD, restore=DP_RESTORE,
                roll_back=DP_ROLL_BACK),
+    # parity: Chicago's settings are in a chip on the game board, so there is no backup (no_backup says it)
+    'cgc': dict(key='cgc', status=CGC_STATUS, logs=CGC_LOG_LIST, report=CGC_REPORT, readme=CGC_README,
+                kernel=('dmesg.txt', 'dmesg'), padmodes=None, trace=None, backup=None, no_backup=CGC_NO_BACKUP,
+                dir='', root='settings', tar='', upload='', restore='', roll_back=''),
 }
 
 

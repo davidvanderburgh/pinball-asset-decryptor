@@ -1,8 +1,11 @@
 """American Pinball manufacturer plugin."""
 
 import os
+import re
 
-from ...core.registry import Capabilities, Game, InputSpec, Manufacturer
+from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
+                              Prerequisite)
+from ...core.usb_update import UsbUpdate, pick_name
 from .formats import detect_game as _detect_game
 from .games import GAME_DB
 from .pipeline import ExtractPipeline, WritePipeline
@@ -20,9 +23,19 @@ class AmericanPinballManufacturer(Manufacturer):
     display = "American Pinball"
     games = _GAMES
     capabilities = Capabilities(
+        # parity: an update .pkg is an encrypted ZIP of game files, with no
+        # partitions inside, so there is no Partition Explorer (PAD-2426)
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
+        mod_transfer=True,
         replace_audio=True,
+        transcribe=True,  # PAD-2360: the words as each sound's comment
+        # PAD-2361: Auto-name music.  Legends of Valhalla plays released
+        # tracks; the other games' music is original and gets no name.
+        music_id=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
+        # Multi-boot (PAD-2374): one gamecode .pkg carries several versions of a game
+        # and a boot menu (tools/ap_emu/mkapmulti.py)
+        multiboot=True,
         # PAD-2119: the Video Modes tab; its Make the machine's files puts the mode in the game-code package
         # (core/video_mode/deliver.py).
         video_modes=True,
@@ -38,6 +51,7 @@ class AmericanPinballManufacturer(Manufacturer):
         # Python (plugins/ap/ap_text.py); Write zips the files back as they
         # are, so a line may grow
         replace_text=True,
+        translate=True,
         # PAD-2127: "Check card…" and "Best quality…" on the Video tab read
         # the clips straight out of the .pkg (extract_videos).
         video_quality_report=True,
@@ -63,7 +77,13 @@ class AmericanPinballManufacturer(Manufacturer):
     extract_phases = ("Detect", "Decrypt", "Checksums", "Done")
     write_phases = ("Detect", "Scan", "Repack", "Done")
     # Pure-Python: pycryptodome (AES) + stdlib zipfile.  No external tools.
-    prerequisites = ()
+    prerequisites = (
+        Prerequisite(name="faster-whisper", where="host",
+                     probe="python:faster_whisper",
+                     reason="Auto-name call-outs: the spoken words as each "
+                            "sound's comment",
+                     install_hint="pip install faster-whisper"),
+    )
 
     def detect(self, path):
         gf = _detect_game(path)
@@ -113,9 +133,32 @@ class AmericanPinballManufacturer(Manufacturer):
                 "Galactic Tank Force, Barry-O's BBQ). The package is an "
                 "AES-256-CBC encrypted ZIP of the P-ROC game tree.")
 
+    def usb_update(self, output_path, original_path):
+        name = (pick_name(r"[a-z0-9]+-gamecode_\d\d\.\d\d\.\d\d[a-z]?\.pkg", output_path, original_path)
+                or os.path.basename(output_path))
+        # the machine's codeupdate takes any file whose name starts with its
+        # game's "<code>-gamecode" (or -inc-gamecode), and stops with an
+        # error when there are two
+        code = re.match(r"([a-z0-9]+)-(?:inc-)?gamecode", name, re.I)
+        return UsbUpdate(
+            output_path, name, takes="%s-(inc-)?gamecode.*" % (code.group(1) if code else "[a-z0-9]+"), alone=True,
+            like="" if code else "houdini-gamecode_21.10.25.pkg",
+            steps=("Plug the stick into the machine.",
+                   "Open the coin door and pick CODE UPDATE in the menu.",
+                   "The machine unpacks the update and restarts by itself."))
+
+    def sound_modes_offer(self, assets_dir, rels):
+        # PAD-2358: music modes and the sound options, kept with the title's modes (plugins/mode_extras.py)
+        from .. import mode_extras
+        return mode_extras.sounds_offer("ap", assets_dir, rels)
+
+    def video_variants_offer(self, assets_dir, rels):
+        from .. import mode_extras
+        return mode_extras.clips_offer("ap", assets_dir, rels)
+
     def write_install_help(self):
         return ("1. Copy the output .pkg to a USB drive formatted FAT32.\n"
-                "2. Name it like the original ('<game>-gamecode_YYYY.MM.DD.pkg').\n"
+                "2. Name it like the original ('<game>-gamecode_YY.MM.DD.pkg').\n"
                 "3. Insert the USB drive and run CODE UPDATE from the coin-door "
                 "menu.\n"
                 "4. The machine decrypts, unzips, and reboots into the new code.")
@@ -133,3 +176,8 @@ _machine_kinds.register(
     stock=_machine_info.STOCK,
     page=_machine_info.PAGE, parse=_machine_info.parse_code_page,
     page_words="American Pinball's updates page")
+
+# My machines' Get button (PAD-2446)
+from ...core import maker_downloads as _maker_downloads  # noqa: E402
+_maker_downloads.register("ap", _machine_info.parse_code_files,
+                          _machine_info.HOSTS)

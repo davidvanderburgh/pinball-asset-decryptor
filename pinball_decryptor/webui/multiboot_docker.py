@@ -168,7 +168,8 @@ CMD ["bash"]
 #: Docker Desktop shares by default, and the JJP pipeline already answers
 #: this the same way (``_stage_project_file`` copies partclone_to_raw.py
 #: into the cache rather than mounting the bundle).
-_RIGS = ("jjp_emu", "spike2_emu", "bof_emu", "dp_emu", "spooky_emu")
+_RIGS = ("jjp_emu", "spike2_emu", "bof_emu", "dp_emu", "spooky_emu", "ap_emu",
+         "pbio_emu")
 
 #: ...and the package's leaf modules a rig imports from a bare python3 (see
 #: plugins/__init__.py): mkbofmulti.py reads both programs' Godot pack
@@ -189,10 +190,14 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/plugins/bof/qoa_codec.py",
                   "pinball_decryptor/core/atomic_file.py",     # source_alias writes through it
                   "pinball_decryptor/core/audio.py",
+                  "pinball_decryptor/core/build_record.py",    # PAD-2332: engine.py imports it
                   "pinball_decryptor/core/card_map.py",       # PAD-2341: rawdevice.py imports it (PAD-2347)
                   "pinball_decryptor/core/checksums.py",
                   "pinball_decryptor/core/extract_feed.py",
                   "pinball_decryptor/core/colour_profile.py",
+                  "pinball_decryptor/core/ext4_reader.py",     # PAD-2426: explorer.py and ext4.py are built on
+                  "pinball_decryptor/core/partition_image.py",  # these two
+                  "pinball_decryptor/core/fat_fs.py",  # partition_image imports it
                   "pinball_decryptor/core/ext4_used.py",
                   "pinball_decryptor/core/longpath.py",
                   "pinball_decryptor/core/pad_temp.py",
@@ -217,6 +222,9 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/plugins/stern/spike3.py",
                   "pinball_decryptor/plugins/stern/spike3_keys.py",
                   "pinball_decryptor/plugins/stern/valpatch.py",
+                  # mkapmulti.py opens American Pinball's updates with the
+                  # plugin's key (PAD-2374)
+                  "pinball_decryptor/plugins/ap/games.py",
                   # Spooky's mkspkmulti.py reads and packs the updates with the
                   # plugin's own detection and GPG layers (PAD-980)
                   "pinball_decryptor/plugins/spooky/formats.py",

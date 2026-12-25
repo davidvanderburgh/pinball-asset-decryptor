@@ -57,7 +57,7 @@ def test_no_note_where_nothing_was_lost_or_nothing_reaches_it(tmp_path, monkeypa
 
 
 def test_the_flash_dialog_says_the_network_tick_does_not_keep_the_machines_wifi(tmp_path, monkeypatch):
-    monkeypatch.setattr(network_keep, "options", lambda project: {"ssh": {"enabled": True}})
+    monkeypatch.setattr(network_keep, "options", lambda project, *platform: {"ssh": {"enabled": True}})
     image = tmp_path / "multi.raw"
     image.write_bytes(b"\0" * 2048)
     with web_app(tmp_path, mfr="stern") as w:

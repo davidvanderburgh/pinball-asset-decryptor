@@ -16,18 +16,22 @@ import os
 import threading
 import time
 
+from ..core import block_watch as BW   # PAD-2392
 from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.bof import custom_modes as BM
+from . import emulate_bof_core as bof
 from . import modes_maker_views as MV
+from .modes_blockwatch import rig_helper
+from .modes_places import places   # PAD-2367
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
 SETTINGS_KEY = "bof_modes"
 
 
-class BofModesMixin:
+class BofModesMixin(places("bof", lambda: BM)):
     _bof_label = ""
     _bof_file = ""
     _bof_build = None
@@ -112,27 +116,33 @@ class BofModesMixin:
             # PAD-2221: the mode maker's own notes on it, beside it as <name>.notes.md
             st["notes"] = MN.read_notes(MN.notes_path(BM.title_dir(self._bof_label), self._bof_file)) if self._bof_file else ""
             st["blocks"] = self._bof_blocks_state(port) if st["kind"] == "blocks" else None
-            st["video_ok"], st["video_why"], st["video"] = False, "", None
+            from ..plugins.spooky import video_modes as SV            # PAD-2358: the same runtime plays them
+            st["video_ok"], st["video_why"] = SV.can_play(self._bof_label)
+            st["video_place"] = SV.place(self._bof_label)
+            st["video"] = self._bof_video_state() if st["kind"] == "video" else None
             st["title_cfg"] = dict(BM.read_title(self._bof_label))
             st["folder"] = BM.title_dir(self._bof_label)
             st["names"] = {k: BM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
                                                                            "coil_pulse", "coil_hold", "events",
-                                                                           "after", "in_place", "sound_or_file",
+                                                                           "after", "played", "in_place", "sound_or_file",
                                                                            "sound_file", "picture_file",
                                                                            "video_file")}
             st["check"] = self._bof_check_state()
+            st["layout"] = self._bof_layout()
             st["sounds"] = self._bof_sounds_state(port)
             st["build"] = self._bof_build_state()
             st["points_scale"] = int(port.get("points_scale") or 1)
             st["points_round"] = int(port.get("points_round") or 0)
             st["game_name"] = port.get("title") or ""
         self.set(bof=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     def _bof_blocks_state(self, port):
         """The open blocks mode: its program, what the editor offers on this game, what is wrong with it."""
         folder = BM.title_dir(self._bof_label)
         prog = BM.read_blocks(self._bof_label, self._bof_file)
         choices = BM.blocks_names(port, folder)
+        choices["settings"] = BM.SM.setting_ids(BM.read_mode(self._bof_label, self._bof_file))   # PAD-2367
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
         choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(BM.list_modes(self._bof_label), lambda m: m["name"])
@@ -140,6 +150,44 @@ class BofModesMixin:
         names["modes"] = [m["slug"] for m in choices["modes"]]
         return {"program": prog, "choices": choices, "cpp": "",
                 "problems": BM.ms().spk().problems(prog, names, port), "code": self._bof_file[:-5]}
+
+    # ------------------------------------------------------------------ video modes (PAD-2358)
+    @rpc
+    def bof_new_video_mode(self, name="My video mode", kind=None):
+        """New video mode: the document in the title's mode folder and the .mode that plays it, opened in the Video
+        modes editor."""
+        from ..plugins.spooky import video_modes as SV
+        label = self._bof_need()
+        slug, fn = SV.new_video_mode(label, (name or "").strip() or "My video mode", kind or None)
+        self._bof_file = fn
+        self.bof_refresh()
+        self._bof_open_editor(label, slug)
+        return fn
+
+    @rpc
+    def bof_open_video(self):
+        """The open mode's video mode, in the Video modes editor."""
+        label = self._bof_need()
+        slug = BM.read_mode(label, self._bof_file).get("video_mode", "") if self._bof_file else ""
+        if not slug:
+            raise ValueError("This mode plays no video mode")
+        return self._bof_open_editor(label, slug)
+
+    def _bof_open_editor(self, label, slug):
+        vm = self.window.service("vmodes")
+        if vm is None:
+            return False
+        vm.use_bof(label)
+        vm.refresh()
+        vm.select(slug)
+        self.window.select_tab("vmodes")
+        return True
+
+    def _bof_video_state(self):
+        """The open video mode: its document's title and phases, how it was last built, the cabinet's buttons."""
+        from ..plugins.spooky import video_modes as SV
+        label = self._bof_label
+        return SV.state(label, BM.read_mode(label, self._bof_file).get("video_mode", ""))
 
     def _bof_fields(self):
         out = {}
@@ -189,7 +237,10 @@ class BofModesMixin:
     def _bof_publish(self, **parts):
         st = dict(self.get("bof") or {})
         st.update(parts)
+        if "title_cfg" in parts:
+            st["layout"] = self._bof_layout()
         self.set(bof=st)
+        self._watch_show()                                  # PAD-2392: another mode may be open, or this one saved
 
     # ------------------------------------------------------------------ rpcs
     @rpc
@@ -362,10 +413,21 @@ class BofModesMixin:
         threading.Thread(target=self._bof_build_worker, args=(label, out), daemon=True,
                          name="bof-modes-build").start()
 
+    def _bof_access_words(self, label, log):
+        """The spoken scores' words of a title that says scores (PAD-2357) -> how many the folder has. With none the
+        build goes on: the game then has no Spoken Scores row."""
+        from ..plugins import mode_access as MA
+        try:
+            return MA.sync(BM.title_dir(label), log=log)
+        except Exception as e:                              # noqa: BLE001 - the modes still go on the card
+            log("The spoken scores' words could not be made (%s)." % e)
+            return 0
+
     def _bof_build_worker(self, label, out):
         lines = self._bof_build["lines"]
         ok, msg = False, ""
         try:
+            self._bof_access_words(label, lambda m, *_a, **_k: lines.append(m))
             BM.build(label, out, log=lines.append)
             ok, msg = True, "Wrote %s with %d mode(s)." % (out, self._bof_build.get("modes") or 0)
         except Exception as e:                              # noqa: BLE001 - the card says why
@@ -402,9 +464,15 @@ class BofModesMixin:
         _modes, problems = BM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        pad = BM.stage_try(label, self._bof_try_base())
+        watch = BW.Watched()                       # PAD-2392: its blocks light up as they run
+        self._bof_access_words(label, self.log)
+        pad = BM.stage_try(label, self._bof_try_base(), watch=watch)
+        watch.mark(pad)
         emu = self.window.service("emulate_bof")
         if emu is None or not hasattr(emu, "launch_fun"):
             raise ValueError("the Emulate BoF tab is not in this app")
         self.window.select_tab("emulate_bof")
-        return bool(emu.launch_fun(fun, pad_dir=pad))
+        if not emu.launch_fun(fun, pad_dir=pad):
+            return False
+        self._watch_begin("bof", label, watch, rig_helper(bof, watch.run))
+        return True

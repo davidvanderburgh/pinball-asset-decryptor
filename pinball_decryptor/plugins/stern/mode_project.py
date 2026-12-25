@@ -2804,18 +2804,17 @@ RUNTIME_CORE = (("tick", "shot_dispatch", "ball_end", "score_add"), ("cur_player
 #: valid, so Insider Connected would take a mode's points as real scores.
 INSIDER_GATE_SITES = ("agent_header", "agent_begin")
 #: what the Modes page and a Write say about a card that carries modes
-INSIDER_NOTE = ("Insider Connected: players still log in on a card with modes, but the machine "
-                "sends no game, score, high-score or achievement report to Insider Connected, and the "
-                "game awards no Insider achievements. A mode's points are not the game's stock "
-                "scoring, so they stay on the machine.")
+INSIDER_NOTE = ("Insider Connected: players still log in, and standard games are sent as usual. When one of "
+                "your modes starts, or a shot rule you changed counts, the rest of that game stays on the machine: no scores, no high scores and no "
+                "achievements are sent. The next game is sent as usual again.")
 
 #: PAD-1204: the Modes tab's Insider Connected note (PAD-2065: a chip on the head's line, this in its tooltip). David: "users see the banner at the top and assume they lose IC access which is
-#: important to a lot of users" - so it says which things on the tab hold the reports back, and that the ones under
-#: KEEPS_IC_HEAD do not
-INSIDER_TAB_NOTE = ("With modes or co-op play on the card, players still log in to Insider Connected, but the "
-                    "machine sends it no scores, high scores or achievements, because a mode's points are not the "
-                    "game's own scoring. The Play options tab's options and the Network tab's score feed change no "
-                    "score: a card with only those stays fully on Insider Connected.")
+#: important to a lot of users" - so it says standard games still count (PAD-2422: held back per game, not
+#: per card), and which things hold nothing back
+INSIDER_TAB_NOTE = ("Standard games still go to Insider Connected with modes or co-op play on the card. When one of "
+                    "your modes starts, or a shot rule you changed counts, the rest of that game stays on the machine: no scores, high scores or "
+                    "achievements are sent. Co-op, team and practice games stay on the machine too. The Play options "
+                    "tab's options and the Network tab's score feed change no score, so they hold nothing back.")
 #: PAD-1204: the Play options tab's note, the options that change no score
 KEEPS_IC_HEAD = "Insider Connected keeps working"
 KEEPS_IC_NOTE = ("Nothing on this tab changes a score, so a card carrying only these stays on Insider Connected: "
@@ -5767,8 +5766,10 @@ def export_modes(project, zip_path, slugs=None, about=None, media_budget=None):
     as ``"from"``. ``media_budget`` (PAD-432, bytes): every settings and source file goes in,
     and the pictures, clips and sounds (:data:`MEDIA_EXTS`) smallest first while they fit in it;
     the ones that do not are named in the manifest's ``"left_out"`` (``modes/<slug>/<file>``).
+    That one goes on a card, so its files carry one fixed date: the same modes make the same card (PAD-2343).
     Returns the slugs written."""
     import zipfile
+    one_date = (2026, 1, 1, 0, 0, 0) if media_budget is not None else None
     from . import code_modes as CM
     from . import video_mode_build as VMB
     have = [s for s, _ in list_modes(project)[0]] + CM.code_slugs(project)
@@ -5814,10 +5815,22 @@ def export_modes(project, zip_path, slugs=None, about=None, media_budget=None):
             head["from"] = dict(about)
         if left:
             head["left_out"] = left
-        z.writestr(SHARE_MANIFEST, json.dumps(head, indent=1))
+
+        def put(arc, data):
+            if one_date:
+                info = zipfile.ZipInfo(arc, one_date)
+                info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+                arc = info
+            z.writestr(arc, data)
+        put(SHARE_MANIFEST, json.dumps(head, indent=1))
         skip = set(left)
         for arc, path, _size, _media in files:
-            if arc not in skip:
+            if arc in skip:
+                continue
+            if one_date:
+                with open(path, "rb") as f:
+                    put(arc, f.read())
+            else:
                 z.write(path, arc)
         # PAD-1794: a mode carries its maker's public id, so a machine that shares crashes with makers can tell
         # them; one made here gets this PC's when its maker turned that on (a mode loaded from someone keeps theirs)
@@ -5826,7 +5839,7 @@ def export_modes(project, zip_path, slugs=None, about=None, media_budget=None):
         if own:
             for slug in want:
                 if not _MC.read_maker_id(mode_folder(project, slug)):
-                    z.writestr("%s/%s/%s" % (MODES_DIRNAME, slug, _MC.MAKER_FILE), own + "\n")
+                    put("%s/%s/%s" % (MODES_DIRNAME, slug, _MC.MAKER_FILE), own + "\n")
     return want
 
 

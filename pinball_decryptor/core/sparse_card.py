@@ -645,11 +645,31 @@ def _direct_wanted(ranges, sparse):
             and sum(n for _o, n in ranges) >= DIRECT_MIN)
 
 
-def sparse_copy(src, dst, *, progress=None, cancel=None):
+def overlap(a, b):
+    """The parts of the sorted, disjoint ``[(offset, length)]`` lists *a* and
+    *b* that are in both."""
+    out = []
+    i = j = 0
+    while i < len(a) and j < len(b):
+        lo = max(a[i][0], b[j][0])
+        end_a, end_b = a[i][0] + a[i][1], b[j][0] + b[j][1]
+        if min(end_a, end_b) > lo:
+            out.append((lo, min(end_a, end_b) - lo))
+        if end_a <= end_b:
+            i += 1
+        else:
+            j += 1
+    return out
+
+
+def sparse_copy(src, dst, *, progress=None, cancel=None, wanted=None):
     """Copy image *src* to a new sparse file *dst*: only *src*'s allocated
     ranges are read, and only blocks with data are written.  *progress* is
     ``progress(done, total)`` in bytes of *src* covered; *cancel* a callable
-    that raises to stop.  Returns the bytes written."""
+    that raises to stop.  *wanted* (sorted, disjoint ``[(offset, length)]``)
+    limits the copy to those parts of the card; the rest of *dst* reads as
+    zeros (PAD-2333: what the card's filesystems call free).  Returns the
+    bytes written."""
     size = os.path.getsize(src)
     written = 0
     unflushed = 0
@@ -657,6 +677,8 @@ def sparse_copy(src, dst, *, progress=None, cancel=None):
     try:
         with open(src, "rb", buffering=0) as fi:
             ranges = allocated_ranges(fi, size)
+            if wanted is not None:
+                ranges = overlap(ranges, wanted)
             covered = 0
             hole_bytes = size - sum(n for _o, n in ranges)
 
@@ -990,7 +1012,7 @@ def _open_archive(src):
     if low.endswith(".zip"):
         z = zipfile.ZipFile(src)
         members = [i for i in z.infolist()
-                   if i.filename.lower().endswith(IMAGE_SUFFIXES)
+                   if i.filename.lower().endswith(IMAGE_SUFFIXES + (".iso",))
                    and not i.is_dir()]
         if len(members) != 1:
             z.close()

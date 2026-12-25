@@ -20,7 +20,7 @@ import time
 from . import compat
 from .rpc import rpc
 from .shellx_common import (human_size, off_loop, open_in_text_viewer,
-                            reveal, same_path)
+                            reveal, reveal_menu_label, reveal_picked, same_path)
 
 log = logging.getLogger(__name__)
 
@@ -54,9 +54,10 @@ class ProjectsMixin:
         self._jobs = {}
         self._relink = None
         self._export = None
+        self._files = None
         self._pm_token = 0
         self._props_token = 0
-        self.set(job=None, relink=None, export=None, pm_rows=[], pm_sizes={},
+        self.set(job=None, relink=None, export=None, files=None, pm_rows=[], pm_sizes={},
                  props=None)
 
     # ------------------------------------------------------------------
@@ -510,13 +511,14 @@ class ProjectsMixin:
     @rpc
     def change_history(self):
         """Project ▾ → Change history…: the folder's .history.log in a window
-        (with the OS viewer one click away), or why there is none yet."""
-        from ..core import history_log
+        (with the OS viewer one click away) with the states it can go back to
+        (PAD-2343), or why there is none yet."""
+        from ..core import history_log, time_machine
         assets_dir = self._active_folder()
         if not assets_dir:
             return False
         path = history_log.path_for(assets_dir)
-        if not os.path.isfile(path):
+        if not os.path.isfile(path) and not self._tm_on(assets_dir) and not time_machine.points(assets_dir):
             _mb().showinfo(
                 "Change history",
                 "Nothing recorded for this folder yet.\n\nFrom now on, every "
@@ -668,6 +670,55 @@ class ProjectsMixin:
                 fn()
             except Exception:                           # noqa: BLE001
                 log.exception("publish project")
+
+    # ------------------------------------------------------------------
+    # File locations (PAD-2430): where every file of the project is stored
+    # ------------------------------------------------------------------
+    @rpc
+    def files_open(self, slot=None):
+        """Read the open project's files into ``files``; *slot* narrows the
+        window to the ones of that game file.  None with no project."""
+        from ..core import file_locations
+        target = os.path.normpath(self._active_folder() or "")
+        if target == "." or not os.path.isdir(target):
+            return None
+        token = self._files = {"paths": set()}
+        self.set(files={"target": target, "slot": slot or "", "busy": True, "rows": [],
+                        "reveal": reveal_menu_label()})
+        modes = self.window.service("modes")
+        dirs = []
+        try:
+            dirs = modes.mode_folders() if modes is not None else []
+        except Exception:                               # noqa: BLE001
+            log.exception("file locations: mode folders")
+        multi = self.app.multiboot_state()
+        rows = off_loop(self.ctx, lambda: file_locations.locations(
+            target, mode_dirs=dirs, multiboot=multi))
+        if self._files is not token:                    # closed, or opened again
+            return True
+        token["paths"] = {r["path"] for r in rows}
+        self.set(files=dict(self.get("files") or {}, busy=False,
+                            rows=[dict(r, id=i) for i, r in enumerate(rows)]))
+        return True
+
+    @rpc
+    def files_reveal(self, path):
+        """Show one listed file in the file browser."""
+        if self._files is None or path not in self._files["paths"]:
+            return False
+        return reveal_picked(self.ctx, path)
+
+    @rpc
+    def files_all(self):
+        """Every file again, after a look at one game file's."""
+        self.set(files=dict(self.get("files") or {}, slot=""))
+        return True
+
+    @rpc
+    def files_close(self):
+        self._files = None
+        self.set(files=None)
+        return True
 
     # ------------------------------------------------------------------
     # Relink moved files (projects_ui.open_relink)
@@ -886,7 +937,7 @@ class ProjectsMixin:
             return None
         data = staged_changes.load(target)
         if not rx.recorded_files(data) and not rx.carried_keys(data) \
-                and not _rest_preview(target) \
+                and not self._export_preview(target) \
                 and not off_loop(self.ctx, rx.changed_files, target):
             _mb().showinfo(
                 EXPORT_TITLE,
@@ -918,7 +969,7 @@ class ProjectsMixin:
                          "to": rx._rel(f["to"], dest) if dest else "",
                          "state": {"copy": "to copy", "rename": "to rename"}.get(
                              f["state"], "already there")})
-        rest = rx.rest_summary(dict(_rest_preview(target), records={
+        rest = rx.rest_summary(dict(self._export_preview(target), records={
             k: data[k] for k in rx.carried_keys(data)}))
         # PAD-2073: a backup of the whole project, put back in full on a fresh extract
         head = ("Copies this whole project into one folder, so Import can rebuild "
@@ -956,6 +1007,24 @@ class ProjectsMixin:
                          "head": head, "status": status,
                          "can_export": bool(dest),
                          "repoint": repoint})
+
+    def _export_preview(self, target):
+        """:func:`_rest_preview`, with the modes kept outside the project (PAD-2363). Finding their
+        title may read the card, so that part is off the UI loop."""
+        from ..core import title_modes
+        out = _rest_preview(target)
+        mfr, card = self._modes_of()
+        if not title_modes.staged_modes.capability(mfr):
+            return out
+
+        def names():
+            home = title_modes.title_of(mfr, target, card)
+            files = title_modes.files_of(home) if home else []
+            return None if not files else [n for f, n in title_modes.staged_modes.staged(home.mod, home.label) if f in files]
+        got = off_loop(self.ctx, names)
+        if got is not None:
+            out["title_modes"] = {"names": got}
+        return out
 
     @rpc
     def export_set_dest(self, dest):
@@ -1002,6 +1071,7 @@ class ProjectsMixin:
             _mb().showerror(title, "Couldn't make the folder:\n%s" % e)
             return False
         game = getattr(self.app, "_detected_caption", None) or ""
+        mfr, card = self._modes_of()
         # the tabs that keep edits in memory write them out first
         self._flush_tabs()
 
@@ -1011,7 +1081,7 @@ class ProjectsMixin:
                             move_there=repoint)
             if not out["cancelled"]:
                 out["rest"] = rx.export_rest(target, dest, progress=progress,
-                                             cancel=cancel)
+                                             cancel=cancel, mfr=mfr, source=card)
                 out["cancelled"] = bool(out["rest"].pop("cancelled", False))
             return out
 
@@ -1126,6 +1196,8 @@ class ProjectsMixin:
         if not _mb().askyesno(title, msg):
             return False
         self._flush_tabs()
+        if not self._tm_keep(target):
+            return False
         data, n_slots = rx.import_record(staged_changes.load(target), records)
         staged_changes.save(target, data)
         bits = ["%s on %d slot(s)" % (rx.words(counts), n_slots)]
@@ -1199,6 +1271,16 @@ class ProjectsMixin:
                         svc.refresh()
                     except Exception:                   # noqa: BLE001
                         log.exception("modes refresh after import")
+        if isinstance(rec.get("title_modes"), dict):    # PAD-2363
+            mfr, card = self._modes_of()
+            notes.extend(part("The modes", lambda: rx.import_title_modes(
+                target, path, rec["title_modes"], mfr, card)) or [])
+            svc = self.window.service("modes")
+            if svc is not None and getattr(svc, "refresh", None):
+                try:
+                    svc.refresh()
+                except Exception:                       # noqa: BLE001
+                    log.exception("modes refresh after import")
         own_files([r for r in own if rx.in_mode_folder(r)])
         if own_done:
             bits.append("%d other file%s of the project" % (len(own_done), "" if len(own_done) == 1 else "s"))

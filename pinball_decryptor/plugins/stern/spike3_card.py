@@ -187,6 +187,16 @@ def image_id(path):
     return os.path.basename(path).split(".", 1)[0]
 
 
+def _open_volume(f, part, ks, role, writable=False, cow=False):
+    """The :class:`GamesVolume` view of one LUKS partition of the open card *f*, its key checked."""
+    header = _s3.read_luks_header(f, part["start_lba"])
+    header._pad_part_sectors = part["sectors"]
+    mk = ks.master_key(header, role=role, part=part)
+    if not _s3._luks_otp().verify_master_key(header, mk):
+        raise Spike3KeyError("the key did not unlock this card's %s partition" % (role or "p%d" % part["index"]))
+    return GamesVolume(f, part, header, mk, writable=writable, cow=cow)
+
+
 def open_games(path, writable=False, key_source=None, cow=False):
     """Unlock the games volume of the Spike 3 card at *path* and return a
     :class:`GamesVolume` over it (*cow*: writes kept in memory, the card never
@@ -209,17 +219,48 @@ def open_games(path, writable=False, key_source=None, cow=False):
                 "No Spike 3 key for this card: unlock it in the Extract tab "
                 "first (your own board's key).")
         ks._image_id = getattr(ks, "_image_id", None) or image_id(path)
-        otp = _s3._luks_otp()
-        header = _s3.read_luks_header(f, games["start_lba"])
-        header._pad_part_sectors = games["sectors"]
-        mk = ks.master_key(header, role="games", part=games)
-        if not otp.verify_master_key(header, mk):
-            raise Spike3KeyError("the key did not unlock this card's games "
-                                 "partition")
-        return GamesVolume(f, games, header, mk, writable=writable, cow=cow)
+        return _open_volume(f, games, ks, "games", writable=writable, cow=cow)
     except BaseException:
         f.close()
         raise
+
+
+def copy_ranges(path, key_source=None):
+    """PAD-2333: the parts of the Spike 3 card image *path* worth copying, sorted ``[(offset, length)]``:
+    everything but the blocks its own filesystems call free (core.ext4_used, read through each volume's
+    encryption). ``None`` means "all of it".
+
+    A dump straight off an SD card holds every byte of the 62 GB card, and only 4-13 GB of it is in use.
+    Whatever can't be vouched for stays in: a volume no key opens, a filesystem that wasn't shut down
+    cleanly, the LUKS headers, the boot partition, the partition tables."""
+    from ...core import ext4_used, rawdevice
+    if rawdevice.copy_all_blocks():
+        return None
+    total = os.path.getsize(path)
+    free = []
+    with open(path, "rb") as f:
+        luks = sorted(_s3.luks_partitions(_s3.parse_partitions(f)), key=lambda p: p["start_lba"])
+        if any(a["start_lba"] + a["sectors"] > b["start_lba"] for a, b in zip(luks, luks[1:])):
+            return None                                 # overlapping partitions: nothing here can be trusted
+        ks = key_source or Spike3KeySource.discover(image_path=path, image_id=image_id(path))
+        if ks is None:
+            return None
+        ks._image_id = getattr(ks, "_image_id", None) or image_id(path)
+        for part in luks:
+            if (part["start_lba"] + part["sectors"]) * _SS > total:
+                continue
+            try:
+                vol = _open_volume(f, part, ks, _s3._ROLE_BY_INDEX.get(part["index"]))
+                used = ext4_used.fs_used_ranges(lambda off, n: (vol.seek(off), vol.read(n))[1], vol.size)
+            except Exception:                           # noqa: BLE001 - no key, unreadable: copied whole
+                continue
+            if used is not None:
+                base = vol.part_offset + vol.segment_offset
+                free += [(base + off, n) for off, n in ext4_used.complement(used, vol.size)]
+    if not free:
+        return None
+    # a gap too small to be worth a seek is copied along with its neighbours
+    return ext4_used.merge_ranges(ext4_used.complement(free, total), rawdevice._COPY_MERGE_GAP)
 
 
 def card_title(path, key_source=None):

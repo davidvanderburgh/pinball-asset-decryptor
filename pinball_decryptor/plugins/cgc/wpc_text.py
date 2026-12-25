@@ -109,12 +109,21 @@ def scan(raw):
 
 
 def _program_names(project):
-    """The ROM file names emumm opens, read from the program itself."""
+    """The ROM file names emumm opens, read from the program itself, or None
+    when it doesn't name them: Medieval Madness and Attack from Mars add
+    ``.rom`` to a name they are started with (PAD-2402)."""
     path = os.path.join(project, "emumm")
     try:
         with open(path, "rb") as f:
             raw = f.read()
     except OSError:
+        return None
+    return program_names(raw)
+
+
+def program_names(raw):
+    """:func:`_program_names` of the emumm program *raw*."""
+    if b"%s.rom\x00" in raw:
         return None
     return {m.decode("latin-1") for m in re.findall(rb"[\w.-]+\.bin(?=\x00)",
                                                      raw)}

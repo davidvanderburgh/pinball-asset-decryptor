@@ -12,6 +12,7 @@ order), with two differences, because Spooky's runtimes name things where PB's n
     bcoil <text> ...     the coils
     bsnd <text> ...      the game's own sounds
     bgm <text> ...       the game's own modes (When a game mode starts or ends, the player has played)
+    bset <text> ...      the mode's own setting rows it reads, by key (PAD-2367)
     bfile <text>         one per file of the mode's own it plays, beside the .blk in pad/modes
     bvars <reset> ...    PB's, one per variable: 0 starts at 0 each time the mode starts, 1 kept between runs, 2 saved
                          on the machine (each player's), 3 saved for everyone (PAD-2133)
@@ -58,10 +59,10 @@ _PROC = {
     "ops": ("place_pass", "start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
             "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text",
             "hud_counter", "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off",
-            "lights_off", "light_show", "light_show_off", "jjp_sound", "jjp_coil", "log", "sound", "music",
+            "lights_off", "light_show", "light_show_off", "jjp_sound", "hold_ball", "game_sounds", "music_duck", "jjp_coil", "log", "sound", "music",
             "hud_progress"),
     "values": ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
-               "combo_steps", "op"),
+               "combo_steps", "op", "setting", "all_played"),
     "conds": ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played"),
 }
 #: Unity: PadBlocks.cs; Godot (Looney Tunes): godot/pad_blocks.gd - the same words and moments as the P-ROC
@@ -69,7 +70,10 @@ _PROC = {
 #: pinHeck (Jetsons, Domino's, Rob Zombie): pinheck/padblocks.c, in the game CPU's own flash.  It drops the two
 #: blocks that play a file of the mode's own (sound, music): a pinHeck game plays only the sounds on its card, by
 #: their three-letter names (jjp_sound), and its modes are flashed into the game program with no files beside them
-_PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music")))
+#: and the two values (PAD-2367) it has nothing to read: no settings page, no game modes to have played; nor can it
+#: hold the ball (the ejects are the game's own code) or change the dip under a callout (it never hears one end)
+_PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music", "hold_ball", "music_duck")),
+                values=tuple(v for v in _PROC["values"] if v not in ("setting", "all_played")))
 ENGINE_HAS = {"proc": _PROC, "unity": _PROC, "godot": _PROC, "pinheck": _PINHECK}
 #: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board
 #: has no file system: there blk_lines writes a saved variable as kept (bvars 1, no bsave line, so padblocks.c reads
@@ -129,6 +133,7 @@ def catalogue(port):
     if not port.get("game_modes") or port.get("framework") in NO_GAME_MODE_STATE:
         out["hats"] = [h for h in out["hats"] if h != "played"]
         out["conds"] = [c for c in out["conds"] if c not in ("played", "stock")]
+        out["values"] = [v for v in out["values"] if v != "all_played"]          # PAD-2367
     if not port.get("game_modes") or not place_ok(port):
         out["hats"] = [h for h in out["hats"] if h != "game_mode"]
         out["ops"] = [o for o in out["ops"] if o != "place_pass"]
@@ -162,6 +167,7 @@ class _Names(object):
         }
         self.holds = {_key(c) for c in port.get("coil_holds") or ()}
         self.used = {k: [] for k in self.known}
+        self.used["set"] = []                             # PAD-2367: setting keys, the mode's own words
 
     def _at(self, kind, name):
         n = self.known[kind].get(_key(name))
@@ -188,10 +194,14 @@ class _Names(object):
         i = self._at("gm", str(n or "").strip())
         return None if i is None else "%d" % i
 
+    def setting(self, key):
+        return pb().place_in(self.used["set"], key)
+
     def lines(self):
         t = pb().text
-        word = {"sw": "bsw", "lamp": "blamp", "coil": "bcoil", "snd": "bsnd", "gm": "bgm"}
-        return ["%s %s" % (word[k], " ".join(t(n) for n in self.used[k])) for k in ("sw", "lamp", "coil", "snd", "gm")
+        word = {"sw": "bsw", "lamp": "blamp", "coil": "bcoil", "snd": "bsnd", "gm": "bgm", "set": "bset"}
+        return ["%s %s" % (word[k], " ".join(t(n) for n in self.used[k]))
+                for k in ("sw", "lamp", "coil", "snd", "gm", "set")
                 if self.used[k]]
 
 
@@ -338,19 +348,22 @@ def notes(program, port):
     return out
 
 
-def blk_lines(program, port, slug="mode"):
+def blk_lines(program, port, slug="mode", watch=None):
     """The program -> the lines of its mode's .blk (its own files go beside it in pad/modes, by their own names;
-    *slug*: the mode's, for its saved variables' keys, PAD-2133)."""
+    *slug*: the mode's, for its saved variables' keys, PAD-2133; *watch*: Try it's name for a watched mode,
+    PAD-2392)."""
     P, J = pb(), jb()
     prog = J.normalize(program)
     files = files_used(prog)[:FILES_MAX]
     g = _cfg_class()(prog, port, files)
+    watched = [P.watch_line(g.watch(), watch)] if watch else []
     scripts = []
     for s in prog["scripts"][:SCRIPTS_MAX]:
         h = g.hat(s["hat"])
         if h:
-            scripts.append("bs %s %s" % (h, g.body(s["do"])))
+            scripts.append("bs %s %s" % (h, g.body(s["do"], s["hat"])))
     out = ["# PAD-2039 blocks, read by the runtime's interpreter (tools/spooky_emu/modes/spkblocks.py)"]
+    out += watched
     if prog["vars"]:
         if _engine(port) in SAVED_ENGINES:        # PAD-2133: 2 saved, 3 saved for everyone, and their keys
             out.append("bvars %s" % " ".join("%d" % J.RESETS.index(v["reset"]) for v in prog["vars"][:VARS_MAX]))
@@ -368,8 +381,17 @@ def blk_lines(program, port, slug="mode"):
     return out + scripts
 
 
-def blk_text(program, port, slug="mode"):
-    return "\n".join(blk_lines(program, port, slug)) + "\n"
+def blk_text(program, port, slug="mode", watch=None):
+    return "\n".join(blk_lines(program, port, slug, watch)) + "\n"
+
+
+def watch_fits(program, port):
+    """PAD-2392: whether a watched mode's blocks still fit the runtime's room for a program."""
+    return sum(len(x) for x in blk_lines(program, port, watch="w")) <= CODE_MAX
+
+
+def watch_names(program):
+    return pb().watch_names(program)
 
 
 def problems(program, names, port, marks=None):

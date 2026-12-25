@@ -41,7 +41,7 @@ from collections import namedtuple
 from ...core.source_alias import origin as _src_origin  # PAD-2022: an exported copy is the file it was copied from
 from ...core.longpath import ext as _lp
 from ...core.checksums import MUSIC_MODE_FILES_DIR, NON_ASSET_DIRS, is_other_extract
-from ...core import pad_temp
+from ...core import build_record, pad_temp
 from ...core.extract_feed import NO_FEED
 
 # The engine is wired; a missing unicorn/numpy is surfaced via the plugin's
@@ -2263,6 +2263,9 @@ def extract_radium_text(reader, output_dir, log=None, progress=None, cancel=None
             from . import stock_lines
             if prog_ctx.get("table"):
                 stock_lines.save(output_dir, stock_lines.read(fw_raw, *prog_ctx["table"], shown=prog_ctx.get("shown", ())))
+            elif fw_raw[4:5] == b"\x02":  # a 64-bit program (Spike 3) has no line table
+                from . import line_groups
+                line_groups.keep(fw_raw, output_dir, log)
         except Exception as e:                                  # noqa: BLE001
             log("Couldn't read the game's own translations (%s)." % e, "info")
         if prog_rows:
@@ -2471,7 +2474,7 @@ def program_text_needs_refresh(assets_dir, rows):
         with open(os.path.join(assets_dir, text_manifest.RELDIR,
                                _PROGRAM_MODES_FILE), encoding="utf-8") as f:
             got = json.load(f)
-        # parity: PAD-2162 mode maker for Spike 1
+        # parity: a Spike 1 program has no game modes to read
         if got.get("era") == "spike1":
             return False
         rev = int(got.get("rev") or 0)
@@ -3702,7 +3705,10 @@ def _card_own_sounds(assets_dir, audio_edits):
     out = {}
     for idx, wav in (audio_edits or {}).items():
         path = _asset_path(assets_dir, wav)
-        rel = os.path.relpath(path, assets_dir).replace("\\", "/")
+        try:
+            rel = os.path.relpath(path, assets_dir).replace("\\", "/")
+        except ValueError:                               # a copy cut to its room, in the temp folder of another drive
+            continue
         if rel not in own:
             continue
         try:
@@ -4953,6 +4959,17 @@ def _stock_mode_words_to_restore(disk_f, parts, assets_dir):
         return 0
 
 
+def _full_frame_on_card(disk_f, parts):
+    """PAD-2440: does the card's program already show some clips without their zoom
+    (:mod:`.clip_full_frame`, a card this app built)?  Never raises."""
+    try:
+        from . import clip_full_frame
+        reader, fw_node, _img = _locate(disk_f, parts)
+        return bool(clip_full_frame.find(bytes(reader.read_file_bytes(fw_node))).patched)
+    except Exception:
+        return False
+
+
 def _stock_mode_restore_ok(assets_dir, output_path, prev=None):
     """True when a Write with NOTHING to write should put the build at
     *output_path* back to the original card instead of refusing (item 145).
@@ -4968,12 +4985,14 @@ def _stock_mode_restore_ok(assets_dir, output_path, prev=None):
     :func:`write_image` already read (read here when it has none).  Never
     raises."""
     try:
-        if not _stock_mode_managed(assets_dir):
-            return False
+        managed = _stock_mode_managed(assets_dir)
         if not os.path.isfile(_lp(output_path)):
             return False
         rec = prev or read_build_manifest(output_path)
         if not rec or rec.get("building"):
+            return False
+        # PAD-2440: or the last build showed clips at full frame, and none is ticked now
+        if not managed and not rec.get("full_frame"):
             return False
         return (os.path.normcase(os.path.abspath(str(rec.get("assets") or "")))
                 == os.path.normcase(os.path.abspath(str(assets_dir))))
@@ -5035,8 +5054,8 @@ def _compute_patches_or_restore(restore_ok, log, *args, allow_empty=False, **kwa
             log('No game changes to make: building the complete image with its network settings.', 'info')
         return (_empty_build_bypass(args[0], args[1], log) if len(args) >= 2 else [],
                 _with_stock_modes((0, 0, 0, 0)), None, None, None)
-    log("Nothing is staged any more (the game's own modes are all back at "
-        "stock), so this Write puts the card back to the original: the last "
+    log("Nothing is staged any more, "
+        "so this Write puts the card back to the original: the last "
         "build's changes come out.", "info")
     return [], _with_stock_modes((0, 0, 0, 0), 0, restored=True), None, None, None
 
@@ -5059,7 +5078,7 @@ def _empty_build_bypass(disk_f, parts, log):
 
 def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
                          grow=None, shader=None, clips=None, parts=None,
-                         menu=None):
+                         menu=None, full_frame=None):
     """Resolve game-program (ELF) display-text edits for one firmware file.
 
     Three composition modes, mirroring how the firmware itself reaches the
@@ -5090,6 +5109,9 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
     *menu* (PAD-494, a :class:`_MusicModeMenu`) is the MUSIC MODE setting:
     its captions, help and range in place, and the menu's category table, one
     record longer, in the same extension segment.
+
+    *full_frame* (PAD-2440, a :class:`.clip_full_frame.Job`) is the list of
+    clips the game shows without its zoom, in the same extension segment.
 
     Returns ``(writes, n_strings, overlays, grown)`` — *grown* is ``None``
     unless the firmware was grown, else ``{"node", "path", "valpatch_mode",
@@ -5134,6 +5156,11 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
                   "write")
         menu = None
     if menu is not None and not over:
+        over = [None]
+    if full_frame is not None and full_frame.names and grow is not None and not grow.get("ok"):
+        full_frame.fail(grow.get("why") or "the game program can't grow on this write")
+        full_frame = None
+    if full_frame is not None and full_frame.names and not over:
         over = [None]
     if parts and not over and grow is not None and grow.get("ok"):
         # a mode's own copy of a line needs the extension segment, however
@@ -5221,6 +5248,9 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
         blob = _own_clip_program(raw, clips, reloc, file_writes, blob, log)
         if clips.program is not None:
             file_writes = list(file_writes) + clips.program.writes
+    if full_frame is not None:
+        # PAD-2440: the clips shown without the game's zoom, looked up by name in clip_play
+        file_writes, blob = _full_frame_program(raw, full_frame, reloc, file_writes, blob, no_grow_why)
     if menu is not None:
         # PAD-494: MUSIC MODE, after the rest (its table word-aligned)
         if reloc is None:
@@ -5253,6 +5283,8 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
             if clips is not None:
                 clips.fail("placing the new names in the game program failed "
                            "(%s)" % e)
+            if full_frame is not None and full_frame.names:
+                full_frame.fail("placing the list in the game program failed (%s)" % e)
             file_writes, n, blob = progtext.plan_writes(
                 raw, edits, log,
                 no_grow_why="placing longer text in new space failed (%s)" % e,
@@ -5275,6 +5307,32 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
         writes.extend(_place(reader, node, off, b))
         ov.setdefault(ib, (node, {}))[1][off] = b
     return writes, n, ov, None
+
+
+def _full_frame_program(raw, job, reloc, file_writes, blob, why):
+    """PAD-2440: *job*'s list (:mod:`.clip_full_frame`) after what is in *blob* already; returns the
+    file writes and the blob with it. A program it can't go into keeps the game's zoom, said once."""
+    from . import clip_full_frame as _CFF
+    if job.names and reloc is None:
+        job.fail(why or "the game program can't grow on this write")
+        return file_writes, blob
+    padded = bytes(blob) + bytes(-len(blob) % 4)
+    buf = bytearray(raw)
+    for off, b in file_writes:
+        buf[off:off + len(b)] = b
+    try:
+        writes, mine = _CFF.plan(bytes(buf), job.names,
+                                 reloc["base_va"] + reloc["used"] + len(padded) if reloc else 0)
+    except _CFF.FullFrameError as e:
+        job.fail(str(e))
+        return file_writes, blob
+    if mine:
+        if reloc["used"] + len(padded) + len(mine) > reloc["capacity"]:
+            job.fail("the game program has no room left for the list")
+            return file_writes, blob
+        blob = padded + mine
+    job.done(bool(writes))
+    return list(file_writes) + writes, blob
 
 
 def _own_clip_job(reader, assets_dir, records, log):
@@ -6140,7 +6198,7 @@ def _padded_text(new_bytes, orig_len, looks=()):
 
 def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
                         grow_dir=None, dest_is_device=False, shader=None,
-                        clips=None, menu=None):
+                        clips=None, menu=None, full_frame=None):
     """Resolve the user's display-text edits to a flat list of in-place writes
     ``[(disk_offset, bytes), ...]`` (same form ``_compute_patches`` collects).
 
@@ -6192,7 +6250,7 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
     # PAD-305: *shader* (a color profile) is a game-program edit of its own;
     # the program joins the edits even when no line of its text changed.
     fw_path = None
-    if shader is not None or clips is not None or menu is not None:
+    if shader is not None or clips is not None or menu is not None or full_frame is not None:
         fw_path, _fw_node = _game_program_path(reader, cancel)
         if fw_path is None:
             if menu is not None:
@@ -6203,7 +6261,9 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
                     "the colors are left as they are.", "warning")
             if clips is not None:
                 clips.fail("the game program wasn't found on the card")
-            shader = clips = None
+            if full_frame is not None:
+                full_frame.fail("the game program wasn't found on the card")
+            shader = clips = full_frame = None
         else:
             edits = dict(edits)
             edits.setdefault(fw_path, [])
@@ -6237,6 +6297,7 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
     # edits never pays for it).  The color profile always needs it: the
     # corrected shaders are longer than the game's own.
     over_any = (shader is not None) or (clips is not None) or bool(parts) or (
+        full_frame is not None and bool(full_frame.names)) or (
         menu is not None) or any(
         len(n) > len(o) for prs in edits.values() for o, n in prs)
     if over_any and grow_dir:
@@ -6271,6 +6332,7 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
                 shader=shader if card_path == fw_path else None,
                 clips=clips if card_path == fw_path else None,
                 parts=parts.get(card_path),
+                **({"full_frame": full_frame} if full_frame is not None and card_path == fw_path else {}),
                 **({"menu": menu} if menu is not None and card_path == fw_path else {}))
             writes += pw
             n_strings += pn
@@ -9751,6 +9813,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # (PAD-2000: a Spike 3 card's are spike3_write's, the 64-bit program moved there)
     # parity: dispatch, Spike 3 makes its own clip copies in spike3_write
     own_clips = [] if _is_spike3(disk_f) else _clip_modes.records(assets_dir)
+    # PAD-2440: the clips shown without the game's zoom (Video tab, Full frame), a list in the game program
+    from . import clip_full_frame as _clip_full
+    # parity: Godzilla's zooming clip player is a Spike 2 program
+    full_job = None if _is_spike3(disk_f) else _clip_full.job(assets_dir, log)
+    if full_job is not None and not full_job.names and not _full_frame_on_card(disk_f, parts):
+        full_job = None                     # nothing ticked, and nothing of ours on the card to take off
     # Recoloured display text (text/colors.tsv) — the colour lives in the scene,
     # not in the font, so this is a radium patch too.
     color_edits = _changed_radium_text_colors(assets_dir)
@@ -9793,6 +9861,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             audio_edits, music_edits = type(audio_edits)(), type(music_edits)()
         if "videos" in _left:
             video_edits = type(video_edits)()
+            full_job = None
         if "pictures" in _left:
             image_edits = type(image_edits)()
             texture_edits = type(texture_edits)()
@@ -10047,18 +10116,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         variant_slots, variant_prof, sound_modes, sound_modes_prof = {}, None, None, None
         _juke_clips = _clips_on = False
         editions, picture_prof = [], None
-        # PAD-2144: the image sets are spike3_modes.plan's (scenes.cfg beside the 64-bit runtime, IMAGE SET
-        # spike3_menu's); each theme's scene files are still built below, as on Spike 2, and handed over
+        # PAD-2144: the image sets are spike3_modes.plan's (scenes.cfg beside the 64-bit runtime, IMAGE SET and
+        # PAD-2377's THEMES spike3_menu's); each theme's scene files are still built below, as on Spike 2, and handed over
         _s3_scene_sets = scenes_sets if scenes_prof is not None else None
-        if _s3_scene_sets and "image_set" in _menu_off:
-            # Simon's THEMES row (the whole theme: pictures, video look, music) is Spike 2's; a Spike 3 card swaps the
-            # pictures only, which IMAGE SET picks
-            _s3_scene_sets = None
-            log("Themes: left out of this card. A Spike 3 card swaps a theme's pictures only, picked by the Image Set "
-                "row. Tick Image Set on the Service menu tab to carry them.", "warning")
-        elif _s3_scene_sets and "themes" not in _menu_off:
-            log("Themes: the THEMES row is left off this card. A Spike 3 card swaps a theme's pictures only, picked by "
-                "IMAGE SET.", "info")
         scenes_prof, scenes_sets = None, None
         # PAD-2143: phone Wi-Fi QR codes are spike3_modes.wifi_wanted's (_wifi_qr_for_build above has said whether
         # they go on)
@@ -10086,11 +10146,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         and picture_prof is None and not _attract_on and not _coop_on and not _idle_on and not _wqr_on and not _icn_on
         and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
         and not stock_mode_edits and shader_prof is None
-        and not own_clips and not score_edits
+        and not own_clips and full_job is None and not score_edits
         # parity: dispatch, Spike 2 menu stand-in rows only exist on Spike 2
         and not (not _is_spike3(disk_f)
                  and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None))
-        and not (not _is_spike3(disk_f) and _start_menu_due(assets_dir)))
+        and not _start_menu_due(assets_dir))
     if (not audio_edits and not music_edits and not video_edits
             and not image_edits and not texture_edits and not radimg_edits
             and not text_edits and not color_edits and not layout_edits
@@ -10100,7 +10160,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             and picture_prof is None and not _attract_on and not _coop_on and not _idle_on and not _wqr_on and not _icn_on
             and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
             and not stock_mode_edits and shader_prof is None
-            and not own_clips and not score_edits and not wifi_menu
+            and not own_clips and full_job is None and not score_edits and not wifi_menu
             and not _s3_scene_sets                      # PAD-2144: a Spike 3 card's themes
             # parity: dispatch, Spike 2 menu stand-in rows only exist on Spike 2
             and not (not _is_spike3(disk_f)
@@ -10108,8 +10168,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             # Simon (2026-12-20, the Pro 1.17 proof): Practice Mode, the start menu's rows or a start menu laid out
             # on the Start menu tab are a change of their own - a project with only those was written as the
             # stock card
-            # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
-            and not (not _is_spike3(disk_f) and _start_menu_due(assets_dir))):
+            and (_is_spike3(disk_f) or not _start_menu_due(assets_dir))):   # parity: dispatch, spike3_modes plans it
         # (PR #40 review: a row ticked on the Service menu tab is a change of its own, a placeholder when the
         # project has nothing behind it yet - the Write tab lists it, so the Write must not say there is nothing)
         raise NothingToWrite(
@@ -10263,7 +10322,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             radimg_edits=radimg_edits, variants=variant_slots,
             # and the small ones (_SPACE_MARGIN)
             margin=(_SPACE_MARGIN if (text_edits or radimg_edits or _modes_on
-                                      or shader_prof is not None
+                                      or shader_prof is not None or full_job is not None
                                       or (audio_edits and _pathA_enabled()))
                     else 0),
             cancel=cancel)
@@ -11526,7 +11585,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _cap_rows = _captions_rows(assets_dir, _cap_edits, params, (sound_mode_used, mode_own_used, mode_sound_used),
                                    log) if _acc_on and _acc_captions else {}
         cap_menu = _CaptionsMenu(log) if _cap_rows else None
+        look_menus = _caption_look_jobs(assets_dir, log) if _cap_rows else []        # PAD-2410: how they look
         cap_setting = 0
+        look_settings = {}
         # PAD-1390: IMAGE SET, which of the project's image sets the screens show (a row of its own, or shared)
         from . import scene_variants as _SvScn
         image_menu = (_ImageSetMenu(scenes_sets["names"], log)
@@ -11568,12 +11629,16 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         online_menu = (_OnlineCoopMenu(log) if not _is_spike3(disk_f) and feed_url
                        and _SvM_f.ONLINE_KEY in _SvM_f.on_keys(assets_dir) and _OC_m.wanted(assets_dir) else None)
         # Simon (2026-12-14): MENU COUNTDOWN, the start menu's countdown, when ticked
-        # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
+        # parity: dispatch, Spike 3's start menu rows are written by spike3_write
         smenu_menus = _start_menu_jobs(assets_dir, log) if not _is_spike3(disk_f) else []
         # PAD-1790: GAME HISTORY, the machine's own game history, when ticked
         # parity: dispatch, Spike 3 game history row is written by spike3_write
         hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f) and _SvM_f.HISTORY_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
+        # PAD-2339: QUIET HOURS, when ticked and the game's clock can be read
+        # parity: dispatch, Spike 3's quiet hours row is written by spike3_write
+        quiet_menu = (_quiet_hours_job(reader, cancel, log)
+                      if not _is_spike3(disk_f) and _SvM_f.QUIET_KEY in _SvM_f.on_keys(assets_dir) else None)
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked
         # parity: dispatch, Spike 3 mode select row is written by spike3_write
         msel_menu = (_ModeSelectMenu(log) if not _is_spike3(disk_f) and _SvM_f.MSEL_KEY in _SvM_f.on_keys(assets_dir)
@@ -11596,11 +11661,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           theme_menu,
                                                                           online_menu, *extra_menus, *alt_menus,
                                                                           *gain_menus, *smenu_menus,
-                                                                          diff_menu, hand_menu, cvd_menu, spk_menu, cap_menu,
+                                                                          diff_menu, hand_menu, cvd_menu, spk_menu, cap_menu, *look_menus,
                                                                           saved_menu,
                                                                           video_menu, bidle_menu, *battle_menus,
                                                                           flip_menu, show_menu,
-                                                                          timer_menu, hist_menu, msel_menu, psave_menu, pidle_menu)
+                                                                          timer_menu, hist_menu, quiet_menu, msel_menu, psave_menu, pidle_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
                     online_menu = _ph
@@ -11623,8 +11688,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               diff_menu, hand_menu,
                                               theme_menu, image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
-                                              cvd_menu, spk_menu, cap_menu, flip_menu,
-                                              show_menu, timer_menu, online_menu, hist_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
+                                              cvd_menu, spk_menu, cap_menu, *look_menus, flip_menu,
+                                              show_menu, timer_menu, online_menu, hist_menu, quiet_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *smenu_menus, *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
@@ -11644,10 +11709,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         cvd_setting = spk_setting = 0
         flip_cfg = ""
         hist_cfg = ""
+        quiet_cfg = ""                          # PAD-2339: QUIET HOURS' quiet.cfg
         smenu_cfg = ""                          # Simon (2026-12-14): the start menu's startmenu.cfg
         msel_cfg = ""                           # PAD-2004: MODE SELECT's modeselect.cfg
         if (text_edits or shader_prof is not None or clip_job is not None
-                or menu_job is not None or wifi_menu):
+                or menu_job is not None or wifi_menu or full_job is not None):
             if progress:
                 _step("menus")
                 progress(90, 100, "Preparing display text...")
@@ -11657,6 +11723,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 reader, assets_dir, log, cancel, patched_fw=patched_gr,
                 grow_dir=grow_work, dest_is_device=dest_is_device,
                 shader=shader_prof, clips=clip_job,
+                **({"full_frame": full_job} if full_job is not None else {}),
                 **({"menu": menu_job} if menu_job is not None else {}))
             _merge_radium_overlays(radium_overlays, _t_ov)
             if menu_job is not None and not menu_job.ok:
@@ -11695,6 +11762,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             if hist_menu is not None and hist_menu.ok:
                 # PAD-1790: GAME HISTORY's value word, for the runtime
                 hist_cfg = _game_history_cfg(hist_menu, grow_work)
+            if quiet_menu is not None and quiet_menu.ok:
+                quiet_cfg = _quiet_hours_cfg(quiet_menu, grow_work, assets_dir)   # PAD-2339
             if msel_menu is not None and msel_menu.ok:
                 # PAD-2004: MODE SELECT's value word; its modes are added once the card's port is known (below)
                 msel_cfg = _mode_select_cfg(msel_menu, grow_work, save_menu=psave_menu, idle_menu=pidle_menu)
@@ -11720,6 +11789,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 cap_setting = cap_menu.setting.live
             elif cap_menu is not None:
                 _cap_rows = {}
+            if _cap_rows:                                # PAD-2410: one with no row keeps the project's choice
+                look_settings = {m.look: m.setting.live for m in look_menus if m.ok}
+                _said = [m.caption for m in look_menus if not m.ok]
+                if _said:
+                    log("Captions: no room in this game's operator menu for %s, so the captions keep what the Play "
+                        "options tab has for %s." % (", ".join(_said), "it" if len(_said) == 1 else "them"), "info")
             # PAD-1382: settings sharing the MORE SETTINGS rows - the runtime's table of them, and MUSIC MODE's
             # cfg (written before the menu was planned) pointed at the value the menu gave it
             settings_cfg = _shared_settings_cfg(menu_job, grow_work, log)
@@ -11761,7 +11836,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         _f.write(bytes(_gbuf))
                     del _gbuf
 
-        # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
+        # parity: dispatch, Spike 3's start menu files are spike3_modes.plan's
         if not _is_spike3(disk_f):
             # Simon (2026-12-14): the start menu's countdown, and its row's value word - beside the block above, not
             # in place of its condition (a build with no menu rows and no text edits has no grown text to read)
@@ -12089,7 +12164,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (bank_plan is not None and bank_plan.retired
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
                          or _attract_on or _coop_on or _idle_on or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on
-                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg
+                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg or quiet_cfg
                          or msel_cfg or smenu_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
             # banks this build took the place of
@@ -12102,7 +12177,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
                 or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
                 or _scenes_on
-                or flip_cfg or hist_cfg or msel_cfg or smenu_cfg):
+                or flip_cfg or hist_cfg or quiet_cfg or msel_cfg or smenu_cfg):
             t0 = time.monotonic()
             if progress:
                 _step("features")
@@ -12129,7 +12204,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # BOOT MENU FLIPPER (or shared rows) with no other feature: none of the features names the
                 # game, so the card's own title does (the first Write of the row alone stopped here)
                 _menu_prof = None
-                if (flip_cfg or settings_cfg or hist_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
+                if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
                     from .clip_variants import project_title as _CV_pt
                     _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
@@ -12213,6 +12288,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     handicap_setting=hand_setting, difficulty_setting=diff_setting,     # PAD-2061
                     access=({"cvd": acc_preset, "cvd_setting": cvd_setting, "spoken": _spoken_on,   # PAD-1589
                              "spoken_setting": spk_setting, "captions": _cap_rows,       # PAD-2337
+                             "caption_look": {m.look: m.value for m in look_menus}, "look_settings": look_settings,
                              "captions_setting": cap_setting} if _acc_on else None),
                     access_prof=acc_prof,
                     cabs=cabs_shows if _cabs_on else None, cabs_prof=cabs_prof,   # PAD-1040
@@ -12228,7 +12304,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     battle_idle_setting=bidle_setting,                 # PAD-2078 round 6: BATTLE AUTO QUIT
                     battle_row_settings=battle_row_settings,           # PAD-2169: the battle's other rows
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
-                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
+                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or quiet_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
                     # PAD-723: a random clip in another of the title's bank scenes
                     read_card=lambda _rel: (lambda _n: bytes(reader.read_file_bytes(_n))
@@ -12246,6 +12322,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 mode_plan.settings_file = settings_cfg      # PAD-1382: the shared rows' table
                 mode_plan.flip_file = flip_cfg              # BOOT MENU FLIPPER: where padmenu.so reads the row
                 mode_plan.history_file = hist_cfg           # PAD-1790: GAME HISTORY, for the runtime
+                if quiet_cfg and not (mode_list or code_list):
+                    # PAD-2339: a card with quiet hours and no mode keeps Insider Connected, as the rows alone do
+                    with open(_lp(quiet_cfg), "a", encoding="utf-8", newline="\n") as _sf:
+                        _sf.write("only\n")
+                mode_plan.quiet_file = quiet_cfg
                 if smenu_cfg and not (mode_list or code_list):
                     # Simon (2026-12-14): a card whose start menu countdown is its only change of ours keeps Insider
                     # Connected, as the service menu's rows alone do
@@ -12720,7 +12801,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "records": ([r["name"] for r in rec_list] if getattr(mode_plan, "records_file", "") else []),
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
                 # Simon (2026-12-09): the service menu's own settings (settings.cfg: sub-pages, MORE SETTINGS)
-                "service_menu": bool(getattr(mode_plan, "settings_file", "")),
+                # PAD-2339: and the quiet hours' and the start menu countdown's rows, which keep Insider Connected too
+                "service_menu": any(getattr(mode_plan, f, "") for f in ("settings_file", "quiet_file", "startmenu_file")),
                 # (Simon, 2026-12-16: and the themes with a video look or music of their own)
                 "themes": ([scenes_sets["names"][n - 1] for n in sorted(
                     {n for per in (scenes_sets.get("scenes") or {}).values() for n in per}
@@ -12866,9 +12948,9 @@ def _apply_writes(out, writes):
 #: what changed since instead of starting over from the stock card
 #: (:func:`write_image`).  A build with no usable record beside it is built
 #: whole, as every build was before the record existed.
-BUILD_MANIFEST_SUFFIX = ".pad-build.json"
-#: Bumped when the record's shape changes; an older record is not trusted.
-BUILD_MANIFEST_VERSION = 1
+#: The parts of it every maker shares are core/build_record.py's (PAD-2332).
+BUILD_MANIFEST_SUFFIX = build_record.BUILD_MANIFEST_SUFFIX
+BUILD_MANIFEST_VERSION = build_record.BUILD_MANIFEST_VERSION
 #: PAD-1765: the rules an update in place goes by, written into every record.  An update
 #: puts the last build's in-place edits back to the stock bytes from the record's own
 #: ranges and works this build's out afresh, and copies a whole file again when its
@@ -12884,48 +12966,10 @@ class _CannotUpdate(Exception):
     The message is the reason, in a form the log can print."""
 
 
-def build_manifest_path(output_path):
-    """Where :func:`write_image` keeps its record of the build at
-    *output_path*."""
-    return str(output_path) + BUILD_MANIFEST_SUFFIX
-
-
-def read_build_manifest(output_path):
-    """The record of the build at *output_path*, or ``{}`` — a missing,
-    half-written or unreadable record means "there is no build here to
-    update", which every caller treats as "build whole", never as an error."""
-    import json
-    try:
-        with open(_lp(build_manifest_path(output_path)),
-                  encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _write_build_manifest(output_path, data):
-    import json
-    path = build_manifest_path(output_path)
-    tmp = path + ".tmp"
-    with open(_lp(tmp), "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.replace(_lp(tmp), _lp(path))
-
-
-def _mark_building(output_path):
-    """Lay the stub record down before the first byte is written, so a build
-    that dies half way leaves a record that refuses to be updated over.
-    ``False`` when it couldn't be written — any old record is removed too, so
-    nothing stale can vouch for the file about to be modified."""
-    try:
-        _write_build_manifest(output_path,
-                              {"version": BUILD_MANIFEST_VERSION,
-                               "building": True})
-        return True
-    except OSError:
-        _safe_remove(build_manifest_path(output_path))
-        return False
+build_manifest_path = build_record.path_for
+read_build_manifest = build_record.read
+_write_build_manifest = build_record.write
+_mark_building = build_record.mark_building
 
 
 def _log_copy_on_disk(output_path, log):
@@ -12949,23 +12993,11 @@ def _discard_output(output_path):
     _safe_remove(build_manifest_path(output_path))
 
 
-def _file_stamp(path):
-    """A file's identity for the record: path, size and mtime.  Size+mtime is
-    the identity every other cache in this app keys on (the emulator's card
-    cache, the override set's card stamp)."""
-    st = os.stat(_lp(path))
-    return {"path": os.path.abspath(str(path)), "size": st.st_size,
-            "mtime_ns": st.st_mtime_ns}
+_file_stamp = build_record.file_stamp
 
 
 def _stamp_matches(stamp, path):
-    try:
-        cur = _file_stamp(path)
-    except OSError:
-        return False
-    stamp = stamp or {}
-    return (stamp.get("size") == cur["size"]
-            and int(stamp.get("mtime_ns") or -1) == cur["mtime_ns"])
+    return build_record.stamp_matches(stamp, path, _file_stamp)
 
 
 def build_update_reason(prev, original_path, output_path, assets_dir):
@@ -12980,33 +13012,13 @@ def build_update_reason(prev, original_path, output_path, assets_dir):
     the app version that wrote the record, a copy that never landed — the
     honest answer is to start from the stock card again.
     """
-    from ... import __version__
-    if not prev:
-        return "there is no record of a build here"
-    if prev.get("building"):
-        return "the last build here did not finish"
-    # PAD-1765: a record that carries BUILD_UPDATE_RULES is updated by any version of
-    # the app that still goes by those rules, so an app update no longer costs every
-    # build a start from the original.  A record from before it names no rules: only
-    # the version that wrote it updates it.
-    if (int(prev.get("version") or 0) != BUILD_MANIFEST_VERSION
-            or (prev.get("rules") != BUILD_UPDATE_RULES
-                and prev.get("app") != __version__)):
-        return ("it was built by a different version of this app (%s)"
-                % (prev.get("app") or "unknown"))
-    if not prev.get("complete"):
-        return "the last build did not land every file"
-    stock = prev.get("stock") or {}
-    if (os.path.normcase(str(stock.get("path") or ""))
-            != os.path.normcase(os.path.abspath(str(original_path)))
-            or not _stamp_matches(stock, original_path)):
-        return ("it was built from a different original, or the original "
-                "has changed since")
-    if (os.path.normcase(os.path.abspath(str(prev.get("assets") or "")))
-            != os.path.normcase(os.path.abspath(str(assets_dir)))):
-        return "it was built from a different project folder"
-    if not _stamp_matches(prev.get("output") or {}, output_path):
-        return "the file has changed since it was built"
+    why = build_record.update_reason(prev, original_path, output_path,
+                                     assets_dir, BUILD_UPDATE_RULES,
+                                     _stamp_matches)
+    if why:
+        return why
+    if prev.get("maker"):       # another maker's build; a Stern record names none
+        return "it is not a build of this game"
     from ...core.card_extras import digest as extras_digest
     if prev.get('ssh_extras') != extras_digest(assets_dir):
         return 'remote access (SSH) changed; the system partition is built from the original'
@@ -13323,6 +13335,10 @@ def _build_record(original_path, output_path, assets_dir, parts, by_file,
     }
     if modes:
         rec["modes"] = modes
+    from . import clip_full_frame
+    ticked = clip_full_frame.load(assets_dir)
+    if ticked:
+        rec["full_frame"] = len(ticked)
     if card_size:
         # the class the output was grown to (card_size.py); *partitions*
         # stays the ORIGINAL's, which every in-place range was resolved in
@@ -13698,32 +13714,8 @@ def copy_build(src_path, dst_path, progress=None, cancel=None):
     *dst_path* must not exist: this never replaces a file.  Anything that stops
     the copy (*cancel* raising, a full drive) takes the half-made copy and its
     record away again and raises."""
-    from ...core import sparse_card
-    import shutil
-    if os.path.exists(_lp(dst_path)):
-        raise FileExistsError("%s already exists" % dst_path)
-    rec = read_build_manifest(src_path)
-    if not rec or rec.get("building"):
-        raise ValueError("%s has no finished build record" % src_path)
-    made = [dst_path]
-    try:
-        sparse_card.sparse_copy(_lp(src_path), _lp(dst_path),
-                                progress=progress, cancel=cancel)
-        side = str(src_path) + P2_SIDECAR_SUFFIX
-        if os.path.isfile(_lp(side)):
-            made.append(str(dst_path) + P2_SIDECAR_SUFFIX)
-            shutil.copyfile(_lp(side), _lp(made[-1]))
-        rec = dict(rec, output=_file_stamp(dst_path))
-        made.append(build_manifest_path(dst_path))
-        _write_build_manifest(dst_path, rec)
-    except BaseException:
-        for path in made:
-            try:
-                os.remove(_lp(path))
-            except OSError:
-                pass
-        raise
-    return rec
+    return build_record.copy_build(src_path, dst_path, progress, cancel,
+                                   sidecars=(P2_SIDECAR_SUFFIX,))
 
 
 def _variants_for_build(assets_dir, dest_is_device, log, ext4_available=None):
@@ -14560,9 +14552,10 @@ def _access_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     return prof, preset, spoken, captions
 
 
-def _captions_rows(assets_dir, edits, params, used, log):
+def _captions_rows(assets_dir, edits, params, used, log, card_keys=False):
     """PAD-2337: ``{key: (ms, words)}`` of the callouts with words (:func:`.captions.collect`), or ``{}`` with a line
-    saying why. *used* are the modes' own lists: a recording one of them took over no longer speaks its words."""
+    saying why. *used* are the modes' own lists: a recording one of them took over no longer speaks its words.
+    *card_keys*: *params* are every sound of the card, so the project needs no keys of its own (Spike 3, PAD-2399)."""
     from . import captions as _CAP
     hosts = set()
     for group in used:
@@ -14571,7 +14564,7 @@ def _captions_rows(assets_dir, edits, params, used, log):
                 if isinstance(u, dict) and u.get(k) is not None:
                     hosts.add(int(u[k]))
     try:
-        why = _CAP.refusal(assets_dir)
+        why = _CAP.refusal(assets_dir, keys=not card_keys)
         rows, old = ({}, []) if why else _CAP.collect(assets_dir, edits, hosts, params)
     except Exception as e:                              # noqa: BLE001 - never fails a build
         why, rows, old = "the callouts' words could not be read (%s)" % e, {}, []
@@ -14793,6 +14786,37 @@ class _CaptionsMenu(_MusicModeMenu):
         self.why = str(why).rstrip(".") or "unknown"
         self.log("Captions: CAPTIONS could not be added to the operator menu (%s), so this card shows no captions."
                  % self.why, "warning")
+
+
+class _CaptionLookMenu(_MusicModeMenu):
+    """PAD-2410: one part of how the captions look (core.accessibility CAPTION_LOOK: size, place, color, background) in
+    the game's own service menu, starting on the project's choice. It gives way to every other setting when the menu is
+    full (``yields``): the captions then keep that choice, and the build says so once for all of them."""
+
+    def __init__(self, look, value, log):
+        from . import accessibility as _AC
+        self.look, self.spec, self.value = look, _AC.CAPTION_LOOK[look], int(value)
+        self.KEY, self.caption = self.spec["key"], self.spec["caption"]
+        super().__init__(len(self.spec["choices"]), (), log)
+
+    def wanted(self):
+        return self.KEY, len(self.spec["choices"]), (), {"default": self.value + 1, "help_text": self.spec["help"],
+                                                         "from_zero": True, "yields": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Captions: %s is in the operator menu (%s), %s by default."
+                 % (self.caption, self.setting.where, self.spec["choices"][self.value][0].lower()), "info")
+
+    def fail(self, why):
+        if not (self.why or self.ok):
+            self.why = str(why).rstrip(".") or "unknown"
+
+
+def _caption_look_jobs(project, log):
+    """PAD-2410: the rows for how the captions look, each starting on the project's choice."""
+    from . import accessibility as _AC
+    return [_CaptionLookMenu(k, n, log) for k, n in _AC.caption_look(project).items()]
 
 
 class _BootFlipMenu(_MusicModeMenu):
@@ -15104,8 +15128,8 @@ def _battle_row_jobs(project, log):
 
 
 class _CoopMenu(_MusicModeMenu):
-    """PAD-1017 round 2 (DoomWalrus666): CO-OP PLAY in the game's own service menu, on a spare setting; co-op (and, on
-    a card of nothing else, the Insider Connected gate) only while it says On. PAD-1042: 0 Off, 1 Co-op, 2 Team 2v2.
+    """PAD-1017 round 2 (DoomWalrus666): CO-OP PLAY in the game's own service menu, on a spare setting; co-op only
+    while it says On. PAD-1042: 0 Off, 1 Co-op, 2 Team 2v2.
     PAD-1073: 0 Off, 1 Classic, 2 Enhanced; the game is the start menu's pick. PAD-1443 took it away; Simon
     (2026-11-27, agreed with daveyvandy) put it back as Off / On, ticked on the Service menu tab: On is the card
     with no row (the start menu's games and its own style step), Off the stock game."""
@@ -15153,8 +15177,7 @@ class _CoopMenu(_MusicModeMenu):
             return
         self.log("Co-op play: CO-OP PLAY is in the operator menu (%s), On by default. On: the start menu (both "
                  "flipper buttons in attract) offers the co-op and team games, and those games stay off Insider "
-                 "Connected. Off: no co-op or team games, and the game reports to Insider Connected as usual (on a "
-                 "card without modes)." % self.setting.where, "info")
+                 "Connected. Off: no co-op or team games. Standard games go to Insider Connected either way." % self.setting.where, "info")
 
     def fail(self, why):
         if self.why or self.ok:
@@ -15231,7 +15254,7 @@ class _OnlineCoopMenu(_MusicModeMenu):
 class _ModeSelectMenu(_MusicModeMenu):
     """PAD-2004: MODE SELECT Off / On in the game's own service menu (:mod:`.mode_select`), ticked on the Service menu
     tab. On, the start menu's MODE CHALLENGE entry steps through the game's own modes and the picked one starts as the
-    ball does; scores stay off Insider Connected. On by default."""
+    ball does; that game's scores stay off Insider Connected. On by default."""
 
     KEY = "mode_select"
 
@@ -15402,6 +15425,48 @@ class _GameHistoryMenu(_MusicModeMenu):
                  "games; Machine care turns that off." % self.why, "warning")
 
 
+class _QuietHoursMenu(_MusicModeMenu):
+    """PAD-2339: QUIET HOURS Off / On in the game's own service menu (:mod:`.quiet_hours`), ticked on the Service menu
+    tab. On, the machine is quieter between the project's two times. Off to start with."""
+
+    KEY = "quiet_hours"
+
+    def __init__(self, log, facts=None):
+        from . import quiet_hours as _QH
+        super().__init__(_QH.MENU_VALUES, _QH.MENU_NAMES, log)
+        self.facts = facts                       # (the game's clock function, the settings that go off)
+
+    def wanted(self):
+        from . import quiet_hours as _QH
+        return self.KEY, self.count, (), {"default": _QH.MENU_DEFAULT, "help_text": _QH.MENU_HELP,
+                                          "onoff": True}         # stored 0 / 1, shown Off / On
+
+    def done(self):
+        self.ok = True
+        self.log("Quiet hours: QUIET HOURS is in the operator menu (%s), Off by default. On: the machine is turned down "
+                 "between the project's two times, with the knocker and shaker off." % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Quiet hours: QUIET HOURS could not be added to the operator menu (%s), so this card has no quiet "
+                 "hours." % self.why, "warning")
+
+
+def _quiet_hours_job(reader, cancel, log):
+    """PAD-2339: the QUIET HOURS row's job, or None (said in the log) for a game whose clock cannot be read."""
+    from . import quiet_hours as _QH
+    _path, node = _game_program_path(reader, cancel)
+    try:
+        if node is None:
+            raise ValueError("the game's program was not found on this card")
+        return _QuietHoursMenu(log, _QH.facts(bytes(reader.read_file_bytes(node))))
+    except ValueError as exc:
+        _QuietHoursMenu(log).fail(exc)
+        return None
+
+
 class _ExtraRowMenu(_MusicModeMenu):
     """Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS,
     CHARACTER PICK TIME (:data:`.coop_play.EXTRA_KEYS`, coop.cfg ``awards_row`` / ``pick_row``) and PROLONGED
@@ -15468,7 +15533,8 @@ class _StartMenuRowMenu(_MusicModeMenu):
               # Simon (2026-12-17): "make it very clear that this will allow the operator to completely turn off all
               # custom code Start menus and restore standard Stern ones"
               "custom_menus": ("CUSTOM START MENUS", "Off turns every custom start menu off and brings back the "
-                                                     "game's own start menu as Stern made it; On by default")}
+                                                     "game's own start menu as Stern made it, with no co-op, team or "
+                                                     "practice games to pick. On by default")}
 
     def __init__(self, key, project, log):
         from . import start_menu as _SMn
@@ -15727,6 +15793,7 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
     from . import mode_select as _MSel
     from . import game_mode_start as _GMS
     modes = []
+    mapped = False
     buttons = []
     ball_line = None                                    # the port places no message table: read off the program
     if game_elf:
@@ -15745,6 +15812,9 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
         except OSError:
             text = ""
         modes = _GMS.modes(text)
+        # PAD-2371: a map with no practice entries needs no mode of the game's own, only a start menu PAD can draw
+        # (Spike 3's Fallout, Star Wars and Transformers ports)
+        mapped = bool(modes) or (getattr(menu, "no_practice", False) and _MSel.menu_fits(text))
         renamed = []
         for m in modes:                                 # PAD-2004 round 5: the names the project gave them
             label = _MSel.follow_text(m["label"], text_edits)
@@ -15770,7 +15840,7 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
     os.makedirs(_lp(work), exist_ok=True)
     path = os.path.join(work, _MSel.CFG_NAME)
     reset = gfx = None
-    if modes and game_elf:                              # round 6: the full-screen menu and START MENU's reset
+    if mapped and game_elf:                             # round 6: the full-screen menu and START MENU's reset
         reset = _MSel.reset_of(game_elf)
         try:
             if _MSel.write_font(_lp(os.path.join(work, _MSel.GFX_NAME))):
@@ -15807,7 +15877,7 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
             if _FT.load(project)["on"]:
                 menu.log("Flipper Techniques: this game's start menu has no room for it, so it is not on the card.",
                          "warning")
-        if modes and game_elf and project and _MSel.menu_fits(text):
+        if mapped and game_elf and project and _MSel.menu_fits(text):
             # Simon (2026-12-13): the PRACTICE folders (Basic / Flipper / Function Training), practice_menu.py
             from . import practice_menu as _PMn
             tree = _PMn.load(project)
@@ -15844,6 +15914,17 @@ def _game_history_cfg(menu, work):
     path = os.path.join(work, _GH.CFG_NAME)
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
         f.write(_GH.cfg_text(menu.setting.live))
+    return path
+
+
+def _quiet_hours_cfg(menu, work, project):
+    """PAD-2339: QUIET HOURS' ``quiet.cfg`` in *work* (:func:`.quiet_hours.cfg_text`), its path."""
+    from ...core import quiet_hours as _Q
+    from . import quiet_hours as _QH
+    os.makedirs(_lp(work), exist_ok=True)
+    path = os.path.join(work, _QH.CFG_NAME)
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write(_QH.cfg_text(menu.setting.live, _Q.load(project), *menu.facts))
     return path
 
 
@@ -16091,13 +16172,22 @@ class _MenuJobs:
         # PAD-1394: plan_many takes off the rows an earlier Write gave settings this one no longer wants
         try:
             from .adjustments import menu_label
-            gone = sorted({menu_label(t, i) for _c, i in _MSet.stale_rows(t, _MSet.menu_table(t), settings)})
+            stale = _MSet.stale_rows(t, _MSet.menu_table(t), settings)
+            gone = sorted({menu_label(t, i) for _c, i in stale})
+            # PAD-2410: a setting still wanted that now sits on another adjustment: its stored value stays behind
+            on = {s.id for s in settings}
+            moved = sorted({menu_label(t, i) for _c, i in stale if i not in on} & {s.caption for s in settings})
         except Exception:                                   # noqa: BLE001 - only the log line
-            gone = []
+            gone, moved = [], []
         if gone and getattr(self.jobs[0], "log", None):
             self.jobs[0].log("Operator menu: %s, which an earlier Write added and this card no longer "
                              "has there, %s taken off the menu." % (", ".join(gone),
                                                                     "is" if len(gone) == 1 else "are"), "info")
+        if moved and getattr(self.jobs[0], "log", None):
+            self.jobs[0].log("Operator menu: %s moved to a new place in the menu and %s at the default again. Set %s "
+                             "once more at the machine if you had changed %s." % (
+                                 (", ".join(moved), "starts", "it", "it") if len(moved) == 1 else
+                                 (", ".join(moved), "start", "them", "them")), "info")
         out, blob = list(writes.items()), b""
         if cat is not None:
             blob = _MSet.table_blob(cat, *settings)
@@ -18377,12 +18467,10 @@ def _install_modes(output_path, modes, landed, planned, log):
                _MW.sound_words(own["key"])), "info")
     if modes.get("attract"):                  # PAD-782
         log("Attract items: %d item(s) of your own between the game's attract screens on the card. %s"
-            % (len(modes["attract"]), "A card with attract items of your own keeps its scores off Insider "
-               "Connected: they stay on the machine."), "success")
+            % (len(modes["attract"]), "They change no score, so games still go to Insider Connected."), "success")
     if modes.get("coop"):                     # PAD-1017
         from . import coop_play as _CP
-        log("Co-op play on the card: %s. A card with co-op play keeps its scores off Insider Connected: they "
-            "stay on the machine." % _CP.HOW, "success")
+        log("Co-op play on the card: %s. %s" % (_CP.HOW, _CP.INSIDER_HOW), "success")
     if modes.get("idle"):                     # PAD-1022
         from . import idle_pause as _IP
         log("Inactivity pauses timers on the card: %s." % _IP.HOW, "success")
@@ -22751,8 +22839,8 @@ _AUDIO_ENCODER_REV = 1
 #: the bank a cached audio result stands for, digested whole by
 #: :func:`_audio_encoder_fingerprint` (``spike2.*`` and ``bank_build``).
 _AUDIO_ENCODER_MODULES = (
-    "spike2/__init__.py", "spike2/category.py", "spike2/codec.py",
-    "spike2/elf.py", "spike2/emulator.py", "spike2/locate.py",
+    "spike2/__init__.py", "spike2/batch.py", "spike2/category.py",
+    "spike2/codec.py", "spike2/elf.py", "spike2/emulator.py", "spike2/locate.py",
     "spike2/masterdir.py", "spike2/parallel.py", "spike2/rbtree.py",
     "spike2/soundbank.py", "bank_build.py")
 
@@ -22923,9 +23011,19 @@ def _audio_encoder_fingerprint():
 def _encoder_code(digests, mine):
     """The code bytes of :func:`_audio_encoder_fingerprint`: each module of
     :data:`_AUDIO_ENCODER_MODULES` and its code's sha1 (*digests*), then this
-    module's closure digest *mine*."""
-    return (b"".join(rel.encode() + b"\0" + digests[rel] for rel in _AUDIO_ENCODER_MODULES)
+    module's closure digest *mine*.  A module *digests* has not (an earlier
+    release's, before that module was written) is left out, as it was then."""
+    return (b"".join(rel.encode() + b"\0" + digests[rel] for rel in _AUDIO_ENCODER_MODULES
+                     if rel in digests)
             + mine.encode())
+
+
+def _files_carried(files, old):
+    """*files* (``{module: sha1}``) with the ones carry entry *old* names as they
+    were then; None there: that release had no such module (PAD-2451)."""
+    then = {**files, **old.get("files", {})}
+    return {r: bytes.fromhex(d) if isinstance(d, str) else d
+            for r, d in then.items() if d is not None}
 
 
 def _encoder_code_carried(digests, mine):
@@ -22943,7 +23041,7 @@ def _encoder_code_carried(digests, mine):
             # is the last one
             mine = old
             break
-        digests.update({r: bytes.fromhex(d) for r, d in old.get("files", {}).items()})
+        digests = _files_carried(digests, old)
         mine = old.get("mine", mine)
     return _encoder_code(digests, mine)
 
@@ -23032,7 +23130,7 @@ def _audio_chain_fingerprints():
                 carried.append("chain-" + c.hexdigest())
                 break
             # PAD-2063: a release before under this rule, its parts that differ
-            files = {**files, **{r: bytes.fromhex(d) for r, d in old.get("files", {}).items()}}
+            files = _files_carried(files, old)
             bank_digest = old.get("bank", bank_digest)
             me_digest = old.get("me", me_digest)
             c.update(_chain_code(files, bank_digest, me_digest))
@@ -23055,7 +23153,7 @@ def _chain_code(files, bank_digest, me_digest):
     """:func:`_audio_chain_code_part` of its parts: ``{spike2 module: sha1 of the
     code the chain reaches in it}``, the ``bank_build`` and this module's digests."""
     return (b"".join(rel.encode() + b"\1" + files[rel] for rel in _AUDIO_ENCODER_MODULES
-                     if rel.startswith("spike2/"))
+                     if rel in files)
             + bank_digest.encode() + me_digest.encode())
 
 
@@ -23095,7 +23193,7 @@ _AUDIO_CACHE_PLUMBING = frozenset((
     "_AUDIO_CACHE_PLUMBING",
     # PAD-2063: the carried keys followed entry after entry, and a level
     # reference's part of a key
-    "_encoder_code", "_encoder_code_carried", "_chain_code",
+    "_encoder_code", "_encoder_code_carried", "_chain_code", "_files_carried",
     "_audio_chain_code_parts", "_ref_key", "_key_part"))
 
 #: ``{sha1 of the encoder key's code part: this module's closure digest under
@@ -23148,6 +23246,21 @@ _ENCODER_KEY_CARRIED = {
             "spike2/soundbank.py": "f5c2bbd9f423d21effba48961f6a7131fe55a7f9",
             "bank_build.py": "73afa5d1244772c1eb3d67086452fa33c2c0c219"},
          "mine": "ac2f189317f029d6c4249e00bd2a1cfb"},
+    # PAD-2451: this release to v2.69.0, whose edits run the codec many blocks at a
+    # time: every encode is the same bytes.  spike2/batch.py is new here (None:
+    # that release had no such module).  3.12, then 3.14.
+    "e1fa29260274a718b71e2b8634dabc080d63591e":
+        {"files": {
+            "spike2/codec.py": "221423fa9f3edf71afe6f64c87131db03c37b9d9",
+            "spike2/emulator.py": "081e9122cdd81cff7354b97ec27bf3ee70a9c633",
+            "spike2/parallel.py": "31d8faca86a7708075809db2ce7ad8535af132f2",
+            "spike2/batch.py": None}},
+    "bfc6cb6220eec63e39df420aa464b6be75dbe783":
+        {"files": {
+            "spike2/codec.py": "232467ecd80577677051648c98a2800867738a6b",
+            "spike2/emulator.py": "0aa755fb209934b36e8689ae1b7d1393d0fc37c0",
+            "spike2/parallel.py": "674e1948084e7fd1a2721d0b3ea4aa63b7c0107a",
+            "spike2/batch.py": None}},
 }
 
 #: ``{sha1 of the chain key's code part: the code part of the key an earlier
@@ -23228,6 +23341,19 @@ _CHAIN_KEY_CARRIED = {
         {"files": {"spike2/parallel.py": "9bd333291b54dbc55794b6194d75430663125475"}},
     "bded518b80d8e3d86cbf73971596e34de1069ed4":
         {"files": {"spike2/parallel.py": "499b36e34bf28c49e2b928ab52ec496c31eb3973"}},
+    # PAD-2451: this release to v2.69.0 (see _ENCODER_KEY_CARRIED), 3.12 then 3.14
+    "eb9be74b6d58099ca6232ea581a42be1ce00af96":
+        {"files": {
+            "spike2/codec.py": "221423fa9f3edf71afe6f64c87131db03c37b9d9",
+            "spike2/emulator.py": "f8f0b43fb03ad6e2e2937981e08d46921a280da8",
+            "spike2/parallel.py": "4bceb4d7ef43b8d9c5274ba5c44a8c45fdf0867a",
+            "spike2/batch.py": None}},
+    "50e6ddcf5113b51459bee818cd7a901f613811ef":
+        {"files": {
+            "spike2/codec.py": "232467ecd80577677051648c98a2800867738a6b",
+            "spike2/emulator.py": "e77d4a8b3e9b354534fb045285eb7a3fefb97991",
+            "spike2/parallel.py": "98e794b1df3e00686d63eec4c313059d88044c2e",
+            "spike2/batch.py": None}},
 }
 
 

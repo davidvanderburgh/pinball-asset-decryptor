@@ -84,7 +84,7 @@ def test_spike3_flashes_an_image_with_no_spike2_options():
     m = SternManufacturer()
     m.set_era("spike3")
     assert m.capabilities.flash_image
-    assert not m.flash_keep_data and not m.flash_keep_network and m.menu_flash_phases == ()
+    assert not m.flash_keep_data and m.flash_keep_network and m.menu_flash_phases == ()
     m.set_era("spike2")
     assert m.capabilities.flash_image
     assert m.flash_keep_data and m.flash_keep_network and m.menu_flash_phases

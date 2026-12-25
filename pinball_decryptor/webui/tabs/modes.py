@@ -52,7 +52,7 @@ from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
 from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
 from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun game
-from ..modes_proc import ApModesMixin, CgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
+from ..modes_proc import ApModesMixin, CgModesMixin, PgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
 from .base import TabService, rpc
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
@@ -264,7 +264,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, TitleReadMixin, TryItMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -281,9 +281,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         "Make a game mode of your own: what starts it, how long it runs, which shots "
         "score, and what the display, lights and speakers do while it runs. Modes are "
         "saved in this project and put on the card by Write, like the other tabs' "
-        "changes. One runs at a time. With modes on the card, players still log in "
-        "to Insider Connected, but the machine sends it no scores, high scores or "
-        "achievements: a mode's points are not the game's stock scoring.")
+        "changes. One runs at a time. Standard games still go to Insider "
+        "Connected. When one of your modes starts, the rest of that game stays on the machine.")
 
     NAME_TIP = ("What the mode is called. It is the title on its screen and clip unless you "
                 "give those their own.")
@@ -488,7 +487,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self.set(cvd_on=False, cvd_preset="red_green", cvd_note="", cvd_note_kind="", cvd_shown=False,   # PAD-1589
                  cvd_tip=self.CVD_TIP, cvd_presets=self._cvd_presets(),
                  spk_on=False, spk_note="", spk_note_kind="", spk_shown=False, spk_tip=self.SPK_TIP,
-                 cap_on=False, cap_note="", cap_note_kind="", cap_shown=False, cap_words=False, cap_tip=self.CAP_TIP)
+                 cap_on=False, cap_note="", cap_note_kind="", cap_shown=False, cap_words=False, cap_tip=self.CAP_TIP,
+                 cap_look={}, cap_looks=self._cap_looks(), cap_look_own=False)   # PAD-2410
         from ...plugins.stern import mode_project as _MPk
         self.set(keeps_ic_head=_MPk.KEEPS_IC_HEAD, keeps_ic_note=_MPk.KEEPS_IC_NOTE)   # PAD-1204: their own group
         self.set(feed_on=False, feed_url="", feed_note="", feed_note_kind="", feed_shown=False, feed_modes=False,   # PAD-1204, PAD-2101
@@ -667,19 +667,23 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     def _proc_on(self):
         """PAD-2155: the namespace of the American Pinball / Dutch Pinball editor this card's
-        maker has (``apm`` / ``dpm``; PAD-2162: ``s1m`` for Spike 1, ``cgm`` for Chicago Gaming), else ""."""
-        return "apm" if self._apm_on() else "dpm" if self._dpm_on() else "s1m" if self._s1m_on() else "cgm" if self._cgm_on() else ""
+        maker has (``apm`` / ``dpm``; PAD-2162: ``s1m`` for Spike 1, ``cgm`` for Chicago Gaming, ``pgm`` for Pedretti), else ""."""
+        return "apm" if self._apm_on() else "dpm" if self._dpm_on() else "s1m" if self._s1m_on() else "cgm" if self._cgm_on() else "pgm" if self._pgm_on() else ""
 
     def on_manufacturer(self, mfr):
+        self._to_manufacturer()
+        self._watch_show()                      # PAD-2392: a run of the other maker is not this page's
+
+    def _to_manufacturer(self):
         if self._bof_on():                      # PAD-2156
             self.set(jjp={"on": False}, spk={"on": False}, pb={"on": False}, apm={"on": False}, dpm={"on": False},
-                     s1m={"on": False}, cgm={"on": False})
+                     s1m={"on": False}, cgm={"on": False}, pgm={"on": False})
             if self._load_now():
                 self.bof_refresh()
             return
         self.set(bof={"on": False})
         proc = self._proc_on()                  # PAD-2155
-        for ns in ("apm", "dpm", "s1m", "cgm"):
+        for ns in ("apm", "dpm", "s1m", "cgm", "pgm"):
             if ns != proc:
                 self.set(**{ns: {"on": False}})
         if proc:
@@ -754,6 +758,11 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         # PR #68 review: the window now tells every tab of a project change, and this tab's own trace on the same
         # folder (_hook_vars) already reads it - only without that trace does the window's word count
         if self._project_hooked is None:
+            self._on_project_changed()
+
+    def reread_project(self, folder):
+        """The same project, changed on the disk."""
+        if self._project_hooked is not None:
             self._on_project_changed()
 
     def on_close(self):
@@ -902,7 +911,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._open(want, self._found[want])
 
     #: PAD-1017: co-op play (plugins/stern/coop_play.py), the card's game-wide option beside the modes: it runs on the
-    #: mode runtime, and a card with it keeps its scores off Insider Connected as a card with modes does
+    #: mode runtime, and a co-op game stays off Insider Connected
     COOP_TIP = (
         "Lets 2 to 4 players play one game together, on a game with no co-op of its own. On the machine, hold "
         "both flipper buttons in attract to open the start menu and pick CO-OP PLAY or a TEAM PLAY game. Or hold "
@@ -930,12 +939,11 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                 note, kind = why, "err"
             # parity: dispatch, Spike 3 co-op has its own wording
             elif a64:
-                note = ("On the card: " + _CP.HOW_A64[0].upper() + _CP.HOW_A64[1:] + ". Its scores stay off "
-                        "Insider Connected. " + _CP.A64_LEFT_OUT[0].upper() + _CP.A64_LEFT_OUT[1:] + ".")
+                note = ("On the card: " + _CP.HOW_A64[0].upper() + _CP.HOW_A64[1:] + ". " + _CP.INSIDER_HOW + " " + _CP.A64_LEFT_OUT[0].upper() + _CP.A64_LEFT_OUT[1:] + ".")
             else:
                 note = ("On the card: " + _CP.HOW[0].upper() + _CP.HOW[1:] + ". " + _CP.INSIDER_HOW
                         + ("" if not getattr(self, "_slugs", ()) and not getattr(self, "_code_list", ())
-                           else " This project's modes keep the card's scores off Insider Connected anyway."))
+                           else " A game one of your modes starts in stays off it too."))
             # parity: dispatch, Spike 3 co-op has its own wording
             rows = _CP.alt_ticked(project) if not a64 else []
             if rows:                                    # Simon (2026-12-02): the service menu's co-op rows
@@ -2184,7 +2192,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if self._title_feed():                               # PAD-2101: a JJP or Spooky game's is kept with its modes
             self._publish_feed_title()
             return
-        from ...plugins.stern import score_feed as _SF
+        _SF = self._project_feed()
         prof = _SF.project_title(project) if project else None
         shown = bool(project) and prof is not None and not _SF.title_refusal(prof)
         on, url = _SF.own(project) if project else (False, "")      # PAD-1479: online co-op shows on its own box
@@ -2196,12 +2204,24 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             else:
                 note = _SF.NOTE
         live = bool(project) and _SF.live_on(project)                   # PAD-1575: also during the game
-        self.set(feed_shown=shown or on, feed_modes=False, feed_tip=self.FEED_TIP, feed_on=on, feed_url=url, feed_note=note, feed_note_kind=kind,
+        self.set(feed_shown=shown or on, feed_modes=False, feed_tip=getattr(_SF, "TIP", self.FEED_TIP), feed_on=on, feed_url=url, feed_note=note, feed_note_kind=kind,
                  feed_placeholder=_SF.PLACEHOLDER, feed_contract=_SF.contract(url),   # the Network tab shows it
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
                  feed_live_note=_SF.LIVE_NOTE if on and live and kind != "err" else "",
                  feed_overlay_tip=_SF.OVERLAY_TIP)
         self._feed_published()
+
+    def _project_feed(self):
+        """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383) or Stern's."""
+        try:
+            cgc = self._cgm_on()
+        except AttributeError:                              # no window (the tests' bare tab)
+            cgc = False
+        if cgc:
+            from ...plugins.cgc import score_feed
+        else:
+            from ...plugins.stern import score_feed
+        return score_feed
 
     def _feed_published(self):
         """PAD-2273: the Score feed page and its dot in the left menu are the Network tab's to set."""
@@ -2211,6 +2231,40 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             return
         if net is not None:
             net.refresh_subs()
+
+    #: PAD-2370: a maker whose modes and options live in the title's mode folder -> (this tab says its page is on,
+    #: its selected card, the label on its page, that page's refresh)
+    TITLE_STORES = {"jjp": ("_jjp_on", "_jjp_card", "_jjp_label", "jjp_refresh"),
+                    "spooky": ("_spk_on", "_spk_card", "_spk_label", "spk_refresh"),
+                    "pb": ("_pb_on", "_pb_card", "_pb_label", "pb_refresh"),
+                    "bof": ("_bof_on", "_bof_card", "_bof_label", "bof_refresh"),
+                    "ap": ("_proc_on", "_apm_card", "_apm_label", "apm_refresh"),
+                    "dp": ("_proc_on", "_dpm_card", "_dpm_label", "dpm_refresh"),
+                    "s1m": ("_proc_on", "_s1m_card", "_s1m_label", "s1m_refresh"),
+                    "cgm": ("_proc_on", "_cgm_card", "_cgm_label", "cgm_refresh"),
+                    "pgm": ("_proc_on", "_pgm_card", "_pgm_label", "pgm_refresh")}
+
+    def title_store(self):
+        """PAD-2370: ``(maker's key, its custom-modes module, title label, selected card)`` when the open game keeps
+        its options in its title's mode folder (label "" = no card, or one the app has no title for); else None."""
+        from ...plugins import title_store as _TS
+        for key, (on, card, _label, _refresh) in self.TITLE_STORES.items():
+            got = getattr(self, on)()
+            if not got or (on == "_proc_on" and card != "_%s_card" % got):
+                continue
+            SM, path = _TS.store(key), getattr(self, card)()
+            return key, SM, SM.label_for_card(path) or "", path
+        return None
+
+    def mode_folders(self):
+        """The open game's mode folders that sit beside the app's settings, not in the project
+        (PAD-2430: the File locations window). Stern Spike 2's are in the project."""
+        got = self.title_store()
+        if not got:
+            return []
+        SM, label = got[1:3]
+        folder = SM.title_dir(label, seed=False) if label else ""
+        return [folder] if folder and os.path.isdir(folder) else []
 
     def _title_feed(self):
         """PAD-2101: ``(score_feed module, title label)`` when the selected card is a Jersey Jack or Spooky game's,
@@ -2280,10 +2334,11 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     def _title_feed_changed(self, label):
         self._publish_feed_title()
-        for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh"), ("_pb_label", "pb_refresh"),
-                              ("_bof_label", "bof_refresh"), ("_apm_label", "apm_refresh"),
-                              ("_dpm_label", "dpm_refresh"), ("_s1m_label", "s1m_refresh"),
-                              ("_cgm_label", "cgm_refresh")):
+        self.title_changed(label)
+
+    def title_changed(self, label):
+        """Another tab wrote in title *label*'s mode folder: its page here reads it again (the Write list too)."""
+        for mine, refresh in [v[2:] for v in self.TITLE_STORES.values()]:
             if label and getattr(self, mine, None) == label:   # the Modes tab's build / stick read it too
                 try:
                     getattr(self, refresh)()
@@ -2552,8 +2607,15 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     CAP_TIP = (                                         # PAD-2337
         "Shows each callout's words on the game's screen while it plays, for players who can't hear them. Adds a "
-        "CAPTIONS row to the operator menu, Off by default. The words are the ones Transcribe found. Write puts them "
-        "on the card.")
+        "CAPTIONS row to the operator menu, Off by default, and rows for their size, place, color and background. "
+        "The words are the ones Transcribe found. Write puts them on the card.")
+
+    @staticmethod
+    def _cap_looks():
+        """PAD-2410: the choices for how the captions look, with what the card's picture of them needs."""
+        from ...plugins.stern import accessibility as _AC
+        return [{"key": k, "name": v["name"], "choices": [{"name": n, "data": d} for n, d in v["choices"]]}
+                for k, v in _AC.CAPTION_LOOK.items()]
 
     @staticmethod
     def _cvd_presets():
@@ -2596,11 +2658,20 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         why = _AC.title_refusal(prof, "captions") if project else ""
         shown = bool(project) and (on or not why)
         words = len(_CAP.callouts(project)) if shown else 0
-        no = shown and (why or _CAP.refusal(project))
+        # parity: PAD-2399 ships on Spike 3 too, whose Write reads the sounds' keys off the card, not the project
+        keys = prof is None or not _AC.is_spike3(prof)
+        no = shown and (why or _CAP.refusal(project, keys=keys))
         note = no or ("%s callout%s words." % ("{:,}".format(words), " has" if words == 1 else "s have")
                       if words else "")
         self.set(cap_shown=shown, cap_on=on, cap_note=note, cap_note_kind="err" if no and on else "",
                  cap_words=bool(words) and not why)
+        self._publish_caption_look(project)
+
+    def _publish_caption_look(self, project):
+        """PAD-2410: the choices picked for how the captions look (on its own: a pick there changes nothing else)."""
+        from ...plugins.stern import accessibility as _AC
+        look = _AC.caption_look(project)
+        self.set(cap_look=look, cap_look_own=any(n != _AC.CAPTION_LOOK[k]["default"] for k, n in look.items()))
 
     @rpc
     def set_colour_blind(self, on, preset=None):
@@ -2651,6 +2722,42 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         history_log.record(project, [hist] if hist else [])
         self._say("captions: %s" % ("the card gets them at the next Write" if on else "not on the card"))
         self._publish_access(project)
+        return True
+
+    @rpc
+    def set_caption_look(self, key, value):
+        """Choice *value* (from 0) for one part of how the captions look: size, place, color or back (PAD-2410)."""
+        from ...plugins.stern import accessibility as _AC
+        spec = _AC.CAPTION_LOOK.get(key)
+        if spec is None or not 0 <= int(value) < len(spec["choices"]):
+            return False
+        return self._keep_caption_look({key: int(value)})
+
+    @rpc
+    def reset_caption_look(self):
+        """The captions back to how they look out of the box (PAD-2410)."""
+        from ...plugins.stern import accessibility as _AC
+        return self._keep_caption_look({k: v["default"] for k, v in _AC.CAPTION_LOOK.items()})
+
+    def _keep_caption_look(self, look):
+        from ...core import history_log
+        from ...plugins.stern import accessibility as _AC
+        project = self.project()
+        if not project:
+            return False
+        was = _AC.save_caption_look(project, look)
+        now = _AC.caption_look(project)
+        hist, said = [], []
+        for k, v in _AC.CAPTION_LOOK.items():
+            line = history_log.diff_scalar("play options  caption %s" % v["name"].lower(),
+                                           v["choices"][was[k]][0].lower(), v["choices"][now[k]][0].lower())
+            if line:
+                hist.append(line)
+                said.append("%s %s" % (v["name"].lower(), v["choices"][now[k]][0].lower()))
+        history_log.record(project, hist)
+        if said:
+            self._say("captions: %s at the next Write" % ", ".join(said))
+        self._publish_caption_look(project)
         return True
 
     @rpc
@@ -5199,6 +5306,13 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._dirty = False
         self._slug, self._spec, self._code_slug = None, None, None
         self.set(notes={})
+
+    def forget_project(self):
+        """PAD-2343: the project goes back to an earlier state: nothing held here may be shown or written again."""
+        self.forget_reset("", ("modes",))
+        for ns in ("jjp", "spk", "pb", "bof", "apm", "dpm", "s1m", "cgm", "pgm"):
+            setattr(self, "_%s_file" % ns, "")
+        self._unread = True
 
     def refresh_after_revert(self):
         """PAD-569 Reset…: the modes folder may be gone; list what is there now."""

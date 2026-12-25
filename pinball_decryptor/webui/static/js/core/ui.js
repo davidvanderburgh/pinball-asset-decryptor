@@ -6,7 +6,7 @@
 
 import { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback }
   from "../vendor/preact-htm.js";
-import { call, setField } from "./rpc.js";
+import { call, setField, holdUnsent, dropUnsent } from "./rpc.js";
 import { byHand, rowSlider } from "./rowslide.js";
 import { arrivals, shiftOf } from "./arrivals.js";
 import { dropLeavingMenus, enterPage, leaveMenu, pictureOf, worked } from "./motion.js";
@@ -96,6 +96,7 @@ const P = {
   sd: "M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM10 3v4M13 3v4",
   disk: "M4 5h16v14H4zM4 15h16M8 18h.01",
   upload: "M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3",
+  usb: "M8 10h8v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1zM10 10V3h4v7M11.8 6.5h.4",
   download: "M12 4v12M7 11l5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3",
   print: "M7 9V3h10v6M7 17H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-3M7 14h10v7H7z",
   undo: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
@@ -129,6 +130,7 @@ const P = {
   more: "M5 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM19 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
   // PAD-1549: a place on the playfield (the ring map)
   map: "M12 21s-6.5-5.6-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21zM12 7.3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+  trophy: "M7 4h10v5a5 5 0 0 1-10 0zM7 5.5H4V7a3 3 0 0 0 3 3M17 5.5h3V7a3 3 0 0 1-3 3M12 14v3.5M8.5 20h7M9.5 20l.6-2.5h3.8l.6 2.5",
   phone: "M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5zM10.5 18.5h3",
   eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   "eye-off": "M3 3l18 18M10.6 5.1A9.8 9.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2",
@@ -480,7 +482,7 @@ export function PathField({ ns, k, value, onBrowse, browseLabel = "Browse…", p
   </div>`;
 }
 
-export function Select({ value, options, onChange, ns, k, sm, disabled, width, cls = "", title, id }) {
+export function Select({ value, options, onChange, ns, k, sm, disabled, width, cls = "", title, label, id }) {
   const opts = (options || []).map((o) => (typeof o === "object" ? o : { value: o, label: String(o) }));
   const change = (e) => {
     const v = e.target.value;
@@ -497,7 +499,7 @@ export function Select({ value, options, onChange, ns, k, sm, disabled, width, c
   }
   return html`<div class=${cx("field", sm && "sm", disabled && "disabled", cls)}
       style=${width ? `width:${typeof width === "number" ? width + "px" : width}` : undefined} ...${tip(title)}>
-    <select id=${id} value=${value ?? ""} onChange=${change} disabled=${!!disabled}>
+    <select id=${id} aria-label=${label} value=${value ?? ""} onChange=${change} disabled=${!!disabled}>
       ${runs.map((r) => (r.group ? html`<optgroup label=${r.group}>${r.items.map(one)}</optgroup>` : r.items.map(one)))}
     </select>
     <span class="caret">▾</span>
@@ -667,6 +669,9 @@ window.addEventListener("drop", async (e) => {
 // resizable: drag a header's right edge; widths = {key: px} saved widths;
 // onResize(widths) gets every column's px after a drag (Tk saved the dragged
 // widths under column_widths).  The last column always takes what is left.
+// keepOthers: a drag gives onResize only the dragged column, plus the stretching
+// columns before it (held where they are, so the divider stays under the
+// pointer); every other column goes on fitting or stretching.
 // onFileDrop(row, i): files from the desktop dropped on a row, once armed (see
 // armDrop): open the row's picker and they answer it.  The row lights while
 // they are over it; fileDropOk(row, i) says which rows take them.
@@ -676,7 +681,7 @@ window.addEventListener("drop", async (e) => {
 // the top of the view stays where it is when others come in above it.
 export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect, onActivate,
                         rowClass, sort, onSort, empty, rowHeight = 34, cls = "", style,
-                        onContext, header = true, multi, resizable, widths, onResize,
+                        onContext, header = true, multi, resizable, widths, onResize, keepOthers,
                         onFileDrop, fileDropOk, landing, waiting }) {
   const scroller = useRef(null);
   const headRef = useRef(null);
@@ -694,13 +699,19 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
     const start = {};
     columns.forEach((c, i) => { if (cells[i]) start[c.key] = cells[i].getBoundingClientRect().width / z; });
     const x0 = e.clientX, key = columns[idx].key, w0 = start[key] || 80;
-    let cur = { ...start };
-    const move = (ev) => { cur = { ...start, [key]: Math.max(36, Math.round(w0 + (ev.clientX - x0) / z)) }; setLive(cur); };
+    const held = {};
+    if (keepOthers) columns.slice(0, idx).forEach((c) => {
+      if (start[c.key] && !(widths && widths[c.key]) && !/^[\d.]+px$/.test(c.width || "")) held[c.key] = start[c.key];
+    });
+    const base = keepOthers ? { ...widths, ...held } : start;
+    let cur = keepOthers ? null : { ...start };
+    const move = (ev) => { cur = { ...base, [key]: Math.max(36, Math.round(w0 + (ev.clientX - x0) / z)) }; setLive(cur); };
     const up = () => {
       window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
       setLive(null);
+      if (!cur) return;                // pressed and let go: nothing was dragged
       const out = {};
-      columns.slice(0, -1).forEach((c) => { if (cur[c.key]) out[c.key] = Math.round(cur[c.key]); });
+      columns.slice(0, -1).forEach((c) => { if (cur[c.key] && (!keepOthers || c.key === key || held[c.key])) out[c.key] = Math.round(cur[c.key]); });
       if (onResize) onResize(out);
     };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
@@ -825,6 +836,18 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
 
 // ------------------------------------------------------------------ menus
 let menuHost = null;
+// *text* on the clipboard
+export function copyText(text) {
+  if (!text) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+  else {
+    const t = document.createElement("textarea");
+    t.value = text; document.body.appendChild(t); t.select();
+    try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+    t.remove();
+  }
+}
+
 export function openMenu(anchor, items, { align = "left" } = {}) {
   shutMenu(false);
   dropLeavingMenus();
@@ -1043,4 +1066,4 @@ export function thumbUrl(path, w, h, ver = "") {
   return mediaUrl(path).replace("/media?", "/thumb?") + `&w=${Math.ceil(w * k)}&h=${Math.ceil(h * k)}`
     + (ver ? "&v=" + encodeURIComponent(ver) : "");
 }
-export { call, setField };
+export { call, setField, holdUnsent, dropUnsent };

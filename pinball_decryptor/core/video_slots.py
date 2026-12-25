@@ -1128,7 +1128,7 @@ def stage_replacements(slots_by_rel: Dict[str, VideoSlot],
         note = ""
         if rel in overrides and bool(overrides[rel]) != bool(no_conversion):
             note = ("  (this clip is set to go on as-is)" if slot_noconv
-                    else "  (this clip is set to be converted)")
+                    else "  (this clip is converted, not used as-is)")
         if stock:
             say((f"Staging {rel}  ←  the game's own clip, with the "
                  f"individual files color profile", "info"))

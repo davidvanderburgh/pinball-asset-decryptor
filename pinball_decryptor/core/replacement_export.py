@@ -62,7 +62,7 @@ _SECTION_KIND = {"video": "video", "video_variants": "video",
 _ABS_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]|/)")
 
 #: the project's own working folders: nothing in them is a file of the user's
-_PROJECT_INTERNAL = (".orig", ".write_cache", ".hydrate", ".uncorrected", ".git", ".hg", ".svn")
+_PROJECT_INTERNAL = (".orig", ".timemachine", ".write_cache", ".hydrate", ".uncorrected", ".git", ".hg", ".svn")
 
 _CHUNK = 4 << 20
 
@@ -740,7 +740,35 @@ def defaults_of(project):
     return {k: v for k, v in modpack.project_extras(project).items() if k not in skip}
 
 
-def export_rest(project, dest, progress=None, cancel=None):
+def export_title_modes(project, dest, mfr=None, source=""):
+    """PAD-2363: the modes of a maker that keeps them outside the project, into *dest*'s "Title modes" folder.
+    Returns their record, or None."""
+    from . import title_modes
+    home = title_modes.title_of(mfr, project, source) if mfr is not None else None
+    rec = title_modes.record_of(home) if home else None
+    if rec:
+        title_modes.copy_out(home, rec, os.path.join(dest, title_modes.DIR_NAME))
+        groups = title_modes.groups_of(home)
+        if groups:
+            rec["groups"] = groups
+    return rec
+
+
+def import_title_modes(project, path, rec, mfr=None, source=""):
+    """Those modes from the export whose record is at *path*: one of the same name here takes the file's, and a copy
+    of it goes in the project's Backups folder. Returns the lines for the person."""
+    from . import title_modes
+    try:
+        home = title_modes.home_for(mfr, project, rec, source)
+    except title_modes.TitleModesError as e:
+        return [str(e)]
+    res = title_modes.put(
+        home, rec, os.path.join(os.path.dirname(path), title_modes.DIR_NAME), replace=True, groups=rec.get("groups"),
+        backup=os.path.join(project, "Backups", "imported modes %s" % time.strftime("%Y-%m-%d %H%M%S")))
+    return title_modes.result_lines(rec, res)
+
+
+def export_rest(project, dest, progress=None, cancel=None, mfr=None, source=""):
     """Everything else of *project* into *dest*: the Scenes edits, the modes,
     the changed files, the project's own files (:func:`project_files`), and (returned, for the record) the text edits, text
     colors and defaults.  Returns the record's part ``{"scenes", "modes",
@@ -754,6 +782,9 @@ def export_rest(project, dest, progress=None, cancel=None):
     n = export_modes(project, dest)
     if n:
         out["modes"], out["modes_n"] = MODES_NAME, n
+    titled = export_title_modes(project, dest, mfr, source)
+    if titled:
+        out["title_modes"] = titled
     if progress is not None:
         progress(0, 0, "Finding the extract's files changed in place")
     changed = changed_files(project, cancel=cancel)
@@ -815,6 +846,9 @@ def rest_summary(rec):
     if rec.get("modes"):
         n = rec.get("modes_n") or 0
         bits.append("%s mode%s" % (n or "the", "" if n == 1 else "s"))
+    if isinstance(rec.get("title_modes"), dict):
+        from .title_modes import words as _title_words
+        bits.append(_title_words(rec["title_modes"]))
     if rec.get("changed"):
         n = len(rec["changed"])
         bits.append("%d file%s of the extract changed in place (font letters, sounds or pictures changed on disk)"

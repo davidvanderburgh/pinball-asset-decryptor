@@ -154,6 +154,14 @@ ZIP_GAME_PATTERNS = [
     ("Jetsons",  "jetsons",               "plain_zip"),
 ]
 
+#: PAD-2439: what the program file on a pinHeck game's SD card is called.
+#: America's Most Haunted has none there (formats._card_game).
+CARD_PROGRAMS = (
+    ("RZO_", "rob_zombie"),
+    ("DOM_", "dominos"),
+    ("JET_", "jetsons"),
+)
+
 
 # ---------------------------------------------------------------------------
 # Per-engine routing (drives loose-asset extraction after decompression)
@@ -193,7 +201,6 @@ PINHECK_INSTALL = (
 # ---------------------------------------------------------------------------
 
 USB_NAMING = {
-    ".pkg": "rm-gamecode-YYYYMMDD.pkg",
     ".ed": "YYYY.MM.DD.ed",
     ".scooby": "vYYYY.MM.DD.HH.scooby",
     ".beetlejuice": "vYYYY.MM.DD.HH.beetlejuice",
@@ -206,6 +213,7 @@ USB_NAMING = {
 #: Halloween's and Ultraman's games look for their own name, staticVars'
 #: correctUpdateFileName)
 USB_NAMING_BY_FORMAT = {
+    "rm_pkg": "rm-gamecode-YYYYMMDD.pkg",
     "ac_pkg": "ac-gamecode.pkg",
     "h78_pkg": "code_H78.pkg",
     "um_pkg": "code_UM.pkg",

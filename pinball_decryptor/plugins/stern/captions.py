@@ -25,6 +25,8 @@ LINES_MAX = 16384
 BYTES_MAX = 2 * 1024 * 1024 - 1
 #: the letters' height in px, as the runtime lays its two lines out
 FONT_PX = 44
+#: PAD-2410: the height the large sizes are drawn from
+BIG_PX = 76
 #: what a caption can be written with: ASCII, and the Latin letters other languages' callouts use
 CHARS = "".join(chr(c) for c in list(range(32, 127)) + list(range(0xA1, 0x180)) if c != 0xAD)
 _CHARSET = frozenset(CHARS)
@@ -63,9 +65,20 @@ def _idx(name):
     return _wav_idx(os.path.splitext(os.path.basename(name or ""))[0])
 
 
+def _rel(f, row):
+    folder = f.get(row, "folder").replace("\\", "/").strip("/")
+    return "/".join(p for p in ("" if folder == "." else folder, f.get(row, "file")) if p)
+
+
+def _others(rel):
+    """Whether *rel* is a sound of another program on a Spike 3 card (``audio_<folder>``, :func:`.spike3_write.sound_dir`):
+    it has numbers of its own, which are not the game's (PAD-2399)."""
+    return "/" in rel and rel.split("/", 1)[0].lower().startswith("audio_")
+
+
 def callouts(project):
     """``{idx: {"rel", "text", "ms"}}`` of the project's callouts that have words: its ``callouts.csv`` rows of speech
-    (or with no type), one for each sound. ``{}`` without the file, or when it cannot be read."""
+    (or with no type), one for each of the game's sounds. ``{}`` without the file, or when it cannot be read."""
     from ...core.transcribe import CALLOUTS_CSV, CalloutsFile
     path = os.path.join(project or "", CALLOUTS_CSV)
     if not project or not os.path.isfile(path):
@@ -84,18 +97,20 @@ def callouts(project):
             ms = max(0, int(float(f.get(row, "seconds").replace(",", ".")) * 1000))
         except ValueError:
             ms = 0
-        folder = f.get(row, "folder").replace("\\", "/").strip("/")
-        rel = "/".join(p for p in ("" if folder == "." else folder, f.get(row, "file")) if p)
+        rel = _rel(f, row)
+        if _others(rel):
+            continue
         out[idx] = {"rel": rel, "text": text, "ms": ms}
     return out
 
 
-def refusal(project):
-    """Why the project has no captions to put on a card, or ``""``."""
+def refusal(project, keys=True):
+    """Why the project has no captions to put on a card, or ``""``. *keys* False: the project need not have the sounds'
+    keys, as a Spike 3 Write reads them off the card itself (PAD-2399)."""
     from . import clip_sounds as CS
     if not callouts(project):
         return NO_WORDS
-    return "" if CS.read_keys(project) else NO_KEYS
+    return "" if not keys or CS.read_keys(project) else NO_KEYS
 
 
 # ---- the app's list ----------------------------------------------------------------------------------------------
@@ -104,7 +119,8 @@ def replaced(project):
     from ...core.checksums import read_checksums
     from .engine import _select_changed_idx_wavs
     try:
-        return dict(_select_changed_idx_wavs(project, read_checksums(project)))
+        return {i: w for i, w in _select_changed_idx_wavs(project, read_checksums(project)).items()
+                if not _others(os.path.relpath(w, project).replace(os.sep, "/"))}
     except Exception:                                   # noqa: BLE001 - no baseline: nothing is known to be replaced
         return {}
 
@@ -128,7 +144,7 @@ def save_words(project, idx, text):
     from ...core.caption_words import mark
     from ...core.transcribe import CALLOUTS_CSV, CalloutsFile
     f = CalloutsFile(os.path.join(project, CALLOUTS_CSV))
-    hits = [r for r in f.rows if _idx(f.get(r, "file")) == idx]
+    hits = [r for r in f.rows if _idx(f.get(r, "file")) == idx and not _others(_rel(f, r))]
     if not hits:
         return False
     for row in hits:
@@ -205,6 +221,12 @@ def cfg_text(rows):
     return "".join(out)
 
 
+def offered(mfr):
+    """Whether the callouts' words can be shown on *mfr*'s picked era."""
+    # parity: the runtime that draws them (pad_mode_runtime.c) runs on Spike 2 and Spike 3
+    return getattr(mfr, "key", "") == "stern" and getattr(mfr, "current_era", "") in ("spike2", "spike3")
+
+
 def write_font(path):
     """The caption letters as the runtime's font set: this computer's bold sans, or Pillow's own face."""
     from . import gfx_set as G
@@ -212,7 +234,9 @@ def write_font(path):
     err = None
     for face in [f for f in VMB.PROMPT_FACES if os.path.isfile(f)] + [None]:
         try:
-            G.write(path, [], fonts=[G.ttf_font(face, FONT_PX, chars=CHARS, name="captions")])
+            # PAD-2410: a second set of letters for the large sizes, so they are not the small ones stretched
+            G.write(path, [], fonts=[G.ttf_font(face, FONT_PX, chars=CHARS, name="captions"),
+                                     G.ttf_font(face, BIG_PX, chars=CHARS, name="captions_big")])
             return
         except Exception as e:                          # noqa: BLE001 - a face Pillow cannot read: the next one
             err = e

@@ -44,6 +44,9 @@ static char own_order[OWN_MENU_MAX][16], own_hide[OWN_MENU_MAX][16];
 static unsigned own_order_n, own_hide_n;
 static unsigned long own_menu_sp, team_frame_sp;
 static unsigned team_frame_at, team_frame_n;
+static unsigned own_menu_raw[OWN_MENU_MAX], own_menu_raw_n, comp_frame_at;
+static int own_menu_placed;
+static unsigned long comp_frame_sp;
 static int msel_takeover;
 static long pm_port_value(const char *k, long d)
 {
@@ -271,7 +274,7 @@ def test_a_new_menu_opens_on_its_first_entry():
     frame = _rt()
     frame = frame[frame.index("static void challenge_menu_frame(pm_reg *r)\n{"):]
     i = frame.index("if ((unsigned long)sp != frame_sp) {                     /* a new menu: the top */")
-    assert "if (msel_takeover) frame_sub = 0;" in frame[i:i + 500]
+    assert "if (msel_takeover) frame_sub = 0;" in frame[i:i + 600]
 
 
 def test_every_service_menu_setting_is_decided_for_the_start_menu():
@@ -433,9 +436,9 @@ def test_action_held_goes_back():
     """Simon (2026-12-19: "a held action button to go back ... YUP!"): `back_hold action` - held, Action goes back (its
     bar fills as a flipper hold's); a quick press acts when let go; an entry's Action does nothing, so only Start plays."""
     o = PMn.clean_options({"hold": "action", "action": "play"})
-    assert (o["hold"], o["action"]) == ("action", "none")
+    assert (o["hold"], o["action"]) == ("action", "pick")
     lines = PMn.arrange("", PMn.clean(SAMPLE), opts=o).splitlines()
-    assert "back_hold action" in lines and "action_entry none" in lines
+    assert "back_hold action" in lines and "action_entry pick" in lines
     assert PMn.list_help(o)["folder"].endswith("HOLD ACTION: BACK")
     src = _rt()
     for bit in ("#define FHOLD_ACTION 4", 'str_eq(p + 10, "action") ? FHOLD_ACTION', '"   HOLD ACTION: BACK"',

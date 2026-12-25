@@ -171,7 +171,9 @@ data sw_blocks              0x0460d648   # 6 of 6 lined-up instructions
 # data message_table          NOT PLACED: no lined-up instruction makes it
 data message_count          0x0074c330   # 16 of 16 lined-up instructions
 data message_remap          0x045feb98   # 9 of 9 lined-up instructions
-# data challenge_scores_table NOT PLACED: no lined-up instruction makes it
+# PAD-2394: read off the program: challenge_score_entry loads the pointer at 0x8864d8 (-> 0x8963d0), whose first word is
+# the table; the count is 8 past it, as below. 28 categories of 72 bytes, their titles in place (HIGHEST SCORES first)
+data challenge_scores_table 0x0456bc70
 data challenge_scores_count 0x008963d8   # 1 of 1 lined-up instructions
 data plunger_device         0x046051c2   # 13 of 13 lined-up instructions
 
@@ -467,3 +469,9 @@ cablamp 555,556,557  20  CABINET R-OUT 144  # lamp 187, I/O group 1 index 430, a
 # value lamp_group_next: 1 of the 386 lined-up instructions holding 32 on the reference hold 3272 here
 # value proc_exit_slots: 1 of the 77 lined-up instructions holding 4 on the reference hold 5 here
 # value event_show_flag: 1 of the 386 lined-up instructions holding 0x20 on the reference hold 0xcc8 here
+
+# The start menu's countdown (PAD-2371, tools/spike3_emu/s3menu.py)
+site  start_menu_open          0x00217090 0xd10d43ff 0xf9400001
+site  start_menu_count         0x00407340 0xd2800121 0x52800020
+site  start_menu_count_press   0x004079b0 0xd2800120 0xf9005a60
+value start_menu_secs_at       824

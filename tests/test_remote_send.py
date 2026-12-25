@@ -432,8 +432,11 @@ def test_state_script_reports_files_links_folders_and_absent(tmp_path):
 
 @pytest.mark.skipif(sys.platform == "win32" or not shutil.which("sh"), reason="needs a POSIX sh")
 def test_restart_script_with_no_game_running_says_so():
-    out = subprocess.run(["sh", "-c", R.RESTART_SCRIPT.replace("pids_named game)", "pids_named pad-no-such-game)")],
-                         capture_output=True, text=True, check=True).stdout
+    # the script kills -9 what it finds: it must never look for this computer's own "game" (a running emulator's)
+    look = "old=$(pids_of $PAD_GAMES)"
+    assert R.RESTART_SCRIPT.count(look) == 1
+    script = R.RESTART_SCRIPT.replace(look, "PAD_GAMES=pad-no-such-game\n" + look)
+    out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True).stdout
     assert out.strip() == "PAD_SEND_NOT_RUNNING"
 
 

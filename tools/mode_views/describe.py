@@ -157,7 +157,9 @@ SAY = {
     "show": lambda b: "Light show: %s" % (("the mode's %s" % (b.get("name") or "?")) if b.get("show") == "mine"
                                           else BM.SHOWS.get(b.get("show"), ("its own steps",))[0]),
     "game_show": lambda b: "The game's show %s" % (b.get("name") or "?"),
-    "log": lambda b: "Log “%s”" % (b.get("text") or ""),
+    "log": lambda b: ("Log %s%s" % ((cond if (b.get("value") or {}).get("k") in BM.BOOL_KINDS else val)(b.get("value")),
+                                    " as “%s”" % b["text"] if b.get("text") else "")
+                      if b.get("what") == "data" else "Log “%s”" % (b.get("text") or "")),
     "clip": lambda b: "Play clip %s (%s)" % (b.get("clip"), BM.CLIP_WHERE.get(b.get("where"), "")),
     "sound": lambda b: "Play sound %s" % b.get("sound"),
     "music": lambda b: "Play the music %s" % (b.get("bed") or "(its own)"),   # PAD-658

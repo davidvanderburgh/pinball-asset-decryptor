@@ -28,7 +28,7 @@ import { RulesSheetDialog } from "./modes_sheet.js";
 import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
 import { useModeOrder, projectScope } from "./modes_order.js";   // PAD-2263
 import { useFolders, NewFolderButton } from "./modes_groups.js";   // PAD-2264
-import { JjpModes, SpookyModes, PbModes, BofModes, ApModes, DpModes, S1Modes, CgModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
+import { JjpModes, SpookyModes, PbModes, BofModes, ApModes, DpModes, S1Modes, CgModes, PgModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
 
 export const css = true;
 
@@ -238,14 +238,14 @@ function ReadingPanel({ r }) {
 
 // One row of the list: the person's modes (form, and code with a C pill) and the game's own
 // modes (kind "game", with a count of staged changes).
-function ListRow({ r, i, selIdx, isSel, more, cls }) {
+function ListRow({ r, i, selIdx, isSel, more }) {
   const where = r.blocks ? "modes/" + r.slug + " (made of blocks)"
     : r.kind === "code" ? "modes/" + r.slug + "/" + r.slug + ".c"
     : r.kind === "video" ? "modes/" + r.slug + "/video_mode.json"
     : r.kind === "game" ? "One of the game's own modes: its timers and awards" : "modes/" + r.slug;
   return html`<button type="button" role="option" key=${r.kind + r.slug}
       aria-selected=${isSel(r)} tabindex=${i === Math.max(0, selIdx) ? 0 : -1}
-      class=${cx("li", isSel(r) && "sel", r.kind === "game" && "game", r.bare && "bare", cls)}
+      class=${cx("li", isSel(r) && "sel", r.kind === "game" && "game", r.bare && "bare")}
       onClick=${() => call("modes.select", r.slug, r.kind)} ...${more || {}}
       ...${tip(where + (r.chip_tip ? "\n" + r.chip_tip : ""))}>
       <span class="ellip">${r.name}</span>
@@ -272,12 +272,12 @@ function ModeList({ s, reading, onNew, onAllNumbers, onSheet, onHandLevels, onRe
   const game = folded ? [] : allGame;
   const ord = useModeOrder(projectScope(s.project), s.rows || [], (r) => r.slug, sel.kind === "game" ? null : sel.slug, s.mode_groups);   // PAD-2263
   const own = ord.rows;
+  const listRef = useRef(null);
   const dir = useFolders({ place: s.project, groups: s.mode_groups, rows: own, keyOf: (r) => r.slug,   // PAD-2264
-    open: sel.kind === "game" ? "" : sel.slug, act: (op, args) => call("modes.list_group", op, args) });
+    drop: ord.drop, box: listRef, open: sel.kind === "game" ? "" : sel.slug, act: (op, args) => call("modes.list_group", op, args) });
   const rows = [...dir.shown, ...game];
   const isSel = (r) => sel.slug === r.slug && sel.kind === r.kind;
   const selIdx = rows.findIndex(isSel);
-  const listRef = useRef(null);
   useEffect(() => {
     const el = listRef.current && listRef.current.querySelector('[aria-selected="true"]');
     if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
@@ -299,9 +299,9 @@ function ModeList({ s, reading, onNew, onAllNumbers, onSheet, onHandLevels, onRe
       <${NewFolderButton} disabled=${!own.length} onClick=${() => dir.make()} />
       <${Button} kind="primary" size="sm" icon="plus" title="Make a new mode: from blocks, in C, with the form, or a video mode" onClick=${() => onNew("")}>New mode<//></div>
     <div class="bd modes-list-bd">
-      ${rows.length || allGame.length ? html`<div class="list" role="listbox" aria-label="Modes in this project" onKeyDown=${onKey} ref=${listRef}>
+      ${rows.length || allGame.length ? html`<div class="list" role="listbox" aria-label="Modes in this project" onKeyDown=${onKey} ...${dir.boxProps}>
         ${allGame.length ? html`<div class="modes-list-grp" role="presentation">Yours</div>` : null}
-        ${dir.list((r) => html`<${ListRow} key=${r.kind + r.slug} r=${r} i=${rows.indexOf(r)} selIdx=${selIdx} isSel=${isSel} cls=${ord.dragCls(r.slug)} more=${ord.rowProps(r.slug, dir.rowProps(r.slug))} />`)}
+        ${dir.list((r) => html`<${ListRow} key=${r.kind + r.slug} r=${r} i=${rows.indexOf(r)} selIdx=${selIdx} isSel=${isSel} more=${dir.rowProps(r.slug)} />`)}
         ${allGame.length && !own.length && s.project ? html`<div class="small muted modes-list-empty">No modes of your own yet.</div>` : null}
         ${allGame.length ? html`<button type="button" class="modes-list-grp" aria-expanded=${!folded}
             title=${folded ? "Show the game's own modes: their timers and awards" : "Fold the game's own modes away"}
@@ -1593,6 +1593,7 @@ export default function ModesTab() {
   if (s.dpm && s.dpm.on) return html`<${DpModes} s=${s} />`;
   if (s.s1m && s.s1m.on) return html`<${S1Modes} s=${s} />`;   // PAD-2162
   if (s.cgm && s.cgm.on) return html`<${CgModes} s=${s} />`;
+  if (s.pgm && s.pgm.on) return html`<${PgModes} s=${s} />`;   // PAD-2384
   // the card is being read and there is no mode to show yet: bones where the list and the editor go
   const firstRead = !!s.reading && s.reading.state === "reading" && !(s.rows || []).length && !(s.game_rows || []).length;
   return html`<div class="page modes-page">

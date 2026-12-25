@@ -272,11 +272,14 @@ CORE_ROWS = [
                                                 # PAD-2357 BoF, AP, DP
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
+    ("Draft from a movie", _core("film_draft")),    # PAD-2468 every maker with Replace Video
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2, PAD-2381 Spike 3
+    ("Sharper picture in the emulator", lambda m: _on(m, "spike2")),         # PAD-2526
     ("Emulator boot shown as steps", _boot_steps),       # PAD-2348, PAD-2414 every maker with an emulator
+    ("Emulate a Showcase game", _plugin("webui.emulate_tabs")),      # PAD-2484 every maker with an emulator
     ("Make a picture", _core("picture_maker")),         # PAD-2463, every maker with pictures to replace
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
@@ -307,7 +310,7 @@ CORE_ROWS = [
     ("Copy an update to a USB stick", _usb_stick),   # PAD-2365
     ("Keep the unpacked game between builds", lambda m: _on(m, jjp=True)),      # PAD-2328
     ("Keep decoded sounds for the next extract", lambda m: _on(m, "spike2")),   # PAD-2326
-    ("Project on the card", _plugin("plugins.stern.project_on_card")),
+    ("Project on the card", _core("project_carrier")),
     ("Modes in a mod pack", _core("modpack", "packs_modes")),
     ("Transfer to a new version", _cap("mod_transfer")),
     ("Fast multi-boot build and update", lambda m: _on(m, "spike2")),           # PAD-2329
@@ -330,6 +333,7 @@ CORE_ROWS = [
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3")),
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
+    ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it
 ]
 
 #: rows that belong to one platform by nature: (row, platforms it is for, why)
@@ -359,6 +363,7 @@ PORTS = {
     "Remote buttons": [("PAD-2373", _OTHERS)],
     "Replay a machine's game": [("PAD-2376", ["PB"] + _PROC)],
     "Replay speed and jump": [("PAD-2376", _OTHERS)],
+    "Video of a recorded game": [("PAD-2376", ["PB"] + _PROC)],
     "Keep decoded sounds for the next extract": [("PAD-2390", ["Spike 3", "SAM"])],
     "Fast multi-boot build and update": [("PAD-2408", ["Spike 3", "JJP"])],
     "Keep the unpacked game between builds": [("PAD-2409", ["BoF"])],

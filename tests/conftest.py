@@ -540,6 +540,8 @@ def _isolate_title_cache_session(tmp_path_factory):
     os.environ["PAD_TITLE_CACHE"] = str(tmp_path_factory.mktemp("title_cache"))
     # PAD-2282: the picture lists' small pictures
     os.environ["PAD_THUMB_CACHE"] = str(tmp_path_factory.mktemp("thumbs"))
+    # PAD-2468: a movie's numbers and the small clips made of it
+    os.environ["PAD_DRAFT_CACHE"] = str(tmp_path_factory.mktemp("draft"))
     # PAD-1307: a test that starts a rig must never turn off timesyncd in the
     # developer's own distros (core/timesync.py runs real wsl.exe calls).
     os.environ["PAD_KEEP_TIMESYNC"] = "1"

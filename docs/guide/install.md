@@ -235,6 +235,8 @@ disk. **⚙ > Manage disk space** shows it all.
   on. WSL is shut down while they move, and no admin is needed.
 - **Cached cards** of the Spike 2 emulator, several GB each. Delete any:
   it re-copies on its next boot.
+- **Sharper videos** made on the Emulate tab. They take hours to make
+  again, so **Clean all** and the automatic clean-up leave them alone.
 - **What each Emulate tab keeps** in WSL, by maker. A running emulator's
   files can't be deleted until it stops.
 - **Automatic clean-up** (on by default) runs shortly after start and then

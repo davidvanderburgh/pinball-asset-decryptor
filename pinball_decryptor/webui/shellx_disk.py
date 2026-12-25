@@ -25,17 +25,20 @@ from .shellx_common import fmt_binary as _fmt
 log = logging.getLogger(__name__)
 
 LOC_WSL, LOC_HOST, LOC_EMU, LOC_RIG = "wsl", "host", "emu", "rig"
+#: PAD-2526: the emulator's sharper copies of the games' videos
+LOC_HDV = "hdv"
 #: PAD-1753: on the WSL disks tab, everything inside the app's Linux
 #: (core/wsl_inside): working files the app makes again, and saved data it
 #: does not (settings, high scores, saves)
 LOC_IN, LOC_KEEP = "in", "keep"
 #: Rows in this order, top to bottom.
-LOCS = (LOC_WSL, LOC_RIG, LOC_HOST, LOC_EMU)
+LOCS = (LOC_WSL, LOC_RIG, LOC_HOST, LOC_EMU, LOC_HDV)
 LOC_LABEL = {
     LOC_WSL: "WSL staging",
     LOC_RIG: "Emulators' files in WSL",
     LOC_HOST: "Windows temp (%TEMP%)",
     LOC_EMU: "Spike 2 emulator card cache",
+    LOC_HDV: "Sharper videos for the emulator",
 }
 
 #: PAD-1753: what each group of the list is, and what deleting from it costs:
@@ -50,6 +53,8 @@ LOC_HINT = {
               "Safe to delete.",
     LOC_EMU: "Whole cards kept so a game boots fast. They are meant to be "
              "there: deleting one makes its next boot slower.",
+    LOC_HDV: "The copies Make sharper videos made on the Emulate tab. "
+             "Making them again takes hours, so Clean all leaves them.",
 }
 #: the three meters at the top of the window
 BAR_LABEL = {
@@ -146,6 +151,20 @@ def _emu_helpers():
 
 def _mb():
     return compat.messagebox
+
+
+def _sharper_videos():
+    """The emulator's sharper videos (PAD-2526) as one item, or none."""
+    from ..core import hd_videos
+    try:
+        size, n = hd_videos.usage()
+    except Exception:                                   # noqa: BLE001
+        log.exception("measuring the sharper videos")
+        return []
+    return [{"path": hd_videos.store(), "size": size,
+             "manufacturer": "Stern Spike 2",
+             "detail": "%d video%s, every card" % (n, "" if n == 1 else "s")}
+            ] if n else []
 
 
 def _low_drives():
@@ -495,7 +514,8 @@ class DiskMixin:
         kw["can_reclaim"] = reclaim_ok
         kw["can_resize"] = bool(not busy and d["wsl_ok"])
         kw["can_move"] = bool(not busy and d["wsl_ok"] and d["place"])
-        kw["can_clean_all"] = bool(not busy and d["entries"])
+        kw["can_clean_all"] = bool(not busy and any(
+            e["location"] != LOC_HDV for e in d["entries"]))
         kw["can_shrink"] = bool(reclaim_ok and d.get("inside"))
         kw["can_tidy"] = bool(not busy and not space_keeper.disabled())
         self._disk_view(**kw)
@@ -553,6 +573,7 @@ class DiskMixin:
                 except Exception:                       # noqa: BLE001
                     log.exception("measuring the app's Linux")
                     data["inside"] = None
+            data["hdv_entries"] = _sharper_videos()
             data["low"] = _low_drives()
             helpers = _emu_helpers() if allowed else None
             if helpers:
@@ -649,6 +670,15 @@ class DiskMixin:
                 bar["extra"] = text % _fmt(size)
             elif loc == LOC_HOST and bar["pct"] is not None:
                 bar["extra"] = "Nothing to clean"
+        # PAD-2526: sharper videos sit on the Windows drive as well, and the
+        # tab must not say "Nothing to clean" over them
+        hdv = sum(x["size"] for x in d.get("entries") or ()
+                  if x["location"] == LOC_HDV)
+        if hdv and bars[1]["pct"] is not None:
+            more = "%s of sharper videos" % _fmt(hdv)
+            had = bars[1].get("extra") or ""
+            bars[1]["extra"] = (more if had in ("", "Nothing to clean")
+                                else "%s, %s" % (had, more))
         # PAD-2082: the card store keeps itself under a size cap
         e = u[LOC_EMU]
         if e and e.get("cap"):
@@ -894,6 +924,8 @@ class DiskMixin:
             entries.append(dict(e, location=LOC_HOST))
         for e in data.get("emu_entries", []) or []:
             entries.append(dict(e, location=LOC_EMU))
+        for e in data.get("hdv_entries", []) or []:
+            entries.append(dict(e, location=LOC_HDV))
         d["entries"] = entries
         d["live"] = {(e["location"], e["path"]) for e in entries
                      if e.get("live")}
@@ -924,6 +956,9 @@ class DiskMixin:
             parts.append("%d cached card%s using %s" % (
                 len(cached), "" if len(cached) == 1 else "s",
                 _fmt(sum(e["size"] for e in cached))))
+        for e in entries:
+            if e["location"] == LOC_HDV:
+                parts.append("sharper videos using %s" % _fmt(e["size"]))
         if len(parts) > 1:
             parts = [", ".join(parts[:-1]), parts[-1]]
         status = ("Found " + " and ".join(parts) + ".") if parts else \
@@ -946,7 +981,8 @@ class DiskMixin:
         if d is None or d["busy"]:
             return False
         if metas is None:
-            metas = [[e["location"], e["path"]] for e in d["entries"]]
+            metas = [[e["location"], e["path"]] for e in d["entries"]
+                     if e["location"] != LOC_HDV]
             label = "all"
         seen, uniq = set(), []
         for loc, path in metas or []:
@@ -977,6 +1013,7 @@ class DiskMixin:
         rig_paths = [p for loc, p in uniq if loc == LOC_RIG]
         host_paths = [p for loc, p in uniq if loc == LOC_HOST]
         emu_labels = [p for loc, p in uniq if loc == LOC_EMU]
+        hdv_paths = [p for loc, p in uniq if loc == LOC_HDV]
         in_paths = [p for loc, p in uniq if loc == LOC_IN]
         keep_paths = [p for loc, p in uniq if loc == LOC_KEEP]
         staging_n = len(wsl_paths) + len(host_paths)
@@ -1021,6 +1058,11 @@ class DiskMixin:
                          % (len(emu_labels),
                             "" if len(emu_labels) == 1 else "s",
                             _fmt(emu_sz)))
+        if hdv_paths:
+            lines.append("Sharper videos for the emulator (%s) — making them "
+                         "again takes hours."
+                         % _fmt(sum(d["size_by"].get((LOC_HDV, p), 0)
+                                    for p in hdv_paths)))
         if not _mb().askyesno(
                 "Delete staging",
                 "Delete:\n\n  • " + "\n  • ".join(lines)
@@ -1048,6 +1090,13 @@ class DiskMixin:
                     host_freed = host_temp.delete(host_paths)
                 if emu_labels and helpers:
                     emu_freed = helpers[1](emu_labels, emu_sizes)
+                if hdv_paths:
+                    from ..core import hd_videos
+                    if hd_videos.making():
+                        raise RuntimeError(
+                            "The sharper videos are being made right now. "
+                            "Stop that on the Emulate tab first.")
+                    host_freed += hd_videos.clear()
             except Exception as e:                      # noqa: BLE001
                 err = str(e)
             self.ctx.loop.post(self._disk_after_clean, wsl_freed, host_freed,

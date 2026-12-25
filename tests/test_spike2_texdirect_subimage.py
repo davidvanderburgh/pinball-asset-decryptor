@@ -77,7 +77,7 @@ def test_the_gpu_conversion_pass_forgets_the_shape_first():
     # can do that and then give up to the CPU path - so the CPU path's record
     # is cleared before the pass runs, not only when it succeeds.
     body = _case(_src(), "PADGL_TEXDIRECT")
-    i = body.index("if (yuv_to_bound_tex(")
+    i = body.index("yuv_to_bound_tex(")     # the first pass: PAD-2526's bigger frame
     assert "texd_obj[cur_tex_unit_binding & (MAXNAME-1)] = 0;" in body[i - 400:i]
 
 

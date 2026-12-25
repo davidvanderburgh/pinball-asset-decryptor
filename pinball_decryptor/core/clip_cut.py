@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import threading
 
-from . import song_cut, video
+from . import film_picture, song_cut, video
 from .checksums import CUT_CLIPS_DIR
 
 SHORTEST = 0.1                  # seconds: less than this kept is a slip of the handles
@@ -130,24 +130,26 @@ def _even(n):
     return max(2, int(round(n / 2.0)) * 2)
 
 
-def out_size(kept, slot, whole=False):
+def out_size(kept, slot, whole=False, sizes=_SIZES):
     """The size to save a *kept* piece at.  A piece is saved at its slot's size, or at a multiple of it when it has more
     detail than that, so its shape is the slot's to the pixel.  The *whole* picture keeps its own shape."""
     (w, h), (sw, sh) = kept, slot
     if sw <= 0 or sh <= 0:
         return _even(w), _even(h)
     if whole:
-        k = min(1.0, max(_SIZES) * sw / w, max(_SIZES) * sh / h)
+        k = min(1.0, max(sizes) * sw / w, max(sizes) * sh / h)
         return _even(w * k), _even(h * k)
-    sizes = [(int(sw * k), int(sh * k)) for k in _SIZES
+    sizes = [(int(sw * k), int(sh * k)) for k in sizes
              if sw * k == int(sw * k) and sh * k == int(sh * k) and not (int(sw * k) % 2 or int(sh * k) % 2)]
     return next((s for s in sizes if s[0] >= w - 2), sizes[-1])
 
 
-def save(source, start, end, box, slot, project, slot_alpha=False, cancelled=lambda: False, progress=None):
+def save(source, start, end, box, slot, project, slot_alpha=False, cancelled=lambda: False, progress=None,
+         crf=10, sound=True, sizes=_SIZES):
     """Keep *start* to *end* (seconds) and *box* of the clip *source* in *project*, for a slot of the size *slot*: the
     new file's path, or None when *cancelled* said to stop.  No file that is there already is touched: a slot may be
-    using it.  *progress* is told how far it is, 0 to 1."""
+    using it.  *progress* is told how far it is, 0 to 1.  An HDR clip is brought to ordinary colors, which is what a
+    machine shows.  *crf*: x264's quality; *sound*: keep the clip's sound; *sizes*: as :func:`out_size`'s."""
     start, long = max(0.0, float(start)), float(end) - max(0.0, float(start))
     if long < SHORTEST:
         raise CutError("There is nothing left between the two handles.")
@@ -156,22 +158,26 @@ def save(source, start, end, box, slot, project, slot_alpha=False, cancelled=lam
     size = picture(source)
     info = video.detect_video_info(source)
     clear = bool(slot_alpha and info is not None and info.has_alpha)
+    hdr = "" if clear else film_picture.hdr_kind(source)
+    if hdr and not film_picture.can_convert():
+        hdr = ""
     # every pixel with its own colour, so that the box can start on any of them
-    chain = ["setpts=PTS-STARTPTS", _SQUARE, "format=%s" % ("yuva444p" if clear else "yuv444p")]
+    chain = ["setpts=PTS-STARTPTS", _SQUARE,
+             "format=%s" % ("yuva444p" if clear else "yuv444p10le" if hdr else "yuv444p")]
     kept = size
     if box is not None:
         x, y, *kept = _pixels(box, size)
         chain.append("crop=%d:%d:%d:%d" % (kept[0], kept[1], x, y))
-    w, h = out_size(kept, slot, whole=box is None)
+    w, h = out_size(kept, slot, whole=box is None, sizes=sizes)
     if (w, h) != tuple(kept):
         chain.append("scale=%d:%d:flags=lanczos" % (w, h))
-    chain.append("setsar=1")
+    chain += film_picture.to_sdr(hdr) + ["setsar=1"]
     if clear:
         ext = ".mov"
         codecs = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-c:a", "pcm_s16le"]
     else:
         ext = ".mp4"
-        codecs = ["-c:v", "libx264", "-preset", "medium", "-crf", "10", "-pix_fmt", "yuv420p",
+        codecs = ["-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-pix_fmt", "yuv420p",
                   "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]
     path = song_cut.claim(os.path.join(project, CUT_CLIPS_DIR), source, ext, "Clip")
     part = path + ".part" + ext
@@ -180,7 +186,8 @@ def save(source, start, end, box, slot, project, slot_alpha=False, cancelled=lam
         # an alpha VP8 or VP9 clip loses its see-through part in ffmpeg's own reader
         reader = video.alpha_reader_args(info) if clear else []
         got = _run(reader + ["-ss", "%.6f" % start, "-t", "%.6f" % long, "-i", os.path.abspath(source),
-                             "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1", "-vf", ",".join(chain)]
+                             "-map", "0:V:0"] + (["-map", "0:a:0?"] if sound else ["-an"])
+                   + ["-map_metadata", "-1", "-vf", ",".join(chain)]
                    + codecs + [part], cancelled,
                    None if progress is None else lambda t: progress(max(0.0, min(1.0, t / long))))
         if got is None:

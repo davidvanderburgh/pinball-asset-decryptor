@@ -21,10 +21,9 @@ import shutil
 import tempfile
 
 from ...core import project_bundle as PB
+from ...core.project_carrier import (DEFAULT_LEVEL, LEVELS, SWITCH_KEY, level, replaced_rels, set_level,  # noqa: F401
+                                     set_wanted, wanted)
 
-#: The sidecar's choice: one of :data:`LEVELS`; a project saved before the levels holds True (the whole project) or
-#: False (nothing); absent is :data:`DEFAULT_LEVEL`
-SWITCH_KEY = "project_on_card"
 #: Free space the games partition keeps after the project goes on (the machine's own updater unpacks into /games)
 HEADROOM = 256 * 1024 * 1024                          # card_size.FIT_SPARE
 #: Simon (2026-12-05: "we need three options - absolute minimum to make the card work on the machine / Standard - able
@@ -34,33 +33,9 @@ HEADROOM = 256 * 1024 * 1024                          # card_size.FIT_SPARE
 #: - "standard": the settings only (core/project_bundle.assemble_settings) - an Extract of the card restores them over
 #:   the card's own files; none of the author's own files go;
 #: - "full": the whole project with the author's picked files and, room allowing, the original card's bytes.
-LEVELS = ("minimum", "standard", "full")
 #: Simon (2026-12-05): "Generally all settings which are in PAD should be included in the write unless the writer
 #: check the all off button" - Standard for every Write, built for sharing too (it carries none of the author's files)
-DEFAULT_LEVEL = "standard"
-
-
-def level(project):
-    """The level a Write of *project* carries: the author's choice, else :data:`DEFAULT_LEVEL`."""
-    from ...core import staged_changes
-    try:
-        v = staged_changes.load(project).get(SWITCH_KEY)
-    except Exception:                                   # noqa: BLE001
-        v = None
-    if v is True:
-        return "full"                                   # the tick before the levels: the whole project
-    if v is False:
-        return "minimum"
-    return v if v in LEVELS else DEFAULT_LEVEL
-
-
-def set_level(project, lvl):
-    if lvl not in LEVELS:
-        raise ValueError("no such level: %r" % (lvl,))
-    from ...core import staged_changes
-    data = staged_changes.load(project)
-    data[SWITCH_KEY] = lvl
-    staged_changes.save(project, data)
+#: PAD-2482: every maker's Write offers the same three, so the choice itself lives in core/project_carrier
 
 
 #: Simon (2026-12-05: co-op media - "Provide another check box for this please"): the Standard level carries the co-op
@@ -109,31 +84,6 @@ def set_battle_media(project, on):
     else:
         data.pop(BATTLE_KEY, None)
     staged_changes.save(project, data)
-
-
-def wanted(project):
-    """Whether a Write of *project* puts anything of the project on the card (any level but "minimum")."""
-    return level(project) != "minimum"
-
-
-def set_wanted(project, on):
-    """The old on/off tick: on is the whole project, off is nothing."""
-    set_level(project, "full" if on else "minimum")
-
-
-def replaced_rels(project):
-    """The project's extracted files a Write stages from a picked file (the Replace tabs' picks)."""
-    from ...core import staged_changes
-    try:
-        data = staged_changes.load(project)
-    except Exception:                                   # noqa: BLE001
-        return set()
-    out = set()
-    for k in ("audio", "video", "image"):
-        v = data.get(k)
-        if isinstance(v, dict):
-            out |= {str(r).replace("\\", "/") for r in v}
-    return out
 
 
 def _p3_offset():

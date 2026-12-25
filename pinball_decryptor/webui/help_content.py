@@ -666,6 +666,19 @@ HELP_CONTENT = {
             "makes it the slot's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a clip…** on the same video again.",
         ]),
+        ("Draft from a movie", [
+            "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
+            "PAD finds a part of the movie for every clip and a part of a song for every piece of music.",
+            "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
+            "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
+            "**Change…** to pick the moment yourself.\n"
+            "- On the keyboard, K keeps, D drops and A shows another.\n"
+            "- **Keep these** keeps every row in the list that you have not decided on.\n"
+            "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
+            "them all back.\n"
+            "- A whole movie takes 10 to 20 minutes. You can close the window while it works. The draft is kept with the "
+            "project, so you can go on another day.",
+        ]),
         ("Search by content",
          "Tick **Search by content** and the search box also finds clips by what "
          "they show: type *explosion*, *a red car* or a character's name. The "
@@ -3950,6 +3963,22 @@ HELP_CONTENT = {
          "is back.\n"
          "- The Visual Pinball tab's window layouts set this too, for the game's "
          "screen in a cabinet."),
+        ("Sharper picture",
+         "Draws a Spike 2 game's screen at 1080p or 4K instead of the machine's own "
+         "1360 x 768. It is on the **Game display** card, on Windows. Off by default, "
+         "and a change counts from the next Start.\n\n"
+         "- Lines, text and pictures get sharper by themselves.\n"
+         "- **Make sharper videos…** makes a bigger copy of every video on the card "
+         "with AI, on this computer's graphics card. It first says how many there are "
+         "and how much disk space they need. A whole card can take many hours.\n"
+         "- **Stop** keeps the finished videos, and the next run goes on from there.\n"
+         "- A video without a copy plays at its own size.\n"
+         "- It also works for VPX tables that run through this emulator.\n"
+         "- Your card is not changed. A real machine only plays videos at their own "
+         "size.\n"
+         "- 4K needs a fast graphics card. If the game stutters, pick 1080p.\n"
+         "- **Manage disk space** (⚙ settings menu) shows how much room the copies "
+         "take and can delete them."),
         ("Black game window",
          "On Windows the usual cause is a WSL that logs in as **root**: the renderer "
          "cannot reach WSLg's shared memory and draws nothing, while sound, switches "

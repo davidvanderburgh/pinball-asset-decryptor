@@ -5924,6 +5924,10 @@ GENERAL_CONTENT = [
     ("Go back to an earlier day",
      "PAD keeps how the project was as you work. **Project ▾ > Change history…** lists those states, newest first, "
      "with what changed at each and which ones you built a card from.\n\n"
+     "**Drag along the timeline** at the top to look through them. It shows what changed at each state and what "
+     "going back there would change. Dragging changes nothing by itself. A taller bar is a bigger change, its colors "
+     "are the kinds of change, and a flag marks a card you built. The arrow keys go one state at a time, "
+     "**Page Up** and **Page Down** one day.\n\n"
      "**Go back to this point** puts the whole project back the way it was then: sounds, videos, images, text, "
      "fonts, scenes, colors, modes and settings. PAD first tells you what that changes. How the project is now is "
      "kept too, so you can return to it from the same list.\n\n"

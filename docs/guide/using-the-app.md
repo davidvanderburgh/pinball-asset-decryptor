@@ -1086,6 +1086,12 @@ it again restores the whole setup.
   this point** puts the whole project back the way it was then (sounds,
   videos, images, text, fonts, scenes, colors, modes and settings). How it is
   now is kept too, so you can return to it.
+- **The timeline** above that list shows the same states, day by day. Drag
+  along it to see what changed at each one, and what going back there would
+  change. Dragging changes nothing: only the button does.
+- **Reading the timeline:** a taller bar is a bigger change, its colors are
+  the kinds of change, and a flag is a card you built. The arrow keys go one
+  state at a time, Page Up and Page Down one day.
 - **When PAD keeps a state:** when you open or close the project, a few
   minutes after a change, and before a Write, an Extract, a Reset, a Revert
   all or an import. The copies take at most 5 GB of the project folder. You

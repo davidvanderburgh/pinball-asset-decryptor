@@ -15168,5 +15168,12 @@
 "A folder needs a name.": "Una carpeta necesita un nombre.",
 "A folder cannot go inside itself.": "Una carpeta no puede ir dentro de sí misma.",
 "Folders go {} deep at most.": "Las carpetas admiten {} niveles como máximo.",
-"The countdown must be {} to {} seconds.": "La cuenta atrás debe ser de {} a {} segundos."
+"The countdown must be {} to {} seconds.": "La cuenta atrás debe ser de {} a {} segundos.",
+"Drag along the timeline to see what changed. Nothing changes until you go back.": "Arrastra por la línea de tiempo para ver qué cambió. Nada cambia hasta que vuelvas atrás.",
+"Images and scenes": "Imágenes y escenas",
+"Modes and settings": "Modos y ajustes",
+"Card built": "Tarjeta creada",
+"This is how the project is now.": "Así está el proyecto ahora.",
+"The project is the same now as it was here.": "El proyecto está ahora igual que aquí.",
+"Going back here changes:": "Volver aquí cambia:"
 }
